@@ -448,13 +448,13 @@ impl Editor {
                     return Err(locked(self));
                 }
                 let mut new = new.items.borrow().clone();
-                let mut items = list.items.borrow_mut();
-                let length = items.len();
-                let start = match place_of(from, length) {
-                    Some(at) => at,
-                    None if from == length as i64 => length,
-                    None => return Err(self.blame(from.to_string().as_bytes(), OUTSIDE)),
+                let length = list.items.borrow().len();
+                let Some(start) = place_of(from, length) else {
+                    return Err(self.blame(from.to_string().as_bytes(), OUTSIDE));
                 };
+                if let Some(to) = to.filter(|&to| counted(to, length) < start as i64) {
+                    return Err(self.blame(to.to_string().as_bytes(), OUTSIDE));
+                }
                 let wanted = to.map(|to| {
                     let end = counted(to, length).saturating_add(1);
                     usize::try_from(end).unwrap_or(0).saturating_sub(start)
@@ -464,8 +464,12 @@ impl Editor {
                 new.truncate(wanted.unwrap_or(usize::MAX));
                 let fewer = wanted.unwrap_or(length - start) > new.len();
                 let end = (start + new.len()).min(length);
-                let old: Vec<_> = items.splice(start..end, new).collect();
-                drop(items);
+                if start + new.len() > length {
+                    if let Err(error) = list.grows() {
+                        return Err(self.blame(&target.text, error));
+                    }
+                }
+                let old: Vec<_> = list.items.borrow_mut().splice(start..end, new).collect();
                 drop(old);
                 if more {
                     return Err(MORE_ITEMS);
@@ -495,7 +499,7 @@ impl Editor {
         match (last, &holder) {
             (Step::Item(key), Value::Dict(dict)) => {
                 dict.open()
-                    .map_err(|error| self.blame(&target.name, error))?;
+                    .map_err(|error| self.blame(&target.text, error))?;
                 let key = key.text()?;
                 let old = dict.items.borrow_mut().remove(&key);
                 if old.is_none() {
@@ -504,7 +508,7 @@ impl Editor {
             }
             (step, Value::List(list)) => {
                 list.open()
-                    .map_err(|error| self.blame(&target.name, error))?;
+                    .map_err(|error| self.blame(&target.text, error))?;
                 let length = list.items.borrow().len();
                 let (from, to) = match step {
                     Step::Item(key) => {

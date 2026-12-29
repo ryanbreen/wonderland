@@ -654,6 +654,25 @@ fn global_split_keeps_newlines_in_replacements_only() {
 }
 
 #[test]
+fn a_line_break_ends_a_global_command_only_in_a_text_of_execute() {
+    for (line, left) in [
+        (
+            &b"g/o/s/$/!/\\\ns/^/</\nq!\n"[..],
+            &b"<one!\n<two!\nten\n"[..],
+        ),
+        (b"exe \"g/o/s/$/!/\\ns/^/</\"\nq!\n", b"one!\n<two!\nten\n"),
+    ] {
+        let mut e = Editor::new(Options {
+            ex: true,
+            ..Default::default()
+        });
+        e.buffer.load(b"one\ntwo\nten\n", false);
+        e.run(&mut &line[..], &mut Vec::new()).unwrap();
+        assert_eq!(e.buffer.bytes(), left);
+    }
+}
+
+#[test]
 fn ex_filename_expands_only_unquoted_percent() {
     let mut e = Editor::new(Options {
         ex: true,
@@ -2064,6 +2083,7 @@ fn what_a_script_asks_for_has_a_limit() {
             let _ = run(e, format!("let &{option} += 9223372036854775807"));
         }
         run(e, "z").unwrap();
+        assert_eq!(printed(e, "echo repeat([], 9223372036854775807)"), "[]\n");
         assert_eq!(e.buffer.bytes(), b"one\ntwo\n");
     });
 }
@@ -2164,4 +2184,194 @@ fn a_loop_that_waits_for_a_key_ends_when_nobody_answers() {
             assert_eq!(asker.0.get(), 3, "{ask}");
         });
     }
+}
+
+/// What an expression must not change while something waits for its value.
+#[derive(PartialEq)]
+struct Seen {
+    text: Vec<u8>,
+    revision: u64,
+    done: bool,
+    name: Option<Vec<u8>>,
+    rest: Option<(std::path::PathBuf, [String; 3], Vec<(String, Vec<u8>)>)>,
+}
+/// With `drawing`, everything that is no variable is to stay.
+fn seen(e: &mut Editor, dir: &std::path::Path, drawing: bool) -> Seen {
+    let rest = drawing.then(|| {
+        let mut files: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .map(|path| {
+                (
+                    path.display().to_string(),
+                    fs::read(&path).unwrap_or_default(),
+                )
+            })
+            .collect();
+        files.sort();
+        let here = std::env::current_dir().unwrap();
+        (
+            here,
+            ["set all", "marks", "ls!"].map(|line| printed(e, line)),
+            files,
+        )
+    });
+    Seen {
+        text: e.buffer.bytes(),
+        revision: e.buffer.revision(),
+        done: e.done(),
+        name: e.name_of(e.number()).map(Into::into),
+        rest,
+    }
+}
+/// Each command of POSIX, of the language, and of Vim, with some arguments, and each function,
+/// as expressions, with what they say that they change. % is the folder in them.
+fn all_that_can_run() -> Vec<(Vec<String>, locks::Changes)> {
+    let mut all = Vec::new();
+    let commands = commands::table()
+        .map(|(name, letter)| (name, locks::changes(letter, true)))
+        .chain(more::table().map(|(name, more)| (name, Some(more.changes()))))
+        .chain(script::table().map(|(name, word)| (name, Some(word.changes()))))
+        .chain(maps::NAMES.map(|name| (name, Some(locks::Changes::Script))));
+    let some = [
+        "",
+        "!",
+        " %/other",
+        "! %/other",
+        "! %/made",
+        " /o/x/",
+        " /o/d",
+        " a %/other",
+        " a=1",
+        " ts=3",
+        " > %/made",
+        " >> %/other",
+        " $x",
+        " =1",
+        " set ts=3",
+        " w! %/made",
+        " +d %/other",
+        " 1 d",
+        " normal x",
+        " .",
+        " 0",
+    ];
+    for (name, changes) in commands {
+        let changes = changes.unwrap_or_else(|| panic!("the command {name} has no entry"));
+        let args = some
+            .iter()
+            .flat_map(|args| ["", "1,2"].map(|range| (range, args)));
+        // The one that sleeps does so for as long as it says, and nothing else.
+        let args = args.filter(|_| name != "sleep");
+        let run = args.map(|(range, args)| format!("execute('{range}{name}{args}')"));
+        all.push((run.collect(), changes));
+    }
+    let lists = [
+        ["'%/other'"; 5],
+        ["1"; 5],
+        ["'%/made'"; 5],
+        ["[1, 2, 1, 0]"; 5],
+        ["'.'", "'x'", "'%/other'", "1", "1"],
+        ["1", "'%/made'", "'p'", "0", "0"],
+        ["'%/other'", "'%/made'", "''", "0", "0"],
+        ["['a']", "'%/other'", "''", "0", "0"],
+        ["'%/other'", "'&ts'", "3", "0", "0"],
+        ["1", "'&ts'", "3", "0", "0"],
+        ["1", "1", "'&ts'", "3", "0"],
+        ["\"'a\"", "[0, 2, 1, 0]", "0", "0", "0"],
+        ["\"'<\"", "[0, 2, 1, 0]", "0", "0", "0"],
+        ["{'a': 1}", "{-> setline(1, 'x')}", "0", "0", "0"],
+        ["[1, 2]", "'execute(\"d\")'", "0", "0", "0"],
+        ["{-> execute('w! %/made')}", "[]", "{}", "0", "0"],
+        ["\"dd\"", "'x'", "0", "0", "0"],
+    ];
+    for &(name, least, most, changes) in builtin::table() {
+        let counts = |list| (least..=most.min(5)).map(move |count| (list, count));
+        let calls = lists.iter().flat_map(counts);
+        let run = calls.map(|(list, count)| format!("{name}({})", list[..count].join(", ")));
+        all.push((run.collect(), changes));
+    }
+    all
+}
+/// A new command or a new function cannot be forgotten: each letter has an entry, the other
+/// tables do not compile without one, and none does more than its entry says.
+#[test]
+fn nothing_changes_what_is_locked() {
+    with_file("locked", b"one\ntwo\nthree\n", |e, dir| {
+        fs::write(dir.join("other"), "d\n").unwrap();
+        for line in ["1s/one/0/", "2ka", "set hidden", "set shell=/bin/false"] {
+            run(e, line).unwrap();
+        }
+        let all = all_that_can_run();
+        for lock in [Lock::Drawing, Lock::Keys, Lock::Text] {
+            let drawing = lock == Lock::Drawing;
+            let before = seen(e, dir, drawing);
+            for (expressions, changes) in &all {
+                use locks::Changes::*;
+                if !drawing && matches!(changes, Files | Options | Marks | Keyboard | Outside) {
+                    // Only what a drawing expression runs cannot do these.
+                    assert_eq!(e.locked(lock, |e| e.may(*changes)), Ok(()));
+                    continue;
+                }
+                for expression in expressions {
+                    let line = expression.replace('%', &dir.display().to_string());
+                    if drawing {
+                        let value = value::Value::Text(line.into_bytes());
+                        e.set_variable(b"g:line", value).unwrap();
+                        run(e, "set statusline=%{eval(g:line)}").unwrap();
+                        let _ = e.format_now("statusline");
+                        run(e, "set statusline=").unwrap();
+                    } else {
+                        let mut out = Vec::new();
+                        let _ = e.locked(lock, |e| e.whole_value(line.as_bytes(), &mut out));
+                    }
+                }
+                let after = seen(e, dir, drawing);
+                assert!(after == before, "{expressions:?} under {lock:?}");
+            }
+        }
+    });
+}
+
+/// Vim lets such a list grow, and then its loop may never end.
+#[test]
+fn a_slice_makes_no_list_longer_while_a_function_runs_for_its_items() {
+    with_file("grows", b"one\n", |e, dir| {
+        let lines = "let g:out = []\n\
+            for g:way in ['map', 'filter', 'foreach', 'reduce']\n\
+            let g:l = [1, 2]\n\
+            let g:n = 0\n\
+            function! Grow(...)\n\
+            let g:n += 1\n\
+            let g:l[1:] = [3, 4, 5]\n\
+            endfunction\n\
+            try\n\
+            execute 'call' g:way . '(g:l, function(\"Grow\"))'\n\
+            catch\n\
+            call add(g:out, g:way . matchstr(v:exception, 'E\\d\\+') . g:n . len(g:l))\n\
+            endtry\n\
+            endfor\n\
+            let g:l[1:] = [3, 4, 5]\n";
+        runs(e, dir, lines);
+        assert_eq!(
+            printed(e, "echo join(g:out) len(g:l)"),
+            "mapE74112 filterE74112 foreachE74112 reduceE74212 4\n"
+        );
+    });
+}
+
+#[test]
+fn a_pattern_of_an_event_matches_all_that_its_braces_stand_for() {
+    with_file("braces", b"one\n", |e, _| {
+        run(e, "let g:n = 0").unwrap();
+        // These are a million million names.
+        let many = "{a,b}".repeat(40);
+        run(e, format!("autocmd User {many}c let g:n += 1")).unwrap();
+        run(e, format!("silent! doautocmd User {}c", "ab".repeat(20))).unwrap();
+        run(e, format!("silent! doautocmd User {}c", "ab".repeat(19))).unwrap();
+        run(e, format!("silent! doautocmd User {}", "ab".repeat(20))).unwrap();
+        assert_eq!(printed(e, "echo g:n"), "1\n");
+        assert!(run(e, "autocmd User {a,b let g:n += 1").is_err());
+        assert!(run(e, "autocmd User a,b} let g:n += 1").is_err());
+    });
 }

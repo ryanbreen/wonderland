@@ -18,6 +18,7 @@ mod digraphs;
 pub mod display;
 mod encoding;
 mod endings;
+mod ends;
 mod events;
 mod expression;
 mod extended;
@@ -324,6 +325,8 @@ pub struct Editor {
     deep: usize,
     /// How many lines of commands run now, each for one before it.
     nested: usize,
+    /// Whether they are the text of a script, in which a line break ends a command.
+    executes: bool,
     /// Whether the line that runs now has said an error that is not its own result: one of
     /// keys, of a window, or of a function that ended because of it.
     gave_up: bool,
@@ -757,13 +760,15 @@ impl Editor {
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        if !self.running {
+        if !self.running && self.lock == Lock::Free {
             self.forget_modifiers();
         }
         let first = !self.running && self.sources.is_empty();
         self.has_echoed &= !first;
         self.grouped(|editor| {
+            let before = std::mem::take(&mut editor.executes);
             let result = editor.execute(line, input, out);
+            editor.executes = before;
             if !first {
                 return result;
             }
@@ -873,6 +878,11 @@ impl Editor {
     /// Finish the change, unless more answers to a substitution can add to it. Measured:
     /// what the answers change in one line is a change of its own.
     fn finish_line(&mut self) {
+        // What runs while the text is locked is in the middle of a change of the user, or of a
+        // command, and changes nothing that is a change of its own.
+        if self.lock != Lock::Free {
+            return;
+        }
         if self.asking.as_ref().is_some_and(|asking| asking.counted) {
             return;
         }

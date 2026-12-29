@@ -3,8 +3,10 @@ use super::{
     buffer::Text,
     buffers::Each,
     columns::Columns,
-    command_line,
+    command_line, ends,
+    expression::after_blanks,
     folders::Reach,
+    locks,
     maps::WindowCommand,
     modifiers::{unmodified, Modifier},
     more,
@@ -14,7 +16,7 @@ use super::{
     script::Leave,
     seen,
     settings::{ListChars, Scope},
-    substitute::{repeats, replacement_field},
+    substitute::repeats,
     Editor, Input, Result, ADDRESS, CUT, EMPTY, MODIFIED, UNKNOWN, WRITE,
 };
 use bu_bytes::{ByteSlice, Unit};
@@ -170,6 +172,13 @@ const COMMANDS: &[(&str, usize, u8)] = &[
 pub(crate) fn names() -> impl Iterator<Item = &'static str> {
     COMMANDS.iter().map(|(name, ..)| *name)
 }
+/// All of them with their letters, also those that are a sign.
+#[cfg(test)]
+pub(crate) fn table() -> impl Iterator<Item = (&'static str, u8)> {
+    let signs = ["!", "&", "~", "<", ">", "@", "#", "="];
+    let named = COMMANDS.iter().map(|&(name, _, letter)| (name, letter));
+    named.chain(signs.map(|sign| (sign, sign.as_bytes()[0])))
+}
 /// The whole name of one of them.
 pub(crate) fn name_of(name: &[u8]) -> Option<&'static str> {
     let mut all = COMMANDS.iter();
@@ -178,7 +187,7 @@ pub(crate) fn name_of(name: &[u8]) -> Option<&'static str> {
     known.map(|(full, ..)| *full)
 }
 /// Read the name of one of these commands, and the flag that can be a part of it.
-fn ex_command(s: &mut &[u8]) -> Result<(u8, Option<u8>)> {
+pub(crate) fn ex_command(s: &mut &[u8]) -> Result<(u8, Option<u8>)> {
     let n = s.iter().take_while(|c| c.is_ascii_alphabetic()).count();
     if n == 0 || s.starts_with(b"k") {
         return take(s).map(|c| match c {
@@ -201,61 +210,6 @@ fn ex_command(s: &mut &[u8]) -> Result<(u8, Option<u8>)> {
         .ok_or(UNKNOWN)?;
     *s = rest;
     Ok((*letter, flag))
-}
-
-// POSIX ex Command Line Parsing. A shell or global command consumes
-// the remainder. In a substitution the bars inside either field are data.
-pub(crate) fn separator(editor: &Editor, cmd: u8, args: &[u8]) -> Result<Option<usize>> {
-    // The text of :append and the like starts after the bar.
-    if matches!(cmd, b'!' | b'g' | b'v' | b'a' | b'i' | b'c')
-        || matches!(cmd, b'w' | b'r')
-            && args.starts_with(b" ")
-            && args.trim_ascii_start().starts_with(b"!")
-    {
-        return Ok(None);
-    }
-    // Blanks in front of the pattern of a substitution are no part of it.
-    let mut rest = if cmd == b's' {
-        args.trim_ascii_start()
-    } else {
-        args
-    };
-    let fields = |b: &u8| !b.is_ascii_alphanumeric() && !b" &|\"\\".contains(b);
-    if cmd == b's' && rest.first().is_some_and(fields) {
-        let delim = take(&mut rest)?;
-        if !editor.pattern_field(&mut rest, delim)?.1 || !replacement_field(&mut rest, delim).1 {
-            return Ok(None);
-        }
-    }
-    while !rest.is_empty() {
-        match take(&mut rest)? {
-            b'|' => return Ok(Some(args.len() - rest.len() - 1)),
-            b'\\' if !rest.is_empty() => {
-                take(&mut rest)?;
-            }
-            _ => {}
-        }
-    }
-    Ok(None)
-}
-
-/// Where a command ends that does not run, if another follows after a bar.
-pub(crate) fn command_line_end(editor: &Editor, line: &[u8]) -> Option<usize> {
-    let mut s = after_address(line)?;
-    let at = |s: &[u8]| line.len() - s.len();
-    loop {
-        s = s.trim_ascii_start();
-        let mut args = s;
-        let Some((what, _)) = more::command(&mut args) else {
-            let (command, _) = ex_command(&mut s).ok()?;
-            let end = separator(editor, command, s).ok()??;
-            return Some(at(s) + end);
-        };
-        if what.modifier(args).is_none() {
-            return Some(at(args) + what.end(editor, args)?);
-        }
-        s = args;
-    }
 }
 
 /// A command with nothing before it but its address.
@@ -1031,6 +985,10 @@ impl Editor {
                     list = &previous;
                 }
                 self.run_list(&mut list, input, out)?;
+                if self.skips() {
+                    // A :try around it has an exception now, and nothing more of it runs.
+                    break;
+                }
                 if self.waits() {
                     self.wait(Later::Global(ids.collect(), s.to_vec()));
                     break;
@@ -1040,6 +998,9 @@ impl Editor {
                     break;
                 }
                 if deletes && ids.len() > 1 {
+                    if self.options.ex {
+                        self.modifiable()?;
+                    }
                     // The lines between the first and the last one go at once, because each
                     // that goes alone moves all the lines after it.
                     let last = ids.next_back();
@@ -1292,6 +1253,9 @@ impl Editor {
                 s = rest;
             }
             if s.starts_with(b"\"") || s.is_empty() {
+                // Measured: a comment that is a line of its own ends with that.
+                let end = s.iter().position(|&b| b == b'\n');
+                *next = end.map(|end| &s[end + 1..]);
                 return Ok(());
             }
         }
@@ -1319,12 +1283,12 @@ impl Editor {
         };
         // Whether the range has two addresses.
         let two = start[..start.len() - s.len()].contains(&b',');
-        s = s.trim_ascii_start();
+        s = after_blanks(s);
         let dot = self.buffer.dot;
         let len = self.buffer.rows();
         let (mut lo, mut hi) = range.unwrap_or((dot, dot));
-        if s.is_empty() || ex && s.starts_with(b"|") {
-            if let Some(rest) = s.strip_prefix(b"|") {
+        if s.is_empty() || ex && matches!(s[0], b'|' | b'"' | b'\n') {
+            if let [b'|' | b'\n', rest @ ..] = s {
                 *next = Some(rest);
             }
             if self.ask && range.is_some() {
@@ -1361,10 +1325,8 @@ impl Editor {
             if range.is_some() {
                 what.allow_range(counted.is_some())?;
             }
-            if modifier.is_none() && what.moves() {
-                self.unlocked()?;
-            } else if what.acts() {
-                self.not_drawing()?;
+            if modifier.is_none() {
+                self.may(what.changes())?;
             }
             if let Some(modifier) = modifier {
                 let split = {
@@ -1375,19 +1337,10 @@ impl Editor {
                     return self.modified(modifier, bang, s, next, input, out);
                 }
             }
-            let end = match what {
-                more::More::Substitute { magic } => {
-                    // A bar in the pattern or in the replacement is a part of it.
-                    let before = self.flag("magic");
-                    self.set_flag("magic", magic);
-                    let end = separator(self, b's', s);
-                    self.set_flag("magic", before);
-                    end?
-                }
-                _ => what.end(self, s),
-            };
-            *next = end.map(|end| &s[end + 1..]);
-            let args = &s[..end.unwrap_or(s.len())];
+            let end = ends::of_more(self, what, s);
+            *next = end.next;
+            let plain = end.plain();
+            let args = plain.as_deref().unwrap_or(end.args);
             if what.only_tells() && self.silent() {
                 return self.unseen(|editor, out| editor.more(what, bang, range, args, input, out));
             }
@@ -1412,12 +1365,14 @@ impl Editor {
         if ex && range.is_some() && b"FIePRLSHKJV@T".contains(&cmd) {
             return Err(more::NO_RANGE);
         }
+        let mut plain = None;
         if ex {
-            if let Some(i) = separator(self, cmd, s)? {
-                *next = Some(&s[i + 1..]);
-                s = &s[..i];
-            }
+            let end = ends::of_letter(self, cmd, s);
+            *next = end.next;
+            plain = end.plain();
+            s = end.args;
         }
+        let mut s = plain.as_deref().unwrap_or(s);
         if cmd == b'w' && s.starts_with(b"q") {
             cmd = b'X';
             s = &s[1..]
@@ -1426,7 +1381,9 @@ impl Editor {
             cmd = if self.buffer.modified() { b'X' } else { b'q' }
         }
         if ex {
-            self.allows(cmd, range.is_some(), s)?;
+            if let Some(changes) = locks::changes(cmd, range.is_some()) {
+                self.may(changes)?;
+            }
         }
         // These act on the whole buffer or on none of it.
         if !ex && range.is_some() && b"!EHPQefhqu".contains(&cmd) {

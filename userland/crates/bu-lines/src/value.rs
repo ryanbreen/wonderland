@@ -161,6 +161,14 @@ impl<T: Default + Items> Shared<T> {
             false => Ok(()),
         }
     }
+    /// Fail if a function of a script runs for each item now, and more items would come. Vim
+    /// lets them come here, and can then go on for ever.
+    pub fn grows(&self) -> Result<()> {
+        match self.held.get() || self.busy.get() {
+            true => self.open(),
+            false => Ok(()),
+        }
+    }
     /// Fail if items cannot come or go.
     pub fn open(&self) -> Result<()> {
         match (self.held.get(), self.locked.get()) {

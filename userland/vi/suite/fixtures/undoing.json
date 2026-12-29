@@ -1,0 +1,7 @@
+{
+  "entries": [
+    {"kind": "file", "path": "a.txt", "text": "one\ntwo\nthree\n"},
+    {"kind": "file", "path": "rc", "text": "\" What a function reads for the screen, for a mapping, or for an event is no change.\nset laststatus=2 noruler noswapfile\nfunction! Look()\n  let l:here = line('.')\n  execute 'let g:last = l:here'\n  return mode()\nendfunction\nfunction! Mark()\n  call setline(3, getline(3) . '!')\n  return 'q'\nendfunction\nset statusline=%{Look()}\ninoremap <expr> Q Look()\ninoremap <C-X><C-X> <Cmd>call Mark()<CR>\n"},
+    {"kind": "file", "path": "rc-events", "text": "\" What a function reads for the screen, for a mapping, or for an event is no change.\nset laststatus=2 noruler noswapfile\nfunction! Look()\n  let l:here = line('.')\n  execute 'let g:last = l:here'\n  return mode()\nendfunction\nfunction! Mark()\n  call setline(3, getline(3) . '!')\n  return 'q'\nendfunction\nset statusline=%{Look()}\ninoremap <expr> Q Look()\ninoremap <C-X><C-X> <Cmd>call Mark()<CR>\nautocmd InsertEnter,InsertLeave * call Mark()\n"}
+  ]
+}

@@ -201,7 +201,7 @@ pub(crate) fn matches(pattern: &[u8], wild: &[usize], name: &[u8]) -> bool {
 
 /// Whether a character is in the class that a pattern starts with, and how long that is.
 /// Without its ] there is no class.
-fn in_class(pattern: &[u8], text: &[u8]) -> Option<(usize, bool)> {
+pub(crate) fn in_class(pattern: &[u8], text: &[u8]) -> Option<(usize, bool)> {
     let other = pattern.get(1) == Some(&b'^');
     let start = 1 + usize::from(other);
     let inside = pattern.get(start..)?;

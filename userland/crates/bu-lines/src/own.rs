@@ -214,6 +214,17 @@ impl Editor {
         })
     }
 
+    /// Whether a bar ends the arguments of the own command at the start of a line, and those
+    /// arguments.
+    pub(crate) fn own_bar<'a>(&self, line: &'a [u8]) -> Option<(bool, &'a [u8])> {
+        let end = line.iter().take_while(|b| b.is_ascii_alphanumeric());
+        let (name, rest) = line.split_at(end.count());
+        match self.own_command(name)? {
+            Ok(own) => Some((own.bar, rest)),
+            Err(_) => None,
+        }
+    }
+
     /// Run an own command, if the line has one.
     pub(crate) fn run_own<'a>(
         &mut self,
@@ -233,18 +244,10 @@ impl Editor {
             Err(error) => return Some(Err(error)),
         };
         let bang = rest.starts_with(b"!");
-        let mut args = &rest[usize::from(bang)..];
-        if own.bar {
-            let mut at = 0;
-            while at < args.len() && args[at] != b'|' {
-                at += 1 + usize::from(args[at] == b'\\');
-            }
-            if at < args.len() {
-                *next = Some(&args[at + 1..]);
-                args = &args[..at];
-            }
-        }
-        let args = super::commands::trimmed(args);
+        let end = super::ends::of_own(self, &rest[usize::from(bang)..], own.bar);
+        *next = end.next;
+        let plain = end.plain();
+        let args = super::commands::trimmed(plain.as_deref().unwrap_or(end.args));
         let result = self.own_line(&own, bang, range, args);
         Some(result.and_then(|line| {
             let script = std::mem::replace(&mut self.script, own.script);

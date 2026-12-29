@@ -170,6 +170,10 @@
     {"id": "script-sizes", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "sizes.vim", "doc"], "source": "gnu", "fixture": "callbacks", "tree": ["out", "doc"]},
     {"id": "script-stops", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "stops.vim", "doc"], "source": "gnu", "fixture": "callbacks", "tree": ["out", "doc"]},
     {"id": "script-breaks", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "breaks.vim", "doc"], "source": "gnu", "fixture": "callbacks", "tree": ["out", "doc"]},
-    {"id": "script-laid", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "laid.vim", "doc"], "source": "gnu", "fixture": "callbacks", "tree": ["out", "doc"]}
+    {"id": "script-laid", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "laid.vim", "doc"], "source": "gnu", "fixture": "callbacks", "tree": ["out", "doc"]},
+    {"id": "script-again", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "again.vim", "doc"], "source": "gnu", "fixture": "repairs", "tree": ["out", "doc"]},
+    {"id": "script-slices", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "slices.vim", "doc"], "source": "gnu", "fixture": "repairs", "tree": ["out", "put", "doc"]},
+    {"id": "script-ends", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "ends.vim", "doc"], "source": "gnu", "fixture": "repairs", "tree": ["out", "doc"]},
+    {"id": "script-patterns", "argv": ["-s", "-N", "-u", "NONE", "-i", "NONE", "-n", "-S", "patterns.vim", "doc"], "source": "gnu", "fixture": "repairs", "tree": ["out", "doc"]}
   ]
 }

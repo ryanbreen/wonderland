@@ -56,7 +56,12 @@ pub(crate) fn own_script(s: &[u8]) -> bool {
     start.eq_ignore_ascii_case(b"<sid>") || start.eq_ignore_ascii_case(b"<snr>")
 }
 fn blanks(s: &mut &[u8]) {
-    *s = s.trim_ascii_start();
+    *s = after_blanks(s);
+}
+/// What comes after the blanks of a line. A line break ends the command that has it.
+pub(crate) fn after_blanks(s: &[u8]) -> &[u8] {
+    let blank = |b: &&u8| b.is_ascii_whitespace() && **b != b'\n';
+    &s[s.iter().take_while(blank).count()..]
 }
 
 /// Reads an expression and has its value. The parts that a script does not get to are only
@@ -508,7 +513,7 @@ impl<'a> Reader<'a, '_> {
                     item
                 }
                 [b'-', b'>', rest @ ..] => {
-                    self.s = rest.trim_ascii_start();
+                    self.s = after_blanks(rest);
                     if self.s.starts_with(b"{") {
                         let Some(lambda) = self.lambda()? else {
                             return Err(BAD_EXPRESSION);

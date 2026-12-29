@@ -67,7 +67,7 @@ impl Write for Hushed<'_> {
 }
 
 /// The pattern of :filter at the start of its arguments: up to the same character, or a word.
-fn sieve_pattern<'a>(s: &mut &'a [u8]) -> Option<&'a [u8]> {
+pub(crate) fn sieve_pattern<'a>(s: &mut &'a [u8]) -> Option<&'a [u8]> {
     let text = s.trim_ascii_start();
     let (&delim, rest) = text.split_first()?;
     if delim.is_ascii_alphanumeric() || matches!(delim, b'"' | b'|') {

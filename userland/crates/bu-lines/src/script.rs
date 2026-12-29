@@ -2,8 +2,9 @@
 //! expression-commands. The values are in value.rs, the expressions in expression.rs, and the
 //! functions in functions.rs and builtin.rs.
 use super::{
-    commands::{command_line_end, trimmed},
-    expression::{is_name, Target},
+    commands::trimmed,
+    ends,
+    expression::{after_blanks, is_name, Target},
     functions::{defines, word_of, Lines},
     more, read_line, seen,
     startup::Source,
@@ -176,7 +177,7 @@ enum Place {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Word {
+pub(crate) enum Word {
     If,
     ElseIf,
     Else,
@@ -257,6 +258,11 @@ impl Word {
         };
         WORDS.iter().find(fits).map(|(.., word)| *word)
     }
+}
+#[cfg(test)]
+pub(crate) fn table() -> impl Iterator<Item = (&'static str, Word)> {
+    let name = |name| std::str::from_utf8(name).unwrap_or_default();
+    WORDS.iter().map(move |&(word, _, kind)| (name(word), kind))
 }
 /// The whole name of a command, for an exception.
 pub(crate) fn full_name(line: &[u8]) -> Vec<u8> {
@@ -386,17 +392,32 @@ impl Editor {
         word: Option<Word>,
     ) -> Option<&'a [u8]> {
         let end = match word {
-            Some(Word::Finish | Word::Try | Word::Break | Word::Continue | Word::EchoLook) => args
-                .iter()
-                .position(|&b| b == b'|')
-                .map(|at| line.len() - args.len() + at),
+            Some(Word::Unlet) => return ends::of_unlet(self, args).next,
             Some(
-                Word::Function | Word::Unlet | Word::Lock | Word::Unlock | Word::DeleteFunction,
-            )
-            | None => command_line_end(self, line),
+                Word::Finish
+                | Word::Try
+                | Word::Break
+                | Word::Continue
+                | Word::EchoLook
+                | Word::Function
+                | Word::Lock
+                | Word::Unlock
+                | Word::DeleteFunction,
+            ) => return ends::of_word(self, args).next,
+            None => {
+                // The word can have an address or a modifier in front of it.
+                let inner = ends::inner(line)?;
+                let (name, args) = word_of(inner);
+                return match Word::of(name) {
+                    word @ Some(_) if inner.len() < line.len() => {
+                        self.next_after(inner, args, word)
+                    }
+                    _ => self.next_over(line),
+                };
+            }
             // The others have expressions, in which a bar can be a part of a text.
             Some(word) => {
-                let mut rest = args.trim_ascii_start();
+                let mut rest = after_blanks(args);
                 if let Word::Let | Word::Constant | Word::For = word {
                     let sign = match word {
                         Word::For => rest.windows(4).position(|w| w == b" in ").map(|at| at + 4),
@@ -405,12 +426,14 @@ impl Editor {
                     rest = sign.map_or(rest, |at| &rest[at..]);
                 }
                 loop {
-                    rest = rest.trim_ascii_start();
+                    rest = after_blanks(rest);
                     match rest {
-                        [] | [b'|', ..] => break,
+                        [] | [b'|' | b'\n', ..] => break,
                         _ => match self.evaluate(rest, true, &mut std::io::sink()) {
                             Ok((_, tail)) if tail.len() < rest.len() => rest = tail,
-                            _ => return command_line_end(self, line).map(|at| &line[at + 1..]),
+                            // A comment.
+                            _ if rest.starts_with(b"\"") => return None,
+                            _ => return self.next_over(line),
                         },
                     }
                 }
@@ -445,6 +468,7 @@ impl Editor {
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
+        self.may(word.changes())?;
         match word {
             Word::If => {
                 // Whatever is wrong with the condition, no part of this one runs.
@@ -586,9 +610,9 @@ impl Editor {
                 if self.frames.is_empty() {
                     return Err(NO_RETURN);
                 }
-                let value = match args.trim_ascii_start() {
+                let value = match after_blanks(args) {
                     [] => Number(0),
-                    [b'|', rest @ ..] => {
+                    [b'|' | b'\n', rest @ ..] => {
                         *next = Some(rest);
                         Number(0)
                     }
@@ -609,7 +633,7 @@ impl Editor {
             }
             Word::EndFunction => return Err(NO_FUNCTION),
             Word::DeleteFunction => {
-                let end = args.iter().position(|&b| b == b'|');
+                let end = args.iter().position(|&b| matches!(b, b'|' | b'\n'));
                 *next = end.map(|at| &args[at + 1..]);
                 return self.delete_function(&args[..end.unwrap_or(args.len())], out);
             }
@@ -648,7 +672,7 @@ impl Editor {
                 return Err(self.blame(&text, SAID));
             }
             Word::EchoLook => {
-                let end = args.iter().position(|&b| b == b'|');
+                let end = args.iter().position(|&b| matches!(b, b'|' | b'\n'));
                 *next = end.map(|at| &args[at + 1..]);
                 let name = args[..end.unwrap_or(args.len())].trim_ascii();
                 let none = name.is_empty() || name.eq_ignore_ascii_case(b"none");
@@ -656,12 +680,12 @@ impl Editor {
             }
             Word::Execute => {
                 let text = self.texts_joined(args, next, false, out)?;
-                if let Some((first, rest)) = split_function(&text) {
-                    let mut rest = rest;
-                    return self
-                        .apart(|editor| editor.execute(first, &mut input.within(&mut rest), out));
-                }
-                return self.apart(|editor| editor.execute(&text, input, out));
+                return match split_function(&text) {
+                    Some((first, mut rest)) => {
+                        self.execute_text(first, &mut input.within(&mut rest), out)
+                    }
+                    None => self.execute_text(&text, input, out),
+                };
             }
             Word::Evaluate => return self.last_value(args, next, out).map(drop),
             Word::Call => {
@@ -672,6 +696,18 @@ impl Editor {
         Ok(())
     }
 
+    /// Run commands that are the text of a script, each of which a line break can end.
+    pub(crate) fn execute_text(
+        &mut self,
+        text: &[u8],
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let before = std::mem::replace(&mut self.executes, true);
+        let result = self.apart(|editor| editor.execute(text, input, out));
+        self.executes = before;
+        result
+    }
     /// Run commands whose blocks have nothing to do with those that are open here.
     pub(crate) fn apart(&mut self, run: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
         let branches = std::mem::take(&mut self.branches);
@@ -761,11 +797,11 @@ impl Editor {
     pub(crate) const NO_ANSWERS: &'static str = NO_ANSWERS;
 
     fn catch<'a>(&mut self, args: &'a [u8], next: &mut Option<&'a [u8]>) -> Result<()> {
-        let args = args.trim_ascii_start();
+        let args = after_blanks(args);
         let mut pattern = &b""[..];
         match args {
             [] | [b'"', ..] => {}
-            [b'|', rest @ ..] => *next = Some(rest),
+            [b'|' | b'\n', rest @ ..] => *next = Some(rest),
             [delim, rest @ ..] => {
                 let end = super::pattern::end(rest, *delim, true);
                 pattern = &rest[..end.min(rest.len())];
@@ -874,9 +910,9 @@ impl Editor {
             items,
         };
         self.begin(false, kind((0, 0), false, Rc::new(none), Rc::default()));
-        let mut s = args.trim_ascii_start();
+        let mut s = after_blanks(args);
         let names = self.names(&mut s, out)?;
-        s = s.trim_ascii_start();
+        s = after_blanks(s);
         let s = s
             .strip_prefix(b"in")
             .filter(|s| !s.first().is_some_and(is_name));
@@ -1077,12 +1113,12 @@ impl Editor {
         next: &mut Option<&'a [u8]>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let mut rest = args.trim_ascii_start();
+        let mut rest = after_blanks(args);
         // A quotation mark is no comment here.
-        while !matches!(rest, [] | [b'|', ..]) {
+        while !matches!(rest, [] | [b'|' | b'\n', ..]) {
             let (value, tail) = self.evaluate(rest, false, out)?;
             values.push(value);
-            rest = tail.trim_ascii_start();
+            rest = after_blanks(tail);
         }
         *next = self.after(rest)?;
         Ok(())
@@ -1119,9 +1155,10 @@ impl Editor {
     }
     /// What comes after a bar where an expression ends, which is all that can be there.
     pub(crate) fn after<'a>(&mut self, rest: &'a [u8]) -> Result<Option<&'a [u8]>> {
-        match rest.trim_ascii_start() {
+        let blanks = rest.iter().take_while(|b| matches!(b, b' ' | b'\t'));
+        match &rest[blanks.count()..] {
             [] | [b'"', ..] => Ok(None),
-            [b'|', rest @ ..] => Ok(Some(rest)),
+            [b'|' | b'\n', rest @ ..] => Ok(Some(rest)),
             rest => Err(self.blame(rest, "Trailing characters")),
         }
     }
@@ -1137,9 +1174,9 @@ impl Editor {
         };
         let (mut all, mut takes_rest) = (Vec::new(), false);
         loop {
-            rest = rest.trim_ascii_start();
+            rest = after_blanks(rest);
             all.push(self.name_at(&mut rest, out)?);
-            rest = rest.trim_ascii_start();
+            rest = after_blanks(rest);
             match rest {
                 [b',', tail @ ..] if !takes_rest => rest = tail,
                 [b';', tail @ ..] if !takes_rest => (rest, takes_rest) = (tail, true),
@@ -1279,14 +1316,14 @@ impl Editor {
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let mut s = args.trim_ascii_start();
-        if matches!(s, [] | [b'|' | b'"', ..]) {
+        let mut s = after_blanks(args);
+        if matches!(s, [] | [b'|' | b'"' | b'\n', ..]) {
             *next = self.after(s)?;
             return self.list_variables(b"g:", out);
         }
         let start = s;
         let names = self.names(&mut s, out)?;
-        s = s.trim_ascii_start();
+        s = after_blanks(s);
         let signs: [&[u8]; 8] = [b"..=", b".=", b"+=", b"-=", b"*=", b"/=", b"%=", b"="];
         let Some(sign) = signs.into_iter().find(|sign| s.starts_with(sign)) else {
             if constant || names.many {
@@ -1352,8 +1389,8 @@ impl Editor {
     ) -> Result<()> {
         let mut s = args;
         loop {
-            s = s.trim_ascii_start();
-            if matches!(s, [] | [b'|' | b'"', ..]) {
+            s = after_blanks(s);
+            if matches!(s, [] | [b'|' | b'"' | b'\n', ..]) {
                 *next = self.after(s)?;
                 return Ok(());
             }
@@ -1423,9 +1460,9 @@ impl Editor {
             return Err("Argument required");
         }
         loop {
-            s = s.trim_ascii_start();
+            s = after_blanks(s);
             match s {
-                [] | [b'|' | b'"', ..] => {
+                [] | [b'|' | b'"' | b'\n', ..] => {
                     *next = self.after(s)?;
                     return Ok(());
                 }
@@ -1451,7 +1488,7 @@ impl Editor {
         next: &mut Option<&'a [u8]>,
     ) -> Result<()> {
         let mut depth = if args.starts_with(b"!") { 100 } else { 2 };
-        let end = args.iter().position(|&b| b == b'|');
+        let end = args.iter().position(|&b| matches!(b, b'|' | b'\n'));
         *next = end.map(|at| &args[at + 1..]);
         let args = &args[usize::from(args.starts_with(b"!"))..end.unwrap_or(args.len())];
         for name in args
@@ -1505,6 +1542,7 @@ impl Editor {
     }
     /// The commands of a loop or a function that a person types, or a script of ex -s has, up to
     /// its end: all its lines, or None if the line has all of it.
+    /// If the input ends before the block does, that is all of it, and what is missing is said.
     pub(crate) fn whole_block(&mut self, line: &[u8], input: &mut Input<'_>) -> Option<Lines> {
         if !self.options.ex || self.skips() {
             return None;
@@ -1517,7 +1555,9 @@ impl Editor {
         // The end of the text that a :let has in the lines after it.
         let mut end: Option<(Vec<u8>, bool)> = None;
         while depth > 0 {
-            let line = read_line(input.text()).ok().flatten()?;
+            let Some(line) = read_line(input.text()).ok()? else {
+                break;
+            };
             match &end {
                 Some((marker, trims)) if ends_there(&line, marker, *trims) => end = None,
                 Some(_) => {}

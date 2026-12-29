@@ -676,7 +676,7 @@ $NAME, &OPTION, @a, variables, items as in list[0], list[1:2], and dict.key, the
 Of the variables with v:, count, count1, errmsg, exception, false, hlsearch, key, lang, maxcol, null, numbermax, numbermin, operator, progname, progpath, register, servername, shell_error, t_list and the other types, this_session, throwpoint, true, val, version, versionlong, and vim_did_enter are here. has("NAME") is 1 only for what is here.
 .PP
 An expression also stands in a mapping with \fB<expr>\fR, whose keys are its value, in \fB\e=\fR at the start of a replacement of :s, in \fB:put =\fR, and in the register \fB=\fR, as in \fB"=\fR and Ctrl-R \fB=\fR.
-While vi looks for the value of a mapping or of a replacement, the text, the file, and the windows stay as they are, and a command that would change them is the error E565.
+While vi looks for the value of a mapping or of a replacement, the text, the file, and the windows stay as they are, and a command that would change them is the error E565. The expressions of a status line and of the line of the pages can only read: they can set variables and run programs with system(), but a command or a function that would change the text, a file, an option, a mark, or a window is an error.
 In a mapping, \fB<SID>\fR is the \fBs:\fR of the file that made it, and \fB<Plug>\fR starts keys that nobody types.
 .PP
 These functions are here:
@@ -1070,7 +1070,7 @@ if !isdirectory(&undodir) | call mkdir(&undodir, "p", 0700) | endif
 .IP \(bu 2
 Of the script language only what COMMANDS OF STARTUP FILES names is here. The functions that it does not name are missing, each with an error that has its name, among them byte2line, chdir, charcol, getcompletion, getwininfo, histget, iconv, inputlist, matchaddpos, searchcount, setbufline, synID, synIDattr,
 tempname, undotree, win_execute, win_findbuf, wordcount, and those about folds, jobs, timers, and pop-up windows. So are blobs such as 0z12, names with a part in braces such as my_{x}, :def and all else of Vim9 script, :defer, :sandbox, :scriptnames, :profile, :debug, and the
-languages behind :python3, :lua, and :perl. maxfuncdepth is 100, a function gives no list of more than 50 million items and no text of more than 1 GiB, and the items of a dictionary come in the order of their keys, where Vim has them in none. Ctrl-C ends a script, also in :try, where Vim's :catch can take it. An expression in the status line can set an option in Vim, and not here.
+languages behind :python3, :lua, and :perl. maxfuncdepth is 100, a function gives no list of more than 50 million items and no text of more than 1 GiB, and the items of a dictionary come in the order of their keys, where Vim has them in none. Ctrl-C ends a script, also in :try, where Vim's :catch can take it. In Vim an expression in the status line can also set an option, and write, rename, and remove files, and not here. A function that runs for each item of a list can make that list longer with a slice in Vim, which may never end, and here that is the error E741 or E742. :let with += and a slice is missing.
 .IP \(bu 2
 Plug-ins are not read: neither the files in ~/.vim/plugin and ~/.vim/pack nor those that come with Vim, and :packadd says so. The files that a startup file reads with :so or :ru run, and so do those in ~/.vim/autoload when one of their functions is called. The reference manual, :help, is missing.
 .IP \(bu 2

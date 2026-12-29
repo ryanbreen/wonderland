@@ -84,6 +84,8 @@ pub struct Buffer {
     /// While this is set every change is a part of one, whose edits up to a number are
     /// known.
     held: Option<usize>,
+    /// Whether the next edit is a part of another change than the one that has started.
+    apart: bool,
     /// The version of the text whose last change has set the marks [ and ].
     marked: u64,
     /// The change that ends next leaves no mark and no place in the list of changes, as after
@@ -372,6 +374,7 @@ impl Buffer {
         if remove == 0 && insert.is_empty() {
             return;
         }
+        self.part();
         self.own();
         self.start_change();
         self.alter();
@@ -454,6 +457,7 @@ impl Buffer {
             }
             end += 1;
         }
+        self.part();
         self.own();
         if registers {
             // More than nine would push the first ones out again.
@@ -761,6 +765,15 @@ impl Buffer {
         }
         self.close();
         true
+    }
+    /// Say whether the next edit starts another change, which is not sure to come.
+    pub fn set_apart(&mut self, on: bool) {
+        self.apart = on;
+    }
+    fn part(&mut self) {
+        if std::mem::take(&mut self.apart) {
+            self.settle();
+        }
     }
     /// Finish the change that has started, also while others are held together with it. What
     /// is undone or counted next starts with it.

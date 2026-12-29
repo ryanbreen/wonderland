@@ -27,9 +27,19 @@ impl Visual {
             (self.top, self.skip) = view;
         }
         let before = self.look();
+        // Measured: what the commands for the start and the end of insert mode change is a part
+        // of what is typed.
+        let awaited = ["InsertEnter", "InsertLeave"].map(|event| self.editor.awaits(event));
+        let holds = awaited.contains(&true) && !self.editor.buffer.hold(true);
         self.feed(key, out);
         self.type_waiting(out);
         self.fire_mode(out);
+        if holds {
+            self.editor.buffer.hold(false);
+            if !self.inserting {
+                self.editor.buffer.finish();
+            }
+        }
         if self.typed && self.anchor.is_some() && matches!(self.message.first(), Some(b'/' | b'?'))
         {
             // Measured: the mode takes the place of the pattern.

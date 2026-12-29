@@ -1,6 +1,6 @@
 //! :redir, which keeps what commands say in a file or a register too: Vim's reference manual,
 //! various.txt.
-use super::{value::Value, Editor, RegisterShape, Result, WRITE};
+use super::{locks::Changes, value::Value, Editor, RegisterShape, Result, WRITE};
 use std::{
     cell::{Cell, RefCell},
     ffi::OsStr,
@@ -110,6 +110,7 @@ impl Editor {
     }
 
     fn redirect_file(&mut self, name: &[u8], more: bool, force: bool) -> Result<Redirect> {
+        self.may(Changes::Files)?;
         let name = self.filename(super::commands::trimmed(name))?;
         let mut options = OpenOptions::new();
         match (more, force) {

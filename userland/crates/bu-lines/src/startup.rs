@@ -545,6 +545,23 @@ impl Editor {
         }
         Ok(End::Done)
     }
+    /// Run the lines of a list in the function, or the file, that has it.
+    pub(crate) fn run_items(
+        &mut self,
+        text: &[u8],
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let lines = Rc::new(logical_lines(text, 1, !self.compatible));
+        self.sources
+            .push(self.sources.last().cloned().unwrap_or_default());
+        let result = self.apart(|editor| {
+            let result = editor.run_all(&lines, (0, None), None, false, input, out);
+            result.map(drop)
+        });
+        self.sources.pop();
+        result
+    }
     /// Run a loop that a person typed on some lines, or that a script of ex has.
     pub(crate) fn run_typed(
         &mut self,

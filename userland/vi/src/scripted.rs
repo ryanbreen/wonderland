@@ -145,10 +145,22 @@ impl Visual {
         let mut text = Vec::new();
         // Vim's reference manual, c_CTRL-R_=: the text cannot change meanwhile.
         let stays = self.asking.is_some();
+        // Measured: what is typed goes on as one change, unless the expression changes the text.
+        // Then that starts the next one.
+        let inserts = self.inserting && !stays;
+        let held = inserts && self.editor.buffer.hold(true);
+        self.editor.buffer.set_apart(inserts);
+        if inserts {
+            self.place();
+        }
         let result = self.run_unseen(|editor| {
             text = editor.text_made(&line, stays, out)?;
             Ok(())
         });
+        self.editor.buffer.set_apart(false);
+        if inserts {
+            self.editor.buffer.hold(held);
+        }
         self.expression = line;
         if let Err(error) = result {
             if self.asking.is_none() && !self.inserting {

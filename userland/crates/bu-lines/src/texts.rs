@@ -189,6 +189,8 @@ fn in_text(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                         if count.saturating_mul(items.len() as i64) > MOST {
                             return Err(LONG_RANGE);
                         }
+                        // An empty list is empty however often it comes.
+                        let count = if items.is_empty() { 0 } else { count };
                         let all = (0..count).flat_map(|_| items.iter().cloned());
                         all.collect::<Vec<_>>().into()
                     }

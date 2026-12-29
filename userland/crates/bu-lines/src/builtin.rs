@@ -7,6 +7,7 @@ use super::{
     expression::{is_name, own_script},
     files::expanded,
     functions::{FEW, MANY, UNKNOWN},
+    locks::Changes,
     maps::{shown as shown_keys, WindowCommand},
     more,
     pattern::Found,
@@ -38,237 +39,241 @@ const NO_WRITING: &str = "E482: Can't create file";
 const INVALID: &str = "E474: Invalid argument";
 const NO_ORDER: &str = "E702: Sort compare function failed";
 
-/// The functions, with how many arguments each takes at least and at most.
-const FUNCTIONS: &[(&str, usize, usize)] = &[
-    ("abs", 1, 1),
-    ("acos", 1, 1),
-    ("add", 2, 2),
-    ("and", 2, 2),
-    ("append", 2, 2),
-    ("argc", 0, 1),
-    ("argidx", 0, 0),
-    ("argv", 0, 2),
-    ("asin", 1, 1),
-    ("atan", 1, 1),
-    ("atan2", 2, 2),
-    ("bufexists", 1, 1),
-    ("buflisted", 1, 1),
-    ("bufloaded", 1, 1),
-    ("bufname", 0, 1),
-    ("bufnr", 0, 2),
-    ("bufwinid", 1, 1),
-    ("bufwinnr", 1, 1),
-    ("byteidx", 2, 3),
-    ("byteidxcomp", 2, 3),
-    ("call", 2, 3),
-    ("ceil", 1, 1),
-    ("char2nr", 1, 2),
-    ("charidx", 2, 4),
-    ("clearmatches", 0, 1),
-    ("col", 1, 2),
-    ("confirm", 1, 4),
-    ("copy", 1, 1),
-    ("cos", 1, 1),
-    ("cosh", 1, 1),
-    ("count", 2, 4),
-    ("cursor", 1, 3),
-    ("deepcopy", 1, 2),
-    ("delete", 1, 2),
-    ("deletebufline", 2, 3),
-    ("did_filetype", 0, 0),
-    ("empty", 1, 1),
-    ("environ", 0, 0),
-    ("escape", 2, 2),
-    ("eval", 1, 1),
-    ("executable", 1, 1),
-    ("execute", 1, 2),
-    ("exepath", 1, 1),
-    ("exists", 1, 1),
-    ("exp", 1, 1),
-    ("expand", 1, 3),
-    ("extend", 2, 3),
-    ("extendnew", 2, 3),
-    ("feedkeys", 1, 2),
-    ("filereadable", 1, 1),
-    ("filewritable", 1, 1),
-    ("filter", 2, 2),
-    ("finddir", 1, 3),
-    ("findfile", 1, 3),
-    ("flatten", 1, 2),
-    ("flattennew", 1, 2),
-    ("float2nr", 1, 1),
-    ("floor", 1, 1),
-    ("fmod", 2, 2),
-    ("fnameescape", 1, 1),
-    ("fnamemodify", 2, 2),
-    ("foreach", 2, 2),
-    ("funcref", 1, 3),
-    ("function", 1, 3),
-    ("get", 2, 3),
-    ("getbufinfo", 0, 1),
-    ("getbufline", 2, 3),
-    ("getbufvar", 2, 3),
-    ("getchar", 0, 2),
-    ("getcharstr", 0, 2),
-    ("getcmdline", 0, 0),
-    ("getcmdpos", 0, 0),
-    ("getcmdtype", 0, 0),
-    ("getcurpos", 0, 1),
-    ("getcwd", 0, 2),
-    ("getenv", 1, 1),
-    ("getfperm", 1, 1),
-    ("getfsize", 1, 1),
-    ("getftime", 1, 1),
-    ("getftype", 1, 1),
-    ("getline", 1, 2),
-    ("getmatches", 0, 1),
-    ("getpid", 0, 0),
-    ("getpos", 1, 1),
-    ("getreg", 0, 3),
-    ("getregtype", 0, 1),
-    ("gettabvar", 2, 3),
-    ("getwinvar", 2, 3),
-    ("glob", 1, 4),
-    ("globpath", 2, 5),
-    ("has", 1, 2),
-    ("has_key", 2, 2),
-    ("hasmapto", 1, 3),
-    ("hlexists", 1, 1),
-    ("hostname", 0, 0),
-    ("indent", 1, 1),
-    ("index", 2, 4),
-    ("indexof", 2, 3),
-    ("input", 1, 3),
-    ("inputrestore", 0, 0),
-    ("inputsave", 0, 0),
-    ("insert", 2, 3),
-    ("invert", 1, 1),
-    ("isabsolutepath", 1, 1),
-    ("isdirectory", 1, 1),
-    ("isinf", 1, 1),
-    ("isnan", 1, 1),
-    ("items", 1, 1),
-    ("join", 1, 2),
-    ("json_decode", 1, 1),
-    ("json_encode", 1, 1),
-    ("keys", 1, 1),
-    ("len", 1, 1),
-    ("line", 1, 2),
-    ("line2byte", 1, 1),
-    ("list2str", 1, 2),
-    ("localtime", 0, 0),
-    ("log", 1, 1),
-    ("log10", 1, 1),
-    ("map", 2, 2),
-    ("maparg", 1, 4),
-    ("mapcheck", 1, 3),
-    ("mapnew", 2, 2),
-    ("match", 2, 4),
-    ("matchadd", 2, 5),
-    ("matchdelete", 1, 2),
-    ("matchend", 2, 4),
-    ("matchlist", 2, 4),
-    ("matchstr", 2, 4),
-    ("matchstrpos", 2, 4),
-    ("max", 1, 1),
-    ("min", 1, 1),
-    ("mkdir", 1, 3),
-    ("mode", 0, 1),
-    ("nextnonblank", 1, 1),
-    ("nr2char", 1, 2),
-    ("or", 2, 2),
-    ("pathshorten", 1, 2),
-    ("pow", 2, 2),
-    ("prevnonblank", 1, 1),
-    ("printf", 1, 19),
-    ("pumvisible", 0, 0),
-    ("range", 1, 3),
-    ("readdir", 1, 3),
-    ("readfile", 1, 3),
-    ("reduce", 2, 3),
-    ("reg_executing", 0, 0),
-    ("reg_recording", 0, 0),
-    ("reltime", 0, 2),
-    ("reltimefloat", 1, 1),
-    ("reltimestr", 1, 1),
-    ("remove", 2, 3),
-    ("rename", 2, 2),
-    ("repeat", 2, 2),
-    ("resolve", 1, 1),
-    ("reverse", 1, 1),
-    ("round", 1, 1),
-    ("search", 1, 5),
-    ("searchpair", 3, 7),
-    ("searchpairpos", 3, 7),
-    ("searchpos", 1, 5),
-    ("setbufvar", 3, 3),
-    ("setenv", 2, 2),
-    ("setline", 2, 2),
-    ("setpos", 2, 2),
-    ("setreg", 2, 3),
-    ("settabvar", 3, 3),
-    ("setwinvar", 3, 3),
-    ("shellescape", 1, 2),
-    ("shiftwidth", 0, 1),
-    ("simplify", 1, 1),
-    ("sin", 1, 1),
-    ("sinh", 1, 1),
-    ("slice", 2, 3),
-    ("sort", 1, 3),
-    ("split", 1, 3),
-    ("sqrt", 1, 1),
-    ("str2float", 1, 2),
-    ("str2list", 1, 2),
-    ("str2nr", 1, 3),
-    ("strcharlen", 1, 1),
-    ("strcharpart", 2, 4),
-    ("strchars", 1, 2),
-    ("strdisplaywidth", 1, 2),
-    ("strftime", 1, 2),
-    ("strgetchar", 2, 2),
-    ("stridx", 2, 3),
-    ("string", 1, 1),
-    ("strlen", 1, 1),
-    ("strpart", 2, 4),
-    ("strridx", 2, 3),
-    ("strwidth", 1, 1),
-    ("submatch", 1, 2),
-    ("substitute", 4, 4),
-    ("system", 1, 2),
-    ("systemlist", 1, 2),
-    ("tabpagebuflist", 0, 1),
-    ("tabpagenr", 0, 1),
-    ("tabpagewinnr", 1, 2),
-    ("tan", 1, 1),
-    ("tanh", 1, 1),
-    ("tolower", 1, 1),
-    ("toupper", 1, 1),
-    ("tr", 3, 3),
-    ("trim", 1, 3),
-    ("trunc", 1, 1),
-    ("type", 1, 1),
-    ("uniq", 1, 3),
-    ("values", 1, 1),
-    ("virtcol", 1, 3),
-    ("visualmode", 0, 1),
-    ("wildmenumode", 0, 0),
-    ("win_getid", 0, 2),
-    ("win_gotoid", 1, 1),
-    ("win_id2win", 1, 1),
-    ("winbufnr", 1, 1),
-    ("wincol", 0, 0),
-    ("winheight", 1, 1),
-    ("winline", 0, 0),
-    ("winnr", 0, 1),
-    ("winrestcmd", 0, 0),
-    ("winrestview", 1, 1),
-    ("winsaveview", 0, 0),
-    ("winwidth", 1, 1),
-    ("writefile", 2, 3),
-    ("xor", 2, 2),
-];
+/// A function: its name, how many arguments it takes at least and at most, and what it changes.
+type Known = (&'static str, usize, usize, Changes);
+const FUNCTIONS: &[Known] = &{
+    use Changes::*;
+    [
+        ("abs", 1, 1, Nothing),
+        ("acos", 1, 1, Nothing),
+        ("add", 2, 2, Script),
+        ("and", 2, 2, Nothing),
+        ("append", 2, 2, Text),
+        ("argc", 0, 1, Nothing),
+        ("argidx", 0, 0, Nothing),
+        ("argv", 0, 2, Nothing),
+        ("asin", 1, 1, Nothing),
+        ("atan", 1, 1, Nothing),
+        ("atan2", 2, 2, Nothing),
+        ("bufexists", 1, 1, Nothing),
+        ("buflisted", 1, 1, Nothing),
+        ("bufloaded", 1, 1, Nothing),
+        ("bufname", 0, 1, Nothing),
+        ("bufnr", 0, 2, Parts),
+        ("bufwinid", 1, 1, Nothing),
+        ("bufwinnr", 1, 1, Nothing),
+        ("byteidx", 2, 3, Nothing),
+        ("byteidxcomp", 2, 3, Nothing),
+        ("call", 2, 3, Parts),
+        ("ceil", 1, 1, Nothing),
+        ("char2nr", 1, 2, Nothing),
+        ("charidx", 2, 4, Nothing),
+        ("clearmatches", 0, 1, Script),
+        ("col", 1, 2, Nothing),
+        ("confirm", 1, 4, Keyboard),
+        ("copy", 1, 1, Nothing),
+        ("cos", 1, 1, Nothing),
+        ("cosh", 1, 1, Nothing),
+        ("count", 2, 4, Nothing),
+        ("cursor", 1, 3, Cursor),
+        ("deepcopy", 1, 2, Nothing),
+        ("delete", 1, 2, Files),
+        ("deletebufline", 2, 3, Text),
+        ("did_filetype", 0, 0, Nothing),
+        ("empty", 1, 1, Nothing),
+        ("environ", 0, 0, Nothing),
+        ("escape", 2, 2, Nothing),
+        ("eval", 1, 1, Parts),
+        ("executable", 1, 1, Nothing),
+        ("execute", 1, 2, Parts),
+        ("exepath", 1, 1, Nothing),
+        ("exists", 1, 1, Nothing),
+        ("exp", 1, 1, Nothing),
+        ("expand", 1, 3, Nothing),
+        ("extend", 2, 3, Script),
+        ("extendnew", 2, 3, Nothing),
+        ("feedkeys", 1, 2, Keyboard),
+        ("filereadable", 1, 1, Nothing),
+        ("filewritable", 1, 1, Nothing),
+        ("filter", 2, 2, Parts),
+        ("finddir", 1, 3, Nothing),
+        ("findfile", 1, 3, Nothing),
+        ("flatten", 1, 2, Script),
+        ("flattennew", 1, 2, Nothing),
+        ("float2nr", 1, 1, Nothing),
+        ("floor", 1, 1, Nothing),
+        ("fmod", 2, 2, Nothing),
+        ("fnameescape", 1, 1, Nothing),
+        ("fnamemodify", 2, 2, Nothing),
+        ("foreach", 2, 2, Parts),
+        ("funcref", 1, 3, Nothing),
+        ("function", 1, 3, Nothing),
+        ("get", 2, 3, Nothing),
+        ("getbufinfo", 0, 1, Nothing),
+        ("getbufline", 2, 3, Nothing),
+        ("getbufvar", 2, 3, Nothing),
+        ("getchar", 0, 2, Keyboard),
+        ("getcharstr", 0, 2, Keyboard),
+        ("getcmdline", 0, 0, Nothing),
+        ("getcmdpos", 0, 0, Nothing),
+        ("getcmdtype", 0, 0, Nothing),
+        ("getcurpos", 0, 1, Nothing),
+        ("getcwd", 0, 2, Nothing),
+        ("getenv", 1, 1, Nothing),
+        ("getfperm", 1, 1, Nothing),
+        ("getfsize", 1, 1, Nothing),
+        ("getftime", 1, 1, Nothing),
+        ("getftype", 1, 1, Nothing),
+        ("getline", 1, 2, Nothing),
+        ("getmatches", 0, 1, Nothing),
+        ("getpid", 0, 0, Nothing),
+        ("getpos", 1, 1, Nothing),
+        ("getreg", 0, 3, Nothing),
+        ("getregtype", 0, 1, Nothing),
+        ("gettabvar", 2, 3, Nothing),
+        ("getwinvar", 2, 3, Nothing),
+        ("glob", 1, 4, Nothing),
+        ("globpath", 2, 5, Nothing),
+        ("has", 1, 2, Nothing),
+        ("has_key", 2, 2, Nothing),
+        ("hasmapto", 1, 3, Nothing),
+        ("hlexists", 1, 1, Nothing),
+        ("hostname", 0, 0, Nothing),
+        ("indent", 1, 1, Nothing),
+        ("index", 2, 4, Nothing),
+        ("indexof", 2, 3, Parts),
+        ("input", 1, 3, Keyboard),
+        ("inputrestore", 0, 0, Nothing),
+        ("inputsave", 0, 0, Nothing),
+        ("insert", 2, 3, Script),
+        ("invert", 1, 1, Nothing),
+        ("isabsolutepath", 1, 1, Nothing),
+        ("isdirectory", 1, 1, Nothing),
+        ("isinf", 1, 1, Nothing),
+        ("isnan", 1, 1, Nothing),
+        ("items", 1, 1, Nothing),
+        ("join", 1, 2, Nothing),
+        ("json_decode", 1, 1, Nothing),
+        ("json_encode", 1, 1, Nothing),
+        ("keys", 1, 1, Nothing),
+        ("len", 1, 1, Nothing),
+        ("line", 1, 2, Nothing),
+        ("line2byte", 1, 1, Nothing),
+        ("list2str", 1, 2, Nothing),
+        ("localtime", 0, 0, Nothing),
+        ("log", 1, 1, Nothing),
+        ("log10", 1, 1, Nothing),
+        ("map", 2, 2, Parts),
+        ("maparg", 1, 4, Nothing),
+        ("mapcheck", 1, 3, Nothing),
+        ("mapnew", 2, 2, Parts),
+        ("match", 2, 4, Nothing),
+        ("matchadd", 2, 5, Script),
+        ("matchdelete", 1, 2, Script),
+        ("matchend", 2, 4, Nothing),
+        ("matchlist", 2, 4, Nothing),
+        ("matchstr", 2, 4, Nothing),
+        ("matchstrpos", 2, 4, Nothing),
+        ("max", 1, 1, Nothing),
+        ("min", 1, 1, Nothing),
+        ("mkdir", 1, 3, Files),
+        ("mode", 0, 1, Nothing),
+        ("nextnonblank", 1, 1, Nothing),
+        ("nr2char", 1, 2, Nothing),
+        ("or", 2, 2, Nothing),
+        ("pathshorten", 1, 2, Nothing),
+        ("pow", 2, 2, Nothing),
+        ("prevnonblank", 1, 1, Nothing),
+        ("printf", 1, 19, Nothing),
+        ("pumvisible", 0, 0, Nothing),
+        ("range", 1, 3, Nothing),
+        ("readdir", 1, 3, Nothing),
+        ("readfile", 1, 3, Nothing),
+        ("reduce", 2, 3, Parts),
+        ("reg_executing", 0, 0, Nothing),
+        ("reg_recording", 0, 0, Nothing),
+        ("reltime", 0, 2, Nothing),
+        ("reltimefloat", 1, 1, Nothing),
+        ("reltimestr", 1, 1, Nothing),
+        ("remove", 2, 3, Script),
+        ("rename", 2, 2, Files),
+        ("repeat", 2, 2, Nothing),
+        ("resolve", 1, 1, Nothing),
+        ("reverse", 1, 1, Script),
+        ("round", 1, 1, Nothing),
+        ("search", 1, 5, Cursor),
+        ("searchpair", 3, 7, Cursor),
+        ("searchpairpos", 3, 7, Cursor),
+        ("searchpos", 1, 5, Cursor),
+        ("setbufvar", 3, 3, Parts),
+        ("setenv", 2, 2, Script),
+        ("setline", 2, 2, Text),
+        ("setpos", 2, 2, Cursor),
+        ("setreg", 2, 3, Script),
+        ("settabvar", 3, 3, Parts),
+        ("setwinvar", 3, 3, Parts),
+        ("shellescape", 1, 2, Nothing),
+        ("shiftwidth", 0, 1, Nothing),
+        ("simplify", 1, 1, Nothing),
+        ("sin", 1, 1, Nothing),
+        ("sinh", 1, 1, Nothing),
+        ("slice", 2, 3, Nothing),
+        ("sort", 1, 3, Parts),
+        ("split", 1, 3, Nothing),
+        ("sqrt", 1, 1, Nothing),
+        ("str2float", 1, 2, Nothing),
+        ("str2list", 1, 2, Nothing),
+        ("str2nr", 1, 3, Nothing),
+        ("strcharlen", 1, 1, Nothing),
+        ("strcharpart", 2, 4, Nothing),
+        ("strchars", 1, 2, Nothing),
+        ("strdisplaywidth", 1, 2, Nothing),
+        ("strftime", 1, 2, Nothing),
+        ("strgetchar", 2, 2, Nothing),
+        ("stridx", 2, 3, Nothing),
+        ("string", 1, 1, Nothing),
+        ("strlen", 1, 1, Nothing),
+        ("strpart", 2, 4, Nothing),
+        ("strridx", 2, 3, Nothing),
+        ("strwidth", 1, 1, Nothing),
+        ("submatch", 1, 2, Nothing),
+        ("substitute", 4, 4, Parts),
+        ("system", 1, 2, Programs),
+        ("systemlist", 1, 2, Programs),
+        ("tabpagebuflist", 0, 1, Nothing),
+        ("tabpagenr", 0, 1, Nothing),
+        ("tabpagewinnr", 1, 2, Nothing),
+        ("tan", 1, 1, Nothing),
+        ("tanh", 1, 1, Nothing),
+        ("tolower", 1, 1, Nothing),
+        ("toupper", 1, 1, Nothing),
+        ("tr", 3, 3, Nothing),
+        ("trim", 1, 3, Nothing),
+        ("trunc", 1, 1, Nothing),
+        ("type", 1, 1, Nothing),
+        ("uniq", 1, 3, Parts),
+        ("values", 1, 1, Nothing),
+        ("virtcol", 1, 3, Nothing),
+        ("visualmode", 0, 1, Nothing),
+        ("wildmenumode", 0, 0, Nothing),
+        ("win_getid", 0, 2, Nothing),
+        ("win_gotoid", 1, 1, Parts),
+        ("win_id2win", 1, 1, Nothing),
+        ("winbufnr", 1, 1, Nothing),
+        ("wincol", 0, 0, Nothing),
+        ("winheight", 1, 1, Nothing),
+        ("winline", 0, 0, Nothing),
+        ("winnr", 0, 1, Nothing),
+        ("winrestcmd", 0, 0, Nothing),
+        ("winrestview", 1, 1, Cursor),
+        ("winsaveview", 0, 0, Nothing),
+        ("winwidth", 1, 1, Nothing),
+        ("writefile", 2, 3, Files),
+        ("xor", 2, 2, Nothing),
+    ]
+};
 
-fn known(name: &[u8]) -> Option<&'static (&'static str, usize, usize)> {
+fn known(name: &[u8]) -> Option<&'static Known> {
     let at = FUNCTIONS.binary_search_by(|(known, ..)| known.as_bytes().cmp(name));
     at.ok().map(|at| &FUNCTIONS[at])
 }
@@ -361,7 +366,7 @@ impl Editor {
         given: Vec<Value>,
         out: &mut dyn Write,
     ) -> Result<Value> {
-        let Some(&(_, least, most)) = known(name) else {
+        let Some(&(_, least, most, changes)) = known(name) else {
             return Err(self.blame(name, UNKNOWN));
         };
         if given.len() < least {
@@ -370,6 +375,7 @@ impl Editor {
         if given.len() > most {
             return Err(self.blame(name, MANY));
         }
+        self.may(changes)?;
         let by_pattern = name == b"split" && texts::splits_by_pattern(&given)?;
         if !by_pattern {
             if let Some(value) = texts::call(name, &given) {
@@ -514,7 +520,8 @@ impl Editor {
         } else {
             b"silent".to_vec()
         };
-        let lines = lines_in(&given[0])?;
+        let list = matches!(given[0], Value::List(_));
+        let text = lines_in(&given[0])?.join(&b'\n');
         self.say_pending(out)?;
         let mut said = Vec::new();
         let mut nobody = io::empty();
@@ -525,19 +532,17 @@ impl Editor {
         }
         let captures = std::mem::replace(&mut self.capturing, true);
         let redirect = self.redirect.take();
-        let mut result = Ok(());
-        for line in lines {
-            let input = &mut Input::typed(&mut nobody);
-            result = self.apart(|editor| editor.execute(&line, input, &mut said));
-            let _ = self.say_pending(&mut said);
-            let mut told = self.take_note().into_bytes();
-            if !told.is_empty() {
-                told.push(b'\n');
-                said.extend(told);
-            }
-            if result.is_err() {
-                break;
-            }
+        let input = &mut Input::typed(&mut nobody);
+        let result = match list {
+            // Measured: a list is a script, whose next lines run after one that is wrong.
+            true => self.run_items(&text, input, &mut said),
+            false => self.execute_text(&text, input, &mut said),
+        };
+        let _ = self.say_pending(&mut said);
+        let mut told = self.take_note().into_bytes();
+        if !told.is_empty() {
+            told.push(b'\n');
+            said.extend(told);
         }
         (self.muted, self.note, self.capturing) = (muted, note, captures);
         self.redirect = redirect;
@@ -575,8 +580,7 @@ impl Editor {
             true => {
                 let (mut nobody, text) = (io::empty(), text.to_vec());
                 let input = &mut Input::typed(&mut nobody);
-                self.apart(|editor| editor.execute(&text, input, out))
-                    .map(|()| Number(0))
+                self.execute_text(&text, input, out).map(|()| Number(0))
             }
             false => self.whole_value(text, out),
         };
@@ -684,6 +688,9 @@ impl Editor {
                 for (key, part) in parts.into_iter().enumerate() {
                     self.checkpoint()?;
                     let made = run(self, number(key), Text(part.clone()))?;
+                    if name == b"foreach" {
+                        continue;
+                    }
                     match keeps {
                         true if made.is_true()? => all.extend(part),
                         true => {}
@@ -693,7 +700,9 @@ impl Editor {
                         },
                     }
                 }
-                return Ok(Text(all));
+                if name != b"foreach" {
+                    return Ok(Text(all));
+                }
             }
             _ => return Err("E1250: Argument must be a List, String, Dictionary or Blob"),
         }
@@ -1308,6 +1317,7 @@ impl Editor {
                         Number(0)
                     }
                     [b'\'', mark] => {
+                        self.may(Changes::Marks)?;
                         let done = self.buffer.mark(*mark, row, col.max(1) - 1);
                         Number(if done.is_ok() { 0 } else { -1 })
                     }
@@ -2183,6 +2193,7 @@ impl Editor {
                 match self.buffer_named(what)? {
                     Some(number) => Value::from(number),
                     None if number_at(given, 1, 0)? != 0 => {
+                        self.may(Changes::Outside)?;
                         self.add_buffer(&what.text()?)?;
                         number(self.last_number)
                     }
@@ -2528,13 +2539,15 @@ impl Editor {
                 } else {
                     b"m".to_vec()
                 };
-                self.not_drawing()?;
+                if how.contains(&b'x') {
+                    // Those would run at once.
+                    self.unlocked()?;
+                }
                 let keys = given[0].text()?;
                 self.keys_to_type.push((keys, !how.contains(&b'n')));
                 Number(0)
             }
             b"input" | b"getchar" | b"getcharstr" | b"confirm" => {
-                self.not_drawing()?;
                 self.say_pending(out)?;
                 let Some(asker) = self.asker.clone().filter(|_| self.ask) else {
                     return Ok(Some(match name {
@@ -2806,6 +2819,12 @@ pub struct Shape {
     /// The cursor in the text and in the window.
     pub place: (usize, usize),
     pub cell: (usize, usize),
+}
+
+/// The functions, how many arguments each one takes, and what it changes.
+#[cfg(test)]
+pub(crate) fn table() -> &'static [Known] {
+    FUNCTIONS
 }
 
 #[cfg(test)]

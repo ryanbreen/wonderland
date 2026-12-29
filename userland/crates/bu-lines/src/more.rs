@@ -144,7 +144,7 @@ pub(crate) enum Colors {
 
 pub(crate) const SCRIPT: &str = "This command of Vim's script language is not here";
 /// Measured: what Vim says without the language.
-const LANGUAGE: &str = "E319: Sorry, the command is not available in this version";
+pub(crate) const LANGUAGE: &str = "E319: Sorry, the command is not available in this version";
 pub(crate) const COLORS: &str = "This part of the colors is not here";
 pub(crate) const OWN_SYNTAX: &str = "Rules of your own for the colors are not here";
 pub(crate) const PLUGINS: &str = "Packages and runtime files of Vim are not here";
@@ -405,6 +405,10 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("sfind", 2, More::Find { split: true }),
 ];
 
+#[cfg(test)]
+pub(crate) fn table() -> impl Iterator<Item = (&'static str, More)> {
+    COMMANDS.iter().map(|&(name, _, more)| (name, more))
+}
 /// The names of those that do something here.
 pub(crate) fn names() -> impl Iterator<Item = &'static str> {
     let here = COMMANDS
@@ -788,41 +792,23 @@ impl More {
         )
     }
 
-    /// Whether a bar is a part of the command, and does not end it.
-    pub(crate) fn takes_bars(self) -> bool {
+    /// Whether a command after a + can come before the name of its file.
+    pub(crate) fn opens_files(self) -> bool {
         matches!(
             self,
-            More::Normal
-                | More::Refused(SCRIPT | LANGUAGE)
-                | More::Events(Events::Command | Events::Own)
-                | More::Each(_)
-                | More::EachWindow
-                | More::Placed(_)
-                | More::Beside
-                | More::Tab(Tabs::Placed | Tabs::Each)
+            More::Previous
+                | More::First
+                | More::Last
+                | More::Opens(_)
+                | More::View
+                | More::Split { .. }
+                | More::SplitNew { .. }
+                | More::Buffer
+                | More::SplitBuffer
+                | More::Find { .. }
+                | More::Arguments(Arguments::Edit)
+                | More::Tab(Tabs::New | Tabs::Find)
         )
-    }
-
-    /// Where the command ends, if another follows after a bar.
-    pub(crate) fn end(self, editor: &Editor, args: &[u8]) -> Option<usize> {
-        if self.takes_bars() {
-            return None;
-        }
-        let map = matches!(self, More::Map(_));
-        let mut at = 0;
-        while at < args.len() {
-            match args[at] {
-                b'|' => return Some(at),
-                22 if map => at += 1,
-                b'\\' if !map || args.get(at + 1) == Some(&b'|') => at += 1,
-                b'/' if matches!(self, More::Sort) => {
-                    at += 1 + super::pattern::end(&args[at + 1..], b'/', editor.flag("magic"));
-                }
-                _ => {}
-            }
-            at += 1;
-        }
-        None
     }
 }
 
@@ -1559,7 +1545,6 @@ impl Editor {
         if let Some((lo, hi)) = range.filter(|_| !self.buffer.is_empty()) {
             self.buffer.check(lo, hi)?;
         }
-        self.types_keys()?;
         if self.typist.is_none() {
             return Err("Recursive use of :normal");
         }

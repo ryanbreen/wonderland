@@ -2,7 +2,7 @@
 //! reference manual, autocmd.txt and filetype.txt.
 use super::{
     files, kinds,
-    names::matches,
+    names::in_class,
     recovery,
     script::{full_name, THROWN},
     seen,
@@ -10,6 +10,7 @@ use super::{
     startup::Source,
     Editor, Input, Result, WRITE,
 };
+use bu_bytes::ByteSlice;
 use std::{
     ffi::OsString,
     fs,
@@ -119,88 +120,120 @@ fn event(name: &[u8]) -> Option<&'static str> {
     known.map(|(own, _)| *own)
 }
 
-/// The patterns that a pattern with braces stands for: Vim's reference manual, file-pattern.
-/// They are no more than `most`.
-fn unfolded(pattern: &[u8], most: usize) -> Vec<Vec<u8>> {
-    let mut depth = 0;
-    let (mut open, mut commas) = (None, Vec::new());
-    let mut at = 0;
-    while at < pattern.len() {
-        match pattern[at] {
-            b'\\' => at += 1,
-            b'{' => {
-                depth += 1;
-                open = open.or(Some(at));
-            }
-            b',' if depth == 1 => commas.push(at),
-            b'}' if depth > 0 => {
-                depth -= 1;
-                if let (0, Some(first)) = (depth, open) {
-                    commas.push(at);
-                    let mut from = first + 1;
-                    let mut all = Vec::new();
-                    for end in commas {
-                        let one = [&pattern[..first], &pattern[from..end], &pattern[at + 1..]];
-                        if all.len() < most {
-                            all.extend(unfolded(&one.concat(), most - all.len()));
-                        }
-                        from = end + 1;
-                    }
-                    return all;
-                }
-            }
-            _ => {}
-        }
-        at += 1;
-    }
-    vec![pattern.to_vec()]
-}
-
-/// The parts of a list between commas that are not in braces.
-fn listed(list: &[u8]) -> Vec<Vec<u8>> {
+/// The parts of a list between commas that are not in braces. Fails if a brace has no other one.
+fn listed(list: &[u8]) -> Result<Vec<Vec<u8>>> {
     let mut depth = 0;
     let mut parts = vec![Vec::new()];
-    for &b in list {
-        match b {
-            b'{' => depth += 1,
-            b'}' if depth > 0 => depth -= 1,
-            b',' if depth == 0 => {
+    let mut rest = list;
+    while let Some((&b, tail)) = rest.split_first() {
+        rest = tail;
+        let part = parts.last_mut().expect("there is one");
+        match (b, tail.split_first()) {
+            (b'\\', Some((&next, after))) => {
+                part.extend([b, next]);
+                rest = after;
+                continue;
+            }
+            (b'{', _) => depth += 1,
+            (b'}', _) => depth = usize::checked_sub(depth, 1).ok_or("E219: Missing {.")?,
+            (b',', _) if depth == 0 => {
                 parts.push(Vec::new());
                 continue;
             }
             _ => {}
         }
-        parts.last_mut().expect("there is one").push(b);
+        part.push(b);
+    }
+    if depth > 0 {
+        return Err("E220: Missing }.");
     }
     parts.retain(|part| !part.is_empty());
-    parts
+    Ok(parts)
 }
 
-/// Whether a pattern fits a name. Without a slash it is for the last part of the name, and
-/// with one for all of it, or for the full name.
+/// Whether a pattern fits a name: Vim's reference manual, file-pattern. Without a slash it is for
+/// the last part of the name, and with one for all of it, or for the full name.
 fn fits(pattern: &[u8], name: &[u8], full: &[u8]) -> bool {
-    unfolded(pattern, 1000).iter().any(|pattern| {
-        // A backslash takes the meaning from the character after it.
-        let (mut text, mut wild) = (Vec::new(), Vec::new());
-        let mut rest = &pattern[..];
-        while let Some((&b, tail)) = rest.split_first() {
-            rest = tail;
-            if let (b'\\', Some((&next, after))) = (b, tail.split_first()) {
-                text.push(next);
-                rest = after;
-                continue;
+    if pattern.contains(&b'/') {
+        return fits_all(pattern, name) || fits_all(pattern, full);
+    }
+    let start = name.iter().rposition(|&b| b == b'/').map_or(0, |at| at + 1);
+    fits_all(pattern, &name[start..])
+}
+/// Whether a pattern fits all of a name. All the ways to match go on side by side, so that
+/// braces do not multiply the work, however many alternatives they make together.
+fn fits_all(pattern: &[u8], name: &[u8]) -> bool {
+    // Where in the name the pattern can be so far.
+    let mut here = vec![false; name.len() + 1];
+    here[0] = true;
+    // For each brace that is open, where it could start, and where its alternatives could end.
+    let mut open: Vec<[Vec<bool>; 2]> = Vec::new();
+    let widths = |at: usize| name[at..].units().next().map_or(0, |unit| unit.width());
+    let step = |here: &[bool], fits: &dyn Fn(usize, usize) -> bool| {
+        let mut next = vec![false; here.len()];
+        for at in (0..name.len()).filter(|&at| here[at]) {
+            let width = widths(at);
+            if fits(at, width) {
+                next[at + width] = true;
             }
-            if b"*?[".contains(&b) {
-                wild.push(text.len());
+        }
+        next
+    };
+    let byte = |here: &[bool], b: u8| {
+        let mut next = vec![false; here.len()];
+        for at in (0..name.len()).filter(|&at| here[at] && name[at] == b) {
+            next[at + 1] = true;
+        }
+        next
+    };
+    let join = |all: &mut Vec<bool>, more: &[bool]| {
+        all.iter_mut().zip(more).for_each(|(a, b)| *a |= b);
+    };
+    let mut at = 0;
+    while let Some(&b) = pattern.get(at) {
+        at += 1;
+        match b {
+            b'\\' if at < pattern.len() => {
+                here = byte(&here, pattern[at]);
+                at += 1;
             }
-            text.push(b);
+            b'{' => {
+                let none = vec![false; here.len()];
+                open.push([here.clone(), none]);
+            }
+            b',' if !open.is_empty() => {
+                if let Some([start, ends]) = open.last_mut() {
+                    join(ends, &here);
+                    here.clone_from(start);
+                }
+            }
+            b'}' if !open.is_empty() => {
+                if let Some([_, ends]) = open.pop() {
+                    join(&mut here, &ends);
+                }
+            }
+            b'*' => {
+                let mut any = false;
+                for place in &mut here {
+                    any |= *place;
+                    *place = any;
+                }
+            }
+            b'?' => here = step(&here, &|_, _| true),
+            b'[' => match in_class(&pattern[at - 1..], b"") {
+                Some((length, _)) => {
+                    let class = &pattern[at - 1..];
+                    at += length - 1;
+                    here = step(&here, &|at, width| {
+                        in_class(class, &name[at..at + width]).is_some_and(|found| found.1)
+                    });
+                }
+                None => here = byte(&here, b),
+            },
+            _ => here = byte(&here, b),
         }
-        let start = name.iter().rposition(|&b| b == b'/').map_or(0, |at| at + 1);
-        match text.contains(&b'/') {
-            true => matches(&text, &wild, name) || matches(&text, &wild, full),
-            false => matches(&text, &wild, &name[start..]),
-        }
-    })
+    }
+    here[name.len()]
 }
 
 /// The next word of the arguments.
@@ -287,7 +320,7 @@ impl Editor {
         }
         let patterns = word(&mut s);
         let mut own = Vec::new();
-        for pattern in listed(patterns) {
+        for pattern in listed(patterns).map_err(|error| self.blame(patterns, error))? {
             // Vim's reference manual, autocmd-buflocal.
             let number = match pattern.strip_prefix(b"<buffer") {
                 Some(b">") => Some(self.number),

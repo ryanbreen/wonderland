@@ -5,6 +5,7 @@ use super::{
     encoding::{encodings, Encoding},
     files::expanded,
     format::{formats, Form, Format, NO_ENCODING},
+    locks::Changes,
     maps,
     more::{COLORS, PLUGINS, SCRIPT},
     seen,
@@ -761,7 +762,7 @@ impl Editor {
         args: &[u8],
         out: &mut dyn Write,
     ) -> Result<()> {
-        self.not_drawing()?;
+        self.may(Changes::Options)?;
         let before = (self.local(), self.buffer.form);
         let own = (self.unlisted, self.buffer.before_binary);
         let saved = self.buffer.what_is_saved();
@@ -1443,7 +1444,7 @@ impl Editor {
     /// Give an option a value of a script, as :let does. The name can have the letter of a
     /// scope.
     pub(crate) fn set_value(&mut self, name: &[u8], value: &Value) -> Result<()> {
-        self.not_drawing()?;
+        self.may(Changes::Options)?;
         let (scope, name) = match name {
             [b'g', b':', name @ ..] => (Scope::Global, name),
             [b'l', b':', name @ ..] => (Scope::Local, name),

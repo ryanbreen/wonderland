@@ -1,5 +1,5 @@
 //! Mappings and abbreviations: Vim's reference manual, map.txt.
-use super::{seen, Editor, Lock, Result, WRITE};
+use super::{locks::Changes, seen, Editor, Lock, Result, WRITE};
 use std::{any::Any, cmp::Reverse, collections::BTreeMap, io::Write};
 
 /// Types keys as a screen editor does, for :normal. The editor owns it while a command runs.
@@ -142,8 +142,9 @@ impl Editor {
         use WindowCommand::{Alternate, Describe, History, Shows};
         match command {
             Alternate(_) | Describe | History { .. } | Shows(_) => {}
-            WindowCommand::Resize { .. } => self.not_drawing()?,
-            _ => self.unlocked()?,
+            WindowCommand::Tab(TabCommand::List) => {}
+            WindowCommand::Resize { .. } => self.may(Changes::Outside)?,
+            _ => self.may(Changes::Windows)?,
         }
         if self.aside.is_some() {
             return match command {
