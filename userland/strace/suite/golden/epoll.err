@@ -1,6 +1,6 @@
 epoll_create1(EPOLL_CLOEXEC)            = 3
 pipe2([4, 5], O_NONBLOCK)               = 0
-epoll_ctl(3, EPOLL_CTL_ADD, 5, {events=EPOLLOUT, data=0}) = 0
+epoll_ctl(3, EPOLL_CTL_ADD, 5, {events=EPOLLOUT, data=0x9}) = 0
 epoll_ctl(3, EPOLL_CTL_DEL, 5, NULL)    = 0
 epoll_ctl(3, EPOLL_CTL_ADD, 99, {events=EPOLLIN, data=0}) = -1 EBADF (Bad file descriptor)
 epoll_pwait(3, [], 4, 0, NULL, 8)       = 0

@@ -2855,6 +2855,7 @@
       "fixture": "desk",
       "env": {
         "HTOP_ROOT": ".",
+        "PATH": ".",
         "TERM": "linux",
         "HTOPRC": "htoprc"
       },
