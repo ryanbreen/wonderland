@@ -163,7 +163,7 @@ These are not built, and ping says so and exits with status 2: flow labels (`-F`
 
 With `-v`, the reference also shows its sockets and what the name lookup gave. With `-r` and a host that no attached network has, it waits without a word, and this ping reports each request that cannot be sent.
 
-macOS and FreeBSD have no setting for `-M` and `-m`.
+macOS and FreeBSD have no setting for `-M` and `-m`. Breenix has none for `-L`, `-m`, `-Q`, `-r`, `-R`, and `-T`, and sends to a broadcast address without `-b` too.
 
 ## Access
 

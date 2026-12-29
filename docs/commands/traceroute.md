@@ -131,7 +131,7 @@ Without `-4` and `-6`, the first address of the name decides.
 
 These options of the reference are not built, and traceroute says so and exits with status 2: `-e` (extensions of the errors, such as MPLS), `-l` (flow label), `-D` (DCCP), `-UL` (UDP-Lite), `-P` (any protocol), `-O` (options of a kind), `--fwmark`, and `-g` for IPv6.
 
-`-T`, `-F`, and `--mtu` are not there on macOS and FreeBSD.
+`-T`, `-F`, and `--mtu` are not there on macOS and FreeBSD, and `-g`, `-r`, `-t`, and `-T` are not on Breenix.
 
 The reference stops waiting after a few times the round trip even if that is a few microseconds. This traceroute waits at least 10 milliseconds, so an answer on a fast network is not lost while the system is busy.
 

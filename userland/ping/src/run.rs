@@ -759,10 +759,11 @@ struct Device<'a> {
 fn configure(
     socket: &Socket,
     o: &Options,
-    six: bool,
+    to: IpAddr,
     name: &str,
     err: &mut dyn Write,
 ) -> Result<(), Stop> {
+    let six = to.is_ipv6();
     let set = |setting, value: Option<i32>, what: &str| match value
         .map(|value| socket.set(setting, value))
     {
@@ -794,7 +795,7 @@ fn configure(
     )?;
     set(
         Setting::MulticastHops,
-        o.hops,
+        o.hops.filter(|_| to.is_multicast()),
         named("IPV6_MULTICAST_HOPS", "cannot set multicast time-to-live"),
     )?;
     set(
@@ -926,7 +927,7 @@ pub fn start(
             .try_for_each(|byte| write!(out, "{byte:02x}"))?;
         writeln!(out)?;
     }
-    configure(&socket, o, six, name, err)?;
+    configure(&socket, o, target.address.ip(), name, err)?;
 
     let schedule = Schedule::new(o, root);
     let mut many = target.address.ip().is_multicast();
