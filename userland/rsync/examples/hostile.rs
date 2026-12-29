@@ -835,6 +835,35 @@ fn sends(mut it: Sender, script: Result<Vec<Step>, Chance>) {
     it.serve(usize::MAX, &mut None);
 }
 
+/// This side receives, and asks for nothing. As rsync 3.5.0 it ends a list when it knows what comes behind it.
+fn waits(mut peer: Peer) {
+    let a = peer.a.clone();
+    let (mut lists, mut start) = (Lists::new(), 1);
+    loop {
+        let mut entries: Vec<Entry> = Vec::new();
+        loop {
+            let (state, e, end) = peer.read(|r| {
+                let (mut state, mut e) = (lists.clone(), Entry::default());
+                let end = state.read(r, &a, start, |n| entries.get(n).cloned(), &mut e)?;
+                Ok((state, e, end))
+            });
+            lists = state;
+            if end.is_some() {
+                break;
+            }
+            entries.push(e);
+        }
+        start += entries.len() as i32 + 1;
+        // The answers to the lists that ended stand in between.
+        let next = std::iter::repeat_with(|| peer.hear()).find(|n| *n != DONE);
+        peer.index(DONE);
+        if next == Some(NO_MORE_LISTS) {
+            break;
+        }
+    }
+    (0..4).for_each(|_| peer.index(DONE));
+    while peer.input.recv_timeout(Duration::from_secs(1)).is_ok() {}
+}
 /// This side receives. Its rules come first, and then the questions.
 fn receives(mut peer: Peer, client: bool, script: Result<Vec<Step>, Chance>) {
     let a = peer.a.clone();
@@ -843,7 +872,7 @@ fn receives(mut peer: Peer, client: bool, script: Result<Vec<Step>, Chance>) {
     }
     let mut chance = script.err();
     let steps = match &mut chance {
-        None => unreachable!("only questions by chance are asked"),
+        None => return waits(peer),
         Some(chance) => chance.below(40),
     };
     let chance = chance.as_mut().unwrap_or_else(|| gone());

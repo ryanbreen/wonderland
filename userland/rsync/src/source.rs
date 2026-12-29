@@ -25,7 +25,7 @@ use std::{
     sync::{atomic::Ordering::Relaxed, Arc},
 };
 
-/// So many entries can wait before further lists are held back.
+/// So many entries can be in lists behind the one that the receiver is at before further lists are held back.
 const ENOUGH: usize = 1000;
 /// The longest target of a link.
 pub const TARGET: usize = list::LONGEST_TARGET;
@@ -92,7 +92,8 @@ pub struct Source<'a> {
     pub count: usize,
     /// The size of all files.
     pub size: u64,
-    pub waiting: usize,
+    /// How many entries came up to the end of the list that the receiver is at.
+    at: usize,
     last_end: i32,
     told_all: bool,
     pub listed: Box<dyn FnMut(&crate::files::File) + 'a>,
@@ -197,7 +198,7 @@ impl<'a> Source<'a> {
             folders: 0,
             count: 0,
             size: 0,
-            waiting: 0,
+            at: 0,
             last_end: 0,
             told_all: false,
             listed,
@@ -837,7 +838,6 @@ impl<'a> Source<'a> {
         self.last_end = files.end();
         files.ahead = self.count;
         self.count += files.items.len();
-        self.waiting += files.items.len();
         let mut pending: Vec<Pending> = Vec::new();
         let mut numbers = files.numbers(self.folders).into_iter();
         for file in &files.items {
@@ -877,9 +877,15 @@ impl<'a> Source<'a> {
     pub fn has_more(&self) -> bool {
         !self.pending.is_empty()
     }
-    /// Send further lists, as long as not too much waits.
+    /// The receiver is at list N, and not before it.
+    pub fn reached(&mut self, n: usize) {
+        self.at = self.lists.get(n).map_or(self.at, |list| self.at.max(list.ahead + list.items.len()));
+    }
+    /// Send further lists, as long as not too much waits. The receiver ends no list before it knows what comes behind it, so
+    /// the next one goes however long this one is, and that there are no more is told at once.
     pub fn more(&mut self) -> Result<(), Quit> {
-        while self.waiting < ENOUGH && !self.told_all {
+        self.reached(0);
+        while !self.told_all && (self.count - self.at < ENOUGH || self.pending.is_empty()) {
             let Some(next) = self.pending.pop() else {
                 self.told_all = true;
                 let sent = &mut self.sent;

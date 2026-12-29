@@ -73,6 +73,22 @@ fn nothing_comes_that_was_not_asked_for() {
     }
 }
 
+/// The receiver ends no list before it knows what comes behind it, however long the list is.
+#[test]
+fn a_long_folder_does_not_hold_back_what_follows() {
+    for (many, few) in [(1000, 0), (1500, 1), (1500, 1200)] {
+        let lab = Lab::new("many");
+        for (folder, count) in [("a", many), ("b", few)] {
+            (0..count).for_each(|n| lab.write(&format!("src/{folder}/{n}"), b"", 0));
+        }
+        fs::write(lab.0.join("script"), "").unwrap();
+        let hostile = Path::new(RSYNC).with_file_name("examples").join("hostile");
+        let shell = format!("{} {}/script", hostile.display(), lab.0.display());
+        let (status, said) = lab.rsync(&["-a", "-e", &shell, "src/", "h:/x/"]);
+        assert_eq!(status, 0, "{many} {few}: {said}");
+    }
+}
+
 #[test]
 fn numbers_out_of_range_end_the_run() {
     for (step, wanted) in [

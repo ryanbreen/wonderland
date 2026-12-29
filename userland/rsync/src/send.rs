@@ -148,7 +148,6 @@ impl Sender<'_, '_> {
                 DONE if !self.source.lists.is_empty() => {
                     let list = self.source.lists.pop_front();
                     if let Some(list) = &list {
-                        self.source.waiting -= list.items.len();
                         self.round(list.ahead + list.items.len());
                     }
                     if self.source.lists.is_empty() && !self.source.has_more() {
@@ -374,6 +373,7 @@ impl Sender<'_, '_> {
             let text = format!("rsync: the receiver asks for file {}, which it was not told of", asked.index);
             return Err(Quit::saying(2, "rsync.c(406)", text));
         };
+        list.iter().for_each(|n| self.source.reached(*n));
         let start = (self.out.put_so_far(), from.read());
         let files = match (list, &self.kept) {
             (Some(list), _) => &mut self.source.lists[list],
