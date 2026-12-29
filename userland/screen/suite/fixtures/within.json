@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "screen -t second 5 cat\nscreen -t third cat\nscreen -Q windows; echo\nscreen -X select 5; screen -Q number; echo\nscreen -X kill; screen -Q windows; echo\nscreen -X select 0\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+    }
+  ]
+}

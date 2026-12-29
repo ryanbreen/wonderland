@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "screen -X multiuser on\nscreen -X acladd guest\nscreen -X aclchg guest -w '#'\nscreen -X aclchg guest -x quit\nscreen -X aclgrp guest none\nscreen -X writelock on\nscreen -X acldel guest\nscreen -Q title; echo \" $?\"\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+    }
+  ]
+}

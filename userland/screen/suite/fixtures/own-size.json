@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgwait 0\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgwait 0\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nscreen /bin/sh run\nscreen cat\nscreen cat\nselect 0\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "one() {\n  for command; do screen -X $command; done\n  sleep 0.2; echo \"$(stty size) $*\"\n}\ntry() { screen -X width -w 132; one \"$@\"; }\ntry 'caption string x' 'hardstatus string x' 'title x' 'select 0'\ntry 'select 1' 'select 0'\ntry 'caption top' 'caption bottom'\ntry 'caption splitonly'\ntry redisplay\ntry fit\ntry 'resize +0'\none split focus 'select 1' focus\ntry focus focus\ntry 'focus' 'select 2' 'select 1' focus\ntry 'resize +1'\ntry 'caption string y'\ntry redisplay\ntry only\ntry 'hardstatus alwaysfirstline'\nprintf '\\033[22;1H-- end --'\nread -r _\n"
+    }
+  ]
+}

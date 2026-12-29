@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nbacktick 1 0 0 /bin/sh tick\nhardstatus alwayslastline \"%1` and %%\"\n"
+    },
+    {
+      "path": "tick",
+      "kind": "file",
+      "text": "echo said\nsleep 100\n"
+    }
+  ]
+}

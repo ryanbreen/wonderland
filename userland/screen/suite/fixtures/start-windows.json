@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nsource more\n"
+    },
+    {
+      "path": "more",
+      "kind": "file",
+      "text": "screen -t one 0 cat\nscreen -t two 1 cat\nscreen -t three 5 cat\nselect 0\nselect two\nstuff \"typed\\015\"\n"
+    }
+  ]
+}

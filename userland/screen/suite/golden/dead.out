@@ -1,0 +1,40 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a30:0:0:0:7f:0:4:0:1:0:0:0:0:0:0:0:0:0:0:0:0
+screen 24x80 cursor 23 10 visible true
+1|There is a screen on:
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+2|work Dead ???)
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|Remove dead screens with 'screen -wipe'.
+style 3 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|1 Socket in s.
+style 4 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|There is a screen on:
+style 5 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|work Removed)
+style 6 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|1 socket wiped out.
+style 7 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|No Sockets found in s.
+style 8 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+10|No Sockets found in s.
+style 10 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+12|status 1
+style 12 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+23|-- end --
+style 23 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+24|0* sh
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

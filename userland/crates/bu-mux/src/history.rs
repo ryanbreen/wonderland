@@ -183,10 +183,20 @@ pub fn text_of(vt: &TermEmu, row: &[Cell]) -> Vec<Glyph> {
 }
 
 pub fn glyphs(vt: &TermEmu, cells: &[Cell]) -> Vec<Glyph> {
-    let mut out: Vec<Glyph> = Vec::with_capacity(cells.len());
+    let mut out = Vec::with_capacity(cells.len());
+    glyphs_into(vt, cells, &mut out);
+    out
+}
+
+pub fn glyphs_into(vt: &TermEmu, cells: &[Cell], out: &mut Vec<Glyph>) {
+    let mut half = false;
     for (at, cell) in cells.iter().enumerate() {
+        // Nearly all of them.
+        if !half && matches!(cell.ch, ' '..='~') && cell.is_plain() {
+            out.push(Glyph::new(cell.ch, Look::default()));
+            continue;
+        }
         let (look, marks) = look(vt, cell);
-        let half = out.last().is_some_and(|last| last.width == 2);
         let (ch, marks) = (crate::text::seen(cell.display_char()), if marks[0] == '\0' { marks } else { marks.map(crate::text::seen) });
         let mut width = if half { 0 } else { crate::text::columns(ch).max(1) as u8 };
         // Marks can make a character wide, unless something else came to its other half.
@@ -194,16 +204,18 @@ pub fn glyphs(vt: &TermEmu, cells: &[Cell]) -> Vec<Glyph> {
             if !half { width = if cells.get(at + 1).is_none_or(|next| next.ch != ' ') { 1 } else { 2 }; }
         }
         out.push(Glyph { ch, marks, width, look });
+        half = width == 2;
     }
     // A wide character whose other half is not there.
     if let Some(last) = out.last_mut().filter(|last| last.width == 2) { (last.ch, last.width) = (' ', 1); }
-    out
 }
 
 #[derive(Default)]
 pub struct History {
     pub lines: VecDeque<Line>,
     pub limit: usize,
+    /// The oldest line goes when a new one comes, and not many at once.
+    pub is_exact: bool,
     /// How many lines were ever put here, for places that move with the text.
     pub total: u64,
     /// When lines came: the number of the first line that came at a time.
@@ -221,8 +233,9 @@ impl History {
             self.spare = rows;
             return;
         }
-        let time = crate::model::now();
-        if self.times.back().is_none_or(|&(_, last)| last != time) { self.times.push_back((self.total, time)); }
+        let time = crate::now();
+        // Without lines there is nothing that has a time.
+        if self.limit == 0 { self.times.clear(); } else if self.times.back().is_none_or(|&(_, last)| last != time) { self.times.push_back((self.total, time)); }
         self.total += rows.len() as u64;
         let skip = rows.len().saturating_sub(self.limit);
         let mut cells = 0;
@@ -244,10 +257,11 @@ impl History {
         while self.times.len() > 1 && self.times.back().is_some_and(|&(number, _)| number >= self.total) { self.times.pop_back(); }
     }
 
-    /// When the history is full, a tenth of it goes at once.
+    /// When the history is full, a tenth of it goes at once, unless it is exact.
     fn trim(&mut self) {
         if self.lines.len() > self.limit {
-            let gone = if self.limit == 0 { self.lines.len() } else { (self.limit / 10).max(self.lines.len() - self.limit) };
+            let over = self.lines.len() - self.limit;
+            let gone = if self.is_exact { over } else { over.max(self.limit / 10) };
             self.lines.drain(..gone.min(self.lines.len()));
             let first = self.first();
             while self.times.get(1).is_some_and(|&(number, _)| number <= first) { self.times.pop_front(); }
@@ -266,6 +280,20 @@ impl History {
         screen.splice(0..0, back.iter().map(|line| (line.glyphs(), line.is_wrapped())));
         screen.resize_with(rows, Default::default);
         Some(y + back.len())
+    }
+
+    /// The same, but where the history has no more lines, empty rows come at the top.
+    fn fit_top(&mut self, screen: &mut Rows, y: usize, rows: usize) -> usize {
+        let missing = rows.saturating_sub(screen.len() + self.lines.len());
+        let y = self.fit(screen, y, rows).unwrap_or(0);
+        screen.rotate_right(missing);
+        y + missing
+    }
+
+    /// Keep another number of lines.
+    pub fn set_limit(&mut self, limit: usize) {
+        self.limit = limit;
+        self.trim();
     }
 
     /// Lay the lines out for another width.
@@ -320,6 +348,34 @@ pub fn resize(vt: &mut TermEmu, history: &mut History, cols: usize, rows: usize)
             Some(place) => y = place,
             None => (x, y) = (0, 0),
         }
+    }
+    history.count_from(first);
+    history.trim();
+    refit(vt, &screen, (cols, rows), (x, y));
+}
+
+/// The same with the last row as what stays where it is: a higher screen shows more at its top, and a lower one loses rows there.
+pub fn resize_from_bottom(vt: &mut TermEmu, history: &mut History, cols: usize, rows: usize) {
+    let (old_cols, old_rows) = vt.size();
+    if (cols, rows) == (old_cols, old_rows) { return; }
+    history.drain(vt);
+    let first = history.first();
+    let main = vt.main();
+    let (mut x, mut y) = (main.cursor.0 + usize::from(main.is_full), main.cursor.1);
+    let mut screen: Rows = main.cells.chunks_exact(old_cols).map(|row| (text_of(vt, row), continues(vt, row))).collect();
+    // The row with the cursor stays, and what is below goes instead.
+    screen.truncate(old_rows - old_rows.saturating_sub(rows).saturating_sub(y));
+    y = history.fit_top(&mut screen, y, rows);
+    if cols != old_cols {
+        let ours = history.lines.iter().rposition(|line| !line.is_wrapped()).map_or(0, |at| at + 1);
+        let mut lines: Rows = history.lines.drain(ours..).map(|line| (line.glyphs(), true)).collect();
+        y += lines.len();
+        x = x.min(screen[y - lines.len()].0.len());
+        lines.append(&mut screen);
+        (screen, (x, y)) = reflow(lines, cols, Some((x, y)));
+        history.count_from(first);
+        history.reflow(cols);
+        y = history.fit_top(&mut screen, y, rows);
     }
     history.count_from(first);
     history.trim();
@@ -404,4 +460,22 @@ fn reflow(rows: Rows, cols: usize, cursor: Option<(usize, usize)>) -> (Rows, (us
         from = end;
     }
     (out, place)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_history_without_lines_takes_no_memory() {
+        let mut history = History::default();
+        let mut vt = TermEmu::new_pane(8, 2);
+        for second in 0..100 {
+            vt.feed(b"a\r\nb\r\nc\r\n");
+            history.drain(&mut vt);
+            // The seconds go by.
+            for (_, time) in &mut history.times { *time = second; }
+        }
+        assert!(history.total > 200 && history.lines.is_empty() && history.times.is_empty());
+    }
 }

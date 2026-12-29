@@ -1,0 +1,118 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a30:0:0:0:7f:0:4:0:1:0:0:0:0:0:0:0:0:0:0:0:0
+during 24x80 0:1:bf:a30:0:0:0:7f:0:4:0:1:0:0:0:0:0:0:0:0:0:0:0:0
+screen 24x80 cursor 23 1 visible true
+1|                       Screen key bindings, page 1 of 2.
+style 1 1 blank Color { r: 30, g: 30, b: 40 }
+style 1 24 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 1 blank Color { r: 30, g: 30, b: 40 }
+3|                       Command key:  ^A   Literal ^A:  a
+style 3 1 blank Color { r: 30, g: 30, b: 40 }
+style 3 24 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+5|  break       ^B b         license     ,            reset       Z
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|  clear       C            lockscreen  ^X x         screen      ^C c
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|  colon       :            log         H            select      '
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|  copy        ^[ [         meta        a            silence     _
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|  detach      ^D d         monitor     M            split       S
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|  digraph     ^V           next        ^@ ^N sp n   suspend     ^Z z
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|  displays    *            number      N            time        ^T t
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|  dumptermcap .            only        Q            title       A
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|  fit         F            other       ^A           vbell       ^G
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|  flow        ^F f         pow_break   B            version     v
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|  focus       ^I           pow_detach  D            width       W
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|  hardcopy    h            prev        ^H ^P p ^?   windows     ^W w
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|  help        ?            quit        ^\           wrap        ^R r
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|  history     { }          readbuf     <            writebuf    >
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|  info        i            redisplay   ^L l         xoff        ^S s
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|  kill        ^K k         remove      X            xon         ^Q q
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+22|                  [Press Space for next page; Return to end.]
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 19 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+24|0* cat
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+during 24x80 0:1:bf:a30:0:0:0:7f:0:4:0:1:0:0:0:0:0:0:0:0:0:0:0:0
+screen 24x80 cursor 23 1 visible true
+1|                       Screen key bindings, page 2 of 2.
+style 1 1 blank Color { r: 30, g: 30, b: 40 }
+style 1 24 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 1 blank Color { r: 30, g: 30, b: 40 }
+3|  lastmsg     ^M m         removebuf   =
+style 3 1 blank Color { r: 30, g: 30, b: 40 }
+style 3 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+5|^]   paste .
+style 5 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|"    windowlist -b
+style 6 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|-    select -
+style 7 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|0    select 0
+style 8 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|1    select 1
+style 9 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|2    select 2
+style 10 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|3    select 3
+style 11 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|4    select 4
+style 12 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|5    select 5
+style 13 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|6    select 6
+style 14 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|7    select 7
+style 15 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|8    select 8
+style 16 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|9    select 9
+style 17 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|]    paste .
+style 18 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19||    split -v
+style 19 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|:kB: focus prev
+style 20 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+22|                        [Press Space or Return to end.]
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 25 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+24|0* cat
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+during 24x80 0:1:bf:a30:0:0:0:7f:0:4:0:1:0:0:0:0:0:0:0:0:0:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

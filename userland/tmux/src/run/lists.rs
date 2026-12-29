@@ -202,7 +202,7 @@ impl Server {
         let mut out = String::new();
         if command.has('T') {
             for (at, client) in self.clients.values().filter(|client| client.session.is_some()).enumerate() {
-                let (flags, parts) = client.terminal.parts();
+                let (flags, parts) = crate::terminal::parts(&client.terminal);
                 out += &format!("Terminal {at}: {} for {}, flags=0x{flags:x}:\n{parts}", client.term, client.tty);
             }
             if !out.is_empty() && command.has('J') && !self.jobs.is_empty() { out.push('\n'); }

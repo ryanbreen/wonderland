@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "unset STY\nstty intr ^X erase ^H -ixon\nstty -g > outside\nscreen /bin/sh -c 'stty -g > first; exec cat'\nread -r a < outside; read -r b < first; read -r c < second\nprintf '\\033[H\\033[2J'\ntest \"$a\" = \"$b\" && echo 'the first window: as outside'\ntest \"$a\" = \"$c\" && echo 'another window: as outside'\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "names() { screen \"$@\" | while read -r a b; do case $a in *.*) echo \"${a#*.} ${b##*(}\";; ?*) echo \"$a $b\";; esac; done; }\nunset STY\nscreen -d -RR work cat\nprintf '\\033[H\\033[2J'; echo \"back $?\"\nnames -ls work\nscreen -S work -X quit\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+    }
+  ]
+}

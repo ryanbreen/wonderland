@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "printf '\\033[c\\033[>c\\033[6n\\033[5n'\nsleep 0.3\necho\nstty -echo\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+    }
+  ]
+}

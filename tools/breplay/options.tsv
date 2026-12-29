@@ -9,6 +9,7 @@ badblocks	-b -c -s -v -n -w -t -o -e -i -p -d	-b: -c: -s -v -n -w -t: -o: -e: -i
 logsave	-a -s	-a -s -v
 cfdisk	-r -z	-r,--read-only -z,--zero -L?,--color? --lock? -b:,--sector-size: -h,--help -V,--version
 scp	-r -p -P -i -q -C -o -l -3 -J	-3 -4 -6 -A -B -C -c: -D: -F: -i: -J: -l: -O -o: -P: -p -q -R -r -S: -s -T -v -X:
+screen	-S -ls -r -d -R -D -x -m -X -p -c -L	-A -a -c: -D -d -e: -f? -h: -i -L -Logfile: -ls,-list -m -O -p: -Q -q -R -RR -r -S: -s: -T: -t: -U -v -wipe -X -x
 sftp	-b -r -P -i -o -p -q -C -J	-4 -6 -A -a -B: -b: -C -c: -D: -F: -f -i: -J: -l: -N -o: -P: -p -q -R: -r -S: -s: -v -X:
 sftp-server	-Q	-d: -e -f: -h -l: -P: -p: -Q: -R -u:
 # The question-mark aliases for help collide with the optional argument suffix.

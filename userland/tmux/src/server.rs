@@ -146,8 +146,8 @@ impl Server {
         self.start_wanted();
         let mut gone = Vec::new();
         for client in self.clients.values_mut() {
-            if client.flush().is_err() { gone.push(client.id); }
-            client.watch(&mut self.poller, CLIENT | u64::from(client.id));
+            if client.peer.flush().is_err() { gone.push(client.id); }
+            client.peer.watch(&mut self.poller, CLIENT | u64::from(client.id));
         }
         for id in gone { self.lose_client(id); }
     }
@@ -177,7 +177,7 @@ impl Server {
             CLIENT => {
                 let id = id as u32;
                 let Some(client) = self.clients.get_mut(&id) else { return };
-                if event.writable && client.has_waiting() && client.flush().is_err() { return self.lose_client(id); }
+                if event.writable && client.peer.waiting() > 0 && client.peer.flush().is_err() { return self.lose_client(id); }
                 if event.readable { self.hear(id); }
             }
             PANE => {
@@ -212,7 +212,7 @@ impl Server {
     /// Take what a client says.
     fn hear(&mut self, id: u32) {
         let Some(client) = self.clients.get_mut(&id) else { return };
-        match client.frames.read(&client.stream) {
+        match client.peer.frames.read(&client.peer.stream) {
             Ok(0) => return self.lose_client(id),
             Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => return,
             Err(_) => return self.lose_client(id),
@@ -220,7 +220,7 @@ impl Server {
         }
         loop {
             let Some(client) = self.clients.get_mut(&id) else { return };
-            let (kind, body) = match client.frames.next() { Ok(Some(frame)) => frame, Ok(None) => return, Err(_) => return self.lose_client(id) };
+            let (kind, body) = match client.peer.frames.next() { Ok(Some(frame)) => frame, Ok(None) => return, Err(_) => return self.lose_client(id) };
             if !client.greeted {
                 if kind != Kind::Hello || self.greet(id, &body).is_none() { return self.lose_client(id); }
                 continue;
@@ -232,10 +232,7 @@ impl Server {
                     let size: Vec<u32> = std::iter::from_fn(|| fields.number()).collect();
                     if let [w, h, xpixel, ypixel] = size[..] { self.client_resized(id, (w, h), (xpixel, ypixel)); }
                 }
-                Kind::Shown => {
-                    let count = <[u8; 4]>::try_from(&body[..]).map_or(0, u32::from_le_bytes) as usize;
-                    client.unshown = client.unshown.saturating_sub(count);
-                }
+                Kind::Shown => client.peer.shown(&body),
                 Kind::Data => self.input_data(id, &body, false),
                 Kind::DataEnd => {
                     if client.input.is_some() { self.input_data(id, &body, true); } else if client.session.is_some() { self.end_client(id, "[lost tty]"); }
@@ -323,7 +320,7 @@ impl Server {
         self.close_overlay(id);
         self.close_prompt(id);
         let Some(client) = self.clients.remove(&id) else { return };
-        let _ = self.poller.remove(client.stream.as_fd());
+        let _ = self.poller.remove(client.peer.stream.as_fd());
         self.queues.remove(&id);
         self.waiters.retain(|_, waiter| waiter.queue != id);
         self.forget_waiting(id);
@@ -410,8 +407,10 @@ impl Server {
     }
 
     fn draw_clients(&mut self) {
+        // What was left out could have changed anything on the terminal.
+        for client in self.clients.values_mut() { if client.peer.has_missed() { (client.screen, client.dirty) = (None, true); } }
         let due: Vec<u32> = self.clients.values()
-            .filter(|client| client.dirty && client.session.is_some() && !client.stopped && !client.locked && client.unshown == 0 && !client.draw_due && client.has_size)
+            .filter(|client| client.dirty && client.session.is_some() && !client.stopped && !client.locked && client.peer.keeps_up() && !client.draw_due && client.has_size)
             .map(|client| client.id).collect();
         for id in due {
             let Some(client) = self.clients.get_mut(&id) else { continue };

@@ -989,6 +989,7 @@ Commands of our own, with no counterpart package.
 - [`htop`](htop.md): Watch and manage processes on one screen
 - [`jq`](jq.md): Filter, change, and format JSON
 - [`rsync`](rsync.md): Make files the same in two places, and send only what differs
+- [`screen`](screen.md): Run programs in windows that stay when the terminal goes away
 - [`strace`](strace.md): Show the system calls and the signals of a program
 - [`tmux`](tmux.md): Keep programs running in sessions that a terminal can leave and come back to
 - [`tcpdump`](tcpdump.md): Show the packets of a network interface or of a file

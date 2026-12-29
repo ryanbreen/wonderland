@@ -1,0 +1,2438 @@
+{
+  "format": 1,
+  "program": "screen",
+  "binary": "screen",
+  "cases": [
+    {
+      "id": "no-sessions",
+      "argv": [
+        "-ls"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none"
+      }
+    },
+    {
+      "id": "nothing-to-detach",
+      "argv": [
+        "-d",
+        "work"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none"
+      }
+    },
+    {
+      "id": "nothing-to-command",
+      "argv": [
+        "-S",
+        "work",
+        "-X",
+        "quit"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none"
+      }
+    },
+    {
+      "id": "no-terminal",
+      "argv": [
+        "-S",
+        "work"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none"
+      }
+    },
+    {
+      "id": "open-folder",
+      "argv": [
+        "-ls"
+      ],
+      "source": "gnu",
+      "fixture": "open",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none"
+      }
+    },
+    {
+      "id": "version",
+      "argv": [
+        "--version"
+      ],
+      "source": "manual",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none"
+      }
+    },
+    {
+      "id": "help",
+      "argv": [
+        "--help"
+      ],
+      "source": "manual",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none"
+      }
+    },
+    {
+      "id": "bad-option",
+      "argv": [
+        "-z"
+      ],
+      "source": "manual",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none"
+      }
+    },
+    {
+      "id": "nothing-to-resume",
+      "argv": [
+        "-r",
+        "work"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "ends",
+      "argv": [
+        "cat"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "text\r\u0004"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "sessions",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "sessions",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "dead",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "dead",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "resume",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "resume",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "0* cat",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "send": "kept\r\u0001ad"
+        },
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "take",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "take",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "resume-or-start",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "resume-or-start",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "New screen...",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "send": "\u0001ad"
+        },
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "settings",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "settings",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "0* sh",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "send": "\u0001a:screen /bin/sh -c \"stty -g > second; exec cat\"\r"
+        },
+        {
+          "wait": "0 sh  1* sh",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "send": "\u0004"
+        },
+        {
+          "wait": "0* sh",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "send": "\u0004"
+        },
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "within",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "within",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "windows",
+      "argv": [
+        "cat"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001:screen -t logs 4 cat\r"
+        },
+        {
+          "wait": "4* logs",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u0001:screen cat\r"
+        },
+        {
+          "wait": "1* cat",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "one\r"
+        },
+        {
+          "wait": "one",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0001n"
+        },
+        {
+          "wait": "4* logs",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u0001n"
+        },
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001\u0001"
+        },
+        {
+          "wait": "4* logs",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u0001p"
+        },
+        {
+          "wait": "1* cat",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "title-and-number",
+      "argv": [
+        "cat"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001A"
+        },
+        {
+          "wait": "Set window's title to: cat",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "send": "\u0015notes\r"
+        },
+        {
+          "wait": "0* notes",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001:number 7\r"
+        },
+        {
+          "wait": "7* notes",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001N"
+        },
+        {
+          "wait": "This is window 7 (notes).",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "window-list",
+      "argv": [
+        "cat"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001:screen -t logs cat\r"
+        },
+        {
+          "wait": "1* logs",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u0001:screen -t mail 4 cat\r"
+        },
+        {
+          "wait": "4* mail",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u0001\""
+        },
+        {
+          "wait": "0 cat",
+          "row": 3,
+          "col": 4
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "k\r"
+        },
+        {
+          "wait": "1* logs",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "select",
+      "argv": [
+        "cat"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001:screen -t logs cat\r"
+        },
+        {
+          "wait": "1* logs",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u0001'"
+        },
+        {
+          "wait": "Switch to window:",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "send": "0\r"
+        },
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001'"
+        },
+        {
+          "wait": "Switch to window:",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "send": "logs\r"
+        },
+        {
+          "wait": "1* logs",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "kill",
+      "argv": [
+        "cat"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001:screen -t logs cat\r"
+        },
+        {
+          "wait": "1* logs",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u0001k"
+        },
+        {
+          "wait": "Really kill this window [y/n]",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "n"
+        },
+        {
+          "wait": "0 cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001ky"
+        },
+        {
+          "wait": "Window 1 (logs) killed.",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001\u001c"
+        },
+        {
+          "wait": "Really quit and kill all your windows [y/n]",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "send": "y"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "split",
+      "argv": [
+        "cat"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "upper\r"
+        },
+        {
+          "wait": "upper",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "send": "\u0001S\u0001\t\u0001:screen -t low cat\r"
+        },
+        {
+          "wait": "1 low",
+          "row": 23,
+          "col": 4
+        },
+        {
+          "send": "lower\r"
+        },
+        {
+          "wait": "lower",
+          "row": 13,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:resize 5\r"
+        },
+        {
+          "wait": "0 cat",
+          "row": 18,
+          "col": 4
+        },
+        {
+          "send": "\u0001|\u0001\t"
+        },
+        {
+          "wait": "--",
+          "row": 23,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001X\u0001Q\u0001i"
+        },
+        {
+          "wait": "/(80,23)",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "info",
+      "argv": [
+        "cat"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "text"
+        },
+        {
+          "wait": "text",
+          "row": 1,
+          "col": 1
+        },
+        {
+          "send": "\u0001i"
+        },
+        {
+          "wait": "(5,1)/(80,23)+100",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001r"
+        },
+        {
+          "wait": "-wrap",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001v"
+        },
+        {
+          "wait": "screen",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "smaller",
+      "argv": [
+        "cat"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "a line that goes on and on until it is too long for the terminal\r"
+        },
+        {
+          "wait": "a line",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "resize": true,
+          "rows": 12,
+          "cols": 40
+        },
+        {
+          "wait": "0* cat",
+          "row": 12,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "resize": true,
+          "rows": 24,
+          "cols": 80
+        },
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "activity",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "activity",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "1* loud",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u00010"
+        },
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "titles",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "titles",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "help-window",
+      "argv": [
+        "cat"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001?"
+        },
+        {
+          "wait": "Screen key bindings, page 1 of",
+          "row": 1,
+          "col": 24
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": " "
+        },
+        {
+          "wait": "Screen key bindings, page 2 of",
+          "row": 1,
+          "col": 24
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "drawing",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "drawing",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "wide",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "wide",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "answers",
+      "argv": [
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "answers",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "^[",
+          "row": 1,
+          "col": 1
+        },
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "alternate",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "alternate",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "no-alternate",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "no-alternate",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "copy",
+      "argv": [
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "copy-quiet",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "eta theta iota",
+          "row": 22,
+          "col": 1
+        },
+        {
+          "send": "\u0001[2k0w\u0007"
+        },
+        {
+          "wait": "Column 7 Line 21",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": " "
+        },
+        {
+          "wait": "First mark set - Column 7 Line 21",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "j$\u0007"
+        },
+        {
+          "wait": "Column 14 Line 22",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": " "
+        },
+        {
+          "wait": "Copied",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r\u0001]\r"
+        },
+        {
+          "wait": "eta theta iota",
+          "row": 22,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "copy-moves",
+      "argv": [
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "copy",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "eta theta iota",
+          "row": 22,
+          "col": 1
+        },
+        {
+          "send": "\u0001["
+        },
+        {
+          "wait": "Copy mode - Column 80 Line 23(+100) (80,23)",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "g\u0007"
+        },
+        {
+          "wait": "Column 1 Line 12(+48",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0006\u0007"
+        },
+        {
+          "wait": "Column 1 Line 23(+60",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "H\u0007"
+        },
+        {
+          "wait": "Column 1 Line 1",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "M\u0007"
+        },
+        {
+          "wait": "Column 1 Line 12(+60",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "5G\u0007"
+        },
+        {
+          "wait": "Column 1 Line 12(+48",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0004\u0007"
+        },
+        {
+          "wait": "Column 1 Line 12(+60",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "G^\u0007"
+        },
+        {
+          "wait": "Column 1 Line 23(+100",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "Copy mode aborted",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "copy-search",
+      "argv": [
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "copy",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "eta theta iota",
+          "row": 22,
+          "col": 1
+        },
+        {
+          "send": "\u0001[?1"
+        },
+        {
+          "wait": "?1",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "send": "5\r"
+        },
+        {
+          "send": "\u0007"
+        },
+        {
+          "wait": "Column 1 Line 1",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "n\u0007"
+        },
+        {
+          "wait": "Column 1 Line 1",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "N\u0007"
+        },
+        {
+          "wait": "Column 1 Line 1",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "/epsilon\r"
+        },
+        {
+          "send": "\u0007"
+        },
+        {
+          "wait": "Column 7 Line 23",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0013b"
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b\u001b"
+        },
+        {
+          "wait": "Copy mode aborted",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "hardcopy",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "hardcopy",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "buffers",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "buffers",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "registers",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "registers",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- now --",
+          "row": 7,
+          "col": 1
+        },
+        {
+          "send": "\u0001[kk0 $ \r"
+        },
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "own-size",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "own-size",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "status-line",
+      "argv": [
+        "cat"
+      ],
+      "source": "gnu",
+      "fixture": "status",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "[",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:screen -t logs cat\r"
+        },
+        {
+          "wait": "logs",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001S\u0001\t\u00010"
+        },
+        {
+          "wait": "0 cat",
+          "row": 23,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "caption",
+      "argv": [
+        "cat"
+      ],
+      "source": "gnu",
+      "fixture": "caption",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "  0",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "own-keys",
+      "argv": [
+        "cat"
+      ],
+      "source": "gnu",
+      "fixture": "own-keys",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0002:screen -t logs cat\r"
+        },
+        {
+          "wait": "1* logs",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001bOP"
+        },
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0002x"
+        },
+        {
+          "wait": "two words",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0002\u0002"
+        },
+        {
+          "wait": "1* logs",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u0001a\r"
+        },
+        {
+          "wait": "a",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0002:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "mistakes",
+      "argv": [
+        "cat"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001:nonsense\r"
+        },
+        {
+          "wait": "unknown command 'nonsense'",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:number\r"
+        },
+        {
+          "wait": "This is window 0 (cat).",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001:monitor maybe\r"
+        },
+        {
+          "wait": "monitor",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "rc-mistake",
+      "argv": [
+        "-c",
+        "conf"
+      ],
+      "source": "gnu",
+      "fixture": "rc-mistake",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "ready",
+          "row": 1,
+          "col": 1
+        },
+        {
+          "send": "\u0001m"
+        },
+        {
+          "wait": "conf: ",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001N"
+        },
+        {
+          "wait": "This is window 0 (after)",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "start-windows",
+      "argv": [
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "start-windows",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "1* two",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "wait": "typed",
+          "row": 2,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001n"
+        },
+        {
+          "wait": "5* three",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "layouts",
+      "argv": [
+        "cat"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001:layout new first\r\u0001|\u0001\t\u0001:screen -t right cat\r"
+        },
+        {
+          "wait": "1 right",
+          "row": 23,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:layout new second\r"
+        },
+        {
+          "wait": "1 right",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u0001:layout show\r"
+        },
+        {
+          "wait": "1* second",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:layout prev\r"
+        },
+        {
+          "wait": "1 right",
+          "row": 23,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "backtick",
+      "argv": [
+        "cat"
+      ],
+      "source": "gnu",
+      "fixture": "backtick",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "said",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "query",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "query",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "stuff",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "stuff",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "log",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main",
+        "-L",
+        "-Logfile",
+        "first"
+      ],
+      "source": "gnu",
+      "fixture": "log",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "exec",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "exec",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "^[[23;1H-- end --",
+          "row": 3,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "at-and-swap",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "at-and-swap",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "sharing",
+      "argv": [
+        "-c",
+        "conf",
+        "-S",
+        "main"
+      ],
+      "source": "gnu",
+      "fixture": "sharing",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "-- end --",
+          "row": 23,
+          "col": 1
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    }
+  ]
+}

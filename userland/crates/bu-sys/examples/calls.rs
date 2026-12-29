@@ -8,6 +8,7 @@
 //! - `*N`: a pointer to N zeros;
 //! - `{SIZE:VALUE SIZE:VALUE ...}`: a pointer to the values, each in SIZE bytes, where a value can be
 //!   any of these, and SIZE is 1, 2, 4, or 8, or 0 for the bytes of a text without its zero;
+//!   `~SIZE:VALUE` is the padding before the data of struct epoll_event, which x86-64 has not;
 //! - `$N`: what the call with the number N returned, counted from 0.
 //!
 //! The memory starts at the same address in every run. `fork [` and `thread [` run the calls up to `]` in a
@@ -73,6 +74,7 @@ mod system {
                         return (self.place(&bytes), rest);
                     }
                     let (size, after) = rest.split_once(':').expect("SIZE:VALUE");
+                    let (padding, size) = size.strip_prefix('~').map_or((false, size), |size| (true, size));
                     if size == "0" {
                         let (piece, after) = unquote(after.strip_prefix('"').expect("a text"));
                         bytes.extend(piece);
@@ -80,7 +82,9 @@ mod system {
                         continue;
                     }
                     let (value, after) = self.value(after);
-                    bytes.extend(&value.to_le_bytes()[..number(size) as usize]);
+                    if !(padding && cfg!(target_arch = "x86_64")) {
+                        bytes.extend(&value.to_le_bytes()[..number(size) as usize]);
+                    }
                     rest = after;
                 }
             }

@@ -115,6 +115,7 @@ project	fbset	https://tracker.debian.org/pkg/fbset	fbset
 project	beep	https://github.com/spkr-beep/beep/releases	beep
 project	htop	https://github.com/htop-dev/htop/releases	htop
 project	jq	https://github.com/jqlang/jq/releases	jq
+project	GNU screen	https://ftp.gnu.org/gnu/screen/	screen
 project	strace	https://github.com/strace/strace/releases	strace
 project	tcpdump	https://www.tcpdump.org/release/	tcpdump
 project	rsync	https://rsync.samba.org/ftp/rsync/	rsync

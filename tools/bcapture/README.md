@@ -290,7 +290,8 @@ Case variables can extend this base. Set `"env":{"LC_ALL":"C"}` for
 byte-oriented cases.
 
 With `--linux`, a case can also set `LC_ALL` to `fr_FR.UTF-8`, which the image has
-for message catalogs, or to an empty string.
+for message catalogs, or to an empty string. It can set `PATH` to `.`, its own folder, to
+show what a command says when a program that it runs is not installed.
 
 Some cases print fields that change from run to run or from file system to
 file system. For the cases listed in `src/tokens.rs`, bcapture writes a token
