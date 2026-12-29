@@ -5,3 +5,5 @@ conf-device	golden	x86_64
 earlier-offset	golden	x86_64
 two-copies	golden	x86_64
 quota	golden	x86_64
+default-tables	golden	breenix
+default-tables	golden	x86_64

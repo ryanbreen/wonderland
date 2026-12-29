@@ -1,6 +1,7 @@
 //! Finding manuals: INFOPATH, the names a manual's file can have, the "dir"
 //! menus, and the way from a menu entry or a reference to a node.
 use crate::manual::{names_utf8, parts, Manual, Node, Page, Reference};
+use crate::pages::PAGES;
 use bu_bytes::Charset;
 use bu_sys::Entry;
 use std::{
@@ -65,7 +66,10 @@ impl Place {
     pub fn same_node(&self, other: &Self) -> bool {
         match (&self.source, &other.source) {
             (Source::Directory, Source::Directory) => true,
-            (Source::Node(a, i), Source::Node(b, j)) => i == j && a.path == b.path,
+            (Source::Node(a, i), Source::Node(b, j)) => {
+                // Manual pages all have the same path.
+                i == j && a.path == b.path && a.nodes[*i].name == b.nodes[*j].name
+            }
             _ => false,
         }
     }
@@ -263,7 +267,7 @@ impl Library {
 
     /// The manual with a name. One beside `near`, which refers to it, is first.
     pub fn manual(&self, name: &str, near: Option<&Manual>) -> Option<Rc<Manual>> {
-        if let Some(near) = near {
+        if let Some(near) = near.filter(|near| near.file != PAGES) {
             if name == near.file || name == near.short_name() {
                 return self.load(&near.path).ok();
             }
@@ -342,6 +346,7 @@ impl Library {
                     point: 0,
                 })
             }
+            Some(PAGES) => return self.pages(node),
             Some(file) => self.manual(file, from.map(Rc::as_ref))?,
             None => from?.clone(),
         };
@@ -353,6 +358,21 @@ impl Library {
             source: Source::Node(manual, node),
             point,
         })
+    }
+
+    /// The manual pages of a name.
+    pub fn pages(&self, name: &str) -> Option<Place> {
+        let key = Path::new(PAGES).join(name);
+        let known = self.open.borrow().get(&key).cloned();
+        let manual = match known {
+            Some(manual) => manual,
+            None => {
+                let manual = Rc::new(crate::pages::read(name)?);
+                self.open.borrow_mut().insert(key, manual.clone());
+                manual
+            }
+        };
+        Some(Place::node(&manual, 0))
     }
 
     /// Follow a menu entry or a cross reference.

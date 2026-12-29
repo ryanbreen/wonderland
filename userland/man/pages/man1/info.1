@@ -28,6 +28,13 @@ On a terminal,
 .B info
 lets you read the manual with the keys below. Otherwise, it prints the node and
 all of the nodes in its menus.
+.PP
+On a terminal, a first
+.I word
+that is no manual shows the manual pages with that name, as
+.BR man (1)
+prints them, in the file \fB*manpages*\fR. The names of other pages in them, such as
+\fBls(1)\fR, are links to those pages.
 .SH OPTIONS
 .SS Choosing a manual and a node
 .TP
@@ -64,7 +71,7 @@ lead to. Otherwise this changes nothing, and the manual is printed.
 .BR \-a ", " \-\-all
 Use every manual with the name, and not only the first. The words, and the
 options that choose a node, are followed in each, and the manuals that do not
-have the node are left out.
+have the node are left out. On a terminal, the manual pages with the name are there too.
 .TP
 \fB\-d\fR, \fB\-\-directory=\fIdir\fR
 Look for manuals in
@@ -84,7 +91,8 @@ With
 write the nodes in the menus too.
 .TP
 .BR \-w ", " \-\-where ", " \-\-location
-Print the name of the manual's file. Nothing is printed when there is none.
+Print the name of the manual's file, or \fB*manpages*\fR when there are only manual pages with
+the name. Nothing is printed when there is neither.
 .TP
 \fB\-k\fR, \fB\-\-apropos=\fItext\fR
 Print the entries that have

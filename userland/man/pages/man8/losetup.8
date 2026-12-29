@@ -29,7 +29,9 @@ Detach these devices. One that is still mounted or open is detached at its last 
 Detach every device in use.
 .TP
 \fB\-f\fR, \fB\-\-find\fR
-Print the first unused device. With FILE, set that device up.
+Print the first unused device. With FILE, set that device up. For a user who may not open
+/dev/loop\-control, it is one that exists already. The original names /dev/loop0 to that
+user even if the system has no such device.
 .TP
 \fB\-c\fR, \fB\-\-set\-capacity\fR \fILOOPDEV\fR
 Read the size of the file again, after it has changed.

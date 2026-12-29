@@ -4,7 +4,10 @@
 //! starts one worker for each account with work to do. The worker gives up root before
 //! it parses a personal table or starts a command.
 #![forbid(unsafe_code)]
+mod startup;
+
 use bu_opt::{Arg, Parsed, Spec};
+use startup::{Item, Notes};
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},
@@ -93,7 +96,7 @@ fn command(name: &'static str, version: &str, argv: impl Iterator<Item = OsStrin
 use bu_cron::{mail, spool, Env, Job};
 use bu_sys::procctl::{wait_exits, Watch};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     fs::{self, File},
     io::{BufRead, BufReader, Seek},
     os::{
@@ -342,10 +345,20 @@ fn execute(job: Job, set: &Setting) -> io::Result<bool> {
     }
     Ok(!failed)
 }
-fn perform(jobs: Vec<Job>, set: &Setting, wait: bool) -> u8 {
+/// Start the jobs. With notes, each one's start is noted just before, and one that is
+/// noted already is left out.
+fn perform(jobs: Vec<Job>, set: &Setting, wait: bool, notes: Option<(&Notes, &Item)>) -> io::Result<u8> {
     let mut tasks = Vec::new();
     let mut failed = false;
+    let mut texts = Vec::new();
     for job in jobs {
+        if let Some((notes, item)) = notes {
+            let number = texts.iter().filter(|text| **text == job.text).count();
+            texts.push(job.text.clone());
+            if !notes.claim(item, number, &job.text)? {
+                continue;
+            }
+        }
         let own = set.clone();
         match std::thread::Builder::new().spawn(move || {
             let command = job.command.clone();
@@ -358,12 +371,15 @@ fn perform(jobs: Vec<Job>, set: &Setting, wait: bool) -> u8 {
             }
         }
     }
+    if let Some((notes, item)) = notes {
+        notes.done(item, &[])?;
+    }
     if wait {
         for task in tasks {
             failed |= !task.join().unwrap_or(false)
         }
     }
-    u8::from(failed)
+    Ok(u8::from(failed))
 }
 /// The jobs of a table that are due: at startup, at the last of `times`, or all.
 fn due(jobs: Vec<Job>, times: &[i64], all: bool) -> io::Result<Vec<Job>> {
@@ -415,6 +431,17 @@ fn dispatch(order: &Dispatch<'_>, set: &Setting) -> io::Result<u8> {
     }
     let name = order.name;
     let (path, uid) = spool::account(Some(name), 0).ok_or_else(|| bad("no such account"))?;
+    // Without a time it is the start of the system. Only root can open the notes.
+    let item = Item::new(order.table.unwrap_or(&path), name);
+    let notes = match order.times.is_empty() && !order.all {
+        true => match Notes::open(Path::new(STARTING), &[]) {
+            // Another daemon has seen to all of them meanwhile.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+            notes => Some(notes?),
+        },
+        false => None,
+    };
+    let handled = |status| notes.as_ref().map_or(Ok(()), |notes| notes.done(&item, &[])).map(|()| status);
     let (path, data) = match order.table {
         Some(path) => (path, spool::read_system(path)),
         None => {
@@ -425,9 +452,12 @@ fn dispatch(order: &Dispatch<'_>, set: &Setting) -> io::Result<u8> {
     let data = match data {
         Ok(data) => data,
         // The table went away since the daemon listed it.
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return handled(0),
         Err(e) => {
-            set.log(format!("({}) {e} ({})", name.display(), shown(path), e = bu_diag::file_error(&e)).as_bytes());
+            // The daemon asks again each minute for the start of the system.
+            if notes.is_none() || order.changed {
+                set.log(format!("({}) {e} ({})", name.display(), shown(path), e = bu_diag::file_error(&e)).as_bytes());
+            }
             return Ok(1);
         }
     };
@@ -453,11 +483,12 @@ fn dispatch(order: &Dispatch<'_>, set: &Setting) -> io::Result<u8> {
                     let what = format!("crontab for user {}", name.display());
                     ignored(&set.tag, &name.display().to_string(), &what, &e)
                 }
-                return Ok(1);
+                return handled(1);
             }
         }
     };
-    Ok(perform(due(jobs, &order.times, order.all)?, set, true))
+    let jobs = due(jobs, &order.times, order.all)?;
+    perform(jobs, set, true, notes.as_ref().map(|notes| (notes, &item)))
 }
 /// The spool's files are named from its parent, as the reference names them.
 fn shown(path: &Path) -> String {
@@ -527,12 +558,16 @@ struct Tables<'a> {
     all: bool,
     host: Option<&'a OsStr>,
     seen: BTreeMap<PathBuf, Option<Stamp>>,
+    /// What waited at the start of the system and was tried.
+    tried: Vec<Item>,
     workers: Vec<Worker>,
 }
 /// A worker that runs, and what tells of its end.
 struct Worker {
     child: Child,
     watch: Option<Watch>,
+    /// What it starts for the start of the system.
+    item: Option<Item>,
 }
 /// So many workers have a descriptor that tells of their end. More would only be there if many hang,
 /// and must not take the descriptors that new workers need. Those are looked at each minute.
@@ -540,7 +575,7 @@ const WATCHED: usize = 256;
 fn start(mut worker: Command, workers: &mut Vec<Worker>) -> io::Result<()> {
     let child = worker.spawn()?;
     let watch = (workers.len() < WATCHED).then(|| Watch::open(child.id() as i32).ok());
-    workers.push(Worker { child, watch: watch.flatten() });
+    workers.push(Worker { child, watch: watch.flatten(), item: None });
     Ok(())
 }
 /// Let the time pass, and take each worker off the list of processes as soon as it ends. One that
@@ -609,19 +644,23 @@ impl Tables<'_> {
             log(self.program, text.as_bytes())
         }
     }
-    fn system(&mut self, path: &Path, times: &[i64]) -> io::Result<()> {
+    /// The accounts with jobs that are due in a system table, or nothing if it cannot be
+    /// read, which the log tells unless it is `known`.
+    fn system(&mut self, path: &Path, times: &[i64], known: bool) -> Option<BTreeSet<Vec<u8>>> {
         let file = path.file_name().filter(|_| path.starts_with(DROP_IN));
         let owner = format!("*system*{}", file.unwrap_or_default().display());
         let (changed, new) = self.changed(path);
         let data = match spool::read_system(path) {
             Ok(data) => data,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Some(BTreeSet::new()),
             Err(e) => {
-                log(
-                    self.program,
-                    format!("({owner}) {e} ({})", path.display(), e = bu_diag::file_error(&e)).as_bytes(),
-                );
-                return Ok(());
+                if !known {
+                    log(
+                        self.program,
+                        format!("({owner}) {e} ({})", path.display(), e = bu_diag::file_error(&e)).as_bytes(),
+                    );
+                }
+                return None;
             }
         };
         if changed && !new {
@@ -643,40 +682,28 @@ impl Tables<'_> {
                 if changed {
                     ignored(self.program, &owner, &path.display().to_string(), &e)
                 }
-                return Ok(());
+                return Some(BTreeSet::new());
             }
         };
-        let users: BTreeSet<_> = due(jobs, times, self.all)?
-            .into_iter()
-            .map(|j| j.user)
-            .collect();
-        for user in users {
-            self.spawn(OsStr::from_bytes(&user), Some(path), false, times);
-        }
-        Ok(())
+        let users = due(jobs, times, self.all).map(|jobs| jobs.into_iter().map(|j| j.user).collect());
+        Some(users.unwrap_or_else(|e| {
+            log(self.program, format!("({}) {}", path.display(), bu_diag::file_error(&e)).as_bytes());
+            BTreeSet::new()
+        }))
     }
-    /// Start the jobs that are due. A table that cannot be read is logged and the
-    /// others still run.
-    fn round(&mut self, times: &[i64]) -> io::Result<()> {
-        self.seen
-            .retain(|path, _| fs::symlink_metadata(path).is_ok());
-        let mut system = vec![PathBuf::from("/etc/crontab")];
-        for name in names(Path::new(DROP_IN))? {
-            if table_name(name.as_bytes(), self.lsb) {
-                system.push(Path::new(DROP_IN).join(name));
-            }
-        }
-        for path in system {
-            if let Err(e) = self.system(&path, times) {
-                log(self.program, format!("({}) {}", path.display(), bu_diag::file_error(&e)).as_bytes());
-            }
-        }
-        if let Err(e) = spool::installed() {
-            if e.kind() == io::ErrorKind::NotFound {
-                return Ok(());
-            }
-            return Err(io::Error::new(e.kind(), format!("{}: {}", spool::ROOT, bu_diag::file_error(&e))));
-        }
+    /// The tables in /etc/cron.d.
+    fn drop_ins(&self) -> io::Result<Vec<PathBuf>> {
+        let mut names = names(Path::new(DROP_IN))?;
+        names.retain(|name| table_name(name.as_bytes(), self.lsb));
+        Ok(names.iter().map(|name| Path::new(DROP_IN).join(name)).collect())
+    }
+    /// The accounts with a personal table, and whether it was written since the last look.
+    fn personal(&mut self) -> io::Result<Vec<(OsString, bool)>> {
+        let mut found = Vec::new();
+        match spool::installed() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(found),
+            folder => folder?,
+        };
         for name in names(Path::new(spool::ROOT))? {
             // crontab(1) writes a new table under such a name first.
             if name.as_bytes().starts_with(b".") {
@@ -692,11 +719,92 @@ impl Tables<'_> {
                 }
                 continue;
             }
-            self.spawn(&name, None, changed, times);
+            found.push((name, changed));
         }
-        Ok(())
+        Ok(found)
+    }
+    /// Tell of a folder that cannot be read. The tables elsewhere still count.
+    fn closed(&self, folder: &str, e: io::Error, known: bool) -> io::Error {
+        let why = format!("{folder}: {}", bu_diag::file_error(&e));
+        if !known {
+            let text = match folder {
+                // The original's words.
+                DROP_IN => format!("(CRON) OPENDIR FAILED ({folder})"),
+                _ => format!("(CRON) error ({why})"),
+            };
+            log(self.program, text.as_bytes());
+        }
+        io::Error::new(e.kind(), why)
+    }
+    /// Start the jobs that are due. A table or a folder that cannot be read is logged, and
+    /// the others' jobs still run. The answer is the last folder that could not.
+    fn round(&mut self, times: &[i64]) -> io::Result<()> {
+        self.seen
+            .retain(|path, _| fs::symlink_metadata(path).is_ok());
+        let mut result = Ok(());
+        let more = self.drop_ins().unwrap_or_else(|e| {
+            result = Err(self.closed(DROP_IN, e, false));
+            Vec::new()
+        });
+        for path in [PathBuf::from(CRONTAB)].into_iter().chain(more) {
+            for user in self.system(&path, times, false).unwrap_or_default() {
+                self.spawn(OsStr::from_bytes(&user), Some(&path), false, times);
+            }
+        }
+        match self.personal() {
+            Ok(found) => {
+                for (name, changed) in found {
+                    self.spawn(&name, None, changed, times);
+                }
+            }
+            Err(e) => result = Err(self.closed(spool::ROOT, e, false)),
+        }
+        result
+    }
+    /// Start the @reboot jobs that have not started since the system did. The answer is
+    /// whether none is left. What cannot be read now is tried again each minute.
+    fn startup(&mut self, notes: &Notes) -> io::Result<bool> {
+        let mut waiting: VecDeque<_> = notes.waiting()?.into();
+        while let Some(item) = waiting.pop_front() {
+            if self.workers.iter().any(|w| w.item.as_ref() == Some(&item)) {
+                continue;
+            }
+            let known = self.tried.contains(&item);
+            if !known {
+                self.tried.push(item.clone());
+            }
+            let found = if !item.user.is_empty() {
+                // Its worker notes what it starts, and when it has seen to all of it.
+                let table = Some(&*item.path).filter(|path| !path.starts_with(spool::ROOT));
+                let before = self.workers.len();
+                self.spawn(&item.user, table, !known, &[]);
+                if let Some(worker) = self.workers.get_mut(before) {
+                    worker.item = Some(item);
+                }
+                continue;
+            } else if item.path == Path::new(DROP_IN) {
+                let found = self.drop_ins().map_err(|e| self.closed(DROP_IN, e, known));
+                found.map(|tables| tables.into_iter().map(|path| Item::new(path, "")).collect())
+            } else if item.path == Path::new(spool::ROOT) {
+                let found = self.personal().map_err(|e| self.closed(spool::ROOT, e, known));
+                let own = |(name, _): (OsString, _)| Item::new(item.path.join(&name), name);
+                found.map(|names| names.into_iter().map(own).collect())
+            } else {
+                let users = self.system(&item.path, &[], known);
+                let own = |user: Vec<u8>| Item::new(&item.path, OsStr::from_bytes(&user));
+                let users = users.map(|users| users.into_iter().map(own).collect());
+                users.ok_or_else(|| io::ErrorKind::InvalidData.into())
+            };
+            if let Ok(found) = found {
+                let found: Vec<Item> = found;
+                notes.done(&item, &found)?;
+                waiting.extend(found);
+            }
+        }
+        Ok(notes.waiting()?.is_empty())
     }
 }
+const CRONTAB: &str = "/etc/crontab";
 const DROP_IN: &str = "/etc/cron.d";
 fn names(folder: &Path) -> io::Result<Vec<OsString>> {
     let entries = match fs::read_dir(folder) {
@@ -711,10 +819,14 @@ fn names(folder: &Path) -> io::Result<Vec<OsString>> {
 }
 const PID_FILE: &str = "/run/crond.pid";
 const BOOTED: &str = "/run/crond.reboot";
-/// Hold the lock that keeps a second daemon from running every job twice. /run is
-/// empty after a restart only on Linux, so other systems keep no such files.
+/// Whether /run is empty each time the system starts, so that a file there tells of this
+/// start alone. macOS and FreeBSD have no such folder.
+const RUN_IS_NEW: bool = cfg!(any(target_os = "linux", target_os = "breenix"));
+/// The notes on the @reboot jobs, until all of them have started.
+const STARTING: &str = if RUN_IS_NEW { "/run/crond.starting" } else { "/var/run/crond.starting" };
+/// Hold the lock that keeps a second daemon from running every job twice.
 fn only() -> io::Result<Option<File>> {
-    if !cfg!(target_os = "linux") {
+    if !RUN_IS_NEW {
         return Ok(None);
     }
     let mut file = File::options()
@@ -744,21 +856,27 @@ fn only() -> io::Result<Option<File>> {
     writeln!(file, "{}", std::process::id())?;
     Ok(Some(file))
 }
-/// Whether this is the first daemon since the system started.
-fn first_since_boot() -> io::Result<bool> {
-    if !cfg!(target_os = "linux") {
-        return Ok(true);
+/// The notes on the @reboot jobs, unless all of them have started since the system did.
+fn since_boot() -> io::Result<Option<Notes>> {
+    if RUN_IS_NEW {
+        if fs::symlink_metadata(BOOTED).is_ok() {
+            return Ok(None);
+        }
+    } else if let Err(e) = fs::remove_file(STARTING) {
+        // Here each daemon counts as a start.
+        if e.kind() != io::ErrorKind::NotFound {
+            return Err(e);
+        }
     }
-    match File::options()
-        .write(true)
-        .create_new(true)
-        .mode(0o000)
-        .open(BOOTED)
-    {
-        Ok(_) => Ok(true),
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
-        Err(e) => Err(e),
+    let first = [CRONTAB, DROP_IN, spool::ROOT].map(|path| Item::new(path, ""));
+    Notes::open(Path::new(STARTING), &first).map(Some)
+}
+/// Leave the original's mark in place of the notes, as nothing waits any more.
+fn all_started() -> io::Result<()> {
+    if RUN_IS_NEW {
+        File::options().write(true).create(true).truncate(false).mode(0o000).open(BOOTED)?;
     }
+    fs::remove_file(STARTING)
 }
 fn now() -> io::Result<u64> {
     Ok(SystemTime::now()
@@ -840,6 +958,7 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
         all: has("all"),
         host: value("host"),
         seen: BTreeMap::new(),
+        tried: Vec::new(),
         workers: Vec::new(),
     };
     if scratch.is_none() && bu_sys::user_ids() != (0, 0) {
@@ -849,11 +968,11 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
         )));
     }
     if tables.all && scratch.is_none() {
-        tables.round(&times)?;
+        let result = tables.round(&times);
         for mut worker in tables.workers {
             worker.child.wait()?;
         }
-        return Ok(0);
+        return result.map(|()| 0);
     }
     let lock = if scratch.is_none() { only()? } else { None };
     if !has("foreground") && !has("once") {
@@ -866,19 +985,13 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
         detach(args, program, scratch.is_none_or(Path::is_absolute))?;
         return Ok(0);
     }
+    let mut notes = if scratch.is_none() { since_boot()? } else { None };
     if scratch.is_none() {
-        if first_since_boot()? {
-            log(program, b"(CRON) INFO (Running @reboot jobs)");
-        } else {
-            log(
-                program,
-                b"(CRON) INFO (Skipping @reboot jobs -- not system startup)",
-            );
-            // A single past minute matches no job.
-            times.push(now()? as i64);
-        }
+        log(program, match notes {
+            Some(_) => b"(CRON) INFO (Running @reboot jobs)",
+            None => b"(CRON) INFO (Skipping @reboot jobs -- not system startup)",
+        });
     }
-    let mut skip = !times.is_empty();
     loop {
         if let Some(dir) = scratch {
             let jobs = private(dir)?;
@@ -886,13 +999,21 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
             let caller = bu_sys::accounts::user_by_id(bu_sys::user_ids().0);
             let user = caller.map_or("CRON".into(), |user| String::from_utf8_lossy(&user.name).into_owned());
             let set = Setting { user, table, ..setting(true)? };
-            let status = perform(due(jobs, &times, false)?, &set, has("once"));
+            let status = perform(due(jobs, &times, false)?, &set, has("once"), None)?;
             if has("once") {
                 return Ok(status);
             }
-        } else if !std::mem::take(&mut skip) {
-            if let Err(e) = tables.round(&times) {
-                log(program, format!("(CRON) error ({})", bu_diag::file_error(&e)).as_bytes());
+        } else {
+            if let Some(left) = &notes {
+                match tables.startup(left).and_then(|none| if none { all_started().map(|()| true) } else { Ok(false) }) {
+                    Ok(true) => notes = None,
+                    Ok(false) => (),
+                    Err(e) => log(program, format!("(CRON) error ({STARTING}: {})", bu_diag::file_error(&e)).as_bytes()),
+                }
+            }
+            // No minute has begun since the daemon started. What cannot be read is told.
+            if !times.is_empty() {
+                let _ = tables.round(&times);
             }
         }
         let start = now()?;

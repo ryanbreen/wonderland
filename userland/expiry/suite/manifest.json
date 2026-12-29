@@ -32,6 +32,17 @@
       ],
       "fixture": "expired",
       "source": "gnu"
+    },
+    {
+      "id": "installed",
+      "argv": [
+        "-c"
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_INSTALLED": "1"
+      },
+      "timeout_ms": 15000
     }
   ],
   "provenance": "bcapture --linux uses the private account fixture at the container root."

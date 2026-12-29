@@ -9,11 +9,11 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-28. The original's own version decides, so the revision of
-Debian's package can differ. The 629 installed names stand like this:
+Debian's package can differ. The 630 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 601 | Debian stable's version, in every recorded case |
+| 602 | Debian stable's version, in every recorded case |
 | 5 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 14 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,10 +21,10 @@ Debian's package can differ. The 629 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 629 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 620 of them have such records,
-from 99 projects, and 6 have none. Being listed does not mean that every option works: see
-the [status](../README.md#status).
+expected output, or that read ours back, and its version. 630 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 621 of them have such records,
+from 100 projects, and 6 have none. Being listed does not mean that every option works:
+see the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
@@ -42,7 +42,7 @@ the one that these cases were run from.
 
 | Project | Version | Debian 13 | Package it was run from | Cases | Commands |
 |---|---|---|---|---|---|
-| [GNU Coreutils](https://ftp.gnu.org/gnu/coreutils/) | 9.7 | same | coreutils 9.7-3 | 2,101 | `[ arch b2sum base32 base64 basename basenc bracket cat chcon chgrp chmod chown chroot cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes` |
+| [GNU Coreutils](https://ftp.gnu.org/gnu/coreutils/) | 9.7 | same | coreutils 9.7-3 | 2,102 | `[ arch b2sum base32 base64 basename basenc bracket cat chcon chgrp chmod chown chroot cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes` |
 | [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.11 | same | grep 3.11-4+b1 | 219 | `egrep fgrep grep` |
 | [GNU sed](https://ftp.gnu.org/gnu/sed/) | 4.9 | same | sed 4.9-2+deb13u1 | 142 | `sed` |
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | same | gawk 1:5.2.1-2+b2 | 398 | `awk gawk` |
@@ -77,8 +77,8 @@ the one that these cases were run from.
 | [GNU less](https://www.greenwoodsoftware.com/less/) | 668 | same | less 668-1 | 180 | `less lessecho lesskey` |
 | [man-db](https://download.savannah.nongnu.org/releases/man-db/) | 2.13.1 | same | man-db 2.13.1-1 | 327 | `accessdb apropos catman lexgrog man man-recode manconv mandb manpath whatis zsoelim` |
 | [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | same | groff-base 1.23.0-9 | 131 | `nroff` |
-| [GNU Texinfo](https://ftp.gnu.org/gnu/texinfo/) | 7.1.1 | same | info 7.1.1-1+b1 | 73 | `info` |
-| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,926 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
+| [GNU Texinfo](https://ftp.gnu.org/gnu/texinfo/) | 7.1.1 | same | info 7.1.1-1+b1 | 77 | `info` |
+| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,935 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.38.1 | no package | bsdextrautils 2.38.1-5+deb12u4, util-linux 2.38.1-5+deb12u3, util-linux 2.38.1-5+deb12u4 | 28 | `lastb mesg utmpdump write` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | no package | util-linux 2.42.4-2.fc46, util-linux-extra 2.42.4-1 | 35 | `getino irqtop lsclocks` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | no package | util-linux 2.41.6-1.fc43 | 14 | `addpart delpart` |
@@ -149,7 +149,7 @@ the one that these cases were run from.
 | [GNU screen](https://ftp.gnu.org/gnu/screen/) | 4.9.1 | same | screen 4.9.1-3 | 51 | `screen` |
 | [strace](https://github.com/strace/strace/releases) | 6.13 | same | strace 6.13+ds-1 | 88 | `strace` |
 | [tcpdump](https://www.tcpdump.org/release/) | 4.99.5 | same | tcpdump 4.99.5-2 | 58 | `tcpdump` |
-| [rsync](https://rsync.samba.org/ftp/rsync/) | 3.5.0 | same | rsync 3.5.0+ds1-0+deb13u2 | 62 | `rsync` |
+| [rsync](https://rsync.samba.org/ftp/rsync/) | 3.5.0 | same | rsync 3.5.0+ds1-0+deb13u2 | 63 | `rsync` |
 | [tmux](https://github.com/tmux/tmux/releases) | 3.5a | same | tmux 3.5a-3 | 106 | `tmux` |
 | [xterm](https://invisible-island.net/xterm/xterm.log.html) | 398 | same | xterm 398-1 | 6 | `resize` |
 
@@ -215,6 +215,8 @@ runs.
 | `chcon` | macOS | 3 | unknown | GNU's output with the system's own error for a file without a security context. |
 | `df` | FreeBSD | 2 | FreeBSD 15.2 | GNU's output with the system's own root device name, which widens a column. |
 | `du` | FreeBSD | 1 | unknown | GNU's output with the system's own disk use. |
+| `env` | Breenix | 1 | Breenix 0.1 | The original's output with the number that a real-time signal has there. |
+| `filefrag` | Breenix | 6 | e2fsprogs 1.47.2-3+b12 | The original on ext4, which tells where the parts of a file are as BreenFS does. |
 | `findfs` | FreeBSD | 2 | unknown | No record says. |
 | `gawk` | x86-64 | 2 | unknown | No record says. |
 | `getconf` | FreeBSD | 1 | FreeBSD 15.2 | The system's own value of `PATH_MAX`. |
@@ -226,13 +228,16 @@ runs.
 | `setarch` | x86-64 | 7 | util-linux 2.41.5-0+deb13u1 | The original on an x86-64 kernel, with records of its own. |
 | `id` | FreeBSD | 2 | FreeBSD 15.2 | The system's own accounts. |
 | `id` | macOS | 1 | unknown | The system's own accounts. |
-| `info` | FreeBSD | 16 | unknown | GNU's output with the system's own value for a disabled terminal character. |
-| `info` | macOS | 16 | unknown | GNU's output with the system's own value for a disabled terminal character. |
+| `ifdown` | Breenix | 1 | Breenix 0.1 | The original's output with the DHCP commands that interfaces(5) names there. |
+| `ifup` | Breenix | 5 | Breenix 0.1 | The original's output with the DHCP commands that interfaces(5) names there. |
+| `info` | FreeBSD | 17 | unknown | GNU's output with the system's own value for a disabled terminal character. |
+| `info` | macOS | 17 | unknown | GNU's output with the system's own value for a disabled terminal character. |
 | `install` | FreeBSD | 2 | unknown | No record says. |
 | `install` | Linux | 2 | unknown | No record says. |
 | `install` | macOS | 2 | unknown | No record says. |
 | `kill` | FreeBSD | 2 | FreeBSD 15.2 | The system's own signal list. |
 | `kill` | macOS | 2 | unknown | The system's own signal list. |
+| `locale` | Breenix | 1 | glibc 2.41-12+deb13u6 | The original where `en_US.utf8` is installed, as it is in the system's image. |
 | `login` | macOS | 1 | unknown | No record says. |
 | `lscpu` | x86-64 | 7 | unknown | No record says. |
 | `lsfd` | FreeBSD | 1 | unknown | pipe(2), whose ends can both be read and written there. |
@@ -260,6 +265,19 @@ runs.
 | `uname` | Linux | 2 | unknown | No record says. |
 | `utmpdump` | x86-64 | 1 | util-linux 2.38.1-5+deb12u3 | The original on x86-64, where a record is shorter. |
 | `xzcmp` | FreeBSD | 6 | unknown | The original's output with the system's own name for a pipe. |
+
+## Cases that are not for Breenix
+
+Breenix's own documents name some things that it does not have. 9 cases need one of them,
+so its test runner leaves them out and counts them apart. A fault of Breenix is never a
+reason, and such a case fails there. They run on Linux like all others.
+
+| What Breenix does not have | Program | Cases |
+|---|---|---|
+| Deadline scheduling (SCHED_DEADLINE) | `chrt` | `max` |
+| IP tunnels, and so the device `tunl0` | `iptunnel` | `change-refused` |
+| The file attribute `A` | `chattr` | `no-atime` |
+| Some keys of `/proc/sys` | `sysctl` | `lines lines-binary lines-values old-name-asked old-names old-names-shown` |
 
 ## Cases that the original did not give
 
@@ -343,7 +361,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 56 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
-own manuals' options, and `psh` has no original manual. For the other 568 names the
+own manuals' options, and `psh` has no original manual. For the other 569 names the
 version is unknown.
 
 | Project | Manual | Commands |

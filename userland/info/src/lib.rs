@@ -5,6 +5,7 @@
 mod keys;
 mod library;
 mod manual;
+mod pages;
 mod reader;
 mod view;
 
@@ -24,7 +25,8 @@ const HELP: &str = "Usage: info [OPTION]... [WORD]...
 Read manuals in the Info format. The first WORD is a manual, as the menu in
 the \"dir\" file names it. Each other WORD is an entry in the menu of the node
 before it. Without WORD, show the menu of manuals. When standard output is not
-a terminal, print the nodes and the nodes in their menus.
+a terminal, print the nodes and the nodes in their menus. On a terminal, a WORD
+that is no manual shows its manual pages, as man prints them.
 
 Choosing a manual and a node:
   -f, --file=MANUAL        read MANUAL, a name or a file, and not the menu
@@ -78,6 +80,8 @@ struct Settings<'a> {
     subnodes: bool,
     usage: bool,
     paths: bool,
+    /// Whether a reader shows the nodes. Only it has the manual pages.
+    reads: bool,
     vi: bool,
 }
 
@@ -145,6 +149,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         return search_indices(&library, &text);
     }
     let reads = settings.output.is_none() && bu_sys::isatty_fd(1);
+    settings.reads = reads;
     if !reads {
         // The reference looks the text up only for its reader.
         settings.index = None;
@@ -219,6 +224,9 @@ fn begin(library: &Library, settings: &Settings, words: &[String]) -> Start {
                 let manuals = library.find(first).into_iter();
                 let manuals = manuals.filter_map(|path| library.load(&path).ok());
                 firsts.extend(manuals.map(|m| Place::node(&m, m.top())));
+                if settings.reads {
+                    firsts.extend(library.pages(first));
+                }
             }
             if firsts.is_empty() {
                 firsts.extend(choose(library, first));
@@ -229,7 +237,11 @@ fn begin(library: &Library, settings: &Settings, words: &[String]) -> Start {
                         return failed(format!("{first}: {}", bu_diag::file_error(&e)), 1);
                     }
                 }
-                return failed(no_item(first, "(dir)Top"), 1);
+                let mut start = failed(no_item(first, "(dir)Top"), 1);
+                if settings.reads {
+                    start.places.extend(library.pages(first));
+                }
+                return start;
             }
         }
     }
@@ -381,7 +393,7 @@ fn choose(library: &Library, name: &str) -> Option<Place> {
 /// --where. A manual that is not found prints nothing.
 fn paths(library: &Library, settings: &Settings, words: &[String]) -> io::Result<()> {
     let name = settings.file.map(word).or_else(|| words.first().cloned());
-    let found = match &name {
+    let mut found = match &name {
         None => vec!["dir".into()],
         Some(name) if settings.all => library.find(name),
         Some(_) => {
@@ -390,6 +402,11 @@ fn paths(library: &Library, settings: &Settings, words: &[String]) -> io::Result
             manual.map(|m| m.path.clone()).into_iter().collect()
         }
     };
+    if let Some(name) = name.filter(|_| settings.file.is_none()) {
+        if (settings.all || found.is_empty()) && pages::has(&name) {
+            found.push(pages::PAGES.into());
+        }
+    }
     bu_diag::stdout(|out| {
         for path in &found {
             out.write_all(path.as_os_str().as_encoded_bytes())?;

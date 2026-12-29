@@ -1,0 +1,2 @@
+/usr defaults,noexec,mode=700,x-initrd.mount,noauto
+/usr defaults

@@ -16,6 +16,8 @@ links	stdout	freebsd
 links	stdout	macos
 move	stdout	freebsd
 move	stdout	macos
+pages	stdout	freebsd
+pages	stdout	macos
 program-key	stdout	freebsd
 program-key	stdout	macos
 prompts	stdout	freebsd

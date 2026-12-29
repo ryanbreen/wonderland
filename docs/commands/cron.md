@@ -60,12 +60,6 @@ A command that falls in an hour that the clock skips runs right after it, and on
 - **`--once`**\
   With `--spool`, run the startup entries, wait for them, and exit.
 
-## Limits
-
-The debugging option `-x` of the reference is refused. PAM is not used, so a command has umask 022, and neither `/etc/environment` nor `/etc/security/limits.conf` takes effect. SELinux contexts are not set.
-
-A line that the reference accepts but never runs as written makes its table wrong here: a day of the week over 7, a question mark, a tilde, an empty list item, and a missing command. A range that runs backward, and a step after a single number, match nothing in both.
-
 ## Files
 
 - **`/etc/crontab`**, **`/etc/cron.d`**\
@@ -78,11 +72,22 @@ A line that the reference accepts but never runs as written makes its table wron
   The process ID, locked by the running daemon.
 
 - **`/run/crond.reboot`**\
-  Shows that the `@reboot` entries ran since the system started.
+  Shows that every `@reboot` entry has started since the system did.
+
+- **`/run/crond.starting`**\
+  Which `@reboot` entries have started and which tables are still to be read, until the first check at which nothing is left.
+
+## Limits
+
+A folder or a table that cannot be read is logged, and the jobs of the others run. It is tried again every minute, and so its `@reboot` entries run once when it can be read. The start of each such entry is noted just before it. A daemon that starts again before all of them have started goes on with the rest, and no entry starts twice. One is lost only if the system or the daemon ends between the note and the start. The reference makes its mark before the first entry starts, so an entry that it could not read or start then is left out until the next start of the system.
+
+The debugging option `-x` of the reference is refused. PAM is not used, so a command has umask 022, and neither `/etc/environment` nor `/etc/security/limits.conf` takes effect. SELinux contexts are not set.
+
+A line that the reference accepts but never runs as written makes its table wrong here: a day of the week over 7, a question mark, a tilde, an empty list item, and a missing command. A range that runs backward, and a step after a single number, match nothing in both.
 
 ## Where it works
 
-On macOS the daemon runs as root beside Apple's own. It does not read Apple's tables in `/usr/lib/cron/tabs`. macOS lets nobody make `/etc/crontab`, so put system tables into `/etc/cron.d`. The folder `/var/spool/cron/crontabs` of the personal tables does not exist there at first: root makes it with mode 0700. Only Linux tells one start of the system from another, so elsewhere the `@reboot` entries run each time the daemon starts. Messages go to syslog(3), and log(1) shows them.
+On macOS the daemon runs as root beside Apple's own. It does not read Apple's tables in `/usr/lib/cron/tabs`. macOS lets nobody make `/etc/crontab`, so put system tables into `/etc/cron.d`. The folder `/var/spool/cron/crontabs` of the personal tables does not exist there at first: root makes it with mode 0700. macOS and FreeBSD keep nothing in `/run`, so there the `@reboot` entries run each time the daemon starts, and not once for each start of the system. Messages go to syslog(3), and log(1) shows them.
 
 ## Related
 

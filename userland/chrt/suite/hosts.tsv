@@ -8,6 +8,7 @@ idle	macos-unsupported	host lacks the facility
 priority-range	macos-unsupported	host lacks the facility
 deadline-bare	macos-unsupported	host lacks the facility
 max	freebsd-unsupported	host lacks the facility
+max	breenix-unsupported	deadline-scheduling
 batch	freebsd-unsupported	host lacks the facility
 idle	freebsd-unsupported	host lacks the facility
 deadline-bare	freebsd-unsupported	host lacks the facility

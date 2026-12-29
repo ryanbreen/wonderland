@@ -33,6 +33,29 @@
         "ufs",
         "mnt"
       ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "by-type",
+      "argv": [
+        "-t",
+        "ufs",
+        "mnt"
+      ],
+      "source": "manual",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
+    },
+    {
+      "id": "recursive",
+      "argv": [
+        "-R",
+        "mnt"
+      ],
       "source": "manual",
       "env": {
         "BTEST_ROOT": "1"

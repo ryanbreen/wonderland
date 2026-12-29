@@ -122,7 +122,7 @@ impl Show {
     pub fn cell(&self, column: &str, m: &Mount) -> Vec<u8> {
         let number = |n: Option<u64>| n.map(|n| n.to_string().into_bytes());
         match column {
-            "TARGET" => self.path(&m.target),
+            "TARGET" => m.target.as_bytes().to_vec(),
             "SOURCE" => self.source(m),
             "FSTYPE" => m.kind.as_bytes().to_vec(),
             "OPTIONS" => m.options.as_bytes().to_vec(),
