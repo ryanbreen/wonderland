@@ -34,6 +34,8 @@ pub struct Insertion {
     /// The command that Ctrl-O ran was :stopinsert.
     pub(crate) stops: bool,
     pub(crate) start: Pos,
+    /// Where text was typed that a cursor key left, for Ctrl-U and Ctrl-W.
+    before: Option<Pos>,
     copies: usize,
     /// Each copy goes on a new line.
     open: bool,
@@ -249,7 +251,7 @@ impl Visual {
             ..Insertion::default()
         };
         self.inserting = true;
-        if self.expansion > 0 && self.editor.flag("showmode") {
+        if self.expansion > 0 && self.editor.flag("showmode") && self.message_rows() == 1 {
             // The mode takes the message line, though it is gone before the screen shows it.
             self.unsay();
         }
@@ -459,7 +461,7 @@ impl Visual {
                 self.pos.col = line.len();
             }
         }
-        if self.typed && self.editor.flag("showmode") {
+        if self.typed && self.editor.flag("showmode") && self.message_rows() == 1 {
             // The mode takes the place of the command that was typed.
             self.unsay();
         }
@@ -484,6 +486,10 @@ impl Visual {
 
     /// End the change so far, for a cursor key: what comes after it is another.
     fn pause(&mut self) {
+        let start = self.insertion.start;
+        let before = self.insertion.before.filter(|before| before.row == start.row);
+        let typed = !self.insertion.typed.is_empty();
+        let before = before.or(typed.then_some(start));
         self.keys.pop();
         self.keys.push(Key::Escape);
         self.remember_change();
@@ -492,6 +498,22 @@ impl Visual {
             self.editor.buffer.settle();
         }
         self.begin_again();
+        self.insertion.before = before;
+    }
+
+    /// End the change so far, and go on somewhere else.
+    pub(crate) fn insert_from(&mut self, there: Pos) {
+        self.pause();
+        self.pos = there;
+        self.insertion.start = there;
+        self.place();
+    }
+
+    /// Put the text of a register in as it is, as Ctrl-R Ctrl-O does.
+    pub(crate) fn insert_register(&mut self, name: u8) -> Result<()> {
+        self.editor.modifiable().or_else(|why| self.refuse(why))?;
+        self.insertion.register = Some(true);
+        self.quoted_key(Key::Byte(name), &[name])
     }
 
     /// Take a key of insert or replace mode.
@@ -847,8 +869,15 @@ impl Visual {
             }
             let (lines, shape) = match self.contents(name) {
                 Ok(found) => found,
-                Err(why) => {
-                    let why = self.editor.blame(&[name], why);
+                // Measured: insert mode says nothing of most registers that are empty.
+                Err(_) => {
+                    let why = match name {
+                        b'.' => "No inserted text yet",
+                        b':' => "No previous command line",
+                        b'#' => "No alternate filename",
+                        b'/' => "No previous regular expression",
+                        _ => return Ok(()),
+                    };
                     return self.refuse(why);
                 }
             };
@@ -1341,6 +1370,9 @@ impl Visual {
             return self.backspace();
         }
         let start = self.insertion.start;
+        let before = self.insertion.before;
+        let before = before.filter(|before| before.row == p.row && before.col < p.col);
+        let start = before.unwrap_or(start);
         let line = self.line(p.row);
         let limit = if start.row == p.row && start.col < p.col {
             start.col

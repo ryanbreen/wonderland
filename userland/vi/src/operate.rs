@@ -124,7 +124,7 @@ impl Visual {
             self.editor.modifiable()?;
         }
         // Without startofline the column is the same after whole lines go or move.
-        if shape == Shape::Lines && matches!(op, b'd' | b'<' | b'>') {
+        if matches!(op, b'<' | b'>') || shape == Shape::Lines && op == b'd' {
             self.landing(self.pos.row);
         } else {
             self.goal = None;
@@ -578,6 +578,10 @@ impl Visual {
                 let start = self.pos;
                 self.insert(&data.join(&b'\n').repeat(n))?;
                 self.span(start, self.pos);
+                let more = (data.len() - 1) * n;
+                if more > self.editor.num("report") {
+                    self.tell(format!("{more} more lines"));
+                }
                 if follow {
                     return Ok(());
                 }
@@ -585,10 +589,6 @@ impl Visual {
                     self.pos = start;
                 } else {
                     self.pos.col = prev(self.line(self.pos.row), self.pos.col);
-                }
-                let more = (data.len() - 1) * n;
-                if more > self.editor.num("report") {
-                    self.tell(format!("{more} more lines"));
                 }
             }
             RegisterShape::Lines => {
@@ -786,7 +786,7 @@ impl Visual {
 
     /// Measured: the name of the mode takes the place of what an earlier key of a mapping said.
     pub(crate) fn show_selecting(&mut self) {
-        if self.editor.flag("showmode") && !self.normal {
+        if self.editor.flag("showmode") && !self.normal && self.message_rows() == 1 {
             self.unsay();
         }
     }
@@ -810,6 +810,25 @@ impl Visual {
         self.pos = last.pos;
         self.goal = last.goal;
         Ok(())
+    }
+
+    /// Select so many times as much as the last operator took, or so many characters or lines.
+    pub(crate) fn select_again_by(&mut self, count: usize, shape: Shape) {
+        let size = self.operated.unwrap_or(Size {
+            shape,
+            rows: 0,
+            width: 1,
+            to_end: false,
+        });
+        // Text on one line has more columns then, and other text more lines.
+        let text = size.shape == Shape::Inclusive;
+        let size = Size {
+            rows: if text && size.rows == 0 { 0 } else { (size.rows + 1) * count - 1 },
+            width: if text && size.rows > 0 { size.width } else { size.width * count },
+            ..size
+        };
+        self.select_size(size);
+        self.sized = None;
     }
 
     /// Select as much text as a change took, for a repeat of it.
@@ -1152,7 +1171,14 @@ impl Visual {
             _ => return Ok(false),
         };
         self.origin = self.pos;
+        let goal = self.goal.unwrap_or_else(|| self.goal_here(&self.rows()));
         self.end_selection(anchor, shape);
+        let whole = lines || shape == Shape::Lines;
+        let keeps = matches!(op, b'<' | b'>') && shape != Shape::Block || op == b'd' && whole;
+        if keeps && !self.editor.flag("startofline") {
+            // Measured: the column of the cursor counts, and not where the selection starts.
+            self.goal = Some(goal);
+        }
         let mut typed = Vec::new();
         if count > 0 {
             typed.extend(count.to_string().bytes().map(Key::Byte));
@@ -1162,6 +1188,7 @@ impl Visual {
         }
         typed.push(Key::Byte(k));
         let size = self.size(anchor, shape, to_end);
+        self.operated = Some(size);
         if op != b'y' {
             self.changed_selection(size, typed);
         }
@@ -1257,10 +1284,13 @@ impl Visual {
             }
             b'I' | b'A' => {
                 let line = self.line(end.row);
+                // Measured: a Tab at the start counts, as it ends further on.
+                let wide = self.columns().width(&line[..next(line, 0)]) > 1;
                 let col = match self.pos.col {
                     col if op == b'I' && self.pos.row < anchor.row => col,
-                    _ if op == b'I' || self.pos.row < end.row => 0,
-                    0 => 0,
+                    _ if op == b'I' => 0,
+                    col if wide && !to_end && (col == 0 || self.pos.row < end.row) => next(line, 0),
+                    col if col == 0 || self.pos.row < end.row => 0,
                     _ if to_end => prev(line, line.len()),
                     col => next(line, col),
                 };
@@ -1278,6 +1308,8 @@ impl Visual {
                     ..size
                 });
                 self.pos = Pos::new(row, col);
+                // Undoing it goes to where the text went in.
+                self.place();
                 self.begin(n, false);
             }
             _ => {
@@ -1345,6 +1377,7 @@ impl Visual {
         self.take_count()?;
         self.end_selection(anchor, shape);
         let size = self.size(anchor, shape, to_end);
+        self.operated = Some(size);
         let typed = vec![Key::Byte(b'r')];
         let typed = if entered {
             [typed, vec![Key::Enter]].concat()

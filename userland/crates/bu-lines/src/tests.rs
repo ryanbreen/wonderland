@@ -1458,8 +1458,8 @@ fn an_option_that_is_not_here_is_refused_by_a_plain_message() {
             "E519: Option not supported: makeprg=ninja",
         ),
         (
-            "set mouse=a",
-            "This option has one value here, and it cannot change: mouse=a",
+            "set selection=old",
+            "This option has one value here, and it cannot change: selection=old",
         ),
         (
             "set shortmess=y",
@@ -1472,7 +1472,7 @@ fn an_option_that_is_not_here_is_refused_by_a_plain_message() {
         assert_eq!(String::from_utf8_lossy(&said), message);
     }
     // The one value that an option has can be set.
-    run(&mut e, "set mouse= nomodeline nospell").unwrap();
+    run(&mut e, "set selection=inclusive nomodeline nospell").unwrap();
 }
 
 #[test]

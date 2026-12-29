@@ -3,6 +3,7 @@
 //! answer.
 use crate::{
     display::{one_row, with_carets, PLAIN},
+    mouse::{Mouse, Reports},
     notice,
     prompt::Prompt,
 };
@@ -30,6 +31,7 @@ pub(crate) struct Parts {
     pub drawn: Vec<Vec<u8>>,
     pub title: Title,
     pub shape: Shape,
+    pub mouse: Reports,
     /// What ends the program, though a question was open.
     pub signal: Option<i32>,
     restricted: bool,
@@ -215,6 +217,7 @@ impl Console {
                     drawn: Vec::new(),
                     title: Title::default(),
                     shape: Shape::default(),
+                    mouse: Reports::default(),
                     decoder,
                     signal: None,
                     restricted: self.restricted,
@@ -272,6 +275,7 @@ impl Console {
     fn pick(&self, question: &[u8], keys: &str, letters: &[u8]) -> io::Result<Option<u8>> {
         self.cut.set(Cut::No);
         let mut parts = self.parts()?;
+        parts.mouse.set(b"")?;
         parts.tty.raw()?;
         parts.tty.discard_input()?;
         loop {
@@ -355,7 +359,10 @@ impl Console {
     /// The key that came, or nothing for the end of all keys. None is for what is no key.
     fn taken(&self, parts: &mut Parts, input: Input) -> io::Result<Option<Option<Key>>> {
         match input {
-            Input::Key(Key::Unknown(_)) => return Ok(None),
+            Input::Key(Key::Unknown(bytes)) => {
+                let key = Mouse::default().key(&bytes, Duration::ZERO, |_| (0, 0));
+                return Ok(key.map(Some));
+            }
             Input::Key(Key::Byte(3)) => {}
             Input::Key(key) => return Ok(Some(Some(key))),
             Input::Signal(SIGINT | SIGQUIT) => parts.tty.raw()?,
@@ -419,6 +426,7 @@ impl Console {
     /// Ask something below the output of a shell command, while that is on the terminal.
     fn alarm(&self, text: &[u8], keys: &str, letters: &[u8]) -> io::Result<Option<u8>> {
         let mut parts = self.parts()?;
+        parts.mouse.set(b"")?;
         parts.tty.raw()?;
         parts.tty.discard_input()?;
         let mut stdout = io::stdout().lock();
@@ -462,6 +470,7 @@ impl Console {
         asked: &mut Vec<Vec<u8>>,
     ) -> io::Result<bool> {
         let mut parts = self.parts()?;
+        parts.mouse.set(b"")?;
         parts.tty.raw()?;
         parts.tty.discard_input()?;
         loop {
@@ -510,6 +519,7 @@ impl Console {
 
     fn question(&self, long: bool, name: &[u8], opener: &Opener) -> io::Result<Answer> {
         let mut parts = self.parts()?;
+        parts.mouse.set(b"")?;
         if long {
             parts.tty.raw()?;
         }
@@ -650,6 +660,7 @@ impl Parts {
     }
 
     pub fn suspend(&mut self) -> io::Result<()> {
+        self.mouse.set(b"")?;
         if self.restricted {
             return self.tty.raw();
         }
@@ -684,6 +695,7 @@ impl Write for ExOutput<'_> {
     fn flush(&mut self) -> io::Result<()> {
         let mut parts = self.console.parts()?;
         if let Some(mut screen) = parts.screen.take() {
+            parts.mouse.set(b"")?;
             if self.console.stays.take() {
                 screen.bracketed_paste(false)?;
                 parts.held = Some(screen);

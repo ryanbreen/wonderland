@@ -80,7 +80,7 @@ pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};
 pub use locks::Lock;
 pub use maps::{
     modified_key, modifiers, shown as shown_keys, Mapping, Side, Size, TabCommand, Typist,
-    WindowCommand, SPECIAL,
+    WindowCommand, CLICK, MOUSE, SPECIAL,
 };
 pub use messages::{CANNOT_OPEN, UNWRITABLE};
 pub use modifiers::unmodified;

@@ -3,7 +3,7 @@
 use crate::complete::covered as with;
 use crate::edit::{Visual, ESCAPE, TEXT};
 use crate::motion::{next, Pos, Shape};
-use crate::pager::Pager;
+use crate::pager::{folded, Pager};
 use crate::paint::{dressed, Behind, Layers, Places};
 use crate::rows::Rows;
 use crate::status;
@@ -265,7 +265,12 @@ fn render(
                 }
             }
         };
-        for c in cells.into_iter().skip(before) {
+        let tab = unit == Unit::Scalar('\t');
+        for (cell, c) in cells.into_iter().enumerate().skip(before) {
+            if behind.block && tab {
+                // A block can start or end in a tab.
+                wanted.selected = look(place.at, place.start + cell, 1).selected;
+            }
             if !paint.put(c.encode_utf8(&mut utf8).as_bytes(), 1, wanted) {
                 return paint.out;
             }
@@ -292,7 +297,8 @@ fn render(
         // The end of a line that is selected, or that a match goes over.
         let own = look(line.len(), paint.col, 1);
         let ends = own.selected != Look::NONE && !behind.block;
-        if ends || line.is_empty() && (own.over, own.selected) != (Look::NONE, Look::NONE) {
+        // Measured: an empty line shows nothing of a block.
+        if ends || line.is_empty() && own.over != Look::NONE {
             paint.put(b" ", 1, own);
         }
     }
@@ -471,11 +477,12 @@ impl Visual {
         let rows = to.row - from.row + 1;
         match (shape, self.block()) {
             (Shape::Block, Some(block)) => {
-                let width = match block.right {
-                    usize::MAX => (self.columns().width(self.line(self.pos.row)) + 1)
-                        .saturating_sub(block.left),
-                    right => right + 1 - block.left,
+                // Measured: as without $.
+                let block = match block.right {
+                    usize::MAX => self.block_between(anchor, self.pos, false),
+                    _ => block,
                 };
+                let width = block.right + 1 - block.left;
                 format!("{rows}x{width}")
             }
             (Shape::Lines, _) => rows.to_string(),
@@ -484,7 +491,7 @@ impl Visual {
                 let line = self.line(from.row);
                 let end = next(line, to.col).min(line.len());
                 // The end of the line counts when the selection goes up to it.
-                let past = usize::from(self.goal == Some(usize::MAX) || to.col >= line.len());
+                let past = usize::from(to.col >= line.len());
                 let count = line[from.col..end].units().count() + past;
                 let bytes = end - from.col + past;
                 match count == bytes {
@@ -660,7 +667,7 @@ impl Visual {
         // Vim's reference manual, cursorline: a selection can be seen better without it.
         let lined = self.editor.flag("cursorline");
         let block = self.block();
-        let marked = self.marked_on_screen(height);
+        let marked = self.marked_on_screen(height, selecting);
         let columns = self.columns_behind(here);
         let (nothing, special) = (self.look_of(Part::NonText), self.look_of(Part::SpecialKey));
         let visual = self.look_of(Part::Visual);
@@ -884,9 +891,18 @@ impl Visual {
     /// character. With list that is the start of a tab too.
     pub(crate) fn cursor_column(&self, rows: &Rows, here: Pos) -> usize {
         let line = self.line(here.row);
-        match self.inserting || self.editor.flag("list") {
+        match self.inserting || self.ahead || self.editor.flag("list") {
             true => rows.place(line, here.col).start,
             false => rows.column(line, here.col),
+        }
+    }
+
+    /// The column where a motion up or down starts.
+    pub(crate) fn goal_here(&self, rows: &Rows) -> usize {
+        let line = self.line(self.pos.row);
+        match self.ahead {
+            true => rows.place(line, self.pos.col).start,
+            false => rows.column(line, self.pos.col),
         }
     }
 
@@ -1001,6 +1017,8 @@ impl Visual {
 
     fn compose(&mut self, rows: usize, cols: usize) -> (Vec<Vec<u8>>, usize, usize) {
         self.screen = (rows, cols);
+        let below = self.message_rows();
+        self.editor.set_message_rows(below);
         self.editor.set_screen(rows);
         self.editor.cols = Some(cols);
         self.arrange();
@@ -1058,7 +1076,9 @@ impl Visual {
             if let Some(covered) = covered {
                 self.drawn = covered;
             }
-            self.drawn.resize(rows - 1, Vec::new());
+            if below == 1 {
+                self.drawn.resize(rows - 1, Vec::new());
+            }
             let mut screen = self.paged(pager, rows, cols);
             let (prompt, part) = match self.editor.picks() && pager.is_at_end() {
                 true => ([bu_lines::PICK, &self.picked].concat(), Part::Normal),
@@ -1071,9 +1091,9 @@ impl Visual {
             ));
             return (screen, rows, prompt.len().min(cols - 1) + 1);
         }
-        self.drawn = lines[..rows - 1].to_vec();
+        self.drawn = lines[..rows - below].to_vec();
         if let Some(names) = names {
-            lines[rows - 2] = names;
+            lines[rows - below - 1] = names;
         }
         if self.asking == Some(TEXT) {
             // The lines that were typed push the text up.
@@ -1083,7 +1103,10 @@ impl Visual {
                 let wide = PLAIN.width(line).max(1).div_ceil(cols);
                 screen.extend((0..wide).map(|row| one_row(line, row * cols, cols)));
             }
-            lines.splice(..rows - 1, screen.drain(screen.len() + 1 - rows..));
+            let above = (screen.len() + 1).saturating_sub(rows);
+            screen.drain(..above);
+            screen.resize(rows - 1, Vec::new());
+            lines.splice(..rows - 1, screen);
         }
         if let Some(sign) = self.insertion.sign().filter(|_| self.inserting) {
             // A screen of one row with tab pages has no row for the text.
@@ -1101,10 +1124,65 @@ impl Visual {
                 cursor = (corner.0 + row, corner.1 + col);
             }
         }
-        if let Some(at) = self.last_row(&mut lines[rows - 1], &ruler, (rows, cols)) {
+        if let Some(at) = match below {
+            1 => self.last_row(&mut lines[rows - 1], &ruler, (rows, cols)),
+            _ => self.message_area(&mut lines[rows - below..], &ruler, (rows, cols)),
+        } {
             cursor = at;
         }
         (lines, cursor.0, cursor.1)
+    }
+
+    /// Fill more than one row for messages: these start in the first of them, and the mode,
+    /// the ruler, and the keys of a command are in the last one.
+    fn message_area(
+        &mut self,
+        area: &mut [Vec<u8>],
+        ruler: &Option<Ruler>,
+        (rows, cols): (usize, usize),
+    ) -> Option<(usize, usize)> {
+        let (below, first) = (area.len(), rows - area.len() + 1);
+        if let Some((text, column)) = self.typed_line() {
+            let mut parts = folded(&text, cols);
+            let mut row = column / cols;
+            parts.resize(parts.len().max(row + 1), Vec::new());
+            let above = (row + 1).saturating_sub(below);
+            row -= above;
+            for (line, part) in area.iter_mut().zip(parts.into_iter().skip(above)) {
+                *line = part;
+            }
+            return Some((first + row, column % cols + 1));
+        }
+        let message = match self.editor.question().is_some() {
+            true => Vec::new(),
+            false => std::mem::take(&mut self.message),
+        };
+        let mut parts = folded(&message, cols);
+        parts.truncate(below);
+        let mut cursor = None;
+        if self.editor.question().is_some() {
+            cursor = self.last_row(&mut area[0], &None, (first, cols));
+        } else if !message.is_empty() {
+            // Which match it is comes on the last row.
+            let counted = std::mem::take(&mut self.counted);
+            for (line, part) in area.iter_mut().zip(&parts) {
+                self.message.clone_from(part);
+                self.last_row(line, &None, (rows, cols));
+            }
+            self.counted = counted;
+        }
+        // What fills all rows has the ruler after it.
+        self.message = match parts.len() < below {
+            true => Vec::new(),
+            false => parts.pop().unwrap_or_default(),
+        };
+        if cursor.is_none() {
+            self.last_row(&mut area[below - 1], ruler, (rows, cols));
+        } else {
+            area[below - 1] = self.only_ruler(ruler, cols);
+        }
+        self.message = message;
+        cursor
     }
 
     /// The name for the terminal's window: the file, what is special about it, and its folder.
@@ -1199,6 +1277,38 @@ impl Visual {
         }
         cursor
     }
+    /// The column of the cursor in the command line with its sign, and the first one that the
+    /// screen shows.
+    pub(crate) fn prompt_column(&self, cols: usize) -> (usize, usize) {
+        let sign = usize::from(self.asking != Some(TEXT));
+        let column = PLAIN.width(&with_carets(self.prompt.before_cursor())) + sign;
+        (column, (column + 1).saturating_sub(cols))
+    }
+    /// The command line with its sign as the screen shows it, and the column of its cursor.
+    fn typed_line(&self) -> Option<(Vec<u8>, usize)> {
+        // The note about a paste takes the place of the line that it goes into.
+        let noted = self.message == crate::PASTING.as_bytes();
+        let sign = self.asking.filter(|_| !noted)?;
+        let mut text = vec![sign; usize::from(sign != TEXT)];
+        text.extend_from_slice(self.prompt.before_cursor());
+        // Ctrl-V and Ctrl-R show that they wait for a key.
+        text.extend_from_slice(self.prompt.waiting());
+        let shown = text.len() - usize::from(sign != TEXT);
+        let rest = self.prompt.line().get(shown..);
+        text.extend_from_slice(rest.unwrap_or_default());
+        Some((with_carets(&text).into_owned(), self.prompt_column(usize::MAX).0))
+    }
+    /// The last row with nothing but the ruler.
+    fn only_ruler(&self, ruler: &Option<Ruler>, cols: usize) -> Vec<u8> {
+        let Some(ruler) = ruler else {
+            return Vec::new();
+        };
+        let start = ruler.start(cols);
+        let gap = (cols - start).saturating_sub(4).min(14);
+        let mut row = vec![b' '; start];
+        row.extend(self.last_ruler(ruler, gap));
+        row
+    }
     /// Fill it with text. The message ends after some bytes.
     fn fill_last_row(
         &self,
@@ -1208,20 +1318,9 @@ impl Visual {
         (rows, cols): (usize, usize),
     ) -> Option<(usize, usize)> {
         let mut pending = self.pending();
-        // The note about a paste takes the place of the line that it goes into.
-        let noted = self.message == crate::PASTING.as_bytes();
-        if let Some(c) = self.asking.filter(|_| !noted) {
-            let sign = usize::from(c != TEXT);
-            let column = PLAIN.width(&with_carets(self.prompt.before_cursor())) + sign;
-            let shift = (column + 1).saturating_sub(cols);
-            let mut text = vec![c; sign];
-            text.extend_from_slice(self.prompt.before_cursor());
-            // Ctrl-V and Ctrl-R show that they wait for a key.
-            text.extend_from_slice(self.prompt.waiting());
-            let shown = text.len() - sign;
-            let rest = self.prompt.line().get(shown..);
-            text.extend_from_slice(rest.unwrap_or_default());
-            *status = one_row(&with_carets(&text), shift, cols);
+        if let Some((text, _)) = self.typed_line() {
+            let (column, shift) = self.prompt_column(cols);
+            *status = one_row(&text, shift, cols);
             return Some((rows, column - shift + 1));
         }
         let question = self.editor.question().map(|(.., replacement)| {
@@ -1254,7 +1353,8 @@ impl Visual {
         };
         *status = one_row(&with_carets(&msg), 0, room);
         *said = status.len();
-        if !self.counted.is_empty() && question.is_none() && !self.message.is_empty() {
+        let below = self.message_rows() > 1;
+        if !self.counted.is_empty() && question.is_none() && (below || !self.message.is_empty()) {
             // Which match it is comes at the right end of the room for messages.
             let room = ruler.as_ref().map_or(cols, |ruler| ruler.start(cols) + 1);
             let keys = if self.editor.flag("showcmd") {
@@ -1276,8 +1376,10 @@ impl Visual {
         // view/suite readonly: reserve 18 columns for position and progress.
         let used = PLAIN.width(status);
         let Some(ruler) = ruler else {
-            if !pending.is_empty() && used + 11 < cols {
-                status.resize(status.len() + cols - 11 - used, b' ');
+            // Measured: windows that were there from the start leave it where it was.
+            let columns = if self.windows.early { 28 } else { 11 };
+            if !pending.is_empty() && used + columns < cols {
+                status.resize(status.len() + cols - columns - used, b' ');
                 status.extend(pending.bytes());
             }
             return cursor;
@@ -1315,7 +1417,7 @@ impl Visual {
             std::rc::Rc::make_mut(&mut rows).columns.list = false;
         }
         let line = self.line(here.row);
-        let column = 1 + match self.inserting {
+        let column = 1 + match self.inserting || self.ahead {
             true => rows.place(line, here.col).start,
             false => rows.column(line, here.col),
         };

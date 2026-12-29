@@ -1,0 +1,78 @@
+before 16x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 10 3 visible true
+1|one two three
+2|        four(five, six)
+3|seven = "eight";
+5|nine ten
+6|line 6 of the text
+7|line 7 of the text
+8|a.txt                                     1,1            Top
+9|bee one
+10|be two
+11|bee three
+12|~
+13|~
+14|~
+15|b.txt [+]                                 2,3            All
+16|"b.txt" 3L, 26B
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 10 3 visible true
+2|nine ten
+3|line 6 of the text
+4|line 7 of the text
+5|line 8 of the text
+6|line 9 of the text
+7|line 10 of the text
+8|a.txt                                     4,0-1          13%
+9|bee one
+10|be two
+11|bee three
+12|~
+13|~
+14|~
+15|b.txt [+]                                 2,3            All
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 7 3 visible true
+2|nine ten
+3|line 6 of the text
+4|line 7 of the text
+5|a.txt                                     4,0-1          11%
+6|bee one
+7|be two
+8|bee three
+9|~
+10|~
+11|~
+12|~
+13|~
+14|~
+15|b.txt [+]                                 2,3            All
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 7 3 visible true
+2|nine ten
+3|line 6 of the text
+4|line 7 of the text
+5|a.txt                                     4,0-1          11%
+6|bee one
+7|be two
+8|bee three
+9|~
+10|~
+11|~
+12|b.txt [+]                                 2,3            All
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 2 4 visible true
+2|nin ten
+3|line 6 of the text
+4|line 7 of the text
+5|a.txt [+]                                 5,4            11%
+6|bee one
+7|be two
+8|bee three
+9|~
+10|~
+11|~
+12|b.txt [+]                                 2,3            All
+after 16x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

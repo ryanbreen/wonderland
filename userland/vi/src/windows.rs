@@ -90,6 +90,8 @@ pub(crate) struct Windows {
     pub current: usize,
     /// The first line that the current window showed when the cursor came to it.
     pub entered: usize,
+    /// The windows were there from the start, which moves the keys of a command.
+    pub early: bool,
     pub before: usize,
     made: usize,
     pub others: BTreeMap<usize, Window>,
@@ -177,7 +179,8 @@ impl Visual {
         self.editor.index = window.argument;
         self.top = self.find_line(window.top);
         self.pos = Pos::new(self.find_line(window.line), window.col);
-        self.pos = self.clamp(self.pos, self.inserting || self.beyond);
+        // Measured: a window that a selection was left in keeps the end of its line.
+        self.pos = self.clamp(self.pos, true);
         self.skip = window.skip;
         self.left = window.left;
         self.scrolled = window.scrolled;
@@ -1038,7 +1041,7 @@ impl Visual {
             let line = own.map(|line| self.framed(&line, cols, None, fill));
             drawn
                 .lines
-                .insert(0, line.unwrap_or_else(|| self.tab_line(cols)));
+                .insert(0, line.unwrap_or_else(|| self.tab_line(cols).0));
             drawn.cursor.0 += 1;
             drawn.corner.0 += 1;
         }
@@ -1176,7 +1179,7 @@ impl Visual {
             Mark::Usual => line,
             Mark::User(number) => colors.user(*number, line),
             // Measured: a name that no group has changes nothing.
-            Mark::Label => last,
+            Mark::Label { .. } => last,
             Mark::Group(name) if !colors.knows(name) => last,
             Mark::Group(name) => colors.named(name),
         }
@@ -1231,12 +1234,25 @@ impl Visual {
         ruler
     }
 
-    /// The rows of the screen above the last one, and its columns.
+    /// The rows for messages and the command line at the end of the screen: Vim's reference
+    /// manual, cmdheight.
+    pub(crate) fn message_rows(&self) -> usize {
+        let least = match self.windows.layout.as_ref().filter(|_| self.windows.are_many()) {
+            Some(layout) => layout.least(),
+            None => 1 + usize::from(self.editor.num("laststatus") > 1),
+        };
+        let most = self.screen.0.saturating_sub(self.tab_rows() + least);
+        self.editor.num("cmdheight").min(most).max(1)
+    }
+
+    /// The rows of the screen above those for messages, and its columns.
     fn room(&self) -> (usize, usize) {
         match self.screen {
             (0, _) | (_, 0) => (23, 80),
             (rows, cols) => (
-                (rows.max(2) - 1).saturating_sub(self.tab_rows()).max(1),
+                (rows.max(2) - self.message_rows())
+                    .saturating_sub(self.tab_rows())
+                    .max(1),
                 cols,
             ),
         }

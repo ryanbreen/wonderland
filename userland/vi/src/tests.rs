@@ -485,6 +485,35 @@ fn windows_outlive_a_terminal_that_is_too_small_for_them() {
 }
 
 #[test]
+fn the_mouse_can_point_anywhere_in_any_mode() {
+    let mut dice = Dice(7);
+    for round in 0..150 {
+        let mut vi = edit(b"one (two)\n\t\xe6\xbc\xa2 x\n\nfour", b":set mouse=a\r");
+        let sizes = [(24, 80), (9, 20), (3, 7), (1, 1)];
+        for _ in 0..60 {
+            let keys = dice.pick(&[
+                "i", "v", "V", "\x16", "d", "\x1b", ":", "x\r", "$", "G", ":sp\r", ":vs\r",
+                ":tabnew\r", ":set nowrap\r", ":set wrap\r", "3", "y", "p", "\x17c", "u", "q:",
+                ":set mousemodel=popup_setpos\r", ":set ch=3\r", "o", "\x0f",
+            ]);
+            press(&mut vi, keys.as_bytes());
+            for _ in 0..3 {
+                let bits = dice.pick(&["0", "1", "2", "32", "34", "64", "65", "66", "67", "8", "10", "16", "4"]);
+                let places = ["1", "2", "3", "7", "8", "9", "20", "24", "80", "65535"];
+                let (col, row) = (dice.pick(&places), dice.pick(&places));
+                let last = dice.pick(&["M", "M", "m"]);
+                let report = format!("\x1b[<{bits};{col};{row}{last}");
+                if let Some(key) = vi.mouse_key(report.as_bytes()) {
+                    vi.key(key, &mut io::sink());
+                }
+                let (rows, cols) = sizes[round % 4];
+                vi.frame(rows, cols);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_long_line_can_get_shorter_in_another_window() {
     let mut vi = edit(&b"word ".repeat(900), b"");
     vi.frame(24, 40);

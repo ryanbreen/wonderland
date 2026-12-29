@@ -25,11 +25,13 @@ pub(crate) struct LineWindow {
     layout: Layout,
 }
 
+pub(crate) const OPEN: &str = "The window of command lines is open";
+
 impl Visual {
     /// Open the window with the lines of a kind and one more, and the cursor in that.
     pub(crate) fn open_line_window(&mut self, kind: u8, line: &[u8], col: usize) -> Result<()> {
         if self.line_window.is_some() {
-            return Err("The window of command lines is open");
+            return Err(OPEN);
         }
         self.reset();
         self.unselect();

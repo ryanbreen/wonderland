@@ -6,6 +6,7 @@ use crate::insert::{plain_key, Insertion, Quote};
 use crate::line_window::LineWindow;
 use crate::motion::{first, next, prev, Keys, Offset, Pos, Shape};
 
+use crate::mouse::{Event, Mouse};
 use crate::operate::{Replaced, Selection, Size};
 use crate::pager::Pager;
 use crate::places::Where;
@@ -110,6 +111,8 @@ pub(crate) struct Look {
 
     pub(crate) windows: usize,
     pub(crate) page: usize,
+    /// The rows for messages.
+    pub(crate) below: usize,
     pub(crate) top: usize,
     /// The rows of the top line that are above the screen.
     pub(crate) skip: usize,
@@ -207,6 +210,9 @@ pub struct Visual {
     pub(crate) entry: Option<Pos>,
     /// The other end of a selection.
     pub anchor: Option<(Pos, Shape)>,
+    /// The cursor moved to the start of a selection, or to before it, and shows at the start
+    /// of a tab.
+    pub(crate) ahead: bool,
     pub inserting: bool,
     pub insertion: Insertion,
     /// Whether the last key's command failed, which ends a macro and a repeat.
@@ -283,6 +289,8 @@ pub struct Visual {
     partial: Vec<u8>,
     pub(crate) keys: Vec<Key>,
     pub(crate) size: Option<Size>,
+    /// How much the last operator on a selection took.
+    pub(crate) operated: Option<Size>,
     /// The columns of a block whose size is that of an earlier one.
     pub(crate) sized: Option<(usize, usize)>,
     /// A block is copied or put without the blanks at the ends of its lines.
@@ -316,6 +324,7 @@ pub struct Visual {
     /// The last line that was changed before that, as it was.
     original: Option<(u64, Text, usize)>,
     zsize: usize,
+    pub(crate) mouse: Mouse,
 }
 
 /// What a character that is not a plain key comes with.
@@ -540,6 +549,10 @@ impl Visual {
         self.naming = false;
         self.beyond = false;
         let once = self.insertion.once.is_some();
+        // Measured: insert mode goes on where a selection had its cursor.
+        let mouse = Event::of(&key).is_some();
+        let kept = once && self.anchor.is_some() && (key == Key::Escape || mouse);
+        let from = self.pos;
         if self.keys.is_empty() && self.editor.question().is_none() {
             self.place();
             self.clipped = true;
@@ -554,8 +567,17 @@ impl Visual {
         if self.idle() {
             self.editor.forget_modifiers();
         }
+        if self.is_selecting() && self.register.is_none() {
+            // The keys before made or moved the selection.
+            self.keys.clear();
+        }
         self.keys.push(key.clone());
+        let text = self.editor.buffer.revision();
         let result = self.assemble(key, out);
+        if self.editor.buffer.revision() != text {
+            // Measured: after a scroll, scrolloff counts again once the text changes.
+            self.scrolled = None;
+        }
         let result = result.and_then(|()| self.settle_line_window(out));
         match result {
             // The user said so, and knows.
@@ -567,8 +589,12 @@ impl Visual {
             self.sized = None;
         }
         // A selection can reach the end of its line, past the last character.
-        let past = self.inserting || self.anchor.is_some() || self.beyond;
+        let past = self.inserting || self.anchor.is_some() || self.beyond || kept;
         self.pos = self.clamp(self.pos, past);
+        self.mouse.pulled &= mouse || self.anchor.is_some();
+        if self.pos != from || self.anchor.is_none() {
+            self.look_ahead();
+        }
         if self.idle() {
             self.remember_change();
             self.keys.clear();
@@ -693,6 +719,11 @@ impl Visual {
         self.op.is_some() || self.prefix.is_some()
     }
 
+    /// Whether the last key was one that waits for another.
+    pub(crate) fn is_after(&self, key: u8) -> bool {
+        self.prefix == Some(key)
+    }
+
     /// Whether an operator waits for its motion.
     pub(crate) fn is_operating(&self) -> bool {
         self.op.is_some()
@@ -716,6 +747,11 @@ impl Visual {
     pub(crate) fn is_selecting(&self) -> bool {
         let still = self.partial.is_empty() && self.asking.is_none() && self.op.is_none();
         self.anchor.is_some() && still && self.prefix.is_none() && self.count == 0 && !self.naming
+    }
+
+    /// Note on which side of the start of the selection the cursor is.
+    pub(crate) fn look_ahead(&mut self) {
+        self.ahead = self.anchor.is_some_and(|(anchor, _)| self.pos <= anchor);
     }
 
     /// Tell the buffer where the cursor is, so that undoing the next change returns here.
@@ -752,6 +788,9 @@ impl Visual {
     }
 
     fn dispatch(&mut self, key: Key, character: &[u8], out: &mut dyn io::Write) -> Result<()> {
+        if let Some(event) = Event::of(&key) {
+            return self.mouse_event(event, out);
+        }
         let key = meaning(key);
         if self.line_window_key(&key, out)? {
             return Ok(());
@@ -793,7 +832,16 @@ impl Visual {
             if key == Key::Byte(3) && nothing && self.anchor.is_none() {
                 self.say(how);
             }
+            // Measured: a key that waits for another one takes any, and the selection stays.
+            let waited = self.prefix.is_some() && self.anchor.is_some();
             self.reset();
+            if waited {
+                return Ok(());
+            }
+            if self.anchor.is_some() && key == Key::Byte(3) {
+                // Measured: it ends insert mode too.
+                self.insertion.stops = self.insertion.once.take().is_some();
+            }
             self.unselect();
             return Ok(());
         }
@@ -873,6 +921,10 @@ impl Visual {
             return self.prefixed(prefix, k, character, entered, out);
         }
         let selecting = self.anchor.is_some();
+        if self.op.is_some() && matches!(k, b'm' | b'"' | b'Z' | WINDOW) {
+            // Measured: these take the operator back without another key.
+            return Err(NO_COMMAND);
+        }
         let object = matches!(k, b'i' | b'a') && (self.op.is_some() || selecting);
         let replacing = k == b'r' && !selecting && self.op.is_none();
         if object
@@ -1389,7 +1441,7 @@ impl Visual {
     }
 
     /// A command whose keys are all here. The first is 0 for a command of one key.
-    fn command(&mut self, keys: Keys, out: &mut dyn io::Write) -> Result<()> {
+    pub(crate) fn command(&mut self, keys: Keys, out: &mut dyn io::Write) -> Result<()> {
         // Vim's help, CTRL-V-alternative: some terminals keep Ctrl-V.
         let keys = if keys == (0, 17) { (0, 22) } else { keys };
         let k = keys.1;
@@ -1398,7 +1450,7 @@ impl Visual {
         let keeps = !self.editor.flag("startofline")
             && matches!(
                 k,
-                b'g' | b'G' | b'H' | b'M' | b'L' | b'%' | b'd' | b'<' | b'>'
+                2 | 4 | 6 | 21 | b'g' | b'G' | b'H' | b'M' | b'L' | b'%' | b'd' | b'D' | b'x' | b'X' | b'<' | b'>'
             )
             || matches!(k, b'j' | b'k' | b'y' | 10 | 14 | 16 | 5 | 25 | 1 | 24);
         if !selects && !keeps {
@@ -1538,6 +1590,10 @@ impl Visual {
                     _ => Shape::Block,
                 };
                 self.anchor = Some((self.pos, shape));
+                if count > 0 {
+                    // Vim's reference manual, v: so many times what was selected last.
+                    self.select_again_by(count, shape);
+                }
                 self.show_selecting();
             }
             (0, b'~') if self.editor.flag("tildeop") => {

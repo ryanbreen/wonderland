@@ -105,7 +105,7 @@ Show a summary, or the version.
 .B h, j, k, l
 Left, down, up, and right. The arrow keys, Home, End, Page Up, and Page Down work too. Ctrl or Shift with the left
 and right arrow goes a word back and on, also while text is inserted, Shift with up and down a page, and Ctrl-Home and Ctrl-End to the start and
-the end of the text. Other keys that a terminal sends, and its reports of the mouse, do nothing.
+the end of the text. Other keys that a terminal sends do nothing. THE MOUSE tells what a click does.
 .TP
 .B 0, ^, $, g_, |
 The start of the line, its first character that is not blank, its end, its last character
@@ -397,7 +397,7 @@ The second key can be typed with Ctrl too.
 .PP
 A tab page holds windows of its own, and all pages share the buffers. While there are several, the first line of the
 screen names them: how many windows a page has if there is more than one, \fB+\fR if a text in it has changes, and the
-name of the file with the cursor. \fBX\fR at the end does nothing. Closing the last window of a page closes the page.
+name of the file with the cursor. The mouse can use these names. Closing the last window of a page closes the page.
 .TP
 .B gt, gT, g Tab
 Go to the next page, or to the one that the count names, go back by as many as the count, and go to the page where you
@@ -408,6 +408,40 @@ Start a command line, as \fB:\fR does.
 .TP
 .B Ctrl-W T
 Move the window to a page of its own.
+.SH THE MOUSE
+The terminal tells vi of the mouse where \fBmouse\fR has the letter for what vi does: \fBn\fR for commands, \fBv\fR for a
+selection, \fBi\fR for inserting, \fBc\fR for the command line, \fBr\fR for messages that wait for a key, and \fBa\fR for all
+of these. A user without a startup file has \fBa\fR in an xterm or a terminal like it, and \fBnvi\fR elsewhere. With a startup file \fBmouse\fR
+is empty until the file sets it, and the mouse is the terminal's own, as it is with Shift held in most terminals.
+.TP
+.B Left button
+A click moves the cursor there, also into another window. Dragging selects characters, and with Alt held it selects nothing. Two clicks select
+a word or a text in brackets, three a line, and four a block, and dragging then adds whole words, lines, or columns.
+After an operator such as \fBd\fR, a click is its motion. Ctrl with a click goes to the tag under the pointer.
+.TP
+.B Right button
+Extend the selection from the end that is nearer to the pointer, or select from the cursor to there. Alt makes it a block, Shift
+searches back for the word under the pointer, and Ctrl goes back from a tag.
+.TP
+.B Middle button
+Put the text of the unnamed register where the pointer is. A count puts it that often.
+.TP
+.B Wheel
+Scroll the window under the pointer by three lines, or by a page with Shift or Ctrl. The other direction of the wheel scrolls
+sideways with \fBnowrap\fR.
+.TP
+.B Lines around windows
+Dragging a status line or the line between two windows changes their size. The lowest status line changes \fBcmdheight\fR.
+.TP
+.B Names of pages
+A click goes to the page, and dragging moves it. A click beside the names goes to the next page. Two clicks open a new page there,
+and \fBX\fR closes this one.
+.PP
+In a command line, a click moves the cursor. The clicks have names for :map, such as \fB<LeftMouse>\fR, \fB<2\-LeftMouse>\fR,
+\fB<LeftDrag>\fR, \fB<LeftRelease>\fR, \fB<RightMouse>\fR, \fB<MiddleMouse>\fR, and \fB<ScrollWheelUp>\fR.
+.PP
+At the end, after Ctrl-Z, for a command of the shell, and when a signal such as SIGTERM or SIGHUP ends vi, the terminal has its own mouse again.
+After SIGKILL it does not, and the command \fBreset\fR gives it back.
 .SH COMMAND LINE
 A command takes the lines that a range names: \fB5\fR, \fB2,8\fR, \fB%\fR for all lines, \fB.\fR for this one, \fB$\fR for the last,
 \fB\(aqa\fR for a mark, and \fB/PATTERN/\fR for a match, each with \fB+\fR and \fB\-\fR to go further.
@@ -873,6 +907,14 @@ more than all others.
 \fBttimeout\fR and \fBttimeoutlen\fR (ttm) how long Escape waits for the rest of an arrow or another special key.
 .IP \(bu 2
 \fBpastetoggle\fR (pt) is a key that turns \fBpaste\fR on and off, such as \fB<F2>\fR.
+.IP \(bu 2
+\fBmouse\fR is for what the mouse is used, as THE MOUSE says. \fBmousemodel\fR (mousem) says what the right button does: \fBextend\fR
+the selection, nothing with \fBpopup\fR, and move the cursor with \fBpopup_setpos\fR, as there is no menu. With the last two, Alt and the left button extend the selection as a block.
+.IP \(bu 2
+\fBmousetime\fR (mouset) is within how many thousandths of a second clicks count as one more.
+.IP \(bu 2
+\fBttymouse\fR (ttym) is how the terminal tells of the mouse: \fBsgr\fR, \fBurxvt\fR, or \fBxterm2\fR and \fBxterm\fR, which reach only 223 columns, and
+\fBxterm\fR only tells of clicks. vi sets it by the name of the terminal.
 .SS Long lines
 .IP \(bu 2
 \fBwrap\fR folds a line that is longer than the screen, and with \fBnowrap\fR the screen moves sideways, as \fBsidescroll\fR (ss) and
@@ -886,7 +928,7 @@ columns for the text, 20 at first, puts it at \fBcolumn:N\fR for all lines, and 
 .IP \(bu 2
 A last line that does not fit shows as rows of \fB@\fR, or in part with \fBdisplay=lastline\fR or \fBtruncate\fR (dy).
 .SS Windows
-\fBcmdwinheight\fR (cwh), \fBequalalways\fR (ea), \fBhidden\fR (hid), \fBlaststatus\fR (ls), \fBrulerformat\fR (ruf), \fBshowtabline\fR (stal),
+\fBcmdheight\fR (ch), \fBcmdwinheight\fR (cwh), \fBequalalways\fR (ea), \fBhidden\fR (hid), \fBlaststatus\fR (ls), \fBrulerformat\fR (ruf), \fBshowtabline\fR (stal),
 \fBsplitbelow\fR (sb), \fBsplitright\fR (spr), \fBstatusline\fR (stl), \fBswitchbuf\fR (swb), \fBtabline\fR (tal), \fBtabpagemax\fR (tpm), \fBwinheight\fR (wh), and \fBwinwidth\fR
 (wiw).
 .IP \(bu 2
@@ -895,6 +937,8 @@ the same for the line with the names of the pages.
 .IP \(bu 2
 \fBwinheight\fR and \fBwinwidth\fR are the least size of the window with the cursor, \fBcmdwinheight\fR is the height of the window of
 command lines, and \fBtabpagemax\fR how many pages \-p and \fB:tab al\fR open.
+.IP \(bu 2
+\fBcmdheight\fR is how many lines below the windows are for messages and the command line. Each page has its own.
 .IP \(bu 2
 \fBswitchbuf\fR has :sb and its relatives go to a window that shows the file already, on this page with \fBuseopen\fR, and on any with \fBusetab\fR. The
 other words of Vim are for its lists of errors.
@@ -955,7 +999,7 @@ or \fBfollowscs\fR and says when the case of a tag's name counts, \fBtaglength\f
 looks in the folders above too.
 .SS Settings that change nothing
 A setting that vi always has can be named and changes nothing: \fBbackspace=2\fR or \fBindent,eol,start\fR,
-\fBcmdheight=1\fR, \fBnocompatible\fR, \fBencoding=utf-8\fR, \fBmouse=\fR, \fBselection=inclusive\fR,
+\fBnocompatible\fR, \fBencoding=utf-8\fR, \fBselection=inclusive\fR,
 \fBnospell\fR, \fBwinminheight=1\fR, and \fBwinminwidth=1\fR, and others of this kind, which
 \fB:set OPTION?\fR shows. Any other value for these is refused. \fBlazyredraw\fR, \fBttyfast\fR, and \fBwritebackup\fR can have any
 value, and it changes nothing that you see: a save never leaves half of a file.
@@ -1123,7 +1167,10 @@ spelling, signs, and help with the names of tags.
 A file that you may not read ends vi at the start with a message, and :e and :n then keep the text that is shown. Vim opens
 an empty text with the name of the file.
 .IP \(bu 2
-There is no mouse. The commands with z that fold are refused. So are the keys after Ctrl-W that are not named
+The mouse opens no menu. Shift with the left button scrolls by a page, as Vim 9.1 does in a terminal, and not as Vim's manual says. After
+an operator, turning the wheel with Shift only stops the operator, where Vim deletes a page. vi knows no reports of the terminals of before xterm.
+.IP \(bu 2
+The commands with z that fold are refused. So are the keys after Ctrl-W that are not named
 above. Ctrl-Page Up and Ctrl-Page Down do nothing while text is inserted.
 .IP \(bu 2
 winminheight and winminwidth are 1. In statusline, %h, %w, %q, and %k show nothing, because there are no help files,
@@ -1171,8 +1218,8 @@ for %, however many lines it has.
 .IP \(bu 2
 A mapping that maps to itself stops after 32 steps.
 .IP \(bu 2
-These options of Vim are not here, and each says so: cmdheight other than 1, commentstring, define,
-errorformat, formatlistpat, grepprg, helpheight, include, makeprg, mouse, previewheight,
+These options of Vim are not here, and each says so: commentstring, define,
+errorformat, formatlistpat, grepprg, helpheight, include, makeprg, previewheight,
 selection other than inclusive, sessionoptions, spell and what belongs to it,
 viewoptions, and others that are named less often. virtualedit takes only onemore, and not block, insert, or all, breakindentopt has no list,
 and formatoptions refuses a, b, m, p, v, w, B, M, and ]. So are those for folds, highlight and wincolor for colors, and those for plug-ins and for the script language, each with its reason. t_8f, t_8b, and t_ut can only be what they are, and t_ut empty.

@@ -123,6 +123,13 @@ impl Prompt {
             Some(Wait::Leave) | None => b"",
         }
     }
+    /// Put the cursor at a column of the line, or at its end.
+    pub(crate) fn point(&mut self, col: usize) {
+        let ends = |at: &usize| PLAIN.width(&with_carets(&self.line[..*at])) > col;
+        let mut at = self.line.unit_indices().map(|(at, unit)| at + unit.width());
+        let end = at.find(ends);
+        self.cursor = end.map_or(self.line.len(), |end| prev(&self.line, end));
+    }
     pub(crate) fn insert(&mut self, text: &[u8]) {
         self.line
             .splice(self.cursor..self.cursor, text.iter().copied());
@@ -573,7 +580,7 @@ impl Visual {
     }
 
     /// A key after Ctrl-R: a register, or what is under the cursor.
-    fn prompt_register(&mut self, kind: u8, key: &Key) {
+    pub(crate) fn prompt_register(&mut self, kind: u8, key: &Key) {
         let Key::Byte(name) = *key else {
             return;
         };
