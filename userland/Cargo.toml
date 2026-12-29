@@ -267,6 +267,10 @@ strip = "symbols"
 opt-level = 3
 strip = "symbols"
 
+[profile.release.package.iconv]
+opt-level = 3
+strip = "symbols"
+
 [profile.release.package.bu-flate]
 opt-level = 3
 
