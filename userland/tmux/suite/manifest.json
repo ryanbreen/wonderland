@@ -1918,6 +1918,66 @@
       "timeout_ms": 20000
     },
     {
+      "id": "control-ignore-size",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "run-shell",
+        ". ./run",
+        ";",
+        "kill-server"
+      ],
+      "source": "gnu",
+      "fixture": "control-ignore-size",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "timeout_ms": 20000
+    },
+    {
+      "id": "control-detach",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-d",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        ";",
+        "run-shell",
+        ". ./run",
+        ";",
+        "kill-server"
+      ],
+      "source": "gnu",
+      "fixture": "control-detach",
+      "env": {
+        "SHELL": "/bin/sh"
+      },
+      "timeout_ms": 20000
+    },
+    {
       "id": "mouse-select",
       "argv": [
         "-S",

@@ -24,6 +24,10 @@ no prompt of a shell is in them, and the status line shows no clock.
 A screen is looked at only after the text that is drawn last is there, because
 the server draws when it can and not once for each key.
 
+The tests in [`../tests`](../tests) and in the server hold what a case cannot: how
+a terminal is after each end of a client, random output whose picture is
+compared with a full redraw, and what a second user sees and may do.
+
 This screen does some things in another way than the reference, on purpose. They
 are under NOTES and LIMITS in [screen(1)](../../../docs/commands/screen.md). No
 golden from the reference holds one of them.

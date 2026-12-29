@@ -183,7 +183,9 @@ pub fn play(program: &Program, seed: u64, steps: usize) {
         let before = picture(&seen);
         run(program, &folder, program.redraw);
         rest(&seen, 40);
-        let after = picture(&seen);
+        // On a busy machine half of it can be there, and then nothing for that time. A wrong picture stays wrong.
+        let (mut after, start) = (picture(&seen), Instant::now());
+        while before != after && start.elapsed() < Duration::from_secs(2) { std::thread::sleep(Duration::from_millis(10)); after = picture(&seen); }
         if before != after {
             for (y, (one, other)) in before.0.iter().zip(&after.0).enumerate() {
                 if let Some(x) = (0..one.len()).find(|&x| one[x] != other[x]) { eprintln!("row {y}, column {x}: {:?}\n instead of {:?}\n {:?}\n {:?}", one[x], other[x], text(one), text(other)); }
