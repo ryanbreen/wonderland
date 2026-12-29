@@ -32,7 +32,7 @@ pub fn send_all(mut to: impl Write + AsFd, mut bytes: &[u8]) -> io::Result<()> {
             Ok(count) => bytes = &bytes[count..],
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                match bu_sys::terminal::poll_output(to.as_fd(), -1) {
+                match bu_sys::terminal::poll_any(&[], &[to.as_fd()], -1) {
                     Err(error) if error.kind() != io::ErrorKind::Interrupted => return Err(error),
                     _ => {}
                 }
