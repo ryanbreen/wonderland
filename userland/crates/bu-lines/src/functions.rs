@@ -967,13 +967,11 @@ impl Editor {
             b"count" => Number(self.given.0 as i64),
             b"count1" => Number(self.given.0.max(1) as i64),
             b"operator" => Text(self.given.2.clone()),
-            b"errmsg" | b"warningmsg" | b"statusmsg" | b"char" | b"insertmode" | b"fcs_reason"
-            | b"this_session" | b"termresponse" => Text(Vec::new()),
-            b"prevcount" | b"shell_error" | b"lnum" | b"foldlevel" | b"foldstart" | b"foldend"
-            | b"dying" | b"cmdbang" => Number(0),
+            // No session is ever loaded.
+            b"errmsg" | b"this_session" => Text(Vec::new()),
+            b"shell_error" => Number(0),
             b"register" => Text(vec![self.given.1.unwrap_or(b'"')]),
             b"hlsearch" => self.flag("hlsearch").into(),
-            b"searchforward" => Number(1),
             b"vim_did_enter" => (!self.starting && !self.opening).into(),
             b"servername" => Text(Vec::new()),
             b"lang" | b"ctype" | b"lc_time" => {

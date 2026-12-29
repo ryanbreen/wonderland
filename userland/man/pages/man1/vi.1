@@ -571,7 +571,7 @@ Run a command, or pass lines through one.
 Map keys in command mode or insert mode, and define abbreviations. :nmap, :vmap, :omap, :imap, and :cmap
 do so for one mode, :noremap and its relatives map to keys as they are without mappings, and :mapc
 forgets all. \fB<buffer>\fR in front of the keys makes a mapping for this file only, which goes before one for all files, \fB<unique>\fR
-refuses one that is there already, and \fB<silent>\fR shows nothing of its command line. Special keys have names such as \fB<CR>\fR, \fB<Esc>\fR, \fB<Space>\fR, \fB<C-W>\fR, \fB<C-Left>\fR, \fB<F2>\fR, and \fB<Leader>\fR,
+refuses one that is there already, \fB<nowait>\fR with \fB<buffer>\fR waits for no longer one, and \fB<silent>\fR shows nothing of its command line. Special keys have names such as \fB<CR>\fR, \fB<Esc>\fR, \fB<Space>\fR, \fB<C-W>\fR, \fB<C-Left>\fR, \fB<F2>\fR, and \fB<Leader>\fR,
 which \fB:let mapleader\fR sets.
 .TP
 .B :set OPTION, :set noOPTION, :set OPTION=VALUE, :set OPTION?
@@ -627,18 +627,34 @@ back to the text, and \fB:\fR starts another command.
 A startup file, a file that :so reads, and the command line can have these commands too.
 .TP
 .B :if EXPRESSION, :elsei EXPRESSION, :el, :en
-Run the lines between them only if EXPRESSION is a number other than 0. One with a point, such as 1.5, is refused here, and a comparison of such numbers is not.
+Run the lines between them only if EXPRESSION is a number other than 0, or a text that starts with one. A number with a point, such as 1.5, is refused here, and a comparison of such numbers is not.
 .TP
-.B :let NAME = EXPRESSION, :unl NAME
-Give a variable a value, and take it away. NAME can be an option, as in \fB:let &ts = 4\fR, or a register, as in \fB:let @a = "x"\fR. \fB+=\fR, \fB\-=\fR, and \fB.=\fR add to a value.
+.B :for NAME in LIST, :endfo, :wh EXPRESSION, :endw, :con, :brea
+Run the lines between them for each item of a list, of the characters of a text, or as long as EXPRESSION holds. :con goes on with the next round, and :brea leaves the loop. \fB:for [a, b] in LIST\fR takes items that are lists apart.
 .TP
-.B :ec EXPRESSION, :echom EXPRESSION, :exe EXPRESSION, :cal FUNCTION(...)
-Show a value, show it and keep it for :mes, run it as a command, and call a function.
+.B :fu NAME(ARGUMENTS), :retu EXPRESSION, :endf, :delf NAME
+Make a function, up to :endf. :fu! writes over one, and :fu alone, or with a name, lists them. The name starts with a capital letter or with \fBs:\fR, which keeps it for this file, and is NAME, \fBg:NAME\fR, \fBdict.NAME\fR, or
+\fBfile#NAME\fR, for which vi reads ~/.vim/autoload/file.vim. In it, \fBa:NAME\fR is an argument, \fBa:0\fR, \fBa:1\fR, and \fBa:000\fR are those that \fB...\fR takes, \fBNAME = VALUE\fR gives one its usual value, and \fBl:NAME\fR is a
+variable of the function. After the arguments, \fBabort\fR ends it at its first error, \fBrange\fR runs it once for all lines, whose numbers are a:firstline and a:lastline, \fBdict\fR gives it \fBself\fR, and \fBclosure\fR the variables of the function around it.
+.TP
+.B :try, :cat /PATTERN/, :fina, :endt, :th EXPRESSION
+Run lines, and after an error or a :th that fits PATTERN the lines after :cat, where v:exception says what it was and v:throwpoint where. An error of a command reads as Vim(COMMAND):E121: and so on. The lines after :fina always run.
+.TP
+.B :let NAME = EXPRESSION, :cons NAME = EXPRESSION, :unl NAME, :lockv NAME, :unlo NAME
+Give a variable a value, once for all with :cons, take it away, and keep it as it is. NAME can be an option, as in \fB:let &ts = 4\fR, a register, as in \fB:let @a = "x"\fR, \fB$NAME\fR, an item, as in \fB:let list[2:3] = [1, 2]\fR and \fB:let dict.key = 1\fR, or
+several names, as in \fB:let [a, b; rest] = LIST\fR. In front of it, \fBg:\fR, \fBs:\fR, \fBb:\fR, \fBw:\fR, and \fBt:\fR say whether it is for all, this file of commands, the text, the window, or the page. \fB+=\fR, \fB\-=\fR, \fB*=\fR, \fB/=\fR, \fB%=\fR, and \fB..=\fR change a value.
+\fB=<< trim END\fR takes the lines up to END as a list. :let alone lists the variables.
+.TP
+.B :ec EXPRESSION, :echon, :echom, :echoe, :echoh GROUP
+Show values, show them with no line of their own, keep them for :mes, say them as an error, and give what follows the colors of GROUP.
+.TP
+.B :exe EXPRESSION, :[RANGE]cal FUNCTION(...), :ev EXPRESSION
+Run a value as a command, call a function, for each line of a range, and work out a value for what it does.
 .TP
 .B :au EVENT PATTERN COMMAND, :au!, :aug NAME, :aug END, :do EVENT
 Run COMMAND each time that EVENT comes for a file whose name fits PATTERN, take such commands away, put those that follow into a group, and run
 them now. PATTERN is as for files, with commas between several, and \fB<buffer>\fR is this file. The events are BufRead, which is BufReadPost, BufNewFile,
-BufEnter, BufLeave, BufWinEnter, BufWritePre, which is BufWrite, BufWritePost, FileType, ColorScheme, InsertEnter, InsertLeave, VimEnter, VimLeave, VimLeavePre, VimResized, WinEnter, and WinLeave. \fB++once\fR
+BufEnter, BufLeave, BufWinEnter, BufWritePre, which is BufWrite, BufWritePost, FileType, ColorScheme, InsertEnter, InsertLeave, VimEnter, VimLeave, VimLeavePre, VimResized, WinEnter, and WinLeave, and \fBUser NAME\fR, which comes only from \fB:do User NAME\fR. \fB++once\fR
 runs a command one time, and \fB++nested\fR lets it lead to other events. BufWritePre and BufWritePost come only for a write of the whole text to a file. What a command for
 BufWritePost or BufReadPost changes counts as not saved. A file that is left for another runs BufLeave, and with its window WinLeave. Then WinEnter, BufEnter, and BufWinEnter come, but
 for the first file BufWinEnter is before BufEnter.
@@ -646,7 +662,7 @@ for the first file BufWinEnter is before BufEnter.
 .B :com NAME COMMAND, :delc NAME, :comc
 Make a command of your own, whose name starts with a capital letter, take it away, and take all away. In COMMAND, \fB<args>\fR, \fB<q\-args>\fR, \fB<f\-args>\fR, \fB<bang>\fR,
 \fB<count>\fR, \fB<line1>\fR, \fB<line2>\fR, and \fB<range>\fR stand for what was typed. In front of the name, \fB\-nargs\fR, \fB\-range\fR, \fB\-count\fR, \fB\-bang\fR, \fB\-bar\fR,
-\fB\-buffer\fR, and \fB\-complete=file\fR say what it takes.
+\fB\-buffer\fR, and \fB\-complete=file\fR say what it takes. In \fB<f\-args>\fR a backslash is in front of a blank that belongs to an argument.
 .TP
 .B :filet on, :filet plugin indent on, :filet off, :setf TYPE
 Find out the type of each file by its name, or by the first line of a script, and set the options \fBcomments\fR, \fBformatoptions\fR, \fBtextwidth\fR, and others that go
@@ -655,9 +671,29 @@ with it, and with indent those of indentation. A file ~/.vim/ftplugin/TYPE.vim c
 .B :fini, :ru FILE
 Read no more of this file, and read a file below ~/.vim. The files that come with Vim are not here, and :ru says so.
 .PP
-An expression has whole numbers and those with a point or an exponent, such as 1.5 and 1.0e\-3, texts in \(aq or ", $NAME, &OPTION, @a, the variables v:progname, v:version, v:true, and v:false, the operators ? :, ||, &&, ==, !=,
-<, >, <=, >=, =~, !~, \fB..\fR, +, \-, *, /, %, and !, with \fB#\fR or \fB?\fR after a comparison for the case, and the functions abs, ceil, col, empty, executable, exists,
-expand, filereadable, float2nr, floor, getcwd, getline, glob, has, isdirectory, len, line, mkdir, mode, round, sqrt, str2float, strftime, strlen, tolower, toupper, and trunc, and matchadd, matchdelete, and clearmatches of COLORS. has("NAME") is 1 only for what is here.
+An expression has whole numbers, also as 0x1f, 0b11, and 017, those with a point or an exponent, such as 1.5 and 1.0e\-3, texts in \(aq or ", and $"text with {EXPRESSION}", lists such as [1, "two"], dictionaries such as {"key": 1} and #{key: 1}, functions such as {a, b \-> a + b},
+$NAME, &OPTION, @a, variables, items as in list[0], list[1:2], and dict.key, the operators ? :, ??, ||, &&, ==, !=, <, >, <=, >=, =~, !~, is, isnot, \fB..\fR, +, \-, *, /, %, <<, >>, and !, with \fB#\fR or \fB?\fR after a comparison for the case, and VALUE\->FUNCTION().
+Of the variables with v:, count, count1, errmsg, exception, false, hlsearch, key, lang, maxcol, null, numbermax, numbermin, operator, progname, progpath, register, servername, shell_error, t_list and the other types, this_session, throwpoint, true, val, version, versionlong, and vim_did_enter are here. has("NAME") is 1 only for what is here.
+.PP
+An expression also stands in a mapping with \fB<expr>\fR, whose keys are its value, in \fB\e=\fR at the start of a replacement of :s, in \fB:put =\fR, and in the register \fB=\fR, as in \fB"=\fR and Ctrl-R \fB=\fR.
+In a mapping, \fB<SID>\fR is the \fBs:\fR of the file that made it, and \fB<Plug>\fR starts keys that nobody types.
+.PP
+These functions are here:
+abs, acos, add, and, append, argc, argidx, argv, asin, atan, atan2, bufexists, buflisted, bufloaded, bufname, bufnr, bufwinid, bufwinnr, byteidx,
+byteidxcomp, call, ceil, char2nr, charidx, clearmatches, col, confirm, copy, cos, cosh, count, cursor, deepcopy, delete, deletebufline, did_filetype,
+empty, environ, escape, eval, executable, execute, exepath, exists, exp, expand, extend, extendnew, feedkeys, filereadable, filewritable, filter,
+finddir, findfile, flatten, flattennew, float2nr, floor, fmod, fnameescape, fnamemodify, foreach, funcref, function, get, getbufinfo, getbufline,
+getbufvar, getchar, getcharstr, getcmdline, getcmdpos, getcmdtype, getcurpos, getcwd, getenv, getfperm, getfsize, getftime, getftype, getline,
+getmatches, getpid, getpos, getreg, getregtype, gettabvar, getwinvar, glob, globpath, has, has_key, hasmapto, hlexists, hostname, indent, index,
+indexof, input, inputrestore, inputsave, insert, invert, isabsolutepath, isdirectory, isinf, isnan, items, join, json_decode, json_encode, keys, len,
+line, line2byte, list2str, localtime, log, log10, map, maparg, mapcheck, mapnew, match, matchadd, matchdelete, matchend, matchlist, matchstr,
+matchstrpos, max, min, mkdir, mode, nextnonblank, nr2char, or, pathshorten, pow, prevnonblank, printf, pumvisible, range, readdir, readfile, reduce,
+reg_executing, reg_recording, reltime, reltimefloat, reltimestr, remove, rename, repeat, resolve, reverse, round, search, searchpair, searchpairpos,
+searchpos, setbufvar, setenv, setline, setpos, setreg, settabvar, setwinvar, shellescape, shiftwidth, simplify, sin, sinh, slice, sort, split, sqrt,
+str2float, str2list, str2nr, strcharlen, strcharpart, strchars, strdisplaywidth, strftime, strgetchar, stridx, string, strlen, strpart, strridx,
+strwidth, submatch, substitute, system, systemlist, tabpagebuflist, tabpagenr, tabpagewinnr, tan, tanh, tolower, toupper, tr, trim, trunc, type, uniq,
+values, virtcol, visualmode, wildmenumode, win_getid, win_gotoid, win_id2win, winbufnr, wincol, winheight, winline, winnr, winrestcmd, winrestview,
+winsaveview, winwidth, writefile, and xor.
 .PP
 Besides % and #, these names stand for something in expand(), in the name of a file, and in a command for the shell: \fB<cword>\fR and \fB<cWORD>\fR for the word at the cursor,
 \fB<cexpr>\fR for the name of a variable with what is in front of it, and \fB<cfile>\fR for the name of a file there. In a command for an event, \fB<afile>\fR is the file, \fB<abuf>\fR its number, and \fB<amatch>\fR its whole name, or for FileType the type.
@@ -974,8 +1010,8 @@ a Ctrl-U that is a step of undo by itself.
 With the option exrc, the one of the current directory runs too.
 .PP
 A file that belongs to another user, or that others can write, is refused. A line that vi cannot use gives one
-warning with its file and line, and the rest still run. All lines of an if, a function, or another block of the
-script language count as one. :messages lists the warnings. A comment starts with ", and a line that starts
+warning with its file and line, and the rest still run. After several, the message line
+has the first and their number, and vi starts without a key, where Vim shows all and asks for Enter. :messages lists the warnings. A comment starts with ", and a line that starts
 with \e continues the one before, also in the text of :append. With \-u it does not, until :set nocompatible.
 .TP
 .B /var/tmp
@@ -1031,16 +1067,22 @@ if !isdirectory(&undodir) | call mkdir(&undodir, "p", 0700) | endif
 .EE
 .SH LIMITS
 .IP \(bu 2
-Of the script language only what COMMANDS OF STARTUP FILES names is here. :function, :for, :while, :try, lists, dictionaries, and all other
-functions are refused, and so are <expr> in a mapping, \e= in a replacement, :put =, the register =, and Ctrl-R =
-in text. :com takes no other \-complete. So are plug-ins, :packadd, and the reference manual, :help. The events of :au
-that are not named above are refused, each by its name.
+Of the script language only what COMMANDS OF STARTUP FILES names is here. The functions that it does not name are missing, each with an error that has its name, among them byte2line, chdir, charcol, getcompletion, getwininfo, histget, iconv, inputlist, matchaddpos, searchcount, setbufline, synID, synIDattr,
+tempname, undotree, win_execute, win_findbuf, wordcount, and those about folds, jobs, timers, and pop-up windows. So are blobs such as 0z12, names with a part in braces such as my_{x}, :def and all else of Vim9 script, :defer, :sandbox, :scriptnames, :profile, :debug, and the
+languages behind :python3, :lua, and :perl. maxfuncdepth is 100, a list from range() has at most 50 million numbers, and the items of a dictionary come in the order of their keys, where Vim has them in none.
+.IP \(bu 2
+Plug-ins are not read: neither the files in ~/.vim/plugin and ~/.vim/pack nor those that come with Vim, and :packadd says so. The files that a startup file reads with :so or :ru run, and so do those in ~/.vim/autoload when one of their functions is called. The reference manual, :help, is missing.
+.IP \(bu 2
+Of what Tab completes after an own command, only files are here: with other words after \-complete= it offers nothing, and custom, customlist, and those that Vim has beside color, command, function, and the like are refused. \-addr, \-keepscript, and \-register are refused too, and so are the events of :au
+that are not named above, such as CursorMoved, CursorHold, FocusGained, and TextChanged, each by its name.
+.IP \(bu 2
+In an error that nobody catches, the number in <SNR>12_Name can be another one than in Vim, and the functions that led there are not all named.
 .IP \(bu 2
 About 200 types of files are known, and Vim knows more. A type sets only the options that are named above, and has no keys or commands of its own.
 .IP \(bu 2
 Rules of your own for the colors, :syntax match, keyword, region, cluster, include, and case, are refused, and Vim colors some hundred more kinds of files, among them
 configurations of nginx, systemd, and Git, XML, Lua, and assembler. The schemes of Vim that are not named above are missing. Of its groups, those of single languages, such as cComment and pythonString, are not here, so that a look for one of them
-shows nowhere, and :syntax names only the type. :hi refuses ctermul and ctermfont. matchaddpos(), getmatches(), hlID(), and synID() are missing, and Markdown shows the code in a block without the colors of its language, also with g:markdown_fenced_languages. An empty :set syntax= gives the colors of the type and not none.
+shows nowhere, and :syntax names only the type. :hi refuses ctermul and ctermfont. matchaddpos(), hlID(), and synID() are missing, and Markdown shows the code in a block without the colors of its language, also with g:markdown_fenced_languages. An empty :set syntax= gives the colors of the type and not none.
 .IP \(bu 2
 On code as it is written, of 100 letters 98 to 100 have the color that they have in Vim. These differ. In shell scripts: options such as \-n and variables in some commands that are in others, signs in (( )), the word after = in test,
 patterns after == in [[ ]], and the names after alias. In CSS: all after transition, functions of grid, and commas and points in the numbers of a color. In SQL: the names of rights after GRANT. In TypeScript: names after a
@@ -1057,7 +1099,7 @@ The rules of indentexpr are vi's own. For what is common they give the indents o
 that would say something else with new indents, or that vi cannot read for certain, keeps those that it has. In Java,
 a line that starts with throws, extends, or implements can too. A type that is not named under indentexpr, and is not like C, keeps the indent of the line above, also where Vim has rules for it.
 .IP \(bu 2
-Of the numbers with a point, pow, exp, log, fmod, and the functions of angles are missing. expand() refuses \fB<SID>\fR. Ctrl-W T, q:, and :sball run fewer or other events than in Vim.
+Ctrl-W T, q:, and :sball run fewer or other events than in Vim.
 .IP \(bu 2
 A file for undo is not in the format of Vim, whose name for it is another one. :wundo and :rundo are missing. After such a file was read, \fBU\fR takes nothing back.
 .IP \(bu 2
@@ -1067,7 +1109,7 @@ Vim drops what a command for BufWritePost or BufReadPost changed when it closes 
 folder, a name given to :w is still that of a file in the folder where it was typed, and in Vim it is in the new one. If such a command goes to another file, nothing is written, and if it
 sets readonly, :w needs a !.
 .IP \(bu 2
-These commands of Vim are missing too, and a line fails at one: :sandbox, :arglocal and :argglobal, :undojoin, :mkexrc and
+These commands of Vim are missing too, and a line fails at one: :arglocal and :argglobal, :undojoin, :mkexrc and
 :mkvimrc, :balt, :behave, :fixdel, :horizontal, :iput, :intro, :language, :syncbind, :winpos and :winsize, \fB:*\fR, maps for the modes that are not here, such as
 :smap, :tmap, and :lmap, and the l of :sort.
 .IP \(bu 2
@@ -1087,7 +1129,7 @@ winminheight and winminwidth are 1. In statusline, %h, %w, %q, and %k show nothi
 previews, lists of errors, or keymaps. The line of the pages follows the cursor, where Vim draws it again only now and then.
 .IP \(bu 2
 Text can be selected, and is not typed over at once as in Vim's Select mode, which \fBgh\fR, \fBgH\fR, and Ctrl-G in a selection
-start there. \fBg@\fR is missing, because its option operatorfunc needs the script language, and so is Ctrl-\e Ctrl-O.
+start there. \fBg@\fR and its option operatorfunc are missing, and so is Ctrl-\e Ctrl-O.
 .IP \(bu 2
 \fBu\fR after \fBp\fR over a selection brings back the selection of that time for \fBgv\fR. Vim does so for every change.
 .IP \(bu 2
@@ -1126,7 +1168,7 @@ commands that open a window are refused, and the lines that it writes stay on th
 A string that goes on after a \e at the end of a line is one string
 for %, however many lines it has.
 .IP \(bu 2
-A mapping takes no <script>, and one that maps to itself stops after 32 steps.
+A mapping that maps to itself stops after 32 steps.
 .IP \(bu 2
 These options of Vim are not here, and each says so: cmdheight other than 1, commentstring, define,
 errorformat, formatlistpat, grepprg, helpheight, include, makeprg, mouse, previewheight,
@@ -1218,6 +1260,21 @@ Take blanks away at the ends of lines whenever a Python file is saved, and start
 .EX
 autocmd BufWritePre *.py :%s/\es\e+$//e
 autocmd BufReadPost * if line("\(aq\e"") > 1 | execute "normal! g`\e"" | endif
+.EE
+.PP
+Show what kind of text this is on the status line, and have a key that puts # in front of lines or takes it away.
+.EX
+function! Kind() abort
+  return empty(&filetype) ? "text" : &filetype
+endfunction
+function! s:Comment() range abort
+  for row in range(a:firstline, a:lastline)
+    let text = getline(row)
+    call setline(row, text =~# "^#" ? substitute(text, "^# \e\e?", "", "") : "# " . text)
+  endfor
+endfunction
+set laststatus=2 statusline=%f\e %{Kind()}%=%l
+noremap <silent> gc :call <SID>Comment()<CR>
 .EE
 .SH SEE ALSO
 .BR ex (1),

@@ -4,7 +4,7 @@
 
 Edit text with line commands.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in all of its [60 test cases](../../userland/ex/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 60 of its [71 test cases](../../userland/ex/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -125,7 +125,7 @@ Names can be shortened to the letters before the brackets.
 - **`ts[elect] NAME`**, **`tj[ump] NAME`**\
   List the definitions of a name or a pattern, and go to the one whose number the next line of the input has. With tj the only one of a name needs no question.
 
-- **`if`**, **`elsei[f]`**, **`el[se]`**, **`en[dif]`**, **`let`**, **`unl[et]`**, **`ec[ho]`**, **`exe[cute]`**, **`cal[l]`**, **`au[tocmd]`**, **`aug[roup]`**, **`com[mand]`**, **`filet[ype]`**, **`fini[sh]`**\
+- **`if`**, **`elsei[f]`**, **`el[se]`**, **`en[dif]`**, **`for`**, **`endfo[r]`**, **`wh[ile]`**, **`endw[hile]`**, **`fu[nction]`**, **`endf[unction]`**, **`retu[rn]`**, **`try`**, **`cat[ch]`**, **`fina[lly]`**, **`endt[ry]`**, **`th[row]`**, **`let`**, **`cons[t]`**, **`unl[et]`**, **`ec[ho]`**, **`echom[sg]`**, **`exe[cute]`**, **`cal[l]`**, **`ev[al]`**, **`au[tocmd]`**, **`aug[roup]`**, **`com[mand]`**, **`filet[ype]`**, **`fini[sh]`**\
   Commands of scripts, which [vi(1)](vi.md) describes under COMMANDS OF STARTUP FILES.
 
 - **`fin[d] NAME`**\

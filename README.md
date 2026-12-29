@@ -219,7 +219,7 @@ their own right:
   completes words, lines, and file names, indents C code, jumps to files, declarations, and
   tags, and types digraphs. It keeps the line ends of files from Windows, asks before it
   opens a file that another `vi` has open, or writes over one that another program has
-  changed, and reads the settings and key mappings in your vimrc.
+  changed, and runs your vimrc, with its functions, loops, and key mappings.
 - **`less`** shows only the lines that match a pattern, runs shell commands and your editor,
   keeps a history, and reads your own key bindings.
 - **`top`** has the original's fields, colors, filters, and four windows, and each of the
@@ -377,7 +377,7 @@ either, it isn't here.
 |---|---|
 | **Shells, editors, and documents** | |
 | [`bash`](docs/commands/bash.md) | `enable -f`, which loads a built-in from a file. |
-| [`vi`](docs/commands/vi.md) | Folds, the mouse, functions and loops in Vim scripts, plug-ins, and `:help`. |
+| [`vi`](docs/commands/vi.md) | Folds, the mouse, plug-ins, and `:help`. |
 | [`nano`](docs/commands/nano.md) | Colors for the bars and linters. |
 | [`less`](docs/commands/less.md) | The keys that open links. |
 | [`man`](docs/commands/man.md), [`nroff`](docs/commands/nroff.md) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
