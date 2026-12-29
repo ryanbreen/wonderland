@@ -11,7 +11,7 @@ use bu_rsync::{
 use std::{
     fs::File,
     io::{self, Read as _, Write},
-    os::fd::{AsFd, OwnedFd},
+    os::{fd::{AsFd, OwnedFd}, unix::fs::FileTypeExt},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
         mpsc::{sync_channel, Receiver, RecvTimeoutError, Sender, SyncSender},
@@ -448,6 +448,9 @@ pub struct In {
     from: From,
     bytes: Vec<u8>,
     at: usize,
+    /// So many bytes the next read may bring, and any read.
+    room: usize,
+    most: usize,
     /// The bytes of the frame that are still to come.
     left: usize,
     framed: bool,
@@ -473,10 +476,14 @@ pub struct In {
 }
 impl In {
     pub fn new(from: From, timeout: u64, stop: Stop, say: Arc<Say>, role: &'static str) -> Self {
+        // A socket has more than a pipe when much comes.
+        let pipe = !matches!(&from, From::File(file) if file.metadata().is_ok_and(|it| !it.file_type().is_fifo()));
         Self {
             from,
             bytes: Vec::new(),
             at: 0,
+            room: BULK,
+            most: if pipe { BULK } else { 4 * BULK },
             left: 0,
             framed: false,
             joined: Vec::new(),
@@ -589,11 +596,14 @@ impl In {
                 From::File(file) => {
                     let ready = bu_sys::terminal::poll_inputs(&[file.as_fd()], MILLIS);
                     if ready.map_or(true, |ready| ready[0]) {
-                        self.bytes.drain(..self.at);
+                        // The buffer keeps its length, so that it need not be filled with zeros for each read.
+                        let old = self.bytes.len() - self.at;
+                        self.bytes.copy_within(self.at.., 0);
                         self.at = 0;
-                        let old = self.bytes.len();
-                        self.bytes.resize(old + BULK, 0);
-                        let n = match file.read(&mut self.bytes[old..]) {
+                        if self.bytes.len() < old + self.room {
+                            self.bytes.resize(old + self.room, 0);
+                        }
+                        let n = match file.read(&mut self.bytes[old..old + self.room]) {
                             Ok(n) => n,
                             Err(e) if e.kind() == io::ErrorKind::Interrupted => {
                                 self.bytes.truncate(old);
@@ -608,6 +618,7 @@ impl In {
                             Err(_) => 0,
                         };
                         self.bytes.truncate(old + n);
+                        self.room = if n == self.room { self.most } else { n.clamp(BULK, self.most) };
                         self.received += n as u64;
                         return Ok(n > 0);
                     }
