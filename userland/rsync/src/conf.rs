@@ -31,7 +31,8 @@ const KNOWN: &[(&str, bool, Kind, &str)] = &[
     ("port", ALL, Kind::Port, "873"),
     ("address", ALL, Kind::Text, ""),
     ("socket options", ALL, Kind::Text, ""),
-    ("listen backlog", ALL, Kind::Number, "5"),
+    // rsyncd.conf(5) has 5. Of 20 clients that come at once, most would wait a second then.
+    ("listen backlog", ALL, Kind::Number, "128"),
     ("daemon chroot", ALL, Kind::Text, ""),
     ("daemon uid", ALL, Kind::Text, ""),
     ("daemon gid", ALL, Kind::Text, ""),

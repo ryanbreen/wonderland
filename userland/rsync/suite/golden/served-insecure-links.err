@@ -1,2 +1,1 @@
 {prog}: The server is configured to refuse --insecure-links
-rsync error: requested action not supported (code 4) at clientserver.c(1267) [sender=3.5.0]

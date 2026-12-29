@@ -452,6 +452,10 @@ fn connection(start: &Start, kept: std::result::Result<Ready, String>, wire: Wir
             (Ready { conf: Conf::default(), say }, Some(End { code: Some(1), ..End::told("the configuration of this daemon is wrong", "") }))
         }
     };
+    if wire.is_socket {
+        // As on the client's side: whatever is written waits for an answer, or is much.
+        let _ = socket::set(from.as_fd(), Setting::NoDelay, 1);
+    }
     let stop = Stop::at(Some(crate::time::now() + PATIENCE));
     let Ok(out) = wire.out(0, None, stop.clone()) else { return 14 };
     let mut from = In::new(From::File(from), 0, stop, say.clone(), "Receiver");
@@ -761,7 +765,8 @@ impl Door<'_> {
         let verbose = u8::try_from(values.number("max verbosity").clamp(0, 255)).unwrap_or(0);
         o.verbose = o.verbose.min(verbose);
         o.info.cap(verbose);
-        o.errors = if self.wire.is_socket { Errors::Client } else { Errors::Plain };
+        // Only so does the client's status say that something is missing.
+        o.errors = Errors::Client;
         if o.iconv.is_some() {
             o.iconv.clone_from(&guest::get().and_then(|guest| guest.charset.clone()));
         }

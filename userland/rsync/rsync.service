@@ -1,0 +1,20 @@
+# Serves the modules of /etc/rsyncd.conf, once somebody turns it on:
+#     systemctl enable --now rsync
+[Unit]
+Description=Folders for other computers with rsync
+Documentation=man:rsync(1) man:rsyncd.conf(5)
+ConditionPathExists=/etc/rsyncd.conf
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/rsync --daemon --no-detach
+Restart=on-failure
+RestartSec=1
+# The system's own files stay as they are, and no program that it starts gets more rights. A module in /usr, /boot,
+# or /etc that others write to needs a ReadWritePaths= for it.
+ProtectSystem=full
+PrivateDevices=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
