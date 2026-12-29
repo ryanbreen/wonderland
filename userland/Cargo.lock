@@ -5011,6 +5011,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsync"
+version = "0.1.0"
+dependencies = [
+ "bu-acl",
+ "bu-bytes",
+ "bu-flate",
+ "bu-lz4",
+ "bu-rsync",
+ "bu-sys",
+ "bu-time",
+ "bu-zstd",
+]
+
+[[package]]
 name = "rtcwake"
 version = "0.1.0"
 dependencies = [

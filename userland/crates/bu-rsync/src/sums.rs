@@ -7,8 +7,21 @@ use bu_ntlm::Md4;
 /// The sum that can roll on by a byte: the low half adds the bytes, and the high half adds the low
 /// ones as they grow. A byte counts as a number from -128 to 127.
 pub fn rolling(block: &[u8]) -> u32 {
+    const MANY: usize = 64;
     let (mut low, mut high) = (0_u32, 0_u32);
-    for byte in block {
+    // Of many bytes at once, the first one is in all of the sums that the high half adds.
+    let mut parts = block.chunks_exact(MANY);
+    for part in &mut parts {
+        let (mut sum, mut weighed) = (0_i32, 0_i32);
+        for (i, byte) in part.iter().enumerate() {
+            let n = i32::from(*byte as i8);
+            sum += n;
+            weighed += n * (MANY - i) as i32;
+        }
+        high = high.wrapping_add(low.wrapping_mul(MANY as u32)).wrapping_add(weighed as u32);
+        low = low.wrapping_add(sum as u32);
+    }
+    for byte in parts.remainder() {
         low = low.wrapping_add(*byte as i8 as u32);
         high = high.wrapping_add(low);
     }
@@ -122,7 +135,20 @@ pub fn strong_length(size: u64, block: usize, all: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{block_length, strong_length};
+    use super::{block_length, rolling, strong_length};
+
+    #[test]
+    fn many_bytes_at_once_are_the_same_as_one_by_one() {
+        let bytes: Vec<u8> = (0..1000_u32).map(|n| (n * n >> 3) as u8).collect();
+        for size in [0, 1, 63, 64, 65, 700, 1000] {
+            let (mut low, mut high) = (0_u32, 0_u32);
+            for byte in &bytes[..size] {
+                low = low.wrapping_add(*byte as i8 as u32);
+                high = high.wrapping_add(low);
+            }
+            assert_eq!(rolling(&bytes[..size]), low & 0xffff | high << 16, "{size}");
+        }
+    }
 
     /// What rsync chose for files of these sizes.
     #[test]

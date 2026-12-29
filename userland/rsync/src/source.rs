@@ -1,0 +1,757 @@
+//! What the sender has: the files that were named and those below them, and the lists that tell of them.
+use crate::{
+    attrs::{self, Look},
+    files::{mark, Files},
+    ids,
+    info,
+    link::Out,
+    options::Options,
+    rules::{Ask, Scope, Side},
+    say::{Quit, Say, Shown, IO_ANY, IO_VANISHED},
+    tree::{path, Tree},
+};
+use bu_rsync::{
+    attrs::{Xattr, SHORT_VALUE},
+    frame::kind,
+    list::{self, flag, Entry, Lists},
+    plan::{can, Agreed, Sum},
+    sums::Running,
+    wire::{Indexes, Writer, LIST_OF, NO_MORE_LISTS},
+};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    io::{self, Read},
+    sync::{atomic::Ordering::Relaxed, Arc},
+};
+
+/// So many entries can wait before further lists are held back.
+const ENOUGH: usize = 1000;
+/// The longest target of a link.
+const TARGET: usize = 1 << 16;
+/// What --munge-links puts ahead of a target.
+pub const MUNGED: &[u8] = b"/rsyncd-munged/";
+
+/// A folder that names begin at.
+pub struct Root {
+    pub tree: Tree,
+    /// How the user wrote it, for `%f`.
+    pub shown: Vec<u8>,
+    scope: Option<Arc<Scope>>,
+    dev: u64,
+    /// The names begin with a slash.
+    rooted: bool,
+}
+/// Something that is to be listed: a name below a root, and whether what it holds comes too.
+#[derive(Clone)]
+struct Wanted {
+    root: u16,
+    name: Vec<u8>,
+    /// It is only on the way to another one.
+    implied: bool,
+    contents: bool,
+}
+/// A folder whose own list is still to send.
+struct Pending {
+    number: usize,
+    own: (Vec<u8>, crate::files::File),
+    /// Where its content is. The rules of the folders above it come along.
+    from: Vec<(u16, Option<Arc<Scope>>)>,
+}
+
+pub struct Source<'a> {
+    pub o: &'a Options,
+    pub a: &'a Agreed,
+    pub out: &'a Out,
+    pub say: &'a Say,
+    pub roots: Vec<Root>,
+    pub lists: VecDeque<Files>,
+    /// How the numbers of files are written.
+    pub sent: Indexes,
+    writer: Lists,
+    pub parts: bool,
+    users: ids::Names,
+    groups: ids::Names,
+    links: HashMap<(u64, u64), i32>,
+    pending: Vec<Pending>,
+    /// With --relative: what was named in a folder whose list comes later.
+    named: HashMap<Vec<u8>, Vec<Wanted>>,
+    folders: usize,
+    pub count: usize,
+    /// The size of all files.
+    pub size: u64,
+    pub waiting: usize,
+    last_end: i32,
+    told_all: bool,
+    pub listed: Box<dyn FnMut(&crate::files::File) + 'a>,
+    error: u32,
+}
+
+/// Whether the target of a link at NAME leads out of what is copied. `..` is fine only at the beginning, and
+/// only up to the top.
+pub fn is_unsafe(target: &[u8], name: &[u8]) -> bool {
+    if target.is_empty() || target.starts_with(b"/") {
+        return true;
+    }
+    let depth = name.split(|b| *b == b'/').filter(|part| !matches!(*part, b"" | b".")).count().saturating_sub(1);
+    let mut parts = target.split(|b| *b == b'/').filter(|part| !matches!(*part, b"" | b"."));
+    let up = parts.by_ref().take_while(|part| *part == b"..").count();
+    up > depth || parts.any(|part| part == b"..")
+}
+/// PATH from the root folder, for messages and rules.
+pub fn absolute(path: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    if !path.starts_with(b"/") {
+        out = std::env::current_dir().unwrap_or_default().into_os_string().into_encoded_bytes();
+    }
+    for part in path.split(|b| *b == b'/') {
+        match part {
+            b"" | b"." => {}
+            b".." => out.truncate(out.iter().rposition(|b| *b == b'/').unwrap_or(0)),
+            part => {
+                if !out.ends_with(b"/") {
+                    out.push(b'/');
+                }
+                out.extend_from_slice(part);
+            }
+        }
+    }
+    if out.is_empty() { b"/".to_vec() } else { out }
+}
+/// The sum of the content of a file for --checksum.
+pub fn content_sum(kind: Sum, mut file: impl Read) -> io::Result<Vec<u8>> {
+    let mut sum = Running::new(kind);
+    let mut bytes = vec![0; 1 << 16];
+    loop {
+        match file.read(&mut bytes) {
+            Ok(0) => return Ok(sum.finish()),
+            Ok(n) => sum.add(&bytes[..n]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+impl<'a> Source<'a> {
+    pub fn new(
+        o: &'a Options, a: &'a Agreed, out: &'a Out, say: &'a Say, listed: Box<dyn FnMut(&crate::files::File) + 'a>,
+    ) -> Self {
+        Self {
+            o,
+            a,
+            out,
+            say,
+            roots: Vec::new(),
+            lists: VecDeque::new(),
+            sent: Indexes::new(a.protocol),
+            writer: Lists::new(),
+            parts: a.has(can::PARTS) && a.options.recursive,
+            users: ids::Names::default(),
+            groups: ids::Names::default(),
+            links: HashMap::new(),
+            pending: Vec::new(),
+            named: HashMap::new(),
+            folders: 0,
+            count: 0,
+            size: 0,
+            waiting: 0,
+            last_end: 0,
+            told_all: false,
+            listed,
+            error: 0,
+        }
+    }
+    fn failed(&self, bit: u32) {
+        self.say.io_error.fetch_or(bit, Relaxed);
+    }
+    /// Say that something could not be read, or that it is gone.
+    pub fn lost(&self, what: &str, full: &[u8], e: &io::Error) {
+        if e.kind() == io::ErrorKind::NotFound && what != "link_stat" {
+            self.failed(IO_VANISHED);
+            return self.say.error(format!("file has vanished: \"{}\"\n", Shown(full)).as_bytes());
+        }
+        self.failed(IO_ANY);
+        self.say.lost("sender", what, Some(full), e);
+    }
+    /// The number of the root for DIR, which the user wrote so.
+    fn root(&mut self, dir: &[u8], rooted: bool) -> Result<Option<u16>, Quit> {
+        let full = absolute(dir);
+        if let Some(at) = self.roots.iter().rposition(|root| root.tree.path == full && root.shown == dir && root.rooted == rooted) {
+            return Ok(Some(at as u16));
+        }
+        let (o, follow) = (self.o, self.o.copy_links || self.o.copy_dirlinks || self.o.copy_unsafe);
+        let named = if dir.is_empty() { b"." } else { dir };
+        let tree = match Tree::new(named.to_vec(), follow) {
+            Ok(mut tree) => {
+                tree.path = full;
+                tree
+            }
+            Err(e) => {
+                self.failed(IO_ANY);
+                self.say.lost("sender", "change_dir", Some(&full), &e);
+                return Ok(None);
+            }
+        };
+        let dev = tree.top().metadata().map_or(0, |m| Look::from(m).dev);
+        let scope = if o.rules.has_files() { o.rules.above(&tree.path)? } else { None };
+        self.roots.push(Root { tree, shown: dir.to_vec(), scope, dev, rooted });
+        Ok(Some(self.roots.len() as u16 - 1))
+    }
+
+    /// Take what the user has named: the paths of the command, or NAMES below the only one of them.
+    pub fn first(&mut self, paths: &[Vec<u8>], names: Option<Vec<Vec<u8>>>) -> Result<(), Quit> {
+        let mut wanted = Vec::new();
+        let mut implied = HashSet::new();
+        match names {
+            None => {
+                for path in paths {
+                    self.name(b"", path, &mut wanted, &mut implied)?;
+                }
+            }
+            Some(names) => {
+                let base = paths.first().cloned().unwrap_or_default();
+                for name in names {
+                    // Nothing leads above the folder that the names begin at.
+                    let mut inside: Vec<&[u8]> = Vec::new();
+                    for part in name.split(|b| *b == b'/') {
+                        match part {
+                            b".." => drop(inside.pop()),
+                            b"" => {}
+                            part => inside.push(part),
+                        }
+                    }
+                    let mut clean = inside.join(&b'/');
+                    if clean.is_empty() || name.ends_with(b"/") {
+                        clean.extend_from_slice(if clean.is_empty() { b"." } else { b"/" });
+                    }
+                    self.name(&base, &clean, &mut wanted, &mut implied)?;
+                }
+            }
+        }
+        let mut files = Files::new(i32::from(self.parts), 0, self.sum_size());
+        for wanted in wanted {
+            let scope = self.scope(wanted.root, &wanted.name)?;
+            self.take(wanted, scope, &mut files)?;
+        }
+        self.end_list(files)?;
+        if !self.parts {
+            self.told_all = true;
+            self.tell_ids();
+        }
+        self.out.flush()
+    }
+    fn sum_size(&self) -> usize {
+        if self.o.checksum { self.a.list_sum.size() } else { 0 }
+    }
+    /// Find what PATH names below BASE.
+    fn name(
+        &mut self, base: &[u8], path: &[u8], wanted: &mut Vec<Wanted>, implied: &mut HashSet<Vec<u8>>,
+    ) -> Result<(), Quit> {
+        let join = |dir: &[u8]| match (base, dir) {
+            (b"", dir) => dir.to_vec(),
+            (base, b"" | b".") => base.to_vec(),
+            (base, dir) => [base.strip_suffix(b"/").unwrap_or(base), b"/", dir].concat(),
+        };
+        let contents = path.is_empty() || path.ends_with(b"/") || path.rsplit(|b| *b == b'/').next().is_some_and(|last| matches!(last, b"." | b".."));
+        if !self.o.is_relative() {
+            let (dir, name) = match contents {
+                true => (path, &b"."[..]),
+                false => Tree::split(path),
+            };
+            let dir = if !contents && dir.is_empty() && path.starts_with(b"/") { b"/" } else { dir };
+            let mut dir = dir.strip_suffix(b"/.").filter(|dir| contents && !dir.is_empty()).unwrap_or(dir).to_vec();
+            while dir.len() > 1 && dir.ends_with(b"/") {
+                dir.pop();
+            }
+            let Some(root) = self.root(&join(&dir), false)? else { return Ok(()) };
+            wanted.push(Wanted { root, name: name.to_vec(), implied: false, contents: true });
+            return Ok(());
+        }
+        // What is ahead of `/./` is not told.
+        let (dir, rest, rooted) = match path.windows(3).position(|three| three == b"/./") {
+            Some(at) => (if at == 0 { &b"/"[..] } else { &path[..at] }, &path[at + 3..], false),
+            None if path.starts_with(b"/") && base.is_empty() => (&b"/"[..], path, true),
+            None => (&b""[..], path, false),
+        };
+        let mut parts: Vec<&[u8]> = Vec::new();
+        for part in rest.split(|b| *b == b'/') {
+            match part {
+                b"" | b"." => {}
+                b".." => {
+                    let text = format!("found \"..\" dir in relative path: {}", Shown(path));
+                    return Err(Quit::usage(text, "flist.c(2905)"));
+                }
+                part => parts.push(part),
+            }
+        }
+        let Some(root) = self.root(&join(dir), rooted)? else { return Ok(()) };
+        if parts.is_empty() {
+            wanted.push(Wanted { root, name: b".".to_vec(), implied: false, contents: true });
+            return Ok(());
+        }
+        let name = parts.join(&b'/');
+        // The folders on the way are listed only if the end of it is.
+        if !self.o.no_implied && parts.len() > 1 && self.look(root, &name, true).is_some_and(|found| found.is_ok()) {
+            let folder = matches!(self.look(root, &name, true), Some(Ok(look)) if look.is_folder());
+            if self.takes(root, None, &name, folder) {
+                for end in 1..parts.len() {
+                    let on_the_way = parts[..end].join(&b'/');
+                    if implied.insert(on_the_way.clone()) {
+                        let here = Wanted { root, name: on_the_way, implied: true, contents: false };
+                        self.put(here, wanted);
+                    }
+                }
+            }
+        }
+        implied.insert(name.clone());
+        self.put(Wanted { root, name, implied: false, contents: contents || self.o.recursive }, wanted);
+        Ok(())
+    }
+    /// Keep a name for the list of its folder.
+    fn put(&mut self, it: Wanted, first: &mut Vec<Wanted>) {
+        match it.name.iter().rposition(|b| *b == b'/') {
+            Some(at) if self.parts && !self.o.no_implied => self.named.entry(it.name[..at].to_vec()).or_default().push(it),
+            _ => first.push(it),
+        }
+    }
+    /// The rules that count for what is in the folder of NAME.
+    fn scope(&self, root: u16, name: &[u8]) -> Result<Option<Arc<Scope>>, Quit> {
+        let at = &self.roots[usize::from(root)];
+        let mut scope = at.scope.clone();
+        if !self.o.rules.has_files() || name == b"." {
+            return Ok(scope);
+        }
+        for (end, _) in name.iter().enumerate().filter(|(_, b)| **b == b'/') {
+            scope = self.o.rules.enter(scope.as_ref(), &at.tree.full(&name[..end]), &name[..end])?;
+        }
+        Ok(scope)
+    }
+    fn takes(&self, root: u16, scope: Option<&Arc<Scope>>, name: &[u8], folder: bool) -> bool {
+        let root = &self.roots[usize::from(root)].tree.path;
+        self.o.rules.takes(&Ask { side: Side::Sender, root, scope, dying: false, excluded: false }, name, folder)
+    }
+
+    /// The status of NAME as it is copied. Nothing if a link that is to be followed leads nowhere.
+    fn look(&mut self, root: u16, name: &[u8], quiet: bool) -> Option<io::Result<Look>> {
+        let o = self.o;
+        let tree = &mut self.roots[usize::from(root)].tree;
+        let look = if name == b"." { tree.top().metadata().map(Look::from) } else { tree.status(name).map(Look::from) };
+        let look = match look {
+            Ok(look) if look.is_link() => look,
+            look => return Some(look),
+        };
+        let mut follow = o.copy_links;
+        if o.copy_unsafe && !follow {
+            let target = tree.at(name, |entry| entry.read_link(TARGET)).unwrap_or_default();
+            follow = is_unsafe(&target, name);
+            if follow && !quiet && o.info[info::SYMSAFE] > 0 {
+                let (name, target) = (Shown(name), Shown(&target));
+                self.say.line(format_args!("copying unsafe symlink \"{name}\" -> \"{target}\""));
+            }
+        }
+        if !follow && !o.copy_dirlinks {
+            return Some(Ok(look));
+        }
+        let full = tree.full(name);
+        match std::fs::metadata(path(&full)).map(Look::from) {
+            Ok(there) if follow || there.is_folder() => Some(Ok(there)),
+            Err(e) if follow && e.kind() == io::ErrorKind::NotFound => {
+                if !quiet {
+                    self.failed(IO_ANY);
+                    self.say.error(format!("symlink has no referent: \"{}\"\n", Shown(&full)).as_bytes());
+                }
+                None
+            }
+            Err(e) if follow => Some(Err(e)),
+            _ => Some(Ok(look)),
+        }
+    }
+
+    /// List something that was named, and in a list of one piece all that it holds.
+    fn take(&mut self, it: Wanted, scope: Option<Arc<Scope>>, files: &mut Files) -> Result<(), Quit> {
+        let Wanted { mut root, name, implied, contents } = it;
+        let full = self.roots[usize::from(root)].tree.full(&name);
+        // With -L a name stands for what it leads to.
+        let through = self.o.copy_links;
+        let look = match self.look(root, &name, through).or_else(|| through.then(|| Err(io::Error::from_raw_os_error(2)))) {
+            None => return Ok(()),
+            Some(Err(e)) if e.kind() == io::ErrorKind::NotFound && (self.o.ignore_missing || self.o.delete_missing) => {
+                if self.o.delete_missing {
+                    let gone = Entry { name, ..Entry::default() };
+                    self.write(&gone, root, files);
+                }
+                return Ok(());
+            }
+            Some(Err(e)) => {
+                self.lost("link_stat", &full, &e);
+                return Ok(());
+            }
+            Some(Ok(look)) => look,
+        };
+        if look.is_folder() && !self.o.takes_folders() {
+            if self.o.info[info::NONREG] > 0 {
+                self.say.line(format_args!("skipping directory {}", Shown(&name)));
+            }
+            return Ok(());
+        }
+        if !implied && name != b"." && !self.takes(root, scope.as_ref(), &name, look.is_folder()) {
+            return Ok(());
+        }
+        let within = name == b"." || look.is_folder() && !implied && contents && (self.o.recursive || self.o.is_relative());
+        let flags = match () {
+            () if !look.is_folder() => 0,
+            () if within => flag::TOP,
+            () if implied => flag::TOP | flag::SAME_MAJOR,
+            () => flag::SAME_MAJOR,
+        };
+        // The file system that -x keeps to is the one of what was named.
+        if self.o.one_system > 0 && within && look.dev != self.roots[usize::from(root)].dev {
+            let at = &self.roots[usize::from(root)];
+            let tree = at.tree.again().map_err(|_| Quit::new(3, "flist.c(2905)"))?;
+            let at = Root { tree, shown: at.shown.clone(), scope: at.scope.clone(), dev: look.dev, rooted: at.rooted };
+            root = self.roots.len() as u16;
+            self.roots.push(at);
+        }
+        let Some(entry) = self.entry(root, &name, &look, flags, files)? else { return Ok(()) };
+        self.write(&entry, root, files);
+        // In parts, what a folder holds comes in its own list, but for the top itself.
+        if within && (name == b"." || !self.parts) {
+            let scope = self.enter(root, &name, scope)?;
+            self.contents(root, &name, scope, files, !self.parts && self.o.recursive)?;
+        }
+        Ok(())
+    }
+    fn enter(&self, root: u16, name: &[u8], scope: Option<Arc<Scope>>) -> Result<Option<Arc<Scope>>, Quit> {
+        if !self.o.rules.has_files() {
+            return Ok(None);
+        }
+        let path = self.roots[usize::from(root)].tree.full(name);
+        self.o.rules.enter(scope.as_ref(), &path, name)
+    }
+    /// List what is in the folder NAME, and if it is DEEP also what is in the folders there.
+    fn contents(
+        &mut self, root: u16, name: &[u8], scope: Option<Arc<Scope>>, files: &mut Files, deep: bool,
+    ) -> Result<(), Quit> {
+        let tree = &mut self.roots[usize::from(root)].tree;
+        let mut names: Vec<Vec<u8>> = Vec::new();
+        let read = tree.folder(name).and_then(|dir| {
+            let dir = bu_sys::Entry { parent: Some(dir), name: path(b".") }.open_read(true, true)?;
+            bu_sys::Directory::new(dir)?.visit(|name, _, _| {
+                if name != "." && name != ".." {
+                    names.push(name.as_encoded_bytes().to_vec());
+                }
+                Ok(true)
+            })
+        });
+        if let Err(e) = read {
+            let full = tree.full(name);
+            self.lost("opendir", &full, &e);
+        }
+        let mut below = Vec::new();
+        let mut path = Vec::new();
+        for base in names {
+            path.clear();
+            if name != b"." {
+                path.extend_from_slice(name);
+                path.push(b'/');
+            }
+            path.extend_from_slice(&base);
+            let look = match self.look(root, &path, false) {
+                None => continue,
+                Some(Err(e)) => {
+                    let full = self.roots[usize::from(root)].tree.full(&path);
+                    self.lost("readlink_stat", &full, &e);
+                    continue;
+                }
+                Some(Ok(look)) => look,
+            };
+            if !self.takes(root, scope.as_ref(), &path, look.is_folder()) {
+                continue;
+            }
+            // Another file system begins here.
+            let other = self.o.one_system > 0 && look.is_folder() && look.dev != self.roots[usize::from(root)].dev;
+            if other && self.o.one_system > 1 {
+                continue;
+            }
+            let flags = if other || look.is_folder() && !self.o.recursive { flag::SAME_MAJOR } else { 0 };
+            let Some(entry) = self.entry(root, &path, &look, flags, files)? else { continue };
+            self.write(&entry, root, files);
+            if deep && look.is_folder() && !other {
+                below.push(path.clone());
+            }
+        }
+        for path in below {
+            let scope = self.enter(root, &path, scope.clone())?;
+            self.contents(root, &path, scope, files, deep)?;
+        }
+        self.out.bulk()
+    }
+
+    /// Describe a file as it is sent.
+    fn entry(&mut self, root: u16, name: &[u8], look: &Look, flags: u32, files: &Files) -> Result<Option<Entry>, Quit> {
+        let (o, a) = (self.o, self.a);
+        let tree = &mut self.roots[usize::from(root)].tree;
+        let mut e = Entry {
+            flags,
+            name: name.to_vec(),
+            size: look.size,
+            time: look.time,
+            nanos: look.nanos as i32,
+            mode: look.mode,
+            atime: if o.atimes > 0 { look.atime } else { 0 },
+            uid: look.uid,
+            gid: look.gid,
+            device: look.device,
+            ..Entry::default()
+        };
+        if o.fake_super {
+            crate::fake::read(tree, name, &mut e);
+        }
+        e.mode = o.chmod.of(e.mode);
+        if e.kind() == list::LINK {
+            let target = match look.is_link() {
+                true => tree.at(name, |entry| entry.read_link(TARGET)),
+                false => tree.at(name, |entry| entry.open_read_nofollow()).and_then(|file| {
+                    let mut target = Vec::new();
+                    file.take(TARGET as u64).read_to_end(&mut target).map(|_| target)
+                }),
+            };
+            match target {
+                Ok(target) => {
+                    let munged = target.strip_prefix(MUNGED).filter(|_| o.munge_links);
+                    e.target = munged.unwrap_or(&target).to_vec();
+                }
+                Err(error) => {
+                    let full = tree.full(name);
+                    self.lost("readlink", &full, &error);
+                    return Ok(None);
+                }
+            }
+        }
+        if o.checksum && e.kind() == list::FILE {
+            let sum = open(tree, name, o).and_then(|file| content_sum(a.list_sum, file));
+            e.sum = sum.unwrap_or_default();
+        }
+        let named = self.parts && !o.numeric;
+        if o.acls && e.kind() != list::LINK || o.xattrs > 0 {
+            let (dir, base) = Tree::split(name);
+            let full = tree.full(name);
+            if let Ok(dir) = tree.folder(dir) {
+                let at = attrs::reach(dir, base, || full.clone());
+                if o.acls && e.kind() != list::LINK {
+                    self.acls(&at, &full, named, &mut e);
+                }
+                if o.xattrs > 0 {
+                    self.xattrs(&at, &full, &mut e);
+                }
+            }
+        }
+        if o.owner && !o.numeric {
+            let (user, new) = self.users.of(true, e.uid);
+            e.user = user.filter(|_| new && named).cloned();
+        }
+        if o.group && !o.numeric {
+            let (group, new) = self.groups.of(false, e.gid);
+            e.group = group.filter(|_| new && named).cloned();
+        }
+        if self.roots[usize::from(root)].rooted {
+            e.name.insert(0, b'/');
+        }
+        if o.hard_links && e.kind() != list::FOLDER && (a.protocol >= 28 || e.kind() == list::FILE) {
+            let id = (look.dev, look.inode);
+            if a.protocol < 30 {
+                e.link = (a.protocol < 28 || look.links > 1).then_some((look.dev as i64 + 1, look.inode as i64));
+            } else if look.links > 1 {
+                e.flags |= flag::LINKED;
+                match self.links.get(&id) {
+                    Some(first) => e.link = Some((0, i64::from(*first))),
+                    None => {
+                        let index = files.end();
+                        self.links.insert(id, index);
+                        e.flags |= flag::FIRST_LINK;
+                        e.link = Some((0, i64::from(index)));
+                    }
+                }
+            }
+        }
+        Ok(Some(e))
+    }
+    fn acls(&mut self, at: &std::path::Path, full: &[u8], named: bool, e: &mut Entry) {
+        let folder = e.is_folder();
+        for default in [false, true].into_iter().take(1 + usize::from(folder)) {
+            let mut acl = match attrs::acl(at, default) {
+                Ok(acl) => acl,
+                Err(error) => {
+                    self.failed(IO_ANY);
+                    self.say.lost("sender", "get_acl: sys_acl_get_file", Some(full), &error);
+                    continue;
+                }
+            };
+            for one in acl.named.iter_mut().filter(|_| !self.o.numeric) {
+                let names = if one.is_user { &mut self.users } else { &mut self.groups };
+                let (name, new) = names.of(one.is_user, one.id);
+                one.name = name.filter(|_| new && named).cloned();
+            }
+            *if default { &mut e.attrs.default } else { &mut e.attrs.access } = Some(acl);
+        }
+    }
+    fn xattrs(&mut self, at: &std::path::Path, full: &[u8], e: &mut Entry) {
+        let takes = |name: &[u8]| self.o.rules.attribute(Side::Sender, name) != Some(false);
+        let found = attrs::xattrs(at, self.o.xattrs > 1, takes).unwrap_or_else(|error| {
+            self.failed(IO_ANY);
+            self.say.lost("sender", "rsync_xal_get: llistxattr", Some(full), &error);
+            Vec::new()
+        });
+        for (name, value) in found {
+            let size = value.len();
+            let value = if size > SHORT_VALUE { short_sum(&value) } else { value };
+            e.attrs.xattrs.push(Xattr { name, size, value });
+        }
+    }
+    fn write(&mut self, e: &Entry, root: u16, files: &mut Files) {
+        let (a, start) = (self.a, files.start);
+        let writer = &mut self.writer;
+        self.out.put(|w| writer.write(w, a, start, e));
+        let file = files.add(e);
+        file.root = root;
+    }
+
+    /// Write the end of FILES, and keep it for the receiver's questions.
+    fn end_list(&mut self, mut files: Files) -> Result<(), Quit> {
+        let error = self.say.io_error.load(Relaxed);
+        self.error = error;
+        let a = self.a;
+        let told = if a.protocol >= 30 { error as i32 } else { 0 };
+        if !self.out.put(|w| Lists::end(w, a, told)) {
+            self.out.message(kind::IO_ERROR, &error.to_le_bytes());
+        }
+        files.sort(a.protocol);
+        self.last_end = files.end();
+        files.ahead = self.count;
+        self.count += files.items.len();
+        self.waiting += files.items.len();
+        let mut pending: Vec<Pending> = Vec::new();
+        for (i, file) in files.items.iter().enumerate() {
+            if !file.has(mark::DOUBLE) {
+                (self.listed)(file);
+                self.size += if file.is_file() || file.is_link() { file.size.max(0) as u64 } else { 0 };
+            }
+            if !file.is_folder() {
+                continue;
+            }
+            let number = self.folders;
+            self.folders += 1;
+            let top = files.base(file) == b"." && files.dir(file).is_empty();
+            if !self.parts || top {
+                continue;
+            }
+            let name = files.name(file);
+            // Each folder has a list of its own, even if it stays empty.
+            let scope = self.scope(file.root, &name)?;
+            match pending.last_mut() {
+                Some(last) if file.has(mark::DOUBLE) && last.own.0 == name => {
+                    if !file.has(mark::EMPTY) {
+                        last.from.push((file.root, scope));
+                    }
+                }
+                _ => {
+                    let from = if file.has(mark::EMPTY) { Vec::new() } else { vec![(file.root, scope)] };
+                    pending.push(Pending { number, own: (name, file.clone()), from });
+                }
+            }
+        }
+        pending.reverse();
+        self.pending.append(&mut pending);
+        self.lists.push_back(files);
+        Ok(())
+    }
+    /// Whether there are lists that were not sent yet.
+    pub fn has_more(&self) -> bool {
+        !self.pending.is_empty()
+    }
+    /// Send further lists, as long as not too much waits.
+    pub fn more(&mut self) -> Result<(), Quit> {
+        while self.waiting < ENOUGH && !self.told_all {
+            let Some(next) = self.pending.pop() else {
+                self.told_all = true;
+                let sent = &mut self.sent;
+                self.out.put(|w| sent.write(w, NO_MORE_LISTS));
+                break;
+            };
+            let sent = &mut self.sent;
+            self.out.put(|w| sent.write(w, LIST_OF - next.number as i32));
+            let mut files = Files::new(self.last_end + 1, next.number, self.sum_size());
+            for it in self.named.remove(&next.own.0).unwrap_or_default() {
+                let scope = self.scope(it.root, &it.name)?;
+                self.take(it, scope, &mut files)?;
+            }
+            for (root, scope) in next.from {
+                let scope = self.enter(root, &next.own.0, scope)?;
+                self.contents(root, &next.own.0, scope, &mut files, false)?;
+            }
+            files.own = Some(next.own);
+            self.end_list(files)?;
+        }
+        self.out.bulk()
+    }
+    /// The names of users and groups behind a list of one piece.
+    fn tell_ids(&mut self) {
+        let (o, a) = (self.o, self.a);
+        let error = self.error;
+        self.out.put(|w| {
+            for (wanted, users, names) in
+                [(o.owner || o.acls, true, &self.users), (o.group || o.acls, false, &self.groups)]
+            {
+                if !wanted || o.numeric {
+                    continue;
+                }
+                let number = |w: &mut Writer, id: u32| if a.protocol >= 30 { w.varint(id as i32) } else { w.int(id as i32) };
+                for (id, name) in names.all().filter(|(id, _)| *id != 0) {
+                    number(w, id);
+                    w.byte(name.len() as u8);
+                    w.bytes(name);
+                }
+                number(w, 0);
+                if a.has(can::ID0) {
+                    let name = ids::name(users, 0).unwrap_or_default();
+                    w.byte(name.len() as u8);
+                    w.bytes(&name);
+                }
+            }
+            if a.protocol < 30 {
+                w.int(error as i32);
+            }
+        });
+    }
+    /// Tell of an error that came up since the last list.
+    pub fn tell_error(&mut self) {
+        let error = self.say.io_error.load(Relaxed);
+        if error != self.error && self.a.protocol >= 30 {
+            self.error = error;
+            self.out.message(kind::IO_ERROR, &error.to_le_bytes());
+        }
+    }
+}
+/// The sum that stands for a long value.
+pub fn short_sum(value: &[u8]) -> Vec<u8> {
+    let mut sum = Running::new(Sum::Md5);
+    sum.add(value);
+    sum.finish()
+}
+/// Open a file for its data.
+pub fn open(tree: &mut Tree, name: &[u8], o: &Options) -> io::Result<std::fs::File> {
+    let through = o.copy_links || o.copy_unsafe;
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    if o.open_noatime || o.atimes > 1 {
+        use bu_sys::OpenFlags;
+        use std::os::unix::fs::OpenOptionsExt;
+        let (dir, base) = Tree::split(name);
+        let full = tree.full(name);
+        let at = attrs::reach(tree.folder(dir)?, base, || full);
+        let flags = OpenFlags::NOATIME | OpenFlags::NONBLOCK | if through { 0 } else { OpenFlags::NOFOLLOW };
+        // Only the owner of a file may ask for that.
+        if let Ok(file) = std::fs::OpenOptions::new().read(true).custom_flags(flags as i32).open(at) {
+            return Ok(file);
+        }
+    }
+    tree.at(name, |entry| if through { entry.open_read(true, false) } else { entry.open_read_nofollow() })
+}

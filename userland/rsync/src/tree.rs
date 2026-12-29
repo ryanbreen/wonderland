@@ -1,0 +1,162 @@
+//! A folder and what is below it, reached step by step from the top, so that nobody who can change the tree
+//! can lead a step out of it with a symbolic link.
+use bu_sys::Entry;
+use std::{fs::File, io, path::Path};
+
+/// So many folders stay open on the way to the one that is used.
+const KEPT: usize = 32;
+
+pub struct Tree {
+    /// The path of the top, for messages.
+    pub path: Vec<u8>,
+    top: File,
+    /// Symbolic links to folders are followed.
+    follow: bool,
+    /// There is no folder yet, and this run only says what it would do.
+    pub empty: bool,
+    steps: Vec<(Vec<u8>, Option<File>)>,
+    /// Folders that the user named for this run, such as that of --backup-dir. They can be anywhere, and what
+    /// is below them is reached step by step too, once they are there.
+    others: Vec<(Vec<u8>, Option<Box<Tree>>)>,
+    /// The folder outside of all these that was opened last.
+    away: Option<(Vec<u8>, File)>,
+}
+/// NAME below the folder TOP.
+fn below<'a>(name: &'a [u8], top: &[u8]) -> Option<&'a [u8]> {
+    let rest = name.strip_prefix(top)?;
+    if rest.is_empty() || top.ends_with(b"/") { Some(rest) } else { rest.strip_prefix(b"/") }
+}
+pub fn path(name: &[u8]) -> &Path {
+    Path::new(bu_sys::os_str(name))
+}
+impl Tree {
+    /// PATH is followed as it is, because the user has named it.
+    pub fn new(name: Vec<u8>, follow: bool) -> io::Result<Self> {
+        let top = Entry { parent: None, name: path(&name) }.open_read(true, true).or_else(|e| {
+            // One that cannot be read can still lead further.
+            if e.kind() == io::ErrorKind::PermissionDenied {
+                return Entry { parent: None, name: path(&name) }.pin_directory();
+            }
+            Err(e)
+        })?;
+        Ok(Self { path: name, top, follow, empty: false, steps: Vec::new(), others: Vec::new(), away: None })
+    }
+    /// The user named this folder too.
+    pub fn also(&mut self, name: &[u8]) {
+        self.others.push((name.to_vec(), None));
+    }
+    pub fn again(&self) -> io::Result<Self> {
+        Ok(Self {
+            path: self.path.clone(),
+            top: self.top.try_clone()?,
+            follow: self.follow,
+            empty: self.empty,
+            steps: Vec::new(),
+            others: self.others.iter().map(|(name, _)| (name.clone(), None)).collect(),
+            away: None,
+        })
+    }
+    pub fn top(&self) -> &File {
+        &self.top
+    }
+    /// The path of NAME for a message.
+    pub fn full(&self, name: &[u8]) -> Vec<u8> {
+        if name.starts_with(b"/") {
+            return name.to_vec();
+        }
+        let mut full = self.path.clone();
+        if name != b"." && !name.is_empty() {
+            if !full.ends_with(b"/") {
+                full.push(b'/');
+            }
+            full.extend_from_slice(name);
+        }
+        full
+    }
+    /// Forget the folders that are open at and below NAME, because it changes.
+    pub fn forget(&mut self, name: &[u8]) {
+        self.away = None;
+        for (top, tree) in &mut self.others {
+            match (below(name, top), &mut *tree) {
+                (Some(b""), _) => *tree = None,
+                (Some(rest), Some(tree)) => tree.forget(rest),
+                _ => {}
+            }
+        }
+        let mut parts = name.split(|b| *b == b'/');
+        let same = self.steps.iter().take_while(|(step, _)| parts.next() == Some(step)).count();
+        if parts.next().is_none() {
+            self.steps.truncate(same.saturating_sub(1));
+        }
+    }
+    /// Open the folder NAME below the top. It stays open for the next one.
+    pub fn folder(&mut self, name: &[u8]) -> io::Result<&File> {
+        if self.empty {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        if name.is_empty() || name == b"." {
+            return Ok(&self.top);
+        }
+        if let Some(at) = self.others.iter().position(|(top, _)| below(name, top).is_some()) {
+            if self.others[at].1.is_none() {
+                self.others[at].1 = Some(Box::new(Self::new(self.full(&self.others[at].0), self.follow)?));
+            }
+            let (top, tree) = &mut self.others[at];
+            let tree = tree.as_mut().ok_or(io::ErrorKind::NotFound)?;
+            return tree.folder(below(name, top).unwrap_or(b""));
+        }
+        // The way to such a folder is the user's too.
+        if name.starts_with(b"/") || self.others.iter().any(|(top, _)| below(top, name).is_some()) {
+            if self.away.as_ref().is_none_or(|(away, _)| away != name) {
+                let tree = Self::new(self.full(name), true)?;
+                self.away = Some((name.to_vec(), tree.top));
+            }
+            return self.away.as_ref().map(|(_, file)| file).ok_or_else(|| io::ErrorKind::NotFound.into());
+        }
+        let mut same = 0;
+        for part in name.split(|b| *b == b'/') {
+            match self.steps.get(same) {
+                Some((step, _)) if step == part => same += 1,
+                _ => break,
+            }
+        }
+        self.steps.truncate(same);
+        while self.steps.last().is_some_and(|(_, file)| file.is_none()) {
+            self.steps.pop();
+        }
+        for part in name.split(|b| *b == b'/').skip(self.steps.len()) {
+            if part.is_empty() || part == b"." || part == b".." && !self.follow {
+                self.steps.clear();
+                return Err(io::Error::from_raw_os_error(22));
+            }
+            let parent = self.steps.last().and_then(|(_, file)| file.as_ref()).unwrap_or(&self.top);
+            let entry = Entry { parent: Some(parent), name: path(part) };
+            let file = entry.open_read(self.follow, true).or_else(|e| match e.kind() {
+                io::ErrorKind::PermissionDenied if self.follow => entry.pin_directory(),
+                io::ErrorKind::PermissionDenied => entry.pin_directory_nofollow(),
+                _ => Err(e),
+            })?;
+            self.steps.push((part.to_vec(), Some(file)));
+            if let Some(old) = self.steps.len().checked_sub(KEPT + 1) {
+                self.steps[old].1 = None;
+            }
+        }
+        Ok(self.steps.last().and_then(|(_, file)| file.as_ref()).unwrap_or(&self.top))
+    }
+    /// The folder of NAME, and its last part.
+    pub fn split(name: &[u8]) -> (&[u8], &[u8]) {
+        match name.iter().rposition(|b| *b == b'/') {
+            Some(0) => (b"/", &name[1..]),
+            Some(at) => (&name[..at], &name[at + 1..]),
+            None => (b"", name),
+        }
+    }
+    /// Do something with NAME in its folder.
+    pub fn at<T>(&mut self, name: &[u8], act: impl FnOnce(Entry<'_>) -> io::Result<T>) -> io::Result<T> {
+        let (dir, base) = Self::split(name);
+        act(Entry { parent: Some(self.folder(dir)?), name: path(base) })
+    }
+    pub fn status(&mut self, name: &[u8]) -> io::Result<bu_sys::Status> {
+        self.at(name, |entry| entry.status())
+    }
+}

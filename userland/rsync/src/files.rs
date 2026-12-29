@@ -1,0 +1,308 @@
+//! A list of files as it is kept: a small record for each, and their names one behind the other.
+use bu_rsync::{
+    attrs::Attrs,
+    list::{self, Entry},
+};
+use std::cmp::Ordering;
+
+/// Marks of a file.
+pub mod mark {
+    /// It was named, or is ahead of what was named: --delete looks into it.
+    pub const TOP: u16 = 1;
+    /// What is in this folder is not in the lists.
+    pub const EMPTY: u16 = 2;
+    /// The same name came before. This one only takes its place in the count.
+    pub const DOUBLE: u16 = 4;
+    pub const SUM: u16 = 8;
+    /// The receiver has told that it is there.
+    pub const THERE: u16 = 16;
+    /// The first of several hard links.
+    pub const FIRST: u16 = 32;
+    /// Its data was sent once.
+    pub const SENT: u16 = 64;
+    /// The receiver takes no notice of it.
+    pub const LEFT: u16 = 128;
+    /// With -R a path that begins at the root is sent with its slash. It counts for the order only.
+    pub const ROOTED: u16 = 256;
+}
+const NONE: u32 = u32::MAX;
+
+#[derive(Clone, Debug)]
+pub struct File {
+    pub size: i64,
+    pub time: i64,
+    pub nanos: u32,
+    pub mode: u32,
+    pub uid: u32,
+    pub gid: u32,
+    /// Where the last part of the name begins, and its length.
+    at: u32,
+    length: u16,
+    /// At the sender: which source it is from.
+    pub root: u16,
+    /// The number of the folder's name in `dirs`.
+    dir: u32,
+    extra: u32,
+    pub marks: u16,
+}
+impl File {
+    pub fn kind(&self) -> u32 {
+        self.mode & list::KIND
+    }
+    pub fn is_folder(&self) -> bool {
+        self.kind() == list::FOLDER
+    }
+    pub fn is_file(&self) -> bool {
+        self.kind() == list::FILE
+    }
+    pub fn is_link(&self) -> bool {
+        self.kind() == list::LINK
+    }
+    pub fn is_device(&self) -> bool {
+        matches!(self.kind(), list::CHAR | list::BLOCK)
+    }
+    pub fn has(&self, mark: u16) -> bool {
+        self.marks & mark != 0
+    }
+}
+/// What only some files have.
+#[derive(Clone, Debug, Default)]
+pub struct Extra {
+    pub device: (u32, u32),
+    pub target: Vec<u8>,
+    /// What the names of one file have in common.
+    pub link: Option<(i64, i64)>,
+    pub attrs: Attrs,
+    pub atime: i64,
+}
+
+#[derive(Default)]
+pub struct Files {
+    names: Vec<u8>,
+    dirs: Vec<(u32, u16)>,
+    pub items: Vec<File>,
+    extras: Vec<Extra>,
+    /// The index of the first entry, and the number of the folder that the list is of.
+    pub start: i32,
+    pub folder: usize,
+    /// How many entries came in the lists ahead of it.
+    pub ahead: usize,
+    /// The folder itself, which the index ahead of the first one stands for.
+    pub own: Option<(Vec<u8>, File)>,
+    pub own_extra: Option<Extra>,
+    /// How many folders came in the lists ahead of it.
+    pub folders: usize,
+    sum: usize,
+    /// The entries by folder and name.
+    order: std::sync::OnceLock<Vec<u32>>,
+}
+impl Files {
+    pub fn new(start: i32, folder: usize, sum: usize) -> Self {
+        Self { start, folder, sum, ..Self::default() }
+    }
+    pub fn end(&self) -> i32 {
+        self.start + self.items.len() as i32
+    }
+    /// Add what ENTRY says, and give its record.
+    pub fn add(&mut self, e: &Entry) -> &mut File {
+        let rooted = e.name.starts_with(b"/");
+        let name = &e.name[usize::from(rooted)..];
+        let (dir, base) = match name.iter().rposition(|b| *b == b'/') {
+            Some(at) => (&name[..at], &name[at + 1..]),
+            None => (&b""[..], name),
+        };
+        if self.dirs.is_empty() || self.folder_name(self.dirs.len() - 1) != dir {
+            self.dirs.push((self.names.len() as u32, dir.len() as u16));
+            self.names.extend_from_slice(dir);
+        }
+        let mut marks = if rooted { mark::ROOTED } else { 0 };
+        for (yes, mark) in [
+            (e.is_folder() && e.flags & list::flag::TOP != 0, mark::TOP),
+            (e.is_folder() && e.flags & list::flag::SAME_MAJOR != 0, mark::EMPTY),
+            (!e.sum.is_empty(), mark::SUM),
+            (e.flags & list::flag::FIRST_LINK != 0, mark::FIRST),
+        ] {
+            marks |= if yes { mark } else { 0 };
+        }
+        self.names.extend_from_slice(&e.sum);
+        let at = self.names.len() as u32;
+        self.names.extend_from_slice(base);
+        let special = !matches!(e.kind(), list::FILE | list::FOLDER);
+        let mut extra = NONE;
+        if special || e.link.is_some() || e.atime != 0 || e.attrs != Attrs::default() {
+            extra = self.extras.len() as u32;
+            self.extras.push(Extra {
+                device: e.device,
+                target: e.target.clone(),
+                link: e.link,
+                attrs: e.attrs.clone(),
+                atime: e.atime,
+            });
+        }
+        self.items.push(File {
+            size: e.size,
+            time: e.time,
+            nanos: e.nanos as u32,
+            mode: e.mode,
+            uid: e.uid,
+            gid: e.gid,
+            at,
+            length: base.len() as u16,
+            root: 0,
+            dir: self.dirs.len() as u32 - 1,
+            extra,
+            marks,
+        });
+        let last = self.items.len() - 1;
+        &mut self.items[last]
+    }
+    fn folder_name(&self, dir: usize) -> &[u8] {
+        let (at, length) = self.dirs[dir];
+        &self.names[at as usize..][..usize::from(length)]
+    }
+    /// The folder that a file is in. It has no name at the root.
+    pub fn dir(&self, file: &File) -> &[u8] {
+        self.folder_name(file.dir as usize)
+    }
+    pub fn base(&self, file: &File) -> &[u8] {
+        &self.names[file.at as usize..][..usize::from(file.length)]
+    }
+    /// The path in the transfer, in place of what NAME has.
+    pub fn name_into(&self, file: &File, name: &mut Vec<u8>) {
+        name.clear();
+        let dir = self.dir(file);
+        if !dir.is_empty() {
+            name.extend_from_slice(dir);
+            name.push(b'/');
+        }
+        name.extend_from_slice(self.base(file));
+    }
+    pub fn name(&self, file: &File) -> Vec<u8> {
+        let mut name = Vec::new();
+        self.name_into(file, &mut name);
+        name
+    }
+    pub fn extra(&self, file: &File) -> Option<&Extra> {
+        self.extras.get(file.extra as usize)
+    }
+    /// The sum of --checksum.
+    pub fn sum(&self, file: &File) -> Option<&[u8]> {
+        file.has(mark::SUM).then(|| &self.names[file.at as usize - self.sum..][..self.sum])
+    }
+    /// What was sent of entry N, for a hard link to it.
+    pub fn entry(&self, n: usize) -> Option<Entry> {
+        let file = self.items.get(n)?;
+        let extra = self.extra(file).cloned().unwrap_or_default();
+        Some(Entry {
+            flags: 0,
+            name: self.name(file),
+            size: file.size,
+            time: file.time,
+            nanos: file.nanos as i32,
+            mode: file.mode,
+            atime: extra.atime,
+            uid: file.uid,
+            gid: file.gid,
+            user: None,
+            group: None,
+            device: extra.device,
+            target: extra.target,
+            link: extra.link,
+            sum: self.sum(file).unwrap_or_default().to_vec(),
+            attrs: extra.attrs,
+        })
+    }
+    fn compare(&self, protocol: i32, a: &File, b: &File) -> Ordering {
+        let (above, below) = (a.has(mark::ROOTED), b.has(mark::ROOTED));
+        if a.dir == b.dir && above == below && protocol >= 29 {
+            let (one, two) = (self.base(a), self.base(b));
+            let (first, second) = (a.is_folder(), b.is_folder());
+            if self.dir(a).is_empty() && (one == b"." || two == b".") {
+                return (two == b".").cmp(&(one == b"."));
+            }
+            return first.cmp(&second).then_with(|| {
+                let shared = std::iter::zip(one, two).take_while(|(a, b)| a == b).count();
+                let end = |folder: bool| if folder { Some(&b'/') } else { None };
+                one.get(shared).or(end(first)).cmp(&two.get(shared).or(end(second)))
+            });
+        }
+        let (mut one, mut two) = (self.name(a), self.name(b));
+        for (name, rooted) in [(&mut one, above), (&mut two, below)] {
+            if rooted {
+                name.insert(0, b'/');
+            }
+        }
+        list::order(protocol, (&one, a.is_folder()), (&two, b.is_folder()))
+    }
+    /// Put the numbers of this computer in the place of the sender's.
+    pub fn map_ids(&mut self, o: &crate::options::Options, users: &mut crate::ids::Map, groups: &mut crate::ids::Map) {
+        let (mut user, mut group) = (None, None);
+        for file in &mut self.items {
+            if o.owner && user.is_none_or(|(from, _)| from != file.uid) {
+                user = Some((file.uid, users.of(file.uid)));
+            }
+            if o.group && group.is_none_or(|(from, _)| from != file.gid) {
+                group = Some((file.gid, groups.of(file.gid)));
+            }
+            (file.uid, file.gid) = (user.map_or(file.uid, |(_, to)| to), group.map_or(file.gid, |(_, to)| to));
+        }
+        if o.acls {
+            for extra in &mut self.extras {
+                for acl in [&mut extra.attrs.access, &mut extra.attrs.default].into_iter().flatten() {
+                    *acl = crate::attrs::here(acl, users, groups);
+                }
+            }
+        }
+    }
+    /// Whether the list has NAME.
+    pub fn has_name(&self, name: &[u8]) -> bool {
+        let (dir, base) = crate::tree::Tree::split(name);
+        let order = self.order.get_or_init(|| {
+            let mut order: Vec<u32> = (0..self.items.len() as u32).collect();
+            order.sort_unstable_by(|a, b| self.key(*a).cmp(&self.key(*b)));
+            order
+        });
+        order.binary_search_by(|n| self.key(*n).cmp(&(dir, base))).is_ok()
+    }
+    fn key(&self, n: u32) -> (&[u8], &[u8]) {
+        let file = &self.items[n as usize];
+        (self.dir(file), self.base(file))
+    }
+    /// Bring the files in the order that both sides count them in, and mark those that came twice.
+    pub fn sort(&mut self, protocol: i32) {
+        let mut items = std::mem::take(&mut self.items);
+        items.sort_by(|a, b| self.compare(protocol, a, b));
+        for i in 1..items.len() {
+            let (before, after) = items.split_at_mut(i);
+            let (last, file) = (&before[i - 1], &mut after[0]);
+            if last.length == file.length && last.has(mark::ROOTED) == file.has(mark::ROOTED) && self.base(last) == self.base(file) && self.dir(last) == self.dir(file) {
+                file.marks |= mark::DOUBLE;
+            }
+        }
+        self.items = items;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{mark, Files};
+    use bu_rsync::list::Entry;
+
+    #[test]
+    fn files_are_sorted_and_doubles_are_marked() {
+        let mut files = Files::new(1, 0, 0);
+        for (name, mode) in [
+            ("e", 0o40755), ("e-", 0o100644), ("m", 0o100644), (".", 0o40755), ("d/x", 0o100644), ("d", 0o40755),
+            ("e/a", 0o100644), ("m", 0o100600), ("d/b", 0o40755), ("d/b/c", 0o100644), ("d.x", 0o40755),
+        ] {
+            files.add(&Entry { name: name.into(), mode, ..Entry::default() });
+        }
+        files.sort(32);
+        let names: Vec<String> = files
+            .items
+            .iter()
+            .map(|file| String::from_utf8(files.name(file)).unwrap() + if file.has(mark::DOUBLE) { "=" } else { "" })
+            .collect();
+        assert_eq!(names.join(" "), ". e- m m= d.x d d/x d/b d/b/c e e/a");
+    }
+}

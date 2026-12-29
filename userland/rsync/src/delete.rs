@@ -1,0 +1,236 @@
+//! Deleting what the sender does not have.
+use crate::{
+    files::{mark, File, Files},
+    generate::Generator,
+    link::lock,
+    options::Delete,
+    rules::{Ask, Scope, Side},
+    say::{Quit, Shown, IO_DELETIONS},
+    tree::path,
+};
+use bu_rsync::{frame::kind, list};
+use std::{
+    io,
+    sync::{atomic::Ordering::Relaxed, Arc},
+};
+
+impl Generator<'_> {
+    /// Whether --delete looks into this folder of the list.
+    fn is_cleaned(&self, files: &Files, name: &[u8], file: &File) -> bool {
+        let o = self.o;
+        if o.delete == Delete::No || file.has(mark::EMPTY) || !file.is_folder() {
+            return false;
+        }
+        if !o.recursive {
+            return file.has(mark::TOP);
+        }
+        // Older protocols do not tell a folder that is only on the way to another one from one that was named.
+        if self.a.protocol < 30 && o.is_relative() && file.has(mark::TOP) {
+            let below = |other: &File| other.is_folder() && other.has(mark::TOP) && files.dir(other) == if name == b"." { b"" } else { name };
+            return !files.items.iter().any(|other| !std::ptr::eq(other, file) && files.base(other) != b"." && below(other));
+        }
+        true
+    }
+    /// Delete what is in the folder NAME and not in FILES.
+    pub fn delete_in(&mut self, files: &Files, name: &[u8], file: &File) -> Result<(), Quit> {
+        if matches!(self.o.delete, Delete::Some | Delete::During | Delete::Delay) && self.is_cleaned(files, name, file) {
+            self.clean(files, name)?;
+        }
+        Ok(())
+    }
+    /// The same for all folders of the only list.
+    pub fn delete_all(&mut self) -> Result<(), Quit> {
+        let lists: Vec<Arc<Files>> = self.all_lists();
+        for files in lists {
+            for file in &files.items {
+                let name = files.name(file);
+                if !file.has(mark::DOUBLE | mark::LEFT) && self.is_cleaned(&files, &name, file) {
+                    self.clean(&files, &name)?;
+                }
+            }
+        }
+        Ok(())
+    }
+    pub fn delete_delayed(&mut self) -> Result<(), Quit> {
+        for name in std::mem::take(&mut self.delayed) {
+            if let Ok(Some(look)) = self.place.look(&name) {
+                if look.is_folder() { self.delete_folder(&name, true, false)? } else { self.delete_one(&name, look.kind())? };
+            }
+        }
+        Ok(())
+    }
+    /// The rules for what is in the folder NAME here.
+    fn scope(&self, name: &[u8]) -> Result<Option<Arc<Scope>>, Quit> {
+        let rules = &self.o.rules;
+        if !rules.has_files() {
+            return Ok(None);
+        }
+        let tree = &self.place.tree;
+        let mut scope = rules.above(&tree.path)?;
+        scope = rules.enter(scope.as_ref(), &tree.path, b".")?;
+        if name != b"." {
+            let ends = name.iter().enumerate().filter(|(_, b)| **b == b'/').map(|(at, _)| at).chain([name.len()]);
+            for end in ends {
+                scope = rules.enter(scope.as_ref(), &tree.full(&name[..end]), &name[..end])?;
+            }
+        }
+        Ok(scope)
+    }
+    fn is_kept(&self, scope: Option<&Arc<Scope>>, name: &[u8], folder: bool, dying: bool) -> bool {
+        let ask = Ask { side: Side::Receiver, root: &self.place.tree.path, scope, dying, excluded: self.o.delete_excluded };
+        !self.o.rules.takes(&ask, name, folder)
+    }
+    /// The names in a folder, each with its kind, in the order in which they go: the last one of a list first.
+    fn names(&mut self, name: &[u8]) -> io::Result<Vec<(Vec<u8>, u32)>> {
+        let dir = self.place.tree.folder(if name == b"." { b"" } else { name })?;
+        let dir = bu_sys::Entry { parent: Some(dir), name: path(b".") }.open_read(true, true)?;
+        let mut names = Vec::new();
+        bu_sys::Directory::new(dir)?.visit(|base, _, _| {
+            if base != "." && base != ".." {
+                let base = base.as_encoded_bytes();
+                names.push(if name == b"." { base.to_vec() } else { [name, b"/", base].concat() });
+            }
+            Ok(true)
+        })?;
+        let mut out = Vec::new();
+        for name in names {
+            if let Ok(look) = self.place.tree.status(&name) {
+                out.push((name, look.st_mode as u32 & list::KIND));
+            }
+        }
+        let protocol = self.a.protocol;
+        out.sort_by(|a, b| list::order(protocol, (&b.0, b.1 == list::FOLDER), (&a.0, a.1 == list::FOLDER)));
+        Ok(out)
+    }
+    fn clean(&mut self, files: &Files, name: &[u8]) -> Result<(), Quit> {
+        let o = self.o;
+        if self.place.made {
+            return Ok(());
+        }
+        if self.unread() && !o.ignore_errors {
+            if !self.warned {
+                self.warned = true;
+                self.say.info(b"IO error encountered -- skipping file deletion\n");
+            }
+            return Ok(());
+        }
+        let Ok(names) = self.names(name) else { return Ok(()) };
+        if names.is_empty() {
+            return Ok(());
+        }
+        let scope = self.scope(name)?;
+        for (gone, kind) in names {
+            let folder = kind == list::FOLDER;
+            if files.has_name(&gone) || self.is_kept(scope.as_ref(), &gone, folder, false) {
+                continue;
+            }
+            if o.delete == Delete::Delay {
+                self.delayed.push(gone);
+            } else if folder {
+                self.delete_folder(&gone, true, false)?;
+            } else {
+                self.delete_one(&gone, kind)?;
+            }
+        }
+        Ok(())
+    }
+    /// Delete the folder NAME, and all in it if that is ALLOWED. If it is only in the WAY of something, nothing
+    /// is said of the folder itself.
+    pub fn delete_tree(&mut self, name: &[u8], allowed: bool, way: bool) -> Result<bool, Quit> {
+        if allowed {
+            return self.delete_folder(name, true, way);
+        }
+        if self.names(name).is_ok_and(|names| names.is_empty()) {
+            return self.delete_folder(name, false, way);
+        }
+        self.say.info(format!("cannot delete non-empty directory: {}\n", Shown(name)).as_bytes());
+        Ok(false)
+    }
+    fn delete_folder(&mut self, name: &[u8], all: bool, way: bool) -> Result<bool, Quit> {
+        let mut empty = true;
+        if all {
+            let scope = self.scope(name)?;
+            for (gone, kind) in self.names(name).unwrap_or_default() {
+                let folder = kind == list::FOLDER;
+                if self.is_kept(scope.as_ref(), &gone, folder, true) {
+                    empty = false;
+                } else if folder {
+                    empty &= self.delete_folder(&gone, true, false)?;
+                } else {
+                    empty &= self.delete_one(&gone, kind)?;
+                }
+            }
+        }
+        if !empty {
+            if self.skipped == 0 {
+                self.say.info(format!("cannot delete non-empty directory: {}\n", Shown(name)).as_bytes());
+            }
+            return Ok(false);
+        }
+        if way {
+            if !self.o.dry {
+                self.place.tree.forget(name);
+                if let Err(e) = self.place.tree_at(name, |entry| entry.remove(true)) {
+                    self.place.lost("delete_file: rmdir", name, &e);
+                    return Ok(false);
+                }
+            }
+            return Ok(true);
+        }
+        self.delete_one(name, list::FOLDER)
+    }
+    /// Delete one thing. A folder has to be empty by now.
+    pub fn delete_one(&mut self, name: &[u8], kind: u32) -> Result<bool, Quit> {
+        let o = self.o;
+        let folder = kind == list::FOLDER;
+        if o.max_delete.is_some_and(|most| self.deleted.all() >= most.max(0) as u64) {
+            self.skipped += 1;
+            return Ok(false);
+        }
+        if !o.dry {
+            if folder {
+                self.place.tree.forget(name);
+            }
+            let keeps = o.backup && !folder && (o.backup_dir.is_some() || !name.ends_with(o.suffix()));
+            if keeps {
+                if !self.place.back_up(name, false) {
+                    return Ok(false);
+                }
+            } else if let Err(e) = self.place.tree_at(name, |entry| entry.remove(folder)) {
+                if e.kind() != io::ErrorKind::NotFound {
+                    self.place.lost(if folder { "delete_file: rmdir" } else { "delete_file: unlink" }, name, &e);
+                }
+                return Ok(false);
+            }
+        }
+        self.deleted.add(kind);
+        self.say_deleted(name, folder);
+        self.out.bulk()?;
+        Ok(true)
+    }
+    fn say_deleted(&self, name: &[u8], folder: bool) {
+        let shown = if folder { [name, b"/"].concat() } else { name.to_vec() };
+        if let Some(report) = &mut *lock(self.report) {
+            return report.deleted(self.say, &shown);
+        }
+        if self.a.protocol >= 29 {
+            let end: &[u8] = if folder { &[0] } else { &[] };
+            return self.out.message(kind::DELETED, &[name, end].concat());
+        }
+        if self.o.info[crate::info::DEL] > 0 || self.o.out_format.is_some() {
+            let word = if self.o.itemize > 0 { "*deleting  " } else { "deleting" };
+            self.say.line(format_args!("{word} {}", Shown(&shown)));
+        }
+    }
+    /// Say what --max-delete has kept.
+    pub fn max_reached(&mut self) {
+        if self.skipped > 0 {
+            let skipped = self.skipped;
+            self.say.error(format!("Deletions stopped due to --max-delete limit ({skipped} skipped)\n").as_bytes());
+            self.say.io_error.fetch_or(IO_DELETIONS, Relaxed);
+        }
+    }
+    fn all_lists(&self) -> Vec<Arc<Files>> {
+        self.whole.iter().cloned().collect()
+    }
+}

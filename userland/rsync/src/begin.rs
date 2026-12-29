@@ -1,0 +1,368 @@
+//! The start of a conversation: what both sides agree on, and what the client tells ahead of the list.
+use crate::{
+    link::{In, Out},
+    options::{Delete, Names, Options, Result},
+    rules::{Rules, Side},
+    say::{Quit, Shown},
+    time,
+};
+use bu_rsync::{
+    plan::{self, can, Agreed, Squeeze, Sum},
+    wire::Source,
+};
+
+/// The newest version, which this rsync speaks, and the oldest.
+pub const NEWEST: i32 = 32;
+const OLDEST: i32 = 27;
+pub const SUMS: &str = "xxh128 xxh3 xxh64 md5 md4 sha1";
+pub const SQUEEZES: &str = "zstd lz4 zlibx zlib";
+
+/// The options as they change what is sent. PULL means that the server has the files.
+fn wire(o: &Options, pull: bool) -> plan::Options {
+    plan::Options {
+        server_sends: pull,
+        recursive: o.recursive,
+        links: o.links,
+        devices: o.devices,
+        specials: o.specials,
+        owner: o.owner,
+        group: o.group,
+        hard_links: o.hard_links,
+        checksum: o.checksum,
+        atimes: o.atimes > 0,
+        acls: o.acls,
+        xattrs: o.xattrs > 0,
+        dry: o.dry,
+        compress: o.compress > 0,
+        delete: o.delete != Delete::No,
+        delete_excluded: o.delete_excluded,
+        prune: o.prune,
+        numeric: o.numeric,
+        iconv: o.iconv.is_some(),
+        append: o.append > 0,
+        verify: o.append > 1,
+        remove_source: o.remove_source,
+        ..plan::Options::default()
+    }
+}
+
+/// Look at the names that the options have for sums and compressions, ahead of all else.
+pub fn check(o: &Options) -> Result<()> {
+    for name in o.sum_choice.iter().flat_map(|names| names.split(',')) {
+        if name != "auto" && Sum::named(name).is_none() {
+            return Err(Quit::saying(4, "checksum.c(157)", format!("unknown checksum name: {}", Shown(name.as_bytes()))));
+        }
+    }
+    if let Some(name) = o.compress_choice.as_ref().filter(|name| Squeeze::named(name).is_none()) {
+        return Err(Quit::saying(4, "compat.c(190)", format!("unknown compress name: {}", Shown(name.as_bytes()))));
+    }
+    if let Some(protocol) = o.protocol {
+        if protocol > NEWEST {
+            let text = format!("--protocol must be no more than {NEWEST} on the Client.");
+            return Err(Quit::saying(2, "compat.c(639)", text));
+        }
+        if protocol < OLDEST {
+            let text = format!("--protocol must be at least {OLDEST} for this rsync.");
+            return Err(Quit::saying(2, "compat.c(635)", text));
+        }
+    }
+    Ok(())
+}
+/// The names of a kind that this side offers. A variable can choose among them, with `&` between a client's
+/// and a server's.
+fn offer(variable: &str, all: &str, server: bool) -> String {
+    let every = format!("{all} none");
+    let Some(wanted) = std::env::var(variable).ok().filter(|wanted| !wanted.trim().is_empty()) else {
+        return if server { every } else { all.to_owned() };
+    };
+    let mut sides = wanted.split('&');
+    let first = sides.next().unwrap_or_default();
+    let mine = if server { sides.next().unwrap_or(first) } else { first };
+    let names: Vec<&str> = mine.split_whitespace().filter(|name| every.split(' ').any(|one| one == *name)).collect();
+    if names.is_empty() { "INVALID".into() } else { names.join(" ") }
+}
+
+/// Agree on all that the conversation needs. O are this side's options.
+pub fn agree(o: &Options, server: bool, pull: bool, out: &Out, from: &mut In) -> Result<Agreed> {
+    let mine = o.protocol.unwrap_or(NEWEST);
+    out.put(|w| w.int(mine));
+    let other = from.get(|r| r.int())?;
+    let shared = mine.min(other);
+    if !(20..=40).contains(&other) {
+        let text = "protocol version mismatch -- is your shell clean?\n(see the rsync manpage for an explanation)";
+        return Err(Quit::saying(2, "compat.c(625)", text));
+    }
+    if shared < OLDEST {
+        let text = format!("The other rsync speaks protocol {shared}, and this one needs {OLDEST} or later.");
+        return Err(Quit::saying(2, "compat.c(635)", text));
+    }
+    let options = wire(o, pull);
+    let too_old = |least: i32, name: &str| {
+        let text = format!("{name} requires protocol {least} or higher (negotiated {shared}).");
+        Err(Quit::saying(2, "compat.c(689)", text))
+    };
+    match () {
+        () if shared < 30 && o.acls && !o.server => return too_old(30, "--acls"),
+        () if shared < 30 && o.xattrs > 0 && !o.server => return too_old(30, "--xattrs"),
+        () if shared < 29 && o.fuzzy > 0 => return too_old(29, "--fuzzy"),
+        () if shared < 29 && o.prune => return too_old(29, "--prune-empty-dirs"),
+        () if shared < 29 && o.others.len() > 1 => {
+            return too_old(29, "Using more than one --compare-dest, --copy-dest, or --link-dest option");
+        }
+        () => {}
+    }
+    let mut a = Agreed {
+        protocol: shared,
+        can: 0,
+        seed: 0,
+        sum: if shared >= 30 { Sum::Md5 } else { Sum::OldMd4 },
+        list_sum: if shared >= 30 { Sum::Md5 } else { Sum::OldMd4 },
+        seed_last: false,
+        squeeze: if o.compress > 0 { Squeeze::Zlib } else { Squeeze::None },
+        options,
+    };
+    if shared >= 30 {
+        if server {
+            a.can = crate::far::answers(o);
+            out.put(|w| w.varint(a.can as i32));
+        } else {
+            a.can = from.get(|r| r.varint())? as u32;
+        }
+    }
+    let by_itself = a.sum;
+    if let Some(choice) = &o.sum_choice {
+        let (first, second) = choice.split_once(',').unwrap_or((choice, choice));
+        a.sum = Sum::named(first).unwrap_or(by_itself);
+        a.list_sum = Sum::named(second).unwrap_or(by_itself);
+    }
+    if let Some(squeeze) = o.compress_choice.as_ref().and_then(|name| Squeeze::named(name)) {
+        a.squeeze = squeeze;
+    }
+    if a.has(can::NAMES) {
+        let sums = o.sum_choice.is_none().then(|| offer("RSYNC_CHECKSUM_LIST", SUMS, server));
+        let squeezes = (o.compress > 0 && o.compress_choice.is_none())
+            .then(|| offer("RSYNC_COMPRESS_LIST", SQUEEZES, server));
+        out.put(|w| [&sums, &squeezes].into_iter().flatten().for_each(|names| w.string(names.as_bytes())));
+        let mut common = |mine: &str, what: &str| -> Result<String> {
+            let other = from.get(|r| Ok(String::from_utf8_lossy(r.string()?).into_owned()))?;
+            let found = mine.split(' ').find(|name| other.split(' ').any(|one| one == *name));
+            found.filter(|name| *name != "INVALID").map(str::to_owned).ok_or_else(|| {
+                let text = match server {
+                    true => String::new(),
+                    false => format!("Failed to negotiate a {what} choice.\nServer list: {other}\nClient list: {mine}"),
+                };
+                Quit::saying(4, "compat.c(406)", text)
+            })
+        };
+        if let Some(names) = &sums {
+            a.sum = Sum::named(&common(names, "checksum")?).unwrap_or(by_itself);
+            a.list_sum = a.sum;
+        }
+        if let Some(names) = &squeezes {
+            a.squeeze = Squeeze::named(&common(names, "compress")?).unwrap_or(Squeeze::Zlib);
+        }
+    }
+    a.seed_last = o.sum_choice.is_none() && a.can & (can::NAMES | can::SEED_FIRST) == 0;
+    if server {
+        a.seed = o.seed.filter(|seed| *seed != 0).unwrap_or_else(|| time::now() as i32);
+        out.put(|w| w.int(a.seed));
+    } else {
+        a.seed = from.get(|r| r.int())?;
+    }
+    // A client without frames cannot tell what went well, so there are frames for that.
+    let framed = |server: bool| server || shared >= 30 || pull && o.remove_source;
+    out.frames(framed(server));
+    from.frames(framed(!server));
+    out.count();
+    from.mark();
+    Ok(a)
+}
+
+/// The client tells its rules, or the server reads them.
+pub fn rules(a: &Agreed, rules: &mut Rules, client: bool, out: &Out, from: &mut In) -> Result<()> {
+    if !a.options.filters(a.protocol) {
+        return Ok(());
+    }
+    if client {
+        let (to, excluded) = match a.options.server_sends {
+            true => (Side::Sender, false),
+            false => (Side::Receiver, a.options.delete_excluded),
+        };
+        let told = rules.told(a.protocol, to, excluded)?;
+        out.put(|w| {
+            for rule in &told {
+                w.int(rule.len() as i32);
+                w.bytes(rule);
+            }
+            w.int(0);
+        });
+        return Ok(());
+    }
+    loop {
+        let rule = from.get(|r| {
+            let size = r.count()?;
+            if size > 1 << 16 {
+                return r.fault("a filter rule that is too long");
+            }
+            Ok(r.take(size)?.to_vec())
+        })?;
+        if rule.is_empty() {
+            return Ok(());
+        }
+        rules.learn(&rule, a.protocol)?;
+    }
+}
+
+/// The names of a file for --files-from.
+pub fn names(file: &[u8], nul: bool) -> Result<Vec<Vec<u8>>> {
+    let bytes = match file {
+        b"-" => {
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut std::io::stdin(), &mut bytes).map(|_| bytes)
+        }
+        file => std::fs::read(bu_sys::os_str(file)),
+    };
+    let bytes = bytes.map_err(|e| {
+        let text = format!("rsync: failed to open files-from file {}: {}", Shown(file), bu_sys::errno::reason(&e));
+        Quit::usage(text, "main.c(1886)")
+    })?;
+    let ends = |b: &u8| if nul { *b == 0 } else { matches!(b, 0 | b'\n' | b'\r') };
+    let comment = |name: &&[u8]| nul || !matches!(name.first(), Some(b'#' | b';'));
+    Ok(bytes.split(ends).filter(|name| !name.is_empty()).filter(comment).map(<[u8]>::to_vec).collect())
+}
+/// Say the names to the side that has the files.
+pub fn tell_names(a: &Agreed, names: &[Vec<u8>], out: &Out) {
+    let framed = out.framed();
+    if a.protocol < 31 {
+        out.frames(false);
+    }
+    out.put(|w| {
+        for name in names {
+            w.bytes(name);
+            w.byte(0);
+        }
+        w.byte(0);
+    });
+    out.frames(framed);
+}
+pub fn hear_names(a: &Agreed, from: &mut In) -> Result<Vec<Vec<u8>>> {
+    let framed = from.framed();
+    if a.protocol < 31 {
+        from.frames(false);
+    }
+    let mut names = Vec::new();
+    loop {
+        let name = from.get(|r| {
+            let mut name = Vec::new();
+            loop {
+                match r.byte()? {
+                    0 => return Ok(name),
+                    _ if name.len() > 1 << 16 => return r.fault("a name that is too long"),
+                    b => name.push(b),
+                }
+            }
+        })?;
+        if name.is_empty() {
+            break;
+        }
+        names.push(name);
+    }
+    from.frames(framed);
+    Ok(names)
+}
+/// Whether the names of --files-from come to this side, or go from it.
+pub fn names_cross(o: &Options, server: bool, pull: bool) -> bool {
+    match (&o.files_from, server) {
+        (None, _) => false,
+        // A server hears `-` for the client's file, and the name of its own.
+        (Some(Names::Here(name)), true) => if pull { name == b"-" } else { true },
+        (Some(Names::There(..)), true) => false,
+        (Some(Names::Here(_)), false) => pull,
+        (Some(Names::There(..)), false) => !pull,
+    }
+}
+/// The rules that options make by themselves.
+pub fn own_rules(o: &mut Options) -> Result<()> {
+    if let Some(dir) = o.partial_dir.clone().filter(|dir| !dir.starts_with(b"/")) {
+        o.rules.add(&[b"-p ", &dir[..], b"/"].concat(), crate::rules::Way::Filter)?;
+    }
+    if o.backup && o.backup_dir.is_none() && o.delete != Delete::No && !o.delete_excluded {
+        let suffix = o.suffix().to_vec();
+        o.rules.add(&[b"P *", &suffix[..]].concat(), crate::rules::Way::Filter)?;
+    }
+    Ok(())
+}
+/// With --secluded-args the arguments go ahead of all else, each with a NUL behind it.
+pub fn seclude(out: &Out, args: &[Vec<u8>]) {
+    out.put(|w| {
+        for arg in std::iter::once(&b"rsync"[..]).chain(args.iter().map(|arg| &arg[..])) {
+            w.bytes(arg);
+            w.byte(0);
+        }
+        w.byte(0);
+    });
+}
+/// The server's side of this. The letters that it was started with say nothing that does not come again.
+pub fn secluded(from: &mut In, first: &[Vec<u8>]) -> Result<Options> {
+    let mut args = Vec::new();
+    loop {
+        let arg = from.get(|r| {
+            let mut arg = Vec::new();
+            loop {
+                match r.byte()? {
+                    0 => return Ok(arg),
+                    _ if arg.len() > 1 << 20 => return r.fault("an argument that is too long"),
+                    b => arg.push(b),
+                }
+            }
+        })?;
+        if arg.is_empty() {
+            break;
+        }
+        args.push(arg);
+    }
+    if !args.is_empty() {
+        args.remove(0);
+    }
+    let mut o = Options::read(first.iter().cloned().chain(args))?;
+    o.wild = true;
+    Ok(o)
+}
+/// Find the names that the wildcards of the paths stand for, if no shell has done that.
+pub fn expand(o: &Options, paths: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+    if !o.wild {
+        return paths;
+    }
+    let mut out = Vec::new();
+    for path in paths {
+        if !path.iter().any(|b| b"*?[".contains(b)) {
+            out.push(path);
+            continue;
+        }
+        let mut found: Vec<Vec<u8>> = vec![Vec::new()];
+        for (n, part) in path.split(|b| *b == b'/').enumerate() {
+            let mut next = Vec::new();
+            for base in &found {
+                let join = |name: &[u8]| if n == 0 { name.to_vec() } else { [base, &b"/"[..], name].concat() };
+                if !part.iter().any(|b| b"*?[".contains(b)) {
+                    next.push(join(part));
+                    continue;
+                }
+                let dir = if n == 0 { &b"."[..] } else if base.is_empty() { b"/" } else { &base[..] };
+                let mut names: Vec<Vec<u8>> = std::fs::read_dir(bu_sys::os_str(dir))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .map(|entry| entry.file_name().into_encoded_bytes())
+                    .filter(|name| (name[0] != b'.' || part.starts_with(b".")) && crate::rules::matches(part, name))
+                    .collect();
+                names.sort();
+                next.extend(names.iter().map(|name| join(name)));
+            }
+            found = next;
+        }
+        found.retain(|name| std::fs::symlink_metadata(bu_sys::os_str(name)).is_ok());
+        if found.is_empty() { out.push(path) } else { out.append(&mut found) }
+    }
+    out
+}

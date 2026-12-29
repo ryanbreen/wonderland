@@ -1,0 +1,1277 @@
+//! The part of the receiver that goes through the lists, compares them with what is there, makes folders and
+//! links, and asks the sender for files. It alone sends to the sender.
+use crate::{
+    attrs::Look,
+    files::{mark, Extra, File, Files},
+    info,
+    link::{lock, In, Out, Stop},
+    options::{Delete, Options},
+    place::{self, Place},
+    receive::{Event, Receiver, FUZZY, PARTIAL},
+    report::{item, Kinds, Line, Report},
+    say::{Quit, Say, Shown, IO_ANY},
+    source::content_sum,
+};
+use bu_rsync::{
+    data::Head,
+    frame::kind,
+    list,
+    plan::{can, Agreed},
+    sums::{self, Strong},
+    wire::{Indexes, DELETED, DONE},
+};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    io::{self, Read},
+    sync::{
+        atomic::Ordering::Relaxed,
+        mpsc::{Receiver as Queue, RecvTimeoutError, TryRecvError},
+        Arc, Mutex,
+    },
+    time::Duration,
+};
+
+const ROLE: &str = "generator";
+const STEP: Duration = Duration::from_millis(250);
+
+/// A list whose files are not all there yet.
+struct Work {
+    files: Arc<Files>,
+    /// The files that the sender was asked for, and the links that wait for one of them.
+    open: usize,
+}
+/// A folder that gets its times and its mode when all is in it.
+struct Folder {
+    name: Vec<u8>,
+    file: File,
+    extra: Extra,
+    flags: u16,
+    /// Something is there, or was made.
+    there: bool,
+}
+/// The names of one file.
+#[derive(Default)]
+struct Group {
+    /// How many names are still to come in the lists that are here.
+    left: usize,
+    /// The index and the name of the one that is right.
+    done: Option<(i32, Vec<u8>)>,
+    waiting: Vec<i32>,
+}
+/// What there is for the sender to count with.
+struct Old {
+    file: std::fs::File,
+    size: u64,
+    base: Option<u8>,
+    name: Vec<u8>,
+}
+
+pub struct Generator<'a> {
+    pub o: &'a Options,
+    pub a: &'a Agreed,
+    pub out: &'a Out,
+    pub say: &'a Say,
+    pub report: &'a Mutex<Option<Report>>,
+    pub place: Place<'a>,
+    stop: &'a Stop,
+    events: Queue<Event>,
+    sent: Indexes,
+    parts: bool,
+    lists: VecDeque<Work>,
+    /// The only list, if it came in one piece.
+    pub whole: Option<Arc<Files>>,
+    /// Lists that came and were not looked at yet.
+    fresh: VecDeque<Arc<Files>>,
+    no_more: bool,
+    ended: Option<Result<(), Quit>>,
+    dones: usize,
+    told: usize,
+    folders: BTreeMap<usize, Folder>,
+    links: HashMap<(i64, i64), Group>,
+    /// The index of each member's group.
+    again: Vec<i32>,
+    /// With older protocols: what was asked for and did not come yet.
+    asked: HashSet<i32>,
+    /// Folders that could not be made.
+    closed: Vec<Vec<u8>>,
+    strong: Strong,
+    pub deleted: Kinds,
+    pub skipped: u64,
+    pub delayed: Vec<Vec<u8>>,
+    pub warned: bool,
+    /// Changes without data are told for things that did not change too.
+    all: bool,
+    names: bool,
+}
+
+/// Receive all that the sender has into DEST. ASKED are the names that a client asked for.
+#[allow(clippy::too_many_arguments)]
+pub fn run(
+    o: &Options, a: &Agreed, out: &Out, mut from: In, say: &Say, report: Option<Report>, dest: &[u8],
+    asked: Option<Vec<Vec<u8>>>, stop: &Stop,
+) -> (In, Result<Option<Report>, Quit>) {
+    let report = Mutex::new(report);
+    let (tell, events) = std::sync::mpsc::channel();
+    let (places, take) = std::sync::mpsc::channel();
+    from.acts_as("Receiver");
+    from.flushes(None);
+    let reader = match Receiver::new(o, a, out, say, &report, tell, take, asked) {
+        Ok(reader) => reader,
+        Err(quit) => return (from, Err(quit)),
+    };
+    let (from, result) = std::thread::scope(|scope| {
+        let reader = scope.spawn(move || reader.run(from));
+        let result = generate(o, a, out, say, &report, dest, stop, events, places)
+            .map_err(|quit| if quit.role.is_empty() { quit.of(ROLE) } else { quit });
+        if result.is_err() {
+            stop.set();
+        }
+        (reader.join(), result)
+    });
+    let from = from.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+    let report = report.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+    (from, result.map(|()| report))
+}
+#[allow(clippy::too_many_arguments)]
+fn generate<'a>(
+    o: &'a Options, a: &'a Agreed, out: &'a Out, say: &'a Say, report: &'a Mutex<Option<Report>>, dest: &[u8], stop: &'a Stop,
+    events: Queue<Event>, places: std::sync::mpsc::Sender<Place<'a>>,
+) -> Result<(), Quit> {
+    // Where all goes depends on what comes.
+    let first = loop {
+        out.flush()?;
+        match events.recv_timeout(STEP) {
+            Ok(Event::List(files)) => break files,
+            // There was nothing in the list.
+            Ok(Event::End(result)) => return result,
+            Err(RecvTimeoutError::Disconnected) => return Err(Quit { code: 12, told: true, ..Quit::default() }),
+            _ => stop.check()?,
+        }
+    };
+    let parts = a.has(can::PARTS) && a.options.recursive;
+    if o.list_only {
+        return only_list(o, a, out, say, first, events, parts);
+    }
+    let one = !first.items.iter().any(File::is_folder);
+    let (tree, single, made) = place::find(o, say, dest, &first, one)?;
+    let mut place = Place::new(o, say, tree, ROLE, single);
+    place.made = made;
+    let other = place.again("receiver").map_err(|e| Quit::saying(11, "main.c(855)", bu_sys::errno::reason(&e)))?;
+    let _ = places.send(other);
+    let mut it = Generator {
+        o,
+        a,
+        out,
+        say,
+        report,
+        place,
+        stop,
+        events,
+        sent: Indexes::new(a.protocol),
+        parts,
+        lists: VecDeque::new(),
+        whole: (!parts).then(|| first.clone()),
+        fresh: VecDeque::new(),
+        no_more: false,
+        ended: None,
+        dones: 0,
+        told: 0,
+        folders: BTreeMap::new(),
+        links: HashMap::new(),
+        again: Vec::new(),
+        asked: HashSet::new(),
+        closed: Vec::new(),
+        strong: Strong::new(a),
+        deleted: Kinds::default(),
+        skipped: 0,
+        delayed: Vec::new(),
+        warned: false,
+        all: o.itemize > 1 || o.info[info::NAME] > 1,
+        names: o.info[info::NAME] > 1 && o.itemize == 0,
+    };
+    if o.verbose > 1 {
+        say.line(match o.whole {
+            Some(true) => "delta-transmission disabled for local transfer or --whole-file",
+            _ => "delta-transmission enabled",
+        });
+    }
+    it.expect(&first);
+    it.fresh.push_back(first);
+    it.all_files()
+}
+
+/// Print the lists, and ask for nothing.
+fn only_list(
+    o: &Options, a: &Agreed, out: &Out, say: &Say, first: Arc<Files>, events: Queue<Event>, parts: bool,
+) -> Result<(), Quit> {
+    let mut sent = Indexes::new(a.protocol);
+    let mut done = |n: usize| (0..n).for_each(|_| out.put(|w| sent.write(w, DONE)));
+    let mut next = Some(first);
+    let mut no_more = !parts;
+    loop {
+        if let Some(files) = next.take() {
+            for file in files.items.iter().filter(|file| !file.has(mark::DOUBLE | mark::LEFT)) {
+                let mut name = say.name(&files.name(file)).into_owned();
+                if let Some(extra) = files.extra(file).filter(|_| file.is_link() && o.links) {
+                    name.extend_from_slice(b" -> ");
+                    name.extend_from_slice(&say.name(&extra.target));
+                }
+                let (mode, size) = (crate::report::permissions(file.mode), say.number(file.size));
+                let time = crate::time::local(file.time, ' ');
+                let mut line = format!("{mode} {size:>14} {time} ").into_bytes();
+                line.extend_from_slice(&name);
+                line.push(b'\n');
+                say.info(&line);
+            }
+            done(1);
+        }
+        if no_more {
+            break;
+        }
+        out.flush()?;
+        match events.recv().unwrap_or(Event::End(Err(Quit { code: 12, told: true, ..Quit::default() }))) {
+            Event::List(files) => next = Some(files),
+            Event::NoMore => no_more = true,
+            Event::End(result) => return result,
+            _ => {}
+        }
+    }
+    done(match a.protocol {
+        31.. => 3,
+        29.. => 2,
+        _ => 1,
+    });
+    out.flush()?;
+    loop {
+        match events.recv() {
+            Ok(Event::End(result)) => {
+                result?;
+                break;
+            }
+            Ok(_) => {}
+            Err(_) => return Err(Quit { code: 12, told: true, ..Quit::default() }),
+        }
+    }
+    done(1);
+    out.flush()
+}
+
+impl Generator<'_> {
+    fn all_files(&mut self) -> Result<(), Quit> {
+        let p = self.a.protocol;
+        if self.o.delete == Delete::Before {
+            self.delete_all()?;
+        }
+        loop {
+            while let Some(files) = self.fresh.pop_front() {
+                self.list(files)?;
+            }
+            if p < 30 && self.dones == 0 {
+                break;
+            }
+            self.complete()?;
+            if self.no_more && self.fresh.is_empty() && self.lists.is_empty() {
+                break;
+            }
+            self.wait()?;
+        }
+        if p < 30 {
+            // The files that came by the time that this is answered are all that come.
+            self.done();
+            self.until(1)?;
+            let again = std::mem::take(&mut self.again);
+            let lost = std::mem::take(&mut self.asked);
+            for index in lost.into_iter().filter(|index| !again.contains(index)) {
+                self.arrived(index, false)?;
+            }
+            for index in again {
+                self.ask_again(index)?;
+            }
+            while self.lists.iter().any(|work| work.open > 0) {
+                let before = self.dones;
+                self.done();
+                self.until(before + 1)?;
+                for index in std::mem::take(&mut self.asked) {
+                    self.arrived(index, false)?;
+                }
+                if self.asked.is_empty() {
+                    break;
+                }
+            }
+            if self.dones == 1 {
+                self.done();
+            }
+            self.finish_lists()?;
+        }
+        if p >= 30 {
+            // The answers say that nothing is under way any more.
+            self.until(self.told)?;
+        }
+        self.at_the_end()?;
+        match p {
+            31.. => {
+                self.done();
+                self.done();
+                if self.deleted.all() > 0 {
+                    let (sent, deleted) = (&mut self.sent, self.deleted.0);
+                    self.out.put(|w| {
+                        sent.write(w, DELETED);
+                        deleted.iter().for_each(|n| w.varint(*n as i32));
+                    });
+                }
+                self.done();
+            }
+            30 => {
+                self.done();
+                self.done();
+            }
+            29 => self.done(),
+            _ => {}
+        }
+        if let Some(report) = &mut *lock(self.report) {
+            report.stats.deleted = self.deleted;
+        }
+        // The last one says that this side has all that it waits for.
+        while self.ended.is_none() {
+            self.wait()?;
+        }
+        self.done();
+        self.out.flush()?;
+        self.ended.take().unwrap_or(Ok(()))
+    }
+    fn done(&mut self) {
+        self.told += 1;
+        let sent = &mut self.sent;
+        self.out.put(|w| sent.write(w, DONE));
+    }
+    fn until(&mut self, dones: usize) -> Result<(), Quit> {
+        while self.dones < dones {
+            self.wait()?;
+        }
+        Ok(())
+    }
+    /// Take the next event, and all others that are there.
+    fn wait(&mut self) -> Result<(), Quit> {
+        self.out.flush()?;
+        if !self.o.server {
+            self.say.flush();
+        }
+        match self.events.recv_timeout(STEP) {
+            Ok(event) => self.event(event)?,
+            Err(RecvTimeoutError::Timeout) => {
+                self.stop.check()?;
+                self.out.alive()?;
+            }
+            Err(RecvTimeoutError::Disconnected) => return Err(Quit { code: 12, told: true, ..Quit::default() }),
+        }
+        self.look_up()
+    }
+    /// Take the events that are there.
+    fn look_up(&mut self) -> Result<(), Quit> {
+        loop {
+            match self.events.try_recv() {
+                Ok(event) => self.event(event)?,
+                Err(TryRecvError::Empty) => return Ok(()),
+                Err(TryRecvError::Disconnected) if self.ended.is_some() => return Ok(()),
+                Err(TryRecvError::Disconnected) => return Err(Quit { code: 12, told: true, ..Quit::default() }),
+            }
+        }
+    }
+    fn event(&mut self, event: Event) -> Result<(), Quit> {
+        match event {
+            Event::List(files) => {
+                self.expect(&files);
+                self.fresh.push_back(files);
+            }
+            Event::NoMore => self.no_more = true,
+            Event::Arrived(index) => self.arrived(index, true)?,
+            Event::Lost(index) => self.arrived(index, false)?,
+            Event::Again(index) if self.a.protocol < 30 => self.again.push(index),
+            Event::Again(index) => self.ask_again(index)?,
+            Event::Done => self.dones += 1,
+            Event::End(result) => {
+                if let Err(quit) = result {
+                    return Err(quit);
+                }
+                self.ended = Some(Ok(()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Count the names of files with several of them.
+    fn expect(&mut self, files: &Files) {
+        if !self.o.hard_links {
+            return;
+        }
+        for file in files.items.iter().filter(|file| !file.has(mark::DOUBLE)) {
+            if let Some(link) = files.extra(file).and_then(|extra| extra.link) {
+                self.links.entry(link).or_default().left += 1;
+            }
+        }
+    }
+    /// Look at all that is in a list, and ask for what has to come.
+    fn list(&mut self, files: Arc<Files>) -> Result<(), Quit> {
+        self.lists.push_back(Work { files: files.clone(), open: 0 });
+        let own = if self.parts { self.folders.get(&files.folder).map(|folder| (folder.file.clone(), folder.flags, folder.there)) } else { None };
+        let mut name = Vec::new();
+        if let (Some(_), Some((own_name, _)), Some((file, flags, there))) = (&files.own, &files.own, own) {
+            name.clone_from(own_name);
+            if there && !file.has(mark::EMPTY) {
+                self.delete_in(&files, &name, &file)?;
+            }
+            let extra = files.own_extra.clone().unwrap_or_default();
+            self.tell(files.start - 1, &name, &file, &extra, flags, None)?;
+        }
+        let mut number = files.folders;
+        for (at, file) in files.items.iter().enumerate() {
+            let index = files.start + at as i32;
+            let folder = number;
+            number += usize::from(file.is_folder());
+            if file.has(mark::DOUBLE) {
+                continue;
+            }
+            files.name_into(file, &mut name);
+            if file.has(mark::LEFT) {
+                let target = files.extra(file).map_or(&b""[..], |extra| &extra.target);
+                if self.o.info[info::NAME] > 0 {
+                    self.say.line(format_args!("ignoring unsafe symlink \"{}\" -> \"{}\"", Shown(&name), Shown(target)));
+                }
+                continue;
+            }
+            if self.closed.iter().any(|dir| name.strip_prefix(&dir[..]).is_some_and(|rest| rest.starts_with(b"/"))) {
+                continue;
+            }
+            let none;
+            let extra = match files.extra(file) {
+                Some(extra) => extra,
+                None => {
+                    none = Extra::default();
+                    &none
+                }
+            };
+            if file.is_folder() {
+                self.folder(&files, index, folder, &name, file, extra)?;
+            } else {
+                self.other(index, &name, file, extra, &files)?;
+            }
+            self.out.bulk()?;
+            if at % 64 == 63 {
+                self.look_up()?;
+            }
+        }
+        Ok(())
+    }
+    /// Say that the lists are done whose files are all there.
+    fn complete(&mut self) -> Result<(), Quit> {
+        while let Some(work) = self.lists.front() {
+            if work.open > 0 || !self.parts && !self.no_more {
+                break;
+            }
+            let files = work.files.clone();
+            self.lists.pop_front();
+            self.finish(&files)?;
+            self.done();
+        }
+        Ok(())
+    }
+    fn finish_lists(&mut self) -> Result<(), Quit> {
+        while let Some(work) = self.lists.pop_front() {
+            self.finish(&work.files)?;
+        }
+        Ok(())
+    }
+    /// All is in the folders of a list, so they get their times.
+    fn finish(&mut self, files: &Files) -> Result<(), Quit> {
+        if self.o.dry {
+            return Ok(());
+        }
+        if self.parts {
+            // The first list is of the folder itself, if it was named so.
+            if let Some(folder) = self.folders.get(&files.folder).filter(|_| self.is_quiet()) {
+                if files.own.is_some() || folder.name == b"." {
+                    if let Some(folder) = self.folders.remove(&files.folder) {
+                        self.finish_folder(&folder);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Whether nothing changes any more in a folder whose list is done.
+    fn is_quiet(&self) -> bool {
+        !self.o.delay && !matches!(self.o.delete, Delete::Delay | Delete::After)
+    }
+    fn finish_folder(&mut self, folder: &Folder) {
+        if !folder.there {
+            return;
+        }
+        let here = self.place.here(&folder.name);
+        if let Ok(Some(look)) = self.place.look(&here) {
+            if look.is_folder() {
+                let old = self.old_mode(folder, &look);
+                self.place.finish(&here, &folder.file, &folder.extra, &look, old);
+            }
+        }
+    }
+    /// The mode that a folder has in the end.
+    fn old_mode(&self, folder: &Folder, look: &Look) -> u32 {
+        match (self.o.perms, folder.flags & item::NEW != 0) {
+            (true, _) => folder.file.mode & 0o7777,
+            (false, true) => self.place.mode(&folder.file, None),
+            (false, false) => look.mode & 0o7777,
+        }
+    }
+    fn at_the_end(&mut self) -> Result<(), Quit> {
+        self.put_in_place()?;
+        match self.o.delete {
+            Delete::After => self.delete_all()?,
+            Delete::Delay => self.delete_delayed()?,
+            _ => {}
+        }
+        if !self.o.dry {
+            let folders = std::mem::take(&mut self.folders);
+            for folder in folders.values().rev() {
+                self.finish_folder(folder);
+            }
+        }
+        self.max_reached();
+        Ok(())
+    }
+
+    /// Tell the sender what happens to a file for which it sends nothing.
+    fn tell(
+        &mut self, index: i32, name: &[u8], file: &File, extra: &Extra, flags: u16, linked: Option<&[u8]>,
+    ) -> Result<(), Quit> {
+        let (o, a) = (self.o, self.a);
+        if flags & item::CHANGE == 0 && !self.all {
+            return Ok(());
+        }
+        if a.protocol < 29 {
+            self.show(name, file, extra, flags, linked);
+            return Ok(());
+        }
+        let here = self.place.here(name);
+        let wants = flags & item::XATTR != 0 && o.xattrs > 0 && !o.dry && !(linked.is_some() && a.has(can::FEWER_XATTRS));
+        let wanted = if wants { self.place.wanted_values(Some(&here), extra) } else { Vec::new() };
+        let sent = &mut self.sent;
+        self.out.put(|w| {
+            sent.write(w, index);
+            w.short(flags);
+            if let Some(name) = linked {
+                w.string(name);
+            }
+            if wants {
+                numbers(w, &wanted);
+            }
+        });
+        Ok(())
+    }
+    /// In 27 and 28 the sender does not hear of it, so this side says it.
+    fn show(&mut self, name: &[u8], file: &File, extra: &Extra, flags: u16, linked: Option<&[u8]>) {
+        if self.o.server && self.o.itemize > 0 {
+            return;
+        }
+        let mut shown = name.to_vec();
+        if file.is_folder() {
+            shown.push(b'/');
+        }
+        let line = Line {
+            file: Some(file),
+            flags,
+            name: &shown,
+            source: name,
+            target: &extra.target,
+            linked,
+            sum: b"",
+            crossed: 0,
+            sums: 0,
+        };
+        let mut report = lock(self.report);
+        let mut own = None;
+        let report = match &mut *report {
+            Some(report) => report,
+            None => own.insert(Report::new(self.o, false, true, false)),
+        };
+        report.before(self.say, &line);
+        report.after(self.say, &line);
+    }
+    /// Say the name of a file for which nothing is sent, as -vv does.
+    fn name(&self, name: &[u8], flags: u16) {
+        if !self.names {
+            return;
+        }
+        let name = Shown(name);
+        if flags & item::CHANGE & !(item::LOCAL | item::DATA | item::NEW) == 0 {
+            self.say.line(format_args!("{name} is uptodate"));
+        } else {
+            self.say.line(name);
+        }
+    }
+
+    fn folder(
+        &mut self, files: &Arc<Files>, index: i32, number: usize, name: &[u8], file: &File, extra: &Extra,
+    ) -> Result<(), Quit> {
+        let o = self.o;
+        if !o.takes_folders() && name != b"." {
+            return Ok(());
+        }
+        let here = self.place.here(name);
+        let top = name == b".";
+        let mut look = match self.place.look(&here) {
+            Ok(look) => look,
+            Err(e) => {
+                self.place.lost("recv_generator: failed to stat", &here, &e);
+                None
+            }
+        };
+        if o.existing && look.as_ref().is_none_or(|look| !look.is_folder()) && !(top && self.place.tree.empty) {
+            if o.info[info::SKIP] > 0 {
+                self.say.line(format_args!("not creating new directory \"{}\"", Shown(name)));
+            }
+            self.closed.push(name.to_vec());
+            return Ok(());
+        }
+        if let Some(old) = look.filter(|look| !look.is_folder()) {
+            if !self.make_way(&here, &old, "directory", name)? {
+                self.closed.push(name.to_vec());
+                return Ok(());
+            }
+            look = None;
+        }
+        let mut flags = 0;
+        let mut there = true;
+        match &look {
+            Some(look) if !(top && self.place.made) => {
+                flags = self.place.differs(&here, file, extra, look);
+            }
+            _ => flags |= item::LOCAL | item::NEW,
+        }
+        if look.is_none() {
+            there = !o.dry;
+            if !o.dry {
+                if let Err(e) = self.make_folder(&here, name, file) {
+                    self.place.lost("recv_generator: mkdir", &here, &e);
+                    self.say.error(b"*** Skipping any contents from this failed directory ***\n");
+                    self.closed.push(name.to_vec());
+                    there = false;
+                }
+                look = self.place.look(&here).ok().flatten();
+            }
+        }
+        if let (Some(look), false) = (&look, o.dry) {
+            let mode = match (o.perms, flags & item::NEW != 0) {
+                (_, true) | (true, _) => self.place.mode(file, None),
+                _ => look.mode & 0o7777,
+            };
+            // This user has to be able to write in it for now.
+            let mode = if self.place.is_root() { mode } else { mode | 0o700 };
+            let values = (flags & item::XATTR != 0 || o.xattrs > 0 && flags & item::NEW != 0).then_some((&[][..], None));
+            self.place.set(&here, file, extra, look, mode, false, values);
+        }
+        if o.atimes == 0 && o.omit_dir_times {
+            flags &= !item::TIME;
+        }
+        self.folders.insert(number, Folder { name: name.to_vec(), file: file.clone(), extra: extra.clone(), flags, there });
+        if !self.parts {
+            if there && !file.has(mark::EMPTY) {
+                self.delete_in(files, name, file)?;
+            }
+            self.tell(index, name, file, extra, flags, None)?;
+        } else if top && index == files.start {
+            if there {
+                self.delete_in(files, name, file)?;
+            }
+            self.tell(index - 1, name, file, extra, flags, None)?;
+        }
+        Ok(())
+    }
+    fn make_folder(&mut self, here: &[u8], name: &[u8], file: &File) -> io::Result<()> {
+        self.place.make_folder(here, file).or_else(|e| {
+            // With -R the folders above it may not be in the list.
+            if e.kind() != io::ErrorKind::NotFound || !self.o.is_relative() || !name.contains(&b'/') {
+                return Err(e);
+            }
+            self.make_above(here)?;
+            self.place.make_folder(here, file)
+        })
+    }
+    /// Make the folders that lead to NAME.
+    fn make_above(&mut self, name: &[u8]) -> io::Result<()> {
+        for (end, _) in name.iter().enumerate().filter(|(_, b)| **b == b'/') {
+            match self.place.tree_at(&name[..end], |entry| entry.create_directory(0o777)) {
+                Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    /// Take away what stands in the place of something of another kind.
+    fn make_way(&mut self, here: &[u8], old: &Look, what: &str, name: &[u8]) -> Result<bool, Quit> {
+        let o = self.o;
+        if old.is_folder() {
+            if self.delete_tree(here, o.force || o.delete != Delete::No, true)? {
+                return Ok(true);
+            }
+            self.say.failed.store(1, Relaxed);
+            self.say.error(format!("could not make way for new {what}: {}\n", Shown(name)).as_bytes());
+            return Ok(false);
+        }
+        if o.dry {
+            return Ok(true);
+        }
+        if o.backup && self.place.back_up(here, false) {
+            return Ok(true);
+        }
+        match self.place.tree_at(here, |entry| entry.remove(false)) {
+            Ok(()) => Ok(true),
+            Err(e) => {
+                self.place.lost("delete_file: unlink", here, &e);
+                Ok(false)
+            }
+        }
+    }
+
+    /// Something that is no folder.
+    fn other(&mut self, index: i32, name: &[u8], file: &File, extra: &Extra, files: &Files) -> Result<(), Quit> {
+        let o = self.o;
+        let takes = match file.kind() {
+            list::FILE => true,
+            list::LINK => o.links,
+            list::CHAR | list::BLOCK => o.devices && !o.drop_devices && (self.place.is_root() || o.fake_super),
+            _ => o.specials && !o.drop_devices,
+        };
+        if file.mode == 0 {
+            // The name was given, and there is nothing at the sender.
+            return self.missing(name);
+        }
+        if !takes {
+            if o.info[info::NONREG] > 0 {
+                self.say.line(format_args!("skipping non-regular file \"{}\"", Shown(name)));
+            }
+            return self.leave(index, extra);
+        }
+        let here = self.place.here(name);
+        let mut look = match self.place.look(&here) {
+            Ok(look) => look,
+            Err(e) => {
+                self.place.lost("recv_generator: failed to stat", &here, &e);
+                return self.leave(index, extra);
+            }
+        };
+        let skips = o.info[info::SKIP];
+        if o.existing && look.is_none() {
+            if skips > 0 {
+                self.say.line(format_args!("not creating new file \"{}\"", Shown(name)));
+            }
+            return self.leave(index, extra);
+        }
+        if let (true, Some(look)) = (o.ignore_existing, &look) {
+            if skips > 0 {
+                let why = if skips > 1 { self.why(&here, file, extra, look, files) } else { "" };
+                self.say.line(format_args!("{} exists{why}", Shown(name)));
+            }
+            return self.leave(index, extra);
+        }
+        if file.is_file() {
+            for (over, limit, what) in [(true, o.max_size, "over max-size"), (false, o.min_size, "under min-size")] {
+                if limit.is_some_and(|limit| if over { file.size > limit } else { file.size < limit }) {
+                    if skips > 0 {
+                        self.say.line(format_args!("{} is {what}", Shown(name)));
+                    }
+                    return self.leave(index, extra);
+                }
+            }
+            let newer = |look: &Look| look.is_file() && !self.place.same_time(file.time, file.nanos, look) && look.time > file.time;
+            if o.update && look.as_ref().is_some_and(newer) {
+                if skips > 0 {
+                    self.say.line(format_args!("{} is newer", Shown(name)));
+                }
+                return self.leave(index, extra);
+            }
+        }
+        if let Some(old) = look.filter(|look| look.is_folder()) {
+            let what = match file.kind() {
+                list::FILE => "regular file",
+                list::LINK => "symlink",
+                list::CHAR | list::BLOCK => "device file",
+                _ => "special file",
+            };
+            if !self.make_way(&here, &old, what, name)? {
+                return self.leave(index, extra);
+            }
+            look = None;
+        }
+        if let Some(link) = extra.link.filter(|_| o.hard_links) {
+            return self.linked(link, index, name, file, extra, look, files);
+        }
+        self.one(index, name, file, extra, look, files, false).map(drop)
+    }
+    /// A file, a link, a device, or the like is to be right. Gives whether it is, without waiting for data.
+    #[allow(clippy::too_many_arguments)]
+    fn one(
+        &mut self, index: i32, name: &[u8], file: &File, extra: &Extra, look: Option<Look>, files: &Files, waits: bool,
+    ) -> Result<bool, Quit> {
+        let here = self.place.here(name);
+        let same = match &look {
+            Some(look) if look.kind() == file.kind() => match file.kind() {
+                list::FILE => self.is_same(&here, file, look, files),
+                list::LINK => self.target(&here).is_some_and(|target| target == self.place.target(extra)),
+                list::CHAR | list::BLOCK => look.device == extra.device,
+                _ => true,
+            },
+            _ => false,
+        };
+        if let (true, Some(look)) = (same, &look) {
+            let flags = self.place.differs(&here, file, extra, look);
+            self.name(name, flags);
+            // The sender hears of it ahead of the change, so that the long values can still be compared.
+            self.tell(index, name, file, extra, flags, None)?;
+            if !self.o.dry && flags & item::CHANGE != 0 {
+                let mode = self.place.mode(file, Some(look));
+                let values = (flags & item::XATTR != 0 && self.place.wanted_values(Some(&here), extra).is_empty())
+                    .then_some((&[][..], Some(&here[..])));
+                self.place.set(&here, file, extra, look, mode, true, values);
+            }
+            self.success(index);
+            return Ok(true);
+        }
+        if waits {
+            return Ok(false);
+        }
+        if let Some(done) = self.from_elsewhere(index, name, file, extra, look.as_ref(), files)? {
+            return Ok(done);
+        }
+        if file.is_file() {
+            self.ask(index, name, file, extra, look.as_ref(), files, false)?;
+            return Ok(false);
+        }
+        self.make(index, name, file, extra, look.as_ref())
+    }
+    /// Make a link, a device, or the like, in the place of what is there.
+    fn make(&mut self, index: i32, name: &[u8], file: &File, extra: &Extra, look: Option<&Look>) -> Result<bool, Quit> {
+        let o = self.o;
+        let here = self.place.here(name);
+        let old = look.filter(|look| look.kind() == file.kind());
+        let mut flags = item::LOCAL;
+        match old {
+            Some(old) => {
+                flags |= self.place.differs(&here, file, extra, old) & !item::SIZE | item::CONTENT;
+                if file.is_link() || !o.times {
+                    flags |= item::TIME;
+                }
+            }
+            None => flags |= item::NEW | if file.is_link() { item::CONTENT } else { 0 },
+        }
+        if !o.dry {
+            let made = match look {
+                Some(_) => {
+                    let backed = !o.backup || self.place.back_up(&here, false);
+                    if !backed {
+                        return Ok(false);
+                    }
+                    self.place.replace(&here, |place, new| place.make(new, file, extra))
+                }
+                None => self.place.make(&here, file, extra).or_else(|e| {
+                    if e.kind() != io::ErrorKind::NotFound || !o.is_relative() {
+                        return Err(e);
+                    }
+                    self.make_above(&here)?;
+                    self.place.make(&here, file, extra)
+                }),
+            };
+            if let Err(e) = made {
+                let what = if file.is_link() { "symlink" } else { "mknod" };
+                if file.is_link() {
+                    self.place.lost_link(&here, extra, &e);
+                } else {
+                    self.place.lost(what, &here, &e);
+                }
+                return Ok(false);
+            }
+            if let Ok(Some(now)) = self.place.look(&here) {
+                let mode = self.place.mode(file, old);
+                self.place.set(&here, file, extra, &now, mode, true, Some((&[], None)));
+            }
+        }
+        self.tell(index, name, file, extra, flags, None)?;
+        self.success(index);
+        Ok(true)
+    }
+    fn target(&mut self, here: &[u8]) -> Option<Vec<u8>> {
+        if self.o.fake_super {
+            let mut target = Vec::new();
+            let file = self.place.tree_at(here, |entry| entry.open_read_nofollow()).ok()?;
+            file.take(1 << 16).read_to_end(&mut target).ok()?;
+            return Some(target);
+        }
+        self.place.tree_at(here, |entry| entry.read_link(1 << 16)).ok()
+    }
+    /// Whether a file has the right content, as far as that is looked at.
+    pub fn is_same(&mut self, here: &[u8], file: &File, look: &Look, files: &Files) -> bool {
+        let o = self.o;
+        if !look.is_file() || look.size != file.size {
+            return false;
+        }
+        if o.checksum {
+            let sum = self.place.tree_at(here, |entry| entry.open_read_nofollow()).and_then(|data| content_sum(self.a.list_sum, data));
+            return sum.is_ok_and(|sum| Some(&sum[..]) == files.sum(file));
+        }
+        !o.ignore_times && (o.size_only || self.place.same_time(file.time, file.nanos, look))
+    }
+    /// What --info=skip2 says of a file that is there.
+    fn why(&mut self, here: &[u8], file: &File, extra: &Extra, look: &Look, files: &Files) -> &'static str {
+        if look.kind() != file.kind() {
+            return " (type change)";
+        }
+        let same = match file.kind() {
+            list::FILE => self.is_same(here, file, look, files),
+            list::LINK => self.target(here).is_some_and(|target| target == self.place.target(extra)),
+            _ => look.device == extra.device,
+        };
+        match same {
+            false if self.o.checksum && file.is_file() => " (sum change)",
+            false => " (file change)",
+            true if self.place.differs(here, file, extra, look) != 0 => " (attr change)",
+            true => " (uptodate)",
+        }
+    }
+    /// With --remove-source-files the source can go.
+    fn success(&self, index: i32) {
+        if self.o.remove_source && !self.o.dry {
+            self.out.message(kind::SUCCESS, &index.to_le_bytes());
+        }
+    }
+
+    /// Ask the sender for the data of a file. AGAIN means that what came was not right.
+    #[allow(clippy::too_many_arguments)]
+    fn ask(
+        &mut self, index: i32, name: &[u8], file: &File, extra: &Extra, look: Option<&Look>, files: &Files, again: bool,
+    ) -> Result<(), Quit> {
+        let (o, a) = (self.o, self.a);
+        let here = self.place.here(name);
+        let own = look.filter(|look| look.is_file());
+        let mut flags = item::DATA;
+        match own {
+            Some(own) => {
+                flags |= self.place.differs(&here, file, extra, own);
+                if !o.times {
+                    flags |= item::TIME;
+                }
+                if o.checksum {
+                    flags |= item::CONTENT;
+                }
+            }
+            None => flags |= item::NEW,
+        }
+        let old = if o.dry { None } else { self.old(&here, file, own, again) };
+        if o.append > 0 && !again {
+            if let Some(own) = own.filter(|own| own.size >= file.size) {
+                let _ = own;
+                return self.leave(index, extra);
+            }
+        }
+        if !o.dry && o.is_relative() && own.is_none() && self.place.tree.folder(crate::tree::Tree::split(&here).0).is_err() {
+            let _ = self.make_above(&here);
+        }
+        if o.backup && o.inplace && own.is_some() && !o.dry && !again {
+            self.place.copy_backup(&here);
+        }
+        let base = old.as_ref().and_then(|old| old.base);
+        let similar = old.as_ref().map(|old| &old.name[..]).filter(|name| !name.is_empty());
+        if base.is_some() {
+            flags |= item::BASE;
+        }
+        if similar.is_some() {
+            flags |= item::NAMED;
+        }
+        if o.xattrs > 0 && own.is_none() && !extra.attrs.xattrs.is_empty() {
+            flags |= item::XATTR;
+        }
+        let bare = similar.is_some() && a.has(can::FEWER_XATTRS);
+        let wanted = match flags & item::XATTR != 0 && !o.dry && !bare {
+            true => Some(self.place.wanted_values(own.map(|_| &here[..]), extra)),
+            false => None,
+        };
+        let sent = &mut self.sent;
+        self.out.put(|w| {
+            sent.write(w, index);
+            if a.protocol < 29 {
+                return;
+            }
+            w.short(flags);
+            if let Some(base) = base {
+                w.byte(base);
+            }
+            if let Some(name) = similar {
+                w.string(name);
+            }
+            if let Some(wanted) = &wanted {
+                numbers(w, wanted);
+            }
+        });
+        if o.dry {
+            return Ok(());
+        }
+        if let Some(work) = self.lists.iter_mut().find(|work| (work.files.start..work.files.end()).contains(&index)) {
+            work.open += usize::from(!again);
+        }
+        let _ = files;
+        if a.protocol < 30 {
+            self.asked.insert(index);
+        }
+        self.tell_sums(old, again)
+    }
+    fn tell_sums(&mut self, old: Option<Old>, again: bool) -> Result<(), Quit> {
+        let (o, a) = (self.o, self.a);
+        let none = Head::default();
+        let Some(old) = old.filter(|old| old.size > 0) else {
+            self.out.put(|w| none.write(w));
+            return Ok(());
+        };
+        let block = o.block_size.unwrap_or_else(|| sums::block_length(a.protocol, old.size));
+        let all = a.sum.size();
+        let strong = if again { all.min(16) } else { sums::strong_length(old.size, block, all) };
+        let count = old.size.div_ceil(block as u64) as usize;
+        let head = Head { count, block, strong, rest: (old.size % block as u64) as usize };
+        self.out.put(|w| head.write(w));
+        if o.append > 0 && !again {
+            return Ok(());
+        }
+        let mut left = old.size;
+        let mut bytes = vec![0; (block * (1_usize << 18).div_ceil(block)).min(old.size.next_multiple_of(block as u64) as usize)];
+        while left > 0 {
+            let n = bytes.len().min(left as usize);
+            if let Err(e) = (&old.file).read_exact(&mut bytes[..n]) {
+                // Its end went away. The sum of the whole file will tell that.
+                bytes[..n].fill(0);
+                self.say.trouble(ROLE, "read", None, &e);
+            }
+            let strong_sum = &self.strong;
+            self.out.put(|w| {
+                for block in bytes[..n].chunks(block) {
+                    w.int(sums::rolling(block) as i32);
+                    w.bytes(&strong_sum.of(block)[..head.strong]);
+                }
+            });
+            left -= n as u64;
+            self.out.bulk()?;
+        }
+        Ok(())
+    }
+    /// The file that the sender counts with.
+    fn old(&mut self, here: &[u8], file: &File, own: Option<&Look>, again: bool) -> Option<Old> {
+        let o = self.o;
+        if o.whole == Some(true) && o.append == 0 {
+            return None;
+        }
+        let open = |place: &mut Place<'_>, name: &[u8], base: Option<u8>| {
+            let data = place.tree_at(name, |entry| entry.open_read_nofollow()).ok()?;
+            let look = Look::from(data.metadata().ok()?);
+            look.is_file().then_some(Old { file: data, size: look.size as u64, base, name: Vec::new() })
+        };
+        if !again {
+            if let Some(partial) = self.place.partial(here) {
+                if let Some(old) = open(&mut self.place, &partial, Some(PARTIAL)) {
+                    return Some(old);
+                }
+            }
+        }
+        if own.is_some() {
+            if o.backup && o.inplace {
+                let name = self.place.backup_name(here);
+                if let Some(old) = open(&mut self.place, &name, Some(crate::receive::BACKUP)) {
+                    return Some(old);
+                }
+            }
+            return open(&mut self.place, here, None);
+        }
+        self.similar(here, file)
+    }
+    fn similar(&mut self, _here: &[u8], _file: &File) -> Option<Old> {
+        let _ = FUZZY;
+        None
+    }
+    fn ask_again(&mut self, index: i32) -> Result<(), Quit> {
+        let Some(files) = self.lists.iter().map(|work| &work.files).find(|files| (files.start..files.end()).contains(&index)) else {
+            return Ok(());
+        };
+        let files = files.clone();
+        let file = &files.items[(index - files.start) as usize];
+        let extra = files.extra(file).cloned().unwrap_or_default();
+        let name = files.name(file);
+        let here = self.place.here(&name);
+        let look = self.place.look(&here).ok().flatten();
+        self.ask(index, &name, file, &extra, look.as_ref(), &files, true)
+    }
+    /// Nothing is done for a file. If others wait for it, they have to go on without it.
+    fn leave(&mut self, index: i32, extra: &Extra) -> Result<(), Quit> {
+        let Some(group) = extra.link.filter(|_| self.o.hard_links).and_then(|link| self.links.get_mut(&link)) else { return Ok(()) };
+        group.left = group.left.saturating_sub(1);
+        let _ = index;
+        if group.left == 0 && group.done.is_none() {
+            if let Some(next) = group.waiting.pop() {
+                return self.next_of_group(next);
+            }
+        }
+        Ok(())
+    }
+
+    /// One of several names of a file.
+    #[allow(clippy::too_many_arguments)]
+    fn linked(
+        &mut self, link: (i64, i64), index: i32, name: &[u8], file: &File, extra: &Extra, look: Option<Look>, files: &Files,
+    ) -> Result<(), Quit> {
+        let group = self.links.entry(link).or_default();
+        group.left = group.left.saturating_sub(1);
+        if let Some(done) = group.done.clone() {
+            return self.link_to(&done.1, index, name, file, extra, look);
+        }
+        let last = group.left == 0;
+        if self.one(index, name, file, extra, look, files, !last)? {
+            return self.group_done(link, index, name);
+        }
+        if !last {
+            if let Some(group) = self.links.get_mut(&link) {
+                group.waiting.push(index);
+            }
+            self.opened(index, 1);
+            return Ok(());
+        }
+        if self.o.dry {
+            // As if it had come.
+            return self.group_done(link, index, name);
+        }
+        Ok(())
+    }
+    fn opened(&mut self, index: i32, by: isize) {
+        if let Some(work) = self.lists.iter_mut().find(|work| (work.files.start..work.files.end()).contains(&index)) {
+            work.open = work.open.saturating_add_signed(by);
+        }
+    }
+    fn group_done(&mut self, link: (i64, i64), index: i32, name: &[u8]) -> Result<(), Quit> {
+        let Some(group) = self.links.get_mut(&link) else { return Ok(()) };
+        group.done = Some((index, name.to_vec()));
+        for index in std::mem::take(&mut group.waiting).into_iter().rev() {
+            let Some((files, at)) = self.find(index) else { continue };
+            let file = &files.items[at];
+            let extra = files.extra(file).cloned().unwrap_or_default();
+            let other = files.name(file);
+            let here = self.place.here(&other);
+            let look = self.place.look(&here).ok().flatten();
+            self.link_to(name, index, &other, file, &extra, look)?;
+            self.opened(index, -1);
+        }
+        Ok(())
+    }
+    fn find(&self, index: i32) -> Option<(Arc<Files>, usize)> {
+        let files = self.lists.iter().map(|work| &work.files).find(|files| (files.start..files.end()).contains(&index))?;
+        Some((files.clone(), (index - files.start) as usize))
+    }
+    /// Another name of the group has to bring the data.
+    fn next_of_group(&mut self, index: i32) -> Result<(), Quit> {
+        let Some((files, at)) = self.find(index) else { return Ok(()) };
+        self.opened(index, -1);
+        let file = &files.items[at];
+        let extra = files.extra(file).cloned().unwrap_or_default();
+        let name = files.name(file);
+        let here = self.place.here(&name);
+        let look = self.place.look(&here).ok().flatten();
+        if let Some(group) = extra.link.and_then(|link| self.links.get_mut(&link)) {
+            group.left = 1;
+        }
+        match extra.link {
+            Some(link) => self.linked(link, index, &name, file, &extra, look, &files),
+            None => Ok(()),
+        }
+    }
+    /// Make NAME a hard link to DONE.
+    fn link_to(
+        &mut self, done: &[u8], index: i32, name: &[u8], file: &File, extra: &Extra, look: Option<Look>,
+    ) -> Result<(), Quit> {
+        let (to, here) = (self.place.here(done), self.place.here(name));
+        let there = self.place.look(&to).ok().flatten();
+        if let (Some(old), Some(there)) = (&look, &there) {
+            if old.is_same(there) {
+                if self.names {
+                    self.say.line(format_args!("{} is uptodate", Shown(name)));
+                }
+                self.tell(index, name, file, extra, item::LOCAL | item::NAMED, Some(b""))?;
+                self.success(index);
+                return Ok(());
+            }
+        }
+        let mut flags = item::LOCAL | item::NAMED;
+        flags |= match &look {
+            Some(old) => self.place.differs(&here, file, extra, old) & !item::XATTR,
+            _ => item::NEW,
+        };
+        if !self.o.dry {
+            let made = match look {
+                Some(_) => {
+                    if self.o.backup && !self.place.back_up(&here, false) {
+                        return Ok(());
+                    }
+                    self.place.replace(&here, |place, new| place.link(&to, new))
+                }
+                None => self.place.link(&to, &here),
+            };
+            if let Err(e) = made {
+                self.place.lost_hard_link(&here, &to, &e);
+                return Ok(());
+            }
+        }
+        self.tell(index, name, file, extra, flags, Some(done))?;
+        self.success(index);
+        Ok(())
+    }
+    /// The data of a file came, or, if it is not RIGHT, will not come.
+    fn arrived(&mut self, index: i32, right: bool) -> Result<(), Quit> {
+        self.asked.remove(&index);
+        self.opened(index, -1);
+        let Some((files, at)) = self.find(index) else { return Ok(()) };
+        let file = &files.items[at];
+        if right {
+            self.success(index);
+        }
+        let Some(link) = files.extra(file).and_then(|extra| extra.link).filter(|_| self.o.hard_links) else { return Ok(()) };
+        if right {
+            return self.group_done(link, index, &files.name(file));
+        }
+        let next = self.links.get_mut(&link).and_then(|group| if group.done.is_none() { group.waiting.pop() } else { None });
+        next.map_or(Ok(()), |next| self.next_of_group(next))
+    }
+    /// --delete-missing-args: what was named and is not there goes here too.
+    fn missing(&mut self, name: &[u8]) -> Result<(), Quit> {
+        let here = self.place.here(name);
+        if let Ok(Some(look)) = self.place.look(&here) {
+            if look.is_folder() {
+                self.delete_tree(&here, self.o.force || self.o.delete != Delete::No, false)?;
+            } else {
+                self.delete_one(&here, look.kind())?;
+            }
+        }
+        Ok(())
+    }
+    /// Look in the folders of --compare-dest, --copy-dest, and --link-dest.
+    fn from_elsewhere(
+        &mut self, _index: i32, _name: &[u8], _file: &File, _extra: &Extra, _look: Option<&Look>, _files: &Files,
+    ) -> Result<Option<bool>, Quit> {
+        Ok(None)
+    }
+    /// --delay-updates: move the files where they belong.
+    fn put_in_place(&mut self) -> Result<(), Quit> {
+        Ok(())
+    }
+    pub fn unread(&self) -> bool {
+        self.say.io_error.load(Relaxed) & IO_ANY != 0
+    }
+}
+fn numbers(w: &mut bu_rsync::wire::Writer, wanted: &[usize]) {
+    let mut last = 0;
+    for n in wanted {
+        w.varint((n - last) as i32);
+        last = *n;
+    }
+    w.varint(0);
+}

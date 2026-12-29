@@ -1,0 +1,298 @@
+//! What is said, and to whom: standard output, standard error, the other side, and the log file.
+use crate::options::{Errors, Options};
+use crate::link::Out;
+use bu_rsync::frame::kind;
+use std::{
+    fmt,
+    fs::File,
+    io::{self, IsTerminal, Write},
+    sync::{
+        atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
+        Mutex, OnceLock,
+    },
+};
+
+/// The version of rsync that this one follows. It stands in the messages, where scripts look for it.
+pub const LIKE: &str = "3.5.0";
+
+/// A name or another text as it is shown: a byte that cannot be printed as `\#` and three octal digits.
+pub struct Shown<'a>(pub &'a [u8]);
+impl fmt::Display for Shown<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&String::from_utf8_lossy(&shown(self.0, false)))
+    }
+}
+/// Bytes that cannot be printed are written in octal, and so is `\#` ahead of three digits, to tell it from those.
+pub fn shown(name: &[u8], eight_bit: bool) -> std::borrow::Cow<'_, [u8]> {
+    let plain = |b: &u8| (0x20..0x80).contains(b) && *b != b'\\' || *b == b'\t';
+    if name.iter().all(plain) {
+        return name.into();
+    }
+    let mut out = Vec::new();
+    let octal = |out: &mut Vec<u8>, b: u8| out.extend_from_slice(format!("\\#{b:03o}").as_bytes());
+    let ascii = bu_bytes::Charset::of_locale() == bu_bytes::Charset::Bytes;
+    for chunk in name.utf8_chunks() {
+        let valid = chunk.valid().as_bytes();
+        for (i, b) in valid.iter().enumerate() {
+            let digits = |rest: &[u8]| rest.len() >= 5 && rest[1] == b'#' && rest[2..5].iter().all(u8::is_ascii_digit);
+            match b {
+                b'\\' if digits(&valid[i..]) => octal(&mut out, b'\\'),
+                b if plain(b) || *b == b'\\' || *b >= 0x80 && (eight_bit || !ascii) => out.push(*b),
+                b => octal(&mut out, *b),
+            }
+        }
+        for b in chunk.invalid() {
+            if eight_bit {
+                out.push(*b);
+            } else {
+                octal(&mut out, *b);
+            }
+        }
+    }
+    out.into()
+}
+
+/// The end of a run ahead of time.
+#[derive(Debug, Clone, Default)]
+pub struct Quit {
+    pub code: u8,
+    /// Where the program that this one follows says the same.
+    pub place: &'static str,
+    /// Lines ahead of the last one.
+    pub said: String,
+    /// It is no error: this goes to standard output.
+    pub fine: bool,
+    /// The other side ended with this status, and has said why.
+    pub told: bool,
+    /// The part of the program that ends, if it is not the one that says so.
+    pub role: &'static str,
+}
+impl Quit {
+    pub fn new(code: u8, place: &'static str) -> Self {
+        Self { code, place, ..Self::default() }
+    }
+    pub fn saying(code: u8, place: &'static str, text: impl Into<String>) -> Self {
+        Self { code, place, said: text.into(), ..Self::default() }
+    }
+    pub fn usage(text: impl Into<String>, place: &'static str) -> Self {
+        Self::saying(1, place, text)
+    }
+    pub fn of(mut self, role: &'static str) -> Self {
+        self.role = role;
+        self
+    }
+    pub fn text(text: impl Into<String>) -> Self {
+        Self { said: text.into(), fine: true, ..Self::default() }
+    }
+}
+/// The words of an exit status.
+pub fn meaning(code: u8) -> &'static str {
+    match code {
+        1 => "syntax or usage error",
+        2 => "protocol incompatibility",
+        3 => "errors selecting input/output files, dirs",
+        4 => "requested action not supported",
+        5 => "error starting client-server protocol",
+        6 => "daemon unable to append to log-file",
+        10 => "error in socket IO",
+        11 => "error in file IO",
+        12 => "error in rsync protocol data stream",
+        13 => "errors with program diagnostics",
+        14 => "error in IPC code",
+        15 => "sibling process crashed",
+        16 => "sibling process terminated abnormally",
+        19 => "received SIGUSR1",
+        20 => "received SIGINT, SIGTERM, or SIGHUP",
+        21 => "waitpid() failed",
+        22 => "error allocating core memory buffers",
+        23 => "some files/attrs were not transferred (see previous errors)",
+        24 => "some files vanished before they could be transferred",
+        25 => "the --max-delete limit stopped deletions",
+        30 => "timeout in data send/receive",
+        35 => "timeout waiting for daemon connection",
+        124 => "remote shell failed",
+        125 => "remote shell killed",
+        126 => "remote command could not be run",
+        127 => "remote command not found",
+        _ => "unexplained error",
+    }
+}
+
+/// The bits of the error number that the sender tells.
+pub const IO_ANY: u32 = 1;
+pub const IO_VANISHED: u32 = 2;
+pub const IO_DELETIONS: u32 = 4;
+
+pub struct Say {
+    server: bool,
+    errors: Errors,
+    pub eight_bit: bool,
+    pub level: u8,
+    quiet: bool,
+    now: bool,
+    lines: bool,
+    out: Mutex<Vec<u8>>,
+    /// The other side, once there are frames.
+    wire: OnceLock<Out>,
+    log: Option<Mutex<File>>,
+    pub io_error: AtomicU32,
+    /// The last line that was shown has no end yet.
+    open: AtomicBool,
+    /// Something was not copied.
+    pub failed: AtomicU32,
+}
+impl Say {
+    pub fn new(o: &Options) -> Self {
+        let tty = !o.server && io::stdout().is_terminal();
+        Self {
+            server: o.server,
+            errors: o.errors,
+            eight_bit: o.eight_bit,
+            level: o.human.unwrap_or(1),
+            quiet: o.quiet && !o.server,
+            now: o.outbuf == Some(b'N'),
+            lines: tty && o.outbuf.is_none() || o.outbuf == Some(b'L'),
+            out: Mutex::default(),
+            wire: OnceLock::new(),
+            log: None,
+            io_error: AtomicU32::new(0),
+            open: AtomicBool::new(false),
+            failed: AtomicU32::new(0),
+        }
+    }
+    pub fn log_to(&mut self, file: File) {
+        self.log = Some(Mutex::new(file));
+    }
+    pub fn has_log(&self) -> bool {
+        self.log.is_some()
+    }
+    pub fn connect(&self, wire: Out) {
+        let _ = self.wire.set(wire);
+    }
+    pub fn name<'a>(&self, name: &'a [u8]) -> std::borrow::Cow<'a, [u8]> {
+        shown(name, self.eight_bit)
+    }
+    pub fn number(&self, n: i64) -> String {
+        crate::human::human(n, self.level)
+    }
+    /// Bytes for standard output, or for the client.
+    pub fn info(&self, bytes: &[u8]) {
+        if self.quiet {
+            return;
+        }
+        self.log(bytes);
+        self.show(bytes);
+    }
+    /// The same for what does not belong in the log.
+    pub fn show(&self, bytes: &[u8]) {
+        if self.quiet {
+            return;
+        }
+        if self.errors == Errors::All {
+            return direct(bytes);
+        }
+        if self.server {
+            if let Some(wire) = self.wire.get() {
+                return wire.message(kind::INFO, bytes);
+            }
+            return direct(bytes);
+        }
+        let mut out = self.out.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(last) = bytes.last() {
+            self.open.store(*last != b'\n', Relaxed);
+        }
+        out.extend_from_slice(bytes);
+        if out.len() >= 4096 || self.now || self.lines && matches!(bytes.last(), Some(b'\n' | b'\r' | b' ')) {
+            write_out(&mut out);
+        }
+    }
+    /// End a line that is open.
+    pub fn close(&self) {
+        if self.open.load(Relaxed) {
+            self.show(b"\n");
+        }
+    }
+    pub fn line(&self, text: impl fmt::Display) {
+        self.info(format!("{text}\n").as_bytes());
+    }
+    pub fn flush(&self) {
+        write_out(&mut self.out.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    }
+    /// Send off a line that has no end yet, if somebody watches.
+    pub fn flush_if_seen(&self) {
+        if self.lines || self.now {
+            self.flush();
+        }
+    }
+    /// An error message. Its end of line is in it.
+    pub fn error(&self, bytes: &[u8]) {
+        self.log(bytes);
+        if let (Errors::Client, true, Some(wire)) = (self.errors, self.server, self.wire.get()) {
+            return wire.message(kind::ERROR, bytes);
+        }
+        if !self.server {
+            self.close();
+            self.flush();
+        }
+        direct(bytes);
+    }
+    /// An error that leaves something out: `rsync: [sender] WHAT "NAME" failed: REASON (N)`.
+    pub fn lost(&self, role: &str, what: &str, name: Option<&[u8]>, error: &io::Error) {
+        self.failed.store(1, Relaxed);
+        self.trouble(role, what, name, error);
+    }
+    /// The same without a mark, for what does not count.
+    pub fn trouble(&self, role: &str, what: &str, name: Option<&[u8]>, error: &io::Error) {
+        let mut text = format!("rsync: [{role}] {what} ").into_bytes();
+        if let Some(name) = name {
+            text.push(b'"');
+            text.extend_from_slice(&self.name(name));
+            text.extend_from_slice(b"\" ");
+        }
+        let number = error.raw_os_error().map_or(String::new(), |n| format!(" ({n})"));
+        text.extend_from_slice(format!("failed: {}{number}\n", bu_sys::errno::reason(error)).as_bytes());
+        self.error(&text);
+    }
+    /// A line of the log file, with the time and the number of the process.
+    pub fn log(&self, bytes: &[u8]) {
+        let Some(log) = &self.log else { return };
+        let mut line = crate::time::log_stamp().into_bytes();
+        line.extend_from_slice(bytes.strip_suffix(b"\n").unwrap_or(bytes));
+        line.push(b'\n');
+        let mut log = log.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _ = log.write_all(&line);
+    }
+    /// The status when all else went well.
+    pub fn status(&self) -> u8 {
+        let io = self.io_error.load(Relaxed);
+        match () {
+            () if io & IO_ANY != 0 || self.failed.load(Relaxed) != 0 => 23,
+            () if io & IO_VANISHED != 0 => 24,
+            () if io & IO_DELETIONS != 0 => 25,
+            () => 0,
+        }
+    }
+    pub fn end(&self, role: &str, quit: &Quit) {
+        if quit.fine {
+            self.show(quit.said.as_bytes());
+            return self.flush();
+        }
+        if !quit.said.is_empty() {
+            self.error(format!("{}\n", quit.said.trim_end_matches('\n')).as_bytes());
+        }
+        if quit.code != 0 && !quit.told {
+            let (meaning, code, place) = (meaning(quit.code), quit.code, quit.place);
+            let role = if quit.role.is_empty() { role } else { quit.role };
+            let kind = if code == 24 { "warning" } else { "error" };
+            self.error(format!("rsync {kind}: {meaning} (code {code}) at {place} [{role}={LIKE}]\n").as_bytes());
+        }
+        self.flush();
+    }
+}
+fn write_out(out: &mut Vec<u8>) {
+    let _ = io::stdout().write_all(out).and_then(|()| io::stdout().flush());
+    out.clear();
+}
+fn direct(bytes: &[u8]) {
+    let _ = io::stderr().write_all(bytes);
+}

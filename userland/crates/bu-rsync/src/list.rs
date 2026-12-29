@@ -276,7 +276,7 @@ impl Lists {
     pub fn write(&mut self, w: &mut Writer, a: &Agreed, start: i32, entry: &Entry) {
         let (o, p) = (&a.options, a.protocol);
         let last = &self.last;
-        let own = flag::TOP | flag::LINKED | flag::FIRST_LINK | if entry.is_folder() { flag::SAME_MAJOR } else { 0 };
+        let own = flag::TOP | flag::LINKED | flag::FIRST_LINK | if entry.is_folder() && p >= 30 { flag::SAME_MAJOR } else { 0 };
         let mut flags = entry.flags & if p < 28 { flag::TOP } else { own };
         let mut same = |yes: bool, bit: u32| {
             if yes {
