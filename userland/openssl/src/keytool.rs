@@ -136,12 +136,12 @@ fn word(own: &Args, option: &'static str, words: &[&str]) -> Result<Option<Strin
         }
     }
 }
-/// Whether points are to be compressed.
-fn compressed(own: &Args, option: &'static str) -> Result<bool> {
+/// Whether points are to be compressed, or None to leave them as they are.
+fn compressed(own: &Args, option: &'static str) -> Result<Option<bool>> {
     let word = word(own, option, &["uncompressed", "compressed", "hybrid"])?;
     match word.as_deref() {
         Some("hybrid") => fail("The hybrid form of a point is not built"),
-        own => Ok(own == Some("compressed")),
+        own => Ok(own.map(|own| own == "compressed")),
     }
 }
 fn named_curve(own: &Args, option: &'static str) -> Result<()> {
@@ -156,17 +156,23 @@ enum Key {
     Public(Vec<u8>),
 }
 impl Key {
-    fn info(&self) -> Vec<u8> {
-        match self {
+    /// The public half, with its point as an option says.
+    fn info(&self, short: Option<bool>) -> Vec<u8> {
+        let info = match self {
             Self::Private(own) => own.public(),
             Self::Public(own) => own.clone(),
+        };
+        match short {
+            Some(short) => keys::formed(&info, short),
+            None => info,
         }
     }
-    fn text(&self) -> Result<keys::Shown> {
+    fn show(&self, out: &mut Out, short: Option<bool>) -> Result<()> {
         match self {
-            Self::Private(own) => keys::text(own),
-            Self::Public(own) => Ok(keys::Shown(public_text(own))),
+            Self::Private(own) => out.secret(&keys::text(own, short == Some(true))?.0),
+            Self::Public(_) => out.add(public_text(&self.info(short))),
         }
+        Ok(())
     }
 }
 /// The text of a public key that was read before.
@@ -210,14 +216,14 @@ pub fn rsa(args: &[OsString]) -> Result<()> {
         )?),
         false => Key::Private(keys::private(path, form, first.as_ref(), "private key")?),
     };
-    let info = key.info();
+    let info = key.info(None);
     if !matches!(Public::read(&info), Some(Public::Rsa(..))) {
         return fail("Not an RSA key");
     }
     let gives_public = own.has("pubout") || own.has("RSAPublicKey_out") || is_public;
-    let mut out = Out::open("", own.value("out"), !gives_public)?;
+    let mut out = Out::open("", own.value("out"))?;
     if own.has("text") {
-        out.add(&key.text()?.0);
+        key.show(&mut out, None)?;
     }
     if own.has("modulus") {
         out.line(keys::modulus(&info));
@@ -243,7 +249,7 @@ pub fn rsa(args: &[OsString]) -> Result<()> {
                 cipher,
                 password: second,
             };
-            out.add(&save.with_prompt(&key, Some("Enter pass phrase:"))?.0);
+            out.secret(&save.with_prompt(&key, Some("Enter pass phrase:"))?.0);
         }
         _ if own.has("RSAPublicKey_out") => {
             let mut inside = Der::sequence(&info).unwrap_or(Der(&[]));
@@ -289,11 +295,10 @@ pub fn ec(args: &[OsString]) -> Result<()> {
     };
     let key = key.or_else(|e| fail(format!("{}\nunable to load Key", e.text)))?;
     let gives_public = own.has("pubout") || own.has("pubin");
-    let secret = !gives_public && !own.has("param_out");
-    let mut out = Out::open("", own.value("out"), secret)?;
+    let mut out = Out::open("", own.value("out"))?;
     if own.has("noout") {
         if own.has("text") {
-            out.add(&key.text()?.0);
+            key.show(&mut out, short)?;
         }
         if own.has("check") {
             bu_sys::eprintln!("EC Key valid.");
@@ -305,10 +310,10 @@ pub fn ec(args: &[OsString]) -> Result<()> {
     }
     bu_sys::eprintln!("writing EC key");
     if own.has("text") {
-        out.add(&key.text()?.0);
+        key.show(&mut out, short)?;
     }
     let der = der_out(&own)?;
-    let info = key.info();
+    let info = key.info(short);
     match key {
         _ if own.has("param_out") => match Public::read(&info) {
             Some(Public::Curve(name, _)) => {
@@ -317,7 +322,7 @@ pub fn ec(args: &[OsString]) -> Result<()> {
             _ => return fail("unable to write EC key"),
         },
         Key::Private(key) if !gives_public => {
-            if short {
+            if short == Some(true) {
                 return fail("A private key with a compressed point is not built");
             }
             let mut save = Save {
@@ -342,12 +347,9 @@ pub fn ec(args: &[OsString]) -> Result<()> {
                 "unable to write key" => fail("unable to write EC key"),
                 _ => Err(e),
             })?;
-            out.add(&raw.0);
+            out.secret(&raw.0);
         }
-        _ => {
-            let info = if short { keys::compressed(&info) } else { info };
-            keys::put(&mut out, der, "PUBLIC KEY", &info);
-        }
+        _ => keys::put(&mut out, der, "PUBLIC KEY", &info),
     }
     out.close()
 }
@@ -398,7 +400,7 @@ pub fn pkey(args: &[OsString]) -> Result<()> {
     };
     let gives_public = own.has("pubout") || own.has("pubin");
     let shows = own.has("text") && !own.has("text_pub");
-    let info = key.info();
+    let info = key.info(short);
     let der = der_out(&own)?;
     if der && cipher.is_some() {
         return fail("Error: Cipher options are supported only for PEM output");
@@ -406,8 +408,7 @@ pub fn pkey(args: &[OsString]) -> Result<()> {
     if der && own.has("traditional") {
         bu_sys::eprintln!("Warning: The -traditional is ignored since there is no PEM output");
     }
-    let is_secret = !gives_public && (shows || !own.has("noout"));
-    let mut out = Out::open("", own.value("out"), is_secret)?;
+    let mut out = Out::open("", own.value("out"))?;
     let sound = match &key {
         _ if !own.has("check") => true,
         Key::Private(key) => is_sound(key),
@@ -416,7 +417,7 @@ pub fn pkey(args: &[OsString]) -> Result<()> {
     if own.has("check") || own.has("pubcheck") {
         if !sound {
             out.line("Key is invalid");
-            out.finished()?;
+            out.close()?;
             return fail("");
         }
         out.line("Key is valid");
@@ -438,22 +439,15 @@ pub fn pkey(args: &[OsString]) -> Result<()> {
                     "unable to write key" => fail("This kind of key has no form of its own"),
                     _ => Err(e),
                 })?;
-                out.add(&raw.0);
+                out.secret(&raw.0);
             }
-            _ => {
-                let info = if short {
-                    keys::compressed(&info)
-                } else {
-                    info.clone()
-                };
-                keys::put(&mut out, der, "PUBLIC KEY", &info);
-            }
+            _ => keys::put(&mut out, der, "PUBLIC KEY", &info),
         }
     }
     if own.has("text_pub") || shows && gives_public {
         out.add(public_text(&info));
     } else if shows {
-        out.add(&key.text()?.0);
+        key.show(&mut out, short)?;
     }
     out.close()
 }
@@ -544,7 +538,7 @@ pub fn pkcs8(args: &[OsString]) -> Result<()> {
         }
     }
     let rounds = match own.number("iter") {
-        _ if own.has("noiter") => 1,
+        _ if own.last(&["iter", "noiter"]) == Some("noiter") => 1,
         None => keys::ROUNDS,
         Some(own) => match u32::try_from(own) {
             Ok(own) if own <= 10_000_000 => own,
@@ -555,8 +549,17 @@ pub fn pkcs8(args: &[OsString]) -> Result<()> {
         own.text("passin").as_deref(),
         own.text("passout").as_deref(),
     )?;
+    let label: &[u8] = match own.has("nocrypt") {
+        true => b"PRIVATE KEY",
+        false => b"ENCRYPTED PRIVATE KEY",
+    };
+    let labels = match own.has("topk8") {
+        true => keys::PRIVATE,
+        false => &[label],
+    };
     let path = own.value("in");
-    let raw = match files::read(path) {
+    let is_der = own.told_form("inform") != Some(Format::Pem);
+    let raw = match files::first(path, is_der, |own| keys::has(own, labels)) {
         Ok(own) => Secret(own),
         Err(e) => {
             let (name, why) = (keys::shown(path), bu_diag::file_error(&e));
@@ -564,7 +567,7 @@ pub fn pkcs8(args: &[OsString]) -> Result<()> {
         }
     };
     let der = der_out(&own)?;
-    let mut out = Out::open("", own.value("out"), true)?;
+    let mut out = Out::open("pkcs8", own.value("out"))?;
     if own.has("topk8") {
         let key = keys::from(&raw.0, path, own.told_form("inform"), first.as_ref(), "key")?;
         let info = Secret(key.info().unwrap_or_default());
@@ -584,14 +587,8 @@ pub fn pkcs8(args: &[OsString]) -> Result<()> {
         keys::put(&mut out, der, "ENCRYPTED PRIVATE KEY", &sealed);
         return out.close();
     }
-    let label: &[u8] = match own.has("nocrypt") {
-        true => b"PRIVATE KEY",
-        false => b"ENCRYPTED PRIVATE KEY",
-    };
     let form = own.form("inform");
-    let block = keys::blocks(&raw.0, Some(form), &[label])
-        .into_iter()
-        .next();
+    let block = keys::blocks(&raw.0, Some(form), labels).into_iter().next();
     let Some(block) = block.map(Secret) else {
         return fail("Error reading key");
     };
@@ -602,9 +599,7 @@ pub fn pkcs8(args: &[OsString]) -> Result<()> {
             Some(own) => own,
             None => files::ask("Enter Password:", false)?,
         };
-        let mut wide = locked::wide(&password.0);
-        let open = locked::key(&block.0, &password.0, &wide);
-        bu_sys::wipe(&mut wide);
+        let open = locked::Opener::new(&password.0).key(&block.0);
         match open {
             Ok(own) => Secret(own),
             Err(locked::Shut::Broken) => return fail("Error reading key"),
@@ -621,7 +616,7 @@ pub fn pkcs8(args: &[OsString]) -> Result<()> {
     };
     // DER has always had the form of the kind here (openssl-pkcs8(1ssl), -traditional).
     save.older |= der && key.older().is_some();
-    out.add(&save.bytes(&key)?.0);
+    out.secret(&save.bytes(&key)?.0);
     out.close()
 }
 
@@ -671,14 +666,13 @@ const ECPARAM: &[Row] = &[
 ];
 /// The curve in a file.
 pub fn curve_of(path: Option<&OsStr>) -> Result<ec::Name> {
-    let raw = files::read(path).ok();
+    const LABEL: &[u8] = b"EC PARAMETERS";
+    let raw = files::first(path, true, |own| keys::has(own, &[LABEL])).ok();
     let oid = |raw: &[u8]| Der(raw).oid().and_then(ec::Name::of);
     let own = raw.and_then(|raw| match raw.first() {
         Some(6) => oid(&raw),
         _ => {
-            let own = pem::blocks(&raw)
-                .into_iter()
-                .find(|own| own.0 == b"EC PARAMETERS");
+            let own = pem::blocks(&raw).into_iter().find(|own| own.0 == LABEL);
             oid(&own?.1?)
         }
     });
@@ -709,7 +703,7 @@ pub fn ecparam(args: &[OsString]) -> Result<()> {
     let short = compressed(&own, "conv_form")?;
     let der = der_out(&own)?;
     if own.has("list_curves") {
-        let mut out = Out::open("", own.value("out"), false)?;
+        let mut out = Out::open("", own.value("out"))?;
         for name in keys::CURVES {
             let who = match keys::curve(name) {
                 ("prime256v1", ..) => "X9.62/SECG",
@@ -738,7 +732,7 @@ pub fn ecparam(args: &[OsString]) -> Result<()> {
             }
         },
     };
-    let mut out = Out::open("", own.value("out"), own.has("genkey"))?;
+    let mut out = Out::open("", own.value("out"))?;
     if own.has("text") {
         out.add(parameters(curve));
     }
@@ -750,7 +744,7 @@ pub fn ecparam(args: &[OsString]) -> Result<()> {
         keys::put(&mut out, der, "EC PARAMETERS", &der::value(6, curve.oid()));
     }
     if own.has("genkey") {
-        if short {
+        if short == Some(true) {
             return fail("A private key with a compressed point is not built");
         }
         let key = Plan::Curve(Some(curve)).make()?;
@@ -759,7 +753,7 @@ pub fn ecparam(args: &[OsString]) -> Result<()> {
             older: true,
             ..Save::default()
         };
-        out.add(&save.bytes(&key)?.0);
+        out.secret(&save.bytes(&key)?.0);
     }
     out.close()
 }

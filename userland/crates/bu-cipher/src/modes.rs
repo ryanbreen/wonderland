@@ -23,7 +23,9 @@ pub enum Block {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Suite {
     Blocks(Block, Mode),
-    /// The vector has a counter of 32 bits, the lowest byte first, before the nonce of RFC 8439.
+    /// The vector has a counter, the lowest byte first, before a nonce. They have four bytes and
+    /// twelve in RFC 8439, whose text can have no more than 256 GiB. A longer one carries over
+    /// into the next four bytes, so that no block of the key stream is there twice.
     ChaCha20,
 }
 impl Suite {
@@ -115,9 +117,9 @@ impl Run {
                 (Core::Des3(Box::new(own)), mode)
             }
             Suite::ChaCha20 => {
-                let (count, nonce) = iv.split_first_chunk::<4>()?;
-                counter = u32::from_le_bytes(*count).into();
-                let core = Core::ChaCha20(key.try_into().ok()?, nonce.try_into().ok()?);
+                let (count, _) = iv.split_first_chunk::<8>()?;
+                counter = u64::from_le_bytes(*count).into();
+                let core = Core::ChaCha20(key.try_into().ok()?, iv[4..].try_into().ok()?);
                 (core, Mode::Ctr)
             }
         };
@@ -181,11 +183,21 @@ impl Run {
         }
     }
     fn count(&mut self, data: &mut [u8]) {
-        match &self.core {
+        match &mut self.core {
             Core::Aes(own) => own.count(&mut self.counter, data),
             Core::ChaCha20(key, nonce) => {
-                chacha20_xor(key, self.counter as u32, nonce, data);
-                self.counter += data.len().div_ceil(64) as u128;
+                let mut rest = data;
+                while !rest.is_empty() {
+                    let low = self.counter as u32;
+                    // As far as the lower half of the counter goes.
+                    let blocks = u64::from(u32::MAX - low) + 1;
+                    let end = rest.len().min((blocks * 64) as usize);
+                    let (part, more) = rest.split_at_mut(end);
+                    nonce[..4].copy_from_slice(&((self.counter >> 32) as u32).to_le_bytes());
+                    chacha20_xor(key, low, nonce, part);
+                    self.counter += end.div_ceil(64) as u128;
+                    rest = more;
+                }
             }
             _ => {
                 let size = self.last.len();
@@ -298,6 +310,25 @@ fn modes_of_aes() {
             assert_eq!(own, text[..37], "{mode:?}");
         }
     }
+}
+/// The counter of ChaCha20 goes on where its first four bytes are used up.
+#[test]
+fn counter_of_chacha20_carries() {
+    let key = [7; 32];
+    let stream = |count: u64, size: usize| {
+        let iv = [count.to_le_bytes(), [9; 8]].concat();
+        let mut own = vec![0; size];
+        Run::new(Suite::ChaCha20, &key, &iv, true).unwrap().run(&mut own);
+        own
+    };
+    let end = u64::from(u32::MAX);
+    let whole = stream(end - 1, 640);
+    for at in 0..10 {
+        let single = stream(end - 1 + at, 64);
+        assert_eq!(whole[64 * at as usize..][..64], single, "{at}");
+        assert!(at == 0 || single != whole[..64]);
+    }
+    assert_ne!(stream(0, 64), stream(end + 1, 64));
 }
 /// The other ciphers read what they wrote, in one piece or in several.
 #[test]

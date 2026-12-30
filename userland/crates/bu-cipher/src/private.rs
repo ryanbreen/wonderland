@@ -130,14 +130,11 @@ impl Private {
         let older = body.windows(9).any(|part| part == b"DEK-Info:");
         let raw = if label == b"ENCRYPTED PRIVATE KEY" || older {
             let mut password = ask().ok_or(Unread::Encrypted)?;
-            let mut wide = locked::wide(&password);
             let raw = match raw {
-                Some(raw) => locked::key(&raw, &password, &wide).ok(),
+                Some(raw) => locked::Opener::new(&password).key(&raw).ok(),
                 None => locked::older(body, &password).ok(),
             };
-            [&mut password, &mut wide]
-                .into_iter()
-                .for_each(|own| bu_sys::wipe(own));
+            bu_sys::wipe(&mut password);
             raw
         } else {
             raw

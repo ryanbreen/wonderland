@@ -119,7 +119,7 @@ fn damaged_keys() {
     run("keys", 250, MEMORY, &good, |raw| {
         for form in [None, Some(Format::Der)] {
             if let Ok(own) = keys::from(raw, None, form, Some(&password), "key") {
-                let _ = keys::text(&own);
+                let _ = keys::text(&own, true);
                 let info = own.public();
                 keys::Public::read(&info).unwrap().text();
                 own.older();
@@ -134,7 +134,7 @@ fn damaged_keys() {
             if let Some(own) = keys::Public::read(&own) {
                 own.text();
             }
-            keys::compressed(&own);
+            keys::formed(&keys::formed(&own, true), false);
         }
         let _ = bu_tls::pkcs12::read(raw, b"secret");
     });

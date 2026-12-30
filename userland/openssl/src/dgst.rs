@@ -145,10 +145,6 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
         out.add(enc::columns(&names));
         return out.close();
     }
-    if let [first, second, ..] = &own.others[..] {
-        let text = format!("Multiple digest or unknown options: -{first} and -{second}");
-        return Err(own.wrong(&text));
-    }
     let chosen = digests::chosen(&own.others)?.or(named);
     let keys = ["sign", "verify", "prverify", "hmac", "mac"];
     if keys.iter().filter(|name| own.has(name)).count() > 1 {
@@ -168,12 +164,11 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
     }
     let mac = mac_key(&own)?;
     let task = task(&own, chosen)?;
-    let binary = own.has("binary") || matches!(task, Task::Sign(..)) && !own.has("hex");
-    // Of the two forms the last one stands.
-    let mut forms = own.given.iter().rev().map(|own| own.0);
-    let form = forms
-        .find(|own| ["c", "r"].contains(own))
-        .filter(|_| !binary);
+    let binary = match own.last(&["binary", "hex"]) {
+        Some(own) => own == "binary",
+        None => matches!(task, Task::Sign(..)),
+    };
+    let form = own.last(&["c", "r"]).filter(|_| !binary);
     let kind = chosen.unwrap_or(digests::SHA256);
     let mut size = kind.bits / 8;
     match own.number("xoflen") {
@@ -203,7 +198,7 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
         _ if mac.is_some() => format!("HMAC-{shown}"),
         _ => shown.to_string(),
     };
-    let mut out = Out::open("", own.value("out"), false)?;
+    let mut out = Out::open("", own.value("out"))?;
     let paths: Vec<_> = match &own.rest[..] {
         [] => vec![None],
         own => own
@@ -215,7 +210,7 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
         &task,
         Task::Sign(_, Kind::Edwards(_), _) | Task::Check(_, Kind::Edwards(_), ..)
     );
-    let mut status = 0;
+    let (mut missed, mut wrong) = (false, false);
     for path in paths {
         let result = match whole {
             true => files::read(path),
@@ -232,7 +227,7 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
                         _ => format!("{name}: {}", bu_diag::file_error(&e)),
                     }
                 );
-                status = 1;
+                missed = true;
                 continue;
             }
         };
@@ -249,7 +244,7 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
                 } else {
                     "Verification failure"
                 });
-                status = u8::from(!good);
+                wrong = !good;
                 continue;
             }
         };
@@ -285,10 +280,16 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
             out.line(format!(")= {digits}"));
         }
     }
+    // A file with some of the digests is none that was asked for, but a wrong signature is an
+    // answer.
+    out.finished()?;
+    if missed {
+        return fail("");
+    }
     out.close()?;
-    match status {
-        0 => Ok(()),
-        _ => fail(""),
+    match wrong {
+        true => fail(""),
+        false => Ok(()),
     }
 }
 

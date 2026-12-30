@@ -23,6 +23,7 @@ use std::{
     net::{SocketAddr, TcpStream},
     os::fd::AsFd,
     rc::Rc,
+    time::{Duration, Instant},
 };
 
 const OPTIONS: &[Row] = &[
@@ -772,7 +773,7 @@ fn talk_on(own: &Args, mut client: Client<Wire>, mut out: Out) -> Result<()> {
                     }
                     return out.close();
                 }
-                Ok(size) => out.direct(&buffer[..size])?,
+                Ok(size) => out.foreign(&buffer[..size])?,
                 Err(e) if e.kind() == ErrorKind::WouldBlock => break,
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 Err(e) => {
@@ -817,7 +818,7 @@ fn talk_on(own: &Args, mut client: Client<Wire>, mut out: Out) -> Result<()> {
         }
         if size == 0 || commands && data[0] == b'Q' {
             bu_sys::eprintln!("DONE");
-            return farewell(client);
+            return farewell(own, client);
         }
         let command = match data[0] {
             b'C' => true,
@@ -851,20 +852,29 @@ fn talk_on(own: &Args, mut client: Client<Wire>, mut out: Out) -> Result<()> {
         }
     }
 }
-/// What still waits goes out first, and then the end of TLS.
-fn farewell(mut client: Client<Wire>) -> Result<()> {
+/// How long a server may take none of what waits, once there is nothing else to do.
+const PATIENCE: Duration = Duration::from_secs(5);
+/// What still waits goes out first, and then the end of TLS. It is an error if it does not get
+/// there.
+fn farewell(own: &Args, mut client: Client<Wire>) -> Result<()> {
     let mut buffer = [0; 1 << 12];
+    let (mut before, mut since) = (usize::MAX, Instant::now());
     while !client.get_ref().waiting.is_empty() {
         // The other side may wait until this one reads.
         while matches!(client.read(&mut buffer), Ok(1..)) {}
         let wire = client.get_mut();
-        if wire.pump().is_err() || wire.waiting.is_empty() {
+        wire.pump().map_err(|e| reset(own, &e))?;
+        let left = wire.waiting.len();
+        if left == 0 {
             break;
+        }
+        if left < before {
+            (before, since) = (left, Instant::now());
+        } else if since.elapsed() >= PATIENCE {
+            return fail("s_client: the server did not take all of the input");
         }
         let socket = wire.stream.as_fd();
-        if poll_any(&[socket], &[socket], 5000).is_err() {
-            break;
-        }
+        poll_any(&[socket], &[socket], 1000).map_err(|e| reset(own, &e))?;
     }
     let wire = client.get_mut();
     wire.blocks = true;

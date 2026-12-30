@@ -30,6 +30,13 @@ pkey-der-locked	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362
 pkey-check	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 pkcs8-traditional	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 pkcs8-topk8-open	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+key-no-file	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkey -in none.key -noout	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+key-junk	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkey -in junk.pem -noout	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+key-bad-password	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkey -in locked.key -passin pass:wrong -noout	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+genrsa-small	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl genrsa 100	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+genpkey-no-kind	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl genpkey -out x	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+genpkey-bad-kind	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl genpkey -algorithm kyber	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+ecparam-list	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ecparam -list_curves	manual: the reference lists curves that are not here	openssl 3.5.10-1~deb13u1
 ecparam-name	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 ecparam-text	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 x509-text	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
@@ -67,6 +74,10 @@ x509-req-extfile	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d532236
 x509-req-copy	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 x509-req-ed	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 x509-req-self	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+x509-other-key	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl x509 -req -in server.csr -CA self.pem -CAkey ed.key	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+x509-junk	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl x509 -in junk.pem -noout	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+x509-cut	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl x509 -inform DER -in cut.der -noout	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+x509-csr	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl x509 -in server.csr -noout -text	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
 req-text	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 req-verify	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 req-subject	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
@@ -82,6 +93,8 @@ req-der	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 
 req-extensions	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 req-ask	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 req-no-subject	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+req-bad-subject	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl req -new -key ed.key -subj CN=x -config /dev/null	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+req-bad-ext	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl req -new -key ed.key -subj /CN=x -config /dev/null -addext subjectAltName=example.com	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there; the first line, which names the value, is ours	openssl 3.5.10-1~deb13u1
 verify-ok	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 verify-show	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 verify-no-middle	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
@@ -95,6 +108,7 @@ verify-depth	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032
 verify-crl	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 verify-partial	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 verify-not-yet	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+verify-junk	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl verify -CAfile root.pem junk.pem	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
 crl-text	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 crl-fields	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 crl-verify	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
@@ -104,6 +118,7 @@ p12-out	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 
 p12-certs	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 p12-cacerts	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 p12-old	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+p12-wrong	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkcs12 -in box.p12 -passin pass:nope -noout	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
 dgst-md5	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 dgst-sha1	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 dgst-sha224	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
@@ -128,16 +143,23 @@ dgst-verify-rsa	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362
 dgst-verify-pss	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 dgst-verify-ec	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 dgst-verify-private	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+dgst-verify-wrong	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl dgst -sha256 -verify p256.pub -signature data.ec.sig pass.txt	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+dgst-no-file	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl dgst -sha256 data.txt none pass.txt	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+dgst-bad-name	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl dgst -sha257 data.txt	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+dgst-list	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl dgst -list	manual: the reference lists digests that are not here	openssl 3.5.10-1~deb13u1
 pkeyutl-ed-sign	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 pkeyutl-ed-verify	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 pkeyutl-verify-cert	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 pkeyutl-recover	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+pkeyutl-wrong	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkeyutl -verify -rawin -pubin -inkey ed.pub -in pass.txt -sigfile data.ed.sig	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
 pkeyutl-hexdump	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 rand-none	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+rand-bad	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl rand -hex 1x	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
 base64-lines	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 base64-one-line	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 base64-decode	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 base64-decode-one	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+base64-junk	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl base64 -d	manual: the reference writes nothing for this and exits with 0; a broken text is a mistake here	openssl 3.5.10-1~deb13u1
 enc-read-aes-256-cbc	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 enc-read-aes-128-ctr	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 enc-read-chacha20	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
@@ -153,8 +175,11 @@ enc-ofb	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 
 enc-cfb	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 enc-none	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 enc-bad-magic	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+enc-bad-decrypt	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl enc -d -aes-256-cbc -pbkdf2 -pass pass:wrong -in data.aes-256-cbc -out d	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
 enc-no-iv	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+enc-list	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl enc -list	manual: the reference lists ciphers that are not here	openssl 3.5.10-1~deb13u1
 enc-ask	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+enc-ask-twice	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl enc -aes-256-cbc -pbkdf2 -in data.txt -out d	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
 passwd-6	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 passwd-5	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 passwd-apr1	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
@@ -162,45 +187,20 @@ passwd-1	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382
 passwd-stdin	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 prime	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 prime-hex	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
-ciphers-13	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
-ciphers-verbose	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
-ciphers-12	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
-asn1-cert	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
-asn1-key	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
-asn1-inside	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
-asn1-genstr	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
-key-no-file	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkey -in none.key -noout	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-key-junk	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkey -in junk.pem -noout	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-key-bad-password	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkey -in locked.key -passin pass:wrong -noout	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-genrsa-small	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl genrsa 100	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-genpkey-no-kind	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl genpkey -out x	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-genpkey-bad-kind	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl genpkey -algorithm kyber	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-ecparam-list	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ecparam -list_curves	manual: the reference lists curves that are not here	openssl 3.5.10-1~deb13u1
-x509-other-key	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl x509 -req -in server.csr -CA self.pem -CAkey ed.key	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-x509-junk	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl x509 -in junk.pem -noout	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-x509-cut	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl x509 -inform DER -in cut.der -noout	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-x509-csr	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl x509 -in server.csr -noout -text	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-req-bad-subject	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl req -new -key ed.key -subj CN=x -config /dev/null	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-req-bad-ext	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl req -new -key ed.key -subj /CN=x -config /dev/null -addext subjectAltName=example.com	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there; the first line, which names the value, is ours	openssl 3.5.10-1~deb13u1
-verify-junk	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl verify -CAfile root.pem junk.pem	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-p12-wrong	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkcs12 -in box.p12 -passin pass:nope -noout	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-dgst-verify-wrong	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl dgst -sha256 -verify p256.pub -signature data.ec.sig pass.txt	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-dgst-no-file	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl dgst -sha256 data.txt none pass.txt	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-dgst-bad-name	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl dgst -sha257 data.txt	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-dgst-list	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl dgst -list	manual: the reference lists digests that are not here	openssl 3.5.10-1~deb13u1
-pkeyutl-wrong	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkeyutl -verify -rawin -pubin -inkey ed.pub -in pass.txt -sigfile data.ed.sig	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-rand-bad	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl rand -hex 1x	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-base64-junk	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl base64 -d	manual: the reference writes nothing for this and exits with 0; a broken text is a mistake here	openssl 3.5.10-1~deb13u1
-enc-bad-decrypt	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl enc -d -aes-256-cbc -pbkdf2 -pass pass:wrong -in data.aes-256-cbc -out d	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
-enc-list	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl enc -list	manual: the reference lists ciphers that are not here	openssl 3.5.10-1~deb13u1
-enc-ask-twice	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl enc -aes-256-cbc -pbkdf2 -in data.txt -out d	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
 prime-bad	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl prime 12x	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
 version	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl version	manual: the reference names its own version	openssl 3.5.10-1~deb13u1
 version-unknown	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl version -q	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
 list-digests	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl list -digest-commands	manual: the reference lists digests that are not here	openssl 3.5.10-1~deb13u1
+ciphers-13	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ciphers-verbose	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ciphers-12	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 ciphers-all	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ciphers	manual: the reference has more suites for TLS 1.2	openssl 3.5.10-1~deb13u1
 ciphers-bad	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ciphers nonsense	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+asn1-cert	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+asn1-key	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 asn1-offset	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl asn1parse -in server.pem -strparse 4 -length 40	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+asn1-inside	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+asn1-genstr	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 asn1-noout	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl asn1parse -in data.txt	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
 asn1-cut	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl asn1parse -inform DER -in cut.der	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
 nothing	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl 	manual: the reference has other commands, and writes their list to standard error	openssl 3.5.10-1~deb13u1
@@ -209,3 +209,47 @@ unknown-command	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362
 speed	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl speed sha256	manual: the reference measures; the command is not here and says so	openssl 3.5.10-1~deb13u1
 unknown-option	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl x509 -nonsense	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
 not-built	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl s_client -connect 127.0.0.1:1 -keylogfile x	manual: the reference has the option; it is not here and says so	openssl 3.5.10-1~deb13u1
+file-enc-itself	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl enc -aes-128-ecb -K 000102030405060708090a0b0c0d0e0f -in data.txt -out data.txt	manual: here a file can be the input and the output	openssl 3.5.10-1~deb13u1
+file-dgst-itself	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl dgst -sha256 -out data.txt data.txt	manual: here a file can be the input and the output	openssl 3.5.10-1~deb13u1
+file-pkey-itself	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+file-key-info	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl enc -aes-128-cbc -pbkdf2 -k a -nosalt -P -in data.txt -out old.key	manual: here a file is touched only by a command that writes to it	openssl 3.5.10-1~deb13u1
+file-link	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+file-ask	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkey -in ed.key -aes256 -out old.key	manual: here a file has its old content when the command fails	openssl 3.5.10-1~deb13u1
+file-req-subject	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl req -newkey ed25519 -noenc -keyout old.key -subj CN=x -out kept.txt	manual: here a file has its old content when the command fails; the message is the reference's	openssl 3.5.10-1~deb13u1
+file-genrsa-small	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl genrsa -out old.key 100	manual: here a file has its old content when the command fails	openssl 3.5.10-1~deb13u1
+file-genpkey-small	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:500 -out old.key	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+file-enc-wrong	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl enc -d -aes-256-cbc -pbkdf2 -k wrong -in data.enc -out kept.txt	manual: here a file has its old content when the command fails	openssl 3.5.10-1~deb13u1
+file-asn1-cut	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl asn1parse -inform DER -in cut.der -out kept.txt	manual: here a file has its old content when the command fails	openssl 3.5.10-1~deb13u1
+file-rsa-text	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+file-ec-text	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+file-public	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+req-copies-key	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+req-one-file	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+req-one-file-link	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl req -new -key ed.key -config both.cnf -keyout link -out kept.txt	manual: here two names of one file are one output	openssl 3.5.10-1~deb13u1
+req-x509v1	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+read-hyphen	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl x509 -in - -noout -subject	manual: here a hyphen is standard input for every command	openssl 3.5.10-1~deb13u1
+read-hyphen-verify	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl verify -CAfile root.pem -untrusted int.pem -	manual: here a hyphen is standard input for every command	openssl 3.5.10-1~deb13u1
+read-hyphen-kfile	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+read-to-end-line	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+read-passwd-lines	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+read-p12-nocerts	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl pkcs12 -export -nocerts -inkey ed.key -passout pass:abcd -out /dev/null	manual: the reference adds a line about -chain, which is not given	openssl 3.5.10-1~deb13u1
+password-both	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+password-missing	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+password-missing-line	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+password-kfile-empty	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+last-dgst	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+last-rand	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+names-enc	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+names-enc-missing	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+names-x509	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+names-none	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+trust-no-file	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+trust-no-store	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+trust-attime	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+trust-policy	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl verify -CAfile policy-root.pem -untrusted policy.pem policy.pem	manual: nothing here follows policies through a chain, so a critical extension that asks for it is one that is not known	openssl 3.5.10-1~deb13u1
+trust-one-name	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl verify -CAfile twins.pem twin-leaf.pem	manual: here each authority of the name is tried	openssl 3.5.10-1~deb13u1
+p12-nomacver	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ec-whole-point	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+pkey-whole-point	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+enc-chacha20-carry	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+enc-chacha20-end	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1

@@ -2,7 +2,7 @@
 use super::{
     args::{Any, Args, Asked, Flag, Form, Format, Missing, Rest, Row, SOURCES},
     fail, fault,
-    files::{self, Out},
+    files::{self, Out, Outs},
     keys::{self, Save},
     Result,
 };
@@ -10,6 +10,8 @@ use bu_cipher::{ec, edwards, fresh, private::Private, random};
 use bu_sys::accounts::session::Secret;
 use std::ffi::OsString;
 
+/// An RSA key of fewer bits is none that anyone could ask for.
+const LEAST: usize = 512;
 /// What kind of key to make.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plan {
@@ -41,7 +43,7 @@ impl Plan {
     /// An RSA key of as many bits as a text says.
     pub fn sized(text: &str) -> Result<Self> {
         match text.parse() {
-            Ok(bits @ 512..) => Ok(Self::Rsa {
+            Ok(bits @ LEAST..) => Ok(Self::Rsa {
                 bits,
                 exponent: 65537,
             }),
@@ -55,8 +57,8 @@ impl Plan {
         };
         match (self, name) {
             (Self::Rsa { bits, .. }, "rsa_keygen_bits") => match value.parse() {
-                Ok(own) => *bits = own,
-                Err(_) => return false,
+                Ok(own @ LEAST..) => *bits = own,
+                _ => return false,
             },
             (Self::Rsa { exponent, .. }, "rsa_keygen_pubexp") => {
                 let own = match value.strip_prefix("0x") {
@@ -120,8 +122,8 @@ impl Plan {
 /// The sizes of keys that are made here.
 fn check_bits(bits: usize) -> Result<()> {
     match bits {
-        ..512 => fail("Error setting RSA length"),
-        512..1024 => fail("An RSA key needs at least 1024 bits here"),
+        ..LEAST => fail("Error setting RSA length"),
+        LEAST..1024 => fail("An RSA key needs at least 1024 bits here"),
         1024..=8192 => Ok(()),
         _ => fail("An RSA key can have at most 8192 bits here"),
     }
@@ -173,8 +175,11 @@ pub fn genrsa(args: &[OsString]) -> Result<()> {
     };
     let cipher = keys::cipher(&own.others)?;
     let [password, _] = files::passwords(own.text("passout").as_deref(), None)?;
-    let mut out = Out::open("genrsa", own.value("out"), true)?;
-    let exponent = if own.has("3") { 3 } else { 65537 };
+    let mut out = Out::open("genrsa", own.value("out"))?;
+    let exponent = match own.last(&["3", "F4", "f4"]) {
+        Some("3") => 3,
+        _ => 65537,
+    };
     if own.has("verbose") {
         bu_sys::eprintln!("Generating RSA key with {bits} bits");
     }
@@ -188,7 +193,7 @@ pub fn genrsa(args: &[OsString]) -> Result<()> {
         password,
         ..Save::default()
     };
-    out.add(&save.bytes(&key)?.0);
+    out.secret(&save.bytes(&key)?.0);
     out.close()
 }
 
@@ -269,7 +274,7 @@ pub fn genpkey(args: &[OsString]) -> Result<()> {
         let Plan::Curve(Some(curve)) = plan else {
             return fail(format!("Error initializing {} context", plan.name()));
         };
-        let mut out = Out::open("genpkey", own.value("out"), false)?;
+        let mut out = Out::open("genpkey", own.value("out"))?;
         keys::put(
             &mut out,
             der,
@@ -284,7 +289,11 @@ pub fn genpkey(args: &[OsString]) -> Result<()> {
     if plan == Plan::Curve(None) {
         return fail("genpkey: Error generating EC key");
     }
-    let mut out = Out::open("genpkey", own.value("out"), true)?;
+    let mut outs = Outs::default();
+    let first = outs.open("genpkey", own.value("out"))?;
+    let public = own.value("outpubkey");
+    let public = public.map(|path| outs.open("genpkey", Some(path)));
+    let public = public.transpose()?;
     let key = plan.make()?;
     let mut save = Save {
         der,
@@ -293,15 +302,13 @@ pub fn genpkey(args: &[OsString]) -> Result<()> {
         cipher,
         password,
     };
-    out.add(&save.bytes(&key)?.0);
+    let raw = save.bytes(&key)?;
+    if let Some(at) = public {
+        keys::put(&mut outs[at], der, "PUBLIC KEY", &key.public());
+    }
+    outs[first].secret(&raw.0);
     if own.has("text") {
-        out.add(&keys::text(&key)?.0);
+        outs[first].secret(&keys::text(&key, false)?.0);
     }
-    out.close()?;
-    if let Some(path) = own.value("outpubkey") {
-        let mut out = Out::open("genpkey", Some(path), false)?;
-        keys::put(&mut out, der, "PUBLIC KEY", &key.public());
-        out.close()?;
-    }
-    Ok(())
+    outs.close()
 }

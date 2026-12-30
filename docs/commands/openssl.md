@@ -4,7 +4,7 @@
 
 Make, show, and check keys and certificates, and try servers with TLS.
 
-Compared with **OpenSSL 3.5.10**, the version in Debian 13, in all of its [211 test cases](../../userland/openssl/suite).
+Compared with **OpenSSL 3.5.10**, the version in Debian 13, in all of its [255 test cases](../../userland/openssl/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -93,9 +93,11 @@ Keys are RSA of 1024 to 8192 bits, on the curves P-256, P-384, P-521, and brainp
 
 ### Files
 
-A file in PEM has Base64 between a BEGIN and an END line, and one in DER the bytes alone. What is read can be either, as long as no option names a format. A file can have several blocks of PEM: a command takes the first one of the kind that it wants. No file for a key or a certificate can have more than 64 MiB.
+A file in PEM has Base64 between a BEGIN and an END line, and one in DER the bytes alone. What is read can be either, as long as no option names a format. A file can have several blocks of PEM: a command takes the first one of the kind that it wants, and reads no further than its END line. No file for a key or a certificate can have more than 64 MiB. A hyphen in place of a file is standard input, or standard output.
 
-A file for a private key gets the mode 0600, also when it was there before with another one. Written to standard output, the key is for anyone who sees that.
+An output file gets its new content only when the command has succeeded. Until then the old one is as it was, so it can also be the file that the command reads, and nothing stays behind after an error or `Ctrl-C`. A file that was there keeps its mode and its owner, and a link is followed. A new file with anything private in it gets the mode 0600. Two outputs that lead to the same file are one file with both parts. Written to standard output, a key is for anyone who sees that.
+
+Of options that exclude each other, the last one counts. Only one cipher and one digest can be named.
 
 ### Passwords
 
@@ -108,7 +110,7 @@ An option such as `-passin` or `-passout` says where the password is:
   In the environment.
 
 - **`file:path`**\
-  The first line of a file. When the input and the output have the same file, the second line is the password of the output.
+  The first line of a file. When the input and the output have the same file, the first line is the password of the input, and the second one that of the output.
 
 - **`fd:number`**\
   The first line of an open file.
@@ -116,7 +118,7 @@ An option such as `-passin` or `-passout` says where the password is:
 - **`stdin`**\
   The first line of standard input.
 
-Without such an option, a command that needs a password asks for it on the terminal, which does not show it.
+A line that is not there is an error, and an empty one an empty password. Without such an option, a command that needs a password asks for it on the terminal, which does not show it.
 
 ### Names
 
@@ -1317,7 +1319,7 @@ Connect to a server with TLS, show its certificates and what was agreed on, and 
 
 It also takes the options under Trust below. Those under Checks of a certificate count too. Those under TLS count too.
 
-What standard input has goes to the server, and what the server sends to standard output. The connection ends with the input, or after a line that begins with Q. The certificate is checked, and the result is shown; the connection goes on all the same without `-verify_return_error`.
+What standard input has goes to the server, and what the server sends to standard output. The connection ends with the input, or after a line that begins with Q. The certificate is checked, and the result is shown; the connection goes on all the same without `-verify_return_error`. On a terminal, control characters from the server are shown as codes, such as \\1B, except for the ends of lines and tabs. A pipe or a file gets every byte as it is.
 
 - **`-connect HOST:PORT`**\
   The server, which is localhost:4433 without this.
@@ -1414,7 +1416,7 @@ Wait for clients with TLS, show what they send, and send what is typed. A line t
 
 It also takes the options under Trust below. Those under TLS count too.
 
-It is there for trying a certificate or a client, and not for serving anyone else.
+It is there for trying a certificate or a client, and not for serving anyone else. It has one client at a time. One that does not finish the handshake, or the request for a page, within 30 seconds is let go. The files of `-WWW` and `-HTTP` are those inside of the directory: a link that leads out of it is refused. On a terminal, control characters from the client are shown as codes.
 
 - **`-accept [HOST:]PORT`**\
   Where to wait for clients, which is port 4433 without this.
@@ -1586,7 +1588,7 @@ Show the version of the command that this one stands in for, and its own.
 
 ### Trust
 
-The authorities that count, for crl, pkcs12, `s_client`, `s_server`, and verify. Without any of these, they are those of the system.
+The authorities that count, for crl, pkcs12, `s_client`, `s_server`, and verify. Without any of these, they are those of the system. Each of the three options with `-no` closes its own source, and leaves the others open. When several authorities have the same name, the one whose key made the signature counts.
 
 - **`-CAfile FILE`**\
   Trust the certificates of this file.
@@ -1614,7 +1616,7 @@ For `s_client` and verify.
   Judge the dates at this time, in seconds since 1970.
 
 - **`-no_check_time`**\
-  Do not look at the dates.
+  Do not look at the dates. With `-attime`, they are looked at all the same.
 
 - **`-purpose WORD`**\
   What the certificate has to be for, such as sslserver.
@@ -1759,6 +1761,9 @@ What is not here is refused with a line that says so, and never passed over.
 - `-engine`, `-provider`, `-propquery`, and `-rand` are refused by every command.
 - `s_client` keeps no sessions (`-sess_out`), asks for no OCSP answer (`-status`), goes through no proxy, and has no DTLS, QUIC, or keys that both sides know. Of the commands that a line can begin with, it has Q alone. It does not show the secrets of the session.
 - `s_server` speaks TLS 1.2 and 1.3 alone.
+- Nothing follows policies through a chain. An authority whose critical extension asks for a policy (policyConstraints or inhibitAnyPolicy) is refused.
+- No more than 48 signatures are tried to find the authorities of a chain.
+- A package or a key whose passwords would need more than 40 million rounds of hashing in all is refused.
 - Messages are our own where the original shows its queue of errors.
 - `base64 -d` and `enc -d -a` fail when the text is broken. The original stops there, and exits with 0.
 - Signing with RSA, ECDSA, Ed25519, and Ed448 takes the same time for every key of a size. Making an RSA key, checking one, and reading a password do not.

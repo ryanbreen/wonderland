@@ -207,21 +207,16 @@ fn scheme(own: &Args, option: &str) -> Result<Option<Option<Scheme>>> {
     let cipher = ciphers::for_key(&[name.into_owned()])?;
     Ok(Some(cipher.map(Scheme::Usual)))
 }
-/// The password of the package and that of the other file.
-fn passwords(own: &Args, option: &str, other: &str) -> Result<[Option<Secret>; 2]> {
-    let first = own.text("password").or(own.text(option));
-    files::passwords(first.as_deref(), own.text(other).as_deref())
-}
-
 fn apart(own: &Args) -> Result<()> {
     let path = own.value("in");
-    let raw = files::read(path).or_else(|e| {
+    let raw = files::first(path, true, |_| false).or_else(|e| {
         let (name, why) = (keys::shown(path), bu_diag::file_error(&e));
         fail(format!("Can't open \"{name}\" for reading, {why}"))
     })?;
-    let [given, second] = passwords(own, "passin", "passout")?;
+    let first = own.text("password").or(own.text("passin"));
+    let [given, second] = files::passwords(first.as_deref(), own.text("passout").as_deref())?;
     let cipher = ciphers::for_key(&own.others)?.unwrap_or(Cipher::Aes(32));
-    if matches!(pkcs12::read(&raw, b""), Err(Shut::Broken)) {
+    if !pkcs12::is(&raw) {
         return fail(format!(
             "Could not find a PKCS #12 package in {}",
             keys::shown(path)
@@ -231,17 +226,17 @@ fn apart(own: &Args) -> Result<()> {
         Some(own) => own,
         None => files::ask("Enter Import Password:", false)?,
     };
-    let found = match pkcs12::read(&raw, &password.0) {
+    let found = match pkcs12::read_with(&raw, &password.0, !own.has("nomacver")) {
         Ok(found) => found,
-        Err(Shut::Seal) if !own.has("nomacver") => {
-            return fail("Mac verify error: invalid password?")
-        }
+        Err(Shut::Seal) => return fail("Mac verify error: invalid password?"),
         Err(_) => return fail("Error outputting keys and certificates"),
     };
     if own.has("info") || found.mac.is_none() {
         tell_mac(found.mac.as_ref());
     }
-    let mut out = Out::open("pkcs12", own.value("out"), true)?;
+    let mut out = Out::open("pkcs12", own.value("out"))?;
+    // What is in a package is for its owner alone, with a key or without one.
+    out.secret("");
     let plain = own.has("nodes") || own.has("noenc");
     let mut save = Save {
         cipher: (!plain).then_some(cipher),
@@ -423,12 +418,14 @@ fn key(out: &mut Out, bag: &Bag, save: &mut Save) -> Result<()> {
     attributes(out, "Key Attributes", &beside(&bag.raw));
     // The password is asked for once what stands above is there to read.
     out.finished()?;
-    out.add(&save.bytes(&key)?.0);
+    out.secret(&save.bytes(&key)?.0);
     Ok(())
 }
 
 fn together(own: &Args, [certificates, keys]: [Option<Option<Scheme>>; 2]) -> Result<()> {
-    let [password, first] = passwords(own, "passout", "passin")?;
+    // The password to read with comes first where one file has both.
+    let second = own.text("password").or(own.text("passout"));
+    let [first, password] = files::passwords(own.text("passin").as_deref(), second.as_deref())?;
     let [third, _] = files::passwords(own.text("passcerts").as_deref(), None)?;
     let (no_key, no_certificate) = (own.has("nokeys"), own.has("nocerts"));
     if no_key && no_certificate {
@@ -450,47 +447,28 @@ fn together(own: &Args, [certificates, keys]: [Option<Option<Scheme>>; 2]) -> Re
         ));
     };
     let path = own.value("in");
-    // Standard input is there once, so one that has both is read once.
-    let raw = match path {
-        None => Some(keys::load(None, "certificates from -in file")?),
-        Some(_) => None,
+    let password_in = first.as_ref();
+    let (what, whats) = ("private key from -in file", "certificates from -in file");
+    let key_inside = !no_key && !own.has("inkey");
+    // The input can have both, and is read once, but only if something of it is wanted.
+    let raw = match (key_inside, no_certificate) {
+        (true, true) => keys::load(path, None, keys::PRIVATE, what)?,
+        (true, false) => keys::load(path, None, &[], what)?,
+        (false, true) => Secret(Vec::new()),
+        (false, false) => keys::load(path, None, &[], whats)?,
     };
-    let key = match (no_key, own.value("inkey"), &raw) {
-        (true, ..) => None,
-        (_, Some(path), _) => Some(keys::private(
-            Some(path),
-            None,
-            first.as_ref(),
-            "private key from -inkey file",
-        )?),
-        (_, None, Some(raw)) => {
-            let what = "private key from -in file";
-            Some(keys::from(&raw.0, None, None, first.as_ref(), what)?)
+    let key = match own.value("inkey") {
+        _ if no_key => None,
+        None => Some(keys::from(&raw.0, path, None, password_in, what)?),
+        inkey => {
+            let what = "private key from -inkey file";
+            Some(keys::private(inkey, None, password_in, what)?)
         }
-        (_, None, None) => Some(keys::private(
-            path,
-            None,
-            first.as_ref(),
-            "private key from -in file",
-        )?),
     };
     let mut all: Vec<Vec<u8>> = Vec::new();
     let mut mine = None;
     if !no_certificate {
-        all = match &raw {
-            None => keys::certificates(path, None, first.as_ref(), "certificates from -in file")?,
-            Some(raw) => {
-                let own = keys::blocks(&raw.0, None, &[b"CERTIFICATE", b"X509 CERTIFICATE"]);
-                let own: Vec<_> = own
-                    .into_iter()
-                    .filter(|own| View::read(own).is_some())
-                    .collect();
-                if own.is_empty() {
-                    return fail("Could not find certificates from -in file from <stdin>");
-                }
-                own
-            }
-        };
+        all = keys::certificates_of(&raw.0, path, None, password_in, whats)?;
         if let Some(key) = &key {
             let info = key.public();
             let at = all
@@ -553,10 +531,20 @@ fn together(own: &Args, [certificates, keys]: [Option<Option<Scheme>>; 2]) -> Re
         true => Some(Scheme::Older(Cipher::Des3)),
         false => certificates.unwrap_or(Some(usual[0])),
     };
-    let rounds = own
-        .number("iter")
-        .map_or(keys::ROUNDS, |own| own.min(1 << 30) as u32);
-    let one = |option| if own.has(option) { 1 } else { rounds };
+    // Each of these options goes by its place: -iter is for both.
+    let (mut rounds, mut mac_rounds) = (keys::ROUNDS, keys::ROUNDS);
+    for (option, _) in &own.given {
+        match *option {
+            "iter" => {
+                let count = own.number("iter").unwrap_or_default();
+                rounds = count.min(1 << 30) as u32;
+                mac_rounds = rounds;
+            }
+            "noiter" => rounds = 1,
+            "nomaciter" => mac_rounds = 1,
+            _ => {}
+        }
+    }
     let salt = own.number("macsaltlen").unwrap_or(8);
     if salt > 64 {
         return fail("A salt of more than 64 bytes is not built");
@@ -565,10 +553,10 @@ fn together(own: &Args, [certificates, keys]: [Option<Option<Scheme>>; 2]) -> Re
         password: &password.0,
         certificates,
         keys: keys.unwrap_or(Some(usual[1])),
-        rounds: one("noiter"),
+        rounds,
         mac: (!own.has("nomac")).then_some(Seal {
             hash,
-            rounds: one("nomaciter"),
+            rounds: mac_rounds,
             salt: salt as usize,
         }),
     };
@@ -576,13 +564,13 @@ fn together(own: &Args, [certificates, keys]: [Option<Option<Scheme>>; 2]) -> Re
     for mut own in privates {
         bu_sys::wipe(&mut own.raw);
     }
-    let mut out = Out::open("pkcs12", own.value("out"), true)?;
-    out.add(raw?);
+    let mut out = Out::open("pkcs12", own.value("out"))?;
+    out.secret(raw?);
     out.close()
 }
 /// Whether two public keys are one, however the point of a curve is written.
 fn same(one: &[u8], other: &[u8]) -> bool {
-    one == other || keys::compressed(one) == keys::compressed(other)
+    one == other || keys::formed(one, true) == keys::formed(other, true)
 }
 /// The certificates behind the first one.
 fn chain(own: &Args, first: &[u8]) -> Result<Vec<Vec<u8>>> {

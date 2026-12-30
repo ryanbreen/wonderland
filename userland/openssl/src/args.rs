@@ -171,6 +171,16 @@ impl Args {
             own.given.push((option, value.to_owned()));
         }
         own.rest.extend(args.cloned());
+        if let [first, second, ..] = &own.others[..] {
+            let what = if other == Rest::Digest {
+                "digest"
+            } else {
+                "cipher"
+            };
+            return Err(own.wrong(&format!(
+                "Multiple {what} or unknown options: -{first} and -{second}"
+            )));
+        }
         if own.rest.len() > most {
             let extra = own.rest[0].to_string_lossy();
             return Err(own.wrong(&format!("Extra option: \"{extra}\"")));
@@ -215,6 +225,12 @@ impl Args {
     }
     pub fn has(&self, option: &str) -> bool {
         self.value(option).is_some()
+    }
+    /// The last one of options that exclude each other.
+    pub fn last(&self, options: &[&str]) -> Option<&'static str> {
+        debug_assert!(options.iter().all(|own| self.known(own)));
+        let mut own = self.given.iter().rev().map(|own| own.0);
+        own.find(|own| options.contains(own))
     }
     pub fn text(&self, option: &str) -> Option<Cow<'_, str>> {
         self.value(option).map(OsStr::to_string_lossy)

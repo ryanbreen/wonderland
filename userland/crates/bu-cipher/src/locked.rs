@@ -4,9 +4,13 @@
 //! password takes, which is limited here.
 use super::der::{integer, sequence, value, Der};
 use super::{aes::Aes, ct_eq, des::Triple, rc2::Rc2};
+use std::collections::HashMap;
 
-/// The most rounds of hashing. Common programs use up to 600,000.
+/// The most rounds of hashing for one key. Common programs use up to 600,000.
 const ROUNDS: u32 = 10_000_000;
+/// The most for a whole file, which can have many keys: a package has at least one for its code,
+/// one for its certificates, and one for the private key.
+const WORK: u64 = 4 * ROUNDS as u64;
 /// The most memory for scrypt, which is that of the reference.
 const MEMORY: usize = 32 << 20;
 
@@ -69,6 +73,14 @@ impl Hash {
         match self {
             Self::Sha2(384 | 512) => 128,
             _ => 64,
+        }
+    }
+    /// How many bytes it gives.
+    fn size(self) -> usize {
+        match self {
+            Self::Md5 => 16,
+            Self::Sha1 => 20,
+            Self::Sha2(bits) => bits / 8,
         }
     }
     fn of(self, parts: &[&[u8]]) -> Vec<u8> {
@@ -422,9 +434,151 @@ fn rounds(count: Option<u32>) -> Opened<u32> {
     }
 }
 
-/// The key that PBKDF2 or scrypt makes, as an AlgorithmIdentifier tells it. It
-/// has `size` bytes, or else as many as the parameters say.
-fn derived(kdf: &mut Der, password: &[u8], size: Option<usize>) -> Opened<Vec<u8>> {
+/// A password at work on one file. The file says how much hashing each of its keys takes, so all
+/// of it together has a bound here, and a key that is wanted again is not derived again.
+pub struct Opener<'a> {
+    password: &'a [u8],
+    /// The same for PKCS #12.
+    wide: Vec<u8>,
+    left: u64,
+    known: HashMap<Vec<u8>, Vec<u8>>,
+}
+impl Drop for Opener<'_> {
+    fn drop(&mut self) {
+        bu_sys::wipe(&mut self.wide);
+        self.known.values_mut().for_each(|own| bu_sys::wipe(own));
+    }
+}
+impl<'a> Opener<'a> {
+    pub fn new(password: &'a [u8]) -> Self {
+        Self {
+            password,
+            wide: wide(password),
+            left: WORK,
+            known: HashMap::new(),
+        }
+    }
+    /// The key of a derivation with this name, which takes so many rounds.
+    fn derive(
+        &mut self,
+        name: Vec<u8>,
+        rounds: u64,
+        make: impl FnOnce(&Self) -> Option<Vec<u8>>,
+    ) -> Opened<Vec<u8>> {
+        if let Some(own) = self.known.get(&name) {
+            return Ok(own.clone());
+        }
+        self.left = self.left.checked_sub(rounds).ok_or(Shut::Unsupported)?;
+        let key = make(self).ok_or(Shut::Unsupported)?;
+        self.known.insert(name, key.clone());
+        Ok(key)
+    }
+    /// The derivation of PKCS #12. No name of another one begins with its `id`.
+    fn package(
+        &mut self,
+        hash: Hash,
+        id: u8,
+        salt: &[u8],
+        rounds: u32,
+        size: usize,
+    ) -> Opened<Vec<u8>> {
+        let head = [&[id, size as u8][..], &rounds.to_be_bytes(), hash.oid()];
+        let name = [&head.concat(), salt].concat();
+        let times = size.div_ceil(hash.size()) as u64;
+        self.derive(name, u64::from(rounds) * times, |own| {
+            Some(hash.package(id, &own.wide, salt, rounds, size))
+        })
+    }
+
+    /// The key that PBKDF2 or scrypt makes, as an AlgorithmIdentifier tells it. It has `size`
+    /// bytes, or else as many as the parameters say.
+    fn stretched(&mut self, kdf: &mut Der, size: Option<usize>) -> Opened<Vec<u8>> {
+        let name = [&[0, size.unwrap_or(0) as u8], kdf.0].concat();
+        let (rounds, make) = derivation(kdf, size)?;
+        self.derive(name, rounds, |own| make(own.password))
+    }
+    /// Decrypt what an AlgorithmIdentifier of PKCS #5 or PKCS #12 describes.
+    pub fn open(&mut self, mut how: Der, data: &[u8]) -> Opened<Vec<u8>> {
+        let oid = how.oid().ok_or(Shut::Broken)?;
+        let mut rest = how.seq().ok_or(Shut::Unsupported)?;
+        match oid {
+            b"\x2a\x86\x48\x86\xf7\x0d\x01\x05\x0d" => {
+                let mut kdf = rest.seq().ok_or(Shut::Broken)?;
+                let mut scheme = rest.seq().ok_or(Shut::Broken)?;
+                let cipher = Cipher::named(scheme.oid().ok_or(Shut::Broken)?);
+                let cipher = cipher.ok_or(Shut::Unsupported)?;
+                let iv = scheme.read(4).ok_or(Shut::Broken)?;
+                let mut key = self.stretched(&mut kdf, Some(cipher.key()))?;
+                let own = cipher.open(&key, iv, data);
+                bu_sys::wipe(&mut key);
+                own
+            }
+            // SHA-1 with Triple DES, of three keys or of two, and with RC2 of 128 bits or of 40.
+            [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 12, 1, kind @ 3..=6] => {
+                let salt = rest.read(4).ok_or(Shut::Broken)?;
+                let rounds = rounds(rest.number())?;
+                let (cipher, size) = match kind {
+                    3 => (Cipher::Des3, 24),
+                    4 => (Cipher::Des3, 16),
+                    5 => (Cipher::Rc2(16), 16),
+                    _ => (Cipher::Rc2(5), 5),
+                };
+                let mut key = self.package(Hash::Sha1, 1, salt, rounds, size)?;
+                key.extend_from_within(..cipher.key() - size);
+                let iv = self.package(Hash::Sha1, 2, salt, rounds, 8)?;
+                let own = cipher.open(&key, &iv, data);
+                bu_sys::wipe(&mut key);
+                own
+            }
+            _ => Err(Shut::Unsupported),
+        }
+    }
+    /// EncryptedPrivateKeyInfo (RFC 5958 section 3).
+    pub fn key(&mut self, raw: &[u8]) -> Opened<Vec<u8>> {
+        let mut seq = Der::sequence(raw).ok_or(Shut::Broken)?;
+        let how = seq.seq().ok_or(Shut::Broken)?;
+        let data = seq.read(4).ok_or(Shut::Broken)?;
+        self.open(how, data)
+    }
+    /// Whether the MacData of a package fits (RFC 7292 section 4), or the MAC of PBMAC1 (RFC 9579
+    /// section 4). An empty password can also be none at all, without its zero, and then the rest
+    /// of the package has none either.
+    pub fn sealed(&mut self, mac: Der, data: &[u8]) -> Opened<bool> {
+        if self.fits(mac, data)? {
+            return Ok(true);
+        }
+        if !self.password.is_empty() {
+            return Ok(false);
+        }
+        self.wide.clear();
+        self.known.clear();
+        self.fits(mac, data)
+    }
+    fn fits(&mut self, mut mac: Der, data: &[u8]) -> Opened<bool> {
+        let mut info = mac.seq().ok_or(Shut::Broken)?;
+        let mut how = info.seq().ok_or(Shut::Broken)?;
+        let own = info.read(4).ok_or(Shut::Broken)?;
+        let salt = mac.read(4).ok_or(Shut::Broken)?;
+        let count = mac.peek().map_or(Some(1), |_| mac.number());
+        let oid = how.oid().ok_or(Shut::Broken)?;
+        let found = if oid == b"\x2a\x86\x48\x86\xf7\x0d\x01\x05\x0e" {
+            let mut rest = how.seq().ok_or(Shut::Broken)?;
+            let mut kdf = rest.seq().ok_or(Shut::Broken)?;
+            let mut scheme = rest.seq().ok_or(Shut::Broken)?;
+            let hash = Hash::keyed(scheme.oid().ok_or(Shut::Broken)?).ok_or(Shut::Unsupported)?;
+            hash.mac(&self.stretched(&mut kdf, None)?, &[data])
+        } else {
+            let hash = Hash::named(oid).ok_or(Shut::Unsupported)?;
+            let key = self.package(hash, 3, salt, rounds(count)?, hash.size())?;
+            hash.mac(&key, &[data])
+        };
+        Ok(ct_eq(&found, own))
+    }
+}
+
+/// What PBKDF2 or scrypt does with a password, and about how many rounds of hashing it takes.
+type Derivation<'a> = (u64, Box<dyn FnOnce(&[u8]) -> Option<Vec<u8>> + 'a>);
+fn derivation<'a>(kdf: &mut Der<'a>, size: Option<usize>) -> Opened<Derivation<'a>> {
     let oid = kdf.oid().ok_or(Shut::Broken)?;
     let mut rest = kdf.seq().ok_or(Shut::Unsupported)?;
     let salt = rest.read(4).ok_or(Shut::Broken)?;
@@ -450,13 +604,22 @@ fn derived(kdf: &mut Der, password: &[u8], size: Option<usize>) -> Opened<Vec<u8
                     Hash::keyed(oid).ok_or(Shut::Unsupported)?
                 }
             };
-            Ok(hash.stretch(password, salt, rounds, size))
+            let times = size.div_ceil(hash.size()) as u64;
+            Ok((
+                u64::from(rounds) * times,
+                Box::new(move |password| Some(hash.stretch(password, salt, rounds, size))),
+            ))
         }
         b"\x2b\x06\x01\x04\x01\xda\x47\x04\x0b" => {
             let mut next = || rest.number().ok_or(Shut::Broken);
             let cost = [next()?, next()?, next()?];
             let size = length(&mut rest)?;
-            scrypt(password, salt, cost, size).ok_or(Shut::Unsupported)
+            // Two passes over the memory, for each of the last number.
+            let work = cost.iter().fold(2, |own: u64, n| own.saturating_mul((*n).into()));
+            Ok((
+                work,
+                Box::new(move |password| scrypt(password, salt, cost, size)),
+            ))
         }
         _ => Err(Shut::Unsupported),
     }
@@ -474,73 +637,6 @@ pub fn wide(password: &[u8]) -> Vec<u8> {
         .chain([0])
         .flat_map(u16::to_be_bytes)
         .collect()
-}
-
-/// Decrypt what an AlgorithmIdentifier of PKCS #5 or PKCS #12 describes.
-/// `wide` is the password for the second.
-pub fn open(mut how: Der, data: &[u8], password: &[u8], wide: &[u8]) -> Opened<Vec<u8>> {
-    let oid = how.oid().ok_or(Shut::Broken)?;
-    let mut rest = how.seq().ok_or(Shut::Unsupported)?;
-    match oid {
-        b"\x2a\x86\x48\x86\xf7\x0d\x01\x05\x0d" => {
-            let mut kdf = rest.seq().ok_or(Shut::Broken)?;
-            let mut scheme = rest.seq().ok_or(Shut::Broken)?;
-            let cipher = Cipher::named(scheme.oid().ok_or(Shut::Broken)?);
-            let cipher = cipher.ok_or(Shut::Unsupported)?;
-            let iv = scheme.read(4).ok_or(Shut::Broken)?;
-            let key = derived(&mut kdf, password, Some(cipher.key()))?;
-            cipher.open(&key, iv, data)
-        }
-        // SHA-1 with Triple DES, of three keys or of two, and with RC2 of 128 bits or of 40.
-        [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 12, 1, kind @ 3..=6] => {
-            let salt = rest.read(4).ok_or(Shut::Broken)?;
-            let rounds = rounds(rest.number())?;
-            let (cipher, size) = match kind {
-                3 => (Cipher::Des3, 24),
-                4 => (Cipher::Des3, 16),
-                5 => (Cipher::Rc2(16), 16),
-                _ => (Cipher::Rc2(5), 5),
-            };
-            let mut key = Hash::Sha1.package(1, wide, salt, rounds, size);
-            key.extend_from_within(..cipher.key() - size);
-            let iv = Hash::Sha1.package(2, wide, salt, rounds, 8);
-            let own = cipher.open(&key, &iv, data);
-            bu_sys::wipe(&mut key);
-            own
-        }
-        _ => Err(Shut::Unsupported),
-    }
-}
-
-/// EncryptedPrivateKeyInfo (RFC 5958 section 3).
-pub fn key(raw: &[u8], password: &[u8], wide: &[u8]) -> Opened<Vec<u8>> {
-    let mut seq = Der::sequence(raw).ok_or(Shut::Broken)?;
-    let how = seq.seq().ok_or(Shut::Broken)?;
-    let data = seq.read(4).ok_or(Shut::Broken)?;
-    open(how, data, password, wide)
-}
-
-/// Whether the MacData of a package fits (RFC 7292 section 4), or the MAC of
-/// PBMAC1 (RFC 9579 section 4).
-pub fn sealed(mut mac: Der, data: &[u8], password: &[u8], wide: &[u8]) -> Opened<bool> {
-    let mut info = mac.seq().ok_or(Shut::Broken)?;
-    let mut how = info.seq().ok_or(Shut::Broken)?;
-    let own = info.read(4).ok_or(Shut::Broken)?;
-    let salt = mac.read(4).ok_or(Shut::Broken)?;
-    let count = mac.peek().map_or(Some(1), |_| mac.number());
-    let oid = how.oid().ok_or(Shut::Broken)?;
-    let found = if oid == b"\x2a\x86\x48\x86\xf7\x0d\x01\x05\x0e" {
-        let mut rest = how.seq().ok_or(Shut::Broken)?;
-        let mut kdf = rest.seq().ok_or(Shut::Broken)?;
-        let mut scheme = rest.seq().ok_or(Shut::Broken)?;
-        let hash = Hash::keyed(scheme.oid().ok_or(Shut::Broken)?).ok_or(Shut::Unsupported)?;
-        hash.mac(&derived(&mut kdf, password, None)?, &[data])
-    } else {
-        let hash = Hash::named(oid).ok_or(Shut::Unsupported)?;
-        let key = hash.package(3, wide, salt, rounds(count)?, hash.of(&[]).len());
-        hash.mac(&key, &[data])
-    };
-    Ok(ct_eq(&found, own))
 }
 
 /// The older PEM encryption, whose fields come before the text: "Proc-Type:
@@ -664,8 +760,8 @@ mod tests {
     fn what_is_sealed_opens() {
         let key = crate::fresh::curve(crate::ec::Name::P256).unwrap();
         let own = seal(&key, b"sesame", 100).unwrap();
-        assert_eq!(super::key(&own, b"sesame", &[]), Ok(key.clone()));
-        assert_ne!(super::key(&own, b"Sesame", &[]), Ok(key.clone()));
+        assert_eq!(Opener::new(b"sesame").key(&own), Ok(key.clone()));
+        assert_ne!(Opener::new(b"Sesame").key(&own), Ok(key.clone()));
         let text = seal_older("EC PRIVATE KEY", &key, b"sesame").unwrap();
         let body = crate::pem::texts(text.as_bytes())[0].1;
         assert_eq!(older(body, b"sesame"), Ok(key.clone()));
@@ -673,7 +769,7 @@ mod tests {
         for cipher in Cipher::ALL {
             let (how, data) = seal_with(&key, b"sesame", 9, cipher).unwrap();
             let how = Der::sequence(&how).unwrap();
-            assert_eq!(open(how, &data, b"sesame", &[]), Ok(key.clone()));
+            assert_eq!(Opener::new(b"sesame").open(how, &data), Ok(key.clone()));
             let text = seal_older_with("KEY", &key, b"sesame", cipher).unwrap();
             let body = crate::pem::texts(text.as_bytes())[0].1;
             assert_eq!(older(body, b"sesame"), Ok(key.clone()));
@@ -681,8 +777,31 @@ mod tests {
         let mac = seal_package(b"text", &wide(b"sesame"), Hash::Sha2(256), 9, 8).unwrap();
         for (text, fits) in [(b"text", true), (b"next", false)] {
             let mac = Der::sequence(&mac).unwrap();
-            assert_eq!(sealed(mac, text, b"", &wide(b"sesame")), Ok(fits));
+            assert_eq!(Opener::new(b"sesame").sealed(mac, text), Ok(fits));
         }
+    }
+    /// Keys that take much hashing are refused when there are too many of them, and one that is
+    /// there again takes none.
+    #[test]
+    fn one_bound_for_a_file() {
+        let (how, data) = seal_with(b"text", b"sesame", 9, Cipher::Aes(16)).unwrap();
+        let mut own = Opener::new(b"sesame");
+        for _ in 0..3 {
+            let how = Der::sequence(&how).unwrap();
+            assert_eq!(own.open(how, &data).as_deref(), Ok(&b"text"[..]));
+            assert_eq!(own.left, WORK - 9);
+        }
+        let (other, data) = seal_with(b"text", b"sesame", 9, Cipher::Aes(16)).unwrap();
+        own.left = 8;
+        assert_eq!(own.open(Der::sequence(&other).unwrap(), &data), Err(Shut::Unsupported));
+        // An scrypt of little memory and of 2^36 steps.
+        let number = |n: u32| integer(&n.to_be_bytes());
+        let costs = [value(4, b"salt"), number(1 << 17), number(1), number(1 << 17)];
+        let costs = sequence(&costs.each_ref().map(|part| &part[..]));
+        let oid = value(6, b"\x2b\x06\x01\x04\x01\xda\x47\x04\x0b");
+        let kdf = [oid, costs].concat();
+        let mut own = Opener::new(b"sesame");
+        assert_eq!(own.stretched(&mut Der(&kdf), Some(32)), Err(Shut::Unsupported));
     }
     /// RFC 6070 for SHA-1, and RFC 7914 section 11 for SHA-256.
     #[test]

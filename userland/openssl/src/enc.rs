@@ -117,11 +117,9 @@ fn run(command: &'static str, name: Option<&str>, args: &[OsString]) -> Result<(
         return Err(own.wrong("AEAD ciphers not supported"));
     }
     let mut cipher = ciphers::chosen(&own.others)?;
+    // With -none too, which only says that there is no other name.
     if cipher.is_none() && name != Some("base64") {
         cipher = name.and_then(ciphers::named);
-    }
-    if own.has("none") {
-        cipher = None;
     }
     let size = match own.text("bufsize") {
         None => 1 << 16,
@@ -138,7 +136,7 @@ fn run(command: &'static str, name: Option<&str>, args: &[OsString]) -> Result<(
             size.ok_or_else(|| own.wrong(&format!("Bad size \"{text}\"")))?
         }
     };
-    let decrypts = own.has("d");
+    let decrypts = own.last(&["d", "e"]) == Some("d");
     let wide = own.has("a") || own.has("base64") || name == Some("base64");
     let mut job = Job {
         base64: wide.then_some(!own.has("A")),
@@ -170,7 +168,6 @@ fn run(command: &'static str, name: Option<&str>, args: &[OsString]) -> Result<(
             return fail("The key does not fit the cipher");
         }
     }
-    let mut out = Out::open("", own.value("out"), false)?;
     if own.has("p") || own.has("P") {
         let mut shown = Out::standard();
         shown.add(&told.0);
@@ -180,6 +177,7 @@ fn run(command: &'static str, name: Option<&str>, args: &[OsString]) -> Result<(
         }
     }
     drop(told);
+    let mut out = Out::open("", own.value("out"))?;
     let block = cipher.as_ref().map_or(1, |own| own.0.block());
     let pads = block > 1 && !own.has("nopad");
     let (read, wrote) = whole.pass(engine, header, block, pads, &mut out)?;
@@ -217,19 +215,23 @@ fn password(own: &Args, cipher: Option<&str>, decrypts: bool) -> Result<Option<S
         found = first;
     }
     if let Some(path) = own.value("kfile") {
-        let raw = files::read(Some(path)).map_err(|e| {
-            let (name, why) = (path.to_string_lossy(), bu_diag::file_error(&e));
-            fault(format!(
-                "Can't open \"{name}\" for reading, {why}\nenc: Use -help for summary."
-            ))
+        let name = path.to_string_lossy();
+        let file = files::source(Some(path)).map_err(|e| {
+            let why = bu_diag::file_error(&e);
+            own.wrong(&format!("Can't open \"{name}\" for reading, {why}"))
         })?;
-        let raw = Secret(raw);
-        let line = raw.0.split(|b| *b == b'\n').next().unwrap_or_default();
-        let line = line.strip_suffix(b"\r").unwrap_or(line);
-        if line.is_empty() {
-            return fail("The file for the password has none in its first line");
-        }
-        found = Some(Secret(line.to_vec()));
+        found = match files::line(file) {
+            Ok((line, false)) if line.0.is_empty() => {
+                return Err(own.wrong("The password in the file is empty"))
+            }
+            Ok((line, false)) => Some(line),
+            _ => {
+                let command = own.name;
+                return fail(format!(
+                    "{command} Can't read key from {name}\n{command}: Use -help for summary."
+                ));
+            }
+        };
     }
     if let Some(text) = own.value("k") {
         found = Some(Secret(
@@ -300,9 +302,10 @@ fn secrets(
             Some(size) if stretches => size.min(16) as usize,
             _ => 8,
         };
-        if let Some(text) = own.text("S").filter(|_| !own.has("nosalt")) {
+        let salted = own.last(&["salt", "nosalt"]) != Some("nosalt");
+        if let Some(text) = own.text("S").filter(|_| salted) {
             salt = hex(&text, size, "salt")?;
-        } else if !own.has("nosalt") {
+        } else if salted {
             if decrypts {
                 let raw = input.first(MAGIC.len() + size)?;
                 let Some(own) = raw.strip_prefix(MAGIC) else {

@@ -301,8 +301,12 @@ pub fn identity(
     )?;
     let what = format!("{who} certificate");
     let form = own.told_form("certform");
-    let mut all = keys::certificates(Some(path), form, password.as_ref(), &what)?;
-    all.truncate(1);
+    let mut all = vec![keys::certificate(
+        Some(path),
+        form,
+        password.as_ref(),
+        &what,
+    )?];
     if let Some(path) = chain {
         let what = format!("{who} certificate chain");
         all.extend(keys::certificates(Some(path), None, None, &what)?);

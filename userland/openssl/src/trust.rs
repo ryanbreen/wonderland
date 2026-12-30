@@ -222,7 +222,7 @@ impl Trust {
         }
         let mut raws = Vec::new();
         for path in lists {
-            let own = super::crl::lists(Some(OsStr::new(&path[..])), None, "CRLs")?;
+            let own = super::crl::lists(Some(OsStr::new(&path[..])), None, "CRLs", true)?;
             raws.extend(own);
         }
         let mut all = Vec::new();
@@ -252,9 +252,10 @@ impl Trust {
                 false if own.has("crl_check") => Lists::First,
                 false => Lists::None,
             },
-            now: match own.has("no_check_time") {
-                true => None,
-                false => Some(own.number("attime").unwrap_or_else(make::now)),
+            // A time that is given counts in any case.
+            now: match own.number("attime") {
+                None => (!own.has("no_check_time")).then(make::now),
+                own => own,
             },
             partial: own.has("partial_chain"),
             depth: number("verify_depth"),
@@ -328,23 +329,33 @@ pub fn stores(own: &Args) -> Result<Vec<Vec<u8>>> {
         }
         told = true;
     }
-    if !told && !(own.has("no-CAfile") && own.has("no-CApath")) {
-        all = usual();
+    if !told {
+        all = usual(!own.has("no-CAfile"), !own.has("no-CApath"));
     }
     Ok(all)
 }
 /// Those that the system trusts, or the ones that the environment names in their place
-/// (openssl-env(7ssl)).
-fn usual() -> Vec<Vec<u8>> {
+/// (openssl-env(7ssl)), from a file and from a directory. Each option closes its own of them.
+fn usual(files: bool, directories: bool) -> Vec<Vec<u8>> {
     let named = |name| std::env::var_os(name).filter(|own| !own.is_empty());
     let (file, directory) = (named("SSL_CERT_FILE"), named("SSL_CERT_DIR"));
     if file.is_none() && directory.is_none() {
-        return x509::anchors().unwrap_or_default();
+        // The system has one or the other.
+        let open = if cfg!(target_os = "macos") {
+            files
+        } else {
+            directories
+        };
+        return match open {
+            true => x509::anchors().unwrap_or_default(),
+            false => Vec::new(),
+        };
     }
-    let mut all = file
-        .and_then(|path| anchors(&path).ok())
-        .unwrap_or_default();
-    if let Some(path) = directory {
+    let mut all = Vec::new();
+    if let Some(path) = file.filter(|_| files) {
+        all = anchors(&path).unwrap_or_default();
+    }
+    if let Some(path) = directory.filter(|_| directories) {
         all.extend(std::env::split_paths(&path).flat_map(|path| hashed(&path, "")));
     }
     all

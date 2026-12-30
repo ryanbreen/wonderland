@@ -93,19 +93,6 @@ fn head(raw: &[u8]) -> Option<Head> {
         length,
     })
 }
-/// Text without what a terminal takes for a command.
-fn plain(raw: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    for part in raw.split_inclusive(|b| matches!(b, b'\n' | b'\r' | b'\t')) {
-        let (own, end) = match part.split_last() {
-            Some((last @ (b'\n' | b'\r' | b'\t'), own)) => (own, vec![*last]),
-            _ => (part, Vec::new()),
-        };
-        out.extend(bu_tls::printable(own));
-        out.extend(end);
-    }
-    out
-}
 /// One element behind its head, as a row says it.
 fn content(out: &mut Vec<u8>, own: &Head, raw: &[u8], show: &Show) {
     let mut bad = |name: &str| {
@@ -142,7 +129,7 @@ fn content(out: &mut Vec<u8>, own: &Head, raw: &[u8], show: &Show) {
         }
         12 | 18 | 19 | 20 | 22 | 23 | 24 | 26 => {
             out.push(b':');
-            out.extend(plain(raw));
+            out.extend(files::visible(raw));
         }
         0 | 5 | 30 => {}
         class if class & 0xc0 != 0 => {}
@@ -244,14 +231,20 @@ pub fn main(args: &[std::ffi::OsString]) -> Result<()> {
             None => return fail(format!("There is no ASN.1 for: {text}")),
         }
     } else {
-        let raw = files::read(path).or_else(|e| {
+        let is_pem = own.has("strictpem") || own.form("inform") == Format::Pem;
+        let is_block = |raw: &[u8]| pem::blocks(raw).iter().any(|own| own.1.is_some());
+        let raw = match is_pem {
+            true => files::first(path, false, is_block),
+            false => files::read(path),
+        };
+        let raw = raw.or_else(|e| {
             let (name, why) = (keys::shown(path), bu_diag::file_error(&e));
             fail(format!("Can't open \"{name}\" for reading, {why}"))
         })?;
         let is_base64 = own
             .text("inform")
             .is_some_and(|own| own.eq_ignore_ascii_case("b64"));
-        if own.has("strictpem") || own.form("inform") == Format::Pem {
+        if is_pem {
             let first = pem::blocks(&raw).into_iter().find_map(|(_, own)| own);
             match first {
                 Some(own) => own,
@@ -297,13 +290,15 @@ pub fn main(args: &[std::ffi::OsString]) -> Result<()> {
     if let Some(length) = own.number("length").filter(|own| *own > 0) {
         part = &part[..part.len().min(length as usize)];
     }
+    let mut file = None;
     if let Some(path) = own.value("out") {
-        let mut file = files::Out::open("", Some(path), false)?;
-        file.add(part);
-        file.close()?;
+        let mut own = files::Out::open("", Some(path))?;
+        own.add(part);
+        own.finished()?;
+        file = Some(own);
     }
     if own.has("noout") {
-        return Ok(());
+        return file.map_or(Ok(()), files::Out::close);
     }
     let limit = own.number("dlimit").map(|own| own as usize);
     let show = Show {
@@ -318,5 +313,8 @@ pub fn main(args: &[std::ffi::OsString]) -> Result<()> {
         out.line("Error in encoding");
     }
     out.close()?;
-    found.map_or_else(|| fail(""), |_| Ok(()))
+    match found {
+        Some(_) => file.map_or(Ok(()), files::Out::close),
+        None => fail(""),
+    }
 }

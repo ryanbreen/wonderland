@@ -5,7 +5,7 @@ use super::{
     digests,
     ext::{self, Context, Issuer, Own},
     fail, fault,
-    files::{self, Out},
+    files::{self, Outs},
     keygen::{self, Plan},
     keys::{self, Save},
     make::{self, Dates, Draft, How},
@@ -73,7 +73,8 @@ pub fn settings(path: Option<&OsStr>) -> Result<(Config, String)> {
     let own = std::env::var_os("OPENSSL_CONF").filter(|own| !own.is_empty());
     let own = own.unwrap_or_else(|| "/etc/ssl/openssl.cnf".into());
     let shown = own.to_string_lossy().into_owned();
-    match Path::new(&own).is_file() {
+    // An empty device for a file means that there are no settings.
+    match std::fs::metadata(&own).is_ok_and(|own| !own.is_dir()) {
         true => Ok((Config::read(Path::new(&own))?, shown)),
         false => Ok((
             Config::parse(BUILT_IN)?,
@@ -328,24 +329,21 @@ impl<'a> Req<'a> {
         let section = self.extension_section()?;
         let added = self.added()?;
 
-        let key = match own.value("key") {
+        // A new key gets into its file with what is made with it, or not at all.
+        let mut outs = Outs::default();
+        let (key, saves) = match own.value("key") {
             Some(path) => {
                 let form = own.told_form("keyform");
-                Some(keys::private(
-                    Some(path),
-                    form,
-                    first.as_ref(),
-                    "private key",
-                )?)
+                let key = keys::private(Some(path), form, first.as_ref(), "private key")?;
+                (Some(key), own.has("keyout"))
             }
-            None if self.new => {
-                let key = self.new_key()?;
-                self.save_key(&key, second)?;
-                bu_sys::eprintln!("-----");
-                Some(key)
-            }
-            None => None,
+            None if self.new => (Some(self.new_key()?), true),
+            None => (None, false),
         };
+        if let Some(key) = key.as_ref().filter(|_| saves) {
+            self.save_key(key, second, &mut outs)?;
+            bu_sys::eprintln!("-----");
+        }
         let raw;
         let old = match self.new {
             true => None,
@@ -435,7 +433,7 @@ impl<'a> Req<'a> {
             };
             make::request(&subject, &info, attributes, key, self.how)?
         };
-        self.show(&result, &info, parts)
+        self.show(&result, &info, parts, outs)
     }
     /// The section with extensions, once each of them has been tried.
     fn extension_section(&self) -> Result<Option<String>> {
@@ -530,7 +528,12 @@ impl<'a> Req<'a> {
         keygen::Plan::make(plan)
     }
     /// Write the new key, locked unless there is a reason not to.
-    fn save_key(&self, key: &Private, password: Option<keys::Secret>) -> Result<()> {
+    fn save_key(
+        &self,
+        key: &Private,
+        password: Option<keys::Secret>,
+        outs: &mut Outs,
+    ) -> Result<()> {
         let own = self.own;
         let open = ["encrypt_rsa_key", "encrypt_key"]
             .iter()
@@ -548,21 +551,19 @@ impl<'a> Req<'a> {
         };
         let path = own.value("keyout").map(OsStr::to_owned);
         let path = path.or_else(|| self.get("default_keyfile").map(OsString::from));
-        let mut out = Out::open("", path.as_deref(), true)?;
-        out.add(&save.bytes(key)?.0);
-        out.close()
+        let at = outs.open("", path.as_deref())?;
+        outs[at].secret(&save.bytes(key)?.0);
+        Ok(())
     }
     /// The bytes of the request that is there already.
     fn input(&self) -> Result<Vec<u8>> {
         let path = self.own.value("in");
         let form = self.own.told_form("inform");
-        let labels: [&[u8]; 2] = [b"CERTIFICATE REQUEST", b"NEW CERTIFICATE REQUEST"];
-        let raw = files::read(path).or_else(|e| {
+        let raw = keys::request(path, form).or_else(|e| {
             let (name, why) = (keys::shown(path), bu_diag::file_error(&e));
             fail(format!("Can't open \"{name}\" for reading, {why}"))
         })?;
-        let mut own = keys::blocks(&raw, form, &labels).into_iter();
-        match own.find(|own| bu_tls::x509::Request::read(own).is_some()) {
+        match raw {
             Some(own) => Ok(own),
             None if form == Some(Format::Der) => fail("Unable to load X509 request"),
             None => {
@@ -604,14 +605,13 @@ impl<'a> Req<'a> {
                 (None, key)
             }
             Some(path) => {
-                raw =
-                    keys::certificates(Some(path), None, password.as_ref(), "issuer certificate")?;
+                raw = keys::certificate(Some(path), None, password.as_ref(), "issuer certificate")?;
                 let (from, what) = match own.value("CAkey") {
                     Some(own) => (own, "issuer private key from -CAkey arg"),
                     None => (path, "issuer private key from -CA arg"),
                 };
                 let key = keys::private(Some(from), None, password.as_ref(), what)?;
-                (raw.first().and_then(|own| View::read(own)), key)
+                (View::read(&raw), key)
             }
         };
         if issuer.as_ref().is_some_and(|own| own.info != key.public()) {
@@ -660,7 +660,11 @@ impl<'a> Req<'a> {
             let oid = encoded("1.3.6.1.4.1.11129.2.4.3").unwrap_or_default();
             ext::add(&mut all, Some(Own::new(&oid, true, vec![5, 0])));
         }
-        context.identify(&mut all).or_else(fail)?;
+        // The first version has no place for these, so it asks for none.
+        match own.has("x509v1") {
+            true => all.retain(|own| !own.value.is_empty()),
+            false => context.identify(&mut all).or_else(fail)?,
+        }
         let draft = Draft {
             serial: &serial,
             issuer: issuer.as_ref().map_or(subject, |own| own.subject),
@@ -749,7 +753,7 @@ impl<'a> Req<'a> {
         fault("Error: No objects specified in config file\nError making certificate request")
     }
     /// Show and write what came out.
-    fn show(&self, raw: &[u8], info: &[u8], parts: Parts) -> Result<()> {
+    fn show(&self, raw: &[u8], info: &[u8], parts: Parts, mut outs: Outs) -> Result<()> {
         let own = self.own;
         let request = bu_tls::x509::Request::read(raw).filter(|_| !self.certificate);
         let view = View::read(raw).filter(|_| self.certificate);
@@ -771,14 +775,10 @@ impl<'a> Req<'a> {
             }
         }
         // A key and what was made with it can share a file.
-        let path = own.value("out").filter(|own| *own != "-");
-        let shared = path.is_some() && path == own.value("keyout") && !own.has("key");
-        let mut out = match shared {
-            true => Out::append(path)?,
-            false => Out::open("", path, false)?,
-        };
+        let at = outs.open("", own.value("out"))?;
+        let out = &mut outs[at];
         if own.has("pubkey") {
-            keys::put(&mut out, false, "PUBLIC KEY", info);
+            keys::put(out, false, "PUBLIC KEY", info);
         }
         if own.has("text") {
             match (&request, &view) {
@@ -803,9 +803,9 @@ impl<'a> Req<'a> {
                 (false, true) => "NEW CERTIFICATE REQUEST",
                 (false, false) => "CERTIFICATE REQUEST",
             };
-            keys::put(&mut out, own.form("outform") == Format::Der, label, raw);
+            keys::put(out, own.form("outform") == Format::Der, label, raw);
         }
-        out.close()
+        outs.close()
     }
 }
 /// The bytes of a request that was read.

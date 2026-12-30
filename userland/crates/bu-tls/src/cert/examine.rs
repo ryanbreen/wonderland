@@ -278,6 +278,8 @@ pub fn explain(code: u8) -> &'static str {
 
 /// More than any way that makes sense has.
 const DEPTH: usize = 100;
+/// How many signatures are looked at to find the issuers.
+const TRIES: usize = 48;
 
 /// Examine a certificate. None when it is none.
 pub fn examine(raw: &[u8], question: &Question) -> Option<Answer> {
@@ -315,13 +317,15 @@ fn climb<'a, 'b>(
     others: &'b [View<'a>],
     question: &Question,
 ) -> Option<u8> {
+    let mut tries = TRIES;
     loop {
         let (last, known) = chain[chain.len() - 1];
         let own = last.own_issuer() && last.issued_by(last);
         if known && (own || question.partial) {
             return None;
         }
-        let find = |all: &'b [View<'a>]| {
+        // Those that can be the issuer. One whose dates are right is better.
+        let find = |all: &'b [View<'a>], known: bool| {
             let fits = |own: &&'b View<'a>| {
                 last.issued_by(own) && !chain.iter().any(|(had, _)| had.raw == own.raw)
             };
@@ -329,20 +333,28 @@ fn climb<'a, 'b>(
                 let (start, end) = (Der(own.start).time()?, Der(own.end).time()?);
                 question.now.is_none_or(|now| start <= now && now <= end).then_some(())
             };
-            let mut all = all.iter().filter(fits);
-            let first = all.next();
-            // One whose dates are right is better.
-            let better = first.into_iter().chain(all).find(|own| dates(own).is_some());
-            better.or(first)
+            let (good, bad): (Vec<_>, Vec<_>) =
+                all.iter().filter(fits).partition(|own| dates(own).is_some());
+            good.into_iter().chain(bad).map(move |own| (own, known))
         };
         if chain.len() <= DEPTH && !own {
-            if let Some(next) = find(trusted) {
-                chain.push((next, true));
-                continue;
-            }
+            let mut all: Vec<_> = find(trusted, true).collect();
             // Whoever is trusted without vouching for itself needs an issuer that is trusted too.
-            if let Some(next) = find(others).filter(|_| !known) {
-                chain.push((next, false));
+            if !known {
+                all.extend(find(others, false));
+            }
+            // Several can have one name, and then the signature tells whose it is. When it fits
+            // none of them, the first one shows what is wrong.
+            let mut signer = None;
+            if all.len() > 1 {
+                let most = all.len().min(tries);
+                signer = all[..most]
+                    .iter()
+                    .position(|(own, _)| last.signed.made_by(own.info) == Some(true));
+                tries -= signer.map_or(most, |at| at + 1);
+            }
+            if let Some(next) = all.get(signer.unwrap_or(0)) {
+                chain.push(*next);
                 continue;
             }
         }
@@ -354,8 +366,9 @@ fn climb<'a, 'b>(
         });
     }
 }
-/// The extensions that are looked at here or elsewhere, by the last part of 2.5.29.X.
-const KNOWN: [u8; 11] = [14, 15, 17, 18, 19, 30, 31, 32, 35, 36, 37];
+/// The extensions that are looked at here or elsewhere, by the last part of 2.5.29.X. Nothing here
+/// follows policies through a chain, so 36, which can ask for that, is not among them.
+const KNOWN: [u8; 10] = [14, 15, 17, 18, 19, 30, 31, 32, 35, 37];
 fn uses(chain: &Chain, question: &Question, events: &mut Vec<(u8, usize)>) {
     let mut below = 0;
     for (at, (own, _)) in chain.iter().enumerate() {

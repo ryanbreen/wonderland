@@ -62,10 +62,16 @@ const OPTIONS: &[Row] = &[
     ("keyform", Missing, ""),
     ("badsig", Missing, ""),
 ];
-/// The lists in a file.
-pub fn lists(path: Option<&OsStr>, form: Option<Format>, what: &str) -> Result<Vec<Vec<u8>>> {
-    let raw = keys::load(path, what)?;
-    let mut own = keys::blocks(&raw.0, form, &[b"X509 CRL"]);
+const LIST: &[&[u8]] = &[b"X509 CRL"];
+/// The lists in a file, which is read to the end only for all of them.
+pub fn lists(
+    path: Option<&OsStr>,
+    form: Option<Format>,
+    what: &str,
+    all: bool,
+) -> Result<Vec<Vec<u8>>> {
+    let raw = keys::load(path, form, if all { &[] } else { LIST }, what)?;
+    let mut own = keys::blocks(&raw.0, form, LIST);
     own.retain(|own| Listing::read(own).is_some());
     match own.is_empty() {
         true => fail(format!("Could not find {what} from {}", keys::shown(path))),
@@ -90,7 +96,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
         Some(text) => return fail(format!("Invalid date format: {text}")),
     };
     let digest = digests::chosen(&own.others)?.unwrap_or(digests::SHA1);
-    let raw = lists(own.value("in"), own.told_form("inform"), "CRL")?.swap_remove(0);
+    let raw = lists(own.value("in"), own.told_form("inform"), "CRL", false)?.swap_remove(0);
     let Some(list) = Listing::read(&raw) else {
         return fail("");
     };
@@ -100,7 +106,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
     {
         check(&list, &trust::stores(&own)?)?;
     }
-    let mut out = Out::open("", own.value("out"), false)?;
+    let mut out = Out::open("", own.value("out"))?;
     let time = |raw: Option<&[u8]>| raw.map_or("NONE".into(), |raw| text::time(raw, iso));
     for (option, _) in &own.given {
         match *option {

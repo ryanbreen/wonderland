@@ -53,7 +53,10 @@ pub fn main(args: &[OsString]) -> Result<()> {
     let mut good = true;
     let files: Vec<Option<&OsStr>> = match own.rest.is_empty() {
         true => vec![None],
-        false => own.rest.iter().map(|own| Some(own.as_os_str())).collect(),
+        false => {
+            let own = own.rest.iter().map(|own| Some(own.as_os_str()));
+            own.map(|own| own.filter(|own| *own != "-")).collect()
+        }
     };
     for path in files {
         match one(path, &trust, look, own.has("show_chain")) {
@@ -75,7 +78,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
 /// These are said and do not end the examination.
 const GOES_ON: [u8; 2] = [10, 18];
 fn one(path: Option<&OsStr>, trust: &Trust, look: Look, shows: bool) -> Result<bool> {
-    let raw = keys::certificates(path, None, None, "certificate file")?.swap_remove(0);
+    let raw = keys::certificate(path, None, None, "certificate file")?;
     let name = path.map_or("stdin".into(), |own| own.to_string_lossy().into_owned());
     let Some(answer) = trust.examine(&raw) else {
         return super::fail(format!("error {name}: verification failed"));

@@ -8,7 +8,7 @@ use super::{
 use bu_cipher::{
     der::{self, Der},
     ec, edwards, fresh,
-    locked::{self, Cipher, Shut},
+    locked::{self, Cipher},
     pem,
     private::{self, Private},
     signature::Algorithm,
@@ -25,13 +25,38 @@ pub const ROUNDS: u32 = 2048;
 /// A key that can do nothing but RSASSA-PSS (RFC 4055 section 1.2).
 const PSS: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0a";
 
+/// The labels of private keys, of public ones, and of certificates.
+pub const PRIVATE: &[&[u8]] = &[
+    b"PRIVATE KEY",
+    b"ENCRYPTED PRIVATE KEY",
+    b"RSA PRIVATE KEY",
+    b"EC PRIVATE KEY",
+];
+const PUBLIC: &[&[u8]] = &[b"PUBLIC KEY", b"RSA PUBLIC KEY"];
+const CERTIFICATE: &[&[u8]] = &[b"CERTIFICATE", b"X509 CERTIFICATE"];
+const REQUEST: &[&[u8]] = &[b"CERTIFICATE REQUEST", b"NEW CERTIFICATE REQUEST"];
+
 /// The name of a file in a message.
 pub fn shown(path: Option<&OsStr>) -> String {
+    let path = path.filter(|own| *own != "-");
     path.map_or("<stdin>".into(), |own| own.to_string_lossy().into_owned())
 }
-/// All of a file, or why there is none.
-pub fn load(path: Option<&OsStr>, what: &str) -> Result<Secret> {
-    let raw = files::read(path).or_else(|e| {
+/// Whether a part of a file has a block with one of these labels.
+pub fn has(raw: &[u8], labels: &[&[u8]]) -> bool {
+    pem::texts(raw).iter().any(|own| labels.contains(&own.0))
+}
+/// A file up to the first object with one of these labels, or all of it without labels.
+pub fn load(
+    path: Option<&OsStr>,
+    form: Option<Format>,
+    labels: &[&[u8]],
+    what: &str,
+) -> Result<Secret> {
+    let raw = match labels {
+        [] => files::read(path),
+        _ => files::first(path, form != Some(Format::Pem), |own| has(own, labels)),
+    };
+    let raw = raw.or_else(|e| {
         let (name, why) = (shown(path), bu_diag::file_error(&e));
         fail(format!(
             "Could not open file or uri for loading {what} from {name}: {why}"
@@ -74,13 +99,13 @@ impl<'a> Asked<'a> {
 }
 /// Open a package with a password, or with none where it takes that.
 fn package(raw: &[u8], asked: &mut Asked) -> Result<Option<Package>> {
+    if !pkcs12::is(raw) {
+        return Ok(None);
+    }
     if asked.given.is_none() {
         if let Ok(own) = pkcs12::read(raw, b"") {
             return Ok(Some(own));
         }
-    }
-    if matches!(pkcs12::read(raw, b""), Err(Shut::Broken)) {
-        return Ok(None);
     }
     let password = asked.get(Some("PKCS12 import pass phrase"))?;
     Ok(pkcs12::read(raw, &password.0).ok())
@@ -107,7 +132,8 @@ pub fn private(
     password: Option<&Secret>,
     what: &str,
 ) -> Result<Private> {
-    from(&load(path, what)?.0, path, form, password, what)
+    let raw = load(path, form, PRIVATE, what)?;
+    from(&raw.0, path, form, password, what)
 }
 /// The same from the bytes of the file.
 pub fn from(
@@ -123,12 +149,8 @@ pub fn from(
     }
 }
 fn found(raw: &[u8], form: Option<Format>, asked: &mut Asked) -> Result<Option<Private>> {
-    let unlock = |raw: &[u8], password: &Secret| {
-        let mut wide = locked::wide(&password.0);
-        let own = locked::key(raw, &password.0, &wide).ok().map(Secret);
-        bu_sys::wipe(&mut wide);
-        own
-    };
+    let unlock =
+        |raw: &[u8], password: &Secret| locked::Opener::new(&password.0).key(raw).ok().map(Secret);
     if raw.first() == Some(&48) {
         if form == Some(Format::Pem) {
             return Ok(None);
@@ -178,7 +200,7 @@ pub fn public(
     password: Option<&Secret>,
     what: &str,
 ) -> Result<Vec<u8>> {
-    let raw = load(path, what)?;
+    let raw = load(path, form, PUBLIC, what)?;
     let is_info = |raw: &[u8]| Der::sequence(raw).and_then(Der::peek) == Some(48);
     let mut infos = Vec::new();
     if raw.0.first() == Some(&48) {
@@ -215,19 +237,38 @@ fn wrapped(raw: &[u8]) -> Vec<u8> {
     let kind = der::sequence(&[&der::value(6, private::RSA), &[5, 0]]);
     der::sequence(&[&kind, &der::value(3, &[&[0], raw].concat())])
 }
-/// The certificates of a file, in PEM, DER, or a package.
+/// The first certificate of a file, in PEM, DER, or a package.
+pub fn certificate(
+    path: Option<&OsStr>,
+    form: Option<Format>,
+    password: Option<&Secret>,
+    what: &str,
+) -> Result<Vec<u8>> {
+    let raw = load(path, form, CERTIFICATE, what)?;
+    Ok(certificates_of(&raw.0, path, form, password, what)?.swap_remove(0))
+}
+/// All of them.
 pub fn certificates(
     path: Option<&OsStr>,
     form: Option<Format>,
     password: Option<&Secret>,
     what: &str,
 ) -> Result<Vec<Vec<u8>>> {
-    let raw = load(path, what)?;
-    let own = blocks(&raw.0, form, &[b"CERTIFICATE", b"X509 CERTIFICATE"]);
-    let mut own: Vec<Vec<u8>> = own;
-    if raw.0.first() == Some(&48) && x509::View::read(&raw.0).is_none() {
+    let raw = load(path, form, &[], what)?;
+    certificates_of(&raw.0, path, form, password, what)
+}
+/// The same from the bytes of the file.
+pub fn certificates_of(
+    raw: &[u8],
+    path: Option<&OsStr>,
+    form: Option<Format>,
+    password: Option<&Secret>,
+    what: &str,
+) -> Result<Vec<Vec<u8>>> {
+    let mut own: Vec<Vec<u8>> = blocks(raw, form, CERTIFICATE);
+    if raw.first() == Some(&48) && x509::View::read(raw).is_none() {
         own.clear();
-        if let Some(found) = package(&raw.0, &mut Asked::new(password, path))? {
+        if let Some(found) = package(raw, &mut Asked::new(password, path))? {
             let bags = found
                 .bags()
                 .filter(|own| own.content == Content::Certificate);
@@ -239,6 +280,12 @@ pub fn certificates(
         true => missing(path, what),
         false => Ok(own),
     }
+}
+/// The first request of a file, or None when there is none.
+pub fn request(path: Option<&OsStr>, form: Option<Format>) -> std::io::Result<Option<Vec<u8>>> {
+    let raw = files::first(path, form != Some(Format::Pem), |own| has(own, REQUEST))?;
+    let mut all = blocks(&raw, form, REQUEST).into_iter();
+    Ok(all.find(|own| x509::Request::read(own).is_some()))
 }
 /// The blocks of a file with these labels, or the whole of it when it is DER.
 pub fn blocks(raw: &[u8], form: Option<Format>, labels: &[&[u8]]) -> Vec<Vec<u8>> {
@@ -420,8 +467,8 @@ impl Drop for Shown {
         bu_sys::wipe(&mut std::mem::take(&mut self.0).into_bytes());
     }
 }
-/// All of a private key as text.
-pub fn text(key: &Private) -> Result<Shown> {
+/// All of a private key as text, with its public point in one form or the other.
+pub fn text(key: &Private, short: bool) -> Result<Shown> {
     // It holds the text of the largest key without growing, so no part of it stays behind.
     let mut own = Shown(String::with_capacity(1 << 15));
     let out = &mut own.0;
@@ -448,7 +495,10 @@ pub fn text(key: &Private) -> Result<Shown> {
             let _ = writeln!(out, "Private-Key: ({} bit)\npriv:", curve(*name).2);
             rows(out, &Secret(own.secret()).0);
             out.push_str("pub:\n");
-            rows(out, &own.public());
+            match Public::read(&formed(&key.public(), short)) {
+                Some(Public::Curve(_, point)) => rows(out, point),
+                _ => rows(out, &own.public()),
+            }
             named_curve(out, *name);
         }
         Private::Edwards(name, seed) => {
@@ -473,18 +523,25 @@ pub fn identifier(info: &[u8]) -> Vec<u8> {
     own.seq();
     digests::SHA1.of(&[own.aligned_bits().unwrap_or_default()])
 }
-/// The public point of a curve with one coordinate (SEC 1 section 2.3.3).
-pub fn compressed(info: &[u8]) -> Vec<u8> {
+/// The public point of a curve with one coordinate, or with both (SEC 1 sections 2.3.3 and
+/// 2.3.4). A point that is on no curve stays as it is.
+pub fn formed(info: &[u8], short: bool) -> Vec<u8> {
     let Some(Public::Curve(name, point)) = Public::read(info) else {
         return info.to_vec();
     };
-    if point[0] != 4 {
+    let point = match (short, point[0]) {
+        (true, 4) => {
+            let (x, y) = point[1..].split_at(name.size());
+            Some([&[2 | y[y.len() - 1] & 1], x].concat())
+        }
+        (false, 2 | 3) => name.whole(point),
+        _ => None,
+    };
+    let Some(point) = point else {
         return info.to_vec();
-    }
-    let (x, y) = point[1..].split_at(name.size());
-    let sign = 2 | y[y.len() - 1] & 1;
+    };
     let kind = der::sequence(&[&der::value(6, private::EC), &der::value(6, name.oid())]);
-    der::sequence(&[&kind, &der::value(3, &[&[0, sign], x].concat())])
+    der::sequence(&[&kind, &der::value(3, &[&[0], &point[..]].concat())])
 }
 
 /// How a private key is written.
@@ -550,9 +607,13 @@ pub fn has_older(key: &Private) -> bool {
 }
 /// Write a block of PEM, or the bytes alone.
 pub fn put(out: &mut Out, der: bool, label: &str, raw: &[u8]) {
-    match der {
-        true => out.add(raw),
-        false => out.add(pem::encode(label, raw)),
+    let own = Secret(match der {
+        true => raw.to_vec(),
+        false => pem::encode(label, raw).into_bytes(),
+    });
+    match label.ends_with("PRIVATE KEY") {
+        true => out.secret(&own.0),
+        false => out.add(&own.0),
     }
 }
 /// What `-out` and the like name for a private key.

@@ -22,6 +22,7 @@ use std::{
     net::{SocketAddr, TcpListener, TcpStream},
     os::fd::AsFd,
     rc::Rc,
+    time::{Duration, Instant},
 };
 
 const OPTIONS: &[Row] = &[
@@ -308,6 +309,7 @@ pub fn main(args: &[std::ffi::OsString]) -> Result<()> {
             stream,
             server: Server::default(),
             out: &mut out,
+            end: None,
         };
         let ended = visit.serve(&mut input);
         out.finished()?;
@@ -320,6 +322,15 @@ pub fn main(args: &[std::ffi::OsString]) -> Result<()> {
     Ok(())
 }
 
+/// A file of the folder where the server runs. A link can lead to one, but not out of it.
+fn served(path: &str) -> io::Result<std::fs::File> {
+    let real = std::fs::canonicalize(path)?;
+    if !real.starts_with(std::fs::canonicalize(".")?) || !real.is_file() {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    std::fs::File::open(real)
+}
+
 struct Visit<'a> {
     own: &'a Args,
     sites: &'a Both,
@@ -327,7 +338,11 @@ struct Visit<'a> {
     stream: TcpStream,
     server: Server,
     out: &'a mut Out,
+    /// When a client has to have said what it wants, or to have taken more of the answer.
+    end: Option<Instant>,
 }
+/// How long the handshake of a client can take, or its request, since the others wait meanwhile.
+const PATIENCE: Duration = Duration::from_secs(30);
 /// The most that a request can have before its end.
 const REQUEST: usize = 1 << 14;
 /// The most that waits for a client that does not read.
@@ -379,8 +394,7 @@ impl Visit<'_> {
         self.server.out.clear();
         self.stream.shutdown(std::net::Shutdown::Write)?;
         // An end with unread bytes would take the last answer back from the client.
-        self.stream
-            .set_read_timeout(Some(std::time::Duration::from_secs(2)))?;
+        self.stream.set_read_timeout(Some(Duration::from_secs(2)))?;
         let mut rest = [0; 4096];
         let mut most = 256;
         while most > 0 && matches!(self.stream.read(&mut rest), Ok(1..)) {
@@ -391,7 +405,15 @@ impl Visit<'_> {
     /// Serve one client. True when the server has to end as well.
     fn serve(&mut self, input: &mut (impl Read + AsFd)) -> io::Result<bool> {
         self.stream.set_nodelay(true)?;
+        // A client that takes nothing keeps no one waiting for ever either.
+        self.stream.set_write_timeout(Some(PATIENCE))?;
+        let end = Instant::now() + PATIENCE;
         while !self.server.is_open() {
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::Error::other("the client did not finish the handshake"));
+            }
+            self.stream.set_read_timeout(Some(left))?;
             if !self.take()? {
                 return Ok(false);
             }
@@ -408,6 +430,7 @@ impl Visit<'_> {
             .map_err(|own| io::Error::other(own.text))?;
         self.stream.set_nonblocking(true)?;
         let ended = if ["www", "WWW", "HTTP"].iter().any(|own| self.own.has(own)) {
+            self.end = Some(Instant::now() + PATIENCE);
             self.answer().map(|()| false)
         } else if self.own.has("rev") {
             self.reverse().map(|()| false)
@@ -534,7 +557,14 @@ impl Visit<'_> {
         } else {
             Vec::new()
         };
-        poll_any(&readers, &writers, -1)
+        let Some(end) = self.end else {
+            return poll_any(&readers, &writers, -1);
+        };
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::Error::other("the client was silent for too long"));
+        }
+        poll_any(&readers, &writers, left.as_millis() as i32 + 1)
     }
     /// Pass on what comes from both sides.
     fn pass(&mut self, input: &mut (impl Read + AsFd)) -> io::Result<bool> {
@@ -543,7 +573,7 @@ impl Visit<'_> {
         let mut buffer = vec![0; 1 << 14];
         loop {
             let plain = std::mem::take(&mut self.server.plain);
-            let shown = self.out.direct(&plain).and_then(|()| self.out.finished());
+            let shown = self.out.foreign(&plain).and_then(|()| self.out.finished());
             shown.map_err(|own| io::Error::other(own.text))?;
             if self.server.is_over() {
                 if !quiet {
@@ -657,7 +687,7 @@ impl Visit<'_> {
         } else if std::path::Path::new(&path).is_dir() {
             format!("'{shown}' is a directory\r\n")
         } else {
-            match std::fs::File::open(&path) {
+            match served(&path) {
                 Err(_) => format!("Error opening '{shown}'\r\n"),
                 Ok(mut file) => {
                     bu_sys::eprintln!("FILE:{shown}");
@@ -673,6 +703,7 @@ impl Visit<'_> {
                         }
                         self.server.send(&buffer[..size], 1 << 14)?;
                         self.pump()?;
+                        self.end = Some(Instant::now() + PATIENCE);
                         while !self.server.out.is_empty() {
                             self.wait()?;
                             self.take()?;

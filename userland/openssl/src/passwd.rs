@@ -2,7 +2,7 @@
 //! server.
 use super::{
     args::{Any, Args, Asked, Flag, Rest, Row, SOURCES},
-    fail,
+    fail, fault,
     files::{self, Out},
     keys::Secret,
     Result,
@@ -47,6 +47,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
         return Err(own.usage());
     }
     let mut out = Out::standard();
+    // Whoever waits for the hash of a line gets it before the next line is there.
     let mut one = |password: &[u8]| {
         let short = &password[..password.len().min(MOST)];
         if short.len() < password.len() && !own.has("quiet") {
@@ -66,18 +67,42 @@ pub fn main(args: &[OsString]) -> Result<()> {
             }
             _ => out.line(hash),
         }
-        Ok(())
+        out.finished()
     };
     if own.has("in") || own.has("stdin") {
         let path = own.value("in");
-        let text = files::read(path).or_else(|e| {
+        let stuck = |e: std::io::Error| {
             let (name, why) = (super::keys::shown(path), bu_diag::file_error(&e));
-            fail(format!("Can't open \"{name}\" for reading, {why}"))
-        })?;
-        let text = Secret(text);
-        let lines = text.0.strip_suffix(b"\n").unwrap_or(&text.0);
-        if !text.0.is_empty() {
-            lines.split(|b| *b == b'\n').try_for_each(&mut one)?;
+            fault(format!("Can't open \"{name}\" for reading, {why}"))
+        };
+        let mut from = files::source(path).map_err(stuck)?;
+        let mut piece = Secret(vec![0; 1 << 13]);
+        // As much of a line as counts, and one byte that tells of more.
+        let mut line = Secret(Vec::with_capacity(MOST + 1));
+        let mut open = false;
+        loop {
+            let size = match from.read(&mut piece.0) {
+                Ok(size) => size,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(stuck(e)),
+            };
+            for part in piece.0[..size].split_inclusive(|b| *b == b'\n') {
+                let own = part.strip_suffix(b"\n");
+                let text = own.unwrap_or(part);
+                let room = MOST + 1 - line.0.len();
+                line.0.extend(&text[..text.len().min(room)]);
+                open = own.is_none();
+                if !open {
+                    one(&line.0)?;
+                    line.0.clear();
+                }
+            }
+            if size == 0 {
+                break;
+            }
+        }
+        if open {
+            one(&line.0)?;
         }
     } else if own.rest.is_empty() {
         one(&files::ask("Password: ", !own.has("noverify"))?.0)?;

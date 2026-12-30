@@ -64,9 +64,8 @@ pub fn rand(args: &[OsString]) -> Result<()> {
     if left == 0 {
         return Err(own.usage());
     }
-    let mut forms = own.given.iter().rev().map(|own| own.0);
-    let form = forms.find(|own| ["hex", "base64"].contains(own));
-    let mut out = Out::open("", own.value("out"), false)?;
+    let form = own.last(&["hex", "base64"]);
+    let mut out = Out::open("", own.value("out"))?;
     let mut encoder = Encoder::new(true);
     let mut raw = vec![0; 1 << 16];
     while left > 0 {

@@ -5,7 +5,7 @@ use super::{
     digests,
     ext::{self, Context, Issuer, Own},
     fail,
-    files::{self, Out},
+    files::{self, Out, Outs},
     keys::{self, Secret},
     make::{self, Dates, Draft, How},
     names::{self, Look, Strings},
@@ -223,8 +223,11 @@ fn run(own: &Args) -> Result<()> {
     }
     let digest = digests::chosen(&own.others)?;
     let [password, _] = files::passwords(own.text("passin").as_deref(), None)?;
-    let (raw, is_request) = Work { own, password }.result(digest)?;
-    let mut out = Out::open("", own.value("out"), false)?;
+    // The next serial number is written with the certificate that has this one, or not at all.
+    let mut outs = Outs::default();
+    let (raw, is_request) = Work { own, password }.result(digest, &mut outs)?;
+    let at = outs.open("", own.value("out"))?;
+    let out = &mut outs[at];
     let view = match is_request {
         true => {
             if let (true, Some(own)) = (own.has("text"), Request::read(&raw)) {
@@ -235,7 +238,7 @@ fn run(own: &Args) -> Result<()> {
         false => View::read(&raw),
     };
     if let Some(view) = &view {
-        show(own, view, parts, iso, digest, &mut out)?;
+        show(own, view, parts, iso, digest, out)?;
         if let Some(ends) = own.number("checkend") {
             let when = make::now().saturating_add(ends);
             let gone = Der(view.end).time().is_none_or(|own| own < when);
@@ -243,11 +246,11 @@ fn run(own: &Args) -> Result<()> {
                 true => "Certificate will expire",
                 false => "Certificate will not expire",
             });
-            out.finished()?;
+            outs.close()?;
             return if gone { fail("") } else { Ok(()) };
         }
-        if let Some(good) = check(own, view, &mut out) {
-            out.finished()?;
+        if let Some(good) = check(own, view, out) {
+            outs.close()?;
             return if good { Ok(()) } else { fail("") };
         }
     }
@@ -257,9 +260,9 @@ fn run(own: &Args) -> Result<()> {
         } else {
             "CERTIFICATE"
         };
-        keys::put(&mut out, own.form("outform") == Format::Der, label, &raw);
+        keys::put(out, own.form("outform") == Format::Der, label, &raw);
     }
-    out.close()
+    outs.close()
 }
 
 /// What the options ask to see, in their order.
@@ -425,7 +428,7 @@ impl Work<'_> {
         keys::private(Some(path), form, self.password.as_ref(), what).map(Some)
     }
     /// The certificate or the request that the options lead to, and whether it is a request.
-    fn result(&self, digest: Option<digests::Kind>) -> Result<(Vec<u8>, bool)> {
+    fn result(&self, digest: Option<digests::Kind>, outs: &mut Outs) -> Result<(Vec<u8>, bool)> {
         let own = self.own;
         let given = own.value("key").or(own.value("signkey"));
         let signs = given.is_some() || own.has("CA");
@@ -616,7 +619,7 @@ impl Work<'_> {
         };
         let serial = match (serial, own.value("CA"), &old) {
             (Some(own), ..) => own,
-            (None, Some(path), _) => self.next(path)?,
+            (None, Some(path), _) => self.next(path, outs)?,
             (None, None, Some(old)) => old.serial.to_vec(),
             (None, None, None) => make::serial()?,
         };
@@ -666,23 +669,20 @@ impl Work<'_> {
     /// The first certificate of a file.
     fn certificate(&self, path: Option<&OsStr>, form: &str, what: &str) -> Result<Vec<u8>> {
         let form = self.own.told_form(form);
-        let mut all = keys::certificates(path, form, self.password.as_ref(), what)?;
-        Ok(all.swap_remove(0))
+        keys::certificate(path, form, self.password.as_ref(), what)
     }
     /// The request to make a certificate from, once its signature is right.
     fn request(&self) -> Result<Vec<u8>> {
         let path = self.own.value("in");
         let shown = path.map_or("<stdin>".into(), OsStr::to_string_lossy);
         let stuck = format!("error: unable to load certificate request input from file '{shown}'");
-        let raw = files::read(path).or_else(|e| {
+        let raw = keys::request(path, self.own.told_form("inform")).or_else(|e| {
             let why = bu_diag::file_error(&e);
             fail(format!(
                 "Can't open \"{shown}\" for reading, {why}\n{stuck}"
             ))
         })?;
-        let labels: [&[u8]; 2] = [b"CERTIFICATE REQUEST", b"NEW CERTIFICATE REQUEST"];
-        let all = keys::blocks(&raw, self.own.told_form("inform"), &labels);
-        let Some(raw) = all.into_iter().find(|own| Request::read(own).is_some()) else {
+        let Some(raw) = raw else {
             return fail(stuck);
         };
         if let Some(own) = Request::read(&raw) {
@@ -733,7 +733,7 @@ impl Work<'_> {
     }
     /// The serial number after the one in the file of an authority, or a random one where there
     /// is no such file.
-    fn next(&self, authority: &OsStr) -> Result<Vec<u8>> {
+    fn next(&self, authority: &OsStr, outs: &mut Outs) -> Result<Vec<u8>> {
         let own = self.own;
         let given = own.value("CAserial").map(PathBuf::from);
         let path = given
@@ -760,9 +760,8 @@ impl Work<'_> {
             }
             Err(e) => return fail(format!("{shown}: {}", bu_diag::file_error(&e))),
         };
-        let mut out = Out::open("", Some(path.as_os_str()), false)?;
-        out.line(text::capitals(&number, ""));
-        out.close()?;
+        let at = outs.open("", Some(path.as_os_str()))?;
+        outs[at].line(text::capitals(&number, ""));
         let sign: &[u8] = if number[0] > 127 { &[0] } else { &[] };
         Ok([sign, &number].concat())
     }

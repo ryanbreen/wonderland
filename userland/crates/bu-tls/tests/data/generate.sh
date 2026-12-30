@@ -146,3 +146,15 @@ openssl ocsp -sha1 -no_nonce -issuer asked-root.pem -cert asked.pem -reqout requ
     say 'R\t491231235959Z\t260101000000Z' -ndays 36500
 } >asked.pem.new
 mv asked.pem.new "$here/asked.pem"
+
+# Make names.pem for the one_name_for_two test in src/cert/tests.rs: a server, the
+# authority that signed it, and another authority of the same name, and then a server
+# below an authority whose critical policyConstraints asks for a policy.
+sign twin twin 'basicConstraints=critical,CA:TRUE\nsubjectKeyIdentifier=none\n' 1
+mv twin.pem other.pem
+sign twin twin 'basicConstraints=critical,CA:TRUE\nsubjectKeyIdentifier=none\n' 1
+sign below twin 'authorityKeyIdentifier=none\nsubjectAltName=DNS:localhost\n' 2
+sign asks twin 'basicConstraints=critical,CA:TRUE\npolicyConstraints=critical,requireExplicitPolicy:0\n' 3
+sign asked-for asks 'subjectAltName=DNS:localhost\n' 4
+cat below.pem twin.pem other.pem asked-for.pem asks.pem >names.pem
+mv names.pem "$here"

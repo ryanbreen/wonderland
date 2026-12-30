@@ -1,6 +1,6 @@
 //! A private key and its certificates in one file (PKCS #12, RFC 7292).
 use super::cert::Der;
-use super::locked::{self, Cipher, Hash, Opened, Shut};
+use super::locked::{self, Cipher, Hash, Opened, Opener, Shut};
 use bu_cipher::der::{self, sequence};
 use std::borrow::Cow;
 
@@ -161,18 +161,28 @@ fn content<'a>(info: &mut Der<'a>) -> Option<(&'a [u8], Der<'a>)> {
     Some((info.oid()?, Der(info.read(0xa0)?)))
 }
 
+/// What a package protects, and what comes behind it.
+fn shape(raw: &[u8]) -> Option<(&[u8], Der<'_>)> {
+    let mut seq = Der::sequence(raw)?;
+    seq.number().filter(|version| *version == 3)?;
+    let (kind, mut inside) = content(&mut seq)?;
+    let safe = inside.read(4).filter(|_| kind == DATA)?;
+    Some((safe, seq))
+}
+/// Whether a file is a package, for which no password is needed.
+pub fn is(raw: &[u8]) -> bool {
+    plain(raw).is_some_and(|raw| shape(&raw).is_some())
+}
+
 /// Read a package. A file that is none gives `Shut::Broken`.
 pub fn read(raw: &[u8], password: &[u8]) -> Opened<Package> {
+    read_with(raw, password, true)
+}
+/// The same, and without `checks` also a package whose code does not fit.
+pub fn read_with(raw: &[u8], password: &[u8], checks: bool) -> Opened<Package> {
     let raw = plain(raw).ok_or(Shut::Broken)?;
-    let shape = || {
-        let mut seq = Der::sequence(&raw)?;
-        seq.number().filter(|version| *version == 3)?;
-        let (kind, mut inside) = content(&mut seq)?;
-        let safe = inside.read(4).filter(|_| kind == DATA)?;
-        Some((safe, seq))
-    };
-    let (safe, mut rest) = shape().ok_or(Shut::Broken)?;
-    let mut wide = locked::wide(password);
+    let (safe, mut rest) = shape(&raw).ok_or(Shut::Broken)?;
+    let mut opener = Opener::new(password);
     let mut found = Package::default();
     if let Some(mac) = rest.seq() {
         let shape = || {
@@ -186,12 +196,12 @@ pub fn read(raw: &[u8], password: &[u8]) -> Opened<Package> {
             })
         };
         found.mac = Some(shape().ok_or(Shut::Broken)?);
-        if !locked::sealed(mac, safe, password, &wide)? {
-            // An empty password can also be none at all, without its zero.
-            if !password.is_empty() || !locked::sealed(mac, safe, password, &[])? {
-                return Err(Shut::Seal);
-            }
-            wide.clear();
+        // Without a check it still tells of which kind an empty password is.
+        if checks && !opener.sealed(mac, safe)? {
+            return Err(Shut::Seal);
+        }
+        if !checks && password.is_empty() && opener.sealed(mac, safe) != Ok(true) {
+            opener = Opener::new(password);
         }
     }
     let safe = plain(safe).ok_or(Shut::Broken)?;
@@ -211,28 +221,21 @@ pub fn read(raw: &[u8], password: &[u8]) -> Opened<Package> {
                 };
                 let (how, data) = parts().ok_or(Shut::Broken)?;
                 sealed = Some(sequence(&[how.0]));
-                locked::open(how, &data, password, &wide)?
+                opener.open(how, &data)?
             }
             _ => continue,
         };
         let mut bags = Vec::new();
         let own = plain(&text).ok_or(Shut::Broken)?;
-        open(&own, password, &wide, DEPTH, &mut bags)?;
+        open(&own, &mut opener, DEPTH, &mut bags)?;
         drop(own);
         bu_sys::wipe(&mut text);
         found.safes.push(Safe { how: sealed, bags });
     }
-    bu_sys::wipe(&mut wide);
     Ok(found)
 }
 /// SafeContents (section 4.2), with the bags of bags among the others.
-fn open(
-    raw: &[u8],
-    password: &[u8],
-    wide: &[u8],
-    depth: usize,
-    bags: &mut Vec<Bag>,
-) -> Opened<()> {
+fn open(raw: &[u8], opener: &mut Opener, depth: usize, bags: &mut Vec<Bag>) -> Opened<()> {
     let mut list = Der::sequence(raw).ok_or(Shut::Broken)?;
     while !list.0.is_empty() {
         let mut bag = list.seq().ok_or(Shut::Broken)?;
@@ -250,7 +253,7 @@ fn open(
             Some([2]) => {
                 let own = Der::sequence(inside.0).and_then(|mut own| own.seq());
                 how = sequence(&[own.ok_or(Shut::Broken)?.0]);
-                let raw = locked::key(inside.0, password, wide)?;
+                let raw = opener.key(inside.0)?;
                 (Content::SealedKey, raw)
             }
             Some([3]) => {
@@ -266,7 +269,7 @@ fn open(
                 }
             }
             Some([6]) if depth > 0 => {
-                open(inside.0, password, wide, depth - 1, bags)?;
+                open(inside.0, opener, depth - 1, bags)?;
                 continue;
             }
             _ => (Content::Other, Vec::new()),
@@ -443,8 +446,38 @@ fn both_ways() {
         // The shorter one goes first.
         assert_eq!(one.attributes, [(ID.to_vec(), b"\x04\x02\x01\x02".to_vec()), name]);
         assert_eq!(own.safes[1].bags[0].raw, key);
+        assert!(is(&raw) && !is(&raw[1..]) && !is(&key));
         assert!(matches!(read(&raw, b"Sesame"), Err(Shut::Seal)));
+        // Without a look at its code, only what is encrypted needs the password.
+        assert!(read_with(&raw, b"sesame", false).is_ok());
+        let other = read_with(&raw, b"Sesame", false);
+        assert_eq!(other.is_ok(), cipher.is_none());
     }
+}
+/// A small file with many keys, each of which takes much hashing on its own.
+#[test]
+fn many_keys_have_one_bound() {
+    let salted = |salt: u8| {
+        let rounds = der::integer(&9_999_999u32.to_be_bytes());
+        let costs = sequence(&[&der::value(4, &[salt; 8]), &rounds]);
+        let kind = der::value(6, b"\x2a\x86\x48\x86\xf7\x0d\x01\x0c\x01\x06");
+        let own = sequence(&[&sequence(&[&kind, &costs]), &der::value(4, &[0; 8])]);
+        let bag = der::value(6, &[BAGS, &[2]].concat());
+        sequence(&[&bag, &der::value(0xa0, &own)])
+    };
+    let raw = der::value(48, &(0..200).map(salted).collect::<Vec<_>>().concat());
+    let mut opener = Opener::new(b"sesame");
+    // The first one costs its key and its vector, and then nothing of this kind fits any more.
+    let mut count = 0;
+    let mut list = Der::sequence(&raw).unwrap();
+    while let Some((own, _)) = list.element(48) {
+        let one = der::value(48, own);
+        match open(&one, &mut opener, DEPTH, &mut Vec::new()) {
+            Err(Shut::Unsupported) => break,
+            _ => count += 1,
+        }
+    }
+    assert_eq!(count, 2);
 }
 
 #[test]

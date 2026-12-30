@@ -1,99 +1,303 @@
 //! Files, streams, and passwords.
-use super::{fail, Result};
-use bu_sys::accounts::session::{read_password, Secret};
+use super::{fail, fault, Result};
+use bu_sys::{
+    accounts::session::{read_password, Secret},
+    ScratchFile,
+};
 use std::{
     ffi::OsStr,
-    fs::File,
-    io::{self, Read, Write},
-    os::{fd::AsFd, unix::fs::OpenOptionsExt},
+    fs::{self, File, Metadata, Permissions},
+    io::{self, IsTerminal, Read, Write},
+    os::{
+        fd::AsFd,
+        unix::{
+            ffi::OsStrExt,
+            fs::{fchown, MetadataExt, OpenOptionsExt, PermissionsExt},
+        },
+    },
+    path::{Path, PathBuf},
 };
 
 /// The most that is read of a file with keys, certificates, or settings.
 const LIMIT: u64 = 1 << 26;
 
+/// A file of any size, or standard input, to read bit by bit. A hyphen is standard input too.
+pub fn source(path: Option<&OsStr>) -> io::Result<Box<dyn Read>> {
+    Ok(match path.filter(|own| *own != "-") {
+        Some(path) => Box::new(File::open(path)?),
+        None => Box::new(bu_sys::stdin_file()?),
+    })
+}
 /// All of a file, or of standard input. There is room for a key at first, so that no piece of it
 /// stays behind in memory that was too small.
 pub fn read(path: Option<&OsStr>) -> io::Result<Vec<u8>> {
     let mut raw = Vec::with_capacity(1 << 16);
-    match path {
-        Some(path) => File::open(path)?.take(LIMIT + 1).read_to_end(&mut raw)?,
-        None => bu_sys::stdin()?.take(LIMIT + 1).read_to_end(&mut raw)?,
-    };
-    if raw.len() as u64 > LIMIT {
-        return Err(io::ErrorKind::FileTooLarge.into());
+    source(path)?.take(LIMIT + 1).read_to_end(&mut raw)?;
+    match raw.len() as u64 > LIMIT {
+        true => Err(io::ErrorKind::FileTooLarge.into()),
+        false => Ok(raw),
     }
-    Ok(raw)
 }
-
-/// A file of any size, or standard input, to read bit by bit.
-pub fn source(path: Option<&OsStr>) -> io::Result<Box<dyn Read>> {
-    Ok(match path {
-        Some(path) => Box::new(File::open(path)?),
-        None => Box::new(bu_sys::stdin()?),
-    })
+/// The same up to the end of the first object of PEM that `fits`, or with `der` of the first one
+/// of DER. Nothing behind it is waited for, since a pipe or a terminal may stay open.
+pub fn first(path: Option<&OsStr>, der: bool, fits: impl Fn(&[u8]) -> bool) -> io::Result<Vec<u8>> {
+    let mut from = source(path)?;
+    let mut raw: Vec<u8> = Vec::with_capacity(1 << 16);
+    // Where the object, its last line, and what was not looked at yet begin.
+    let (mut start, mut line, mut at) = (0, 0, 0);
+    loop {
+        let had = raw.len();
+        raw.resize(had + (1 << 14), 0);
+        let taken = from.read(&mut raw[had..]);
+        raw.truncate(had + taken.as_ref().map_or(0, |own| *own));
+        match taken {
+            Ok(0) => return Ok(raw),
+            Ok(_) if raw.len() as u64 > LIMIT => return Err(io::ErrorKind::FileTooLarge.into()),
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+        if let Some(size) = extent(&raw).filter(|_| der) {
+            if raw.len() >= size {
+                raw.truncate(size);
+                return Ok(raw);
+            }
+            continue;
+        }
+        loop {
+            let end = raw[at..].iter().position(|b| *b == b'\n');
+            let own = &raw[line..end.map_or(raw.len(), |end| at + end + 1)];
+            let last = own.strip_prefix(b"-----END ");
+            let whole = last.is_some_and(|own| own.windows(5).any(|own| own == b"-----"));
+            if whole {
+                let end = line + own.len();
+                if fits(&raw[start..end]) {
+                    raw.truncate(end);
+                    return Ok(raw);
+                }
+                start = end;
+            }
+            let Some(end) = end else {
+                at = raw.len();
+                break;
+            };
+            at += end + 1;
+            line = at;
+        }
+    }
+}
+/// How many bytes a value of DER has, a sequence or a name, as its first ones tell it.
+fn extent(raw: &[u8]) -> Option<usize> {
+    let (6 | 48, size) = (*raw.first()?, *raw.get(1)?) else {
+        return None;
+    };
+    match size {
+        0..=127 => Some(2 + usize::from(size)),
+        129..=132 => {
+            let bytes = raw.get(2..2 + usize::from(size & 127))?;
+            let own = bytes.iter().fold(0, |n, b| n << 8 | usize::from(*b));
+            own.checked_add(2 + bytes.len())
+        }
+        _ => None,
+    }
 }
 
 /// Where a command writes: a file, or standard output. What is in the buffer goes out when it is
 /// closed, and an error is one of the command.
+///
+/// A file gets its new content only then: until a command has succeeded, that is in a file beside
+/// it, which an error or a signal removes. So the old one stays as it was when something fails,
+/// and it can be what the command reads. Pipes, terminals, and devices are written at once.
 pub struct Out {
     buffer: Vec<u8>,
-    to: Option<File>,
+    to: To,
     failed: Option<io::Error>,
+    /// Whether something private went into it.
+    private: bool,
+    /// The first bytes of a character from another machine, whose others are not there yet.
+    cut: Vec<u8>,
+}
+enum To {
+    Standard,
+    Straight(File),
+    Beside(Box<Beside>),
+}
+struct Beside {
+    scratch: ScratchFile,
+    file: File,
+    target: PathBuf,
+    /// What was there before, whose owner and rights stay.
+    old: Option<Metadata>,
+    /// The rights of a new file.
+    usual: u32,
+    /// Whether the new file can take the place of the old one. One with several names, or with an
+    /// owner that nobody can give away, is written over instead.
+    moves: bool,
+}
+/// A file beside the target, or a temporary one.
+fn scratch(folder: &Path) -> io::Result<(ScratchFile, File)> {
+    let mut count = 0;
+    loop {
+        let name = format!(".openssl-{:x}-{count}", std::process::id());
+        match ScratchFile::create_with_mode(folder.join(name), 0o666) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && count < 1000 => count += 1,
+            own => return own,
+        }
+    }
+}
+/// The file that a path leads to behind all links, whether it is there or not. None for what
+/// stands for an open descriptor, which someone else may be writing to as well.
+fn behind(path: &Path) -> Option<PathBuf> {
+    let mut own = path.to_owned();
+    for _ in 0..40 {
+        let open = [
+            "/dev/fd",
+            "/dev/stdin",
+            "/dev/stdout",
+            "/dev/stderr",
+            "/proc",
+        ];
+        if open.iter().any(|name| own.starts_with(name)) {
+            return None;
+        }
+        let Ok(next) = fs::read_link(&own) else {
+            break;
+        };
+        own = own
+            .parent()
+            .map_or(next.clone(), |folder| folder.join(next));
+    }
+    let name = own.file_name()?;
+    let folder = own.parent().filter(|own| *own != Path::new(""));
+    let folder = folder.unwrap_or(Path::new("."));
+    Some(folder.canonicalize().unwrap_or(folder.into()).join(name))
+}
+impl To {
+    fn open(path: &OsStr) -> io::Result<Self> {
+        let told = fs::metadata(path);
+        let is_file = told.as_ref().map_or(true, Metadata::is_file);
+        let target =
+            behind(Path::new(path)).filter(|_| is_file && !path.as_bytes().ends_with(b"/"));
+        let Some(target) = target else {
+            let mut options = File::options();
+            options.write(true).create(true).truncate(true).mode(0o666);
+            return options.open(path).map(Self::Straight);
+        };
+        let old = match told {
+            Ok(own) => Some(own),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        };
+        if old.is_some() {
+            File::options().write(true).open(&target)?;
+        }
+        let near = scratch(target.parent().unwrap_or(Path::new("/")));
+        let (mut moves, (scratch, file)) = match near {
+            Ok(own) => (true, own),
+            Err(e) if old.is_none() => return Err(e),
+            Err(_) => (false, scratch(&std::env::temp_dir())?),
+        };
+        let now = file.metadata()?;
+        file.set_permissions(Permissions::from_mode(0o600))?;
+        if let Some(old) = &old {
+            let same = (old.uid(), old.gid()) == (now.uid(), now.gid());
+            moves &= old.nlink() < 2;
+            moves = moves && (same || fchown(&file, Some(old.uid()), Some(old.gid())).is_ok());
+        }
+        Ok(Self::Beside(Box::new(Beside {
+            scratch,
+            file,
+            target,
+            old,
+            usual: now.mode() & 0o777,
+            moves,
+        })))
+    }
+    fn write(&mut self, raw: &[u8]) -> io::Result<()> {
+        match self {
+            Self::Standard => bu_sys::Stdout.write_all(raw),
+            Self::Straight(file) => file.write_all(raw),
+            Self::Beside(own) => own.file.write_all(raw),
+        }
+    }
+    /// Whether both are the same file, or both are standard output.
+    fn is(&self, other: &Self) -> bool {
+        let id = |own: Metadata| (own.dev(), own.ino());
+        match (self, other) {
+            (Self::Standard, Self::Standard) => true,
+            (Self::Straight(own), Self::Straight(other)) => {
+                let own = own.metadata().ok().map(id);
+                own.is_some() && own == other.metadata().ok().map(id)
+            }
+            (Self::Beside(own), Self::Beside(other)) => {
+                let old = own.old.clone().map(id);
+                own.target == other.target || old.is_some() && old == other.old.clone().map(id)
+            }
+            _ => false,
+        }
+    }
+}
+impl Beside {
+    /// Give the file its new content. `had` are those that this command has written, one of which
+    /// can turn out to be this one under another name: then it holds both parts.
+    fn settle(self, private: bool, had: &mut Vec<(u64, u64)>) -> io::Result<()> {
+        let now = fs::metadata(&self.target).ok();
+        let again = now.is_some_and(|own| had.contains(&(own.dev(), own.ino())));
+        let written = self.file.metadata()?;
+        let over = |options: &mut fs::OpenOptions| {
+            let mut to = options.write(true).open(&self.target)?;
+            io::copy(&mut File::open(self.scratch.path())?, &mut to)?;
+            Ok(())
+        };
+        if again {
+            return over(File::options().append(true));
+        }
+        if !self.moves {
+            return over(File::options().truncate(true));
+        }
+        let mode = match &self.old {
+            Some(own) => own.mode() & 0o7777,
+            None if private => self.usual & 0o600,
+            None => self.usual,
+        };
+        let moved = self.file.set_permissions(Permissions::from_mode(mode));
+        match moved.and_then(|()| fs::rename(self.scratch.path(), &self.target)) {
+            Ok(()) => {
+                had.push((written.dev(), written.ino()));
+                self.scratch.keep()
+            }
+            // What is mounted on its own can only be written over.
+            Err(_) if self.old.is_some() => over(File::options().truncate(true)),
+            Err(e) => Err(e),
+        }
+    }
 }
 impl Out {
-    pub fn standard() -> Self {
+    fn to(to: To) -> Self {
         Self {
             buffer: Vec::new(),
-            to: None,
+            to,
             failed: None,
+            private: false,
+            cut: Vec::new(),
         }
     }
-    /// Make a file, or take standard output without a name. A file for a private key is for its
-    /// owner alone, also where it was there before with more rights.
-    pub fn open(name: &str, path: Option<&OsStr>, private: bool) -> Result<Self> {
-        let mut own = Self::standard();
+    pub fn standard() -> Self {
+        Self::to(To::Standard)
+    }
+    /// Make a file, or take standard output without a name.
+    pub fn open(name: &str, path: Option<&OsStr>) -> Result<Self> {
         let Some(path) = path.filter(|own| *own != "-") else {
-            return Ok(own);
-        };
-        let mut options = File::options();
-        options.write(true).create(true).truncate(true);
-        options.mode(if private { 0o600 } else { 0o666 });
-        let file = options.open(path).and_then(|file| {
-            if private && file.metadata()?.is_file() {
-                use std::os::unix::fs::PermissionsExt;
-                file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-            }
-            Ok(file)
-        });
-        match file {
-            Ok(file) => {
-                own.to = Some(file);
-                Ok(own)
-            }
-            Err(e) => {
-                let (path, why) = (path.to_string_lossy(), bu_diag::file_error(&e));
-                let name = match name {
-                    "" => String::new(),
-                    name => format!("{name}: "),
-                };
-                fail(format!("{name}Can't open \"{path}\" for writing, {why}"))
-            }
-        }
-    }
-    /// Go on at the end of a file that this command has just written a key to.
-    pub fn append(path: Option<&OsStr>) -> Result<Self> {
-        let Some(path) = path else {
             return Ok(Self::standard());
         };
-        let mut own = Self::standard();
-        match File::options().append(true).open(path) {
-            Ok(file) => own.to = Some(file),
-            Err(e) => {
-                let (path, why) = (path.to_string_lossy(), bu_diag::file_error(&e));
-                return fail(format!("Can't open \"{path}\" for writing, {why}"));
-            }
-        }
-        Ok(own)
+        To::open(path).map(Self::to).or_else(|e| {
+            let (path, why) = (path.to_string_lossy(), bu_diag::file_error(&e));
+            let name = match name {
+                "" => String::new(),
+                name => format!("{name}: "),
+            };
+            fail(format!("{name}Can't open \"{path}\" for writing, {why}"))
+        })
     }
     pub fn line(&mut self, text: impl AsRef<[u8]>) {
         self.add(text);
@@ -105,6 +309,11 @@ impl Out {
             self.pass();
         }
     }
+    /// The same for a private key, or for what has one. A new file with it is for its owner alone.
+    pub fn secret(&mut self, text: impl AsRef<[u8]>) {
+        self.private = true;
+        self.add(text);
+    }
     /// Write a large piece without a copy of it. An error ends the command.
     pub fn direct(&mut self, raw: &[u8]) -> Result<()> {
         if raw.len() < 1 << 12 {
@@ -112,51 +321,122 @@ impl Out {
             return Ok(());
         }
         self.finished()?;
-        let sent = match &mut self.to {
-            Some(file) => file.write_all(raw),
-            None => bu_sys::Stdout.write_all(raw),
-        };
-        self.failed = sent.err();
+        self.failed = self.to.write(raw).err();
         self.finished()
+    }
+    /// What another machine sent. A terminal would take some of it for commands, so it gets those
+    /// characters as \1B, and a file or a pipe gets all of it as it is.
+    pub fn foreign(&mut self, raw: &[u8]) -> Result<()> {
+        if !matches!(self.to, To::Standard) || !io::stdout().is_terminal() {
+            return self.direct(raw);
+        }
+        self.cut.extend(raw);
+        let near = self.cut.len().saturating_sub(3);
+        let first = self.cut[near..].iter().rposition(|b| *b >= 0xc0);
+        let whole = first.map(|at| near + at).filter(|at| {
+            let size = self.cut[*at].leading_ones() as usize;
+            self.cut.len() - at < size.min(4)
+        });
+        let rest = self.cut.split_off(whole.unwrap_or(self.cut.len()));
+        let own = std::mem::replace(&mut self.cut, rest);
+        self.add(visible(&own));
+        Ok(())
     }
     fn pass(&mut self) {
         if self.buffer.is_empty() {
             return;
         }
-        let sent = match &mut self.to {
-            Some(file) => file.write_all(&self.buffer),
-            None => bu_sys::Stdout.write_all(&self.buffer),
-        };
+        let sent = self.to.write(&self.buffer);
         bu_sys::wipe(&mut self.buffer);
         self.buffer.clear();
         self.failed = self.failed.take().or(sent.err());
     }
-    /// Write the rest, and tell what went wrong.
-    pub fn close(mut self) -> Result<()> {
-        self.finished()
+    /// Write the rest, tell what went wrong, and put a file in its place.
+    pub fn close(self) -> Result<()> {
+        self.settle(&mut Vec::new())
+    }
+    fn settle(mut self, had: &mut Vec<(u64, u64)>) -> Result<()> {
+        self.finished()?;
+        match std::mem::replace(&mut self.to, To::Standard) {
+            To::Beside(own) => own.settle(self.private, had).or_else(|e| unwritten(&e)),
+            _ => Ok(()),
+        }
     }
     pub fn finished(&mut self) -> Result<()> {
         self.pass();
-        match self.failed.take() {
-            Some(e) => fail(format!("Error writing output: {}", bu_diag::file_error(&e))),
-            None => Ok(()),
+        self.failed.take().map_or(Ok(()), |e| unwritten(&e))
+    }
+}
+/// Text without what a terminal takes for a command.
+pub fn visible(raw: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for part in raw.split_inclusive(|b| matches!(b, b'\n' | b'\r' | b'\t')) {
+        let (own, end) = match part.split_last() {
+            Some((last @ (b'\n' | b'\r' | b'\t'), own)) => (own, vec![*last]),
+            _ => (part, Vec::new()),
+        };
+        out.extend(bu_tls::printable(own));
+        out.extend(end);
+    }
+    out
+}
+fn unwritten<T>(e: &io::Error) -> Result<T> {
+    fail(format!("Error writing output: {}", bu_diag::file_error(e)))
+}
+impl Drop for Out {
+    /// What a command wrote ahead of an error is there all the same, but for a file.
+    fn drop(&mut self) {
+        match self.to {
+            To::Beside(_) => bu_sys::wipe(&mut self.buffer),
+            _ => self.pass(),
         }
     }
 }
-impl Drop for Out {
-    /// What a command wrote ahead of an error is there all the same.
-    fn drop(&mut self) {
-        self.pass();
+/// The outputs of a command that has several. Two that lead to the same file are one, with both
+/// parts, and all of them get their content when all of it is there.
+#[derive(Default)]
+pub struct Outs(Vec<Out>);
+impl Outs {
+    /// Open one more, and give its number.
+    pub fn open(&mut self, name: &str, path: Option<&OsStr>) -> Result<usize> {
+        let own = Out::open(name, path)?;
+        if let Some(at) = self.0.iter().position(|had| had.to.is(&own.to)) {
+            return Ok(at);
+        }
+        self.0.push(own);
+        Ok(self.0.len() - 1)
+    }
+    pub fn close(mut self) -> Result<()> {
+        self.0.iter_mut().try_for_each(Out::finished)?;
+        let mut had = Vec::new();
+        self.0.into_iter().try_for_each(|own| own.settle(&mut had))
+    }
+}
+impl std::ops::Index<usize> for Outs {
+    type Output = Out;
+    fn index(&self, at: usize) -> &Out {
+        &self.0[at]
+    }
+}
+impl std::ops::IndexMut<usize> for Outs {
+    fn index_mut(&mut self, at: usize) -> &mut Out {
+        &mut self.0[at]
     }
 }
 
 /// A line from an open descriptor, one byte at a time, since what follows it can be for another
 /// reader. The other part is whether there was nothing at all.
-fn line(mut from: impl Read) -> io::Result<(Secret, bool)> {
+pub fn line(mut from: impl Read) -> io::Result<(Secret, bool)> {
     let mut own = Secret(Vec::with_capacity(bu_sys::accounts::session::MAX_PASSWORD));
     let mut byte = [0];
     let mut ended = true;
-    while from.read(&mut byte)? == 1 {
+    loop {
+        match from.read(&mut byte) {
+            Ok(1) => {}
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Ok(_) => break,
+            Err(e) => return Err(e),
+        }
         ended = false;
         if byte[0] == b'\n' {
             break;
@@ -171,8 +451,15 @@ fn line(mut from: impl Read) -> io::Result<(Secret, bool)> {
     }
     Ok((own, ended))
 }
+/// A line for a password, which has to be there.
+fn told(from: impl Read) -> Result<Secret> {
+    match line(from) {
+        Ok((own, false)) => Ok(own),
+        _ => Err(fault("Error reading password from BIO")),
+    }
+}
 fn standard_line() -> io::Result<(Secret, bool)> {
-    line(File::from(io::stdin().as_fd().try_clone_to_owned()?))
+    line(bu_sys::stdin_file()?)
 }
 
 /// The passwords of openssl-passphrase-options(1ssl): one to read with, and one to write with.
@@ -184,54 +471,48 @@ pub fn passwords(first: Option<&str>, second: Option<&str>) -> Result<[Option<Se
         let Some(source) = source else {
             continue;
         };
-        let read = |path: &str, open: &mut Option<(&str, File)>| {
-            let mut file = match open.take() {
-                Some((_, file)) => file,
-                None => File::open(path)?,
-            };
-            let (text, _) = line(&mut file)?;
-            Ok::<_, io::Error>((text, file))
-        };
         let stuck = |text: String| fail(format!("{text}\nError getting passwords"));
-        let same = open.as_ref().is_some_and(|own| own.0 == source);
-        if !same {
+        if open.as_ref().is_some_and(|own| own.0 != source) {
             open = None;
         }
-        own[at] = Some(if source == "stdin" {
-            match standard_line() {
-                Ok((own, _)) => own,
-                Err(_) => return stuck("Error reading password from BIO".into()),
+        let mut next = |path: &str, missing: String| {
+            if open.is_none() {
+                match File::open(path) {
+                    Ok(file) => open = Some((source, file)),
+                    Err(_) => return Err(fault(missing)),
+                }
             }
+            open.as_ref()
+                .map_or_else(|| fail(""), |(_, file)| told(file))
+        };
+        let found = if source == "stdin" {
+            let own = bu_sys::stdin_file();
+            own.map_or_else(|_| fail(""), told)
         } else if let Some(text) = source.strip_prefix("pass:") {
-            Secret(text.as_bytes().to_vec())
+            Ok(Secret(text.as_bytes().to_vec()))
         } else if let Some(name) = source.strip_prefix("env:") {
             use std::os::unix::ffi::OsStringExt;
             match std::env::var_os(name) {
-                Some(text) => Secret(text.into_vec()),
-                None => return stuck(format!("No environment variable {name}")),
+                Some(text) => Ok(Secret(text.into_vec())),
+                None => fail(format!("No environment variable {name}")),
             }
         } else if let Some(path) = source.strip_prefix("file:") {
-            match read(path, &mut open) {
-                Ok((text, file)) => {
-                    open = Some((source, file));
-                    text
-                }
-                Err(_) => return stuck(format!("Can't open file {path}")),
-            }
+            next(path, format!("Can't open file {path}"))
         } else if let Some(number) = source.strip_prefix("fd:") {
-            let path = number.parse().ok().and_then(bu_sys::descriptor_path);
-            match path.and_then(|path| read(&path, &mut open).ok()) {
-                Some((text, file)) => {
-                    open = Some((source, file));
-                    text
-                }
-                None => return stuck(format!("Can't access file descriptor {number}")),
+            let missing = format!("Can't access file descriptor {number}");
+            match number.parse().ok().and_then(bu_sys::descriptor_path) {
+                Some(path) => next(&path, missing),
+                None => fail(missing),
             }
         } else if !source.bytes().take(5).any(|b| b == b':') {
-            return stuck("Invalid password argument, missing ':' within the first 5 chars".into());
+            fail("Invalid password argument, missing ':' within the first 5 chars")
         } else {
-            return stuck("Invalid password argument, starting with an unknown word".into());
-        });
+            fail("Invalid password argument, starting with an unknown word")
+        };
+        own[at] = match found {
+            Ok(own) => Some(own),
+            Err(own) => return stuck(own.text),
+        };
     }
     Ok(own)
 }
@@ -274,5 +555,120 @@ pub fn new_password(given: Option<Secret>) -> Result<Secret> {
             }
             own => Ok(own),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Folder(PathBuf);
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let own = std::env::temp_dir().join(format!("openssl-{name}-{}", std::process::id()));
+            fs::create_dir(&own).unwrap();
+            Self(own)
+        }
+        fn write(&self, name: &str, text: &str) -> PathBuf {
+            let own = self.0.join(name);
+            fs::write(&own, text).unwrap();
+            own
+        }
+    }
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_file_changes_only_at_the_end() {
+        let folder = Folder::new("end");
+        let old = folder.write("old", "old");
+        fs::set_permissions(&old, Permissions::from_mode(0o604)).unwrap();
+        let mut out = Out::open("", Some(old.as_os_str())).unwrap();
+        out.add("new");
+        out.finished().unwrap();
+        assert_eq!(fs::read(&old).unwrap(), b"old");
+        drop(out);
+        assert_eq!(fs::read(&old).unwrap(), b"old");
+        // Nothing stays beside it.
+        assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 1);
+
+        let mut out = Out::open("", Some(old.as_os_str())).unwrap();
+        out.secret("new");
+        out.close().unwrap();
+        assert_eq!(fs::read(&old).unwrap(), b"new");
+        assert_eq!(fs::metadata(&old).unwrap().mode() & 0o777, 0o604);
+        let new = folder.0.join("new");
+        let mut out = Out::open("", Some(new.as_os_str())).unwrap();
+        out.secret("key");
+        out.close().unwrap();
+        assert_eq!(fs::metadata(&new).unwrap().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn two_names_of_one_file() {
+        let folder = Folder::new("names");
+        let old = folder.write("old", "old");
+        let (link, hard) = (folder.0.join("link"), folder.0.join("hard"));
+        std::os::unix::fs::symlink("old", &link).unwrap();
+        fs::hard_link(&old, &hard).unwrap();
+        for other in [&old, &link, &hard, &folder.0.join("../").join(&old)] {
+            let mut outs = Outs::default();
+            let first = outs.open("", Some(old.as_os_str())).unwrap();
+            let second = outs.open("", Some(other.as_os_str())).unwrap();
+            outs[first].add("one ");
+            outs[second].add("two");
+            outs.close().unwrap();
+            assert_eq!(fs::read(&old).unwrap(), b"one two");
+            assert_eq!(fs::read(&hard).unwrap(), b"one two");
+        }
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+    }
+
+    #[test]
+    fn passwords_from_one_file() {
+        let folder = Folder::new("passwords");
+        let source =
+            |name: &str, text: &str| format!("file:{}", folder.write(name, text).to_str().unwrap());
+        let two = source("two", "one\r\ntwo\nmore\n");
+        let [first, second] = passwords(Some(&two), Some(&two)).unwrap();
+        assert_eq!(first.unwrap().0, b"one");
+        assert_eq!(second.unwrap().0, b"two");
+        // An empty line is a password, and a line that is not there is none.
+        let empty = source("empty", "\n");
+        assert_eq!(
+            passwords(Some(&empty), None).unwrap()[0]
+                .as_ref()
+                .unwrap()
+                .0,
+            b""
+        );
+        assert!(passwords(Some(&empty), Some(&empty)).is_err());
+        assert!(passwords(Some(&source("nothing", "")), None).is_err());
+    }
+
+    #[test]
+    fn objects_end_where_they_end() {
+        let folder = Folder::new("objects");
+        let one = "-----BEGIN A-----\nAA==\n-----END A-----\n";
+        let two = "-----BEGIN B-----\r\nAA==\r\n-----END B-----";
+        let own = folder.write("own", &format!("{one}{two} more\nand more"));
+        let has = |what: &'static str| move |raw: &[u8]| raw.starts_with(what.as_bytes());
+        let found = first(Some(own.as_os_str()), false, has("-----BEGIN B")).unwrap();
+        assert!(found.starts_with(format!("{one}{two}").as_bytes()));
+        assert!(!found.ends_with(b"and more"));
+        let der = folder.write("der", "\x30\x02ab and more");
+        assert_eq!(
+            first(Some(der.as_os_str()), true, |_| false).unwrap(),
+            b"0\x02ab"
+        );
+    }
+
+    #[test]
+    fn what_a_terminal_does_not_get() {
+        let raw = "a\x1b[31m\r\n\tb\u{e9}\x7f\n".as_bytes();
+        assert_eq!(visible(raw), "a\\1B[31m\r\n\tb\u{e9}\\7F\n".as_bytes());
     }
 }

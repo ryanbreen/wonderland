@@ -220,8 +220,8 @@ pub fn main(args: &[OsString]) -> Result<()> {
     let (mut private, info) = (
         None,
         if own.has("certin") {
-            let all = keys::certificates(path, form, password.as_ref(), "certificate");
-            let raw = all.map_err(stuck)?.swap_remove(0);
+            let raw = keys::certificate(path, form, password.as_ref(), "certificate");
+            let raw = raw.map_err(stuck)?;
             bu_tls::x509::View::read(&raw)
                 .map(|own| own.info.to_vec())
                 .unwrap_or_default()
@@ -300,7 +300,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
     let algorithm = how.algorithm(&kind);
     if checks {
         let good = check(&info, algorithm, &how, &input, &signature);
-        let mut out = Out::open("pkeyutl", own.value("out"), false)?;
+        let mut out = Out::open("pkeyutl", own.value("out"))?;
         out.line(match good {
             true => "Signature Verified Successfully",
             false => "Signature Verification Failure",
@@ -312,7 +312,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
         (Some(key), false) => sign(key, algorithm, &how, &input, &kind)?.ok_or_else(failed)?,
         _ => recovered(&info, how.digest, &input).ok_or_else(failed)?,
     };
-    let mut out = Out::open("pkeyutl", own.value("out"), false)?;
+    let mut out = Out::open("pkeyutl", own.value("out"))?;
     if own.has("asn1parse") {
         match asn1parse::listed(&result) {
             Some(own) => out.add(own),
