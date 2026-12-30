@@ -253,3 +253,10 @@ ec-whole-point	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d53223620
 pkey-whole-point	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 enc-chacha20-carry	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 enc-chacha20-end	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+next-cert	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+next-cert-verify	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+next-key	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+next-key-locked	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+next-public	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+next-crl	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+next-request	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl req -in next-request.pem -noout -subject	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1

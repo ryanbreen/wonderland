@@ -258,6 +258,13 @@
     {"id": "ec-whole-point", "argv": ["ec", "-pubin", "-in", "short.pub", "-conv_form", "uncompressed"], "source": "gnu", "fixture": "files"},
     {"id": "pkey-whole-point", "argv": ["pkey", "-pubin", "-in", "short.pub", "-ec_conv_form", "uncompressed"], "source": "gnu", "fixture": "files"},
     {"id": "enc-chacha20-carry", "argv": ["enc", "-chacha20", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "ffffffff000000000000000000000000", "-in", "rsa.key", "-a"], "source": "gnu", "fixture": "files"},
-    {"id": "enc-chacha20-end", "argv": ["enc", "-chacha20", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "ffffffffffffffff0000000000000000", "-in", "rsa.key", "-a"], "source": "gnu", "fixture": "files"}
+    {"id": "enc-chacha20-end", "argv": ["enc", "-chacha20", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "ffffffffffffffff0000000000000000", "-in", "rsa.key", "-a"], "source": "gnu", "fixture": "files"},
+    {"id": "next-cert", "argv": ["x509", "-in", "next-cert.pem", "-noout", "-subject"], "source": "gnu", "fixture": "pki"},
+    {"id": "next-cert-verify", "argv": ["verify", "-CAfile", "root.pem", "-untrusted", "int.pem", "next-cert.pem"], "source": "gnu", "fixture": "pki"},
+    {"id": "next-key", "argv": ["pkey", "-in", "next-key.pem", "-noout", "-text_pub"], "source": "gnu", "fixture": "pki"},
+    {"id": "next-key-locked", "argv": ["pkey", "-in", "next-locked.pem", "-passin", "pass:wrong", "-noout", "-text_pub"], "source": "gnu", "fixture": "pki"},
+    {"id": "next-public", "argv": ["pkey", "-pubin", "-in", "next-pub.pem", "-noout", "-text"], "source": "gnu", "fixture": "pki"},
+    {"id": "next-crl", "argv": ["crl", "-in", "next-crl.pem", "-noout", "-lastupdate"], "source": "gnu", "fixture": "pki"},
+    {"id": "next-request", "argv": ["req", "-in", "next-request.pem", "-noout", "-subject"], "source": "manual", "fixture": "pki"}
   ]
 }

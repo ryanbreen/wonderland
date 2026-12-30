@@ -2,7 +2,9 @@
 use super::{fail, fault, Result};
 use bu_sys::{
     accounts::session::{read_password, Secret},
-    ScratchFile,
+    handlers::caught,
+    signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGXFSZ, SIG_IGN},
+    Entry, ScratchFile,
 };
 use std::{
     ffi::OsStr,
@@ -16,6 +18,7 @@ use std::{
         },
     },
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 /// The most that is read of a file with keys, certificates, or settings.
@@ -40,7 +43,11 @@ pub fn read(path: Option<&OsStr>) -> io::Result<Vec<u8>> {
 }
 /// The same up to the end of the first object of PEM that `fits`, or with `der` of the first one
 /// of DER. Nothing behind it is waited for, since a pipe or a terminal may stay open.
-pub fn first(path: Option<&OsStr>, der: bool, fits: impl Fn(&[u8]) -> bool) -> io::Result<Vec<u8>> {
+pub fn first(
+    path: Option<&OsStr>,
+    der: bool,
+    mut fits: impl FnMut(&[u8]) -> bool,
+) -> io::Result<Vec<u8>> {
     let mut from = source(path)?;
     let mut raw: Vec<u8> = Vec::with_capacity(1 << 16);
     // Where the object, its last line, and what was not looked at yet begin.
@@ -126,22 +133,69 @@ struct Beside {
     scratch: ScratchFile,
     file: File,
     target: PathBuf,
-    /// What was there before, whose owner and rights stay.
+    /// What was there before, whose owner and rights stay, but for `rights`.
     old: Option<Metadata>,
-    /// The rights of a new file.
-    usual: u32,
     /// Whether the new file can take the place of the old one. One with several names, or with an
     /// owner that nobody can give away, is written over instead.
     moves: bool,
 }
-/// A file beside the target, or a temporary one.
+/// A new file beside the target, or among the temporary ones. Nobody can guess its name, and
+/// nobody else can read it, whatever goes into it.
 fn scratch(folder: &Path) -> io::Result<(ScratchFile, File)> {
-    let mut count = 0;
-    loop {
-        let name = format!(".openssl-{:x}-{count}", std::process::id());
-        match ScratchFile::create_with_mode(folder.join(name), 0o666) {
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && count < 1000 => count += 1,
-            own => return own,
+    let random = bu_cipher::random::<16>()?;
+    let name = format!(".openssl-{:032x}", u128::from_be_bytes(random));
+    let name = Path::new(&name);
+    let within = Entry {
+        parent: None,
+        name: folder,
+    };
+    let within = within.pin_directory()?;
+    let parent = Some(&within);
+    ScratchFile::create_at(&Entry { parent, name }, folder.join(name))
+}
+/// The rights of a file with new content, from those of the old one. With something private in it,
+/// the group of an old file keeps its rights, others have none, and a new file is for its owner.
+fn rights(old: Option<&Metadata>, private: bool) -> u32 {
+    // The umask can only be read by setting it.
+    static MASK: OnceLock<u32> = OnceLock::new();
+    match old {
+        Some(own) if private => own.mode() & 0o7770,
+        Some(own) => own.mode() & 0o7777,
+        None => {
+            let mask = MASK.get_or_init(|| {
+                let own = bu_sys::replace_umask(0o077);
+                bu_sys::replace_umask(own);
+                own
+            });
+            !mask & if private { 0o600 } else { 0o666 }
+        }
+    }
+}
+/// While it lives, the signals that would end the command are only counted.
+struct Signals(Vec<(i32, Sigaction, u32)>);
+impl Signals {
+    fn hold() -> Self {
+        let hold = |sig| {
+            let mut old = Sigaction::default();
+            sigaction(sig, None, Some(&mut old)).ok()?;
+            let had = caught(sig);
+            let held = old.handler != SIG_IGN;
+            (held && sigaction(sig, Some(&Sigaction::counted()), None).is_ok())
+                .then_some((sig, old, had))
+        };
+        let all = [SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGXFSZ];
+        Self(all.into_iter().filter_map(hold).collect())
+    }
+    /// One that came.
+    fn came(&self) -> Option<i32> {
+        let mut all = self.0.iter();
+        all.find(|own| caught(own.0) != own.2).map(|own| own.0)
+    }
+}
+impl Drop for Signals {
+    fn drop(&mut self) {
+        for (sig, old, _) in &self.0 {
+            let _ = sigaction(*sig, Some(old), None);
         }
     }
 }
@@ -197,9 +251,8 @@ impl To {
             Err(e) if old.is_none() => return Err(e),
             Err(_) => (false, scratch(&std::env::temp_dir())?),
         };
-        let now = file.metadata()?;
-        file.set_permissions(Permissions::from_mode(0o600))?;
         if let Some(old) = &old {
+            let now = file.metadata()?;
             let same = (old.uid(), old.gid()) == (now.uid(), now.gid());
             moves &= old.nlink() < 2;
             moves = moves && (same || fchown(&file, Some(old.uid()), Some(old.gid())).is_ok());
@@ -209,7 +262,6 @@ impl To {
             file,
             target,
             old,
-            usual: now.mode() & 0o777,
             moves,
         })))
     }
@@ -240,36 +292,90 @@ impl To {
 impl Beside {
     /// Give the file its new content. `had` are those that this command has written, one of which
     /// can turn out to be this one under another name: then it holds both parts.
-    fn settle(self, private: bool, had: &mut Vec<(u64, u64)>) -> io::Result<()> {
+    fn settle(self, private: bool, had: &mut Vec<(u64, u64)>) -> Result<()> {
         let now = fs::metadata(&self.target).ok();
         let again = now.is_some_and(|own| had.contains(&(own.dev(), own.ino())));
-        let written = self.file.metadata()?;
-        let over = |options: &mut fs::OpenOptions| {
-            let mut to = options.write(true).open(&self.target)?;
-            io::copy(&mut File::open(self.scratch.path())?, &mut to)?;
-            Ok(())
-        };
-        if again {
-            return over(File::options().append(true));
+        if again || !self.moves {
+            return self.over(private, again);
         }
-        if !self.moves {
-            return over(File::options().truncate(true));
-        }
-        let mode = match &self.old {
-            Some(own) => own.mode() & 0o7777,
-            None if private => self.usual & 0o600,
-            None => self.usual,
+        let mode = Permissions::from_mode(rights(self.old.as_ref(), private));
+        let moved = || {
+            let own = self.file.metadata()?;
+            self.file.set_permissions(mode)?;
+            fs::rename(self.scratch.path(), &self.target)?;
+            Ok((own.dev(), own.ino()))
         };
-        let moved = self.file.set_permissions(Permissions::from_mode(mode));
-        match moved.and_then(|()| fs::rename(self.scratch.path(), &self.target)) {
-            Ok(()) => {
-                had.push((written.dev(), written.ino()));
-                self.scratch.keep()
+        match moved() {
+            Ok(own) => {
+                had.push(own);
+                self.scratch.keep().or_else(|e| unwritten(&e))
             }
             // What is mounted on its own can only be written over.
-            Err(_) if self.old.is_some() => over(File::options().truncate(true)),
-            Err(e) => Err(e),
+            Err(_) if self.old.is_some() => self.over(private, false),
+            Err(e) => unwritten(&e),
         }
+    }
+    /// Write the new content over the old one, or `behind` it. Until all of it is there, it stays
+    /// where it was too, and an error says where that is.
+    fn over(self, private: bool, behind: bool) -> Result<()> {
+        let path = self.scratch.path().to_owned();
+        let open = || {
+            // An error up to here leaves the old content as it was.
+            self.file.set_permissions(Permissions::from_mode(0o600))?;
+            self.file.sync_all()?;
+            let folder = path.parent().and_then(|own| File::open(own).ok());
+            let _ = folder.map(|own| own.sync_all());
+            let from = File::open(&path)?;
+            let mut options = File::options();
+            let to = options.write(true).append(behind).open(&self.target)?;
+            let now = to.metadata()?;
+            let mode = match self.old {
+                None if private => now.mode() & 0o600,
+                _ => rights(Some(&now), private),
+            };
+            if mode != now.mode() & 0o7777 {
+                to.set_permissions(Permissions::from_mode(mode))?;
+            }
+            Ok((from, to))
+        };
+        let (mut from, mut to) = open().or_else(|e| unwritten(&e))?;
+        let signals = Signals::hold();
+        self.scratch.keep().or_else(|e| unwritten(&e))?;
+        let mut copy = || {
+            if !behind {
+                to.set_len(0)?;
+            }
+            let mut buffer = Secret(vec![0; 1 << 16]);
+            loop {
+                if signals.came().is_some() {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                match from.read(&mut buffer.0)? {
+                    0 => return to.sync_all(),
+                    size => to.write_all(&buffer.0[..size])?,
+                }
+            }
+        };
+        let copied = copy();
+        let came = signals.came();
+        let told = match copied {
+            Ok(()) => fs::remove_file(&path).or_else(|e| unwritten(&e)),
+            Err(e) => fail(format!(
+                "Error writing output: {}\nThe new content is in {}",
+                bu_diag::file_error(&e),
+                path.display()
+            )),
+        };
+        drop(signals);
+        let Some(sig) = came else {
+            return told;
+        };
+        // The command ends by the signal all the same, once it has said what there is to say.
+        if let Err(own) = &told {
+            bu_sys::eprintln!("{}", own.text);
+        }
+        let _ = bu_sys::signal::kill(std::process::id() as i32, sig);
+        told.or_else(|_| fail(""))
     }
 }
 impl Out {
@@ -309,7 +415,7 @@ impl Out {
             self.pass();
         }
     }
-    /// The same for a private key, or for what has one. A new file with it is for its owner alone.
+    /// The same for a private key, or for what has one, which decides about the rights of a file.
     pub fn secret(&mut self, text: impl AsRef<[u8]>) {
         self.private = true;
         self.add(text);
@@ -358,7 +464,7 @@ impl Out {
     fn settle(mut self, had: &mut Vec<(u64, u64)>) -> Result<()> {
         self.finished()?;
         match std::mem::replace(&mut self.to, To::Standard) {
-            To::Beside(own) => own.settle(self.private, had).or_else(|e| unwritten(&e)),
+            To::Beside(own) => own.settle(self.private, had),
             _ => Ok(()),
         }
     }
@@ -599,7 +705,7 @@ mod tests {
         out.secret("new");
         out.close().unwrap();
         assert_eq!(fs::read(&old).unwrap(), b"new");
-        assert_eq!(fs::metadata(&old).unwrap().mode() & 0o777, 0o604);
+        assert_eq!(fs::metadata(&old).unwrap().mode() & 0o777, 0o600);
         let new = folder.0.join("new");
         let mut out = Out::open("", Some(new.as_os_str())).unwrap();
         out.secret("key");

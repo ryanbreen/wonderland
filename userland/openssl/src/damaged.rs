@@ -154,6 +154,71 @@ fn damaged_configurations() {
         }
     });
 }
+/// A block that is damaged, or that the password does not open, is passed over, and the next one of
+/// the kind counts. A whole key on a curve that is not built is the one that is meant, though.
+#[test]
+fn blocks_that_do_not_hold() {
+    let all = files(&[
+        "ed.key",
+        "locked.key",
+        "p256.key",
+        "rsa-old.key",
+        "ed.pub",
+        "p256.pub",
+    ]);
+    let [good, locked, curve, older, shared, point] = &all[..] else {
+        panic!("six files");
+    };
+    let block = |label: &str, text: &str| {
+        format!("-----BEGIN {label}-----\n{text}\n-----END {label}-----\n").into_bytes()
+    };
+    // The last number of prime256v1, 1.2.840.10045.3.1.7, makes it another curve.
+    let other = |label: &str, raw: &[u8]| {
+        let mut own = pem::blocks(raw).remove(0).1.unwrap();
+        let name = b"\x2a\x86\x48\xce\x3d\x03\x01\x07";
+        let at = own.windows(8).position(|own| own == name).unwrap();
+        own[at + 7] = 1;
+        pem::encode(label, &own).into_bytes()
+    };
+    let path = std::env::temp_dir().join(format!("openssl-blocks-{}", std::process::id()));
+    let put = |parts: [&[u8]; 2]| {
+        fs::write(&path, parts.concat()).unwrap();
+        Some(path.as_os_str())
+    };
+    let want = keys::from(good, None, None, None, "key").unwrap().public();
+    let wrong = Secret(b"wrong".to_vec());
+    for (bad, password) in [
+        (&block("PRIVATE KEY", "!!!!"), None),
+        (&block("EC PRIVATE KEY", "MAA="), None),
+        (&block("ENCRYPTED PRIVATE KEY", "MAA="), None),
+        (locked, Some(&wrong)),
+        (older, Some(&wrong)),
+    ] {
+        let own = keys::private(put([bad, good]), None, password, "key");
+        assert_eq!(own.unwrap().public(), want);
+        let own = keys::private(put([bad, b""]), None, password, "key");
+        assert!(own
+            .err()
+            .unwrap()
+            .text
+            .starts_with("Could not find key from"));
+    }
+    let own = keys::private(put([&other("PRIVATE KEY", curve), good]), None, None, "key");
+    assert!(own.is_err());
+    let bad = block("PUBLIC KEY", "MAA=");
+    assert_eq!(
+        keys::public(put([&bad, shared]), None, None, "key").unwrap(),
+        want
+    );
+    let own = keys::public(
+        put([&other("PUBLIC KEY", point), shared]),
+        None,
+        None,
+        "key",
+    );
+    assert!(own.is_err());
+    fs::remove_file(&path).unwrap();
+}
 /// Lengths that lie, elements in elements, and numbers without an end.
 #[test]
 fn files_that_are_made_to_harm() {

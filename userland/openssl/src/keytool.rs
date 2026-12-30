@@ -1,7 +1,7 @@
 //! `openssl rsa`, `ec`, `pkey`, `pkcs8`, and `ecparam`: keys and curves between their forms.
 use super::{
     args::{Any, Args, Asked, Count, Flag, Form, Format, Missing, Rest, Row, SOURCES},
-    fail,
+    fail, fault,
     files::{self, Out},
     keygen::Plan,
     keys::{self, Public, Save},
@@ -549,27 +549,23 @@ pub fn pkcs8(args: &[OsString]) -> Result<()> {
         own.text("passin").as_deref(),
         own.text("passout").as_deref(),
     )?;
-    let label: &[u8] = match own.has("nocrypt") {
-        true => b"PRIVATE KEY",
-        false => b"ENCRYPTED PRIVATE KEY",
-    };
-    let labels = match own.has("topk8") {
-        true => keys::PRIVATE,
-        false => &[label],
+    let labels: &[&[u8]] = match own.has("nocrypt") {
+        true => &[b"PRIVATE KEY"],
+        false => &[b"ENCRYPTED PRIVATE KEY"],
     };
     let path = own.value("in");
-    let is_der = own.told_form("inform") != Some(Format::Pem);
-    let raw = match files::first(path, is_der, |own| keys::has(own, labels)) {
-        Ok(own) => Secret(own),
-        Err(e) => {
-            let (name, why) = (keys::shown(path), bu_diag::file_error(&e));
-            return fail(format!("Can't open \"{name}\" for reading, {why}"));
-        }
+    let form = own.told_form("inform");
+    let unopened = |e: std::io::Error| {
+        let (name, why) = (keys::shown(path), bu_diag::file_error(&e));
+        fault(format!("Can't open \"{name}\" for reading, {why}"))
     };
-    let der = der_out(&own)?;
-    let mut out = Out::open("pkcs8", own.value("out"))?;
     if own.has("topk8") {
-        let key = keys::from(&raw.0, path, own.told_form("inform"), first.as_ref(), "key")?;
+        let key = keys::first_private(path, form, first.as_ref()).map_err(unopened)?;
+        let der = der_out(&own)?;
+        let mut out = Out::open("pkcs8", own.value("out"))?;
+        let Some(key) = key? else {
+            return fail(format!("Could not find key from {}", keys::shown(path)));
+        };
         let info = Secret(key.info().unwrap_or_default());
         if own.has("nocrypt") {
             keys::put(&mut out, der, "PRIVATE KEY", &info.0);
@@ -587,6 +583,11 @@ pub fn pkcs8(args: &[OsString]) -> Result<()> {
         keys::put(&mut out, der, "ENCRYPTED PRIVATE KEY", &sealed);
         return out.close();
     }
+    let is_der = form != Some(Format::Pem);
+    let raw = files::first(path, is_der, |own| keys::has(own, labels));
+    let raw = Secret(raw.map_err(unopened)?);
+    let der = der_out(&own)?;
+    let mut out = Out::open("pkcs8", own.value("out"))?;
     let form = own.form("inform");
     let block = keys::blocks(&raw.0, Some(form), labels).into_iter().next();
     let Some(block) = block.map(Secret) else {

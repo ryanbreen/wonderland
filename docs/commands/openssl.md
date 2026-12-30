@@ -4,7 +4,7 @@
 
 Make, show, and check keys and certificates, and try servers with TLS.
 
-Compared with **OpenSSL 3.5.10**, the version in Debian 13, in all of its [255 test cases](../../userland/openssl/suite).
+Compared with **OpenSSL 3.5.10**, the version in Debian 13, in all of its [262 test cases](../../userland/openssl/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -93,9 +93,9 @@ Keys are RSA of 1024 to 8192 bits, on the curves P-256, P-384, P-521, and brainp
 
 ### Files
 
-A file in PEM has Base64 between a BEGIN and an END line, and one in DER the bytes alone. What is read can be either, as long as no option names a format. A file can have several blocks of PEM: a command takes the first one of the kind that it wants, and reads no further than its END line. No file for a key or a certificate can have more than 64 MiB. A hyphen in place of a file is standard input, or standard output.
+A file in PEM has Base64 between a BEGIN and an END line, and one in DER the bytes alone. What is read can be either, as long as no option names a format. A file can have several blocks of PEM: a command takes the first one of the kind that it wants, and reads no further than its END line. A certificate, a key, or a list of revoked ones that is damaged is passed over, and so is a key that the password does not open. Of requests, only the first one counts. No file for a key or a certificate can have more than 64 MiB. A hyphen in place of a file is standard input, or standard output.
 
-An output file gets its new content only when the command has succeeded. Until then the old one is as it was, so it can also be the file that the command reads, and nothing stays behind after an error or `Ctrl-C`. A file that was there keeps its mode and its owner, and a link is followed. A new file with anything private in it gets the mode 0600. Two outputs that lead to the same file are one file with both parts. Written to standard output, a key is for anyone who sees that.
+An output file gets its new content only when the command has succeeded. Until then the old one is as it was, so it can also be the file that the command reads, and nothing stays behind after an error or `Ctrl-C`. A file that was there keeps its owner, its group, and its mode, and a link is followed. When anything private goes into it, others lose their rights to it, and the group keeps its own. A new file with anything private in it gets the mode 0600. A file with several names is written in place, and if that fails, the error names the file that still has all of the new content. Two outputs that lead to the same file are one file with both parts. Written to standard output, a key is for anyone who sees that.
 
 Of options that exclude each other, the last one counts. Only one cipher and one digest can be named.
 

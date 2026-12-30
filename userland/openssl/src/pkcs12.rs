@@ -452,13 +452,13 @@ fn together(own: &Args, [certificates, keys]: [Option<Option<Scheme>>; 2]) -> Re
     let key_inside = !no_key && !own.has("inkey");
     // The input can have both, and is read once, but only if something of it is wanted.
     let raw = match (key_inside, no_certificate) {
-        (true, true) => keys::load(path, None, keys::PRIVATE, what)?,
-        (true, false) => keys::load(path, None, &[], what)?,
-        (false, true) => Secret(Vec::new()),
-        (false, false) => keys::load(path, None, &[], whats)?,
+        (_, true) => Secret(Vec::new()),
+        (true, false) => keys::load(path, what)?,
+        (false, false) => keys::load(path, whats)?,
     };
     let key = match own.value("inkey") {
         _ if no_key => None,
+        None if no_certificate => Some(keys::private(path, None, password_in, what)?),
         None => Some(keys::from(&raw.0, path, None, password_in, what)?),
         inkey => {
             let what = "private key from -inkey file";

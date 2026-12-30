@@ -70,7 +70,10 @@ pub fn lists(
     what: &str,
     all: bool,
 ) -> Result<Vec<Vec<u8>>> {
-    let raw = keys::load(path, form, if all { &[] } else { LIST }, what)?;
+    let raw = match all {
+        true => keys::load(path, what)?,
+        false => keys::load_first(path, form, LIST, |own| Listing::read(own).is_some(), what)?,
+    };
     let mut own = keys::blocks(&raw.0, form, LIST);
     own.retain(|own| Listing::read(own).is_some());
     match own.is_empty() {

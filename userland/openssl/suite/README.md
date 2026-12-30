@@ -22,6 +22,7 @@ them, a link, two authorities of one name, and an authority that asks for a poli
 | `asn1-*` | DER as a tree, damaged DER, and DER from a text |
 | `file-*` | What is in an output file after a command that succeeds, and after one that fails, and its mode |
 | `read-*`, `password-*` | A hyphen for standard input, input that stays open, and passwords from files |
+| `next-*` | A block that is damaged, or that the password does not open, ahead of one that holds |
 | `last-*`, `names-*` | Options that exclude each other, and several names of ciphers and digests |
 | `trust-*` | Which authorities count |
 | `nothing`, `help`, `unknown-*`, `not-built`, `speed` | Mistakes, and what is not here |
@@ -30,7 +31,7 @@ Signatures with fixed bytes are RSA with PKCS #1 v1.5 and Ed25519. For what is r
 ECDSA, PSS, salts, and serial numbers) the cases hold what does not change, such as a signature of
 the reference that is checked here.
 
-Fifty-five cases are written by hand, and `golden/ORACLE` gives the reason for each. Most are failures:
+Fifty-six cases are written by hand, and `golden/ORACLE` gives the reason for each. Most are failures:
 the reference ends them with lines that name a thread and a place in its source, which are left out.
 The others are lists where the reference has more digests, ciphers, and curves, its version, a
 damaged Base64 text, which is a mistake here, and rules of our own: an output file keeps its old content

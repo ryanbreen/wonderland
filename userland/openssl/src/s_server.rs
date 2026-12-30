@@ -10,7 +10,10 @@ use super::{
     tls::{self, Terms},
     trust, Result,
 };
-use bu_sys::terminal::{poll_any, poll_inputs};
+use bu_sys::{
+    terminal::{poll_any, poll_inputs},
+    Entry,
+};
 use bu_tls::{
     names, printable,
     server::{Callers, Failure, Keeps, Server, Site, Sites},
@@ -18,9 +21,12 @@ use bu_tls::{
     Version,
 };
 use std::{
+    ffi::OsString,
+    fs::File,
     io::{self, ErrorKind, Read, Write},
     net::{SocketAddr, TcpListener, TcpStream},
-    os::fd::AsFd,
+    os::{fd::AsFd, unix::ffi::OsStringExt},
+    path::{Component, Path, PathBuf},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -233,7 +239,7 @@ fn callers(own: &Args) -> Result<Option<Callers>> {
     ))
 }
 
-pub fn main(args: &[std::ffi::OsString]) -> Result<()> {
+pub fn main(args: &[OsString]) -> Result<()> {
     let tables = &[OPTIONS, tls::OPTIONS, trust::STORES, SOURCES];
     let own = match Args::read("s_server", tables, Rest::None, 0, args)? {
         Asked::Run(own) => own,
@@ -322,13 +328,60 @@ pub fn main(args: &[std::ffi::OsString]) -> Result<()> {
     Ok(())
 }
 
-/// A file of the folder where the server runs. A link can lead to one, but not out of it.
-fn served(path: &str) -> io::Result<std::fs::File> {
-    let real = std::fs::canonicalize(path)?;
-    if !real.starts_with(std::fs::canonicalize(".")?) || !real.is_file() {
-        return Err(ErrorKind::PermissionDenied.into());
+/// A file of a folder. A link can lead to one, but not out of the folder. Each part of the path is
+/// opened from the open folder before it, and links are followed here, so that nobody who changes
+/// something meanwhile can lead this anywhere else.
+fn served(top: &Path, path: &Path) -> io::Result<File> {
+    let refused = || io::Error::from(ErrorKind::PermissionDenied);
+    let parts = |path: &Path| -> Vec<OsString> {
+        let own = path.components().rev();
+        let own = own.filter(|own| matches!(own, Component::Normal(_) | Component::ParentDir));
+        own.map(|own| own.as_os_str().to_owned()).collect()
+    };
+    let real = top.canonicalize()?;
+    let whole = Entry {
+        parent: None,
+        name: &real,
+    };
+    let mut folders = vec![whole.pin_directory()?];
+    let mut left = parts(path);
+    let mut links = 0;
+    while let Some(name) = left.pop() {
+        if name == ".." {
+            folders.pop();
+            if folders.is_empty() {
+                return Err(refused());
+            }
+            continue;
+        }
+        let entry = Entry {
+            parent: folders.last(),
+            name: name.as_ref(),
+        };
+        if entry.status()?.is_symlink() {
+            links += 1;
+            if links > 40 {
+                return Err(refused());
+            }
+            let mut to = PathBuf::from(OsString::from_vec(entry.read_link(4096)?));
+            if to.is_absolute() {
+                to = to.canonicalize()?;
+                to = to.strip_prefix(&real).map_err(|_| refused())?.into();
+                folders.truncate(1);
+            }
+            left.extend(parts(&to));
+        } else if left.is_empty() {
+            let file = entry.open_read_nofollow()?;
+            return match file.metadata()?.is_file() {
+                true => Ok(file),
+                false => Err(refused()),
+            };
+        } else {
+            let next = entry.pin_directory_nofollow()?;
+            folders.push(next);
+        }
     }
-    std::fs::File::open(real)
+    Err(refused())
 }
 
 struct Visit<'a> {
@@ -678,16 +731,14 @@ impl Visit<'_> {
             return self.close();
         }
         let shown = String::from_utf8_lossy(&printable(path.as_bytes())).into_owned();
-        let steps = std::path::Path::new(&path).components();
-        let inside = steps
-            .clone()
-            .all(|own| matches!(own, std::path::Component::Normal(_)));
+        let mut steps = Path::new(&path).components();
+        let inside = steps.all(|own| matches!(own, Component::Normal(_)));
         let wrong = if !inside || path.contains(':') {
             format!("'{shown}' is an invalid path\r\n")
-        } else if std::path::Path::new(&path).is_dir() {
+        } else if Path::new(&path).is_dir() {
             format!("'{shown}' is a directory\r\n")
         } else {
-            match served(&path) {
+            match served(Path::new("."), Path::new(&path)) {
                 Err(_) => format!("Error opening '{shown}'\r\n"),
                 Ok(mut file) => {
                     bu_sys::eprintln!("FILE:{shown}");
@@ -765,5 +816,78 @@ impl Visit<'_> {
             .replace('<', "&lt;")
             .replace('>', "&gt;");
         format!("<!DOCTYPE html>\n<html><body><pre>\n{own}</pre></body></html>\n")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        fs,
+        os::unix::fs::symlink,
+        sync::atomic::{AtomicBool, Ordering::Relaxed},
+    };
+
+    /// A link leads to a file inside of the folder, and to none outside, also when someone puts one
+    /// in the place of a folder all the time.
+    #[test]
+    fn no_way_out_of_the_folder() {
+        let base = std::env::temp_dir().join(format!("openssl-served-{}", std::process::id()));
+        let (top, outside) = (base.join("top"), base.join("outside"));
+        fs::create_dir_all(top.join("sub/more")).unwrap();
+        fs::create_dir(&outside).unwrap();
+        fs::write(top.join("sub/file"), "inside").unwrap();
+        fs::write(outside.join("file"), "outside").unwrap();
+        symlink("../sub/./more/../file", top.join("sub/near")).unwrap();
+        symlink(top.join("sub/file"), top.join("whole")).unwrap();
+        symlink("sub", top.join("folder")).unwrap();
+        symlink("../outside/file", top.join("out")).unwrap();
+        symlink("../../outside", top.join("sub/up")).unwrap();
+        symlink(outside.join("file"), top.join("away")).unwrap();
+        symlink("round", top.join("round")).unwrap();
+        let read = |path: &str| {
+            let own = served(&top, Path::new(path)).map(io::read_to_string);
+            own.and_then(|own| own).map_err(|own| own.kind())
+        };
+        for path in [
+            "sub/file",
+            "sub/near",
+            "whole",
+            "folder/file",
+            "folder/near",
+        ] {
+            assert_eq!(read(path).as_deref(), Ok("inside"), "{path}");
+        }
+        for path in ["out", "sub/up/file", "away", "round", "sub", "sub/none"] {
+            assert!(read(path).is_err(), "{path}");
+        }
+
+        symlink("../outside", top.join("other")).unwrap();
+        let done = AtomicBool::new(false);
+        let mut found = 0;
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let name = |name: &str| top.join(name);
+                while !done.load(Relaxed) {
+                    for (from, to) in [
+                        ("sub", "kept"),
+                        ("other", "sub"),
+                        ("sub", "other"),
+                        ("kept", "sub"),
+                    ] {
+                        fs::rename(name(from), name(to)).unwrap();
+                    }
+                }
+            });
+            for _ in 0..50_000 {
+                let own = read("sub/file");
+                if own.as_deref() == Ok("outside") {
+                    found += 1;
+                }
+            }
+            done.store(true, Relaxed);
+        });
+        fs::remove_dir_all(&base).unwrap();
+        assert_eq!(found, 0);
     }
 }

@@ -25,13 +25,7 @@ pub const ROUNDS: u32 = 2048;
 /// A key that can do nothing but RSASSA-PSS (RFC 4055 section 1.2).
 const PSS: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0a";
 
-/// The labels of private keys, of public ones, and of certificates.
-pub const PRIVATE: &[&[u8]] = &[
-    b"PRIVATE KEY",
-    b"ENCRYPTED PRIVATE KEY",
-    b"RSA PRIVATE KEY",
-    b"EC PRIVATE KEY",
-];
+/// The labels of public keys, of certificates, and of requests.
 const PUBLIC: &[&[u8]] = &[b"PUBLIC KEY", b"RSA PUBLIC KEY"];
 const CERTIFICATE: &[&[u8]] = &[b"CERTIFICATE", b"X509 CERTIFICATE"];
 const REQUEST: &[&[u8]] = &[b"CERTIFICATE REQUEST", b"NEW CERTIFICATE REQUEST"];
@@ -45,24 +39,33 @@ pub fn shown(path: Option<&OsStr>) -> String {
 pub fn has(raw: &[u8], labels: &[&[u8]]) -> bool {
     pem::texts(raw).iter().any(|own| labels.contains(&own.0))
 }
-/// A file up to the first object with one of these labels, or all of it without labels.
-pub fn load(
+/// Whether one of the blocks with these labels holds, as `reads` tells it.
+fn holds(raw: &[u8], labels: &[&[u8]], reads: impl Fn(&[u8]) -> bool) -> bool {
+    let mut own = pem::blocks(raw).into_iter();
+    own.any(|(label, own)| labels.contains(&label) && own.is_some_and(|own| reads(&own)))
+}
+/// All of a file.
+pub fn load(path: Option<&OsStr>, what: &str) -> Result<Secret> {
+    let raw = files::read(path).or_else(|e| unopened(path, what, &e));
+    raw.map(Secret)
+}
+/// A file up to the first block with one of these labels that holds. The others are passed over.
+pub fn load_first(
     path: Option<&OsStr>,
     form: Option<Format>,
     labels: &[&[u8]],
+    reads: impl Fn(&[u8]) -> bool,
     what: &str,
 ) -> Result<Secret> {
-    let raw = match labels {
-        [] => files::read(path),
-        _ => files::first(path, form != Some(Format::Pem), |own| has(own, labels)),
-    };
-    let raw = raw.or_else(|e| {
-        let (name, why) = (shown(path), bu_diag::file_error(&e));
-        fail(format!(
-            "Could not open file or uri for loading {what} from {name}: {why}"
-        ))
-    });
-    raw.map(Secret)
+    let fits = |own: &[u8]| holds(own, labels, &reads);
+    let raw = files::first(path, form != Some(Format::Pem), fits);
+    raw.or_else(|e| unopened(path, what, &e)).map(Secret)
+}
+fn unopened<T>(path: Option<&OsStr>, what: &str, e: &std::io::Error) -> Result<T> {
+    let (name, why) = (shown(path), bu_diag::file_error(e));
+    fail(format!(
+        "Could not open file or uri for loading {what} from {name}: {why}"
+    ))
 }
 fn missing<T>(path: Option<&OsStr>, what: &str) -> Result<T> {
     fail(format!("Could not find {what} from {}", shown(path)))
@@ -125,6 +128,59 @@ pub fn opened(raw: &[u8]) -> Result<Option<Private>> {
     }
     Ok(Private::der(raw))
 }
+/// Whether an AlgorithmIdentifier is one of a kind of key, or of a curve, that is not built.
+fn is_foreign(mut kind: Der) -> bool {
+    match kind.oid() {
+        Some(private::EC) => kind.oid().and_then(ec::Name::of).is_none(),
+        Some(private::RSA | private::X25519 | PSS) | None => false,
+        Some(own) => edwards::Name::of(own).is_none(),
+    }
+}
+/// Whether this is a whole private key of such a kind. It is the one that is meant, so none behind
+/// it may be taken for it.
+fn is_foreign_private(raw: &[u8]) -> bool {
+    let read = || {
+        let mut own = Der::sequence(raw)?;
+        own.integer()?;
+        if own.peek()? == 48 {
+            let kind = own.seq()?;
+            return own.read(4).map(|_| is_foreign(kind));
+        }
+        own.read(4)?;
+        let curve = Der(own.read(0xa0)?).oid();
+        Some(curve.and_then(ec::Name::of).is_none())
+    };
+    read() == Some(true)
+}
+/// The same for a public one.
+fn is_foreign_public(raw: &[u8]) -> bool {
+    let read = || {
+        let mut own = Der::sequence(raw)?;
+        let kind = own.seq()?;
+        own.read(3).map(|_| is_foreign(kind))
+    };
+    read() == Some(true)
+}
+/// The first private key of a file that opens, or none. The outer error is one of reading.
+pub fn first_private(
+    path: Option<&OsStr>,
+    form: Option<Format>,
+    password: Option<&Secret>,
+) -> std::io::Result<Result<Option<Private>>> {
+    let mut asked = Asked::new(password, path);
+    let mut own = None;
+    let raw = Secret(files::first(path, form != Some(Format::Pem), |raw| {
+        if form != Some(Format::Der) {
+            own = written(raw, &mut asked);
+        }
+        own.is_some()
+    })?);
+    Ok(match own {
+        Some(own) => own,
+        None if raw.0.first() == Some(&48) => found(&raw.0, form, &mut asked),
+        None => Ok(None),
+    })
+}
 /// The first private key of a file, whatever its form is. `what` is the name for it in messages.
 pub fn private(
     path: Option<&OsStr>,
@@ -132,8 +188,10 @@ pub fn private(
     password: Option<&Secret>,
     what: &str,
 ) -> Result<Private> {
-    let raw = load(path, form, PRIVATE, what)?;
-    from(&raw.0, path, form, password, what)
+    match first_private(path, form, password).or_else(|e| unopened(path, what, &e))?? {
+        Some(own) => Ok(own),
+        None => missing(path, what),
+    }
 }
 /// The same from the bytes of the file.
 pub fn from(
@@ -172,26 +230,43 @@ fn found(raw: &[u8], form: Option<Format>, asked: &mut Asked) -> Result<Option<P
     if form == Some(Format::Der) {
         return Ok(None);
     }
-    for (label, body) in pem::texts(raw) {
-        let own = match label {
-            b"PRIVATE KEY" | b"RSA PRIVATE KEY" | b"EC PRIVATE KEY" => match pem::decode(body) {
-                Some(own) => Some(Secret(own)),
-                None => {
-                    let password = asked.get(None)?;
-                    locked::older(body, &password.0).ok().map(Secret)
-                }
-            },
-            b"ENCRYPTED PRIVATE KEY" => {
-                let Some(raw) = pem::decode(body) else {
-                    continue;
+    written(raw, asked).unwrap_or(Ok(None))
+}
+/// The first private key in PEM that opens. One that is damaged, or has another password, is passed
+/// over. None inside stands for one of a kind that is not built, which ends the search.
+fn written(raw: &[u8], asked: &mut Asked) -> Option<Result<Option<Private>>> {
+    let mut one = |label: &[u8], body: &[u8]| -> Result<Option<Option<Private>>> {
+        let own = match (label, pem::decode(body)) {
+            (b"ENCRYPTED PRIVATE KEY", Some(raw)) => {
+                let sealed = || {
+                    let mut own = Der::sequence(&raw)?;
+                    own.seq()?.oid()?;
+                    own.read(4)
                 };
-                unlock(&raw, asked.get(None)?)
+                if sealed().is_none() {
+                    return Ok(None);
+                }
+                let password = asked.get(None)?;
+                locked::Opener::new(&password.0).key(&raw).ok()
             }
-            _ => continue,
+            (b"PRIVATE KEY" | b"RSA PRIVATE KEY" | b"EC PRIVATE KEY", Some(own)) => Some(own),
+            (b"PRIVATE KEY" | b"RSA PRIVATE KEY" | b"EC PRIVATE KEY", None)
+                if body.windows(9).any(|own| own == b"DEK-Info:") =>
+            {
+                locked::older(body, &asked.get(None)?.0).ok()
+            }
+            _ => None,
         };
-        return own.map_or(Ok(None), |own| opened(&own.0));
-    }
-    Ok(None)
+        let Some(own) = own.map(Secret) else {
+            return Ok(None);
+        };
+        Ok(match opened(&own.0)? {
+            None if is_foreign_private(&own.0) => Some(None),
+            own => own.map(Some),
+        })
+    };
+    let mut blocks = pem::texts(raw).into_iter();
+    blocks.find_map(|(label, body)| one(label, body).transpose())
 }
 /// A public key as SubjectPublicKeyInfo, from a file with it or with the private one.
 pub fn public(
@@ -200,7 +275,12 @@ pub fn public(
     password: Option<&Secret>,
     what: &str,
 ) -> Result<Vec<u8>> {
-    let raw = load(path, form, PUBLIC, what)?;
+    let whole = |own: &[u8]| {
+        Public::read(own).is_some()
+            || is_foreign_public(own)
+            || Der::sequence(own).is_some_and(is_numbers)
+    };
+    let raw = load_first(path, form, PUBLIC, whole, what)?;
     let is_info = |raw: &[u8]| Der::sequence(raw).and_then(Der::peek) == Some(48);
     let mut infos = Vec::new();
     if raw.0.first() == Some(&48) {
@@ -221,6 +301,9 @@ pub fn public(
         };
         if Public::read(&own).is_some() {
             return Ok(own);
+        }
+        if is_foreign_public(&own) {
+            return missing(path, what);
         }
     }
     match found(&raw.0, form, &mut Asked::new(password, path))? {
@@ -244,7 +327,8 @@ pub fn certificate(
     password: Option<&Secret>,
     what: &str,
 ) -> Result<Vec<u8>> {
-    let raw = load(path, form, CERTIFICATE, what)?;
+    let reads = |own: &[u8]| x509::View::read(own).is_some();
+    let raw = load_first(path, form, CERTIFICATE, reads, what)?;
     Ok(certificates_of(&raw.0, path, form, password, what)?.swap_remove(0))
 }
 /// All of them.
@@ -254,7 +338,7 @@ pub fn certificates(
     password: Option<&Secret>,
     what: &str,
 ) -> Result<Vec<Vec<u8>>> {
-    let raw = load(path, form, &[], what)?;
+    let raw = load(path, what)?;
     certificates_of(&raw.0, path, form, password, what)
 }
 /// The same from the bytes of the file.
@@ -281,7 +365,7 @@ pub fn certificates_of(
         false => Ok(own),
     }
 }
-/// The first request of a file, or None when there is none.
+/// The first request of a file, or None when there is none or that one does not hold.
 pub fn request(path: Option<&OsStr>, form: Option<Format>) -> std::io::Result<Option<Vec<u8>>> {
     let raw = files::first(path, form != Some(Format::Pem), |own| has(own, REQUEST))?;
     let mut all = blocks(&raw, form, REQUEST).into_iter();
