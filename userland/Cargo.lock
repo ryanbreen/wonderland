@@ -783,6 +783,7 @@ name = "bu-groff"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-fmt",
  "bu-man",
  "bu-opt",
  "bu-roff",
@@ -4984,6 +4985,13 @@ dependencies = [
  "bu-quote",
  "bu-regex",
  "bu-sys",
+]
+
+[[package]]
+name = "pic"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
 ]
 
 [[package]]

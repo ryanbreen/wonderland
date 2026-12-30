@@ -231,13 +231,17 @@ impl Troff<'_> {
     }
 
     fn say_colors(&mut self, style: &Style) {
-        let known = |color: Option<u16>| color.filter(|_| self.colors);
-        let (color, fill) = (known(style.color), known(style.fill));
+        let color = style.color.filter(|_| self.colors);
         if self.page.color != Some(color) {
             let value = color.map(|c| self.palette.paint(c));
             self.command(&paint("m", value));
             self.page.color = Some(color);
         }
+        self.say_fill(style);
+    }
+
+    fn say_fill(&mut self, style: &Style) {
+        let fill = style.fill.filter(|_| self.colors);
         if self.page.fill != Some(fill) {
             let value = fill.map(|c| self.palette.paint(c));
             self.command(&paint("DF", value));
@@ -344,16 +348,10 @@ impl Troff<'_> {
                     }
                 }
                 Node::Raise(n) => v -= n,
-                Node::Draw(across, down) => {
-                    let shape = Shape {
-                        kind: 'l',
-                        numbers: vec![*across, *down],
-                        width: *across,
-                        down: *down,
-                        style: self.env.style(),
-                    };
-                    self.write_shape(&shape, h, v);
-                    v += down;
+                Node::Ink(style) => {
+                    self.flush_word();
+                    self.reach(h, v);
+                    self.say_fill(style);
                 }
                 Node::Shape(shape) => {
                     self.write_shape(shape, h, v);
@@ -447,7 +445,7 @@ impl Troff<'_> {
                 }
                 Node::Raise(n) => up = out.go(up + n),
                 Node::Shape(shape) => up = out.go(up - shape.down),
-                Node::Draw(_, down) => up = out.go(up - down),
+
                 Node::Zero(parts) => {
                     let mut inner = Reach::default();
                     self.measure_nodes(parts, up, &mut inner);

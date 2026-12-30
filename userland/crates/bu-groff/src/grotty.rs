@@ -144,23 +144,42 @@ impl Driver for Grotty {
     }
 
     fn figure(&mut self, state: &State, _fonts: &Fonts, figure: &Figure) {
-        let mut at = (state.h, state.v);
-        let corners = match figure {
-            Figure::Line(line) => vec![*line],
-            Figure::Polygon(points, _)
-                if points.iter().all(|[across, down]| *across == 0 || *down == 0) =>
-            {
-                let [h, v] = points.iter().fold([0, 0], |[h, v], [a, d]| [h - a, v - d]);
-                [points.clone(), vec![[h, v]]].concat()
-            }
-            _ => return,
+        let at = (state.h, state.v);
+        let look = Attributes {
+            color: paint(state.stroke),
+            fill: paint(state.fill),
+            ..Attributes::default()
         };
-        for [across, down] in corners {
-            let to = (at.0 + across, at.1 + down);
-            let done = self.sheet.line(at, to);
-            self.note(done);
-            at = to;
-        }
+        let done = match figure {
+            Figure::Line([across, down]) => {
+                if *across != 0 && *down != 0 {
+                    self.errors.push("warning: cannot draw diagonal line".into());
+                }
+                self.sheet.line(at, (at.0 + across, at.1 + down), look)
+            }
+            Figure::Polygon(sides, false) => self.sheet.polygon(at, sides, look),
+            _ => {
+                let what = match figure {
+                    Figure::Ellipse([a, b], false) if a == b => 'c',
+                    Figure::Ellipse([a, b], true) if a == b => 'C',
+                    Figure::Ellipse(_, filled) => ['e', 'E'][usize::from(*filled)],
+                    Figure::Arc(_) => 'a',
+                    Figure::Spline(_) => '~',
+                    _ => 'P',
+                };
+                let what = format!("warning: ignoring unsupported drawing command '{what}'");
+                return self.errors.push(what);
+            }
+        };
+        self.note(done);
+    }
+
+    fn thickness(&mut self) {
+        self.errors.push("warning: ignoring unsupported drawing command 't'".into());
+    }
+
+    fn ink(&mut self, state: &State) {
+        self.sheet.ink(state.h, state.v, paint(state.fill));
     }
 
     fn special(&mut self, state: &State, _fonts: &Fonts, command: &str) {

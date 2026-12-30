@@ -1103,8 +1103,6 @@ impl Troff<'_> {
         Node::Group(parts)
     }
 
-    /// `\D`: horizontal and vertical lines are all a terminal can draw. The other shapes
-    /// still move as far as they are wide.
     fn drawing(&mut self) -> Option<Node> {
         let start = (self.position(), self.position_now());
         let command = self.delimited_text();
@@ -1127,18 +1125,7 @@ impl Troff<'_> {
             let unit = if down { self.dev.vert } else { self.dev.hor };
             numbers.push(super::quantum(number?, unit));
         }
-        if !self.dev.tty {
-            return self.typeset_shape(shape, numbers);
-        }
-        let across = || numbers.iter().step_by(2).sum();
-        match (shape, numbers.as_slice()) {
-            ("l", &[across, ref down @ ..]) => {
-                Some(Node::Draw(across, down.first().copied().unwrap_or(0)))
-            }
-            ("c" | "C" | "e" | "E", &[across, ..]) => Some(Node::Motion(across)),
-            ("a" | "~", _) => Some(Node::Motion(across())),
-            _ => None,
-        }
+        self.shape(shape, numbers)
     }
 
     /// `\X'tty: link URL'` starts a hyperlink and `\X'tty: link'` ends it.
@@ -1150,7 +1137,7 @@ impl Troff<'_> {
         (!self.settings.terminal.overstrike).then(|| Node::Link(link.trim().to_owned()))
     }
 
-    fn typeset_shape(&mut self, shape: &str, mut numbers: Vec<i64>) -> Option<Node> {
+    fn shape(&mut self, shape: &str, mut numbers: Vec<i64>) -> Option<Node> {
         let kind = shape.chars().next().filter(|_| shape.len() == 1)?;
         let least = match kind {
             'l' => 2,

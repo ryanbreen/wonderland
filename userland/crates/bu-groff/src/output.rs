@@ -90,6 +90,10 @@ pub trait Driver {
     fn line(&mut self) {}
     /// A space between words.
     fn space(&mut self) {}
+    /// The thickness of lines changed.
+    fn thickness(&mut self) {}
+    /// The color of fillings changed.
+    fn ink(&mut self, _state: &State) {}
 }
 
 /// The names of the mounted fonts.
@@ -373,6 +377,7 @@ fn draw(text: &[u8], state: &mut State, fonts: &Fonts, driver: &mut dyn Driver) 
     };
     if *kind == b'F' {
         state.fill = color(rest);
+        driver.ink(state);
         return;
     }
     let list = numbers(rest);
@@ -387,6 +392,7 @@ fn draw(text: &[u8], state: &mut State, fonts: &Fonts, driver: &mut dyn Driver) 
         b't' => {
             state.thickness = if at(0) < 0 { -1 } else { at(0) };
             state.h += at(0);
+            driver.thickness();
             return;
         }
         b'f' => {

@@ -41,7 +41,7 @@ pub type Filter = fn(&Context, &mut Vec<Document>, &mut dyn Write) -> bool;
 
 /// The preprocessors in the order in which they run, each with the options of groff(1)
 /// that call for it.
-pub const ORDER: &[(&str, Filter)] = &[("e", crate::eqn::filter)];
+pub const ORDER: &[(&str, Filter)] = &[("p", crate::pic::filter), ("e", crate::eqn::filter)];
 
 /// Run a preprocessor as a command. `change` gets the options and the documents, and
 /// says whether they were free of errors, or why nothing can be done.
@@ -98,7 +98,10 @@ pub fn command(
     };
     let mut out = Vec::new();
     for document in documents {
-        out.extend_from_slice(format!(".lf 1 {}\n", document.name).as_bytes());
+        // What is not for the formatter has no name.
+        if !document.name.is_empty() {
+            out.extend_from_slice(format!(".lf 1 {}\n", document.name).as_bytes());
+        }
         out.extend_from_slice(&document.text);
     }
     let sent = crate::output::send(&out);

@@ -2,8 +2,8 @@
 //! (groff(7), "Traps" and "Diversions").
 use super::{
     input::{Item, Kind, Text},
-    layout::{width, Partial, Style},
-    tty::Sheet,
+    layout::{width, Partial, Shape, Style},
+    tty::{Attributes, Sheet},
     Fault, Node, Troff, HORIZONTAL, VERTICAL,
 };
 use std::rc::Rc;
@@ -281,9 +281,13 @@ impl Troff<'_> {
                     }
                 }
                 Node::Raise(n) => v -= n,
-                Node::Draw(across, down) => {
-                    self.draw_line((h, v), (h + across, v + down));
-                    v += down;
+                Node::Ink(style) => {
+                    let fill = style.fill.filter(|_| self.colors);
+                    self.top.sheet.ink(h, v, fill);
+                }
+                Node::Shape(shape) => {
+                    self.figure(shape, (h, v));
+                    v += shape.down;
                 }
                 Node::Over(parts, width) => {
                     for part in parts {
@@ -316,10 +320,20 @@ impl Troff<'_> {
         (h, v)
     }
 
-    /// Draw a line across or down, both ends included. A terminal has no others.
-    fn draw_line(&mut self, from: (i64, i64), to: (i64, i64)) {
-
-        if let Err(why) = self.top.sheet.line(from, to) {
+    fn figure(&mut self, shape: &Shape, at: (i64, i64)) {
+        let look = Attributes {
+            color: shape.style.color.filter(|_| self.colors),
+            fill: shape.style.fill.filter(|_| self.colors),
+            ..Attributes::default()
+        };
+        let sides = shape.numbers.chunks(2);
+        let sides: Vec<_> = sides.map(|n| [n[0], n.get(1).copied().unwrap_or(0)]).collect();
+        let done = match shape.kind {
+            'l' => self.top.sheet.line(at, (at.0 + shape.width, at.1 + shape.down), look),
+            'p' => self.top.sheet.polygon(at, &sides, look),
+            _ => Ok(()),
+        };
+        if let Err(why) = done {
             self.say(&format!("error: {why}"));
         }
     }

@@ -79,8 +79,8 @@ pub struct Attributes {
 #[derive(Debug, Default)]
 pub struct Sheet {
     cells: Vec<Cell>,
-    /// The arms of the lines through each row and column.
-    lines: BTreeMap<(i64, i64), u8>,
+    /// The arms of the lines through each row and column, and how they look.
+    lines: BTreeMap<(i64, i64), (u8, Style)>,
 }
 
 fn row_of(v: i64) -> i64 {
@@ -123,8 +123,29 @@ impl Sheet {
             text,
             style,
             link,
+            ink: false,
         });
         Ok(())
+    }
+
+    /// The background changes here, also for the blanks that follow.
+    pub fn ink(&mut self, h: i64, v: i64, fill: Option<u16>) {
+        let (row, column) = (row_of(v), column_of(h));
+        if row < 1 || column >= COLUMNS {
+            return;
+        }
+        let style = Style {
+            fill,
+            ..Style::default()
+        };
+        self.cells.push(Cell {
+            row,
+            column,
+            text: "".into(),
+            style,
+            link: true,
+            ink: true,
+        });
     }
 
     /// Begin the link to an address, or end it when there is none.
@@ -139,7 +160,17 @@ impl Sheet {
     }
 
     /// Draw a line across or down, both ends included. A terminal has no others.
-    pub fn line(&mut self, from: (i64, i64), to: (i64, i64)) -> Result<(), Outside> {
+    pub fn line(
+        &mut self,
+        from: (i64, i64),
+        to: (i64, i64),
+        look: Attributes,
+    ) -> Result<(), Outside> {
+        let style = Style {
+            color: look.color,
+            fill: look.fill,
+            ..Style::default()
+        };
         if from.0 != to.0 && from.1 != to.1 {
             return Ok(());
         }
@@ -162,7 +193,8 @@ impl Sheet {
                 ] {
                     arms |= if there { arm } else { 0 };
                 }
-                *self.lines.entry((row, column)).or_default() |= arms;
+                let place = self.lines.entry((row, column)).or_default();
+                *place = (place.0 | arms, style);
             }
         }
         if top < 1 {
@@ -170,6 +202,25 @@ impl Sheet {
         } else {
             Ok(())
         }
+    }
+
+    /// Draw a shape. A terminal shows its sides that go straight across or down.
+    pub fn polygon(
+        &mut self,
+        mut at: (i64, i64),
+        sides: &[[i64; 2]],
+        look: Attributes,
+    ) -> Result<(), Outside> {
+        if sides.iter().any(|[across, down]| *across != 0 && *down != 0) {
+            return Ok(());
+        }
+        let back = sides.iter().fold([0, 0], |[h, v], [a, d]| [h - a, v - d]);
+        for [across, down] in sides.iter().chain([&back]) {
+            let to = (at.0 + across, at.1 + down);
+            self.line(at, to, look)?;
+            at = to;
+        }
+        Ok(())
     }
 
     /// The page as text, with at least the rows that `length` has, and leave it empty.
@@ -185,16 +236,21 @@ impl Sheet {
         let lines = std::mem::take(&mut self.lines);
         let lines = lines.into_iter().filter(|_| !terminal.undrawn);
         let mut cells: Vec<Cell> = lines
-            .map(|((row, column), arms)| Cell {
+            .map(|((row, column), (arms, style))| Cell {
                 row,
                 column,
                 text: joined(arms, device).to_string().into(),
-                style: Style::default(),
+                style,
                 link: false,
+                ink: false,
             })
             .collect();
         cells.append(&mut self.cells);
-        cells.sort_by_key(|c| (c.row, c.column));
+        cells.sort_by_key(|c| (c.row, c.column, !c.ink));
+        // Text in the same place has its own background.
+        let over: std::collections::HashSet<_> =
+            cells.iter().filter(|c| !c.link).map(|c| (c.row, c.column)).collect();
+        cells.retain(|c| !c.ink || !over.contains(&(c.row, c.column)));
         if terminal.single {
             cells.reverse();
             cells.dedup_by_key(|c| (c.row, c.column, c.link));
@@ -225,6 +281,8 @@ struct Cell {
     style: Style,
     /// The text is a hyperlink's control sequence, which takes no room.
     link: bool,
+    /// Only the background changes here.
+    ink: bool,
 }
 
 /// The arms of a line in one character's place.
@@ -280,26 +338,27 @@ impl Line {
             match new {
                 Some(color) => self.out += &format!("\x1b[{}m", base + color),
                 None => {
+                    // No sequence ends one color, so the rest begins again.
                     self.out += "\x1b[0m";
-                    let rest = Style {
-                        font: Font::ROMAN,
-                        color: style.color.filter(|_| base == 40),
-                        fill: None,
-                        ..Style::default()
-                    };
-                    if let Some(color) = rest.color {
-                        self.out += &format!("\x1b[{}m", 30 + color);
+                    if self.style.font.bold() {
+                        self.out += "\x1b[1m";
                     }
-                    self.style = rest;
+                    if self.style.font.italic() {
+                        self.out += &format!("\x1b[{}m", self.italic());
+                    }
+                    let other = if base == 30 {
+                        self.style.fill.map(|fill| 40 + fill)
+                    } else {
+                        style.color.map(|color| 30 + color)
+                    };
+                    if let Some(other) = other {
+                        self.out += &format!("\x1b[{other}m");
+                    }
                 }
             }
         }
         if style.font.italic() != self.style.font.italic() {
-            let which = match self.terminal {
-                Terminal { slanted: true, .. } => 3,
-                Terminal { reversed: true, .. } => 7,
-                _ => 4,
-            };
+            let which = self.italic();
             self.out += &match style.font.italic() {
                 true => format!("\x1b[{which}m"),
                 false => format!("\x1b[2{which}m"),
@@ -315,16 +374,23 @@ impl Line {
         self.style = style;
     }
 
+    fn italic(&self) -> u8 {
+        match self.terminal {
+            Terminal { slanted: true, .. } => 3,
+            Terminal { reversed: true, .. } => 7,
+            _ => 4,
+        }
+    }
+
     fn go(&mut self, column: i64) {
         if column < self.column {
             let back = (self.column - column) as usize;
             self.out.extend(std::iter::repeat_n('\x08', back));
         } else if column > self.column {
-            // Spaces are not underlined, but may keep the other attributes.
-            if self.style.font.italic() || self.style.fill.is_some() {
+            // Spaces are not underlined, but keep the other attributes.
+            if self.style.font.italic() {
                 let mut style = self.style;
                 style.font = Font::terminal(style.font.bold(), false);
-                style.fill = None;
                 self.restyle(style);
             }
             if self.terminal.tabs {
@@ -345,6 +411,11 @@ impl Line {
 
     fn put(&mut self, cell: &Cell) {
         self.go(cell.column);
+        if cell.ink {
+            let mut style = self.style;
+            style.fill = cell.style.fill;
+            return self.restyle(style);
+        }
         self.restyle(cell.style);
         if cell.link {
             if !self.terminal.overstrike {

@@ -35,7 +35,7 @@ pub(crate) struct Glyph {
     pub track: i32,
 }
 
-/// What `\D` draws, other than a terminal's lines.
+/// What `\D` draws.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Shape {
     pub kind: char,
@@ -64,8 +64,8 @@ pub(crate) enum Node {
     Motion(i64),
     /// Up by this much, or down when negative.
     Raise(i64),
-    /// `\D'l'`: a line to the place this far to the right and down.
-    Draw(i64, i64),
+    /// The background's color changes before a motion or a space.
+    Ink(Style),
     Shape(Rc<Shape>),
     /// The kerning between two glyphs, which goes when a line ends there.
     Kern(i64),
@@ -102,7 +102,7 @@ impl Node {
             Self::Space { width, .. }
             | Self::Motion(width)
             | Self::Kern(width)
-            | Self::Draw(width, _)
+
             | Self::Over(_, width) => *width,
             Self::Shape(shape) => shape.width,
             Self::Pile(nodes) => nodes.iter().map(Self::width).max().unwrap_or(0),
@@ -173,6 +173,8 @@ pub(crate) struct Partial {
     pub width: i64,
     /// Spaces read but not yet known to be inside the line.
     pub pending: usize,
+    /// The background's color of the first of them.
+    pub blank: Option<u16>,
     /// How wide a space was when a typesetter read the first of them, and the
     /// space after a sentence.
     pub gap: (i64, i64),
@@ -272,6 +274,8 @@ pub(crate) struct Env {
     pub color: Option<u16>,
     pub previous_color: Option<u16>,
     pub fill_color: Option<u16>,
+    /// The background's color of what the line has last.
+    pub ink: Option<u16>,
     pub previous_fill_color: Option<u16>,
     pub space: i64,
     pub sentence: i64,
@@ -366,6 +370,7 @@ impl Env {
             color: None,
             previous_color: None,
             fill_color: None,
+            ink: None,
             previous_fill_color: None,
             space: HORIZONTAL,
             sentence: HORIZONTAL,
@@ -449,6 +454,12 @@ impl Troff<'_> {
     pub(crate) fn append(&mut self, mut node: Node) {
         self.flush_spaces();
         self.env.partial.fresh = false;
+        match &node {
+            Node::Glyph(glyph) => self.env.ink = glyph.style.fill,
+            Node::Shape(shape) => self.env.ink = shape.style.fill,
+            Node::Motion(_) => self.ink(self.env.fill_color),
+            _ => (),
+        }
         if let (Node::Glyph(glyph), false) = (&mut node, self.dev.tty) {
             let mut kern = self.joined(glyph);
             if std::mem::take(&mut self.lean) {
@@ -462,6 +473,17 @@ impl Troff<'_> {
         }
         self.env.partial.width += node.width();
         self.env.partial.nodes.push(node);
+    }
+
+    /// The background has this color from here on.
+    fn ink(&mut self, fill: Option<u16>) {
+        if std::mem::replace(&mut self.env.ink, fill) != fill {
+            let style = Style {
+                fill,
+                ..self.env.style()
+            };
+            self.env.partial.nodes.push(Node::Ink(style));
+        }
     }
 
     /// Put the spaces read so far into the line: more text follows them.
@@ -479,6 +501,7 @@ impl Troff<'_> {
                 width = space + (count as i64 - 1) * sentence;
             }
             let node = self.env.space_node(width, true);
+            self.ink(self.env.partial.blank);
             self.push_space(node);
         }
     }
@@ -554,6 +577,9 @@ impl Troff<'_> {
             Tok::Space => {
                 if self.env.partial.pending == 0 && !self.dev.tty {
                     self.env.partial.gap = (self.env.space, self.env.sentence);
+                }
+                if self.env.partial.pending == 0 {
+                    self.env.partial.blank = self.env.fill_color;
                 }
                 self.env.partial.pending += 1;
             }
