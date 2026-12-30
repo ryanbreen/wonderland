@@ -107,7 +107,7 @@ impl Server {
         if let Some(path) = auth.strip_prefix(b"fifo:") {
             let path = Path::new(OsStr::from_bytes(path));
             let mut server = Self::open_fifo(path)
-                .map_err(|error| Some(format!("cannot open jobserver {}: {}", path.display(), crate::functions::bu_diag_reason(&error))))?;
+                .map_err(|error| Some(format!("cannot open jobserver {}: {}", path.display(), crate::functions::reason_of(&error))))?;
             server.auth = auth.to_vec();
             return Ok(server);
         }

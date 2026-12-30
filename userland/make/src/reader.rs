@@ -553,9 +553,9 @@ impl Make {
                 done?;
                 None
             }
-            Err(error) if is_missing(&error) => Some(crate::functions::bu_diag_reason(&error)),
+            Err(error) if is_missing(&error) => Some(crate::functions::reason_of(&error)),
             Err(error) => {
-                let reason = crate::functions::bu_diag_reason(&error);
+                let reason = crate::functions::reason_of(&error);
                 (self.place, self.value_place) = (None, None);
                 return Err(self.fail_bytes([&read[..], b": ", reason.as_bytes()].concat()));
             }

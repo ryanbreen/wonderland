@@ -1,5 +1,5 @@
 cat > Makefile <<'E'
-all: ; @env | grep -e SHELL -e ^GNUM
+all: ; @env | grep -e SHELL -e ^GNUM | sort
 SHELL = /bin/sh
 export
 E

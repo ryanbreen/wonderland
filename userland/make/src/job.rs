@@ -2,7 +2,7 @@
 //! recipes at once if there are free jobs.
 use crate::{
     files::{FileId, Recipe, Stamp, State, Status},
-    functions::bu_diag_reason,
+    functions::reason_of,
     options::Sync,
     out::Held,
     text::{is_blank, words, Str},
@@ -374,7 +374,7 @@ impl Make {
         let done = if let Some((library, member)) = crate::archive::parts(&name) {
             crate::archive::touch(library, member)
         } else {
-            let about = |call: &[u8], error: io::Error| [call, &name[..], b": ", bu_diag_reason(&error).as_bytes()].concat();
+            let about = |call: &[u8], error: io::Error| [call, &name[..], b": ", reason_of(&error).as_bytes()].concat();
             let opened = fs::OpenOptions::new().write(true).create(true).truncate(false).open(path(&name));
             opened.map_err(|error| about(b"open: ", error)).and_then(|file| {
                 let now = std::time::SystemTime::now();
@@ -470,7 +470,7 @@ impl Make {
                     return Ok(());
                 }
                 Err(error) => {
-                    let text = [&args[0][..], b": ", bu_diag_reason(&error).as_bytes()].concat();
+                    let text = [&args[0][..], b": ", reason_of(&error).as_bytes()].concat();
                     self.with_held(&job, |make| make.say(&text));
                     if !self.after_line(&mut job, ExitStatus::from_raw(127 << 8)) {
                         self.finish(job, Status::Failed);
@@ -573,7 +573,7 @@ impl Make {
                     }
                     Ok(None) => {}
                     Err(error) => {
-                        let text = format!("read jobs pipe: {}", bu_diag_reason(&error));
+                        let text = format!("read jobs pipe: {}", reason_of(&error));
                         return Err(self.fail(&text));
                     }
                 }
@@ -693,7 +693,7 @@ impl Make {
             self.say(&text);
             self.out.held.replace(kept);
             if let Err(error) = fs::remove_file(path(&name)) {
-                let text = [b"unlink: ", &name[..], b": ", bu_diag_reason(&error).as_bytes()].concat();
+                let text = [b"unlink: ", &name[..], b": ", reason_of(&error).as_bytes()].concat();
                 self.say(&text);
             }
         }
@@ -990,7 +990,7 @@ impl Make {
         let status = match self.run_for_output(&args, &environment, &mut output) {
             Ok(status) => status,
             Err(error) => {
-                self.say(&[&args[0][..], b": ", bu_diag_reason(&error).as_bytes()].concat());
+                self.say(&[&args[0][..], b": ", reason_of(&error).as_bytes()].concat());
                 ExitStatus::from_raw(127 << 8)
             }
         };
@@ -1045,14 +1045,14 @@ impl Make {
                 shell::replace(file.as_raw_fd(), 0)
             });
             if let Err(error) = again {
-                return Err(self.fail(&format!("cannot keep the makefile from standard input: {}", bu_diag_reason(&error))));
+                return Err(self.fail(&format!("cannot keep the makefile from standard input: {}", reason_of(&error))));
             }
         }
         // The new run makes a jobserver of its own.
         self.server = None;
         if self.first_directory != self.directory {
             if let Err(error) = std::env::set_current_dir(crate::tree::path(&self.first_directory)) {
-                let text = [&self.first_directory[..], b": ", bu_diag_reason(&error).as_bytes()].concat();
+                let text = [&self.first_directory[..], b": ", reason_of(&error).as_bytes()].concat();
                 return Err(self.fail_bytes(text));
             }
         }
@@ -1063,7 +1063,7 @@ impl Make {
             }
             Err(error) => error,
         };
-        let text = [&args[0][..], b": ", bu_diag_reason(&error).as_bytes()].concat();
+        let text = [&args[0][..], b": ", reason_of(&error).as_bytes()].concat();
         self.say(&text);
         Err(Stop(2))
     }

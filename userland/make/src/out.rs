@@ -55,7 +55,7 @@ pub fn choose_directory() -> Vec<Vec<u8>> {
                 return texts;
             }
             Ok(_) => "not a directory".to_owned(),
-            Err(error) => crate::functions::bu_diag_reason(&error),
+            Err(error) => crate::functions::reason_of(&error),
         };
         texts.push([variable.as_bytes(), b" value ", name.as_bytes(), b": ", reason.as_bytes()].concat());
     }

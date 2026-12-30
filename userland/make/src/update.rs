@@ -1105,7 +1105,7 @@ impl Make {
                     Ok(()) => {}
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                     Err(error) => {
-                        let text = [b"unlink: ", &file.name[..], b": ", crate::functions::bu_diag_reason(&error).as_bytes()].concat();
+                        let text = [b"unlink: ", &file.name[..], b": ", crate::functions::reason_of(&error).as_bytes()].concat();
                         self.say(&text);
                         continue;
                     }

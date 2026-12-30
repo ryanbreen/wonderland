@@ -506,7 +506,7 @@ impl Make {
         }
         let path = Path::new(OsStr::from_bytes(name));
         let trouble = |what: &[u8], error: &std::io::Error| {
-            [what, b": ", name, b": ", bu_diag_reason(error).as_bytes()].concat()
+            [what, b": ", name, b": ", reason_of(error).as_bytes()].concat()
         };
         if reads {
             let mut file = match File::open(path) {
@@ -574,13 +574,7 @@ fn shown(text: &[u8]) -> Vec<u8> {
 }
 
 /// The words of the system for an error.
-pub fn bu_diag_reason(error: &std::io::Error) -> String {
-    let text = error.to_string();
-    match text.find(" (os error ") {
-        Some(end) => text[..end].to_owned(),
-        None => text,
-    }
-}
+pub use bu_sys::errno::reason as reason_of;
 
 fn suffix_at(word: &[u8]) -> Option<usize> {
     let start = split_directory(word).0.len();

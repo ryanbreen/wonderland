@@ -28,7 +28,7 @@ pub fn members(library: &[u8]) -> io::Result<Option<Map<Str, Time>>> {
 
 /// Set the time of a member. What is wrong otherwise.
 pub fn touch(library: &[u8], member: &[u8]) -> Result<(), Vec<u8>> {
-    let about = |error: io::Error| [library, b": ", crate::functions::bu_diag_reason(&error).as_bytes()].concat();
+    let about = |error: io::Error| [library, b": ", crate::functions::reason_of(&error).as_bytes()].concat();
     let mut file = match File::options().read(true).write(true).open(path(library)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Err([b"Archive '", library, b"' does not exist"].concat()),
         opened => opened.map_err(about)?,

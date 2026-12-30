@@ -410,7 +410,7 @@ impl Make {
             let directory = with_home(&directory);
             if let Err(error) = std::env::set_current_dir(path(&directory)) {
                 self.plan_directory();
-                let reason = functions::bu_diag_reason(&error);
+                let reason = functions::reason_of(&error);
                 return Err(self.fail_bytes([&directory[..], b": ", reason.as_bytes()].concat()));
             }
             self.directory = std::env::current_dir().map(|name| name.into_os_string().into_vec()).unwrap_or_default();
@@ -570,7 +570,7 @@ impl Make {
                 None
             }
             Err(error) => {
-                let reason = functions::bu_diag_reason(&error);
+                let reason = functions::reason_of(&error);
                 if !reader::is_missing(&error) {
                     return Err(self.fail_bytes([name, b": ", reason.as_bytes()].concat()));
                 }
@@ -698,14 +698,14 @@ impl Make {
             match Server::new(jobs as usize - 1, pipe) {
                 Ok(server) => {
                     if let Some((path, error)) = &server.refused {
-                        let reason = functions::bu_diag_reason(error);
+                        let reason = functions::reason_of(error);
                         self.say(&[b"jobserver mkfifo: ", path.as_os_str().as_bytes(), b": ", reason.as_bytes()].concat());
                     }
                     self.options.jobserver = Some(server.auth.clone());
                     self.server = Some(server);
                 }
                 Err(error) => {
-                    let reason = functions::bu_diag_reason(&error);
+                    let reason = functions::reason_of(&error);
                     return Err(self.fail(&format!("creating jobs pipe: {reason}")));
                 }
             }
