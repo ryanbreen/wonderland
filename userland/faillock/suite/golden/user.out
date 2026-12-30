@@ -1,0 +1,7 @@
+root:
+When                Type  Source                                           Valid
+2023-11-14 22:13:20 RHOST far.example                                          V
+2023-11-14 22:14:20 TTY   pts/3                                                V
+2023-11-14 22:15:20 SVC   sudo                                                 V
+2023-11-14 22:16:20 RHOST old                                                  I
+2023-11-14 22:17:20 RHOST hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh V

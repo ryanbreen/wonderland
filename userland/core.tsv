@@ -136,6 +136,7 @@ expiry
 expr
 factor
 fadvise
+faillock
 faillog
 fallocate
 false

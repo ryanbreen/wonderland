@@ -2531,6 +2531,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "faillock"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-pam",
+ "bu-sys",
+ "bu-time",
+ "bu-utmp",
+]
+
+[[package]]
 name = "faillog"
 version = "0.1.0"
 dependencies = [

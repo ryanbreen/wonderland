@@ -2064,7 +2064,8 @@ impl Call<'_> {
         let mut wrong = 0;
         while wrong < self.defaults.passwd_tries {
             if pam::governs() {
-                let code = self.rules()?.authenticate(&mut talk, Flags::default());
+                let flags = Flags { silent: self.defaults.pam_silent, ..Flags::default() };
+                let code = self.rules()?.authenticate(&mut talk, flags);
                 if code.is_success() {
                     talk.release();
                     return passed();
