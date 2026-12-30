@@ -8,6 +8,7 @@ use std::{
     ffi::OsString,
     fs,
     io::{self, ErrorKind, Read},
+    os::fd::AsFd,
     path::Path,
     process::ExitCode,
 };
@@ -324,6 +325,17 @@ fn set_time(at: i64) -> io::Result<()> {
         tv_nsec: at.rem_euclid(SECOND) * 1000,
     };
     bu_sys::set_clock_time(0, &time)?;
+    // The next start of the system takes its time from the hardware clock.
+    match (
+        fs::File::open("/dev/rtc0"),
+        hwclock::moment::fields(&Zone::utc(), time.tv_sec),
+    ) {
+        (Err(e), _) if e.kind() == ErrorKind::NotFound => {}
+        (Ok(device), Some(fields)) => bu_sys::klog::rtc_set(device.as_fd(), &fields)
+            .map_err(|e| io::Error::other(format!("the hardware clock keeps its time: {e}")))?,
+        (Err(e), _) => return Err(e),
+        (_, None) => return Err(ErrorKind::InvalidInput.into()),
+    }
     match fs::remove_file(STEPPED) {
         Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
         _ => Ok(()),

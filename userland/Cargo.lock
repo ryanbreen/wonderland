@@ -6246,6 +6246,7 @@ dependencies = [
  "bu-service",
  "bu-sys",
  "bu-time",
+ "hwclock",
 ]
 
 [[package]]
