@@ -276,8 +276,25 @@ pub fn debian(tool: &str, version: &str, argv: impl Iterator<Item = OsString>) -
     commands::deluser::main(tool, version, &argv.skip(1).collect::<Vec<_>>())
 }
 
+/// What passwd, chsh, and chfn ask the rules of pam.d(5), which this crate does not know.
+pub enum Question<'a> {
+    /// Whether the caller is who they say, and may use the program.
+    MayUse { tool: &'a str, caller: &'a [u8] },
+    /// Have the user of this account choose a new password, and store it.
+    NewPassword { user: &'a [u8], expired_only: bool, silent: bool, from_stdin: bool },
+}
+/// Answers with why not. A system without rules has no answer, and the program then decides itself.
+pub type Rules = fn(Question) -> Option<std::result::Result<(), String>>;
+fn no_rules(_: Question) -> Option<std::result::Result<(), String>> {
+    None
+}
+
 /// Run a shadow tool; `version` is the command's own.
 pub fn main(tool: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    main_under(no_rules, tool, version, argv)
+}
+/// The same for one that follows rules.
+pub fn main_under(rules: Rules, tool: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let argv: Vec<_> = argv.skip(1).collect();
     let diag = bu_diag::Diagnostics(tool);
@@ -294,7 +311,7 @@ pub fn main(tool: &str, version: &str, argv: impl Iterator<Item = OsString>) -> 
         return diag.report_version(version, 0);
     }
     let result = match shared {
-        Some(_) => commands::execute(tool, &args),
+        Some(_) => commands::execute(tool, &args, rules),
         None if matches!(tool, "pwck" | "grpck") => check::run(tool, &args),
         None => execute(tool, &args),
     };

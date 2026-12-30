@@ -380,13 +380,7 @@ impl Caller {
         let error = |e: std::io::Error| self.fail(&[bu_diag::file_error(&e).as_bytes()]);
         let stop = Held::set(&[SIGTSTP], Sigaction::ignore()).map_err(error)?;
         let ending = input.catch().map_err(error)?;
-        let mut talk = Speaker::new(move |hidden, prompt| {
-            if hidden {
-                return input.secret(prompt);
-            }
-            input.print(prompt);
-            input.line(MAX_ANSWER).map(Secret)
-        });
+        let mut talk = Speaker::new(move |hidden, prompt| pam::typed(&input, hidden, prompt));
         let mut code = Code::Success;
         if self.name == "su" {
             let flags = Flags::default();
