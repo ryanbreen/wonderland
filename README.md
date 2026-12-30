@@ -47,6 +47,8 @@ the project's test tools and shared libraries.
 | **GNU sed** | 1 | [`sed`](docs/commands/sed.md) |
 | **GNU Awk** | 2 | [`awk`](docs/commands/awk.md) [`gawk`](docs/commands/gawk.md) |
 | **GNU Findutils** | 4 | [`find`](docs/commands/find.md) [`locate`](docs/commands/locate.md) [`updatedb`](docs/commands/updatedb.md) [`xargs`](docs/commands/xargs.md) |
+| **ripgrep**<br>searches a tree of source | 1 | [`rg`](docs/commands/rg.md) |
+| **fd**<br>finds files by name | 2 | [`fd`](docs/commands/fd.md) [`fdfind`](docs/commands/fd.md) |
 | **GNU Diffutils** | 4 | [`cmp`](docs/commands/cmp.md) [`diff`](docs/commands/diff.md) [`diff3`](docs/commands/diff3.md) [`sdiff`](docs/commands/sdiff.md) |
 | **GNU patch** | 1 | [`patch`](docs/commands/patch.md) |
 | **GNU bc**<br>arbitrary-precision calculators | 2 | [`bc`](docs/commands/bc.md) [`dc`](docs/commands/dc.md) |
@@ -741,13 +743,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 18,683 cases. bcapture records the 17,013 marked
-`"source":"gnu"`, and the 1,670 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 17,989 rows, for 620 commands: 17,847 name a pinned reference
-program (891 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 18,977 cases. bcapture records the 17,287 marked
+`"source":"gnu"`, and the 1,690 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 18,283 rows, for 622 commands: 18,141 name a pinned reference
+program (911 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 730 of 18,683
-cases have no ORACLE row (730 of the 1,670 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 730 of 18,977
+cases have no ORACLE row (730 of the 1,690 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

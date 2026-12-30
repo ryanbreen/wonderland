@@ -1,0 +1,9 @@
+./--help.txt
+./cache/
+./cache/x
+./conf/
+./conf/git/
+./conf/git/ignore
+./sub/
+./sub/cache/
+./sub/cache/x

@@ -23,7 +23,7 @@ const AT_REMOVEDIR: u64 = 0x200;
 const O_CLOEXEC: u32 = 0x80000;
 
 /// A path relative to an open directory, or to the current one. No call
-/// except `is_writable`, `pin_directory`, `open_write`, `open_read(true, _)`,
+/// except `status_through`, `allows`, `is_writable`, `pin_directory`, `open_write`, `open_read(true, _)`,
 /// `pin(true, _)`, and `open_component(true)` follows a final symbolic link.
 #[derive(Clone, Copy)]
 pub struct Entry<'a> {
@@ -41,16 +41,22 @@ impl Entry<'_> {
 
     pub fn status(&self) -> io::Result<crate::Status> {
         let (dir, name) = self.parts()?;
-        Self::look_up(dir, &name)
+        Self::look_up(dir, &name, AT_SYMLINK_NOFOLLOW)
+    }
+
+    /// The status of what a final link leads to.
+    pub fn status_through(&self) -> io::Result<crate::Status> {
+        let (dir, name) = self.parts()?;
+        Self::look_up(dir, &name, 0)
     }
 
     /// The status of a path, without following a final link. This allocates
     /// nothing, so a signal handler can call it.
     pub(crate) fn status_of(path: &CStr) -> io::Result<crate::Status> {
-        Self::look_up(AT_FDCWD as i64 as u64, path)
+        Self::look_up(AT_FDCWD as i64 as u64, path, AT_SYMLINK_NOFOLLOW)
     }
 
-    fn look_up(dir: u64, name: &CStr) -> io::Result<crate::Status> {
+    fn look_up(dir: u64, name: &CStr, flags: u32) -> io::Result<crate::Status> {
         let mut status = Stat::new();
         // SAFETY: the kernel reads the terminated name and writes one Stat to the exclusive
         // record. Both outlive the call.
@@ -60,7 +66,7 @@ impl Entry<'_> {
                 dir,
                 name.as_ptr() as u64,
                 &mut status as *mut Stat as u64,
-                AT_SYMLINK_NOFOLLOW.into(),
+                flags.into(),
             )
         })?;
         Ok(crate::os::status(status))
@@ -149,10 +155,15 @@ impl Entry<'_> {
     }
 
     pub fn is_writable(&self) -> bool {
+        self.allows(W_OK)
+    }
+
+    /// Whether access(2) allows MODE for what a final link leads to.
+    pub fn allows(&self, mode: u32) -> bool {
         self.parts().is_ok_and(|(dir, name)| {
             // SAFETY: the kernel only reads the terminated name, which outlives the call.
             result(unsafe {
-                raw::syscall4(nr::FACCESSAT, dir, name.as_ptr() as u64, W_OK.into(), 0)
+                raw::syscall4(nr::FACCESSAT, dir, name.as_ptr() as u64, mode.into(), 0)
             })
             .is_ok()
         })

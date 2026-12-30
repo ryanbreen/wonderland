@@ -9,11 +9,11 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-29. The original's own version decides, so the revision of
-Debian's package can differ. The 655 installed names stand like this:
+Debian's package can differ. The 658 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 627 | Debian stable's version, in every recorded case |
+| 630 | Debian stable's version, in every recorded case |
 | 5 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 14 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,15 +21,15 @@ Debian's package can differ. The 655 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 655 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 646 of them have such records,
-from 111 projects, and 6 have none. Being listed does not mean that every option works:
+expected output, or that read ours back, and its version. 658 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 649 of them have such records,
+from 113 projects, and 6 have none. Being listed does not mean that every option works:
 see the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 283 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 303 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -152,7 +152,9 @@ the one that these cases were run from.
 | [beep](https://github.com/spkr-beep/beep/releases) | 1.4.9 | same | beep 1.4.9-1.1+b1 | 4 | `beep` |
 | [htop](https://github.com/htop-dev/htop/releases) | 3.4.1 | same | htop 3.4.1-5 | 66 | `htop` |
 | [ncdu](https://dev.yorhel.nl/ncdu) | 1.22 | same | ncdu 1.22-1 | 51 | `ncdu` |
-| [dialog](https://invisible-island.net/dialog/dialog.html) | 1.3-20250116 | same | dialog 1.3-20250116-1 | 142 | `dialog` |
+| [ripgrep](https://github.com/BurntSushi/ripgrep/releases) | 14.1.1 | same | ripgrep 14.1.1-1+b4 | 191 | `rg` |
+| [fd](https://github.com/sharkdp/fd/releases) | 10.2.0 | same | fd-find 10.2.0-1+b5 | 83 | `fd fdfind` |
+| [dialog](https://invisible-island.net/dialog/dialog.html) | 1.3-20250116 | same | dialog 1.3-20250116-1 | 144 | `dialog` |
 | [newt](https://pagure.io/newt) | 0.52.25 | same | whiptail 0.52.25-1 | 51 | `whiptail` |
 | [jq](https://github.com/jqlang/jq/releases) | 1.7.1 | same | jq 1.7.1-6+deb13u4 | 89 | `jq` |
 | [GNU screen](https://ftp.gnu.org/gnu/screen/) | 4.9.1 | same | screen 4.9.1-3 | 51 | `screen` |
@@ -326,12 +328,13 @@ written by hand.
 | `colcrt` | none | 12 | `motion raw grouped-help` |
 | `crond` | none | 1 | `startup` |
 | `deallocvt` | kbd 2.7.1 | 1 | `release unused busy bad-number` |
-| `dialog` | dialog 1.3-20250116 | 142 | `help version print-version create-rc says-nothing says-option says-trace says-no-kill says-missing says-no-terminal` |
+| `dialog` | dialog 1.3-20250116 | 144 | `help version print-version create-rc says-nothing says-option says-trace says-no-kill says-missing says-no-terminal` |
 | `dircolors` | none | 16 | `bterm` |
 | `dnsdomainname` | hostname 3.25 | 4 | `refuse` |
 | `dumpkeys` | kbd 2.7.1 | 1 | `long compose` |
 | `ed` | none | 79 | `cve-2008-3916-long-name` |
 | `fbset` | fbset 2.1 | 3 | `info show mode database timing unknown` |
+| `fd` | fd 10.2.0 | 83 | `help version says-option says-pattern says-slash says-size says-folder says-time says-command refuses-hyperlink refuses-gen-completions says-hidden says-hidden-glob says-apart` |
 | `fgconsole` | kbd 2.7.1 | 3 | `active next` |
 | `funzip` | none | 26 | `password-ask` |
 | `gpg` | GnuPG 2.4.7 | 321 | `dearmor-there dearmor-clear form-desig form-evil form-evil2 form-expself form-foreignrev odd-dupuid odd-names trust-key import-form-desig import-form-evil import-form-evil2 import-form-foreignrev verify-revoked verify-subrev message-cut285 message-cut300 message-cut310 message-cut330 message-cut400 message-zcut refused-s refused-b refused-clear-sign refused-e refused-c refused-gen-key refused-quick-gen-key refused-recv-keys refused-search-keys refused-refresh-keys refused-locate-keys refused-send-keys refused-export-secret-keys refused-quick-add-uid refused-sign-key decrypt-sealed import-private list-secret help version text-around text-message-around text-two-clear part-g-cut-asc part-z-cut-asc part-g-junk-asc part-g-nocrc-asc part-cutsig-gpg part-zcut-gpg dearmor-cut dearmor-cut-stdin import-primary-missing` |
@@ -358,6 +361,7 @@ written by hand.
 | `pkill` | procps 4.0.4 | 13 | `release` |
 | `poweroff` | sysvinit 3.14 | 1 | `invalid` |
 | `reboot` | sysvinit 3.14 | 2 | `invalid` |
+| `rg` | ripgrep 14.1.1 | 191 | `help version says-no-pattern refuses-debug refuses-generate says-none-searched` |
 | `sa1` | sysstat 12.7.5 | 0 | `usage` |
 | `setfont` | kbd 2.7.1 | 1 | `save-only map-only save-load raw default reset byte-map double bad-map` |
 | `setkeycodes` | kbd 2.7.1 | 1 | `extended fixed overflow` |
@@ -402,7 +406,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 56 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
-own manuals' options, and `psh` has no original manual. For the other 594 names the
+own manuals' options, and `psh` has no original manual. For the other 597 names the
 version is unknown.
 
 | Project | Manual | Commands |

@@ -158,6 +158,9 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         "nice" | "setsid" => &["true", "false", "tty"],
         "timeout" | "taskset" | "flock" | "xargs" => &["true", "false"],
         "time" => &["true", "false", "sleep"],
+        "fd" => &["echo", "false", "printf"],
+        // What --pre names in place of a converter.
+        "rg" => &["cat"],
         "chroot" => &["id", "pwd", "touch"],
         // choom runs a command that reads its own adjustment back.
         "choom" => &["cat"],

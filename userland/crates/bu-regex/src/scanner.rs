@@ -21,7 +21,9 @@ const LIMIT: usize = 2000;
 const LISTED: usize = 1 << 20;
 /// The kinds of character that assertions tell apart: those in words, and
 /// among both kinds the malformed bytes.
-const CLASSES: usize = 4;
+const CLASSES: usize = 5;
+/// The kind of an LF, where assertions ask for the ends of lines.
+const LF: usize = 4;
 
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
 struct State {
@@ -147,6 +149,8 @@ struct Automaton {
     starts: Starts,
     /// Some assertion asks for the kind of a character.
     words: bool,
+    /// One of them asks for the ends of lines.
+    lines: bool,
     /// The program treats all characters outside ASCII alike.
     alike: bool,
     kinds: Kinds,
@@ -177,9 +181,14 @@ impl Automaton {
             use Assert::{LineEnd, LineStart, TextEnd, TextStart};
             matches!(inst, Inst::Assert(a) if !matches!(a, LineStart | LineEnd | TextStart | TextEnd))
         };
+        let ends = |inst: &Inst| {
+            matches!(inst, Inst::Assert(Assert::LineStart | Assert::LineEnd)) && p.newline
+        };
+        let lines = p.insts.iter().any(ends);
         let mut a = Self {
             starts,
-            words: p.insts.iter().any(words),
+            words: lines || p.insts.iter().any(words),
+            lines,
             alike: p.insts.iter().all(|&inst| p.alike(inst)),
             kinds: kinds.clone(),
             table: Vec::new(),
@@ -199,6 +208,10 @@ impl Automaton {
         let first = a.closure(p, &[0], None);
         a.first = a.intern(first)?;
         for class in 0..CLASSES {
+            if class > 0 && !a.words {
+                a.later[class] = a.later[0];
+                continue;
+            }
             let later = a.closure(p, &[0], Some(class));
             a.later[class] = a.intern(later)?;
         }
@@ -226,6 +239,9 @@ impl Automaton {
         if !self.words {
             return 0;
         }
+        if self.lines && unit == Unit::Scalar('\n') {
+            return LF;
+        }
         usize::from(p.word_edges.boundary_word(unit))
             | usize::from(matches!(unit, Unit::Invalid(_))) << 1
     }
@@ -246,9 +262,16 @@ impl Automaton {
             Unit::Scalar('a'),
             Unit::Invalid(0x80),
             Unit::Invalid(0xe9),
+            Unit::Scalar('\n'),
         ];
         let mut state = State::default();
-        let kinds = if self.words { CLASSES } else { 1 };
+        let kinds = match (self.words, self.lines) {
+            (false, _) => 1,
+            (true, false) => LF,
+            (true, true) => CLASSES,
+        };
+        // The order says which way goes first, and one that matched ends those behind it.
+        let first = p.first && self.starts == Starts::One;
         // Once through for each kind of character, and once for the end.
         for (kind, &unit) in KINDS.iter().chain([&KINDS[0]]).enumerate() {
             if kind > kinds {
@@ -256,7 +279,7 @@ impl Automaton {
             }
             let cx = Context {
                 start: prev.is_none(),
-                after_lf: false,
+                after_lf: prev == Some(LF),
                 after_word: prev.is_some_and(|c| c & 1 != 0),
                 after_invalid: prev.is_some_and(|c| c & 2 != 0),
                 policy: p.word_edges,
@@ -266,27 +289,38 @@ impl Automaton {
             let mut accept = false;
             let mut takers = Vec::new();
             let mut stack: Vec<u32> = pcs.to_vec();
+            if first {
+                stack.reverse();
+            }
             while let Some(pc) = stack.pop() {
                 if std::mem::replace(&mut self.seen[pc as usize], true) {
                     continue;
                 }
                 match p.insts[pc as usize] {
+                    Inst::Split(a, b) if first => stack.extend([b, a]),
                     Inst::Split(a, b) => stack.extend([a, b]),
                     Inst::Jmp(a) => stack.push(a),
                     Inst::Save(_) | Inst::Reset(_) => stack.push(pc + 1),
                     Inst::Assert(a) => {
-                        if cx.holds(a, false, (true, true)) {
+                        if cx.holds(a, p.newline, (true, true)) {
                             stack.push(pc + 1);
                         }
                     }
-                    Inst::Match => accept = true,
+                    Inst::Match => {
+                        accept = true;
+                        if first {
+                            break;
+                        }
+                    }
                     _ => takers.push(pc),
                 }
             }
             if kind == kinds {
                 state.accept_end = accept;
             } else {
-                takers.sort_unstable();
+                if !first {
+                    takers.sort_unstable();
+                }
                 state.takers[kind] = takers;
                 state.accepts[kind] = accept;
             }
@@ -575,7 +609,7 @@ pub(super) struct Scanner {
 impl Scanner {
     /// None if the program asks for more than a set of states can tell.
     pub(super) fn new(p: &Prog) -> Option<Self> {
-        if p.backrefs || p.fragments || p.newline {
+        if p.backrefs || p.fragments {
             return None;
         }
         Some(Self {

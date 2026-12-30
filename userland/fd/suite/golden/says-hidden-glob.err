@@ -1,0 +1,1 @@
+{prog}: the pattern matches only names that start with a dot, and those are left out without --hidden

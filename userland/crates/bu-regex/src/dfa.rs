@@ -163,7 +163,7 @@ fn transition(
     let mut stack = Vec::new();
     // The final seed starts a new match here, including at end of text.
     let fresh = state.last().map_or(0, |&(_, group)| group + 1);
-    for (seed, origin) in state.iter().copied().chain([(0, fresh)]) {
+    'seeds: for (seed, origin) in state.iter().copied().chain([(0, fresh)]) {
         stack.push(seed);
         while let Some(pc) = stack.pop() {
             let slot = &mut seen[pc as usize];
@@ -180,7 +180,13 @@ fn transition(
                         stack.push(pc + 1);
                     }
                 }
-                Inst::Match => accept = Some(origin),
+                Inst::Match => {
+                    accept = Some(origin);
+                    // Those behind it are less wanted, or start later.
+                    if p.first {
+                        break 'seeds;
+                    }
+                }
                 inst => {
                     if cx.next.is_some_and(|c| p.takes(inst, c)) {
                         if origins.last() != Some(&origin) {
