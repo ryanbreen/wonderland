@@ -45,7 +45,7 @@ Show or change what Breenix knows about the time, with the words of systemd's co
   The names of the time zones that are installed.
 
 - **`set-ntp BOOL`**\
-  Turn network time on or off, now and for later starts of the system. This is the setting that Date & Time in Preferences has, and it starts or stops the service ntp.
+  Turn network time on or off, now and for later starts of the system. This is the setting that Date & Time in Preferences has, and it starts or stops the service ntp. When a later request for that service comes before this one is done, the command says what network time is set to now, and ends with status 1.
 
 - **`set-local-rtc BOOL`**\
   Breenix keeps the hardware clock in UTC, so no is how it is, and yes is refused.

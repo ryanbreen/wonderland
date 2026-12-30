@@ -1,5 +1,4 @@
 //! The forms that lines of the logs have.
-use bu_time::Zone;
 
 /// The boot in the first line of a log that blogd keeps.
 pub fn boot(line: &[u8]) -> Option<&str> {
@@ -60,8 +59,7 @@ fn clock(text: &[u8]) -> Option<[i64; 3]> {
     Some([part(0, 23)?, part(3, 59)?, part(6, 60)?])
 }
 
-/// A time like 2026-12-30T00:20:05.123456+01:00 or 2026-12-30T00:20:05Z, in microseconds, and the
-/// text after it.
+/// A time like 2026-12-30T00:20:05Z, in microseconds, and the text after it.
 fn iso(text: &[u8]) -> Option<(i64, &[u8])> {
     if text.len() < 20 || text[4] != b'-' || text[7] != b'-' || text[10] != b'T' {
         return None;
@@ -74,23 +72,8 @@ fn iso(text: &[u8]) -> Option<(i64, &[u8])> {
     if !(1..=12).contains(&date[1]) || !(1..=31).contains(&date[2]) {
         return None;
     }
-    let mut at = seconds(date, clock(&text[11..19])?) * 1_000_000;
-    let mut rest = &text[19..];
-    if let Some(fraction) = rest.strip_prefix(b".") {
-        let count = fraction.iter().take_while(|b| b.is_ascii_digit()).count();
-        let digits = &fraction[..count.min(6)];
-        at += number(digits)? * 10_i64.pow(6 - digits.len() as u32);
-        rest = &fraction[count..];
-    }
-    match rest.split_first()? {
-        (b'Z', rest) => Some((at, rest)),
-        (sign @ (b'+' | b'-'), rest) if rest.len() >= 5 && rest[2] == b':' => {
-            let offset = number(&rest[..2])? * 3600 + number(&rest[3..5])? * 60;
-            let offset = if *sign == b'-' { -offset } else { offset };
-            Some((at - offset * 1_000_000, &rest[5..]))
-        }
-        _ => None,
-    }
+    let at = seconds(date, clock(&text[11..19])?) * 1_000_000;
+    Some((at, text[19..].strip_prefix(b"Z")?))
 }
 
 /// The level that the kernel gave a message, and the message. One without a level is a warning, as
@@ -134,17 +117,6 @@ pub fn service(line: &[u8]) -> &[u8] {
     })
 }
 
-/// A line of the system log.
-#[derive(Debug, Default, PartialEq)]
-pub struct Found {
-    pub at: Option<i64>,
-    pub priority: Option<u8>,
-    pub host: Option<Vec<u8>>,
-    pub tag: Vec<u8>,
-    pub pid: Option<u32>,
-    pub text: Vec<u8>,
-}
-
 /// NAME[PID] at the front, up to `end`.
 pub fn sender<'a>(text: &'a [u8], end: &[u8]) -> Option<(&'a [u8], Option<u32>, &'a [u8])> {
     let length = text.iter().position(|b| b"[: ".contains(b))?;
@@ -157,62 +129,4 @@ pub fn sender<'a>(text: &'a [u8], end: &[u8]) -> Option<(&'a [u8], Option<u32>, 
     }
     let rest = rest.strip_prefix(end)?;
     (!tag.is_empty()).then_some((tag, pid, rest))
-}
-
-/// Take a line of a log from before the journal apart, with the time when the file was last changed for the year that
-/// it leaves out. What has no known form is the text.
-pub fn system(line: &[u8], zone: &Zone, changed: i64) -> Found {
-    older(line, zone, changed)
-        .or_else(|| signed(line))
-        .unwrap_or_else(|| Found {
-            text: line.into(),
-            ..Found::default()
-        })
-}
-
-/// `Dec 29 19:21:53 host cron[28]: text`, in the time of this zone.
-fn older(line: &[u8], zone: &Zone, changed: i64) -> Option<Found> {
-    const MONTHS: &[u8] = b"JanFebMarAprMayJunJulAugSepOctNovDec";
-    let good = line.len() > 16 && line[3] == b' ' && line[6] == b' ' && line[15] == b' ';
-    good.then_some(())?;
-    let month = MONTHS.chunks(3).position(|name| name == &line[..3])? as i64 + 1;
-    let day = number(line[4..6].trim_ascii_start())?;
-    let time = clock(&line[7..15])?;
-    // The latest year in which it was before the file's last change.
-    let changed = changed / 1_000_000;
-    let mut near = 0;
-    let year = 1970 + changed.div_euclid(31_556_952) + 1;
-    let at = (0..3).find_map(|back| {
-        let at = zone
-            .told(seconds([year - back, month, day], time), None, &mut near)
-            .ok()?;
-        (at <= changed + 86400).then_some(at)
-    })?;
-    let rest = &line[16..];
-    let host = rest.iter().position(|&b| b == b' ')?;
-    let (host, text) = (&rest[..host], &rest[host + 1..]);
-    let (tag, pid, text) = sender(text, b":").unwrap_or((b"", None, text));
-    Some(Found {
-        at: Some(at * 1_000_000),
-        host: Some(host.into()),
-        tag: tag.into(),
-        pid,
-        text: text.strip_prefix(b" ").unwrap_or(text).into(),
-        ..Found::default()
-    })
-}
-
-/// `2026-12-30T00:21:54Z sshd[49] user=...`, as sshd, sudo, and login write it to auth.log.
-fn signed(line: &[u8]) -> Option<Found> {
-    let (at, rest) = iso(line)?;
-    let (tag, pid, text) = sender(rest.strip_prefix(b" ")?, b" ")?;
-    Some(Found {
-        at: Some(at),
-        // LOG_AUTHPRIV and LOG_INFO: what that file is for.
-        priority: Some(10 << 3 | 6),
-        tag: tag.into(),
-        pid,
-        text: text.into(),
-        ..Found::default()
-    })
 }

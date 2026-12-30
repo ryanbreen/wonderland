@@ -48,16 +48,17 @@ fn refused(verb: &str, service: &Service, why: &str) -> u8 {
 fn request(options: &Options, verb: &str, word: &str, service: &Service) -> u8 {
     let limit = options.no_block.then_some(SOON);
     match ask(&format!("{word} {}", service.name), limit) {
-        Ok(Some(done)) if done.contains(" waits for ") && !options.quiet => {
-            bu_sys::eprintln!("{NAME}: {done}, and starts then");
+        Ok(done) => {
+            let done = done.unwrap_or_default();
+            let mut lines = done.lines();
+            let first = lines.next().unwrap_or_default();
+            if first.contains(" waits for ") && !options.quiet {
+                bu_sys::eprintln!("{NAME}: {first}, and starts then");
+            }
+            // As that the state in the other commands is an old one.
+            lines.for_each(|note| bu_sys::eprintln!("{NAME}: {note}"));
             0
         }
-        // It is done, and the state in the other commands is an old one.
-        Ok(Some(done)) if done.contains(bu_service::UNRECORDED) => {
-            bu_sys::eprintln!("{NAME}: {done}");
-            0
-        }
-        Ok(_) => 0,
         Err(e) => refused(verb, service, &e.to_string()),
     }
 }
@@ -101,7 +102,8 @@ pub fn reload(options: &Options) -> u8 {
     match ask("reload", None) {
         Ok(done) => {
             if let Some(done) = done.filter(|_| !options.quiet) {
-                bu_sys::eprintln!("{NAME}: {done}");
+                done.lines()
+                    .for_each(|line| bu_sys::eprintln!("{NAME}: {line}"));
             }
             0
         }

@@ -4,7 +4,7 @@
 use std::{
     collections::BTreeSet,
     fs,
-    io::{self, BufRead, BufReader, Read, Write},
+    io::{self, Read, Write},
     os::unix::{fs::PermissionsExt, net::UnixStream},
     path::{Path, PathBuf},
     time::Duration,
@@ -29,8 +29,6 @@ pub const STATE: &str = "/run/breenix/services";
 pub const SOCKET: &str = "/run/breenix/svc.sock";
 /// The end of init's answer to a request in whose place a later one came.
 pub const OVERTAKEN: &str = "a later request overtook this one";
-/// In init's answer after something that is done, when it could not publish its new state.
-pub const UNRECORDED: &str = "done, but not recorded: ";
 
 /// Names that other systems have for the same service. One that the table has goes before them.
 const SAME: &[&[&str]] = &[
@@ -408,12 +406,21 @@ impl System {
     }
 }
 
-/// Ask init, and give its answer. Only for so long, if there is a limit: `None` is no answer yet.
+/// Ask init, and give its answer. Only for so long, if there is a limit: `None` is no answer yet. What the first line
+/// says is done or is not. Any others are notes, as that the new state could not be recorded.
 pub fn ask(line: &str, limit: Option<Duration>) -> io::Result<Option<String>> {
-    let mut stream = UnixStream::connect(SOCKET).map_err(|e| {
+    let stream = UnixStream::connect(SOCKET).map_err(|e| {
         let why = bu_sys::errno::reason(&e);
         io::Error::other(format!("cannot reach init at {SOCKET}: {why}"))
     })?;
+    exchange(stream, line, limit)
+}
+
+fn exchange(
+    mut stream: UnixStream,
+    line: &str,
+    limit: Option<Duration>,
+) -> io::Result<Option<String>> {
     // Init can answer that it is busy, and close, before it has the request.
     match stream.write_all(format!("{line}\n").as_bytes()) {
         Err(e) if e.kind() != io::ErrorKind::BrokenPipe => return Err(e),
@@ -421,7 +428,7 @@ pub fn ask(line: &str, limit: Option<Duration>) -> io::Result<Option<String>> {
     }
     stream.set_read_timeout(limit)?;
     let mut reply = String::new();
-    match BufReader::new(stream.take(4096)).read_line(&mut reply) {
+    match stream.take(4096).read_to_string(&mut reply) {
         Err(e)
             if matches!(
                 e.kind(),

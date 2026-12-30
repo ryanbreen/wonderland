@@ -138,7 +138,7 @@ When a destination gets the same message again and again, only the first is writ
 
 [journalctl(1)](journalctl.md) reads the journal, and nothing else writes it. The folder has the mode 0750 and the group adm, and its files 0640. An entry has a number that only goes up, the start of the system that it belongs to, the time since that start, the time of the clock, the process and the user that the kernel names as the sender, the service that init says the process is of, and the message with the name and the process ID that it gives itself. On a kernel that names no sender those fields stay empty.
 
-The name of a file has the number of its first entry. A file ends at 4 MiB and is packed, and the oldest ones go when all together have more than 64 MiB. When an entry cannot be written, the next one that can says how many are missing. A journal that is new takes the messages of syslog and auth.log over once.
+The name of a file has the number of its first entry. A file ends at 4 MiB, and each start of the program begins a new one. It is made once, and never written again after the next one is there. The oldest ones go before all together would have more than 64 MiB. When an entry cannot be written, as on a full disk, the next one that can says how many are missing. Only one syslogd writes to a folder: a second one says that, and goes on without a journal.
 
 ## The kernel
 

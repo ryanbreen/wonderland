@@ -328,7 +328,10 @@ impl Logs {
             back: true,
             most: options.lines.unwrap_or(10),
         };
-        let entries = journal.read(ask)?.collect::<io::Result<Vec<_>>>()?;
+        let entries: Vec<_> = journal.read(ask)?.collect();
+        for text in journal.wrong.drain(..) {
+            bu_sys::eprintln!("{}: {}", crate::NAME, crate::safe(&text));
+        }
         if !entries.is_empty() {
             out.push(b'\n');
         }

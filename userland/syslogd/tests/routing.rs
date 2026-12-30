@@ -395,11 +395,12 @@ fn journal_names_the_sender_that_the_kernel_names() {
     bu_sys::signal::kill(pid, bu_sys::signal::SIGTERM).unwrap();
     assert!(child.wait().unwrap().success());
     let files = record::files(&folder).unwrap();
+    let file = record::path(&folder, files[0]);
     let modes =
-        [&folder, &files[0].1].map(|path| fs::metadata(path).unwrap().permissions().mode() & 0o777);
-    let bytes = fs::read(&files[0].1).unwrap();
+        [&folder, &file].map(|path| fs::metadata(path).unwrap().permissions().mode() & 0o777);
+    let bytes = fs::read(&file).unwrap();
     fs::remove_dir_all(dir).unwrap();
-    assert_eq!((files.len(), files[0].0, modes), (1, 1, [0o750, 0o640]));
+    assert_eq!((files, modes), (vec![1], [0o750, 0o640]));
     let entries: Vec<_> = bytes
         .split(|&c| c == b'\n')
         .filter_map(record::Record::decode)

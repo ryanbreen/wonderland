@@ -1,27 +1,30 @@
 //! The one writer of the journal, which is syslogd.
 use crate::{
     line,
-    record::{self, Record, STARTS},
+    record::{self, Record},
+    Source,
 };
-use bu_time::Zone;
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Write},
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+    os::{
+        fd::AsFd,
+        unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+    },
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
-/// A file takes no more entries at this size.
+/// A file has at most so many bytes.
 pub const FILE: u64 = 4 << 20;
-/// What all files together have at most, whether packed or not. The oldest ones go first.
+/// What all files together have at most. The oldest ones go first.
 pub const ALL: u64 = 64 << 20;
+/// A file counts as this part of a full one at least, so that there are never more than 1024.
+const LEAST: u64 = 64;
 /// How long to wait before another attempt to begin a file.
 const PAUSE: Duration = Duration::from_secs(1);
 /// The group that may read the logs.
 const READERS: &[u8] = b"adm";
-/// The logs that syslogd wrote before there was a journal.
-const OLD: [&str; 2] = ["syslog", "auth.log"];
 
 struct Live {
     file: File,
@@ -31,17 +34,18 @@ struct Live {
 
 pub struct Writer {
     folder: PathBuf,
-    /// Where the logs from before the journal are, if they are to come into it.
-    old: Option<PathBuf>,
     boot: Option<String>,
     sync: bool,
     pub(crate) limits: (u64, u64),
+    /// The folder, for as long as nobody else may write there.
+    lock: Option<File>,
     live: Option<Live>,
     next: u64,
-    starts: Vec<(String, u64)>,
-    /// Entries that could not be written since the last one that was.
+    /// Entries that could not be written since the last one that was, and why.
     missing: u64,
-    failed: Option<(Instant, io::ErrorKind, String)>,
+    failed: Option<(io::ErrorKind, String)>,
+    /// When a file was begun, or could not be.
+    tried: Option<Instant>,
 }
 
 /// Seconds since 1970 and the time since the start, both in microseconds.
@@ -52,65 +56,59 @@ fn clocks() -> (Option<i64>, Option<i64>) {
     (now.ok().map(|t| t.as_micros() as i64), since.ok())
 }
 
-/// What a file has: the number of its last entry, and whether all of it is entries.
-struct Scan {
-    last: Option<u64>,
-    clean: bool,
-    empty: bool,
+/// Whether this is still what the name stands for.
+fn is_at(file: &File, path: &Path) -> bool {
+    let both = file.metadata().ok().zip(fs::symlink_metadata(path).ok());
+    both.is_some_and(|(a, b)| a.ino() == b.ino() && a.dev() == b.dev())
 }
 
 impl Writer {
     /// A journal in this folder, which is made with the first entry.
-    pub fn new(folder: &Path, old: Option<&Path>, boot: Option<String>, sync: bool) -> Self {
+    pub fn new(folder: &Path, boot: Option<String>, sync: bool) -> Self {
         Self {
             folder: folder.into(),
-            old: old.map(Path::to_owned),
             boot: boot.filter(|id| line::is_id(id)),
             sync,
             limits: (FILE, ALL),
+            lock: None,
             live: None,
             next: 1,
-            starts: Vec::new(),
             missing: 0,
             failed: None,
+            tried: None,
         }
     }
 
     /// Give an entry its number, its times, and its boot, and write it. After an error the next entry that can be
     /// written comes with one that tells how many are missing.
     pub fn put(&mut self, entry: Record<'_>) -> io::Result<()> {
-        let result = self.ready().and_then(|()| self.append(entry));
-        if let Err(e) = &result {
+        let size = self.lines(entry).0.len() as u64;
+        let result = self.ready(size).and_then(|()| self.append(entry));
+        self.failed = result.as_ref().err().map(|e| {
             self.missing += 1;
-            let reason = bu_sys::errno::reason(e).to_string();
-            let at = self.failed.take().map_or_else(Instant::now, |(at, ..)| at);
-            self.failed = Some((at, e.kind(), reason));
-        } else {
-            self.failed = None;
-        }
+            (e.kind(), bu_sys::errno::reason(e).to_string())
+        });
         result
     }
 
-    fn append(&mut self, entry: Record<'_>) -> io::Result<()> {
+    /// The entry as the file gets it, after one about those that are missing, and the number for the next one.
+    fn lines(&self, entry: Record<'_>) -> (Vec<u8>, u64) {
         let (at, since) = clocks();
-        let boot = self.boot.clone();
         let entry = Record {
             number: self.next,
             at,
             since,
-            boot: boot.as_deref(),
+            boot: self.boot.as_deref(),
             ..entry
         };
-        let mut data = Vec::new();
-        let mut number = self.next;
+        let (mut data, mut number) = (Vec::new(), self.next);
         if self.missing > 0 {
-            let why = self.failed.as_ref().map_or("", |(_, _, why)| why);
-            let (count, end) = (
-                self.missing,
-                if self.missing == 1 { " is" } else { "s are" },
+            let why = self.failed.as_ref().map_or("", |(_, why)| why);
+            let end = if self.missing == 1 { " is" } else { "s are" };
+            let text = format!(
+                "{} message{end} missing here, which could not be written: {why}",
+                self.missing
             );
-            let text =
-                format!("{count} message{end} missing here, which could not be written: {why}");
             let gap = Record {
                 priority: Some(5 << 3 | 4),
                 pid: Some(std::process::id()),
@@ -125,9 +123,12 @@ impl Writer {
             number += 1;
         }
         Record { number, ..entry }.encode(&mut data);
-        let Some(live) = &mut self.live else {
-            return Err(io::ErrorKind::NotFound.into());
-        };
+        (data, number + 1)
+    }
+
+    fn append(&mut self, entry: Record<'_>) -> io::Result<()> {
+        let (data, next) = self.lines(entry);
+        let live = self.live.as_mut().ok_or(io::ErrorKind::NotFound)?;
         let mut written = live.file.write_all(&data);
         if self.sync {
             written = written.and_then(|()| live.file.sync_data());
@@ -140,256 +141,111 @@ impl Writer {
             return Err(e);
         }
         live.size += data.len() as u64;
-        if let Some(boot) = boot.filter(|boot| self.starts.last().is_none_or(|(id, _)| id != boot))
-        {
-            self.starts.push((boot, self.next));
-            self.starts
-                .drain(..self.starts.len().saturating_sub(STARTS));
-        }
-        self.next = number + 1;
-        self.missing = 0;
+        (self.next, self.missing) = (next, 0);
         Ok(())
     }
 
-    /// Have a file with room. One that somebody removed is not written anymore.
-    fn ready(&mut self) -> io::Result<()> {
-        let there = |live: &Live| {
-            let here = live.file.metadata();
-            let named = fs::symlink_metadata(record::path(&self.folder, live.first));
-            here.ok()
-                .zip(named.ok())
-                .is_some_and(|(a, b)| a.ino() == b.ino() && a.dev() == b.dev())
-        };
-        if !self.live.as_ref().is_some_and(there) {
-            self.live = None;
-            if let Some((at, kind, why)) = &self.failed {
-                if at.elapsed() < PAUSE {
-                    return Err(io::Error::new(*kind, why.clone()));
-                }
-                self.failed = Some((Instant::now(), *kind, why.clone()));
-            }
-            self.open()?;
-        }
-        if self
-            .live
-            .as_ref()
-            .is_some_and(|live| live.size >= self.limits.0)
-        {
-            // Without room for another file the last one goes on.
-            let begun = self.begin();
-            if self.live.is_none() {
-                return begun;
-            }
-        }
-        Ok(())
-    }
-
-    /// Go on with the newest file, or begin one.
-    fn open(&mut self) -> io::Result<()> {
-        self.folder()?;
-        let files = record::files(&self.folder)?;
-        let Some((first, path)) = files.last() else {
-            if let Some(old) = self.old.clone() {
-                self.import(&old)?;
-            }
-            return self.begin();
-        };
-        let scan = self.scan(path)?;
-        let used = if scan.empty { 0 } else { *first };
-        self.next = self.next.max(scan.last.unwrap_or(used) + 1);
-        let (plain, meta) = (
-            record::path(&self.folder, *first),
-            fs::symlink_metadata(path)?,
-        );
-        let ours =
-            |mode| meta.is_file() && mode & 0o7777 == 0o640 && meta.uid() == bu_sys::user_ids().1;
-        if *first > 0
-            && *path == plain
-            && scan.clean
-            && meta.len() < self.limits.0
-            && ours(meta.mode())
-        {
-            let mut options = OpenOptions::new();
-            options
-                .append(true)
-                .custom_flags(bu_sys::OpenFlags::NOFOLLOW as i32);
-            let file = options.open(path)?;
-            self.live = Some(Live {
-                file,
-                first: *first,
-                size: meta.len(),
-            });
+    /// Have a file with room for so many bytes. One that somebody removed is not written anymore.
+    fn ready(&mut self, more: u64) -> io::Result<()> {
+        if self.live.as_ref().is_some_and(|live| {
+            (live.size == 0 || live.size + more <= self.limits.0)
+                && is_at(&live.file, &record::path(&self.folder, live.first))
+        }) {
             return Ok(());
         }
+        self.live = None;
+        if let Some((kind, why)) = &self.failed {
+            if self.tried.is_some_and(|at| at.elapsed() < PAUSE) {
+                return Err(io::Error::new(*kind, why.clone()));
+            }
+        }
+        self.tried = Some(Instant::now());
         self.begin()
     }
 
-    /// Only root and the group adm see the journal, whatever was here before.
-    fn folder(&self) -> io::Result<()> {
-        let made = fs::DirBuilder::new().mode(0o750).create(&self.folder);
-        made.or_else(|e| {
-            if e.kind() == io::ErrorKind::AlreadyExists {
-                Ok(())
-            } else {
-                Err(e)
-            }
-        })?;
-        let meta = fs::symlink_metadata(&self.folder)?;
-        if !meta.is_dir() {
-            return Err(io::ErrorKind::NotADirectory.into());
-        }
-        let folder = File::open(&self.folder)?;
-        if meta.mode() & 0o7777 != 0o750 {
-            folder.set_permissions(fs::Permissions::from_mode(0o750))?;
-        }
-        give(&folder)
-    }
-
-    fn scan(&mut self, path: &Path) -> io::Result<Scan> {
-        let mut scan = Scan {
-            last: None,
-            clean: true,
-            empty: true,
-        };
-        let mut top = true;
-        let mut starts = Vec::new();
-        crate::each_line(path, 0, &mut |line, whole| {
-            let known = if std::mem::take(&mut top) {
-                record::starts(line)
-            } else {
-                None
-            };
-            if let Some(known) = known {
-                starts = known;
-                return true;
-            }
-            scan.empty = false;
-            let Some(record) = Record::decode(line).filter(|_| whole) else {
-                scan.clean = false;
-                return true;
-            };
-            scan.last = scan.last.max(Some(record.number));
-            if let Some(boot) = record
-                .boot
-                .filter(|id| starts.last().is_none_or(|(last, _)| last != id))
-            {
-                starts.push((boot.into(), record.number));
-            }
-            true
-        })?;
-        self.starts = starts;
-        Ok(scan)
-    }
-
-    /// Begin a file with the next number, and remove the oldest ones that are over the limit.
+    /// Begin a file whose name is the next number, after the oldest ones have made room for it. It is a new one in
+    /// any case, and the ones before it are never written again.
     fn begin(&mut self) -> io::Result<()> {
+        self.own()?;
+        let files = record::files(&self.folder)?;
+        // What another syslogd wrote before this one, as far as it can be read.
+        if let Some(&newest) = files.last().filter(|&&newest| newest >= self.next) {
+            self.next = self.last(newest).saturating_add(1);
+        }
+        self.make_room(&files)?;
         let path = record::path(&self.folder, self.next);
-        let (file, size) = self.create(&path, &[])?;
+        let mut options = OpenOptions::new();
+        let file = options.append(true).create_new(true).mode(0o640);
+        let file = file.open(&path)?;
+        let ready = file.set_permissions(fs::Permissions::from_mode(0o640));
+        if let Err(e) = ready.and_then(|()| give(&file)) {
+            fs::remove_file(&path)?;
+            return Err(e);
+        }
         self.live = Some(Live {
             file,
             first: self.next,
-            size,
+            size: 0,
         });
-        // What cannot be removed now is with the next file.
-        let _ = self.prune();
         Ok(())
     }
 
-    fn prune(&self) -> io::Result<()> {
-        let mut files = Vec::new();
-        for (first, path) in record::files(&self.folder)? {
-            files.push((
-                fs::symlink_metadata(&path).map_or(0, |m| m.len()),
-                first,
-                path,
-            ));
+    /// The greatest number that a file is known to have.
+    fn last(&self, first: u64) -> u64 {
+        let mut last = first;
+        if let Ok(mut file) = Source::open(&record::path(&self.folder, first)) {
+            let _ = file.lines(&mut |line, _| {
+                last = last.max(Record::decode(line).map_or(0, |record| record.number));
+                true
+            });
         }
-        let mut all: u64 = files.iter().map(|(size, ..)| size).sum();
-        for (size, first, path) in files {
-            if all + self.limits.0 <= self.limits.1 || first >= self.next {
+        last
+    }
+
+    fn make_room(&self, files: &[u64]) -> io::Result<()> {
+        let (one, most) = self.limits;
+        let path = |first| record::path(&self.folder, first);
+        let size = |&first| {
+            let meta = fs::symlink_metadata(path(first));
+            meta.map_or(0, |meta| meta.len()).max(one / LEAST)
+        };
+        let mut all = one + files.iter().map(size).sum::<u64>();
+        for first in files {
+            if all <= most {
                 break;
             }
-            fs::remove_file(&path)?;
-            all -= size;
+            all -= size(first);
+            fs::remove_file(path(*first))?;
         }
         Ok(())
     }
 
-    /// Make a file with a header and these lines. It is new: one that is there has no entry, as the number is new.
-    fn create(&self, path: &Path, lines: &[u8]) -> io::Result<(File, u64)> {
-        let mut options = OpenOptions::new();
-        options.append(true).create_new(true).mode(0o640);
-        let mut file = match options.open(path) {
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                fs::remove_file(path)?;
-                options.open(path)?
-            }
-            file => file?,
-        };
-        let data = [record::header(&self.starts).as_bytes(), lines].concat();
-        let ready = file
-            .set_permissions(fs::Permissions::from_mode(0o640))
-            .and_then(|()| give(&file));
-        if let Err(e) = ready.and_then(|()| file.write_all(&data)) {
-            fs::remove_file(path)?;
-            return Err(e);
-        }
-        Ok((file, data.len() as u64))
-    }
-
-    /// Bring the lines of the old logs into a file of their own before the first entry. They have no number, no boot,
-    /// and no sender. Each log keeps its order, and the times of both only say which line of the two comes next.
-    fn import(&self, logs: &Path) -> io::Result<()> {
-        let zone = Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| Zone::utc());
-        let mut both = Vec::new();
-        for name in OLD {
-            let mut lines = Vec::new();
-            for path in (0..10).rev().flat_map(|age| {
-                let plain = if age == 0 {
-                    name.to_owned()
-                } else {
-                    format!("{name}.{age}")
-                };
-                [format!("{plain}.gz"), plain]
-            }) {
-                let path = logs.join(path);
-                let changed = fs::metadata(&path).map_or(0, |meta| meta.mtime() * 1_000_000);
-                let mut last = 0;
-                // One that cannot be read is where it was. The others come without it.
-                let _ = crate::each_line(&path, 0, &mut |line, _| {
-                    let found = line::system(line, &zone, changed);
-                    last = found.at.unwrap_or(last);
-                    let mut data = Vec::new();
-                    let record = Record {
-                        at: found.at,
-                        priority: found.priority,
-                        host: found.host.as_deref().unwrap_or_default(),
-                        tag: &found.tag,
-                        tag_pid: found.pid,
-                        text: &found.text,
-                        ..Record::default()
-                    };
-                    record.encode(&mut data);
-                    lines.push((last, data));
-                    true
-                });
-            }
-            both.push(lines.into_iter().peekable());
-        }
-        let mut data = Vec::new();
-        while let Some(next) = (0..both.len())
-            .filter_map(|log| both[log].peek().map(|(at, _)| (*at, log)))
-            .min()
-            .and_then(|(_, log)| both[log].next())
+    /// Have the folder, which only root and the group adm may see, and be the only one who writes there.
+    fn own(&mut self) -> io::Result<()> {
+        if self
+            .lock
+            .as_ref()
+            .is_some_and(|lock| is_at(lock, &self.folder))
         {
-            data.extend(next.1);
-        }
-        if data.is_empty() {
             return Ok(());
         }
-        let staged = self.folder.join(".messages.new");
-        self.create(&staged, &data)?;
-        fs::rename(staged, record::path(&self.folder, 0))
+        self.lock = None;
+        match fs::DirBuilder::new().mode(0o750).create(&self.folder) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
+        if !fs::symlink_metadata(&self.folder)?.is_dir() {
+            return Err(io::ErrorKind::NotADirectory.into());
+        }
+        let folder = File::open(&self.folder)?;
+        bu_sys::lock_exclusive(folder.as_fd()).map_err(|e| match e.kind() {
+            io::ErrorKind::WouldBlock => io::Error::other("another syslogd writes this journal"),
+            _ => e,
+        })?;
+        folder.set_permissions(fs::Permissions::from_mode(0o750))?;
+        give(&folder)?;
+        self.lock = Some(folder);
+        Ok(())
     }
 }
 

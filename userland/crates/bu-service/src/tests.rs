@@ -86,3 +86,24 @@ fn enabling_keeps_the_other_names() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn an_answer_has_its_notes_after_the_first_line() {
+    let answered = |reply: &'static str| {
+        let (ours, mut init) = UnixStream::pair().unwrap();
+        init.write_all(reply.as_bytes()).unwrap();
+        init.shutdown(std::net::Shutdown::Write).unwrap();
+        exchange(ours, "disable web", None).map_err(|e| e.to_string())
+    };
+    let done = "disabled web\ndone, but not recorded: No space left on device";
+    let reply = "ok disabled web\ndone, but not recorded: No space left on device\n";
+    assert_eq!(answered(reply), Ok(Some(done.into())));
+    assert_eq!(
+        answered("error no service web\n"),
+        Err("no service web".into())
+    );
+    assert!(answered("").is_err());
+    let (ours, _init) = UnixStream::pair().unwrap();
+    let soon = Some(Duration::from_millis(10));
+    assert_eq!(exchange(ours, "start web", soon).unwrap(), None);
+}

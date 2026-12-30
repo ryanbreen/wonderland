@@ -86,7 +86,7 @@ pub fn show(o: &Options, journal: &mut Journal) -> io::Result<u8> {
         Do::Fields => {
             let mut names = BTreeSet::new();
             for entry in journal.read(ask(false, usize::MAX))? {
-                names.extend(entry?.fields().into_iter().map(|(name, _)| name));
+                names.extend(entry.fields().into_iter().map(|(name, _)| name));
             }
             page(o, |out| {
                 names.iter().try_for_each(|name| writeln!(out, "{name}"))
@@ -95,7 +95,7 @@ pub fn show(o: &Options, journal: &mut Journal) -> io::Result<u8> {
         Do::Values(field) => {
             let mut values = BTreeSet::new();
             for entry in journal.read(ask(false, usize::MAX))? {
-                let fields = entry?.fields().into_iter();
+                let fields = entry.fields().into_iter();
                 values.extend(fields.filter(|(name, _)| name == field).map(|(_, v)| v));
             }
             page(o, |out| {
@@ -139,7 +139,7 @@ fn chosen<'b, 'a: 'b>(
     o: &Options,
     journal: &'b mut Journal,
     ask: &dyn Fn(bool, usize) -> Ask<'a>,
-) -> io::Result<Box<dyn Iterator<Item = io::Result<Entry>> + 'b>> {
+) -> io::Result<Box<dyn Iterator<Item = Entry> + 'b>> {
     let (back, most) = match o.lines {
         Some(Lines::Last(wanted)) => (true, wanted),
         Some(Lines::First(wanted)) => (false, wanted),
@@ -149,8 +149,8 @@ fn chosen<'b, 'a: 'b>(
     if back == o.reverse {
         return Ok(Box::new(found));
     }
-    let found = found.collect::<io::Result<Vec<_>>>()?;
-    Ok(Box::new(found.into_iter().rev().map(Ok)))
+    let found: Vec<_> = found.collect();
+    Ok(Box::new(found.into_iter().rev()))
 }
 
 fn messages<'a>(
@@ -173,7 +173,7 @@ fn messages<'a>(
         }
         return Ok(u8::from(o.pattern.is_some()));
     }
-    page(o, |out| found.try_for_each(|entry| look.show(out, &entry?)))
+    page(o, |out| found.try_for_each(|entry| look.show(out, &entry)))
 }
 
 /// Show what comes, until somebody ends this.
@@ -188,22 +188,19 @@ fn follow<'a>(
         // The others are read too: what comes is after them.
         Some(Lines::First(wanted)) => {
             for (index, entry) in journal.read(ask(false, usize::MAX))?.enumerate() {
-                let entry = entry?;
                 if index < wanted {
                     look.show(&mut out, &entry)?;
                 }
             }
         }
-        _ => chosen(o, journal, ask)?.try_for_each(|entry| look.show(&mut out, &entry?))?,
+        _ => chosen(o, journal, ask)?.try_for_each(|entry| look.show(&mut out, &entry))?,
     }
     out.flush()?;
     loop {
         tell(journal);
         std::thread::sleep(PAUSE);
-        for entry in journal.more(&|name| o.logs(name))? {
-            if o.takes(&entry) {
-                look.show(&mut out, &entry)?;
-            }
+        for entry in journal.more(&ask(false, 0))? {
+            look.show(&mut out, &entry)?;
         }
         out.flush()?;
     }
@@ -219,7 +216,6 @@ fn boots<'a>(
     // Since when, and until when, each has messages.
     let mut times: Vec<Option<(i64, i64)>> = vec![None; count];
     for entry in journal.read(ask(false, usize::MAX))? {
-        let entry = entry?;
         let boot = ids.iter().rposition(|id| Some(id) == entry.boot.as_ref());
         if let Some((boot, at)) = boot.zip(entry.at) {
             let first = times[boot].map_or(at, |(first, _)| first);

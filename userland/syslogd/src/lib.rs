@@ -469,18 +469,13 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
         };
         udp = net.bind()?;
     }
-    let folder = value("journal").map(Path::new);
     // The system's own log of Breenix has its journal without being told.
     let system = cfg!(target_os = "breenix") && !input && !local.is_empty() && !has("socket");
+    let folder = system.then_some(Path::new(bu_journal::FOLDER));
+    let folder = value("journal").map(Path::new).or(folder);
     let mut daemon = Daemon {
         outputs,
-        journal: match folder {
-            Some(folder) => Some(Journal::new(folder, None, has("sync"))),
-            None => system.then(|| {
-                let logs = Path::new(bu_journal::LOGS);
-                Journal::new(Path::new(bu_journal::FOLDER), Some(logs), has("sync"))
-            }),
-        },
+        journal: folder.map(|folder| Journal::new(folder, has("sync"))),
         names: Names::new(list("short-hosts"), list("strip-domains"))?,
         own_time: has("local-time"),
         hop: has("hop"),

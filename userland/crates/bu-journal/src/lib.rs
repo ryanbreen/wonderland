@@ -3,7 +3,8 @@
 //! its own, which is never changed. Among the logs the time since the start of the system counts, which nobody can set.
 #![forbid(unsafe_code)]
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    fmt::Display,
     fs::{self, File},
     io::{self, Read, Seek, SeekFrom},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
@@ -59,25 +60,14 @@ pub struct Entry {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Boot {
     pub id: Rc<str>,
-    /// Its first entry in the journal.
-    first: Option<u64>,
+    /// The journal has it.
+    stored: bool,
     /// When it was by the clock, for logs that have no time since the start.
     start: Option<i64>,
 }
 
 /// Where a message goes among those of other logs: the start of the system, and the time since then.
 type Key = (usize, i64);
-
-/// How far a log has been read.
-#[derive(Clone, Default)]
-struct End {
-    inode: u64,
-    offset: u64,
-    /// The first and the last number, in the journal.
-    first: u64,
-    last: u64,
-    state: State,
-}
 
 /// What earlier lines of a log say about the next one.
 #[derive(Clone, Default)]
@@ -88,6 +78,22 @@ struct State {
     key: Key,
 }
 
+/// A file of a log, which stays open while it is read. The next look at it begins after the last whole line.
+struct Source {
+    file: File,
+    unpacker: Option<bu_flate::GzipUnpacker>,
+    state: State,
+}
+
+/// A place in the journal: in the file that begins with `first`, before the entry `next`.
+struct Cursor {
+    first: u64,
+    next: u64,
+    source: Option<Source>,
+    /// Why there is no source, until that is told.
+    why: Option<io::Error>,
+}
+
 pub struct Journal {
     folder: PathBuf,
     /// The folder of the journal, if there is one.
@@ -95,13 +101,17 @@ pub struct Journal {
     host: Rc<[u8]>,
     /// The oldest one first.
     pub boots: Vec<Boot>,
+    /// The start that each file of the journal is of.
+    starts: BTreeMap<u64, Rc<str>>,
     /// Logs that this user may not read.
     pub denied: Vec<PathBuf>,
     /// Rotated logs that are packed in another way.
     pub packed: Vec<PathBuf>,
     /// What is wrong with logs that were read.
     pub wrong: Vec<String>,
-    ends: BTreeMap<String, End>,
+    /// Where more will come: in the journal, and in each other log.
+    cursor: Option<Cursor>,
+    places: BTreeMap<String, Source>,
     /// The size of all of the logs, with what a disk has for them.
     pub size: u64,
     logs: usize,
@@ -124,6 +134,15 @@ pub struct Ask<'a> {
     pub back: bool,
     pub most: usize,
 }
+
+impl Ask<'_> {
+    fn wants(&self, entry: &Entry) -> bool {
+        (self.boot.is_none() || entry.boot == self.boot) && (self.takes)(entry)
+    }
+}
+
+/// Gets messages, and says whether there is to be another one.
+type Take<'a> = &'a mut dyn FnMut(Key, Entry) -> bool;
 
 /// The log that a file belongs to, and its age: 0 for the current one, and more for older ones.
 fn place(name: &str) -> Option<(&str, u64)> {
@@ -148,79 +167,70 @@ fn service(log: &str) -> &str {
     log.strip_suffix(".log").unwrap_or(log)
 }
 
-fn is_packed(path: &Path) -> bool {
-    path.extension().is_some_and(|end| end == "gz")
-}
-
-/// Give each line from an offset on to `take`, with whether its end is there, until that says no. The result is the
-/// offset after the last whole line. No more than a part of the file is in memory, whether it is packed or not.
-fn each_line(path: &Path, from: u64, take: &mut dyn FnMut(&[u8], bool) -> bool) -> io::Result<u64> {
-    const PART: usize = 1 << 16;
-    let mut file = File::open(path)?;
-    if from > 0 {
-        file.seek(SeekFrom::Start(from))?;
+impl Source {
+    fn open(path: &Path) -> io::Result<Self> {
+        let packed = path.extension().is_some_and(|end| end == "gz");
+        Ok(Self {
+            file: File::open(path)?,
+            unpacker: packed.then(bu_flate::GzipUnpacker::new),
+            state: State::default(),
+        })
     }
-    let packed = is_packed(path);
-    let mut unpacker = bu_flate::GzipUnpacker::new();
-    let (mut part, mut held, mut end) = (vec![0; PART], Vec::new(), from);
-    // Hands out the whole lines, and keeps the rest.
-    let mut lines = |held: &mut Vec<u8>| {
-        let mut used = 0;
-        let mut on = true;
-        for line in held.split_inclusive(|&b| b == b'\n') {
-            let Some(line) = line.strip_suffix(b"\n").filter(|_| on) else {
-                break;
+
+    fn inode(&self) -> u64 {
+        self.file.metadata().map_or(0, |meta| meta.ino())
+    }
+
+    /// Give each whole line to `take` until that says no. The result says whether a line without its end is left. No
+    /// more than a part of the file is in memory, whether it is packed or not.
+    fn lines(&mut self, take: &mut dyn FnMut(&[u8], &mut State) -> bool) -> io::Result<bool> {
+        const PART: usize = 1 << 16;
+        /// No log has a line like that.
+        const LONGEST: usize = 1 << 20;
+        let (mut part, mut held, mut on) = (vec![0; PART], Vec::new(), true);
+        while on {
+            let count = match self.file.read(&mut part) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                count => count?,
             };
-            on = take(line, true);
-            if on {
-                used += line.len() + 1;
-            }
-        }
-        held.drain(..used);
-        end += used as u64;
-        on
-    };
-    loop {
-        let count = match file.read(&mut part) {
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            count => count?,
-        };
-        if count == 0 {
-            break;
-        }
-        if !packed {
-            held.extend_from_slice(&part[..count]);
-            if !lines(&mut held) {
-                return Ok(end);
-            }
-            continue;
-        }
-        let mut more = unpacker.unpack(&part[..count], &mut held, PART)?;
-        loop {
-            if !lines(&mut held) {
-                return Ok(end);
-            }
-            if !more {
+            if count == 0 {
                 break;
             }
-            more = unpacker.unpack(&[], &mut held, PART)?;
+            let (mut input, mut more) = (&part[..count], true);
+            while on && more {
+                more = match &mut self.unpacker {
+                    Some(unpacker) => unpacker.unpack(input, &mut held, PART)?,
+                    None => {
+                        held.extend_from_slice(input);
+                        false
+                    }
+                };
+                input = &[];
+                let mut used = 0;
+                for line in held.split_inclusive(|&b| b == b'\n') {
+                    let Some(line) = line.strip_suffix(b"\n").filter(|_| on) else {
+                        break;
+                    };
+                    used += line.len() + 1;
+                    on = take(line, &mut self.state);
+                }
+                held.drain(..used);
+                if held.len() > LONGEST {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+            }
         }
+        match &self.unpacker {
+            Some(unpacker) if on && !unpacker.is_whole() => {
+                return Err(io::ErrorKind::UnexpectedEof.into())
+            }
+            None if !held.is_empty() => {
+                self.file.seek(SeekFrom::Current(-(held.len() as i64)))?;
+            }
+            _ => {}
+        }
+        Ok(!held.is_empty())
     }
-    if packed && !unpacker.is_whole() {
-        return Err(io::ErrorKind::UnexpectedEof.into());
-    }
-    if !held.is_empty() {
-        take(&held, false);
-    }
-    Ok(end)
-}
-
-/// Whether a log is damaged. The others can still be read.
-fn damaged(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidInput
-    )
 }
 
 impl Journal {
@@ -234,16 +244,18 @@ impl Journal {
             store: None,
             host: name.map_or(Rc::from(&b""[..]), |name| name[1].as_bytes().into()),
             boots: Vec::new(),
+            starts: BTreeMap::new(),
             denied: Vec::new(),
             packed: Vec::new(),
             wrong: Vec::new(),
-            ends: BTreeMap::new(),
+            cursor: None,
+            places: BTreeMap::new(),
             size: 0,
             logs: 0,
         };
         let families = journal.families()?;
         let files = journal.stored()?;
-        journal.find_boots(&files, &families, own)?;
+        journal.find_boots(&files, &families, own);
         Ok(journal)
     }
 
@@ -262,8 +274,8 @@ impl Journal {
         self.store.is_some()
     }
 
-    /// The files of the journal.
-    fn stored(&mut self) -> io::Result<Vec<(u64, PathBuf)>> {
+    /// The files of the journal, by their first numbers.
+    fn stored(&mut self) -> io::Result<Vec<u64>> {
         let mut store = self.folder.clone();
         let mut files = record::files(&store)?;
         if files.is_empty() {
@@ -277,12 +289,18 @@ impl Journal {
                 files => files?,
             };
         }
-        self.store = Some(store);
-        for (_, path) in &files {
-            self.size += fs::metadata(path).map_or(0, |meta| meta.blocks() * 512);
+        for &first in &files {
+            self.size +=
+                fs::metadata(record::path(&store, first)).map_or(0, |meta| meta.blocks() * 512);
             self.logs += 1;
         }
+        self.store = Some(store);
         Ok(files)
+    }
+
+    /// The path of a file of the journal.
+    fn path(&self, first: u64) -> PathBuf {
+        record::path(self.store.as_deref().unwrap_or(&self.folder), first)
     }
 
     fn families(&mut self) -> io::Result<Vec<Family>> {
@@ -347,64 +365,33 @@ impl Journal {
 
     /// The starts of the system, in the order of the journal. One that only services' logs know goes before the next
     /// one in the same log that is known.
-    fn find_boots(
-        &mut self,
-        files: &[(u64, PathBuf)],
-        families: &[Family],
-        own: bool,
-    ) -> io::Result<()> {
-        if let Some((_, newest)) = files.last() {
-            let mut boots: Vec<Boot> = Vec::new();
-            let mut host = None;
-            let mut top = true;
-            let read = each_line(newest, 0, &mut |line, _| {
-                let starts = if std::mem::take(&mut top) {
-                    record::starts(line)
-                } else {
-                    None
-                };
-                for (id, first) in starts.unwrap_or_default() {
-                    boots.push(Boot {
-                        id: id.into(),
-                        first: Some(first),
-                        start: None,
+    fn find_boots(&mut self, files: &[u64], families: &[Family], own: bool) {
+        for &first in files {
+            let mut found = None;
+            // What is wrong with the file is told when it is read.
+            if let Ok(mut source) = Source::open(&self.path(first)) {
+                let _ = source.lines(&mut |line, _| {
+                    found = Record::decode(line).map(|record| {
+                        let start = record.at.zip(record.since).map(|(at, since)| at - since);
+                        (record.boot.map(Rc::from), start, record.host.to_vec())
                     });
-                }
-                let Some(record) = Record::decode(line) else {
-                    return true;
-                };
-                host = host.take().or_else(|| {
-                    Some(record.host)
-                        .filter(|host| !host.is_empty())
-                        .map(Rc::from)
+                    found.is_none()
                 });
-                let start = record.at.zip(record.since).map(|(at, since)| at - since);
-                match (record.boot, boots.last_mut()) {
-                    (Some(id), Some(last)) if *last.id == *id => last.start = last.start.or(start),
-                    (Some(id), _) => boots.push(Boot {
-                        id: id.into(),
-                        first: Some(record.number),
-                        start,
-                    }),
-                    _ => {}
-                }
-                true
-            });
-            self.damage(newest, read)?;
-            // The first entry that is still there.
-            let oldest = files
-                .iter()
-                .map(|(first, _)| *first)
-                .find(|&first| first > 0)
-                .unwrap_or(0);
-            let gone = boots
-                .iter()
-                .skip(1)
-                .take_while(|next| next.first.is_some_and(|first| first <= oldest));
-            self.boots = boots.split_off(gone.count());
-            if self.host.is_empty() {
-                self.host = host.unwrap_or_default();
             }
+            let Some((Some(id), start, host)) = found else {
+                continue;
+            };
+            if !own && !host.is_empty() {
+                self.host = host.into();
+            }
+            if self.boots.last().is_none_or(|boot| boot.id != id) {
+                self.boots.push(Boot {
+                    id: Rc::clone(&id),
+                    stored: true,
+                    start,
+                });
+            }
+            self.starts.insert(first, id);
         }
         for (index, family) in families.iter().enumerate() {
             // The kernel's log is the first one, and has every start for as long as it reaches back. One that is
@@ -421,16 +408,17 @@ impl Journal {
                     Some(known) => {
                         at = known;
                         let boot = &mut self.boots[known];
-                        boot.start = match boot.first {
-                            Some(_) => boot.start.or(start),
-                            None => boot.start.min(start).or(boot.start).or(start),
+                        boot.start = if boot.stored {
+                            boot.start.or(start)
+                        } else {
+                            boot.start.min(start).or(boot.start).or(start)
                         };
                     }
                     None => self.boots.insert(
                         at,
                         Boot {
                             id: id.into(),
-                            first: None,
+                            stored: false,
                             start,
                         },
                     ),
@@ -442,144 +430,141 @@ impl Journal {
         if let Some(id) = now.filter(|id| self.boots.iter().all(|boot| *boot.id != **id)) {
             self.boots.push(Boot {
                 id: id.into(),
-                first: None,
+                stored: false,
                 start: None,
             });
         }
-        Ok(())
     }
 
     /// Read all that is asked for, a file of each log at a time.
     pub fn read<'a>(&'a mut self, ask: Ask<'a>) -> io::Result<Walk<'a>> {
         let mut families = self.families()?;
         families.retain(|family| (ask.logs)(service(&family.name)));
-        let files = self.stored()?;
-        // The numbers of the entries that one start has.
-        let boot = ask
-            .boot
-            .as_ref()
-            .and_then(|id| self.boots.iter().position(|boot| boot.id == *id));
-        let first = |boot: usize| self.boots.get(boot).and_then(|boot| boot.first);
-        let from = boot.and_then(first).unwrap_or(0);
-        let to = boot
-            .and_then(|boot| (boot + 1..self.boots.len()).find_map(first))
-            .unwrap_or(u64::MAX);
-        let next = |index: usize| files.get(index + 1).map_or(u64::MAX, |(first, _)| *first);
-        let paths = files.iter().enumerate();
-        let wanted = (ask.logs)(STORE);
-        let paths =
-            paths.filter(|(index, (first, _))| wanted && next(*index) > from && *first < to);
-        let store = Family {
-            name: STORE.into(),
-            files: paths.map(|(_, (_, path))| path.clone()).collect(),
-            live: true,
-        };
-        self.ends.clear();
-        // Where to go on for what comes later, if the newest entries are not among those that are read.
-        if let Some((_, path)) = files
-            .last()
-            .filter(|(_, path)| wanted && !store.files.contains(path))
-        {
-            let end = self.file(STORE, path, End::default(), &mut |_, _| true)?;
-            self.ends.insert(STORE.into(), end);
+        let mut files = self.stored()?;
+        if !(ask.logs)(STORE) {
+            files.clear();
         }
+        // A file of another start has nothing, but what comes later is after the newest one.
+        let other = |first| {
+            let start = self.starts.get(first);
+            ask.boot.is_some() && start.is_some() && start != ask.boot.as_ref()
+        };
+        let parts = files.iter().enumerate().map(|(index, first)| {
+            let after = files.get(index + 1).copied();
+            (after.is_none() || !other(first)).then_some(Part::Stored(*first, after))
+        });
+        let store = Log {
+            name: STORE.into(),
+            left: parts.flatten().collect(),
+            held: VecDeque::new(),
+        };
         let first = families
             .iter()
             .take_while(|family| [KERNEL, INIT].contains(&service(&family.name)));
-        families.insert(first.count(), store);
+        let first = first.count();
         let logs = families.into_iter().map(|family| {
-            let newest = if family.name == STORE {
-                files.last().map(|(_, path)| path)
-            } else {
-                family.files.last()
-            };
+            let count = family.files.len();
+            let parts = family.files.into_iter().enumerate();
             Log {
-                newest: newest.filter(|_| family.live).cloned(),
-                left: family.files.into(),
+                left: parts
+                    .map(|(index, path)| Part::Output(path, family.live && index + 1 == count))
+                    .collect(),
                 name: family.name,
                 held: VecDeque::new(),
             }
         });
-        Ok(Walk {
+        let mut logs: Vec<_> = logs.collect();
+        logs.insert(first, store);
+        self.cursor = None;
+        self.places.clear();
+        let mut walk = Walk {
             left: ask.most,
-            logs: logs.collect(),
+            logs,
             ask,
             journal: self,
-        })
-    }
-
-    /// Whether the system still writes to these logs.
-    fn is_live(&self) -> bool {
-        self.folder == Path::new(LOGS)
-    }
-
-    /// The rest of a file from where it was read to.
-    fn file(
-        &mut self,
-        name: &str,
-        path: &Path,
-        from: End,
-        take: &mut dyn FnMut(Key, Entry) -> bool,
-    ) -> io::Result<End> {
-        let mut end = from;
-        let store = name == STORE;
-        let live = self.is_live();
-        let mut state = std::mem::take(&mut end.state);
-        let mut last = end.last;
-        let mut line = |line: &[u8], whole: bool| {
-            // Its writer is not done with it, unless nobody writes here anymore.
-            if !whole && live {
-                return false;
-            }
-            let entry = if store {
-                self.stored_entry(line, &mut state)
-            } else {
-                self.output(name, line, &mut state)
-            };
-            let Some(entry) = entry else { return true };
-            last = last.max(entry.number.unwrap_or(0));
-            take(state.key, entry)
         };
-        let read = match each_line(path, end.offset, &mut line) {
-            // It was packed in between, which is another name for the same entries.
-            Err(e) if store && e.kind() == io::ErrorKind::NotFound => {
-                let mut packed = path.as_os_str().to_owned();
-                packed.push(".gz");
-                each_line(Path::new(&packed), 0, &mut line)
-            }
-            read => read,
-        };
-        if let Some(offset) = self.damage(path, read)? {
-            end.offset = offset;
+        // The end of the newest files is where more will come, also if nothing of them is asked for.
+        if walk.ask.back {
+            (0..walk.logs.len()).for_each(|index| walk.fill(index));
         }
-        if let Ok(meta) = fs::metadata(path) {
-            end.inode = meta.ino();
-            if is_packed(path) {
-                end.offset = meta.len();
-            }
-        }
-        end.first = path
-            .file_name()
-            .and_then(|name| record::first(name.to_str()?))
-            .unwrap_or(0);
-        (end.last, end.state) = (last, state);
-        Ok(end)
+        Ok(walk)
     }
 
-    /// Note what is wrong with a file. One that is gone has nothing.
-    fn damage<T>(&mut self, path: &Path, read: io::Result<T>) -> io::Result<Option<T>> {
-        let says = |e: &io::Error| format!("{}: {}", path.display(), bu_sys::errno::reason(e));
-        match read {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(e) if damaged(&e) => {
-                let text = says(&e);
-                if !self.wrong.contains(&text) {
-                    self.wrong.push(text);
-                }
-                Ok(None)
+    /// Say what is wrong with a file, once.
+    fn note(&mut self, path: &Path, what: impl Display) {
+        let text = format!("{}: {what}", path.display());
+        if !self.wrong.contains(&text) {
+            self.wrong.push(text);
+        }
+    }
+
+    /// The beginning of a file of the journal.
+    fn begin(&self, first: u64) -> Cursor {
+        let (source, why) = match Source::open(&self.path(first)) {
+            Ok(source) => (Some(source), None),
+            // It was one of the oldest, and went away. The numbers tell what is missing.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (None, None),
+            Err(e) => (None, Some(e)),
+        };
+        Cursor {
+            first,
+            next: first,
+            source,
+            why,
+        }
+    }
+
+    /// Read what a file of the journal has from here on. `after` is the first number of the next file, and with one
+    /// there, nothing comes to this file anymore.
+    fn read_stored(&mut self, at: &mut Cursor, after: Option<u64>, take: Take<'_>) {
+        // Entries that are not there, and lines that are none.
+        let (mut lost, mut bad, mut on) = (0, 0, true);
+        if let Some(source) = &mut at.source {
+            let next = &mut at.next;
+            let read = source.lines(&mut |line, state| {
+                let Some(entry) = self.entry(line, state) else {
+                    bad += 1;
+                    return true;
+                };
+                let number = entry.number.unwrap_or(0);
+                lost += number.saturating_sub(*next).max(bad);
+                (*next, bad) = (number.saturating_add(1), 0);
+                on = take(state.key, entry);
+                on
+            });
+            if !on {
+                return;
             }
-            Err(e) => Err(io::Error::new(e.kind(), says(&e))),
-            Ok(value) => Ok(Some(value)),
+            match read {
+                Ok(cut) => bad += u64::from(cut && after.is_some()),
+                Err(e) => (at.source, at.why) = (None, Some(e)),
+            }
+            lost += bad;
+            at.next = at.next.saturating_add(bad);
+        }
+        if let Some(after) = after {
+            // A file without an entry has the number of its name for itself.
+            lost += after.saturating_sub(at.next.max(at.first.saturating_add(1)));
+        }
+        let why = at.why.take().map(|e| bu_sys::errno::reason(&e).to_string());
+        let lost = (lost > 0).then(|| {
+            let words = if lost == 1 { "y is" } else { "ies are" };
+            format!("{lost} entr{words} missing or damaged")
+        });
+        let what: Vec<_> = why.into_iter().chain(lost).collect();
+        if !what.is_empty() {
+            self.note(&self.path(at.first), what.join("; "));
+        }
+    }
+
+    /// Read what a file that blogd keeps has from here on.
+    fn read_output(&mut self, name: &str, path: &Path, source: &mut Source, take: Take<'_>) {
+        let read = source.lines(&mut |line, state| {
+            let entry = self.output(name, line, state);
+            entry.is_none_or(|entry| take(state.key, entry))
+        });
+        if let Err(e) = read {
+            self.note(path, bu_sys::errno::reason(&e));
         }
     }
 
@@ -597,14 +582,14 @@ impl Journal {
     }
 
     /// A line of the journal.
-    fn stored_entry(&self, line: &[u8], state: &mut State) -> Option<Entry> {
+    fn entry(&self, line: &[u8], state: &mut State) -> Option<Entry> {
         let record = Record::decode(line)?;
         if record.boot != state.boot.as_deref() {
             state.boot = record.boot.map(Into::into);
         }
         self.place(state, record.since, None);
         Some(Entry {
-            number: Some(record.number).filter(|&number| number > 0),
+            number: Some(record.number),
             at: record.at,
             since: record.since,
             boot: state.boot.clone(),
@@ -667,138 +652,114 @@ impl Journal {
         })
     }
 
-    /// What came to the logs since they were read, also in those that were rotated or packed in between.
-    pub fn more(&mut self, logs: &dyn Fn(&str) -> bool) -> io::Result<Vec<Entry>> {
+    /// What came to the logs since they were read, also to those that were rotated in between.
+    pub fn more(&mut self, ask: &Ask<'_>) -> io::Result<Vec<Entry>> {
         let mut found = Vec::new();
+        let mut take = |key, entry| {
+            if ask.wants(&entry) {
+                found.push((key, entry));
+            }
+            true
+        };
+        // One that was rotated can have no new file yet.
+        let mut names: BTreeSet<String> = self.places.keys().cloned().collect();
         for entry in fs::read_dir(&self.folder)? {
             let name = entry?.file_name();
-            let Some((name, 0)) = name.to_str().and_then(place) else {
-                continue;
-            };
-            if logs(service(name)) {
-                self.more_output(name, &mut found)?;
+            if let Some((name, 0)) = name.to_str().and_then(place) {
+                names.insert(name.into());
             }
         }
-        if logs(STORE) {
-            self.more_stored(&mut found)?;
+        for name in names.iter().filter(|name| (ask.logs)(service(name))) {
+            self.more_output(name, &mut take);
+        }
+        if (ask.logs)(STORE) {
+            self.more_stored(&mut take);
         }
         // The keys of each log only go up, so its order stays.
         found.sort_by_key(|(key, _)| *key);
         Ok(found.into_iter().map(|(_, entry)| entry).collect())
     }
 
-    fn more_output(&mut self, name: &str, found: &mut Vec<(Key, Entry)>) -> io::Result<()> {
-        let mut take = |key, entry| {
-            found.push((key, entry));
-            true
-        };
+    fn more_output(&mut self, name: &str, take: Take<'_>) {
         let path = self.folder.join(name);
-        let Ok(now) = fs::metadata(&path) else {
-            return Ok(());
+        let now = fs::metadata(&path).ok().map(|meta| meta.ino());
+        let old = self.places.remove(name).map(|mut old| {
+            // Somebody emptied it.
+            let size = old.file.metadata().map_or(0, |meta| meta.len());
+            if old.file.stream_position().is_ok_and(|at| at > size) {
+                let _ = old.file.rewind();
+            }
+            // With a new file there, this is all that the old one will ever have, whatever its name is by now.
+            self.read_output(name, &path, &mut old, take);
+            old
+        });
+        let new = now.filter(|now| old.as_ref().is_none_or(|old| old.inode() != *now));
+        let new = new.filter(|_| {
+            let head = head(&path);
+            head.first().is_some_and(|line| line.starts_with(HEADER))
+        });
+        let Some(mut new) = new.and_then(|_| Source::open(&path).ok()) else {
+            self.places
+                .extend(old.map(|source| (name.to_owned(), source)));
+            return;
         };
-        let mut from = self.ends.get(name).cloned().unwrap_or_default();
-        if from.inode == now.ino() && from.offset == now.len() {
-            return Ok(());
-        }
-        if from.inode != 0 && from.inode != now.ino() {
-            // The rest of the old one, and those that came and went.
-            let mut older = self.families()?;
-            older.retain(|other| other.name == name);
-            let files = older.pop().map_or(Vec::new(), |other| other.files);
-            let inode = |path: &PathBuf| fs::metadata(path).map_or(0, |meta| meta.ino());
-            let at = files.iter().position(|path| inode(path) == from.inode);
-            for file in files.iter().skip(at.unwrap_or(files.len())) {
-                if *file != path {
-                    self.file(name, file, std::mem::take(&mut from), &mut take)?;
+        if let Some(old) = old {
+            // Those that came and went.
+            let mut all = self.families().unwrap_or_default();
+            all.retain(|family| family.name == name);
+            let files = all.pop().map_or(Vec::new(), |family| family.files);
+            let at = |source: &Source| {
+                let is = |path| fs::metadata(path).is_ok_and(|meta| meta.ino() == source.inode());
+                files.iter().position(is)
+            };
+            let from = at(&old).map_or(files.len(), |index| index + 1);
+            let to = at(&new).unwrap_or(files.len());
+            for path in files.get(from..to).unwrap_or_default() {
+                match Source::open(path) {
+                    Ok(mut source) => self.read_output(name, path, &mut source, take),
+                    Err(e) => self.note(path, bu_sys::errno::reason(&e)),
                 }
             }
-            from = End::default();
-        } else if now.len() < from.offset {
-            from = End::default();
         }
-        if from.offset == 0
-            && !head(&path)
-                .first()
-                .is_some_and(|line| line.starts_with(HEADER))
-        {
-            return Ok(());
-        }
-        let end = self.file(name, &path, from, &mut take)?;
-        self.ends.insert(name.into(), end);
-        Ok(())
+        self.read_output(name, &path, &mut new, take);
+        self.places.insert(name.into(), new);
     }
 
-    /// The entries of the journal after the last number, wherever they are now.
-    fn more_stored(&mut self, found: &mut Vec<(Key, Entry)>) -> io::Result<()> {
-        let store = self
-            .store
-            .clone()
-            .unwrap_or_else(|| self.folder.join("journal"));
-        let files = match record::files(&store) {
-            Err(e)
-                if [io::ErrorKind::NotFound, io::ErrorKind::PermissionDenied]
-                    .contains(&e.kind()) =>
-            {
-                return Ok(())
-            }
-            files => files?,
-        };
-        let mut end = self.ends.get(STORE).cloned().unwrap_or_default();
-        let begin = files
-            .iter()
-            .rposition(|(first, _)| *first <= end.last + 1)
-            .unwrap_or(0);
-        for (index, (first, path)) in files.iter().enumerate().skip(begin) {
-            let Ok(now) = fs::metadata(path) else {
-                continue;
-            };
-            let known = end.first == *first && end.inode == now.ino();
-            if known && now.len() == end.offset {
-                continue;
-            }
-            let same = known && now.len() > end.offset && !is_packed(path);
-            let last = end.last;
-            let from = if same {
-                end.clone()
-            } else {
-                End {
-                    state: end.state.clone(),
-                    ..End::default()
-                }
-            };
-            let seen = self.file(STORE, path, from, &mut |key, entry| {
-                if entry.number > Some(last) {
-                    found.push((key, entry));
-                }
-                true
-            })?;
-            if !same && index + 1 == files.len() && (1..last).contains(&seen.last) {
+    fn more_stored(&mut self, take: Take<'_>) {
+        let store = self.folder.join("journal");
+        let store = self.store.get_or_insert(store);
+        // Without the folder there is the rest of the file that is open.
+        let files = record::files(store).unwrap_or_default();
+        let mut at = self.cursor.take();
+        loop {
+            let after = at.as_ref().map_or(0, |at| at.first + 1);
+            let mut after = files.iter().copied().find(|&first| first >= after);
+            if let Some(at) = &mut at {
+                self.read_stored(at, after, take);
                 // Somebody removed the journal, and its numbers begin anew.
-                self.ends.insert(
-                    STORE.into(),
-                    End {
-                        state: end.state,
-                        ..End::default()
-                    },
-                );
-                return self.more_stored(found);
+                if files.last().is_some_and(|&last| last < at.first) {
+                    after = files.first().copied();
+                }
             }
-            end = End {
-                last: seen.last.max(last),
-                ..seen
-            };
+            let Some(after) = after else { break };
+            at = Some(self.begin(after));
         }
-        self.ends.insert(STORE.into(), end);
-        Ok(())
+        self.cursor = at;
     }
+}
+
+/// A file of a log that is still to be read.
+enum Part {
+    /// Of the journal, by its first number, with that of the next one.
+    Stored(u64, Option<u64>),
+    /// Of another log, and whether more will come to it.
+    Output(PathBuf, bool),
 }
 
 /// A log while it is read, and what is left of it.
 struct Log {
     name: String,
-    left: VecDeque<PathBuf>,
-    /// The file that more will come to.
-    newest: Option<PathBuf>,
+    left: VecDeque<Part>,
     held: VecDeque<(Key, Entry)>,
 }
 
@@ -811,52 +772,59 @@ pub struct Walk<'a> {
 }
 
 impl Walk<'_> {
-    /// Read files until there is a message or no file.
-    fn fill(&mut self, index: usize) -> io::Result<()> {
+    /// Read files of a log until there is a message or no file, and only one if no message is wanted.
+    fn fill(&mut self, index: usize) {
         let log = &mut self.logs[index];
         while log.held.is_empty() {
-            let next = if self.ask.back {
+            let part = if self.ask.back {
                 log.left.pop_back()
             } else {
                 log.left.pop_front()
             };
-            let Some(path) = next else { break };
-            let newest = log.newest.as_ref() == Some(&path);
-            let (ask, held) = (&self.ask, &mut log.held);
-            let end = self
-                .journal
-                .file(&log.name, &path, End::default(), &mut |key, entry| {
-                    let other = ask.boot.is_some() && entry.boot != ask.boot;
-                    if other || !(ask.takes)(&entry) {
-                        return true;
+            let Some(part) = part else { return };
+            let (ask, held, most) = (&self.ask, &mut log.held, self.left);
+            let mut take = |key, entry| {
+                if ask.wants(&entry) {
+                    held.push_back((key, entry));
+                }
+                if ask.back && held.len() > most {
+                    held.pop_front();
+                }
+                ask.back || held.len() < most
+            };
+            match part {
+                Part::Stored(first, after) => {
+                    let mut at = self.journal.begin(first);
+                    self.journal.read_stored(&mut at, after, &mut take);
+                    if after.is_none() {
+                        self.journal.cursor = Some(at);
                     }
-                    if ask.back {
-                        held.push_back((key, entry));
-                        if held.len() > ask.most {
-                            held.pop_front();
+                }
+                Part::Output(path, live) => match Source::open(&path) {
+                    Ok(mut source) => {
+                        let journal = &mut self.journal;
+                        journal.read_output(&log.name, &path, &mut source, &mut take);
+                        if live {
+                            journal.places.insert(log.name.clone(), source);
                         }
-                    } else if held.len() < ask.most {
-                        held.push_back((key, entry));
-                    } else {
-                        // Its end is where more will come.
-                        return newest;
                     }
-                    true
-                })?;
-            if newest {
-                self.journal.ends.insert(log.name.clone(), end);
+                    Err(e) => self.journal.note(&path, bu_sys::errno::reason(&e)),
+                },
+            }
+            if most == 0 {
+                return;
             }
         }
-        Ok(())
     }
+}
 
-    fn step(&mut self) -> io::Result<Option<Entry>> {
-        for index in 0..self.logs.len() {
-            self.fill(index)?;
-        }
+impl Iterator for Walk<'_> {
+    type Item = Entry;
+    fn next(&mut self) -> Option<Entry> {
         if self.left == 0 {
-            return Ok(None);
+            return None;
         }
+        (0..self.logs.len()).for_each(|index| self.fill(index));
         let mut best: Option<(Key, usize)> = None;
         for (index, log) in self.logs.iter().enumerate() {
             let head = if self.ask.back {
@@ -877,36 +845,26 @@ impl Walk<'_> {
                 best = Some((*key, index));
             }
         }
-        let Some((_, index)) = best else {
-            return Ok(None);
-        };
+        let held = &mut self.logs[best?.1].held;
         self.left -= 1;
-        let held = &mut self.logs[index].held;
         let next = if self.ask.back {
             held.pop_back()
         } else {
             held.pop_front()
         };
-        Ok(next.map(|(_, entry)| entry))
-    }
-}
-
-impl Iterator for Walk<'_> {
-    type Item = io::Result<Entry>;
-    fn next(&mut self) -> Option<Self::Item> {
-        self.step().transpose()
+        next.map(|(_, entry)| entry)
     }
 }
 
 /// The first two lines of a log. What is wrong with it is told when it is read.
 fn head(path: &Path) -> Vec<Vec<u8>> {
     let mut found = Vec::new();
-    let _ = each_line(path, 0, &mut |line, whole| {
-        if whole {
+    if let Ok(mut source) = Source::open(path) {
+        let _ = source.lines(&mut |line, _| {
             found.push(line.to_vec());
-        }
-        whole && found.len() < 2
-    });
+            found.len() < 2
+        });
+    }
     found
 }
 

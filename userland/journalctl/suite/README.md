@@ -16,5 +16,5 @@ The manual cases are the fields that our logs do not have, the refused options (
 The diagnostics are the reference's words with no `journalctl:` before them, as the
 [README of systemctl's suite](../../systemctl/suite/README.md) explains.
 
-`-f` over a rotation, packed files, lost entries, and what is taken over from the older logs have
-host tests (`cargo test -p bu-journal`).
+`-f` over a rotation, packed logs of services, damaged and missing entries, and the limits of the
+journal have host tests (`cargo test -p bu-journal`).

@@ -1,13 +1,13 @@
 //! The files of the journal, which syslogd writes and journalctl(1) reads: /var/log/journal has a file for each few
-//! megabytes, whose name has the number of the first entry in it. An entry is a line with these fields, and - for one
-//! that is not known:
+//! megabytes, whose name is the number of the first entry in it. Syslogd makes a file once, with a name that is new,
+//! and never writes to it again after it made the next one. It also begins a file when it starts, so all entries of a
+//! file are of one start of the system. An entry is a line with these fields, and - for one that is not known:
 //!
 //!   NUMBER BOOT SINCE TIME PRIORITY PID UID SERVICE HOST TAG TAGPID TEXT
 //!
-//! The number only goes up, and an old line from before the journal has the number 0. SINCE counts microseconds from
-//! the start of the system, and TIME from 1970. PID, UID, and SERVICE are the sender's as the kernel and init know it,
-//! and TAG and TAGPID are what the text says of itself. The first line of a file has the starts of the system before
-//! it, each with the number of its first entry.
+//! The number goes up by one from entry to entry, over all files. SINCE counts microseconds from the start of the
+//! system, and TIME from 1970. PID, UID, and SERVICE are the sender's as the kernel and init know it, and TAG and
+//! TAGPID are what the text says of itself.
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -15,11 +15,8 @@ use std::{
 };
 
 pub const FOLDER: &str = "/var/log/journal";
-const HEADER: &str = "WONDERLAND-JOURNAL 1 ";
 const NAME: &str = "messages-";
 const DIGITS: usize = 20;
-/// How many starts of the system a header has at most.
-pub(crate) const STARTS: usize = 64;
 
 /// An entry as a line has it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -115,35 +112,8 @@ pub fn parts(body: &[u8]) -> (&[u8], Option<u32>, &[u8]) {
     )
 }
 
-/// The start of a file: the starts of the system, each with its first entry.
-pub fn header(starts: &[(String, u64)]) -> String {
-    let last = &starts[starts.len().saturating_sub(STARTS)..];
-    let words: Vec<_> = last
-        .iter()
-        .map(|(id, first)| format!("{id}:{first}"))
-        .collect();
-    let words = if words.is_empty() {
-        "-".into()
-    } else {
-        words.join(",")
-    };
-    format!("{HEADER}{words}\n")
-}
-
-/// The starts in the first line of a file, or None if the file is another one.
-pub fn starts(line: &[u8]) -> Option<Vec<(String, u64)>> {
-    let list = std::str::from_utf8(line).ok()?.strip_prefix(HEADER)?;
-    let one = |word: &str| {
-        let (id, first) = word.split_once(':')?;
-        Some((id.to_owned(), first.parse().ok()?))
-    };
-    Some(list.split(',').filter_map(one).collect())
-}
-
-/// The first number in the name of a file, which may be packed.
-pub fn first(name: &str) -> Option<u64> {
+fn first(name: &str) -> Option<u64> {
     let digits = name.strip_prefix(NAME)?;
-    let digits = digits.strip_suffix(".gz").unwrap_or(digits);
     let good = digits.len() == DIGITS && digits.bytes().all(|b| b.is_ascii_digit());
     good.then(|| digits.parse().ok()).flatten()
 }
@@ -152,17 +122,13 @@ pub fn path(folder: &Path, first: u64) -> PathBuf {
     folder.join(format!("{NAME}{first:0DIGITS$}"))
 }
 
-/// The files of a folder, the oldest first. One that is being packed has both of its names, and counts once.
-pub fn files(folder: &Path) -> io::Result<Vec<(u64, PathBuf)>> {
+/// The files of a folder by their first numbers, the oldest first.
+pub fn files(folder: &Path) -> io::Result<Vec<u64>> {
     let mut found = Vec::new();
     for entry in fs::read_dir(folder)? {
-        let entry = entry?;
-        if let Some(first) = entry.file_name().to_str().and_then(first) {
-            found.push((first, entry.path()));
-        }
+        found.extend(entry?.file_name().to_str().and_then(first));
     }
     found.sort();
-    found.dedup_by_key(|(first, _)| *first);
     Ok(found)
 }
 

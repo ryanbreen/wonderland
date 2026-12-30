@@ -11,7 +11,7 @@ Compared with **systemd 257.13**, the version in Debian 13, in 84 of its [85 tes
 > [!NOTE]
 > **What's missing:** Unit files, `mask`, `edit`, and the files of systemd's journal. They speak for the init and the logs of Breenix, and say so on any other system. [Limits](#limits) has more.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Times](#times) · [Order](#order) · [Levels](#levels) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Times](#times) · [Order](#order) · [Levels](#levels) · [Exit status](#exit-status) · [Limits](#limits) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)
 
 ## Examples
 
@@ -39,7 +39,7 @@ journalctl -u cron --since '1h ago' --no-pager
 journalctl [OPTION]... [FIELD=VALUE]...
 ```
 
-Breenix has no journal of systemd. Its logs are files in `/var/log`: the messages of the kernel in kernel.log, the output of each service in NAME.log, and what programs send to [syslogd(8)](syslogd.md) in the folder journal, with a number for each message, its sender, and the time since the start of the system. This command reads them as one, with the options and the formats of systemd's command. Logs that were rotated and packed are read in their order too.
+Breenix has no journal of systemd. Its logs are files in `/var/log`: the messages of the kernel in kernel.log, the output of each service in NAME.log, and what programs send to [syslogd(8)](syslogd.md) in the folder journal, with a number for each message, its sender, and the time since the start of the system. This command reads them as one, with the options and the formats of systemd's command. Logs of services that were rotated and packed are read in their order too.
 
 Who may read a log is up to the mode of its file. The command says on standard error how many logs it may not read, and shows the others.
 
@@ -91,7 +91,7 @@ A message cannot act on the terminal. One that is not plain text appears as its 
   The newest first.
 
 - **`-f`**, **`--follow`**, **`--no-tail`**\
-  Show the last 10 messages, or all, and then wait for more. When a log is rotated and packed, the command goes on after the last number that it has shown, so it leaves none out.
+  Show the last 10 messages, or all, and then wait for more. The other options hold for those too. When a log is rotated, the command reads the old file to its end before it goes on with the new one, so it leaves none out.
 
 - **`-e`**, **`--pager-end`**\
   Begin at the end in the pager, with the last 1000 messages.
@@ -139,14 +139,6 @@ A message cannot act on the terminal. One that is not plain text appears as its 
 - **`-h`**, **`--help`**, **`--version`**\
   Show the options, or the version.
 
-## Limits
-
-`-x` is refused, because Breenix has no catalog of explanations. So are cursors, namespaces, `--vacuum-size` and its like, because [syslogd(8)](syslogd.md) keeps the journal at no more than 64 MiB by itself, and the formats export and short-delta.
-
-A line that a service prints has the time of the first one in the same second. A log that a Breenix older than this command wrote has times only where the system started; its lines have the time of the one before.
-
-Messages from before the journal began are taken over once from syslog and auth.log. They have no sender and no number, and come first. Sshd, sudo, and login also write to auth.log by themselves, and such a line appears with those of the kernel.
-
 ## Times
 
 A time is a date and a time as in 2026-12-30 18:17:16, one of them alone, now, today, yesterday, tomorrow, @ and the seconds since 1970, or a distance as in `-1h30min` and '2 days ago'. A weekday may stand in front, and UTC, an offset, or the name of a time zone at the end.
@@ -162,6 +154,16 @@ A line that a service prints has no level, and counts as info. A line of the ker
 ## Exit status
 
 0, or 1 for an error, and with `-g` if nothing matches.
+
+## Limits
+
+`-x` is refused, because Breenix has no catalog of explanations. So are cursors, namespaces, `--vacuum-size` and its like, because [syslogd(8)](syslogd.md) keeps the journal at no more than 64 MiB by itself, and the formats export and short-delta.
+
+A line that a service prints has the time of the first one in the same second. A log that a Breenix older than this command wrote has times only where the system started; its lines have the time of the one before.
+
+The messages in the journal have numbers. Where some of them are missing, or a line is damaged, the command says on standard error how many in which file, and shows the rest. The same goes for a file that cannot be read.
+
+The journal begins when syslogd first keeps one. The messages from before that are in `/var/log/syslog` and `/var/log/auth.log`. Sshd, sudo, and login also write to auth.log by themselves, and such a line appears with those of the kernel.
 
 ## Where it works
 

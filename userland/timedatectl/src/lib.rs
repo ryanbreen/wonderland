@@ -121,12 +121,14 @@ struct State {
 /// ends by itself, and with it on it is between two runs now and then.
 fn network(system: &System) -> Option<bool> {
     let client = system.exact(NTP)?;
-    let text = fs::read_to_string(NETWORK).unwrap_or_default();
-    let word = text
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty() && !line.starts_with('#'));
-    Some(client.enabled && word != Some("off"))
+    Some(client.enabled && is_on(Path::new(NETWORK)))
+}
+
+/// Whether the setting is on, which it is if there is none.
+fn is_on(setting: &Path) -> bool {
+    let text = fs::read_to_string(setting).unwrap_or_default();
+    let mut lines = text.lines().map(str::trim);
+    lines.find(|line| !line.is_empty() && !line.starts_with('#')) != Some("off")
 }
 
 impl State {
@@ -288,39 +290,39 @@ fn truth(text: &str) -> Option<bool> {
     }
 }
 
-/// Turn the time client on or off, now and for later starts. What init refuses leaves the setting
-/// as it was.
-fn set_network(system: &System, on: bool) -> io::Result<()> {
-    let Some(client) = system.exact(NTP) else {
-        return Err(io::Error::other("NTP not supported"));
-    };
-    let old = match fs::read(NETWORK) {
+/// Turn the time client on or off, now and for later starts. What init refuses leaves the setting as it was. Where a
+/// later request came instead, the setting is what that one made of it.
+fn set_network(
+    setting: &Path,
+    enabled: bool,
+    on: bool,
+    ask: &dyn Fn(&str) -> io::Result<Option<String>>,
+) -> io::Result<()> {
+    let old = match fs::read(setting) {
         Ok(text) => Some(text),
         Err(e) if e.kind() == ErrorKind::NotFound => None,
         Err(e) => return Err(e),
     };
-    publish(Path::new(NETWORK), if on { b"on\n" } else { b"off\n" })?;
-    let told = if on {
-        let enabled = if client.enabled {
-            Ok(None)
-        } else {
-            bu_service::ask("enable ntp", None)
-        };
-        enabled.and_then(|_| bu_service::ask("restart ntp", None))
-    } else {
-        bu_service::ask("stop ntp", None)
+    publish(setting, if on { b"on\n" } else { b"off\n" })?;
+    let words: &[&str] = match (on, enabled) {
+        (true, true) => &["restart ntp"],
+        (true, false) => &["enable ntp", "restart ntp"],
+        (false, _) => &["stop ntp"],
     };
-    // Whoever came later starts or stops the client with the same setting.
-    let overtaken = |e: &io::Error| e.to_string().ends_with(bu_service::OVERTAKEN);
-    if told.as_ref().is_err_and(overtaken) {
+    let Err(e) = words.iter().try_for_each(|line| ask(line).map(drop)) else {
         return Ok(());
+    };
+    if e.to_string().ends_with(bu_service::OVERTAKEN) {
+        let now = if is_on(setting) { "on" } else { "off" };
+        return Err(io::Error::other(format!(
+            "a later request for the service ntp came instead, and network time is set to {now}"
+        )));
     }
-    told.map(drop).inspect_err(|_| {
-        let _ = match &old {
-            Some(text) => publish(Path::new(NETWORK), text),
-            None => fs::remove_file(NETWORK),
-        };
-    })
+    let _ = match &old {
+        Some(text) => publish(setting, text),
+        None => fs::remove_file(setting),
+    };
+    Err(e)
 }
 
 fn set_time(at: i64) -> io::Result<()> {
@@ -428,7 +430,15 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             found.iter().map(|name| format!("{name}\n")).collect()
         }
         "set-timezone" => return set("time zone", set_zone(Path::new("/"), word)),
-        "set-ntp" => return set("ntp", set_network(&system, on == Some(true))),
+        "set-ntp" => {
+            let client = system.exact(NTP);
+            let client = client.ok_or_else(|| io::Error::other("NTP not supported"));
+            let ask = |line: &str| bu_service::ask(line, None);
+            let made = client.and_then(|client| {
+                set_network(Path::new(NETWORK), client.enabled, on == Some(true), &ask)
+            });
+            return set("ntp", made);
+        }
         "set-local-rtc" if on == Some(false) => return ExitCode::SUCCESS,
         "set-local-rtc" => return wrong(format!("Failed to set local RTC: {HARDWARE}")),
         _ => {
@@ -457,6 +467,43 @@ mod tests {
             bu_opt::unlisted(PROGRAM.options, HELP),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn an_overtaken_request_for_network_time_is_no_success_and_changes_nothing_back() {
+        let setting = std::env::temp_dir().join(format!("network-time-{}", std::process::id()));
+        fs::write(&setting, "on\n").unwrap();
+        let error = |text: &str| Err(io::Error::other(text.to_owned()));
+        let now = || fs::read_to_string(&setting).unwrap();
+        // What init refuses leaves the setting as it was.
+        let made = set_network(&setting, true, false, &|_| error("busy"));
+        assert_eq!(
+            (made.unwrap_err().to_string(), now()),
+            ("busy".into(), "on\n".into())
+        );
+        // Somebody turns it on while this one turns it off.
+        let later = |line: &str| {
+            assert_eq!(line, "stop ntp");
+            fs::write(&setting, "on\n").unwrap();
+            error(&format!("ntp did not stop: {}", bu_service::OVERTAKEN))
+        };
+        let made = set_network(&setting, true, false, &later).unwrap_err();
+        assert!(
+            made.to_string().ends_with("network time is set to on"),
+            "{made}"
+        );
+        assert_eq!(now(), "on\n");
+        // A restart by somebody else leaves the setting to this one.
+        let later = |_: &str| error(bu_service::OVERTAKEN);
+        let made = set_network(&setting, true, false, &later).unwrap_err();
+        assert!(
+            made.to_string().ends_with("network time is set to off"),
+            "{made}"
+        );
+        assert_eq!(now(), "off\n");
+        set_network(&setting, false, true, &|_| Ok(None)).unwrap();
+        assert_eq!(now(), "on\n");
+        fs::remove_file(setting).unwrap();
     }
 
     #[test]

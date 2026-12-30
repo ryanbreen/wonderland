@@ -13,12 +13,12 @@ pub struct Journal {
 }
 
 impl Journal {
-    /// A journal in this folder, which begins with what is in the old logs, if there are any.
-    pub fn new(folder: &Path, old: Option<&Path>, sync: bool) -> Self {
+    /// A journal in this folder.
+    pub fn new(folder: &Path, sync: bool) -> Self {
         let boot = bu_journal::record::boot(Path::new("/"));
         Self {
             folder: folder.into(),
-            writer: Writer::new(folder, old, boot, sync),
+            writer: Writer::new(folder, boot, sync),
             owners: Owners::new(Path::new("/")),
             failed: false,
         }

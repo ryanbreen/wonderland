@@ -1,6 +1,6 @@
 use super::*;
 use bu_time::Zone;
-use std::{io::Write, os::unix::fs::PermissionsExt};
+use std::io::Write;
 
 const B1: &str = "BREENIX-LOG 1 boot=aa-1 source=web limit=262144 archives=4\n";
 const B2: &str = "BREENIX-LOG 1 boot=bb-2 source=web limit=262144 archives=4\n";
@@ -26,12 +26,23 @@ impl Folder {
         self.0.join("journal")
     }
     fn writer(&self, boot: &str) -> Writer {
-        Writer::new(&self.store(), None, Some(boot.into()), false)
+        Writer::new(&self.store(), Some(boot.into()), false)
     }
     /// The files of the journal, by the first number in each.
     fn files(&self) -> Vec<PathBuf> {
         let files = record::files(&self.store()).unwrap().into_iter();
-        files.map(|(_, path)| path).collect()
+        files.map(|first| self.file(first)).collect()
+    }
+    fn file(&self, first: u64) -> PathBuf {
+        record::path(&self.store(), first)
+    }
+    /// A file of the journal with these lines.
+    fn stored(&self, first: u64, lines: &[String]) {
+        fs::create_dir_all(self.store()).unwrap();
+        fs::write(self.file(first), lines.concat()).unwrap();
+    }
+    fn wrong(&self, first: u64, what: &str) -> String {
+        format!("{}: {what}", self.file(first).display())
     }
 }
 impl Drop for Folder {
@@ -62,18 +73,25 @@ fn line(number: u64, boot: &str, since: i64, at: i64, text: &str) -> String {
     String::from_utf8(out).unwrap()
 }
 
-/// The texts that the journal has, forward or from the end.
-fn read(journal: &mut Journal, boot: Option<&str>, back: bool, most: usize) -> Vec<String> {
-    let boot = boot.map(Rc::from);
-    let ask = Ask {
+fn ask(boot: Option<&str>, back: bool, most: usize) -> Ask<'static> {
+    Ask {
         logs: &|_| true,
         takes: &|_| true,
-        boot,
+        boot: boot.map(Rc::from),
         back,
         most,
-    };
-    let entries = journal.read(ask).unwrap().collect::<io::Result<Vec<_>>>();
-    texts(&entries.unwrap())
+    }
+}
+
+/// The texts that the journal has, forward or from the end.
+fn read(journal: &mut Journal, boot: Option<&str>, back: bool, most: usize) -> Vec<String> {
+    let entries: Vec<_> = journal.read(ask(boot, back, most)).unwrap().collect();
+    texts(&entries)
+}
+
+/// What came to the logs since.
+fn more(journal: &mut Journal) -> Vec<String> {
+    texts(&journal.more(&ask(None, false, 0)).unwrap())
 }
 
 fn texts(entries: &[Entry]) -> Vec<String> {
@@ -146,6 +164,7 @@ fn numbers_go_on_over_files_and_starts_and_the_oldest_files_go() {
         (mode(&folder.store()), mode(&folder.files()[0])),
         (0o750, 0o640)
     );
+    drop(writer);
     let mut writer = folder.writer("bb-2");
     writer.limits = (1000, 5000);
     (0..100).for_each(|n| writer.put(said(&format!("b{n}"))).unwrap());
@@ -157,7 +176,7 @@ fn numbers_go_on_over_files_and_starts_and_the_oldest_files_go() {
     assert!(files.len() > 2 && size <= 5000, "{size} in {files:?}");
     // The number in the name is that of the first entry.
     let text = fs::read_to_string(&files[1]).unwrap();
-    let first = text.lines().nth(1).unwrap().split(' ').next().unwrap();
+    let first = text.lines().next().unwrap().split(' ').next().unwrap();
     assert!(files[1]
         .to_str()
         .unwrap()
@@ -196,58 +215,103 @@ fn the_next_entry_says_how_many_are_missing() {
 }
 
 #[test]
-fn a_file_of_other_rights_or_with_a_broken_end_is_not_continued() {
-    let folder = Folder::new("rights");
-    fs::create_dir(folder.store()).unwrap();
-    let path = record::path(&folder.store(), 3);
-    let text = format!("{}{}", record::header(&[]), line(3, "aa-1", 1, 1, "old"));
-    fs::write(&path, &text).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+fn a_start_begins_a_file_after_the_last_entry_that_is_known() {
+    let folder = Folder::new("start");
+    folder.stored(3, &[line(3, "aa-1", 1, 1, "old"), "4 aa-1 9 9 - -".into()]);
+    let old = fs::read_to_string(folder.file(3)).unwrap();
     folder.writer("aa-1").put(said("new")).unwrap();
-    assert_eq!(fs::read_to_string(&path).unwrap(), text);
-    // The start of a line whose end never came.
-    let newest = folder.files().pop().unwrap();
-    let mut file = fs::OpenOptions::new().append(true).open(&newest).unwrap();
-    file.write_all(b"5 aa-1 9 9 - -").unwrap();
+    // It was written to until its end was cut, and nobody writes to it again.
+    assert_eq!(fs::read_to_string(folder.file(3)).unwrap(), old);
+    // A file that was made, and has no entry yet.
+    folder.stored(5, &[]);
     folder.writer("aa-1").put(said("newer")).unwrap();
-    assert_eq!(folder.files().len(), 3);
-    let all = read(&mut folder.journal(), None, false, usize::MAX);
-    assert_eq!(all, ["old", "new", "newer"]);
+    // One that cannot be read, which counts by its name.
+    fs::create_dir(folder.file(9)).unwrap();
+    folder.writer("aa-1").put(said("newest")).unwrap();
+    assert_eq!(record::files(&folder.store()).unwrap(), [3, 4, 5, 6, 9, 10]);
+    let mut journal = folder.journal();
+    let all = read(&mut journal, None, false, usize::MAX);
+    assert_eq!(all, ["old", "new", "newer", "newest"]);
+    let wrong = [
+        folder.wrong(3, "1 entry is missing or damaged"),
+        folder.wrong(6, "2 entries are missing or damaged"),
+        folder.wrong(9, "Is a directory"),
+    ];
+    assert_eq!(journal.wrong, wrong);
 }
 
 #[test]
-fn the_old_logs_come_once_and_before_all_others() {
-    let folder = Folder::new("import");
-    folder.put("syslog.1", "Dec 28 10:00:00 h sshd[4]: old\n");
-    folder.put("syslog", "Dec 28 11:00:00 h a: new\nno form\n");
-    folder.put("auth.log", "2026-12-26T10:30:00Z sudo[5] result=ok\n");
-    let old = Some(&*folder.0);
-    for text in ["one", "two"] {
-        let mut writer = Writer::new(&folder.store(), old, Some("aa-1".into()), false);
-        writer.put(said(text)).unwrap();
+fn a_second_writer_is_refused_for_as_long_as_the_first_one_lives() {
+    let folder = Folder::new("two");
+    let mut first = folder.writer("aa-1");
+    first.put(said("one")).unwrap();
+    let mut second = folder.writer("aa-1");
+    let refused = second.put(said("no")).unwrap_err().to_string();
+    assert_eq!(refused, "another syslogd writes this journal");
+    first.put(said("two")).unwrap();
+    assert_eq!(folder.files().len(), 1);
+    drop(first);
+    folder.writer("aa-1").put(said("three")).unwrap();
+    let all = read(&mut folder.journal(), None, false, 99);
+    assert_eq!(all, ["one", "two", "three"]);
+}
+
+#[test]
+fn the_limits_hold_where_no_file_can_be_made() {
+    let folder = Folder::new("limits");
+    // The oldest one cannot be removed, so that there is never room for a third one.
+    folder.stored(1, &[]);
+    fs::remove_file(folder.file(1)).unwrap();
+    fs::create_dir(folder.file(1)).unwrap();
+    let mut writer = folder.writer("aa-1");
+    writer.limits = (400, 800);
+    let kept = (0..100).filter(|n| writer.put(said(&format!("n{n}"))).is_ok());
+    let kept = kept.count();
+    let size = |path: &Path| fs::metadata(path).unwrap().len();
+    assert!((2..20).contains(&kept), "{kept}");
+    assert!(folder.files().len() == 2 && size(&folder.files()[1]) <= 400);
+    fs::remove_dir(folder.file(1)).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    writer.put(said("last")).unwrap();
+    let all = read(&mut folder.journal(), None, true, 2);
+    let gap = format!("{} messages are missing here, ", 100 - kept);
+    assert!(all[0] == "last" && all[1].starts_with(&gap), "{all:?}");
+}
+
+#[test]
+fn what_is_damaged_or_missing_is_counted_and_the_rest_is_read() {
+    let folder = Folder::new("damage");
+    let good = |number, text| line(number, "aa-1", 1, 1, text);
+    let bad = "broken\n".to_string();
+    folder.stored(1, &[good(1, "one"), bad.clone(), good(3, "three"), bad]);
+    folder.stored(9, &[good(9, "nine"), good(12, "twelve")]);
+    folder.stored(13, &[good(13, "thirteen"), "14 aa-1".into()]);
+    let wrong = [
+        folder.wrong(1, "6 entries are missing or damaged"),
+        folder.wrong(9, "2 entries are missing or damaged"),
+    ];
+    for back in [false, true] {
+        let mut journal = folder.journal();
+        let mut all = read(&mut journal, None, back, 99);
+        journal.wrong.sort();
+        if back {
+            all.reverse();
+        }
+        assert_eq!(all, ["one", "three", "nine", "twelve", "thirteen"]);
+        // The end of the last file is one that is still written.
+        assert_eq!(journal.wrong, wrong);
+    }
+}
+
+#[test]
+fn a_start_of_the_system_is_found_in_any_file() {
+    let folder = Folder::new("boots");
+    for n in 1..=100 {
+        folder.stored(n, &[line(n, &format!("aa-{n}"), 1, n as i64, "up")]);
     }
     let mut journal = folder.journal();
-    let ask = Ask {
-        logs: &|_| true,
-        takes: &|_| true,
-        boot: None,
-        back: false,
-        most: 99,
-    };
-    let all: Vec<_> = journal.read(ask).unwrap().map(Result::unwrap).collect();
-    assert_eq!(
-        texts(&all),
-        ["result=ok", "old", "new", "no form", "one", "two"]
-    );
-    assert_eq!((&*all[1].tag, all[1].tag_pid), (&b"sshd"[..], Some(4)));
-    let unknown = (
-        all[0].number,
-        all[0].pid,
-        all[0].boot.clone(),
-        all[0].service.clone(),
-    );
-    assert_eq!(unknown, (None, None, None, None));
-    assert_eq!(read(&mut journal, Some("aa-1"), false, 99), ["one", "two"]);
+    assert_eq!(journal.boots.len(), 100);
+    assert_eq!(read(&mut journal, Some("aa-1"), false, 99), ["up"]);
 }
 
 #[test]
@@ -260,9 +324,8 @@ fn a_clock_that_is_set_changes_no_order() {
         line(3, "bb-2", 9, 42_800, "four"),
         line(4, "bb-2", 20, 42_811, "six"),
     ];
-    fs::create_dir(folder.store()).unwrap();
-    let text = record::header(&[]) + &lines.concat();
-    fs::write(record::path(&folder.store(), 1), text).unwrap();
+    folder.stored(1, &lines[..1]);
+    folder.stored(2, &lines[1..]);
     let web =
         "[time] 1970-01-01T13:53:23Z 4.000000\n[stdout] three\n[time] 1970-01-01T11:53:25Z 10.5\n";
     let web = format!("{B2}{web}[time] 1970-01-01T11:53:25Z 10.500000\n[stdout] five\n");
@@ -289,11 +352,10 @@ fn the_last_messages_need_no_older_file() {
     let mut writer = folder.writer("aa-1");
     writer.limits = (400, ALL);
     (0..40).for_each(|n| writer.put(said(&format!("n{n}"))).unwrap());
-    let files = folder.files();
-    pack(&files[files.len() - 2]);
     // An older one that nobody can read is not even looked at.
-    fs::write(&files[0], [0xff; 9]).unwrap();
-    fs::rename(&files[0], files[0].with_extension("gz")).unwrap();
+    let files = folder.files();
+    fs::remove_file(&files[0]).unwrap();
+    fs::create_dir(&files[0]).unwrap();
     let mut journal = folder.journal();
     let last: Vec<_> = (30..40).rev().map(|n| format!("n{n}")).collect();
     assert_eq!(read(&mut journal, None, true, 10), last);
@@ -304,26 +366,91 @@ fn the_last_messages_need_no_older_file() {
 }
 
 #[test]
-fn what_is_rotated_and_packed_is_followed_by_its_number() {
+fn a_journal_is_followed_from_file_to_file() {
     let folder = Folder::new("follow");
     let mut writer = folder.writer("aa-1");
     writer.limits = (400, ALL);
     writer.put(said("n0")).unwrap();
     let mut journal = folder.journal();
-    assert_eq!(read(&mut journal, None, true, 10), ["n0"]);
+    // Also one of which nothing is asked for yet.
+    assert!(read(&mut journal, None, true, 0).is_empty());
     let mut next = 1;
     for count in [1, 3, 25, 0, 40] {
         (next..next + count).for_each(|n| writer.put(said(&format!("n{n}"))).unwrap());
-        // All but the one that is written to are packed, and it was packed after half was read too.
-        for path in folder.files().iter().rev().skip(1) {
-            if path.extension().is_none() {
-                pack(path);
-            }
-        }
         let wanted: Vec<_> = (next..next + count).map(|n| format!("n{n}")).collect();
-        assert_eq!(texts(&journal.more(&|_| true).unwrap()), wanted);
+        assert_eq!(more(&mut journal), wanted);
         next += count;
     }
+    assert_eq!(journal.wrong, Vec::<String>::new());
+}
+
+#[test]
+fn a_follower_that_stood_still_says_how_many_it_missed() {
+    let folder = Folder::new("still");
+    let mut writer = folder.writer("aa-1");
+    writer.limits = (400, 1200);
+    writer.put(said("n0")).unwrap();
+    let mut journal = folder.journal();
+    assert_eq!(read(&mut journal, None, false, 99), ["n0"]);
+    (1..100).for_each(|n| writer.put(said(&format!("n{n}"))).unwrap());
+    let found = more(&mut journal);
+    assert_eq!(found.last().unwrap(), "n99");
+    // The file that it had open is read to its end, and all numbers up to the oldest one that is left are missing.
+    let numbers: Vec<u64> = found
+        .iter()
+        .map(|text| text[1..].parse().unwrap())
+        .collect();
+    let gap = numbers.windows(2).map(|two| two[1] - two[0] - 1).max();
+    let wrong = format!("{} entries are missing or damaged", gap.unwrap());
+    assert_eq!(journal.wrong, [folder.wrong(1, &wrong)]);
+    // Somebody removed the journal, and it begins anew.
+    drop(writer);
+    fs::remove_dir_all(folder.store()).unwrap();
+    folder.writer("aa-1").put(said("anew")).unwrap();
+    assert_eq!(more(&mut journal), ["anew"]);
+}
+
+#[test]
+fn a_cut_entry_comes_when_it_is_whole_and_once() {
+    let folder = Folder::new("cut");
+    let whole = line(2, "aa-1", 2, 2, "hello world");
+    let (start, end) = whole.split_at(whole.len() - 7);
+    folder.stored(1, &[line(1, "aa-1", 1, 1, "one"), start.into()]);
+    // The folder of the journal itself is asked for, too.
+    for path in [&folder.0, &folder.store()] {
+        folder.stored(1, &[line(1, "aa-1", 1, 1, "one"), start.into()]);
+        let mut journal = Journal::open(path).unwrap();
+        assert_eq!(read(&mut journal, None, false, 99), ["one"]);
+        assert!(more(&mut journal).is_empty());
+        let mut file = fs::OpenOptions::new()
+            .append(true)
+            .open(folder.file(1))
+            .unwrap();
+        file.write_all(end.as_bytes()).unwrap();
+        assert_eq!(more(&mut journal), ["hello world"]);
+        assert!(more(&mut journal).is_empty() && journal.wrong.is_empty());
+    }
+}
+
+#[test]
+fn a_filter_holds_for_what_comes_later_too() {
+    let folder = Folder::new("filter");
+    folder.stored(1, &[line(1, "aa-1", 1, 1, "one")]);
+    folder.stored(2, &[line(2, "bb-2", 1, 2, "two")]);
+    let mut journal = folder.journal();
+    assert_eq!(read(&mut journal, Some("aa-1"), false, 99), ["one"]);
+    folder.stored(3, &[line(3, "bb-2", 2, 3, "three")]);
+    let later = journal.more(&ask(Some("aa-1"), false, 0)).unwrap();
+    assert!(later.is_empty(), "{later:?}");
+    folder.stored(
+        4,
+        &[line(4, "bb-2", 3, 4, "no"), line(5, "bb-2", 3, 4, "yes")],
+    );
+    let yes = Ask {
+        takes: &|entry| entry.text == b"yes",
+        ..ask(None, false, 0)
+    };
+    assert_eq!(texts(&journal.more(&yes).unwrap()), ["yes"]);
 }
 
 #[test]
@@ -334,7 +461,7 @@ fn a_log_of_a_service_is_followed_over_rotations() {
     folder.put("other.log", "not one of these\n");
     let mut journal = folder.journal();
     assert_eq!(read(&mut journal, None, false, 99), ["one"]);
-    let mut more = || texts(&journal.more(&|_| true).unwrap());
+    let mut more = || more(&mut journal);
     assert!(more().is_empty());
     folder.add("web.log", "[stdout] two\n");
     assert_eq!(more(), ["two"]);
@@ -345,6 +472,26 @@ fn a_log_of_a_service_is_followed_over_rotations() {
     folder.put("web.log", &format!("{B2}{time}[stdout] five\n"));
     assert_eq!(more(), ["three", "four", "five"]);
     assert!(more().is_empty());
+}
+
+#[test]
+fn a_log_that_is_packed_when_it_is_rotated_is_read_to_its_end_first() {
+    let folder = Folder::new("packed");
+    let time = "[time] 2026-12-28T23:20:03Z\n";
+    folder.put("web.log", &format!("{B1}{time}[stdout] one\n"));
+    let mut journal = folder.journal();
+    assert_eq!(read(&mut journal, None, false, 99), ["one"]);
+    folder.add("web.log", "[stdout] two\n");
+    let path = |name| folder.0.join(name);
+    fs::rename(path("web.log"), path("web.log.1")).unwrap();
+    pack(&path("web.log.1"));
+    // The new one is not there yet.
+    let later = more(&mut journal);
+    folder.put("web.log", &format!("{B2}{time}[stdout] three\n"));
+    assert_eq!([later, more(&mut journal)].concat(), ["two", "three"]);
+    assert!(more(&mut journal).is_empty() && journal.wrong.is_empty());
+    let all = read(&mut folder.journal(), None, false, 99);
+    assert_eq!(all, ["one", "two", "three"]);
 }
 
 #[test]
@@ -362,50 +509,6 @@ fn a_message_that_calls_itself_a_service_is_none_of_it() {
     assert!(!sshd(entry(None, "syslog", "sshd", "Accepted publickey")));
     assert!(!sshd(entry(None, "syslog", "init", "sshd started (PID 7)")));
     assert!(!sshd(entry(Some("cron"), "syslog", "sshd", "x")));
-}
-
-#[test]
-fn the_older_forms_of_the_system_log_are_taken_apart() {
-    let changed = 1_798_600_000_000_000; // 2026-12-30
-    let found = |line: &str| line::system(line.as_bytes(), &Zone::utc(), changed);
-    let cron = found("Dec 29 19:21:53 breenix cron[28]: (CRON) INFO (x)");
-    assert_eq!(
-        (cron.at, cron.pid, cron.priority),
-        (Some(1_798_572_113_000_000), Some(28), None)
-    );
-    assert_eq!(
-        (&*cron.tag, &*cron.text),
-        (&b"cron"[..], &b"(CRON) INFO (x)"[..])
-    );
-    // A day after the last change was in the year before.
-    assert_eq!(
-        found("Dec 31 23:59:59 h a: b").at,
-        Some(1_767_225_599_000_000)
-    );
-    let plain = found("Dec  9 19:21:53 breenix syslogd (Wonderland 0.1.1): restart");
-    assert_eq!(
-        (&*plain.tag, &*plain.text),
-        (&b""[..], &b"syslogd (Wonderland 0.1.1): restart"[..])
-    );
-    let audit = found("2026-12-30T00:21:54Z sshd[49] user=ann result=ok");
-    assert_eq!(
-        (audit.priority, audit.pid, &*audit.text),
-        (Some(86), Some(49), &b"user=ann result=ok"[..])
-    );
-    for text in [
-        "",
-        "<",
-        "Foo 29 19:21:53 h a: b",
-        "2026-13-30T00:21:54Z a b",
-    ] {
-        assert_eq!(
-            found(text),
-            line::Found {
-                text: text.into(),
-                ..Default::default()
-            }
-        );
-    }
 }
 
 #[test]
