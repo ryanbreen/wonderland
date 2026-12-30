@@ -30,7 +30,7 @@ pub(super) struct Prefix {
     second: u64,
     end: u64,
     /// Either case will do, in the characters of the text.
-    fold: Option<Charset>,
+    fold: Option<(Charset, fn(char) -> char)>,
     pub(super) complete: bool,
     /// The bytes, and nothing else, lead to the rest of the program.
     pub(super) bare: bool,
@@ -77,7 +77,7 @@ impl Prefix {
         (!bytes.is_empty()).then(|| Self {
             complete,
             bare,
-            fold: p.icase.then_some(p.charset),
+            fold: p.icase.then_some((p.charset, p.folding())),
             ..Self::literal(bytes)
         })
     }
@@ -93,12 +93,17 @@ impl Prefix {
     #[inline]
     pub(super) fn find(&self, text: &[u8]) -> Option<Range<usize>> {
         match self.fold {
-            Some(charset) => self.folded(text, charset),
+            Some((charset, fold)) => self.folded(text, charset, fold),
             None => self.exact(text),
         }
     }
 
-    fn folded(&self, text: &[u8], charset: Charset) -> Option<Range<usize>> {
+    fn folded(
+        &self,
+        text: &[u8],
+        charset: Charset,
+        fold: fn(char) -> char,
+    ) -> Option<Range<usize>> {
         let key = &self.bytes;
         let last = key.len() - 1;
         let count = text.len().checked_sub(last)?;
@@ -119,7 +124,7 @@ impl Prefix {
             let mut end = pos;
             for &byte in key {
                 let c = units.next()?.scalar()?;
-                if super::fold(c) != char::from(byte.to_ascii_lowercase()) {
+                if fold(c) != char::from(byte.to_ascii_lowercase()) {
                     return None;
                 }
                 end += c.len_utf8();
