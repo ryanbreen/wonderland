@@ -345,6 +345,7 @@ fn shell(program: &str, case: &Case) -> bool {
                     | "sparse"
             ),
             "dc" | "m4" => case.id == "shell",
+            "ncdu" => case.id.starts_with("shell"),
             // Recipes are for a shell.
             "make" => true,
             "psh" => case.id == "more-shell",

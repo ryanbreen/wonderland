@@ -157,6 +157,7 @@ command	ls,dir,vdir		--format=across,commas,horizontal,long,single-column,verbos
 command	ls,dir,vdir		--indicator-style=none,slash,file-type,classify --sort=none,name,size,time,version,extension,width --time=atime,access,use,ctime,status,mtime,modification,birth,creation
 command	ls,dir,vdir		--quoting-style=quoting
 command	ls,dir,vdir,du		--time-style=full-iso,long-iso,iso,locale
+command	ncdu	dir	--exclude=- --graph-style=hash,half-block,eighth-block --color=off,dark,dark-bg --sort=disk-usage,name,apparent-size,itemcount,mtime
 with	install	-d,--directory	dir
 command	cp,mv,ln,install		--backup?none,off,numbered,t,existing,nil,simple,never
 command	cp		--preserve?+attribute --no-preserve=+attribute

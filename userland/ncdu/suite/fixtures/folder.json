@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {"path": "place", "kind": "directory"},
+    {"path": "place/keep", "kind": "file", "text": "k", "repeat": 30000},
+    {"path": "place/gone", "kind": "directory"},
+    {"path": "place/gone/one", "kind": "file", "text": "1"},
+    {"path": "place/gone/deep", "kind": "directory"},
+    {"path": "place/gone/deep/two", "kind": "file", "text": "2"},
+    {"path": "place/file.o", "kind": "file", "text": "o", "repeat": 9000},
+    {"path": "place/away", "kind": "symlink", "target": "../outside"},
+    {"path": "outside", "kind": "directory"},
+    {"path": "outside/safe", "kind": "file", "text": "safe"},
+    {"path": "place/cache", "kind": "directory"},
+    {"path": "place/cache/CACHEDIR.TAG", "kind": "file", "text": "Signature: 8a477f597d28d172789f06886806bc55\n"},
+    {"path": "place/cache/data", "kind": "file", "text": "d", "repeat": 5000},
+    {"path": "patterns", "kind": "file", "text": "*.o\n\ncache/data\n"}
+  ]
+}

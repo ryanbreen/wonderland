@@ -4428,6 +4428,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ncdu"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-diag",
+ "bu-locale",
+ "bu-screen",
+ "bu-sys",
+ "bu-time",
+ "bu-walk",
+]
+
+[[package]]
 name = "netstat"
 version = "0.1.1"
 dependencies = [
