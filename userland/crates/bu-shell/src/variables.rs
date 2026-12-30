@@ -599,7 +599,13 @@ impl Shell {
             Own::EpochSeconds => text(now().as_secs().to_string()),
             Own::Functions => list(self.call_names()),
             Own::Groups => {
-                let groups = bu_sys::privilege::groups().unwrap_or_default();
+                let mut groups = bu_sys::privilege::groups().unwrap_or_default();
+                // Measured: the shell's own group comes first, also when the system leaves it out.
+                let own = bu_sys::real_gid();
+                match groups.iter().position(|&group| group == own) {
+                    Some(place) => groups.swap(0, place),
+                    None => groups.insert(0, own),
+                }
                 list(groups.iter().map(|g| g.to_string().into()).collect())
             }
             Own::HistoryNumber => text(
