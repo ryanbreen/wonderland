@@ -331,8 +331,14 @@ impl Editor {
         let version = self.options_version();
         match self.folds() {
             Some(folds) if folds.stale.is_none() && folds.made.version == version => return,
-            None if self.buffer.lines.folds.is_empty() && self.value("foldmethod") == b"manual" => {
-                return
+            None if self.buffer.lines.folds.is_empty() => {
+                if self.folds_by_hand == Some(version) {
+                    return;
+                }
+                if self.value("foldmethod") == b"manual" {
+                    self.folds_by_hand = Some(version);
+                    return;
+                }
             }
             _ => {}
         }
@@ -377,6 +383,7 @@ impl Editor {
             // Measured: the line before a change and the one after it are asked about too.
             rows = rows.start.saturating_sub(1)..(rows.end + 1).min(count);
             let mut changed = false;
+            let boxed = self.has_boxed("foldexpr");
             self.quietly(|editor| {
                 for row in rows.clone() {
                     if editor.checkpoint().is_err() {
@@ -386,7 +393,9 @@ impl Editor {
                     editor.buffer.dot = row + 1;
                     let line = Value::Number(row as i64 + 1);
                     editor.own_variables.insert(b"lnum".to_vec(), line);
-                    let value = editor.whole_value(expression, &mut std::io::sink());
+                    let value = editor.run_stored(boxed, |editor| {
+                        editor.whole_value(expression, &mut std::io::sink())
+                    });
                     let folds = editor.folds_here();
                     folds.levels[row].said = value.map_or(Said::Level(0), |value| said(&value));
                     // The next ones can ask for the level of this one.
@@ -919,6 +928,7 @@ impl Editor {
         };
         let expression = self.value("foldtext").to_vec();
         let (first, last) = (closed.rows.0 + 1, closed.rows.1 + 1);
+        let boxed = self.has_boxed("foldtext");
         let dashes = vec![b'-'; closed.level];
         for (name, value) in [
             (&b"foldstart"[..], Value::Number(first as i64)),
@@ -932,7 +942,7 @@ impl Editor {
             b"foldtext()" => Ok(self.usual_fold_text()),
             _ => self.quietly(|editor| {
                 editor.buffer.dot = first;
-                editor.text_of(&expression)
+                editor.run_stored(boxed, |editor| editor.text_of(&expression))
             }),
         };
         let none = Value::Text(Vec::new());

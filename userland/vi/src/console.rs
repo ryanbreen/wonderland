@@ -208,6 +208,8 @@ impl Console {
                 let mut decoder = Decoder::whole_csi();
                 decoder.push(&self.keys.take());
                 let tty = Terminal::open_in(InputMode::Editor)?;
+                // It takes this signal too. A FIFO whose reader has gone is no reason to lose text.
+                bu_sys::ignore_sigpipe()?;
                 let screen = enter()?;
                 ask_background()?;
                 Parts {

@@ -2,18 +2,22 @@
 use bu_sys::{
     handlers::guard,
     isatty,
-    screen::ISIG,
+    screen::{self, ISIG},
     set_terminal_attributes,
+    signal::SIGINT,
     terminal::{Termios, TCSANOW},
     terminal_attributes,
 };
 use std::{
     cell::Cell,
     fs::File,
-    io,
+    io::{self, PipeReader, Read},
     os::fd::{AsFd, BorrowedFd},
     time::{Duration, Instant},
 };
+
+/// What a command says that Ctrl-C ended.
+pub(crate) const INTERRUPTED: &str = "Interrupted";
 
 #[derive(Clone, Copy)]
 enum Work {
@@ -33,6 +37,7 @@ const LONG: Duration = Duration::from_millis(100);
 /// after this call the terminal makes a signal of it, when the work looks for one.
 pub fn begin_work() {
     WORK.set(Work::Short(Instant::now() + LONG));
+    crate::memory::begin();
 }
 
 /// Whether the work changed the terminal's modes.
@@ -76,6 +81,47 @@ pub fn interrupted() -> bool {
         let _ = allow_signals();
     }
     guard::stopping()
+}
+
+/// Take the Ctrl-C that asks the editor to stop, so that what comes after it runs. A signal
+/// that ends the editor stays one.
+pub(crate) fn take() -> bool {
+    match guard::take_stop() {
+        Some(SIGINT) => true,
+        Some(signal) => {
+            let own = i32::try_from(std::process::id());
+            let _ = own.map(|own| bu_sys::process::kill(own, signal));
+            false
+        }
+        None => false,
+    }
+}
+
+/// All that a program writes to a pipe, or an error after Ctrl-C.
+pub(crate) fn output_of(pipe: &mut PipeReader) -> crate::Result<Vec<u8>> {
+    const STEP: Duration = Duration::from_millis(50);
+    const FAILED: &str = "Cannot read filter output";
+    let (mut data, mut block) = (Vec::new(), vec![0; 1 << 16]);
+    loop {
+        if interrupted() {
+            return Err(INTERRUPTED);
+        }
+        match screen::poll_input(Some(pipe.as_fd()), STEP) {
+            Ok(false) => continue,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            // The read says what is wrong.
+            Ok(true) | Err(_) => {}
+        }
+        match pipe.read(&mut block) {
+            Ok(0) => return Ok(data),
+            Ok(count) => {
+                crate::value::fits(data.len() + count)?;
+                data.extend_from_slice(&block[..count]);
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return Err(FAILED),
+        }
+    }
 }
 
 fn allow_signals() -> io::Result<()> {

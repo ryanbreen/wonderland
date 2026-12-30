@@ -67,6 +67,9 @@ impl Window {
     pub(crate) fn place(&self) -> (usize, usize, usize) {
         (self.top.row.max(1), self.line.row.max(1), self.col)
     }
+    pub(crate) fn folder(&self) -> &Folder {
+        &self.folder
+    }
     pub(crate) fn size(&self) -> (usize, usize) {
         (self.height, self.cols)
     }

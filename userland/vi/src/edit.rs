@@ -280,9 +280,9 @@ pub struct Visual {
     pub(crate) silent: bool,
     /// The command of a mapping with <Cmd>, as far as its keys have come.
     pub(crate) commanding: Option<Vec<u8>>,
-    /// The last expression that was typed for a register, and the command line that it was
-    /// typed for: its kind, its text, and the place in it.
-    pub(crate) expression: Vec<u8>,
+    /// The last expression that was typed for a register, with whether that was in the sandbox,
+    /// and the command line that it was typed for: its kind, its text, and the place in it.
+    pub(crate) expression: (Vec<u8>, bool),
     pub(crate) outer: Option<(u8, Vec<u8>, usize)>,
     /// What the options with formats make for the window that is drawn now.
     pub(crate) formats: [Vec<bu_lines::status::Item>; 4],

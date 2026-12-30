@@ -267,7 +267,7 @@ pub(super) fn with_file(name: &str, text: &[u8], test: impl FnOnce(&mut Editor, 
     fs::remove_dir_all(&dir).unwrap();
     result.unwrap();
 }
-fn run(e: &mut Editor, line: impl AsRef<[u8]>) -> Result<()> {
+pub(super) fn run(e: &mut Editor, line: impl AsRef<[u8]>) -> Result<()> {
     e.command(line.as_ref(), &mut io::empty(), &mut io::sink())
 }
 
@@ -742,7 +742,7 @@ fn a_shell_command_quotes_a_name_that_is_more_than_text_there() {
 }
 
 /// What a command prints.
-fn printed(e: &mut Editor, line: &str) -> String {
+pub(super) fn printed(e: &mut Editor, line: &str) -> String {
     let mut out = Vec::new();
     e.command(line.as_bytes(), &mut io::empty(), &mut out)
         .unwrap();
@@ -2218,7 +2218,7 @@ fn a_file_that_an_event_went_to_is_entered_once() {
 }
 
 /// Whether the commands of a file go well. Such a file has loops and functions.
-fn runs(e: &mut Editor, dir: &std::path::Path, lines: &str) {
+pub(super) fn runs(e: &mut Editor, dir: &std::path::Path, lines: &str) {
     let script = dir.join("script");
     fs::write(&script, lines).unwrap();
     run(e, format!("source {}", script.display())).unwrap();
@@ -2479,7 +2479,7 @@ fn all_that_can_run() -> Vec<(Vec<String>, locks::Changes)> {
         ["{-> execute('w! %/made')}", "[]", "{}", "0", "0"],
         ["\"dd\"", "'x'", "0", "0", "0"],
     ];
-    for &(name, least, most, changes) in builtin::table() {
+    for &(name, least, most, _, changes) in known::table() {
         let counts = |list| (least..=most.min(5)).map(move |count| (list, count));
         let calls = lists.iter().flat_map(counts);
         let run = calls.map(|(list, count)| format!("{name}({})", list[..count].join(", ")));
