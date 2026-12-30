@@ -39,6 +39,16 @@ struct Command {
     recursive: bool,
 }
 
+/// The load of the last minute.
+#[cfg(not(target_os = "breenix"))]
+fn load() -> Option<f64> {
+    bu_sys::load_averages().ok().map(|loads| loads[0])
+}
+#[cfg(target_os = "breenix")]
+fn load() -> Option<f64> {
+    fs::read_to_string("/proc/loadavg").ok()?.split_whitespace().next()?.parse().ok()
+}
+
 /// A recipe on its way.
 pub struct Job {
     pub file: FileId,
@@ -580,7 +590,7 @@ impl Make {
 
     fn load_is_high(&self) -> bool {
         let Some(most) = self.options.load else { return false };
-        bu_sys::load_averages().is_ok_and(|loads| loads[0] >= most)
+        load().is_some_and(|load| load >= most)
     }
 
     /// Give the next program the input of make, or none, since only one can read it.

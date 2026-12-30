@@ -16,6 +16,8 @@ pub type Time = i64;
 
 /// A change this short before a list was read may have come after it with the same time.
 const TICK: Time = 20_000_000;
+/// The same where the file system seems to keep whole seconds, or every other one.
+const LONG_TICK: Time = 2_000_000_000;
 
 pub fn path(name: &[u8]) -> &Path {
     Path::new(OsStr::from_bytes(name))
@@ -90,7 +92,7 @@ impl Tree {
                 names.extend(entries.flatten().map(|entry| Str::from(entry.file_name().as_bytes())));
             }
         }
-        let unsure = time.is_some_and(|time| now().saturating_sub(time) < TICK);
+        let unsure = time.is_some_and(|time| now().saturating_sub(time) < if time % 1_000_000_000 == 0 { LONG_TICK } else { TICK });
         let read = Directory { names, time, unsure, round: self.round, misses: 0 };
         self.directories.insert(directory.into(), read);
     }
