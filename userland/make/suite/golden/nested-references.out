@@ -1,0 +1,9 @@
+Makefile:2: warning: undefined variable 'foo (bar'
+Makefile:2: warning: undefined variable 'foo (b'
+Makefile:2: warning: undefined variable 'foo {b}ar'
+Makefile:2: warning: undefined variable 'foo (v)'
+Makefile:2: warning: undefined variable 'foo v (a)'
+Makefile:2: warning: undefined variable 'foo {v}'
+Makefile:2: warning: undefined variable 'foo (a'
+Makefile:2: warning: undefined variable 'foo:(a'
+1 ) 2 ar) 3  4  5  6  8 v) 9 =v)

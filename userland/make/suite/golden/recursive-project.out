@@ -1,0 +1,72 @@
+make -C lib 
+make[1]: Entering directory 'DIR/lib'
+made lib.a at level 1
+make[2]: Entering directory 'DIR/lib/deep'
+deep V= 2 deep
+make[2]: Leaving directory 'DIR/lib/deep'
+make[1]: Leaving directory 'DIR/lib'
+make -C app 
+make[1]: Entering directory 'DIR/app'
+cp ../lib/lib.a app
+make[1]: Leaving directory 'DIR/app'
+deep V= 2 deep
+make -C lib 
+make[1]: Entering directory 'DIR/lib'
+make[2]: Entering directory 'DIR/lib/deep'
+deep V= 2 deep
+make[2]: Leaving directory 'DIR/lib/deep'
+make[1]: Leaving directory 'DIR/lib'
+make -C app 
+make[1]: Entering directory 'DIR/app'
+make[1]: 'app' is up to date.
+make[1]: Leaving directory 'DIR/app'
+make -C lib 
+make[1]: Entering directory 'DIR/lib'
+make[2]: Entering directory 'DIR/lib/deep'
+deep V=9 2 deep
+make[2]: *** [Makefile:1: all] Error 1
+make[2]: Leaving directory 'DIR/lib/deep'
+make[1]: *** [Makefile:3: deep] Error 2
+make[1]: Leaving directory 'DIR/lib'
+make: *** [Makefile:8: lib] Error 2
+make -C lib 
+make[1]: Entering directory 'DIR/lib'
+make[2]: Entering directory 'DIR/lib/deep'
+deep V=9 2 deep
+make[2]: *** [Makefile:1: all] Error 1
+make[2]: Leaving directory 'DIR/lib/deep'
+make[1]: *** [Makefile:3: deep] Error 2
+make[1]: Target 'all' not remade because of errors.
+make[1]: Leaving directory 'DIR/lib'
+make: *** [Makefile:8: lib] Error 2
+make: Target 'all' not remade because of errors.
+make -C lib 
+make[1]: Entering directory 'DIR/lib'
+cd deep && make V=3
+make[2]: Entering directory 'DIR/lib/deep'
+echo deep V=3 2 deep; test "3" != 9
+make[2]: Leaving directory 'DIR/lib/deep'
+make[1]: Leaving directory 'DIR/lib'
+make -C app 
+make[1]: Entering directory 'DIR/app'
+make[1]: 'app' is up to date.
+make[1]: Leaving directory 'DIR/app'
+make[1]: Entering directory 'DIR/lib'
+rm -f lib.a
+make[1]: Leaving directory 'DIR/lib'
+make[1]: Entering directory 'DIR/app'
+rm -f app
+make[1]: Leaving directory 'DIR/app'
+make -C lib 
+made lib.a at level 1
+deep V= 2 deep
+make -C app 
+cp ../lib/lib.a app
+app:
+Makefile
+app
+
+lib:
+Makefile
+deep
+lib.a

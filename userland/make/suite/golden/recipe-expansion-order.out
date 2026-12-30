@@ -1,0 +1,14 @@
+goal
+b run
+B
+a run
+a second
+A
+AA
+goal
+b run
+echo  B
+a run
+a second
+echo  A
+echo  AA

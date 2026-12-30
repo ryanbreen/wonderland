@@ -1,0 +1,1 @@
+printf '%s\n' 'all: ; @echo $V' '-include g.mk' 'g.mk: ; echo V=3 > $@' > in; make -f - < in; rm g.mk; cat in | make -f -; rm g.mk; make -f in -f - < /dev/null

@@ -1,0 +1,8 @@
+Makefile:3: *** zip.  Stop.
+make: *** Waiting for unfinished jobs....
+a1
+2
+Makefile:3: *** zip.  Stop.
+make: *** Waiting for unfinished jobs....
+a1
+2

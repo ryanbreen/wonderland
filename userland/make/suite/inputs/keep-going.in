@@ -1,0 +1,9 @@
+cat > Makefile <<'E'
+all: a b c
+a: a1 a2 ; @echo a
+a1: ; false
+a2: ; @echo a2
+b: nob ; @echo b
+c: a ; @echo c
+E
+make -k; make -k a c; make; make -k -s all c; make -i

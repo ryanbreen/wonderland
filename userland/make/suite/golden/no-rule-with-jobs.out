@@ -1,0 +1,11 @@
+make: *** No rule to make target 'nope', needed by 'all'.  Stop.
+make: *** Waiting for unfinished jobs....
+a1
+a2
+2
+make: *** No rule to make target 'nope', needed by 'all'.
+c
+a1
+a2
+make: Target 'all' not remade because of errors.
+2

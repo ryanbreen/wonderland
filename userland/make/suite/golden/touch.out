@@ -1,0 +1,27 @@
+touch c
+touch a
+echo rec
+rec
+Makefile
+a
+c
+run
+steps
+echo rec
+rec
+echo rec
+rec
+echo rec
+rec
+0
+echo rec
+rec
+echo a > a
+echo rec
+rec
+echo rec
+rec
+echo a > a
+echo rec
+rec
+rec

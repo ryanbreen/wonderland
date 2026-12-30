@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+$(info $(origin @) $(origin @D) $(origin CC) $(origin MAKE) $(origin PATH) $(origin nope) $(origin 1) $(origin .VARIABLES) $(origin SHELL) $(origin MAKECMDGOALS) $(origin MAKEOVERRIDES) $(origin -*-command-variables-*-))
+$(info $(flavor @) $(flavor @D) $(flavor PATH) $(flavor MAKEFLAGS) $(flavor MAKEOVERRIDES) $(flavor .VARIABLES))
+all: ; @echo $(origin @) $(origin @D) $(origin SHELL) $(origin SHELLSTATUS) $(origin .SHELLSTATUS) $(shell :)$(origin .SHELLSTATUS)
+E
+make; make a=1 all; make -e

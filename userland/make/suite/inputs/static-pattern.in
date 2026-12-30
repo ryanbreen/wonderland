@@ -1,0 +1,9 @@
+cat > Makefile <<'E'
+all: a.o b.o c d/e.o
+a.o b.o c d/e.o: %.o: %.c h ; @echo '$@ $* $< $^'
+%.c h: ; @echo gen $@
+f: a%b: c
+f\%: \%: x
+p-%.z q-%.z: %.y ; @echo $@ $*
+E
+make;

@@ -1,0 +1,10 @@
+cat > Makefile <<'E'
+x = $(word 0,a)
+define V :=
+a
+
+$(word 0,b)
+endef
+all: ;
+E
+make; printf 'define V :=\n$(warning x)\nb\nendef\ndefine W =\n\n$(warning y)\nendef\n$(W)\n$(info $(W))\nall: ; $(W)\n' > Makefile; make; printf 'define V =\na\nendef\ndefine V +=\n$(warning x)\nb\nendef\ndefine W :=\nendef\ndefine W +=\n$(warning y)\nendef\n' > Makefile; make

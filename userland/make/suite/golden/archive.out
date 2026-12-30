@@ -1,0 +1,28 @@
+echo a.o > a.o
+ar -rv l.a a.o
+ar: creating l.a
+a - a.o
+echo b.o > b.o
+ar -rv l.a b.o
+a - b.o
+echo c.o > c.o
+ar -rv l.a c.o
+a - c.o
+a.o b.o c.o | a.o b.o c.o | a.o b.o c.o
+glob l.a a.o
+glob l.a b.o
+glob l.a c.o
+a.o b.o c.o | a.o b.o c.o | a.o b.o c.o
+echo glob l.a a.o
+echo glob l.a b.o
+echo glob l.a c.o
+echo 'a.o b.o c.o | a.o b.o c.o | a.o b.o c.o'
+echo glob l.a b.o
+a.o
+b.o
+c.o
+[lib.a] [x.o] [x] [.] [x.o]
+[lib.a] [d/m.o] [d/m.o]
+[d/m.o] [d/m.o] [lib.a(d/m.o)]
+sfx k.a q.o q.c q
+sfx q.a  q.c q

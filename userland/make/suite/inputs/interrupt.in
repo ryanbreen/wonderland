@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+all: a b
+a: ; @touch a; kill -INT $$PPID; sleep 1
+b: ; @touch b
+c: ; @touch c; kill -TERM $$PPID; sleep 1; echo no
+d: ; @kill -INT $$$$
+E
+make; echo $?; ls; make --eval='x: ; @make c' x; echo $?; ls; make d; echo $?

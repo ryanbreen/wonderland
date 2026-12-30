@@ -1,0 +1,19 @@
+cat > Makefile <<'E'
+private A += x
+private B = x
+B ?= y
+private C = x
+C = y
+private D = x
+D += y
+E = x
+private E += y
+private F += x
+F ?= y
+private G = x
+undefine G
+G = y
+all: ; @echo '[$A][$B][$C][$D][$E][$F][$G]'
+$(info [$A][$B][$C][$D][$E][$F][$G])
+E
+make

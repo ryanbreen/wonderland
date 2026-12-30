@@ -1,0 +1,6 @@
+[x] simple
+Makefile:8: warning: undefined variable 'Z'
+[] simple
+environment
+recursive
+make: *** No rule to make target 'export', needed by 't'.  Stop.

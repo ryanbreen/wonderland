@@ -181,3 +181,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends tmux \
 RUN apt-get update && apt-get install -y --no-install-recommends rsync=3.5.0+ds1-0+deb13u2 \
     && dpkg-query -W -f='${Package}\t${Version}\n' rsync >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# make. Its cases write their makefiles and run them, and see no compiler.
+RUN apt-get update && apt-get install -y --no-install-recommends make=4.4.1-2 \
+    && dpkg-query -W -f='${Package}\t${Version}\n' make >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*

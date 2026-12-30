@@ -1,0 +1,1 @@
+for l in 'a: x: b: d' 'a: x y: %: d' 'a: x: %: d' 'a: %: x: d' 'a: : %: d' 'a: b c' 'a: b\: c: d' 'a::b:c' 'a: b: c d: e' 'a &: %: x' 'a: /r/s: V = 1' 'a: b % c: d'; do printf '%s\nall: ; @echo ok\nb c d x y e:;\n' "$l" > Makefile; echo "== $l"; make all; done

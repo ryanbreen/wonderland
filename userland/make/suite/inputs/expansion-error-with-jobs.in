@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+all: a b c
+a: ; @sleep 0.2; echo a1
+b: ; @echo $(error zip)
+c: ; @echo c
+E
+make -j3; echo $?; make -j3 -k; echo $?

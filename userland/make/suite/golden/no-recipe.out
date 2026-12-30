@@ -1,0 +1,101 @@
+Reading makefiles...
+Reading makefile 'Makefile'...
+Updating makefiles....
+Updating goal targets....
+Considering target file 'a'.
+ Considering target file 'b'.
+  Considering target file 'c'.
+   File 'c' does not exist.
+  Finished prerequisites of target file 'c'.
+  Must remake target 'c'.
+  Successfully remade target file 'c'.
+ Finished prerequisites of target file 'b'.
+  Prerequisite 'c' is newer than target 'b'.
+ Must remake target 'b'.
+ Successfully remade target file 'b'.
+Finished prerequisites of target file 'a'.
+ Prerequisite 'b' is older than target 'a'.
+No need to remake target 'a'.
+Reading makefiles...
+Reading makefile 'Makefile'...
+Updating makefiles....
+Updating goal targets....
+Considering target file 'b'.
+ Considering target file 'c'.
+ Finished prerequisites of target file 'c'.
+ No need to remake target 'c'.
+Finished prerequisites of target file 'b'.
+ Prerequisite 'c' is newer than target 'b'.
+No recipe for 'b' and no prerequisites actually changed.
+No need to remake target 'b'.
+make: Nothing to be done for 'b'.
+Reading makefiles...
+Reading makefile 'Makefile'...
+Updating makefiles....
+Updating goal targets....
+Considering target file 'q'.
+ Considering target file 'p'.
+  File 'p' does not exist.
+ Finished prerequisites of target file 'p'.
+ Must remake target 'p'.
+ Successfully remade target file 'p'.
+Finished prerequisites of target file 'q'.
+ Prerequisite 'p' of target 'q' does not exist.
+Must remake target 'q'.
+Successfully remade target file 'q'.
+make: Nothing to be done for 'q'.
+Reading makefiles...
+Reading makefile 'Makefile'...
+Updating makefiles....
+Updating goal targets....
+Considering target file 'r'.
+ Considering target file 'c'.
+ Finished prerequisites of target file 'c'.
+ No need to remake target 'c'.
+Finished prerequisites of target file 'r'.
+ Prerequisite 'c' is order-only for target 'r'.
+No recipe for 'r' and no prerequisites actually changed.
+No need to remake target 'r'.
+make: Nothing to be done for 'r'.
+Reading makefiles...
+Reading makefile 'Makefile'...
+Updating makefiles....
+Updating goal targets....
+Considering target file 's'.
+ Considering target file 'none'.
+  File 'none' does not exist.
+ Finished prerequisites of target file 'none'.
+ Must remake target 'none'.
+ Successfully remade target file 'none'.
+Finished prerequisites of target file 's'.
+ Prerequisite 'none' of target 's' does not exist.
+Must remake target 's'.
+Successfully remade target file 's'.
+make: Nothing to be done for 's'.
+Reading makefiles...
+Reading makefile 'Makefile'...
+Updating makefiles....
+Updating goal targets....
+Considering target file 'r'.
+ Considering target file 'c'.
+  File 'c' does not exist.
+ Finished prerequisites of target file 'c'.
+ Must remake target 'c'.
+ Successfully remade target file 'c'.
+Finished prerequisites of target file 'r'.
+ Prerequisite 'c' is order-only for target 'r'.
+No recipe for 'r' and no prerequisites actually changed.
+No need to remake target 'r'.
+Reading makefiles...
+Reading makefile 'Makefile'...
+Updating makefiles....
+Updating goal targets....
+Considering target file 'b'.
+ File 'b' does not exist.
+ Considering target file 'c'.
+ Finished prerequisites of target file 'c'.
+ No need to remake target 'c'.
+Finished prerequisites of target file 'b'.
+Must remake target 'b'.
+Successfully remade target file 'b'.
+make: Nothing to be done for 'b'.

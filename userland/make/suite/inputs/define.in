@@ -1,0 +1,51 @@
+cat > Makefile <<'E'
+define a =
+1
+endef
+define b ?=
+2
+endef
+define a ?=
+3
+endef
+define c ::=
+$(a)
+endef
+override define d
+x
+endef
+export define e
+line1
+line2
+endef
+define f
+  indented
+	tab
+\
+cont
+
+endef
+define g !=
+echo a; echo b
+endef
+$(info [$a] [$b] [$c] [$d] [$e] [$f] [$g] $(origin d))
+all: ; @echo "$$e"
+define with space
+endef
+E
+make d=1; make
+cat > Makefile <<'E'
+define a # comment
+x # y
+endef # z
+$(info [$a])
+define $(b)c
+z
+endef
+$(info [$c])
+undefine a b
+$(info [$a] $(origin a b))
+all: ;
+	define x
+E
+make

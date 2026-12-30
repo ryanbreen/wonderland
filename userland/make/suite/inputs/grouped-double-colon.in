@@ -1,0 +1,12 @@
+cat > Makefile <<'E'
+a b&:: c ; @echo 1 $@ $^; touch a b
+a c&:: ; @echo 2 $@; touch a c
+c: ; @echo no
+E
+make a
+cat > Makefile <<'E'
+a b&:: d ; @echo 1 $@ $^; touch a b
+a c&:: e ; @echo 2 $@ $^; touch a c
+d e: ; touch $@
+E
+make a; make a; touch d; make b; make a; touch e; make a b c

@@ -1,0 +1,10 @@
+Makefile:6: *** first argument to 'word' function must be greater than 0.  Stop.
+Makefile:4: x
+Makefile:9: y
+Makefile:10: y
+
+
+Makefile:11: y
+make: 'all' is up to date.
+Makefile:12: y
+make: *** No targets.  Stop.

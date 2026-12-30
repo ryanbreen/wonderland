@@ -1,0 +1,16 @@
+[set] [file] [undefined]
+echo 'W = 1' > g.mk
+[set] [file] [undefined]
+new
+[set] [file] [command line]
+echo 'W = 1' > g.mk
+[set] [file] [command line]
+new
+[env] [environment override] [undefined]
+echo 'W = 1' > g.mk
+[env] [environment override] [undefined]
+env
+[c] [command line] [undefined]
+echo 'W = 1' > g.mk
+[c] [command line] [undefined]
+c

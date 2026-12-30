@@ -1,0 +1,11 @@
+touch x
+touch y
+touch z
+run k.1 x x
+run k.1 x 
+make: 'k.1' is up to date.
+make: 'k.2' is up to date.
+make: 'k.1' is up to date.
+run k.1 x x
+make: 'k.2' is up to date.
+make: 'k.1' is up to date.

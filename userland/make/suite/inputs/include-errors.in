@@ -1,0 +1,17 @@
+cat > Makefile <<'E'
+include x.mk
+all: ; @echo all
+x.mk: ;
+E
+make; echo $?
+cat > Makefile <<'E'
+include a.mk b.mk c.mk
+all: ; @echo all
+b.mk: ; false
+E
+make; echo $?; make -k; echo $?
+cat > Makefile <<'E'
+all: ; @echo all
+E
+make -f Makefile -f no1 -f no2; make -f Makefile -f no1 -f no2 -k
+mkdir di; make -f di; echo 'include di' > m2; make -f m2; echo '-include di' > m3; make -f m3

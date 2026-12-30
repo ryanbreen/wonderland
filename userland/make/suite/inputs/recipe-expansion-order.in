@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+a: b ; @echo $(info a run) A
+	@echo $(info a second) AA
+b: ; @echo $(info b run) B
+.DEFAULT_GOAL = $(info goal)a
+E
+make; make -n

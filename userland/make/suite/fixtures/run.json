@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "# The case's script comes from standard input. What differs from run to run gets one name.\nnames = /^GNU Make 4/,/^There is NO/d; /^make (Wonder/,/^It reads/d; s|$$(pwd -P)|DIR|g; s/PID [0-9]*/PID N/; s/0x[0-9a-f]*/ADDRESS/; s/fifo:[^] ]*/fifo:NAME/g; s/fnm:[^] ]*/fnm:NAME/g\nall:\n\t@cat > steps; unset MAKEFLAGS MAKELEVEL MFLAGS; . ./steps 2>&1 < /dev/null | sed \"$(names)\"\n"
+    }
+  ]
+}

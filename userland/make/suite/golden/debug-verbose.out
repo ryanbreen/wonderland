@@ -1,0 +1,110 @@
+Reading makefiles...
+Reading makefile 'Makefile'...
+Updating makefiles....
+Updating goal targets....
+Considering target file 'all'.
+ File 'all' does not exist.
+ Considering target file 'a'.
+  File 'a' does not exist.
+ Finished prerequisites of target file 'a'.
+ Must remake target 'a'.
+false
+make: *** [Makefile:2: a] Error 1
+Reading makefiles...
+Reading makefile 'Makefile'...
+Updating makefiles....
+Updating goal targets....
+Considering target file 'all'.
+ File 'all' does not exist.
+ Considering target file 'a'.
+  File 'a' does not exist.
+ Finished prerequisites of target file 'a'.
+ Must remake target 'a'.
+false
+make: *** [Makefile:2: a] Error 1
+ Failed to remake target file 'a'.
+ Considering target file 'b'.
+  File 'b' does not exist.
+  Pruning file 'a'.
+ Finished prerequisites of target file 'b'.
+ Giving up on target file 'b'.
+ Considering target file 'c'.
+  File 'c' does not exist.
+ Finished prerequisites of target file 'c'.
+ Must remake target 'c'.
+ Successfully remade target file 'c'.
+Finished prerequisites of target file 'all'.
+Giving up on target file 'all'.
+make: Target 'all' not remade because of errors.
+Reading makefiles...
+Reading makefile 'Makefile'...
+Updating makefiles....
+Updating goal targets....
+Considering target file 'all'.
+ Considering target file 'a'.
+ Finished prerequisites of target file 'a'.
+ No need to remake target 'a'.
+ Considering target file 'b'.
+  Pruning file 'a'.
+ Finished prerequisites of target file 'b'.
+  Prerequisite 'a' is older than target 'b'.
+ No need to remake target 'b'.
+ Considering target file 'c'.
+ Finished prerequisites of target file 'c'.
+ No need to remake target 'c'.
+Finished prerequisites of target file 'all'.
+ Prerequisite 'a' is newer than target 'all'.
+ Prerequisite 'b' is newer than target 'all'.
+ Prerequisite 'c' is order-only for target 'all'.
+No recipe for 'all' and no prerequisites actually changed.
+No need to remake target 'all'.
+make: Nothing to be done for 'all'.
+Reading makefiles...
+Reading makefile 'Makefile'...
+Updating makefiles....
+Updating goal targets....
+Considering target file 'p'.
+ File 'p' does not exist.
+Finished prerequisites of target file 'p'.
+Must remake target 'p'.
+p
+Successfully remade target file 'p'.
+Considering target file 'q'.
+ File 'q' does not exist.
+Finished prerequisites of target file 'q'.
+Target 'q' is double-colon and has no prerequisites.
+Must remake target 'q'.
+Successfully remade target file 'q'.
+Considering target file 'q'.
+ File 'q' does not exist.
+ Considering target file 'c'.
+ Finished prerequisites of target file 'c'.
+ No need to remake target 'c'.
+Finished prerequisites of target file 'q'.
+Must remake target 'q'.
+Successfully remade target file 'q'.
+Pruning file 'q'.
+Reading makefiles...
+Reading makefile 'Makefile'...
+Updating makefiles....
+Updating goal targets....
+Considering target file 'q'.
+Finished prerequisites of target file 'q'.
+Target 'q' is double-colon and has no prerequisites.
+Must remake target 'q'.
+Successfully remade target file 'q'.
+Considering target file 'q'.
+ Considering target file 'c'.
+ Finished prerequisites of target file 'c'.
+ No need to remake target 'c'.
+Finished prerequisites of target file 'q'.
+ Prerequisite 'c' is newer than target 'q'.
+Must remake target 'q'.
+Successfully remade target file 'q'.
+Pruning file 'q'.
+Reading makefiles...
+Updating makefiles....
+Updating goal targets....
+ Prerequisite 'a' is newer than target 'all'.
+ Prerequisite 'b' is newer than target 'all'.
+make: Nothing to be done for 'all'.

@@ -1,0 +1,21 @@
+cat > Makefile <<'E'
+x = @echo from x
+define y
+@echo y1
+-false
++echo y3
+endef
+all:
+	$x
+	$(y)
+	@ - + echo spaced
+	 @echo lead
+		  echo tab
+	-@false
+	$(info in recipe)
+	@
+	@echo done $$PPID | sed 's/[0-9]*$$//'
+	$(nothing)
+	echo a  ;  echo	b
+E
+make; make -n; make -s

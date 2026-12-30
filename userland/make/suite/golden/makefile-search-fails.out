@@ -1,0 +1,34 @@
+make: Circular in.y <- in dependency dropped.
+make: *** [Makefile:3: Makefile.c] Error 1
+Makefile
+in
+run
+steps
+make: Circular in.y <- in dependency dropped.
+touch Makefile.y
+false
+make: *** [Makefile:3: Makefile.c] Error 1
+rm Makefile.y
+Makefile
+in
+run
+steps
+make: Circular in.y <- in dependency dropped.
+touch Makefile.y
+false
+make: *** [Makefile:3: Makefile.c] Error 1
+make: Failed to remake makefile 'Makefile'.
+rm Makefile.y
+Makefile
+in
+run
+steps
+make: Circular in.y <- in dependency dropped.
+touch Makefile.y
+false
+make: *** [Makefile:3: Makefile.c] Error 1
+rm Makefile.y
+Makefile
+in
+run
+steps

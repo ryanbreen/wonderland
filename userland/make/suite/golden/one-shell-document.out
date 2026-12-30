@@ -1,0 +1,13 @@
+echo "a \
+  b \
+  c"
+\
+echo q
+cat <<X
+one \\
+two
+X
+a   b   c
+q
+one \
+two

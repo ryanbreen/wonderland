@@ -1,0 +1,17 @@
+z.o from z.c
+z from z.o
+two
+s.o from s.c
+a
+b
+:     z.c a b   -o z
+c
+:     z.c c   -o z
+a
+b
+c
+a
+b
+a
+b
+:     z.c a b   -o z

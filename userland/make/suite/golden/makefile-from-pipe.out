@@ -1,0 +1,6 @@
+echo V=3 > g.mk
+3
+echo V=3 > g.mk
+3
+echo V=3 > g.mk
+3

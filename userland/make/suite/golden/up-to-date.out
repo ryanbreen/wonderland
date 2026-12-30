@@ -1,0 +1,8 @@
+touch foo
+make: 'foo' is up to date.
+make: Nothing to be done for 'p'.
+make: Nothing to be done for 'q'.
+make: Nothing to be done for 'bar'.
+make: 'foo' is up to date.
+make: Nothing to be done for 'p'.
+make: Nothing to be done for 'q'.

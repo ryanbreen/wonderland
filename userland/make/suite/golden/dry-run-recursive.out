@@ -1,0 +1,16 @@
+test -f c.h || rm s
+test -f c.h || make s
+echo x.o
+test -f c.h || make s
+b
+test -f c.h
+echo b
+echo x.o
+b
+echo b
+test -f c.h
+echo x.o
+test -f c.h
+echo x.o
+make: 'x.o' is up to date.
+echo x.o

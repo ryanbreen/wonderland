@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+a: b ; @echo a; sleep 0.02; touch a
+b: c ; @echo b; sleep 0.02; touch b
+c: ;
+E
+touch c; make; sleep 0.02; touch c; make -o b; make -o c; make -W b a; make; make -W c -W a; make -n -W c; make -W nofile

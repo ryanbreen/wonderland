@@ -1,0 +1,1 @@
+printf '$(info $(.SHELLSTATUS))\n$(shell exit 3)\n$(info $(.SHELLSTATUS))\nx != exit 4\n$(info $(.SHELLSTATUS) $(origin .SHELLSTATUS) $(flavor .SHELLSTATUS))\nall:;\n' > Makefile; make --warn-undefined-variables

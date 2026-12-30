@@ -1,0 +1,1 @@
+printf 'a: ; @echo a\nb: c ; +@echo b\nc: ; @echo c\n' > Makefile; make -q -t a; echo $?; ls; rm -f a; make -n -t a; ls; make -q -n b; echo $?; make -q -n a; echo $?; make -n -q -t b; echo $?; ls; make -q b; echo $?

@@ -1,0 +1,54 @@
+cat > Makefile <<'E'
+all: ; @echo hi
+        echo foo
+E
+make; echo $?
+cat > Makefile <<'E'
+all: ; @echo hi
+foo bar
+E
+make; echo $?
+cat > Makefile <<'E'
+	echo hi
+E
+make; echo $?
+cat > Makefile <<'E'
+; foo
+E
+make
+cat > Makefile <<'E'
+: foo
+E
+make
+cat > Makefile <<'E'
+= foo
+E
+make
+cat > Makefile <<'E'
+all: a: b: c
+E
+make
+cat > Makefile <<'E'
+all: a: b
+E
+make
+cat > Makefile <<'E'
+all: : b
+E
+make
+cat > Makefile <<'E'
+a: %a%b: b
+E
+make
+cat > Makefile <<'E'
+%a b: c
+E
+make
+cat > Makefile <<'E'
+%a: %b: %c
+E
+make
+cat > Makefile <<'E'
+a b: %a: %c
+E
+make

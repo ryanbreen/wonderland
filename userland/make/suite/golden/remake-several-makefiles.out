@@ -1,0 +1,19 @@
+touch a.mk
+touch b.mk
+touch c.mk
+make: 'all' is up to date.
+Makefile
+a.mk
+b.mk
+c.mk
+Makefile
+make: 'all' is up to date.
+Makefile
+a.mk
+d.mk
+b.mk
+c.mk
+Makefile
+make: 'all' is up to date.
+Makefile
+make: 'all' is up to date.

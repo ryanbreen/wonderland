@@ -1,0 +1,9 @@
+cat > Makefile <<'E'
+all: a c
+a: | z
+a b: a
+	@echo $@
+c: a b
+z: c ; @echo z
+E
+make; make z; make a; make b

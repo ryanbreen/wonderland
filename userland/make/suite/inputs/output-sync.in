@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+all: a b
+a: ; @echo a1; sleep 0.4; echo a2 >&2
+	@echo a3
+b: ; @sleep 0.2; echo b1
+	@sleep 0.4; echo b2
+E
+make -j2 -O; echo ==; make -j2 -Otarget; echo ==; make -j2 -Oline; echo ==; make -j2 -Onone; echo ==; make -j2 -O -w; echo ==; make -j2 -O 2>/dev/null

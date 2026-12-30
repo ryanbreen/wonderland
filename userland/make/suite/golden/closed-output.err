@@ -1,0 +1,2 @@
+echo: write error: Bad file descriptor
+{prog}: *** [Makefile:3: all] Error 1

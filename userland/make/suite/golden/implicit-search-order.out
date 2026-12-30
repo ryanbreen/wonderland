@@ -1,0 +1,137 @@
+Updating goal targets....
+Considering target file 'q.a'.
+ File 'q.a' does not exist.
+ Looking for an implicit rule for 'q.a'.
+  Trying pattern rule '%.a: %.b' with stem 'q'.
+  Trying implicit prerequisite 'q.b'.
+  Not found 'q.b'.
+  Trying pattern rule '%.a: %.z' with stem 'q'.
+  Trying implicit prerequisite 'q.z'.
+  Not found 'q.z'.
+  Trying harder.
+  Trying pattern rule '%.a: %.b' with stem 'q'.
+  Trying implicit prerequisite 'q.b'.
+  Looking for a rule with intermediate file 'q.b'.
+   Avoiding implicit rule recursion for rule '%.a: %.b'.
+   Trying pattern rule '%.b: %.x' with stem 'q'.
+   Trying implicit prerequisite 'q.x'.
+   'q.x' ought to exist.
+  Found implicit rule '%.b: %.x' for 'q.b'.
+ Found implicit rule '%.a: %.b' for 'q.a'.
+  Considering target file 'q.x'.
+   File 'q.x' does not exist.
+   Looking for an implicit rule for 'q.x'.
+   No implicit rule found for 'q.x'.
+  Finished prerequisites of target file 'q.x'.
+  Must remake target 'q.x'.
+  Successfully remade target file 'q.x'.
+ Considering target file 'q.b'.
+  File 'q.b' does not exist.
+  Pruning file 'q.x'.
+ Finished prerequisites of target file 'q.b'.
+ Must remake target 'q.b'.
+Makefile:3: update target 'q.b' due to: target does not exist
+echo q.b q.x
+q.b q.x
+ Successfully remade target file 'q.b'.
+Finished prerequisites of target file 'q.a'.
+Must remake target 'q.a'.
+Makefile:2: update target 'q.a' due to: target does not exist
+echo q.a q.b
+q.a q.b
+Successfully remade target file 'q.a'.
+Updating goal targets....
+Considering target file 'q.a'.
+ File 'q.a' does not exist.
+ Looking for an implicit rule for 'q.a'.
+  Trying pattern rule '%.a: %.b' with stem 'q'.
+  Trying implicit prerequisite 'q.b'.
+  Not found 'q.b'.
+  Trying pattern rule '%.a: %.z' with stem 'q'.
+  Trying implicit prerequisite 'q.z'.
+  Not found 'q.z'.
+  Trying harder.
+  Trying pattern rule '%.a: %.b' with stem 'q'.
+  Trying implicit prerequisite 'q.b'.
+  Looking for a rule with intermediate file 'q.b'.
+   Avoiding implicit rule recursion for rule '%.a: %.b'.
+   Trying pattern rule '%.b: %.x' with stem 'q'.
+   Trying implicit prerequisite 'q.x'.
+   'q.x' ought to exist.
+  Found implicit rule '%.b: %.x' for 'q.b'.
+ Found implicit rule '%.a: %.b' for 'q.a'.
+  Considering target file 'q.x'.
+   File 'q.x' does not exist.
+   Looking for an implicit rule for 'q.x'.
+   No implicit rule found for 'q.x'.
+  Finished prerequisites of target file 'q.x'.
+  Must remake target 'q.x'.
+  Successfully remade target file 'q.x'.
+ Considering target file 'q.b'.
+  File 'q.b' does not exist.
+  Pruning file 'q.x'.
+ Finished prerequisites of target file 'q.b'.
+ Must remake target 'q.b'.
+Makefile:3: update target 'q.b' due to: target does not exist
+echo q.b q.x
+q.b q.x
+ Successfully remade target file 'q.b'.
+Finished prerequisites of target file 'q.a'.
+Must remake target 'q.a'.
+Makefile:2: update target 'q.a' due to: target does not exist
+echo q.a q.b
+q.a q.b
+Successfully remade target file 'q.a'.
+make: *** No rule to make target 'q.x', needed by 'q.b'.  Stop.
+Updating goal targets....
+Considering target file 'q.a'.
+ File 'q.a' does not exist.
+ Looking for an implicit rule for 'q.a'.
+  Trying pattern rule '%.a: %.b' with stem 'q'.
+  Trying implicit prerequisite 'q.b'.
+  Not found 'q.b'.
+  Trying pattern rule '%.a: %.z' with stem 'q'.
+  Trying implicit prerequisite 'q.z'.
+  Prerequisite 'q.z' of rule '%.a: %.z' does not qualify as ought to exist.
+  Not found 'q.z'.
+  Trying harder.
+  Trying pattern rule '%.a: %.b' with stem 'q'.
+  Trying implicit prerequisite 'q.b'.
+  Looking for a rule with intermediate file 'q.b'.
+   Avoiding implicit rule recursion for rule '%.a: %.b'.
+   Trying pattern rule '%.b: %.x' with stem 'q'.
+   Trying implicit prerequisite 'q.x'.
+   Prerequisite 'q.x' of rule '%.b: %.x' does not qualify as ought to exist.
+   Not found 'q.x'.
+   Trying pattern rule '%.b: %.c' with stem 'q'.
+   Trying implicit prerequisite 'q.c'.
+   Not found 'q.c'.
+   Trying harder.
+   Trying pattern rule '%.b: %.x' with stem 'q'.
+   Trying implicit prerequisite 'q.x'.
+   Prerequisite 'q.x' of rule '%.b: %.x' does not qualify as ought to exist.
+   Looking for a rule with explicit file 'q.x'.
+    Avoiding implicit rule recursion for rule '%.a: %.b'.
+    Avoiding implicit rule recursion for rule '%.b: %.x'.
+   No implicit rule found for 'q.x'.
+   Rejecting rule '%.b: %.x' due to impossible prerequisite 'q.x'.
+   Trying pattern rule '%.b: %.c' with stem 'q'.
+   Trying implicit prerequisite 'q.c'.
+   Looking for a rule with intermediate file 'q.c'.
+    Avoiding implicit rule recursion for rule '%.a: %.b'.
+    Avoiding implicit rule recursion for rule '%.b: %.c'.
+   No implicit rule found for 'q.c'.
+   Rejecting rule '%.b: %.c' due to impossible prerequisite 'q.c'.
+  Searching for a compatibility rule for 'q.b'.
+   Avoiding implicit rule recursion for rule '%.a: %.b'.
+   Trying pattern rule '%.b: %.x' with stem 'q'.
+   Trying implicit prerequisite 'q.x'.
+   Using compatibility rule '%.b: %.x' due to 'q.x'.
+  Found implicit rule '%.b: %.x' for 'q.b'.
+ Found implicit rule '%.a: %.b' for 'q.a'.
+  Considering target file 'q.x'.
+   File 'q.x' does not exist.
+   Looking for an implicit rule for 'q.x'.
+   No implicit rule found for 'q.x'.
+  Finished prerequisites of target file 'q.x'.
+  Must remake target 'q.x'.

@@ -1,0 +1,11 @@
+  GEN     one.o
+  GEN     two.o
+  GEN     all.o
+cmd_one.o := { echo "it's"; cat one.s; } > one.o
+  GEN     three.o
+  GEN     all.o
+  GEN     one.o
+  GEN     two.o
+  GEN     all.o
+  GEN     two.o
+  GEN     all.o

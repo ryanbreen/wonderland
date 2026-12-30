@@ -1,0 +1,9 @@
+Makefile:1: target 'x' doesn't match the target pattern
+Makefile:1: target 'y' doesn't match the target pattern
+x x
+Makefile:1: target 'x' doesn't match the target pattern
+Makefile:1: target 'y' doesn't match the target pattern
+x x
+Makefile:1: target 'x' doesn't match the target pattern
+Makefile:1: target 'y' doesn't match the target pattern
+xz [x] q

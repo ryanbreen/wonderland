@@ -1,0 +1,39 @@
+in recipe
+from x
+y1
+false
+make: [Makefile:9: all] Error 1 (ignored)
+echo y3
+y3
+spaced
+lead
+echo tab
+tab
+make: [Makefile:13: all] Error 1 (ignored)
+done 
+echo a  ;  echo	b
+a
+b
+in recipe
+echo from x
+echo y1
+false
+echo y3
+y3
+echo spaced
+spaced
+echo lead
+echo tab
+false
+echo done $PPID N| sed 's/[0-9]*$//'
+echo a  ;  echo	b
+in recipe
+from x
+y1
+y3
+spaced
+lead
+tab
+done 
+a
+b

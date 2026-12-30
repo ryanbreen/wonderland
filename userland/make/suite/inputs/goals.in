@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+a: ; @echo a
+b: a ; @echo b
+c: ;
+d: a
+E
+make a a b; make b a; make c c a; make d; make d d; touch d; make d; make ./a a; make ././a

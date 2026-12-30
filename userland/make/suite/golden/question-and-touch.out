@@ -1,0 +1,20 @@
+touch a
+0
+Makefile
+a
+run
+steps
+touch a
+Makefile
+run
+steps
+1
+1
+touch c
+echo b
+b
+0
+Makefile
+run
+steps
+1

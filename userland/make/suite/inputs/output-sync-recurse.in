@@ -1,0 +1,11 @@
+cat > Makefile <<'E'
+all: one two
+one: ; @sleep 0.1; $(MAKE) -f sub T=1 W=0.3
+two: ; @$(MAKE) -f sub T=2 W=0.6
+E
+cat > sub <<'E'
+all: x y
+x: ; @echo $(T)x; sleep $(W)
+y: x ; @sleep $(W); echo $(T)y
+E
+make -j4 -Orecurse; echo ==; make -j4 -Orecurse -w; echo ==; make -j4 -Otarget --no-print-directory

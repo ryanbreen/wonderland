@@ -1,0 +1,32 @@
+make: Entering directory 'DIR/d'
+echo X=1 > a.mk
+DIR/d 1 1
+make: Leaving directory 'DIR/d'
+make: Entering directory 'DIR/d/e'
+echo X=1 > a.mk
+DIR/d/e 1 1
+make: Leaving directory 'DIR/d/e'
+make: Entering directory 'DIR/d/e'
+echo X=1 > a.mk
+DIR/d/e -I. -- X=2 1 2
+make: Leaving directory 'DIR/d/e'
+make: Entering directory 'DIR/d/e'
+echo X=1 > a.mk
+DIR/d/e w 1 1
+make: Leaving directory 'DIR/d/e'
+echo X=1 > a.mk
+DIR/d/e --no-print-directory 1 1
+make: Entering directory 'DIR/d/e'
+Re-executing[1]: make -C ../d/e -d
+make: Leaving directory 'DIR/d/e'
+make -C e
+make[1]: Entering directory 'DIR/d/e'
+echo X=1 > a.mk
+DIR/d/e 1 1
+make[1]: Leaving directory 'DIR/d/e'
+DIR/d/e s 1 1
+make -C e
+make[1]: Entering directory 'DIR/d/e'
+echo X=1 > a.mk
+DIR/d/e -j2 --jobserver-auth=fifo:NAME 1 1
+make[1]: Leaving directory 'DIR/d/e'

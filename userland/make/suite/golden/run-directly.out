@@ -1,0 +1,24 @@
+nosuchprog a b
+make: nosuchprog: No such file or directory
+make: [Makefile:2: all] Error 127 (ignored)
+./nox
+make: ./nox: Permission denied
+make: [Makefile:3: all] Error 127 (ignored)
+./dir
+make: ./dir: Permission denied
+make: [Makefile:4: all] Error 127 (ignored)
+echo "a b" 'c d' e\ f
+a b c d e f
+:
+: x
+test -f nope
+make: [Makefile:8: all] Error 1 (ignored)
+printf 'a\n'
+a
+echo a=b
+a=b
+echo * ?
+Makefile dir nox run steps ?
+make: nosuchprog: No such file or directory
+make: ./nox: Permission denied
+make: ./dir: Permission denied

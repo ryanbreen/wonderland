@@ -1,0 +1,14 @@
+cat > Makefile <<'E'
+.SUFFIXES: .in .out2
+.in.out2: ; cp $< $@
+.in: ; @echo single $@ $< $*
+.c.o: x.h ; @echo mine
+.foo.bar: ; @echo not a suffix rule
+all: a.out2 b
+E
+touch a.in b.in; make; touch z.c x.h; make z.o; make a.bar; echo '.SUFFIXES:' >> Makefile; make -B a.out2; make z.o
+cat > Makefile <<'E'
+.POSIX:
+.c.o: x.h ; @echo mine
+E
+make z.o; make

@@ -1,0 +1,4 @@
+a 1
+Makefile:3: *** recipe commences before first target.  Stop.
+Makefile:6: *** recipe commences before first target.  Stop.
+a

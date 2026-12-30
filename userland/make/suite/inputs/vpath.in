@@ -1,0 +1,25 @@
+mkdir -p v w v/d; touch v/a.c w/b.c v/d/e.c v/h w/lib1.so
+cat > Makefile <<'E'
+vpath %.c v
+vpath %.c w
+vpath h% v:w
+vpath %.so w
+all: a.c b.c d/e.c h -l1 ; @echo '$^ $(^D) $<'
+clean: ; @echo clean $(VPATH)
+h2: h ; @echo '$<'
+vpath h%
+h3: h ; @echo '$<'
+E
+make; make h2
+cat > Makefile <<'E'
+VPATH = v w
+GPATH = v
+out: a.o ; @echo '$^'; touch out
+a.o: a.c ; @echo '$< $@'; touch $@
+E
+make; make; mv a.o v; touch v/a.c; make; ls v
+cat > Makefile <<'E'
+all: -lnope
+.LIBPATTERNS = %.zz lib%.q
+E
+make; touch nope.zz; make
