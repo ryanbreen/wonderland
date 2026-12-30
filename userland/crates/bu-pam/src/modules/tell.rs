@@ -114,7 +114,8 @@ fn mailbox(path: &Path) -> Option<Mail> {
         };
         return Some(if has("new") { Mail::New } else if has("cur") { Mail::Old } else { Mail::Nothing });
     }
-    let read = (about.atime(), about.atime_nsec()) > (about.mtime(), about.mtime_nsec());
+    // As in the original, whole seconds: mail that came in the second of the last look is old.
+    let read = about.atime() >= about.mtime();
     Some(if about.len() == 0 { Mail::Nothing } else if read { Mail::Old } else { Mail::New })
 }
 

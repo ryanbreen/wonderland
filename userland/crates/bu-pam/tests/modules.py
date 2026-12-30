@@ -304,6 +304,9 @@ for args in ("", " nopen", " noenv", " standard", " empty", " quiet", " dir=/w0/
     for name, files, before in (("none", {}, None), ("empty box", {"/var/mail/ann": ""}, None), ("new", {"/var/mail/ann": "From x\n"}, "touch -a -d '1 hour ago' /var/mail/ann"), ("read", {"/var/mail/ann": "From x\n"}, "touch -m -d '1 hour ago' /var/mail/ann"),
                                 ("other places", {"/w0/mail/ann": "From x\n", "/home/ann/box": "x", "/var/mail/a/ann": "y"}, "touch -a -d '1 hour ago' /w0/mail/ann /home/ann/box /var/mail/a/ann")):
         case(f"mail{args} {name}", f"auth required pam_mail.so{args}\nsession required pam_mail.so{args}", "call o;env;call x;env", "ann", files=files, before=before)
+for name, read, written in (("same second, written later", ".2", ".6"), ("same second, read later", ".6", ".2"), ("same moment", ".2", ".2")):
+    times = f"touch -a -d '2026-01-01 10:00:00{read}' /var/mail/ann; touch -m -d '2026-01-01 10:00:00{written}' /var/mail/ann"
+    case(f"mail {name}", "session required pam_mail.so standard", "call o", "ann", files={"/var/mail/ann": "From x\n"}, before=times)
 case("mail setcred", "auth required pam_mail.so standard", "call a;call c;env;call d;env", "ann")
 case("mail silent", "session required pam_mail.so standard", "call o silent;env", "ann", files={"/var/mail/ann": "From x\n"})
 case("mail folder", "session required pam_mail.so standard", "call o", "ann", files={"/var/mail/ann/new/1": "x", "/var/mail/ann/cur/2": "x"})
