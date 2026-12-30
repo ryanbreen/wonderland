@@ -9,7 +9,7 @@ pub mod input;
 pub mod job;
 mod issue;
 pub mod launch;
-pub mod limits;
+pub use bu_pam::limits;
 pub mod session;
 pub mod login;
 mod proxy;

@@ -183,7 +183,7 @@ fn resources() -> impl Iterator<Item = (&'static str, Limit, u64)> {
 fn resource(item: &[u8]) -> Option<(&'static str, Limit, u64)> {
     resources().find(|(name, ..)| item.eq_ignore_ascii_case(name.as_bytes()))
 }
-pub(super) fn name(limit: Limit) -> &'static str {
+pub fn name(limit: Limit) -> &'static str {
     resources().find(|(_, own, _)| *own == limit).map_or("", |(name, ..)| name)
 }
 

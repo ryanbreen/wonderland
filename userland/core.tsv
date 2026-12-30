@@ -686,6 +686,7 @@ crates/bu-ntlm
 crates/bu-num
 crates/bu-opt
 crates/bu-pager
+crates/bu-pam
 crates/bu-part
 crates/bu-pcre
 crates/bu-pgp

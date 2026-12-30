@@ -961,6 +961,7 @@ dependencies = [
  "bu-diag",
  "bu-iolog",
  "bu-opt",
+ "bu-pam",
  "bu-shadow",
  "bu-sys",
  "bu-syslog",
@@ -1113,6 +1114,20 @@ dependencies = [
  "bu-screen",
  "bu-sys",
  "lesskey",
+]
+
+[[package]]
+name = "bu-pam"
+version = "0.1.0"
+dependencies = [
+ "bu-accounts",
+ "bu-crypt",
+ "bu-diag",
+ "bu-shadow",
+ "bu-sys",
+ "bu-syslog",
+ "bu-time",
+ "bu-utmp",
 ]
 
 [[package]]

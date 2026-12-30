@@ -1,0 +1,19 @@
+[package]
+name = "bu-pam"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+bu-accounts = { path = "../bu-accounts" }
+bu-crypt = { path = "../bu-crypt" }
+bu-diag = { path = "../bu-diag" }
+bu-shadow = { path = "../bu-shadow" }
+bu-sys = { path = "../bu-sys" }
+bu-syslog = { path = "../bu-syslog" }
+bu-time = { path = "../bu-time" }
+bu-utmp = { path = "../bu-utmp" }
+
+[lints]
+workspace = true
