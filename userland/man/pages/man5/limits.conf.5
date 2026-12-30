@@ -7,6 +7,10 @@ The lines of /etc/security/limits.conf, and of the files in /etc/security/limits
 there can be. su(1), runuser(1), login(1), sudo(8), and sshd(8) read them on Linux and Breenix when a
 session starts. What counts is the user that the session is for, not the one who asks.
 .PP
+Where a system has rules in
+.BR pam.d (5),
+su, runuser, login, and sudo read these files only for a rule with pam_limits, which Debian's own rules have.
+.PP
 A line has four fields with blanks between them:
 .PP
 .RS
@@ -120,7 +124,7 @@ The kernels of Linux and Breenix take the limits rss and locks, and show them, b
 .PP
 cron(8), and all programs that are not named above, do not read these files.
 .PP
-Of the other files in /etc/security, no program reads any.
+The modules of pam.d(5) read other files in /etc/security, and pam_modules(8) names them.
 .SH DIFFERENCES
 On Debian 13, a limit of one login does nothing: its programs ask for 2 or more, because a session is counted
 together with the one that starts. Here 1 means one. Debian 13 counts the sessions of logind alone, and without it none.
@@ -144,4 +148,4 @@ backup     \-
 .TP
 .I /etc/security/limits.conf, /etc/security/limits.d/*.conf
 .SH SEE ALSO
-su(1), runuser(1), login(1), sudo(8), sudoers(5), sshd(8), prlimit(1), utmp(5)
+su(1), runuser(1), login(1), sudo(8), sudoers(5), sshd(8), pam.d(5), pam_modules(8), prlimit(1), utmp(5)

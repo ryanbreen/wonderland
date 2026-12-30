@@ -413,7 +413,7 @@ Manual pages, their index, and their search.
 
 ## Processes, users, and the running system
 
-[util-linux](#util-linux) · [ncal](#ncal) · [procps](#procps) · [htop](#htop) · [psmisc](#psmisc) · [lsof](#lsof) · [strace](#strace) · [sysstat](#sysstat) · [shadow-utils](#shadow-utils) · [adduser](#adduser) · [sudo](#sudo) · [cron](#cron) · [cronie](#cronie) · [anacron](#anacron) · [at](#at) · [logrotate](#logrotate) · [sysvinit](#sysvinit) · [systemd](#systemd) · [init-system-helpers](#init-system-helpers) · [lsb-release](#lsb-release) · [GNU Accounting Utilities](#gnu-accounting-utilities) · [sysklogd](#sysklogd) · [dpkg](#dpkg) · [debianutils](#debianutils) · [watchdog](#watchdog) · [adjtimex](#adjtimex) · [GNU C Library](#gnu-c-library) · [GNU gettext](#gnu-gettext)
+[util-linux](#util-linux) · [ncal](#ncal) · [procps](#procps) · [htop](#htop) · [psmisc](#psmisc) · [lsof](#lsof) · [strace](#strace) · [sysstat](#sysstat) · [shadow-utils](#shadow-utils) · [adduser](#adduser) · [sudo](#sudo) · [Linux-PAM](#linux-pam) · [cron](#cron) · [cronie](#cronie) · [anacron](#anacron) · [at](#at) · [logrotate](#logrotate) · [sysvinit](#sysvinit) · [systemd](#systemd) · [init-system-helpers](#init-system-helpers) · [lsb-release](#lsb-release) · [GNU Accounting Utilities](#gnu-accounting-utilities) · [sysklogd](#sysklogd) · [dpkg](#dpkg) · [debianutils](#debianutils) · [watchdog](#watchdog) · [adjtimex](#adjtimex) · [GNU C Library](#gnu-c-library) · [GNU gettext](#gnu-gettext)
 
 ### util-linux
 
@@ -651,6 +651,10 @@ Accounts, groups, and passwords.
 - [`sudoedit`](sudoedit.md): Edit files as another user
 - [`sudoreplay`](sudoreplay.md): Play or list the sessions that sudo logged
 - [`visudo`](visudo.md): Edit the sudo policy safely
+
+### Linux-PAM
+
+- [`faillock`](faillock.md): Failed logins, and the locks that they lead to
 
 ### cron
 
@@ -1092,6 +1096,7 @@ Commands of our own, with no counterpart package.
 
 - [`battery`](battery.md): Run an integration battery and compare it with its goldens
 - [`fixtured`](fixtured.md): Serve canned network replies for tests
+- [`pam_modules`](pam_modules.md): The modules that the rules in `/etc/pam.d` can name
 
 ## Files that the commands read
 
@@ -1103,6 +1108,7 @@ Commands of our own, with no counterpart package.
 - [`limits.conf`](limits.conf.5.md): The limits of sessions, for each user
 - [`magic`](magic.5.md): Pattern files for [file(1)](file.md)
 - [`manpath`](manpath.5.md): Configuration of the manual page path
+- [`pam.d`](pam.d.5.md): The rules for who gets in, and for what a session gets
 - [`passwd`](passwd.5.md): Account names and login settings
 - [`rsyncd.conf`](rsyncd.conf.5.md): What rsync serves to other computers, and to whom
 - [`ssh_config`](ssh_config.5.md): Settings of the SSH client

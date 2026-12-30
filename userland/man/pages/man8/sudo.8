@@ -133,6 +133,8 @@ While sudo waits for a command, on either kind of terminal, or without one, only
 The command gets a fresh environment. HOME, LOGNAME, MAIL, SHELL, and USER describe the target. PATH is the policy's secure_path. The variables that env_keep and env_check in sudoers(5) name come from the caller, and the settings env_file and restricted_env_file can add those of a file. VAR=VALUE words add variables, with the permission that \-\-preserve\-env=LIST needs.
 .PP
 sudo adds SUDO_COMMAND, SUDO_GID, SUDO_HOME, SUDO_TTY, SUDO_UID, and SUDO_USER.
+.PP
+The modules of the rules in pam.d(5) add variables too, which do not take the place of those above.
 .TP
 .B COLUMNS
 The width for \-l where there is no terminal.
@@ -148,6 +150,14 @@ The prompt when \-p gives none.
 .TP
 .B SUDO_PS1
 PS1 for the command, if the rule lets the caller choose variables.
+.SH RULES OF PAM
+Where a Linux or Breenix system has the folder /etc/pam.d or the file /etc/pam.conf, sudo asks the rules in
+.BR pam.d (5)
+for the password, whether the account may be used, and what the session of the command gets, such as its limits, groups, and umask. The service is sudo, and sudo\-i with \-i. sudoers(5) can
+name other services, and leave out the account (pam_acct_mgmt), the credentials (pam_setcred), and the session (pam_session). Unless it has !pam_silent, the modules
+show no texts but their questions.
+.PP
+sudo then stays behind the command, closes the session when that ends, and ends as it did. The rules do not say which commands a user may run: that is for sudoers(5) alone.
 .SH RECORDS
 sudo writes a record of each command and each refusal to the authentication log, with the path of the file that runs. syslogd(8) gets one too, as do the log file and the mail of the settings in sudoers(5), except in two cases. If \-n forbids the question for the password, they get one only if a rule allows the command, and none for \-l and \-v. If a rule allows it, but there is no terminal for the question, or no answer, only the mail has that.
 .PP
@@ -165,7 +175,10 @@ The policy.
 A line "Path askpass FILE" names the program for \-A, and the last such line counts. sudo takes nothing else from this file: it has no plugins and no debug files, and it does not say that it left such a line out. A file that is not root's own, or that others can write, does not count, with a message.
 .TP
 .I /etc/security/limits.conf, /etc/security/limits.d/*.conf
-The limits of the user who runs the command, and how many sessions there can be. With too many, sudo says so and ends with 1. The settings rlimit_ of the policy count for more. See limits.conf(5).
+The limits of the user who runs the command, and how many sessions there can be. With too many, sudo says so and ends with 1. The settings rlimit_ of the policy count for more. See limits.conf(5). With rules in pam.d(5), these files count only where a rule has pam_limits.
+.TP
+.IR /etc/pam.d/sudo ", " /etc/pam.d/sudo\-i
+The rules, if this system has any. See RULES OF PAM.
 .TP
 .I /run/sudo/sessions
 The remembered authentications. They do not survive a restart.
@@ -194,7 +207,9 @@ Work in root's login shell.
 .B sudo sh \-c 'du \-s /home/* | sort \-n > /root/usage'
 Let root's shell, not the caller's, open the output file.
 .SH LIMITS
-A caller whose account has no password is asked for one, and refused. Debian's sudo runs the command.
+A caller whose account has no password is asked for one, and refused. Debian's sudo runs the command. With rules in pam.d(5), pam_unix lets such a caller in with nullok, as there.
+.PP
+A command does not run if the rules refuse the credentials or the session. SIGINT at the question for the password ends sudo by that signal.
 .PP
 A command of which there is no record at all does not run. The original runs it when the log file cannot be written and there is no syslogd.
 .SH HOSTS
@@ -203,9 +218,9 @@ Apple's own login system there. Use Apple's sudo(8).
 .PP
 On FreeBSD sudo reads its rules from /etc/sudoers, as elsewhere, and not from the folder of the sudo
 that comes from the ports. It asks for the caller's password in /etc/master.passwd, as su(1) says under HOSTS.
-A caller whom pw(8) has locked, or whose account is over, is refused, also where a rule has NOPASSWD. There is no PAM, so
+A caller whom pw(8) has locked, or whose account is over, is refused, also where a rule has NOPASSWD. sudo does not ask PAM there, so
 nothing in /etc/pam.d counts. The command gets the limits, the priority, and the class of its user in login.conf(5).
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.
 .SH SEE ALSO
-sudoers(5), limits.conf(5), sudoedit(8), sudoreplay(8), visudo(8), su(1), passwd(5)
+sudoers(5), pam.d(5), pam_modules(8), limits.conf(5), sudoedit(8), sudoreplay(8), visudo(8), su(1), passwd(5)

@@ -5,7 +5,7 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **633 commands.** 630 stand in for programs from 111 existing packages. The other three are
+- **634 commands.** 631 stand in for programs from 112 existing packages. The other three are
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
@@ -110,6 +110,7 @@ the project's test tools and shared libraries.
 | **shadow-utils**<br>accounts, groups, and passwords | 30 | [`chage`](docs/commands/chage.md) [`chfn`](docs/commands/chfn.md) [`chgpasswd`](docs/commands/chgpasswd.md) [`chpasswd`](docs/commands/chpasswd.md) [`chsh`](docs/commands/chsh.md) [`expiry`](docs/commands/expiry.md) [`faillog`](docs/commands/faillog.md) [`getsubids`](docs/commands/getsubids.md) [`gpasswd`](docs/commands/gpasswd.md) [`groupadd`](docs/commands/groupadd.md) [`groupdel`](docs/commands/groupdel.md) [`groupmems`](docs/commands/groupmems.md) [`groupmod`](docs/commands/groupmod.md) [`grpck`](docs/commands/grpck.md) [`grpconv`](docs/commands/grpconv.md) [`grpunconv`](docs/commands/grpunconv.md) [`lastlog`](docs/commands/lastlog.md) [`logoutd`](docs/commands/logoutd.md) [`newgidmap`](docs/commands/newgidmap.md) [`newuidmap`](docs/commands/newuidmap.md) [`newusers`](docs/commands/newusers.md) [`passwd`](docs/commands/passwd.md) [`pwck`](docs/commands/pwck.md) [`pwconv`](docs/commands/pwconv.md) [`pwunconv`](docs/commands/pwunconv.md) [`useradd`](docs/commands/useradd.md) [`userdel`](docs/commands/userdel.md) [`usermod`](docs/commands/usermod.md) [`vigr`](docs/commands/vigr.md) [`vipw`](docs/commands/vipw.md) |
 | **adduser** | 4 | [`addgroup`](docs/commands/addgroup.md) [`adduser`](docs/commands/adduser.md) [`delgroup`](docs/commands/delgroup.md) [`deluser`](docs/commands/deluser.md) |
 | **sudo** | 4 | [`sudo`](docs/commands/sudo.md) [`sudoedit`](docs/commands/sudoedit.md) [`sudoreplay`](docs/commands/sudoreplay.md) [`visudo`](docs/commands/visudo.md) |
+| **Linux-PAM** | 1 | [`faillock`](docs/commands/faillock.md) |
 | **cron** | 2 | [`cron`](docs/commands/cron.md) [`crontab`](docs/commands/crontab.md) |
 | **cronie** | 2 | [`crond`](docs/commands/crond.md) [`cronnext`](docs/commands/cronnext.md) |
 | **anacron** | 1 | [`anacron`](docs/commands/anacron.md) |
@@ -366,6 +367,9 @@ Some of these commands are big programs in their own right:
   another root directory. `sudoedit` runs your editor without the other user's rights, and
   `sudoreplay` plays the sessions that the policy has `sudo` log. `sudo`, `su`, `runuser`,
   `login`, and `sshd` apply the limits in `/etc/security/limits.conf`.
+- **`sudo`, `su`, `runuser`, and `login`** follow the rules of [PAM](docs/commands/pam.d.5.md) that a
+  Linux system has in `/etc/pam.d`, with [31 modules](docs/commands/pam_modules.md) in our own Rust. They load no
+  others: a rule that names one is never skipped.
 
 And some things about the whole pile:
 
@@ -452,7 +456,8 @@ either, it isn't here.
 | [`traceroute`](docs/commands/traceroute.md) | ICMP extensions such as MPLS (`-e`), flow labels, DCCP, UDP-Lite, and source routes for IPv6. |
 | [`tcpdump`](docs/commands/tcpdump.md) | The details of many protocols, such as BGP, Kerberos, OSPF, and SCTP. Decrypting ESP (`-E`). |
 | **Accounts** | |
-| [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md), [`passwd`](docs/commands/passwd.md) | PAM. The yescrypt hashes that Debian makes need [another program](#passwords-of-debian). |
+| [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md) | Modules of PAM other than [our own](docs/commands/pam_modules.md), such as those for a second factor or a directory server. Where a rule requires one, nobody gets in. The yescrypt hashes that Debian makes need [another program](#passwords-of-debian). |
+| [`passwd`](docs/commands/passwd.md) | PAM. The yescrypt hashes that Debian makes need [another program](#passwords-of-debian). |
 | [`getent`](docs/commands/getent.md) | The networks that name servers have, and the names `_gateway` and `_outbound`. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, `myhostname`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`. |
 | **Disks and file systems** | |
 | [`e2fsck`](docs/commands/e2fsck.md), [`debugfs`](docs/commands/debugfs.md), [`resize2fs`](docs/commands/resize2fs.md) | Volumes with encryption, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger, also one with quotas. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |

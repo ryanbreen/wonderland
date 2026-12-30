@@ -11,7 +11,7 @@ The limits of sessions, for each user.
 >
 > [cron(8)](cron.md), and all programs that are not named above, do not read these files.
 >
-> Of the other files in `/etc/security`, no program reads any.
+> The modules of [pam.d(5)](pam.d.5.md) read other files in `/etc/security`, and [pam\_modules(8)](pam_modules.md) names them.
 
 **On this page:** [Examples](#examples) · [Description](#description) · [Domain](#domain) · [Type](#type) · [Item](#item) · [Which line counts](#which-line-counts) · [What the programs do](#what-the-programs-do) · [Counting logins](#counting-logins) · [Differences](#differences) · [Files](#files) · [Related](#related)
 
@@ -31,6 +31,8 @@ backup     -
 ## Description
 
 The lines of `/etc/security/limits.conf`, and of the files in `/etc/security/limits.d` whose names end in `.conf`, set the resource limits of a session, a priority, a root directory, and how many sessions there can be. [su(1)](su.md), [runuser(1)](runuser.md), [login(1)](login.md), [sudo(8)](sudo.md), and [sshd(8)](sshd.md) read them on Linux and Breenix when a session starts. What counts is the user that the session is for, not the one who asks.
+
+Where a system has rules in [pam.d(5)](pam.d.5.md), su, runuser, login, and sudo read these files only for a rule with `pam_limits`, which Debian's own rules have.
 
 A line has four fields with blanks between them:
 
@@ -137,6 +139,6 @@ With a chroot, sshd looks up the hosts of a forwarding outside that directory, a
 
 ## Related
 
-[su(1)](su.md), [runuser(1)](runuser.md), [login(1)](login.md), [sudo(8)](sudo.md), [sudoers(5)](sudoers.5.md), [sshd(8)](sshd.md), [prlimit(1)](prlimit.md), utmp(5)
+[su(1)](su.md), [runuser(1)](runuser.md), [login(1)](login.md), [sudo(8)](sudo.md), [sudoers(5)](sudoers.5.md), [sshd(8)](sshd.md), [pam.d(5)](pam.d.5.md), [pam\_modules(8)](pam_modules.md), [prlimit(1)](prlimit.md), utmp(5)
 
 [Manual page](../../userland/man/pages/man5/limits.conf.5) · [All commands](README.md)
