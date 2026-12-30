@@ -45,6 +45,7 @@
       "source": "gnu",
       "fixture": "blank"
     },
-    {"id": "other-table", "argv": ["-s", "disk"], "source": "manual", "fixture": "bsd"}
+    {"id": "other-table", "argv": ["-s", "disk"], "source": "manual", "fixture": "bsd"},
+    {"id": "whole-disk", "argv": ["-s", "disk"], "source": "manual", "fixture": "optical"}
   ]
 }

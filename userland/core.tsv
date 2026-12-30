@@ -351,6 +351,7 @@ objdump
 od
 openssl
 openvt
+parted
 partprobe
 partx
 passwd

@@ -4679,6 +4679,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "parted"
+version = "0.1.0"
+dependencies = [
+ "bu-choice",
+ "bu-diag",
+ "bu-mount",
+ "bu-opt",
+ "bu-part",
+ "bu-probe",
+ "bu-prompt",
+ "bu-quote",
+ "bu-sys",
+ "bu-table",
+ "bu-uuid",
+]
+
+[[package]]
 name = "partprobe"
 version = "0.1.1"
 dependencies = [

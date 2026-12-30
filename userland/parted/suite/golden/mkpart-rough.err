@@ -1,0 +1,2 @@
+Error: You requested a partition from 2000kB to 3145kB (sectors 3906..6143).
+The closest location we can manage is 2097kB to 3128kB (sectors 4096..6110).

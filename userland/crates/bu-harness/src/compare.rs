@@ -75,7 +75,7 @@ pub fn check(
     }
     // These commands print canonical paths. Require the exact case root
     // in place of the capture container's private working directory.
-    if ["partprobe", "mount", "nano", "rsync", "sudo", "sudoedit", "waxseal"]
+    if ["parted", "partprobe", "mount", "nano", "rsync", "sudo", "sudoedit", "waxseal"]
         .iter()
         .any(|name| binary.ends_with(name))
     {

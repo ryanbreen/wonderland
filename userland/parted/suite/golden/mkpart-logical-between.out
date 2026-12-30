@@ -1,0 +1,14 @@
+Model:  (file)
+Disk /work/disk: 512s
+Sector size (logical/physical): 512B/512B
+Partition Table: msdos
+Disk Flags: 
+
+Number  Start  End   Size  Type      File system  Flags
+ 1      8s     71s   64s   primary                boot
+ 2      80s    447s  368s  extended
+ 5      100s   227s  128s  logical   ext2
+ 7      234s   273s  40s   logical
+ 6      300s   347s  48s   logical                swap
+ 3      448s   479s  32s   primary
+
