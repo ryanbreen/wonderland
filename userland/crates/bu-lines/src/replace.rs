@@ -106,7 +106,8 @@ fn expand(pieces: &[Piece], source: &dyn Source, found: &Found, out: &mut ByteSt
             }
             Piece::Group(n) => {
                 if let Some((from, to)) = found.groups[n] {
-                    copy(source, from, to, &mut text);
+                    let plain = case.or(once).is_none();
+                    copy(source, from, to, if plain { &mut out.0 } else { &mut text });
                 }
             }
         }
@@ -193,6 +194,29 @@ impl Matches {
     }
 }
 
+/// Do something for the first match in a text that is no line of a file, or for all of them.
+/// Measured: other than for :s, an empty one counts right after another one and at the end, but
+/// not after one that went up to the end.
+pub(super) fn each_match(
+    pattern: &Pattern,
+    text: &[u8],
+    all: bool,
+    mut run: impl FnMut(&Found) -> Result<()>,
+) -> Result<()> {
+    let mut from = 0;
+    while let Some(found) = pattern.find_text(text, from)? {
+        super::value::still_wanted()?;
+        run(&found)?;
+        let (first, last) = (found.from().col, found.to().col);
+        let next = text[last..].units().next().map_or(0, Unit::width);
+        if !all || next == 0 {
+            break;
+        }
+        from = if first == last { last + next } else { last };
+    }
+    Ok(())
+}
+
 impl Substitution {
     pub(super) fn made(&self) -> Made {
         Made(pieces(&self.replacement))
@@ -229,14 +253,14 @@ impl Made {
     /// Change the first match in a text that is no line of a file, or all of them.
     pub(super) fn replace_in(&self, pattern: &Pattern, text: &[u8], all: bool) -> Result<Vec<u8>> {
         let source = Alone(text, 1);
-        let mut matches = Matches::new(all, 1, 1);
-        let mut out = ByteString::default();
+        let mut out = ByteString(Vec::with_capacity(text.len()));
         let mut copied = 0;
-        while let Some(found) = matches.next(pattern, &source)? {
+        each_match(pattern, text, all, |found| {
             out.extend_from_slice(&text[copied..found.from().col]);
-            expand(&self.0, &source, &found, &mut out);
+            expand(&self.0, &source, found, &mut out);
             copied = found.to().col;
-        }
+            super::value::fits(out.0.len())
+        })?;
         out.extend_from_slice(&text[copied..]);
         Ok(out.0)
     }

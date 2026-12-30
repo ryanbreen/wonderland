@@ -1071,7 +1071,10 @@ impl Editor {
                 self.buffer.noted = (self.buffer.edits(), None);
             }
             self.asked_more = self.asked_more.saturating_sub(1);
-            self.checkpoint()?;
+            if let Err(error) = self.checkpoint() {
+                // A :try can take it. What is left of the block then does not run.
+                self.mind(error, part)?;
+            }
             if self.options.ex {
                 self.buffer.lend();
                 if !self.in_global {
@@ -1158,12 +1161,12 @@ impl Editor {
     /// exist, as measured.
     fn unheard(&mut self, error: &'static str, line: &[u8], rest: &[u8]) -> &'static str {
         let rest = rest.trim_ascii_start();
-        let named = self.options.ex && rest.first().is_some_and(u8::is_ascii_alphabetic);
-        if error != ADDRESS
-            || !named
-            || more::command(&mut &rest[..]).is_some()
-            || ex_command(&mut &rest[..]).is_ok()
-        {
+        let sign = rest.first().is_some_and(|b| b"()".contains(b));
+        let known = || {
+            let own = !rest.first().is_some_and(u8::is_ascii_alphabetic);
+            own || more::command(&mut &rest[..]).is_some() || ex_command(&mut &rest[..]).is_ok()
+        };
+        if error != ADDRESS || !self.options.ex || !sign && known() {
             return error;
         }
         self.detail = line.trim_ascii_end().to_vec();
@@ -1181,7 +1184,8 @@ impl Editor {
             return;
         }
         let changed = (dot, revision) != (self.buffer.dot, self.buffer.revision());
-        if !changed && !(done && moves(unmodified(part))) {
+        let stays = || super::script::is_word(part) || !moves(unmodified(part));
+        if !changed && (!done || stays()) {
             self.typed = typed;
             return;
         }
@@ -1264,10 +1268,15 @@ impl Editor {
             }
         }
         if ex {
-            if let Some(result) = self.scripted(s, next, input, out) {
+            // The command is after lines that have nothing. An error names the blanks before it.
+            let blanks = &line[..line.len() - s.len()];
+            let row = blanks.iter().rposition(|&b| b == b'\n').map_or(0, |at| at + 1);
+            let line = &line[row..];
+            if let Some(result) = self.scripted(line, next, input, out) {
                 return result;
             }
             self.say_pending(out)?;
+            self.lets_run(s, line)?;
         }
         // The numbers before some commands are not those of lines.
         let start = s;

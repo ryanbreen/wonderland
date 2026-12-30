@@ -6,7 +6,7 @@
 use crate::{classes::class, Columns};
 use bu_bytes::{ByteSlice, Unit};
 use bu_regex::{fold, Regex};
-use std::{array::from_fn, cell::Cell, cmp::Ordering, collections::HashSet, ops::Range};
+use std::{array::from_fn, cell::{Cell, RefCell}, cmp::Ordering, collections::HashSet, ops::Range};
 
 /// The text that a pattern looks at. Lines count from 1.
 pub trait Source {
@@ -207,6 +207,8 @@ pub struct Pattern {
     /// How many steps are left for what the screen shows, which must not keep the keys
     /// waiting.
     left: Cell<usize>,
+    /// What a search needs for its choices, for the next one.
+    spare: RefCell<Vec<Saved>>,
 }
 
 // ----- Reading a pattern -----
@@ -1234,6 +1236,11 @@ struct Machine<'a> {
     alone: bool,
 }
 
+/// Whether a character goes on top of the one before it.
+pub(crate) fn is_mark(unit: Unit) -> bool {
+    matches!(unit, Unit::Scalar(c) if !c.is_ascii() && !c.is_control() && bu_locale::wcwidth(c) == 0)
+}
+
 /// The choices that failed at a place. The first line's are bits, as most patterns stay
 /// on one line.
 #[derive(Default)]
@@ -1280,6 +1287,17 @@ impl<'a> Machine<'a> {
         let unit = self.line(place.row)[place.col..].units().next()?;
         let col = place.col + unit.width();
         Some((unit, Place { col, ..place }))
+    }
+
+    /// A place after what goes on top of the character before it.
+    fn past_marks(&self, mut place: Place) -> Place {
+        if self.line(place.row).get(place.col).is_none_or(u8::is_ascii) {
+            return place;
+        }
+        while let Some((_, after)) = self.next(place).filter(|(unit, _)| is_mark(*unit)) {
+            place = after;
+        }
+        place
     }
 
     /// The start of the next line, from the end of one. The last line has an end too.
@@ -1349,8 +1367,23 @@ impl<'a> Machine<'a> {
         target: Option<Place>,
         failed: &mut Failed,
     ) -> Result<Option<Place>> {
+        let mut saved = self.pattern.spare.take();
+        saved.clear();
+        let result = self.run_with(start, from, target, failed, &mut saved);
+        if saved.capacity() < 4096 {
+            self.pattern.spare.replace(saved);
+        }
+        result
+    }
+    fn run_with(
+        &mut self,
+        start: usize,
+        from: Place,
+        target: Option<Place>,
+        failed: &mut Failed,
+        saved: &mut Vec<Saved>,
+    ) -> Result<Option<Place>> {
         let pattern = self.pattern;
-        let mut saved = Vec::new();
         let (mut pc, mut place) = (start, from);
         loop {
             self.steps += 1;
@@ -1362,16 +1395,32 @@ impl<'a> Machine<'a> {
                 }
             }
             let ok = match &pattern.program[pc] {
+                // A mark alone stands for the character that has it.
+                Inst::Char(wanted) if pc == start && is_mark(*wanted) => {
+                    let mut at = place;
+                    let mut has = false;
+                    while let Some((unit, after)) = self.next(at) {
+                        if at != place && !is_mark(unit) {
+                            break;
+                        }
+                        has |= self.same(*wanted, unit);
+                        at = after;
+                    }
+                    place = at;
+                    has
+                }
                 Inst::Char(wanted) => match self.next(place) {
                     Some((unit, after)) if self.same(*wanted, unit) => {
                         place = after;
-                        true
+                        // Measured: a character with a mark on it is another one.
+                        self.past_marks(after) == after
+                            || matches!(pattern.program[pc + 1], Inst::Char(unit) if is_mark(unit))
                     }
                     _ => false,
                 },
                 Inst::Set(set, newline) => match self.next(place) {
                     Some((unit, after)) if set.has(unit, pattern.icase) => {
-                        place = after;
+                        place = self.past_marks(after);
                         true
                     }
                     Some((Unit::Scalar('\n'), after)) if *newline && self.alone => {
@@ -1425,7 +1474,7 @@ impl<'a> Machine<'a> {
                     let found = self
                         .run(pc + 1, place, None, &mut Failed::default())?
                         .is_some();
-                    self.keep(slots, found && *wanted, &mut saved);
+                    self.keep(slots, found && *wanted, saved);
                     if found == *wanted {
                         pc = *next;
                         continue;
@@ -1435,7 +1484,7 @@ impl<'a> Machine<'a> {
                 Inst::Behind(wanted, most, next) => {
                     let slots = self.slots;
                     let found = self.behind(pc + 1, place, *most)?;
-                    self.keep(slots, found && *wanted, &mut saved);
+                    self.keep(slots, found && *wanted, saved);
                     if found == *wanted {
                         pc = *next;
                         continue;
@@ -1445,7 +1494,7 @@ impl<'a> Machine<'a> {
                 Inst::Atomic(next) => {
                     let slots = self.slots;
                     let found = self.run(pc + 1, place, None, &mut Failed::default())?;
-                    self.keep(slots, found.is_some(), &mut saved);
+                    self.keep(slots, found.is_some(), saved);
                     if let Some(end) = found {
                         place = end;
                         pc = *next;
@@ -1603,6 +1652,7 @@ impl Pattern {
             quick,
             tabstop: context.tabstop,
             left: Cell::new(usize::MAX),
+            spare: RefCell::default(),
         })
     }
 
@@ -1661,7 +1711,18 @@ impl Pattern {
             Some(_) if col > line.len() => Ok(None),
             // The line itself has the newlines.
             Some(_) if alone && self.lines => Ok(Some(col..col)),
-            Some(quick) => quick.find_at_bytes(line, col).map_err(|_| TOO_LONG),
+            Some(quick) => {
+                let hit = quick.find_at_bytes(line, col).map_err(|_| TOO_LONG)?;
+                // A match has all of a character with its marks, which the quick look does not
+                // know. It passed no more than what is before the end of its match and the
+                // character there, so a text with many matches is looked at once.
+                let passed = hit
+                    .as_ref()
+                    .map_or(line.len(), |hit| line.len().min(hit.end + 4));
+                let passed = &line[col..passed];
+                let marks = !passed.is_ascii() && passed.units().any(is_mark);
+                Ok(if marks { Some(col..col) } else { hit })
+            }
             None => Ok(Some(col..col)),
         };
         let Some(mut hit) = quick(col)? else {
@@ -1695,7 +1756,11 @@ impl Pattern {
             let Some(unit) = line[col..].units().next() else {
                 break;
             };
-            match quick(col + unit.width())? {
+            let after = Place {
+                row,
+                col: col + unit.width(),
+            };
+            match quick(machine.past_marks(after).col)? {
                 Some(next) => hit = next,
                 None => break,
             }

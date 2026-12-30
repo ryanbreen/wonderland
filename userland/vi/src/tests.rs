@@ -1681,3 +1681,17 @@ fn the_values_of_a_ruler_show_as_text() {
         assert_eq!(vi.editor.buffer.bytes(), b"ne\n");
     }
 }
+
+#[test]
+fn an_expression_of_the_sandbox_for_a_register_runs_there_later_too() {
+    for (way, runs) in [("sandbox ", false), ("", true)] {
+        let out = std::env::temp_dir().join(format!("bu-vi-register-{}{runs}", std::process::id()));
+        let mut vi = edit(b"one", b"");
+        let call = format!("system('echo x >> {}')", out.display());
+        press(&mut vi, format!(":{way}execute \"normal! \\\"={call}\\r\"\r").as_bytes());
+        let _ = std::fs::remove_file(&out);
+        // Without a new expression the last one runs again.
+        press(&mut vi, b"\"=\rP");
+        assert_eq!(std::fs::remove_file(&out).is_ok(), runs, "{way}");
+    }
+}

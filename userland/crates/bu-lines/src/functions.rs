@@ -3,14 +3,21 @@
 use super::{
     commands::TOO_NESTED,
     expression::{
-        is_name, name, no_variables, own_script, place_of, Step, Target, NO_KEY, OUTSIDE,
+        after_blanks, is_name, name, no_variables, own_script, place_of, Step, Target,
+        BLOB_OUTSIDE, NO_KEY, OUTSIDE, SAME_NAME,
     },
-    script::{Thrown, BAD_EXPRESSION, THROWN, UNDEFINED},
+    interrupt::{self, INTERRUPTED},
+    script::{Thrown, THROWN, UNDEFINED},
     startup::{End, Source},
-    value::{between, counted, Callee, Dict, Shared, Value, FIXED},
+    value::{between, counted, list_key, Callee, Change, Dict, Shared, Special, Value, FIXED},
     Editor, Input, Result,
 };
-use std::{io, io::Write, rc::Rc};
+use std::{
+    cell::{OnceCell, RefCell},
+    io,
+    io::Write,
+    rc::Rc,
+};
 use Value::{Number, Text};
 
 pub(crate) const UNKNOWN: &str = "E117: Unknown function:";
@@ -24,7 +31,20 @@ const CAPITAL: &str = "E128: Function name must start with a capital or \"s:\":"
 const NO_NAME: &str = "E129: Function name required";
 const NO_PARENTHESIS: &str = "E124: Missing '(':";
 const BAD_ARGUMENT: &str = "E125: Illegal argument:";
-const DOTTED: &str = "E1203: Dot not allowed after a list:";
+/// The text of the message is all in the detail.
+pub(crate) const WHOLE: &str = "%s";
+pub(crate) const WRONG_ARGUMENT: &str = "E475: Invalid argument:";
+const COLON: &str = "E884: Function name cannot contain a colon:";
+const NO_PARENTHESES: &str = "E107: Missing parentheses:";
+const TOP_CLOSURE: &str = "E932: Closure function should not be at top level:";
+const OTHER_FILE: &str = "E746: Function name does not match script file name:";
+const ONLY_NAME_FIXED: &str = "E1122: Variable is locked:";
+const FUNCTION_THERE: &str = "E705: Variable name conflicts with existing function:";
+const NO_REMOVAL: &str = "E795: Cannot delete variable";
+const NOT_DEFERRED: &str = "E193: defer not inside a function";
+const BOUND_DEFERRED: &str = "E1300: Cannot use a partial with dictionary for :defer";
+const NO_OLD_FILES: &str = "E963: Setting v:oldfiles to value with wrong type";
+const BYTES_WRONG: &str = "E972: Blob value does not have the right number of bytes";
 const NO_END: &str = "E126: Missing :endfunction";
 const NO_USUAL: &str = "E989: Non-default argument follows default argument";
 const NONE_THERE: &str = "E123: Undefined function:";
@@ -33,13 +53,29 @@ pub(crate) const STAYS: &str = "E131: Cannot delete function";
 pub(crate) const OUTSIDE_FUNCTION: &str = "E461: Illegal variable name:";
 const READ_ONLY: &str = "E46: Cannot change read-only variable";
 const VARIABLE_CAPITAL: &str = "E704: Funcref variable name must start with a capital:";
-const NO_LIST: &str = "E689: Can only index a List, Dictionary or Blob";
 const NO_SLICE: &str = "E719: Cannot slice a Dictionary";
 const NOT_A_LIST: &str = "E709: [:] requires a List or Blob value";
 const MORE_ITEMS: &str = "E710: List value has more items than targets";
 const FEWER_ITEMS: &str = "E711: List value does not have enough items";
-/// How deep functions call each other: Vim's option maxfuncdepth.
-const DEPTH: usize = 100;
+/// How deep functions call each other at most, whatever the option maxfuncdepth says: there is
+/// no more room for them.
+const DEEPEST: usize = 1000;
+
+/// How many items a slice from a place to another one has, also those that are not there yet.
+fn places(start: usize, to: i64, length: usize) -> usize {
+    let end = counted(to, length).saturating_add(1);
+    usize::try_from(end).unwrap_or(0).saturating_sub(start)
+}
+
+/// The place of an item that a command changes. Measured: a number too far before the first item
+/// means that one.
+fn reached(n: i64, length: usize) -> Option<usize> {
+    place_of(n, length).or((n < 0 && length > 0).then_some(0))
+}
+/// The variable with the number of changes of a file.
+const CHANGES: &[u8] = b"b:changedtick";
+const MORE_TEXT: &str = "E488: Trailing characters:";
+pub(crate) const ARGUMENT_REQUIRED: &str = "E471: Argument required:";
 
 /// The lines of a file or of a function, each with its number.
 pub(crate) type Lines = Vec<(usize, Vec<u8>)>;
@@ -73,11 +109,29 @@ pub(crate) struct Function {
     pub read: usize,
     /// The variables around a function without a name, or one with "closure".
     pub outer: Option<Rc<Frame>>,
+    /// Whether a script of the sandbox made it, so that it runs there whoever calls it.
+    pub boxed: bool,
+}
+
+/// What :defer keeps: a function, its arguments, and whether that was in the sandbox.
+#[derive(Debug)]
+pub(crate) struct Deferred {
+    function: Value,
+    given: Vec<Value>,
+    boxed: bool,
+}
+
+/// Whether something writes, or only finds out whether it could.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Turn {
+    Checks,
+    Writes,
 }
 
 impl Function {
     pub fn named(name: &[u8]) -> Self {
         Self {
+            boxed: false,
             name: name.to_vec(),
             params: Vec::new(),
             more: false,
@@ -125,16 +179,56 @@ impl Function {
 #[derive(Debug)]
 pub(crate) struct Frame {
     pub locals: Rc<Dict>,
-    args: Rc<Dict>,
-    /// Those around a function without a name, which finds its arguments by their names alone.
+    /// The arguments with a:. A function without a name has its named ones among the others,
+    /// and these only when something asks for them.
+    args: OnceCell<Rc<Dict>>,
+    /// The arguments that have no name, and the lines that a call is for.
+    rest: RefCell<Vec<Value>>,
+    lines: (usize, usize),
+    /// The variables around a function without a name, or one with "closure".
     outer: Option<Rc<Frame>>,
-    bare: bool,
+    /// What :defer keeps for the end of the function.
+    deferred: RefCell<Vec<Deferred>>,
 }
 impl Frame {
     /// Give the variables away, and return the frame around it if nothing else has that.
     pub(crate) fn end(self, to: &mut Vec<Value>) -> Option<Self> {
-        to.extend([self.locals, self.args].map(Value::Dict));
+        to.push(Value::Dict(self.locals));
+        to.extend(self.args.into_inner().map(Value::Dict));
+        to.append(&mut self.rest.into_inner());
+        for kept in self.deferred.into_inner() {
+            to.push(kept.function);
+            to.extend(kept.given);
+        }
         self.outer.and_then(Rc::into_inner)
+    }
+    /// The values that it holds, and the frame around it. Nothing if something changes them.
+    pub(crate) fn held(&self) -> Option<(Vec<Value>, Option<&Rc<Self>>)> {
+        let mut all = vec![Value::Dict(self.locals.clone())];
+        all.extend(self.args.get().cloned().map(Value::Dict));
+        all.extend(self.rest.try_borrow().ok()?.iter().cloned());
+        for kept in self.deferred.try_borrow().ok()?.iter() {
+            all.push(kept.function.clone());
+            all.extend(kept.given.iter().cloned());
+        }
+        Some((all, self.outer.as_ref()))
+    }
+    fn args(&self) -> &Rc<Dict> {
+        self.args.get_or_init(|| {
+            let args = no_variables();
+            self.give_rest(&mut args.items.borrow_mut());
+            args
+        })
+    }
+    fn give_rest(&self, args: &mut std::collections::BTreeMap<Vec<u8>, Value>) {
+        let rest = self.rest.take();
+        for (i, value) in rest.iter().take(20).enumerate() {
+            args.insert((i + 1).to_string().into_bytes(), value.clone());
+        }
+        args.insert(b"0".to_vec(), rest.len().into());
+        args.insert(b"000".to_vec(), rest.into());
+        args.insert(b"firstline".to_vec(), self.lines.0.into());
+        args.insert(b"lastline".to_vec(), self.lines.1.into());
     }
 }
 
@@ -144,7 +238,28 @@ pub(crate) fn defines(args: &[u8]) -> bool {
     !args.starts_with(b"/") && args.contains(&b'(')
 }
 
+/// What :let makes of an item with a sign such as +=.
+pub(crate) enum Made {
+    New(Value),
+    /// The list or the blob itself gets more items, and so whoever else has it sees that.
+    Grows(Value, Value),
+}
+
 impl Editor {
+    /// Run code that a script kept for later: a function, a call of :defer, or the expression
+    /// of an option. All of that comes through here, and what a script of the sandbox kept runs
+    /// in the sandbox, whoever asks for it.
+    pub fn run_stored<T>(&mut self, boxed: bool, run: impl FnOnce(&mut Self) -> T) -> T {
+        self.sandboxes += usize::from(boxed);
+        let result = run(self);
+        self.sandboxes -= usize::from(boxed);
+        result
+    }
+    /// Whether what a script keeps now runs in the sandbox later.
+    pub fn is_boxed(&self) -> bool {
+        self.sandboxes > 0
+    }
+
     /// The number of a file whose commands run, for the names of its own.
     pub(crate) fn number_of_script(&mut self, name: &[u8]) -> usize {
         let known = self.scripts.iter().position(|script| script == name);
@@ -217,37 +332,38 @@ impl Editor {
     /// The variables that a name is among, and the name there.
     fn place_of_variable<'a>(&self, name: &'a [u8]) -> Option<(Rc<Dict>, &'a [u8])> {
         let frame = self.frames.last();
-        Some(match name {
-            [b'a', b':', rest @ ..] => (frame?.args.clone(), rest),
-            [b'l', b':', rest @ ..] => (frame?.locals.clone(), rest),
-            [letter, b':', rest @ ..] => (self.scope(*letter), rest),
-            name => {
-                let mut around = frame;
-                while let Some(frame) = around {
-                    let scopes = match frame.bare {
-                        true => [&frame.args, &frame.locals],
-                        false => [&frame.locals, &frame.locals],
-                    };
-                    for scope in scopes {
-                        if scope.items.borrow().contains_key(name) {
-                            return Some((scope.clone(), name));
-                        }
-                    }
-                    around = frame.outer.as_ref();
-                }
-                match frame {
-                    Some(frame) => (frame.locals.clone(), name),
-                    None => (self.scope(b'g'), name),
-                }
+        let (pick, name): (fn(&Frame) -> &Rc<Dict>, _) = match name {
+            [b'a', b':', rest @ ..] => (Frame::args, rest),
+            [b'l', b':', rest @ ..] => (|frame| &frame.locals, rest),
+            [letter, b':', rest @ ..] => return Some((self.scope(*letter), rest)),
+            _ if frame.is_none() => return Some((self.scope(b'g'), name)),
+            _ => (|frame| &frame.locals, name),
+        };
+        let frame = frame?;
+        let mut around = Some(frame).filter(|_| !name.is_empty());
+        while let Some(frame) = around {
+            let scope = pick(frame);
+            if scope.items.borrow().contains_key(name) {
+                return Some((scope.clone(), name));
             }
-        })
+            around = frame.outer.as_ref();
+        }
+        Some((pick(frame).clone(), name))
     }
     pub(crate) fn variable(&self, name: &[u8]) -> Option<Value> {
         if let Some(name) = name.strip_prefix(b"v:") {
             return self.own_variable(name);
         }
+        let changes = || Number(self.change_tick());
+        if name == CHANGES {
+            return Some(changes());
+        }
         let (scope, rest) = self.place_of_variable(name)?;
         if rest.is_empty() {
+            if name == b"b:" {
+                let mut items = scope.items.borrow_mut();
+                items.insert(CHANGES[2..].to_vec(), changes());
+            }
             return Some(Value::Dict(scope));
         }
         let found = scope.items.borrow().get(rest).cloned();
@@ -265,6 +381,7 @@ impl Editor {
             return false;
         };
         self.locked.remove(&(Rc::as_ptr(&scope), rest.to_vec()));
+        scope.loosen(rest);
         self.lead(name, None);
         let gone = scope.items.borrow_mut().remove(rest);
         gone.is_some()
@@ -281,19 +398,51 @@ impl Editor {
             self.maps.set_leader(which, keys);
         }
     }
+    /// Fail for a variable of v: that nothing can change.
+    pub(crate) fn can_be_set(&mut self, name: &[u8]) -> Result<()> {
+        let fixed = name
+            .strip_prefix(b"v:")
+            .is_some_and(|own| !SETTABLE.contains(&own) && self.own_variable(own).is_some());
+        match fixed || name == CHANGES {
+            true => Err(self.blame_quoted(name, READ_ONLY)),
+            false => Ok(()),
+        }
+    }
     /// Give a variable a value.
     pub(crate) fn set_variable(&mut self, name: &[u8], value: Value) -> Result<()> {
+        self.set_or_check(name, value, Turn::Writes)
+    }
+    fn set_or_check(&mut self, name: &[u8], value: Value, turn: Turn) -> Result<()> {
         if let Some(own) = name.strip_prefix(b"v:") {
-            if own == b"errmsg" || own == b"warningmsg" || own == b"statusmsg" {
-                self.own_variables.insert(own.to_vec(), value);
-                return Ok(());
+            if matches!(value, Value::Function(_)) && self.own_variable(own).is_some() {
+                return Err(self.blame(name, VARIABLE_CAPITAL));
             }
-            let known = self.own_variable(own).is_some();
-            let error = if known { READ_ONLY } else { OUTSIDE_FUNCTION };
-            return Err(self.blame_quoted(name, error));
+            let value = match own {
+                b"errmsg" | b"warningmsg" | b"statusmsg" | b"this_session" | b"char"
+                | b"swapchoice" | b"swapcommand" | b"fcs_choice" => Text(value.text()?),
+                b"searchforward" | b"hlsearch" | b"mouse_win" | b"mouse_winid" | b"mouse_lnum"
+                | b"mouse_col" => Number(value.number()?),
+                b"oldfiles" => match value {
+                    Value::List(_) => value,
+                    _ => return Err(NO_OLD_FILES),
+                },
+                b"errors" => match value {
+                    Value::List(_) => value,
+                    _ => return Err("E963: Setting v:errors to value with wrong type"),
+                },
+                _ => {
+                    let known = self.own_variable(own).is_some();
+                    let error = if known { READ_ONLY } else { OUTSIDE_FUNCTION };
+                    return Err(self.blame_quoted(name, error));
+                }
+            };
+            if turn == Turn::Writes {
+                self.own_variables.insert(own.to_vec(), value);
+            }
+            return Ok(());
         }
-        if name.starts_with(b"a:") {
-            let error = match self.frames.is_empty() {
+        if name.starts_with(b"a:") || name == CHANGES {
+            let error = match self.frames.is_empty() && name != CHANGES {
                 true => OUTSIDE_FUNCTION,
                 false => READ_ONLY,
             };
@@ -301,7 +450,12 @@ impl Editor {
         }
         let plain = name.get(2..).filter(|_| name[1] == b':').unwrap_or(name);
         if plain.first().is_some_and(u8::is_ascii_digit) {
-            return Err(self.blame(name, UNDEFINED));
+            let error = if plain == name {
+                UNDEFINED
+            } else {
+                OUTSIDE_FUNCTION
+            };
+            return Err(self.blame(name, error));
         }
         if plain.is_empty() || own_script(name) {
             return Err(self.blame(name, OUTSIDE_FUNCTION));
@@ -313,18 +467,66 @@ impl Editor {
             if !free && !plain[0].is_ascii_uppercase() && !plain.contains(&b'#') {
                 return Err(self.blame(name, VARIABLE_CAPITAL));
             }
+            if !free && self.functions.contains_key(plain) && !self.has_variable(name) {
+                return Err(self.blame(name, FUNCTION_THERE));
+            }
         }
         let Some((scope, rest)) = self.place_of_variable(name) else {
             return Err(self.blame(name, OUTSIDE_FUNCTION));
         };
-        if self.locked.contains(&(Rc::as_ptr(&scope), rest.to_vec())) {
-            return Err(self.blame(name, FIXED));
+        self.set_among(&scope, name, rest, value, turn)
+    }
+    /// Give a variable of a scope a value. `name` is all of its name, and `rest` the one there.
+    fn set_among(
+        &mut self,
+        scope: &Rc<Dict>,
+        name: &[u8],
+        rest: &[u8],
+        value: Value,
+        turn: Turn,
+    ) -> Result<()> {
+        let kept = scope.allows(Change::Key(rest)).is_err();
+        if kept && scope.items.borrow().contains_key(rest) {
+            let alone = self.locked.get(&(Rc::as_ptr(scope), rest.to_vec()));
+            let alone = alone.is_some_and(|alone| *alone);
+            return Err(self.blame(name, if alone { ONLY_NAME_FIXED } else { FIXED }));
         }
-        self.lead(name, value.text().ok());
+        if turn == Turn::Checks {
+            return Ok(());
+        }
+        if rest.ends_with(b"leader") {
+            self.lead(name, value.text().ok());
+        }
+        scope.takes([&value]);
         // What it was goes away when nobody has the scope any more: it can hold that.
-        let old = scope.items.borrow_mut().insert(rest.to_vec(), value);
+        let mut items = scope.items.borrow_mut();
+        let old = match items.get_mut(rest) {
+            Some(held) => Some(std::mem::replace(held, value)),
+            None => items.insert(rest.to_vec(), value),
+        };
+        drop(items);
         drop(old);
         Ok(())
+    }
+    /// Give a variable of a file, a window, or a page a value, for setbufvar() and the like.
+    pub(crate) fn set_variable_of(
+        &mut self,
+        (letter, number): (u8, usize),
+        name: &[u8],
+        value: Value,
+    ) -> Result<()> {
+        let whole = [&[letter, b':'], name].concat();
+        if whole == CHANGES {
+            return Err(self.blame_quoted(&whole, READ_ONLY));
+        }
+        if name.is_empty() {
+            return Err(self.blame(&whole, OUTSIDE_FUNCTION));
+        }
+        if name[0].is_ascii_digit() {
+            return Err(self.blame(name, OUTSIDE_FUNCTION));
+        }
+        let scope = self.scope_of(letter, number);
+        self.set_among(&scope, &whole, name, value, Turn::Writes)
     }
     fn blame_quoted(&mut self, name: &[u8], error: &'static str) -> &'static str {
         match error {
@@ -337,52 +539,181 @@ impl Editor {
     }
     /// :lockvar and :const, and :unlockvar.
     pub(crate) fn lock_variable(&mut self, name: &[u8], on: bool, depth: usize) -> Result<()> {
-        let there = self
-            .place_of_variable(name)
-            .filter(|_| self.has_variable(name));
+        let there = self.place_of_variable(name);
+        if let Some((scope, b"")) = there {
+            return Value::Dict(scope).lock(on, depth);
+        }
+        let there = there.filter(|(scope, rest)| scope.items.borrow().contains_key(*rest));
         let Some((scope, rest)) = there else {
-            return match on {
-                true => Err(self.blame(name, UNDEFINED)),
-                false => Ok(()),
-            };
+            return Ok(());
         };
         let key = (Rc::as_ptr(&scope), rest.to_vec());
         if let Some(value) = scope.items.borrow().get(rest) {
             value.lock(on, depth)?;
         }
+        scope.fix(rest, on);
         match on {
-            true => self.locked.insert(key),
+            true => self.locked.insert(key, depth == 0),
             false => self.locked.remove(&key),
         };
         Ok(())
     }
+    /// Fail for a locked variable that has its name in brackets, such as g:['name'].
+    fn is_free(&mut self, target: &Target, dict: &Dict, name: &[u8]) -> Result<()> {
+        let scope = target.steps.len() == 1 && target.name.ends_with(b":");
+        match scope && dict.fixes(name) {
+            true => Err(self.blame(&target.text, ONLY_NAME_FIXED)),
+            false => Ok(()),
+        }
+    }
+    /// The same for a target, which can be an item.
+    pub(crate) fn lock_target(&mut self, target: &Target, on: bool, depth: usize) -> Result<()> {
+        let Some(last) = target.steps.last() else {
+            return self.lock_variable(&target.name, on, depth);
+        };
+        let holder = self.holder(target)?;
+        match (last, &holder) {
+            (Step::Item(key), Value::Dict(dict)) => {
+                let name = key.text()?;
+                let item = dict.items.borrow().get(&name).cloned();
+                let Some(item) = item else {
+                    return Err(self.no_key(target, target.steps.len() - 1, &name));
+                };
+                self.is_free(target, dict, &name)?;
+                dict.fix(&name, on);
+                item.lock(on, depth)
+            }
+            (step, Value::List(list)) => {
+                let length = list.items.borrow().len();
+                let (from, to) = match step {
+                    Step::Item(key) => {
+                        let n = key.index()?;
+                        (n, Some(n))
+                    }
+                    &Step::Items(from, to) => (from, to),
+                };
+                let Some(start) = reached(from, length) else {
+                    return Err(self.blame(from.to_string().as_bytes(), OUTSIDE));
+                };
+                for at in start..between(from, to.unwrap_or(-1), length).end {
+                    list.fix(&list_key(at), on);
+                    let item = list.items.borrow().get(at).cloned();
+                    item.map_or(Ok(()), |item| item.lock(on, depth))?;
+                }
+                Ok(())
+            }
+            _ => Err(self.wrong_holder(&holder, target, target.steps.len() - 1)),
+        }
+    }
+    /// What islocked() says of a text.
+    pub(crate) fn is_locked(&mut self, text: &[u8], out: &mut dyn Write) -> Result<i64> {
+        let mut s = text;
+        if s.first()
+            .is_some_and(|b| !is_name(b) && *b != b'{' || b.is_ascii_digit())
+        {
+            return Err(self.blame(s, WRONG_ARGUMENT));
+        }
+        if s.is_empty() || matches!(s, [b'a' | b'l', b':']) {
+            return Ok(-1);
+        }
+        let target = self.target(&mut s, out)?;
+        if !s.is_empty() {
+            self.detail = s.to_vec();
+            return Err(MORE_TEXT);
+        }
+        let Some(last) = target.steps.last() else {
+            let Some(value) = self.variable(&target.name) else {
+                return Ok(-1);
+            };
+            if target.name.ends_with(b":") || target.name.starts_with(b"v:") {
+                return Ok(0);
+            }
+            let place = self.place_of_variable(&target.name);
+            let named = place.is_some_and(|(scope, rest)| scope.fixes(rest));
+            return Ok((named || value.is_locked()).into());
+        };
+        let holder = self.holder(&target)?;
+        Ok(match (last, &holder) {
+            (Step::Item(key), Value::Dict(dict)) => {
+                let key = key.text()?;
+                let item = dict.items.borrow().get(&key).cloned();
+                let item =
+                    item.ok_or_else(|| self.blame(&super::expression::quoted(&key), NO_KEY))?;
+                (dict.fixes(&key) || item.is_locked()).into()
+            }
+            (Step::Item(key), Value::List(list)) => {
+                let item = self.item_of(&holder, key, &target, target.steps.len() - 1)?;
+                let at = reached(key.index()?, list.items.borrow().len()).unwrap_or(0);
+                (list.fixes_at(at) || item.is_locked()).into()
+            }
+            (Step::Items(..), _) => return Err("E786: Range not allowed"),
+            _ => return Err(self.wrong_holder(&holder, &target, target.steps.len() - 1)),
+        })
+    }
 
     /// What holds the last item of a target, for a command that changes it or takes it away.
-    fn holder(&mut self, target: &Target) -> Result<Value> {
+    pub(crate) fn holder(&mut self, target: &Target) -> Result<Value> {
         let whole = self.variable(&target.name);
         let mut value = whole.ok_or_else(|| self.blame(&target.name, UNDEFINED))?;
-        for step in &target.steps[..target.steps.len() - 1] {
+        for (at, step) in target.steps[..target.steps.len() - 1].iter().enumerate() {
             let Step::Item(key) = step else {
-                return Err("E708: [:] must come last");
+                return Err(NOT_A_LIST);
             };
-            value = self.item_of(&value, key)?;
+            value = self.item_of(&value, key, target, at)?;
         }
         Ok(value)
     }
-    fn item_of(&mut self, value: &Value, key: &Value) -> Result<Value> {
+    /// The item of a value that the step `at` of a target names.
+    fn item_of(&mut self, value: &Value, key: &Value, target: &Target, at: usize) -> Result<Value> {
         match value {
-            Value::List(list) => {
+            Value::List(list) if target.dots[at].is_none() => {
                 let (n, items) = (key.index()?, list.items.borrow());
-                let item = place_of(n, items.len()).map(|at| items[at].clone());
+                let item = reached(n, items.len()).map(|at| items[at].clone());
                 item.ok_or_else(|| self.blame(n.to_string().as_bytes(), OUTSIDE))
             }
             Value::Dict(dict) => {
                 let key = key.text()?;
                 let item = dict.items.borrow().get(&key).cloned();
-                item.ok_or_else(|| self.blame(&[b"\"", &key[..], b"\""].concat(), NO_KEY))
+                item.ok_or_else(|| self.no_key(target, at, &key))
             }
-            _ => Err(NO_LIST),
+            _ => Err(self.wrong_holder(value, target, at)),
         }
+    }
+    /// Measured: a name after a dot is named with all that comes after it.
+    fn no_key(&mut self, target: &Target, at: usize, key: &[u8]) -> &'static str {
+        let key = target.dots[at].map_or(key, |from| &target.text[from..]);
+        self.blame(&[b"\"", key, b"\""].concat(), NO_KEY)
+    }
+    /// The error of a target that holds nothing: its variable is not there, or the last key.
+    pub(crate) fn nothing_there(&mut self, target: &Target) -> Result<Value> {
+        Err(match target.steps.last() {
+            Some(Step::Item(key)) => {
+                let key = key.text()?;
+                self.blame(&[b"\"", &key[..], b"\""].concat(), NO_KEY)
+            }
+            _ => self.blame(&target.name, UNDEFINED),
+        })
+    }
+    /// The error of a value that has no items such as a step of a target names.
+    fn wrong_holder(&mut self, value: &Value, target: &Target, at: usize) -> &'static str {
+        let (error, sign) = match target.dots[at] {
+            Some(_) => ("E1203", "Dot"),
+            None => ("E689", "Index"),
+        };
+        let kind = value.kind_name();
+        let start = format!("{error}: {sign} not allowed after a {kind}: ");
+        self.blame(&[start.as_bytes(), &target.text].concat(), WHOLE)
+    }
+    /// The variables that a target is among, if its text can grow where it is.
+    pub(crate) fn appendable(&self, target: &Target) -> Option<Rc<Dict>> {
+        let name = &target.name[..];
+        let special = matches!(name, [b'a' | b'v', b':', ..]) || name.ends_with(b"leader");
+        if special || !target.steps.is_empty() {
+            return None;
+        }
+        let (scope, rest) = self.place_of_variable(name)?;
+        scope.allows(Change::Key(rest)).ok()?;
+        Some(scope)
     }
     /// What a target holds, if anything.
     pub(crate) fn held(&mut self, target: &Target) -> Result<Option<Value>> {
@@ -394,25 +725,30 @@ impl Editor {
             (Step::Item(key), Value::Dict(dict)) => {
                 Ok(dict.items.borrow().get(&key.text()?).cloned())
             }
-            (Step::Item(key), _) => self.item_of(&holder, key).map(Some),
-            (Step::Items(..), _) => Err(NO_LIST),
+            // One byte cannot be changed so, and neither can the whole.
+            (Step::Item(_), Value::Blob(_)) => Ok(Some(holder)),
+            (Step::Item(key), _) => {
+                let at = target.steps.len() - 1;
+                self.item_of(&holder, key, target, at).map(Some)
+            }
+            (Step::Items(..), Value::Dict(_)) => Err(NO_SLICE),
+            (Step::Items(..), _) => Err(self.wrong_holder(&holder, target, target.steps.len() - 1)),
         }
     }
-    pub(crate) fn put(&mut self, target: &Target, value: Value) -> Result<()> {
+    pub(crate) fn put(&mut self, target: &Target, value: Value, turn: Turn) -> Result<()> {
         let Some(last) = target.steps.last() else {
-            return self.set_variable(&target.name, value);
+            return self.set_or_check(&target.name, value, turn);
         };
         let holder = self.holder(target)?;
         let locked = |editor: &mut Self| editor.blame(&target.text, FIXED);
+        let checks = turn == Turn::Checks;
         match (last, &holder) {
             (Step::Item(key), Value::Dict(dict)) => {
                 let key = key.text()?;
                 let there = dict.items.borrow().contains_key(&key);
-                if if there {
-                    dict.fixed.get()
-                } else {
-                    dict.locked.get()
-                } {
+                let change = if there { Change::Key(&key) } else { Change::Items };
+                if dict.allows(change).is_err() {
+                    self.is_free(target, dict, &key)?;
                     return Err(locked(self));
                 }
                 if let Value::Function(_) = value {
@@ -423,52 +759,66 @@ impl Editor {
                         return Err(self.blame(&key, VARIABLE_CAPITAL));
                     }
                 }
+                if checks {
+                    return Ok(());
+                }
+                dict.takes([&value]);
                 let old = dict.items.borrow_mut().insert(key, value);
                 drop(old);
             }
-            (_, Value::List(_)) if target.dotted => {
-                return Err(self.blame(&target.text, DOTTED));
-            }
-            (Step::Item(key), Value::List(list)) => {
+            (Step::Item(key), Value::List(list)) if target.dots.last() == Some(&None) => {
                 let n = key.index()?;
-                if list.fixed.get() {
-                    return Err(locked(self));
-                }
-                let Some(at) = place_of(n, list.items.borrow().len()) else {
+                let Some(at) = reached(n, list.items.borrow().len()) else {
                     return Err(self.blame(n.to_string().as_bytes(), OUTSIDE));
                 };
+                list.allows(Change::At(at)).map_err(|_| locked(self))?;
+                if checks {
+                    return Ok(());
+                }
+                list.takes([&value]);
                 let old = std::mem::replace(&mut list.items.borrow_mut()[at], value);
                 drop(old);
+            }
+            // Measured: a blob in the place of items changes nothing.
+            (Step::Items(..), Value::List(list)) if matches!(value, Value::Blob(_)) => {
+                list.allows(Change::Items).map_err(|_| locked(self))?;
             }
             (&Step::Items(from, to), Value::List(list)) => {
                 let Value::List(new) = &value else {
                     return Err(NOT_A_LIST);
                 };
-                if list.fixed.get() {
-                    return Err(locked(self));
-                }
                 let mut new = new.items.borrow().clone();
                 let length = list.items.borrow().len();
-                let Some(start) = place_of(from, length) else {
+                let Some(start) = reached(from, length) else {
                     return Err(self.blame(from.to_string().as_bytes(), OUTSIDE));
                 };
                 if let Some(to) = to.filter(|&to| counted(to, length) < start as i64) {
                     return Err(self.blame(to.to_string().as_bytes(), OUTSIDE));
                 }
-                let wanted = to.map(|to| {
-                    let end = counted(to, length).saturating_add(1);
-                    usize::try_from(end).unwrap_or(0).saturating_sub(start)
-                });
+                let wanted = to.map(|to| places(start, to, length));
                 // Measured: the items that there are, or have a place, go in all the same.
                 let more = wanted.is_some_and(|count| new.len() > count);
                 new.truncate(wanted.unwrap_or(usize::MAX));
-                let fewer = wanted.unwrap_or(length - start) > new.len();
+                // Measured: nothing at all can go into one place, and changes nothing.
+                let fewer = wanted.unwrap_or(length - start) > new.len().max(1);
                 let end = (start + new.len()).min(length);
+                // Each of them stays if one of them is locked. Measured.
+                for at in start..end {
+                    list.allows(Change::At(at)).map_err(|_| locked(self))?;
+                }
                 if start + new.len() > length {
-                    if let Err(error) = list.grows() {
+                    if let Err(error) = list.allows(Change::Growth) {
                         return Err(self.blame(&target.text, error));
                     }
                 }
+                if checks {
+                    return match () {
+                        () if more => Err(MORE_ITEMS),
+                        () if fewer => Err(FEWER_ITEMS),
+                        () => Ok(()),
+                    };
+                }
+                list.takes(&new);
                 let old: Vec<_> = list.items.borrow_mut().splice(start..end, new).collect();
                 drop(old);
                 if more {
@@ -479,14 +829,150 @@ impl Editor {
                 }
             }
             (Step::Items(..), Value::Dict(_)) => return Err(NO_SLICE),
-            _ => return Err(NO_LIST),
+            (step, Value::Blob(bytes)) if target.dots.last() == Some(&None) => {
+                let length = bytes.items.borrow().len();
+                let fail = |editor: &mut Self, n: i64| {
+                    Err(editor.blame(n.to_string().as_bytes(), BLOB_OUTSIDE))
+                };
+                let locked = |editor: &mut Self| {
+                    let text = &target.text[..target.length];
+                    Err(editor.blame(text, FIXED))
+                };
+                match step {
+                    Step::Item(key) => {
+                        let (n, byte) = (key.index()?, value.number()? as u8);
+                        let at = usize::try_from(n).ok().filter(|&at| at <= length);
+                        let Some(at) = at else {
+                            return fail(self, n);
+                        };
+                        if bytes.allows(Change::Items).is_err() {
+                            return locked(self);
+                        }
+                        if checks {
+                            return Ok(());
+                        }
+                        let mut bytes = bytes.items.borrow_mut();
+                        match bytes.get_mut(at) {
+                            Some(old) => *old = byte,
+                            None => bytes.push(byte),
+                        }
+                    }
+                    &Step::Items(from, to) => {
+                        let Value::Blob(new) = &value else {
+                            return match value {
+                                Value::List(_) => value.number().map(drop),
+                                _ => Err(NOT_A_LIST),
+                            };
+                        };
+                        let start = counted(from, length);
+                        let end = counted(to.unwrap_or(-1), length);
+                        if start < 0 || start > length as i64 {
+                            return fail(self, from);
+                        }
+                        if end < start || end >= length as i64 {
+                            return fail(self, to.unwrap_or(-1));
+                        }
+                        if bytes.allows(Change::Items).is_err() {
+                            return locked(self);
+                        }
+                        let new = new.items.borrow().clone();
+                        let place = start as usize..end as usize + 1;
+                        if new.len() != place.len() {
+                            return Err(BYTES_WRONG);
+                        }
+                        if checks {
+                            return Ok(());
+                        }
+                        bytes.items.borrow_mut().splice(place, new);
+                    }
+                }
+            }
+            _ => return Err(self.wrong_holder(&holder, target, target.steps.len() - 1)),
         }
         Ok(())
+    }
+    /// Change some items of a list with a sign as += does, each with one of the value. All of
+    /// them are looked at before the first one changes.
+    pub(crate) fn change_items(
+        &mut self,
+        target: &Target,
+        (from, to): (i64, Option<i64>),
+        value: &Value,
+        turn: Turn,
+        mut change: impl FnMut(&mut Self, Value, &Value) -> Result<Made>,
+    ) -> Result<()> {
+        let holder = self.holder(target)?;
+        let list = match &holder {
+            Value::List(list) if target.dots.last() == Some(&None) => list,
+            Value::Dict(_) => return Err(NO_SLICE),
+            _ => return Err(self.wrong_holder(&holder, target, target.steps.len() - 1)),
+        };
+        let Value::List(new) = value else {
+            return Err(NOT_A_LIST);
+        };
+        let new = new.items.borrow().clone();
+        let length = list.items.borrow().len();
+        let Some(start) = reached(from, length) else {
+            return Err(self.blame(from.to_string().as_bytes(), OUTSIDE));
+        };
+        if let Some(to) = to.filter(|&to| counted(to, length) < start as i64) {
+            return Err(self.blame(to.to_string().as_bytes(), OUTSIDE));
+        }
+        let wanted = to.map(|to| places(start, to, length));
+        let mut all = Vec::new();
+        for (at, with) in (start..).zip(&new).take(wanted.unwrap_or(usize::MAX)) {
+            // Measured: one after the last starts as 0.
+            let old = list.items.borrow().get(at).cloned();
+            let place = old.as_ref().map_or(Change::Growth, |_| Change::At(at));
+            if let Err(error) = list.allows(place) {
+                return Err(self.blame(&target.text, error));
+            }
+            all.push(change(self, old.unwrap_or(Value::Number(0)), with)?);
+        }
+        if turn == Turn::Writes {
+            for (at, made) in (start..).zip(all) {
+                let made = match made {
+                    Made::Grows(old, new) => old.grow(&new)?,
+                    Made::New(value) => value,
+                };
+                list.takes([&made]);
+                let mut items = list.items.borrow_mut();
+                let old = match items.get_mut(at) {
+                    Some(place) => std::mem::replace(place, made),
+                    None => {
+                        items.push(made);
+                        continue;
+                    }
+                };
+                drop(items);
+                drop(old);
+            }
+        }
+        if wanted.is_some_and(|count| new.len() > count) {
+            return Err(MORE_ITEMS);
+        }
+        match wanted.unwrap_or(length - start) > new.len().max(1) {
+            true => Err(FEWER_ITEMS),
+            false => Ok(()),
+        }
     }
     /// :unlet with a name or an item. Fails if it is not there, and with `force` only if it is
     /// locked.
     pub(crate) fn take_away(&mut self, target: &Target, force: bool) -> Result<()> {
         let Some(last) = target.steps.last() else {
+            let name = &target.name;
+            if name.starts_with(b"v:") || name.starts_with(b"a:") || name == CHANGES {
+                if self.has_variable(name) {
+                    let text = [NO_REMOVAL.as_bytes(), b" ", name].concat();
+                    return Err(self.blame(&text, WHOLE));
+                }
+            }
+            if let Some((scope, rest)) = self.place_of_variable(name) {
+                let there = scope.items.borrow().contains_key(rest);
+                if there && scope.allows(Change::Items).is_err() {
+                    return Err(self.blame(name, FIXED));
+                }
+            }
             return match self.forget_variable(&target.name) || force {
                 true => Ok(()),
                 false => Err(self.blame(
@@ -498,17 +984,18 @@ impl Editor {
         let holder = self.holder(target)?;
         match (last, &holder) {
             (Step::Item(key), Value::Dict(dict)) => {
-                dict.open()
-                    .map_err(|error| self.blame(&target.text, error))?;
                 let key = key.text()?;
-                let old = dict.items.borrow_mut().remove(&key);
-                if old.is_none() {
-                    return Err(self.blame(&[b"\"", &key[..], b"\""].concat(), NO_KEY));
+                if !dict.items.borrow().contains_key(&key) {
+                    return Err(self.no_key(target, target.steps.len() - 1, &key));
                 }
-            }
-            (step, Value::List(list)) => {
-                list.open()
+                self.is_free(target, dict, &key)?;
+                dict.allows(Change::Items)
                     .map_err(|error| self.blame(&target.text, error))?;
+                dict.loosen(&key);
+                let old = dict.items.borrow_mut().remove(&key);
+                drop(old);
+            }
+            (step, Value::List(list)) if target.dots.last() == Some(&None) => {
                 let length = list.items.borrow().len();
                 let (from, to) = match step {
                     Step::Item(key) => {
@@ -517,15 +1004,24 @@ impl Editor {
                     }
                     &Step::Items(from, to) => (from, to),
                 };
-                let Some(start) = place_of(from, length) else {
+                let Some(start) = reached(from, length) else {
                     return Err(self.blame(from.to_string().as_bytes(), OUTSIDE));
                 };
                 let end = between(from, to.unwrap_or(-1), length).end;
+                if let Some(to) = to.filter(|_| end <= start) {
+                    return Err(self.blame(to.to_string().as_bytes(), OUTSIDE));
+                }
+                list.allows(Change::Items)
+                    .map_err(|error| self.blame(&target.text, error))?;
                 list.moved(start, end - start, 0);
                 let old: Vec<_> = list.items.borrow_mut().drain(start..end).collect();
                 drop(old);
             }
-            _ => return Err(NO_LIST),
+            (_, Value::Blob(_)) if target.dots.last() == Some(&None) => {
+                let text = &target.text[..target.length];
+                return Err(self.blame(&[b"\"", text, b"\""].concat(), super::script::NO_VARIABLE));
+            }
+            _ => return Err(self.wrong_holder(&holder, target, target.steps.len() - 1)),
         }
         Ok(())
     }
@@ -553,13 +1049,10 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<Value> {
         let row = self.buffer.current().max(1);
-        self.run_over(
-            function,
-            given,
-            own,
-            self.called_for.unwrap_or((row, row)),
-            out,
-        )
+        let lines = self.called_for.unwrap_or((row, row));
+        self.run_stored(function.boxed, |editor| {
+            editor.run_over(function, given, own, lines, out)
+        })
     }
     fn run_over(
         &mut self,
@@ -579,13 +1072,13 @@ impl Editor {
                 return Err(self.blame(&function.name, MANY));
             }
         }
-        if self.frames.len() >= DEPTH {
+        if self.frames.len() >= self.num("maxfuncdepth").min(DEEPEST) {
             return Err(DEEP);
         }
         if function.dict && own.is_none() {
             return Err(self.blame(&function.name, NO_DICT));
         }
-        let (args, locals) = (no_variables(), no_variables());
+        let locals = no_variables();
         if let Some(own) = own.filter(|_| matches!(function.body, Body::Lines(_))) {
             locals
                 .items
@@ -593,42 +1086,45 @@ impl Editor {
                 .insert(b"self".to_vec(), Value::Dict(own));
         }
         let bare = matches!(function.body, Body::Expression(_));
+        let mut given = given.into_iter();
+        // The named ones come first, so that the others can have their numbers at once.
+        let named: Vec<_> = given.by_ref().take(function.params.len()).collect();
         let frame = Rc::new(Frame {
             locals: locals.clone(),
-            args: args.clone(),
+            args: OnceCell::new(),
+            rest: RefCell::new(given.collect()),
+            lines,
             outer: function.outer.clone(),
-            bare,
+            deferred: RefCell::default(),
         });
+        // Those of a function without a name are with its other variables. Measured.
+        let args = match bare {
+            true => locals.clone(),
+            false => frame.args().clone(),
+        };
         let called_for = self.called_for.take();
-        self.frames.push(frame);
+        self.frames.push(frame.clone());
         let script = std::mem::replace(&mut self.script, function.script);
-        let mut given = given.into_iter();
+        let mut given = named.into_iter();
         let mut result = Ok(Number(0));
         for param in &function.params {
             let usual = param.usual.as_deref();
             let value = match (given.next(), usual) {
-                (Some(Value::Special(super::value::Special::None)), Some(usual))
-                | (None, Some(usual)) => match self.whole_value(usual, out) {
-                    Ok(value) => value,
-                    Err(error) => {
-                        result = Err(error);
-                        break;
+                (Some(Value::Special(Special::None)), Some(usual)) | (None, Some(usual)) => {
+                    match self.whole_value(usual, out) {
+                        Ok(value) => {
+                            args.takes([&value]);
+                            value
+                        }
+                        Err(error) => {
+                            result = Err(error);
+                            break;
+                        }
                     }
-                },
+                }
                 (value, _) => value.unwrap_or(Number(0)),
             };
             args.items.borrow_mut().insert(param.name.clone(), value);
-        }
-        let rest: Vec<_> = given.collect();
-        if !bare {
-            let mut args = args.items.borrow_mut();
-            for (i, value) in rest.iter().take(20).enumerate() {
-                args.insert((i + 1).to_string().into_bytes(), value.clone());
-            }
-            args.insert(b"0".to_vec(), rest.len().into());
-            args.insert(b"000".to_vec(), rest.into());
-            args.insert(b"firstline".to_vec(), lines.0.into());
-            args.insert(b"lastline".to_vec(), lines.1.into());
         }
         if result.is_ok() {
             result = match &function.body {
@@ -636,14 +1132,137 @@ impl Editor {
                 Body::Lines(body) => self.run_body(function, body, out),
             };
         }
+        if !frame.deferred.borrow().is_empty() {
+            self.run_deferred(&frame, out);
+        }
         self.script = script;
         self.frames.pop();
         self.called_for = called_for;
         if !self.locked.is_empty() {
             self.locked
-                .retain(|(scope, _)| *scope != Rc::as_ptr(&locals));
+                .retain(|(scope, _), _| *scope != Rc::as_ptr(&locals));
         }
         result
+    }
+    /// Call what :defer kept, the last one first. Measured: an exception of one of them ends
+    /// that one alone, and nobody hears of it.
+    fn run_deferred(&mut self, frame: &Frame, out: &mut dyn Write) {
+        let (thrown, detail) = (self.thrown.take(), std::mem::take(&mut self.detail));
+        let (gave_up, ended) = (self.gave_up, self.ended);
+        loop {
+            let last = frame.deferred.borrow_mut().pop();
+            let Some(kept) = last else { break };
+            let result = self.run_stored(kept.boxed, |editor| {
+                editor.call_value(&kept.function, kept.given, out)
+            });
+            if let Err(error) = result {
+                if error != THROWN {
+                    let _ = self.report(error, out);
+                }
+            }
+        }
+        (self.thrown, self.detail) = (thrown, detail);
+        (self.gave_up, self.ended) = (gave_up, ended);
+    }
+    /// :defer: Vim's reference manual, userfunc.txt. The arguments have their values now.
+    pub(crate) fn keep_call<'a>(
+        &mut self,
+        args: &'a [u8],
+        out: &mut dyn Write,
+    ) -> Result<&'a [u8]> {
+        let mut s = after_blanks(args);
+        if s.is_empty() {
+            return Err(self.blame(b"defer", ARGUMENT_REQUIRED));
+        }
+        let Some(frame) = self.frames.last().cloned() else {
+            return Err(NOT_DEFERRED);
+        };
+        let whole = s;
+        if s.starts_with(b"{") {
+            return Err(self.blame(whole, WRONG_ARGUMENT));
+        }
+        let own = own_script(s);
+        let target = match own {
+            true => Target::plain(name(&mut s)),
+            false => self.target(&mut s, out)?,
+        };
+        s = after_blanks(s);
+        if !s.starts_with(b"(") {
+            return Err(self.blame(whole, NO_PARENTHESES));
+        }
+        let (given, rest) = self.arguments_of(s, whole, out)?;
+        let held = if own { None } else { self.held(&target)? };
+        let function = match held {
+            Some(Value::Function(callee)) if callee.own.is_some() => return Err(BOUND_DEFERRED),
+            Some(Value::Function(callee)) if !target.steps.is_empty() => {
+                // It is called with the dictionary that it was found in, as it would be now.
+                match self.holder(&target)? {
+                    Value::Dict(own) if self.is_of_dict(&callee) => {
+                        Value::Function(Rc::new(Callee {
+                            own: Some(own),
+                            loose: true,
+                            boxed: callee.boxed || self.sandboxes > 0,
+                            ..(*callee).clone()
+                        }))
+                    }
+                    _ => Value::Function(callee),
+                }
+            }
+            Some(value @ Value::Function(_)) => value,
+            Some(_) if !target.steps.is_empty() => return Err("E718: Funcref required"),
+            _ => self
+                .callee(&[Text(target.name.clone())], false, out)
+                .map_err(|_| {
+                    let name = self.function_name(&target.name);
+                    self.blame(&name, UNKNOWN)
+                })?,
+        };
+        if let Value::Function(callee) = &function {
+            let known = match &callee.function {
+                Some(function) => Some(function.clone()),
+                None => self.find_function(&callee.name, out)?,
+            };
+            if let Some(known) = known {
+                let count = given.len() + callee.given.len();
+                let least = known.params.iter().filter(|param| param.usual.is_none());
+                if count < least.count() {
+                    return Err(self.blame(&known.name, FEW));
+                }
+                if count > known.params.len() && !known.more {
+                    return Err(self.blame(&known.name, MANY));
+                }
+            }
+        }
+        let boxed = self.sandboxes > 0;
+        frame.deferred.borrow_mut().push(Deferred {
+            function,
+            given,
+            boxed,
+        });
+        Ok(rest)
+    }
+    /// Fail where nothing can be kept for the end of a function.
+    pub(crate) fn can_defer(&self) -> Result<()> {
+        self.frames.last().map(|_| ()).ok_or(NOT_DEFERRED)
+    }
+    /// Keep a call of a function of the editor for the end of the one that runs.
+    pub(crate) fn keep_own_call(&mut self, name: &[u8], given: Vec<Value>) -> Result<()> {
+        let frame = self.frames.last().ok_or(NOT_DEFERRED)?;
+        let callee = Callee {
+            name: name.to_vec(),
+            function: None,
+            given: Vec::new(),
+            own: None,
+            loose: false,
+            boxed: self.sandboxes > 0,
+        };
+        let call = Deferred {
+            boxed: callee.boxed,
+            function: Value::Function(Rc::new(callee)),
+            given,
+        };
+        frame.deferred.borrow_mut().push(call);
+        Ok(())
     }
     fn run_body(
         &mut self,
@@ -670,7 +1289,10 @@ impl Editor {
         let result = match (result, self.branches.last()) {
             (Ok(End::Done), Some(branch)) if open => {
                 let error = branch.missing();
-                self.wrong_line(error, out).map(|()| End::Done)
+                match self.trying {
+                    0 => self.wrong_line(error, out).map(|()| End::Done),
+                    _ => Err(self.caught_error(error, b"endfunction")),
+                }
             }
             (result, _) => result,
         };
@@ -697,8 +1319,9 @@ impl Editor {
         if args.is_empty() {
             return Err("Argument required");
         }
+        self.can_be_called(args)?;
         let Some((low, high)) = range else {
-            return self.evaluate(args, false, out).map(|(_, rest)| rest);
+            return self.evaluate_call(args, out).map(|(_, rest)| rest);
         };
         self.buffer.check(low.max(1), high)?;
         let whole = self.function_name(name(&mut &args[..]));
@@ -717,13 +1340,48 @@ impl Editor {
             self.buffer.focus(row);
             (self.cursor, self.typed) = (0, true);
             self.called_for = Some((low, high));
-            let result = self.evaluate(args, false, out);
+            let result = self.evaluate_call(args, out);
             self.called_for = None;
             // The cursor is still there if the function has not moved it.
             self.typed |= self.buffer.current() == row;
             rest = result?.1;
         }
         Ok(rest)
+    }
+
+    fn change_tick(&self) -> i64 {
+        // Measured: a text that nothing changed has 2 there.
+        self.buffer.ticks() as i64 + 2
+    }
+    /// The same for another file, if its text is here.
+    pub(crate) fn change_tick_of(&mut self, number: usize) -> Option<i64> {
+        match number == self.number {
+            true => Some(self.change_tick()),
+            false => self.within(number, |editor| editor.change_tick()),
+        }
+    }
+    /// Fail if no function that :call takes starts a text.
+    fn can_be_called(&mut self, args: &[u8]) -> Result<()> {
+        let mut s = args;
+        if s.starts_with(b"{") {
+            return match s.windows(2).any(|part| part == b"->") {
+                true => Ok(()),
+                false => Err(self.blame(args, WRONG_ARGUMENT)),
+            };
+        }
+        let starts = |b: &u8| b.is_ascii_alphabetic() || matches!(b, b'_' | b'[');
+        if !s.first().is_some_and(starts) && !own_script(s) {
+            return Err(NO_NAME);
+        }
+        let called = name(&mut s);
+        if called.starts_with(b"v:") && !s.starts_with(b"[") && !s.starts_with(b".") {
+            return Err(self.blame(args, COLON));
+        }
+        match after_blanks(s) {
+            [b'(', ..] => Ok(()),
+            _ if matches!(s, [b'[' | b'{' | b'.', ..]) => Ok(()),
+            _ => Err(self.blame(args, NO_PARENTHESES)),
+        }
     }
 
     /// :function. The lines of a new one come from `more`, each with its number.
@@ -755,22 +1413,24 @@ impl Editor {
             }
             lines.push((row, line));
         }
+        let start = s;
+        let named = |b: &u8| b.is_ascii_alphabetic() || matches!(b, b'_' | b'{');
         let target = match own_script(s) {
-            true => Target {
-                name: name(&mut s).to_vec(),
-                steps: Vec::new(),
-                text: Vec::new(),
-                dotted: false,
-            },
-            false => self.target(&mut s, out).map_err(|error| match error {
-                BAD_EXPRESSION => NO_NAME,
-                error => error,
-            })?,
+            true => Target::plain(name(&mut s)),
+            false if !s.first().is_some_and(named) => return Err(NO_NAME),
+            false => self.target(&mut s, out)?,
         };
+        if target.name.get(1) == Some(&b':')
+            && target.steps.is_empty()
+            && !b"sg".contains(&target.name[0])
+        {
+            return Err(self.blame(start, COLON));
+        }
         let s = s.trim_ascii_start();
         let Some(mut s) = s.strip_prefix(b"(") else {
-            return Err(self.blame(s, NO_PARENTHESIS));
+            return Err(self.blame(start, NO_PARENTHESIS));
         };
+        let whole = s;
         let mut function = Function::named(&target.name);
         loop {
             s = s.trim_ascii_start();
@@ -783,7 +1443,7 @@ impl Editor {
                 s = tail.trim_ascii_start();
                 s = s
                     .strip_prefix(b")")
-                    .ok_or_else(|| self.blame(s, BAD_ARGUMENT))?;
+                    .ok_or_else(|| self.blame(whole, WRONG_ARGUMENT))?;
                 break;
             }
             let count = s.iter().take_while(|b| is_name(b)).count();
@@ -792,6 +1452,9 @@ impl Editor {
                 return Err(self.blame(s, BAD_ARGUMENT));
             }
             let (param, tail) = s.split_at(count);
+            if function.params.iter().any(|other| other.name == param) {
+                return Err(self.blame(param, SAME_NAME));
+            }
             s = tail.trim_ascii_start();
             let mut usual = None;
             if let Some(tail) = s.strip_prefix(b"=") {
@@ -804,7 +1467,11 @@ impl Editor {
             }
             let name = param.to_vec();
             function.params.push(Param { name, usual });
-            s = s.strip_prefix(b",").unwrap_or(s);
+            s = match s {
+                [b',', tail @ ..] => tail,
+                [b')', ..] => s,
+                _ => return Err(self.blame(whole, WRONG_ARGUMENT)),
+            };
         }
         loop {
             s = s.trim_ascii_start();
@@ -814,6 +1481,9 @@ impl Editor {
                 b"abort" => function.abort = true,
                 b"range" => function.range = true,
                 b"dict" => function.dict = true,
+                b"closure" if self.frames.is_empty() => {
+                    return Err(self.blame(&target.name, TOP_CLOSURE));
+                }
                 b"closure" => function.closure = true,
                 b"" if s.is_empty() || s.starts_with(b"\"") => break,
                 word => {
@@ -826,6 +1496,7 @@ impl Editor {
             return Err(NO_END);
         }
         (function.script, function.read) = (self.script, self.reading);
+        function.boxed = self.sandboxes > 0;
         function.body = Body::Lines(Rc::new(lines));
         if function.closure {
             function.outer = self.frames.last().cloned();
@@ -840,19 +1511,28 @@ impl Editor {
             }
             let callee = Callee {
                 name: function.name.clone(),
+                boxed: function.boxed,
                 function: Some(Rc::new(function)),
                 given: Vec::new(),
                 own: None,
+                loose: false,
             };
-            self.put(&target, Value::Function(Rc::new(callee)))?;
+            self.put(&target, Value::Function(Rc::new(callee)), Turn::Writes)?;
             return Ok(rest);
         }
         let whole = self.function_name(&target.name);
         let plain = whole.first().is_some_and(u8::is_ascii_uppercase) || own_script(&whole);
-        if !plain && !whole.contains(&b'#')
-            || target.name.get(1) == Some(&b':') && !b"sg".contains(&target.name[0])
-        {
-            return Err(self.blame(&target.name, CAPITAL));
+        if !plain && !whole.contains(&b'#') {
+            return Err(self.blame(start, CAPITAL));
+        }
+        if let Some(at) = whole.iter().rposition(|&b| b == b'#') {
+            let file = String::from_utf8_lossy(&whole[..at]).replace('#', "/");
+            let file = format!("autoload/{file}.vim");
+            let named = self.sources.iter().rfind(|source| !source.function);
+            let named = named.and_then(|source| source.file.as_ref());
+            if named.is_some_and(|name| !name.ends_with(file.as_bytes())) {
+                return Err(self.blame(&whole, OTHER_FILE));
+            }
         }
         if let Some(old) = self.functions.get(&whole) {
             // A script that is read again makes its functions again.
@@ -913,7 +1593,13 @@ impl Editor {
     pub(crate) fn delete_function(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
         let force = args.starts_with(b"!");
         let mut s = args[usize::from(force)..].trim_ascii();
+        if s.is_empty() {
+            return Err(self.blame(b"delfunc", ARGUMENT_REQUIRED));
+        }
         if !own_script(s) {
+            if !s[0].is_ascii_alphabetic() && !matches!(s[0], b'_' | b'{') {
+                return Err(NO_NAME);
+            }
             let target = self.target(&mut s, out)?;
             if !target.steps.is_empty() {
                 return self.take_away(&target, force);
@@ -922,6 +1608,10 @@ impl Editor {
         }
         let name = s.trim_ascii();
         let whole = self.function_name(name);
+        let plain = whole.first().is_some_and(u8::is_ascii_lowercase);
+        if plain && !whole.contains(&b'#') {
+            return Err(self.blame(name, CAPITAL));
+        }
         if self.runs(&whole) {
             return Err(self.blame(&whole, STAYS));
         }
@@ -941,12 +1631,15 @@ impl Editor {
             Value::Function(callee) => (**callee).clone(),
             name => {
                 let text = name.text()?;
+                if text.is_empty() {
+                    return Err(NO_NAME);
+                }
                 let whole = self.function_name(&text);
                 let lower = whole.first().is_some_and(u8::is_ascii_lowercase);
                 let plain = lower && !whole.contains(&b'#');
                 let known = self.find_function(&whole, out)?;
-                let there = match plain {
-                    true => super::builtin::is_known(&whole),
+                let there = match plain && !bound {
+                    true => super::known::is_known(&whole),
                     // Vim's reference manual, function(): one of autoload need not be there.
                     false => known.is_some() || whole.contains(&b'#'),
                 };
@@ -958,13 +1651,19 @@ impl Editor {
                     function: known.filter(|_| bound),
                     given: Vec::new(),
                     own: None,
+                    loose: false,
+                    boxed: false,
                 }
             }
         };
+        callee.boxed |= self.sandboxes > 0;
+        if !matches!(given.get(2), None | Some(Value::Dict(_))) {
+            return Err("E1206: Dictionary required for argument 3");
+        }
         for value in &given[1..] {
             match value {
                 Value::List(list) => callee.given.extend(list.items.borrow().iter().cloned()),
-                Value::Dict(own) => callee.own = Some(own.clone()),
+                Value::Dict(own) => (callee.own, callee.loose) = (Some(own.clone()), false),
                 _ => return Err("E923: Second argument of function() must be a list or a dict"),
             }
         }
@@ -972,7 +1671,7 @@ impl Editor {
     }
     /// The value of v: with a name, if there is one.
     fn own_variable(&self, name: &[u8]) -> Option<Value> {
-        use super::{script, value::Special};
+        use super::script;
         if let Some(value) = self.own_variables.get(name) {
             return Some(value.clone());
         }
@@ -1000,7 +1699,11 @@ impl Editor {
             b"operator" => Text(self.given.2.clone()),
             // No session is ever loaded.
             b"errmsg" | b"this_session" => Text(Vec::new()),
+            b"warningmsg" | b"statusmsg" => Text(Vec::new()),
             b"shell_error" => Number(0),
+            b"searchforward" => Number(1),
+            b"oldfiles" => Vec::new().into(),
+            b"errors" => self.errors.get_or_init(|| Vec::new().into()).clone(),
             b"register" => Text(vec![self.given.1.unwrap_or(b'"')]),
             b"hlsearch" => self.flag("hlsearch").into(),
             b"vim_did_enter" => (!self.starting && !self.opening).into(),
@@ -1025,14 +1728,42 @@ impl Editor {
             b"t_float" => Number(5),
             b"t_bool" => Number(6),
             b"t_none" => Number(7),
-            b"" => Value::Dict(Shared::new(self.own_variables.clone())),
+            b"t_blob" => Number(10),
+            b"" => {
+                let mut all = self.own_variables.clone();
+                for name in OWN_NAMES {
+                    let name = name.as_bytes();
+                    if let Some(value) = self.own_variable(name) {
+                        all.insert(name.to_vec(), value);
+                    }
+                }
+                Value::Dict(Shared::new(all))
+            }
             _ => return None,
         })
     }
     /// Turn an error of a command into an exception, if commands try something now.
     pub(crate) fn caught_error(&mut self, error: &'static str, command: &[u8]) -> &'static str {
-        let ends = matches!(error, THROWN | super::REFUSED | "Interrupted");
         let muted = self.muted.is_some_and(|tries| self.trying <= tries);
+        let ends = match error {
+            THROWN | super::REFUSED => true,
+            // A script gets the first Ctrl-C. The next one ends it, whatever it catches.
+            INTERRUPTED if self.trying > 0 && !muted && !self.interrupted => {
+                self.interrupted = interrupt::take();
+                if !self.interrupted {
+                    return error;
+                }
+                self.thrown = Some(Thrown {
+                    text: b"Vim:Interrupt".to_vec(),
+                    place: self.throw_place(),
+                    chain: self.chain(),
+                    error: Some(error),
+                });
+                return THROWN;
+            }
+            INTERRUPTED | super::memory::FULL => true,
+            _ => false,
+        };
         if self.trying == 0 || muted || ends {
             return error;
         }
@@ -1052,18 +1783,85 @@ impl Editor {
         let name = match command {
             b"" => b"Vim:".to_vec(),
             // Measured: the command that is one too many is not named.
-            _ if error == TOO_NESTED => b"Vim:".to_vec(),
+            _ if matches!(error, TOO_NESTED | super::UNKNOWN) => b"Vim:".to_vec(),
             command => [b"Vim(", command, b"):"].concat(),
         };
-        let place = self.throw_place();
         self.thrown = Some(Thrown {
             text: [&name[..], &about].concat(),
-            place,
+            place: self.throw_place(),
+            chain: self.chain(),
             error: Some(error),
         });
         THROWN
     }
 }
+
+/// The variables with v: that a script can change.
+const SETTABLE: &[&[u8]] = &[
+    b"errmsg",
+    b"warningmsg",
+    b"statusmsg",
+    b"this_session",
+    b"char",
+    b"swapchoice",
+    b"swapcommand",
+    b"fcs_choice",
+    b"searchforward",
+    b"hlsearch",
+    b"mouse_win",
+    b"mouse_winid",
+    b"mouse_lnum",
+    b"mouse_col",
+    b"oldfiles",
+    b"errors",
+];
+/// The variables with v: that have a value though nothing gave them one.
+const OWN_NAMES: &[&str] = &[
+    "version",
+    "versionlong",
+    "true",
+    "false",
+    "null",
+    "none",
+    "progname",
+    "progpath",
+    "exception",
+    "throwpoint",
+    "count",
+    "count1",
+    "operator",
+    "errmsg",
+    "this_session",
+    "shell_error",
+    "register",
+    "hlsearch",
+    "vim_did_enter",
+    "servername",
+    "lang",
+    "ctype",
+    "lc_time",
+    "foldstart",
+    "foldend",
+    "foldlevel",
+    "lnum",
+    "folddashes",
+    "numbermax",
+    "numbermin",
+    "numbersize",
+    "maxcol",
+    "t_number",
+    "t_string",
+    "t_func",
+    "t_list",
+    "t_dict",
+    "t_float",
+    "t_bool",
+    "t_none",
+    "t_blob",
+    "searchforward",
+    "oldfiles",
+    "errors",
+];
 
 /// The name of a line's command, and what comes after it.
 pub(crate) fn word_of(line: &[u8]) -> (&[u8], &[u8]) {

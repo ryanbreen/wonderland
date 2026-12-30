@@ -580,6 +580,14 @@ pub(crate) struct MapCommand {
     again: bool,
 }
 
+/// The whole name of such a command.
+pub(crate) fn name_of(word: &[u8]) -> Option<&'static str> {
+    let what = |name: &[u8]| command(name, false).map(|command| format!("{command:?}"));
+    let wanted = what(word)?;
+    let same = |name: &str| what(name.as_bytes()).is_some_and(|what| what == wanted);
+    let mut names = NAMES.into_iter();
+    names.find(|name| name.as_bytes().starts_with(word) && same(name))
+}
 /// Read the name of a command of these families, such as nnoremap or iabbrev, with the !
 /// after it.
 pub(crate) fn command(name: &[u8], bang: bool) -> Option<MapCommand> {

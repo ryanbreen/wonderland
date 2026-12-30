@@ -3,7 +3,7 @@
 use super::{
     events::Events,
     modifiers::sieve_pattern,
-    more::{Colors, More, LANGUAGE, SCRIPT},
+    more::{Colors, More, LANGUAGE, SCRIPT, VIM9},
     substitute::replacement_field,
     Editor,
 };
@@ -288,7 +288,7 @@ fn takes_bars(command: More) -> bool {
     matches!(
         command,
         More::Normal
-            | More::Refused(SCRIPT | LANGUAGE)
+            | More::Refused(SCRIPT | LANGUAGE | VIM9)
             | More::Events(Events::Command | Events::Own)
             | More::Each(_)
             | More::EachWindow
