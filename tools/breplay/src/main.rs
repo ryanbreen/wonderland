@@ -220,7 +220,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("tmux", id) if id.starts_with("control") => names.extend(["grep", "mkfifo", "sed", "sort"]),
         ("tmux", "access" | "capture-pending") => names.extend(["grep", "rm"]),
         ("tmux", "logs") => names.extend(["grep", "ls", "mkdir", "rm", "sed", "sort", "wc"]),
-        ("ssh-agent", "keys" | "remove") => names.push("ssh-add"),
+        ("ssh-agent", "keys" | "limits" | "remove" | "security-keys") => names.push("ssh-add"),
         ("scp", "here") => names.push("cp"),
         ("ed", "shell") | ("tar", "command" | "child-ignore" | "child-reset") => names.push("cat"),
         ("sed", "mode" | "permissions") => names.push("stat"),
@@ -330,7 +330,7 @@ fn path_shell(program: &str, case: &Case) -> bool {
 fn shell(program: &str, case: &Case) -> bool {
     recorder_shell(program, case)
         || path_shell(program, case)
-        || program == "ssh-agent" && matches!(case.id.as_str(), "keys" | "remove")
+        || program == "ssh-agent" && matches!(case.id.as_str(), "keys" | "limits" | "remove" | "security-keys")
         || match program {
             "tar" => matches!(
                 case.id.as_str(),

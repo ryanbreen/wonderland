@@ -943,6 +943,7 @@ mod tests {
             terminal: None,
             agent: None,
             display: None,
+            tunnel: None,
             steps: None,
         };
         let started = start(&visit, asked, setting).unwrap();
