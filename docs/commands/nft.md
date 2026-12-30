@@ -263,7 +263,7 @@ With `-j`, "add" puts a rule at the end of its chain, also when the rule has a h
 
 Nothing that the kernel holds is left out of a list. A step that this program does not know is shown by its name in square brackets, and an extension of the iptables command as "xt" with its name. Neither can be read back, and a file that holds one is refused.
 
-Which matches and statements work depends on the kernel, and what it refuses is told with its reason. Breenix filters and translates addresses in the families ip, ip6, and inet, in every hook but ingress and egress. It refuses the other families, chains of type route, objects with a name, sets that rules fill, sets with counters, maps to anything but a verdict, intervals in joined fields, queue, notrack, fib, and changes to a packet or its marks.
+Which matches and statements work depends on the kernel, and what it refuses is told with its reason. Breenix filters and translates addresses in the families ip, ip6, and inet, in every hook but ingress and egress. It refuses the other families, chains of type route, objects with a name, sets that rules fill, sets with counters, maps to anything but a verdict, intervals in joined fields, shifts, queue, notrack, fib, and changes to a packet or its marks.
 
 A field that is set from a field of another kind gets its number: "ip id set meta mark" is no mistake, though the two are different things. A number that is longer than the field is a mistake. The kernel refuses a shift of a field of three bytes, such as "ip6 flowlabel \<\< 4".
 
