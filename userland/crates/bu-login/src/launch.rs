@@ -347,7 +347,8 @@ impl Start<'_> {
             let _ = opened.mask().restore();
         }
     }
-    pub(super) fn close(&self) {
+    /// Close the session that modules have opened, if they have.
+    pub fn close(&self) {
         if let Some(opened) = self.opened {
             opened.close();
         }

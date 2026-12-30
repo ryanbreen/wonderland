@@ -6111,6 +6111,7 @@ dependencies = [
  "bu-iolog",
  "bu-login",
  "bu-opt",
+ "bu-pam",
  "bu-proc",
  "bu-sudoers",
  "bu-sys",

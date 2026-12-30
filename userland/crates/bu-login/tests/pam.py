@@ -234,8 +234,8 @@ for _name, _argv in (("sudo", ["sudo", "env"]), ("sudo -i", ["sudo", "-i", "env"
 case("umask of the rules, sudo", ["sudo", "sh", "-c", "umask"], 1001, (), {"sudo": UNIX + "session required pam_umask.so umask=0077\n"})
 case("umask of the rules, laxer, sudo", ["sudo", "sh", "-c", "umask"], 1001, (), {"sudo": UNIX + "session required pam_umask.so umask=0002\n"})
 case("groups of the rules, sudo", ["sudo", "-u", "bob", "id"], 0, (), {"sudo": "auth optional pam_group.so\n" + UNIX}, {"/etc/security/group.conf": "sudo;*;bob;Al0000-2400;more\n"})
-case("a text of the rules, sudo", ["sudo", "id"], 1000, (("ann: ", "secret\n"),), {"sudo": "auth required pam_echo.so hello auth\naccount required pam_echo.so hello account\nsession required pam_echo.so hello session\n" + UNIX})
-case("a second question of the rules, sudo", ["sudo", "id"], 1000, (("ann: ", "secret\n"), (":", "secret\n")), {"sudo": UNIX + UNIX})
+case("a text of the rules, sudo", ["sudo", "id"], 1000, (("ann: ", "good-secret\n"),), {"sudo": "auth required pam_echo.so hello auth\naccount required pam_echo.so hello account\nsession required pam_echo.so hello session\n" + UNIX})
+case("a second question of the rules, sudo", ["sudo", "id"], 1000, (("ann: ", "good-secret\n"), (":", "good-secret\n")), {"sudo": UNIX + UNIX})
 case("no umask in the rules", ["su", "bob", "-c", "umask"], 0, (), EXTRA)
 
 

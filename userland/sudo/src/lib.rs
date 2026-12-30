@@ -28,9 +28,11 @@ use bu_login::{
     job,
     launch::{self, Ceilings, Limits, Session, Start},
     limits::Rules,
+    pam::{self, Behind, Opened, Refused, Speaker, Way},
     session::{self, LoginDefs, Secret},
     su,
 };
+use bu_pam::{Code, Flags, Handle, Item};
 use bu_sudoers::{
     root::{canonical, outside},
     Ceiling, Defaults, Descriptor, Digest, Error, Kind, Listing, Person, Policy, Roots, Site, Tag,
@@ -48,7 +50,7 @@ use notice::Matter;
 use request::{Mode, Refusal, Request, Shell};
 use stamp::Stamp;
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell, RefMut},
     ffi::{OsStr, OsString},
     fs::{self, File},
     io::{self, Write},
@@ -509,6 +511,8 @@ struct Call<'a> {
     /// Whose password sudo asks for.
     asked: Account,
     stamp: Option<Stamp>,
+    /// The rules of /etc/pam.d for this call, once they are read.
+    pam: RefCell<Option<Handle>>,
     /// For the log file, once there is a command.
     event: Option<logfile::Event>,
     /// Why no rule allows the call, for the records of it.
@@ -604,6 +608,7 @@ impl<'a> Call<'a> {
             defs: LoginDefs::read(root()),
             asked: caller.account.clone(),
             stamp: None,
+            pam: RefCell::new(None),
             event: None,
             verdict: None,
             unlogged: Cell::new(false),
@@ -1315,14 +1320,14 @@ impl Call<'_> {
             args: &args,
             tty: self.tty.as_deref(),
         };
-        let env = env::build(&scene, std::env::vars_os())
+        let mut env = env::build(&scene, std::env::vars_os())
             .map_err(|why| self.refuse_as("environment", Matter::Other, &why, &[&why]))?;
         if told {
             args.insert(0, "--login".into());
         }
 
         let mut umask = self.umask(umask);
-        if !self.defaults.umask_set {
+        if !self.defaults.umask_set && !pam::governs() {
             umask = self.defs.session_umask(root(), &target.account, umask);
         }
         // Before the log has files that the command does not get either.
@@ -1341,7 +1346,7 @@ impl Call<'_> {
             self.untape(tape.as_deref());
             status
         };
-        let rules = Rules::read(name(), &target.account);
+        let rules = (!pam::governs()).then(|| Rules::read(name(), &target.account));
         self.regroup(&mut target.account, group);
         self.allowed().map_err(over)?;
         if request.background {
@@ -1352,7 +1357,14 @@ impl Call<'_> {
                 Fork::Child => {}
             }
         }
-        launch::admit(name(), &rules).map_err(over)?;
+        if let Some(rules) = &rules {
+            launch::admit(name(), rules).map_err(over)?;
+        }
+        let mut limits = self.limits.clone();
+        let opened = self.begin(&mut target.account, &mut umask, &mut limits).map_err(over)?;
+        if let Some(opened) = &opened {
+            opened.add_variables(&mut env, false);
+        }
         let tell = |end| {
             self.untape(tape.as_deref());
             self.tell(Matter::Ended(end), None);
@@ -1364,8 +1376,9 @@ impl Call<'_> {
             name: name(),
             account: &target.account,
             umask,
-            limits: self.limits,
-            rules: Some(&rules),
+            limits: &limits,
+            rules: rules.as_ref(),
+            opened: opened.as_ref().map(|opened| opened as _),
             ceilings: &self.ceilings(),
             root: base.map(|_| found.root.as_os_str()),
             enter_home: request.shell == Some(Shell::Login) && directory.is_none(),
@@ -1384,7 +1397,7 @@ impl Call<'_> {
         };
         // What goes over the terminal can only get into a log on another one.
         let wanted = self.defaults.use_pty || tape.is_some();
-        let waits = self.defaults.mail_always || self.defaults.log_exit_status || tape.is_some();
+        let waits = self.defaults.mail_always || self.defaults.log_exit_status || tape.is_some() || opened.is_some();
         match job::terminal().filter(|_| wanted) {
             Some(tty) => Ok(over(start.run(Session::Job(tty, !request.background)))),
             None if waits || start.timeout.is_some() => {
@@ -1396,6 +1409,7 @@ impl Call<'_> {
                 let ran = wait::stand_by(run, start.timeout, start.tape);
                 let job::Outcome { end, lost, .. } = ran.map_err(|e| over(failed(e)))?;
                 tell(end);
+                start.close();
                 match lost {
                     Some(why) => Err(fail(&[why.as_bytes()])),
                     None => end.or_else(|sig| input::die(sig)),
@@ -1407,6 +1421,83 @@ impl Call<'_> {
                 Ok(1)
             }
         }
+    }
+
+    /// Open the session of the target, if modules do that here.
+    fn begin(&self, target: &mut Account, umask: &mut u32, limits: &mut Limits) -> Result<Option<Opened<'static>>, u8> {
+        let (credentials, session) = (self.defaults.pam_setcred, self.defaults.pam_session);
+        if !pam::governs() || !(credentials || session) {
+            return Ok(None);
+        }
+        drop(self.rules()?);
+        let Some(mut handle) = self.pam.take() else {
+            return Err(1);
+        };
+        handle.set(Item::User, Some(target.name.as_bytes()));
+        let own = *umask;
+        // Nobody is asked anything here.
+        let talk = Speaker::new(|_, _| Err(Stop::End));
+        let way = Way::Sudo { credentials, session, silent: self.defaults.pam_silent };
+        let opened = Opened::begin(handle, talk, way, target, umask, limits).map_err(|refused| {
+            let (what, code): (&[u8], _) = match refused {
+                Refused::Credentials(code) => (b"unable to establish credentials: ", code),
+                Refused::Session(code) => (b"pam_open_session: ", code),
+            };
+            let _ = self.log(Some(code.word()));
+            fail(&[what, code.text().as_bytes()]);
+            fail(&[b"policy plugin failed session initialization"])
+        })?;
+        if self.defaults.umask_set {
+            *umask = own;
+        }
+        Ok(Some(opened))
+    }
+    /// The rules of /etc/pam.d for this call. Without rules that can be read nobody gets in.
+    fn rules(&self) -> Result<RefMut<'_, Handle>, u8> {
+        let mut own = self.pam.borrow_mut();
+        if own.is_none() {
+            let defaults = &self.defaults;
+            let service = match self.request.shell {
+                Some(Shell::Login) => &defaults.pam_login_service,
+                _ => defaults.pam_askpass_service.as_ref().filter(|_| self.request.askpass).unwrap_or(&defaults.pam_service),
+            };
+            let service = String::from_utf8_lossy(service);
+            let mut handle = Handle::start(name(), &service, Some(self.asked.name.as_bytes())).map_err(|code| {
+                let why = [&b"unable to initialize PAM: "[..], code.text().as_bytes()].concat();
+                self.refuse_as("no-rules", Matter::Other, &why, &[&why])
+            })?;
+            // sudo has root's real user ID by the time that it asks.
+            handle.called_by(self.caller.account.uid);
+            let line = self.tty.as_ref().map(|tty| format!("/dev/{tty}"));
+            handle.set(Item::Terminal, line.as_ref().map(String::as_bytes));
+            handle.set(Item::RemoteUser, Some(self.caller.account.name.as_bytes()).filter(|_| defaults.pam_ruser));
+            handle.set(Item::RemoteHost, Some(&self.host[..]).filter(|_| defaults.pam_rhost));
+            *own = Some(handle);
+        }
+        RefMut::filter_map(own, Option::as_mut).map_err(|_| 1)
+    }
+    /// Have the modules say whether the account may be used now. `typed` is whether the
+    /// caller has just shown the password. As in the original, one that is too old counts only
+    /// then.
+    fn approve(&self, typed: bool) -> Result<(), u8> {
+        if !self.defaults.pam_acct_mgmt {
+            return Ok(());
+        }
+        let mut talk = Speaker::new(|_, _| Err(Stop::End));
+        let flags = Flags { silent: self.defaults.pam_silent, ..Flags::default() };
+        let code = self.rules()?.account(&mut talk, flags);
+        talk.release();
+        let other = [&b"PAM account management error: "[..], code.text().as_bytes()].concat();
+        let why = match code {
+            Code::Success => return Ok(()),
+            Code::NewAuthtokReqd | Code::AuthtokExpired if !typed => return Ok(()),
+            Code::NewAuthtokReqd => return self.ask(true),
+            Code::AuthErr => LOCKED,
+            Code::AcctExpired => b"Account expired or PAM config lacks an \"account\" section for sudo, contact your system administrator",
+            Code::AuthtokExpired => b"Password expired, contact your system administrator",
+            _ => &other,
+        };
+        Err(self.refuse_as("caller", Matter::Unasked, REQUIRED, &[why]))
     }
 
     /// The umask for a caller with this one. sudoers(5): at least as strict as
@@ -1703,18 +1794,20 @@ impl Call<'_> {
         // not anybody types that password. That holds for root too. And an expired
         // account has no rights left to lend, whoever's password counts.
         let caller = &self.caller.account;
-        let own = good(&self.asked.name);
+        let governed = pam::governs();
+        let own = if governed { None } else { good(&self.asked.name) };
         let lends = caller.uid == 0 || caller.name == self.asked.name || good(&caller.name).is_some();
         let due = own == Some(PasswordAge::ChangeRequired);
-        let able = || match own.is_some() && lends {
-            true => Ok(()),
-            false => Err(self.refuse_as("caller", Matter::Unasked, REQUIRED, &[LOCKED])),
+        let able = |typed| match (governed, own.is_some()) {
+            (true, _) if lends => self.approve(typed),
+            (false, true) if lends => Ok(()),
+            _ => Err(self.refuse_as("caller", Matter::Unasked, REQUIRED, &[LOCKED])),
         };
         if !needed || exempt {
-            return able().map(|()| false);
+            return able(false).map(|()| false);
         }
         if caller.uid == 0 || same {
-            able()?;
+            able(false)?;
             if due {
                 self.ask(true)?;
             }
@@ -1723,7 +1816,7 @@ impl Call<'_> {
         let timeout = self.defaults.timestamp_timeout;
         let stamp = self.stamp.as_ref().filter(|_| !self.request.fresh);
         if stamp.is_some_and(|stamp| stamp.valid(timeout)) {
-            able()?;
+            able(false)?;
             if due {
                 self.ask(true)?;
             }
@@ -1742,7 +1835,7 @@ impl Call<'_> {
         }
         // Only who knows the password hears about the account.
         self.ask(false)?;
-        able()?;
+        able(true)?;
         if let Some(stamp) = stamp.filter(|_| !self.request.no_update && timeout != 0.0) {
             if let Err(e) = stamp.update() {
                 say(&[
@@ -1787,14 +1880,26 @@ impl Call<'_> {
     }
 
     /// Have the password changed that sudo asked for, because it is too old.
-    fn renew(&self, ask: impl FnMut(&[u8]) -> Result<Secret, Stop>) -> Result<(), u8> {
+    fn renew(&self, mut ask: impl FnMut(&[u8]) -> Result<Secret, Stop>) -> Result<(), u8> {
         say(&[b"Account or password is expired, reset your password and try again"]);
-        let why = match bu_login::renew(&self.asked.name, ask) {
-            Ok(()) => return Ok(()),
-            Err(Stop::Signal(sig)) => input::die(sig),
-            Err(Stop::Failed(why)) => why,
-            Err(Stop::Timeout) => "timed out reading password".into(),
-            Err(Stop::End) => "no password was provided".into(),
+        let why = if pam::governs() {
+            let mut talk = Speaker::new(|_, prompt| ask(prompt));
+            let flags = Flags { expired_only: true, ..Flags::default() };
+            let code = self.rules()?.password(&mut talk, flags);
+            talk.wait_out();
+            match (code, talk.stopped()) {
+                (Code::Success, _) => return Ok(()),
+                (_, Some(Stop::Signal(sig))) => input::die(sig),
+                _ => code.text().into(),
+            }
+        } else {
+            match bu_login::renew(&self.asked.name, ask) {
+                Ok(()) => return Ok(()),
+                Err(Stop::Signal(sig)) => input::die(sig),
+                Err(Stop::Failed(why)) => why,
+                Err(Stop::Timeout) => "timed out reading password".into(),
+                Err(Stop::End) => "no password was provided".into(),
+            }
         };
         let parts: [&[u8]; 2] = [b"unable to change expired password: ", why.as_bytes()];
         Err(self.refuse_as("password-expired", Matter::Unasked, REQUIRED, &parts))
@@ -1921,64 +2026,96 @@ impl Call<'_> {
         if known {
             return change();
         }
+        // After the right password.
+        let passed = || {
+            if let Some(sig) = ENDING.into_iter().find(|&sig| caught(sig) != 0) {
+                input::die(sig)
+            }
+            self.learned();
+            Ok(())
+        };
+        // Without an answer. The error is the status if this was the first try.
+        let unanswered = |stop: Stop, wrong: u32| {
+            let why = match &stop {
+                Stop::Signal(sig) => input::die(*sig),
+                Stop::Timeout => "timed out reading password",
+                Stop::Failed(why) => why,
+                _ => "no password was provided",
+            };
+            if wrong == 0 {
+                return Err(self.refuse_as("password-input", Matter::Unasked, REQUIRED, &[why.as_bytes()]));
+            }
+            // The wrong passwords count for more.
+            let _ = self.log(Some("password-input"));
+            say(&[why.as_bytes()]);
+            Ok(())
+        };
+        let mut talk = Speaker::new(|_, asked| {
+            // sudoers(5): the prompt stands in for the usual one of a module.
+            let usual = asked.strip_suffix(b" ").unwrap_or(asked);
+            let own = [self.asked.name.as_bytes(), b"'s Password:"].concat();
+            let own = self.defaults.passprompt_override || usual == b"Password:" || usual == own;
+            // A status has had its message.
+            read(if own { &prompt } else { asked }).unwrap_or(Err(Stop::End))
+        });
         let mut wrong = 0;
         while wrong < self.defaults.passwd_tries {
-            let secret = match read(&prompt)? {
-                Ok(secret) => secret,
-                Err(Stop::Signal(sig)) => input::die(sig),
-                Err(stop) => {
-                    let why = match &stop {
-                        Stop::Timeout => "timed out reading password",
-                        Stop::Failed(why) => why,
-                        _ => "no password was provided",
-                    };
-                    if wrong > 0 {
-                        // The wrong passwords count for more.
-                        let _ = self.log(Some("password-input"));
-                        say(&[why.as_bytes()]);
+            if pam::governs() {
+                let code = self.rules()?.authenticate(&mut talk, Flags::default());
+                if code.is_success() {
+                    talk.release();
+                    return passed();
+                }
+                if let Some(stop) = talk.stopped() {
+                    talk.release();
+                    unanswered(stop, wrong)?;
+                    break;
+                }
+                let logged = self.log(Some(code.word()));
+                talk.wait_out();
+                logged.map_err(|why| fail(&[why.as_bytes()]))?;
+                let again = matches!(code, Code::AuthErr | Code::PermDenied | Code::MaxTries | Code::AuthinfoUnavail);
+                if !again {
+                    fail(&[b"PAM authentication error: ", code.text().as_bytes()]);
+                    return Err(fail(&[REQUIRED]));
+                }
+            } else {
+                let secret = match read(&prompt)? {
+                    Ok(secret) => secret,
+                    Err(stop) => {
+                        unanswered(stop, wrong)?;
                         break;
                     }
-                    return Err(self.refuse_as(
-                        "password-input",
-                        Matter::Unasked,
-                        REQUIRED,
-                        &[why.as_bytes()],
-                    ));
-                }
-            };
-            // From here to the record a signal from the terminal has to wait.
-            let unblock = input::all_signals().block().map_err(error)?;
-            let found = session::inspect(root(), &self.asked.name);
-            let checked = su::check(found, &secret);
-            drop(secret);
-            let why = match checked {
-                Err(why) => why,
-                Ok(status) => {
-                    unblock.restore().map_err(error)?;
-                    if status.age == PasswordAge::ChangeRequired {
-                        // The right password, but it has to be changed first.
-                        change()?;
+                };
+                // From here to the record a signal from the terminal has to wait.
+                let unblock = input::all_signals().block().map_err(error)?;
+                let found = session::inspect(root(), &self.asked.name);
+                let checked = su::check(found, &secret);
+                drop(secret);
+                let why = match checked {
+                    Err(why) => why,
+                    Ok(status) => {
+                        unblock.restore().map_err(error)?;
+                        if status.age == PasswordAge::ChangeRequired {
+                            // The right password, but it has to be changed first.
+                            change()?;
+                        }
+                        return passed();
                     }
-                    if let Some(sig) = ENDING.into_iter().find(|&sig| caught(sig) != 0) {
-                        input::die(sig)
-                    }
-                    self.learned();
-                    return Ok(());
+                };
+                let logged = self.log(Some(&why.replace(' ', "-")));
+                unblock.restore().map_err(error)?;
+                logged.map_err(|why| fail(&[why.as_bytes()]))?;
+                if [su::EXPIRED, su::LAPSED].contains(&&*why) {
+                    fail(&[LOCKED]);
+                    return Err(fail(&[REQUIRED]));
                 }
-            };
-            let logged = self.log(Some(&why.replace(' ', "-")));
-            unblock.restore().map_err(error)?;
-            logged.map_err(|why| fail(&[why.as_bytes()]))?;
-            if [su::EXPIRED, su::LAPSED].contains(&&*why) {
-                fail(&[LOCKED]);
-                return Err(fail(&[REQUIRED]));
-            }
-            if let Some(text) = su::unchecked(&why) {
-                // Another try would end the same way.
                 self.defs.fail_wait();
-                return Err(fail(&[text.as_bytes()]));
+                if let Some(text) = su::unchecked(&why) {
+                    // Another try would end the same way.
+                    return Err(fail(&[text.as_bytes()]));
+                }
             }
-            self.defs.fail_wait();
             wrong += 1;
             if wrong < self.defaults.passwd_tries {
                 let text = if self.defaults.insults {

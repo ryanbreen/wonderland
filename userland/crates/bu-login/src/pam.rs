@@ -99,8 +99,18 @@ impl Talk for Speaker<'_> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Way {
     Su,
-    Sudo,
+    /// What its settings leave out of it.
+    Sudo { credentials: bool, session: bool, silent: bool },
     Login,
+}
+impl Way {
+    /// Whether it wants credentials and a session, and with few words.
+    fn wants(self) -> (bool, bool, bool) {
+        match self {
+            Way::Sudo { credentials, session, silent } => (credentials, session, silent),
+            _ => (true, true, false),
+        }
+    }
 }
 /// What the modules refused.
 pub enum Refused {
@@ -138,7 +148,8 @@ impl<'a> Opened<'a> {
             Some(mask) => mask,
             None => input::all_signals().block().map_err(broken)?,
         };
-        let flags = Flags { silent: way == Way::Sudo, ..Flags::default() };
+        let (credentials, session, silent) = way.wants();
+        let flags = Flags { silent, ..Flags::default() };
         let mut open = || {
             for &(limit, values) in limits.iter() {
                 shell::set_limit(limit, values).map_err(broken)?;
@@ -149,9 +160,14 @@ impl<'a> Opened<'a> {
                 Code::Success => Ok(()),
                 code => Err(Refused::Credentials(code)),
             };
-            give(&mut pam, &mut talk)?;
+            if credentials {
+                give(&mut pam, &mut talk)?;
+            }
+            if !session {
+                return Ok(());
+            }
             // Only login shows what the modules tell of a session.
-            talk.quiet = way != Way::Login;
+            talk.quiet = way == Way::Su;
             let code = pam.open(&mut talk, flags);
             if !code.is_success() {
                 pam.credentials(&mut talk, false, Flags { silent: true, ..flags });
@@ -208,8 +224,13 @@ impl Behind for Opened<'_> {
         // The next user of the terminal has nothing to do with this one.
         talk.mute = self.way == Way::Login;
         let silent = Flags { silent: true, ..Flags::default() };
-        pam.close(talk, if self.way == Way::Sudo { silent } else { Flags::default() });
-        pam.credentials(talk, false, silent);
+        let (credentials, session, is_silent) = self.way.wants();
+        if session {
+            pam.close(talk, Flags { silent: is_silent, ..silent });
+        }
+        if credentials {
+            pam.credentials(talk, false, silent);
+        }
     }
 }
 impl Drop for Opened<'_> {
