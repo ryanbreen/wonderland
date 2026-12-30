@@ -335,7 +335,8 @@ impl<'a> Maker<'a> {
         }
         let layers = self.layers(tunnel).clone();
         let name = |n: u32| Header::transport(n).map_or("unknown", |h| h.name);
-        if let (Some(other), true) = (layers.named.iter().find(|n| **n != header.key), layers.named.len() > 1) {
+        let is_several = layers.named.len() > 1 || layers.open.transport;
+        if let (Some(other), true) = (layers.named.iter().find(|n| **n != header.key), is_several) {
             return Err(Trouble::new(at, format!("conflicting protocols specified: {} vs. {}", name(*other), header.name)));
         }
         if let Some(known) = layers.other_transport(header.key) {
@@ -880,7 +881,12 @@ impl<'a> Maker<'a> {
             Node::Set(elems) => {
                 if let ([one], false) = (&elems[..], left.ty.0.len() > 1) {
                     let is_plain = one.data.is_none() && !matches!(one.key.node, Node::Any | Node::Concat(_));
-                    if is_plain && one.counters.is_empty() {
+                    // A set may hold a value that the moved bits never have, and a list with it is read back.
+                    let is_lost = match (&left.node, one.key.number()) {
+                        (Node::Binary(Op::Left, _, by), Some(n)) => n & types::most(by.number().unwrap_or(0) as u32) != 0,
+                        _ => false,
+                    };
+                    if is_plain && one.counters.is_empty() && !is_lost {
                         let rel = if rel == Rel::Implicit && left.part().ty.id != types::CT_STATE.id { Rel::Eq } else { rel };
                         return self.compare(rel, &left, &one.key);
                     }

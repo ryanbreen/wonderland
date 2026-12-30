@@ -591,10 +591,17 @@ impl Raiser<'_> {
             _ => None,
         };
         // Some bits of a field of an extension, whose bytes have no other name.
-        if let (None, Node::Exthdr(_), Some((Op::And, mask)), true) = (&field, &base.node, steps.first(), is_bare) {
-            if let Some((found, shift)) = self.around(base, *mask) {
+        if let (None, Node::Exthdr(x), Some((Op::And, mask)), true) = (&field, &base.node, steps.first(), is_bare) {
+            let fills = |f: &Expr| matches!(&f.node, Node::Exthdr(f) if place(f.at, f.bits) == place(x.at, x.bits));
+            let all = proto::EXTRAS.iter().filter(|e| e.group == x.group && e.kind == x.kind).flat_map(|e| e.fields);
+            let mut masks = all.filter_map(|f| {
+                let end = (x.at + x.bits).checked_sub(f.at + f.bits).filter(|_| f.at >= x.at)?;
+                Some(types::most(f.bits) << end)
+            });
+            let found = masks.find_map(|m| Some((self.narrow(base, m).filter(|f| mask & !m == 0 && fills(f))?, m)));
+            if let Some((found, whole)) = found {
                 steps.insert(1, (Op::And, *mask));
-                steps[0].1 = types::most(found.part().bits) << shift;
+                steps[0].1 = whole;
                 field = Some(found);
             }
         }
