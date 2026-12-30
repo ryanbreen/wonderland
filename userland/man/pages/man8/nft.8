@@ -19,7 +19,7 @@ a rule jumps to it. A rule is a list of matches, such as "tcp dport 22", and of 
 as "accept". It ends at the first match that does not fit the packet.
 .PP
 The commands of one run are one transaction: the kernel makes all of the changes at once, or none of them
-after a mistake anywhere. A firewall is never half set up. With one command on the command line, quote
+after a mistake anywhere, also in a command that only shows something. A firewall is never half set up. With one command on the command line, quote
 what the shell would read itself, such as braces, semicolons, and asterisks.
 .PP
 What "nft list ruleset" prints is a file that \-f reads. It adds to what is there, so begin
@@ -42,7 +42,7 @@ Read commands from the terminal, with a history. Each line is a transaction. "qu
 Look for included files in DIR too. Without it, they are looked for in /etc
 .TP
 .BR \-c ", " \-\-check
-Check the commands, also with the kernel, and change nothing
+Check the commands, also with the kernel, and change nothing. "reset" only shows the counts then
 .TP
 .BR \-a ", " \-\-handle
 Show the handle of each thing, the number by which delete, replace, and insert find a rule
@@ -170,6 +170,10 @@ About its connection: state, status, mark, direction, expiration, helper, label,
 Others
 fib (what the routing table says), rt, socket, osf, ipsec, numgen, jhash, symhash, and "@th,16,16" for bits at a place
 .TP
+Checks
+A field is read only in a packet that has its header: "tcp dport 22" checks first that the packet is TCP. This check is left out
+only behind a match that lets nothing else through, such as "meta l4proto tcp". Behind "meta l4proto { tcp, udp }" it is made
+.TP
 Values
 A value, a range (1024\-65535), a prefix (192.0.2.0/24), or a set in braces, "!=" in front for all others, and <, >, <=, and
 >=. A dot joins fields: "ip saddr . tcp dport { 192.0.2.1 . 22 }". @NAME is a set with a name. For flags, "tcp flags syn / syn,ack" looks only at
@@ -196,7 +200,12 @@ log [prefix TEXT] [level LEVEL] [group N], dup, fwd, flow add, synproxy, ct help
 .SH FILES
 A file has a command on each line, or with a semicolon after it, and comments after #. A backslash continues a line. A block such as "table inet filter { ... }"
 adds everything in it. "define NAME = VALUE" makes $NAME, redefine and undefine change it, and 'include "FILE"' reads another
-file, or all that fit a pattern such as "/etc/nftables.d/*.nft".
+file, or all that fit a pattern such as "/etc/nftables.d/*.nft". Files can include each other 16 deep.
+.PP
+A name that is a word of the language, or has other signs than letters, digits, and _ in it, stands in quotes: 'table ip "drop"'. Text in single quotes
+may have double quotes in it, and $NAME is not replaced there. Lists are written the same way, so they can be read again.
+.PP
+With \-j, "add" puts a rule at the end of its chain, also when the rule has a handle. "insert" and "index" give it another place.
 .SH EXAMPLES
 .nf
 flush ruleset
@@ -252,6 +261,11 @@ Which matches and statements work depends on the kernel, and what it refuses is 
 translates addresses in the families ip, ip6, and inet, in every hook but ingress and egress. It refuses the other families, chains of type
 route, objects with a name, sets that rules fill, sets with counters, maps to anything but a verdict, intervals in joined fields, queue,
 notrack, fib, and changes to a packet or its marks.
+.PP
+A field that is set from a field of another kind gets its number: "ip id set meta mark" is no mistake, though the two are different things.
+A number that is longer than the field is a mistake.
+.PP
+If other programs change the rules without a pause while they are read, a list ends with an error after 100 attempts.
 .PP
 Values can stand 100 deep in brackets, and 100 signs such as | can follow each other.
 .SH SEE ALSO

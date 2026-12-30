@@ -228,3 +228,25 @@ impl Way {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wire::message;
+
+    /// With -c a reset only reads, a transaction has no end, and nothing else gets out.
+    #[test]
+    fn what_only_looks_changes_nothing() {
+        let one = |kind: u16, body: &[u8]| message(kind, 1, 7, 0, 0, body);
+        let sent = |all: &[Vec<u8>]| harmless(&all.concat()).map(|m| Messages(&m).map(|m| (m.kind, m.body.len())).collect::<Vec<_>>());
+        for (reset, get) in [(RESET_RULE, GET_RULE), (RESET_OBJECT, GET_OBJECT), (RESET_ELEMENTS, GET_ELEMENTS)] {
+            assert_eq!(sent(&[one(TABLES | reset, b"1234"), one(TABLES | GET_SET, b"")]).unwrap(), [(TABLES | get, 8), (TABLES | GET_SET, 4)]);
+        }
+        let new = one(TABLES | NEW_TABLE, b"1234");
+        assert_eq!(sent(&[one(BEGIN, b""), new.clone(), one(FINISH, b"")]).unwrap(), [(BEGIN, 4), (TABLES | NEW_TABLE, 8)]);
+        for kind in [NEW_TABLE, DELETE_TABLE, NEW_RULE, NEW_ELEMENTS, DELETE_OBJECT] {
+            assert!(sent(&[one(TABLES | kind, b"")]).is_err());
+        }
+        assert!(sent(&[one(BEGIN, b""), new.clone(), one(FINISH, b""), new]).is_err());
+    }
+}

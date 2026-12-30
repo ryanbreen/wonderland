@@ -70,7 +70,7 @@ Tell the kernel which packets pass, which ones it drops, and which ones it chang
 
 A table holds chains, sets, maps, and objects such as counters. A chain holds rules, which are tried one after the other. A chain with a type and a hook sees the packets there, and any other chain runs when a rule jumps to it. A rule is a list of matches, such as "tcp dport 22", and of statements, such as "accept". It ends at the first match that does not fit the packet.
 
-The commands of one run are one transaction: the kernel makes all of the changes at once, or none of them after a mistake anywhere. A firewall is never half set up. With one command on the command line, quote what the shell would read itself, such as braces, semicolons, and asterisks.
+The commands of one run are one transaction: the kernel makes all of the changes at once, or none of them after a mistake anywhere, also in a command that only shows something. A firewall is never half set up. With one command on the command line, quote what the shell would read itself, such as braces, semicolons, and asterisks.
 
 What "nft list ruleset" prints is a file that `-f` reads. It adds to what is there, so begin such a file with "flush ruleset" to replace all of it.
 
@@ -91,7 +91,7 @@ The kernel forgets the rules at a restart. Keep them in a file, usually `/etc/nf
   Look for included files in DIR too. Without it, they are looked for in `/etc`
 
 - **`-c`**, **`--check`**\
-  Check the commands, also with the kernel, and change nothing
+  Check the commands, also with the kernel, and change nothing. "reset" only shows the counts then
 
 - **`-a`**, **`--handle`**\
   Show the handle of each thing, the number by which delete, replace, and insert find a rule
@@ -216,6 +216,9 @@ FAMILY is ip (the default), ip6, inet (ip and ip6 together), arp, bridge, or net
 - **`Others`**\
   fib (what the routing table says), rt, socket, osf, ipsec, numgen, jhash, symhash, and `"@th,16,16"` for bits at a place
 
+- **`Checks`**\
+  A field is read only in a packet that has its header: "tcp dport 22" checks first that the packet is TCP. This check is left out only behind a match that lets nothing else through, such as "meta l4proto tcp". Behind "meta l4proto { tcp, udp }" it is made
+
 - **`Values`**\
   A value, a range (1024-65535), a prefix (192.0.2.0/24), or a set in braces, "!=" in front for all others, and \<, >, \<=, and >=. A dot joins fields: "ip saddr . tcp dport { 192.0.2.1 . 22 }". `@NAME` is a set with a name. For flags, "tcp flags syn / syn,ack" looks only at those after the slash
 
@@ -241,7 +244,11 @@ FAMILY is ip (the default), ip6, inet (ip and ip6 together), arp, bridge, or net
 
 ## Files
 
-A file has a command on each line, or with a semicolon after it, and comments after #. A backslash continues a line. A block such as "table inet filter { ... }" adds everything in it. "define NAME = VALUE" makes `$NAME`, redefine and undefine change it, and 'include "FILE"' reads another file, or all that fit a pattern such as `"/etc/nftables.d/*.nft"`.
+A file has a command on each line, or with a semicolon after it, and comments after #. A backslash continues a line. A block such as "table inet filter { ... }" adds everything in it. "define NAME = VALUE" makes `$NAME`, redefine and undefine change it, and 'include "FILE"' reads another file, or all that fit a pattern such as `"/etc/nftables.d/*.nft"`. Files can include each other 16 deep.
+
+A name that is a word of the language, or has other signs than letters, digits, and `_` in it, stands in quotes: 'table ip "drop"'. Text in single quotes may have double quotes in it, and `$NAME` is not replaced there. Lists are written the same way, so they can be read again.
+
+With `-j`, "add" puts a rule at the end of its chain, also when the rule has a handle. "insert" and "index" give it another place.
 
 ## Exit status
 
@@ -254,6 +261,10 @@ A file has a command on each line, or with a semicolon after it, and comments af
 Nothing that the kernel holds is left out of a list. A step that this program does not know is shown by its name in square brackets, and an extension of the iptables command as "xt" with its name. Neither can be read back, and a file that holds one is refused.
 
 Which matches and statements work depends on the kernel, and what it refuses is told with its reason. Breenix filters and translates addresses in the families ip, ip6, and inet, in every hook but ingress and egress. It refuses the other families, chains of type route, objects with a name, sets that rules fill, sets with counters, maps to anything but a verdict, intervals in joined fields, queue, notrack, fib, and changes to a packet or its marks.
+
+A field that is set from a field of another kind gets its number: "ip id set meta mark" is no mistake, though the two are different things. A number that is longer than the field is a mistake.
+
+If other programs change the rules without a pause while they are read, a list ends with an error after 100 attempts.
 
 Values can stand 100 deep in brackets, and 100 signs such as | can follow each other.
 
