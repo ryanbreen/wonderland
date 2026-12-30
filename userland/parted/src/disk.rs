@@ -75,7 +75,9 @@ fn reason(e: &io::Error) -> String {
 }
 
 impl Disk {
-    pub fn open(name: &Path, cylinders: bool, talk: &mut Talk) -> Result<Self> {
+    /// One that is only listed can be in use without a warning: Breenix does not open the disk of
+    /// a mounted file system for writing.
+    pub fn open(name: &Path, cylinders: bool, listed: bool, talk: &mut Talk) -> Result<Self> {
         let shown = name.display();
         let meta = match fs::metadata(name) {
             Ok(meta) => meta,
@@ -90,6 +92,7 @@ impl Disk {
         let (file, read_only) = match bu_probe::image_shared(&path) {
             Ok(file) => (file, false),
             Err(e) => match bu_probe::image(&path, false) {
+                Ok(file) if listed && e.kind() == io::ErrorKind::ResourceBusy => (file, true),
                 Ok(file) => {
                     let why = reason(&e);
                     talk.warn(format!("Unable to open {shown} read-write ({why}).  {shown} has been opened read-only."))?;

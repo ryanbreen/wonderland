@@ -139,7 +139,7 @@ impl Session {
                 }
             }
         };
-        self.disk = match Disk::open(&path, self.align == Align::Cylinder, &mut self.talk) {
+        self.disk = match Disk::open(&path, self.align == Align::Cylinder, false, &mut self.talk) {
             Ok(disk) => Some(disk),
             Err(stop) => return self.end(Err(stop), ""),
         };
@@ -751,7 +751,7 @@ impl Session {
         let old = self.disk.as_ref().map(|disk| disk.path.display().to_string());
         let prompt = format!("New device?  [{}]? ", old.unwrap_or_default());
         if let Word::Is(name) = self.talk.word(&prompt)? {
-            let disk = Disk::open(&PathBuf::from(name), self.align == Align::Cylinder, &mut self.talk)?;
+            let disk = Disk::open(&PathBuf::from(name), self.align == Align::Cylinder, false, &mut self.talk)?;
             self.disk = Some(disk);
             self.forget();
         }
@@ -814,7 +814,7 @@ impl Session {
             writeln!(out, "{}", line(disk))?;
         }
         for path in self.others()? {
-            if let Ok(disk) = Disk::open(&path, self.align == Align::Cylinder, &mut self.talk) {
+            if let Ok(disk) = Disk::open(&path, self.align == Align::Cylinder, true, &mut self.talk) {
                 writeln!(out, "{}", line(&disk))?;
             }
         }
@@ -838,7 +838,7 @@ impl Session {
 
     /// Show the table of a disk that is not the open one.
     fn show_other(&mut self, path: &std::path::Path) -> Result<()> {
-        let mut disk = Disk::open(path, self.align == Align::Cylinder, &mut self.talk)?;
+        let mut disk = Disk::open(path, self.align == Align::Cylinder, true, &mut self.talk)?;
         let label = disk.read(&mut self.talk)?;
         let systems = match &label {
             Label::Table(table) => disk.systems(table),

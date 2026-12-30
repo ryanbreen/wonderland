@@ -14,7 +14,7 @@ These cases were written by hand, and `golden/ORACLE` says why for each:
 | --- | --- |
 | `help`, `version`, `help-command`, `bad-command`, `option-wrong` | Our own words |
 | `rescue`, `rescue-nothing`, `rescue-logical` | The reference writes its progress even into a file |
-| `fat-mkpart`, `other-table` | A disk whose kind of table ours does not support |
+| `fat-mkpart`, `other-table` | Ours only shows a disk that is one file system, and does not read a BSD disk label |
 
 `tests/damage.rs` damages ten thousand tables and has every command work on them. The other differences from the
 reference are under LIMITS in [parted(8)](../../../docs/commands/parted.md).

@@ -161,7 +161,7 @@ A partition that is in use is not deleted, moved, or made shorter without a ques
 
 When one copy of a GPT is damaged, parted says so and uses the other, and the next change writes both. When both are, or a boot record of a logical partition is, nothing but mklabel changes the disk. When the disk has grown, parted offers to move the second copy to the new end (Fix) or to go on with the table as it is (Ignore). `-s` goes on, and `-s` `-f` moves it. Then resizepart can use the new space.
 
-A disk with another kind of table, or with a file system and no table, is shown as unknown, and mklabel names it and asks before it replaces it.
+A disk with another kind of table is shown as unknown. mklabel asks before it replaces a table of any kind, or a file system without one, but not with `-s`.
 
 ## Exit status
 
@@ -169,7 +169,7 @@ A disk with another kind of table, or with a file system and no table, is shown 
 
 ## Limits
 
-Only gpt and msdos tables are supported. Those of the kinds aix, amiga, atari, bsd, dvh, mac, pc98, and sun are not shown, made, or changed, and neither is loop, the kind for a disk that is one file system. A FAT volume whose first sector also holds a DOS table is shown as that table.
+Only gpt and msdos tables are supported. Those of the kinds aix, amiga, atari, bsd, dvh, mac, pc98, and sun are not shown, made, or changed. A disk that is one file system has the kind loop, with one partition, which is shown and can't be made or changed. A FAT volume whose first sector also holds a DOS table is shown as that table.
 
 A new msdos table has no boot code. The old code is cleared, so install a boot loader afterward. A disk has 255 heads and 63 sectors here, and an image file 4 and 32, unless the msdos table says otherwise. With `-a` cylinder, a logical partition can start up to a track beside where the reference has it. The flag `cylinder_alignment` is shown then and can't be changed.
 
