@@ -740,7 +740,12 @@ impl Raiser<'_> {
                             if p.tunnel.is_none() && net.is_none() {
                                 return;
                             }
-                            gone.push(pending.brought(&now, family, below, true, p.tunnel));
+                            if p.tunnel.is_none() && net != Some(below) {
+                                // It would bring the other protocol's.
+                                pending.net = None;
+                            } else {
+                                gone.push(pending.brought(&now, family, below, true, p.tunnel));
+                            }
                         }
                         gone.push(transport);
                         if needs_one_type && layers.icmp.as_ref().is_some_and(|t| t.list.len() == 1) {
@@ -967,6 +972,7 @@ impl Raiser<'_> {
                         // The word "vlan" stands for the usual tag alone.
                         if is_vlan(value) {
                             pending.vlan = (value == 0x8100).then_some(at);
+                            pending.net = pending.net.take().filter(|n| n.check != check);
                         } else if is_net(value) && !is_bare {
                             pending.net = net(check);
                         }
@@ -986,6 +992,14 @@ impl Raiser<'_> {
                     _ => {}
                 }
             } else if let (Node::Set(elems), Rel::Implicit) = (&right.node, rel) {
+                // Another look at the same field says that the first one is no check of a header.
+                match (&left.node, name) {
+                    (_, Some((_, "protocol" | "nexthdr"))) => pending.transport = None,
+                    (Node::Meta(key), _) if key.number == L4PROTO => pending.transport = None,
+                    (_, Some((h, "type"))) if matches!(h.name, "ether" | "vlan") => pending.net = None,
+                    (Node::Meta(key), _) if matches!(key.number, NFPROTO | PROTOCOL) => pending.net = None,
+                    _ => {}
+                }
                 let values: Vec<u32> = elems.iter().filter_map(|e| Some(e.key.number()? as u32)).collect();
                 layers.learn(if tunnel.is_some() { 7 } else { family }, &left, &values, values.len() == elems.len());
             }
