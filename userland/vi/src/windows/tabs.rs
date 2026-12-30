@@ -92,6 +92,7 @@ impl Visual {
                     all.push(bu_lines::Shape {
                         waits: id == page.current,
                         last: id == page.before,
+                        page_folder: page.folder.clone(),
                         ..Self::far_shape(id, n + 1, at + 1, window)
                     });
                 }

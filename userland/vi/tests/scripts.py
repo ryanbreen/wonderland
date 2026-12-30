@@ -54,6 +54,12 @@ endfunc
 func! Down(n) abort
   return a:n <= 0 ? 0 : a:n + Down(a:n - 1)
 endfunc
+" What a deferred call gets to work with.
+let g:D = {'n': 0}
+func! D.up(by) dict abort
+  let self.n += a:by
+  call P(self.n)
+endfunc
 """
 
 # The expressions. A line "KIND:" starts the forms of a kind, and "KIND 0:" those without parts.
@@ -365,9 +371,74 @@ class Program:
             return "let %s%s" % (name, change)
         return "unlet " + name
 
+    def lock(self, name, kind):
+        """Lock a part of a list or a dictionary, and change it."""
+        part = "[%s]" % self.pick(0, 1, -1, "0:1") if kind == "list" else ".a"
+        out = ["%s %s%s" % (self.pick("lockvar", "lockvar!", "lockvar 1"), name, part)]
+        out += ["try", self.change(kind, name), "catch", "call P(v:exception)", "endtry"]
+        if self.chance.random() < 0.5:
+            out += ["unlockvar! " + name]
+        return out + ["call P(%s)" % name]
+
+    def visit(self, name, kind):
+        """Change a list or a dictionary in the function that it is gone through with."""
+        change = self.pick(
+            "add(%s, 1)", "remove(%s, 0)", "extend(%s, [5])", "reverse(%s)", "map(%s, 0)",
+            "filter(%s, 0)", "insert(%s, 7)", "len(%s)", "copy(%s)",
+        ) if kind == "list" else self.pick(
+            "remove(%s, 'a')", "extend(%s, {'z': 1})", "map(%s, 0)", "filter(%s, 0)", "len(%s)",
+        )
+        each = "{k, x -> %s}" % (change % name)
+        way = self.pick("map", "filter", "mapnew", "foreach", "reduce" if kind == "list" else "map")
+        out = ["try", "call %s(%s, %s)" % (way, name, each), "catch", "call P(v:exception)"]
+        return out + ["endtry", "call P(%s)" % name]
+
+    def leave(self):
+        """A way out of a :try, and another one in its :finally."""
+        ways = ["throw 'one'", "call P(1)", "let v0 = undefined"]
+        ways += ["return 1", "return 2"] if self.function else []
+        name = self.new("num")
+        first, last = self.pick(*ways), self.pick("break", "continue", *ways)
+        inner = ["try", first, "finally", last, "endtry"]
+        if self.chance.random() < 0.4:
+            inner = ["try", self.pick("break", *ways), "finally"] + inner + ["endtry"]
+        return ["for %s in [1, 2]" % name, *inner, "endfor", "call P(%s)" % name]
+
+    def later(self):
+        """A call that waits for the end of the function."""
+        return self.pick(
+            ["defer call(g:D.up, [%s], g:D)" % self.make("num", 0)],
+            ["let F0 = g:D.up", "defer F0(1)"],
+            ["let F0 = {-> P('later')}", "defer F0()"],
+            ["let v0 = [1]", "defer P(v0)", "let v0 += [2]"],
+        )
+
+    def boxed(self):
+        """Something that the sandbox does or makes."""
+        return self.pick(
+            ["sandbox call P(%s)" % self.make("any", 1)],
+            ["sandbox let F0 = {-> setenv('NOTHING', '1')}", "call P(F0())"],
+            ["sandbox let F0 = {x -> [x]}", "call P(F0(%s))" % self.make("any", 0)],
+            ["sandbox call setline(1, 'x')"],
+            ["sandbox let v0 = map([1, 2], 'v:val + 1')", "call P(v0)"],
+        )
+
     def statement(self, depth, loop):
-        make, kind, choice = self.make, self.chance.choice(KINDS), self.chance.randrange(40)
+        make, kind, choice = self.make, self.chance.choice(KINDS), self.chance.randrange(46)
         name = self.known(kind)
+        if choice >= 40:
+            kind = self.pick("list", "list", "dict")
+            name = self.known(kind)
+        if choice in (40, 41) and name:
+            return self.lock(name, kind)
+        if choice in (42, 43) and name:
+            return self.visit(name, kind)
+        if choice == 43 or choice == 44 and not self.function:
+            return self.boxed()
+        if choice == 44:
+            return self.later()
+        if choice >= 40:
+            return self.leave()
         if choice < 11:
             value, name = make(kind, 2), self.new(kind)
             self.names[name] = kind

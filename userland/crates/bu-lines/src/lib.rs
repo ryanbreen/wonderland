@@ -16,6 +16,7 @@ pub mod command_line;
 mod commands;
 pub mod comments;
 mod confirm;
+mod cycles;
 mod digraphs;
 mod disk;
 pub mod display;
@@ -52,6 +53,7 @@ mod outside;
 mod own;
 pub mod pattern;
 mod picks;
+mod pieces;
 mod recovery;
 mod redirect;
 mod replace;
@@ -70,6 +72,8 @@ mod tags;
 mod fold_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod stored_tests;
 mod texts;
 mod typed;
 mod undofile;
@@ -106,7 +110,7 @@ pub use sources::{in_name, Reader};
 use std::{
     borrow::Cow,
     cell::RefCell,
-    collections::{BTreeMap, HashSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
     io::{self, BufRead, IsTerminal, Write},
     rc::Rc,
 };
@@ -342,6 +346,8 @@ pub struct Editor {
     lambdas: usize,
     /// How many times :sandbox is around the command that runs.
     sandboxes: usize,
+    /// The options with code in them that a script of the sandbox set, each with that code.
+    boxed_options: BTreeSet<(&'static str, Vec<u8>)>,
     /// Where tempname() has its files.
     scratch: disk::Scratch,
     /// The variables of the functions that run, and the lines that :call runs one for.
@@ -801,6 +807,7 @@ impl Editor {
         self.interrupted &= !first;
         if first {
             memory::begin();
+            cycles::tidy();
         }
         self.grouped(|editor| {
             let before = std::mem::take(&mut editor.executes);

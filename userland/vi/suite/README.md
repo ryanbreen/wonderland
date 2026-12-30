@@ -13,11 +13,13 @@ combination of operator, motion, count, and place.
 patterns, :s, :g, :sort, mappings, macros, gq, and the marks that a command leaves. keys.py
 lists the few commands that vi answers differently on purpose, and vi's manual page names them.
 
-The cases `script-language` and `script-functions` run `run.vim` of the fixture `language`, which
+The cases `script-language`, `script-functions`, and `script-changes` run `run.vim` of the fixture `language`, which
 works out each line of a text, an expression or some commands, and writes what it gives or its
 error. The texts have the lines on which vi and Vim agree. What differs is in the manual page
-vimscript(5), under Limits. [`../tests/scripts.py`](../tests/scripts.py) makes random programs of the
-script language, runs them in Vim and in vi, and shows where they differ.
+vimscript(5), under Limits. `script-changes` has locks, slices, values that change while something walks
+over them, deferred calls, `:finally`, `:sandbox`, and wrong flags, and `script-folders` the folders of
+other windows and pages. [`../tests/scripts.py`](../tests/scripts.py) makes random programs of the
+script language, runs them in Vim and in vi, and shows where they differ. They have all of these too.
 
 These cases have expectations that Vim did not give:
 

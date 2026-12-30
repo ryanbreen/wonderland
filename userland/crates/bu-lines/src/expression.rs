@@ -643,9 +643,11 @@ impl<'a> Reader<'a, '_> {
             body: Body::Expression(body.to_vec()),
             script: self.editor.script,
             outer: self.editor.frames.last().cloned(),
+            boxed: self.editor.sandboxes > 0,
             ..Function::named(&name)
         };
         Ok(Some(Value::Function(Rc::new(Callee {
+            boxed: function.boxed,
             name,
             function: Some(Rc::new(function)),
             given: Vec::new(),
@@ -752,6 +754,7 @@ impl<'a> Reader<'a, '_> {
                 let callee = Callee {
                     own: Some(own),
                     loose: true,
+                    boxed: callee.boxed || self.editor.sandboxes > 0,
                     ..(**callee).clone()
                 };
                 return Ok(Value::Function(Rc::new(callee)));
@@ -1216,16 +1219,19 @@ impl Editor {
             true => own.or_else(|| callee.own.clone()),
             false => callee.own.clone().or(own),
         };
-        if let Some(function) = &callee.function {
-            return self.run_function(&function.clone(), given, own, out);
-        }
-        if let Some(function) = self.find_function(&callee.name, out)? {
-            return self.run_function(&function, given, own, out);
-        }
-        if callee.name.first().is_some_and(u8::is_ascii_lowercase) && !callee.name.contains(&b'#') {
-            return self.builtin(&callee.name, given, out);
-        }
-        Err(self.blame(&callee.name, UNKNOWN))
+        self.run_stored(callee.boxed, |editor| {
+            if let Some(function) = &callee.function {
+                return editor.run_function(&function.clone(), given, own, out);
+            }
+            if let Some(function) = editor.find_function(&callee.name, out)? {
+                return editor.run_function(&function, given, own, out);
+            }
+            let plain = callee.name.first().is_some_and(u8::is_ascii_lowercase);
+            if plain && !callee.name.contains(&b'#') {
+                return editor.builtin(&callee.name, given, out);
+            }
+            Err(editor.blame(&callee.name, UNKNOWN))
+        })
     }
     /// Call a function that an argument has: a Funcref, or the name of a function.
     pub(crate) fn call_value(
@@ -1325,6 +1331,13 @@ impl Target {
             text: name.to_vec(),
             length: name.len(),
             dots: Vec::new(),
+        }
+    }
+    /// The name without the letter of its scope.
+    pub fn plain_name(&self) -> &[u8] {
+        match &self.name[..] {
+            [_, b':', rest @ ..] if !rest.is_empty() => rest,
+            name => name,
         }
     }
 }

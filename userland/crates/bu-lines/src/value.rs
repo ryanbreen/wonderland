@@ -1,5 +1,5 @@
 //! The values of the script language: Vim's reference manual, eval.txt, variables.
-use super::{functions::Function, Result};
+use super::{cycles, functions::Function, Result};
 use std::{
     cell::{Cell, RefCell},
     cmp::Ordering,
@@ -81,24 +81,49 @@ pub(crate) struct Shared<T: Default + Items> {
     held: Cell<bool>,
     /// Whether `locked` is only for as long as a function goes through the items.
     busy: Cell<bool>,
+    /// Whether sort() or uniq() compares the items, so that nothing about them changes.
+    still: Cell<bool>,
+    /// Whether `cycles` looks after it.
+    known: Cell<bool>,
     /// Which item each :for that goes through a list has next, if there is one.
     nexts: RefCell<Vec<Weak<Cell<Option<usize>>>>>,
+}
+/// What a command or a function is about to do to a list, a dictionary, or a blob.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Change<'a> {
+    /// The item at a place, or with a key, gets another value.
+    At(usize),
+    Key(&'a [u8]),
+    /// Items come, go, or change their places.
+    Items,
+    /// Items come after the last one while others change.
+    Growth,
 }
 pub(crate) type List = Shared<Vec<Value>>;
 pub(crate) type Dict = Shared<BTreeMap<Vec<u8>, Value>>;
 pub(crate) type Blob = Shared<Vec<u8>>;
 
-pub(crate) trait Items {
+pub(crate) trait Items: Default + Sized {
     fn give(&mut self, to: &mut Vec<Value>);
+    /// One that can be a part of what it holds.
+    fn known(_: &Rc<Shared<Self>>) -> Option<cycles::Known> {
+        None
+    }
 }
 impl Items for Vec<Value> {
     fn give(&mut self, to: &mut Vec<Value>) {
         to.append(self);
     }
+    fn known(list: &Rc<List>) -> Option<cycles::Known> {
+        Some(cycles::Known::List(Rc::downgrade(list)))
+    }
 }
 impl Items for BTreeMap<Vec<u8>, Value> {
     fn give(&mut self, to: &mut Vec<Value>) {
         to.extend(std::mem::take(self).into_values());
+    }
+    fn known(dict: &Rc<Dict>) -> Option<cycles::Known> {
+        Some(cycles::Known::Dict(Rc::downgrade(dict)))
     }
 }
 impl Items for Vec<u8> {
@@ -116,18 +141,32 @@ impl List {
     }
     /// Whether the item at a place stays as it is.
     pub fn fixes_at(&self, at: usize) -> bool {
-        let same = self.kept.borrow().is_none();
-        match same {
-            true => self.fixed.get(),
-            false => self.fixes(&list_key(at)),
+        self.fixes_place(at)
+    }
+    /// The items have the places of others. `from` has the old place of each, or None for one
+    /// that was not there. A lock and the next item of a :for go with an item.
+    pub fn reordered(&self, from: &[Option<usize>]) {
+        if let Some(kept) = self.kept.borrow_mut().as_mut() {
+            let old = std::mem::take(&mut **kept);
+            let new = from.iter().enumerate().filter_map(|(at, from)| {
+                let same = from.is_some_and(|from| old.contains(&list_key(from)));
+                same.then(|| list_key(at))
+            });
+            **kept = new.collect();
+        }
+        for next in self.nexts.borrow().iter().filter_map(Weak::upgrade) {
+            let Some(at) = next.get() else { continue };
+            // The one after it has the turn of one that went away.
+            let place = |wanted: &dyn Fn(usize) -> bool| from.iter().position(|f| f.is_some_and(wanted));
+            let now = place(&|from| from == at).or_else(|| place(&|from| from > at));
+            next.set(Some(now.unwrap_or(from.len())));
         }
     }
     /// Some items at a place gave way to others.
     pub fn moved(&self, at: usize, gone: usize, new: usize) {
         if let Some(kept) = self.kept.borrow_mut().as_mut() {
-            let place = |key: &Vec<u8>| key.iter().fold(0, |n, b| n << 8 | usize::from(*b));
             let places = std::mem::take(&mut **kept).into_iter();
-            let places = places.map(|key| place(&key));
+            let places = places.map(|key| place_in(&key));
             let left = places.filter(|&place| place < at || place >= at + gone);
             let moved = left.map(|place| {
                 if place < at {
@@ -149,6 +188,9 @@ impl List {
 /// What stands for a place of a list where one item of it is locked.
 pub(crate) fn list_key(at: usize) -> Vec<u8> {
     at.to_be_bytes().to_vec()
+}
+fn place_in(key: &[u8]) -> usize {
+    key.iter().fold(0, |n, b| n << 8 | usize::from(*b))
 }
 /// One value can be in another a million deep, which goes away without a call for each.
 impl<T: Default + Items> Drop for Shared<T> {
@@ -193,16 +235,51 @@ impl<T: Default + Items> Shared<T> {
             kept: RefCell::default(),
             held: Cell::new(false),
             busy: Cell::new(false),
+            still: Cell::new(false),
+            known: Cell::new(false),
             nexts: RefCell::default(),
         })
     }
-    /// Fail if a list or a dictionary keeps its values. Measured: map() changes those also while
-    /// another function goes through the items.
-    pub fn changes(&self) -> Result<()> {
-        match self.fixed.get() {
-            true => Err(FIXED),
-            false => Ok(()),
+    /// The one place that says whether something may change. Whatever writes to a list, a
+    /// dictionary, a blob, or a variable asks here before it does.
+    pub fn allows(&self, change: Change) -> Result<()> {
+        // For reduce() only the items stay, and their values can change. Measured.
+        match (self.held.get(), change) {
+            _ if self.still.get() => Err(FIXED),
+            (true, Change::Items | Change::Growth) => Err(CONSTANT),
+            (_, Change::Items) if self.locked.get() => Err(FIXED),
+            // Measured: items come so to a list that :lockvar keeps, but not while a function
+            // of a script runs for each. Vim lets them come then, and can go on for ever.
+            (_, Change::Growth) if self.busy.get() && self.locked.get() => Err(FIXED),
+            (_, Change::At(at)) if self.fixes_place(at) => Err(FIXED),
+            (_, Change::Key(key)) if self.fixes(key) => Err(FIXED),
+            _ => Ok(()),
         }
+    }
+    /// Hand over all the items, for `cycles`. Returns how many lists or dictionaries it took
+    /// them from: none if something looks at them now.
+    pub fn empty(&self, to: &mut Vec<Value>) -> usize {
+        let Ok(mut items) = self.items.try_borrow_mut() else {
+            return 0;
+        };
+        std::mem::take(&mut *items).give(to);
+        1
+    }
+    fn fixes_place(&self, at: usize) -> bool {
+        let same = self.kept.borrow().is_none();
+        match same {
+            true => self.fixed.get(),
+            false => self.fixes(&list_key(at)),
+        }
+    }
+    /// Some values become items. One that holds others can hold this one too, which only
+    /// `cycles` finds then.
+    pub fn takes<'v>(self: &Rc<Self>, new: impl IntoIterator<Item = &'v Value>) {
+        if self.known.get() || !new.into_iter().any(Value::holds) {
+            return;
+        }
+        self.known.set(true);
+        T::known(self).into_iter().for_each(cycles::know);
     }
     /// Whether an item stays as it is.
     pub fn fixes(&self, key: &[u8]) -> bool {
@@ -230,22 +307,6 @@ impl<T: Default + Items> Shared<T> {
         self.fixed.set(on);
         self.kept.take();
     }
-    /// Fail if a function of a script runs for each item now, and more items would come. Vim
-    /// lets them come here, and can then go on for ever.
-    pub fn grows(&self) -> Result<()> {
-        match self.held.get() || self.busy.get() {
-            true => self.open(),
-            false => Ok(()),
-        }
-    }
-    /// Fail if items cannot come or go.
-    pub fn open(&self) -> Result<()> {
-        match (self.held.get(), self.locked.get()) {
-            (true, _) => Err(CONSTANT),
-            (_, true) => Err(FIXED),
-            _ => Ok(()),
-        }
-    }
 }
 
 /// Keeps items from coming and going while a function of a script runs for each of them.
@@ -267,9 +328,26 @@ impl Drop for Held<'_> {
     }
 }
 
+/// Keeps all about the items as it is while sort() or uniq() compares them, whatever
+/// :unlockvar says meanwhile.
+pub(crate) struct Still<'a>(&'a Cell<bool>);
+impl<'a> Still<'a> {
+    pub fn new(list: &'a List) -> Self {
+        list.still.set(true);
+        Self(&list.still)
+    }
+}
+impl Drop for Still<'_> {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
+}
+
 /// What a variable holds that can be called: Vim's reference manual, Funcref and Partial.
 #[derive(Clone, Debug)]
 pub(crate) struct Callee {
+    /// Whether a script of the sandbox made it, so that it runs there whoever calls it.
+    pub boxed: bool,
     /// The name by which it is found when it is called, or that of one without a name.
     pub name: Vec<u8>,
     pub function: Option<Rc<Function>>,
@@ -348,6 +426,14 @@ pub(crate) fn still_wanted() -> Result<()> {
         false => Ok(()),
     }
 }
+
+/// The same for a text that something writes piece by piece, before `more` bytes of it.
+pub(crate) fn room(out: &[u8], more: usize) -> Result<()> {
+    fits(out.len().saturating_add(more))?;
+    still_wanted()
+}
+/// How many bytes or items something writes before it asks again.
+pub(crate) const PIECE: usize = 4096;
 
 /// The place that a number of a script means among so many items: one below 0 counts from the
 /// end, and can come before the first.
@@ -530,6 +616,38 @@ impl Value {
         }))
     }
 
+    /// Put the items of another list, or the bytes of another blob, after those that are there.
+    /// Whoever else has the list sees that. None if these are not two of a kind.
+    pub fn may_grow(&self, more: &Value) -> Option<Result<()>> {
+        Some(match (self, more) {
+            (Value::List(list), Value::List(more)) => list.allows(Change::Items).and_then(|()| {
+                let count = more.items.borrow().len();
+                fits_items(list.items.borrow().len().saturating_add(count))
+            }),
+            (Value::Blob(bytes), Value::Blob(more)) => bytes.allows(Change::Items).and_then(|()| {
+                let count = more.items.borrow().len();
+                fits(bytes.items.borrow().len().saturating_add(count))
+            }),
+            _ => return None,
+        })
+    }
+    pub fn grow(self, more: &Value) -> Result<Value> {
+        self.may_grow(more).unwrap_or(Ok(()))?;
+        match (&self, more) {
+            (Value::List(list), Value::List(more)) => {
+                let new = more.items.borrow().clone();
+                list.takes(&new);
+                list.items.borrow_mut().extend(new);
+            }
+            (Value::Blob(bytes), Value::Blob(more)) => {
+                let new = more.items.borrow().clone();
+                bytes.items.borrow_mut().extend(new);
+            }
+            _ => {}
+        }
+        Ok(self)
+    }
+
     /// Whether two values are the same one, or for those that nobody shares, equal.
     pub fn is(&self, other: &Value, any_case: bool) -> Result<bool> {
         Ok(match (self, other) {
@@ -659,53 +777,65 @@ impl Value {
         Ok(holds(sign, order))
     }
 
-    /// Another value with the same items, or with copies of all that are in it.
-    pub fn copy(&self, deep: bool) -> Result<Value> {
-        match (self, deep) {
-            (_, true) => self.copied(0, &mut HashMap::new()),
-            (Value::List(list), _) => Ok(list.items.borrow().clone().into()),
-            (Value::Dict(dict), _) => Ok(dict.items.borrow().clone().into()),
-            (Value::Blob(bytes), _) => Ok(blob(bytes.items.borrow().clone())),
-            (other, _) => Ok(other.clone()),
+    /// Whether other values can be in it, or in what it calls.
+    pub fn holds(&self) -> bool {
+        matches!(self, Value::List(_) | Value::Dict(_) | Value::Function(_))
+    }
+    /// Another value with the same items.
+    pub fn copy(&self) -> Value {
+        match self {
+            Value::List(list) => list.items.borrow().clone().into(),
+            Value::Dict(dict) => dict.items.borrow().clone().into(),
+            Value::Blob(bytes) => blob(bytes.items.borrow().clone()),
+            other => other.clone(),
         }
+    }
+    /// Another value with copies of all that are in it. With `apart`, one that is in two places
+    /// is two in the copy: Vim's reference manual, deepcopy(), noref.
+    pub fn deep_copy(&self, apart: bool) -> Result<Value> {
+        self.copied(0, &mut (!apart).then(HashMap::new))
     }
     /// `done` has the copies that are there already, by what they are of. Measured: a list that
     /// is in two places, or in itself, is one list in the copy too.
-    fn copied(&self, depth: usize, done: &mut HashMap<*const (), Value>) -> Result<Value> {
+    fn copied(&self, depth: usize, done: &mut Option<HashMap<*const (), Value>>) -> Result<Value> {
         if depth > DEPTH {
             return Err(DEEP_COPY);
         }
         let Some(here) = self.place() else {
             return Ok(self.clone());
         };
-        if let Some(copy) = done.get(&here) {
+        if let Some(copy) = done.as_ref().and_then(|done| done.get(&here)) {
             return Ok(copy.clone());
         }
         still_wanted()?;
+        let mut keep = |copy: &Value| {
+            if let Some(done) = done.as_mut() {
+                done.insert(here, copy.clone());
+            }
+        };
         match self {
             Value::List(list) => {
                 let copy = List::new(Vec::new());
-                done.insert(here, Value::List(copy.clone()));
+                keep(&Value::List(copy.clone()));
                 for item in list.items.borrow().iter() {
                     let item = item.copied(depth + 1, done)?;
+                    copy.takes([&item]);
                     copy.items.borrow_mut().push(item);
                 }
                 Ok(Value::List(copy))
             }
             Value::Dict(dict) => {
                 let copy = Dict::new(BTreeMap::new());
-                done.insert(here, Value::Dict(copy.clone()));
+                keep(&Value::Dict(copy.clone()));
                 for (key, item) in dict.items.borrow().iter() {
                     let item = item.copied(depth + 1, done)?;
+                    copy.takes([&item]);
                     copy.items.borrow_mut().insert(key.clone(), item);
                 }
                 Ok(Value::Dict(copy))
             }
-            Value::Blob(bytes) => {
-                let copy = blob(bytes.items.borrow().clone());
-                done.insert(here, copy.clone());
-                Ok(copy)
-            }
+            // Measured: one in two places is two in the copy whatever the caller says.
+            Value::Blob(bytes) => Ok(blob(bytes.items.borrow().clone())),
             other => Ok(other.clone()),
         }
     }
@@ -746,8 +876,9 @@ impl Value {
         };
         let mut all = Vec::new();
         for item in list.items.borrow().iter() {
-            all.extend(item.laid()?);
-            fits(all.len())?;
+            let item = item.laid()?;
+            room(&all, item.len())?;
+            all.extend(item);
             all.push(b'\n');
         }
         Ok(all)
@@ -759,11 +890,10 @@ impl Value {
         if self.place().is_some() {
             // One list can be in another many times, and that in the next, so that the text of
             // a few of them has no end.
-            still_wanted()?;
-            fits(out.len())?;
+            room(out, 0)?;
         }
         match self {
-            Text(text) if quotes => quote(text, out),
+            Text(text) if quotes => quote(text, out)?,
             Value::List(list) => {
                 let here = Rc::as_ptr(list).cast();
                 if above.contains(&here) {
@@ -773,6 +903,9 @@ impl Value {
                 above.push(here);
                 out.push(b'[');
                 for (i, item) in list.items.borrow().iter().enumerate() {
+                    if i % PIECE == PIECE - 1 {
+                        room(out, 0)?;
+                    }
                     out.extend(if i > 0 { &b", "[..] } else { b"" });
                     item.write(true, above, out)?;
                 }
@@ -788,8 +921,11 @@ impl Value {
                 above.push(here);
                 out.push(b'{');
                 for (i, (key, item)) in dict.items.borrow().iter().enumerate() {
+                    if i % PIECE == PIECE - 1 {
+                        room(out, 0)?;
+                    }
                     out.extend(if i > 0 { &b", "[..] } else { b"" });
-                    quote(key, out);
+                    quote(key, out)?;
                     out.extend(b": ");
                     item.write(true, above, out)?;
                 }
@@ -812,7 +948,7 @@ impl Value {
                 quote(
                     &[if global { b"g:" } else { &b""[..] }, &callee.name].concat(),
                     out,
-                );
+                )?;
                 if !callee.given.is_empty() {
                     out.extend(b", ");
                     Value::from(callee.given.clone()).write(true, above, out)?;
@@ -825,13 +961,17 @@ impl Value {
             }
             Value::Blob(blob) => {
                 out.extend(b"0z");
-                for (at, b) in blob.items.borrow().iter().enumerate() {
-                    out.extend(if at > 0 && at % 4 == 0 {
-                        &b"."[..]
-                    } else {
-                        b""
-                    });
-                    out.extend(format!("{b:02X}").bytes());
+                const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+                let bytes = blob.items.borrow();
+                for (n, part) in bytes.chunks(PIECE).enumerate() {
+                    room(out, 3 * part.len())?;
+                    for (at, b) in part.iter().enumerate() {
+                        if at % 4 == 0 && n + at > 0 {
+                            out.push(b'.');
+                        }
+                        let [high, low] = [b >> 4, b & 15].map(|n| DIGITS[usize::from(n)]);
+                        out.extend([high, low]);
+                    }
                 }
             }
             other => out.extend(other.text()?),
@@ -899,15 +1039,21 @@ pub(crate) fn folded(text: &[u8]) -> Vec<u8> {
     }
 }
 
-fn quote(text: &[u8], out: &mut Vec<u8>) {
+fn quote(text: &[u8], out: &mut Vec<u8>) -> Result<()> {
     out.push(b'\'');
-    for &b in text {
-        out.push(b);
-        if b == b'\'' {
+    for part in text.chunks(PIECE) {
+        if text.len() > PIECE {
+            room(out, part.len())?;
+        }
+        for &b in part {
             out.push(b);
+            if b == b'\'' {
+                out.push(b);
+            }
         }
     }
     out.push(b'\'');
+    Ok(())
 }
 
 fn holds(sign: &[u8], order: Ordering) -> bool {

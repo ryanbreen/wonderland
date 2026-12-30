@@ -440,6 +440,19 @@ static SLOTS: [u16; 1024] = {
     slots
 };
 
+/// Those whose value is code, or has some in it.
+const CODE: [&str; 7] = [
+    "foldexpr",
+    "foldtext",
+    "indentexpr",
+    "rulerformat",
+    "statusline",
+    "tabline",
+    "titlestring",
+];
+/// So many pieces of code the sandbox can give them.
+const MOST_BOXED: usize = 10_000;
+
 fn lookup(key: &[u8]) -> Option<Entry> {
     let slots = SLOTS[slot(key)..].iter().chain(&SLOTS);
     let mut named = slots.map_while(|&at| OPTIONS.get(usize::from(at)).copied());
@@ -527,10 +540,7 @@ pub(crate) fn is_of_window(setting: &[u8]) -> bool {
 /// but no expression, which would run what the file says. One that is not here says so itself.
 pub(crate) fn refused_here(setting: &[u8]) -> Option<&'static str> {
     match option_of(setting) {
-        Some(("foldexpr" | "foldtext" | "indentexpr" | "statusline" | "rulerformat" | "tabline"
-            | "titlestring", ..)) => {
-            Some(super::modelines::NOT_RUN)
-        }
+        Some((name, ..)) if CODE.contains(&name) => Some(super::modelines::NOT_RUN),
         Some((name, ..)) if LOCAL.contains(&name) => None,
         Some(("fileformat" | "bomb", ..)) | None => None,
         _ => Some(super::modelines::NOT_HERE),
@@ -1221,6 +1231,7 @@ impl Editor {
     /// Fail if the option modifiable keeps the text as it is.
     pub fn modifiable(&self) -> Result<()> {
         self.unlocked()?;
+        self.trusted()?;
         match self.flag("modifiable") {
             true => Ok(()),
             false => Err(UNMODIFIABLE),
@@ -1552,7 +1563,36 @@ impl Editor {
         if matches!(key, "paragraphs" | "sections") && !value.units().count().is_multiple_of(2) {
             return Err("Expected character pairs");
         }
+        self.keep_box(key, &value, change != b'=')?;
         self.set_text(key, value);
+        Ok(())
+    }
+    /// Whether code in an option comes from the sandbox, wherever the option has it now.
+    pub(crate) fn has_boxed(&self, key: &str, code: &[u8]) -> bool {
+        let mut boxed = self.boxed_options.iter();
+        boxed.any(|(name, known)| *name == key && known == code)
+    }
+    pub(crate) fn is_code_of_sandbox(&self, name: &[u8], value: &Value) -> bool {
+        match (lookup(name), value) {
+            (Some((key, ..)), Value::Text(code)) => self.has_boxed(key, code),
+            _ => false,
+        }
+    }
+    /// Remember where the code comes from that an option gets, or a part of it that was there
+    /// before. The same code stays the same in another window and in the value for all.
+    fn keep_box(&mut self, key: &'static str, code: &[u8], grows: bool) -> Result<()> {
+        if !CODE.contains(&key) {
+            return Ok(());
+        }
+        let grows = grows && self.boxed_options.iter().any(|(name, _)| *name == key);
+        if self.sandboxes == 0 && !grows {
+            self.boxed_options.remove(&(key, code.to_vec()));
+            return Ok(());
+        }
+        if self.boxed_options.len() >= MOST_BOXED {
+            return Err(super::locks::SANDBOX);
+        }
+        self.boxed_options.insert((key, code.to_vec()));
         Ok(())
     }
 
@@ -1709,7 +1749,11 @@ impl Editor {
                 line
             }
         };
-        self.set_options(scope, &line, &mut std::io::sink())
+        // Code that came from the sandbox stays there, also when a script puts it back.
+        let boxed = self.is_code_of_sandbox(name, value);
+        self.run_stored(boxed, |editor| {
+            editor.set_options(scope, &line, &mut std::io::sink())
+        })
     }
 
     pub(crate) fn set_number(&mut self, key: &'static str, n: usize) -> Result<()> {

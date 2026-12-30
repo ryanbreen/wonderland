@@ -5,16 +5,17 @@ use super::{
     expression::own_script,
     files::{expanded, IS_FOLDER},
     folders::Reach,
+    pieces::{self, Pieces},
     script::environment,
     texts::{number_at, simplified, text_at},
-    value::{blob, fits, Special, Value},
+    value::{blob, fits_items, room, still_wanted, Special, Value, PIECE},
     Editor, Result,
 };
 use std::{
     collections::BTreeMap,
     ffi::OsStr,
     fs::{self, File, Metadata},
-    io::{self, Read, Seek, SeekFrom, Write},
+    io::{self, Seek, SeekFrom, Write},
     os::unix::{
         ffi::OsStrExt,
         fs::{symlink, DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
@@ -265,7 +266,7 @@ impl Editor {
             b"writefile" => self.file_written(given)?,
             b"filecopy" => {
                 self.unrestricted()?;
-                copied(file, path_of(&given[1].text()?)).is_ok().into()
+                copied(file, path_of(&given[1].text()?))?.is_ok().into()
             }
             b"setfperm" => {
                 self.unrestricted()?;
@@ -548,11 +549,19 @@ impl Editor {
         }
         Ok(found.into())
     }
-    fn file_opened(&mut self, name: &[u8]) -> Result<File> {
+    fn file_opened(&mut self, name: &[u8]) -> Result<Pieces> {
         if path_of(name).is_dir() {
             return Err(self.blame(name, IS_FOLDER));
         }
-        File::open(path_of(name)).map_err(|_| self.blame(shown_name(name), NO_READING))
+        Pieces::open(path_of(name))?.map_err(|_| self.blame(shown_name(name), NO_READING))
+    }
+    /// Fail for the first argument that says how to do something and says anything unknown.
+    /// Nothing is done to a file before this.
+    fn known_flags(&mut self, how: &[u8], known: &[u8]) -> Result<()> {
+        match how.iter().all(|b| known.contains(b)) {
+            true => Ok(()),
+            false => Err(self.blame(how, BAD_ARGUMENT)),
+        }
     }
     /// So many bytes of a file from a place on, or all of them: a place below 0 counts from its
     /// end.
@@ -560,6 +569,7 @@ impl Editor {
         let mut open = self.file_opened(name)?;
         if from != 0 {
             let length = open
+                .file
                 .metadata()
                 .ok()
                 .filter(Metadata::is_file)
@@ -570,65 +580,99 @@ impl Editor {
             } else {
                 from
             };
-            open.seek(SeekFrom::Start(start as u64))
+            open.file
+                .seek(SeekFrom::Start(start as u64))
                 .map_err(|_| self.blame(name, UNREADABLE))?;
         }
-        let mut data = Vec::new();
-        let mut left = match count {
+        let most = match count {
             -1 => u64::MAX,
             count => u64::try_from(count).unwrap_or(0),
         };
-        // One such as /dev/zero has no end.
-        while left > 0 {
-            self.checkpoint()?;
-            let part = Read::take(&mut open, left.min(1 << 20)).read_to_end(&mut data);
-            match part.map_err(|_| self.blame(name, UNREADABLE))? {
-                0 => break,
-                count => left -= count as u64,
-            }
-            fits(data.len())?;
-        }
-        Ok(data)
+        open.all(most)?.map_err(|_| self.blame(name, UNREADABLE))
     }
     fn file_read(&mut self, name: &[u8], given: &[Value]) -> Result<Value> {
         let how = text_at(given, 1)?;
-        let mut data = self.bytes_read(name, 0, -1)?;
-        if how.contains(&b'B') {
-            return Ok(blob(data));
+        if !matches!(&how[..], b"" | b"b" | b"B") {
+            return Err(self.blame(&how, BAD_ARGUMENT));
         }
-        let binary = how.contains(&b'b');
-        if !binary && data.starts_with("\u{feff}".as_bytes()) {
-            data.drain(..3);
+        if how == b"B" {
+            return Ok(blob(self.bytes_read(name, 0, -1)?));
         }
-        let mut lines: Vec<_> = data
-            .split(|&b| b == b'\n')
-            .map(super::builtin::of_line)
-            .collect();
+        let binary = how == b"b";
+        let most = number_at(given, 2, i64::MAX)?;
+        let count = usize::try_from(most.unsigned_abs()).unwrap_or(usize::MAX);
+        let data = self.lines_read(name, most, count, !binary)?;
+        let mut lines = Vec::new();
+        for (at, line) in data.split(|&b| b == b'\n').enumerate() {
+            if at % PIECE == 0 {
+                fits_items(at)?;
+                still_wanted()?;
+            }
+            lines.push(super::builtin::of_line(line));
+        }
+        drop(data);
         if !binary {
             lines.pop_if(|last| last.is_empty());
             for line in &mut lines {
                 line.pop_if(|b| *b == b'\r');
             }
         }
-        let most = number_at(given, 2, i64::MAX)?;
-        let count = usize::try_from(most.unsigned_abs()).unwrap_or(usize::MAX);
         match most {
             0.. => lines.truncate(count),
             _ => drop(lines.drain(..lines.len().saturating_sub(count))),
         }
         Ok(texts_of(lines))
     }
+    /// As much of a file as has its first lines, or below 0 its last ones. No more of it than
+    /// that is kept, and after the first ones no more is read.
+    fn lines_read(&mut self, name: &[u8], most: i64, count: usize, text: bool) -> Result<Vec<u8>> {
+        const MARK: &[u8] = "\u{feff}".as_bytes();
+        let mut open = self.file_opened(name)?;
+        let mut data = Vec::new();
+        // How many lines there are, and with how many bytes the first ones go.
+        let (mut lines, mut full) = (0, 1 << 20);
+        let mut starts = text;
+        while most < 0 || lines < count {
+            let piece = open.next(u64::MAX)?;
+            let piece = piece.map_err(|_| self.blame(name, UNREADABLE))?;
+            if piece.is_empty() {
+                break;
+            }
+            room(&data, piece.len())?;
+            data.extend_from_slice(piece);
+            lines += piece.iter().filter(|b| **b == b'\n').count();
+            if starts && data.len() >= MARK.len() {
+                starts = false;
+                if data.starts_with(MARK) {
+                    data.drain(..MARK.len());
+                }
+            }
+            if most < 0 && data.len() > full {
+                // The last one may have only begun.
+                let ends = data.iter().enumerate().rev().filter(|(_, b)| **b == b'\n');
+                let start = ends.map(|(at, _)| at + 1).nth(count.saturating_add(1));
+                data.drain(..start.unwrap_or(0));
+                full = data.len().max(1 << 19) * 2;
+            }
+        }
+        Ok(data)
+    }
     fn file_written(&mut self, given: &[Value]) -> Result<Value> {
         self.unrestricted()?;
         let (name, how) = (given[1].text()?, text_at(given, 2)?);
+        self.known_flags(&how, b"abDsS")?;
         let data = match &given[0] {
             Value::Blob(bytes) => bytes.items.borrow().clone(),
             Value::List(list) => {
-                let lines: Result<Vec<_>> = list.items.borrow().iter().map(Value::text).collect();
-                let lines: Vec<_> = lines?.iter().map(|line| of_text(line)).collect();
-                let mut data = lines.join(&b'\n');
-                if !how.contains(&b'b') && !lines.is_empty() {
+                let mut data = Vec::new();
+                for line in list.items.borrow().iter() {
+                    let line = of_text(&line.text()?);
+                    room(&data, line.len() + 1)?;
+                    data.extend(line);
                     data.push(b'\n');
+                }
+                if how.contains(&b'b') {
+                    data.pop();
                 }
                 data
             }
@@ -640,20 +684,9 @@ impl Editor {
         if how.contains(&b'D') {
             self.can_defer()?;
         }
-        let mut options = fs::OpenOptions::new();
-        let options = match how.contains(&b'a') {
-            true => options.append(true),
-            false => options.write(true).truncate(true),
-        };
-        let done = options.create(true).open(path_of(&name));
-        let done = done.and_then(|mut file| {
-            file.write_all(&data)?;
-            if how.contains(&b's') {
-                file.sync_all()
-            } else {
-                Ok(())
-            }
-        });
+        // Vim's reference manual, writefile(): S keeps the file from being synchronized.
+        let syncs = how.contains(&b's') && !how.contains(&b'S');
+        let done = pieces::write(path_of(&name), data, how.contains(&b'a'), syncs)?;
         done.map_err(|_| self.blame(shown_name(&name), NO_WRITING))?;
         if how.contains(&b'D') {
             self.defer_removal(&name, b"")?;
@@ -663,6 +696,7 @@ impl Editor {
     fn folder_made(&mut self, name: &[u8], given: &[Value]) -> Result<Value> {
         self.unrestricted()?;
         let how = text_at(given, 1)?;
+        self.known_flags(&how, b"pDR")?;
         let mode = number_at(given, 2, 0o755)? as u32 & 0o7777;
         if name.is_empty() {
             return Ok(Number(0));
@@ -729,36 +763,42 @@ impl Editor {
         given: &[Value],
         out: &mut dyn Write,
     ) -> Result<(Option<PathBuf>, Option<Reach>)> {
-        let (window, page) = (number_at(given, 0, 0)?, number_at(given, 1, 0)?);
-        let current = self.tab.max(1) as i64;
         let here = std::env::current_dir().ok();
-        if window == -1 && given.len() == 1 {
-            return Ok((self.common_folder.clone().or(here), None));
+        if given.is_empty() {
+            return Ok((here, self.folder_reach()));
         }
-        if page != 0 && page != current && !(1..=self.tabs.max(1) as i64).contains(&page) {
+        let (window, page) = (number_at(given, 0, 0)?, number_at(given, 1, 0)?);
+        if !(0..=self.tabs.max(1) as i64).contains(&page) {
             return Ok((None, None));
         }
-        let own = page == 0 || page == current;
-        if window == -1 {
-            let (folder, there) = self.page_folder_known();
-            return Ok(match there && own {
-                true => (folder, Some(Reach::Page)),
-                false => (self.common_folder.clone().or(here), None),
-            });
-        }
+        let page = if page == 0 { self.tab.max(1) } else { page as usize };
         let shapes = self.windows_now(out)?;
-        let there = |shape: &&super::Shape| {
-            shape.page as i64 == if page == 0 { current } else { page }
-                && if window == 0 {
-                    shape.current || !own
-                } else {
-                    shape.number as i64 == window
-                }
+        let common = self.common_folder.clone().or(here);
+        // Measured: 0 is the window with the cursor, whatever the page is. Vim's reference
+        // manual, getcwd(): -1 is no window, but the page, or the common folder without a page.
+        let own = match window {
+            -1 => None,
+            0 => shapes.iter().find(|shape| shape.current),
+            _ => {
+                let there = |shape: &&super::Shape| {
+                    let number = if window < 1000 { shape.number } else { shape.id };
+                    shape.page == page && number as i64 == window
+                };
+                let Some(shape) = shapes.iter().find(there) else {
+                    return Ok((None, None));
+                };
+                Some(shape)
+            }
         };
-        Ok(match shapes.iter().find(there) {
-            None => (None, None),
-            Some(shape) if shape.current => (here, self.folder_reach()),
-            Some(_) => (self.common_folder.clone().or(here), None),
+        let own = own.and_then(|shape| shape.folder.own());
+        if let Some(folder) = own {
+            return Ok((Some(folder.clone()), Some(Reach::Window)));
+        }
+        let of_page = shapes.iter().find(|shape| shape.page == page);
+        Ok(match of_page.and_then(|shape| shape.page_folder.own()) {
+            Some(_) if window == -1 && given.len() == 1 => (common, Some(Reach::Page)),
+            Some(folder) => (Some(folder.clone()), Some(Reach::Page)),
+            None => (common, None),
         })
     }
     /// expandcmd(): what stands for names, variables, and what a program says. What cannot be
@@ -919,20 +959,41 @@ fn of_text(text: &[u8]) -> Vec<u8> {
         .map(|&b| if b == b'\n' { 0 } else { b })
         .collect()
 }
-/// Copy a file to a name that nothing has yet. A link is copied as one.
-fn copied(from: &Path, to: &Path) -> io::Result<()> {
-    let meta = fs::symlink_metadata(from)?;
-    if meta.is_symlink() {
-        return symlink(fs::read_link(from)?, to);
+/// Copy a file to a name that nothing has yet. A link is copied as one. The outer error is that
+/// of Ctrl-C, after which there is no copy.
+fn copied(from: &Path, to: &Path) -> Result<io::Result<()>> {
+    let start = || {
+        let meta = fs::symlink_metadata(from)?;
+        if meta.is_symlink() {
+            symlink(fs::read_link(from)?, to)?;
+            return Ok(None);
+        }
+        match meta.is_file() {
+            true => Ok(Some(meta.permissions())),
+            false => Err(io::Error::from(io::ErrorKind::InvalidInput)),
+        }
+    };
+    let rights = match start() {
+        Ok(Some(rights)) => rights,
+        done => return Ok(done.map(drop)),
+    };
+    let mut source = match Pieces::open(from)? {
+        Ok(source) => source,
+        Err(e) => return Ok(Err(e)),
+    };
+    let target = fs::OpenOptions::new().write(true).create_new(true).open(to);
+    let mut target = match target {
+        Ok(target) => target,
+        Err(e) => return Ok(Err(e)),
+    };
+    loop {
+        let piece = source.next(u64::MAX).inspect_err(|_| {
+            let _ = fs::remove_file(to);
+        })?;
+        match piece.and_then(|piece| target.write_all(piece).map(|()| piece.is_empty())) {
+            Ok(true) => return Ok(target.set_permissions(rights)),
+            Ok(false) => {}
+            Err(e) => return Ok(Err(e)),
+        }
     }
-    if !meta.is_file() {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
-    let mut source = File::open(from)?;
-    let mut target = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(to)?;
-    io::copy(&mut source, &mut target)?;
-    target.set_permissions(meta.permissions())
 }

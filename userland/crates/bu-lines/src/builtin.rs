@@ -6,6 +6,7 @@ use super::{
     columns::Columns,
     expression::{is_name, own_script},
     files::expanded,
+    folders::Folder,
     functions::{FEW, MANY, UNKNOWN},
     known::{has, is_known, known},
     locks::Changes,
@@ -14,7 +15,7 @@ use super::{
     pattern::Found,
     script::THROWN,
     texts::{self, cells_alone, number_at, text_at, Order},
-    value::{counted, fits, Held, List, Value},
+    value::{counted, fits, Change, Held, List, Still, Value},
     Editor, Input, Result,
 };
 use bu_bytes::ByteSlice;
@@ -389,7 +390,7 @@ impl Editor {
     /// map(), mapnew(), filter(), and foreach().
     fn each_item(&mut self, name: &[u8], given: &[Value], out: &mut dyn Write) -> Result<Value> {
         let whole = match name {
-            b"mapnew" => given[0].copy(false)?,
+            b"mapnew" => given[0].copy(),
             _ => given[0].clone(),
         };
         let keeps = name == b"filter";
@@ -410,12 +411,9 @@ impl Editor {
         match &whole {
             Value::List(list) => {
                 let allowed = match name {
-                    // It changes nothing.
-                    b"foreach" => Ok(()),
-                    b"filter" => list.open(),
-                    // Measured: there is nothing that it could change.
-                    _ if list.items.borrow().is_empty() => Ok(()),
-                    _ => list.changes(),
+                    b"filter" => list.allows(Change::Items),
+                    // The others change no item, or ask for each one.
+                    _ => Ok(()),
                 };
                 if let Err(error) = allowed {
                     return Err(self.blame(&[name, b"() argument"].concat(), error));
@@ -429,11 +427,16 @@ impl Editor {
                     let item = list.items.borrow().get(at).cloned();
                     let Some(item) = item else { break };
                     self.checkpoint()?;
+                    if name == b"map" {
+                        let may = list.allows(Change::At(at));
+                        may.map_err(|error| self.blame(b"map() argument", error))?;
+                    }
                     let made = run(self, number(key), item)?;
                     key += 1;
                     match name {
                         b"foreach" => at += 1,
                         _ if !keeps => {
+                            list.takes([&made]);
                             let old = list
                                 .items
                                 .borrow_mut()
@@ -454,25 +457,30 @@ impl Editor {
             }
             Value::Dict(dict) => {
                 let allowed = match name {
-                    b"foreach" => Ok(()),
-                    b"filter" => dict.open(),
-                    _ if dict.items.borrow().is_empty() => Ok(()),
-                    _ => dict.changes(),
+                    b"filter" => dict.allows(Change::Items),
+                    _ => Ok(()),
                 };
                 if let Err(error) = allowed {
                     return Err(self.blame(&[name, b"() argument"].concat(), error));
                 }
                 let _held = Held::new(&**dict, false);
-                let items = dict.items.borrow().clone();
-                for (key, item) in items {
+                let keys: Vec<_> = dict.items.borrow().keys().cloned().collect();
+                for key in keys {
                     self.checkpoint()?;
-                    if name == b"map" && dict.fixes(&key) {
-                        return Err(self.blame(b"map() argument", super::value::FIXED));
+                    // Measured: a value that the function changed counts as it is now.
+                    let item = dict.items.borrow().get(&key).cloned();
+                    let Some(item) = item else { continue };
+                    if name == b"map" {
+                        let may = dict.allows(Change::Key(&key));
+                        may.map_err(|error| self.blame(b"map() argument", error))?;
                     }
                     let made = run(self, Text(key.clone()), item)?;
                     let old = match name {
                         b"foreach" => None,
-                        _ if !keeps => dict.items.borrow_mut().insert(key, made),
+                        _ if !keeps => {
+                            dict.takes([&made]);
+                            dict.items.borrow_mut().insert(key, made)
+                        }
                         _ if made.is_true()? => None,
                         _ => {
                             dict.loosen(&key);
@@ -483,9 +491,8 @@ impl Editor {
                 }
             }
             Value::Blob(bytes) => {
-                match name {
-                    b"filter" => bytes.open()?,
-                    _ => {}
+                if name == b"filter" {
+                    bytes.allows(Change::Items)?;
                 }
                 let _held = Held::new(&**bytes, false);
                 let (mut at, mut key) = (0, 0);
@@ -506,7 +513,12 @@ impl Editor {
                         }
                         // Measured: only the lowest eight bits of a number count.
                         (_, made @ (Number(_) | Value::Special(_))) if at < length => {
-                            bytes.items.borrow_mut()[at] = made.number()? as u8;
+                            // Measured: one that stays the same is not written, though the
+                            // function may have put another one there.
+                            let made = made.number()? as u8;
+                            if made != byte {
+                                bytes.items.borrow_mut()[at] = made;
+                            }
                         }
                         (b"map" | b"mapnew", _) => return Err(super::value::NO_BLOBS),
                         _ => {}
@@ -547,7 +559,7 @@ impl Editor {
         given: &[Value],
         out: &mut dyn Write,
     ) -> Result<()> {
-        if let Err(error) = list.open() {
+        if let Err(error) = list.allows(Change::Items) {
             let name: &[u8] = if sorts {
                 b"sort() argument"
             } else {
@@ -593,43 +605,52 @@ impl Editor {
                 _ => Err(NO_ORDER),
             }
         };
-        let mut items = list.items.borrow().clone();
+        // What the function changes about the list is an error, and nothing of it gets lost.
+        let still = Still::new(list);
+        let items = list.items.borrow().clone();
+        // The places that the items have now, in their new order.
+        let mut places: Vec<usize> = (0..items.len()).collect();
         if !sorts {
-            let mut kept: Vec<Value> = Vec::new();
-            for item in items {
+            let mut kept: Vec<usize> = Vec::new();
+            for at in places {
                 match kept.last() {
-                    Some(last) if compare(self, last, &item)? == 0 => {}
-                    _ => kept.push(item),
+                    Some(&last) if compare(self, &items[last], &items[at])? == 0 => {}
+                    _ => kept.push(at),
                 }
             }
-            let old = std::mem::replace(&mut *list.items.borrow_mut(), kept);
-            drop(old);
-            return Ok(());
-        }
-        // Merge longer and longer runs, because a function that somebody wrote can say anything.
-        let mut width = 1;
-        while width < items.len() {
-            let mut merged = Vec::with_capacity(items.len());
-            for pair in items.chunks(2 * width) {
-                let (mut a, mut b) = pair.split_at(width.min(pair.len()));
-                while let (Some((x, more)), Some((y, others))) = (a.split_first(), b.split_first())
-                {
-                    if compare(self, x, y)? <= 0 {
-                        merged.push(x.clone());
-                        a = more;
-                    } else {
-                        merged.push(y.clone());
-                        b = others;
+            places = kept;
+        } else {
+            // Merge longer and longer runs, because a function that somebody wrote can say
+            // anything.
+            let mut width = 1;
+            while width < places.len() {
+                let mut merged = Vec::with_capacity(places.len());
+                for pair in places.chunks(2 * width) {
+                    let (mut a, mut b) = pair.split_at(width.min(pair.len()));
+                    while let (Some((&x, more)), Some((&y, others))) =
+                        (a.split_first(), b.split_first())
+                    {
+                        if compare(self, &items[x], &items[y])? <= 0 {
+                            merged.push(x);
+                            a = more;
+                        } else {
+                            merged.push(y);
+                            b = others;
+                        }
                     }
+                    merged.extend_from_slice(a);
+                    merged.extend_from_slice(b);
                 }
-                merged.extend_from_slice(a);
-                merged.extend_from_slice(b);
+                places = merged;
+                width *= 2;
             }
-            items = merged;
-            width *= 2;
         }
-        let old = std::mem::replace(&mut *list.items.borrow_mut(), items);
+        drop(still);
+        let mut items: Vec<_> = items.into_iter().map(Some).collect();
+        let new = places.iter().filter_map(|&at| items[at].take()).collect();
+        let old = std::mem::replace(&mut *list.items.borrow_mut(), new);
         drop(old);
+        list.reordered(&places.into_iter().map(Some).collect::<Vec<_>>());
         Ok(())
     }
 
@@ -1936,6 +1957,10 @@ impl Editor {
                 if wanted.is_empty() {
                     return Ok(Some(Value::Dict(scope)));
                 }
+                if letter == b'b' && wanted == b"changedtick" {
+                    let ticks = self.change_tick_of(number);
+                    return Ok(Some(ticks.map_or(usual, Number)));
+                }
                 let found = scope.items.borrow().get(&wanted).cloned();
                 found.unwrap_or(usual)
             }
@@ -1966,9 +1991,7 @@ impl Editor {
                     }
                     return Ok(Some(Number(0)));
                 }
-                let scope = self.scope_of(letter, number);
-                let old = scope.items.borrow_mut().insert(wanted, given[2].clone());
-                drop(old);
+                self.set_variable_of((letter, number), &wanted, given[2].clone())?;
                 Number(0)
             }
             b"argc" => match number_at(given, 0, -1)? {
@@ -2191,6 +2214,7 @@ impl Editor {
             put("listed", listed.contains(&file).into());
             put("loaded", loads.into());
             put("changed", self.is_unsaved(file).into());
+            put("changedtick", Number(self.change_tick_of(file).unwrap_or(0)));
             put("hidden", (loads && windows.is_empty()).into());
             put("linecount", number(count));
             put("lnum", number(row));
@@ -2377,4 +2401,7 @@ pub struct Shape {
     /// The cursor in the text and in the window.
     pub place: (usize, usize),
     pub cell: (usize, usize),
+    /// The folders of the window and of its page.
+    pub folder: Folder,
+    pub page_folder: Folder,
 }

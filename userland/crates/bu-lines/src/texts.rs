@@ -4,8 +4,8 @@ use super::{
     columns::Columns,
     expression::{after_blanks, place_of, NO_KEY, OUTSIDE},
     value::{
-        blob, counted, digits, fits, folded, parsed, still_wanted, Value, MOST_NESTED,
-        TOO_LARGE as LONG_RANGE,
+        blob, counted, digits, fits, folded, parsed, room, still_wanted, Change, Value,
+        MOST_NESTED, TOO_LARGE as LONG_RANGE,
     },
     Result,
 };
@@ -249,9 +249,13 @@ fn in_text(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                 };
                 let mut out = Vec::new();
                 for (i, item) in list_of(&given[0])?.iter().enumerate() {
-                    out.extend_from_slice(if i > 0 { &between } else { b"" });
-                    out.extend(item.echoed()?);
-                    fits(out.len())?;
+                    if i > 0 {
+                        extend(&mut out, &between)?;
+                    }
+                    match item {
+                        Text(item) => extend(&mut out, item)?,
+                        item => extend(&mut out, &item.echoed()?)?,
+                    }
                 }
                 Text(out)
             }
@@ -266,22 +270,26 @@ fn in_text(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                         }
                         // An empty list is empty however often it comes.
                         let count = if items.is_empty() { 0 } else { count };
-                        let all = (0..count).flat_map(|_| items.iter().cloned());
-                        all.collect::<Vec<_>>().into()
+                        let mut all = Vec::with_capacity(count as usize * items.len());
+                        for _ in 0..count {
+                            still_wanted()?;
+                            all.extend_from_slice(&items);
+                        }
+                        all.into()
                     }
                     Value::Blob(bytes) => {
                         let bytes = bytes.items.borrow();
                         if count.saturating_mul(bytes.len() as i64) > MOST * 20 {
                             return Err(LONG_RANGE);
                         }
-                        blob(bytes.repeat(count as usize))
+                        blob(repeated(&bytes, count)?)
                     }
                     value => {
                         let text = value.text()?;
                         if count.saturating_mul(text.len() as i64) > MOST * 20 {
                             return Err(LONG_RANGE);
                         }
-                        Text(text.repeat(count as usize))
+                        Text(repeated(&text, count)?)
                     }
                 }
             }
@@ -454,6 +462,27 @@ fn in_text(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
         }))
     };
     run().transpose()
+}
+
+/// Put more after a text that something writes piece by piece.
+fn extend(out: &mut Vec<u8>, more: &[u8]) -> Result<()> {
+    for part in more.chunks(1 << 20) {
+        room(out, part.len())?;
+        out.extend_from_slice(part);
+    }
+    Ok(())
+}
+fn repeated(text: &[u8], count: i64) -> Result<Vec<u8>> {
+    let whole = count as usize * text.len();
+    let mut out = Vec::with_capacity(whole);
+    // The part that is there already is copied, and so twice as much each time.
+    while out.len() < whole {
+        let from = if out.is_empty() { text } else { &out };
+        let part = from[..from.len().min(whole - out.len()).min(1 << 20)].to_vec();
+        room(&out, part.len())?;
+        out.extend(part);
+    }
+    Ok(out)
 }
 
 fn code(unit: Unit) -> i64 {
@@ -755,7 +784,7 @@ fn formatted(given: &[Value]) -> Result<Vec<u8>> {
     for piece in &pieces {
         let item = match piece {
             Piece::Plain(from, to) => {
-                out.extend_from_slice(&format[*from..*to]);
+                extend(&mut out, &format[*from..*to])?;
                 continue;
             }
             Piece::Item(item) => item,
@@ -872,7 +901,7 @@ fn formatted(given: &[Value]) -> Result<Vec<u8>> {
         blanks(&mut out, if left || zeros { 0 } else { gap }, b' ');
         out.extend(before.bytes());
         blanks(&mut out, if zeros { gap } else { 0 }, b'0');
-        out.extend(text);
+        extend(&mut out, &text)?;
         blanks(&mut out, if left { gap } else { 0 }, b' ');
     }
     if used < values.len() {
@@ -1060,8 +1089,11 @@ fn from_hexadecimal(text: &[u8]) -> f64 {
 fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
     let run = || -> Result<Option<Value>> {
         Ok(Some(match name {
-            b"copy" => given[0].copy(false)?,
-            b"deepcopy" => given[0].copy(true)?,
+            b"copy" => given[0].copy(),
+            b"deepcopy" => {
+                let apart = given.get(1).map_or(Ok(false), Value::is_true)?;
+                given[0].deep_copy(apart)?
+            }
             b"type" => Number(given[0].kind()),
             b"empty" => (!given[0].is_something()).into(),
             b"get" => {
@@ -1236,13 +1268,20 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                 if depth < 0 {
                     return Err("E900: maxdepth must be non-negative number");
                 }
-                let mut out = Vec::new();
-                flatten(&list_of(&given[0])?, depth, &mut 0, &mut out)?;
+                let (mut out, mut from) = (Vec::new(), Vec::new());
+                let mut steps = 0;
+                for (at, item) in list_of(&given[0])?.iter().enumerate() {
+                    flatten(std::slice::from_ref(item), depth, &mut steps, &mut out)?;
+                    let same = !matches!(item, Value::List(_)) || depth == 0;
+                    from.resize(out.len(), Some(at).filter(|_| same));
+                }
                 match (name, &given[0]) {
                     (b"flatten", Value::List(list)) => {
-                        list.open()?;
+                        list.allows(Change::Items)?;
+                        list.takes(&out);
                         let old = std::mem::replace(&mut *list.items.borrow_mut(), out);
                         drop(old);
+                        list.reordered(&from);
                         given[0].clone()
                     }
                     _ => out.into(),
@@ -1250,12 +1289,13 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
             }
             b"add" => match &given[0] {
                 Value::List(list) => {
-                    list.open()?;
+                    list.allows(Change::Items)?;
+                    list.takes([&given[1]]);
                     list.items.borrow_mut().push(given[1].clone());
                     given[0].clone()
                 }
                 Value::Blob(bytes) => {
-                    bytes.open()?;
+                    bytes.allows(Change::Items)?;
                     let one = given[1].number()? as u8;
                     fits(bytes.items.borrow().len())?;
                     bytes.items.borrow_mut().push(one);
@@ -1265,7 +1305,7 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
             },
             b"insert" => match &given[0] {
                 Value::Blob(bytes) => {
-                    bytes.open()?;
+                    bytes.allows(Change::Items)?;
                     let at = number_at(given, 2, 0)?;
                     let length = bytes.items.borrow().len();
                     let place = usize::try_from(at).ok().filter(|&at| at <= length);
@@ -1275,8 +1315,9 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                     given[0].clone()
                 }
                 Value::List(list) => {
-                    list.open()?;
+                    list.allows(Change::Items)?;
                     let place = gap(number_at(given, 2, 0)?, list.items.borrow().len())?;
+                    list.takes([&given[1]]);
                     list.items.borrow_mut().insert(place, given[1].clone());
                     list.moved(place, 0, 1);
                     given[0].clone()
@@ -1286,11 +1327,11 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
             b"extend" | b"extendnew" => {
                 let whole = match name {
                     b"extend" => given[0].clone(),
-                    _ => given[0].copy(false)?,
+                    _ => given[0].copy(),
                 };
                 match (&whole, &given[1]) {
                     (Value::List(list), Value::List(more)) => {
-                        list.open()?;
+                        list.allows(Change::Items)?;
                         let more = more.items.borrow().clone();
                         let length = list.items.borrow().len();
                         if length.saturating_add(more.len()) > MOST as usize {
@@ -1298,10 +1339,11 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                         }
                         let place = gap(number_at(given, 2, length as i64)?, length)?;
                         list.moved(place, 0, more.len());
+                        list.takes(&more);
                         list.items.borrow_mut().splice(place..place, more);
                     }
                     (Value::Dict(dict), Value::Dict(more)) => {
-                        dict.open()?;
+                        dict.allows(Change::Items)?;
                         let how = if given.len() > 2 {
                             given[2].text()?
                         } else {
@@ -1319,7 +1361,7 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                                 b"error" if there => {
                                     return Err(about(key, "E737: Key already exists:"));
                                 }
-                                _ if there && dict.fixes(&key) => {
+                                _ if there && dict.allows(Change::Key(&key)).is_err() => {
                                     return Err(about(
                                         &b"extend() argument"[..],
                                         super::value::FIXED,
@@ -1327,6 +1369,7 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                                 }
                                 _ => {}
                             }
+                            dict.takes([&value]);
                             let old = dict.items.borrow_mut().insert(key, value);
                             drop(old);
                         }
@@ -1337,7 +1380,7 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
             }
             b"remove" => match &given[0] {
                 Value::List(list) => {
-                    list.open()?;
+                    list.allows(Change::Items)?;
                     let length = list.items.borrow().len();
                     let place = |value: &Value| -> Result<usize> {
                         let at = place_of(value.number()?, length);
@@ -1364,7 +1407,7 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                     return Err(blamed(name, super::functions::MANY));
                 }
                 Value::Dict(dict) => {
-                    dict.open()?;
+                    dict.allows(Change::Items)?;
                     let key = given[1].text()?;
                     dict.loosen(&key);
                     let gone = dict.items.borrow_mut().remove(&key);
@@ -1372,7 +1415,7 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                     gone.ok_or_else(|| about(quoted(), NO_KEY))?
                 }
                 Value::Blob(bytes) => {
-                    bytes.open()?;
+                    bytes.allows(Change::Items)?;
                     let length = bytes.items.borrow().len();
                     let wrong = |value: &Value| about(said(value), NO_BYTE_THERE);
                     let place = |value: &Value| -> Result<usize> {
@@ -1394,8 +1437,10 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
             },
             b"reverse" => match &given[0] {
                 Value::List(list) => {
-                    list.changes()?;
+                    list.allows(Change::Items)?;
                     list.items.borrow_mut().reverse();
+                    let count = list.items.borrow().len();
+                    list.reordered(&(0..count).rev().map(Some).collect::<Vec<_>>());
                     given[0].clone()
                 }
                 Value::Blob(bytes) => {

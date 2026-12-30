@@ -11,7 +11,7 @@ use super::{
 
 const TEXT: &str = "E565: Not allowed to change text or change window";
 const HERE: &str = "E523: Not allowed here";
-const SANDBOX: &str = "E48: Not allowed in sandbox";
+pub(crate) const SANDBOX: &str = "E48: Not allowed in sandbox";
 const SANDBOX_NAMED: &str = "E48: Not allowed in sandbox:";
 
 /// The commands that :sandbox lets run: Vim's reference manual, sandbox. Measured with each one.

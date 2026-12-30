@@ -9,7 +9,7 @@ use super::{
     interrupt::{self, INTERRUPTED},
     script::{Thrown, THROWN, UNDEFINED},
     startup::{End, Source},
-    value::{between, counted, list_key, Callee, Dict, Shared, Special, Value, FIXED},
+    value::{between, counted, list_key, Callee, Change, Dict, Shared, Special, Value, FIXED},
     Editor, Input, Result,
 };
 use std::{
@@ -42,6 +42,7 @@ const ONLY_NAME_FIXED: &str = "E1122: Variable is locked:";
 const FUNCTION_THERE: &str = "E705: Variable name conflicts with existing function:";
 const NO_REMOVAL: &str = "E795: Cannot delete variable";
 const NOT_DEFERRED: &str = "E193: defer not inside a function";
+const BOUND_DEFERRED: &str = "E1300: Cannot use a partial with dictionary for :defer";
 const NO_OLD_FILES: &str = "E963: Setting v:oldfiles to value with wrong type";
 const BYTES_WRONG: &str = "E972: Blob value does not have the right number of bytes";
 const NO_END: &str = "E126: Missing :endfunction";
@@ -108,11 +109,29 @@ pub(crate) struct Function {
     pub read: usize,
     /// The variables around a function without a name, or one with "closure".
     pub outer: Option<Rc<Frame>>,
+    /// Whether a script of the sandbox made it, so that it runs there whoever calls it.
+    pub boxed: bool,
+}
+
+/// What :defer keeps: a function, its arguments, and whether that was in the sandbox.
+#[derive(Debug)]
+pub(crate) struct Deferred {
+    function: Value,
+    given: Vec<Value>,
+    boxed: bool,
+}
+
+/// Whether something writes, or only finds out whether it could.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Turn {
+    Checks,
+    Writes,
 }
 
 impl Function {
     pub fn named(name: &[u8]) -> Self {
         Self {
+            boxed: false,
             name: name.to_vec(),
             params: Vec::new(),
             more: false,
@@ -169,7 +188,7 @@ pub(crate) struct Frame {
     /// The variables around a function without a name, or one with "closure".
     outer: Option<Rc<Frame>>,
     /// What :defer keeps for the end of the function.
-    deferred: RefCell<Vec<(Value, Vec<Value>)>>,
+    deferred: RefCell<Vec<Deferred>>,
 }
 impl Frame {
     /// Give the variables away, and return the frame around it if nothing else has that.
@@ -177,11 +196,22 @@ impl Frame {
         to.push(Value::Dict(self.locals));
         to.extend(self.args.into_inner().map(Value::Dict));
         to.append(&mut self.rest.into_inner());
-        for (function, given) in self.deferred.into_inner() {
-            to.push(function);
-            to.extend(given);
+        for kept in self.deferred.into_inner() {
+            to.push(kept.function);
+            to.extend(kept.given);
         }
         self.outer.and_then(Rc::into_inner)
+    }
+    /// The values that it holds, and the frame around it. Nothing if something changes them.
+    pub(crate) fn held(&self) -> Option<(Vec<Value>, Option<&Rc<Self>>)> {
+        let mut all = vec![Value::Dict(self.locals.clone())];
+        all.extend(self.args.get().cloned().map(Value::Dict));
+        all.extend(self.rest.try_borrow().ok()?.iter().cloned());
+        for kept in self.deferred.try_borrow().ok()?.iter() {
+            all.push(kept.function.clone());
+            all.extend(kept.given.iter().cloned());
+        }
+        Some((all, self.outer.as_ref()))
     }
     fn args(&self) -> &Rc<Dict> {
         self.args.get_or_init(|| {
@@ -208,7 +238,28 @@ pub(crate) fn defines(args: &[u8]) -> bool {
     !args.starts_with(b"/") && args.contains(&b'(')
 }
 
+/// What :let makes of an item with a sign such as +=.
+pub(crate) enum Made {
+    New(Value),
+    /// The list or the blob itself gets more items, and so whoever else has it sees that.
+    Grows(Value, Value),
+}
+
 impl Editor {
+    /// Run code that a script kept for later: a function, a call of :defer, or the expression
+    /// of an option. All of that comes through here, and what a script of the sandbox kept runs
+    /// in the sandbox, whoever asks for it.
+    pub fn run_stored<T>(&mut self, boxed: bool, run: impl FnOnce(&mut Self) -> T) -> T {
+        self.sandboxes += usize::from(boxed);
+        let result = run(self);
+        self.sandboxes -= usize::from(boxed);
+        result
+    }
+    /// Whether what a script keeps now runs in the sandbox later.
+    pub fn is_boxed(&self) -> bool {
+        self.sandboxes > 0
+    }
+
     /// The number of a file whose commands run, for the names of its own.
     pub(crate) fn number_of_script(&mut self, name: &[u8]) -> usize {
         let known = self.scripts.iter().position(|script| script == name);
@@ -359,6 +410,9 @@ impl Editor {
     }
     /// Give a variable a value.
     pub(crate) fn set_variable(&mut self, name: &[u8], value: Value) -> Result<()> {
+        self.set_or_check(name, value, Turn::Writes)
+    }
+    fn set_or_check(&mut self, name: &[u8], value: Value, turn: Turn) -> Result<()> {
         if let Some(own) = name.strip_prefix(b"v:") {
             if matches!(value, Value::Function(_)) && self.own_variable(own).is_some() {
                 return Err(self.blame(name, VARIABLE_CAPITAL));
@@ -382,7 +436,9 @@ impl Editor {
                     return Err(self.blame_quoted(name, error));
                 }
             };
-            self.own_variables.insert(own.to_vec(), value);
+            if turn == Turn::Writes {
+                self.own_variables.insert(own.to_vec(), value);
+            }
             return Ok(());
         }
         if name.starts_with(b"a:") || name == CHANGES {
@@ -418,14 +474,30 @@ impl Editor {
         let Some((scope, rest)) = self.place_of_variable(name) else {
             return Err(self.blame(name, OUTSIDE_FUNCTION));
         };
-        if scope.fixes(rest) && scope.items.borrow().contains_key(rest) {
-            let alone = self.locked.get(&(Rc::as_ptr(&scope), rest.to_vec()));
+        self.set_among(&scope, name, rest, value, turn)
+    }
+    /// Give a variable of a scope a value. `name` is all of its name, and `rest` the one there.
+    fn set_among(
+        &mut self,
+        scope: &Rc<Dict>,
+        name: &[u8],
+        rest: &[u8],
+        value: Value,
+        turn: Turn,
+    ) -> Result<()> {
+        let kept = scope.allows(Change::Key(rest)).is_err();
+        if kept && scope.items.borrow().contains_key(rest) {
+            let alone = self.locked.get(&(Rc::as_ptr(scope), rest.to_vec()));
             let alone = alone.is_some_and(|alone| *alone);
             return Err(self.blame(name, if alone { ONLY_NAME_FIXED } else { FIXED }));
+        }
+        if turn == Turn::Checks {
+            return Ok(());
         }
         if rest.ends_with(b"leader") {
             self.lead(name, value.text().ok());
         }
+        scope.takes([&value]);
         // What it was goes away when nobody has the scope any more: it can hold that.
         let mut items = scope.items.borrow_mut();
         let old = match items.get_mut(rest) {
@@ -435,6 +507,26 @@ impl Editor {
         drop(items);
         drop(old);
         Ok(())
+    }
+    /// Give a variable of a file, a window, or a page a value, for setbufvar() and the like.
+    pub(crate) fn set_variable_of(
+        &mut self,
+        (letter, number): (u8, usize),
+        name: &[u8],
+        value: Value,
+    ) -> Result<()> {
+        let whole = [&[letter, b':'], name].concat();
+        if whole == CHANGES {
+            return Err(self.blame_quoted(&whole, READ_ONLY));
+        }
+        if name.is_empty() {
+            return Err(self.blame(&whole, OUTSIDE_FUNCTION));
+        }
+        if name[0].is_ascii_digit() {
+            return Err(self.blame(name, OUTSIDE_FUNCTION));
+        }
+        let scope = self.scope_of(letter, number);
+        self.set_among(&scope, &whole, name, value, Turn::Writes)
     }
     fn blame_quoted(&mut self, name: &[u8], error: &'static str) -> &'static str {
         match error {
@@ -447,9 +539,11 @@ impl Editor {
     }
     /// :lockvar and :const, and :unlockvar.
     pub(crate) fn lock_variable(&mut self, name: &[u8], on: bool, depth: usize) -> Result<()> {
-        let there = self
-            .place_of_variable(name)
-            .filter(|(scope, rest)| scope.items.borrow().contains_key(*rest));
+        let there = self.place_of_variable(name);
+        if let Some((scope, b"")) = there {
+            return Value::Dict(scope).lock(on, depth);
+        }
+        let there = there.filter(|(scope, rest)| scope.items.borrow().contains_key(*rest));
         let Some((scope, rest)) = there else {
             return Ok(());
         };
@@ -614,10 +708,12 @@ impl Editor {
     pub(crate) fn appendable(&self, target: &Target) -> Option<Rc<Dict>> {
         let name = &target.name[..];
         let special = matches!(name, [b'a' | b'v', b':', ..]) || name.ends_with(b"leader");
-        if special || !target.steps.is_empty() || !self.locked.is_empty() {
+        if special || !target.steps.is_empty() {
             return None;
         }
-        self.place_of_variable(name).map(|(scope, _)| scope)
+        let (scope, rest) = self.place_of_variable(name)?;
+        scope.allows(Change::Key(rest)).ok()?;
+        Some(scope)
     }
     /// What a target holds, if anything.
     pub(crate) fn held(&mut self, target: &Target) -> Result<Option<Value>> {
@@ -639,21 +735,19 @@ impl Editor {
             (Step::Items(..), _) => Err(self.wrong_holder(&holder, target, target.steps.len() - 1)),
         }
     }
-    pub(crate) fn put(&mut self, target: &Target, value: Value) -> Result<()> {
+    pub(crate) fn put(&mut self, target: &Target, value: Value, turn: Turn) -> Result<()> {
         let Some(last) = target.steps.last() else {
-            return self.set_variable(&target.name, value);
+            return self.set_or_check(&target.name, value, turn);
         };
         let holder = self.holder(target)?;
         let locked = |editor: &mut Self| editor.blame(&target.text, FIXED);
+        let checks = turn == Turn::Checks;
         match (last, &holder) {
             (Step::Item(key), Value::Dict(dict)) => {
                 let key = key.text()?;
                 let there = dict.items.borrow().contains_key(&key);
-                if if there {
-                    dict.fixes(&key)
-                } else {
-                    dict.locked.get()
-                } {
+                let change = if there { Change::Key(&key) } else { Change::Items };
+                if dict.allows(change).is_err() {
                     self.is_free(target, dict, &key)?;
                     return Err(locked(self));
                 }
@@ -665,6 +759,10 @@ impl Editor {
                         return Err(self.blame(&key, VARIABLE_CAPITAL));
                     }
                 }
+                if checks {
+                    return Ok(());
+                }
+                dict.takes([&value]);
                 let old = dict.items.borrow_mut().insert(key, value);
                 drop(old);
             }
@@ -673,23 +771,22 @@ impl Editor {
                 let Some(at) = reached(n, list.items.borrow().len()) else {
                     return Err(self.blame(n.to_string().as_bytes(), OUTSIDE));
                 };
-                if list.fixes_at(at) {
-                    return Err(locked(self));
+                list.allows(Change::At(at)).map_err(|_| locked(self))?;
+                if checks {
+                    return Ok(());
                 }
+                list.takes([&value]);
                 let old = std::mem::replace(&mut list.items.borrow_mut()[at], value);
                 drop(old);
             }
             // Measured: a blob in the place of items changes nothing.
             (Step::Items(..), Value::List(list)) if matches!(value, Value::Blob(_)) => {
-                list.open().map_err(|_| locked(self))?;
+                list.allows(Change::Items).map_err(|_| locked(self))?;
             }
             (&Step::Items(from, to), Value::List(list)) => {
                 let Value::List(new) = &value else {
                     return Err(NOT_A_LIST);
                 };
-                if list.fixed.get() {
-                    return Err(locked(self));
-                }
                 let mut new = new.items.borrow().clone();
                 let length = list.items.borrow().len();
                 let Some(start) = reached(from, length) else {
@@ -705,11 +802,23 @@ impl Editor {
                 // Measured: nothing at all can go into one place, and changes nothing.
                 let fewer = wanted.unwrap_or(length - start) > new.len().max(1);
                 let end = (start + new.len()).min(length);
+                // Each of them stays if one of them is locked. Measured.
+                for at in start..end {
+                    list.allows(Change::At(at)).map_err(|_| locked(self))?;
+                }
                 if start + new.len() > length {
-                    if let Err(error) = list.grows() {
+                    if let Err(error) = list.allows(Change::Growth) {
                         return Err(self.blame(&target.text, error));
                     }
                 }
+                if checks {
+                    return match () {
+                        () if more => Err(MORE_ITEMS),
+                        () if fewer => Err(FEWER_ITEMS),
+                        () => Ok(()),
+                    };
+                }
+                list.takes(&new);
                 let old: Vec<_> = list.items.borrow_mut().splice(start..end, new).collect();
                 drop(old);
                 if more {
@@ -736,8 +845,11 @@ impl Editor {
                         let Some(at) = at else {
                             return fail(self, n);
                         };
-                        if bytes.locked.get() {
+                        if bytes.allows(Change::Items).is_err() {
                             return locked(self);
+                        }
+                        if checks {
+                            return Ok(());
                         }
                         let mut bytes = bytes.items.borrow_mut();
                         match bytes.get_mut(at) {
@@ -760,13 +872,16 @@ impl Editor {
                         if end < start || end >= length as i64 {
                             return fail(self, to.unwrap_or(-1));
                         }
-                        if bytes.locked.get() {
+                        if bytes.allows(Change::Items).is_err() {
                             return locked(self);
                         }
                         let new = new.items.borrow().clone();
                         let place = start as usize..end as usize + 1;
                         if new.len() != place.len() {
                             return Err(BYTES_WRONG);
+                        }
+                        if checks {
+                            return Ok(());
                         }
                         bytes.items.borrow_mut().splice(place, new);
                     }
@@ -776,13 +891,15 @@ impl Editor {
         }
         Ok(())
     }
-    /// Change some items of a list with a sign as += does, each with one of the value.
+    /// Change some items of a list with a sign as += does, each with one of the value. All of
+    /// them are looked at before the first one changes.
     pub(crate) fn change_items(
         &mut self,
         target: &Target,
         (from, to): (i64, Option<i64>),
         value: &Value,
-        mut change: impl FnMut(&mut Self, Value, &Value) -> Result<Value>,
+        turn: Turn,
+        mut change: impl FnMut(&mut Self, Value, &Value) -> Result<Made>,
     ) -> Result<()> {
         let holder = self.holder(target)?;
         let list = match &holder {
@@ -802,23 +919,33 @@ impl Editor {
             return Err(self.blame(to.to_string().as_bytes(), OUTSIDE));
         }
         let wanted = to.map(|to| places(start, to, length));
+        let mut all = Vec::new();
         for (at, with) in (start..).zip(&new).take(wanted.unwrap_or(usize::MAX)) {
-            if at < length && list.fixes_at(at) {
-                return Err(self.blame(&target.text, FIXED));
-            }
             // Measured: one after the last starts as 0.
-            if at == list.items.borrow().len() {
-                if let Err(error) = list.grows() {
-                    return Err(self.blame(&target.text, error));
-                }
-                list.items.borrow_mut().push(Value::Number(0));
+            let old = list.items.borrow().get(at).cloned();
+            let place = old.as_ref().map_or(Change::Growth, |_| Change::At(at));
+            if let Err(error) = list.allows(place) {
+                return Err(self.blame(&target.text, error));
             }
-            let Some(old) = list.items.borrow().get(at).cloned() else {
-                break;
-            };
-            let made = change(self, old, with)?;
-            if let Some(place) = list.items.borrow_mut().get_mut(at) {
-                *place = made;
+            all.push(change(self, old.unwrap_or(Value::Number(0)), with)?);
+        }
+        if turn == Turn::Writes {
+            for (at, made) in (start..).zip(all) {
+                let made = match made {
+                    Made::Grows(old, new) => old.grow(&new)?,
+                    Made::New(value) => value,
+                };
+                list.takes([&made]);
+                let mut items = list.items.borrow_mut();
+                let old = match items.get_mut(at) {
+                    Some(place) => std::mem::replace(place, made),
+                    None => {
+                        items.push(made);
+                        continue;
+                    }
+                };
+                drop(items);
+                drop(old);
             }
         }
         if wanted.is_some_and(|count| new.len() > count) {
@@ -840,6 +967,12 @@ impl Editor {
                     return Err(self.blame(&text, WHOLE));
                 }
             }
+            if let Some((scope, rest)) = self.place_of_variable(name) {
+                let there = scope.items.borrow().contains_key(rest);
+                if there && scope.allows(Change::Items).is_err() {
+                    return Err(self.blame(name, FIXED));
+                }
+            }
             return match self.forget_variable(&target.name) || force {
                 true => Ok(()),
                 false => Err(self.blame(
@@ -856,7 +989,7 @@ impl Editor {
                     return Err(self.no_key(target, target.steps.len() - 1, &key));
                 }
                 self.is_free(target, dict, &key)?;
-                dict.open()
+                dict.allows(Change::Items)
                     .map_err(|error| self.blame(&target.text, error))?;
                 dict.loosen(&key);
                 let old = dict.items.borrow_mut().remove(&key);
@@ -878,7 +1011,7 @@ impl Editor {
                 if let Some(to) = to.filter(|_| end <= start) {
                     return Err(self.blame(to.to_string().as_bytes(), OUTSIDE));
                 }
-                list.open()
+                list.allows(Change::Items)
                     .map_err(|error| self.blame(&target.text, error))?;
                 list.moved(start, end - start, 0);
                 let old: Vec<_> = list.items.borrow_mut().drain(start..end).collect();
@@ -916,13 +1049,10 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<Value> {
         let row = self.buffer.current().max(1);
-        self.run_over(
-            function,
-            given,
-            own,
-            self.called_for.unwrap_or((row, row)),
-            out,
-        )
+        let lines = self.called_for.unwrap_or((row, row));
+        self.run_stored(function.boxed, |editor| {
+            editor.run_over(function, given, own, lines, out)
+        })
     }
     fn run_over(
         &mut self,
@@ -982,7 +1112,10 @@ impl Editor {
             let value = match (given.next(), usual) {
                 (Some(Value::Special(Special::None)), Some(usual)) | (None, Some(usual)) => {
                     match self.whole_value(usual, out) {
-                        Ok(value) => value,
+                        Ok(value) => {
+                            args.takes([&value]);
+                            value
+                        }
                         Err(error) => {
                             result = Err(error);
                             break;
@@ -1018,9 +1151,12 @@ impl Editor {
         let (gave_up, ended) = (self.gave_up, self.ended);
         loop {
             let last = frame.deferred.borrow_mut().pop();
-            let Some((function, given)) = last else { break };
-            if let Err(error) = self.call_value(&function, given, out) {
-                if self.trying == 0 && error != THROWN {
+            let Some(kept) = last else { break };
+            let result = self.run_stored(kept.boxed, |editor| {
+                editor.call_value(&kept.function, kept.given, out)
+            });
+            if let Err(error) = result {
+                if error != THROWN {
                     let _ = self.report(error, out);
                 }
             }
@@ -1057,6 +1193,21 @@ impl Editor {
         let (given, rest) = self.arguments_of(s, whole, out)?;
         let held = if own { None } else { self.held(&target)? };
         let function = match held {
+            Some(Value::Function(callee)) if callee.own.is_some() => return Err(BOUND_DEFERRED),
+            Some(Value::Function(callee)) if !target.steps.is_empty() => {
+                // It is called with the dictionary that it was found in, as it would be now.
+                match self.holder(&target)? {
+                    Value::Dict(own) if self.is_of_dict(&callee) => {
+                        Value::Function(Rc::new(Callee {
+                            own: Some(own),
+                            loose: true,
+                            boxed: callee.boxed || self.sandboxes > 0,
+                            ..(*callee).clone()
+                        }))
+                    }
+                    _ => Value::Function(callee),
+                }
+            }
             Some(value @ Value::Function(_)) => value,
             Some(_) if !target.steps.is_empty() => return Err("E718: Funcref required"),
             _ => self
@@ -1082,7 +1233,12 @@ impl Editor {
                 }
             }
         }
-        frame.deferred.borrow_mut().push((function, given));
+        let boxed = self.sandboxes > 0;
+        frame.deferred.borrow_mut().push(Deferred {
+            function,
+            given,
+            boxed,
+        });
         Ok(rest)
     }
     /// Fail where nothing can be kept for the end of a function.
@@ -1098,8 +1254,13 @@ impl Editor {
             given: Vec::new(),
             own: None,
             loose: false,
+            boxed: self.sandboxes > 0,
         };
-        let call = (Value::Function(Rc::new(callee)), given);
+        let call = Deferred {
+            boxed: callee.boxed,
+            function: Value::Function(Rc::new(callee)),
+            given,
+        };
         frame.deferred.borrow_mut().push(call);
         Ok(())
     }
@@ -1190,7 +1351,14 @@ impl Editor {
 
     fn change_tick(&self) -> i64 {
         // Measured: a text that nothing changed has 2 there.
-        self.buffer.revision() as i64 + 2
+        self.buffer.ticks() as i64 + 2
+    }
+    /// The same for another file, if its text is here.
+    pub(crate) fn change_tick_of(&mut self, number: usize) -> Option<i64> {
+        match number == self.number {
+            true => Some(self.change_tick()),
+            false => self.within(number, |editor| editor.change_tick()),
+        }
     }
     /// Fail if no function that :call takes starts a text.
     fn can_be_called(&mut self, args: &[u8]) -> Result<()> {
@@ -1328,6 +1496,7 @@ impl Editor {
             return Err(NO_END);
         }
         (function.script, function.read) = (self.script, self.reading);
+        function.boxed = self.sandboxes > 0;
         function.body = Body::Lines(Rc::new(lines));
         if function.closure {
             function.outer = self.frames.last().cloned();
@@ -1342,12 +1511,13 @@ impl Editor {
             }
             let callee = Callee {
                 name: function.name.clone(),
+                boxed: function.boxed,
                 function: Some(Rc::new(function)),
                 given: Vec::new(),
                 own: None,
                 loose: false,
             };
-            self.put(&target, Value::Function(Rc::new(callee)))?;
+            self.put(&target, Value::Function(Rc::new(callee)), Turn::Writes)?;
             return Ok(rest);
         }
         let whole = self.function_name(&target.name);
@@ -1482,9 +1652,11 @@ impl Editor {
                     given: Vec::new(),
                     own: None,
                     loose: false,
+                    boxed: false,
                 }
             }
         };
+        callee.boxed |= self.sandboxes > 0;
         if !matches!(given.get(2), None | Some(Value::Dict(_))) {
             return Err("E1206: Dictionary required for argument 3");
         }

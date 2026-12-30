@@ -5,10 +5,12 @@ use super::{
     commands::trimmed,
     ends,
     expression::{after_blanks, is_name, Step, Target},
-    functions::{defines, word_of, Lines, ARGUMENT_REQUIRED, WHOLE, WRONG_ARGUMENT},
+    functions::{
+        defines, word_of, Lines, Made, Turn, ARGUMENT_REQUIRED, WHOLE, WRONG_ARGUMENT,
+    },
     more, read_line, seen,
     startup::Source,
-    value::{fits, fits_items, List, Special, Value},
+    value::{fits, List, Special, Value},
     Editor, Input, Result, WRITE,
 };
 use std::{cell::Cell, io::Write, rc::Rc};
@@ -142,6 +144,8 @@ enum Kind {
         stage: Stage,
         /// What waits for the commands after :finally.
         waits: Option<Leave>,
+        /// What :return gives back if that is what waits. Another way out forgets it.
+        returns: Option<Value>,
         /// The exception that an outer :catch has.
         before: Option<Thrown>,
     },
@@ -211,6 +215,37 @@ enum Place {
     Option(Vec<u8>, Vec<u8>),
     Register(u8),
     Environment(Vec<u8>),
+}
+impl Place {
+    fn target(&self) -> Option<&Target> {
+        match self {
+            Place::Variable(target) => Some(target),
+            _ => None,
+        }
+    }
+    /// Whether both are one variable.
+    fn is_same(&self, other: &Self) -> bool {
+        let (a, b) = (self.target(), other.target());
+        a.zip(b)
+            .is_some_and(|(a, b)| a.plain_name() == b.plain_name())
+    }
+    /// Whether another one that gets its value before can be what this one is in, so that
+    /// nothing is known about this one yet.
+    fn follows(&self, other: &Self) -> bool {
+        let Some((own, other)) = self.target().zip(other.target()) else {
+            return false;
+        };
+        if own.plain_name() != other.plain_name() {
+            // Two variables can have the same list.
+            return own.steps.len() > 1 && !other.steps.is_empty();
+        }
+        let key = |step: &Step| match step {
+            Step::Item(key) => key.text().ok().filter(|key| !key.starts_with(b"-")),
+            Step::Items(..) => None,
+        };
+        let differ = |(a, b): (&Step, &Step)| key(a).zip(key(b)).is_some_and(|(a, b)| a != b);
+        own.steps.len() > other.steps.len() && !own.steps.iter().zip(&other.steps).any(differ)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -464,6 +499,7 @@ impl Editor {
             Some(Word::Try) => Kind::Try {
                 stage: Stage::Body,
                 waits: None,
+                returns: None,
                 before: None,
             },
             Some(
@@ -661,6 +697,7 @@ impl Editor {
                     Kind::Try {
                         stage: Stage::Body,
                         waits: None,
+                        returns: None,
                         before,
                     },
                 );
@@ -694,7 +731,13 @@ impl Editor {
                 let branch = self.branches.pop();
                 if let Some(Branch {
                     live: true,
-                    kind: Kind::Try { waits, before, .. },
+                    kind:
+                        Kind::Try {
+                            waits,
+                            returns,
+                            before,
+                            ..
+                        },
                     ..
                 }) = branch
                 {
@@ -706,7 +749,7 @@ impl Editor {
                             self.thrown = Some(thrown);
                             return Err(THROWN);
                         }
-                        Some(Leave::End) => self.ended = true,
+                        Some(Leave::End) => (self.returned, self.ended) = (returns, true),
                         Some(how) => drop(self.leave_blocks(how)),
                     }
                 }
@@ -873,7 +916,14 @@ impl Editor {
                     *again = matches!(how, Leave::Continue);
                     return true;
                 }
-                Kind::Try { stage, waits, .. } if *stage != Stage::Finally => {
+                Kind::Try {
+                    stage,
+                    waits,
+                    returns,
+                    ..
+                } if *stage != Stage::Finally => {
+                    // The value waits here too. Only the :endtry of this block gives it back.
+                    *returns = self.returned.take();
                     *waits = Some(how);
                     return true;
                 }
@@ -1144,6 +1194,8 @@ impl Editor {
             _ => return Err(branch.missing()),
         };
         self.checkpoint()?;
+        // A loop can be in one line.
+        super::cycles::tidy();
         if word == Word::EndWhile {
             self.branches.pop();
         } else {
@@ -1382,7 +1434,7 @@ impl Editor {
     /// Give a value to one name, or its items to many.
     fn give(&mut self, names: &Names, sign: &[u8], value: Value, constant: bool) -> Result<()> {
         if !names.many {
-            return self.give_one(&names.all[0], sign, value, constant);
+            return self.give_one(&names.all[0], sign, value, constant, Turn::Writes);
         }
         let Value::List(list) = &value else {
             return Err(LIST_WANTED);
@@ -1395,13 +1447,25 @@ impl Editor {
         if items.len() > least && !names.rest {
             return Err(FEWER_NAMES);
         }
-        for (place, item) in names.all.iter().zip(&items[..least]) {
-            self.give_one(place, sign, item.clone(), constant)?;
+        let mut items: Vec<Value> = items;
+        if names.rest {
+            let rest = items.split_off(least);
+            items.push(rest.into());
         }
-        match names.all.last().filter(|_| names.rest) {
-            Some(last) => self.give_one(last, sign, items[least..].to_vec().into(), constant),
-            None => Ok(()),
+        // Each one can get its value, or none does. What an earlier one makes is not there yet.
+        for (at, (place, item)) in names.all.iter().zip(&items).enumerate() {
+            let earlier = &names.all[..at];
+            if constant && earlier.iter().any(|other| other.is_same(place)) {
+                return Err(VARIABLE_THERE);
+            }
+            if !earlier.iter().any(|other| place.follows(other)) {
+                self.give_one(place, sign, item.clone(), constant, Turn::Checks)?;
+            }
         }
+        for (place, item) in names.all.iter().zip(items) {
+            self.give_one(place, sign, item, constant, Turn::Writes)?;
+        }
+        Ok(())
     }
     /// Fail if :const cannot have a place.
     fn can_be_constant(&mut self, place: &Place) -> Result<()> {
@@ -1489,7 +1553,12 @@ impl Editor {
                 sign => old.with(sign[0], &new)?,
             }
         };
-        let result = self.set_value(&[scope, name].concat(), &value);
+        // What it had before can be code of the sandbox.
+        let old = self.read_option(scope, name).filter(|_| sign != b"=");
+        let boxed = old.is_some_and(|old| self.is_code_of_sandbox(name, &old));
+        let result = self.run_stored(boxed, |editor| {
+            editor.set_value(&[scope, name].concat(), &value)
+        });
         result.map_err(|error| match error {
             // Measured: this one does not name the option.
             "Expected positive number" => "E487: Argument must be positive",
@@ -1519,7 +1588,15 @@ impl Editor {
         }
         Ok(true)
     }
-    fn give_one(&mut self, place: &Place, sign: &[u8], value: Value, constant: bool) -> Result<()> {
+    /// Give one name a value, or only find out whether it can get that.
+    fn give_one(
+        &mut self,
+        place: &Place,
+        sign: &[u8],
+        value: Value,
+        constant: bool,
+        turn: Turn,
+    ) -> Result<()> {
         if constant {
             self.can_be_constant(place)?;
         }
@@ -1533,32 +1610,25 @@ impl Editor {
             }
         }
         let old = match place {
+            Place::Option(scope, name) if turn == Turn::Checks => {
+                return match self.read_option(scope, name) {
+                    Some(_) => Ok(()),
+                    None => Err(self.blame(name, NO_SUCH_OPTION)),
+                };
+            }
             Place::Option(scope, name) => return self.give_option(scope, name, sign, value),
             _ if sign == b"=" => None,
             Place::Variable(target) => {
                 if let Some(&Step::Items(from, to)) = target.steps.last() {
-                    return self.change_items(target, (from, to), &value, |editor, old, new| {
-                        match (&old, new, sign) {
-                            // The list itself grows, and so whoever else has it sees that.
-                            (Value::List(list), Value::List(new), b"+=") => {
-                                list.open()?;
-                                let new = new.items.borrow().clone();
-                                fits_items(list.items.borrow().len().saturating_add(new.len()))?;
-                                list.items.borrow_mut().extend(new);
-                                Ok(old)
-                            }
-                            (Value::Blob(bytes), Value::Blob(new), b"+=") => {
-                                bytes.open()?;
-                                let new = new.items.borrow().clone();
-                                fits(bytes.items.borrow().len().saturating_add(new.len()))?;
-                                bytes.items.borrow_mut().extend(new);
-                                Ok(old)
-                            }
-                            _ => editor.combined(old, sign, new),
+                    let places = (from, to);
+                    return self.change_items(target, places, &value, turn, |editor, old, new| {
+                        match old.may_grow(new).filter(|_| sign == b"+=") {
+                            Some(may) => may.map(|()| Made::Grows(old, new.clone())),
+                            None => editor.combined(old, sign, new).map(Made::New),
                         }
                     });
                 }
-                if sign[0] == b'.' && self.append(target, &value)? {
+                if sign[0] == b'.' && turn == Turn::Writes && self.append(target, &value)? {
                     return Ok(());
                 }
                 let old = self.held(target)?;
@@ -1572,31 +1642,19 @@ impl Editor {
         };
         let value = match (old, sign) {
             (None, _) => value,
-            (Some(Value::List(list)), b"+=") => {
-                let Value::List(new) = &value else {
-                    return Err(self.blame(sign, WRONG_SIGN));
-                };
-                list.open().map_err(|error| match place {
-                    Place::Variable(target) => self.blame(&target.name, error),
+            (Some(old @ (Value::List(_) | Value::Blob(_))), b"+=") => {
+                let may = old.may_grow(&value);
+                let may = may.ok_or_else(|| self.blame(sign, WRONG_SIGN))?;
+                may.map_err(|error| match (place, error) {
+                    (Place::Variable(target), super::value::FIXED | super::value::CONSTANT) => {
+                        self.blame(&target.name, error)
+                    }
                     _ => error,
                 })?;
-                let new = new.items.borrow().clone();
-                fits_items(list.items.borrow().len().saturating_add(new.len()))?;
-                list.items.borrow_mut().extend(new);
-                return Ok(());
-            }
-            (Some(Value::Blob(bytes)), b"+=") => {
-                let Value::Blob(new) = &value else {
-                    return Err(self.blame(sign, WRONG_SIGN));
+                return match turn {
+                    Turn::Checks => Ok(()),
+                    Turn::Writes => old.grow(&value).map(drop),
                 };
-                bytes.open().map_err(|error| match place {
-                    Place::Variable(target) => self.blame(&target.name, error),
-                    _ => error,
-                })?;
-                let new = new.items.borrow().clone();
-                fits(bytes.items.borrow().len().saturating_add(new.len()))?;
-                bytes.items.borrow_mut().extend(new);
-                return Ok(());
             }
             (Some(Text(mut old)), _) if of_text => {
                 old.extend(value.text()?);
@@ -1605,8 +1663,9 @@ impl Editor {
             (Some(old), _) => self.combined(old, sign, &value)?,
         };
         match place {
-            Place::Variable(target) => self.put(target, value),
+            Place::Variable(target) => self.put(target, value, turn),
             Place::Option(scope, name) => self.give_option(scope, name, b"=", value),
+            Place::Register(_) if turn == Turn::Checks => value.text().map(drop),
             Place::Register(name) => self.fill_register(*name, &value.text()?),
             Place::Environment(name) => {
                 use std::os::unix::ffi::OsStrExt;
@@ -1614,6 +1673,9 @@ impl Editor {
                 let text = value.text()?;
                 if name.is_empty() || text.contains(&0) {
                     return Err(self.blame(name, super::settings::INVALID));
+                }
+                if turn == Turn::Checks {
+                    return Ok(());
                 }
                 let (name, text) = (
                     std::ffi::OsStr::from_bytes(name),

@@ -52,7 +52,7 @@ autocmd BufReadPost * call s:Back()
 - **`v:true`**, **`v:false`**, **`v:null`**, **`v:none`**\
   Values of their own, which count as 1 and 0.
 
-A list, a dictionary, and a blob are the same one in all variables that have them. `copy()` and `deepcopy()` make another.
+A list, a dictionary, and a blob are the same one in all variables that have them. `copy()` and `deepcopy()` make another. vi gives the memory of lists and dictionaries that hold each other back when nothing else has them any more: by itself between two lines, and at once at `garbagecollect()`.
 
 ## Variables
 
@@ -106,7 +106,7 @@ From the weakest to the strongest:
 ## Commands
 
 - **`:let NAME = EXPRESSION`**, **`:cons[t] NAME = EXPRESSION`**\
-  Give a variable, an option, a register, or an item a value, with `:const` once for all. `+=`, `-=`, `*=`, `/=`, `%=`, and `..=` change it. `[a, b; rest]` takes a list apart, and `list[1:2]` takes the place of some items. `:let` alone, with a name, or with `g:` and the like shows variables.
+  Give a variable, an option, a register, or an item a value, with `:const` once for all. `+=`, `-=`, `*=`, `/=`, `%=`, and `..=` change it. `[a, b; rest]` takes a list apart, and `list[1:2]` takes the place of some items. If one of several names cannot be changed, none of them is. `:let` alone, with a name, or with `g:` and the like shows variables.
 
 - **`:let NAME =<< [trim] [eval] END`**\
   Take the lines up to END as a list. With trim they lose the indent of the first one, and with eval the values of what is in braces go into them.
@@ -121,13 +121,13 @@ From the weakest to the strongest:
   Run lines for each item of a list or a blob, for each character of a text, or as long as something holds. `:continue` goes on with the next round, and `:break` leaves the loop. `:for [a, b] in LIST` takes items that are lists apart.
 
 - **`:try`**, **`:cat[ch] /PATTERN/`**, **`:fina[lly]`**, **`:endt[ry]`**, **`:th[row] EXPRESSION`**\
-  Run lines, and after an error, `Ctrl-C`, or a `:throw` those after the first `:catch` whose pattern fits. `v:exception` says what it was, and `v:throwpoint` where. An error of a command reads as `Vim(COMMAND):E121:` and so on, and `Ctrl-C` as `Vim:Interrupt`. The lines after `:finally` always run.
+  Run lines, and after an error, `Ctrl-C`, or a `:throw` those after the first `:catch` whose pattern fits. `v:exception` says what it was, and `v:throwpoint` where. An error of a command reads as `Vim(COMMAND):E121:` and so on, and `Ctrl-C` as `Vim:Interrupt`. The lines after `:finally` always run. A `:break`, a `:continue`, or a `:throw` among them takes the place of a `:return` or an error that waits for them.
 
 - **`:fu[nction][!] NAME(ARGUMENTS) [range] [abort] [dict] [closure]`**, **`:retu[rn] EXPRESSION`**, **`:endf[unction]`**, **`:delf[unction] NAME`**\
   Make a function, and with ! in the place of another. Its name starts with a capital letter or `s:`, or is `dict.NAME` or `file#NAME`, for which vi reads `~/.vim/autoload/file.vim`. `NAME = VALUE` gives an argument a usual value, and `...` takes any number more. With abort it ends at its first error, with range it runs once for all lines, from a:firstline to a:lastline, with dict it has `self`, and with closure the variables of the function around it. `:function` alone, or with a name, lists them.
 
 - **`:[RANGE]cal[l] NAME(ARGUMENTS)`**, **`:ev[al] EXPRESSION`**, **`:defer NAME(ARGUMENTS)`**\
-  Call a function, for each line of a range, work out a value for what it does, and call a function when the one that runs now ends.
+  Call a function, for each line of a range, work out a value for what it does, and call a function when the one that runs now ends. `:defer` with `dict.NAME` keeps the dictionary as `self`.
 
 - **`:exe[cute] EXPRESSION`**\
   Run a text as a command.
@@ -139,7 +139,7 @@ From the weakest to the strongest:
   Read a file of commands, read one below `~/.vim`, read no more of this one, and list those that were read.
 
 - **`:sil[ent][!] COMMAND`**, **`:san[dbox] COMMAND`**, **`:norm[al][!] KEYS`**\
-  Run a command that shows nothing, one that cannot write a file or run a program, and type keys.
+  Run a command that shows nothing, one that cannot write a file or run a program, and type keys. What `:sandbox` makes or sets stays under its rules when it runs later: functions, lambdas, calls that `:defer` keeps, and the expressions of foldexpr, foldtext, statusline, rulerformat, tabline, and titlestring. Mappings, abbreviations, `:autocmd`, and `:command` are the error E48 there.
 
 `<sfile>`, `<script>`, `<stack>`, `<slnum>`, and `<sflnum>` in `expand()` and in a command stand for the place that runs now, and `<SID>` in a mapping for the `s:` of its file.
 
@@ -160,6 +160,8 @@ abs, acos, and, asin, atan, atan2, ceil, cos, cosh, exp, float2nr, floor, fmod, 
 ### Files, programs, and time
 
 chdir, delete, environ, executable, exepath, expand, expandcmd, filecopy, filereadable, filewritable, finddir, findfile, fnameescape, fnamemodify, getcwd, getenv, getfperm, getfsize, getftime, getftype, getpid, glob, glob2regpat, globpath, haslocaldir, hostname, isabsolutepath, isdirectory, localtime, mkdir, pathshorten, readblob, readdir, readdirex, readfile, reltime, reltimefloat, reltimestr, rename, resolve, setenv, setfperm, simplify, strftime, strptime, system, systemlist, tempname, and writefile.
+
+`readfile()` reads no more of a file than the lines that it is asked for. A named pipe that no program has open at its other end keeps a script waiting until one opens it, or until `Ctrl-C`.
 
 ### Functions and variables
 
@@ -190,9 +192,11 @@ clearmatches, confirm, `digraph_get`, `digraph_getlist`, `digraph_set`, `digraph
 - The commands of one line, with the scripts that it runs, can take half of the machine's memory, but no more than 4 GiB, or half of what `ulimit -v` allows. The next command is then the error E342, which no `:catch` takes, and the text stays.
 - `Ctrl-C` can be caught once for each command line that is typed. After the next one the script ends, whatever it catches, so that every script can be stopped.
 - The items of a dictionary come in the order of their keys, where Vim has them in no order that a script can count on.
-- A function that runs for each item of a list can make that list longer with a slice in Vim, which may never end, and here that is the error E741 or E742.
+- A function that runs for each item of a list cannot make that list longer with a slice, and one that compares for `sort()` or `uniq()` cannot change the list at all: the error is E741 or E742, and the list stays as it was.
+- A letter that `writefile()`, `readfile()`, or `mkdir()` does not know among its flags is the error E475, before the file is opened.
+- b:changedtick grows with each change, also with one that u takes back. The steps are not those of Vim.
 - Where an expression has two mistakes, the error can name the other one. The text that an error quotes can end elsewhere, and `typename()` of a function says only that it is one.
-- An expression in the status line can only read. In Vim it can also set an option, and write, rename, and remove files.
+- An expression in the status line can only read.
 
 ## Related
 

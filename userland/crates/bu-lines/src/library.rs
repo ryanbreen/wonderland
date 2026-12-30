@@ -5,7 +5,7 @@ use super::{
     json,
     maps::shown as shown_keys,
     texts::{about, in_utf16, number_at, text_at},
-    value::{blob, fits, fits_items, still_wanted, Value, MOST_NESTED},
+    value::{blob, fits, fits_items, still_wanted, Change, Value, MOST_NESTED},
     Result,
 };
 use bu_bytes::{ByteSlice, Unit};
@@ -149,8 +149,13 @@ pub(crate) fn call(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                     false => "E418: I'm a teapot",
                 });
             }
-            // What nothing refers to goes away by itself, and no event comes from outside.
-            (b"garbagecollect" | b"eventhandler", _) => Number(0),
+            // What nothing refers to goes away by itself, but for values that hold each other.
+            (b"garbagecollect", _) => {
+                super::cycles::collect();
+                Number(0)
+            }
+            // No event comes from outside.
+            (b"eventhandler", _) => Number(0),
             _ => return Ok(None),
         }))
     };
@@ -474,13 +479,14 @@ fn rand(seed: Option<&Value>) -> Result<Value> {
     let Value::List(list) = seed else {
         return Err(wrong());
     };
-    let mut items = list.items.borrow_mut();
+    let items = list.items.borrow().clone();
     let [Number(a), Number(b), Number(c), Number(d)] = items[..] else {
         return Err(wrong());
     };
+    (0..4).try_for_each(|at| list.allows(Change::At(at)))?;
     let mut state = [a, b, c, d].map(|n| n as u32);
     let result = next_of(&mut state);
-    *items = state.map(|n| Number(n.into())).to_vec();
+    *list.items.borrow_mut() = state.map(|n| Number(n.into())).to_vec();
     Ok(Number(result.into()))
 }
 

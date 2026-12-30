@@ -18,6 +18,12 @@ pub(crate) enum Reach {
     Window,
 }
 
+impl Folder {
+    pub(crate) fn own(&self) -> Option<&PathBuf> {
+        self.own.as_ref()
+    }
+}
+
 impl Editor {
     pub(crate) fn go_to_folder(&mut self, reach: Reach, args: &[u8], force: bool) -> Result<()> {
         if !force && self.buffer.modified() && !self.name.starts_with(b"/") {
@@ -77,10 +83,6 @@ impl Editor {
             (_, Some(_)) => Some(Reach::Page),
             _ => None,
         }
-    }
-    /// The folder of the page, and whether it has one of its own.
-    pub(crate) fn page_folder_known(&self) -> (Option<PathBuf>, bool) {
-        (self.page_folder.own.clone(), self.page_folder.own.is_some())
     }
 
     /// Go to the folder of the window that is entered, or of its page.

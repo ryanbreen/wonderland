@@ -3,7 +3,7 @@
 use super::{
     expression::encoded as add_character,
     texts::about,
-    value::{digits, fits, parsed, still_wanted, Shared, Special, Value, MOST_NESTED},
+    value::{digits, parsed, room, still_wanted, Shared, Special, Value, MOST_NESTED, PIECE},
     Result,
 };
 use std::collections::BTreeMap;
@@ -20,31 +20,41 @@ pub(crate) fn encoded(value: &Value, js: bool) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-fn quote(text: &[u8], out: &mut Vec<u8>) {
+fn quote(text: &[u8], out: &mut Vec<u8>) -> Result<()> {
     out.push(b'"');
-    for c in String::from_utf8_lossy(text).chars() {
-        match c {
-            '"' | '\\' => out.extend([b'\\', c as u8]),
-            '\n' => out.extend(b"\\n"),
-            '\t' => out.extend(b"\\t"),
-            '\r' => out.extend(b"\\r"),
-            '\x08' => out.extend(b"\\b"),
-            '\x0c' => out.extend(b"\\f"),
-            c if c < ' ' => out.extend(format!("\\u{:04x}", c as u32).bytes()),
-            c => out.extend(c.to_string().bytes()),
+    let mut asked = out.len();
+    for chunk in text.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            match c {
+                '"' | '\\' => out.extend([b'\\', c as u8]),
+                '\n' => out.extend(b"\\n"),
+                '\t' => out.extend(b"\\t"),
+                '\r' => out.extend(b"\\r"),
+                '\x08' => out.extend(b"\\b"),
+                '\x0c' => out.extend(b"\\f"),
+                c if c < ' ' => out.extend(format!("\\u{:04x}", c as u32).bytes()),
+                c => out.extend(c.encode_utf8(&mut [0; 4]).bytes()),
+            }
+            if out.len() - asked >= PIECE {
+                room(out, 0)?;
+                asked = out.len();
+            }
+        }
+        if !chunk.invalid().is_empty() {
+            out.extend("\u{fffd}".bytes());
         }
     }
     out.push(b'"');
+    Ok(())
 }
 
 /// `above` has the lists and dictionaries that the value is in. Measured: one that is in itself
 /// is empty there.
 fn encode(value: &Value, js: bool, above: &mut Vec<*const ()>, out: &mut Vec<u8>) -> Result<()> {
-    fits(out.len())?;
+    room(out, 0)?;
     let place = value.place();
     let again = place.is_some_and(|place| above.contains(&place));
     if place.is_some() {
-        still_wanted()?;
         if above.len() >= MOST_NESTED {
             return Err("E724: Variable nested too deep for displaying");
         }
@@ -53,7 +63,7 @@ fn encode(value: &Value, js: bool, above: &mut Vec<*const ()>, out: &mut Vec<u8>
     match value {
         Value::List(_) if again => out.extend(b"[]"),
         Value::Dict(_) if again => out.extend(b"{}"),
-        Text(text) => quote(text, out),
+        Text(text) => quote(text, out)?,
         Value::List(list) => {
             let items = list.items.borrow();
             out.push(b'[');
@@ -77,7 +87,7 @@ fn encode(value: &Value, js: bool, above: &mut Vec<*const ()>, out: &mut Vec<u8>
                 let first = key.first().is_some_and(|b| !b.is_ascii_digit());
                 match js && first && key.iter().all(word) {
                     true => out.extend_from_slice(key),
-                    false => quote(key, out),
+                    false => quote(key, out)?,
                 }
                 out.push(b':');
                 encode(item, js, above, out)?;
@@ -96,9 +106,17 @@ fn encode(value: &Value, js: bool, above: &mut Vec<*const ()>, out: &mut Vec<u8>
         }),
         Value::Function(_) => return Err("E1161: Cannot json encode a func"),
         Value::Blob(blob) => {
-            let bytes = blob.items.borrow();
-            let numbers: Vec<_> = bytes.iter().map(u8::to_string).collect();
-            out.extend(format!("[{}]", numbers.join(",")).bytes());
+            out.push(b'[');
+            for (n, part) in blob.items.borrow().chunks(PIECE).enumerate() {
+                room(out, 4 * part.len())?;
+                for (at, b) in part.iter().enumerate() {
+                    out.extend(if n + at > 0 { &b","[..] } else { b"" });
+                    let digits = [b / 100, b / 10 % 10, b % 10];
+                    let first = digits[..2].iter().take_while(|digit| **digit == 0).count();
+                    out.extend(digits[first..].iter().map(|digit| b'0' + digit));
+                }
+            }
+            out.push(b']');
         }
         value => out.extend(value.text()?),
     }
@@ -266,7 +284,12 @@ impl Reader<'_> {
         let quote = self.rest[0];
         let mut out = Vec::new();
         let mut rest = &self.rest[1..];
+        let mut asked = 0;
         loop {
+            if out.len() - asked >= PIECE {
+                room(&out, 0)?;
+                asked = out.len();
+            }
             let (&b, tail) = rest.split_first().ok_or_else(wrong)?;
             rest = tail;
             if b == quote {

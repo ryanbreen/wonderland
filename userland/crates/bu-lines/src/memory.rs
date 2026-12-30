@@ -55,14 +55,14 @@ pub(crate) fn is_full() -> bool {
     }
     let next = match ROOM.get() {
         Room::Full => return true,
-        Room::Unknown => Room::Until(highest().saturating_add(most()), Instant::now() + PERIOD),
+        Room::Unknown => Room::Until(read().saturating_add(most()), Instant::now() + PERIOD),
         Room::Until(most, again) => {
             let now = Instant::now();
             if now < again {
                 REST.set(REST_OF);
                 return false;
             }
-            match highest() > most {
+            match read() > most {
                 true => Room::Full,
                 false => Room::Until(most, now + PERIOD),
             }
@@ -98,6 +98,9 @@ fn physical() -> Option<u64> {
     kib.checked_mul(1024)
 }
 
-fn highest() -> u64 {
-    bu_sys::shell::peak_memory().unwrap_or(0)
+/// The most memory that the editor had so far.
+fn read() -> u64 {
+    let highest = bu_sys::shell::peak_memory().unwrap_or(0);
+    crate::cycles::grew(highest);
+    highest
 }

@@ -461,6 +461,7 @@ impl Editor {
         out: &mut Output<'_>,
     ) -> Result<End> {
         while at < lines.len() && !self.done() {
+            super::cycles::tidy();
             let (number, line) = &lines[at];
             if joined.is_some_and(|joined| joined == self.compatible) {
                 // :set nocompatible counts from the next line on.

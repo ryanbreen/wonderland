@@ -3,8 +3,9 @@
 use super::{
     builtin::path_of,
     interrupt::INTERRUPTED,
+    pieces::Pieces,
     texts::{number_at, place_in, same, text_at},
-    value::{Special, Value},
+    value::{Change, Special, Value},
     Editor, Result,
 };
 use bu_bytes::{ByteSlice, Unit};
@@ -132,7 +133,11 @@ impl Editor {
                 let mut texts = Vec::new();
                 for name in &given[..2] {
                     let name = name.text()?;
-                    texts.push(std::fs::read(path_of(&name)).map_err(|_| name));
+                    let text = match Pieces::open(path_of(&name))? {
+                        Ok(mut file) => file.all(u64::MAX)?,
+                        Err(e) => Err(e),
+                    };
+                    texts.push(text.map_err(|_| name));
                 }
                 let wrong = match &texts[..] {
                     [Err(name), _] | [_, Err(name)] => {
@@ -176,7 +181,9 @@ impl Editor {
             return Ok(Number(1));
         };
         // One that keeps the list from changing has not to hear of more.
-        all.items.borrow_mut().push(Text(text));
+        if all.allows(Change::Items).is_ok() {
+            all.items.borrow_mut().push(Text(text));
+        }
         Ok(Number(1))
     }
     /// assert_fails(): run a command that has to have an error.
@@ -301,7 +308,7 @@ impl Editor {
             if wanted.is_some() {
                 put(
                     "variables",
-                    Value::Dict(self.scope_of(b's', number)).copy(true)?,
+                    Value::Dict(self.scope_of(b's', number)).deep_copy(false)?,
                 );
                 let own = format!("<SNR>{number}_");
                 let functions = self.functions.values();
