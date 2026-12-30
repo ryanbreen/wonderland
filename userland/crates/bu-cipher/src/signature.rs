@@ -1,7 +1,7 @@
 //! Public-key verification only. All scalars, points, and exponents in this
 //! module are public. The variable-time arithmetic must never handle secrets.
 use super::der::Der;
-use crate::{ct_eq, dh, ec, edwards};
+use crate::{ct_eq, dh, dsa, ec, edwards};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Algorithm {
@@ -9,6 +9,7 @@ pub enum Algorithm {
     Ec(usize),
     Pss(usize),
     Pkcs1(usize),
+    Dsa(usize),
     Edwards(edwards::Name),
 }
 
@@ -21,6 +22,7 @@ pub enum Key<'a> {
     /// (RFC 4055 section 3.1).
     Pss(&'a [u8], &'a [u8], Option<usize>),
     Edwards(edwards::Name, &'a [u8]),
+    Dsa(dsa::Key<'a>),
 }
 
 /// The salt that a signature of RSASSA-PSS has to have.
@@ -40,6 +42,7 @@ impl Key<'_> {
     pub fn weak(&self) -> bool {
         match self {
             Self::Rsa(n, _) | Self::Pss(n, ..) => bits(n) < 2048,
+            Self::Dsa(own) => bits(own.p) < 2048 || bits(own.q) < 224,
             _ => false,
         }
     }
@@ -50,7 +53,13 @@ impl Key<'_> {
     /// Whether this key made the signature, even if it is weak.
     pub fn made(&self, algorithm: Algorithm, message: &[u8], signature: &[u8]) -> bool {
         match (self, algorithm) {
-            (_, Algorithm::Ec(bits) | Algorithm::Pss(bits) | Algorithm::Pkcs1(bits)) => {
+            (
+                _,
+                Algorithm::Ec(bits)
+                | Algorithm::Pss(bits)
+                | Algorithm::Pkcs1(bits)
+                | Algorithm::Dsa(bits),
+            ) => {
                 let salt = Salt::Of(bits / 8);
                 self.made_digest(algorithm, &hash(bits, &[message]), signature, salt)
             }
@@ -75,6 +84,9 @@ impl Key<'_> {
                     return false;
                 };
                 curve.verify(key, digest, r, s)
+            }
+            (Self::Dsa(key), Algorithm::Dsa(_)) => {
+                ecdsa_signature(signature).is_some_and(|(r, s)| key.verify(digest, r, s))
             }
             (Self::Pss(_, _, Some(only)), Algorithm::Pss(bits)) if *only != bits => false,
             (Self::Rsa(n, e) | Self::Pss(n, e, _), Algorithm::Pss(bits)) => {

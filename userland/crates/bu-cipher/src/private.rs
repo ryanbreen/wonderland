@@ -2,11 +2,12 @@
 //! A.1.2), and what they sign.
 use super::{
     der::{self, Der},
-    ec, edwards, fresh, hash, hmac, locked,
+    ec, edwards, field, fresh, hash, hmac, locked,
     pem::{decode, texts},
     random, rsa,
     signature::{pkcs1, pss, Algorithm, Key},
     x25519::x25519_basepoint,
+    x448,
 };
 use std::io;
 
@@ -16,7 +17,11 @@ pub enum Private {
     Edwards(edwards::Name, Vec<u8>),
     /// A key of X25519 (RFC 7748), which signs nothing.
     Exchange([u8; 32]),
+    /// The same for X448.
+    Longer([u8; 56]),
     Rsa(rsa::Private),
+    /// A key for DSA or Diffie-Hellman.
+    Field(field::Own),
 }
 impl Drop for Private {
     /// The others do it by themselves.
@@ -24,6 +29,7 @@ impl Drop for Private {
         match self {
             Self::Edwards(_, seed) => bu_sys::wipe(seed),
             Self::Exchange(own) => bu_sys::wipe(own),
+            Self::Longer(own) => bu_sys::wipe(own),
             _ => {}
         }
     }
@@ -34,6 +40,7 @@ pub const EC: &[u8] = b"\x2a\x86\x48\xce\x3d\x02\x01";
 pub const RSA: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01";
 /// That of a key of X25519 (RFC 8410 section 3).
 pub const X25519: &[u8] = b"\x2b\x65\x6e";
+pub const X448: &[u8] = b"\x2b\x65\x6f";
 
 /// Why a file gives no key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,6 +106,13 @@ impl Private {
             EC => Self::sec1(key, Some(algorithm.oid()?)),
             // The last byte tells a key for PSS alone from one for each use.
             RSA | b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0a" => Self::pkcs1(key),
+            oid if field::Kind::of(oid).is_some() => {
+                let group = field::Group::read(field::Kind::of(oid)?, algorithm.0)?;
+                let mut key = Der(key);
+                let own = field::Own::of(group, key.integer()?)?;
+                key.end()?;
+                Some(Self::Field(own))
+            }
             oid => {
                 // RFC 8410 section 7.
                 let mut key = Der(key);
@@ -106,6 +120,9 @@ impl Private {
                 key.end()?;
                 if oid == X25519 {
                     return Some(Self::Exchange(seed.try_into().ok()?));
+                }
+                if oid == X448 {
+                    return Some(Self::Longer(seed.try_into().ok()?));
                 }
                 let name = edwards::Name::of(oid)?;
                 (seed.len() == name.size()).then(|| Self::Edwards(name, seed.to_vec()))
@@ -116,6 +133,7 @@ impl Private {
         Self::pkcs8(raw)
             .or_else(|| Self::sec1(raw, None))
             .or_else(|| Self::pkcs1(raw))
+            .or_else(|| field::older(raw).map(Self::Field))
     }
     /// The first key of a file. Only PEM tells that a key has a password.
     pub fn read(text: &[u8], ask: Ask) -> Result<Self, Unread> {
@@ -152,7 +170,10 @@ impl Private {
         match self {
             Self::Curve(name, key) => Some(("EC PRIVATE KEY", fresh::sec1(*name, &**key, true))),
             Self::Rsa(key) => Some(("RSA PRIVATE KEY", fresh::Rsa::of(key)?.der())),
-            Self::Edwards(..) | Self::Exchange(_) => None,
+            Self::Field(key) if key.group.kind == field::Kind::Dsa => {
+                Some(("DSA PRIVATE KEY", key.older()))
+            }
+            Self::Edwards(..) | Self::Exchange(_) | Self::Longer(_) | Self::Field(_) => None,
         }
     }
     /// The key as PrivateKeyInfo (RFC 5958 section 2).
@@ -164,6 +185,11 @@ impl Private {
                 fresh::info(&[&der::value(6, name.oid())], der::value(4, seed))
             }
             Self::Exchange(own) => fresh::info(&[&der::value(6, X25519)], der::value(4, own)),
+            Self::Longer(own) => fresh::info(&[&der::value(6, X448)], der::value(4, own)),
+            Self::Field(own) => {
+                let [oid, group] = own.group.identifier();
+                fresh::info(&[&oid, &group], der::integer(own.secret()))
+            }
         })
     }
     /// The public key as SubjectPublicKeyInfo (RFC 5280 section 4.1).
@@ -172,6 +198,11 @@ impl Private {
             Self::Curve(name, key) => (EC, der::value(6, name.oid()), key.public()),
             Self::Edwards(name, seed) => (name.oid(), Vec::new(), name.public(seed)),
             Self::Exchange(own) => (X25519, Vec::new(), x25519_basepoint(own).to_vec()),
+            Self::Longer(own) => (X448, Vec::new(), x448::base(own).to_vec()),
+            Self::Field(own) => {
+                let group = &own.group;
+                (group.kind.oid(), group.der(), der::integer(&own.public()))
+            }
             Self::Rsa(key) => {
                 let (n, e) = key.public();
                 let e = der::integer(&e.to_be_bytes());
@@ -194,6 +225,11 @@ impl Private {
                 let less = less.to_be_bytes();
                 own == n && less.iter().skip_while(|b| **b == 0).eq(e)
             }
+            (Self::Field(own), Key::Dsa(other)) => {
+                let group = &own.group;
+                let numbers = [&group.p, &group.q, &group.g].map(|own| &own[..]);
+                numbers == [other.p, other.q, other.g] && own.public() == other.y
+            }
             _ => false,
         }
     }
@@ -206,9 +242,13 @@ impl Private {
                 super::clear_stack();
                 Ok(Some(signature))
             }
-            (_, Algorithm::Ec(bits) | Algorithm::Pss(bits) | Algorithm::Pkcs1(bits)) => {
-                self.sign_digest(algorithm, &hash(bits, message), None)
-            }
+            (
+                _,
+                Algorithm::Ec(bits)
+                | Algorithm::Pss(bits)
+                | Algorithm::Pkcs1(bits)
+                | Algorithm::Dsa(bits),
+            ) => self.sign_digest(algorithm, &hash(bits, message), None),
             _ => Ok(None),
         }
     }
@@ -251,6 +291,10 @@ impl Private {
             (Self::Rsa(key), Algorithm::Pkcs1(bits)) => {
                 let size = key.bits().div_ceil(8);
                 Some(key.sign(&pkcs1(bits, digest, size)))
+            }
+            (Self::Field(key), Algorithm::Dsa(_)) if key.group.kind == field::Kind::Dsa => {
+                let pair = key.sign(digest)?;
+                pair.map(|[r, s]| der::sequence(&[&der::integer(&r), &der::integer(&s)]))
             }
             _ => None,
         })

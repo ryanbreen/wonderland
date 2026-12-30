@@ -139,10 +139,14 @@ impl<'a> Signer<'a> {
             let algorithm = match { self.algorithm }.oid()? {
                 RSA => Algorithm::Pkcs1(digest.hash().map(|_| digest.bits)?),
                 bu_cipher::private::EC => Algorithm::Ec(digest.bits),
+                own if own == bu_cipher::field::Kind::Dsa.oid() => Algorithm::Dsa(digest.bits),
                 _ => x509::algorithm(self.algorithm)?,
             };
             let bits = match algorithm {
-                Algorithm::Ec(bits) | Algorithm::Pss(bits) | Algorithm::Pkcs1(bits) => bits,
+                Algorithm::Ec(bits)
+                | Algorithm::Pss(bits)
+                | Algorithm::Pkcs1(bits)
+                | Algorithm::Dsa(bits) => bits,
                 Algorithm::Edwards(_) => {
                     let set = value(49, self.signed?);
                     return Some(key.made(algorithm, &set, self.signature));

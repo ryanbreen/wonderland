@@ -89,7 +89,10 @@ impl Key {
                 public.string(&edwards::Name::Ed25519.public(seed));
                 Kind::Ed25519
             }
-            Private::Edwards(..) | Private::Exchange(_) => return None,
+            Private::Edwards(..)
+            | Private::Exchange(_)
+            | Private::Longer(_)
+            | Private::Field(_) => return None,
             Private::Curve(name, own) => {
                 let kinds = [Kind::P256, Kind::P384, Kind::P521];
                 let kind = kinds
@@ -207,7 +210,7 @@ impl Key {
                     .iter()
                     .for_each(|part| out.integer(part));
             }
-            Private::Exchange(_) => return None,
+            Private::Exchange(_) | Private::Longer(_) | Private::Field(_) => return None,
         }
         Some(out)
     }

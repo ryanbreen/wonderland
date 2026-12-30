@@ -182,6 +182,18 @@ pub fn scheme(algorithm: Algorithm) -> Option<Vec<u8>> {
             let oid = [b"\x2a\x86\x48\xce\x3d\x04", last].concat();
             sequence(&[&value(6, &oid)])
         }
+        Algorithm::Dsa(bits) => {
+            let newer = b"\x60\x86\x48\x01\x65\x03\x04\x03";
+            let oid = match bits {
+                160 => b"\x2a\x86\x48\xce\x38\x04\x03".to_vec(),
+                224 => [&newer[..], &[1]].concat(),
+                256 => [&newer[..], &[2]].concat(),
+                384 => [&newer[..], &[3]].concat(),
+                512 => [&newer[..], &[4]].concat(),
+                _ => return None,
+            };
+            sequence(&[&value(6, &oid)])
+        }
         Algorithm::Pss(bits) => {
             let last = match bits {
                 256 => 1,

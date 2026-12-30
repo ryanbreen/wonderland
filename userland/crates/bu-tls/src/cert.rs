@@ -539,6 +539,17 @@ fn public_key(mut spki: Der<'_>) -> Option<Key<'_>> {
             let (n, e) = modulus(data)?;
             Some(Key::Pss(n, e, only))
         }
+        b"\x2a\x86\x48\xce\x38\x04\x01" => {
+            // Keys without the three numbers have those of their issuer, which nothing here does.
+            let mut group = algorithm.seq()?;
+            algorithm.end()?;
+            let (p, q, g) = (group.integer()?, group.integer()?, group.integer()?);
+            group.end()?;
+            let mut own = Der(data);
+            let y = own.integer()?;
+            own.end()?;
+            Some(Key::Dsa(bu_cipher::dsa::Key { p, q, g, y }))
+        }
         oid => {
             let curve = crate::edwards::Name::of(oid)?;
             algorithm.end()?;
@@ -592,7 +603,12 @@ pub fn endpoint(certificate: &[u8]) -> Option<Vec<u8>> {
     parts.seq()?;
     let algorithm = parts.seq()?;
     let hash = match signature_algorithm(algorithm) {
-        Some(Algorithm::Ec(bits) | Algorithm::Pss(bits) | Algorithm::Pkcs1(bits)) => bits,
+        Some(
+            Algorithm::Ec(bits)
+            | Algorithm::Pss(bits)
+            | Algorithm::Pkcs1(bits)
+            | Algorithm::Dsa(bits),
+        ) => bits,
         // RFC 5929 names no hash for these.
         Some(Algorithm::Edwards(_)) => return None,
         // MD5 and SHA-1 count as SHA-256.

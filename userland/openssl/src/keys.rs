@@ -7,11 +7,12 @@ use super::{
 };
 use bu_cipher::{
     der::{self, Der},
-    ec, edwards, fresh,
+    ec, edwards, field, fresh,
     locked::{self, Cipher},
     pem,
     private::{self, Private},
     signature::Algorithm,
+    x25519, x448,
 };
 pub use bu_sys::accounts::session::Secret;
 use bu_tls::{
@@ -132,8 +133,8 @@ pub fn opened(raw: &[u8]) -> Result<Option<Private>> {
 fn is_foreign(mut kind: Der) -> bool {
     match kind.oid() {
         Some(private::EC) => kind.oid().and_then(ec::Name::of).is_none(),
-        Some(private::RSA | private::X25519 | PSS) | None => false,
-        Some(own) => edwards::Name::of(own).is_none(),
+        Some(private::RSA | private::X25519 | private::X448 | PSS) | None => false,
+        Some(own) => edwards::Name::of(own).is_none() && field::Kind::of(own).is_none(),
     }
 }
 /// Whether this is a whole private key of such a kind. It is the one that is meant, so none behind
@@ -141,7 +142,7 @@ fn is_foreign(mut kind: Der) -> bool {
 fn is_foreign_private(raw: &[u8]) -> bool {
     let read = || {
         let mut own = Der::sequence(raw)?;
-        own.integer()?;
+        own.read(2)?;
         if own.peek()? == 48 {
             let kind = own.seq()?;
             return own.read(4).map(|_| is_foreign(kind));
@@ -250,10 +251,14 @@ fn written(raw: &[u8], asked: &mut Asked) -> Option<Result<Option<Private>>> {
                 let password = asked.get(None)?;
                 locked::Opener::new(&password.0).key(&raw)
             }
-            (b"PRIVATE KEY" | b"RSA PRIVATE KEY" | b"EC PRIVATE KEY", Some(own)) => Ok(own),
-            (b"PRIVATE KEY" | b"RSA PRIVATE KEY" | b"EC PRIVATE KEY", None)
-                if body.windows(9).any(|own| own == b"DEK-Info:") =>
-            {
+            (
+                b"PRIVATE KEY" | b"RSA PRIVATE KEY" | b"EC PRIVATE KEY" | b"DSA PRIVATE KEY",
+                Some(own),
+            ) => Ok(own),
+            (
+                b"PRIVATE KEY" | b"RSA PRIVATE KEY" | b"EC PRIVATE KEY" | b"DSA PRIVATE KEY",
+                None,
+            ) if body.windows(9).any(|own| own == b"DEK-Info:") => {
                 locked::older(body, &asked.get(None)?.0)
             }
             _ => return Ok(None),
@@ -397,6 +402,10 @@ pub enum Public<'a> {
     Curve(ec::Name, &'a [u8]),
     Edwards(edwards::Name, &'a [u8]),
     Exchange(&'a [u8]),
+    /// One of X448.
+    Longer(&'a [u8]),
+    /// One for DSA or Diffie-Hellman, with its number.
+    Field(field::Group, Vec<u8>),
 }
 impl<'a> Public<'a> {
     pub fn read(info: &'a [u8]) -> Option<Self> {
@@ -418,6 +427,11 @@ impl<'a> Public<'a> {
                 (whole || half).then_some(Self::Curve(name, key))?
             }
             private::X25519 if key.len() == 32 => Self::Exchange(key),
+            private::X448 if key.len() == 56 => Self::Longer(key),
+            oid if field::Kind::of(oid).is_some() => {
+                let own = field::Group::public(field::Kind::of(oid)?, kind.0, key)?;
+                Self::Field(own.0, own.1)
+            }
             oid => {
                 let name = edwards::Name::of(oid)?;
                 (key.len() == name.size()).then_some(Self::Edwards(name, key))?
@@ -444,8 +458,32 @@ impl<'a> Public<'a> {
             }
             Self::Edwards(name, key) => plain(&mut out, edwards_name(*name), "Public", None, key),
             Self::Exchange(key) => plain(&mut out, "X25519", "Public", None, key),
+            Self::Longer(key) => plain(&mut out, "X448", "Public", None, key),
+            Self::Field(own, y) => {
+                let size = own.bits();
+                let (title, name) = match own.kind {
+                    field::Kind::Dsa => ("Public-Key", "pub: "),
+                    _ => ("DH Public-Key", "public-key:"),
+                };
+                let _ = writeln!(out, "{title}: ({size} bit)");
+                labeled(&mut out, name, y);
+                out += &group(own);
+            }
         }
         out
+    }
+}
+/// How messages call the kind of a public key.
+pub fn kind_name(info: &[u8]) -> &'static str {
+    match Public::read(info) {
+        Some(Public::Rsa(_, _, false)) => "RSA",
+        Some(Public::Rsa(..)) => "RSA-PSS",
+        Some(Public::Curve(..)) => "EC",
+        Some(Public::Edwards(name, _)) => edwards_name(name),
+        Some(Public::Exchange(_)) => "X25519",
+        Some(Public::Longer(_)) => "X448",
+        Some(Public::Field(own, _)) => super::params::kind_name(own.kind),
+        None => "unknown",
     }
 }
 pub fn secret(raw: Vec<u8>) -> Secret {
@@ -457,6 +495,9 @@ pub fn modulus(info: &[u8]) -> String {
         Some(Public::Rsa(own, ..)) => {
             let zeros = own.iter().take_while(|b| **b == 0).count();
             format!("Modulus={}", super::text::capitals(&own[zeros..], ""))
+        }
+        Some(Public::Field(group, own)) if group.kind == field::Kind::Dsa => {
+            format!("Modulus={}", super::text::capitals(&own, ""))
         }
         _ => "Modulus=No modulus for this public key type".into(),
     }
@@ -525,14 +566,49 @@ fn rows(out: &mut String, raw: &[u8]) {
 }
 /// A number, which stands in one line when it is small.
 fn number(out: &mut String, title: &str, raw: &[u8]) {
+    labeled(out, &format!("{title}:"), raw);
+}
+/// What keys for Diffie-Hellman or DSA have in common.
+pub fn group(own: &field::Group) -> String {
+    let mut out = String::new();
+    match own.name() {
+        Some(name) => {
+            let _ = writeln!(out, "GROUP: {name}");
+        }
+        None => {
+            labeled(&mut out, "P:   ", &own.p);
+            if !own.q.is_empty() {
+                labeled(&mut out, "Q:   ", &own.q);
+            }
+            labeled(&mut out, "G:   ", &own.g);
+        }
+    }
+    if let Some(proof) = &own.proof {
+        out += "SEED:\n";
+        rows(&mut out, &proof.seed);
+        if let Some(own) = proof.index {
+            let _ = writeln!(out, "gindex: {own}");
+        }
+        let _ = writeln!(out, "pcounter: {}", proof.counter);
+        if let Some(own) = proof.base {
+            let _ = writeln!(out, "h: {own}");
+        }
+    }
+    if let Some(own) = own.length {
+        let _ = writeln!(out, "recommended-private-length: {own} bits");
+    }
+    out
+}
+/// A number behind a title that has its colon.
+pub fn labeled(out: &mut String, title: &str, raw: &[u8]) {
     let zeros = raw.iter().take_while(|b| **b == 0).count();
     let raw = &raw[zeros..];
     if raw.len() <= 8 {
         let own = raw.iter().fold(0u64, |n, b| n << 8 | u64::from(*b));
-        let _ = writeln!(out, "{title}: {own} (0x{own:x})");
+        let _ = writeln!(out, "{title} {own} (0x{own:x})");
         return;
     }
-    let _ = writeln!(out, "{title}:");
+    let _ = writeln!(out, "{title}");
     let sign: &[u8] = if raw[0] > 127 { &[0] } else { &[] };
     let mut own = Secret([sign, raw].concat());
     rows(out, &own.0);
@@ -600,6 +676,20 @@ pub fn text(key: &Private, short: bool) -> Result<Shown> {
         Private::Exchange(own) => {
             let public = bu_cipher::x25519::x25519_basepoint(own);
             plain(out, "X25519", "Private", Some(own), &public);
+        }
+        Private::Longer(own) => {
+            plain(out, "X448", "Private", Some(own), &x448::base(own));
+        }
+        Private::Field(own) => {
+            let size = own.group.bits();
+            let [title, first, second] = match own.group.kind {
+                field::Kind::Dsa => ["Private-Key", "priv:", "pub: "],
+                _ => ["DH Private-Key", "private-key:", "public-key:"],
+            };
+            let _ = writeln!(out, "{title}: ({size} bit)");
+            labeled(out, first, own.secret());
+            labeled(out, second, &own.public());
+            *out += &group(&own.group);
         }
     }
     Ok(own)
@@ -690,7 +780,11 @@ impl Save {
 }
 /// Whether its kind has a form of its own.
 pub fn has_older(key: &Private) -> bool {
-    matches!(key, Private::Curve(..) | Private::Rsa(_))
+    match key {
+        Private::Field(own) => own.group.kind == field::Kind::Dsa,
+        Private::Curve(..) | Private::Rsa(_) => true,
+        _ => false,
+    }
 }
 /// Write a block of PEM, or the bytes alone.
 pub fn put(out: &mut Out, der: bool, label: &str, raw: &[u8]) {
@@ -722,8 +816,51 @@ pub fn algorithm(key: &Private, digest: Option<digests::Kind>, pss: bool) -> Res
         Private::Rsa(_) => Ok(Algorithm::Pkcs1(bits(digest)?)),
         Private::Curve(..) => Ok(Algorithm::Ec(bits(digest)?)),
         Private::Edwards(name, _) => Ok(Algorithm::Edwards(*name)),
-        Private::Exchange(_) => fail("A key of X25519 signs nothing"),
+        Private::Field(own) if own.group.kind == field::Kind::Dsa => {
+            match bits(digest)? {
+                // It has no name for a signature with MD5.
+                128 => fail("Error setting context"),
+                bits => Ok(Algorithm::Dsa(bits)),
+            }
+        }
+        Private::Exchange(_) | Private::Longer(_) | Private::Field(_) => {
+            fail("A key of this kind signs nothing")
+        }
     }
+}
+/// What a key and the public one of someone else have in common. None if they are not of one
+/// kind.
+pub fn shared(key: &Private, info: &[u8]) -> Option<Secret> {
+    let own = match (key, Public::read(info)?) {
+        (Private::Curve(name, own), Public::Curve(other, point)) if *name == other => {
+            let whole = name.whole(point);
+            own.shared(whole.as_deref().unwrap_or(point))
+        }
+        (Private::Exchange(own), Public::Exchange(point)) => {
+            let own = x25519::x25519(own, point.try_into().ok()?);
+            Some(own.to_vec())
+        }
+        (Private::Longer(own), Public::Longer(point)) => {
+            let own = x448::x448(own, point.try_into().ok()?);
+            Some(own.to_vec())
+        }
+        (Private::Field(own), Public::Field(group, y)) => {
+            let other = [&group.p, &group.g];
+            let same = [&own.group.p, &own.group.g] == other && own.group.kind == group.kind;
+            // Zeros in front are left out (RFC 5246 section 8.1.2).
+            let mut own = Secret(
+                own.shared(&y)
+                    .filter(|_| same && group.kind != field::Kind::Dsa)?,
+            );
+            let zeros = own.0.iter().take_while(|b| **b == 0).count();
+            Some(own.0.split_off(zeros))
+        }
+        _ => None,
+    };
+    bu_cipher::clear_stack();
+    let own = Secret(own?);
+    // Points of a small order have nothing but zeros in common (RFC 7748 section 6).
+    own.0.iter().any(|b| *b != 0).then_some(own)
 }
 /// Sign with it.
 pub fn sign(key: &Private, algorithm: Algorithm, message: &[u8]) -> Result<Vec<u8>> {

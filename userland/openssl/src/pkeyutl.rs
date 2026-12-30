@@ -7,6 +7,7 @@ use super::{
     text, Result,
 };
 use bu_cipher::{
+    field,
     private::Private,
     signature::{filled, Algorithm, Salt},
 };
@@ -60,16 +61,20 @@ const OPTIONS: &[Row] = &[
         Any("NAME:VALUE"),
         "digest, rsa_padding_mode, or rsa_pss_saltlen",
     ),
+    (
+        "derive",
+        Flag,
+        "write what the key and that of -peerkey have in common",
+    ),
+    ("peerkey", Any("FILE"), "the public key of the other one"),
+    ("peerform", Form, "the format of that"),
     ("rev", Flag, "turn the input around"),
     ("hexdump", Flag, "write the result as hexadecimal digits"),
     ("asn1parse", Flag, "show the ASN.1 of the result"),
     ("encrypt", Missing, ""),
     ("decrypt", Missing, ""),
-    ("derive", Missing, ""),
     ("encap", Missing, ""),
     ("decap", Missing, ""),
-    ("peerkey", Missing, ""),
-    ("peerform", Missing, ""),
     ("kdf", Missing, ""),
     ("kdflen", Missing, ""),
     ("kemop", Missing, ""),
@@ -164,6 +169,7 @@ impl How {
                 Some(Algorithm::Pss(self.digest.unwrap_or(digests::SHA1).bits))
             }
             (Kind::Rsa(_), _) => self.digest.map(|own| Algorithm::Pkcs1(own.bits)),
+            (Kind::Dsa, _) => Some(Algorithm::Dsa(self.digest.map_or(256, |own| own.bits))),
             (Kind::Exchange, _) => None,
         }
     }
@@ -178,6 +184,8 @@ pub enum Kind {
     Rsa(usize),
     Curve,
     Edwards(bu_cipher::edwards::Name),
+    Dsa,
+    /// One that signs nothing.
     Exchange,
 }
 impl Kind {
@@ -186,7 +194,8 @@ impl Kind {
             Public::Rsa(n, ..) => Self::Rsa(keys::bits(n)),
             Public::Curve(..) => Self::Curve,
             Public::Edwards(name, _) => Self::Edwards(name),
-            Public::Exchange(_) => Self::Exchange,
+            Public::Field(own, _) if own.kind == field::Kind::Dsa => Self::Dsa,
+            Public::Exchange(_) | Public::Longer(_) | Public::Field(..) => Self::Exchange,
         })
     }
 }
@@ -196,11 +205,13 @@ pub fn main(args: &[OsString]) -> Result<()> {
     let own = match Args::read("pkeyutl", tables, Rest::None, 0, args)? {
         Asked::Run(own) => own,
         Asked::Help => {
-            let about = "Make or check the signature of a digest, or of a file with -rawin.";
+            let about = "Make or check the signature of a digest, or of a file with -rawin, or \
+                         find what two\nkeys have in common.";
             return super::help("pkeyutl [OPTION]...", about, tables);
         }
     };
     let (checks, takes_out) = (own.has("verify"), own.has("verifyrecover"));
+    let derives = own.has("derive");
     let signs = !checks && !takes_out;
     let Some(path) = own.value("inkey") else {
         return Err(own.wrong("no private key given (-inkey parameter)."));
@@ -243,6 +254,9 @@ pub fn main(args: &[OsString]) -> Result<()> {
     let Some(kind) = Kind::of(&info) else {
         return fail("pkeyutl: Error loading key");
     };
+    if let (Some(key), true) = (&private, derives) {
+        return derive(&own, key, &kind);
+    }
     let is_rsa = matches!(kind, Kind::Rsa(_));
     if takes_out && !is_rsa {
         return fail("pkeyutl: -verifyrecover can be used only with RSA");
@@ -312,18 +326,56 @@ pub fn main(args: &[OsString]) -> Result<()> {
         (Some(key), false) => sign(key, algorithm, &how, &input, &kind)?.ok_or_else(failed)?,
         _ => recovered(&info, how.digest, &input).ok_or_else(failed)?,
     };
+    write(&own, &result, false)
+}
+fn write(own: &Args, result: &[u8], is_secret: bool) -> Result<()> {
     let mut out = Out::open("pkeyutl", own.value("out"))?;
     if own.has("asn1parse") {
-        match asn1parse::listed(&result, true) {
+        match asn1parse::listed(result, true) {
             Some(own) => out.add(own),
             None => return fail("The result is no ASN.1"),
         }
-    } else if own.has("hexdump") {
-        out.add(text::dump(&result, 16, 0));
-    } else {
-        out.add(result);
+        return out.close();
+    }
+    let result = match own.has("hexdump") {
+        true => keys::secret(text::dump(result, 16, 0).into_bytes()),
+        false => keys::secret(result.to_vec()),
+    };
+    match is_secret {
+        true => out.secret(&result.0),
+        false => out.add(&result.0),
     }
     out.close()
+}
+/// Write what a key and the public one of someone else have in common.
+fn derive(own: &Args, key: &Private, kind: &Kind) -> Result<()> {
+    if !matches!(kind, Kind::Curve | Kind::Exchange) {
+        return fail("pkeyutl: Error initializing context");
+    }
+    let path = own.value("peerkey");
+    let Some(name) = path.map(|own| own.to_string_lossy()) else {
+        return Err(own.wrong("missing -peerkey option for -derive operation."));
+    };
+    let bad = "pkeyutl: Error setting up peer key";
+    let form = own.told_form("peerform");
+    let peer = keys::public(path, form, None, "private key of peer key");
+    let peer = peer.or_else(|own| {
+        let text = own.text;
+        fail(format!("{text}\nError reading peer key {name}\n{bad}"))
+    })?;
+    if let Some(text) = own.all("pkeyopt").first() {
+        return fail(format!("pkeyutl: Can't set parameter \"{text}\":"));
+    }
+    let [mine, other] = [&key.public(), &peer].map(|own| keys::kind_name(own));
+    if mine != other {
+        return fail(format!(
+            "Type of peer public key: {other} does not match type of private key: {mine}\n{bad}"
+        ));
+    }
+    match keys::shared(key, &peer) {
+        Some(result) => write(own, &result.0, true),
+        None => fail(bad),
+    }
 }
 pub fn sign(
     key: &Private,

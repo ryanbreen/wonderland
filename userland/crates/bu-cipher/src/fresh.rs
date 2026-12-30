@@ -75,12 +75,12 @@ pub struct Rsa {
 
 const EXPONENT: u64 = 65537;
 
-fn number(bytes: &[u8]) -> Natural {
+pub(crate) fn number(bytes: &[u8]) -> Natural {
     let limbs = bytes.rchunks(8);
     let limbs = limbs.map(|part| part.iter().fold(0, |n, b| n << 8 | u64::from(*b)));
     Natural::new(limbs.collect())
 }
-fn bytes(n: &Natural) -> Vec<u8> {
+pub(crate) fn bytes(n: &Natural) -> Vec<u8> {
     let limbs = n.limbs().iter().rev();
     let all: Vec<u8> = limbs.flat_map(|limb| limb.to_be_bytes()).collect();
     let zeros = all.iter().take_while(|b| **b == 0).count();
@@ -111,7 +111,7 @@ fn inverse(a: &Natural, n: &Natural) -> Natural {
     before
 }
 /// The odd primes below 2^13, as many together as have a product below 2^32.
-fn small_primes() -> Vec<(u64, Vec<u64>)> {
+pub(crate) fn small_primes() -> Vec<(u64, Vec<u64>)> {
     let mut groups = vec![(1, Vec::new())];
     let is_prime = |n: &u64| (3..).step_by(2).take_while(|d| d * d <= *n).all(|d| n % d != 0);
     for prime in (3..1 << 13).step_by(2).filter(is_prime) {
@@ -126,7 +126,7 @@ fn small_primes() -> Vec<(u64, Vec<u64>)> {
     groups
 }
 /// Whether one of these primes divides a number.
-fn has_factor(limbs: &[u64], groups: &[(u64, Vec<u64>)]) -> bool {
+pub(crate) fn has_factor(limbs: &[u64], groups: &[(u64, Vec<u64>)]) -> bool {
     groups.iter().any(|(product, group)| {
         let rest = limbs.iter().rev().fold(0, |rest, limb| {
             let high = (rest << 32 | limb >> 32) % product;
@@ -143,11 +143,7 @@ fn is_strong<const N: usize>(raw: &[u8]) -> bool {
     let (one, last) = (f.one(), f.negative(f.one()));
     // Two to the half of what is one less than a prime is one or minus one (Euler's criterion),
     // which takes no products but squares.
-    let mut power = one;
-    for bit in n.bits().take(64 * N - 1) {
-        power = f.square(power);
-        power = power.select(f.twice(power), bit);
-    }
+    let power = halved(&f, n);
     if power != one && power != last {
         return false;
     }
@@ -166,14 +162,48 @@ fn is_strong<const N: usize>(raw: &[u8]) -> bool {
         power == last || power == one && left == twos
     })
 }
-/// The same in the smallest numbers that have room for so many bits, up to 4096.
+/// The same in the smallest numbers that have room for so many bits, up to 10240.
 fn strong(bits: usize, raw: &[u8]) -> bool {
     match bits {
         ..=1024 => is_strong::<16>(raw),
         ..=1536 => is_strong::<24>(raw),
         ..=2048 => is_strong::<32>(raw),
-        _ => is_strong::<64>(raw),
+        ..=3072 => is_strong::<48>(raw),
+        ..=4096 => is_strong::<64>(raw),
+        ..=6144 => is_strong::<96>(raw),
+        ..=8192 => is_strong::<128>(raw),
+        _ => is_strong::<160>(raw),
     }
+}
+/// Whether an odd number of up to 10240 bits is one that nearly each number fails to be that is
+/// no prime. It takes one power.
+pub(crate) fn likely(raw: &[u8]) -> bool {
+    fn sized<const N: usize>(raw: &[u8]) -> bool {
+        let n = Num::<N>::read(raw);
+        let f = Field::new(n);
+        let power = halved(&f, n);
+        power == f.one() || power == f.negative(f.one())
+    }
+    match 8 * raw.len() {
+        ..=512 => sized::<8>(raw),
+        ..=1024 => sized::<16>(raw),
+        ..=1536 => sized::<24>(raw),
+        ..=2048 => sized::<32>(raw),
+        ..=3072 => sized::<48>(raw),
+        ..=4096 => sized::<64>(raw),
+        ..=6144 => sized::<96>(raw),
+        ..=8192 => sized::<128>(raw),
+        _ => sized::<160>(raw),
+    }
+}
+/// Two to the half of what is one less than a number, modulo it.
+fn halved<const N: usize>(f: &Field<N>, n: Num<N>) -> Num<N> {
+    let mut power = f.one();
+    for bit in n.bits().take(64 * N - 1) {
+        power = f.square(power);
+        power = power.select(f.twice(power), bit);
+    }
+    power
 }
 /// A prime of this many bits, whose two highest are set, so that the product of two has
 /// twice as many bits.
@@ -204,12 +234,12 @@ fn prime(bits: usize, exponent: u64) -> io::Result<Natural> {
     }
 }
 
-/// Whether a number of up to 4096 bits is a prime. Up to 64 bits the answer is sure, and above
+/// Whether a number of up to 10240 bits is a prime. Up to 64 bits the answer is sure, and above
 /// that no number is known that gets the wrong one.
 pub fn is_prime(raw: &[u8]) -> Option<bool> {
     let own = number(raw);
     let bits = own.bits();
-    if bits > 4096 {
+    if bits > 10_240 {
         return None;
     }
     if let Some(small) = own.to_u64().filter(|own| *own < 1 << 13) {

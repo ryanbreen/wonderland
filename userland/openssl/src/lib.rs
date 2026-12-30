@@ -26,6 +26,7 @@ mod keytool;
 mod make;
 mod names;
 mod ocsp;
+mod params;
 mod passwd;
 mod pkcs12;
 mod pkeyutl;
@@ -66,7 +67,7 @@ fn help(usage: &str, about: &str, tables: &[&[args::Row]]) -> Result<()> {
 
 type Run = fn(&[OsString]) -> Result<()>;
 /// The commands, in the order of a list.
-const COMMANDS: [(&str, Run); 34] = [
+const COMMANDS: [(&str, Run); 39] = [
     ("asn1parse", asn1parse::main),
     ("ca", ca::main),
     ("ciphers", info::ciphers),
@@ -74,9 +75,13 @@ const COMMANDS: [(&str, Run); 34] = [
     ("crl", crl::main),
     ("crl2pkcs7", cms::crl2pkcs7),
     ("dgst", dgst::main),
+    ("dhparam", params::dhparam),
+    ("dsa", params::dsa),
+    ("dsaparam", params::dsaparam),
     ("ec", keytool::ec),
     ("ecparam", keytool::ecparam),
     ("enc", enc::main),
+    ("gendsa", params::gendsa),
     ("genpkey", keygen::genpkey),
     ("genrsa", keygen::genrsa),
     ("help", info::help),
@@ -88,6 +93,7 @@ const COMMANDS: [(&str, Run); 34] = [
     ("pkcs7", cms::pkcs7),
     ("pkcs8", keytool::pkcs8),
     ("pkey", keytool::pkey),
+    ("pkeyparam", params::pkeyparam),
     ("pkeyutl", pkeyutl::main),
     ("prime", info::prime),
     ("rand", info::rand),
@@ -103,19 +109,14 @@ const COMMANDS: [(&str, Run); 34] = [
     ("x509", x509::main),
 ];
 /// Those of the original that are missing here.
-const MISSING: [&str; 19] = [
+const MISSING: [&str; 14] = [
     "cmp",
-    "dhparam",
-    "dsa",
-    "dsaparam",
     "engine",
     "errstr",
     "fipsinstall",
-    "gendsa",
     "info",
     "kdf",
     "mac",
-    "pkeyparam",
     "rehash",
     "rsautl",
     "s_time",

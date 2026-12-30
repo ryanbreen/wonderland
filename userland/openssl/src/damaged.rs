@@ -32,7 +32,9 @@ pub fn of(all: &str, names: &[&str]) -> Vec<Vec<u8>> {
 }
 /// The files, and what is inside of their PEM. A change to that gets further than one to the text.
 fn both(names: &[&str]) -> Vec<Vec<u8>> {
-    let mut all = files(names);
+    with_der(files(names))
+}
+fn with_der(mut all: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
     let inside = |raw: &Vec<u8>| {
         let blocks = pem::blocks(raw).into_iter();
         blocks.filter_map(|(_, own)| own).collect::<Vec<_>>()
@@ -168,6 +170,55 @@ fn damaged_keys() {
             keys::formed(&keys::formed(&own, true), false);
         }
         let _ = bu_tls::pkcs12::read(raw, b"secret");
+    });
+}
+#[test]
+fn damaged_groups() {
+    use super::params::{text, Parameters};
+    use bu_cipher::field::{Group, Kind};
+    let read = |names: &[&str]| with_der(of(include_str!("../suite/fixtures/groups.json"), names));
+    let names = [
+        "p512.pem", "x9.pem", "dsa.pem", "seed.pem", "p512.der", "s23.der",
+    ];
+    let keys = ["dsa.key", "dsa-old.key", "from.key", "p512.key", "X448.key"];
+    let shared = ["dsa.pub", "from.pub", "p512.pub", "X448.pub"];
+    let good = [read(&names), read(&keys), read(&shared)].concat();
+    let open = |raw: &Vec<u8>| keys::from(raw, None, None, None, "key").ok();
+    let mine: Vec<Private> = read(&keys).iter().filter_map(open).collect();
+    let theirs: Vec<_> = mine.iter().map(Private::public).collect();
+    run("groups", 400, MEMORY, &good, |raw| {
+        if let Some(own) = Parameters::pem(raw) {
+            own.text();
+        }
+        for kind in [Kind::Dsa, Kind::Exchange, Kind::Ordered] {
+            if let Some(own) = Group::read(kind, raw) {
+                text(&own);
+                assert_eq!(Group::read(kind, &own.der()), Some(own.clone()));
+                if own.bits() < 600 {
+                    own.flaw();
+                }
+            }
+        }
+        if let Ok(own) = keys::from(raw, None, None, None, "key") {
+            let _ = keys::text(&own, true);
+            let how = keys::algorithm(&own, None, false);
+            let _ = how.and_then(|how| keys::sign(&own, how, b"text"));
+            for info in &theirs {
+                keys::shared(&own, info);
+            }
+        }
+        for info in keys::blocks(raw, None, &[b"PUBLIC KEY"]) {
+            for own in &mine {
+                keys::shared(own, &info);
+            }
+            if let Some(own) = bu_tls::x509::key(&info) {
+                own.made(
+                    bu_cipher::signature::Algorithm::Dsa(256),
+                    b"text",
+                    &[48, 6, 2, 1, 1, 2, 1, 1],
+                );
+            }
+        }
     });
 }
 #[test]

@@ -18,6 +18,7 @@ pub mod dsa;
 pub mod ec;
 pub mod edwards;
 pub mod elgamal;
+pub mod field;
 pub mod fresh;
 pub mod gcm;
 pub mod locked;

@@ -186,7 +186,24 @@ pub fn signature(out: &mut Vec<u8>, signed: &Signed) {
     let name = { signed.algorithm }.oid().map_or("NULL".into(), long);
     let more = pss(signed.algorithm).unwrap_or_else(|| "\n".into());
     out.extend(format!("    Signature Algorithm: {name}\n    Signature Value:{more}").bytes());
-    out.extend(rows(signed.signature, 18, 8).bytes());
+    out.extend(match pair(signed) {
+        Some(own) => own.into_bytes(),
+        None => rows(signed.signature, 18, 8).into_bytes(),
+    });
+}
+/// The two numbers of a signature with DSA.
+fn pair(signed: &Signed) -> Option<String> {
+    let kind = { signed.algorithm }.oid()?;
+    let newer = b"\x60\x86\x48\x01\x65\x03\x04\x03";
+    if kind != b"\x2a\x86\x48\xce\x38\x04\x03" && !kind.starts_with(newer) {
+        return None;
+    }
+    let (r, s) = bu_cipher::signature::ecdsa_signature(signed.signature)?;
+    let mut own = String::new();
+    super::keys::labeled(&mut own, "r:   ", r);
+    super::keys::labeled(&mut own, "s:   ", s);
+    let lines = own.lines().map(|line| format!("        {line}\n"));
+    Some(lines.collect())
 }
 fn key(out: &mut Vec<u8>, info: &[u8]) {
     out.extend(b"        Subject Public Key Info:\n");

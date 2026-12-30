@@ -18,8 +18,8 @@ use bu_cipher::{
 use bu_sys::accounts::session::Secret;
 use std::ffi::{OsStr, OsString};
 
-/// The options that the three commands for keys have in common.
-const COMMON: &[Row] = &[
+/// The options that the commands for keys have in common.
+pub const COMMON: &[Row] = &[
     (
         "in",
         Any("FILE"),
@@ -50,12 +50,12 @@ const COMMON: &[Row] = &[
     ("pubout", Flag, "write the public key"),
     ("noout", Flag, "write no key"),
     ("text", Flag, "show the numbers of the key"),
-    (
-        "check",
-        Flag,
-        "check that the numbers of a private key belong together",
-    ),
 ];
+const CHECK: &[Row] = &[(
+    "check",
+    Flag,
+    "check that the numbers of a private key belong together",
+)];
 const RSA: &[Row] = &[
     ("modulus", Flag, "show the modulus in hexadecimal digits"),
     (
@@ -151,13 +151,28 @@ fn named_curve(own: &Args, option: &'static str) -> Result<()> {
     }
 }
 /// A key of either kind.
-enum Key {
+pub enum Key {
     Private(Private),
     Public(Vec<u8>),
 }
 impl Key {
+    /// The first one in a file, as the commands for one kind of key name it.
+    pub fn read(
+        is_public: bool,
+        path: Option<&OsStr>,
+        form: Option<Format>,
+        password: Option<&Secret>,
+    ) -> Result<Self> {
+        match is_public {
+            true => {
+                let own = keys::public(path, form, password, "private key of public key");
+                own.map(Self::Public)
+            }
+            false => keys::private(path, form, password, "private key").map(Self::Private),
+        }
+    }
     /// The public half, with its point as an option says.
-    fn info(&self, short: Option<bool>) -> Vec<u8> {
+    pub fn info(&self, short: Option<bool>) -> Vec<u8> {
         let info = match self {
             Self::Private(own) => own.public(),
             Self::Public(own) => own.clone(),
@@ -167,7 +182,7 @@ impl Key {
             None => info,
         }
     }
-    fn show(&self, out: &mut Out, short: Option<bool>) -> Result<()> {
+    pub fn show(&self, out: &mut Out, short: Option<bool>) -> Result<()> {
         match self {
             Self::Private(own) => out.secret(&keys::text(own, short == Some(true))?.0),
             Self::Public(_) => out.add(public_text(&self.info(short))),
@@ -182,13 +197,14 @@ fn public_text(info: &[u8]) -> String {
 fn is_sound(key: &Private) -> bool {
     match key {
         Private::Rsa(own) => Rsa::of(own).is_some_and(|own| own.is_sound()),
+        Private::Field(own) => own.group.flaw().is_none(),
         // The public half of the others comes from the private one here, so it fits.
         _ => true,
     }
 }
 
 pub fn rsa(args: &[OsString]) -> Result<()> {
-    let tables = &[COMMON, RSA, SOURCES];
+    let tables = &[COMMON, CHECK, RSA, SOURCES];
     let own = match Args::read("rsa", tables, Rest::Cipher, 0, args)? {
         Asked::Run(own) => own,
         Asked::Help => {
@@ -207,15 +223,7 @@ pub fn rsa(args: &[OsString]) -> Result<()> {
         return fail("Only private keys can be checked");
     }
     let (path, form) = (own.value("in"), own.told_form("inform"));
-    let key = match is_public {
-        true => Key::Public(keys::public(
-            path,
-            form,
-            first.as_ref(),
-            "private key of public key",
-        )?),
-        false => Key::Private(keys::private(path, form, first.as_ref(), "private key")?),
-    };
+    let key = Key::read(is_public, path, form, first.as_ref())?;
     let info = key.info(None);
     if !matches!(Public::read(&info), Some(Public::Rsa(..))) {
         return fail("Not an RSA key");
@@ -269,7 +277,7 @@ fn without_point(raw: &[u8]) -> Option<Vec<u8>> {
     Some(der::sequence(&parts))
 }
 pub fn ec(args: &[OsString]) -> Result<()> {
-    let tables = &[COMMON, EC, SOURCES];
+    let tables = &[COMMON, CHECK, EC, SOURCES];
     let own = match Args::read("ec", tables, Rest::Cipher, 0, args)? {
         Asked::Run(own) => own,
         Asked::Help => {
@@ -287,12 +295,7 @@ pub fn ec(args: &[OsString]) -> Result<()> {
     let cipher = keys::cipher(&own.others)?;
     bu_sys::eprintln!("read EC key");
     let (path, form) = (own.value("in"), own.told_form("inform"));
-    let key = match own.has("pubin") {
-        true => {
-            keys::public(path, form, first.as_ref(), "private key of public key").map(Key::Public)
-        }
-        false => keys::private(path, form, first.as_ref(), "private key").map(Key::Private),
-    };
+    let key = Key::read(own.has("pubin"), path, form, first.as_ref());
     let key = key.or_else(|e| fail(format!("{}\nunable to load Key", e.text)))?;
     let gives_public = own.has("pubout") || own.has("pubin");
     let mut out = Out::open("", own.value("out"))?;
@@ -355,7 +358,7 @@ pub fn ec(args: &[OsString]) -> Result<()> {
 }
 
 pub fn pkey(args: &[OsString]) -> Result<()> {
-    let tables = &[COMMON, PKEY, SOURCES];
+    let tables = &[COMMON, CHECK, PKEY, SOURCES];
     let own = match Args::read("pkey", tables, Rest::Cipher, 0, args)? {
         Asked::Run(own) => own,
         Asked::Help => {
@@ -412,7 +415,10 @@ pub fn pkey(args: &[OsString]) -> Result<()> {
     let sound = match &key {
         _ if !own.has("check") => true,
         Key::Private(key) => is_sound(key),
-        Key::Public(info) => Public::read(info).is_some(),
+        Key::Public(info) => match Public::read(info) {
+            Some(Public::Field(group, y)) => group.holds(&y),
+            own => own.is_some(),
+        },
     };
     if own.has("check") || own.has("pubcheck") {
         if !sound {
@@ -751,7 +757,7 @@ pub fn ecparam(args: &[OsString]) -> Result<()> {
         if short == Some(true) {
             return fail("A private key with a compressed point is not built");
         }
-        let key = Plan::Curve(Some(curve)).make()?;
+        let key = Plan::Curve(Some(curve)).make("ecparam")?;
         let mut save = Save {
             der,
             older: true,
