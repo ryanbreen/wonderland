@@ -7,7 +7,7 @@ use std::{
     fs::File,
     io,
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Condvar, Mutex,
@@ -52,6 +52,10 @@ pub struct Found<'a> {
 impl Found<'_> {
     pub fn name(&self) -> &OsStr {
         OsStr::from_bytes(&self.path[self.name..])
+    }
+    /// It is standard input, which the user named `-`.
+    pub fn is_input(&self) -> bool {
+        self.depth == 0 && self.kind == Kind::File && self.path == b"-"
     }
     /// The whole path.
     pub fn whole(&self) -> &OsStr {
@@ -126,6 +130,8 @@ pub struct Walk {
     pub globs: Vec<Rules>,
     /// They are about the paths from where the walk began, and not from the current folder.
     pub inside: bool,
+    /// The root `-` is standard input, which is found as a file.
+    pub input: bool,
     /// Some of them take names in, so that no other file is.
     pub only: bool,
     /// Files with rules that the user gave, the last of which goes first.
@@ -147,14 +153,33 @@ struct Place {
     path: Vec<u8>,
     /// What stands for the start of the tree at the front of a path.
     skip: usize,
-    /// The same for what the user's own globs are about.
-    shown: usize,
+    /// The current folder, with a slash at its end, which the user's own globs count from.
+    home: Arc<[u8]>,
     depth: usize,
     level: Option<Arc<Level>>,
     way: Option<Arc<Way>>,
     device: u64,
+    /// Folders from this depth on are opened by their whole path, so that only so many are open.
+    deep: usize,
     /// The user's file for all repositories.
     global: Arc<Rules>,
+}
+
+/// PATH from the current folder on, if it is spelled so.
+pub fn from_here(mut path: &[u8]) -> &[u8] {
+    while let Some(rest) = path.strip_prefix(b"./") {
+        path = rest;
+    }
+    path
+}
+
+/// The same, also for a path from the root. HOME is the current folder, with a slash at its end.
+pub fn below<'a>(path: &'a [u8], home: &[u8]) -> &'a [u8] {
+    match path.strip_prefix(home) {
+        _ if home.strip_suffix(b"/") == Some(path) => b"",
+        Some(rest) => rest,
+        None => from_here(path),
+    }
 }
 
 struct Child {
@@ -164,9 +189,18 @@ struct Child {
 }
 
 enum Job {
+    /// A path that the user named.
+    Root(Vec<u8>),
     /// A folder to read, in the open one.
     Folder(Option<Arc<File>>, Arc<Place>, Box<Child>),
     Files(Option<Arc<File>>, Arc<Place>, Vec<Child>),
+}
+
+/// What holds for all roots.
+struct Setting {
+    /// The current folder.
+    home: Option<PathBuf>,
+    deep: usize,
 }
 
 struct Queue {
@@ -177,54 +211,60 @@ struct Queue {
 
 /// As many files are one job.
 const BATCH: usize = 64;
-/// Deeper folders are opened by their whole path, so that only so many are open.
-const DEEP: usize = 24;
+/// All threads together keep about as many folders open.
+const OPEN: usize = 96;
 
 impl Walk {
     /// Go through the trees at ROOTS with the VISITORS, each on a thread of its own.
     pub fn run<V: Visit>(&self, roots: &[Vec<u8>], mut visitors: Vec<V>) -> Vec<V> {
         let stop = AtomicBool::new(false);
-        let mut jobs = Vec::new();
-        let alone = self.sorted || visitors.len() == 1;
+        let mut jobs: Vec<Job> = roots.iter().rev().map(|root| Job::Root(root.clone())).collect();
+        let threads = visitors.len().max(1);
+        let alone = self.sorted || threads == 1;
         let Some(first) = visitors.first_mut() else {
             return visitors;
         };
-        let home = std::env::current_dir().ok();
-        for root in roots {
-            if let Some(job) = self.start(root, home.as_deref(), first, &stop) {
-                jobs.push(job);
-            }
-        }
+        let setting = Setting {
+            home: std::env::current_dir().ok(),
+            deep: (OPEN / threads).clamp(1, 24),
+        };
         if alone {
-            jobs.reverse();
             let mut later = Vec::new();
             while let Some(job) = jobs.pop() {
                 if stop.load(Ordering::Relaxed) {
                     break;
                 }
-                self.work(job, first, &mut later, &stop);
+                self.work(job, &setting, first, &mut later, &stop);
                 while let Some(job) = later.pop() {
                     jobs.push(job);
                 }
             }
             return visitors;
         }
-        jobs.reverse();
         let queue = Queue {
             jobs: Mutex::new((jobs, 0)),
             ready: Condvar::new(),
             stop,
         };
+        let mut all = visitors.iter_mut();
+        let own = all.next();
         std::thread::scope(|scope| {
-            for visitor in &mut visitors {
-                let queue = &queue;
-                scope.spawn(move || self.worker(queue, visitor));
+            for visitor in all {
+                let (queue, setting) = (&queue, &setting);
+                let work = move || self.worker(queue, setting, visitor);
+                // Those that could start do it all, and be it this one alone.
+                if std::thread::Builder::new().spawn_scoped(scope, work).is_err() {
+                    break;
+                }
+            }
+            if let Some(visitor) = own {
+                self.worker(&queue, &setting, visitor);
             }
         });
         visitors
     }
 
-    fn worker<V: Visit>(&self, queue: &Queue, visitor: &mut V) {
+    fn worker<V: Visit>(&self, queue: &Queue, setting: &Setting, visitor: &mut V) {
         let mut later = Vec::new();
         let Ok(mut state) = queue.jobs.lock() else {
             return;
@@ -245,7 +285,7 @@ impl Walk {
             };
             state.1 += 1;
             drop(state);
-            self.work(job, visitor, &mut later, &queue.stop);
+            self.work(job, setting, visitor, &mut later, &queue.stop);
             match queue.jobs.lock() {
                 Ok(next) => state = next,
                 Err(_) => return,
@@ -264,12 +304,27 @@ impl Walk {
     fn start<V: Visit>(
         &self,
         root: &[u8],
-        home: Option<&Path>,
+        setting: &Setting,
         visitor: &mut V,
         stop: &AtomicBool,
     ) -> Option<Job> {
+        let home = setting.home.as_deref();
         let named = if root.is_empty() { b"." } else { root };
         let path = Path::new(OsStr::from_bytes(named));
+        let found = |kind| Found {
+            dir: None,
+            path: root,
+            name: 0,
+            kind,
+            link: false,
+            depth: 0,
+        };
+        if self.input && root == b"-" {
+            if visitor.found(&found(Kind::File)) == Next::Stop {
+                stop.store(true, Ordering::Relaxed);
+            }
+            return None;
+        }
         let data = match std::fs::metadata(path) {
             Ok(data) => data,
             Err(error) => {
@@ -278,15 +333,7 @@ impl Walk {
             }
         };
         let kind = Kind::of(data.mode());
-        let found = Found {
-            dir: None,
-            path: root,
-            name: 0,
-            kind,
-            link: false,
-            depth: 0,
-        };
-        match visitor.found(&found) {
+        match visitor.found(&found(kind)) {
             Next::Stop => stop.store(true, Ordering::Relaxed),
             Next::Go if kind == Kind::Folder && self.most != Some(0) => {
                 // What is above counts by its real names.
@@ -301,20 +348,20 @@ impl Walk {
                     let text = super::rules::global().and_then(|path| std::fs::read(path).ok());
                     global = Rules::read(&text.unwrap_or_default(), self.which.icase).0;
                 }
-                let shown = match home {
-                    _ if root.starts_with(b"./") => 2,
-                    Some(home) if path.starts_with(home) => home.as_os_str().len() + 1,
-                    _ => 0,
-                };
+                let mut here = home.map_or(Vec::new(), |home| home.as_os_str().as_bytes().to_vec());
+                if !here.ends_with(b"/") {
+                    here.push(b'/');
+                }
                 let slash = !root.is_empty() && !root.ends_with(b"/");
                 let place = Place {
                     path: Vec::new(),
                     skip: root.len() + usize::from(slash),
-                    shown: if root == b"." { 2 } else { shown },
+                    home: here.into(),
                     depth: 0,
                     level,
                     way: None,
                     device: data.dev(),
+                    deep: setting.deep,
                     global: Arc::new(global),
                 };
                 return Some(Job::Folder(
@@ -332,8 +379,16 @@ impl Walk {
         None
     }
 
-    fn work<V: Visit>(&self, job: Job, visitor: &mut V, later: &mut Vec<Job>, stop: &AtomicBool) {
+    fn work<V: Visit>(
+        &self,
+        job: Job,
+        setting: &Setting,
+        visitor: &mut V,
+        later: &mut Vec<Job>,
+        stop: &AtomicBool,
+    ) {
         match job {
+            Job::Root(root) => later.extend(self.start(&root, setting, visitor, stop)),
             Job::Folder(dir, place, child) => self.folder(dir, place, *child, visitor, later, stop),
             Job::Files(dir, place, files) => {
                 let mut path = place.path.clone();
@@ -456,11 +511,12 @@ impl Walk {
         let place = Arc::new(Place {
             path,
             skip: outer.skip,
-            shown: outer.shown,
+            home: Arc::clone(&outer.home),
             depth: outer.depth + usize::from(!start),
             level,
             way,
             device: outer.device,
+            deep: outer.deep,
             global: Arc::clone(&outer.global),
         });
         let mut path = place.path.clone();
@@ -469,7 +525,7 @@ impl Walk {
             all.sort_by(|a, b| a.name.cmp(&b.name));
         }
         let into = self.most.is_none_or(|most| place.depth + 1 < most);
-        let keep = (place.depth < DEEP).then(|| Arc::clone(&file));
+        let keep = (place.depth < place.deep).then(|| Arc::clone(&file));
         let mut files = Vec::new();
         for child in all {
             if stop.load(Ordering::Relaxed) {
@@ -478,7 +534,7 @@ impl Walk {
             if child.kind == Kind::Folder {
                 if self.sorted && !files.is_empty() {
                     let files = std::mem::take(&mut files);
-                    later.push(Job::Files(Some(Arc::clone(&file)), Arc::clone(&place), files));
+                    later.push(Job::Files(keep.clone(), Arc::clone(&place), files));
                 }
                 let next = match self.sorted {
                     // It shows itself when its turn comes.
@@ -498,13 +554,13 @@ impl Walk {
                 files.push(child);
                 if files.len() == BATCH {
                     let files = std::mem::take(&mut files);
-                    later.push(Job::Files(Some(Arc::clone(&file)), Arc::clone(&place), files));
+                    later.push(Job::Files(keep.clone(), Arc::clone(&place), files));
                 }
             }
         }
         if self.sorted {
             if !files.is_empty() {
-                later.push(Job::Files(Some(file), place, files));
+                later.push(Job::Files(keep, place, files));
             }
             return;
         }
@@ -574,11 +630,17 @@ impl Walk {
         let hidden = !self.hidden && path[name] == b'.';
         let skip = place.skip.min(name);
         let (rest, at) = (&path[skip..], name - skip);
-        let shown = place.shown.min(name);
-        let (own, own_at) = (&path[shown..], name - shown);
+        let own = from_here(path);
+        let own_at = name - (path.len() - own.len()).min(name);
         // These say what is wanted, and `!` stands before what is not.
         let mut globs = self.globs.iter().rev();
-        let (text, text_at) = if self.inside { (rest, at) } else { (own, own_at) };
+        let (text, text_at) = match self.inside || self.globs.is_empty() {
+            true => (rest, at),
+            false => {
+                let text = below(path, &place.home);
+                (text, name.saturating_sub(path.len() - text.len()))
+            }
+        };
         match globs.find_map(|rules| rules.ignores(text, text_at, folder)) {
             Some(wanted) => return wanted,
             None if self.only && !folder => return false,
@@ -588,9 +650,7 @@ impl Walk {
         let mut verdict = level.and_then(|level| level.ignores(rest, at, folder, &self.which));
         let inside = !self.which.repository || level.is_some_and(Level::within);
         if verdict.is_none() && inside {
-            let skip = usize::from(path.starts_with(b"./")) * 2;
-            let skip = skip.min(name);
-            verdict = place.global.ignores(&path[skip..], name - skip, folder);
+            verdict = place.global.ignores(own, own_at, folder);
         }
         if verdict.is_none() {
             let mut files = self.files.iter().rev();

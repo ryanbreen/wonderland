@@ -86,7 +86,7 @@ Show nothing that is less than N folders down.
 Show only what is N folders down.
 .TP
 .B \-\-prune
-Do not look into a folder that matches.
+Do not look into a folder that matches. It does not go with \-\-exact\-depth or \-\-size.
 .TP
 .B \-\-base\-directory=DIR
 Start in DIR and not in the current folder.
@@ -129,7 +129,7 @@ Run COMMAND once with all.
 No more than N in one run of \-X.
 .TP
 .B \-l, \-\-list\-details
-Run ls \-l for all.
+Run ls \-l for all. It does not go with \-a or \-0.
 .TP
 .B \-\-format=TEXT
 Show TEXT for each.
@@ -201,14 +201,19 @@ more options can follow, and a second \-x, which runs after the first for each r
 after it do not run for that result. The output of a command stays together. \-X puts all results in place of its one
 argument with a placeholder, as many as a command line can hold, and the text beside the placeholder stands around each
 of them.
+.PP
+{/}, {.}, and {/.} start with a dash if the name does. An argument \-\- before them keeps most COMMANDS from reading it
+as an option.
 .SH FILES THAT ARE PASSED OVER
 Names that start with a dot, without \-H, and what these files name, without \-I: .fdignore, .ignore, and .gitignore in
 each folder from the top of the repository on, .git/info/exclude, the global ignore file of git, and fd/ignore in the
 folder for settings. rg(1) says how they are read. Those of git count only in a repository, or with
 \-\-no\-require\-git.
 .PP
-A link is shown as a link. With \-L it counts as what it leads to, and one that leads nowhere is shown still. A link
-that leads to a folder above it is told, and not followed.
+A PATTERN that only names with a dot at the start can match needs \-H. Without it, fd says so and ends.
+.PP
+A link is shown as a link. With \-L it counts as what it leads to, and one that leads nowhere is shown still, but not
+with \-\-min\-depth or \-\-exact\-depth. A link that leads to a folder above it is told, and not followed.
 .SH ENVIRONMENT
 .TP
 .B LS_COLORS

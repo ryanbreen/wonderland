@@ -25,6 +25,9 @@ pub struct Want {
     pub rows: bool,
     /// Only how many have a match.
     pub count: bool,
+    /// Where the text starts in the file, and as many bytes are a part.
+    pub start: u64,
+    pub part: usize,
 }
 
 /// A line with a match, with what ends it, and how many lines of the part are before it.
@@ -47,10 +50,10 @@ pub struct Part {
 }
 
 impl Part {
-    fn read(&mut self, file: &File, at: u64) -> io::Result<()> {
-        self.data.resize(PART, 0);
+    fn read(&mut self, file: &File, size: usize, at: u64) -> io::Result<()> {
+        self.data.resize(size, 0);
         self.len = 0;
-        while self.len < PART {
+        while self.len < size {
             match file.read_at(&mut self.data[self.len..], at + self.len as u64) {
                 Ok(0) => break,
                 Ok(n) => self.len += n,
@@ -140,7 +143,8 @@ impl Queue {
             state.next += 1;
             let mut part = state.free.pop().unwrap_or_default();
             drop(state);
-            let done = part.read(file, index * PART as u64).map_err(|error| super::reason(&error));
+            let at = want.start + index * want.part as u64;
+            let done = part.read(file, want.part, at).map_err(|error| super::reason(&error));
             let done = done.and_then(|()| part.search(finder.as_ref().map_err(Clone::clone)?, want));
             state = self.lock();
             state.done.insert(index, done.map(|()| part));
@@ -156,21 +160,24 @@ impl Queue {
     }
 }
 
-/// Give the parts of FILE to TAKE, with where they are, until it says that it is enough. The
-/// last one is not full.
+/// Give the parts of FILE to TAKE, with where they are in the text, until it says that it is
+/// enough. The last one is not full. How many bytes were given is told.
 pub fn search(
     file: &File,
     plan: &Plan,
     want: Want,
     threads: usize,
     mut take: impl FnMut(u64, &Part) -> Result<bool, String>,
-) -> Result<(), String> {
+) -> Result<Option<u64>, String> {
     let queue = Queue::default();
     std::thread::scope(|scope| {
-        for _ in 0..threads {
-            scope.spawn(|| queue.work(file, plan.finder(), want, threads as u64 * 2));
+        let work = || queue.work(file, plan.finder(), want, threads as u64 * 2);
+        let start = |_: &usize| std::thread::Builder::new().spawn_scoped(scope, work).is_ok();
+        if (0..threads).take_while(start).count() == 0 {
+            return Ok(None);
         }
-        let mut result = Ok(());
+        let mut result = Ok(None);
+        let mut given = 0;
         for index in 0.. {
             let mut state = queue.lock();
             let part = loop {
@@ -183,14 +190,18 @@ pub fn search(
             drop(state);
             queue.room.notify_one();
             let more = part.and_then(|part| {
-                let more = take(index * PART as u64, &part)?;
-                let last = part.len < PART;
+                let more = take(index * want.part as u64, &part)?;
+                let last = part.len < want.part;
+                given += part.len as u64;
                 queue.lock().free.push(part);
                 Ok(more && !last)
             });
             match more {
                 Ok(true) => {}
-                Ok(false) => break,
+                Ok(false) => {
+                    result = Ok(Some(given));
+                    break;
+                }
                 Err(error) => {
                     result = Err(error);
                     break;

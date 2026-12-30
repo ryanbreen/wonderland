@@ -1518,6 +1518,605 @@
       ],
       "source": "manual",
       "fixture": "file"
+    },
+    {
+      "id": "sets-fold",
+      "argv": [
+        "-x",
+        "-f",
+        "folds",
+        "fold"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "sets-ascii",
+      "argv": [
+        "--no-unicode",
+        "-Fix",
+        "-f",
+        "letters",
+        "kelvin"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "sets-word",
+      "argv": [
+        "--no-unicode",
+        "-Fw",
+        "-f",
+        "letters",
+        "accent"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "bytes-not",
+      "argv": [
+        "-a",
+        "--no-unicode",
+        "[^acegikmo]",
+        "byte"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "crlf-space",
+      "argv": [
+        "--crlf",
+        "a\\s",
+        "cr"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "crlf-not",
+      "argv": [
+        "--crlf",
+        "-c",
+        "[^b]$",
+        "cr"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "null-data-line",
+      "argv": [
+        "--null-data",
+        "-x",
+        "hit",
+        "nulls"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "null-data-start",
+      "argv": [
+        "--null-data",
+        "^hit",
+        "nulls"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "without-binary",
+      "argv": [
+        "--files-without-match",
+        "x",
+        "d"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "most-none",
+      "argv": [
+        "-m0",
+        "hit",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "end-replace",
+      "argv": [
+        "-r",
+        "!",
+        "$",
+        "end"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "end-only",
+      "argv": [
+        "-n",
+        "-o",
+        "$",
+        "end"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "end-matches",
+      "argv": [
+        "--count-matches",
+        "$",
+        "end"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "multiline-most",
+      "argv": [
+        "-U",
+        "-m1",
+        "hit\\n",
+        "twice"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "multiline-column",
+      "argv": [
+        "-U",
+        "--column",
+        "hit\\n",
+        "twice"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "multiline-most-count",
+      "argv": [
+        "-U",
+        "-c",
+        "-m2",
+        "hit\\n",
+        "twice"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "multiline-vimgrep",
+      "argv": [
+        "-U",
+        "--vimgrep",
+        "hit\\n( *hit)?",
+        "twice"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "multiline-look",
+      "argv": [
+        "-UP",
+        "-r",
+        "[$1]",
+        "(?<=head\\n)(body)",
+        "head"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "marks",
+      "argv": [
+        "^hit",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "pre-dash",
+      "argv": [
+        "--pre=cat",
+        "needle",
+        "--",
+        "--help"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "pre-glob-here",
+      "argv": [
+        "--no-messages",
+        "--pre=./none",
+        "--pre-glob=report.txt",
+        "report",
+        "./report.txt"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "pre-glob-anchor",
+      "argv": [
+        "--no-messages",
+        "--pre=./none",
+        "--pre-glob=/report.txt",
+        "report",
+        "./report.txt",
+        "./s/report.txt"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "perl-smart-case",
+      "argv": [
+        "-PS",
+        "\\Dit",
+        "case"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "perl-smart-capital",
+      "argv": [
+        "-PS",
+        "Hit",
+        "case"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "no-unicode-number",
+      "argv": [
+        "--no-unicode",
+        "\\x{e9}",
+        "case"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "engine-auto-bounds",
+      "argv": [
+        "--engine=auto",
+        "-n",
+        "h(?=it$)",
+        "case"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "width-end",
+      "argv": [
+        "-M12",
+        "--max-columns-preview",
+        "hit",
+        "wide"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "width-hits",
+      "argv": [
+        "-M12",
+        "hit",
+        "wide"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "multiline-trim",
+      "argv": [
+        "-U",
+        "--trim",
+        "-o",
+        " *hit",
+        "twice"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "binary-context",
+      "argv": [
+        "-A1",
+        "hit",
+        "two"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "binary-stdin",
+      "argv": [
+        "-n",
+        "hit",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "replace-line",
+      "argv": [
+        "-n",
+        "-r",
+        "<\n>",
+        "hit",
+        "twice"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "replace-line-width",
+      "argv": [
+        "-M6",
+        "--max-columns-preview",
+        "-r",
+        "<\n",
+        "hit",
+        "wide"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "replace-line-only",
+      "argv": [
+        "-n",
+        "--trim",
+        "-o",
+        "-r",
+        "\n$0\n",
+        "  hit",
+        "twice"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "replace-line-cr",
+      "argv": [
+        "--crlf",
+        "-r",
+        "$0\n",
+        "a",
+        "cr"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "multiline-replace-none",
+      "argv": [
+        "-U",
+        "--vimgrep",
+        "-r",
+        "",
+        "hit\\n",
+        "twice"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "count-separator",
+      "argv": [
+        "-H",
+        "-c",
+        "--field-match-separator=@",
+        "hit",
+        "twice"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "no-json",
+      "argv": [
+        "-c",
+        "--no-json",
+        "hit",
+        "twice"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "files-crlf",
+      "argv": [
+        "--files",
+        "--crlf",
+        "fold"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "stdin-order",
+      "argv": [
+        "hit",
+        "fold",
+        "-",
+        "twice",
+        "-j1"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "files-stdin",
+      "argv": [
+        "--files",
+        "-j1",
+        "fold",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "ways"
+    },
+    {
+      "id": "rules-order",
+      "argv": [
+        "--sort=path",
+        "--files",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "rules"
+    },
+    {
+      "id": "rules-global",
+      "argv": [
+        "--sort=path",
+        "--files",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "rules",
+      "env": {
+        "XDG_CONFIG_HOME": "conf"
+      }
+    },
+    {
+      "id": "rules-global-spelled",
+      "argv": [
+        "--sort=path",
+        "--files",
+        "./src",
+        "cache"
+      ],
+      "source": "gnu",
+      "fixture": "rules",
+      "env": {
+        "XDG_CONFIG_HOME": "conf"
+      }
+    },
+    {
+      "id": "rules-wrong-above",
+      "argv": [
+        "--no-messages",
+        "hit",
+        "wrong/in"
+      ],
+      "source": "gnu",
+      "fixture": "rules"
+    },
+    {
+      "id": "rules-wrong-parent",
+      "argv": [
+        "--no-messages",
+        "--no-ignore-parent",
+        "hit",
+        "wrong/in"
+      ],
+      "source": "gnu",
+      "fixture": "rules"
+    },
+    {
+      "id": "glob-from-here",
+      "argv": [
+        "--sort=path",
+        "--files",
+        "-g",
+        "/*",
+        "././"
+      ],
+      "source": "gnu",
+      "fixture": "rules"
+    },
+    {
+      "id": "glob-not-from-here",
+      "argv": [
+        "--sort=path",
+        "--files",
+        "-g",
+        "!/src",
+        "././"
+      ],
+      "source": "gnu",
+      "fixture": "rules"
+    },
+    {
+      "id": "size-named",
+      "argv": [
+        "--max-filesize=5",
+        "hit",
+        "a.long",
+        "src",
+        "-j1",
+        "-g",
+        "a*"
+      ],
+      "source": "gnu",
+      "fixture": "rules"
+    },
+    {
+      "id": "order-of-paths",
+      "argv": [
+        "--sort=path",
+        "-l",
+        "hit",
+        "src",
+        "b"
+      ],
+      "source": "gnu",
+      "fixture": "rules"
+    },
+    {
+      "id": "order-reversed",
+      "argv": [
+        "--sortr=path",
+        "-l",
+        "hit",
+        "./b",
+        "src",
+        "-",
+        "a.long"
+      ],
+      "source": "gnu",
+      "fixture": "rules"
+    },
+    {
+      "id": "none-searched",
+      "argv": [
+        "--no-messages",
+        "hit",
+        "-g",
+        "*.none"
+      ],
+      "source": "gnu",
+      "fixture": "rules"
+    },
+    {
+      "id": "says-none-searched",
+      "argv": [
+        "hit",
+        "-g",
+        "*.none"
+      ],
+      "source": "manual",
+      "fixture": "rules"
     }
   ]
 }

@@ -47,7 +47,7 @@ pub struct Options {
     pub full: bool,
     pub null: bool,
     pub depth: Option<usize>,
-    pub min_depth: usize,
+    pub min_depth: Option<usize>,
     pub prune: bool,
     pub kinds: Kinds,
     pub extensions: Vec<Vec<u8>>,
@@ -173,12 +173,13 @@ const REFUSED: &[&str] = &["gen-completions", "hyperlink"];
 /// Options that do not go together, by the first of them.
 const APART: &[(&str, &[&str])] = &[
     ("glob", &["fixed-strings"]),
-    ("list-details", &["exec", "exec-batch", "format"]),
+    ("list-details", &["absolute-path", "exec", "exec-batch", "format", "print0"]),
     ("exec", &["exec-batch"]),
     ("max-results", &["exec", "exec-batch", "list-details", "quiet"]),
     ("max-one-result", &["exec", "exec-batch", "list-details"]),
     ("quiet", &["exec", "exec-batch", "list-details"]),
     ("exact-depth", &["max-depth", "min-depth", "prune"]),
+    ("size", &["prune"]),
     ("search-path", &["strip-cwd-prefix"]),
 ];
 
@@ -355,10 +356,10 @@ impl Options {
             "full-path" => self.full = true,
             "print0" => self.null = true,
             "max-depth" => self.depth = Some(number(name, &text()?)?),
-            "min-depth" => self.min_depth = number(name, &text()?)?,
+            "min-depth" => self.min_depth = Some(number(name, &text()?)?),
             "exact-depth" => {
-                self.min_depth = number(name, &text()?)?;
-                self.depth = Some(self.min_depth);
+                self.depth = Some(number(name, &text()?)?);
+                self.min_depth = self.depth;
             }
             "prune" => self.prune = true,
             "type" => {

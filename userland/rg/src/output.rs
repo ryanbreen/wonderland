@@ -49,8 +49,8 @@ pub struct Writer<'a> {
     opens: bool,
     held: bool,
     last: Option<Instant>,
-    /// How many bytes were made.
-    pub made: u64,
+    /// How many bytes were made, with what stands between two files if one thread writes them.
+    made: i64,
     pub broken: bool,
 }
 
@@ -69,12 +69,20 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// How many bytes were made so far.
+    pub fn made(&self) -> i64 {
+        self.made + self.text.len() as i64
+    }
+
     /// Something is to be written about another file.
     pub fn begin(&mut self) {
         if self.text.is_empty() {
             self.opens = true;
         } else {
             self.text.extend_from_slice(self.between);
+            if self.pace == Pace::Shared {
+                self.made -= self.between.len() as i64;
+            }
         }
     }
 
@@ -128,6 +136,9 @@ impl<'a> Writer<'a> {
         if state.error.is_none() && !self.broken {
             if self.opens && state.any && !self.between.is_empty() {
                 result = Stdout.write_all(self.between);
+                if self.pace != Pace::Shared {
+                    self.made += self.between.len() as i64;
+                }
             }
             result = result.and_then(|()| Stdout.write_all(&self.text));
         }
@@ -137,7 +148,7 @@ impl<'a> Writer<'a> {
         }
         state.any = true;
         self.opens = false;
-        self.made += self.text.len() as u64;
+        self.made += self.text.len() as i64;
         self.text.clear();
         if self.pace == Pace::Shared {
             self.last = Some(Instant::now());

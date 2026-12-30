@@ -1,8 +1,11 @@
 //! Inputs that are not the text itself: compressed, in another encoding, or made by a program.
 use bu_locale::charset::{Charset, Decoder};
 use std::{
+    ffi::OsStr,
     fs::File,
     io::{self, BufReader, Read, Write},
+    os::unix::ffi::OsStrExt,
+    process::{Child, ChildStdout, Command, Stdio},
 };
 
 /// The set that a name of the web's standard for encodings stands for.
@@ -189,16 +192,110 @@ fn unpack(packed: Packed, file: File, mut out: &mut dyn Write) -> io::Result<()>
     Ok(())
 }
 
-/// A pipe with the text of a packed FILE, and the thread that writes it.
-pub fn open(packed: Packed, file: File) -> io::Result<(File, Unpacker)> {
+/// What is in a packed file. If something is wrong with that, the last read says so.
+pub struct Unpacked {
+    from: io::PipeReader,
+    thread: Option<std::thread::JoinHandle<io::Result<()>>>,
+}
+
+impl Read for Unpacked {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let n = self.from.read(out)?;
+        if n == 0 && !out.is_empty() {
+            if let Some(Ok(result)) = self.thread.take().map(|thread| thread.join()) {
+                result?;
+            }
+        }
+        Ok(n)
+    }
+}
+
+/// The text of a packed FILE, by a thread that ends when nobody reads any more.
+pub fn open(packed: Packed, file: File) -> io::Result<Unpacked> {
     let (reader, writer) = io::pipe()?;
-    let thread = std::thread::spawn(move || {
+    let thread = std::thread::Builder::new().spawn(move || {
         let mut out = io::BufWriter::with_capacity(1 << 16, writer);
         unpack(packed, file, &mut out)?;
         out.flush()
-    });
-    let reader: std::os::fd::OwnedFd = reader.into();
-    Ok((reader.into(), thread))
+    })?;
+    Ok(Unpacked {
+        from: reader,
+        thread: Some(thread),
+    })
 }
 
-pub type Unpacker = std::thread::JoinHandle<io::Result<()>>;
+/// What a program prints about a file. If the program fails, the last read says so.
+pub struct Prepared {
+    child: Child,
+    out: Option<ChildStdout>,
+    errors: Option<std::thread::JoinHandle<Vec<u8>>>,
+    /// The command, for messages.
+    words: String,
+}
+
+impl Prepared {
+    /// Run COMMAND with PATH as its argument and FILE as its input.
+    pub fn new(command: &OsStr, path: &[u8], file: File) -> io::Result<Self> {
+        let path = OsStr::from_bytes(path);
+        let words = format!("{command:?} {path:?}");
+        let mut child = Command::new(command)
+            .arg(path)
+            .stdin(Stdio::from(file))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|error| {
+                let reason = super::reason(&error);
+                io::Error::other(format!("preprocessor command could not start: '{words}': {reason}"))
+            })?;
+        let errors = child.stderr.take();
+        let errors = std::thread::Builder::new().spawn(move || {
+            let mut text = Vec::new();
+            errors.map(|mut errors| errors.read_to_end(&mut text));
+            text
+        });
+        if errors.is_err() {
+            child.kill()?;
+            child.wait()?;
+        }
+        Ok(Self {
+            out: child.stdout.take(),
+            child,
+            errors: Some(errors?),
+            words,
+        })
+    }
+
+    /// Wait for the end of the program. ALL says that its text was read to the end. If not, one
+    /// that fails without a word has only missed its reader.
+    pub fn end(&mut self, all: bool) -> io::Result<()> {
+        self.out = None;
+        let Some(errors) = self.errors.take() else {
+            return Ok(());
+        };
+        let status = self.child.wait()?;
+        let errors = errors.join().unwrap_or_default();
+        let text = errors.trim_ascii();
+        if status.success() || !all && text.is_empty() {
+            return Ok(());
+        }
+        let text = match text {
+            b"" => "<stderr is empty>".into(),
+            text => String::from_utf8_lossy(text),
+        };
+        Err(io::Error::other(format!("preprocessor command failed: '{}': {text}", self.words)))
+    }
+}
+
+impl Read for Prepared {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let n = match &mut self.out {
+            Some(from) => from.read(out)?,
+            None => 0,
+        };
+        if n == 0 && !out.is_empty() {
+            self.end(true)?;
+        }
+        Ok(n)
+    }
+}

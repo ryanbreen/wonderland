@@ -13,7 +13,7 @@ use bu_ignore::{
     rules::{Rules, Which},
     walk::{Found, Kind, Next, Trouble, Visit, Walk},
 };
-use bu_pattern::{Around, Flags, Matcher, Parsed, Parts};
+use bu_pattern::{Around, Assert, Flags, Matcher, Parsed, Parts};
 use command::Template;
 use filter::Filter;
 use options::{Options, Special, Syntax, When};
@@ -23,7 +23,7 @@ use std::{
     ffi::{OsStr, OsString},
     io::{self, IsTerminal, Write},
     os::unix::ffi::{OsStrExt, OsStringExt},
-    path::Path,
+    path::{Component, Path},
     process::ExitCode,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
@@ -76,6 +76,28 @@ fn has_capital(parts: &Parts) -> bool {
     }
 }
 
+/// The parts of TREE that stand one behind the other.
+fn row<'a>(tree: &'a Parts, all: &mut Vec<&'a Parts>) {
+    match tree {
+        Parts::Empty => {}
+        Parts::Concat(parts) => parts.iter().for_each(|part| row(part, all)),
+        Parts::Repeat { tree, min: 1, max: Some(1), .. } => row(tree, all),
+        _ => all.push(tree),
+    }
+}
+
+/// Whether a pattern begins at the start of a name, and with a dot.
+fn wants_hidden(parts: &Parts) -> bool {
+    let mut all = Vec::new();
+    row(parts, &mut all);
+    let is_dot = |part: &Parts| match part {
+        Parts::Char(c) => *c == '.',
+        Parts::Set(runs) => runs[..] == [('.', '.')],
+        _ => false,
+    };
+    matches!(all[..], [Parts::Assert(Assert::TextStart), dot, ..] if is_dot(dot))
+}
+
 /// How the patterns are to be read.
 struct Plan<'a> {
     texts: Vec<&'a str>,
@@ -99,6 +121,17 @@ impl<'a> Plan<'a> {
     /// The patterns, for one thread.
     fn patterns(&self) -> Result<Vec<Pattern>, String> {
         self.texts.iter().map(|text| self.pattern(text)).collect()
+    }
+
+    /// Whether one of them matches only names that start with a dot.
+    fn wants_hidden(&self) -> bool {
+        self.texts.iter().any(|text| match self.syntax {
+            Syntax::Fixed => false,
+            Syntax::Glob => [".", "\\.", "[.]"].iter().any(|dot| text.starts_with(dot)),
+            Syntax::Regex => {
+                Parsed::new(text, Flags::default()).is_ok_and(|parsed| wants_hidden(&parsed.tree))
+            }
+        })
     }
 
     fn pattern(&self, text: &str) -> Result<Pattern, String> {
@@ -273,7 +306,9 @@ impl Visit for Finder<'_> {
     fn found(&mut self, found: &Found) -> Next {
         let shared = self.shared;
         let o = shared.o;
-        if found.depth == 0 || found.depth < o.min_depth {
+        // Of a link that leads nowhere it is not known how far down it leads.
+        let astray = o.follow && found.kind == Kind::Link;
+        if found.depth == 0 || o.min_depth.is_some_and(|least| astray || found.depth < least) {
             return Next::Go;
         }
         let mut facts = None;
@@ -314,8 +349,8 @@ impl Visit for Finder<'_> {
         let path = if path.is_empty() { b"." } else { path };
         let shown = String::from_utf8_lossy(path);
         match trouble {
-            Trouble::Words(words) | Trouble::Above(words) => bu_sys::eprintln!("fd: {words}"),
             _ if !self.shared.o.errors => {}
+            Trouble::Words(words) | Trouble::Above(words) => bu_sys::eprintln!("fd: {words}"),
             Trouble::Io(error) => bu_sys::eprintln!("fd: {shown}: {}", reason(&error)),
             Trouble::Loop(above) => {
                 let above = String::from_utf8_lossy(&above);
@@ -412,7 +447,9 @@ fn roots(o: &Options) -> Result<Vec<Vec<u8>>, String> {
     }
     for path in named {
         if is_folder(path) {
-            roots.push(path.as_bytes().to_vec());
+            // The current folder has one name, however it is spelled.
+            let here = Path::new(path).components().eq([Component::CurDir]);
+            roots.push(if here && path != "./" { b".".to_vec() } else { path.as_bytes().to_vec() });
         } else {
             bu_sys::eprintln!("fd: {}: no such folder", path.to_string_lossy());
         }
@@ -486,6 +523,7 @@ fn walk(o: &Options) -> Result<Walk, String> {
         most: o.depth,
         globs: vec![excludes],
         inside: true,
+        input: false,
         only: false,
         files,
         wanted: None,
@@ -532,6 +570,13 @@ fn run(o: Options, start: Instant) -> Result<bool, options::Trouble> {
     let first = plan.patterns().map_err(other)?;
     let walk = walk(&o).map_err(other)?;
     let roots = roots(&o).map_err(other)?;
+    if !o.hidden && plan.wants_hidden() {
+        return Err(other(
+            "the pattern matches only names that start with a dot, and those are left out without \
+             --hidden"
+                .into(),
+        ));
+    }
     let terminal = io::stdout().is_terminal();
     let color = colors(&o, terminal);
     let mut batch: Vec<Vec<Template>> = o.batch.iter().map(|words| command::templates(words)).collect();
@@ -588,8 +633,17 @@ fn run(o: Options, start: Instant) -> Result<bool, options::Trouble> {
     if !each.is_empty() {
         let receive = Mutex::new(receive);
         let runners = o.threads.unwrap_or(cores);
+        let finders = Mutex::new(Some(finders));
+        let search = || {
+            if let Some(finders) = finders.lock().ok().and_then(|mut finders| finders.take()) {
+                walk.run(&roots, finders);
+            }
+        };
         return Ok(std::thread::scope(|scope| {
-            scope.spawn(|| drop(walk.run(&roots, finders)));
+            // Without a thread of its own the search comes first.
+            if std::thread::Builder::new().spawn_scoped(scope, search).is_err() {
+                search();
+            }
             command::each(&each, &receive, separator, runners)
         }));
     }

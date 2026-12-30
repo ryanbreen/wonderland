@@ -9,12 +9,14 @@ mod options;
 mod output;
 mod print;
 mod search;
+#[cfg(test)]
+mod tests;
 mod types;
 
 use bu_diag::Diagnostics;
 use bu_ignore::{
     rules::{Rules, Which},
-    walk::{Trouble, Walk},
+    walk::{below, Trouble, Walk, Wanted},
 };
 use matcher::Plan;
 use options::{Mode, Options, Order, Special, When};
@@ -28,8 +30,9 @@ use std::{
         ffi::{OsStrExt, OsStringExt},
         fs::FileTypeExt,
     },
+    path::PathBuf,
     process::ExitCode,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::Instant,
 };
 
@@ -60,8 +63,13 @@ pub(crate) struct Shared<'a> {
     /// The files that were named are looked at as a whole.
     mapped: bool,
     multiline: bool,
-    never: bool,
     pre_globs: Rules,
+    /// Only files that these match are for --pre.
+    pre_only: bool,
+    /// The current folder.
+    home: Vec<u8>,
+    /// The file that standard output goes to.
+    output: Option<(u64, u64)>,
     /// One thread does it all.
     alone: bool,
     /// What stands before a path in a message, when no path was named.
@@ -69,6 +77,8 @@ pub(crate) struct Shared<'a> {
     matched: AtomicBool,
     without: AtomicBool,
     failed: AtomicBool,
+    /// Some file was looked into.
+    searched: AtomicBool,
 }
 
 impl Shared<'_> {
@@ -112,10 +122,9 @@ impl Shared<'_> {
 
     /// Whether --pre is for the file at PATH.
     fn prepares(&self, path: &[u8]) -> bool {
+        let path = below(path, &self.home);
         let name = path.iter().rposition(|&b| b == b'/').map_or(0, |i| i + 1);
-        let path = path.strip_prefix(b"./").unwrap_or(path);
-        let name = name.min(path.len());
-        self.pre_globs.is_empty() || self.pre_globs.ignores(path, name, false) == Some(true)
+        self.pre_globs.ignores(path, name, false).unwrap_or(!self.pre_only)
     }
 }
 
@@ -193,7 +202,7 @@ fn patterns(o: &Options, words: &mut Vec<OsString>) -> Result<Vec<String>, Strin
 }
 
 /// The walk that the options ask for.
-fn walk(o: &Options, types: &types::Types, say: &dyn Fn(String)) -> Result<Walk, String> {
+fn walk(o: &Options, wanted: Option<Wanted>, say: &dyn Fn(String)) -> Result<Walk, String> {
     let (rules, only) = globs(o)?;
     let mut files = Vec::new();
     for file in o.ignore_files.iter().filter(|_| !o.no_files) {
@@ -227,11 +236,20 @@ fn walk(o: &Options, types: &types::Types, say: &dyn Fn(String)) -> Result<Walk,
         most: o.depth,
         globs: rules,
         inside: false,
+        input: true,
         only,
         files,
-        wanted: types.wanted()?,
+        wanted,
         sorted: matches!(o.sort, Some((Order::Path, false))),
     })
+}
+
+/// The device and the number of the file that standard output goes to, if it is one.
+fn output_file() -> Option<(u64, u64)> {
+    use std::os::{fd::AsFd, unix::fs::MetadataExt};
+    let file = io::stdout().as_fd().try_clone_to_owned().ok()?;
+    let data = std::fs::File::from(file).metadata().ok()?;
+    data.is_file().then(|| (data.dev(), data.ino()))
 }
 
 /// Whether text for this comes from standard input, when no path is named.
@@ -311,6 +329,7 @@ fn run(args: Vec<OsString>, start: Instant) -> Result<ExitCode, String> {
         None => {}
     }
     let types = types::Types::new(&o.types)?;
+    let wanted = types.wanted()?;
     if o.type_list {
         return Ok(tell(&types.list(), 0));
     }
@@ -323,6 +342,16 @@ fn run(args: Vec<OsString>, start: Instant) -> Result<ExitCode, String> {
         true => Vec::new(),
         false => patterns(&o, &mut words)?,
     };
+    let say = |words: String| {
+        if !o.no_messages {
+            bu_sys::eprintln!("rg: {words}");
+        }
+    };
+    let walk = walk(&o, wanted, &say)?;
+    if !o.files && (all.is_empty() || o.most == Some(0)) {
+        // Nothing can match, so that nothing is looked at.
+        return Ok(ExitCode::FAILURE);
+    }
     let (plan, finder) = Plan::new(&all, &o)?;
     let mut paths: Vec<Vec<u8>> = words.into_iter().map(OsString::into_vec).collect();
     // The text of standard input is searched, but its patterns are not.
@@ -334,6 +363,9 @@ fn run(args: Vec<OsString>, start: Instant) -> Result<ExitCode, String> {
     let folder = |path: &Vec<u8>| {
         path.is_empty()
             || path != b"-" && std::fs::metadata(OsStr::from_bytes(path)).is_ok_and(|d| d.is_dir())
+    };
+    let is_file = |path: &Vec<u8>| {
+        path != b"-" && std::fs::metadata(OsStr::from_bytes(path)).is_ok_and(|d| d.is_file())
     };
     let any_folder = paths.iter().any(folder);
     let lone = paths.len() == 1 && !any_folder;
@@ -347,6 +379,7 @@ fn run(args: Vec<OsString>, start: Instant) -> Result<ExitCode, String> {
         }
     };
     let input_alone = paths.len() == 1 && paths[0] == b"-";
+    let colors = AtomicU64::new(0);
     let mut look = Look {
         path: o.names.unwrap_or(o.vimgrep || !lone),
         heading: o.heading.unwrap_or(terminal) && !o.vimgrep,
@@ -354,11 +387,14 @@ fn run(args: Vec<OsString>, start: Instant) -> Result<ExitCode, String> {
             terminal && !input_alone || o.column == Some(true) || o.vimgrep,
         ),
         column: o.column.unwrap_or(o.vimgrep),
+        colors: &colors,
         paint: color.then(|| o.colors.paint()),
         replace: o.replace.as_deref().map(print::parts),
         hits: false,
         parts: false,
         made: false,
+        joined: false,
+        closed: false,
         multiline: plan.multiline,
         end: if o.null_data { 0 } else { b'\n' },
         o: &o,
@@ -368,7 +404,17 @@ fn run(args: Vec<OsString>, start: Instant) -> Result<ExitCode, String> {
     look.parts = search::uses_parts(&look);
     look.hits = look.parts || search::counts_hits(&o) || plan.multiline;
     let context = o.before > 0 || o.after > 0;
+    let most = match o.threads {
+        0 => std::thread::available_parallelism().map_or(1, |n| n.get().min(THREADS)),
+        n => n,
+    };
+    let threads = match lone || o.sort.is_some() || !any_folder && paths.len() == 1 {
+        true => 1,
+        false => most,
+    };
     let ending: &[u8] = match o.null_data {
+        // Between what two threads have found stands a line of its own.
+        _ if threads > 1 => b"\n",
         true => b"\0",
         false if o.crlf => b"\r\n",
         false => b"\n",
@@ -379,22 +425,19 @@ fn run(args: Vec<OsString>, start: Instant) -> Result<ExitCode, String> {
         (Some(separator), _) if context => [&separator[..], ending].concat(),
         _ => Vec::new(),
     };
-    let most = match o.threads {
-        0 => std::thread::available_parallelism().map_or(1, |n| n.get().min(THREADS)),
-        n => n,
-    };
-    let threads = match lone || o.sort.is_some() || !any_folder && paths.len() == 1 {
-        true => 1,
-        false => most,
-    };
     let pace = match threads {
         _ if o.line_buffered || terminal => Pace::Lines,
         1 => Pace::Alone,
         _ => Pace::Shared,
     };
     let mut pre_globs = Rules::default();
+    let mut pre_only = false;
     for glob in &o.pre_globs {
-        add_glob(&mut pre_globs, glob, false)?;
+        pre_only |= add_glob(&mut pre_globs, glob, false)?;
+    }
+    let mut home = std::env::current_dir().unwrap_or_default().into_os_string().into_vec();
+    if home.last() != Some(&b'/') {
+        home.push(b'/');
     }
     let shared = Shared {
         look,
@@ -403,52 +446,42 @@ fn run(args: Vec<OsString>, start: Instant) -> Result<ExitCode, String> {
         context,
         counts: o.stats || o.mode == Mode::Json,
         lone,
-        mapped: !any_folder && paths.len() <= 10 && !o.zip && o.pre.is_none(),
+        mapped: paths.len() <= 10 && paths.iter().all(is_file),
         multiline: plan.multiline,
-        never: all.is_empty() || o.most == Some(0),
         pre_globs,
+        pre_only,
+        home,
+        output: output_file(),
         alone: threads == 1,
         here: if paths == [b""] { "./" } else { "" },
         matched: AtomicBool::new(false),
         without: AtomicBool::new(false),
         failed: AtomicBool::new(false),
+        searched: AtomicBool::new(false),
     };
-    let say = |words: String| {
-        if !o.no_messages {
-            bu_sys::eprintln!("rg: {words}");
-        }
-    };
-    let walk = walk(&o, &types, &say)?;
     let output = Output::default();
     let worker = |finder| Worker::new(&shared, finder, Writer::new(&output, pace, &between));
     let mut workers = vec![worker(finder)];
-    // Standard input goes first, by one thread.
-    let mut rest = Vec::new();
-    for path in paths {
-        if path != b"-" || o.files {
-            rest.push(path);
-            continue;
-        }
-        let name = b"<stdin>";
-        let input = bu_sys::stdin_file().map_err(|error| error.to_string());
-        let result = input.and_then(|file| workers[0].input(file, name, true));
-        if let Err(message) = result {
-            shared.fail(&message);
-        }
-    }
     if let Some((order, back)) = o.sort.filter(|sort| *sort != (Order::Path, false)) {
-        sorted(&walk, &rest, order, back, &shared, &mut workers[0]);
-    } else if !rest.is_empty() {
+        sorted(&walk, &paths, order, back, &shared, &mut workers[0]);
+    } else {
         for _ in 1..threads {
             workers.push(worker(plan.finder()?));
         }
-        workers = walk.run(&rest, workers);
+        workers = walk.run(&paths, workers);
+    }
+    if paths == [b""] && !o.files && !shared.searched.load(Ordering::Relaxed) {
+        shared.fail(
+            "no file was searched, because the rules and options leave all of them out. A path \
+             that is named is always searched",
+        );
     }
     let mut stats = Stats::default();
     for worker in &mut workers {
         worker.writer.finish();
         stats.add(&worker.stats);
     }
+    stats.printed = stats.printed.saturating_sub(colors.load(Ordering::Relaxed));
     let total = start.elapsed().as_nanos();
     if o.mode == Mode::Json && !o.files {
         workers[0].writer.text.extend_from_slice(stats.json_summary(total).as_bytes());
@@ -490,7 +523,7 @@ impl bu_ignore::walk::Visit for Collect<'_, '_> {
     fn found(&mut self, found: &bu_ignore::walk::Found) -> bu_ignore::walk::Next {
         use bu_ignore::walk::Kind;
         if found.kind == Kind::File || found.depth == 0 && found.kind != Kind::Folder {
-            let data = std::fs::metadata(OsStr::from_bytes(found.path)).ok();
+            let data = std::fs::metadata(OsStr::from_bytes(found.path)).ok().filter(|_| !found.is_input());
             let time = data.and_then(|data| match self.order {
                 Order::Path => None,
                 Order::Modified => data.modified().ok(),
@@ -522,14 +555,18 @@ fn sorted(
         all: Vec::new(),
     };
     let mut all: Vec<_> = walk.run(paths, vec![collect]).into_iter().flat_map(|c| c.all).collect();
-    if order == Order::Path {
-        all.sort_by(|a, b| a.1.split(|&b| b == b'/').cmp(b.1.split(|&b| b == b'/')));
-    } else {
-        all.sort_by_key(|file| file.0);
-    }
-    if back {
-        all.reverse();
-    }
+    let name = |path: &'_ [u8]| match path {
+        b"-" => PathBuf::from("<stdin>"),
+        _ => PathBuf::from(OsStr::from_bytes(path)),
+    };
+    all.sort_by(|a, b| {
+        let (a, b) = if back { (b, a) } else { (a, b) };
+        match order {
+            Order::Path => name(&a.1).cmp(&name(&b.1)),
+            // Standard input has no time, and comes behind the files.
+            _ => (a.0.is_none(), a.0).cmp(&(b.0.is_none(), b.0)),
+        }
+    });
     for (_, path, depth) in all {
         let name = path.iter().rposition(|&b| b == b'/').map_or(0, |i| i + 1);
         let next = worker.found(&Found {

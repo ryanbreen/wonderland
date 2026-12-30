@@ -497,6 +497,12 @@ impl Context {
     }
 }
 
+/// Whether C is in one of RUNS, which are in order.
+fn within(runs: &[(char, char)], c: char) -> bool {
+    let after = runs.partition_point(|&(_, end)| end < c);
+    runs.get(after).is_some_and(|&(start, _)| start <= c)
+}
+
 // Keep one input scalar per transition. Expanding mappings such as ß
 // to two letters would change both dot width and back-reference lengths.
 fn single(mut chars: impl Iterator<Item = char>, original: char) -> char {
@@ -665,6 +671,7 @@ impl Prog {
                                     || latin1
                                         && (test(fold(c)) || test(single(c.to_uppercase(), c)))
                             }
+                            Item::Runs(ref runs) => within(runs, c),
                             _ => false,
                         });
                         hit != set.negate
@@ -692,8 +699,7 @@ impl Prog {
                     if let Item::Runs(runs) = item {
                         // The ends of the range were folded in the same way.
                         let c = if icase { upper(c) } else { c };
-                        let after = runs.partition_point(|&(_, end)| end < c);
-                        return runs.get(after).is_some_and(|&(start, _)| start <= c);
+                        return within(runs, c);
                     }
                     let test = |ch: char| match *item {
                         Item::Invalid(_) | Item::Runs(_) => false,

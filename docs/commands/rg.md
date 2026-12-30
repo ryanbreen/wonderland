@@ -4,7 +4,7 @@
 
 Look for text in a tree of files.
 
-Compared with **ripgrep 14.1.1**, the version in Debian 13, in 136 of its [141 test cases](../../userland/rg/suite).
+Compared with **ripgrep 14.1.1**, the version in Debian 13, in 136 of its [194 test cases](../../userland/rg/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -141,7 +141,7 @@ Of options that say the opposite, the last one counts.
 ### Where to look
 
 - **`-g`**, **`--glob=GLOB`**\
-  Search only files that match GLOB, or with ! before it no files that do. Of more than one, the last that matches counts.
+  Search only files that match GLOB, or with ! before it no files that do. Of more than one, the last that matches counts. With a slash at its start or in it, it counts from the current folder.
 
 - **`--iglob=GLOB`**\
   As `-g`, in either case of letters.
@@ -171,7 +171,7 @@ Of options that say the opposite, the last one counts.
   Go no more than N folders down.
 
 - **`--max-filesize=SIZE`**\
-  Pass over files with more than SIZE bytes. SIZE can end with K, M, or G, for 1024 bytes and its powers.
+  Pass over files with more than SIZE bytes, but not over a PATH that is a file. SIZE can end with K, M, or G, for 1024 bytes and its powers.
 
 - **`--one-file-system`**\
   Stay on the file system of each PATH.
@@ -338,7 +338,7 @@ Of options that say the opposite, the last one counts.
   Show the character C in place of each slash of a name.
 
 - **`--sort=ORDER`**\
-  Show the files by path, modified, accessed, or created. Then one thread does it all. none is the default, and the order is that in which the threads end.
+  Show the files by path, modified, accessed, or created. Then one thread does it all. By path, each PATH keeps its place. none is the default, and the order is that in which the threads end.
 
 - **`--sortr=ORDER`**\
   As `--sort`, from the last to the first.
@@ -380,13 +380,16 @@ Of options that say the opposite, the last one counts.
 A file that is named on the command line is always searched. In a folder, these are left out:
 
 - **`Ignored files`**\
-  A line of an ignore file is a glob, as gitignore(5) describes it. With a slash at the end it is for folders only, with another slash it counts from the folder of the file, \*\* is any number of folders, and with ! before it, it takes a file in again. The last line that matches counts. Files deeper in the tree count more than those above them, up to the folder with `.git`. In one folder, `.rgignore` counts more than `.ignore`, and that more than `.gitignore`. After them come `.git/info/exclude`, and the file that core.excludesFile names in the settings of git, or `~/.config/git/ignore`. Those of git count only in a repository, or with `--no-require-git`.
+  A line of an ignore file is a glob, as gitignore(5) describes it. With a slash at the end it is for folders only, with another slash it counts from the folder of the file, \*\* is any number of folders, and with ! before it, it takes a file in again. The last line that matches counts. `.rgignore` counts more than `.ignore`, that more than `.gitignore`, and that more than `.git/info/exclude`, whatever folders they are in. Of two with one name, the deeper one counts more. They are read up to the root, but those of git only up to the folder with `.git`. Then comes the file that core.excludesFile names in the settings of git, or `~/.config/git/ignore`, and after it the FILE of `--ignore-file`. The lines of these two count from the current folder. Those of git count only in a repository, or with `--no-require-git`.
 
 - **`Hidden files`**\
   Names that start with a dot, unless an ignore file takes them in with a !.
 
 - **`Other files`**\
   Those that `-g` and `-t` leave out. A `-g` that matches counts more than any ignore file.
+
+- **`The output`**\
+  The file that standard output goes to, so that rg does not find what it writes.
 
 - **`Links`**\
   What a link leads to is searched only with `-L`. A link that leads to a folder above it is told, and not followed.
@@ -442,7 +445,7 @@ With `-P` there are also (?=x), (?!x), (?\<=x), (?\<!x), \\1, (?>x), and what el
 
 ## Exit status
 
-0 if there was a match, 1 if there was none, and 2 if something went wrong. With `-q`, a match counts more than an error.
+0 if there was a match, 1 if there was none, and 2 if something went wrong. It is 2 too if no PATH is given and no file is left to search. With `-q`, a match counts more than an error.
 
 ## Notes
 
@@ -456,7 +459,7 @@ Names and lines are shown as they are. `--json` is the form for programs.
 
 `--debug`, `--trace`, `--generate`, `--hostname-bin`, `--hyperlink-format`, and `--pcre2-unicode` are refused. `--mmap`, `--regex-size-limit`, and `--dfa-size-limit` are read and do nothing: files are read in blocks, and a pattern has fixed bounds, after which it is too large. \\p{Age}, and the edges of sentences and lines of Unicode, are not known. `--crlf` has no effect on \$ with `-U`. An edge of a word in Unicode cannot stand in a pattern with `(?-u)` bytes.
 
-A few rare cases differ from the original, whose version is in the first row: how `-U` counts lines with `-v`, where ^ and \\b hold after an earlier match with `-U`, whether a word ends at a byte that is not UTF-8, how many bytes `--stats` counts with `-m`, what is shown of a damaged packed file before its error, and which lines `-B` shows in a binary file. An error in a pattern with `-P` comes without its place. When the reader of a pipe leaves, rg ends with status 0. A pattern in an ignore file above the PATH counts as gitignore(5) says, however the PATH is written.
+A few rare cases differ from the original, whose version is in the first row: how `-U` counts lines with `-v`, where ^ and \\b hold after an earlier match with `-U`, whether a word ends at a byte that is not UTF-8, what `-P` matches at the end of a line with `--crlf`, an empty match beside a CR, an empty match that \\K leaves, how many bytes `--stats` counts with `-m` or in a binary file, what is shown of a damaged packed file before its error, and which lines `-B`, `-C`, and `--passthru` show beside the NUL of a binary file. An error in a pattern with `-P` comes without its place. When the reader of a pipe leaves, rg ends with status 0. A pattern in an ignore file above the PATH counts as gitignore(5) says, however the PATH is written.
 
 ## Related
 

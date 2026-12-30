@@ -631,7 +631,8 @@ impl Options {
             "files-with-matches" => self.mode(Mode::With),
             "files-without-match" => self.mode(Mode::Without),
             "json" => self.mode(Mode::Json),
-            "no-json" => self.mode = Mode::Standard,
+            "no-json" if self.mode == Mode::Json => self.mode = Mode::Standard,
+            "no-json" => {}
             "crlf" => (self.crlf, self.null_data) = (true, false),
             "no-crlf" => self.crlf = false,
             // The search has bounds of its own.

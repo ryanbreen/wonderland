@@ -562,9 +562,11 @@ impl Parser {
                 ..error("backreferences are not supported", open..self.at)
             }),
             'x' | 'u' | 'U' => {
+                // Only two digits after an x are the number of a byte.
+                let byte = bytes && c == 'x' && !self.next_is("{");
                 let c = self.hex(c)?;
                 match c {
-                    '\u{80}'..=sets::LAST if bytes => Ok(Escape::Byte(c)),
+                    '\u{80}'..=sets::LAST if byte => Ok(Escape::Byte(c)),
                     _ => plain(c),
                 }
             }

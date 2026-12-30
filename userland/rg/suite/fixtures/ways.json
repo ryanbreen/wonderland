@@ -1,0 +1,22 @@
+{"entries": [
+  {"path": "fold", "kind": "file", "text": "HIT\n"},
+  {"path": "folds", "kind": "file", "text": "(?i:hit)\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n"},
+  {"path": "kelvin", "kind": "file", "text": "K\n"},
+  {"path": "letters", "kind": "file", "text": "k\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n"},
+  {"path": "accent", "kind": "file", "text": "ké\nk\n"},
+  {"path": "byte", "kind": "file", "hex": "ff0a610a"},
+  {"path": "cr", "kind": "file", "hex": "610d0a620a"},
+  {"path": "nulls", "kind": "file", "hex": "6f746865720a68697400"},
+  {"path": "d", "kind": "directory"},
+  {"path": "d/bin", "kind": "file", "hex": "00780a"},
+  {"path": "end", "kind": "file", "text": "x\nabc"},
+  {"path": "twice", "kind": "file", "text": "hit\n  hit\nno\nhit\n"},
+  {"path": "head", "kind": "file", "text": "head\nbody\n"},
+  {"path": "--help", "kind": "file", "text": "needle\n"},
+  {"path": "report.txt", "kind": "file", "text": "report\n"},
+  {"path": "s", "kind": "directory"},
+  {"path": "s/report.txt", "kind": "file", "text": "report\n"},
+  {"path": "case", "kind": "file", "text": "Hit\nhit\nÉ é\n"},
+  {"path": "wide", "kind": "file", "text": "a hitééé and more hits and a hit\nhit\n"},
+  {"path": "two", "kind": "file", "hex": "6869740a78007969740a6869740a"}
+]}

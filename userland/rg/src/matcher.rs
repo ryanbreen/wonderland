@@ -33,6 +33,8 @@ pub struct Plan {
     many: Option<Arc<Set>>,
     perl: bool,
     never: bool,
+    /// No set takes a CR.
+    clean: bool,
     /// A match can go over the end of a line.
     pub multiline: bool,
 }
@@ -132,6 +134,44 @@ fn without_ends(tree: Tree) -> Tree {
     }
 }
 
+/// TREE without a CR in its sets. In a line that ends at a CR and an LF, none of them takes one.
+fn without_returns(tree: Tree) -> Tree {
+    let all = |all: Vec<Tree>| all.into_iter().map(without_returns).collect();
+    match tree {
+        Tree::Set(runs) => {
+            let mut rest = Vec::new();
+            for (lo, hi) in runs {
+                if !(lo..=hi).contains(&'\r') {
+                    rest.push((lo, hi));
+                    continue;
+                }
+                if lo < '\r' {
+                    rest.push((lo, '\u{c}'));
+                }
+                if hi > '\r' {
+                    rest.push(('\u{e}', hi));
+                }
+            }
+            Tree::Set(rest)
+        }
+        Tree::Group(n, tree) => Tree::Group(n, Box::new(without_returns(*tree))),
+        Tree::Concat(trees) => Tree::Concat(all(trees)),
+        Tree::Alternate(trees) => Tree::Alternate(all(trees)),
+        Tree::Repeat {
+            tree,
+            min,
+            max,
+            greedy,
+        } => Tree::Repeat {
+            tree: Box::new(without_returns(*tree)),
+            min,
+            max,
+            greedy,
+        },
+        other => other,
+    }
+}
+
 fn too_large(error: bu_regex::Error) -> String {
     match error {
         bu_regex::Error::Limit => "the compiled pattern is too large".to_string(),
@@ -142,7 +182,19 @@ fn too_large(error: bu_regex::Error) -> String {
 impl Plan {
     /// A plan for PATTERNS, and the search of the first thread.
     pub fn new(patterns: &[String], o: &Options) -> Result<(Self, Finder), String> {
-        let mut plan = Self {
+        let plan = Self::of(patterns, o);
+        match o.engine {
+            // What the one refuses is for the other.
+            Engine::Auto => plan.or_else(|error| {
+                let empty = Self::empty(patterns, o);
+                empty.with_perl(o, patterns).map_err(|_| error)
+            }),
+            _ => plan,
+        }
+    }
+
+    fn empty(patterns: &[String], o: &Options) -> Self {
+        Self {
             joined: String::new(),
             flags: Flags {
                 icase: o.case == Case::Ignored,
@@ -162,17 +214,22 @@ impl Plan {
             many: None,
             perl: o.engine == Engine::Perl,
             never: patterns.is_empty(),
+            clean: o.crlf && !o.multiline,
             multiline: false,
-        };
+        }
+    }
+
+    fn of(patterns: &[String], o: &Options) -> Result<(Self, Finder), String> {
+        let mut plan = Self::empty(patterns, o);
         if plan.never {
             let finder = plan.finder()?;
             return Ok((plan, finder));
         }
-        if o.fixed && patterns.len() > FEW && !plan.perl && !o.multiline {
+        if o.fixed && patterns.len() > FEW && !plan.perl && !o.multiline && plan.takes_texts() {
             let capital = patterns.iter().any(|p| p.chars().any(char::is_uppercase));
             plan.flags.icase |= o.case == Case::Smart && !capital;
             let clean = |p: &String| !p.is_empty() && !p.contains(['\n', '\r', '\0']);
-            if patterns.iter().all(clean) && plan.texts(patterns) {
+            if patterns.iter().all(clean) && plan.texts(patterns, plan.flags.icase) {
                 let finder = plan.finder()?;
                 return Ok((plan, finder));
             }
@@ -186,12 +243,9 @@ impl Plan {
         if plan.perl {
             return plan.with_perl(o, patterns);
         }
-        let parsed = match Parsed::new(&plan.joined, plan.flags) {
+        let mut parsed = match Parsed::new(&plan.joined, plan.flags) {
             Ok(parsed) => parsed,
             Err(error) => {
-                if error.perl && o.engine == Engine::Auto {
-                    return plan.with_perl(o, patterns);
-                }
                 let mut text = error.explain(&plan.joined);
                 if error.perl {
                     text += "\n\nConsider enabling PCRE2 with the --pcre2 flag, which can handle \
@@ -202,6 +256,8 @@ impl Plan {
         };
         if o.case == Case::Smart && parsed.literal && !parsed.capital {
             plan.flags.icase = true;
+            let explain = |error: bu_pattern::Error| error.explain(&plan.joined);
+            parsed = Parsed::new(&plan.joined, plan.flags).map_err(explain)?;
         }
         let mut banned = vec![('\n', "\\n")];
         if o.crlf {
@@ -225,14 +281,14 @@ impl Plan {
         }
         let over = match o.null_data {
             true => parsed.tree.can_have('\0'),
-            false => parsed.tree.can_have('\n') || asserts(&parsed.tree, is_edge),
-        };
+            false => parsed.tree.can_have('\n'),
+        } || asserts(&parsed.tree, is_edge);
         plan.multiline = o.multiline && (over || plan.around == Around::Lines);
-        if patterns.len() > FEW && !plan.multiline {
+        if patterns.len() > FEW && !plan.multiline && !parsed.is_bytes() && plan.takes_texts() {
             if let Tree::Alternate(arms) = &parsed.tree {
                 let texts: Option<Vec<String>> = arms.iter().map(text).collect();
                 let texts = texts.filter(|t| t.len() == patterns.len());
-                if texts.is_some_and(|t| !t.iter().any(String::is_empty) && plan.texts(&t)) {
+                if texts.is_some_and(|t| !t.iter().any(String::is_empty) && plan.texts(&t, parsed.folds())) {
                     let finder = plan.finder()?;
                     return Ok((plan, finder));
                 }
@@ -242,19 +298,20 @@ impl Plan {
         Ok((plan, finder))
     }
 
+    /// Whether a machine for texts alone finds what a pattern would. It knows the cases, the
+    /// words, and the lines of UTF-8 text, and that a record without LF is one line.
+    fn takes_texts(&self) -> bool {
+        self.flags.unicode && !(self.null && self.around == Around::Lines)
+    }
+
     /// Look for TEXTS, if the first of them that matches is also the longest.
-    fn texts(&mut self, texts: &[String]) -> bool {
-        let fold = |text: &str| match self.flags.icase {
+    fn texts(&mut self, texts: &[String], icase: bool) -> bool {
+        let fold = |text: &str| match icase {
             true => text.chars().map(bu_pattern::fold).collect(),
             false => text.to_string(),
         };
         let mut seen = std::collections::HashSet::new();
-        let mut set = Set::with_cases(
-            self.flags.icase,
-            Charset::Utf8,
-            is_word,
-            bu_pattern::cases,
-        );
+        let mut set = Set::with_cases(icase, Charset::Utf8, is_word, bu_pattern::cases);
         for text in texts {
             let text = fold(text);
             let starts = text.char_indices().skip(1).map(|(i, _)| &text[..i]);
@@ -287,11 +344,20 @@ impl Plan {
             }
         };
         if o.case == Case::Smart {
-            let plain = Parsed::new(&self.joined, self.flags);
-            let capital = plain.map_or_else(
-                |_| self.joined.chars().any(char::is_uppercase),
-                |parsed| parsed.capital || !parsed.literal,
-            );
+            // The letter after a backslash does not count.
+            let escaped = |p: &String| bu_pattern::escape(p);
+            let text = match o.fixed {
+                true => patterns.iter().map(escaped).collect(),
+                false => self.joined.clone(),
+            };
+            let mut chars = text.chars();
+            let mut capital = false;
+            while let Some(c) = chars.next() {
+                capital |= c.is_uppercase();
+                if c == '\\' {
+                    chars.next();
+                }
+            }
             self.flags.icase = !capital;
         }
         self.multiline = o.multiline;
@@ -311,17 +377,25 @@ impl Plan {
         } else if self.perl {
             let regex = self.compile_perl()?;
             unicode = self.flags.unicode;
-            // Where nothing is around that could count, is it content with no text?
+            // Is it content with no text between bytes that are no characters?
             let empty = |text: &[u8]| regex.find_at_bytes(text, 1).is_ok_and(|hit| hit == Some(1..1));
-            hollow = empty(b"\x01\x01") && empty(b"\x01.a") && empty(b"\x01a");
+            let anywhere = empty(b"\x01\x01") && empty(b"\x01.a") && empty(b"\x01a");
+            hollow = empty(b"\xff\xff") && (anywhere || empty(b"a\xff"));
             Kind::Perl(Box::new(regex))
         } else {
             let explain = |error: bu_pattern::Error| error.explain(&self.joined);
-            let parse = || Parsed::new(&self.joined, self.flags).map_err(explain);
+            let lines = self.crlf && !self.multiline;
+            let parse = || {
+                let mut parsed = Parsed::new(&self.joined, self.flags).map_err(explain)?;
+                if self.clean {
+                    parsed.tree = without_returns(parsed.tree);
+                }
+                Ok::<_, String>(parsed)
+            };
             let parsed = parse()?;
             let mut loose = None;
             hollow = self.around == Around::Nothing && is_hollow(&parsed.tree);
-            if self.crlf && !self.multiline && (self.around == Around::Lines || asserts(&parsed.tree, is_end)) {
+            if lines && (self.around == Around::Lines || asserts(&parsed.tree, is_end)) {
                 let mut other = parse()?;
                 other.tree = without_ends(other.tree);
                 let around = match self.around {
@@ -338,7 +412,7 @@ impl Plan {
         Ok(Finder {
             kind,
             around: self.around,
-            crlf: self.crlf,
+            crlf: self.crlf && !self.multiline,
             end,
             hollow,
             unicode,

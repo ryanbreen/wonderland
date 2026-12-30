@@ -4,7 +4,7 @@
 use bu_bytes::Charset;
 use bu_pcre::class::others;
 use bu_regex::{
-    tree::{Assert, Cases, Options, Tree, Words},
+    tree::{Cases, Options, Tree, Words},
     Union, WordEdges,
 };
 use std::ops::Range;
@@ -15,7 +15,10 @@ mod sets;
 #[cfg(test)]
 mod tests;
 
-pub use bu_regex::{tree::Tree as Parts, Captures};
+pub use bu_regex::{
+    tree::{Assert, Tree as Parts},
+    Captures,
+};
 pub use sets::in_word;
 
 /// What the flags of a pattern say.
@@ -138,6 +141,15 @@ impl Parsed {
     /// Read PATTERN, where FLAGS hold until it changes them.
     pub fn new(pattern: &str, flags: Flags) -> Result<Self, Error> {
         parse::read(pattern, flags)
+    }
+
+    /// Whether each letter of the tree stands for all its cases. Otherwise it stands for itself.
+    pub fn folds(&self) -> bool {
+        self.options.cases.is_some()
+    }
+    /// Whether it is about bytes and not about characters.
+    pub fn is_bytes(&self) -> bool {
+        self.options.charset == Charset::Bytes
     }
 
     /// A program for this, where LINES says that the text has more than one of them.

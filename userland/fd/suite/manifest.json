@@ -843,6 +843,145 @@
       ],
       "source": "manual",
       "fixture": "file"
+    },
+    {
+      "id": "dangling",
+      "argv": [
+        "-j1",
+        "-L",
+        "",
+        "tree"
+      ],
+      "source": "gnu",
+      "fixture": "links"
+    },
+    {
+      "id": "dangling-hidden",
+      "argv": [
+        "-L",
+        "-H",
+        "-E",
+        "*.tmp",
+        "",
+        "tree"
+      ],
+      "source": "gnu",
+      "fixture": "links"
+    },
+    {
+      "id": "dangling-depth",
+      "argv": [
+        "-L",
+        "--min-depth=1",
+        "",
+        "tree"
+      ],
+      "source": "gnu",
+      "fixture": "links"
+    },
+    {
+      "id": "exec-dash",
+      "argv": [
+        "-e",
+        "txt",
+        "-x",
+        "echo",
+        "{.}",
+        "{}",
+        "{/}",
+        "{/.}"
+      ],
+      "source": "gnu",
+      "fixture": "links"
+    },
+    {
+      "id": "root-dots",
+      "argv": [
+        "",
+        "./."
+      ],
+      "source": "gnu",
+      "fixture": "links"
+    },
+    {
+      "id": "root-slashes",
+      "argv": [
+        "",
+        ".//",
+        "-E",
+        "/tree"
+      ],
+      "source": "gnu",
+      "fixture": "links"
+    },
+    {
+      "id": "rules-global",
+      "argv": [
+        "-j1",
+        "x"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "env": {
+        "XDG_CONFIG_HOME": "conf"
+      }
+    },
+    {
+      "id": "rules-global-spelled",
+      "argv": [
+        "x",
+        "./sub",
+        "cache"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "env": {
+        "XDG_CONFIG_HOME": "conf"
+      }
+    },
+    {
+      "id": "dot-hidden",
+      "argv": [
+        "-H",
+        "^\\.s"
+      ],
+      "source": "gnu",
+      "fixture": "links"
+    },
+    {
+      "id": "dot-group",
+      "argv": [
+        "^(\\.s|c)",
+        "tree"
+      ],
+      "source": "gnu",
+      "fixture": "links"
+    },
+    {
+      "id": "says-hidden",
+      "argv": [
+        "^\\.s"
+      ],
+      "source": "manual",
+      "fixture": "links"
+    },
+    {
+      "id": "says-hidden-glob",
+      "argv": [
+        "-g",
+        ".*"
+      ],
+      "source": "manual",
+      "fixture": "links"
+    },
+    {
+      "id": "says-apart",
+      "argv": [
+        "--prune",
+        "-S+1k"
+      ],
+      "source": "manual",
+      "fixture": "links"
     }
   ]
 }

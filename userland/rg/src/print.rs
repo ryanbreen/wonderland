@@ -5,7 +5,10 @@ use super::{
     options::{Mode, Options},
 };
 use bu_bytes::{find_byte, find_last_byte};
-use std::ops::Range;
+use std::{
+    ops::Range,
+    sync::atomic::{AtomicU64, Ordering::Relaxed},
+};
 
 /// A part of the text for -r.
 #[derive(Debug, Clone, PartialEq)]
@@ -66,6 +69,8 @@ pub fn parts(text: &[u8]) -> Vec<Part> {
 /// Lines of a file, with their ends.
 pub struct Lines<'a> {
     pub text: &'a [u8],
+    /// The text that they are in, and where they start there.
+    pub whole: (&'a [u8], usize),
     /// The number of the first.
     pub number: u64,
     /// Where they start in the file.
@@ -79,6 +84,8 @@ pub struct Lines<'a> {
 pub struct Look<'a> {
     pub o: &'a Options,
     pub paint: Option<Paint>,
+    /// How many bytes were written for colors, which --stats does not count.
+    pub colors: &'a AtomicU64,
     pub path: bool,
     pub heading: bool,
     pub numbers: bool,
@@ -94,6 +101,10 @@ pub struct Look<'a> {
     pub end: u8,
     /// The lines are not those of the file.
     pub made: bool,
+    /// It was made from one line, and is one, whatever -r put into it.
+    pub joined: bool,
+    /// Its end is one that -r put there.
+    pub closed: bool,
 }
 
 fn number(out: &mut Vec<u8>, mut n: u64) {
@@ -110,21 +121,28 @@ fn number(out: &mut Vec<u8>, mut n: u64) {
     out.extend_from_slice(&digits[at..]);
 }
 
-fn painted(out: &mut Vec<u8>, style: Option<&Vec<u8>>, put: impl FnOnce(&mut Vec<u8>)) {
-    match style {
-        Some(style) => {
-            out.extend_from_slice(style);
-            put(out);
-            out.extend_from_slice(PLAIN);
-        }
-        None => put(out),
-    }
+/// HITS without the first, which end before START. They are in their order.
+fn behind(hits: &[Range<usize>], start: usize) -> &[Range<usize>] {
+    let first = hits.iter().take_while(|hit| hit.end < start).count();
+    &hits[first..]
 }
 
 impl Look<'_> {
+    fn painted(&self, out: &mut Vec<u8>, style: Option<&Vec<u8>>, put: impl FnOnce(&mut Vec<u8>)) {
+        let Some(style) = style else {
+            return put(out);
+        };
+        out.extend_from_slice(style);
+        put(out);
+        out.extend_from_slice(PLAIN);
+        if self.o.stats {
+            self.colors.fetch_add((style.len() + PLAIN.len()) as u64, Relaxed);
+        }
+    }
+
     pub fn put_path(&self, out: &mut Vec<u8>, path: &[u8]) {
         let style = self.paint.as_ref().map(|paint| &paint.path);
-        painted(out, style, |out| match self.o.path_separator {
+        self.painted(out, style, |out| match self.o.path_separator {
             Some(sep) => {
                 let change = |&b: &u8| if b == b'/' { sep } else { b };
                 out.extend(path.iter().map(change));
@@ -165,15 +183,15 @@ impl Look<'_> {
         }
         let paint = self.paint.as_ref();
         if self.numbers {
-            painted(out, paint.map(|p| &p.line), |out| number(out, line));
+            self.painted(out, paint.map(|p| &p.line), |out| number(out, line));
             out.extend_from_slice(sep);
         }
         if let Some(column) = column.filter(|_| self.column) {
-            painted(out, paint.map(|p| &p.column), |out| number(out, column as u64));
+            self.painted(out, paint.map(|p| &p.column), |out| number(out, column as u64));
             out.extend_from_slice(sep);
         }
         if self.o.offsets {
-            painted(out, paint.map(|p| &p.column), |out| number(out, offset));
+            self.painted(out, paint.map(|p| &p.column), |out| number(out, offset));
             out.extend_from_slice(sep);
         }
     }
@@ -185,14 +203,21 @@ impl Look<'_> {
         out: &mut Vec<u8>,
         line: &[u8],
         (total, all, hits): (usize, &[Range<usize>], &[Range<usize>]),
-        is_match: bool,
+        (is_match, trim, closed): (bool, bool, bool),
     ) {
         let ended = line.ends_with(&[self.end]);
-        let line = &line[..line.len() - usize::from(ended)];
-        let length = line.len() + usize::from(ended && !self.made);
+        let mut line = &line[..line.len() - usize::from(ended)];
+        // The end of the line counts, but not where only one line of many is shown.
+        let counts = if self.multiline { !self.o.vimgrep } else { !self.made };
+        let mut length = line.len() + usize::from(ended && (counts || closed));
+        let returned = ended && !closed && self.o.crlf && line.ends_with(b"\r");
+        if returned {
+            line = &line[..line.len() - 1];
+            length -= usize::from(!counts);
+        }
         let mut start = 0;
-        if self.o.trim {
-            start = line.iter().take_while(|b| b.is_ascii_whitespace()).count();
+        if trim {
+            start = self.blanks(line);
         }
         let length = length - start;
         let line = &line[start..];
@@ -216,12 +241,18 @@ impl Look<'_> {
             let units = bu_bytes::Charset::Utf8.unit_indices(line);
             shown = units.map(|unit| unit.0).nth(most).unwrap_or(line.len());
             if known {
-                let more = all.iter().filter(|hit| hit.start >= start + shown).count();
+                // A match can be at the end of the line, where not each match has its own.
+                let alone = self.o.only || self.multiline && self.o.vimgrep;
+                let end = usize::from(!alone && (!self.made || closed));
+                let rest = start + shown..start + line.len() + end;
+                let before = |at: usize| all.partition_point(|hit| hit.start < at);
+                let more = before(rest.end).saturating_sub(before(rest.start));
                 let plural = if more == 1 { "" } else { "es" };
                 note = format!(" [... {more} more match{plural}]");
             } else {
                 note = " [... omitted end of long line]".to_string();
             }
+            shown -= usize::from(line[..shown].ends_with(&[self.end]));
         }
         match self.paint.as_ref().filter(|paint| paint.hit != PLAIN) {
             Some(paint) => {
@@ -237,7 +268,7 @@ impl Look<'_> {
                         continue;
                     }
                     out.extend_from_slice(&line[at..hit.start]);
-                    painted(out, Some(&paint.hit), |out| {
+                    self.painted(out, Some(&paint.hit), |out| {
                         out.extend_from_slice(&line[hit.clone()]);
                     });
                     at = hit.end;
@@ -247,12 +278,9 @@ impl Look<'_> {
             None => out.extend_from_slice(&line[..shown]),
         }
         out.extend_from_slice(note.as_bytes());
-        let painted = self.made
+        let painted = self.made && !closed
             || !hits.is_empty() && (self.paint.is_some() || self.multiline && self.parts);
-        if self.o.crlf && ended && painted && out.last() == Some(&b'\r') {
-            out.pop();
-        }
-        self.finish(out, ended && !painted);
+        self.finish(out, ended && !returned && !painted && note.is_empty());
     }
 
     /// What ends a line that is shown, where ENDED says that it has the first part of it.
@@ -263,9 +291,23 @@ impl Look<'_> {
         out.push(self.end);
     }
 
+    /// How many blanks --trim takes from the start of LINE.
+    fn blanks(&self, line: &[u8]) -> usize {
+        let is_blank = |b: &&u8| b.is_ascii_whitespace() && **b != self.end;
+        line.iter().take_while(is_blank).count()
+    }
+
+    /// Where the first line of TEXT ends, if it has an end.
+    fn end_in(&self, text: &[u8]) -> Option<usize> {
+        match self.joined {
+            true => text.len().checked_sub(1).filter(|&last| text[last] == self.end),
+            false => find_byte(text, self.end),
+        }
+    }
+
     /// Show LINES of the file at PATH.
     pub fn show(&self, out: &mut Vec<u8>, path: &[u8], lines: &Lines, finder: &Finder) {
-        let one = find_byte(lines.text, self.end).is_none_or(|end| end + 1 == lines.text.len());
+        let one = self.end_in(lines.text).is_none_or(|end| end + 1 == lines.text.len());
         let text = lines.text;
         let hits = lines.hits;
         let is_match = lines.is_match;
@@ -280,22 +322,23 @@ impl Look<'_> {
         if one {
             let column = hits.first().map(|hit| hit.start + 1);
             self.prefix(out, path, is_match, lines.number, column, lines.offset);
-            return self.line(out, text, (hits.len(), hits, hits), is_match);
+            return self.line(out, text, (hits.len(), hits, hits), (is_match, self.o.trim, self.closed));
         }
         let mut start = 0;
         let mut row = lines.number;
         let mut mine = Vec::new();
+        let mut rest = hits;
         while start < text.len() {
             let end = start + find_byte(&text[start..], self.end).unwrap_or(text.len() - start);
             mine.clear();
-            let touches = |hit: &&Range<usize>| hit.start <= end && hit.end >= start;
-            for hit in hits.iter().filter(touches) {
+            rest = behind(rest, start);
+            for hit in rest.iter().take_while(|hit| hit.start <= end) {
                 mine.push(hit.start.max(start) - start..hit.end.clamp(start, end) - start);
             }
             let column = hits.first().map(|hit| hit.start + 1);
             self.prefix(out, path, is_match, row, column, lines.offset + start as u64);
             let here = &text[start..text.len().min(end + 1)];
-            self.line(out, here, (hits.len(), &mine, &mine), is_match);
+            self.line(out, here, (hits.len(), &mine, &mine), (is_match, self.o.trim, self.closed));
             (start, row) = (end + 1, row + 1);
         }
     }
@@ -311,14 +354,17 @@ impl Look<'_> {
         // The end of that line, and the parts of matches in it.
         let mut end = None;
         let mut here = Vec::new();
+        let mut rest = lines.hits;
         for hit in lines.hits {
-            while let Some(next) = text.get(seen..hit.start).and_then(|text| find_byte(text, self.end)) {
+            let ends = |seen| text.get(seen..hit.start).and_then(|text| find_byte(text, self.end));
+            while let Some(next) = ends(seen).filter(|_| !self.joined) {
                 (start, row) = (seen + next + 1, row + 1);
                 (seen, end) = (start, None);
             }
             seen = seen.max(hit.start);
             // Such a match has no line of its own.
-            if self.multiline && hit.is_empty() && (self.o.only || hit.end == start) {
+            let none = self.o.only || hit.end == start || hit.end == text.len();
+            if self.multiline && hit.is_empty() && none {
                 continue;
             }
             if !self.o.only {
@@ -326,10 +372,11 @@ impl Look<'_> {
                     hit.start.max(start) - start..hit.end.min(end) - start
                 };
                 let end = *end.get_or_insert_with(|| {
-                    let end = find_byte(&text[start..], self.end);
+                    let end = self.end_in(&text[start..]);
                     let end = start + end.unwrap_or(text.len() - start);
-                    let touches = |hit: &&Range<usize>| hit.start <= end && hit.end >= start;
-                    here = lines.hits.iter().filter(touches).map(|hit| clip(hit, end)).collect();
+                    rest = behind(rest, start);
+                    let touch = rest.iter().take_while(|hit| hit.start <= end);
+                    here = touch.map(|hit| clip(hit, end)).collect();
                     end
                 });
                 let at = if self.multiline { start } else { hit.start };
@@ -337,23 +384,38 @@ impl Look<'_> {
                 self.prefix(out, path, is_match, row, Some(hit.start - start + 1), offset);
                 let one = [clip(hit, end)];
                 let total = lines.hits.len();
-                self.line(out, &text[start..text.len().min(end + 1)], (total, &here, &one), is_match);
+                let line = &text[start..text.len().min(end + 1)];
+                let alone = self.multiline || self.paint.is_some();
+                let all = if alone { &one } else { &here[..] };
+                self.line(out, line, (total, all, &one), (is_match, self.o.trim, self.closed));
                 continue;
             }
             let (mut at, mut row, mut start) = (hit.start, row, start);
             loop {
-                let end = at + find_byte(&text[at..hit.end], self.end).unwrap_or(hit.end - at);
-                let piece = &text[at..end];
-                let blank = self.o.trim && piece.trim_ascii_start().is_empty();
-                if !self.multiline || !piece.is_empty() && !blank {
+                let end = at + self.end_in(&text[at..hit.end]).unwrap_or(hit.end - at);
+                let closed = self.joined && end < hit.end;
+                let mut piece = &text[at..end + usize::from(closed)];
+                if self.multiline && self.o.crlf && text.get(end) == Some(&b'\n') {
+                    piece = piece.strip_suffix(b"\r").unwrap_or(piece);
+                }
+                if self.multiline && self.o.trim {
+                    // The blanks at the start of the line go, and no others.
+                    let line = &text[start..at + piece.len()];
+                    let blanks = self.blanks(line);
+                    piece = &piece[(start + blanks).saturating_sub(at)..];
+                }
+                if !self.multiline || !piece.is_empty() {
                     let offset = lines.offset + hit.start as u64;
                     let column = if self.multiline { hit.start } else { at - start };
                     self.prefix(out, path, is_match, row, Some(column + 1), offset);
                     let all = 0..piece.len();
                     let one = std::slice::from_ref(&all);
-                    self.line(out, piece, (1, one, one), is_match);
+                    // How many more there are is told by their places in the whole line.
+                    let all = if self.paint.is_some() { one } else { lines.hits };
+                    let trim = self.o.trim && !self.multiline;
+                    self.line(out, piece, (1, all, one), (is_match, trim, closed));
                 }
-                if end + 1 >= hit.end || self.o.vimgrep {
+                if end + 1 >= hit.end {
                     break;
                 }
                 (at, start, row) = (end + 1, end + 1, row + 1);
@@ -370,9 +432,10 @@ impl Look<'_> {
         parts: &[Part],
     ) {
         let whole = lines.text;
-        let cut = match self.multiline {
-            true => whole,
-            false => whole.strip_suffix(&[self.end]).unwrap_or(whole),
+        // Where a match can go over the end of a line, it can also ask for what is around it.
+        let (around, base) = match self.multiline {
+            true => lines.whole,
+            false => (whole.strip_suffix(&[self.end]).unwrap_or(whole), 0),
         };
         let mut text = Vec::new();
         let mut hits = Vec::new();
@@ -380,14 +443,14 @@ impl Look<'_> {
         for hit in lines.hits {
             text.extend_from_slice(&whole[at..hit.start]);
             let start = text.len();
-            let groups = finder.captures(cut, hit.start).unwrap_or_default();
+            let groups = finder.captures(around, base + hit.start).unwrap_or_default();
             for part in parts {
                 let group = match part {
                     Part::Text(plain) => {
                         text.extend_from_slice(plain);
                         continue;
                     }
-                    Part::Group(0) => Some(hit.clone()),
+                    Part::Group(0) => Some(base + hit.start..base + hit.end),
                     Part::Group(n) => groups.get(*n).cloned().flatten(),
                     Part::Name(name) => {
                         let n = finder.group(name);
@@ -395,7 +458,7 @@ impl Look<'_> {
                     }
                 };
                 if let Some(group) = group {
-                    text.extend_from_slice(&whole[group]);
+                    text.extend_from_slice(&around[group]);
                 }
             }
             hits.push(start..text.len());
@@ -404,6 +467,18 @@ impl Look<'_> {
         text.extend_from_slice(&whole[at.min(whole.len())..]);
         if text.is_empty() && self.multiline {
             return;
+        }
+        let ended = whole.ends_with(&[self.end]);
+        let joined = !self.multiline;
+        let old = match () {
+            _ if !joined || !ended => 0,
+            _ if self.o.crlf && whole.ends_with(b"\r\n") && at + 1 < whole.len() => 2,
+            _ => 1,
+        };
+        // An end that is made takes the place of the old one.
+        let closed = joined && text[..text.len() - old].ends_with(&[self.end]);
+        if closed {
+            text.truncate(text.len() - old);
         }
         let shown = Lines {
             text: &text,
@@ -415,6 +490,8 @@ impl Look<'_> {
             paint: self.paint.clone(),
             replace: None,
             made: true,
+            joined,
+            closed,
             ..*self
         };
         plain.show(out, path, &shown, finder);
@@ -470,13 +547,15 @@ pub fn json_begin(out: &mut Vec<u8>, path: &[u8]) {
     out.extend_from_slice(b"}}\n");
 }
 
-pub fn json_lines(out: &mut Vec<u8>, path: &[u8], lines: &Lines) {
+/// The message about LINES. It has their number unless NUMBERED says no.
+pub fn json_lines(out: &mut Vec<u8>, path: &[u8], lines: &Lines, numbered: bool) {
     let kind = if lines.is_match { "match" } else { "context" };
     out.extend_from_slice(format!("{{\"type\":\"{kind}\",\"data\":{{\"path\":").as_bytes());
     json_text(out, path);
     out.extend_from_slice(b",\"lines\":");
     json_text(out, lines.text);
-    let (number, offset) = (lines.number, lines.offset);
+    let number = if numbered { lines.number.to_string() } else { "null".into() };
+    let offset = lines.offset;
     let middle = format!(",\"line_number\":{number},\"absolute_offset\":{offset},\"submatches\":[");
     out.extend_from_slice(middle.as_bytes());
     for (i, hit) in lines.hits.iter().enumerate() {

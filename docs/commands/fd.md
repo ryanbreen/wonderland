@@ -4,7 +4,7 @@
 
 Find files by name.
 
-Compared with **fd 10.2.0**, the version in Debian 13, in 70 of its [81 test cases](../../userland/fd/suite).
+Compared with **fd 10.2.0**, the version in Debian 13, in 70 of its [94 test cases](../../userland/fd/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -140,7 +140,7 @@ fdfind is a second name of the same program, the one that Debian gives it.
   Show only what is N folders down.
 
 - **`--prune`**\
-  Do not look into a folder that matches.
+  Do not look into a folder that matches. It does not go with `--exact-depth` or `--size`.
 
 - **`--base-directory=DIR`**\
   Start in DIR and not in the current folder.
@@ -180,7 +180,7 @@ fdfind is a second name of the same program, the one that Debian gives it.
   No more than N in one run of `-X`.
 
 - **`-l`**, **`--list-details`**\
-  Run ls `-l` for all.
+  Run ls `-l` for all. It does not go with `-a` or `-0`.
 
 - **`--format=TEXT`**\
   Show TEXT for each.
@@ -256,11 +256,15 @@ In the arguments of `-x` and `-X`, and in the TEXT of `--format`, these stand fo
 
 A COMMAND goes to the end of the line, or to an argument ; on its own, which the shell needs as \\; or ';'. After that, more options can follow, and a second `-x`, which runs after the first for each result. If a command fails, the ones after it do not run for that result. The output of a command stays together. `-X` puts all results in place of its one argument with a placeholder, as many as a command line can hold, and the text beside the placeholder stands around each of them.
 
+{/}, {.}, and {/.} start with a dash if the name does. An argument `--` before them keeps most COMMANDS from reading it as an option.
+
 ## Files that are passed over
 
 Names that start with a dot, without `-H`, and what these files name, without `-I`: `.fdignore`, `.ignore`, and `.gitignore` in each folder from the top of the repository on, `.git/info/exclude`, the global ignore file of git, and fd/ignore in the folder for settings. [rg(1)](rg.md) says how they are read. Those of git count only in a repository, or with `--no-require-git`.
 
-A link is shown as a link. With `-L` it counts as what it leads to, and one that leads nowhere is shown still. A link that leads to a folder above it is told, and not followed.
+A PATTERN that only names with a dot at the start can match needs `-H`. Without it, fd says so and ends.
+
+A link is shown as a link. With `-L` it counts as what it leads to, and one that leads nowhere is shown still, but not with `--min-depth` or `--exact-depth`. A link that leads to a folder above it is told, and not followed.
 
 ## Environment
 
