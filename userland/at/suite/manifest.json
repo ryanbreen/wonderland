@@ -1,0 +1,308 @@
+{
+ "format": 1,
+ "program": "at",
+ "binary": "at",
+ "cases": [
+  {
+   "id": "date",
+   "argv": [
+    "--spool",
+    "spool",
+    "12:00",
+    "06/15/2035"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "month",
+   "argv": [
+    "--spool",
+    "spool",
+    "4pm",
+    "Jun",
+    "15,",
+    "2035"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "step",
+   "argv": [
+    "--spool",
+    "spool",
+    "noon",
+    "2035-06-15",
+    "+",
+    "3",
+    "days"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "one-word",
+   "argv": [
+    "--spool",
+    "spool",
+    "23:59 31.12.35"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "stamp",
+   "argv": [
+    "--spool",
+    "spool",
+    "-t",
+    "203506151200.30"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "verbose",
+   "argv": [
+    "--spool",
+    "spool",
+    "-v",
+    "-q",
+    "c",
+    "-m",
+    "12:00",
+    "2035-06-15"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "file",
+   "argv": [
+    "--spool",
+    "spool",
+    "-f",
+    "commands",
+    "-M",
+    "-q",
+    "Z",
+    "midnight",
+    "2035-06-15"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "numbers",
+   "argv": [
+    "--spool",
+    "spool",
+    "12:00",
+    "2035-06-15"
+   ],
+   "source": "manual",
+   "fixture": "jobs"
+  },
+  {
+   "id": "garbled",
+   "argv": [
+    "--spool",
+    "spool",
+    "25:00"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "garbled-word",
+   "argv": [
+    "--spool",
+    "spool",
+    "noon",
+    "someday"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "no-time",
+   "argv": [
+    "--spool",
+    "spool"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "stamp-garbled",
+   "argv": [
+    "--spool",
+    "spool",
+    "-t",
+    "99"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "twice",
+   "argv": [
+    "--spool",
+    "spool",
+    "-t",
+    "203506151200",
+    "noon"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "past",
+   "argv": [
+    "--spool",
+    "spool",
+    "-t",
+    "200001010000"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "no-file",
+   "argv": [
+    "--spool",
+    "spool",
+    "-f",
+    "nothere",
+    "noon",
+    "2035-06-15"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "no-user",
+   "argv": [
+    "--spool",
+    "spool",
+    "-u",
+    "nobody-here",
+    "noon",
+    "2035-06-15"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "show",
+   "argv": [
+    "--spool",
+    "spool",
+    "-c",
+    "1",
+    "2"
+   ],
+   "source": "manual",
+   "fixture": "jobs"
+  },
+  {
+   "id": "show-unknown",
+   "argv": [
+    "--spool",
+    "spool",
+    "-c",
+    "9"
+   ],
+   "source": "manual",
+   "fixture": "jobs"
+  },
+  {
+   "id": "remove",
+   "argv": [
+    "--spool",
+    "spool",
+    "-d",
+    "1",
+    "2"
+   ],
+   "source": "manual",
+   "fixture": "jobs",
+   "tree": [
+    "spool"
+   ]
+  },
+  {
+   "id": "remove-r",
+   "argv": [
+    "--spool",
+    "spool",
+    "-r",
+    "3"
+   ],
+   "source": "manual",
+   "fixture": "jobs",
+   "tree": [
+    "spool"
+   ]
+  },
+  {
+   "id": "list",
+   "argv": [
+    "--spool",
+    "spool",
+    "-l",
+    "-q",
+    "c",
+    "-o",
+    "%Y-%m-%d %H:%M"
+   ],
+   "source": "manual",
+   "fixture": "jobs",
+   "stdout_prefix_bytes": 21
+  },
+  {
+   "id": "open-folder",
+   "argv": [
+    "--spool",
+    "spool",
+    "noon",
+    "2035-06-15"
+   ],
+   "source": "manual",
+   "fixture": "open"
+  },
+  {
+   "id": "batch-time",
+   "argv": [
+    "--spool",
+    "spool",
+    "-b",
+    "noon"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "unknown-option",
+   "argv": [
+    "-z"
+   ],
+   "source": "manual"
+  },
+  {
+   "id": "help",
+   "argv": [
+    "--help"
+   ],
+   "source": "manual"
+  },
+  {
+   "id": "version",
+   "argv": [
+    "-V"
+   ],
+   "source": "manual"
+  }
+ ]
+}

@@ -1,0 +1,16 @@
+{
+ "entries": [
+  {
+   "path": "box",
+   "kind": "file",
+   "mode": "0600",
+   "text": "From ben@example.org Mon Dec 28 09:15:00 2026\nDate: Mon, 28 Dec 2026 09:15:00 -0500\nFrom: Ben Blue <ben@example.org>\nTo: ann@example.org\nSubject: The first message\nMessage-Id: <1@example.org>\n\nHello Ann,\n\nthis is the first message.\n>From here on it goes on.\nBen\n\n"
+  },
+  {
+   "path": "rc",
+   "kind": "file",
+   "mode": "0600",
+   "text": "set quiet sendmail=../bin/pr\n"
+  }
+ ]
+}

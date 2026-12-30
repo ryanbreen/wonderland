@@ -1,0 +1,16 @@
+{
+ "entries": [
+  {
+   "path": "spool",
+   "kind": "directory",
+   "mode": "0700"
+  },
+  {
+   "path": "spool/=0000100000005",
+   "kind": "file",
+   "mode": "0700",
+   "text": "#!/bin/sh\n# atrun uid={uid} gid={gid}\n# mail ann 0\numask 22\necho again\n",
+   "owner_ids": true
+  }
+ ]
+}

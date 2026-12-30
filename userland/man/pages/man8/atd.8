@@ -1,0 +1,86 @@
+.TH ATD 8 "December 2026" "Wonderland" "System Administration"
+.SH NAME
+atd \- run the jobs of at and batch when they are due
+.SH SYNOPSIS
+.B atd
+[\-l LOAD] [\-b SECONDS] [\-dfs] [\-\-spool DIR]
+.SH DESCRIPTION
+Wait in the background, and run each job of at(1) when its time comes, and each job of batch(1) when the
+system has little to do. at(1) wakes atd, so it does not look at the folder again and again. Between
+jobs it sleeps.
+.PP
+A job whose time passed while the system was off runs as soon as atd starts. A job that a crash or a
+power cut ended does not run again, because it may have done half of its work. The log names it.
+.PP
+Each job runs as its owner, with the groups that the owner has now, with /bin/sh, and with nothing from atd but
+its input. When it ends, what it printed is mailed as the owner through /usr/sbin/sendmail. Without that
+program the output is lost, and the log says so.
+.PP
+The log has a line for each start. atd writes it to the system log with the facility cron.
+.PP
+When it gets the signal HUP, atd looks at the folder again.
+.SH OPTIONS
+.TP
+.B \-l LOAD
+Start jobs of batch(1) only while the load of the last minute is below LOAD. The default is 1.5. A
+computer with several processors can take more: a little less than their number is a good choice.
+.TP
+.B \-b SECONDS
+Start them at least so long after one another. The default is 60.
+.TP
+.B \-d
+Write the log to standard error, and stay in the foreground.
+.TP
+.B \-f
+Stay in the foreground.
+.TP
+.B \-s
+Start what is due, wait for its end, and exit.
+.TP
+.B \-\-spool DIR
+Run the jobs in DIR, as yourself, and print what they say. DIR is a folder of yours with mode 0700, and
+at(1) has the same option.
+.TP
+.B \-h, \-\-help
+Show the usage.
+.TP
+.B \-V, \-\-version
+Show the version.
+.SH FILES
+.TP
+.I /var/spool/cron/atjobs
+The jobs. It belongs to root and the group daemon, with mode 1770. atd makes it when it is not there.
+.TP
+.I /run/atd.pid
+The process ID, on Linux and Breenix. A second atd finds it locked and ends.
+.SH EXIT STATUS
+0 after \-s or in the background, and 1 for an error.
+.SH LIMITS
+The original starts a job again that a crash ended.
+.PP
+A job of an account that was removed does not run. The log names it, and the job is gone.
+.PP
+What a job prints is kept in /tmp until the mail is sent, in a file without a name.
+.SH SECURITY
+This command has had no outside audit. Outside Breenix, do not put it in place of the system's own.
+.PP
+atd runs as root and does not read what a job says. For each job it starts itself again, and that process
+becomes the owner for good before it reads the job. The owner is that of the file, as the kernel
+keeps it. A file that is no regular file, that its group or others can write to, that has a second name, or
+whose first lines name another owner never runs.
+.SH HOSTS
+On Breenix atd runs as a service. On macOS and FreeBSD, use \-\-spool.
+.SH EXAMPLES
+Try a job in a folder of your own, without root.
+.EX
+mkdir \-m 700 jobs
+echo 'echo hello' | at \-\-spool jobs now
+atd \-s \-\-spool jobs
+.EE
+.PP
+Start the daemon by hand, and look at its log.
+.EX
+atd \-d
+.EE
+.SH SEE ALSO
+at(1), batch(1), mail(1), at.allow(5), cron(8), sendmail(8)

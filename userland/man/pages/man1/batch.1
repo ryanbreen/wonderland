@@ -1,0 +1,42 @@
+.TH BATCH 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+batch \- run commands when the system has little to do
+.SH SYNOPSIS
+.B batch
+.SH DESCRIPTION
+Read commands from standard input until its end, and keep them as a job. atd(8) runs the job
+with /bin/sh as soon as the load of the system is below 1.5, or below the number that atd(8)
+was given. It starts such jobs one after another, at least a minute apart.
+.PP
+The job is in the queue b, and gives up some of the processor to other programs. In all else it
+is as a job of at(1): it has the caller's environment, folder, and umask, and what it prints is mailed
+to its owner. atq(1) lists it, and atrm(1) removes it.
+.SH OPTIONS
+.TP
+.B \-\-spool DIR
+Use DIR in place of the system's jobs, without any right. See at(1).
+.TP
+.B \-h, \-\-help
+Show the usage.
+.TP
+.B \-V, \-\-version
+Show the version.
+.SH EXIT STATUS
+0 when the job is kept, and 1 for an error.
+.SH LIMITS
+A time is an error, as with the original. Use at(1) with a queue in capitals, such as \-q B, for
+a job that waits for a time and then for a low load.
+.SH SECURITY
+This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or
+set\-group\-ID, and do not put it in place of the system's own.
+.PP
+On Breenix it is set\-group\-ID for the group daemon, as at(1) is, and serves nothing else with that.
+.SH HOSTS
+On macOS and FreeBSD, use \-\-spool here and with atd(8), because their own batch has another folder.
+.SH EXAMPLES
+Compress a large file when nothing else is going on.
+.EX
+echo 'xz big.log' | batch
+.EE
+.SH SEE ALSO
+at(1), atq(1), atrm(1), at.allow(5), atd(8)

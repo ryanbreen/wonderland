@@ -1,0 +1,18 @@
+"box": 4 messages 2 new 3 unread
+& To: ann ben@example.org eve
+Subject: Re: A second one, with a subject that is much longer than the line of a list of messages can hold
+Cc: ann@example.org carl@example.org
+MIME-Version: 1.0
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: 8bit
+
+To: ann, ben@example.org, eve
+Subject: Re: A second one, with a subject that is much longer than the line of a list of messages can hold
+Cc: ann@example.org, carl@example.org
+MIME-Version: 1.0
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: 8bit
+In-Reply-To: <2@example.org>
+
+Thanks.
+& 

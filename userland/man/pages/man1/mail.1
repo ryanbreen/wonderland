@@ -1,0 +1,269 @@
+.TH MAIL 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+mail \- send messages, and read the ones that came
+.SH SYNOPSIS
+.B mail
+[\-dEIinv] [\-a FIELD] [\-b NAMES] [\-c NAMES] [\-r FROM] [\-s SUBJECT] NAME...
+.br
+.B mail
+[\-deHIiNnv] [\-u USER]
+.br
+.B mail
+[\-deHIiNnv] \-f [FILE]
+.SH DESCRIPTION
+With names, send a message to them. The text is standard input until its end. Without names, read
+your mail: mail lists the messages in /var/mail/USER, and then waits for commands after the
+prompt &. The name mailx is the same program.
+.PP
+A name is an account of this system, an address, or an alias of yours. sendmail(8) delivers the
+message, so mail for an account of this system arrives without any mail server.
+.SH SENDING
+On a terminal, mail asks for the subject if
+.B \-s
+does not give it. Ctrl\-D on an empty line ends the message and sends it. The first Ctrl\-C is a
+question, and the second gives the message up and adds it to ~/dead.letter.
+.PP
+A line that begins with ~ is an escape. Outside a terminal there are none, unless
+.B \-I
+asks for them.
+.TP
+.B ~t NAME..., ~c NAME..., ~b NAME...
+Add recipients, ones for copies, or ones for blind copies.
+.TP
+.B ~s SUBJECT, ~R ADDRESS
+Set the subject, or the address for replies.
+.TP
+.B ~h
+Ask for the recipients and the subject again.
+.TP
+.B ~r FILE, ~< FILE, ~d
+Put in a file, or dead.letter.
+.TP
+.B ~f LIST, ~m LIST
+Put in messages that you read, with ~m behind the text of indentprefix. ~F and ~M put them in with
+every header field.
+.TP
+.B ~e, ~v
+Change the message with EDITOR, or with VISUAL.
+.TP
+.B ~p, ~w FILE
+Show the message, or write it to a new file.
+.TP
+.B ~! COMMAND, ~| COMMAND
+Run a command of the shell, or give it the message and take what it prints.
+.TP
+.B ~: COMMAND, ~_ COMMAND
+Give a command of mail that needs no mailbox.
+.TP
+.B ~q, ~x, ~.
+Give the message up and keep it in dead.letter, give it up, or end it.
+.TP
+.B ~~
+Begin a line with ~.
+.SH READING
+The list shows a screen of messages, with > at the current one. N is a new message, U an unread one, P one that you keep,
+M one that goes to your mbox, and * one that you saved.
+.PP
+A command can be cut short: p is print. An empty line prints the next message. LIST stands for one message or
+several, and without it the command is for the current one.
+.TP
+.B NUMBER, p LIST, P LIST
+Print messages. P shows the header fields too that ignore hides. type is the same.
+.TP
+.B n, +, \-
+Go to the next message, or to the one before, and print it.
+.TP
+.B more LIST, top LIST, size LIST
+Read messages with PAGER, print their first lines, or print how large they are.
+.TP
+.B h, z, z\-, f LIST
+List the screen of the current message, the next one, or the one before, or list these messages.
+.TP
+.B d LIST, dp, u LIST
+Delete messages, delete one and print the next, or take that back.
+.TP
+.B s LIST FILE, c LIST FILE, w LIST FILE
+Add messages to a file. s marks them as saved, so they leave your mailbox at the end, and c does not. w writes only their text.
+.TP
+.B r LIST, R LIST
+Reply to the sender and all recipients, or only to the sender.
+.TP
+.B m NAME...
+Write a new message.
+.TP
+.B hold LIST, mbox LIST, unread LIST
+Keep messages in the mailbox, move them to your mbox at the end, or count them as unread.
+.TP
+.B e LIST, v LIST
+Change messages with EDITOR, or with VISUAL.
+.TP
+.B | LIST COMMAND
+Give messages to a command of the shell. pipe is the same.
+.TP
+.B file FILE, folders
+Go to another file. % is your incoming mail, %USER that of a user, # the last file, & your mbox, and +NAME a file
+in your folder of folders, which folders lists. Without FILE, tell which file this is.
+.TP
+.B inc
+Look for new messages. They also stay safe without it.
+.TP
+.B ! COMMAND, cd FOLDER, shell, echo WORD...
+Run a command of the shell, change the folder, start a shell, or print words.
+.TP
+.B q
+Leave. What you read goes to ~/mbox, what you deleted or saved goes away, and the rest stays. Ctrl\-D does the same.
+.TP
+.B x
+Leave, and change nothing.
+.TP
+.B ?, list, version
+Show the commands, their names, or the version.
+.PP
+A LIST has numbers, ranges such as 2\-5, * for all, $ for the last, ^ for the first, . for the current one, the
+sender's address, /TEXT for a part of the subject, and :n, :o, :r, :u, or :d for new, old, read, unread, or deleted
+messages.
+.SH SETTINGS
+mail reads the commands in /etc/mail.rc and then those in ~/.mailrc, or in the file that MAILRC names. Without
+/etc/mail.rc, it asks for the subject, appends to mbox, and hides fields such as Received, Message\-Id, and
+References.
+.TP
+.B set NAME, set NAME=VALUE, unset NAME
+Turn a setting on or off. set alone shows all. noNAME turns NAME off.
+.TP
+.B alias NAME ADDRESS..., unalias NAME
+Give several addresses one name, or forget it. group is the same as alias.
+.TP
+.B alternates NAME...
+Tell which other addresses are yours, so that no reply goes to them.
+.TP
+.B ignore FIELD..., retain FIELD...
+Hide header fields, or show only these. saveignore and saveretain do so for messages that are saved.
+.TP
+.B source FILE
+Read commands from a file.
+.TP
+.B if s, if r, else, endif
+Read commands only while mail sends, or while it reads.
+.PP
+Settings that are on or off: append, ask and asksub, askcc, askbcc, autoinc, autoprint, debug, dot,
+expandaddr, hold, ignore, ignoreeof, keepsave, metoo, noheader, nosave, quiet, Replyall, searchheaders, skipempty, and
+verbose.
+.PP
+Settings with a value:
+.TP
+.B EDITOR, VISUAL, PAGER, LISTER, SHELL
+The programs that commands use. The environment can give them too.
+.TP
+.B MBOX, folder, record
+Where read messages go, the folder of folders, and a file that gets a copy of each message that you send.
+.TP
+.B crt
+Messages with more lines than this go through PAGER. Without a value it is the height of the terminal.
+.TP
+.B screen, toplines, indentprefix, escape
+The lines of the list, the lines of top, the text before each line of ~m, and the character in place of ~.
+.TP
+.B REPLYTO, sendmail
+The address for replies, and the program that sends.
+.SH OPTIONS
+.TP
+.B \-s SUBJECT
+Give the subject.
+.TP
+.B \-c NAMES, \-b NAMES
+Send copies, or blind copies, to these names, with commas or blanks between them.
+.TP
+.B \-a FIELD
+Add a line to the header, such as "X\-Loop: yes".
+.TP
+.B \-r FROM
+Give the sender's address.
+.TP
+.B \-E
+Send nothing if the message is empty.
+.TP
+.B \-f [FILE]
+Read this file, or your mbox. The option ends the options, and the file comes after all of them.
+.TP
+.B \-u USER
+Read the mail of USER, which the system allows only to USER and root.
+.TP
+.B \-e
+Print nothing. The exit status is 0 if there is mail.
+.TP
+.B \-H
+List the messages and end.
+.TP
+.B \-N
+Do not list the messages first.
+.TP
+.B \-I
+Work as on a terminal, with prompts and escapes, whatever the input is.
+.TP
+.B \-i
+Ignore Ctrl\-C while you write.
+.TP
+.B \-n
+Do not read /etc/mail.rc.
+.TP
+.B \-v
+Show how the message is delivered.
+.TP
+.B \-d
+Show what would be sent, and send nothing.
+.TP
+.B \-\-help, \-\-version
+Show the usage, or the version.
+.SH ENVIRONMENT
+MAIL names your mailbox in place of /var/mail/USER, and DEAD the file in place of dead.letter. HOME, MAILRC, and the
+programs above count too.
+.SH EXIT STATUS
+0 when all went well, and 1 for an error, or without mail.
+.SH LIMITS
+A message is shown as it came. The parts of a MIME message, quoted\-printable, and base64 are not decoded, and
+attachments cannot be added.
+.PP
+A file name can have ~, $NAME, and + for the folder of folders. Patterns such as *.txt are not expanded.
+.PP
+The setting prompt has no effect, as in the original. metoo is accepted, and you stay in your aliases without it. keep is always on: an empty mailbox is not removed.
+.PP
+A name with a / or | is a file or a command only with the setting expandaddr, and only when you typed it. One that
+stands in a message is always an address.
+.PP
+mail does not go on without an account: the user ID needs a line in /etc/passwd.
+.SH SECURITY
+mail has no right of its own and needs none. Do not install it set\-user\-ID or set\-group\-ID. The system lets it read
+only the mailbox of the caller.
+.PP
+On a terminal, the control characters of a message are shown as text, such as ^[ for Escape, so a message cannot
+move the cursor, change the title, or answer for you. In a file or a pipe they stay as they are.
+.PP
+While mail writes the mailbox, it holds the lock file and the lock that sendmail(8) takes. A message that comes while you read
+stays. Where the folder allows no lock file, only the second lock is held.
+.SH HOSTS
+On macOS and FreeBSD, mail sends through the system's own /usr/sbin/sendmail, and reads /var/mail/USER, where that delivers.
+.SH EXAMPLES
+Send the output of a command.
+.EX
+df \-h | mail \-s 'disks today' ann
+.EE
+.PP
+Read your mail, print message 2, delete it, and leave.
+.EX
+mail
+2
+d
+q
+.EE
+.PP
+Look into a file of old messages.
+.EX
+mail \-f ~/mbox
+.EE
+.PP
+Do something only when there is mail.
+.EX
+mail \-e && echo 'You have mail.'
+.EE
+.SH SEE ALSO
+at(1), sendmail(8), cron(8), wall(1), write(1)

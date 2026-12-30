@@ -7,6 +7,7 @@ package	acl	acl	2.3.2-2+b1	chacl getfacl setfacl
 package	adduser	adduser	3.152	addgroup adduser delgroup deluser
 package	adjtimex	adjtimex	1.29-12	adjtimex
 package	anacron	anacron	2.3-43	anacron
+package	at	at	3.2.5-2.2	at atd atq atrm batch
 package	attr	attr	1:2.5.2-3	attr getfattr setfattr
 package	GNU Bash	bash	5.2.37-2+b10	bash rbash
 package	GNU bc	bc	1.07.1-4+b1	bc
@@ -15,6 +16,7 @@ package	BIND 9	bind9-dnsutils	1:9.20.30-1~deb13u1	dig nslookup
 package	BIND 9	bind9-host	1:9.20.30-1~deb13u1	host
 package	GNU Binutils	binutils	2.44-3	addr2line ar c++filt elfedit nm objcopy objdump ranlib readelf size strings strip
 package	util-linux	bsdextrautils	2.41.5-0+deb13u1	col colcrt colrm column hd hexdump look ul
+package	bsd-mailx	bsd-mailx	8.1.2-0.20220412cvs-1.1	bsd-mailx
 package	util-linux	bsdutils	1:2.41.5-0+deb13u1	logger renice script scriptlive scriptreplay wall
 package	bzip2	bzip2	1.0.8-6	bunzip2 bzcat bzcmp bzdiff bzegrep bzfgrep bzgrep bzip2 bzip2recover bzless bzmore
 package	Certbot	certbot	4.0.0-2+deb13u1	waxseal

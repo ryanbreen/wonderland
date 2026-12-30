@@ -1,0 +1,526 @@
+# What at 3.2.5 of Debian 13 answered, on a clock that stood still (libfaketime).
+2026-12-29 14:30:20	UTC	now	Tue Dec 29 14:30:00 2026
+2026-12-29 14:30:20	UTC	midnight	Wed Dec 30 00:00:00 2026
+2026-12-29 14:30:20	UTC	noon	Wed Dec 30 12:00:00 2026
+2026-12-29 14:30:20	UTC	teatime	Tue Dec 29 16:00:00 2026
+2026-12-29 14:30:20	UTC	14:30	Wed Dec 30 14:30:00 2026
+2026-12-29 14:30:20	UTC	14:31	Tue Dec 29 14:31:00 2026
+2026-12-29 14:30:20	UTC	2pm	Wed Dec 30 14:00:00 2026
+2026-12-29 14:30:20	UTC	now + 1 minute	Tue Dec 29 14:31:00 2026
+2026-12-29 14:30:20	UTC	now + 1 month	Fri Jan 29 14:30:00 2027
+2026-12-29 14:30:20	UTC	now + 1 year	Wed Dec 29 14:30:00 2027
+2026-12-29 14:30:20	UTC	tomorrow	Wed Dec 30 14:30:00 2026
+2026-12-29 14:30:20	UTC	noon tomorrow	Wed Dec 30 12:00:00 2026
+2026-12-29 14:30:20	UTC	9am + 1 day	Wed Dec 30 09:00:00 2026
+2026-12-29 14:30:20	UTC	1am tomorrow	Wed Dec 30 01:00:00 2026
+2026-12-29 14:30:20	UTC	monday	Mon Jan  4 14:30:00 2027
+2026-12-29 14:30:20	UTC	sunday	Sun Jan  3 14:30:00 2027
+2026-12-29 14:30:20	UTC	23:59	Tue Dec 29 23:59:00 2026
+2026-12-29 14:30:20	UTC	now + 1 day	Wed Dec 30 14:30:00 2026
+2026-12-29 14:30:20	UTC	2:30 tomorrow	Wed Dec 30 02:30:00 2026
+2026-12-29 14:30:20	UTC	2:30am Mar 8	Mon Mar  8 02:30:00 2027
+2026-12-29 14:30:20	UTC	1:30	Wed Dec 30 01:30:00 2026
+2026-12-29 14:30:20	UTC	1:30am + 1 hour	Wed Dec 30 02:30:00 2026
+2026-12-29 14:30:20	UTC	4pm + 3 days	Fri Jan  1 16:00:00 2027
+2026-12-29 14:30:20	UTC	10am Jul 31	Sat Jul 31 10:00:00 2027
+2026-12-29 14:30:20	UTC	Jan 31	Sun Jan 31 14:30:00 2027
+2026-12-29 14:30:20	UTC	Feb 29	Mon Mar  1 14:30:00 2027
+2026-12-29 14:30:20	UTC	now next month	syntax error. Last token seen: next
+2026-12-29 14:30:20	UTC	14:30 today	Tue Dec 29 14:30:00 2026
+2026-12-29 14:30:20	UTC	14:29 today	past
+2026-12-29 14:30:20	UTC	2pm today	past
+2026-12-29 14:30:20	UTC	14:30:20	syntax error. Last token seen: :
+2026-12-29 14:30:20	UTC	1430	Wed Dec 30 14:30:00 2026
+2026-12-29 14:30:20	UTC	0930	Wed Dec 30 09:30:00 2026
+2026-12-29 14:30:20	UTC	930	syntax error. Last token seen: 930
+2026-12-29 14:30:20	UTC	9	syntax error. Last token seen: 9
+2026-12-29 14:30:20	UTC	24:00	Wed Dec 30 00:00:00 2026
+2026-12-29 14:30:20	UTC	24	syntax error. Last token seen: 24
+2026-12-29 14:30:20	UTC	2400	Wed Dec 30 00:00:00 2026
+2026-12-29 14:30:20	UTC	23	syntax error. Last token seen: 23
+2026-12-29 14:30:20	UTC	12am	Wed Dec 30 00:00:00 2026
+2026-12-29 14:30:20	UTC	12pm	Wed Dec 30 12:00:00 2026
+2026-12-29 14:30:20	UTC	12:30am	Wed Dec 30 00:30:00 2026
+2026-12-29 14:30:20	UTC	12:30pm	Wed Dec 30 12:30:00 2026
+2026-12-29 14:30:20	UTC	13pm	Hour too large for PM. Last token seen: pm
+2026-12-29 14:30:20	UTC	0am	Wed Dec 30 00:00:00 2026
+2026-12-29 14:30:20	UTC	0pm	Wed Dec 30 12:00:00 2026
+2026-12-29 14:30:20	UTC	1 am	Wed Dec 30 01:00:00 2026
+2026-12-29 14:30:20	UTC	1:15 pm	Wed Dec 30 13:15:00 2026
+2026-12-29 14:30:20	UTC	1:15PM	Wed Dec 30 13:15:00 2026
+2026-12-29 14:30:20	UTC	1:15 P.M.	syntax error. Last token seen: P
+2026-12-29 14:30:20	UTC	4p	syntax error. Last token seen: p
+2026-12-29 14:30:20	UTC	4a	syntax error. Last token seen: a
+2026-12-29 14:30:20	UTC	4 o'clock	syntax error. Last token seen: o
+2026-12-29 14:30:20	UTC	noon today	past
+2026-12-29 14:30:20	UTC	noon monday	Mon Jan  4 12:00:00 2027
+2026-12-29 14:30:20	UTC	noon Mon	Mon Jan  4 12:00:00 2027
+2026-12-29 14:30:20	UTC	noon mon next week	syntax error. Last token seen: next
+2026-12-29 14:30:20	UTC	noon next monday	Mon Jan  4 12:00:00 2027
+2026-12-29 14:30:20	UTC	noon next week	Tue Jan  5 12:00:00 2027
+2026-12-29 14:30:20	UTC	next week	Tue Jan  5 14:30:00 2027
+2026-12-29 14:30:20	UTC	next monday	Mon Jan  4 14:30:00 2027
+2026-12-29 14:30:20	UTC	next month	Fri Jan 29 14:30:00 2027
+2026-12-29 14:30:20	UTC	next year	Wed Dec 29 14:30:00 2027
+2026-12-29 14:30:20	UTC	next day	Wed Dec 30 14:30:00 2026
+2026-12-29 14:30:20	UTC	next hour	Tue Dec 29 15:30:00 2026
+2026-12-29 14:30:20	UTC	next minute	Tue Dec 29 14:31:00 2026
+2026-12-29 14:30:20	UTC	today	Tue Dec 29 14:30:00 2026
+2026-12-29 14:30:20	UTC	now today	syntax error. Last token seen: today
+2026-12-29 14:30:20	UTC	now tomorrow	syntax error. Last token seen: tomorrow
+2026-12-29 14:30:20	UTC	now monday	syntax error. Last token seen: monday
+2026-12-29 14:30:20	UTC	10:00 Dec 31	Thu Dec 31 10:00:00 2026
+2026-12-29 14:30:20	UTC	10:00 Dec 31 2027	Fri Dec 31 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 Dec 31, 2027	Fri Dec 31 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 December 31	Thu Dec 31 10:00:00 2026
+2026-12-29 14:30:20	UTC	10:00 december 31 27	Fri Dec 31 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 31 Dec	Thu Dec 31 10:00:00 2026
+2026-12-29 14:30:20	UTC	10:00 31 Dec 2027	Fri Dec 31 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 31 december 27	Fri Dec 31 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 31.12.27	Fri Dec 31 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 31.12.2027	Fri Dec 31 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 31.12.	syntax error. Last token seen: .
+2026-12-29 14:30:20	UTC	10:00 31.12	syntax error. Last token seen: .
+2026-12-29 14:30:20	UTC	10:00 12/31/27	Fri Dec 31 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 12/31/2027	Fri Dec 31 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 12/31	syntax error. Last token seen: 31
+2026-12-29 14:30:20	UTC	10:00 1/2/27	Sat Jan  2 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 2027-01-02	Sat Jan  2 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 27-01-02	Sat Jan  2 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 2027-1-2	Sat Jan  2 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 01-02	syntax error. Last token seen: -
+2026-12-29 14:30:20	UTC	10:00 123127	Fri Dec 31 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 12312027	Fri Dec 31 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 010203	past
+2026-12-29 14:30:20	UTC	10:00 1231	syntax error. Last token seen: 1231
+2026-12-29 14:30:20	UTC	10:00 1/2/99	past
+2026-12-29 14:30:20	UTC	10:00 1/2/69	Wed Jan  2 10:00:00 2069
+2026-12-29 14:30:20	UTC	10:00 1/2/38	Sat Jan  2 10:00:00 2038
+2026-12-29 14:30:20	UTC	10:00 Feb 29	Mon Mar  1 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 Feb 30	Tue Mar  2 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 Feb 28	Sun Feb 28 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 Apr 31	Sat May  1 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 Jan 1	Fri Jan  1 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 Dec 29	past
+2026-12-29 14:30:20	UTC	10:00 Dec 28	Tue Dec 28 10:00:00 2027
+2026-12-29 14:30:20	UTC	16:00 Dec 29	Tue Dec 29 16:00:00 2026
+2026-12-29 14:30:20	UTC	10:00 Jan 0	Error in day of month. Last token seen: 0
+2026-12-29 14:30:20	UTC	10:00 Jan 32	Error in day of month. Last token seen: 32
+2026-12-29 14:30:20	UTC	10:00 13/01/2027	Error in month number. Last token seen: /
+2026-12-29 14:30:20	UTC	10:00 1/32/2027	Error in day of month. Last token seen: 32
+2026-12-29 14:30:20	UTC	10:00 2020-01-01	past
+2026-12-29 14:30:20	UTC	10:00 Dec 29 2026	past
+2026-12-29 14:30:20	UTC	Dec 31	Thu Dec 31 14:30:00 2026
+2026-12-29 14:30:20	UTC	Dec 31 10:00	syntax error. Last token seen: 10:00
+2026-12-29 14:30:20	UTC	Dec 31 2027	Fri Dec 31 14:30:00 2027
+2026-12-29 14:30:20	UTC	31.12.27	Fri Dec 31 14:30:00 2027
+2026-12-29 14:30:20	UTC	2027-01-02	Sat Jan  2 14:30:00 2027
+2026-12-29 14:30:20	UTC	monday 10:00	syntax error. Last token seen: 10:00
+2026-12-29 14:30:20	UTC	tomorrow 10:00	syntax error. Last token seen: 10:00
+2026-12-29 14:30:20	UTC	10:00 tomorrow	Wed Dec 30 10:00:00 2026
+2026-12-29 14:30:20	UTC	10:00 friday + 2 days	Sun Jan  3 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 Jan 5 + 2 weeks	Tue Jan 19 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 + 1 week	Tue Jan  5 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 tomorrow + 1 hour	Wed Dec 30 11:00:00 2026
+2026-12-29 14:30:20	UTC	10:00 + 1 week tomorrow	syntax error. Last token seen: tomorrow
+2026-12-29 14:30:20	UTC	now + 1 hour + 5 minutes	syntax error. Last token seen: +
+2026-12-29 14:30:20	UTC	now + 5	syntax error. Last token seen: 5
+2026-12-29 14:30:20	UTC	now + minutes	syntax error. Last token seen: minutes
+2026-12-29 14:30:20	UTC	now +5minutes	Tue Dec 29 14:35:00 2026
+2026-12-29 14:30:20	UTC	now+5min	Tue Dec 29 14:35:00 2026
+2026-12-29 14:30:20	UTC	now + 5 min	Tue Dec 29 14:35:00 2026
+2026-12-29 14:30:20	UTC	now + 5 mins	syntax error. Last token seen: s
+2026-12-29 14:30:20	UTC	now + 5 m	syntax error. Last token seen: m
+2026-12-29 14:30:20	UTC	now + 2 h	syntax error. Last token seen: h
+2026-12-29 14:30:20	UTC	now + 2 hr	syntax error. Last token seen: h
+2026-12-29 14:30:20	UTC	now + 2 hrs	syntax error. Last token seen: h
+2026-12-29 14:30:20	UTC	now + 2 hour	Tue Dec 29 16:30:00 2026
+2026-12-29 14:30:20	UTC	now + 1 d	syntax error. Last token seen: d
+2026-12-29 14:30:20	UTC	now + 2 w	syntax error. Last token seen: w
+2026-12-29 14:30:20	UTC	now + 2 wk	syntax error. Last token seen: w
+2026-12-29 14:30:20	UTC	now + 1 mon	syntax error. Last token seen: mon
+2026-12-29 14:30:20	UTC	now + 2 months	Mon Mar  1 14:30:00 2027
+2026-12-29 14:30:20	UTC	now + 2 years	Fri Dec 29 14:30:00 2028
+2026-12-29 14:30:20	UTC	now + 1 y	syntax error. Last token seen: y
+2026-12-29 14:30:20	UTC	now + 0 minutes	Tue Dec 29 14:30:00 2026
+2026-12-29 14:30:20	UTC	now + 90 minutes	Tue Dec 29 16:00:00 2026
+2026-12-29 14:30:20	UTC	now + 1000 days	Mon Sep 24 14:30:00 2029
+2026-12-29 14:30:20	UTC	now + 100000 days	Sun Oct 14 14:30:00 2300
+2026-12-29 14:30:20	UTC	now - 1 hour	past
+2026-12-29 14:30:20	UTC	now - 5 minutes	past
+2026-12-29 14:30:20	UTC	now + -5 minutes	syntax error. Last token seen: -
+2026-12-29 14:30:20	UTC	noon - 1 hour	Wed Dec 30 11:00:00 2026
+2026-12-29 14:30:20	UTC	now + 1.5 hours	syntax error. Last token seen: .
+2026-12-29 14:30:20	UTC	now + one hour	syntax error. Last token seen: o
+2026-12-29 14:30:20	UTC	now + a day	syntax error. Last token seen: a
+2026-12-29 14:30:20	UTC	NOW	Tue Dec 29 14:30:00 2026
+2026-12-29 14:30:20	UTC	Now + 1 Hour	Tue Dec 29 15:30:00 2026
+2026-12-29 14:30:20	UTC	NOON	Wed Dec 30 12:00:00 2026
+2026-12-29 14:30:20	UTC	Midnight Friday	Fri Jan  1 00:00:00 2027
+2026-12-29 14:30:20	UTC	noon Friday	Fri Jan  1 12:00:00 2027
+2026-12-29 14:30:20	UTC	noon fri	Fri Jan  1 12:00:00 2027
+2026-12-29 14:30:20	UTC	noon Wednesday	Wed Dec 30 12:00:00 2026
+2026-12-29 14:30:20	UTC	noon wed	Wed Dec 30 12:00:00 2026
+2026-12-29 14:30:20	UTC	noon weds	syntax error. Last token seen: s
+2026-12-29 14:30:20	UTC	noon tues	syntax error. Last token seen: s
+2026-12-29 14:30:20	UTC	noon thur	syntax error. Last token seen: r
+2026-12-29 14:30:20	UTC	noon thurs	syntax error. Last token seen: r
+2026-12-29 14:30:20	UTC	noon thu	Thu Dec 31 12:00:00 2026
+2026-12-29 14:30:20	UTC	noon sat	Sat Jan  2 12:00:00 2027
+2026-12-29 14:30:20	UTC	noon Tuesday	Tue Jan  5 12:00:00 2027
+2026-12-29 14:30:20	UTC	noon tuesday next week	syntax error. Last token seen: next
+2026-12-29 14:30:20	UTC	noon tue + 1 week	Tue Jan 12 12:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 utc	Wed Dec 30 10:00:00 2026
+2026-12-29 14:30:20	UTC	10:00 UTC	Wed Dec 30 10:00:00 2026
+2026-12-29 14:30:20	UTC	10:00 utc tomorrow	Wed Dec 30 10:00:00 2026
+2026-12-29 14:30:20	UTC	10am UTC Jan 5	Tue Jan  5 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 GMT	syntax error. Last token seen: G
+2026-12-29 14:30:20	UTC	10:00 EST	syntax error. Last token seen: E
+2026-12-29 14:30:20	UTC	14:30 UTC	Wed Dec 30 14:30:00 2026
+2026-12-29 14:30:20	UTC	9:5	syntax error. Last token seen: :
+2026-12-29 14:30:20	UTC	9:05	Wed Dec 30 09:05:00 2026
+2026-12-29 14:30:20	UTC	25:00	Problem in hours specification. Last token seen: 25:00
+2026-12-29 14:30:20	UTC	9:60	Wed Dec 30 10:00:00 2026
+2026-12-29 14:30:20	UTC	10.30	Wed Dec 30 10:30:00 2026
+2026-12-29 14:30:20	UTC	10h30	Wed Dec 30 10:30:00 2026
+2026-12-29 14:30:20	UTC	10'30	Wed Dec 30 10:30:00 2026
+2026-12-29 14:30:20	UTC	10,30	Wed Dec 30 10:30:00 2026
+2026-12-29 14:30:20	UTC	09:30 am	Wed Dec 30 09:30:00 2026
+2026-12-29 14:30:20	UTC	21:30 pm	Hour too large for PM. Last token seen: pm
+2026-12-29 14:30:20	UTC	21:30 am	Hour too large for AM. Last token seen: am
+2026-12-29 14:30:20	UTC	12:00 am	Wed Dec 30 00:00:00 2026
+2026-12-29 14:30:20	UTC	00:30 am	Wed Dec 30 00:30:00 2026
+2026-12-29 14:30:20	UTC	00:30 pm	Wed Dec 30 12:30:00 2026
+2026-12-29 14:30:20	UTC	foo	syntax error. Last token seen: f
+2026-12-29 14:30:20	UTC	now foo	syntax error. Last token seen: f
+2026-12-29 14:30:20	UTC	10:00 foo	syntax error. Last token seen: f
+2026-12-29 14:30:20	UTC	10:00 13	syntax error. Last token seen: 13
+2026-12-29 14:30:20	UTC	10:00 Dec	syntax error. Last token seen: Dec
+2026-12-29 14:30:20	UTC	Dec	syntax error. Last token seen: Dec
+2026-12-29 14:30:20	UTC	+ 5 minutes	syntax error. Last token seen: +
+2026-12-29 14:30:20	UTC	+5 minutes	syntax error. Last token seen: +
+2026-12-29 14:30:20	UTC	:30	syntax error. Last token seen: :
+2026-12-29 14:30:20	UTC	10:	syntax error. Last token seen: :
+2026-12-29 14:30:20	UTC	now now	syntax error. Last token seen: now
+2026-12-29 14:30:20	UTC	noon midnight	syntax error. Last token seen: midnight
+2026-12-29 14:30:20	UTC	now + 1 fortnight	syntax error. Last token seen: f
+2026-12-29 14:30:20	UTC	now + 1 century	syntax error. Last token seen: c
+2026-12-29 14:30:20	UTC	4pm + 3 days Jul 31	syntax error. Last token seen: Jul
+2026-12-29 14:30:20	UTC	4pm Jul 31 + 3 days	Tue Aug  3 16:00:00 2027
+2026-12-29 14:30:20	UTC	teatime tomorrow	Wed Dec 30 16:00:00 2026
+2026-12-29 14:30:20	UTC	teatime Dec 31	Thu Dec 31 16:00:00 2026
+2026-12-29 14:30:20	UTC	midnight tomorrow	Wed Dec 30 00:00:00 2026
+2026-12-29 14:30:20	UTC	midnight Jan 1	Fri Jan  1 00:00:00 2027
+2026-12-29 14:30:20	UTC	midnight today	past
+2026-12-29 14:30:20	UTC	0:00	Wed Dec 30 00:00:00 2026
+2026-12-29 14:30:20	UTC	00:00 tomorrow	Wed Dec 30 00:00:00 2026
+2026-12-29 14:30:20	UTC	now next week	syntax error. Last token seen: next
+2026-12-29 14:30:20	UTC	now next hour	syntax error. Last token seen: next
+2026-12-29 14:30:20	UTC	now next	syntax error. Last token seen: next
+2026-12-29 14:30:20	UTC	now +	syntax error. Last token seen: +
+2026-12-29 14:30:20	UTC	now + 1	syntax error. Last token seen: 1
+2026-12-29 14:30:20	UTC	at 10:00	syntax error. Last token seen: a
+2026-12-29 14:30:20	UTC	on monday	syntax error. Last token seen: o
+2026-12-29 14:30:20	UTC	in 5 minutes	syntax error. Last token seen: i
+2026-12-29 14:30:20	UTC	5 minutes	syntax error. Last token seen: minutes
+2026-12-29 14:30:20	UTC	1 hour	syntax error. Last token seen: hour
+2026-12-29 14:30:20	UTC	10 Dec	Fri Dec 10 14:30:00 2027
+2026-12-29 14:30:20	UTC	10:00am Dec 31 2026	Thu Dec 31 10:00:00 2026
+2026-12-29 14:30:20	UTC	10:00am Dec 31 26	Thu Dec 31 10:00:00 2026
+2026-12-29 14:30:20	UTC	10:00am, Dec 31	syntax error. Last token seen: ,
+2026-12-29 14:30:20	UTC	sept 5	syntax error. Last token seen: t
+2026-12-29 14:30:20	UTC	10:00 Sep 5	Sun Sep  5 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 Sept 5	syntax error. Last token seen: t
+2026-12-29 14:30:20	UTC	10:00 September 5	Sun Sep  5 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 5 sept	syntax error. Last token seen: t
+2026-12-29 14:30:20	UTC	10:00 june 1	Tue Jun  1 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 may 1	Sat May  1 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 mar 1	Mon Mar  1 10:00:00 2027
+2026-12-29 14:30:20	UTC	10 am tomorrow	Wed Dec 30 10:00:00 2026
+2026-12-29 14:30:20	UTC	now + 2 hours	Tue Dec 29 16:30:00 2026
+2026-12-29 14:30:20	UTC	now +2 hours	Tue Dec 29 16:30:00 2026
+2026-12-29 14:30:20	UTC	now  + 2  hours	Tue Dec 29 16:30:00 2026
+2026-12-29 14:30:20	UTC	-t 202701020304	Sat Jan  2 03:04:00 2027
+2026-12-29 14:30:20	UTC	-t 202701020304.05	Sat Jan  2 03:04:05 2027
+2026-12-29 14:30:20	UTC	-t 2701020304	Sat Jan  2 03:04:00 2027
+2026-12-29 14:30:20	UTC	-t 01020304	Fri Jan  2 03:04:00 2026
+2026-12-29 14:30:20	UTC	-t 12291430	Tue Dec 29 14:30:00 2026
+2026-12-29 14:30:20	UTC	-t 12291429	Tue Dec 29 14:29:00 2026
+2026-12-29 14:30:20	UTC	-t 12291431	Tue Dec 29 14:31:00 2026
+2026-12-29 14:30:20	UTC	-t 202001010000	Wed Jan  1 00:00:00 2020
+2026-12-29 14:30:20	UTC	-t 6901010000	Wed Jan  1 00:00:00 1969
+2026-12-29 14:30:20	UTC	-t 6801010000	Sun Jan  1 00:00:00 2068
+2026-12-29 14:30:20	UTC	-t 13010000	Digits("13010000")
+2026-12-29 14:30:20	UTC	-t 02300000	Digits("02300000")
+2026-12-29 14:30:20	UTC	-t 01012400	Digits("01012400")
+2026-12-29 14:30:20	UTC	-t 01010060	Digits("01010060")
+2026-12-29 14:30:20	UTC	-t 0101	Digits("0101")
+2026-12-29 14:30:20	UTC	-t 010100001	Digits("010100001")
+2026-12-29 14:30:20	UTC	-t abc	Digits("abc")
+2026-12-29 14:30:20	UTC	-t 01020304.60	Digits("01020304.60")
+2026-12-29 14:30:20	UTC	-t 01020304.61	Digits("01020304.61")
+2026-12-29 14:30:20	UTC	-t 01020304.5	Digits("01020304.5")
+2026-01-31 23:59:59	UTC	now	Sat Jan 31 23:59:00 2026
+2026-01-31 23:59:59	UTC	midnight	Sun Feb  1 00:00:00 2026
+2026-01-31 23:59:59	UTC	noon	Sun Feb  1 12:00:00 2026
+2026-01-31 23:59:59	UTC	teatime	Sun Feb  1 16:00:00 2026
+2026-01-31 23:59:59	UTC	14:30	Sun Feb  1 14:30:00 2026
+2026-01-31 23:59:59	UTC	14:31	Sun Feb  1 14:31:00 2026
+2026-01-31 23:59:59	UTC	2pm	Sun Feb  1 14:00:00 2026
+2026-01-31 23:59:59	UTC	now + 1 minute	Sun Feb  1 00:00:00 2026
+2026-01-31 23:59:59	UTC	now + 1 month	Tue Mar  3 23:59:00 2026
+2026-01-31 23:59:59	UTC	now + 1 year	Sun Jan 31 23:59:00 2027
+2026-01-31 23:59:59	UTC	tomorrow	Sun Feb  1 23:59:00 2026
+2026-01-31 23:59:59	UTC	noon tomorrow	Sun Feb  1 12:00:00 2026
+2026-01-31 23:59:59	UTC	9am + 1 day	Sun Feb  1 09:00:00 2026
+2026-01-31 23:59:59	UTC	1am tomorrow	Sun Feb  1 01:00:00 2026
+2026-01-31 23:59:59	UTC	monday	Mon Feb  2 23:59:00 2026
+2026-01-31 23:59:59	UTC	sunday	Sun Feb  1 23:59:00 2026
+2026-01-31 23:59:59	UTC	23:59	Sun Feb  1 23:59:00 2026
+2026-01-31 23:59:59	UTC	now + 1 day	Sun Feb  1 23:59:00 2026
+2026-01-31 23:59:59	UTC	2:30 tomorrow	Sun Feb  1 02:30:00 2026
+2026-01-31 23:59:59	UTC	2:30am Mar 8	Sun Mar  8 02:30:00 2026
+2026-01-31 23:59:59	UTC	1:30	Sun Feb  1 01:30:00 2026
+2026-01-31 23:59:59	UTC	1:30am + 1 hour	Sun Feb  1 02:30:00 2026
+2026-01-31 23:59:59	UTC	4pm + 3 days	Tue Feb  3 16:00:00 2026
+2026-01-31 23:59:59	UTC	10am Jul 31	Fri Jul 31 10:00:00 2026
+2026-01-31 23:59:59	UTC	Jan 31	Sat Jan 31 23:59:00 2026
+2026-01-31 23:59:59	UTC	Feb 29	Sun Mar  1 23:59:00 2026
+2026-01-31 23:59:59	UTC	now next month	syntax error. Last token seen: next
+2024-02-29 00:00:00	UTC	now	Thu Feb 29 00:00:00 2024
+2024-02-29 00:00:00	UTC	midnight	Fri Mar  1 00:00:00 2024
+2024-02-29 00:00:00	UTC	noon	Thu Feb 29 12:00:00 2024
+2024-02-29 00:00:00	UTC	teatime	Thu Feb 29 16:00:00 2024
+2024-02-29 00:00:00	UTC	14:30	Thu Feb 29 14:30:00 2024
+2024-02-29 00:00:00	UTC	14:31	Thu Feb 29 14:31:00 2024
+2024-02-29 00:00:00	UTC	2pm	Thu Feb 29 14:00:00 2024
+2024-02-29 00:00:00	UTC	now + 1 minute	Thu Feb 29 00:01:00 2024
+2024-02-29 00:00:00	UTC	now + 1 month	Fri Mar 29 00:00:00 2024
+2024-02-29 00:00:00	UTC	now + 1 year	Sat Mar  1 00:00:00 2025
+2024-02-29 00:00:00	UTC	tomorrow	Fri Mar  1 00:00:00 2024
+2024-02-29 00:00:00	UTC	noon tomorrow	Fri Mar  1 12:00:00 2024
+2024-02-29 00:00:00	UTC	9am + 1 day	Fri Mar  1 09:00:00 2024
+2024-02-29 00:00:00	UTC	1am tomorrow	Fri Mar  1 01:00:00 2024
+2024-02-29 00:00:00	UTC	monday	Mon Mar  4 00:00:00 2024
+2024-02-29 00:00:00	UTC	sunday	Sun Mar  3 00:00:00 2024
+2024-02-29 00:00:00	UTC	23:59	Thu Feb 29 23:59:00 2024
+2024-02-29 00:00:00	UTC	now + 1 day	Fri Mar  1 00:00:00 2024
+2024-02-29 00:00:00	UTC	2:30 tomorrow	Fri Mar  1 02:30:00 2024
+2024-02-29 00:00:00	UTC	2:30am Mar 8	Fri Mar  8 02:30:00 2024
+2024-02-29 00:00:00	UTC	1:30	Thu Feb 29 01:30:00 2024
+2024-02-29 00:00:00	UTC	1:30am + 1 hour	Thu Feb 29 02:30:00 2024
+2024-02-29 00:00:00	UTC	4pm + 3 days	Sun Mar  3 16:00:00 2024
+2024-02-29 00:00:00	UTC	10am Jul 31	Wed Jul 31 10:00:00 2024
+2024-02-29 00:00:00	UTC	Jan 31	Fri Jan 31 00:00:00 2025
+2024-02-29 00:00:00	UTC	Feb 29	Thu Feb 29 00:00:00 2024
+2024-02-29 00:00:00	UTC	now next month	syntax error. Last token seen: next
+2026-03-07 12:15:00	EST5EDT	now	Sat Mar  7 12:15:00 2026
+2026-03-07 12:15:00	EST5EDT	midnight	Sun Mar  8 00:00:00 2026
+2026-03-07 12:15:00	EST5EDT	noon	Sun Mar  8 12:00:00 2026
+2026-03-07 12:15:00	EST5EDT	teatime	Sat Mar  7 16:00:00 2026
+2026-03-07 12:15:00	EST5EDT	14:30	Sat Mar  7 14:30:00 2026
+2026-03-07 12:15:00	EST5EDT	14:31	Sat Mar  7 14:31:00 2026
+2026-03-07 12:15:00	EST5EDT	2pm	Sat Mar  7 14:00:00 2026
+2026-03-07 12:15:00	EST5EDT	now + 1 minute	Sat Mar  7 12:16:00 2026
+2026-03-07 12:15:00	EST5EDT	now + 1 month	Tue Apr  7 12:15:00 2026
+2026-03-07 12:15:00	EST5EDT	now + 1 year	Sun Mar  7 12:15:00 2027
+2026-03-07 12:15:00	EST5EDT	tomorrow	Sun Mar  8 12:15:00 2026
+2026-03-07 12:15:00	EST5EDT	noon tomorrow	Sun Mar  8 12:00:00 2026
+2026-03-07 12:15:00	EST5EDT	9am + 1 day	Sun Mar  8 09:00:00 2026
+2026-03-07 12:15:00	EST5EDT	1am tomorrow	Sun Mar  8 01:00:00 2026
+2026-03-07 12:15:00	EST5EDT	monday	Mon Mar  9 12:15:00 2026
+2026-03-07 12:15:00	EST5EDT	sunday	Sun Mar  8 12:15:00 2026
+2026-03-07 12:15:00	EST5EDT	23:59	Sat Mar  7 23:59:00 2026
+2026-03-07 12:15:00	EST5EDT	now + 1 day	Sun Mar  8 12:15:00 2026
+2026-03-07 12:15:00	EST5EDT	1:30	Sun Mar  8 01:30:00 2026
+2026-03-07 12:15:00	EST5EDT	4pm + 3 days	Tue Mar 10 16:00:00 2026
+2026-03-07 12:15:00	EST5EDT	10am Jul 31	Fri Jul 31 10:00:00 2026
+2026-03-07 12:15:00	EST5EDT	Jan 31	Sun Jan 31 12:15:00 2027
+2026-03-07 12:15:00	EST5EDT	Feb 29	Mon Mar  1 12:15:00 2027
+2026-03-07 12:15:00	EST5EDT	now next month	syntax error. Last token seen: next
+2026-12-29 14:30:20	UTC	tuesday	Tue Jan  5 14:30:00 2027
+2026-12-29 14:30:20	UTC	16:00 tuesday	Tue Jan  5 16:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 tuesday	Tue Jan  5 10:00:00 2027
+2026-12-29 14:30:20	UTC	next tuesday	Tue Jan  5 14:30:00 2027
+2026-12-29 14:30:20	UTC	now - 1 day	past
+2026-12-29 14:30:20	UTC	today + 1 day	Wed Dec 30 14:30:00 2026
+2026-12-29 14:30:20	UTC	today + 1 hour	Tue Dec 29 15:30:00 2026
+2026-12-29 14:30:20	UTC	tomorrow - 1 day	Tue Dec 29 14:30:00 2026
+2026-12-29 14:30:20	UTC	tomorrow + 1 week	Wed Jan  6 14:30:00 2027
+2026-12-29 14:30:20	UTC	tue + 1 hour	Tue Jan  5 15:30:00 2027
+2026-12-29 14:30:20	UTC	Dec 29	Tue Dec 29 14:30:00 2026
+2026-12-29 14:30:20	UTC	16:00 - 1 hour	Tue Dec 29 15:00:00 2026
+2026-12-29 14:30:20	UTC	16:00 - 2 hours	Wed Dec 30 14:00:00 2026
+2026-12-29 14:30:20	UTC	16:00 + 10 hours	Wed Dec 30 02:00:00 2026
+2026-12-29 14:30:20	UTC	10:00 + 10 hours	Tue Dec 29 20:00:00 2026
+2026-12-29 14:30:20	UTC	10:00 + 1 hour	Wed Dec 30 11:00:00 2026
+2026-12-29 14:30:20	UTC	10:00 + 1 month	Fri Jan 29 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 + 1 year	Wed Dec 29 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 next hour	past
+2026-12-29 14:30:20	UTC	16:00 next day	Wed Dec 30 16:00:00 2026
+2026-12-29 14:30:20	UTC	10:00 next month	Fri Jan 29 10:00:00 2027
+2026-12-29 14:30:20	UTC	9:61	Problem in minutes specification. Last token seen: 9:61
+2026-12-29 14:30:20	UTC	9:75	Problem in minutes specification. Last token seen: 9:75
+2026-12-29 14:30:20	UTC	9:99	Problem in minutes specification. Last token seen: 9:99
+2026-12-29 14:30:20	UTC	960	syntax error. Last token seen: 960
+2026-12-29 14:30:20	UTC	0960	Wed Dec 30 10:00:00 2026
+2026-12-29 14:30:20	UTC	2460	Wed Dec 30 01:00:00 2026
+2026-12-29 14:30:20	UTC	24:01	Wed Dec 30 00:01:00 2026
+2026-12-29 14:30:20	UTC	24:30	Wed Dec 30 00:30:00 2026
+2026-12-29 14:30:20	UTC	2401	Wed Dec 30 00:01:00 2026
+2026-12-29 14:30:20	UTC	29:00	Problem in hours specification. Last token seen: 29:00
+2026-12-29 14:30:20	UTC	100	syntax error. Last token seen: 100
+2026-12-29 14:30:20	UTC	12:00 noon	syntax error. Last token seen: noon
+2026-12-29 14:30:20	UTC	10:00 1 Jan	Fri Jan  1 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 1 Jan, 2027	syntax error. Last token seen: ,
+2026-12-29 14:30:20	UTC	10:00 Jan 1,2027	syntax error. Last token seen: 1,20
+2026-12-29 14:30:20	UTC	10:00 Jan 1 , 2027	Fri Jan  1 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 1.1.27	Fri Jan  1 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 1.1.2027	Fri Jan  1 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 01.01.27	Fri Jan  1 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 1-1-27	syntax error. Last token seen: -
+2026-12-29 14:30:20	UTC	10:00 1-jan-27	syntax error. Last token seen: -
+2026-12-29 14:30:20	UTC	10:00 1-jan-2027	syntax error. Last token seen: -
+2026-12-29 14:30:20	UTC	10:00 jan-1	syntax error. Last token seen: -
+2026-12-29 14:30:20	UTC	10:00 2027/01/02	syntax error. Last token seen: 2027
+2026-12-29 14:30:20	UTC	10:00 20270102	Error in month number. Last token seen: 20270102
+2026-12-29 14:30:20	UTC	10:00 270102	Error in month number. Last token seen: 270102
+2026-12-29 14:30:20	UTC	10:00 Jan 2 100	syntax error. Last token seen: 100
+2026-12-29 14:30:20	UTC	10:00 Jan 2 1999	past
+2026-12-29 14:30:20	UTC	10:00 Jan 2 99	past
+2026-12-29 14:30:20	UTC	10:00 Jan 2 1970	past
+2026-12-29 14:30:20	UTC	10:00 Jan 2 2100	Sat Jan  2 10:00:00 2100
+2026-12-29 14:30:20	UTC	10:00 Jan 2 3000	Thu Jan  2 10:00:00 3000
+2026-12-29 14:30:20	UTC	10:00 Jan 2 20270	syntax error. Last token seen: 20270
+2026-12-29 14:30:20	UTC	10:00 13/13/27	Error in month number. Last token seen: /
+2026-12-29 14:30:20	UTC	10:00 1 / 2 / 27	Sat Jan  2 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 1/2/2027 + 1 day	Sun Jan  3 10:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 feb 31 2027	Wed Mar  3 10:00:00 2027
+2026-12-29 14:30:20	UTC	16:00 today + 1 day	Wed Dec 30 16:00:00 2026
+2026-12-29 14:30:20	UTC	10am	Wed Dec 30 10:00:00 2026
+2026-12-29 14:30:20	UTC	10 am	Wed Dec 30 10:00:00 2026
+2026-12-29 14:30:20	UTC	10  am tomorrow	Wed Dec 30 10:00:00 2026
+2026-12-29 14:30:20	UTC	10AMtomorrow	Wed Dec 30 10:00:00 2026
+2026-12-29 14:30:20	UTC	10amtomorrow	Wed Dec 30 10:00:00 2026
+2026-12-29 14:30:20	UTC	1030am	syntax error. Last token seen: am
+2026-12-29 14:30:20	UTC	1030 am	syntax error. Last token seen: am
+2026-12-29 14:30:20	UTC	1330pm	syntax error. Last token seen: pm
+2026-12-29 14:30:20	UTC	1230 am	syntax error. Last token seen: am
+2026-12-29 14:30:20	UTC	1000 am tomorrow	syntax error. Last token seen: am
+2026-12-29 14:30:20	UTC	10:00:00	syntax error. Last token seen: :
+2026-12-29 14:30:20	UTC	10:00 tom	syntax error. Last token seen: t
+2026-12-29 14:30:20	UTC	10:00 toda	syntax error. Last token seen: t
+2026-12-29 14:30:20	UTC	10:00 tomorr	syntax error. Last token seen: t
+2026-12-29 14:30:20	UTC	tomorrow noon	syntax error. Last token seen: noon
+2026-12-29 14:30:20	UTC	noon, tomorrow	syntax error. Last token seen: ,
+2026-12-29 14:30:20	UTC	teatime today	Tue Dec 29 16:00:00 2026
+2026-12-29 14:30:20	UTC	tea	syntax error. Last token seen: t
+2026-12-29 14:30:20	UTC	mid	syntax error. Last token seen: m
+2026-12-29 14:30:20	UTC	midn	syntax error. Last token seen: m
+2026-12-29 14:30:20	UTC	noo	syntax error. Last token seen: n
+2026-12-29 14:30:20	UTC	satur	syntax error. Last token seen: u
+2026-12-29 14:30:20	UTC	wedn	syntax error. Last token seen: n
+2026-12-29 14:30:20	UTC	nov 5	Fri Nov  5 14:30:00 2027
+2026-12-29 14:30:20	UTC	november 5	Fri Nov  5 14:30:00 2027
+2026-12-29 14:30:20	UTC	novem 5	syntax error. Last token seen: e
+2026-12-29 14:30:20	UTC	10:00 1st Jan	syntax error. Last token seen: s
+2026-12-29 14:30:20	UTC	10:00 Jan 1st	syntax error. Last token seen: s
+2026-12-29 14:30:20	UTC	+1 day	syntax error. Last token seen: +
+2026-12-29 14:30:20	UTC	next	syntax error. Last token seen: next
+2026-12-29 14:30:20	UTC	next next week	syntax error. Last token seen: next
+2026-12-29 14:30:20	UTC	next week monday	syntax error. Last token seen: monday
+2026-12-29 14:30:20	UTC	now+1hour	Tue Dec 29 15:30:00 2026
+2026-12-29 14:30:20	UTC	now+1hours	Tue Dec 29 15:30:00 2026
+2026-12-29 14:30:20	UTC	now+1days	Wed Dec 30 14:30:00 2026
+2026-12-29 14:30:20	UTC	now + 1 minutes	Tue Dec 29 14:31:00 2026
+2026-12-29 14:30:20	UTC	now + 10 minutes tomorrow	syntax error. Last token seen: tomorrow
+2026-12-29 14:30:20	UTC	now + 1 hours + 1 days	syntax error. Last token seen: +
+2026-12-29 14:30:20	UTC	now + 007 minutes	Tue Dec 29 14:37:00 2026
+2026-12-29 14:30:20	UTC	now +  3   days	Fri Jan  1 14:30:00 2027
+2026-12-29 14:30:20	UTC	now, + 1 day	syntax error. Last token seen: ,
+2026-12-29 14:30:20	UTC	now + 1 weekday	syntax error. Last token seen: day
+2026-12-29 14:30:20	UTC	now + 1 weekend	syntax error. Last token seen: e
+2026-12-29 14:30:20	UTC	midnight + 1 minute	Wed Dec 30 00:01:00 2026
+2026-12-29 14:30:20	UTC	midnight monday - 1 minute	Sun Jan  3 23:59:00 2027
+2026-12-29 14:30:20	UTC	23:59 dec 31 2026 + 1 minute	Fri Jan  1 00:00:00 2027
+2026-12-29 14:30:20	UTC	10:00 utc + 1 day	Wed Dec 30 10:00:00 2026
+2026-12-29 14:30:20	UTC	12am tomorrow	Wed Dec 30 00:00:00 2026
+2026-12-29 14:30:20	UTC	12am today	past
+2026-12-29 14:30:20	UTC	noon dec 25	Sat Dec 25 12:00:00 2027
+2026-12-29 14:30:20	UTC	noon december 25 2026	past
+2026-12-29 14:30:20	UTC	noon dec 30	Wed Dec 30 12:00:00 2026
+2026-12-29 14:30:20	UTC	-t 0101000	Digits("0101000")
+2026-12-29 14:30:20	UTC	-t 010100000	Digits("010100000")
+2026-12-29 14:30:20	UTC	-t 20270101000	Digits("20270101000")
+2026-12-29 14:30:20	UTC	-t 2027010100001	Digits("2027010100001")
+2026-12-29 14:30:20	UTC	-t  01010000	Digits(" 01010000")
+2026-12-29 14:30:20	UTC	-t 0101+000	Digits("0101+000")
+2026-12-29 14:30:20	UTC	-t 	Digits("")
+2026-12-29 14:30:20	UTC	-t 12291430.	Digits("12291430.")
+2026-12-29 14:30:20	UTC	-t 12291430.59	Tue Dec 29 14:30:59 2026
+2026-12-29 14:30:20	UTC	-t 212701020304	Thu Jan  2 03:04:00 2127
+2026-12-29 14:30:20	UTC	-t 02290000	Digits("02290000")
+2026-12-29 14:30:20	UTC	-t 202402290000	Thu Feb 29 00:00:00 2024
+2026-12-29 14:30:20	UTC	-t 202502290000	Digits("202502290000")
+2026-12-29 14:30:20	UTC	-t 04310000	Digits("04310000")
+2026-01-31 23:59:59	UTC	tuesday	Tue Feb  3 23:59:00 2026
+2026-01-31 23:59:59	UTC	16:00 tuesday	Tue Feb  3 16:00:00 2026
+2026-01-31 23:59:59	UTC	10:00 tuesday	Tue Feb  3 10:00:00 2026
+2026-01-31 23:59:59	UTC	next tuesday	Tue Feb  3 23:59:00 2026
+2026-01-31 23:59:59	UTC	now - 1 day	past
+2026-01-31 23:59:59	UTC	today + 1 day	Sun Feb  1 23:59:00 2026
+2026-01-31 23:59:59	UTC	today + 1 hour	Sun Feb  1 00:59:00 2026
+2026-01-31 23:59:59	UTC	tomorrow - 1 day	Sat Jan 31 23:59:00 2026
+2026-01-31 23:59:59	UTC	tomorrow + 1 week	Sun Feb  8 23:59:00 2026
+2026-01-31 23:59:59	UTC	tue + 1 hour	Wed Feb  4 00:59:00 2026
+2026-01-31 23:59:59	UTC	Dec 29	Tue Dec 29 23:59:00 2026
+2026-01-31 23:59:59	UTC	16:00 - 1 hour	Sun Feb  1 15:00:00 2026
+2026-01-31 23:59:59	UTC	16:00 - 2 hours	Sun Feb  1 14:00:00 2026
+2026-01-31 23:59:59	UTC	16:00 + 10 hours	Sun Feb  1 02:00:00 2026
+2026-01-31 23:59:59	UTC	10:00 + 10 hours	Sun Feb  1 20:00:00 2026
+2026-01-31 23:59:59	UTC	10:00 + 1 hour	Sun Feb  1 11:00:00 2026
+2026-01-31 23:59:59	UTC	10:00 + 1 month	Tue Mar  3 10:00:00 2026
+2026-01-31 23:59:59	UTC	10:00 + 1 year	Sun Jan 31 10:00:00 2027
+2026-01-31 23:59:59	UTC	10:00 next hour	past
+2026-01-31 23:59:59	UTC	16:00 next day	Sun Feb  1 16:00:00 2026
+2026-01-31 23:59:59	UTC	10:00 next month	Tue Mar  3 10:00:00 2026
+2024-02-29 00:00:00	UTC	tuesday	Tue Mar  5 00:00:00 2024
+2024-02-29 00:00:00	UTC	16:00 tuesday	Tue Mar  5 16:00:00 2024
+2024-02-29 00:00:00	UTC	10:00 tuesday	Tue Mar  5 10:00:00 2024
+2024-02-29 00:00:00	UTC	next tuesday	Tue Mar  5 00:00:00 2024
+2024-02-29 00:00:00	UTC	now - 1 day	past
+2024-02-29 00:00:00	UTC	today + 1 day	Fri Mar  1 00:00:00 2024
+2024-02-29 00:00:00	UTC	today + 1 hour	Thu Feb 29 01:00:00 2024
+2024-02-29 00:00:00	UTC	tomorrow - 1 day	Thu Feb 29 00:00:00 2024
+2024-02-29 00:00:00	UTC	tomorrow + 1 week	Fri Mar  8 00:00:00 2024
+2024-02-29 00:00:00	UTC	tue + 1 hour	Tue Mar  5 01:00:00 2024
+2024-02-29 00:00:00	UTC	Dec 29	Sun Dec 29 00:00:00 2024
+2024-02-29 00:00:00	UTC	16:00 - 1 hour	Thu Feb 29 15:00:00 2024
+2024-02-29 00:00:00	UTC	16:00 - 2 hours	Thu Feb 29 14:00:00 2024
+2024-02-29 00:00:00	UTC	16:00 + 10 hours	Fri Mar  1 02:00:00 2024
+2024-02-29 00:00:00	UTC	10:00 + 10 hours	Thu Feb 29 20:00:00 2024
+2024-02-29 00:00:00	UTC	10:00 + 1 hour	Thu Feb 29 11:00:00 2024
+2024-02-29 00:00:00	UTC	10:00 + 1 month	Fri Mar 29 10:00:00 2024
+2024-02-29 00:00:00	UTC	10:00 + 1 year	Sat Mar  1 10:00:00 2025
+2024-02-29 00:00:00	UTC	10:00 next hour	Thu Feb 29 11:00:00 2024
+2024-02-29 00:00:00	UTC	16:00 next day	Fri Mar  1 16:00:00 2024
+2024-02-29 00:00:00	UTC	10:00 next month	Fri Mar 29 10:00:00 2024
+2026-03-07 12:15:00	EST5EDT	tuesday	Tue Mar 10 12:15:00 2026
+2026-03-07 12:15:00	EST5EDT	16:00 tuesday	Tue Mar 10 16:00:00 2026
+2026-03-07 12:15:00	EST5EDT	10:00 tuesday	Tue Mar 10 10:00:00 2026
+2026-03-07 12:15:00	EST5EDT	next tuesday	Tue Mar 10 12:15:00 2026
+2026-03-07 12:15:00	EST5EDT	now - 1 day	past
+2026-03-07 12:15:00	EST5EDT	today + 1 day	Sun Mar  8 12:15:00 2026
+2026-03-07 12:15:00	EST5EDT	today + 1 hour	Sat Mar  7 13:15:00 2026
+2026-03-07 12:15:00	EST5EDT	tomorrow - 1 day	Sat Mar  7 12:15:00 2026
+2026-03-07 12:15:00	EST5EDT	tomorrow + 1 week	Sun Mar 15 12:15:00 2026
+2026-03-07 12:15:00	EST5EDT	tue + 1 hour	Tue Mar 10 13:15:00 2026
+2026-03-07 12:15:00	EST5EDT	Dec 29	Tue Dec 29 12:15:00 2026
+2026-03-07 12:15:00	EST5EDT	16:00 - 1 hour	Sat Mar  7 15:00:00 2026
+2026-03-07 12:15:00	EST5EDT	16:00 - 2 hours	Sat Mar  7 14:00:00 2026
+2026-03-07 12:15:00	EST5EDT	10:00 + 10 hours	Sat Mar  7 20:00:00 2026
+2026-03-07 12:15:00	EST5EDT	10:00 + 1 month	Tue Apr  7 10:00:00 2026
+2026-03-07 12:15:00	EST5EDT	10:00 + 1 year	Sun Mar  7 10:00:00 2027
+2026-03-07 12:15:00	EST5EDT	10:00 next hour	past
+2026-03-07 12:15:00	EST5EDT	16:00 next day	Sun Mar  8 16:00:00 2026
+2026-03-07 12:15:00	EST5EDT	10:00 next month	Tue Apr  7 10:00:00 2026

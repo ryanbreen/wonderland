@@ -105,6 +105,7 @@ the project's test tools and shared libraries.
 | **cron** | 2 | [`cron`](docs/commands/cron.md) [`crontab`](docs/commands/crontab.md) |
 | **cronie** | 2 | [`crond`](docs/commands/crond.md) [`cronnext`](docs/commands/cronnext.md) |
 | **anacron** | 1 | [`anacron`](docs/commands/anacron.md) |
+| **at**<br>jobs that run once | 5 | [`at`](docs/commands/at.md) [`atd`](docs/commands/atd.md) [`atq`](docs/commands/atq.md) [`atrm`](docs/commands/atrm.md) [`batch`](docs/commands/batch.md) |
 | **logrotate** | 1 | [`logrotate`](docs/commands/logrotate.md) |
 | **sysvinit** | 8 | [`halt`](docs/commands/halt.md) [`killall5`](docs/commands/killall5.md) [`pidof`](docs/commands/pidof.md) [`poweroff`](docs/commands/poweroff.md) [`reboot`](docs/commands/reboot.md) [`runlevel`](docs/commands/runlevel.md) [`shutdown`](docs/commands/shutdown.md) [`telinit`](docs/commands/telinit.md) |
 | **GNU Accounting Utilities**<br>login and process accounting | 6 | [`ac`](docs/commands/ac.md) [`accton`](docs/commands/accton.md) [`dump-acct`](docs/commands/dump-acct.md) [`dump-utmp`](docs/commands/dump-utmp.md) [`lastcomm`](docs/commands/lastcomm.md) [`sa`](docs/commands/sa.md) |
@@ -142,6 +143,7 @@ the project's test tools and shared libraries.
 | **NTPsec** | 1 | [`ntpd`](docs/commands/ntpd.md) |
 | **rdate** | 1 | [`rdate`](docs/commands/rdate.md) |
 | **Sendmail** | 1 | [`sendmail`](docs/commands/sendmail.md) |
+| **bsd-mailx**<br>reading and writing mail | 1 | [`mail`](docs/commands/mail.md) |
 
 ### Binaries, file systems, and hardware
 
@@ -277,6 +279,10 @@ their own right:
 - **`sendmail`** delivers mail to the mailboxes of this host that its caller can write,
   follows aliases and `.forward` files, and queues what a relay does not take. It signs in to
   the relay over TLS.
+- **`mail`** sends messages through `sendmail`, and reads the ones that came. A message cannot
+  drive your terminal, because its control characters are shown as text. **`at`** and
+  **`batch`** save commands for later, and **`atd`** runs each job as its owner and sends what
+  it prints by mail.
 - **`socat`** joins TCP, UDP, and Unix sockets, files, programs, terminals, and proxies, and
   can serve many clients at once.
 - **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, logical partitions
@@ -395,6 +401,7 @@ either, it isn't here.
 | [`teapot`](docs/commands/teapot.md), our nginx | Mail and streams. It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. A relay that takes only TLS from the start, as on port 465. Without a login, the certificate of the relay is not checked. |
+| [`mail`](docs/commands/mail.md) | Attachments and the other parts of MIME, encoded text among them. It shows a message as it came. |
 | [`ip`](docs/commands/ip.md) | MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
 | [`ntpd`](docs/commands/ntpd.md) | Reference clocks, such as a GPS receiver, and Network Time Security (NTS). |
 | [`socat`](docs/commands/socat.md) | TLS, SCTP, raw IP, and network interfaces. |
@@ -414,6 +421,7 @@ either, it isn't here.
 | [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
 | [`c++filt`](docs/commands/c++filt.md) | C++ names with parameter packs or `decltype`, and the newer names of Rust. It leaves them as they are. |
 | [`cron`](docs/commands/cron.md) | PAM, so neither `/etc/environment` nor `/etc/security/limits.conf` reaches a job. |
+| [`at`](docs/commands/at.md), [`atd`](docs/commands/atd.md) | PAM, so `/etc/security/limits.conf` does not reach a job. |
 | [`top`](docs/commands/top.md) | The display by memory node. |
 | [`infocmp`](docs/commands/infocmp.md) | Comparing two sources (`-F`), and explaining the strings that start and reset a terminal (`-i`). |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
@@ -432,6 +440,7 @@ either, it isn't here.
 | [`passwd`](docs/commands/passwd.md), [`useradd`](docs/commands/useradd.md) | yes | only other trees (`-R`) | yes | yes |
 | [`logoutd`](docs/commands/logoutd.md) | yes | only other trees (`-R`) | only other trees (`-R`) | yes |
 | [`sshd`](docs/commands/sshd.md) | yes | only checks its settings | yes, without PAM | yes |
+| [`at`](docs/commands/at.md), [`atq`](docs/commands/atq.md), [`atrm`](docs/commands/atrm.md), [`batch`](docs/commands/batch.md), [`atd`](docs/commands/atd.md) | yes | only a folder of your own (`--spool`) | only a folder of your own (`--spool`) | yes |
 | [`shutdown`](docs/commands/shutdown.md), [`reboot`](docs/commands/reboot.md), [`halt`](docs/commands/halt.md), [`poweroff`](docs/commands/poweroff.md), [`telinit`](docs/commands/telinit.md) | yes | no | no | yes |
 | [`lsusb`](docs/commands/lsusb.md) | yes | no | no | yes |
 | [`watchdog`](docs/commands/watchdog.md) | yes | only without a restart (`-q`) | only without a restart (`-q`) | yes |

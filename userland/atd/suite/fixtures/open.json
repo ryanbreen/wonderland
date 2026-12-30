@@ -1,0 +1,9 @@
+{
+ "entries": [
+  {
+   "path": "spool",
+   "kind": "directory",
+   "mode": "0755"
+  }
+ ]
+}

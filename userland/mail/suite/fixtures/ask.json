@@ -1,0 +1,10 @@
+{
+ "entries": [
+  {
+   "path": "rc",
+   "kind": "file",
+   "mode": "0600",
+   "text": "set quiet sendmail=../bin/pr\nset asksub askcc\n"
+  }
+ ]
+}

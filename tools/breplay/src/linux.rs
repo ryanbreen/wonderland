@@ -564,8 +564,9 @@ pub fn command(
             allow(&rules, Path::new(path), READ_FILE)?;
         }
     }
-    if program == "grpck" || program == "tmux" && case.id == "access" {
-        // Each member of a group is looked up, and each user whom server-access names.
+    if matches!(program, "at" | "atq" | "batch" | "grpck" | "mail") || program == "tmux" && case.id == "access" {
+        // Each member of a group is looked up, each user whom server-access names, and who
+        // runs at and mail.
         allow(&rules, Path::new("/etc/passwd"), READ_FILE)?;
     }
     // It says which sources of accounts there are beside those two files.

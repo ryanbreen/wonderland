@@ -1,0 +1,20 @@
+Usage: at [-q QUEUE] [-f FILE] [-u USER] [-mMv] TIME...
+       at [-q QUEUE] [-f FILE] [-u USER] [-mMv] -t [[CC]YY]MMDDhhmm[.ss]
+       at -c JOB... | -d JOB... | -l [-q QUEUE] [-o FORMAT] [JOB]... | -b
+Read commands from standard input, and run them with /bin/sh at TIME.
+
+  -f FILE    read the commands from FILE
+  -q QUEUE   a letter: later ones run with less of the processor, and capitals as batch jobs
+  -m, -M     send mail even without output, or never
+  -u USER    send the mail to USER
+  -v         show the time first
+  -c JOB     show the text of a job
+  -d, -r     remove jobs, as atrm does
+  -l         list the jobs, as atq does
+  -b         wait until the system has little to do, as batch does
+  --spool DIR    use a folder of your own, without any right
+  -h, --help     show this help
+  -V, --version  show the version
+
+TIME is a time of day (16:00, 4pm, noon, midnight, teatime, now), a day (tomorrow, friday,
+Jul 31, 2027-01-02, 12/31/27, 31.12.27), or both, and then a step (+ 3 days, next week).

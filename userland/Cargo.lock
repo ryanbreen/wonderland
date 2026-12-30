@@ -139,6 +139,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "at"
+version = "0.1.0"
+dependencies = [
+ "bu-at",
+]
+
+[[package]]
+name = "atd"
+version = "0.1.0"
+dependencies = [
+ "bu-at",
+ "bu-diag",
+ "bu-opt",
+ "bu-proc",
+ "bu-sys",
+ "bu-syslog",
+]
+
+[[package]]
+name = "atq"
+version = "0.1.0"
+dependencies = [
+ "bu-at",
+]
+
+[[package]]
+name = "atrm"
+version = "0.1.0"
+dependencies = [
+ "bu-at",
+]
+
+[[package]]
 name = "attr"
 version = "0.1.1"
 dependencies = [
@@ -211,6 +244,13 @@ version = "0.1.0"
 dependencies = [
  "bu-shell",
  "bu-sys",
+]
+
+[[package]]
+name = "batch"
+version = "0.1.0"
+dependencies = [
+ "bu-at",
 ]
 
 [[package]]
@@ -400,6 +440,17 @@ dependencies = [
  "libbreenix",
  "xz",
  "zstd",
+]
+
+[[package]]
+name = "bu-at"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
+ "bu-time",
+ "bu-utmp",
 ]
 
 [[package]]
@@ -3923,6 +3974,18 @@ dependencies = [
  "bu-opt",
  "bu-regex",
  "bu-sys",
+]
+
+[[package]]
+name = "mail"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-locale",
+ "bu-opt",
+ "bu-sys",
+ "bu-time",
+ "bu-utmp",
 ]
 
 [[package]]

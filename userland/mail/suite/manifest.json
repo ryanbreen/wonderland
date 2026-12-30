@@ -1,0 +1,775 @@
+{
+ "format": 1,
+ "program": "mail",
+ "binary": "mail",
+ "cases": [
+  {
+   "id": "list",
+   "argv": [
+    "-n",
+    "-f",
+    "box"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "headers",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "read",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "fields",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "delete",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   },
+   "tree": [
+    "box"
+   ]
+  },
+  {
+   "id": "save",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   },
+   "tree": [
+    "box",
+    "out",
+    "body",
+    "copy"
+   ]
+  },
+  {
+   "id": "finish",
+   "argv": [
+    "-n"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc",
+    "MAIL": "box",
+    "MBOX": "kept"
+   },
+   "tree": [
+    "box",
+    "kept"
+   ]
+  },
+  {
+   "id": "leave",
+   "argv": [
+    "-n"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc",
+    "MAIL": "box",
+    "MBOX": "kept"
+   },
+   "tree": [
+    "box"
+   ]
+  },
+  {
+   "id": "unread",
+   "argv": [
+    "-n"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc",
+    "MAIL": "box",
+    "MBOX": "kept"
+   },
+   "tree": [
+    "box",
+    "kept"
+   ]
+  },
+  {
+   "id": "settings",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "gnu",
+   "fixture": "settings",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "conditions",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "mistakes",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "shell",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "files",
+   "argv": [
+    "-n",
+    "-f",
+    "box"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "no-file",
+   "argv": [
+    "-n",
+    "-f",
+    "nothere"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "empty-file",
+   "argv": [
+    "-n",
+    "-f",
+    "rc"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "send",
+   "argv": [
+    "-n",
+    "-s",
+    "two words",
+    "ben"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "send-copies",
+   "argv": [
+    "-n",
+    "-s",
+    "x",
+    "-c",
+    "carl,dan",
+    "-b",
+    "eve",
+    "ben",
+    "gus"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "send-field",
+   "argv": [
+    "-n",
+    "-a",
+    "X-Loop: yes",
+    "-a",
+    "Reply-To: a@example.org",
+    "-s",
+    "x",
+    "ben"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "send-empty",
+   "argv": [
+    "-n",
+    "-E",
+    "-s",
+    "x",
+    "ben"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "send-from",
+   "argv": [
+    "-n",
+    "-r",
+    "-",
+    "-s",
+    "x",
+    "ben"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "send-alias",
+   "argv": [
+    "-n",
+    "-s",
+    "x",
+    "team"
+   ],
+   "source": "gnu",
+   "fixture": "settings",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "send-letter",
+   "argv": [
+    "-n",
+    "-I",
+    "-s",
+    "x",
+    "ben"
+   ],
+   "source": "gnu",
+   "fixture": "settings",
+   "env": {
+    "MAILRC": "rc"
+   },
+   "tree": [
+    "written"
+   ]
+  },
+  {
+   "id": "send-stop",
+   "argv": [
+    "-n",
+    "-I",
+    "-s",
+    "x",
+    "ben"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "no-recipient",
+   "argv": [
+    "-n",
+    "-s",
+    "x"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "reply",
+   "argv": [
+    "-n",
+    "-N",
+    "-I",
+    "-f",
+    "box"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "reply-all",
+   "argv": [
+    "-n",
+    "-N",
+    "-I",
+    "-f",
+    "box"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "terminal-letter",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc",
+    "TERM": "xterm"
+   },
+   "steps": [
+    {
+     "wait": "&",
+     "row": 2,
+     "any_col": true
+    },
+    {
+     "send": "m carl\r"
+    },
+    {
+     "wait": "m carl",
+     "row": 2,
+     "any_col": true
+    },
+    {
+     "send": "See:\r"
+    },
+    {
+     "wait": "See:",
+     "row": 3,
+     "any_col": true
+    },
+    {
+     "send": "~m 2\r"
+    },
+    {
+     "wait": "(continue)",
+     "row": 6,
+     "any_col": true
+    },
+    {
+     "send": "~b dan\r~p\r"
+    },
+    {
+     "wait": "(continue)",
+     "row": 23,
+     "any_col": true
+    },
+    {
+     "send": "~x\r"
+    },
+    {
+     "wait": "&",
+     "row": 24,
+     "any_col": true
+    },
+    {
+     "send": "x\r"
+    },
+    {
+     "exit": true
+    }
+   ]
+  },
+  {
+   "id": "terminal",
+   "argv": [
+    "-n",
+    "-s",
+    "hello",
+    "ben"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc",
+    "TERM": "xterm"
+   },
+   "steps": [
+    {
+     "send": "one\r~c carl\r~p\r"
+    },
+    {
+     "wait": "(continue)",
+     "row": 14,
+     "any_col": true
+    },
+    {
+     "send": "~x\r"
+    },
+    {
+     "exit": true
+    }
+   ]
+  },
+  {
+   "id": "terminal-read",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "gnu",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc",
+    "TERM": "xterm"
+   },
+   "steps": [
+    {
+     "wait": "&",
+     "row": 2,
+     "any_col": true
+    },
+    {
+     "send": "f 1-2\r"
+    },
+    {
+     "wait": "&",
+     "row": 5,
+     "any_col": true
+    },
+    {
+     "send": "p 4\r"
+    },
+    {
+     "wait": "&",
+     "row": 15,
+     "any_col": true
+    },
+    {
+     "send": "x\r"
+    },
+    {
+     "exit": true
+    }
+   ]
+  },
+  {
+   "id": "control",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "manual",
+   "fixture": "control",
+   "env": {
+    "MAILRC": "rc",
+    "TERM": "xterm"
+   },
+   "steps": [
+    {
+     "wait": "&",
+     "row": 2,
+     "any_col": true
+    },
+    {
+     "send": "h\r"
+    },
+    {
+     "wait": "&",
+     "row": 4,
+     "any_col": true
+    },
+    {
+     "send": "p 1\r"
+    },
+    {
+     "wait": "&",
+     "row": 12,
+     "any_col": true
+    },
+    {
+     "send": "x\r"
+    },
+    {
+     "exit": true
+    }
+   ]
+  },
+  {
+   "id": "fields-typed",
+   "argv": [
+    "-n",
+    "ben"
+   ],
+   "source": "manual",
+   "fixture": "ask",
+   "env": {
+    "MAILRC": "rc",
+    "TERM": "xterm"
+   },
+   "steps": [
+    {
+     "wait": "Subject:",
+     "row": 1,
+     "any_col": true
+    },
+    {
+     "send": "helmlo\r"
+    },
+    {
+     "wait": "hello",
+     "row": 1,
+     "any_col": true
+    },
+    {
+     "send": "one\r~h\r"
+    },
+    {
+     "wait": "To: ben",
+     "row": 4,
+     "any_col": true
+    },
+    {
+     "send": " dan\r"
+    },
+    {
+     "wait": "Subject: hello",
+     "row": 5,
+     "any_col": true
+    },
+    {
+     "send": "\u0015other\r"
+    },
+    {
+     "wait": "Cc:",
+     "row": 6,
+     "any_col": true
+    },
+    {
+     "send": "eve\r"
+    },
+    {
+     "wait": "Bcc:",
+     "row": 7,
+     "any_col": true
+    },
+    {
+     "send": "\r"
+    },
+    {
+     "wait": "(continue)",
+     "row": 8,
+     "any_col": true
+    },
+    {
+     "send": "~p\r~x\r"
+    },
+    {
+     "exit": true
+    }
+   ]
+  },
+  {
+   "id": "ranges",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "manual",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "exists",
+   "argv": [
+    "-n",
+    "-e"
+   ],
+   "source": "manual",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc",
+    "MAIL": "box"
+   }
+  },
+  {
+   "id": "exists-not",
+   "argv": [
+    "-n",
+    "-e"
+   ],
+   "source": "manual",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc",
+    "MAIL": "nothere"
+   }
+  },
+  {
+   "id": "only-headers",
+   "argv": [
+    "-n",
+    "-H",
+    "-f",
+    "box"
+   ],
+   "source": "manual",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "greeting",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "manual",
+   "fixture": "box",
+   "env": {
+    "MAILRC": "/dev/null"
+   }
+  },
+  {
+   "id": "unknown-option",
+   "argv": [
+    "-z"
+   ],
+   "source": "manual",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "help",
+   "argv": [
+    "--help"
+   ],
+   "source": "manual",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "version",
+   "argv": [
+    "--version"
+   ],
+   "source": "manual",
+   "env": {
+    "MAILRC": "rc"
+   }
+  }
+ ]
+}

@@ -1,0 +1,16 @@
+{
+ "entries": [
+  {
+   "path": "rc",
+   "kind": "file",
+   "mode": "0600",
+   "text": "set quiet sendmail=../bin/pr\n"
+  },
+  {
+   "path": "me@example.org",
+   "kind": "file",
+   "mode": "0600",
+   "text": "the sender was given\n"
+  }
+ ]
+}

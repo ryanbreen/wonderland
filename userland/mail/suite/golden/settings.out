@@ -1,0 +1,14 @@
+"box": 4 messages 2 new 3 unread
+team	 carl ben
+crt	
+noheader	
+quiet	
+sendmail	../bin/pr
+bar	c d
+crt	5
+foo	a b
+noheader	
+quiet	
+sendmail	../bin/pr
+team	 dan carl ben
+more	 carl ben
