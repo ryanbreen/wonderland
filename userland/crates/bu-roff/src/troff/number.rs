@@ -2,7 +2,8 @@
 //! expressions" and "Registers").
 use super::{
     input::{text, Item, Tok},
-    Troff, HORIZONTAL, INCH, VERTICAL,
+    look::Mount,
+    Troff, POINT,
 };
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -168,12 +169,14 @@ impl Troff<'_> {
             }
         }
         let (times, over) = match unit {
-            'i' => (INCH, 1),
-            'c' => (INCH * 100, 254),
-            'p' => (INCH, 72),
-            'P' => (INCH, 6),
-            'm' | 'n' => (HORIZONTAL, 1),
-            'M' => (HORIZONTAL, 100),
+            'i' => (self.dev.inch, 1),
+            'c' => (self.dev.inch * 100, 254),
+            'p' => (self.dev.inch, 72),
+            'P' => (self.dev.inch, 6),
+            'm' => (self.em(), 1),
+            'n' => (self.en(), 1),
+            'M' => (self.em(), 100),
+            'z' if !self.dev.tty => (POINT, 1),
             'v' => (self.env.spacing, 1),
             'f' => (65536, 1),
             _ => (1, 1),
@@ -360,18 +363,32 @@ impl Troff<'_> {
                     .into(),
                 )
             }
-            ".g" | ".x" | ".color" | ".vpt" | ".kern" | ".lg" | ".warn" => 1,
+            ".kern" => yes(self.kerning),
+            ".lg" => yes(self.ligatures),
+            ".g" | ".x" | ".color" | ".vpt" | ".warn" => 1,
             ".y" => 23,
-            ".H" => HORIZONTAL,
-            ".V" => VERTICAL,
+            ".H" => self.dev.hor,
+            ".V" => self.dev.vert,
+            ".pvs" => env.after,
+            ".fp" if !self.dev.tty => self.free_position() as i64,
+            ".m" => return Some(self.color_name(env.color)),
+            ".M" => return Some(self.color_name(env.fill_color)),
+            ".height" if !self.dev.tty => i64::from(env.height),
+            ".slant" if !self.dev.tty => i64::from(env.slant),
             ".T" => 1,
             ".c" | "c." => self.line as i64,
             ".F" => return Some(self.file_name()),
             ".z" => return Some(flow.map_or(String::new(), |d| d.name.clone())),
             ".ev" => return Some(self.env_name.clone()),
-            ".sty" => return Some(String::new()),
-            ".fn" => return Some(env.font.name()),
-            ".fam" => return Some("T".into()),
+            ".sty" => {
+                return Some(match self.mounts.get(env.font.0 as usize) {
+                    Some(Some(Mount::Style(name))) => name.to_string(),
+                    _ => String::new(),
+                })
+            }
+            ".fn" if !self.dev.tty => return Some(self.face_at(env.face).name.into()),
+            ".fn" => return Some(env.font.name().into()),
+            ".fam" => return Some(env.family.to_string()),
             ".tabs" => return Some(env.tabs.to_string()),
             ".trap" => return Some(self.next_trap().map_or(String::new(), |(_, n)| n)),
             // Before the first page begins, the position is above it.
@@ -391,9 +408,8 @@ impl Troff<'_> {
             ".in" => env.temporary.unwrap_or(env.indent),
             ".v" => env.spacing,
             ".L" => env.line_spacing,
-            ".s" | ".ps" => {
-                return Some("10".into());
-            }
+            ".ps" | ".psr" if !self.dev.tty => env.size,
+            ".s" | ".sr" | ".ps" => return Some(self.points(env.size)),
             ".u" => yes(env.fill),
             ".j" => match (env.adjust, env.alignment) {
                 (_, 'l') => 0,
@@ -407,10 +423,12 @@ impl Troff<'_> {
             ".hla" => return Some(env.hyphen_language.clone()),
             ".hlm" => env.hyphen_limit,
             ".hlc" => env.hyphen_run,
-            ".f" => env.font.position(),
+            ".f" => i64::from(env.font.0),
             ".k" => env.partial.width + env.partial.pending as i64 * env.space,
             ".n" => env.last_width,
             ".w" => env.partial.nodes.last().map_or(0, |n| n.width()),
+            ".ss" if !self.dev.tty => env.word_space,
+            ".sss" if !self.dev.tty => env.sentence_space,
             ".ss" => env.space / 2,
             ".sss" => env.sentence / 2,
             ".int" => yes(env.partial.interrupted),

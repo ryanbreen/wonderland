@@ -710,7 +710,7 @@ impl Troff<'_> {
     }
 
     fn new_line(&mut self) -> Line {
-        let base = self.env.font.name();
+        let base = self.env.font.name().to_owned();
         let heading = self.in_heading();
         // Whether the text so far goes on without a space.
         let last = self.env.partial.nodes.last();

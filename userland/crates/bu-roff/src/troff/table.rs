@@ -1166,6 +1166,7 @@ impl Troff<'_> {
         let c = joined(arms, self.settings.device);
         Node::Glyph(Glyph {
             text: c.to_string().into(),
+            id: super::faces::NAMELESS,
             width: HORIZONTAL,
             style: Style::default(),
             code: ' ',

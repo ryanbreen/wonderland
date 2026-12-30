@@ -122,6 +122,9 @@ impl Troff<'_> {
         }
         self.top.started = true;
         self.top.position = 0;
+        if self.settings.intermediate {
+            self.begin_output();
+        }
         self.top_of_page();
     }
 
@@ -142,6 +145,9 @@ impl Troff<'_> {
         if self.done {
             self.top.started = false;
             return;
+        }
+        if self.settings.intermediate {
+            self.begin_output();
         }
         self.top_of_page();
     }
@@ -225,7 +231,8 @@ impl Troff<'_> {
         };
         let (above, below) = (extra(true), extra(false));
         let spacing = self.env.spacing;
-        let below = below + (self.env.line_spacing - 1).max(0) * spacing;
+        let extra = below;
+        let below = below + self.env.after + (self.env.line_spacing - 1).max(0) * spacing;
         if let Some(d) = self.diversions.last_mut() {
             self.top.no_space = false;
             d.width = d.width.max(width(&nodes));
@@ -241,7 +248,11 @@ impl Troff<'_> {
         self.top.position += above + spacing;
         self.top.high = self.top.high.max(self.top.position);
         let (h, v) = (self.top.offset, self.top.position);
-        self.place(&nodes, h, v);
+        if self.settings.intermediate {
+            self.write_line(&nodes, h, v, above + spacing, extra);
+        } else {
+            self.place(&nodes, h, v);
+        }
         match trap.filter(|(at, _)| *at <= self.top.position) {
             Some((_, name)) => self.spring(&name),
             None if self.top.position >= self.top.length => self.new_page(),
@@ -359,6 +370,12 @@ impl Troff<'_> {
 
     /// Print the page so far.
     pub(crate) fn flush_page(&mut self) {
+        if self.settings.intermediate {
+            if !self.done {
+                self.finish_output();
+            }
+            return;
+        }
         // Lines come before the text over them.
         let device = self.settings.device;
         let mut cells: Vec<Cell> = std::mem::take(&mut self.top.lines)
@@ -392,7 +409,8 @@ impl Troff<'_> {
     pub(crate) fn title(&mut self, left: Vec<Node>, center: Vec<Node>, right: Vec<Node>) {
         let length = self.env.title_length;
         let mut nodes = left;
-        let start = (length - width(&center) + HORIZONTAL) / 2 / HORIZONTAL * HORIZONTAL;
+        let hor = self.dev.hor;
+        let start = (length - width(&center) + hor) / 2 / hor * hor;
         nodes.push(Node::Motion(start - width(&nodes)));
         nodes.extend(center);
         nodes.push(Node::Motion(length - width(&nodes) - width(&right)));

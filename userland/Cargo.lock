@@ -779,6 +779,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-groff"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-man",
+ "bu-opt",
+ "bu-roff",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-harness"
 version = "0.1.0"
 dependencies = [
@@ -6651,6 +6662,13 @@ dependencies = [
  "bu-sys",
  "bu-time",
  "bu-walk",
+]
+
+[[package]]
+name = "troff"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
 ]
 
 [[package]]

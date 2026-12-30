@@ -75,6 +75,7 @@ impl Line<'_> {
                         font: Font::ROMAN,
                         color: style.color.filter(|_| base == 40),
                         fill: None,
+                        ..Style::default()
                     };
                     if let Some(color) = rest.color {
                         self.out += &format!("\x1b[{}m", 30 + color);
@@ -83,16 +84,16 @@ impl Line<'_> {
                 }
             }
         }
-        if style.font.italic != self.style.font.italic {
-            self.out += match (style.font.italic, self.settings.slanted) {
+        if style.font.italic() != self.style.font.italic() {
+            self.out += match (style.font.italic(), self.settings.slanted) {
                 (true, false) => "\x1b[4m",
                 (false, false) => "\x1b[24m",
                 (true, true) => "\x1b[3m",
                 (false, true) => "\x1b[23m",
             };
         }
-        if style.font.bold != self.style.font.bold {
-            self.out += if style.font.bold {
+        if style.font.bold() != self.style.font.bold() {
+            self.out += if style.font.bold() {
                 "\x1b[1m"
             } else {
                 "\x1b[22m"
@@ -107,9 +108,9 @@ impl Line<'_> {
             self.out.extend(std::iter::repeat_n('\x08', back));
         } else if column > self.column {
             // Spaces are not underlined, but may keep the other attributes.
-            if self.style.font.italic || self.style.fill.is_some() {
+            if self.style.font.italic() || self.style.fill.is_some() {
                 let mut style = self.style;
-                style.font.italic = false;
+                style.font = Font::terminal(style.font.bold(), false);
                 style.fill = None;
                 self.restyle(style);
             }
@@ -136,7 +137,7 @@ impl Line<'_> {
             self.out += &cell.text;
             return;
         }
-        let Font { bold, italic } = cell.style.font;
+        let (bold, italic) = (cell.style.font.bold(), cell.style.font.italic());
         // The layout counts a mark on its own as a column.
         let alone = is_mark(&cell.text);
         for c in cell.text.chars() {

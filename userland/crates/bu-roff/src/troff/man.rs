@@ -772,7 +772,7 @@ impl Troff<'_> {
 
     /// Print a title line with settings of its own.
     fn man_title(&mut self, left: Vec<Node>, center: Vec<Node>, right: Vec<Node>) {
-        let mut env = Env::new();
+        let mut env = Env::new(self.settings.device);
         env.title_length = self.man_state().title_length;
         let old = std::mem::replace(&mut self.env, env);
         self.title(left, center, right);

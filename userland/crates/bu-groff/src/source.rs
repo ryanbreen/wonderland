@@ -1,0 +1,124 @@
+//! Input files, and the options that the formatter's front ends share.
+use std::{
+    ffi::{OsStr, OsString},
+    fs::File,
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
+
+use bu_roff::Settings;
+
+/// `NAME=VALUE`, or a one-letter name with its value after it.
+pub fn assignment(text: &str) -> (String, String) {
+    match text.split_once('=') {
+        Some((name, value)) if !name.is_empty() => (name.into(), value.into()),
+        _ => {
+            let mut chars = text.chars();
+            let name = chars.next().map(String::from).unwrap_or_default();
+            (name, chars.as_str().into())
+        }
+    }
+}
+
+/// A page list such as `1,4-6,9-`.
+pub fn pages(list: &str) -> Option<Vec<(i64, i64)>> {
+    list.split(',')
+        .map(|part| {
+            let (from, to) = part.split_once('-').unwrap_or((part, part));
+            let number = |text: &str, default| {
+                if text.is_empty() {
+                    Some(default)
+                } else {
+                    text.parse().ok()
+                }
+            };
+            Some((number(from, 1)?, number(to, i64::MAX)?))
+        })
+        .collect()
+}
+
+/// A document's characters. Each byte is a Latin-1 one, and those that Latin-1 has
+/// no character for are left out, as the reference does.
+pub fn latin1(text: &[u8]) -> String {
+    text.iter()
+        .filter(|b| !matches!(b, 0x80..=0x9f))
+        .map(|&b| char::from(b))
+        .collect()
+}
+
+/// Read a file, or standard input for `-`. A relative name is sought in `folders`
+/// too, before the current one.
+pub fn read(file: &OsStr, folders: &[PathBuf]) -> io::Result<Vec<u8>> {
+    let mut text = Vec::new();
+    if file == "-" {
+        io::stdin().lock().read_to_end(&mut text)?;
+        return Ok(text);
+    }
+    let path = Path::new(file);
+    let found = folders
+        .iter()
+        .filter(|_| path.is_relative())
+        .map(|folder| folder.join(path))
+        .find(|path| path.exists());
+    File::open(found.as_deref().unwrap_or(path))?.read_to_end(&mut text)?;
+    Ok(text)
+}
+
+/// What a file is called in messages.
+pub fn name_of(file: &OsStr) -> String {
+    if file == "-" {
+        "<standard input>".into()
+    } else {
+        file.to_string_lossy().into_owned()
+    }
+}
+
+/// An error that stops the formatter, in the formatter's own name.
+pub fn fatal(reason: &str) -> ExitCode {
+    let _ = writeln!(io::stderr(), "troff: fatal error: {reason}");
+    bu_diag::FAILURE.into()
+}
+
+/// Report an option error in the words of a front end.
+pub fn option_error(name: &str, synopsis: &str, error: &OsStr) {
+    let text = error.to_string_lossy();
+    let _ = write!(io::stderr(), "{name}: {text}\n{synopsis}");
+}
+
+/// Load the macro package of `-m NAME`: one of ours, or a file of the user's in
+/// `folders`. The error is the reason.
+pub fn package(settings: &mut Settings, name: &str, folders: &[PathBuf]) -> Result<(), String> {
+    match name {
+        "an" | "man" => settings.man = true,
+        "doc" | "mdoc" => settings.mandoc = true,
+        "andoc" | "mandoc" => (settings.man, settings.mandoc) = (true, true),
+        // What these define is there anyway.
+        "tty" | "tty-char" | "ps" | "pdf" | "color" | "papersize" => (),
+        language if bu_roff::has_locale(language) => settings.locales.push(name.to_owned()),
+        _ => {
+            let file = [format!("{name}.tmac"), format!("tmac.{name}")]
+                .into_iter()
+                .flat_map(|file| folders.iter().map(move |folder| folder.join(&file)))
+                .find(|path| path.is_file());
+            let Some(path) = file else {
+                return Err(format!(
+                    "unable to open macro file for -m argument '{name}'"
+                ));
+            };
+            let text = read(path.as_os_str(), &[]).map_err(|e| bu_diag::file_error(&e))?;
+            let name = path.to_string_lossy().into_owned();
+            settings.macros.push((name, latin1(&text)));
+        }
+    }
+    Ok(())
+}
+
+/// The folders of macro files: those given, then those of GROFF_TMAC_PATH.
+pub fn macro_folders(given: Vec<PathBuf>) -> Vec<PathBuf> {
+    let more = std::env::var_os("GROFF_TMAC_PATH").unwrap_or_else(OsString::new);
+    given
+        .into_iter()
+        .chain(std::env::split_paths(&more).filter(|p| !p.as_os_str().is_empty()))
+        .collect()
+}

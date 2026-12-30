@@ -1,0 +1,16 @@
+[package]
+name = "bu-groff"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+bu-diag = { path = "../bu-diag" }
+bu-man = { path = "../bu-man" }
+bu-opt = { path = "../bu-opt" }
+bu-roff = { path = "../bu-roff" }
+bu-sys = { path = "../bu-sys" }
+
+[lints]
+workspace = true

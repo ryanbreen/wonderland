@@ -1,6 +1,6 @@
 //! Collecting words into lines: filling, hyphenation, and adjustment
 //! (groff(7), "Filling" and "Hyphenation").
-use super::{input::Item, input::Tok, Font, Troff, HORIZONTAL, INCH, VERTICAL};
+use super::{input::Item, input::Tok, Device, Font, Troff, HORIZONTAL, INCH, POINT, VERTICAL};
 use crate::hyphen;
 use std::{fmt, rc::Rc};
 
@@ -8,20 +8,40 @@ use std::{fmt, rc::Rc};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Style {
     pub font: Font,
-    pub color: Option<u8>,
-    pub fill: Option<u8>,
+    /// Numbers of the palette.
+    pub color: Option<u16>,
+    pub fill: Option<u16>,
+    /// In thousandths of a point, and nothing on a terminal.
+    pub size: i32,
+    /// `\H`, when it is not the size, and `\S`.
+    pub height: i32,
+    pub slant: i32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Glyph {
-    /// The characters to print. One after a backspace shares its column.
+    /// The characters to print. One after a backspace shares its column. In the
+    /// intermediate language, it is the glyph's name.
     pub text: Rc<str>,
+    /// The number of a typesetter's glyph.
+    pub id: u16,
     pub width: i64,
     pub style: Style,
     /// The character for hyphenation and sentence ends.
     pub code: char,
     /// It is in the last word of a link, which is laid out already.
     pub linked: bool,
+}
+
+/// What `\D` draws, other than a terminal's lines.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Shape {
+    pub kind: char,
+    pub numbers: Vec<i64>,
+    /// How far the text after it is to the right and down.
+    pub width: i64,
+    pub down: i64,
+    pub style: Style,
 }
 
 /// A piece of a line.
@@ -44,6 +64,13 @@ pub(crate) enum Node {
     Raise(i64),
     /// `\D'l'`: a line to the place this far to the right and down.
     Draw(i64, i64),
+    Shape(Rc<Shape>),
+    /// The kerning between two glyphs, which goes when a line ends there.
+    Kern(i64),
+    /// `\X`: a command for the driver.
+    Special(String, Style),
+    /// `.cu` begins or ends, and everything between is underlined.
+    Underline(bool, Style),
     Dummy,
     Transparent,
     /// `\:`, where a line may break.
@@ -72,8 +99,10 @@ impl Node {
             Self::Glyph(g) => g.width,
             Self::Space { width, .. }
             | Self::Motion(width)
+            | Self::Kern(width)
             | Self::Draw(width, _)
             | Self::Over(_, width) => *width,
+            Self::Shape(shape) => shape.width,
             Self::Pile(nodes) => nodes.iter().map(Self::width).max().unwrap_or(0),
             Self::Group(nodes) => nodes.iter().map(Self::width).sum(),
             _ => 0,
@@ -105,6 +134,9 @@ pub(crate) fn repeated(glyph: &Node, distance: i64) -> Node {
 
 /// `n` rounded to a multiple of what the device can move by.
 pub(crate) fn quantum(n: i64, unit: i64) -> i64 {
+    if unit == 1 {
+        return n;
+    }
     (n.abs() + unit / 2 - 1) / unit * unit * n.signum()
 }
 
@@ -115,6 +147,9 @@ pub(crate) struct Partial {
     pub width: i64,
     /// Spaces read but not yet known to be inside the line.
     pub pending: usize,
+    /// How wide a space was when a typesetter read the first of them, and the
+    /// space after a sentence.
+    pub gap: (i64, i64),
     /// Where the current input line began, from which tabs count.
     pub start: i64,
     /// `\c` was read: the next input line continues this one.
@@ -174,6 +209,8 @@ impl fmt::Display for Tabs {
 #[derive(Clone, Debug)]
 pub(crate) struct Env {
     pub partial: Partial,
+    /// The device's least motion.
+    hor: i64,
     pub fill: bool,
     pub adjust: bool,
     /// `b`, `l`, `r`, or `c`.
@@ -193,14 +230,28 @@ pub(crate) struct Env {
     pub previous_spacing: i64,
     pub line_spacing: i64,
     pub previous_line_spacing: i64,
+    /// `.pvs`
+    pub after: i64,
+    pub previous_after: i64,
     pub font: Font,
     pub previous_font: Font,
-    pub color: Option<u8>,
-    pub previous_color: Option<u8>,
-    pub fill_color: Option<u8>,
-    pub previous_fill_color: Option<u8>,
+    /// The font that a typesetter's style and family make.
+    pub face: Font,
+    pub family: Rc<str>,
+    pub previous_family: Rc<str>,
+    pub size: i64,
+    pub previous_size: i64,
+    pub height: i32,
+    pub slant: i32,
+    pub color: Option<u16>,
+    pub previous_color: Option<u16>,
+    pub fill_color: Option<u16>,
+    pub previous_fill_color: Option<u16>,
     pub space: i64,
     pub sentence: i64,
+    /// `.ss`: twelfths of the font's space.
+    pub word_space: i64,
+    pub sentence_space: i64,
     pub hyphenation: i64,
     /// The language whose patterns divide words (`.hla`).
     pub hyphen_language: String,
@@ -233,12 +284,24 @@ pub(crate) struct Env {
 }
 
 impl Env {
-    pub fn new() -> Self {
+    pub fn new(device: Device) -> Self {
+        let machine = device.machine();
         // groff's nroff has lines of 65 characters, and a tab stop at every
         // 0.8 inch.
-        let length = 65 * HORIZONTAL;
+        let (length, tab) = if machine.tty {
+            (65 * HORIZONTAL, INCH * 8 / 10)
+        } else {
+            (machine.inch * 13 / 2, machine.inch / 2)
+        };
+        let size = if machine.tty { 0 } else { 10 * POINT };
+        let spacing = if machine.tty {
+            VERTICAL
+        } else {
+            machine.inch / 6
+        };
         Self {
             partial: Partial::default(),
+            hor: machine.hor,
             fill: true,
             adjust: true,
             alignment: 'b',
@@ -251,18 +314,29 @@ impl Env {
             temporary: None,
             title_length: length,
             previous_title_length: length,
-            spacing: VERTICAL,
-            previous_spacing: VERTICAL,
+            spacing,
+            previous_spacing: spacing,
+            after: 0,
+            previous_after: 0,
             line_spacing: 1,
             previous_line_spacing: 1,
             font: Font::ROMAN,
             previous_font: Font::ROMAN,
+            face: Font::ROMAN,
+            family: "T".into(),
+            previous_family: "T".into(),
+            size,
+            previous_size: size,
+            height: 0,
+            slant: 0,
             color: None,
             previous_color: None,
             fill_color: None,
             previous_fill_color: None,
             space: HORIZONTAL,
             sentence: HORIZONTAL,
+            word_space: 12,
+            sentence_space: 12,
             hyphenation: 4,
             hyphen_language: "en".into(),
             hyphen_limit: -1,
@@ -270,7 +344,7 @@ impl Env {
             hyphen_char: None,
             tabs: Tabs {
                 stops: vec![],
-                repeat: vec![(INCH * 8 / 10, 'L')],
+                repeat: vec![(tab, 'L')],
             },
             tab_glyph: None,
             leader_glyph: None,
@@ -289,19 +363,27 @@ impl Env {
         }
     }
 
+    /// How the next character of a terminal looks, or a typesetter's.
     pub fn style(&self) -> Style {
-        let mut font = self.font;
-        font.italic |= self.underline > 0;
+        let tty = self.size == 0;
+        let font = match self.font {
+            _ if !tty => self.face,
+            font if self.underline > 0 => Font::terminal(font.bold(), true),
+            font => font,
+        };
         Style {
             font,
             color: self.color,
             fill: self.fill_color,
+            size: self.size as i32,
+            height: self.height,
+            slant: self.slant,
         }
     }
 
     /// The length left for text after this line's indentation.
     pub fn output_length(&self) -> i64 {
-        self.length - quantum(self.temporary.unwrap_or(self.indent), HORIZONTAL)
+        self.length - quantum(self.temporary.unwrap_or(self.indent), self.hor)
     }
 
     fn space_node(&self, width: i64, breaks: bool) -> Node {
@@ -326,9 +408,20 @@ struct Point {
 }
 
 impl Troff<'_> {
-    pub(crate) fn append(&mut self, node: Node) {
+    pub(crate) fn append(&mut self, mut node: Node) {
         self.flush_spaces();
         self.env.partial.fresh = false;
+        if let (Node::Glyph(glyph), false) = (&mut node, self.dev.tty) {
+            let mut kern = self.joined(glyph);
+            if std::mem::take(&mut self.lean) {
+                let size = self.units(i64::from(glyph.style.size));
+                kern += super::faces::scaled(self.metric_of(glyph).left_italic, size);
+            }
+            if kern != 0 {
+                self.env.partial.width += kern;
+                self.env.partial.nodes.push(Node::Kern(kern));
+            }
+        }
         self.env.partial.width += node.width();
         self.env.partial.nodes.push(node);
     }
@@ -338,9 +431,14 @@ impl Troff<'_> {
         let count = std::mem::take(&mut self.env.partial.pending);
         if count > 0 && !self.env.partial.fresh {
             // After a sentence, the spaces after the first are as `.ss` says.
-            let mut width = count as i64 * self.env.space;
-            if self.env.sentence != self.env.space && self.ends_sentence() {
-                width = self.env.space + (count as i64 - 1) * self.env.sentence;
+            let (space, sentence) = if self.env.partial.gap == (0, 0) {
+                (self.env.space, self.env.sentence)
+            } else {
+                self.env.partial.gap
+            };
+            let mut width = count as i64 * space;
+            if sentence != space && self.ends_sentence() {
+                width = space + (count as i64 - 1) * sentence;
             }
             let node = self.env.space_node(width, true);
             self.push_space(node);
@@ -405,9 +503,7 @@ impl Troff<'_> {
             }
             Tok::Quoted(c) => self.add_char(c),
             Tok::Special(name) => {
-                if let Some(value) = self.characters.get(&name).cloned() {
-                    let nodes = self.nodes_of(&value);
-                    self.append(Node::Group(nodes));
+                if self.add_defined(&name) {
                 } else if let Some(node) = self.special(&name) {
                     self.append(node);
                 }
@@ -417,7 +513,12 @@ impl Troff<'_> {
                     self.add_char(c);
                 }
             }
-            Tok::Space => self.env.partial.pending += 1,
+            Tok::Space => {
+                if self.env.partial.pending == 0 && !self.dev.tty {
+                    self.env.partial.gap = (self.env.space, self.env.sentence);
+                }
+                self.env.partial.pending += 1;
+            }
             Tok::Fixed => {
                 let width = self.env.space;
                 match self.env.space_node(width, false) {
@@ -439,15 +540,37 @@ impl Troff<'_> {
             Tok::Break => self.append(Node::Break),
             Tok::Interrupt => self.env.partial.interrupted = true,
             Tok::Spread => self.env.partial.spread = true,
-            Tok::Node(node) => self.append((*node).clone()),
+            Tok::Node(node) => match &*node {
+                Node::Group(parts) if !self.dev.tty => {
+                    for part in parts {
+                        self.append(part.clone());
+                    }
+                }
+                node => self.append(node.clone()),
+            },
             _ => (),
         }
     }
 
     fn add_char(&mut self, c: char) {
+        if !self.characters.is_empty() && self.add_defined(c.encode_utf8(&mut [0; 4])) {
+            return;
+        }
         if let Some(node) = self.character(c) {
             self.append(node);
         }
+    }
+
+    /// Add what `.char` made of a character. Its own text can have the character
+    /// itself, which is then the usual one.
+    fn add_defined(&mut self, name: &str) -> bool {
+        let Some((key, value)) = self.characters.remove_entry(name) else {
+            return false;
+        };
+        let nodes = self.defined(&value);
+        self.characters.entry(key).or_insert(value);
+        self.append(Node::Group(nodes));
+        true
     }
 
     /// Move to the next tab stop, past or under the text up to the next tab
@@ -475,9 +598,9 @@ impl Troff<'_> {
             text = std::mem::replace(&mut self.env.partial, saved).nodes;
             distance -= match kind {
                 'R' => width(&text),
-                _ => width(&text) / HORIZONTAL / 2 * HORIZONTAL,
+                _ => width(&text) / self.dev.hor / 2 * self.dev.hor,
             };
-            distance = quantum(distance, HORIZONTAL);
+            distance = quantum(distance, self.dev.hor);
         }
         let glyph = if leader {
             self.env.leader_glyph.clone()
@@ -532,12 +655,13 @@ impl Troff<'_> {
         if parts.len() == 1 {
             parts.push(vec![]);
         }
-        let room = (stop - from - parts.iter().map(|p| width(p)).sum::<i64>()) / HORIZONTAL;
+        let hor = self.dev.hor;
+        let room = (stop - from - parts.iter().map(|p| width(p)).sum::<i64>()) / hor;
         let pads = parts.len() as i64 - 1;
         for (n, nodes) in (0..).zip(parts) {
             if n > 0 {
                 let share = room * n / pads - room * (n - 1) / pads;
-                self.append(Node::Motion(share * HORIZONTAL));
+                self.append(Node::Motion(share * hor));
             }
             for node in nodes {
                 self.append(node);
@@ -571,6 +695,16 @@ impl Troff<'_> {
             self.env.partial.spread = false;
             self.env.partial.pending = 0;
             self.break_line(true);
+        }
+        if self.env.underline > 0 {
+            self.env.underline -= 1;
+            if self.env.underline == 0 {
+                self.settle();
+                if self.env.continuous && !self.dev.tty {
+                    let style = self.env.style();
+                    self.env.partial.nodes.push(Node::Underline(false, style));
+                }
+            }
         }
         let interrupted = std::mem::take(&mut self.env.partial.interrupted);
         let centered = self.env.center > 0 || self.env.right > 0;
@@ -609,7 +743,6 @@ impl Troff<'_> {
             self.env.right -= i64::from(self.env.right > 0);
         }
         self.env.partial.start = self.env.partial.width;
-        self.env.underline -= i64::from(self.env.underline > 0);
         if let Some((count, name, continues)) = self.env.input_trap.take() {
             if interrupted && continues {
                 self.env.input_trap = Some((count, name, continues));
@@ -660,6 +793,7 @@ impl Troff<'_> {
 
     /// The last place where the line fits, or else the first one.
     fn find_break(&mut self, limit: i64) -> Option<(Point, bool)> {
+        let hyphen = self.hyphen_width();
         let nodes = std::mem::take(&mut self.env.partial.nodes);
         let mut best: Option<Point> = None;
         let mut first: Option<Point> = None;
@@ -675,7 +809,7 @@ impl Troff<'_> {
                 for mut point in self.inner_points(word) {
                     point.at += at;
                     point.width += width_;
-                    if point.width + if point.hyphen { HORIZONTAL } else { 0 } <= limit {
+                    if point.width + if point.hyphen { hyphen } else { 0 } <= limit {
                         best = Some(point);
                     } else if first.is_none() {
                         first = Some(point);
@@ -703,6 +837,16 @@ impl Troff<'_> {
         }
         self.env.partial.nodes = nodes;
         best.map(|p| (p, true)).or(first.map(|p| (p, false)))
+    }
+
+    /// The width of the hyphen that a divided word gets.
+    fn hyphen_width(&self) -> i64 {
+        if self.dev.tty {
+            return HORIZONTAL;
+        }
+        let hyphen = super::faces::glyph_named("hy");
+        let metric = hyphen.and_then(|id| self.face_at(self.env.face).metric(id));
+        super::faces::scaled(metric.unwrap_or_default().width, self.em())
     }
 
     /// The places to break inside a word.
@@ -770,7 +914,13 @@ impl Troff<'_> {
             let mut run: Vec<(usize, char)> = Vec::new();
             for (i, node) in word.iter().map(Some).chain([None]).enumerate() {
                 match node {
+                    Some(Node::Glyph(g)) if matches!(g.code, 'ﬁ' | 'ﬂ') && !g.linked => {
+                        // A ligature is not divided.
+                        run.push((i, 'f'));
+                        run.push((usize::MAX, if g.code == 'ﬁ' { 'i' } else { 'l' }));
+                    }
                     Some(node) if letter(node).is_some() => run.push((i, letter(node).unwrap())),
+                    Some(Node::Kern(_)) => {}
                     Some(node)
                         if node.width() == 0
                             && !matches!(node, Node::Dummy | Node::Transparent) => {}
@@ -778,8 +928,9 @@ impl Troff<'_> {
                         let letters: String = run.iter().map(|(_, c)| c).collect();
                         for position in self.divisions(&letters) {
                             let at = run[position].0;
+                            let before = run[position - 1].0.min(at);
                             // `\:` breaks here without a hyphen.
-                            if word[run[position - 1].0..at].contains(&Node::Break) {
+                            if at == usize::MAX || word[before..at].contains(&Node::Break) {
                                 continue;
                             }
                             points.push(Point {
@@ -874,15 +1025,35 @@ impl Troff<'_> {
         let mut rest = self.env.partial.nodes.split_off(point.at);
         self.keep_divisions(&mut rest);
         let mut line = std::mem::take(&mut self.env.partial.nodes);
+        if let Some(Node::Kern(_)) = line.last() {
+            line.pop();
+        }
         if point.hyphen {
             let style = line.iter().rev().find_map(|n| match n {
                 Node::Glyph(g) => Some(g.style),
                 _ => None,
             });
+            let now = self.look();
+            if let (Some(style), false) = (style, self.dev.tty) {
+                self.env.font = style.font;
+                self.env.size = i64::from(style.size);
+                self.settle();
+            }
             if let Some(Node::Glyph(mut glyph)) = self.special("hy") {
-                glyph.style = style.unwrap_or_default();
+                glyph.style = style.unwrap_or(glyph.style);
+                let kern = match line.last() {
+                    Some(Node::Glyph(last)) if !self.dev.tty && last.style == glyph.style => {
+                        let face = self.face_at(glyph.style.font);
+                        super::faces::scaled(face.kern(last.id, glyph.id), self.em())
+                    }
+                    _ => 0,
+                };
+                if kern != 0 {
+                    line.push(Node::Kern(kern));
+                }
                 line.push(Node::Glyph(glyph));
             }
+            self.restore_look(now);
         }
         let skipped = rest
             .iter()
@@ -939,9 +1110,9 @@ impl Troff<'_> {
             'l'
         };
         match alignment {
-            'c' => offset = quantum(room.max(0) / 2, HORIZONTAL),
+            'c' => offset = quantum(room.max(0) / 2, self.dev.hor),
             'r' => offset = room.max(0),
-            'b' if full && room >= HORIZONTAL => self.adjust(&mut nodes, room),
+            'b' if full && room >= self.dev.hor => self.adjust(&mut nodes, room),
             _ => (),
         }
         self.env.last_width = width(&nodes);
@@ -949,13 +1120,13 @@ impl Troff<'_> {
         // printed line is long, without the spaces that the break took.
         self.env.partial.start -= self.env.last_width;
         let indent = self.env.temporary.take().unwrap_or(self.env.indent) + offset;
-        let indent = quantum(indent, HORIZONTAL);
+        let indent = quantum(indent, self.dev.hor);
         if indent != 0 {
             nodes.insert(0, Node::Motion(indent));
         }
         if let Some((margin, distance)) = &self.env.margin {
             let gap = self.env.length + distance - width(&nodes);
-            nodes.push(Node::Motion(quantum(gap, HORIZONTAL)));
+            nodes.push(Node::Motion(quantum(gap, self.dev.hor)));
             nodes.extend(margin.iter().cloned());
             self.env.margin_shown = true;
             if std::mem::take(&mut self.env.margin_ends) {
@@ -999,24 +1170,26 @@ impl Troff<'_> {
             spaces.reverse();
         }
         self.env.from_left = !self.env.from_left;
-        let mut left = room / HORIZONTAL;
+        let hor = self.dev.hor;
+        let mut left = room / hor;
         let mut count: i64 = spaces.iter().map(|(_, parts)| parts).sum();
         for (space, parts) in spaces {
             // The first places get what does not divide.
             let share = left / count * parts + (left % count).min(parts);
-            *space += share * HORIZONTAL;
+            *space += share * hor;
             left -= share;
             count -= parts;
         }
     }
 
     pub(crate) fn warn_line(&mut self, what: &str) {
+        let inch = self.dev.inch;
         let inches = |at: i64| {
-            let tenths = (at * 10 + INCH / 2) / INCH;
+            let tenths = (at * 10 + inch / 2) / inch;
             format!("{}.{}i", tenths / 10, tenths % 10)
         };
         let (mut page, mut at) = (self.page_number, self.top.position);
-        if self.man.as_ref().is_some_and(|man| man.continuous) {
+        if self.dev.tty && self.man.as_ref().is_some_and(|man| man.continuous) {
             // The one long page counts as pages of 68 lines here.
             page += at / (68 * VERTICAL);
             at %= 68 * VERTICAL;

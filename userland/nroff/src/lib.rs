@@ -131,13 +131,6 @@ fn device(parsed: &Parsed<'_>) -> Device {
     }
 }
 
-fn device_name(device: Device) -> &'static str {
-    match device {
-        Device::Utf8 => "utf8",
-        Device::Latin1 => "latin1",
-        Device::Ascii => "ascii",
-    }
-}
 
 /// `NAME=VALUE`, or a one-letter name with its value after it.
 fn assignment(text: &str) -> (String, String) {
@@ -170,7 +163,7 @@ fn pages(list: &str) -> Option<Vec<(i64, i64)>> {
 
 /// The groff command that does the same.
 fn equivalent(parsed: &Parsed<'_>, device: Device) -> Vec<u8> {
-    let mut line = format!("groff -T{} -mtty-char", device_name(device)).into_bytes();
+    let mut line = format!("groff -T{} -mtty-char", device.name()).into_bytes();
     for option in &parsed.options {
         let word = match option.name {
             "V" | "T" | "e" | "q" | "s" => continue,

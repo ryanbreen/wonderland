@@ -1,6 +1,10 @@
 //! Reading input: a stack of files, macros, and strings, the escape sequences
 //! of groff(7), and copy mode.
-use super::{layout::repeated, tty::COLUMNS, Env, Fault, Font, Node, Troff, HORIZONTAL};
+use super::{
+    layout::{repeated, Shape},
+    tty::COLUMNS,
+    Env, Fault, Font, Node, Troff, HORIZONTAL, POINT,
+};
 use std::rc::Rc;
 
 /// One element of stored text. A diversion holds finished pieces of lines
@@ -494,9 +498,38 @@ impl Troff<'_> {
             '}' => Tok::Right,
             ' ' => Tok::Fixed,
             '~' => Tok::Stretch,
-            '0' => Tok::Node(Rc::new(Node::Motion(HORIZONTAL))),
-            // Too thin to see, but unlike the corrections a separate thing.
-            '|' | '^' => Tok::Node(Rc::new(Node::Motion(0))),
+            '0' => {
+                let digit = if self.dev.tty {
+                    None
+                } else {
+                    super::faces::glyph_named("0")
+                        .and_then(|id| self.face_at(self.env.face).metric(id))
+                };
+                let width = digit.map_or(self.en(), |m| super::faces::scaled(m.width, self.em()));
+                Tok::Node(Rc::new(Node::Motion(width)))
+            }
+            // On a terminal too thin to see, but unlike the corrections a separate thing.
+            '|' | '^' if self.dev.tty => Tok::Node(Rc::new(Node::Motion(0))),
+            '|' => Tok::Node(Rc::new(Node::Motion(self.em() / 6))),
+            '^' => Tok::Node(Rc::new(Node::Motion(self.em() / 12))),
+            '/' if !self.dev.tty => {
+                let more = match self.env.partial.nodes.last() {
+                    Some(Node::Glyph(glyph)) => {
+                        let size = self.units(i64::from(glyph.style.size));
+                        super::faces::scaled(self.metric_of(glyph).italic, size)
+                    }
+                    _ => 0,
+                };
+                if more == 0 {
+                    return None;
+                }
+                Tok::Node(Rc::new(Node::Kern(more)))
+            }
+            ',' if !self.dev.tty => {
+                // The correction is that of the glyph that follows.
+                self.lean = true;
+                return None;
+            }
             '/' | ',' => return None,
             '.' => Tok::Quoted('.'),
             '\'' => Tok::Special("aa".into()),
@@ -527,6 +560,11 @@ impl Troff<'_> {
             'C' => Tok::Special(self.delimited_text()),
             'N' => {
                 let code = self.delimited_text().trim().parse().ok();
+                if !self.dev.tty {
+                    return code
+                        .and_then(|code| self.numbered(code))
+                        .map(|node| Tok::Node(Rc::new(node)));
+                }
                 match code.and_then(char::from_u32) {
                     Some(c) => Tok::Quoted(c),
                     None => return None,
@@ -538,11 +576,14 @@ impl Troff<'_> {
                 return None;
             }
             'F' => {
-                self.name();
+                let name = self.name();
+                self.set_family(&name);
                 return None;
             }
             's' => {
-                self.size_escape();
+                if let Some(size) = self.size_escape() {
+                    self.set_size(size);
+                }
                 return None;
             }
             'm' | 'M' => {
@@ -551,7 +592,10 @@ impl Troff<'_> {
                 return None;
             }
             'H' | 'S' => {
-                self.delimited_text();
+                let text = self.delimited_text();
+                if !self.dev.tty {
+                    self.stretch(c, &text);
+                }
                 return None;
             }
             'k' => {
@@ -567,23 +611,25 @@ impl Troff<'_> {
             'h' => {
                 self.origin = self.position();
                 let n = self.delimited_number('m')?;
-                Tok::Node(Rc::new(Node::Motion(super::quantum(n, HORIZONTAL))))
+                Tok::Node(Rc::new(Node::Motion(super::quantum(n, self.dev.hor))))
             }
             'v' => {
                 self.origin = self.position_now();
                 let n = self.delimited_number('v')?;
-                Tok::Node(Rc::new(Node::Raise(-super::quantum(n, super::VERTICAL))))
+                Tok::Node(Rc::new(Node::Raise(-super::quantum(n, self.dev.vert))))
             }
-            // Half an em is less than half a row.
-            'u' | 'd' => Tok::Node(Rc::new(Node::Raise(0))),
-            'r' => Tok::Node(Rc::new(Node::Raise(super::VERTICAL))),
+            'u' => Tok::Node(Rc::new(Node::Raise(self.half()))),
+            'd' => Tok::Node(Rc::new(Node::Raise(-self.half()))),
+            'r' if self.dev.tty => Tok::Node(Rc::new(Node::Raise(super::VERTICAL))),
+            'r' => Tok::Node(Rc::new(Node::Raise(self.em()))),
             'x' => {
                 let n = self.delimited_number('v')?;
-                Tok::Node(Rc::new(Node::Extra(super::quantum(n, super::VERTICAL))))
+                Tok::Node(Rc::new(Node::Extra(super::quantum(n, self.dev.vert))))
             }
             'w' => {
                 let nodes = self.delimited_nodes();
                 let width: i64 = nodes.iter().map(Node::width).sum();
+                self.width_registers(&nodes);
                 self.push_text(text(&width.to_string()));
                 return None;
             }
@@ -620,6 +666,11 @@ impl Troff<'_> {
             }
             'Z' => {
                 let nodes = self.delimited_nodes();
+                let nodes = if self.dev.tty {
+                    nodes
+                } else {
+                    vec![Node::Group(nodes)]
+                };
                 Tok::Node(Rc::new(Node::Zero(nodes)))
             }
             'l' | 'L' => Tok::Node(Rc::new(self.rule(c == 'L')?)),
@@ -683,7 +734,7 @@ impl Troff<'_> {
     /// line ends first.
     pub(crate) fn nodes_until(&mut self, close: &Tok, level: usize) -> Vec<Node> {
         let saved = std::mem::take(&mut self.env.partial);
-        let fonts = (self.env.font, self.env.previous_font);
+        let look = self.look();
         loop {
             self.next();
             match self.tok {
@@ -693,7 +744,7 @@ impl Troff<'_> {
             }
         }
         self.flush_spaces();
-        (self.env.font, self.env.previous_font) = fonts;
+        self.restore_look(look);
         std::mem::replace(&mut self.env.partial, saved).nodes
     }
 
@@ -704,7 +755,7 @@ impl Troff<'_> {
         items.push(Item::Char('\n'));
         self.push_text(items);
         let saved = std::mem::take(&mut self.env.partial);
-        let fonts = (self.env.font, self.env.previous_font);
+        let look = self.look();
         let tok = self.tok.clone();
         loop {
             self.next();
@@ -715,7 +766,7 @@ impl Troff<'_> {
         }
         self.flush_spaces();
         self.tok = tok;
-        (self.env.font, self.env.previous_font) = fonts;
+        self.restore_look(look);
         std::mem::replace(&mut self.env.partial, saved).nodes
     }
 
@@ -746,29 +797,141 @@ impl Troff<'_> {
         out
     }
 
-    /// `\s` with its many forms. A terminal has one size, so only the
-    /// argument matters, and only to be skipped.
-    fn size_escape(&mut self) {
+    /// `\s` with its many forms: the size to set. A terminal has one size, so there
+    /// only the argument matters, and only to be skipped.
+    fn size_escape(&mut self) -> Option<i64> {
+        let mut sign = None;
         let mut next = self.named();
-        if let Some((Item::Char('+' | '-'), _)) = next {
+        if let Some((Item::Char(c @ ('+' | '-')), _)) = next {
+            sign = Some(c);
             next = self.named();
         }
+        let mut digits = String::new();
+        let mut expression = None;
         match next {
             Some((Item::Char('('), _)) => {
-                for _ in 0..2 {
-                    self.named();
+                let mut left = 2;
+                while left > 0 {
+                    left -= 1;
+                    match self.named() {
+                        Some((Item::Char(c @ ('+' | '-')), _)) if sign.is_none() => {
+                            sign = Some(c);
+                            left = 2;
+                        }
+                        Some((Item::Char(c), _)) => digits.push(c),
+                        _ => (),
+                    }
                 }
             }
             Some((Item::Char(open @ ('[' | '\'')), _)) => {
                 let close = if open == '[' { ']' } else { open };
+                let mut text = String::new();
                 while let Some((Item::Char(c), _)) = self.named() {
                     if c == close || c == '\n' {
                         break;
                     }
+                    text.push(c);
                 }
+                if let Some(rest) = text.strip_prefix(['+', '-']).filter(|_| sign.is_none()) {
+                    sign = text.chars().next();
+                    text = rest.to_owned();
+                }
+                expression = Some(text);
             }
+            Some((Item::Char(c), _)) => digits.push(c),
             _ => (),
         }
+        if self.dev.tty {
+            return None;
+        }
+        let amount = match expression {
+            Some(text) => self.measure(&text, 'z')?,
+            None => digits.parse::<i64>().ok()? * POINT,
+        };
+        let now = self.env.size;
+        Some(match sign {
+            Some('+') => now + amount,
+            Some(_) => now - amount,
+            None if amount == 0 => self.env.previous_size,
+            None => amount,
+        })
+    }
+
+    /// `\H` and `\S`.
+    fn stretch(&mut self, escape: char, text: &str) {
+        let (sign, rest) = match text.strip_prefix(['+', '-']) {
+            Some(rest) => (text.chars().next(), rest),
+            None => (None, text),
+        };
+        let tall = escape == 'H';
+        let Some(amount) = self.measure(rest, if tall { 'z' } else { 'u' }) else {
+            return;
+        };
+        let amount = amount as i32;
+        let now = match (tall, self.env.height) {
+            (true, 0) => self.env.size as i32,
+            (true, height) => height,
+            (false, _) => self.env.slant,
+        };
+        let new = match sign {
+            Some('+') => now.saturating_add(amount),
+            Some('-') if tall => now.saturating_sub(amount),
+            Some('-') => -amount,
+            _ => amount,
+        };
+        if tall {
+            self.env.height = if i64::from(new) == self.env.size { 0 } else { new };
+        } else {
+            self.env.slant = new;
+        }
+    }
+
+    /// What `\u` and `\d` move by. On a terminal, half an em is less than half a row.
+    fn half(&self) -> i64 {
+        if self.dev.tty {
+            0
+        } else {
+            self.em() / 2
+        }
+    }
+
+    /// The registers that `\w` sets.
+    fn width_registers(&mut self, nodes: &[Node]) {
+        let [high, low, top, bottom] = self.reaches(nodes);
+        for (name, value) in [("st", high), ("sb", low), ("rst", top), ("rsb", bottom)] {
+            self.set_register(name, value);
+        }
+        let last = nodes.iter().rev().find(|n| !matches!(n, Node::Dummy));
+        let (mut skew, mut subscript) = (0, 0);
+        if let (Some(Node::Glyph(glyph)), false) = (last, self.dev.tty) {
+            let size = self.units(i64::from(glyph.style.size));
+            let metric = self.metric_of(glyph);
+            let slope = self.face_at(glyph.style.font).slope;
+            if metric.leans {
+                let height = super::faces::scaled(metric.height, size);
+                skew = (height as f64 * slope).round() as i64;
+            }
+            subscript = super::faces::scaled(metric.subscript, size);
+        }
+        let mut kind = 0;
+        for node in nodes {
+            let parts = match node {
+                Node::Zero(parts) => match parts.first() {
+                    Some(Node::Group(parts)) => parts,
+                    _ => parts,
+                },
+                node => std::slice::from_ref(node),
+            };
+            for part in parts {
+                if let (Node::Glyph(glyph), false) = (part, self.dev.tty) {
+                    let face = self.face_at(glyph.style.font);
+                    kind |= face.kind(self.metric_of(glyph));
+                }
+            }
+        }
+        self.set_register("ct", kind);
+        self.set_register("skw", skew);
+        self.set_register("ssc", subscript);
     }
 
     fn register_escape(&mut self) {
@@ -796,7 +959,11 @@ impl Troff<'_> {
         self.origin = self.position();
         let length = self.number(if vertical { 'v' } else { 'm' })?;
         let saved = std::mem::take(&mut self.env.partial);
+        let mut name = None;
         while !(self.tok == open && self.level == level) {
+            if let (None, Tok::Special(special)) = (&name, &self.tok) {
+                name = Some(special.clone());
+            }
             if matches!(self.tok, Tok::Newline | Tok::Eof) {
                 self.push_text(text("\n"));
                 break;
@@ -805,12 +972,29 @@ impl Troff<'_> {
             self.next();
         }
         let mut glyphs = std::mem::replace(&mut self.env.partial, saved).nodes;
-        glyphs.retain(|n| n.width() > 0);
-        if glyphs.is_empty() {
+        glyphs.retain(|n| {
+            n.width() > 0 || !self.dev.tty && matches!(n, Node::Glyph(_) | Node::Group(_))
+        });
+        let usual = glyphs.is_empty();
+        if usual {
             glyphs.push(self.special(if vertical { "br" } else { "ru" })?);
         }
         let glyph = glyphs.swap_remove(0);
-        Some(if vertical {
+        Some(if !self.dev.tty {
+            let overlaps = match name.as_deref() {
+                None if usual => true,
+                Some("br") => vertical,
+                Some("ru" | "ul" | "rn" | "radicalex" | "sqrtex") => !vertical,
+                _ => {
+                    let flags = match &glyph {
+                        Node::Glyph(g) => self.flags.get(&g.code).copied().unwrap_or(0),
+                        _ => 0,
+                    };
+                    flags & if vertical { 16 } else { 8 } != 0
+                }
+            };
+            self.typeset_rule(glyph, length, vertical, overlaps)
+        } else if vertical {
             let count = length.abs() / super::VERTICAL;
             let count = count.min(COLUMNS);
             let wide = glyph.width();
@@ -841,6 +1025,67 @@ impl Troff<'_> {
         })
     }
 
+    /// The same on a typesetter: glyphs over a distance, or for `\L` one below
+    /// another. What does not divide comes before them, and glyphs that may overlap
+    /// fill it with one more.
+    fn typeset_rule(&mut self, glyph: Node, length: i64, vertical: bool, overlaps: bool) -> Node {
+        let distance = length.abs();
+        let mut parts = Vec::new();
+        if vertical {
+            let step = self.em().max(1);
+            let count = (distance / step).min(COLUMNS);
+            let rest = distance - count * step;
+            let extra = overlaps && count > 0;
+            let wide = glyph.width();
+            let still = Node::Zero(vec![glyph.clone()]);
+            if length >= 0 {
+                if extra {
+                    parts.extend([Node::Raise(-step), still.clone(), Node::Raise(step)]);
+                }
+                parts.push(Node::Raise(-rest));
+                for i in 0..count {
+                    let last = i + 1 == count;
+                    parts.push(Node::Raise(-step));
+                    parts.push(if last { glyph.clone() } else { still.clone() });
+                }
+            } else {
+                for i in 0..count {
+                    let last = i + 1 == count && !extra;
+                    parts.push(if last { glyph.clone() } else { still.clone() });
+                    parts.push(Node::Raise(step));
+                }
+                parts.push(Node::Raise(rest));
+                if extra {
+                    parts.extend([Node::Raise(-step), glyph, Node::Raise(step)]);
+                }
+            }
+            if count == 0 {
+                parts.push(Node::Motion(wide));
+            }
+            return Node::Group(parts);
+        }
+        let own = glyph.width().max(1);
+        if length < 0 {
+            parts.push(Node::Motion(length));
+        }
+        let rest = distance % own;
+        if distance < own {
+            let before = (distance - own) / 2;
+            parts.push(Node::Motion(before));
+            parts.push(glyph);
+            parts.push(Node::Motion(distance - own - before));
+        } else {
+            if rest > 0 && overlaps {
+                parts.push(glyph.clone());
+                parts.push(Node::Motion(rest - own));
+            } else {
+                parts.push(Node::Motion(rest));
+            }
+            parts.push(repeated(&glyph, distance));
+        }
+        Node::Group(parts)
+    }
+
     /// `\D`: horizontal and vertical lines are all a terminal can draw. The other shapes
     /// still move as far as they are wide.
     fn drawing(&mut self) -> Option<Node> {
@@ -848,14 +1093,25 @@ impl Troff<'_> {
         let command = self.delimited_text();
         let mut words = command.split_whitespace();
         let shape = words.next()?;
+        if shape == "F" {
+            self.fill_escape(words.collect::<Vec<_>>().join(" ").as_str());
+            return None;
+        }
         let mut numbers = Vec::new();
         for (word, down) in words.zip([false, true].into_iter().cycle()) {
-            let (scale, origin) = if down { ('v', start.1) } else { ('m', start.0) };
+            let (scale, origin) = match shape {
+                "t" | "f" => ('u', 0),
+                _ if down => ('v', start.1),
+                _ => ('m', start.0),
+            };
             self.origin = origin;
             let number = self.measure(word, scale);
             self.origin = 0;
-            let unit = if down { super::VERTICAL } else { HORIZONTAL };
+            let unit = if down { self.dev.vert } else { self.dev.hor };
             numbers.push(super::quantum(number?, unit));
+        }
+        if !self.dev.tty {
+            return self.typeset_shape(shape, numbers);
         }
         let across = || numbers.iter().step_by(2).sum();
         match (shape, numbers.as_slice()) {
@@ -869,12 +1125,87 @@ impl Troff<'_> {
     }
 
     /// `\X'tty: link URL'` starts a hyperlink and `\X'tty: link'` ends it.
-    fn device_command(&mut self, command: &str) -> Option<Node> {
+    pub(crate) fn device_command(&mut self, command: &str) -> Option<Node> {
+        if self.settings.intermediate || !self.dev.tty {
+            return Some(Node::Special(command.to_owned(), self.env.style()));
+        }
         let link = command.strip_prefix("tty: link")?;
         (!self.settings.overstrike).then(|| Node::Link(link.trim().to_owned()))
     }
 
+    fn typeset_shape(&mut self, shape: &str, mut numbers: Vec<i64>) -> Option<Node> {
+        let kind = shape.chars().next().filter(|_| shape.len() == 1)?;
+        let least = match kind {
+            'l' => 2,
+            'c' | 'C' | 't' | 'f' => 1,
+            'e' | 'E' => 2,
+            'a' => 4,
+            'p' | 'P' | '~' => 2,
+            _ => {
+                self.warn("range", &format!("unknown drawing command '{shape}'"));
+                return None;
+            }
+        };
+        if numbers.len() < least {
+            numbers.resize(least, 0);
+        }
+        let sum = |from: usize| numbers.iter().skip(from).step_by(2).sum::<i64>();
+        let (width, down) = match kind {
+            'l' | 'p' | 'P' | '~' | 'a' => (sum(0), sum(1)),
+            'c' | 'C' | 'e' | 'E' => (numbers[0], 0),
+            _ => (0, 0),
+        };
+        match kind {
+            'l' => numbers.truncate(2),
+            'a' => numbers.truncate(4),
+            'e' | 'E' => numbers.truncate(2),
+            'c' => numbers.truncate(1),
+            'C' | 't' | 'f' => {
+                numbers.truncate(1);
+                numbers.push(0);
+            }
+            _ => (),
+        }
+        Some(Node::Shape(Rc::new(Shape {
+            kind,
+            numbers,
+            width,
+            down,
+            style: self.env.style(),
+        })))
+    }
+
+    /// `\D'F'`: a fill color without a name.
+    fn fill_escape(&mut self, text: &str) {
+        let mut words = text.splitn(2, ' ');
+        let scheme = words.next().unwrap_or_default();
+        if matches!(scheme, "" | "d" | "default") {
+            self.env.fill_color = None;
+            return;
+        }
+        let scheme = match scheme {
+            "r" => "rgb",
+            "c" => "cmy",
+            "k" => "cmyk",
+            "g" => "gray",
+            other => other,
+        };
+        let tok = self.tok.clone();
+        let rest = words.next().unwrap_or_default();
+        self.push_text(super::input::text(&format!("{scheme} {rest}\n")));
+        self.next();
+        self.define_named_color("\\D'F'");
+        while !matches!(self.tok, Tok::Newline | Tok::Eof) {
+            self.next();
+        }
+        self.tok = tok;
+        self.env.fill_color = self.palette.find("\\D'F'");
+    }
+
     pub(crate) fn select_font(&mut self, name: &str) {
+        if !self.dev.tty {
+            return self.select_face(name);
+        }
         // A translation is followed once, and leads to a name and not a number.
         let used = self.font_names.get(name).map_or(name, String::as_str);
         let translated = used != name;
@@ -906,10 +1237,10 @@ impl Troff<'_> {
     }
 
     pub(crate) fn select_color(&mut self, name: &str, fill: bool) {
-        const COLORS: [&str; 8] = [
-            "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
-        ];
-        let color = COLORS.iter().position(|&c| c == name).map(|c| c as u8);
+        let color = self.palette.find(name);
+        if color.is_none() && !matches!(name, "" | "default") {
+            self.warn_undefined("color", "color", name);
+        }
         let (now, before) = if fill {
             (&mut self.env.fill_color, &mut self.env.previous_fill_color)
         } else {

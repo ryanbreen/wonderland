@@ -1,8 +1,12 @@
 //! A formatter for the roff language of groff(7), for terminals, with the
 //! macros of man(7). The behavior was settled by giving the reference small
 //! documents and reading its output.
+mod dit;
+mod faces;
+mod fallback;
 mod input;
 mod layout;
+mod look;
 mod locale;
 mod man;
 mod mdoc;
@@ -23,14 +27,18 @@ pub use warning::Warnings;
 use std::{
     collections::{HashMap, HashSet},
     io::Write,
+
     sync::OnceLock,
 };
 
-/// The unit of measure is 1/240 inch, of which a character takes 24 across
-/// and 40 down.
+/// On a terminal, the unit of measure is 1/240 inch, of which a character takes
+/// 24 across and 40 down.
 const INCH: i64 = 240;
 const HORIZONTAL: i64 = 24;
 const VERTICAL: i64 = 40;
+
+/// A point in the units of type sizes.
+const POINT: i64 = 1000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Device {
@@ -38,12 +46,95 @@ pub enum Device {
     Utf8,
     Latin1,
     Ascii,
+    Ps,
+    Pdf,
+    Html,
+}
+
+impl Device {
+    /// The name that -T gives it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Utf8 => "utf8",
+            Self::Latin1 => "latin1",
+            Self::Ascii => "ascii",
+            Self::Ps => "ps",
+            Self::Pdf => "pdf",
+            Self::Html => "html",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "utf8" => Self::Utf8,
+            "latin1" => Self::Latin1,
+            "ascii" => Self::Ascii,
+            "ps" => Self::Ps,
+            "pdf" => Self::Pdf,
+            "html" | "xhtml" => Self::Html,
+            _ => return None,
+        })
+    }
+
+    /// It sets type in fonts and sizes, and not in columns.
+    pub fn typesets(self) -> bool {
+        matches!(self, Self::Ps | Self::Pdf | Self::Html)
+    }
+
+    fn machine(self) -> Machine {
+        match self {
+            Self::Ps | Self::Pdf => Machine {
+                inch: 72000,
+                hor: 1,
+                vert: 1,
+                tty: false,
+            },
+            Self::Html => Machine {
+                inch: INCH,
+                hor: HORIZONTAL,
+                vert: VERTICAL,
+                tty: false,
+            },
+            _ => Machine {
+                inch: INCH,
+                hor: HORIZONTAL,
+                vert: VERTICAL,
+                tty: true,
+            },
+        }
+    }
+}
+
+/// How finely a device measures.
+#[derive(Clone, Copy, Debug)]
+struct Machine {
+    /// The basic units in an inch.
+    inch: i64,
+    /// The least motions across and down.
+    hor: i64,
+    vert: i64,
+    /// Every character is as wide, and there is one size.
+    tty: bool,
 }
 
 /// How to format, as nroff(1)'s options say.
 #[derive(Clone, Debug, Default)]
 pub struct Settings {
     pub device: Device,
+    /// Write the language of groff_out(5) and not a page.
+    pub intermediate: bool,
+    /// Allow the requests that run commands and write files.
+    pub unsafer: bool,
+    /// Write the pages' text without their layout, as troff's -a does.
+    pub approximate: bool,
+    /// Start without colors.
+    pub colorless: bool,
+    /// The family of fonts to begin with.
+    pub family: Option<String>,
+    /// Where to look for files before the current folder.
+    pub folders: Vec<std::path::PathBuf>,
+    /// Macro files to read before the documents, with their names.
+    pub macros: Vec<(String, String)>,
     /// Overstrike instead of using ECMA-48 sequences.
     pub overstrike: bool,
     /// Use tabs for wide gaps.
@@ -76,39 +167,39 @@ pub struct Settings {
     pub truncated: bool,
 }
 
-/// A terminal's four fonts.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Font {
-    bold: bool,
-    italic: bool,
+/// A font by its mounting position. The first four are a terminal's only ones, and
+/// a typesetter's four styles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Font(u16);
+
+impl Default for Font {
+    fn default() -> Self {
+        Self::ROMAN
+    }
 }
 
 impl Font {
-    const ROMAN: Self = Self {
-        bold: false,
-        italic: false,
-    };
-    const ITALIC: Self = Self {
-        bold: false,
-        italic: true,
-    };
-    const BOLD: Self = Self {
-        bold: true,
-        italic: false,
-    };
-    const BOTH: Self = Self {
-        bold: true,
-        italic: true,
-    };
+    const ROMAN: Self = Self(1);
+    const ITALIC: Self = Self(2);
+    const BOLD: Self = Self(3);
+    const BOTH: Self = Self(4);
 
-    /// The name that the device has for the font.
-    fn name(self) -> String {
-        ["R", "I", "B", "BI"][self.position() as usize - 1].into()
+    /// One of the four.
+    const fn terminal(bold: bool, italic: bool) -> Self {
+        Self(1 + italic as u16 + 2 * bold as u16)
     }
 
-    /// The font's mounting position.
-    fn position(self) -> i64 {
-        1 + i64::from(self.italic) + 2 * i64::from(self.bold)
+    fn bold(self) -> bool {
+        matches!(self, Self::BOLD | Self::BOTH)
+    }
+
+    /// The name that a terminal has for it.
+    fn name(self) -> &'static str {
+        ["R", "I", "B", "BI"][(self.0 as usize + 3) % 4]
+    }
+
+    fn italic(self) -> bool {
+        matches!(self, Self::ITALIC | Self::BOTH)
     }
 }
 
@@ -154,6 +245,7 @@ impl Write for Messages<'_> {
 
 struct Troff<'a> {
     settings: &'a Settings,
+    dev: Machine,
     err: &'a mut dyn Write,
     out: Vec<u8>,
     frames: Vec<input::Frame>,
@@ -219,6 +311,19 @@ struct Troff<'a> {
     choosing: bool,
     /// `.ftr`: the font to use for each name.
     font_names: HashMap<String, String>,
+    /// What a typesetter has at each mounting position, from 0.
+    mounts: Vec<Option<look::Mount>>,
+
+    /// `\,` was read: the next glyph gets its left italic correction.
+    lean: bool,
+    /// `.uf`: the font of `.ul`.
+    underline_font: String,
+    palette: look::Palette,
+    fallbacks: look::Fallbacks,
+    /// `.kern` and `.lg`.
+    kerning: bool,
+    ligatures: bool,
+    page: dit::Page,
     www: www::Links,
 }
 
@@ -231,12 +336,8 @@ pub fn nroff(
 ) -> (Vec<u8>, bool) {
     let mut err = Messages(err);
     let mut troff = Troff::new(settings, &mut err);
-    let device = match settings.device {
-        Device::Utf8 => "utf8",
-        Device::Latin1 => "latin1",
-        Device::Ascii => "ascii",
-    };
-    troff.define(".T", input::text(device));
+    troff.define(".T", input::text(settings.device.name()));
+    troff.open_output();
     for (name, value) in &settings.strings {
         troff.define(name, input::text(value));
     }
@@ -259,7 +360,11 @@ pub fn nroff(
     if let Some(language) = &settings.hyphens {
         troff.env.hyphen_language = language.clone();
     }
-    for (name, document) in documents {
+    if let Some(family) = &settings.family {
+        troff.set_family(family);
+        troff.env.previous_family = troff.env.family.clone();
+    }
+    for (name, document) in settings.macros.iter().chain(documents) {
         troff.push_file(document, name);
         troff.run();
         if troff.fault.is_some() {
@@ -274,8 +379,10 @@ impl<'a> Troff<'a> {
         let requests = request::REQUESTS.iter().map(|&r| (r, Name::Request(r)));
         let ignored = request::IGNORED.iter().map(|&r| (r, Name::Request("")));
         let macros = man::MACROS.iter().map(|&m| (m, Name::Man(m)));
+        let dev = settings.device.machine();
         let mut troff = Self {
             settings,
+            dev,
             err,
             out: Vec::new(),
             frames: Vec::new(),
@@ -308,17 +415,25 @@ impl<'a> Troff<'a> {
             flags: HashMap::new(),
             hyphen_words: HashMap::new(),
             unknown: HashSet::new(),
-            colors: true,
+            colors: !settings.colorless,
             in_title: false,
             page_char: Some('%'),
             field: None,
             characters_read: 0,
-            env: Env::new(),
+            env: Env::new(settings.device),
             env_name: "0".into(),
             envs: HashMap::new(),
             env_stack: Vec::new(),
             top: page::Top {
-                length: 66 * VERTICAL,
+                length: match settings.device {
+                    // One page without an end.
+                    Device::Html => 23_999_760,
+                    _ => 11 * dev.inch,
+                },
+                offset: match settings.device {
+                    Device::Ps | Device::Pdf => dev.inch,
+                    _ => 0,
+                },
                 ..page::Top::default()
             },
             diversions: Vec::new(),
@@ -336,9 +451,19 @@ impl<'a> Troff<'a> {
             mdoc: None,
             choosing: settings.man && settings.mandoc,
             font_names: HashMap::new(),
+            mounts: look::mounts(settings.device),
+
+            lean: false,
+            underline_font: "I".into(),
+            palette: look::Palette::new(settings.device),
+            fallbacks: look::Fallbacks::default(),
+            kerning: true,
+            ligatures: true,
+            page: dit::Page::default(),
             www: www::Links::default(),
         };
-        if troff.man_ready() {
+        troff.settle();
+        if troff.man_ready() && dev.tty {
             troff.manual_fonts();
         }
         troff.env.leader_glyph = troff.character('.');
@@ -430,11 +555,12 @@ impl<'a> Troff<'a> {
                 self.eject();
             }
         } else if self.top.started {
-            if self.man.is_some() {
+            if self.man.is_some() && self.dev.tty {
                 self.top.length = self.top.position.max(VERTICAL);
             }
             self.flush_page();
         }
+        self.close_output();
         (self.out, !failed)
     }
 
@@ -446,6 +572,10 @@ impl<'a> Troff<'a> {
 
     /// The table's row for a special character.
     fn lookup(&self, name: &str) -> Option<String> {
+        self.lookup_in(self.settings.device, name)
+    }
+
+    fn lookup_in(&self, device: Device, name: &str) -> Option<String> {
         static TABLE: OnceLock<HashMap<&str, [&str; 3]>> = OnceLock::new();
         let table = TABLE.get_or_init(|| {
             GLYPHS
@@ -453,7 +583,7 @@ impl<'a> Troff<'a> {
                 .map(|&(name, utf8, latin1, ascii)| (name, [utf8, latin1, ascii]))
                 .collect()
         });
-        let column = self.settings.device as usize;
+        let column = device as usize;
         if name == "ru" {
             return Some("_".into());
         }
@@ -461,9 +591,10 @@ impl<'a> Troff<'a> {
             // Some have no form in ASCII.
             return Some(row[column].to_owned()).filter(|text| !text.is_empty());
         }
+
         if let Some(code) = name.strip_prefix("char") {
             let c = char::from_u32(code.parse().ok()?)?;
-            return self.plain_char(c);
+            return self.plain_char(device, c);
         }
         if let Some(codes) = name.strip_prefix('u') {
             let codes: Option<Vec<char>> = codes
@@ -474,7 +605,7 @@ impl<'a> Troff<'a> {
                         .flatten()
                 })
                 .collect();
-            return self.combined(&codes?);
+            return self.combined(device, &codes?);
         }
         if name.contains(' ') {
             let mut chars = Vec::new();
@@ -485,21 +616,26 @@ impl<'a> Troff<'a> {
                     "a^" | "^" | "ha" => '\u{302}',
                     "a~" | "~" | "ti" => '\u{303}',
                     "ad" => '\u{308}',
-                    "ac" => '\u{327}',
+                    "ac" | "," => '\u{327}',
                     "ah" => '\u{30c}',
                     "ao" => '\u{30a}',
+                    "a\"" => '\u{30b}',
+                    "a-" => '\u{304}',
+                    "a." => '\u{307}',
+                    "ab" => '\u{306}',
+                    "ho" => '\u{328}',
                     _ if i == 0 && part.chars().count() == 1 => part.chars().next()?,
                     _ => return None,
                 };
                 chars.push(accent);
             }
-            return self.combined(&chars);
+            return self.combined(device, &chars);
         }
         None
     }
 
     /// A character with its accents, as the table has it or one by one.
-    fn combined(&self, codes: &[char]) -> Option<String> {
+    fn combined(&self, device: Device, codes: &[char]) -> Option<String> {
         if let &[base, accent] = codes {
             let mark = match accent {
                 '\u{300}' => "`",
@@ -513,26 +649,26 @@ impl<'a> Troff<'a> {
                 _ => "",
             };
             if !mark.is_empty() {
-                if let Some(found) = self.lookup(&format!("{mark}{base}")) {
+                if let Some(found) = self.lookup_in(device, &format!("{mark}{base}")) {
                     return Some(found);
                 }
             }
         }
-        codes.iter().map(|&c| self.plain_char(c)).collect()
+        codes.iter().map(|&c| self.plain_char(device, c)).collect()
     }
 
     /// How the device shows a character, or `None` when it cannot.
-    fn plain_char(&self, c: char) -> Option<String> {
-        let direct = match self.settings.device {
+    fn plain_char(&self, device: Device, c: char) -> Option<String> {
+        let direct = match device {
             _ if c.is_control() => return None,
-            Device::Utf8 => true,
             Device::Latin1 => (c as u32) < 256,
             Device::Ascii => c.is_ascii(),
+            _ => true,
         };
         if direct {
             return Some(c.to_string());
         }
-        let column = self.settings.device as usize;
+        let column = device as usize;
         GLYPHS
             .iter()
             .find(|row| row.1.chars().eq([c]))
@@ -557,6 +693,7 @@ impl<'a> Troff<'a> {
         };
         Node::Glyph(Glyph {
             text: text.into(),
+            id: faces::NAMELESS,
             width: columns * HORIZONTAL,
             style: self.env.style(),
             code,
@@ -581,6 +718,17 @@ impl<'a> Troff<'a> {
         (self.settings.man || self.settings.mandoc) && !self.choosing
     }
 
+    /// A terminal's glyph as groff_out(5) names it, when that is what is printed.
+    fn named_cell(&self, node: Node, name: &str) -> Node {
+        match node {
+            Node::Glyph(mut glyph) if self.settings.intermediate => {
+                glyph.text = self.canonical(name).unwrap_or_else(|| name.to_owned()).into();
+                Node::Glyph(glyph)
+            }
+            node => node,
+        }
+    }
+
     fn warn_unknown(&mut self, name: &str) {
         self.warn_undefined("char", "special character", name);
     }
@@ -590,6 +738,15 @@ impl<'a> Troff<'a> {
         if let Some(to) = self.translations.get(&format!("\\{name}")).cloned() {
             return self.translated(to);
         }
+        if !self.dev.tty {
+            return self.typeset(if name == "-" { "\\-" } else { name });
+        }
+        let node = self.special_cell(name)?;
+        Some(self.named_cell(node, name))
+    }
+
+    /// A special character of a terminal.
+    fn special_cell(&mut self, name: &str) -> Option<Node> {
         if name == "-" && self.man_ready() {
             return Some(self.glyph("-", '−'));
         }
@@ -624,6 +781,18 @@ impl<'a> Troff<'a> {
                 return self.translated(to);
             }
         }
+        if !self.dev.tty {
+            return self.typeset_char(c);
+        }
+        let node = self.cell_of(c)?;
+        Some(match c {
+            c if c.is_ascii() => self.named_cell(node, c.encode_utf8(&mut [0; 4])),
+            c => self.named_cell(node, &format!("u{:04X}", c as u32)),
+        })
+    }
+
+    /// An ordinary character of a terminal.
+    fn cell_of(&mut self, c: char) -> Option<Node> {
         if !self.man_ready() {
             // groff_char(7): these typed characters are typographic ones,
             // which the man macros undo for the sake of code.
@@ -655,7 +824,7 @@ impl<'a> Troff<'a> {
         if c == '\u{ad}' && self.settings.device != Device::Utf8 {
             return None;
         }
-        let Some(text) = self.plain_char(c) else {
+        let Some(text) = self.plain_char(self.settings.device, c) else {
             self.warn_unknown(&format!("u{:04X}", c as u32));
             return None;
         };
