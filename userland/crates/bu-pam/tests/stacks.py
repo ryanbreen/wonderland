@@ -5,7 +5,7 @@ same. Runs in a container of Debian with libpam0g-dev, gcc, and python3, as its 
     python3 stacks.py PAMTRY [HOW MANY] [SEED]
 
 PAMTRY is the example of that name, `cargo build --release --example pamtry -p bu-pam`."""
-import glob, os, random, subprocess, sys
+import glob, os, random, shutil, subprocess, sys
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, here)
 from players import Debians, Ours
@@ -102,7 +102,7 @@ def main():
     subprocess.run(["gcc", "-shared", "-fPIC", "-o", f"{folder}/pam_answer.so", f"{here}/answer.c", "-lpam"], check=True)
     random.seed(seed)
     wrong = 0
-    os.rename("/etc/pam.d", "/etc/pam.d.kept")
+    shutil.move("/etc/pam.d", "/etc/pam.d.kept")
     for number in range(many):
         files, steps = case()
         os.mkdir("/etc/pam.d")
@@ -121,7 +121,7 @@ def main():
         for name in files:
             os.unlink(f"/etc/pam.d/{name}")
         os.rmdir("/etc/pam.d")
-    os.rename("/etc/pam.d.kept", "/etc/pam.d")
+    shutil.move("/etc/pam.d.kept", "/etc/pam.d")
     print(f"{many} stacks of seed {seed}, {wrong} differ")
     return wrong > 0
 
