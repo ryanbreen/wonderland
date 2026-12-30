@@ -82,7 +82,7 @@ class Files:
 def case():
     files = Files()
     main = [random.choice(KINDS)] if random.random() < 0.8 else KINDS
-    top = files.file(main) + files.file(main)
+    top = files.file(main) + "\n" + files.file(main)
     files.all["t"] = top
     if random.random() < 0.9:
         files.all["other"] = files.file(KINDS) if random.random() < 0.3 else ""

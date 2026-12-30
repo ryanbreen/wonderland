@@ -17,7 +17,7 @@ pub const FILE: &str = "etc/pam.conf";
 /// The service that stands for each one without rules of its own.
 const OTHER: &str = "other";
 /// How deep files may name others.
-const DEEPEST: usize = 16;
+const DEEPEST: usize = 15;
 /// The most rules, and the largest file, that count as rules.
 const MOST_RULES: usize = 10_000;
 const LARGEST: u64 = 1 << 20;
