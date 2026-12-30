@@ -12,6 +12,8 @@ mod ip;
 mod lan;
 mod link;
 mod names;
+mod negotiate;
+mod neighbor;
 mod ospf;
 mod radius;
 mod route;

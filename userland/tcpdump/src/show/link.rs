@@ -166,6 +166,7 @@ impl Show {
             0x0806 | 0x8035 => self.arp(p)?,
             0x8847 | 0x8848 => self.mpls(p)?,
             0x8863 | 0x8864 => self.pppoe(p)?,
+            0x8809 => self.slow(p)?,
             0x880b => self.ppp(p)?,
             0x888e => self.eapol(p)?,
             0x88cc => self.lldp(p)?,
@@ -335,6 +336,8 @@ impl Show {
         match (oui, pid) {
             (0 | 0xf8, _) => self.ethertype(pid, inner),
             (0xc, 0x010b | 0x010c) | (0x80c2, 0xe) => self.stp(inner).map(|()| true),
+            (0xc, 0x0111) => self.udld(inner).map(|()| true),
+            (0xc, 0x2000) => self.cdp(inner).map(|()| true),
             // Two bytes fill the header up in front of the frame (RFC 2427).
             (0x80c2, 1 | 7) => self.ethernet(inner.skip(2)).map(|_| true),
             _ => Ok(false),

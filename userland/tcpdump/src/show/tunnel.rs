@@ -274,43 +274,6 @@ impl Show {
         }
         Ok(0)
     }
-    /// The head of what the two ends settle. The options are shown as bytes.
-    fn ppp_control(&mut self, protocol: u16, p: Part<'_>) -> Done {
-        const CODES: [&str; 16] = [
-            "Vendor-Extension",
-            "Conf-Request",
-            "Conf-Ack",
-            "Conf-Nack",
-            "Conf-Reject",
-            "Term-Request",
-            "Term-Ack",
-            "Code-Reject",
-            "Prot-Reject",
-            "Echo-Request",
-            "Echo-Reply",
-            "Disc-Req",
-            "Ident",
-            "Time-Remaining",
-            "Reset-Req",
-            "Reset-Ack",
-        ];
-        self.named(PPP, protocol, "");
-        let (code, id) = (p.u8(0)?, p.u8(1)?);
-        match CODES.get(usize::from(code)) {
-            Some(name) => say!(self, ", {name}"),
-            None => self.o.s(", Unknown Opcode"),
-        }
-        say!(self, " (0x{code:02x}), id {id}, length {}", p.len + 2);
-        if self.opt.verbose == 0 {
-            return Ok(());
-        }
-        let size = p.size(2)?;
-        say!(self, "\n\tencoded length {size}");
-        if size > 4 {
-            self.dump_under("\n\t  ", p.skip(4), size - 4);
-        }
-        Ok(())
-    }
     fn ppp_password(&mut self, p: Part<'_>) -> Done {
         self.o.s("PAP, ");
         let (code, id) = (p.u8(0)?, p.u8(1)?);
@@ -494,7 +457,7 @@ const EAP: &[(u32, &str)] = &[
     (255, "Experimental"),
 ];
 /// Protocols in PPP.
-const PPP: &[(u32, &str)] = &[
+pub(super) const PPP: &[(u32, &str)] = &[
     (0x0021, "IP"),
     (0x0023, "OSI"),
     (0x0025, "NS"),
