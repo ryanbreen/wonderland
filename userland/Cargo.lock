@@ -696,6 +696,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-fido"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-damage",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-filter"
 version = "0.1.0"
 dependencies = [
