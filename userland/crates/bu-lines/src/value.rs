@@ -3,7 +3,7 @@ use super::{functions::Function, Result};
 use std::{
     cell::{Cell, RefCell},
     cmp::Ordering,
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     ops::Range,
     rc::{Rc, Weak},
 };
@@ -19,11 +19,19 @@ const FUNCTION_TEXT: &str = "E729: Using a Funcref as a String";
 const LIST_FLOAT: &str = "E893: Using a List as a Float";
 const DICT_FLOAT: &str = "E894: Using a Dictionary as a Float";
 const FUNCTION_FLOAT: &str = "E891: Using a Funcref as a Float";
+const TEXT_FLOAT: &str = "E892: Using a String as a Float";
+const BOOLEAN_FLOAT: &str = "E362: Using a boolean value as a Float";
+const SPECIAL_FLOAT: &str = "E907: Using a special value as a Float";
 const ONLY_LISTS: &str = "E691: Can only compare List with List";
 const NO_LISTS: &str = "E692: Invalid operation for List";
 const ONLY_DICTS: &str = "E735: Can only compare Dictionary with Dictionary";
 const NO_DICTS: &str = "E736: Invalid operation for Dictionary";
 const NO_FUNCTIONS: &str = "E694: Invalid operation for Funcrefs";
+pub(crate) const BLOB_NUMBER: &str = "E974: Using a Blob as a Number";
+pub(crate) const BLOB_TEXT: &str = "E976: Using a Blob as a String";
+const BLOB_FLOAT: &str = "E975: Using a Blob as a Float";
+const ONLY_BLOBS: &str = "E977: Can only compare Blob with Blob";
+pub(crate) const NO_BLOBS: &str = "E978: Invalid operation for Blob";
 const DEEP: &str = "E724: Variable nested too deep for displaying";
 const DEEP_COPY: &str = "E698: Variable nested too deep for making a copy";
 pub(crate) const FIXED: &str = "E741: Value is locked:";
@@ -47,6 +55,7 @@ pub(crate) enum Value {
     Dict(Rc<Dict>),
     Function(Rc<Callee>),
     Special(Special),
+    Blob(Rc<Blob>),
 }
 use Value::{Float, Number, Text};
 
@@ -65,6 +74,9 @@ pub(crate) struct Shared<T: Default + Items> {
     /// Whether :lockvar or :const keeps items from coming and going, and from changing.
     pub locked: Cell<bool>,
     pub fixed: Cell<bool>,
+    /// The items for which `fixed` is the other way round, because they were locked or unlocked
+    /// one by one. That of a list has its place for a key, with the highest byte first.
+    kept: RefCell<Option<Box<BTreeSet<Vec<u8>>>>>,
     /// Whether reduce() goes through the items, so that none can come or go.
     held: Cell<bool>,
     /// Whether `locked` is only for as long as a function goes through the items.
@@ -74,6 +86,7 @@ pub(crate) struct Shared<T: Default + Items> {
 }
 pub(crate) type List = Shared<Vec<Value>>;
 pub(crate) type Dict = Shared<BTreeMap<Vec<u8>, Value>>;
+pub(crate) type Blob = Shared<Vec<u8>>;
 
 pub(crate) trait Items {
     fn give(&mut self, to: &mut Vec<Value>);
@@ -88,6 +101,9 @@ impl Items for BTreeMap<Vec<u8>, Value> {
         to.extend(std::mem::take(self).into_values());
     }
 }
+impl Items for Vec<u8> {
+    fn give(&mut self, _: &mut Vec<Value>) {}
+}
 impl List {
     /// A place for a :for, which follows its item when others come or go. Vim's reference manual,
     /// :for: the current item can be removed without effect.
@@ -98,8 +114,30 @@ impl List {
         nexts.push(Rc::downgrade(&next));
         next
     }
+    /// Whether the item at a place stays as it is.
+    pub fn fixes_at(&self, at: usize) -> bool {
+        let same = self.kept.borrow().is_none();
+        match same {
+            true => self.fixed.get(),
+            false => self.fixes(&list_key(at)),
+        }
+    }
     /// Some items at a place gave way to others.
     pub fn moved(&self, at: usize, gone: usize, new: usize) {
+        if let Some(kept) = self.kept.borrow_mut().as_mut() {
+            let place = |key: &Vec<u8>| key.iter().fold(0, |n, b| n << 8 | usize::from(*b));
+            let places = std::mem::take(&mut **kept).into_iter();
+            let places = places.map(|key| place(&key));
+            let left = places.filter(|&place| place < at || place >= at + gone);
+            let moved = left.map(|place| {
+                if place < at {
+                    place
+                } else {
+                    place - gone + new
+                }
+            });
+            **kept = moved.map(list_key).collect();
+        }
         for next in self.nexts.borrow().iter().filter_map(Weak::upgrade) {
             next.set(next.get().map(|next| match next {
                 next if next >= at + gone => next - gone + new,
@@ -107,6 +145,10 @@ impl List {
             }));
         }
     }
+}
+/// What stands for a place of a list where one item of it is locked.
+pub(crate) fn list_key(at: usize) -> Vec<u8> {
+    at.to_be_bytes().to_vec()
 }
 /// One value can be in another a million deep, which goes away without a call for each.
 impl<T: Default + Items> Drop for Shared<T> {
@@ -148,6 +190,7 @@ impl<T: Default + Items> Shared<T> {
             items: RefCell::new(items),
             locked: Cell::new(false),
             fixed: Cell::new(false),
+            kept: RefCell::default(),
             held: Cell::new(false),
             busy: Cell::new(false),
             nexts: RefCell::default(),
@@ -156,10 +199,36 @@ impl<T: Default + Items> Shared<T> {
     /// Fail if a list or a dictionary keeps its values. Measured: map() changes those also while
     /// another function goes through the items.
     pub fn changes(&self) -> Result<()> {
-        match self.locked.get() && !self.busy.get() {
+        match self.fixed.get() {
             true => Err(FIXED),
             false => Ok(()),
         }
+    }
+    /// Whether an item stays as it is.
+    pub fn fixes(&self, key: &[u8]) -> bool {
+        let other = self.kept.borrow();
+        self.fixed.get() ^ other.as_ref().is_some_and(|kept| kept.contains(key))
+    }
+    /// Lock or unlock one item.
+    pub fn fix(&self, key: &[u8], on: bool) {
+        if self.fixes(key) == on {
+            return;
+        }
+        let mut kept = self.kept.borrow_mut();
+        let kept = kept.get_or_insert_default();
+        if !kept.remove(key) {
+            kept.insert(key.to_vec());
+        }
+    }
+    /// Forget the lock of an item that goes away.
+    pub fn loosen(&self, key: &[u8]) {
+        if let Some(kept) = &mut *self.kept.borrow_mut() {
+            kept.remove(key);
+        }
+    }
+    fn fix_all(&self, on: bool) {
+        self.fixed.set(on);
+        self.kept.take();
     }
     /// Fail if a function of a script runs for each item now, and more items would come. Vim
     /// lets them come here, and can then go on for ever.
@@ -207,11 +276,25 @@ pub(crate) struct Callee {
     /// The first arguments, and the dictionary that is "self".
     pub given: Vec<Value>,
     pub own: Option<Rc<Dict>>,
+    /// Whether that is only the dictionary that it was found in. In another one it gets that.
+    pub loose: bool,
 }
 
+impl Special {
+    /// Whether it is v:true or v:false.
+    pub fn is_truth(self) -> bool {
+        matches!(self, Special::True | Special::False)
+    }
+}
 impl From<bool> for Value {
     fn from(on: bool) -> Self {
         Number(on.into())
+    }
+}
+impl Value {
+    /// v:true or v:false.
+    pub fn from_truth(on: bool) -> Self {
+        Value::Special(if on { Special::True } else { Special::False })
     }
 }
 impl From<usize> for Value {
@@ -226,8 +309,13 @@ impl From<&[u8]> for Value {
 }
 impl From<Vec<Value>> for Value {
     fn from(items: Vec<Value>) -> Self {
+        crate::memory::takes(items.len());
         Value::List(Shared::new(items))
     }
+}
+/// The bytes of a blob, which is another kind of value than a text with the same ones.
+pub(crate) fn blob(bytes: Vec<u8>) -> Value {
+    Value::Blob(Shared::new(bytes))
 }
 impl From<BTreeMap<Vec<u8>, Value>> for Value {
     fn from(items: BTreeMap<Vec<u8>, Value>) -> Self {
@@ -237,6 +325,7 @@ impl From<BTreeMap<Vec<u8>, Value>> for Value {
 
 /// Fail if a text or a list that a script asks for has more than there is room for.
 pub(crate) fn fits(size: usize) -> Result<()> {
+    crate::memory::takes(size);
     match size > MOST_BYTES {
         true => Err(TOO_LARGE),
         false => Ok(()),
@@ -244,6 +333,7 @@ pub(crate) fn fits(size: usize) -> Result<()> {
 }
 /// The same for the items of a list.
 pub(crate) fn fits_items(count: usize) -> Result<()> {
+    crate::memory::takes(count);
     match count > MOST_ITEMS {
         true => Err(TOO_LARGE),
         false => Ok(()),
@@ -254,6 +344,7 @@ pub(crate) fn fits_items(count: usize) -> Result<()> {
 pub(crate) fn still_wanted() -> Result<()> {
     match crate::interrupted() {
         true => Err("Interrupted"),
+        false if crate::memory::is_full() => Err(crate::memory::FULL),
         false => Ok(()),
     }
 }
@@ -293,12 +384,15 @@ impl Value {
             Value::List(_) => return Err(LIST_NUMBER),
             Value::Dict(_) => return Err(DICT_NUMBER),
             Value::Function(_) => return Err(FUNCTION_NUMBER),
+            Value::Blob(_) => return Err(BLOB_NUMBER),
         })
     }
     /// The number of an item. Measured: a value that is no text is no text first.
     pub(crate) fn index(&self) -> Result<i64> {
         match self {
-            Value::List(_) | Value::Dict(_) | Value::Function(_) => self.text().map(|_| 0),
+            Value::List(_) | Value::Dict(_) | Value::Function(_) | Value::Blob(_) => {
+                self.text().map(|_| 0)
+            }
             other => other.number(),
         }
     }
@@ -311,6 +405,7 @@ impl Value {
             Value::List(_) => return Err(LIST_TEXT),
             Value::Dict(_) => return Err(DICT_TEXT),
             Value::Function(_) => return Err(FUNCTION_TEXT),
+            Value::Blob(_) => return Err(BLOB_TEXT),
         })
     }
     pub fn float(&self) -> Result<f64> {
@@ -319,7 +414,31 @@ impl Value {
             Value::List(_) => Err(LIST_FLOAT),
             Value::Dict(_) => Err(DICT_FLOAT),
             Value::Function(_) => Err(FUNCTION_FLOAT),
+            Value::Blob(_) => Err(BLOB_FLOAT),
             other => Ok(other.number()? as f64),
+        }
+    }
+    /// The number that a comparison with a floating-point number has for it.
+    pub fn as_float(&self) -> Result<f64> {
+        match self {
+            Text(_) => Err(TEXT_FLOAT),
+            Value::Special(Special::True | Special::False) => Err(BOOLEAN_FLOAT),
+            Value::Special(_) => Err(SPECIAL_FLOAT),
+            other => other.float(),
+        }
+    }
+    /// What a message calls a value of this kind.
+    pub(crate) fn kind_name(&self) -> &'static str {
+        match self {
+            Number(_) => "number",
+            Float(_) => "float",
+            Text(_) => "string",
+            Value::List(_) => "list",
+            Value::Dict(_) => "dict",
+            Value::Function(_) => "func",
+            Value::Blob(_) => "blob",
+            Value::Special(Special::True | Special::False) => "bool",
+            Value::Special(_) => "special",
         }
     }
     pub fn is_true(&self) -> Result<bool> {
@@ -335,6 +454,16 @@ impl Value {
             Value::Dict(dict) => !dict.items.borrow().is_empty(),
             Value::Function(_) => true,
             Value::Special(special) => *special == Special::True,
+            Value::Blob(blob) => !blob.items.borrow().is_empty(),
+        }
+    }
+    /// Whether :lockvar keeps its items from changing.
+    pub fn is_locked(&self) -> bool {
+        match self {
+            Value::List(list) => list.locked.get(),
+            Value::Dict(dict) => dict.locked.get(),
+            Value::Blob(blob) => blob.locked.get(),
+            _ => false,
         }
     }
     /// The number that type() has for it.
@@ -348,6 +477,7 @@ impl Value {
             Float(_) => 5,
             Value::Special(Special::True | Special::False) => 6,
             Value::Special(_) => 7,
+            Value::Blob(_) => 10,
         }
     }
 
@@ -359,9 +489,21 @@ impl Value {
             fits_items(a.len().saturating_add(b.len()))?;
             return Ok(a.iter().chain(b.iter()).cloned().collect::<Vec<_>>().into());
         }
+        if let (Value::Blob(a), Value::Blob(b), b'+') = (self, other, sign) {
+            let (a, b) = (a.items.borrow(), b.items.borrow());
+            fits(a.len().saturating_add(b.len()))?;
+            return Ok(blob([&a[..], &b[..]].concat()));
+        }
         if let (Float(_), _) | (_, Float(_)) = (self, other) {
             if sign == b'%' {
                 return Err(FLOAT_REST);
+            }
+            if !matches!(other, Float(_)) {
+                // Measured: what is no number is named as if there were no point.
+                other.number()?;
+            }
+            if !matches!(self, Float(_)) {
+                self.number()?;
             }
             let (a, b) = (self.float()?, other.float()?);
             return Ok(Float(match sign {
@@ -393,6 +535,7 @@ impl Value {
         Ok(match (self, other) {
             (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b),
             (Value::Dict(a), Value::Dict(b)) => Rc::ptr_eq(a, b),
+            (Value::Blob(a), Value::Blob(b)) => Rc::ptr_eq(a, b),
             _ => self.kind() == other.kind() && self.equals(other, any_case)?,
         })
     }
@@ -452,13 +595,32 @@ impl Value {
                 };
                 a.name == b.name && a.given.len() == b.given.len() && own
             }
+            (Value::Blob(a), Value::Blob(b)) => *a.items.borrow() == *b.items.borrow(),
             (a, b) => a.compare(b"==", b, any_case)?,
         })
     }
     /// What a comparison with a sign of eval.txt, expr4, says, but for the ones with patterns.
     pub fn compare(&self, sign: &[u8], other: &Value, any_case: bool) -> Result<bool> {
         let equal = matches!(sign, b"==" | b"!=");
+        let null = |value: &Value| matches!(value, Value::Special(Special::Null));
+        if equal && null(self) != null(other) {
+            // Measured: a number that is 0 equals v:null, and nothing else does.
+            let other = if null(self) { other } else { self };
+            let same = match other {
+                Number(n) => *n == 0,
+                Float(x) => *x == 0.0,
+                _ => false,
+            };
+            return Ok(same == (sign == b"=="));
+        }
         let order = match (self, other) {
+            (Value::Blob(_), _) | (_, Value::Blob(_)) => {
+                return match self.kind() == other.kind() {
+                    false => Err(ONLY_BLOBS),
+                    true if !equal => Err(NO_BLOBS),
+                    true => Ok(self.equals(other, any_case)? == (sign == b"==")),
+                };
+            }
             (Value::List(_), _) | (_, Value::List(_)) => {
                 return match self.kind() == other.kind() {
                     false => Err(ONLY_LISTS),
@@ -482,8 +644,13 @@ impl Value {
             }
             (Text(a), Text(b)) if any_case => folded(a).cmp(&folded(b)),
             (Text(a), Text(b)) => a.cmp(b),
+            (Value::Special(a), Value::Special(b)) => a.name().cmp(b.name()),
+            (Value::Special(_), Text(_)) | (Text(_), Value::Special(_)) => {
+                let (a, b) = (Text(self.text()?), Text(other.text()?));
+                return a.compare(sign, &b, any_case);
+            }
             (Float(_), _) | (_, Float(_)) => {
-                let order = self.float()?.partial_cmp(&other.float()?);
+                let order = self.as_float()?.partial_cmp(&other.as_float()?);
                 // What is not a number is only different.
                 return Ok(order.map_or(sign == b"!=", |order| holds(sign, order)));
             }
@@ -498,6 +665,7 @@ impl Value {
             (_, true) => self.copied(0, &mut HashMap::new()),
             (Value::List(list), _) => Ok(list.items.borrow().clone().into()),
             (Value::Dict(dict), _) => Ok(dict.items.borrow().clone().into()),
+            (Value::Blob(bytes), _) => Ok(blob(bytes.items.borrow().clone())),
             (other, _) => Ok(other.clone()),
         }
     }
@@ -533,6 +701,11 @@ impl Value {
                 }
                 Ok(Value::Dict(copy))
             }
+            Value::Blob(bytes) => {
+                let copy = blob(bytes.items.borrow().clone());
+                done.insert(here, copy.clone());
+                Ok(copy)
+            }
             other => Ok(other.clone()),
         }
     }
@@ -541,6 +714,7 @@ impl Value {
         match self {
             Value::List(list) => Some(Rc::as_ptr(list).cast()),
             Value::Dict(dict) => Some(Rc::as_ptr(dict).cast()),
+            Value::Blob(blob) => Some(Rc::as_ptr(blob).cast()),
             _ => None,
         }
     }
@@ -561,7 +735,7 @@ impl Value {
     /// item of a list or the value of a mapping, has the text of string().
     pub fn laid(&self) -> Result<Vec<u8>> {
         match self {
-            Value::List(_) | Value::Dict(_) => self.written(),
+            Value::List(_) | Value::Dict(_) | Value::Blob(_) => self.written(),
             value => value.text(),
         }
     }
@@ -631,7 +805,14 @@ impl Value {
                     return Ok(());
                 }
                 out.extend(b"function(");
-                quote(&callee.name, out);
+                // Measured: funcref() names one that every script sees with its scope.
+                let global = callee.function.is_some()
+                    && callee.name.first().is_some_and(u8::is_ascii_uppercase)
+                    && !callee.name.contains(&b'#');
+                quote(
+                    &[if global { b"g:" } else { &b""[..] }, &callee.name].concat(),
+                    out,
+                );
                 if !callee.given.is_empty() {
                     out.extend(b", ");
                     Value::from(callee.given.clone()).write(true, above, out)?;
@@ -641,6 +822,17 @@ impl Value {
                     Value::Dict(own.clone()).write(true, above, out)?;
                 }
                 out.push(b')');
+            }
+            Value::Blob(blob) => {
+                out.extend(b"0z");
+                for (at, b) in blob.items.borrow().iter().enumerate() {
+                    out.extend(if at > 0 && at % 4 == 0 {
+                        &b"."[..]
+                    } else {
+                        b""
+                    });
+                    out.extend(format!("{b:02X}").bytes());
+                }
             }
             other => out.extend(other.text()?),
         }
@@ -662,16 +854,20 @@ impl Value {
                     Value::List(list) => {
                         list.locked.set(on);
                         if left > 0 {
-                            list.fixed.set(on);
+                            list.fix_all(on);
                             next.extend(list.items.borrow().iter().cloned());
                         }
                     }
                     Value::Dict(dict) => {
                         dict.locked.set(on);
                         if left > 0 {
-                            dict.fixed.set(on);
+                            dict.fix_all(on);
                             next.extend(dict.items.borrow().values().cloned());
                         }
+                    }
+                    Value::Blob(blob) => {
+                        blob.locked.set(on);
+                        blob.fixed.set(on);
                     }
                     _ => {}
                 }
@@ -783,11 +979,14 @@ pub(crate) fn constant(s: &mut &[u8]) -> Option<i64> {
 /// The digits of a number after `start` bytes.
 pub(crate) fn digits(s: &mut &[u8], radix: u32, start: usize) -> Option<i64> {
     let digit = |b: &u8| char::from(*b).to_digit(radix);
-    let digits: Vec<_> = s[start..].iter().map_while(digit).collect();
-    if digits.is_empty() {
+    let add = |(n, count): (i64, usize), d: u32| {
+        let n = n.saturating_mul(radix.into()).saturating_add(d.into());
+        (n, count + 1)
+    };
+    let (n, count) = s[start..].iter().map_while(digit).fold((0, 0), add);
+    if count == 0 {
         return None;
     }
-    *s = &s[start + digits.len()..];
-    let add = |n: i64, d: &u32| n.saturating_mul(radix.into()).saturating_add(i64::from(*d));
-    Some(digits.iter().fold(0, add))
+    *s = &s[start + count..];
+    Some(n)
 }

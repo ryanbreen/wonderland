@@ -5,6 +5,7 @@
 mod access;
 mod address;
 mod arguments;
+mod assertions;
 mod buffer;
 mod buffers;
 mod builtin;
@@ -16,6 +17,7 @@ mod commands;
 pub mod comments;
 mod confirm;
 mod digraphs;
+mod disk;
 pub mod display;
 mod encoding;
 mod endings;
@@ -33,9 +35,13 @@ mod functions;
 mod here;
 mod interrupt;
 mod journal;
+mod json;
 mod kinds;
+mod known;
+mod library;
 mod locks;
 mod maps;
+mod memory;
 mod messages;
 mod modelines;
 mod modifiers;
@@ -100,7 +106,7 @@ pub use sources::{in_name, Reader};
 use std::{
     borrow::Cow,
     cell::RefCell,
-    collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
+    collections::{BTreeMap, HashSet, VecDeque},
     io::{self, BufRead, IsTerminal, Write},
     rc::Rc,
 };
@@ -313,6 +319,8 @@ pub struct Editor {
     as_named: bool,
     /// How many times folds could have changed.
     folds_changed: usize,
+    /// What the options were when only commands made folds, which each command asks.
+    folds_by_hand: Option<u64>,
     pub text_width: Option<usize>,
     recovery: recovery::Recovery,
     maps: maps::Maps,
@@ -320,15 +328,22 @@ pub struct Editor {
     /// The variables of :let, by the letter of their scope and the number of the file, the
     /// window, the page, or the script that has it, and those that cannot change.
     scopes: RefCell<BTreeMap<(u8, usize), Rc<value::Dict>>>,
-    locked: BTreeSet<(*const value::Dict, Vec<u8>)>,
+    /// Whether only the name is locked, and not what it holds, is with each of those.
+    locked: BTreeMap<(*const value::Dict, Vec<u8>), bool>,
     /// Those with v: that have a value now.
     own_variables: BTreeMap<Vec<u8>, value::Value>,
+    /// The list v:errors, until a script gives it another one.
+    errors: std::cell::OnceCell<value::Value>,
     /// The number that the window has as long as it is there.
     pub window_id: usize,
     /// The functions of scripts, how many have a number for their name, and how many have none.
     functions: BTreeMap<Vec<u8>, Rc<functions::Function>>,
     numbered_functions: usize,
     lambdas: usize,
+    /// How many times :sandbox is around the command that runs.
+    sandboxes: usize,
+    /// Where tempname() has its files.
+    scratch: disk::Scratch,
     /// The variables of the functions that run, and the lines that :call runs one for.
     frames: Vec<Rc<functions::Frame>>,
     called_for: Option<(usize, usize)>,
@@ -342,6 +357,8 @@ pub struct Editor {
     /// Whether the line that runs now has said an error that is not its own result: one of
     /// keys, of a window, or of a function that ended because of it.
     gave_up: bool,
+    /// Whether a command that something tries has got the Ctrl-C of this line.
+    interrupted: bool,
     /// The names of the files that had commands, the number of the one that has those that run,
     /// and the number of this reading of it among all of them.
     scripts: Vec<Vec<u8>>,
@@ -385,6 +402,8 @@ pub struct Editor {
     known_patterns: Vec<(Vec<u8>, bool, Rc<Pattern>)>,
     /// execute() keeps what commands say, also after :silent.
     capturing: bool,
+    /// Whether the first thing that commands say whose text a function takes is from :echon.
+    echoes_on: Option<bool>,
     /// Where the windows are, after WindowCommand::Describe.
     pub shapes: Vec<Shape>,
     /// The first line and the first column that the window is to show.
@@ -779,6 +798,10 @@ impl Editor {
         }
         let first = !self.running && self.sources.is_empty();
         self.has_echoed &= !first;
+        self.interrupted &= !first;
+        if first {
+            memory::begin();
+        }
         self.grouped(|editor| {
             let before = std::mem::take(&mut editor.executes);
             let result = editor.execute(line, input, out);
@@ -871,7 +894,7 @@ impl Editor {
         if self.ask && after == 0 && before > 0 && self.note.is_empty() && !quiet {
             self.note = "--No lines in buffer--".to_owned();
         }
-        if self.note.is_empty() && !quiet && changed > self.num("report") {
+        if changed > 0 && self.note.is_empty() && !quiet && changed > self.num("report") {
             self.tell_lines(before);
         }
         if result.is_err() && result != Err(REFUSED) && self.ask {
@@ -976,6 +999,11 @@ impl Editor {
     fn checkpoint(&self) -> Result<()> {
         if interrupted() {
             return Err("Interrupted");
+        }
+        // A command of a person can take what it needs for a large file.
+        let runs = !(self.branches.is_empty() && self.frames.is_empty() && self.sources.is_empty());
+        if runs && memory::is_full() {
+            return Err(memory::FULL);
         }
         if self.echoing.is_some() && interrupt::is_long() {
             self.tell_pending();
@@ -1290,6 +1318,7 @@ impl Editor {
             if self.quit || self.aborted || interrupted() {
                 break;
             }
+            self.caller = self.options.ex.then_some(0);
             let result = match command_line(text) {
                 Ok(Some(line)) => {
                     self.command_from(&line, &mut Input::typed(input).within(text), &mut out)
@@ -1318,6 +1347,7 @@ impl Editor {
                 }
             }
         }
+        self.caller = None;
         self.opened();
         if self.options.ex && !self.options.script && !self.quit && !self.visual {
             let _ = writeln!(

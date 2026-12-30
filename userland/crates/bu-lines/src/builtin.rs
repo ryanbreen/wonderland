@@ -7,333 +7,69 @@ use super::{
     expression::{is_name, own_script},
     files::expanded,
     functions::{FEW, MANY, UNKNOWN},
+    known::{has, is_known, known},
     locks::Changes,
     maps::{shown as shown_keys, WindowCommand},
     more,
     pattern::Found,
-    script::{PATCH, THROWN, VERSION},
-    texts::{self, number_at, text_at, Order, EITHER},
-    value::{counted, fits, Held, List, Special, Value},
+    script::THROWN,
+    texts::{self, cells_alone, number_at, text_at, Order},
+    value::{counted, fits, Held, List, Value},
     Editor, Input, Result,
 };
 use bu_bytes::ByteSlice;
 use std::{
     collections::BTreeMap,
     ffi::OsStr,
-    fs, io,
-    io::{Read, Write},
-    os::unix::{
-        ffi::OsStrExt,
-        fs::{DirBuilderExt, FileTypeExt, MetadataExt},
-    },
+    io::{self, Write},
+    os::unix::ffi::OsStrExt,
     path::Path,
-    process::Stdio,
     rc::Rc,
 };
-use Value::{Float, Number, Text};
+use Value::{Number, Text};
 
-pub(crate) const NO_FOLDER: &str = "E739: Cannot create directory:";
-const BAD_ARGUMENT: &str = "E475: Invalid argument:";
-const NO_READING: &str = "E484: Can't open file";
-const NO_WRITING: &str = "E482: Can't create file";
+/// How many arguments call() can give a function.
+const MOST_ARGUMENTS: usize = 20;
 const INVALID: &str = "E474: Invalid argument";
 const NO_ORDER: &str = "E702: Sort compare function failed";
 
-/// A function: its name, how many arguments it takes at least and at most, and what it changes.
-type Known = (&'static str, usize, usize, Changes);
-const FUNCTIONS: &[Known] = &{
-    use Changes::*;
-    [
-        ("abs", 1, 1, Nothing),
-        ("acos", 1, 1, Nothing),
-        ("add", 2, 2, Script),
-        ("and", 2, 2, Nothing),
-        ("append", 2, 2, Text),
-        ("argc", 0, 1, Nothing),
-        ("argidx", 0, 0, Nothing),
-        ("argv", 0, 2, Nothing),
-        ("asin", 1, 1, Nothing),
-        ("atan", 1, 1, Nothing),
-        ("atan2", 2, 2, Nothing),
-        ("bufexists", 1, 1, Nothing),
-        ("buflisted", 1, 1, Nothing),
-        ("bufloaded", 1, 1, Nothing),
-        ("bufname", 0, 1, Nothing),
-        ("bufnr", 0, 2, Parts),
-        ("bufwinid", 1, 1, Nothing),
-        ("bufwinnr", 1, 1, Nothing),
-        ("byteidx", 2, 3, Nothing),
-        ("byteidxcomp", 2, 3, Nothing),
-        ("call", 2, 3, Parts),
-        ("ceil", 1, 1, Nothing),
-        ("char2nr", 1, 2, Nothing),
-        ("charidx", 2, 4, Nothing),
-        ("clearmatches", 0, 1, Script),
-        ("col", 1, 2, Nothing),
-        ("confirm", 1, 4, Keyboard),
-        ("copy", 1, 1, Nothing),
-        ("cos", 1, 1, Nothing),
-        ("cosh", 1, 1, Nothing),
-        ("count", 2, 4, Nothing),
-        ("cursor", 1, 3, Cursor),
-        ("deepcopy", 1, 2, Nothing),
-        ("delete", 1, 2, Files),
-        ("deletebufline", 2, 3, Text),
-        ("did_filetype", 0, 0, Nothing),
-        ("empty", 1, 1, Nothing),
-        ("environ", 0, 0, Nothing),
-        ("escape", 2, 2, Nothing),
-        ("eval", 1, 1, Parts),
-        ("executable", 1, 1, Nothing),
-        ("execute", 1, 2, Parts),
-        ("exepath", 1, 1, Nothing),
-        ("exists", 1, 1, Nothing),
-        ("exp", 1, 1, Nothing),
-        ("expand", 1, 3, Nothing),
-        ("extend", 2, 3, Script),
-        ("extendnew", 2, 3, Nothing),
-        ("feedkeys", 1, 2, Keyboard),
-        ("filereadable", 1, 1, Nothing),
-        ("filewritable", 1, 1, Nothing),
-        ("filter", 2, 2, Parts),
-        ("finddir", 1, 3, Nothing),
-        ("findfile", 1, 3, Nothing),
-        ("flatten", 1, 2, Script),
-        ("flattennew", 1, 2, Nothing),
-        ("float2nr", 1, 1, Nothing),
-        ("floor", 1, 1, Nothing),
-        ("fmod", 2, 2, Nothing),
-        ("fnameescape", 1, 1, Nothing),
-        ("fnamemodify", 2, 2, Nothing),
-        ("foldclosed", 1, 1, Nothing),
-        ("foldclosedend", 1, 1, Nothing),
-        ("foldlevel", 1, 1, Nothing),
-        ("foldtext", 0, 0, Nothing),
-        ("foldtextresult", 1, 1, Nothing),
-        ("foreach", 2, 2, Parts),
-        ("funcref", 1, 3, Nothing),
-        ("function", 1, 3, Nothing),
-        ("get", 2, 3, Nothing),
-        ("getbufinfo", 0, 1, Nothing),
-        ("getbufline", 2, 3, Nothing),
-        ("getbufvar", 2, 3, Nothing),
-        ("getchar", 0, 2, Keyboard),
-        ("getcharstr", 0, 2, Keyboard),
-        ("getcmdline", 0, 0, Nothing),
-        ("getcmdpos", 0, 0, Nothing),
-        ("getcmdtype", 0, 0, Nothing),
-        ("getcurpos", 0, 1, Nothing),
-        ("getcwd", 0, 2, Nothing),
-        ("getenv", 1, 1, Nothing),
-        ("getfperm", 1, 1, Nothing),
-        ("getfsize", 1, 1, Nothing),
-        ("getftime", 1, 1, Nothing),
-        ("getftype", 1, 1, Nothing),
-        ("getline", 1, 2, Nothing),
-        ("getmatches", 0, 1, Nothing),
-        ("getpid", 0, 0, Nothing),
-        ("getpos", 1, 1, Nothing),
-        ("getreg", 0, 3, Nothing),
-        ("getregtype", 0, 1, Nothing),
-        ("gettabvar", 2, 3, Nothing),
-        ("getwinvar", 2, 3, Nothing),
-        ("glob", 1, 4, Nothing),
-        ("globpath", 2, 5, Nothing),
-        ("has", 1, 2, Nothing),
-        ("has_key", 2, 2, Nothing),
-        ("hasmapto", 1, 3, Nothing),
-        ("hlexists", 1, 1, Nothing),
-        ("hostname", 0, 0, Nothing),
-        ("indent", 1, 1, Nothing),
-        ("index", 2, 4, Nothing),
-        ("indexof", 2, 3, Parts),
-        ("input", 1, 3, Keyboard),
-        ("inputrestore", 0, 0, Nothing),
-        ("inputsave", 0, 0, Nothing),
-        ("insert", 2, 3, Script),
-        ("invert", 1, 1, Nothing),
-        ("isabsolutepath", 1, 1, Nothing),
-        ("isdirectory", 1, 1, Nothing),
-        ("isinf", 1, 1, Nothing),
-        ("isnan", 1, 1, Nothing),
-        ("items", 1, 1, Nothing),
-        ("join", 1, 2, Nothing),
-        ("json_decode", 1, 1, Nothing),
-        ("json_encode", 1, 1, Nothing),
-        ("keys", 1, 1, Nothing),
-        ("len", 1, 1, Nothing),
-        ("line", 1, 2, Nothing),
-        ("line2byte", 1, 1, Nothing),
-        ("list2str", 1, 2, Nothing),
-        ("localtime", 0, 0, Nothing),
-        ("log", 1, 1, Nothing),
-        ("log10", 1, 1, Nothing),
-        ("map", 2, 2, Parts),
-        ("maparg", 1, 4, Nothing),
-        ("mapcheck", 1, 3, Nothing),
-        ("mapnew", 2, 2, Parts),
-        ("match", 2, 4, Nothing),
-        ("matchadd", 2, 5, Script),
-        ("matchdelete", 1, 2, Script),
-        ("matchend", 2, 4, Nothing),
-        ("matchlist", 2, 4, Nothing),
-        ("matchstr", 2, 4, Nothing),
-        ("matchstrpos", 2, 4, Nothing),
-        ("max", 1, 1, Nothing),
-        ("min", 1, 1, Nothing),
-        ("mkdir", 1, 3, Files),
-        ("mode", 0, 1, Nothing),
-        ("nextnonblank", 1, 1, Nothing),
-        ("nr2char", 1, 2, Nothing),
-        ("or", 2, 2, Nothing),
-        ("pathshorten", 1, 2, Nothing),
-        ("pow", 2, 2, Nothing),
-        ("prevnonblank", 1, 1, Nothing),
-        ("printf", 1, 19, Nothing),
-        ("pumvisible", 0, 0, Nothing),
-        ("range", 1, 3, Nothing),
-        ("readdir", 1, 3, Nothing),
-        ("readfile", 1, 3, Nothing),
-        ("reduce", 2, 3, Parts),
-        ("reg_executing", 0, 0, Nothing),
-        ("reg_recording", 0, 0, Nothing),
-        ("reltime", 0, 2, Nothing),
-        ("reltimefloat", 1, 1, Nothing),
-        ("reltimestr", 1, 1, Nothing),
-        ("remove", 2, 3, Script),
-        ("rename", 2, 2, Files),
-        ("repeat", 2, 2, Nothing),
-        ("resolve", 1, 1, Nothing),
-        ("reverse", 1, 1, Script),
-        ("round", 1, 1, Nothing),
-        ("search", 1, 5, Cursor),
-        ("searchpair", 3, 7, Cursor),
-        ("searchpairpos", 3, 7, Cursor),
-        ("searchpos", 1, 5, Cursor),
-        ("setbufvar", 3, 3, Parts),
-        ("setenv", 2, 2, Script),
-        ("setline", 2, 2, Text),
-        ("setpos", 2, 2, Cursor),
-        ("setreg", 2, 3, Script),
-        ("settabvar", 3, 3, Parts),
-        ("setwinvar", 3, 3, Parts),
-        ("shellescape", 1, 2, Nothing),
-        ("shiftwidth", 0, 1, Nothing),
-        ("simplify", 1, 1, Nothing),
-        ("sin", 1, 1, Nothing),
-        ("sinh", 1, 1, Nothing),
-        ("slice", 2, 3, Nothing),
-        ("sort", 1, 3, Parts),
-        ("split", 1, 3, Nothing),
-        ("sqrt", 1, 1, Nothing),
-        ("str2float", 1, 2, Nothing),
-        ("str2list", 1, 2, Nothing),
-        ("str2nr", 1, 3, Nothing),
-        ("strcharlen", 1, 1, Nothing),
-        ("strcharpart", 2, 4, Nothing),
-        ("strchars", 1, 2, Nothing),
-        ("strdisplaywidth", 1, 2, Nothing),
-        ("strftime", 1, 2, Nothing),
-        ("strgetchar", 2, 2, Nothing),
-        ("stridx", 2, 3, Nothing),
-        ("string", 1, 1, Nothing),
-        ("strlen", 1, 1, Nothing),
-        ("strpart", 2, 4, Nothing),
-        ("strridx", 2, 3, Nothing),
-        ("strwidth", 1, 1, Nothing),
-        ("submatch", 1, 2, Nothing),
-        ("substitute", 4, 4, Parts),
-        ("system", 1, 2, Programs),
-        ("systemlist", 1, 2, Programs),
-        ("tabpagebuflist", 0, 1, Nothing),
-        ("tabpagenr", 0, 1, Nothing),
-        ("tabpagewinnr", 1, 2, Nothing),
-        ("tan", 1, 1, Nothing),
-        ("tanh", 1, 1, Nothing),
-        ("tolower", 1, 1, Nothing),
-        ("toupper", 1, 1, Nothing),
-        ("tr", 3, 3, Nothing),
-        ("trim", 1, 3, Nothing),
-        ("trunc", 1, 1, Nothing),
-        ("type", 1, 1, Nothing),
-        ("uniq", 1, 3, Parts),
-        ("values", 1, 1, Nothing),
-        ("virtcol", 1, 3, Nothing),
-        ("visualmode", 0, 1, Nothing),
-        ("wildmenumode", 0, 0, Nothing),
-        ("win_getid", 0, 2, Nothing),
-        ("win_gotoid", 1, 1, Parts),
-        ("win_id2win", 1, 1, Nothing),
-        ("winbufnr", 1, 1, Nothing),
-        ("wincol", 0, 0, Nothing),
-        ("winheight", 1, 1, Nothing),
-        ("winline", 0, 0, Nothing),
-        ("winnr", 0, 1, Nothing),
-        ("winrestcmd", 0, 0, Nothing),
-        ("winrestview", 1, 1, Cursor),
-        ("winsaveview", 0, 0, Nothing),
-        ("winwidth", 1, 1, Nothing),
-        ("writefile", 2, 3, Files),
-        ("xor", 2, 2, Nothing),
-    ]
-};
+const NOTHING_TO_REDUCE: &str = "E998: Reduce of an empty %s with no initial value";
+const EACH_KIND: &str = "E1250: Argument of %s must be a List, String, Dictionary or Blob";
 
-fn known(name: &[u8]) -> Option<&'static Known> {
-    let at = FUNCTIONS.binary_search_by(|(known, ..)| known.as_bytes().cmp(name));
-    at.ok().map(|at| &FUNCTIONS[at])
+/// The characters of a text, each one with those on top of it.
+pub(crate) fn characters(text: &[u8]) -> Vec<Vec<u8>> {
+    let starts = texts::starts(text, true);
+    starts
+        .windows(2)
+        .map(|ends| text[ends[0]..ends[1]].to_vec())
+        .collect()
 }
-/// Whether the editor has a function of its own with a name.
-pub(crate) fn is_known(name: &[u8]) -> bool {
-    known(name).is_some()
-}
-
-/// Whether the editor has a feature: Vim's reference manual, feature-list. Only what is here
-/// counts.
-fn has(feature: &[u8]) -> bool {
-    let feature = feature.to_ascii_lowercase();
-    if let Some(patch) = feature.strip_prefix(b"patch") {
-        let parts = |text: &[u8]| -> Vec<i64> {
-            let parts = text.split(|b| matches!(b, b'.' | b'-'));
-            parts.map(super::value::number_of).collect()
-        };
-        return match parts(patch.strip_prefix(b"-").unwrap_or(patch))[..] {
-            [major, minor, patch] => (major * 100 + minor, patch) <= (VERSION, PATCH),
-            _ => false,
-        };
-    }
-    const KNOWN: &str = "autocmd autochdir cindent cmdline_compl cmdline_hist cmdline_info \
-        comments digraphs eval ex_extra extra_search file_in_path float folding insert_expand jumplist \
-        lambda linebreak listcmds localmap modify_fname multi_byte multi_byte_encoding num64 \
-        path_extra persistent_undo reltime smartindent statusline syntax system termguicolors \
-        textobjects title unix user_commands vertsplit virtualedit visual visualextra vreplace \
-        wildignore wildmenu windows writebackup";
-    if feature == b"linux" {
-        return cfg!(target_os = "linux");
-    }
-    if matches!(&feature[..], b"mac" | b"macunix" | b"osx" | b"osxdarwin") {
-        return cfg!(target_os = "macos");
-    }
-    let mut known = KNOWN.split_ascii_whitespace();
-    known.any(|name| name.as_bytes() == feature)
-}
-
 /// A list of texts.
-fn texts_of(items: impl IntoIterator<Item = Vec<u8>>) -> Value {
-    items.into_iter().map(Text).collect::<Vec<_>>().into()
+pub(crate) fn texts_of(items: impl IntoIterator<Item = Vec<u8>>) -> Value {
+    let mut size = 0;
+    let texts = items.into_iter().inspect(|text| size += text.len()).map(Text);
+    let texts: Vec<_> = texts.collect();
+    crate::memory::takes(size);
+    texts.into()
 }
-fn number(n: usize) -> Value {
+pub(crate) fn number(n: usize) -> Value {
     n.into()
 }
 fn numbers(items: &[usize]) -> Value {
     items.iter().map(|&n| number(n)).collect::<Vec<_>>().into()
 }
-fn path_of(name: &[u8]) -> &Path {
+pub(crate) fn path_of(name: &[u8]) -> &Path {
     Path::new(OsStr::from_bytes(name))
 }
 /// The lines that a value makes in the buffer.
 fn lines_laid(value: &Value) -> Result<Vec<Vec<u8>>> {
     match value {
-        Value::List(list) => list.items.borrow().iter().map(Value::laid).collect(),
+        Value::List(list) => {
+            let items = list.items.borrow();
+            let lines = items.iter().map(Value::laid).collect::<Result<Vec<_>>>()?;
+            crate::memory::takes(lines.iter().map(Vec::len).sum::<usize>().max(lines.len()));
+            Ok(lines)
+        }
         value => Ok(vec![value.laid()?]),
     }
 }
@@ -346,7 +82,7 @@ fn lines_in(value: &Value) -> Result<Vec<Vec<u8>>> {
 }
 /// The value that a line has for a script. Vim's reference manual, NL-used-for-Nul: a zero byte
 /// in it is a newline there.
-fn of_line(line: &[u8]) -> Vec<u8> {
+pub(crate) fn of_line(line: &[u8]) -> Vec<u8> {
     let byte = |&b: &u8| if b == 0 { b'\n' } else { b };
     line.iter().map(byte).collect()
 }
@@ -371,7 +107,7 @@ impl Editor {
         given: Vec<Value>,
         out: &mut dyn Write,
     ) -> Result<Value> {
-        let Some(&(_, least, most, changes)) = known(name) else {
+        let Some(&(_, least, most, kinds, changes)) = known(name) else {
             return Err(self.blame(name, UNKNOWN));
         };
         if given.len() < least {
@@ -381,10 +117,14 @@ impl Editor {
             return Err(self.blame(name, MANY));
         }
         self.may(changes)?;
+        if self.sandboxes > 0 {
+            self.trusts_function(name)?;
+        }
+        super::known::check(name, kinds, &given).map_err(|error| self.blame_call(name, error))?;
         let by_pattern = name == b"split" && texts::splits_by_pattern(&given)?;
         if !by_pattern {
             if let Some(value) = texts::call(name, &given) {
-                return value.map_err(|error| self.blame_call(name, &given, error));
+                return value.map_err(|error| self.blame_call(name, error));
             }
         }
         for run in [
@@ -394,36 +134,26 @@ impl Editor {
             Self::on_files,
             Self::on_windows,
             Self::on_user,
+            Self::on_assertions,
+            Self::on_digraphs,
         ] {
-            if let Some(value) = run(self, name, &given, out)? {
+            let done = run(self, name, &given, out);
+            if let Some(value) = done.map_err(|error| self.blame_call(name, error))? {
                 return Ok(value);
             }
         }
         Err(self.blame(name, UNKNOWN))
     }
     /// Say what an error of a function is about, where Vim does.
-    fn blame_call(&mut self, name: &[u8], given: &[Value], error: &'static str) -> &'static str {
-        if let super::value::FIXED | super::value::CONSTANT = error {
-            return self.blame(&[name, b"() argument"].concat(), error);
-        }
-        if name == b"count" && error == super::expression::OUTSIDE {
-            let start = number_at(given, 3, 0).unwrap_or(0).to_string();
-            return self.blame(start.as_bytes(), error);
-        }
-        let which = match error {
-            super::expression::OUTSIDE if name == b"insert" => given.get(2),
-            super::expression::OUTSIDE | super::expression::NO_KEY => given.get(1),
-            texts::LIST | texts::DICT | EITHER => None,
-            _ => return error,
-        };
-        let about = which.and_then(|value| value.text().ok());
-        match (about, error) {
-            (Some(about), super::expression::NO_KEY) => {
-                self.blame(&[b"\"", &about[..], b"\""].concat(), error)
+    fn blame_call(&mut self, name: &[u8], error: &'static str) -> &'static str {
+        match (texts::what_about(), error) {
+            (Some(about), _) => self.detail = about,
+            (None, super::value::FIXED | super::value::CONSTANT) if self.detail.is_empty() => {
+                self.detail = [name, b"() argument"].concat();
             }
-            (Some(about), _) => self.blame(&about, error),
-            (None, _) => error,
+            _ => {}
         }
+        error
     }
 
     /// Those that run expressions or other functions.
@@ -439,6 +169,9 @@ impl Editor {
                     return Err(texts::LIST);
                 };
                 let args = list.items.borrow().clone();
+                if args.len() > MOST_ARGUMENTS {
+                    return Err("E699: Too many arguments");
+                }
                 match (&given[0], given.get(2)) {
                     (value, None) => self.call_value(value, args, out)?,
                     (value, Some(Value::Dict(own))) => {
@@ -448,23 +181,60 @@ impl Editor {
                         };
                         self.call(&callee, args, Some(own.clone()), out)?
                     }
-                    _ => return Err("E1206: Dictionary required for argument 3"),
+                    _ => return Ok(None),
                 }
+            }
+            b"get" => {
+                // Vim's reference manual, get(): how many arguments a function takes.
+                let Value::Function(callee) = &given[0] else {
+                    return Ok(None);
+                };
+                let function = match &callee.function {
+                    Some(function) => Some(function.clone()),
+                    None => self.find_function(&callee.name, out)?,
+                };
+                let (least, most, more) = match (&function, known(&callee.name)) {
+                    (Some(function), _) => {
+                        let needed = function.params.iter().filter(|param| param.usual.is_none());
+                        (needed.count(), function.params.len(), function.more)
+                    }
+                    (None, Some(&(_, least, most, ..))) => (least, most, false),
+                    _ => (0, 0, true),
+                };
+                let bound = callee.given.len();
+                let (least, most) = (least.saturating_sub(bound), most.saturating_sub(bound));
+                let items = [
+                    ("required", number(least)),
+                    ("optional", number(most - least)),
+                    ("varargs", Value::from_truth(more)),
+                ];
+                let items = items
+                    .into_iter()
+                    .map(|(name, n)| (name.as_bytes().to_vec(), n));
+                items.collect::<BTreeMap<_, _>>().into()
             }
             b"function" | b"funcref" => self.callee(given, name == b"funcref", out)?,
             b"eval" => {
                 let text = given[0].text()?;
-                let value = self.whole_value(&text, out);
-                value.map_err(|error| match error {
-                    super::script::BAD_EXPRESSION => super::script::BAD_INNER,
-                    error => error,
-                })?
+                let (value, rest) = self.evaluate(&text, false, out)?;
+                if !super::expression::after_blanks(rest).is_empty() {
+                    self.detail = rest.to_vec();
+                    return Err("E488: Trailing characters: %s");
+                }
+                value
             }
             b"execute" => Text(self.said_by(given, out)?),
             b"map" | b"mapnew" | b"filter" | b"foreach" => self.each_item(name, given, out)?,
             b"indexof" => {
-                let Value::List(list) = &given[0] else {
-                    return Err(texts::LIST);
+                let item = |at: usize| match &given[0] {
+                    Value::List(list) => list.items.borrow().get(at).cloned(),
+                    Value::Blob(bytes) => bytes.items.borrow().get(at).map(|&b| number(b.into())),
+                    _ => None,
+                };
+                let length = match &given[0] {
+                    Value::List(list) => list.items.borrow().len(),
+                    Value::Blob(bytes) => bytes.items.borrow().len(),
+                    _ => 0,
                 };
                 let mut start = 0;
                 if let Some(Value::Dict(how)) = given.get(2) {
@@ -472,10 +242,13 @@ impl Editor {
                         start = from.number()?;
                     }
                 }
-                let mut at = counted(start, list.items.borrow().len()).max(0) as usize;
+                let start = counted(start, length);
+                if start < 0 {
+                    return Ok(Some(Number(-1)));
+                }
+                let mut at = start as usize;
                 loop {
-                    let item = list.items.borrow().get(at).cloned();
-                    let Some(item) = item else {
+                    let Some(item) = item(at) else {
                         break Value::Number(-1);
                     };
                     self.checkpoint()?;
@@ -487,17 +260,32 @@ impl Editor {
                 }
             }
             b"reduce" => {
-                let Value::List(list) = &given[0] else {
-                    return Err(texts::LIST);
+                let mut _held = None;
+                let (items, kind) = match &given[0] {
+                    Value::List(list) => {
+                        // Measured: while the function runs, nothing of the list can change.
+                        _held = Some(Held::new(&**list, true));
+                        (list.items.borrow().clone(), "List")
+                    }
+                    Value::Blob(_) if !matches!(given.get(2), None | Some(Number(_))) => {
+                        return Err("E1210: Number required for argument 3");
+                    }
+                    Value::Blob(bytes) => {
+                        let bytes = bytes.items.borrow();
+                        (bytes.iter().map(|&b| number(b.into())).collect(), "Blob")
+                    }
+                    Text(_) if !matches!(given.get(2), None | Some(Text(_))) => {
+                        return Err("E1174: String required for argument 3");
+                    }
+                    Text(text) => (characters(text).into_iter().map(Text).collect(), "String"),
+                    _ => return Err("E1098: String, List or Blob required"),
                 };
-                // Measured: while the function runs, nothing of the list can change.
-                let _held = Held::new(&**list, true);
-                let mut items = list.items.borrow().clone().into_iter();
+                let mut items = items.into_iter();
                 let mut value = match given.get(2) {
                     Some(value) => value.clone(),
                     None => items
                         .next()
-                        .ok_or("E998: Reduce of an empty List with no initial value")?,
+                        .ok_or_else(|| texts::about(kind, NOTHING_TO_REDUCE))?,
                 };
                 for item in items {
                     self.checkpoint()?;
@@ -507,10 +295,7 @@ impl Editor {
             }
             b"sort" | b"uniq" => {
                 let Value::List(list) = &given[0] else {
-                    return Err(match name {
-                        b"sort" => "E686: Argument of sort() must be a List",
-                        _ => "E686: Argument of uniq() must be a List",
-                    });
+                    return Ok(None);
                 };
                 self.order(name == b"sort", list, given, out)?;
                 given[0].clone()
@@ -536,6 +321,7 @@ impl Editor {
             self.muted = Some(self.trying);
         }
         let captures = std::mem::replace(&mut self.capturing, true);
+        let echoes_on = self.echoes_on.take();
         let redirect = self.redirect.take();
         let input = &mut Input::typed(&mut nobody);
         let result = match list {
@@ -550,6 +336,7 @@ impl Editor {
             said.extend(told);
         }
         (self.muted, self.note, self.capturing) = (muted, note, captures);
+        let goes_on = std::mem::replace(&mut self.echoes_on, echoes_on) == Some(true);
         self.redirect = redirect;
         if how != b"silent!" || result == Err(THROWN) {
             result?;
@@ -557,16 +344,18 @@ impl Editor {
         if said.is_empty() {
             return Ok(said);
         }
-        // Each message starts a line there.
-        said.insert(0, b'\n');
+        // Each message starts a line there, but for one that goes on with the line before it.
         said.pop();
         if how.is_empty() {
-            out.write_all(&said[1..]).map_err(|_| super::WRITE)?;
+            out.write_all(&said).map_err(|_| super::WRITE)?;
+        }
+        if !goes_on {
+            said.insert(0, b'\n');
         }
         Ok(said)
     }
     /// Call a function with an item and its key, or work an expression with v:key and v:val out.
-    fn on_item(
+    pub(crate) fn on_item(
         &mut self,
         how: &Value,
         key: Value,
@@ -624,6 +413,8 @@ impl Editor {
                     // It changes nothing.
                     b"foreach" => Ok(()),
                     b"filter" => list.open(),
+                    // Measured: there is nothing that it could change.
+                    _ if list.items.borrow().is_empty() => Ok(()),
                     _ => list.changes(),
                 };
                 if let Err(error) = allowed {
@@ -665,6 +456,7 @@ impl Editor {
                 let allowed = match name {
                     b"foreach" => Ok(()),
                     b"filter" => dict.open(),
+                    _ if dict.items.borrow().is_empty() => Ok(()),
                     _ => dict.changes(),
                 };
                 if let Err(error) = allowed {
@@ -674,23 +466,57 @@ impl Editor {
                 let items = dict.items.borrow().clone();
                 for (key, item) in items {
                     self.checkpoint()?;
+                    if name == b"map" && dict.fixes(&key) {
+                        return Err(self.blame(b"map() argument", super::value::FIXED));
+                    }
                     let made = run(self, Text(key.clone()), item)?;
                     let old = match name {
                         b"foreach" => None,
                         _ if !keeps => dict.items.borrow_mut().insert(key, made),
                         _ if made.is_true()? => None,
-                        _ => dict.items.borrow_mut().remove(&key),
+                        _ => {
+                            dict.loosen(&key);
+                            dict.items.borrow_mut().remove(&key)
+                        }
                     };
                     drop(old);
                 }
             }
-            Text(text) if !keeps && name != b"foreach" || matches!(&whole, Text(_)) => {
+            Value::Blob(bytes) => {
+                match name {
+                    b"filter" => bytes.open()?,
+                    _ => {}
+                }
+                let _held = Held::new(&**bytes, false);
+                let (mut at, mut key) = (0, 0);
+                loop {
+                    let Some(byte) = bytes.items.borrow().get(at).copied() else {
+                        break;
+                    };
+                    self.checkpoint()?;
+                    let made = run(self, number(key), number(byte.into()))?;
+                    key += 1;
+                    let length = bytes.items.borrow().len();
+                    match (name, made) {
+                        (b"foreach", _) => {}
+                        (b"filter", made) if made.is_true()? => {}
+                        (b"filter", _) if at < length => {
+                            bytes.items.borrow_mut().remove(at);
+                            continue;
+                        }
+                        // Measured: only the lowest eight bits of a number count.
+                        (_, made @ (Number(_) | Value::Special(_))) if at < length => {
+                            bytes.items.borrow_mut()[at] = made.number()? as u8;
+                        }
+                        (b"map" | b"mapnew", _) => return Err(super::value::NO_BLOBS),
+                        _ => {}
+                    }
+                    at += 1;
+                }
+            }
+            Text(text) => {
                 let mut all = Vec::new();
-                let parts: Vec<_> = text
-                    .unit_indices()
-                    .map(|(at, unit)| text[at..at + unit.width()].to_vec())
-                    .collect();
-                for (key, part) in parts.into_iter().enumerate() {
+                for (key, part) in characters(text).into_iter().enumerate() {
                     self.checkpoint()?;
                     let made = run(self, number(key), Text(part.clone()))?;
                     if name == b"foreach" {
@@ -709,7 +535,7 @@ impl Editor {
                     return Ok(Text(all));
                 }
             }
-            _ => return Err("E1250: Argument must be a List, String, Dictionary or Blob"),
+            _ => return Err(texts::about([name, b"()"].concat(), EACH_KIND)),
         }
         Ok(whole)
     }
@@ -732,15 +558,26 @@ impl Editor {
         let how = match given.get(1) {
             None => Some(Order::Text { any_case: false }),
             Some(Value::Function(_)) => None,
+            Some(Number(0)) => Some(Order::Text { any_case: false }),
+            Some(Number(1)) => Some(Order::Text { any_case: true }),
+            Some(Number(_)) => return Err(INVALID),
             Some(how) => Order::named(&how.text()?),
         };
+        if list.items.borrow().len() < 2 {
+            return Ok(());
+        }
         let own = match given.get(2) {
             Some(Value::Dict(own)) => Some(own.clone()),
             _ => None,
         };
         let callee = match (&how, given.get(1)) {
-            (None, Some(value)) => match self.callee(&[value.clone()], false, out)? {
-                Value::Function(callee) => Some(callee),
+            (None, Some(value)) => match self.callee(&[value.clone()], false, out) {
+                Ok(Value::Function(callee)) => Some(callee),
+                // Measured: that it is not there is said as if it were called.
+                Err(_) => {
+                    let name = value.text()?;
+                    return Err(self.blame(&name, UNKNOWN));
+                }
                 _ => None,
             },
             _ => None,
@@ -813,26 +650,29 @@ impl Editor {
             b"split" => {
                 let text = given[0].text()?;
                 let pattern = match text_at(given, 1)? {
-                    pattern if pattern.is_empty() => b"\\s\\+".to_vec(),
+                    pattern if pattern.is_empty() => b"[\\x01- ]\\+".to_vec(),
                     pattern => pattern,
                 };
                 let keeps = number_at(given, 2, 0)? != 0;
-                let pattern = self.script_pattern(&pattern, any_case)?;
+                // Measured: 'ignorecase' does not count here.
+                let pattern = self.script_pattern(&pattern, false)?;
                 let (mut items, mut start, mut from) = (Vec::new(), 0, 0);
                 while from <= text.len() {
-                    let Some(found) = pattern.find_text(&text, from)? else {
+                    // Measured: what is left is a text of its own, which has a start for ^.
+                    let Some(found) = pattern.find_text(&text[start..], from - start)? else {
                         break;
                     };
-                    let (first, last) = (found.from().col, found.to().col);
-                    if first == last && (first == start || first >= text.len()) {
-                        // One of no width parts the characters.
-                        let Some(unit) = text[from..].units().next() else {
-                            break;
-                        };
-                        from += unit.width();
-                        if first >= text.len() {
+                    let (first, last) = (start + found.from().col, start + found.to().col);
+                    if first == last && first == start {
+                        // One of no width parts the characters. Measured: with the empty items
+                        // there is one at each place where it is.
+                        if from >= text.len() {
                             break;
                         }
+                        if keeps {
+                            items.push(Text(Vec::new()));
+                        }
+                        from += texts::starts(&text[from..], true)[1];
                         continue;
                     }
                     if keeps || first > start || !items.is_empty() && last > first {
@@ -930,6 +770,48 @@ impl Editor {
                     }
                 }
             }
+            b"matchstrlist" => {
+                let Value::List(list) = &given[0] else {
+                    return Ok(None);
+                };
+                let (pattern, groups) = (given[1].text()?, wants_groups(given.get(2))?);
+                let pattern = self.script_pattern(&pattern, any_case)?;
+                let mut found = Vec::new();
+                for (at, item) in list.items.borrow().iter().enumerate() {
+                    if let Text(text) = item {
+                        self.all_matches(&pattern, text, ("idx", at), groups, &mut found)?;
+                    }
+                }
+                found.into()
+            }
+            b"matchbufline" => {
+                let Some(file) = self.buffer_named(&given[0])? else {
+                    let name = given[0].text()?;
+                    return Err(self.blame(&name, "E94: No matching buffer for %s"));
+                };
+                let (pattern, groups) = (given[1].text()?, wants_groups(given.get(4))?);
+                let pattern = self.script_pattern(&pattern, any_case)?;
+                let look = |editor: &mut Self| -> Result<Vec<Value>> {
+                    let first = editor.row_there(&given[2])?;
+                    if first == 0 {
+                        return Err("E475: Invalid value for argument lnum");
+                    }
+                    let last = editor.row_there(&given[3])?;
+                    if last < first {
+                        return Err("E475: Invalid value for argument end_lnum");
+                    }
+                    let mut found = Vec::new();
+                    for row in first..=last.min(editor.buffer.len()) {
+                        let line = editor.buffer.line(row).unwrap_or_default().to_vec();
+                        editor.all_matches(&pattern, &line, ("lnum", row), groups, &mut found)?;
+                    }
+                    Ok(found)
+                };
+                match file == self.number {
+                    true => look(self)?.into(),
+                    false => self.within(file, look).unwrap_or(Ok(Vec::new()))?.into(),
+                }
+            }
             b"submatch" => {
                 let group = usize::try_from(given[0].number()?).unwrap_or(10);
                 let text = self.groups.get(group).cloned().unwrap_or_default();
@@ -969,6 +851,40 @@ impl Editor {
             _ => return Ok(None),
         }))
     }
+    /// All matches in a text, as matchstrlist() and matchbufline() have them.
+    fn all_matches(
+        &self,
+        pattern: &super::Pattern,
+        text: &[u8],
+        place: (&str, usize),
+        groups: bool,
+        all: &mut Vec<Value>,
+    ) -> Result<()> {
+        let mut from = 0;
+        while let Some(found) = pattern.find_text(text, from)? {
+            self.checkpoint()?;
+            let part = |group: usize| {
+                let span = found.groups[group];
+                Text(span.map_or(Vec::new(), |(from, to)| text[from.col..to.col].to_vec()))
+            };
+            let (first, last) = (found.from().col, found.to().col);
+            let mut items = BTreeMap::new();
+            items.insert(place.0.as_bytes().to_vec(), number(place.1));
+            items.insert(b"byteidx".to_vec(), number(first));
+            items.insert(b"text".to_vec(), part(0));
+            if groups {
+                let parts: Vec<_> = (1..10).map(part).collect();
+                items.insert(b"submatches".to_vec(), parts.into());
+            }
+            all.push(items.into());
+            // Measured: one that is empty is the last one.
+            if first == last || last >= text.len() {
+                break;
+            }
+            from = last;
+        }
+        Ok(())
+    }
     /// substitute(), whose replacement can be an expression after \=, or a function.
     pub(crate) fn replaced(
         &mut self,
@@ -987,34 +903,18 @@ impl Editor {
         if let Some(plain) = plain {
             return super::replace::Made::for_text(&plain).replace_in(&pattern, text, all);
         }
-        let (mut made, mut copied, mut from) = (Vec::new(), 0, 0);
-        while let Some(found) = pattern.find_text(text, from)? {
+        let (mut made, mut copied) = (Vec::new(), 0);
+        super::replace::each_match(&pattern, text, all, |found| {
             self.checkpoint()?;
-            let (first, last) = (found.from().col, found.to().col);
-            made.extend_from_slice(&text[copied..first]);
-            let part = |span: &Option<_>| match span {
-                Some((from, to)) => {
-                    let (from, to): (super::pattern::Place, super::pattern::Place) = (*from, *to);
-                    text[from.col..to.col].to_vec()
-                }
-                None => Vec::new(),
+            made.extend_from_slice(&text[copied..found.from().col]);
+            let part = |span: &Option<(super::pattern::Place, super::pattern::Place)>| {
+                span.map_or(Vec::new(), |(from, to)| text[from.col..to.col].to_vec())
             };
             let groups = found.groups.iter().map(part).collect();
             made.extend(self.made_by(with, groups, out)?);
-            copied = last;
-            from = last;
-            if first == last {
-                let Some(unit) = text[last..].units().next() else {
-                    break;
-                };
-                from += unit.width();
-                made.extend_from_slice(&text[last..from]);
-                copied = from;
-            }
-            if !all || from >= text.len() && !text.is_empty() {
-                break;
-            }
-        }
+            copied = found.to().col;
+            fits(made.len())
+        })?;
         made.extend_from_slice(&text[copied..]);
         Ok(made)
     }
@@ -1372,7 +1272,7 @@ impl Editor {
                     |row| self.buffer.line(row).unwrap_or_default().len() + self.buffer.end();
                 number((1..row).map(length).sum::<usize>() + 1)
             }
-            b"strwidth" => number(columns.width(&given[0].text()?)),
+            b"strwidth" => number(given[0].text()?.units().map(cells_alone).sum()),
             b"strdisplaywidth" => {
                 let start = number_at(given, 1, 0)?.max(0) as usize;
                 let end = columns.width_from(&given[0].text()?, start);
@@ -1741,390 +1641,6 @@ impl Editor {
         Ok(result)
     }
 
-    /// Those with files, folders, programs, and the time.
-    fn on_files(
-        &mut self,
-        name: &[u8],
-        given: &[Value],
-        _: &mut dyn Write,
-    ) -> Result<Option<Value>> {
-        let first = given
-            .first()
-            .and_then(|value| value.text().ok())
-            .unwrap_or_default();
-        let file = path_of(&first);
-        Ok(Some(match name {
-            b"filereadable" => {
-                // A pipe would wait for somebody to write to it.
-                (file.is_file() && fs::File::open(file).is_ok()).into()
-            }
-            b"filewritable" => {
-                let entry = bu_sys::Entry {
-                    parent: None,
-                    name: file,
-                };
-                let writes = entry.is_writable();
-                match (writes, file.is_dir()) {
-                    (false, _) => Number(0),
-                    (true, dir) => Number(1 + i64::from(dir)),
-                }
-            }
-            b"isdirectory" => file.is_dir().into(),
-            b"executable" => self.program(&first).is_some().into(),
-            b"exepath" => Text(self.program(&first).unwrap_or_default()),
-            b"getfsize" => match fs::metadata(file) {
-                Err(_) => Number(-1),
-                Ok(meta) if meta.is_dir() => Number(0),
-                Ok(meta) => Number(meta.len() as i64),
-            },
-            b"getftime" => Number(fs::metadata(file).map_or(-1, |meta| meta.mtime())),
-            b"getfperm" => match fs::metadata(file) {
-                Err(_) => Text(Vec::new()),
-                Ok(meta) => {
-                    let bits = (0..9).rev().zip("rwxrwxrwx".bytes());
-                    let bit = |(at, letter): (u32, u8)| match meta.mode() >> at & 1 {
-                        1 => letter,
-                        _ => b'-',
-                    };
-                    Text(bits.map(bit).collect())
-                }
-            },
-            b"getftype" => {
-                let kind = fs::symlink_metadata(file).map(|meta| meta.file_type());
-                Text(
-                    match kind {
-                        Err(_) => "",
-                        Ok(kind) if kind.is_file() => "file",
-                        Ok(kind) if kind.is_dir() => "dir",
-                        Ok(kind) if kind.is_symlink() => "link",
-                        Ok(kind) if kind.is_block_device() => "bdev",
-                        Ok(kind) if kind.is_char_device() => "cdev",
-                        Ok(kind) if kind.is_socket() => "socket",
-                        Ok(kind) if kind.is_fifo() => "fifo",
-                        Ok(_) => "other",
-                    }
-                    .into(),
-                )
-            }
-            b"readdir" => {
-                let entries = fs::read_dir(file).map_err(|_| self.blame(&first, NO_READING))?;
-                let names = entries
-                    .flatten()
-                    .map(|entry| entry.file_name().as_bytes().to_vec());
-                let mut names: Vec<_> = names.collect();
-                names.sort_unstable();
-                texts_of(names)
-            }
-            b"readfile" => {
-                let mut open = fs::File::open(file).map_err(|_| self.blame(&first, NO_READING))?;
-                let mut data = Vec::new();
-                // One such as /dev/zero has no end.
-                loop {
-                    self.checkpoint()?;
-                    let part = io::Read::take(&mut open, 1 << 20).read_to_end(&mut data);
-                    if part.map_err(|_| self.blame(&first, NO_READING))? == 0 {
-                        break;
-                    }
-                    fits(data.len())?;
-                }
-                let binary = text_at(given, 1)?.contains(&b'b');
-                let mut lines: Vec<_> = data.split(|&b| b == b'\n').map(<[u8]>::to_vec).collect();
-                if !binary && lines.last().is_some_and(Vec::is_empty) {
-                    lines.pop();
-                }
-                for line in &mut lines {
-                    if !binary {
-                        line.pop_if(|b| *b == b'\r');
-                    }
-                    for b in line.iter_mut().filter(|b| **b == 0) {
-                        *b = b'\n';
-                    }
-                }
-                let most = number_at(given, 2, lines.len() as i64)?;
-                match most {
-                    0.. => lines.truncate(most as usize),
-                    _ => drop(
-                        lines.drain(..lines.len().saturating_sub(most.unsigned_abs() as usize)),
-                    ),
-                }
-                texts_of(lines)
-            }
-            b"writefile" => {
-                self.unrestricted()?;
-                let Value::List(list) = &given[0] else {
-                    return Err(texts::LIST);
-                };
-                let lines: Result<Vec<_>> = list.items.borrow().iter().map(Value::text).collect();
-                // Vim's reference manual, writefile(): a line end in an item stands for a zero
-                // byte.
-                let mut lines = lines?;
-                for b in lines.iter_mut().flatten() {
-                    if *b == b'\n' {
-                        *b = 0;
-                    }
-                }
-                let mut data = lines.join(&b'\n');
-                let (name, how) = (given[1].text()?, text_at(given, 2)?);
-                if !how.contains(&b'b') && !list.items.borrow().is_empty() {
-                    data.push(b'\n');
-                }
-                let mut options = fs::OpenOptions::new();
-                let options = match how.contains(&b'a') {
-                    true => options.append(true),
-                    false => options.write(true).truncate(true),
-                };
-                let done = options.create(true).open(path_of(&name));
-                let done = done.and_then(|mut file| file.write_all(&data));
-                done.map_err(|_| self.blame(&name, NO_WRITING))?;
-                Number(0)
-            }
-            b"delete" => {
-                self.unrestricted()?;
-                let done = match &text_at(given, 1)?[..] {
-                    b"" => fs::remove_file(file),
-                    b"d" => fs::remove_dir(file),
-                    b"rf" => match fs::symlink_metadata(file) {
-                        Ok(meta) if meta.is_dir() => fs::remove_dir_all(file),
-                        _ => fs::remove_file(file),
-                    },
-                    _ => return Err("E474: Invalid argument"),
-                };
-                Number(if done.is_ok() { 0 } else { -1 })
-            }
-            b"rename" => {
-                self.unrestricted()?;
-                let to = given[1].text()?;
-                Number(if fs::rename(file, path_of(&to)).is_ok() {
-                    0
-                } else {
-                    1
-                })
-            }
-            b"mkdir" => {
-                self.unrestricted()?;
-                let how = text_at(given, 1)?;
-                let mut builder = fs::DirBuilder::new();
-                builder.recursive(how.contains(&b'p'));
-                builder.mode(number_at(given, 2, 0o755)? as u32 & 0o7777);
-                match builder.create(file) {
-                    Ok(()) => Number(1),
-                    Err(_) => return Err(self.blame(&first, NO_FOLDER)),
-                }
-            }
-            b"resolve" => {
-                let there = fs::canonicalize(file).ok();
-                let link = fs::symlink_metadata(file).is_ok_and(|meta| meta.is_symlink());
-                Text(match there.filter(|_| link) {
-                    Some(path) => path.as_os_str().as_bytes().to_vec(),
-                    None => first,
-                })
-            }
-            b"fnamemodify" => {
-                let changes = given[1].text()?;
-                Text(self.changed(first, &mut &changes[..])?.0)
-            }
-            b"expand" => self.made_name(&first, given)?,
-            b"glob" => {
-                let pattern = self.pattern_of(&first)?;
-                let rules = match number_at(given, 1, 0)? {
-                    0 => self.file_rules(),
-                    _ => Default::default(),
-                };
-                let files = pattern.files(&rules);
-                match number_at(given, 2, 0)? {
-                    0 => Text(files.join(&b'\n')),
-                    _ => texts_of(files),
-                }
-            }
-            b"globpath" => {
-                let pattern = given[1].text()?;
-                let rules = match number_at(given, 2, 0)? {
-                    0 => self.file_rules(),
-                    _ => Default::default(),
-                };
-                let mut files = Vec::new();
-                for folder in first
-                    .split(|&b| b == b',')
-                    .filter(|folder| !folder.is_empty())
-                {
-                    let whole = [&expanded(folder)[..], b"/", &pattern].concat();
-                    files.extend(self.pattern_of(&whole)?.files(&rules));
-                }
-                match number_at(given, 3, 0)? {
-                    0 => Text(files.join(&b'\n')),
-                    _ => texts_of(files),
-                }
-            }
-            b"getcwd" => {
-                let here = std::env::current_dir().unwrap_or_default();
-                Text(here.as_os_str().as_bytes().to_vec())
-            }
-            b"environ" => {
-                let all = std::env::vars_os();
-                let all = all.map(|(name, value)| {
-                    (name.as_bytes().to_vec(), Text(value.as_bytes().to_vec()))
-                });
-                all.collect::<BTreeMap<_, _>>().into()
-            }
-            b"getenv" => match std::env::var_os(OsStr::from_bytes(&first)) {
-                Some(value) => Text(value.as_bytes().to_vec()),
-                None => Value::Special(Special::Null),
-            },
-            b"setenv" => {
-                if first.is_empty() || first.contains(&b'=') || first.contains(&0) {
-                    return Err(self.blame(&first, BAD_ARGUMENT));
-                }
-                let value = match &given[1] {
-                    Value::Special(Special::Null) => None,
-                    value => Some(value.text()?).filter(|value| !value.contains(&0)),
-                };
-                let name = OsStr::from_bytes(&first);
-                match value {
-                    Some(value) => std::env::set_var(name, OsStr::from_bytes(&value)),
-                    None => std::env::remove_var(name),
-                }
-                Number(0)
-            }
-            b"getpid" => Number(std::process::id().into()),
-            b"hostname" => {
-                let fields = bu_sys::system_fields().map_err(|_| BAD_ARGUMENT)?;
-                Text(fields[1].as_bytes().to_vec())
-            }
-            b"localtime" => number(super::buffer::history::now() as usize),
-            b"strftime" => {
-                let time = given.get(1).map(Value::number).transpose()?;
-                Text(super::messages::clock(&first, time))
-            }
-            b"reltime" => {
-                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-                let now = now.unwrap_or_default().as_micros() as i64;
-                let from = given.first().map_or(Ok(0), span)?;
-                let to = given.get(1).map_or(Ok(now), span)?;
-                let left = to.saturating_sub(from);
-                vec![
-                    Number(left.div_euclid(1_000_000)),
-                    Number(left.rem_euclid(1_000_000)),
-                ]
-                .into()
-            }
-            b"reltimefloat" => Float(span(&given[0])? as f64 / 1e6),
-            b"reltimestr" => {
-                let time = span(&given[0])?;
-                let text = format!(
-                    "{}.{:06}",
-                    time.div_euclid(1_000_000),
-                    time.rem_euclid(1_000_000)
-                );
-                Text(format!("{text:>10}").into_bytes())
-            }
-            b"system" | b"systemlist" => {
-                let input = match given.get(1) {
-                    None => Vec::new(),
-                    Some(Value::List(list)) => {
-                        let lines: Result<Vec<_>> =
-                            list.items.borrow().iter().map(Value::text).collect();
-                        lines?
-                            .iter()
-                            .flat_map(|line| [line, &b"\n"[..]].concat())
-                            .collect()
-                    }
-                    Some(text) => text.text()?,
-                };
-                let data = self.output_of(&first, &input)?;
-                match name {
-                    // Vim has no byte 0 in a text.
-                    b"system" => Text(data.iter().map(|&b| if b == 0 { 1 } else { b }).collect()),
-                    _ => {
-                        let mut lines: Vec<_> =
-                            data.split(|&b| b == b'\n').map(<[u8]>::to_vec).collect();
-                        lines.pop_if(|last| last.is_empty());
-                        texts_of(lines)
-                    }
-                }
-            }
-            _ => return Ok(None),
-        }))
-    }
-    /// What a command of the shell prints.
-    fn output_of(&mut self, command: &[u8], input: &[u8]) -> Result<Vec<u8>> {
-        self.unrestricted()?;
-        self.expect_changes();
-        self.tell_pending();
-        let (mut reader, writer) = io::pipe().map_err(|_| "Cannot open filter pipe")?;
-        let errors = writer
-            .try_clone()
-            .map_err(|_| "Cannot duplicate filter pipe")?;
-        let stdin = match input.is_empty() {
-            true => Stdio::null(),
-            false => Self::staged(input)?.into(),
-        };
-        let child = std::process::Command::new(OsStr::from_bytes(self.value("shell")))
-            .arg("-c")
-            .arg(OsStr::from_bytes(command))
-            .stdin(stdin)
-            .stdout(writer)
-            .stderr(errors)
-            .spawn();
-        let mut child = child.map_err(|_| "Cannot execute shell")?;
-        let mut data = Vec::new();
-        let read = reader.read_to_end(&mut data);
-        let status = child.wait().map_err(|_| "Cannot wait for filter")?;
-        read.map_err(|_| "Cannot read filter output")?;
-        let status = Number(status.code().unwrap_or(-1).into());
-        self.own_variables.insert(b"shell_error".to_vec(), status);
-        Ok(data)
-    }
-    /// Where a program is that runs by its name.
-    fn program(&self, name: &[u8]) -> Option<Vec<u8>> {
-        let runs = |path: &Path| {
-            let meta = fs::metadata(path);
-            meta.is_ok_and(|meta| meta.is_file() && meta.mode() & 0o111 != 0)
-        };
-        if name.is_empty() {
-            return None;
-        }
-        if name.contains(&b'/') {
-            let name = expanded(name);
-            return runs(path_of(&name)).then(|| super::names::absolute(&name));
-        }
-        let folders = std::env::var_os("PATH")?;
-        let mut all = std::env::split_paths(&folders).map(|folder| folder.join(path_of(name)));
-        all.find(|path| runs(path))
-            .map(|path| path.into_os_string().as_bytes().to_vec())
-    }
-    /// expand(): a name that stands for nothing now is an empty text, without a message.
-    fn made_name(&mut self, text: &[u8], given: &[Value]) -> Result<Value> {
-        let listed = number_at(given, 2, 0)? != 0;
-        let give = |names: Vec<Vec<u8>>| match listed {
-            true => texts_of(names),
-            false => Text(names.join(&b'\n')),
-        };
-        if own_script(text) {
-            return Ok(give(vec![self.function_name(text)]));
-        }
-        let (sign, mut rest) = match text {
-            [sign @ (b'%' | b'#'), rest @ ..] => (*sign, rest),
-            [b'<', rest @ ..] if Self::is_special(rest) => (b'<', rest),
-            _ => {
-                if !text.iter().any(|b| b"*?[".contains(b)) {
-                    return Ok(give(vec![expanded(text)]));
-                }
-                let files = self.pattern_of(text)?.files(&self.file_rules());
-                return Ok(give(if files.is_empty() {
-                    vec![expanded(text)]
-                } else {
-                    files
-                }));
-            }
-        };
-        Ok(give(match self.changed_name(sign, &mut rest) {
-            Ok((name, _)) if name.is_empty() => Vec::new(),
-            Ok((name, _)) if sign == b'<' => vec![name],
-            Ok((name, _)) => vec![[name, rest.to_vec()].concat()],
-            Err(_) => Vec::new(),
-        }))
-    }
-
     /// The number of the file that an argument names: a number, a name, or a sign.
     fn buffer_named(&self, value: &Value) -> Result<Option<usize>> {
         let there = |number: usize| self.name_of(number).map(|_| number);
@@ -2161,7 +1677,7 @@ impl Editor {
         })
     }
     /// Ask the screen where the windows are.
-    fn windows_now(&mut self, out: &mut dyn Write) -> Result<Vec<Shape>> {
+    pub(crate) fn windows_now(&mut self, out: &mut dyn Write) -> Result<Vec<Shape>> {
         self.shapes.clear();
         let went = self.went;
         if self.ask && self.aside.is_none() && self.typist.is_some() {
@@ -2455,7 +1971,17 @@ impl Editor {
                 drop(old);
                 Number(0)
             }
-            b"argc" => number(self.arguments.len()),
+            b"argc" => match number_at(given, 0, -1)? {
+                n @ (i64::MIN..=-2 | 1..)
+                    if self
+                        .windows_now(out)?
+                        .iter()
+                        .all(|shape| shape.id as i64 != n) =>
+                {
+                    Number(-1)
+                }
+                _ => number(self.arguments.len()),
+            },
             b"argidx" => number(self.index),
             b"argv" => match given.first() {
                 None => texts_of(self.arguments.clone()),
@@ -2515,7 +2041,21 @@ impl Editor {
             b"wildmenumode" => self.wild.into(),
             // The keys that wait are not read for input().
             b"inputsave" | b"inputrestore" => Number(0),
-            b"isabsolutepath" => given[0].text()?.starts_with(b"/").into(),
+            b"isabsolutepath" => {
+                let name = given[0].text()?;
+                (name.starts_with(b"/") || name.starts_with(b"~")).into()
+            }
+            b"islocked" => {
+                let name = given[0].text()?;
+                Number(self.is_locked(&name, out)?)
+            }
+            b"getscriptinfo" => self.scripts_known(given)?,
+            b"fullcommand" => {
+                let line = given[0].text()?;
+                let line = line.trim_ascii_start();
+                let line = line.strip_prefix(b":").unwrap_or(line);
+                Text(super::script::full_name(line))
+            }
             b"did_filetype" => (!self.value("filetype").is_empty()).into(),
             b"reg_recording" => Text(self.macros[0].into_iter().collect()),
             b"reg_executing" => Text(self.macros[1].into_iter().collect()),
@@ -2705,6 +2245,8 @@ impl Editor {
     }
     fn exists(&mut self, what: &[u8], out: &mut dyn Write) -> Result<usize> {
         Ok(usize::from(match what {
+            [] | b"##" => false,
+            b"*" => return Err("E129: Function name required"),
             [b'&' | b'+', name @ ..] => {
                 let scope = usize::from(matches!(name, [b'g' | b'l', b':', ..])) * 2;
                 self.option_in(&name[..scope], &name[scope..]).is_some()
@@ -2722,6 +2264,7 @@ impl Editor {
                 own && (self.functions.contains_key(&whole)
                     || name.contains(&b'#') && self.find_function(&whole, out)?.is_some())
             }
+            [b'?', name @ ..] => is_known(name),
             [b':', name @ ..] => {
                 // Vim's reference manual, exists(): 2 is for a whole name, and 3 for the start of
                 // more than one of those that :command made.
@@ -2745,6 +2288,7 @@ impl Editor {
             name if name.iter().all(|b| is_name(b) || matches!(b, b':' | b'#')) => {
                 self.has_variable(name)
             }
+            [b'0'..=b'9' | b'[' | b'{', ..] => false,
             expression => {
                 let found = self.whole_value(expression, out).is_ok();
                 self.detail.clear();
@@ -2797,16 +2341,17 @@ impl Editor {
     }
 }
 
-/// The microseconds of what reltime() gave.
-fn span(value: &Value) -> Result<i64> {
-    let Value::List(list) = value else {
-        return Err(texts::LIST);
+/// Whether matchstrlist() and matchbufline() show what the groups of a pattern matched.
+fn wants_groups(how: Option<&Value>) -> Result<bool> {
+    let Some(Value::Dict(how)) = how else {
+        return Ok(false);
     };
-    match &list.items.borrow()[..] {
-        [seconds, rest] => Ok(texts::whole(seconds)?
-            .saturating_mul(1_000_000)
-            .saturating_add(texts::whole(rest)?)),
-        _ => Err("E474: Invalid argument"),
+    match how.items.borrow().get(&b"submatches"[..]) {
+        None => Ok(false),
+        Some(Value::Special(special)) if special.is_truth() => {
+            Ok(*special == super::value::Special::True)
+        }
+        Some(_) => Err("E475: Invalid value for argument submatches"),
     }
 }
 
@@ -2832,18 +2377,4 @@ pub struct Shape {
     /// The cursor in the text and in the window.
     pub place: (usize, usize),
     pub cell: (usize, usize),
-}
-
-/// The functions, how many arguments each one takes, and what it changes.
-#[cfg(test)]
-pub(crate) fn table() -> &'static [Known] {
-    FUNCTIONS
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn the_functions_are_in_order() {
-        assert!(super::FUNCTIONS.is_sorted_by(|a, b| a.0 < b.0));
-    }
 }

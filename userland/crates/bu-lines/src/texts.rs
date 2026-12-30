@@ -2,30 +2,60 @@
 //! manual, builtin.txt.
 use super::{
     columns::Columns,
-    expression::{place_of, OUTSIDE},
+    expression::{after_blanks, place_of, NO_KEY, OUTSIDE},
     value::{
-        constant, counted, digits, fits, folded, number_of, parsed, still_wanted, Shared, Special,
-        Value, FLOAT_NUMBER, MOST_NESTED, TOO_LARGE as LONG_RANGE,
+        blob, counted, digits, fits, folded, parsed, still_wanted, Value, MOST_NESTED,
+        TOO_LARGE as LONG_RANGE,
     },
     Result,
 };
 use bu_bytes::{ByteSlice, Unit};
-use std::{cmp::Ordering, collections::BTreeMap};
+use std::{cell::RefCell, cmp::Ordering};
 use Value::{Float, Number, Text};
 
 pub(crate) const LIST: &str = "E714: List required";
 pub(crate) const DICT: &str = "E715: Dictionary required";
-pub(crate) const EITHER: &str = "E712: Argument must be a List or Dictionary";
+const EITHER: &str = "E712: Argument of %s must be a List or Dictionary";
+const ANY_ITEMS: &str = "E896: Argument of %s must be a List, Dictionary or Blob";
+const NO_BYTE_THERE: &str = "E979: Blob index out of range:";
+const BAD_ARGUMENT: &str = "E475: Invalid argument:";
 const NO_LENGTH: &str = "E701: Invalid type for len()";
 const FEW_FOR_FORMAT: &str = "E766: Insufficient arguments for printf()";
 const MANY_FOR_FORMAT: &str = "E767: Too many arguments for printf()";
+const MIXED_FORMAT: &str = "E1500: Cannot mix positional and non-positional arguments:";
+const NOT_A_FORMAT: &str = "E1505: Invalid format specifier:";
+const TOO_WIDE: &str = "E1510: Value too large:";
 const NO_STRIDE: &str = "E726: Stride is zero";
 const START_PAST: &str = "E727: Start past end";
-const NO_DIRECTION: &str = "E475: Invalid argument: the direction of trim() is 0, 1, or 2";
-const UNEVEN: &str = "E475: Invalid argument: the two texts of tr() are not equally long";
-const NOT_JSON: &str = "E491: JSON decode error at";
 /// The most items that a function makes by itself.
 const MOST: i64 = 50_000_000;
+/// The largest size that printf() gives one item. Measured.
+const WIDEST: i64 = 6400;
+
+thread_local! {
+    /// What the last error of a function that only sees its arguments is about.
+    static ABOUT: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+}
+/// Fail with something that the message names.
+pub(crate) fn about(what: impl AsRef<[u8]>, error: &'static str) -> &'static str {
+    ABOUT.replace(Some(what.as_ref().to_vec()));
+    error
+}
+pub(crate) fn what_about() -> Option<Vec<u8>> {
+    ABOUT.take()
+}
+/// Fail for an argument of the wrong kind, where the message names the function.
+fn blamed(name: &[u8], error: &'static str) -> &'static str {
+    about([name, b"()"].concat(), error)
+}
+/// What a message shows of a value.
+fn said(value: &Value) -> Vec<u8> {
+    value.text().unwrap_or_default()
+}
+fn byte(value: &Value) -> Result<u8> {
+    let n = value.number()?;
+    u8::try_from(n).map_err(|_| about(n.to_string(), BAD_ARGUMENT))
+}
 
 /// An argument that can be missing.
 pub(crate) fn number_at(given: &[Value], at: usize, usual: i64) -> Result<i64> {
@@ -43,15 +73,15 @@ fn list_of(value: &Value) -> Result<Vec<Value>> {
 
 /// What such a function makes of its arguments, whose count was right, or None for another one.
 pub(crate) fn call(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
-    let known = in_text(name, given)
+    in_text(name, given)
         .or_else(|| of_numbers(name, given))
-        .or_else(|| of_lists(name, given))?;
-    Some(known)
+        .or_else(|| of_lists(name, given))
+        .or_else(|| super::library::call(name, given))
 }
 
 /// The bytes where the characters of a text start, and its end. With `whole` those that go on
 /// top of another count with it.
-fn starts(text: &[u8], whole: bool) -> Vec<usize> {
+pub(crate) fn starts(text: &[u8], whole: bool) -> Vec<usize> {
     let mut all = Vec::new();
     for (at, unit) in text.unit_indices() {
         let on_top = |c: char| bu_locale::wcwidth(c) == 0 && !c.is_control();
@@ -62,6 +92,28 @@ fn starts(text: &[u8], whole: bool) -> Vec<usize> {
     }
     all.push(text.len());
     all
+}
+/// Where each character starts and how many units of UTF-16 it has. Without `each` one that goes
+/// on top of another belongs to it, and does not count.
+pub(crate) fn in_utf16(text: &[u8], each: bool) -> Vec<(usize, usize)> {
+    let mut starts = starts(text, !each);
+    starts.pop();
+    let units = |at: usize| match text[at..].units().next() {
+        Some(Unit::Scalar(c)) => c.len_utf16(),
+        _ => 1,
+    };
+    starts.into_iter().map(|at| (at, units(at))).collect()
+}
+/// The character that has a unit of UTF-16, or how many there are for the end.
+fn from_utf16(each: &[(usize, usize)], at: i64) -> Option<usize> {
+    let mut left = usize::try_from(at).ok()?;
+    for (i, (_, units)) in each.iter().enumerate() {
+        if left < *units {
+            return Some(i);
+        }
+        left -= units;
+    }
+    (left == 0).then_some(each.len())
 }
 fn slice_of(text: &[u8], start: i64, length: Option<i64>, whole: bool) -> Vec<u8> {
     let starts = starts(text, whole);
@@ -75,7 +127,7 @@ fn slice_of(text: &[u8], start: i64, length: Option<i64>, whole: bool) -> Vec<u8
         .to_vec()
 }
 /// The first place of a text in another one from an offset on, or the last one up to it.
-fn place_in(text: &[u8], part: &[u8], from: i64) -> Option<usize> {
+pub(crate) fn place_in(text: &[u8], part: &[u8], from: i64) -> Option<usize> {
     let from = usize::try_from(from).unwrap_or(0);
     let rest = text.get(from..)?;
     if part.is_empty() {
@@ -95,7 +147,9 @@ fn in_text(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
             b"len" => match &given[0] {
                 Value::List(list) => list.items.borrow().len().into(),
                 Value::Dict(dict) => dict.items.borrow().len().into(),
-                Number(_) | Text(_) => text(0)?.len().into(),
+                Value::Blob(blob) => blob.items.borrow().len().into(),
+                Text(text) => text.len().into(),
+                Number(_) => text(0)?.len().into(),
                 _ => return Err(NO_LENGTH),
             },
             b"strchars" => (starts(&text(0)?, number(1, 0)? != 0).len() - 1).into(),
@@ -116,10 +170,15 @@ fn in_text(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                 let (text, start) = (text(0)?, number(1, 0)?);
                 if number(3, 0)? != 0 {
                     let rest = text.get(start.max(0) as usize..).unwrap_or_default();
-                    return Ok(Some(Text(slice_of(rest, 0, Some(number(2, 0)?), false))));
+                    let count = number(2, 0)?.saturating_add(start.min(0));
+                    return Ok(Some(Text(slice_of(rest, 0, Some(count), true))));
                 }
                 let last = text.len() as i64;
-                let end = number(2, last)?.saturating_add(start).clamp(0, last);
+                // Measured: without a length the start does not make the part shorter.
+                let end = match given.get(2) {
+                    Some(count) => count.number()?.saturating_add(start).clamp(0, last),
+                    None => last,
+                };
                 let start = start.clamp(0, last);
                 Text(
                     text.get(start as usize..end as usize)
@@ -128,25 +187,39 @@ fn in_text(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                 )
             }
             b"slice" => {
-                let whole = |last: i64| -> Result<(i64, i64)> {
-                    let at = |n: i64| counted(n, last as usize).clamp(0, last);
-                    let (start, end) = (at(number(1, 0)?), at(number(2, last)?));
-                    Ok((start, end - start))
+                // Measured: from before the first item of a list there is nothing.
+                let whole = |last: usize, strict: bool| -> Result<(usize, usize)> {
+                    let start = counted(number(1, 0)?, last);
+                    let end = match given.get(2) {
+                        None => last as i64,
+                        Some(end) => counted(end.number()?, last),
+                    };
+                    let limit = |n: i64| n.clamp(0, last as i64) as usize;
+                    let end = if strict && start < 0 { 0 } else { limit(end) };
+                    Ok((limit(start).min(end), end))
                 };
                 match &given[0] {
                     Value::List(list) => {
                         let items = list.items.borrow();
-                        let (start, count) = whole(items.len() as i64)?;
-                        let some = items
-                            .iter()
-                            .skip(start as usize)
-                            .take(count.max(0) as usize);
-                        some.cloned().collect::<Vec<_>>().into()
+                        let (start, end) = whole(items.len(), true)?;
+                        items[start..end].to_vec().into()
                     }
+                    Value::Blob(bytes) => {
+                        let bytes = bytes.items.borrow();
+                        let (start, end) = whole(bytes.len(), false)?;
+                        blob(bytes[start..end].to_vec())
+                    }
+                    Value::Dict(_) => given[0].clone(),
+                    Value::Special(_) | Value::Function(_) | Float(_) => Number(0),
                     value => {
                         let text = value.text()?;
-                        let (start, count) = whole(starts(&text, true).len() as i64 - 1)?;
-                        Text(slice_of(&text, start, Some(count.max(0)), true))
+                        let (start, end) = whole(starts(&text, true).len() - 1, false)?;
+                        Text(slice_of(
+                            &text,
+                            start as i64,
+                            Some((end - start) as i64),
+                            true,
+                        ))
                     }
                 }
             }
@@ -156,8 +229,10 @@ fn in_text(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
             }
             b"strridx" => {
                 let (text, part) = (text(0)?, text(1)?);
-                let last = number(2, text.len() as i64)?;
-                let last = usize::try_from(last).ok();
+                let last = usize::try_from(number(2, text.len() as i64)?).ok();
+                if part.is_empty() {
+                    return Ok(Some(Number(last.map_or(-1, |last| last as i64))));
+                }
                 let at = last.and_then(|last| {
                     (0..=last.min(text.len()))
                         .rev()
@@ -194,6 +269,13 @@ fn in_text(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                         let all = (0..count).flat_map(|_| items.iter().cloned());
                         all.collect::<Vec<_>>().into()
                     }
+                    Value::Blob(bytes) => {
+                        let bytes = bytes.items.borrow();
+                        if count.saturating_mul(bytes.len() as i64) > MOST * 20 {
+                            return Err(LONG_RANGE);
+                        }
+                        blob(bytes.repeat(count as usize))
+                    }
                     value => {
                         let text = value.text()?;
                         if count.saturating_mul(text.len() as i64) > MOST * 20 {
@@ -205,25 +287,30 @@ fn in_text(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
             }
             b"tr" => {
                 let (from, to) = (text(1)?, text(2)?);
+                let whole = from.clone();
                 let (from, to): (Vec<_>, Vec<_>) = (from.units().collect(), to.units().collect());
-                if from.len() != to.len() {
-                    return Err(UNEVEN);
-                }
                 let mut out = bu_bytes::ByteString::default();
                 for unit in text(0)?.units() {
-                    let at = from.iter().position(|one| *one == unit);
-                    out.push_unit(at.map_or(unit, |at| to[at]));
+                    // Measured: that one of them is longer is wrong only where it is seen.
+                    let made = match from.iter().position(|one| *one == unit) {
+                        Some(at) => to.get(at).copied(),
+                        None => Some(unit).filter(|_| from.len() == to.len()),
+                    };
+                    out.push_unit(made.ok_or_else(|| about(whole.clone(), BAD_ARGUMENT))?);
                 }
                 Text(out.0)
             }
             b"trim" => {
                 let (text, mask, side) = (text(0)?, text(1)?, number(2, 0)?);
                 if !(0..=2).contains(&side) {
-                    return Err(NO_DIRECTION);
+                    return Err(about(side.to_string(), BAD_ARGUMENT));
                 }
                 let mask: Vec<_> = mask.units().collect();
                 let goes = |unit: Unit| match mask.is_empty() {
-                    true => matches!(unit, Unit::Scalar(c) if c <= ' ' || c == '\u{a0}'),
+                    true => {
+                        matches!(unit, Unit::Scalar(c) if c <= ' ' || c == '\u{a0}')
+                            || matches!(unit, Unit::Invalid(0xa0))
+                    }
                     false => mask.contains(&unit),
                 };
                 let (mut start, mut end) = (0, text.len());
@@ -243,19 +330,24 @@ fn in_text(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
             }
             b"escape" => {
                 let (text, chars) = (text(0)?, text(1)?);
-                let escaped = |b: &u8| match chars.contains(b) {
-                    true => vec![b'\\', *b],
-                    false => vec![*b],
-                };
-                Text(text.iter().flat_map(escaped).collect())
+                // Measured: only characters of one byte.
+                let mut out = Vec::with_capacity(text.len());
+                for (at, unit) in text.unit_indices() {
+                    let one = &text[at..at + unit.width()];
+                    if one.len() == 1 && chars.contains(&one[0]) {
+                        out.push(b'\\');
+                    }
+                    out.extend_from_slice(one);
+                }
+                Text(out)
             }
             b"shellescape" => {
                 let text = super::names::quoted_for_shell(&text(0)?);
-                if number(1, 0)? == 0 {
+                if !given.get(1).is_some_and(Value::is_something) {
                     return Ok(Some(Text(text)));
                 }
                 // For :! and the like, where these stand for something.
-                let special = |b: &u8| match b"!%#<\n".contains(b) {
+                let special = |b: &u8| match b"!%#\n".contains(b) {
                     true => vec![b'\\', *b],
                     false => vec![*b],
                 };
@@ -277,22 +369,31 @@ fn in_text(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                 }
                 Text(out)
             }
-            b"char2nr" => Number(text(0)?.units().next().map_or(0, code)),
-            b"nr2char" => {
-                let c = u32::try_from(number(0, 0)?).ok().and_then(char::from_u32);
-                Text(c.map_or(Vec::new(), |c| c.to_string().into_bytes()))
-            }
-            b"str2nr" => {
+            b"char2nr" => {
                 let text = text(0)?;
-                let text = text.trim_ascii_start();
-                let (sign, rest) = match text {
-                    [b'-', rest @ ..] => (-1, rest),
-                    [b'+', rest @ ..] => (1, rest),
-                    rest => (1, rest),
-                };
+                Number(match far_code(&text) {
+                    Some(n) => n,
+                    None => text.units().next().map_or(0, code),
+                })
+            }
+            b"nr2char" => Text(character(number(0, 0)?)),
+            b"str2nr" => {
                 let radix = match number(1, 10)? {
                     radix @ (2 | 8 | 10 | 16) => radix as u32,
                     _ => return Err("E474: Invalid argument"),
+                };
+                let text = match number(2, 0)? {
+                    0 => text(0)?,
+                    _ => without_quotes(&text(0)?),
+                };
+                let (mut minus, rest) = signed(&text, after_blanks);
+                // Measured: a second one counts too.
+                let rest = match rest {
+                    [b'-', after @ ..] => {
+                        minus = !minus;
+                        after
+                    }
+                    rest => rest,
                 };
                 let prefix = match (radix, rest) {
                     (16, [b'0', b'x' | b'X', ..])
@@ -300,7 +401,8 @@ fn in_text(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                     | (8, [b'0', b'o' | b'O', ..]) => 2,
                     _ => 0,
                 };
-                Number(sign * digits(&mut &rest[..], radix, prefix).unwrap_or(0))
+                let n = digits(&mut &rest[..], radix, prefix).unwrap_or(0);
+                Number(if minus { -n } else { n })
             }
             b"str2list" => {
                 let text = text(0)?;
@@ -312,45 +414,42 @@ fn in_text(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
             b"list2str" => {
                 let mut out = Vec::new();
                 for item in list_of(&given[0])? {
-                    let c = u32::try_from(item.number()?).ok().and_then(char::from_u32);
-                    out.extend(c.map(|c| c.to_string().into_bytes()).unwrap_or_default());
+                    out.extend(character(item.number()?));
                 }
                 Text(out)
             }
             b"string" => Text(given[0].written()?),
-            b"tolower" => Text(String::from_utf8_lossy(&text(0)?).to_lowercase().into()),
-            b"toupper" => Text(String::from_utf8_lossy(&text(0)?).to_uppercase().into()),
+            b"tolower" => Text(in_case(&text(0)?, false)),
+            b"toupper" => Text(in_case(&text(0)?, true)),
             b"byteidx" | b"byteidxcomp" => {
-                let text = text(0)?;
-                let starts = starts(&text, name == b"byteidx");
-                let at = usize::try_from(number(1, 0)?)
-                    .ok()
-                    .and_then(|n| starts.get(n));
+                let (text, at) = (text(0)?, number(1, 0)?);
+                let mut starts = starts(&text, name == b"byteidx");
+                let place = match number(2, 0)? {
+                    0 => usize::try_from(at).ok(),
+                    _ => {
+                        let units = in_utf16(&text, name == b"byteidxcomp");
+                        starts = units.iter().map(|&(start, _)| start).collect();
+                        starts.push(text.len());
+                        from_utf16(&units, at)
+                    }
+                };
+                let at = place.and_then(|n| starts.get(n));
                 Number(at.map_or(-1, |&at| at as i64))
             }
             b"charidx" => {
                 let (text, at) = (text(0)?, number(1, 0)?);
-                let starts = starts(&text, number(2, 0)? == 0);
-                let inside = (0..text.len() as i64).contains(&at);
-                let before = starts.iter().filter(|&&start| start as i64 <= at).count();
+                let each = number(2, 0)? != 0;
+                if number(3, 0)? != 0 {
+                    let place = from_utf16(&in_utf16(&text, each), at);
+                    return Ok(Some(Number(place.map_or(-1, |at| at as i64))));
+                }
+                let starts = starts(&text, !each);
+                let inside = (0..=text.len() as i64).contains(&at);
+                let before = starts.partition_point(|&start| start as i64 <= at);
                 Number(if inside { before as i64 - 1 } else { -1 })
             }
             b"pathshorten" => Text(shortened(&text(0)?, number(1, 1)?.max(1) as usize)),
             b"simplify" => Text(simplified(&text(0)?)),
-            b"json_encode" => {
-                let mut out = Vec::new();
-                encode(&given[0], &mut Vec::new(), &mut out)?;
-                Text(out)
-            }
-            b"json_decode" => {
-                let text = text(0)?;
-                let mut s = text.trim_ascii();
-                let value = decode(&mut s, 0)?;
-                if !s.trim_ascii().is_empty() {
-                    return Err(NOT_JSON);
-                }
-                value
-            }
             _ => return Ok(None),
         }))
     };
@@ -363,10 +462,74 @@ fn code(unit: Unit) -> i64 {
         Unit::Invalid(b) => b.into(),
     }
 }
-/// split() where the pattern is not one: blanks between words.
+/// The number of a character that Unicode does not have, in as many bytes as nr2char() gives it.
+fn far_code(text: &[u8]) -> Option<i64> {
+    let first = *text.first()?;
+    let count = first.leading_ones() as usize;
+    let rest = text.get(1..count).filter(|_| (3..=6).contains(&count))?;
+    let add = |n: i64, b: &u8| (b & 0xc0 == 0x80).then_some(n << 6 | i64::from(b & 0x3f));
+    let n = rest
+        .iter()
+        .try_fold(i64::from(first) & (0x7f >> count), add)?;
+    let known = u32::try_from(n).ok().and_then(char::from_u32);
+    known.is_none().then_some(n)
+}
+/// The bytes of a character by its number. Measured: a text has no byte 0, and a number that no
+/// character has still has bytes.
+fn character(n: i64) -> Vec<u8> {
+    let mut out = Vec::new();
+    match n as u32 {
+        0 => {}
+        // Measured: there are characters up to here, and of others the last byte is left.
+        n @ ..=0x7fff_ffff => super::expression::encoded(n, &mut out),
+        n => out.extend(Some(n as u8).filter(|b| *b != 0)),
+    }
+    out
+}
+/// Whether a number has a minus in front, and what comes after its sign.
+fn signed<'a>(text: &'a [u8], past: fn(&'a [u8]) -> &'a [u8]) -> (bool, &'a [u8]) {
+    match past(text) {
+        [b'-', rest @ ..] => (true, past(rest)),
+        [b'+', rest @ ..] => (false, past(rest)),
+        rest => (false, rest),
+    }
+}
+/// A number without the quotation marks between its digits.
+fn without_quotes(text: &[u8]) -> Vec<u8> {
+    let digit = |b: Option<&u8>| b.is_some_and(u8::is_ascii_hexdigit);
+    let stays = |(at, b): &(usize, &u8)| {
+        let inside = *at > 0 && digit(text.get(at - 1)) && digit(text.get(at + 1));
+        **b != b'\'' || !inside
+    };
+    text.iter()
+        .enumerate()
+        .filter(stays)
+        .map(|(_, b)| *b)
+        .collect()
+}
+/// A text in upper or lower case. Measured: every character becomes one character.
+fn in_case(text: &[u8], upper: bool) -> Vec<u8> {
+    let mut out = bu_bytes::ByteString::default();
+    for unit in text.units() {
+        out.push_unit(match unit {
+            Unit::Scalar(c) if upper => {
+                let mut made = c.to_uppercase();
+                Unit::Scalar(if made.len() == 1 {
+                    made.next().unwrap_or(c)
+                } else {
+                    c
+                })
+            }
+            Unit::Scalar(c) => Unit::Scalar(c.to_lowercase().next().unwrap_or(c)),
+            unit => unit,
+        });
+    }
+    out.0
+}
+/// split() where the pattern is not one: blanks and control characters between words.
 fn split_text(given: &[Value]) -> Result<Value> {
     let text = text_at(given, 0)?;
-    let words = text.split(|b| b.is_ascii_whitespace());
+    let words = text.split(|b| *b <= b' ');
     let words = words.filter(|word| !word.is_empty());
     Ok(words.map(Value::from).collect::<Vec<_>>().into())
 }
@@ -388,90 +551,249 @@ fn shortened(path: &[u8], length: usize) -> Vec<u8> {
     });
     short.collect::<Vec<_>>().join(&b'/')
 }
-fn simplified(path: &[u8]) -> Vec<u8> {
-    let whole = path.starts_with(b"/");
+pub(crate) fn simplified(path: &[u8]) -> Vec<u8> {
+    let slashes = path.iter().take_while(|b| **b == b'/').count();
     let mut parts: Vec<&[u8]> = Vec::new();
     for part in path.split(|&b| b == b'/') {
         match part {
             b"" | b"." => {}
             b".." if parts.last().is_some_and(|last| *last != b"..") => drop(parts.pop()),
-            b".." if whole => {}
+            b".." if slashes > 0 => {}
             part => parts.push(part),
         }
     }
-    let mut out = if whole { b"/".to_vec() } else { Vec::new() };
+    // Vim's reference manual, simplify(): exactly two slashes at the start stay.
+    let mut out = if slashes == 2 {
+        b"//".to_vec()
+    } else {
+        b"/"[..slashes.min(1)].to_vec()
+    };
     if path.starts_with(b"./") && !parts.first().is_some_and(|part| *part == b"..") {
         out.extend(b"./");
     }
     out.extend(parts.join(&b'/'));
-    if path.ends_with(b"/") && !out.ends_with(b"/") && !out.is_empty() {
+    let folder = path.ends_with(b"/");
+    if folder && !out.ends_with(b"/") && !out.is_empty() {
         out.push(b'/');
     }
-    if out.is_empty() && !path.is_empty() {
+    if out.is_empty() && !path.is_empty() && !folder {
         out.push(b'.');
     }
     out
 }
 
+/// Where a width or a precision of printf() comes from.
+enum Size {
+    None,
+    Known(Vec<u8>),
+    Given(Option<usize>),
+}
+/// One item of a format.
+struct Item {
+    flags: Vec<u8>,
+    width: Size,
+    most: Size,
+    kind: u8,
+    /// Which argument it shows, where the format says that.
+    which: Option<usize>,
+}
+/// What printf() calls an argument of a kind in its messages.
+fn called(kind: u8) -> &'static str {
+    match kind {
+        b'd' | b'i' => "int",
+        b'c' => "char",
+        b's' | b'S' => "string",
+        b'f' | b'F' | b'e' | b'E' | b'g' | b'G' => "float",
+        b'%' => "percent",
+        _ => "unsigned int",
+    }
+}
+/// Read an item after its %, or None if the format ends in it.
+fn item_of(format: &[u8], rest: &mut &[u8]) -> Result<Option<Item>> {
+    let number = |rest: &mut &[u8]| {
+        let count = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+        let (number, tail) = rest.split_at(count);
+        *rest = tail;
+        number.to_vec()
+    };
+    let malformed = || about(format, NOT_A_FORMAT);
+    // Vim's reference manual, printf-$: 1$ is the first argument, for a size too.
+    let argument = |rest: &mut &[u8]| {
+        let mut after = *rest;
+        let digits = number(&mut after);
+        let tail = after
+            .strip_prefix(b"$")
+            .filter(|_| !digits.starts_with(b"0"));
+        let which = tail.map(|_| parsed(&digits) as usize).filter(|&n| n > 0);
+        if let (Some(tail), Some(_)) = (tail, which) {
+            *rest = tail;
+        }
+        which
+    };
+    let which = argument(rest);
+    let count = rest.iter().take_while(|b| b"-+ #0'".contains(b)).count();
+    let (flags, tail) = rest.split_at(count);
+    *rest = tail;
+    let size = |rest: &mut &[u8]| -> Result<Size> {
+        if let Some(tail) = rest.strip_prefix(b"*") {
+            *rest = tail;
+            return Ok(Size::Given(argument(rest)));
+        }
+        let digits = number(rest);
+        if rest.starts_with(b"$") {
+            return Err(malformed());
+        }
+        Ok(Size::Known(digits))
+    };
+    let width = size(rest)?;
+    let most = match rest.strip_prefix(b".") {
+        Some(tail) => {
+            *rest = tail;
+            size(rest)?
+        }
+        None => Size::None,
+    };
+    while let Some(tail) = rest.strip_prefix(b"l").or(rest.strip_prefix(b"h")) {
+        *rest = tail;
+    }
+    let kind = rest.first().copied();
+    *rest = rest.get(1..).unwrap_or_default();
+    if which.is_some() && !kind.is_some_and(|kind| FORMAT_KINDS.contains(&kind)) {
+        return Err(about(format, MIXED_FORMAT));
+    }
+    Ok(kind.map(|kind| Item {
+        flags: flags.to_vec(),
+        width,
+        most,
+        kind,
+        which,
+    }))
+}
+const FORMAT_KINDS: &[u8] = b"sScdiuxXobBpfFeEgG";
+/// Fail where a format with numbered arguments does not fit them.
+fn check_numbered(format: &[u8], items: &[Item], given: usize) -> Result<()> {
+    let mut kinds: Vec<Option<&str>> = Vec::new();
+    let mut numbered = None;
+    let mut use_of = |which: Option<usize>, kind: &'static str| -> Result<()> {
+        if *numbered.get_or_insert(which.is_some()) != which.is_some() {
+            return Err(about(format, MIXED_FORMAT));
+        }
+        let Some(which) = which else { return Ok(()) };
+        if which > given {
+            let what = [format!("{which}").as_bytes(), b" out of bounds: ", format].concat();
+            return Err(about(what, "E1503: Positional argument %s"));
+        }
+        kinds.resize(kinds.len().max(which), None);
+        match kinds[which - 1].replace(kind) {
+            Some(before) if before != kind => {
+                let what = format!("{which} type used inconsistently: {kind}/{before}");
+                Err(about(what, "E1504: Positional argument %s"))
+            }
+            _ => Ok(()),
+        }
+    };
+    for item in items {
+        if !FORMAT_KINDS.contains(&item.kind) {
+            continue;
+        }
+        use_of(item.which, called(item.kind))?;
+        for size in [&item.width, &item.most] {
+            if let Size::Given(which) = size {
+                use_of(*which, "int")?;
+            }
+        }
+    }
+    match kinds.iter().position(Option::is_none) {
+        Some(at) => {
+            let what = format!("{} unused in $-style format: ", at + 1);
+            Err(about(
+                [what.as_bytes(), format].concat(),
+                "E1501: format argument %s",
+            ))
+        }
+        None => Ok(()),
+    }
+}
 /// The text of printf(): Vim's reference manual.
 fn formatted(given: &[Value]) -> Result<Vec<u8>> {
+    enum Piece {
+        Plain(usize, usize),
+        Item(Item),
+    }
     let format = text_at(given, 0)?;
-    let mut given = given[1..].iter();
-    let mut out = Vec::new();
-    let mut rest = &format[..];
-    while let Some((&b, tail)) = rest.split_first() {
-        rest = tail;
-        if b != b'%' {
-            out.push(b);
+    let (mut pieces, mut items, mut rest) = (Vec::new(), Vec::new(), &format[..]);
+    while !rest.is_empty() {
+        let at = format.len() - rest.len();
+        let count = rest.iter().take_while(|b| **b != b'%').count();
+        if count > 0 {
+            pieces.push(Piece::Plain(at, at + count));
+            rest = &rest[count..];
             continue;
         }
-        let count = rest.iter().take_while(|b| b"-+ #0".contains(b)).count();
-        let (flags, tail) = rest.split_at(count);
-        rest = tail;
-        let mut left = flags.contains(&b'-');
-        let size = |rest: &mut &[u8], given: &mut std::slice::Iter<'_, Value>| {
-            if let Some(tail) = rest.strip_prefix(b"*") {
-                *rest = tail;
-                return given.next().ok_or(FEW_FOR_FORMAT)?.number();
-            }
-            let count = rest.iter().take_while(|b| b.is_ascii_digit()).count();
-            let (number, tail) = rest.split_at(count);
-            *rest = tail;
-            Ok(parsed(number) as i64)
-        };
-        let mut width = size(&mut rest, &mut given)?;
-        if width < 0 {
-            (left, width) = (true, width.saturating_neg());
-        }
-        let most = match rest.strip_prefix(b".") {
-            Some(tail) => {
-                rest = tail;
-                usize::try_from(size(&mut rest, &mut given)?).ok()
-            }
-            None => None,
-        };
-        if width > MOST || most.is_some_and(|most| most as i64 > MOST) {
-            return Err(LONG_RANGE);
-        }
-        while let Some(tail) = rest.strip_prefix(b"l").or(rest.strip_prefix(b"h")) {
-            rest = tail;
-        }
-        let Some((&kind, tail)) = rest.split_first() else {
-            out.extend_from_slice(b"%");
+        rest = &rest[1..];
+        let Some(item) = item_of(&format, &mut rest)? else {
             break;
         };
-        rest = tail;
-        if kind == b'%' {
-            out.push(b'%');
-            continue;
+        items.push(item);
+        pieces.push(Piece::Plain(0, 0));
+    }
+    check_numbered(&format, &items, given.len() - 1)?;
+    let mut items = items.into_iter();
+    for piece in &mut pieces {
+        if let Piece::Plain(0, 0) = piece {
+            *piece = items.next().map_or(Piece::Plain(0, 0), Piece::Item);
         }
-        if !b"sScdiuxXobBpfFeEgG".contains(&kind) {
+    }
+    let (values, mut next, mut used) = (&given[1..], 0, 0);
+    let mut value_of = |which: Option<usize>| {
+        let at = which.map_or(next, |which| which - 1);
+        next = at + 1;
+        used = used.max(next);
+        values.get(at).ok_or(FEW_FOR_FORMAT)
+    };
+    let mut out = Vec::new();
+    for piece in &pieces {
+        let item = match piece {
+            Piece::Plain(from, to) => {
+                out.extend_from_slice(&format[*from..*to]);
+                continue;
+            }
+            Piece::Item(item) => item,
+        };
+        let mut size = |size: &Size| -> Result<Option<i64>> {
+            let (n, typed) = match size {
+                Size::None => return Ok(None),
+                Size::Known(digits) => (parsed(digits) as i64, &digits[..]),
+                Size::Given(which) => (value_of(*which)?.number()?, &b""[..]),
+            };
+            match n.saturating_abs() > WIDEST {
+                true => Err(about(typed, TOO_WIDE)),
+                false => Ok(Some(n)),
+            }
+        };
+        let mut left = item.flags.contains(&b'-');
+        let width = size(&item.width)?.unwrap_or(0);
+        left |= width < 0;
+        let width = width.unsigned_abs() as usize;
+        let most = size(&item.most)?.and_then(|most| usize::try_from(most).ok());
+        let kind = item.kind;
+        let blanks = |out: &mut Vec<u8>, count: usize, with: u8| {
+            out.resize(out.len() + count, with);
+        };
+        if !FORMAT_KINDS.contains(&kind) {
             // Measured: what is no item stays as it is.
+            let gap = if kind == b'%' {
+                width.saturating_sub(1)
+            } else {
+                0
+            };
+            blanks(&mut out, if left { 0 } else { gap }, b' ');
             out.push(kind);
+            blanks(&mut out, if left { gap } else { 0 }, b' ');
             continue;
         }
-        let value = given.next().ok_or(FEW_FOR_FORMAT)?;
-        let has = |flag| flags.contains(&flag);
+        let value = value_of(item.which)?;
+        let has = |flag| item.flags.contains(&flag);
         let plus = |negative: bool| match () {
             () if negative => "-",
             () if has(b'+') => "+",
@@ -487,25 +809,35 @@ fn formatted(given: &[Value]) -> Result<Vec<u8>> {
                     Text(text) => text.clone(),
                     value => value.echoed()?,
                 };
-                if kind == b's' {
-                    text.truncate(most.unwrap_or(usize::MAX).min(text.len()));
-                } else if let Some(most) = most {
-                    text = slice_of(&text, 0, Some(most as i64), false);
+                if let Some(most) = most {
+                    let end = match kind {
+                        b's' => most.min(text.len()),
+                        _ => {
+                            let mut left = most;
+                            let fits = |unit: &Unit| {
+                                let rest = left.checked_sub(cells_alone(*unit));
+                                left = rest.unwrap_or(left);
+                                rest.is_some()
+                            };
+                            text.units().take_while(fits).map(Unit::width).sum()
+                        }
+                    };
+                    text.truncate(end);
                 }
                 (zeros, cells) = (false, kind == b'S');
                 (String::new(), text)
             }
+            // Measured: one byte.
             b'c' => {
-                let c = u32::try_from(value.number()?).ok().and_then(char::from_u32);
                 zeros = false;
-                (
-                    String::new(),
-                    c.map_or(Vec::new(), |c| c.to_string().into_bytes()),
-                )
+                (String::new(), vec![value.number()? as u8])
             }
             b'f' | b'F' | b'e' | b'E' | b'g' | b'G' => {
+                if !matches!(value, Float(_) | Number(_)) {
+                    return Err("E807: Expected Float argument for printf()");
+                }
                 let x = value.float()?;
-                let text = float_text(x.abs(), kind, most.unwrap_or(6), has(b'#'));
+                let text = float_text(x.abs(), kind, most);
                 zeros &= x.is_finite();
                 (
                     plus(x.is_sign_negative() && !x.is_nan()).to_owned(),
@@ -533,76 +865,74 @@ fn formatted(given: &[Value]) -> Result<Vec<u8>> {
             }
         };
         let used = match cells {
-            true => PLAIN.width(&text),
+            true => text.units().map(cells_alone).sum(),
             false => text.len(),
         };
-        let gap = (width as usize).saturating_sub(before.len() + used);
-        let blanks = |on: bool, with: u8| vec![with; if on { gap } else { 0 }];
-        out.extend(blanks(!left && !zeros, b' '));
+        let gap = width.saturating_sub(before.len() + used);
+        blanks(&mut out, if left || zeros { 0 } else { gap }, b' ');
         out.extend(before.bytes());
-        out.extend(blanks(zeros, b'0'));
+        blanks(&mut out, if zeros { gap } else { 0 }, b'0');
         out.extend(text);
-        out.extend(blanks(left, b' '));
+        blanks(&mut out, if left { gap } else { 0 }, b' ');
     }
-    match given.next() {
-        Some(_) => Err(MANY_FOR_FORMAT),
-        None => Ok(out),
+    if used < values.len() {
+        return Err(MANY_FOR_FORMAT);
+    }
+    // A text has no byte 0, which %c can ask for.
+    let end = out.iter().position(|b| *b == 0);
+    out.truncate(end.unwrap_or(out.len()));
+    Ok(out)
+}
+/// The cells of a character that is not in a line. Measured: a tab has one, and so has what a
+/// terminal gives two cells to.
+pub(crate) fn cells_alone(unit: Unit) -> usize {
+    let columns = Columns {
+        tabstop: 8,
+        list: false,
+    };
+    match unit {
+        Unit::Scalar(c) if c.is_ascii_control() => 1,
+        Unit::Scalar(c) if c >= '\u{100}' && super::library::is_hidden(c.into()) => 6,
+        unit => columns.cells(unit, 0),
     }
 }
-const PLAIN: Columns = Columns {
-    tabstop: 8,
-    list: false,
-};
-fn float_text(x: f64, kind: u8, most: usize, whole: bool) -> String {
-    let powered = |x: f64, most: usize| {
-        let text = format!("{x:.most$e}");
+/// A floating-point number that is not below 0, by a letter of printf().
+fn float_text(x: f64, kind: u8, most: Option<usize>) -> String {
+    let places = most.unwrap_or(6);
+    let powered = || {
+        let text = format!("{x:.places$e}");
         let (digits, power) = text.split_once('e').unwrap_or((&text, "0"));
         let power: i32 = power.parse().unwrap_or(0);
         (digits.to_owned(), power)
     };
-    if !x.is_finite() {
-        let text = if x.is_nan() { "nan" } else { "inf" };
-        return if kind.is_ascii_uppercase() {
-            text.to_uppercase()
-        } else {
-            text.to_owned()
-        };
-    }
-    let with_power = |digits: &str, power: i32| {
-        let sign = if power < 0 { '-' } else { '+' };
-        format!("{digits}e{sign}{:02}", power.abs())
+    // Measured: %g has the digits of %f or of %e, and no zeros at the end unless a precision
+    // asks for them.
+    let short = |text: String| match text.contains('.') && most.is_none() {
+        true => {
+            let text = text.trim_end_matches('0');
+            let last = if text.ends_with('.') { "0" } else { "" };
+            format!("{text}{last}")
+        }
+        false => text,
     };
     let text = match kind.to_ascii_lowercase() {
-        b'f' => format!("{x:.most$}"),
+        _ if x.is_nan() => "nan".to_owned(),
+        _ if x.is_infinite() => "inf".to_owned(),
+        b'f' => format!("{x:.places$}"),
         b'e' => {
-            let (digits, power) = powered(x, most);
-            with_power(&digits, power)
+            let (digits, power) = powered();
+            let sign = if power < 0 { '-' } else { '+' };
+            format!("{digits}e{sign}{:02}", power.abs())
         }
+        _ if x == 0.0 || (0.001..1e7).contains(&x) => short(format!("{x:.places$}")),
         _ => {
-            // Vim's reference manual, printf-g: like %f if it is not too small or too large.
-            let most = most.max(1);
-            let power = powered(x, most - 1).1;
-            let short = |text: &str| match text.contains('.') && !whole {
-                true => {
-                    let text = text.trim_end_matches('0');
-                    let last = if text.ends_with('.') { "0" } else { "" };
-                    format!("{text}{last}")
-                }
-                false => text.to_owned(),
-            };
-            if x == 0.0 || (0.001..1e7).contains(&x) {
-                let after = (most as i32 - 1 - power).max(0) as usize;
-                short(&format!("{x:.after$}"))
-            } else {
-                let (digits, power) = powered(x, most - 1);
-                with_power(&short(&digits), power)
-            }
+            let (digits, power) = powered();
+            format!("{}e{power}", short(digits))
         }
     };
-    if kind.is_ascii_uppercase() {
-        text.to_uppercase()
-    } else {
-        text
+    match kind.is_ascii_uppercase() {
+        true => text.to_uppercase(),
+        false => text,
     }
 }
 
@@ -626,13 +956,27 @@ fn of_numbers(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
             value => Some(value.number().map(|n| Number(n.wrapping_abs()))),
         },
         b"float2nr" => Some(match &given[0] {
-            Float(x) => Ok(Number(*x as i64)),
+            // Measured: too small ones and too large ones have the same distance from 0.
+            Float(x) => Ok(Number((*x as i64).max(-i64::MAX))),
             value => value.number().map(Number),
         }),
-        b"str2float" => Some(given[0].text().map(|text| Float(float_in(&text)))),
+        b"str2float" => {
+            let quoted = given.get(1).is_some_and(Value::is_something);
+            Some(given[0].text().map(|text| match quoted {
+                true => Float(float_in(&without_quotes(&text))),
+                false => Float(float_in(&text)),
+            }))
+        }
         b"ceil" => float(f64::ceil),
         b"floor" => float(f64::floor),
-        b"round" => float(f64::round),
+        b"round" => float(|x| {
+            // Measured: 0 has a sign then, and half a step up from the number counts.
+            if x > 0.0 {
+                (x + 0.5).floor()
+            } else {
+                (x - 0.5).ceil()
+            }
+        }),
         b"trunc" => float(f64::trunc),
         b"sqrt" => float(f64::sqrt),
         b"exp" => float(f64::exp),
@@ -664,12 +1008,11 @@ fn of_numbers(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
 }
 /// The floating-point number that a text starts with, with or without a point.
 fn float_in(text: &[u8]) -> f64 {
-    let text = text.trim_ascii_start();
-    let (sign, digits) = match text {
-        [b'-', digits @ ..] => (-1.0, digits),
-        [b'+', digits @ ..] => (1.0, digits),
-        digits => (1.0, digits),
-    };
+    let (minus, digits) = signed(text, <[u8]>::trim_ascii_start);
+    let sign = if minus { -1.0 } else { 1.0 };
+    if let [b'0', b'x' | b'X', rest @ ..] = digits {
+        return sign * from_hexadecimal(rest);
+    }
     for (name, value) in [(&b"inf"[..], f64::INFINITY), (b"nan", f64::NAN)] {
         if digits.len() >= 3 && digits[..3].eq_ignore_ascii_case(name) {
             return sign * value;
@@ -685,6 +1028,35 @@ fn float_in(text: &[u8]) -> f64 {
     sign * parsed(&digits[..end])
 }
 
+/// A floating-point number with hexadecimal digits: ISO C, strtod().
+fn from_hexadecimal(text: &[u8]) -> f64 {
+    let (mut value, mut power, mut point) = (0.0, 0i32, false);
+    let mut rest = text;
+    while let Some((&b, tail)) = rest.split_first() {
+        match char::from(b).to_digit(16) {
+            Some(digit) => {
+                value = value * 16.0 + f64::from(digit);
+                power -= i32::from(point) * 4;
+            }
+            None if b == b'.' && !point => point = true,
+            None => break,
+        }
+        rest = tail;
+    }
+    if let [b'p' | b'P', rest @ ..] = rest {
+        let (minus, digits_left) = match rest {
+            [b'-', rest @ ..] => (true, rest),
+            [b'+', rest @ ..] => (false, rest),
+            rest => (false, rest),
+        };
+        let n = digits(&mut &digits_left[..], 10, 0)
+            .unwrap_or(0)
+            .min(100_000) as i32;
+        power = power.saturating_add(if minus { -n } else { n });
+    }
+    value * 2f64.powi(power)
+}
+
 fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
     let run = || -> Result<Option<Value>> {
         Ok(Some(match name {
@@ -697,12 +1069,20 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                 match &given[0] {
                     Value::List(list) => {
                         let items = list.items.borrow();
-                        let at = super::expression::place_of(given[1].number()?, items.len());
+                        let at = place_of(given[1].number()?, items.len());
                         at.map_or_else(usual, |at| items[at].clone())
                     }
                     Value::Dict(dict) => {
                         let found = dict.items.borrow().get(&given[1].text()?).cloned();
                         found.unwrap_or_else(usual)
+                    }
+                    Value::Blob(bytes) => {
+                        let bytes = bytes.items.borrow();
+                        let at = place_of(given[1].number()?, bytes.len());
+                        match at {
+                            Some(at) => Number(bytes[at].into()),
+                            None => given.get(2).cloned().unwrap_or(Number(-1)),
+                        }
                     }
                     Value::Function(callee) => match &given[1].text()?[..] {
                         b"name" => Text(callee.name.clone()),
@@ -710,11 +1090,13 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                         b"args" => callee.given.clone().into(),
                         b"dict" => match &callee.own {
                             Some(own) => Value::Dict(own.clone()),
-                            None => BTreeMap::new().into(),
+                            None => Number(0),
                         },
-                        _ => usual(),
+                        // Only the editor knows what a function takes.
+                        b"arity" => return Ok(None),
+                        other => return Err(about(other, BAD_ARGUMENT)),
                     },
-                    _ => return Err("E896: Argument of get() must be a List, Dictionary or Blob"),
+                    _ => return Err(blamed(name, ANY_ITEMS)),
                 }
             }
             b"has_key" => match &given[0] {
@@ -737,13 +1119,21 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                     let pairs = pairs.map(|(at, item)| vec![at.into(), item.clone()].into());
                     pairs.collect::<Vec<_>>().into()
                 }
+                Text(text) if name == b"items" => {
+                    let units = text.unit_indices().enumerate();
+                    let pairs = units.map(|(n, (at, unit))| {
+                        let one = text[at..at + unit.width()].to_vec();
+                        vec![n.into(), Text(one)].into()
+                    });
+                    pairs.collect::<Vec<_>>().into()
+                }
                 _ => return Err(DICT),
             },
             b"max" | b"min" => {
                 let items: Vec<_> = match &given[0] {
                     Value::List(list) => list.items.borrow().clone(),
                     Value::Dict(dict) => dict.items.borrow().values().cloned().collect(),
-                    _ => return Err(EITHER),
+                    _ => return Err(blamed(name, EITHER)),
                 };
                 let numbers: Result<Vec<_>> = items.iter().map(Value::number).collect();
                 let numbers = numbers?.into_iter();
@@ -780,7 +1170,14 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                 all.into()
             }
             b"index" => {
-                let items = list_of(&given[0])?;
+                let items = match &given[0] {
+                    Value::List(list) => list.items.borrow().clone(),
+                    Value::Blob(bytes) => {
+                        let bytes = bytes.items.borrow();
+                        bytes.iter().map(|&b| Number(b.into())).collect()
+                    }
+                    _ => return Err("E897: List or Blob required"),
+                };
                 let start = counted(number_at(given, 2, 0)?, items.len());
                 // Measured: nothing is found from before the first one.
                 let start = usize::try_from(start).unwrap_or(usize::MAX);
@@ -815,12 +1212,18 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                         let items = list.items.borrow();
                         let start = match given.get(3) {
                             None => 0,
-                            Some(start) => place_of(start.number()?, items.len()).ok_or(OUTSIDE)?,
+                            Some(start) => place_of(start.number()?, items.len())
+                                .ok_or_else(|| about(said(start), OUTSIDE))?,
                         };
                         items[start..].to_vec()
                     }
+                    Value::Dict(_) if given.len() > 3 => return Err("E474: Invalid argument"),
                     Value::Dict(dict) => dict.items.borrow().values().cloned().collect(),
-                    _ => return Err(EITHER),
+                    _ => {
+                        return Err(
+                            "E706: Argument of count() must be a List, String or Dictionary",
+                        )
+                    }
                 };
                 let mut count = 0;
                 for item in &items {
@@ -830,6 +1233,9 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
             }
             b"flattennew" | b"flatten" => {
                 let depth = number_at(given, 1, i64::MAX)?;
+                if depth < 0 {
+                    return Err("E900: maxdepth must be non-negative number");
+                }
                 let mut out = Vec::new();
                 flatten(&list_of(&given[0])?, depth, &mut 0, &mut out)?;
                 match (name, &given[0]) {
@@ -848,9 +1254,26 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                     list.items.borrow_mut().push(given[1].clone());
                     given[0].clone()
                 }
+                Value::Blob(bytes) => {
+                    bytes.open()?;
+                    let one = given[1].number()? as u8;
+                    fits(bytes.items.borrow().len())?;
+                    bytes.items.borrow_mut().push(one);
+                    given[0].clone()
+                }
                 _ => return Err("E897: List or Blob required"),
             },
             b"insert" => match &given[0] {
+                Value::Blob(bytes) => {
+                    bytes.open()?;
+                    let at = number_at(given, 2, 0)?;
+                    let length = bytes.items.borrow().len();
+                    let place = usize::try_from(at).ok().filter(|&at| at <= length);
+                    let place = place.ok_or_else(|| about(at.to_string(), BAD_ARGUMENT))?;
+                    let one = byte(&given[1])?;
+                    bytes.items.borrow_mut().insert(place, one);
+                    given[0].clone()
+                }
                 Value::List(list) => {
                     list.open()?;
                     let place = gap(number_at(given, 2, 0)?, list.items.borrow().len())?;
@@ -884,21 +1307,31 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                         } else {
                             b"force".to_vec()
                         };
+                        if !matches!(&how[..], b"keep" | b"error" | b"force") {
+                            return Err(about(how, BAD_ARGUMENT));
+                        }
                         // It can be the same dictionary.
                         let more = more.items.borrow().clone();
                         for (key, value) in more {
                             let there = dict.items.borrow().contains_key(&key);
                             match &how[..] {
                                 b"keep" if there => continue,
-                                b"error" if there => return Err("E737: Key already exists"),
-                                b"keep" | b"error" | b"force" => {}
-                                _ => return Err("E475: Invalid argument for extend()"),
+                                b"error" if there => {
+                                    return Err(about(key, "E737: Key already exists:"));
+                                }
+                                _ if there && dict.fixes(&key) => {
+                                    return Err(about(
+                                        &b"extend() argument"[..],
+                                        super::value::FIXED,
+                                    ));
+                                }
+                                _ => {}
                             }
                             let old = dict.items.borrow_mut().insert(key, value);
                             drop(old);
                         }
                     }
-                    _ => return Err(EITHER),
+                    _ => return Err(blamed(name, EITHER)),
                 }
                 whole
             }
@@ -907,8 +1340,8 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                     list.open()?;
                     let length = list.items.borrow().len();
                     let place = |value: &Value| -> Result<usize> {
-                        let at = super::expression::place_of(value.number()?, length);
-                        at.ok_or(super::expression::OUTSIDE)
+                        let at = place_of(value.number()?, length);
+                        at.ok_or_else(|| about(said(value), OUTSIDE))
                     };
                     let from = place(&given[1])?;
                     match given.get(2) {
@@ -927,29 +1360,61 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                         }
                     }
                 }
+                Value::Dict(_) if given.len() > 2 => {
+                    return Err(blamed(name, super::functions::MANY));
+                }
                 Value::Dict(dict) => {
                     dict.open()?;
                     let key = given[1].text()?;
+                    dict.loosen(&key);
                     let gone = dict.items.borrow_mut().remove(&key);
-                    gone.ok_or(super::expression::NO_KEY)?
+                    let quoted = || [b"\"", &key[..], b"\""].concat();
+                    gone.ok_or_else(|| about(quoted(), NO_KEY))?
                 }
-                _ => return Err(EITHER),
+                Value::Blob(bytes) => {
+                    bytes.open()?;
+                    let length = bytes.items.borrow().len();
+                    let wrong = |value: &Value| about(said(value), NO_BYTE_THERE);
+                    let place = |value: &Value| -> Result<usize> {
+                        place_of(value.number()?, length).ok_or_else(|| wrong(value))
+                    };
+                    let from = place(&given[1])?;
+                    match given.get(2) {
+                        None => Number(bytes.items.borrow_mut().remove(from).into()),
+                        Some(end) => {
+                            let to = place(end)?;
+                            if to < from {
+                                return Err(wrong(end));
+                            }
+                            blob(bytes.items.borrow_mut().drain(from..=to).collect())
+                        }
+                    }
+                }
+                _ => return Err(blamed(name, ANY_ITEMS)),
             },
             b"reverse" => match &given[0] {
                 Value::List(list) => {
-                    list.open()?;
+                    list.changes()?;
                     list.items.borrow_mut().reverse();
                     given[0].clone()
                 }
-                value => {
-                    let text = value.text()?;
-                    let mut parts: Vec<_> = text
-                        .unit_indices()
-                        .map(|(at, unit)| &text[at..at + unit.width()])
+                Value::Blob(bytes) => {
+                    // Measured: a lock does not keep the bytes from this, nor from map().
+                    bytes.items.borrow_mut().reverse();
+                    given[0].clone()
+                }
+                Text(text) => {
+                    let starts = starts(text, true);
+                    let ends = starts.iter().skip(1);
+                    let mut parts: Vec<_> = starts
+                        .iter()
+                        .zip(ends)
+                        .map(|(&a, &b)| &text[a..b])
                         .collect();
                     parts.reverse();
                     Text(parts.concat())
                 }
+                _ => return Err("E1252: String, List or Blob required for argument 1"),
             },
             _ => return Ok(None),
         }))
@@ -957,7 +1422,7 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
     run().transpose()
 }
 /// Whether an item is the one that index() or count() look for.
-fn same(item: &Value, wanted: &Value, any_case: bool) -> Result<bool> {
+pub(crate) fn same(item: &Value, wanted: &Value, any_case: bool) -> Result<bool> {
     if item.kind() != wanted.kind() {
         return Ok(false);
     }
@@ -967,7 +1432,7 @@ fn same(item: &Value, wanted: &Value, any_case: bool) -> Result<bool> {
 fn gap(n: i64, length: usize) -> Result<usize> {
     let place = usize::try_from(counted(n, length)).ok();
     let place = place.filter(|&place| place <= length);
-    place.ok_or(super::expression::OUTSIDE)
+    place.ok_or_else(|| about(n.to_string(), OUTSIDE))
 }
 /// `steps` counts the items that this went over: a list that holds itself, or one that is in
 /// many others, has no end.
@@ -1014,12 +1479,8 @@ impl Order {
     pub fn of(&self, a: &Value, b: &Value) -> Result<Ordering> {
         Ok(match self {
             Order::Text { any_case } => {
-                // Vim's reference manual, sort(): numbers come after texts, and lists after them.
-                let rank = |value: &Value| match value {
-                    Text(_) => 0,
-                    Number(_) | Float(_) => 1,
-                    _ => 2,
-                };
+                // Measured: texts come first, and what string() makes of the others orders them.
+                let rank = |value: &Value| u8::from(!matches!(value, Text(_)));
                 let shown = |value: &Value| match value {
                     Text(text) => Ok(text.clone()),
                     value => value.written(),
@@ -1039,192 +1500,12 @@ impl Order {
                 };
                 number(a).total_cmp(&number(b))
             }
-            Order::Digits => {
-                let number = |value: &Value| value.text().map(|text| number_of(&text));
-                number(a)?.cmp(&number(b)?)
+            Order::Digits => a.number()?.cmp(&b.number()?),
+            Order::Float => {
+                // Measured: 0 and -0 are the same.
+                let (a, b) = (a.as_float()?, b.as_float()?);
+                a.partial_cmp(&b).unwrap_or_else(|| a.total_cmp(&b))
             }
-            Order::Float => a.float()?.total_cmp(&b.float()?),
         })
-    }
-}
-
-/// The JSON of a value. `above` has the lists and dictionaries that it is in. Measured: one
-/// that is in itself is empty there.
-fn encode(value: &Value, above: &mut Vec<*const ()>, out: &mut Vec<u8>) -> Result<()> {
-    fits(out.len())?;
-    let place = value.place();
-    let again = place.is_some_and(|place| above.contains(&place));
-    if place.is_some() {
-        still_wanted()?;
-        if above.len() >= MOST_NESTED {
-            return Err("E724: Variable nested too deep for displaying");
-        }
-    }
-    above.extend(place);
-    match value {
-        Value::List(_) if again => out.extend(b"[]"),
-        Value::Dict(_) if again => out.extend(b"{}"),
-        Text(text) => {
-            out.push(b'"');
-            for c in String::from_utf8_lossy(text).chars() {
-                match c {
-                    '"' | '\\' => out.extend([b'\\', c as u8]),
-                    '\n' => out.extend(b"\\n"),
-                    '\t' => out.extend(b"\\t"),
-                    '\r' => out.extend(b"\\r"),
-                    '\x08' => out.extend(b"\\b"),
-                    '\x0c' => out.extend(b"\\f"),
-                    c if c < ' ' => out.extend(format!("\\u{:04x}", c as u32).bytes()),
-                    c => out.extend(c.to_string().bytes()),
-                }
-            }
-            out.push(b'"');
-        }
-        Value::List(list) => {
-            out.push(b'[');
-            for (i, item) in list.items.borrow().iter().enumerate() {
-                out.extend(if i > 0 { &b","[..] } else { b"" });
-                encode(item, above, out)?;
-            }
-            out.push(b']');
-        }
-        Value::Dict(dict) => {
-            out.push(b'{');
-            for (i, (key, item)) in dict.items.borrow().iter().enumerate() {
-                out.extend(if i > 0 { &b","[..] } else { b"" });
-                encode(&Text(key.clone()), above, out)?;
-                out.push(b':');
-                encode(item, above, out)?;
-            }
-            out.push(b'}');
-        }
-        Value::Special(special) => out.extend(match special {
-            Special::True => &b"true"[..],
-            Special::False => b"false",
-            _ => b"null",
-        }),
-        Value::Function(_) => return Err("E1161: Cannot json encode a func"),
-        value => out.extend(value.text()?),
-    }
-    if place.is_some() {
-        above.pop();
-    }
-    Ok(())
-}
-fn decode(s: &mut &[u8], depth: usize) -> Result<Value> {
-    if depth > 100 {
-        return Err(NOT_JSON);
-    }
-    *s = s.trim_ascii_start();
-    let take = |s: &mut &[u8], sign: &[u8]| {
-        *s = s.trim_ascii_start();
-        let rest = s.strip_prefix(sign);
-        *s = rest.unwrap_or(s);
-        rest.is_some()
-    };
-    for (word, value) in [
-        (&b"true"[..], Special::True),
-        (b"false", Special::False),
-        (b"null", Special::Null),
-    ] {
-        if take(s, word) {
-            return Ok(Value::Special(value));
-        }
-    }
-    match s {
-        [b'[', ..] => {
-            take(s, b"[");
-            let mut items = Vec::new();
-            while !take(s, b"]") {
-                if !items.is_empty() && !take(s, b",") {
-                    return Err(NOT_JSON);
-                }
-                items.push(decode(s, depth + 1)?);
-            }
-            Ok(items.into())
-        }
-        [b'{', ..] => {
-            take(s, b"{");
-            let mut items = BTreeMap::new();
-            while !take(s, b"}") {
-                if !items.is_empty() && !take(s, b",") {
-                    return Err(NOT_JSON);
-                }
-                let key = decode(s, depth + 1)?.text()?;
-                if !take(s, b":") {
-                    return Err(NOT_JSON);
-                }
-                items.insert(key, decode(s, depth + 1)?);
-            }
-            Ok(Value::Dict(Shared::new(items)))
-        }
-        [b'"', ..] => decode_text(s).map(Text),
-        [b'-' | b'0'..=b'9', ..] => {
-            let part = |b: &&u8| b.is_ascii_digit() || b"+-.eE".contains(b);
-            let count = s.iter().take_while(part).count();
-            let (number, rest) = s.split_at(count);
-            *s = rest;
-            Ok(match number.iter().any(|b| b".eE".contains(b)) {
-                true => Float(parsed(number)),
-                false => {
-                    let digits = number.strip_prefix(b"-").unwrap_or(number);
-                    let sign = if digits.len() < number.len() { -1 } else { 1 };
-                    Number(sign * constant(&mut &digits[..]).unwrap_or(0))
-                }
-            })
-        }
-        _ => Err(NOT_JSON),
-    }
-}
-fn decode_text(s: &mut &[u8]) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut rest = &s[1..];
-    loop {
-        let (&b, tail) = rest.split_first().ok_or(NOT_JSON)?;
-        rest = tail;
-        if b == b'"' {
-            *s = rest;
-            return Ok(out);
-        }
-        if b != b'\\' {
-            out.push(b);
-            continue;
-        }
-        let (&b, tail) = rest.split_first().ok_or(NOT_JSON)?;
-        rest = tail;
-        match b {
-            b'n' => out.push(b'\n'),
-            b't' => out.push(b'\t'),
-            b'r' => out.push(b'\r'),
-            b'b' => out.push(8),
-            b'f' => out.push(12),
-            b'u' => {
-                let mut unit = || -> Option<u16> {
-                    let text = std::str::from_utf8(rest.get(..4)?).ok()?;
-                    let unit = u16::from_str_radix(text, 16).ok()?;
-                    rest = &rest[4..];
-                    Some(unit)
-                };
-                let first = unit().ok_or(NOT_JSON)?;
-                let mut units = vec![first];
-                if (0xd800..0xdc00).contains(&first) && rest.starts_with(b"\\u") {
-                    rest = &rest[2..];
-                    let text = rest
-                        .get(..4)
-                        .and_then(|text| std::str::from_utf8(text).ok());
-                    units.extend(text.and_then(|text| u16::from_str_radix(text, 16).ok()));
-                    rest = rest.get(4..).ok_or(NOT_JSON)?;
-                }
-                out.extend(String::from_utf16_lossy(&units).bytes());
-            }
-            b => out.push(b),
-        }
-    }
-}
-/// The error of a number that has to be a whole one.
-pub(crate) fn whole(value: &Value) -> Result<i64> {
-    match value {
-        Float(_) => Err(FLOAT_NUMBER),
-        value => value.number(),
     }
 }

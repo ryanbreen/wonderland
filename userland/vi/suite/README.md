@@ -13,6 +13,12 @@ combination of operator, motion, count, and place.
 patterns, :s, :g, :sort, mappings, macros, gq, and the marks that a command leaves. keys.py
 lists the few commands that vi answers differently on purpose, and vi's manual page names them.
 
+The cases `script-language` and `script-functions` run `run.vim` of the fixture `language`, which
+works out each line of a text, an expression or some commands, and writes what it gives or its
+error. The texts have the lines on which vi and Vim agree. What differs is in the manual page
+vimscript(5), under Limits. [`../tests/scripts.py`](../tests/scripts.py) makes random programs of the
+script language, runs them in Vim and in vi, and shows where they differ.
+
 These cases have expectations that Vim did not give:
 
 - `recover-edit` recovers an insertion that `:preserve` saved. vi and Vim keep such edits
@@ -56,5 +62,5 @@ docker run --rm --network none --read-only \
 
 `question.sh` holds the question that ex asks on a terminal before it
 writes over a file that another program changed.
-Leave out `/copies` and `size=4096` for the others. `full-disk.sh` needs a disk of one page, and
+Leave out `/copies` and `size=4096` for the others, and give `question.sh` a `--tmpfs /tmp`. `full-disk.sh` needs a disk of one page, and
 one of two pages for the copies.

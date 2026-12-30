@@ -36,10 +36,18 @@ impl Editor {
             }
             path => OsStr::from_bytes(&self.filename(path)?).to_owned(),
         };
+        self.enter_folder(reach, &path, force)?;
+        let here = std::env::current_dir().ok();
+        if let Some(here) = here.filter(|_| self.ask) {
+            self.note = here.display().to_string();
+        }
+        Ok(())
+    }
+    pub(crate) fn enter_folder(&mut self, reach: Reach, path: &OsStr, force: bool) -> Result<()> {
         let before = std::env::current_dir().ok();
         // LOCPATH can be relative to the directory of the start.
         bu_nls::own_places();
-        self.change_folder(&path, force)?;
+        self.change_folder(path, force)?;
         let here = std::env::current_dir().ok();
         if reach != Reach::All && self.common_folder.is_none() {
             self.common_folder.clone_from(&before);
@@ -60,10 +68,19 @@ impl Editor {
                 self.folder.own.clone_from(&here);
             }
         }
-        if let Some(here) = here.filter(|_| self.ask) {
-            self.note = here.display().to_string();
-        }
         Ok(())
+    }
+    /// Whether the window has a folder of its own, or else its page has one.
+    pub(crate) fn folder_reach(&self) -> Option<Reach> {
+        match (&self.folder.own, &self.page_folder.own) {
+            (Some(_), _) => Some(Reach::Window),
+            (_, Some(_)) => Some(Reach::Page),
+            _ => None,
+        }
+    }
+    /// The folder of the page, and whether it has one of its own.
+    pub(crate) fn page_folder_known(&self) -> (Option<PathBuf>, bool) {
+        (self.page_folder.own.clone(), self.page_folder.own.is_some())
     }
 
     /// Go to the folder of the window that is entered, or of its page.

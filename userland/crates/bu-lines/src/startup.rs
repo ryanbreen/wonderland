@@ -4,6 +4,7 @@
 use super::{
     commands::{trimmed, Later},
     functions::Lines,
+    interrupt::INTERRUPTED,
     recovery,
     redirect::Written,
     script::{ends_there, heredoc, marker_of, Branch, Thrown, SAID, THROWN},
@@ -309,7 +310,14 @@ impl Editor {
         self.run_file(Source::default(), text, out)?;
         let term = self.value("term");
         let is_xterm = term.windows(5).any(|word| word == b"xterm");
-        self.set_text("mouse", if is_xterm { b"a".to_vec() } else { b"nvi".to_vec() });
+        self.set_text(
+            "mouse",
+            if is_xterm {
+                b"a".to_vec()
+            } else {
+                b"nvi".to_vec()
+            },
+        );
         self.filetype(b"plugin indent on", out)?;
         self.syntax(b"on", out)?;
         self.explains = true;
@@ -617,15 +625,24 @@ impl Editor {
     /// person types is an error like others.
     pub(crate) fn report_thrown(&mut self, out: &mut dyn Write) -> Result<()> {
         self.trying = 0;
-        let Some(Thrown { place, .. }) = self.thrown.clone() else {
+        let Some(Thrown {
+            place,
+            chain,
+            error,
+            ..
+        }) = self.thrown.clone()
+        else {
             return Err(THROWN);
         };
+        if error == Some(INTERRUPTED) {
+            return Err(INTERRUPTED);
+        }
         let at = place.windows(7).rposition(|part| part == b", line ");
         let Some(at) = at else {
             return Err(THROWN);
         };
         let row = super::value::number_of(&place[at + 7..]).unsigned_abs() as usize;
-        let place = place[..at].to_vec();
+        let place = chain;
         if self.starting {
             let error = self.explain(THROWN);
             let place = [&place, format!(" line {row}: ").as_bytes()].concat();
@@ -822,7 +839,7 @@ impl Source {
 
 const NO_FILE: &str = "Cannot open command file";
 /// Where the commands of the option --cmd are, for their errors.
-const BEFORE: &[u8] = b"--cmd argument";
+pub(crate) const BEFORE: &[u8] = b"--cmd argument";
 
 #[cfg(test)]
 mod tests {
@@ -884,7 +901,10 @@ mod tests {
             });
             let done = editor.startup_file(&path, "~/.vimrc", &mut io::sink());
             assert_eq!(done, Ok(true));
-            assert_eq!((editor.num("tabstop") == 3, editor.wrong.is_empty()), (read, read));
+            assert_eq!(
+                (editor.num("tabstop") == 3, editor.wrong.is_empty()),
+                (read, read)
+            );
         }
         fs::remove_file(&path).unwrap();
     }

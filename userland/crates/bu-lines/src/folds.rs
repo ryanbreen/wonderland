@@ -331,8 +331,14 @@ impl Editor {
         let version = self.options_version();
         match self.folds() {
             Some(folds) if folds.stale.is_none() && folds.made.version == version => return,
-            None if self.buffer.lines.folds.is_empty() && self.value("foldmethod") == b"manual" => {
-                return
+            None if self.buffer.lines.folds.is_empty() => {
+                if self.folds_by_hand == Some(version) {
+                    return;
+                }
+                if self.value("foldmethod") == b"manual" {
+                    self.folds_by_hand = Some(version);
+                    return;
+                }
             }
             _ => {}
         }

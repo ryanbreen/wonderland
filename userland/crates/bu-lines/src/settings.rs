@@ -126,6 +126,8 @@ const OPTIONS: &[Entry] = &[
     ("magic", "", Flag(true)),
     ("matchpairs", "mps", Text(b"(:),{:},[:]")),
     ("matchtime", "mat", Number(5)),
+    ("maxfuncdepth", "mfd", Number(100)),
+    ("maxmempattern", "mmp", Number(1000)),
     ("mesg", "", Flag(true)),
     ("modeline", "ml", Flag(false)),
     ("modelines", "mls", Number(5)),
@@ -302,8 +304,8 @@ const HIDDEN: &[(&str, DefaultValue)] = &[
         "\
     aleph al balloondelay bdlay columns co conceallevel cole cscopepathcomp cspc \
     cscopetagorder csto guiheadroom ghr helpheight hh iminsert imi imsearch ims imstyle imst \
-    lines linespace lsp maxcombine mco maxfuncdepth mfd maxmapdepth mmd maxmem mm \
-    maxmempattern mmp maxmemtot mmt menuitems mis mzquantum mzq previewheight pvh pyxversion \
+    lines linespace lsp maxcombine mco maxmapdepth mmd maxmem mm \
+    maxmemtot mmt menuitems mis mzquantum mzq previewheight pvh pyxversion \
     pyx redrawtime rdt shelltype st termwinscroll twsl titlelen ttyscroll tsl writedelay wd",
         Number(0),
     ),
@@ -1315,6 +1317,9 @@ impl Editor {
                 Some(entry) => self.show_option(entry, false, out),
                 None => show_fixed(name, out),
             };
+        }
+        if rest.first().is_some_and(|b| !blank(b)) || name == b"exrc" || name == b"secure" {
+            self.trusts_option(name)?;
         }
         if name == b"all" && rest.first().is_none_or(blank) {
             self.table = true;

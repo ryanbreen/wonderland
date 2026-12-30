@@ -2479,7 +2479,7 @@ fn all_that_can_run() -> Vec<(Vec<String>, locks::Changes)> {
         ["{-> execute('w! %/made')}", "[]", "{}", "0", "0"],
         ["\"dd\"", "'x'", "0", "0", "0"],
     ];
-    for &(name, least, most, changes) in builtin::table() {
+    for &(name, least, most, _, changes) in known::table() {
         let counts = |list| (least..=most.min(5)).map(move |count| (list, count));
         let calls = lists.iter().flat_map(counts);
         let run = calls.map(|(list, count)| format!("{name}({})", list[..count].join(", ")));

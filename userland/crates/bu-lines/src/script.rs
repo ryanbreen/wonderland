@@ -4,14 +4,13 @@
 use super::{
     commands::trimmed,
     ends,
-    expression::{after_blanks, is_name, Target},
-    functions::{defines, word_of, Lines},
+    expression::{after_blanks, is_name, Step, Target},
+    functions::{defines, word_of, Lines, ARGUMENT_REQUIRED, WHOLE, WRONG_ARGUMENT},
     more, read_line, seen,
     startup::Source,
-    value::{fits, fits_items, List, Value},
+    value::{fits, fits_items, List, Special, Value},
     Editor, Input, Result, WRITE,
 };
-use bu_bytes::{ByteSlice, Unit};
 use std::{cell::Cell, io::Write, rc::Rc};
 use Value::{Number, Text};
 
@@ -19,10 +18,13 @@ pub(crate) const UNDEFINED: &str = "Undefined variable";
 pub(crate) const BAD_EXPRESSION: &str = "Invalid expression";
 /// The same in the text that eval() got.
 pub(crate) const BAD_INNER: &str = "E15: Invalid expression";
-pub(crate) const NO_IF: &str = ":endif without :if";
+/// These name the command as it stands there, with the blanks before it.
+pub(crate) const NO_IF: &str = "E580: :endif without :if:";
 pub(crate) const NO_FILE: &str = ":finish outside of a file";
-pub(crate) const NO_IF_ELSE: &str = ":else without :if";
-pub(crate) const MORE_ELSE: &str = "Multiple :else";
+pub(crate) const NO_IF_ELSE: &str = "E581: :else without :if:";
+pub(crate) const MORE_ELSE: &str = "E583: Multiple :else:";
+const NO_IF_ELSEIF: &str = "E582: :elseif without :if:";
+const LATE_ELSEIF: &str = "E584: :elseif after :else:";
 pub(crate) const NO_VARIABLE: &str = "No such variable";
 pub(crate) const NO_OPTION: &str = "Unknown option in an expression";
 pub(crate) const OPEN_IF: &str = "Missing :endif";
@@ -30,17 +32,38 @@ pub(crate) const LOCKED: &str = "Cannot change read-only variable";
 pub(crate) const OPEN_WHILE: &str = "E170: Missing :endwhile";
 pub(crate) const OPEN_FOR: &str = "E170: Missing :endfor";
 pub(crate) const OPEN_TRY: &str = "E600: Missing :endtry";
-const NO_WHILE: &str = "E588: :endwhile without :while";
-const NO_FOR: &str = "E588: :endfor without :for";
-const WHILE_FOR: &str = "E732: Using :endfor with :while";
-const FOR_WHILE: &str = "E733: Using :endwhile with :for";
-const NO_LOOP_BREAK: &str = "E587: :break without :while or :for";
-const NO_LOOP_CONTINUE: &str = "E586: :continue without :while or :for";
-const NO_TRY_CATCH: &str = "E603: :catch without :try";
-const NO_TRY_FINALLY: &str = "E606: :finally without :try";
-const NO_TRY: &str = "E602: :endtry without :try";
-const LATE_CATCH: &str = "E604: :catch after :finally";
-const MORE_FINALLY: &str = "E607: Multiple :finally";
+const NO_WHILE: &str = "E588: :endwhile without :while:";
+const NO_FOR: &str = "E588: :endfor without :for:";
+const WHILE_FOR: &str = "E732: Using :endfor with :while:";
+const FOR_WHILE: &str = "E733: Using :endwhile with :for:";
+const NO_LOOP_BREAK: &str = "E587: :break without :while or :for:";
+const NO_LOOP_CONTINUE: &str = "E586: :continue without :while or :for:";
+const NO_TRY_CATCH: &str = "E603: :catch without :try:";
+const NO_TRY_FINALLY: &str = "E606: :finally without :try:";
+const NO_TRY: &str = "E602: :endtry without :try:";
+const LATE_CATCH: &str = "E604: :catch after :finally:";
+const MORE_FINALLY: &str = "E607: Multiple :finally:";
+/// Those that say that a block is not there, or that its parts have another order.
+const MISPLACED: &[&str] = &[
+    NO_IF,
+    NO_IF_ELSE,
+    MORE_ELSE,
+    NO_IF_ELSEIF,
+    LATE_ELSEIF,
+    NO_WHILE,
+    NO_FOR,
+    WHILE_FOR,
+    FOR_WHILE,
+    NO_TRY_CATCH,
+    NO_TRY_FINALLY,
+    NO_TRY,
+    LATE_CATCH,
+    MORE_FINALLY,
+    OPEN_IF,
+    OPEN_WHILE,
+    OPEN_FOR,
+    OPEN_TRY,
+];
 const NO_FUNCTION: &str = "E193: :endfunction not inside a function";
 const NO_RETURN: &str = "E133: :return not inside a function";
 const NO_IN: &str = "E690: Missing \"in\" after :for";
@@ -48,9 +71,13 @@ const NO_ITEMS: &str = "E1098: String, List or Blob required";
 const LIST_WANTED: &str = "E714: List required";
 const MORE_NAMES: &str = "E688: More targets than List items";
 const FEWER_NAMES: &str = "E687: Less targets than List items";
-const WRONG_SIGN: &str = "E734: Wrong variable type for";
+const WRONG_SIGN: &str = "E734: Wrong variable type for %s";
 const VARIABLE_THERE: &str = "E995: Cannot modify existing variable";
-const NO_CONSTANT: &str = "E996: Cannot lock an option or register";
+const TWO_RESTS: &str = "E452: Double ; in list of variables";
+const TEXT_WANTED: &str = "E928: String required";
+const NO_SUCH_OPTION: &str = "E355: Unknown option:";
+const NOT_LOCKABLE: &str = "E940: Cannot lock or unlock variable %s";
+const TRAILING: &str = "E488: Trailing characters:";
 const NO_MARKER: &str = "E172: Missing marker";
 const SMALL_MARKER: &str = "E221: Marker cannot start with lower case letter";
 const NO_ANSWERS: &str = "A command that asks for each change is not here in a function or a loop";
@@ -68,8 +95,18 @@ pub(crate) struct Thrown {
     pub text: Vec<u8>,
     /// Where it comes from, as v:throwpoint says it.
     pub place: Vec<u8>,
+    /// The same place as errors on the screen name it, without the line.
+    pub chain: Vec<u8>,
     /// The error of a command that it was made from.
     pub error: Option<&'static str>,
+}
+
+/// What a step of v:throwpoint is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Link {
+    Line,
+    File,
+    Function,
 }
 
 /// Why commands do not go on with the next one.
@@ -211,6 +248,8 @@ pub(crate) enum Word {
     Execute,
     Evaluate,
     Call,
+    Defer,
+    ScriptNames,
 }
 
 /// The commands, with how short their names can be. The shortest names that two of them share
@@ -249,8 +288,16 @@ const WORDS: &[(&[u8], usize, Word)] = &[
     (b"execute", 3, Word::Execute),
     (b"eval", 2, Word::Evaluate),
     (b"call", 3, Word::Call),
+    (b"defer", 4, Word::Defer),
+    (b"scriptnames", 3, Word::ScriptNames),
 ];
 impl Word {
+    /// Whether nothing works without an argument.
+    fn needs(self) -> bool {
+        use Word::*;
+        let words = [Throw, DeleteFunction, Unlet, Lock, Unlock, Call, Defer];
+        words.contains(&self)
+    }
     fn of(word: &[u8]) -> Option<Self> {
         let first = word.first()?;
         let fits = |(name, least, _): &&(&[u8], usize, Word)| {
@@ -264,17 +311,42 @@ pub(crate) fn table() -> impl Iterator<Item = (&'static str, Word)> {
     let name = |name| std::str::from_utf8(name).unwrap_or_default();
     WORDS.iter().map(move |&(word, _, kind)| (name(word), kind))
 }
+/// Whether a line starts with a command that is only for scripts.
+pub(crate) fn is_word(line: &[u8]) -> bool {
+    Word::of(word_of(line).0).is_some()
+}
 /// The whole name of a command, for an exception.
 pub(crate) fn full_name(line: &[u8]) -> Vec<u8> {
+    let start = line;
     let line = super::unmodified(line);
-    let line = super::commands::after_address(line).unwrap_or(line);
+    if line.is_empty() {
+        // Measured: a modifier alone is a command.
+        let name = more::name_of(word_of(start).0);
+        return name.map_or(Vec::new(), |name| name.as_bytes().to_vec());
+    }
+    let command = super::commands::after_address(line);
+    let ends = |rest: &[u8]| matches!(rest.trim_ascii_start(), [] | [b'|', ..]);
+    if command.is_some_and(|rest| rest.len() < line.len() && ends(rest)) {
+        // Measured: a line without a command is the one that goes there and prints it.
+        return b"print".to_vec();
+    }
+    let line = command.unwrap_or(line);
     let (word, _) = word_of(line);
     if let Some(known) = Word::of(word) {
         let found = WORDS.iter().find(|(.., word)| *word == known);
         return found.map_or(Vec::new(), |(name, ..)| name.to_vec());
     }
+    if let (b"", [sign, ..]) = (word, line) {
+        // One that is a sign is its own name.
+        let named = sign.is_ascii_punctuation() && !b"\"|*".contains(sign);
+        return if named { vec![*sign] } else { Vec::new() };
+    }
+    if word == b"k" {
+        return word.to_vec();
+    }
     let more = more::name_of(word).or_else(|| super::commands::name_of(word));
-    more.map_or(Vec::new(), |name| name.as_bytes().to_vec())
+    more.or_else(|| super::maps::name_of(word))
+        .map_or(Vec::new(), |name| name.as_bytes().to_vec())
 }
 
 impl Editor {
@@ -301,13 +373,66 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Option<Result<()>> {
         let is_blank = |b: &&u8| matches!(b, b':' | b' ' | b'\t');
+        let whole = line;
         let line = &line[line.iter().take_while(is_blank).count()..];
         let (name, args) = word_of(line);
         let word = Word::of(name);
+        // The blanks before a command are named with it.
+        let whole = whole.strip_suffix(b"\n").unwrap_or(whole);
         if self.skips() {
-            return Some(self.skip(word, line, args, next, input, out));
+            let result = self.skip(word, line, args, next, input, out);
+            return Some(match result {
+                // Measured: nothing is wrong with the end of a block while an exception goes
+                // over the lines.
+                Err(error) if MISPLACED.contains(&error) && self.throws() => Ok(()),
+                Err(error) => Err(self.placed(error, whole)),
+                Ok(()) => Ok(()),
+            });
         }
-        Some(self.run_word(word?, line, args, next, input, out))
+        let word = word?;
+        if word.needs() && after_blanks(args).is_empty() {
+            self.detail = whole.to_vec();
+            return Some(Err(ARGUMENT_REQUIRED));
+        }
+        let result = self.run_word(word, line, args, next, input, out);
+        Some(match result {
+            Ok(()) => Ok(()),
+            Err(TRAILING_PART) => {
+                // The command can have nothing after it, and is named too.
+                let mut text = std::mem::take(&mut self.detail);
+                text.extend([b": ", up_to_bar(whole)].concat());
+                self.detail = text;
+                Err(TRAILING)
+            }
+            Err(error) => Err(self.placed(error, whole)),
+        })
+    }
+    /// Whether an exception waits for a :catch or a :finally now.
+    fn throws(&self) -> bool {
+        self.branches.iter().any(|branch| {
+            let waits = |waits: &Option<Leave>| matches!(waits, Some(Leave::Throw(_)));
+            branch.live && matches!(&branch.kind, Kind::Try { waits: how, .. } if waits(how))
+        })
+    }
+    /// Name the command that an error is about, if that one names it.
+    fn placed(&mut self, error: &'static str, whole: &[u8]) -> &'static str {
+        let named = error.ends_with(':') && MISPLACED.contains(&error);
+        if named || matches!(error, NO_LOOP_BREAK | NO_LOOP_CONTINUE) {
+            // Measured: a command that can have a bar in it is there with all that follows.
+            let all = matches!(
+                error,
+                NO_IF_ELSEIF | LATE_ELSEIF | NO_TRY_CATCH | LATE_CATCH
+            );
+            self.detail = if all { whole } else { up_to_bar(whole) }.to_vec();
+        }
+        error
+    }
+    /// What comes after a command that has no arguments.
+    fn alone<'a>(&mut self, args: &'a [u8]) -> Result<Option<&'a [u8]>> {
+        self.after(args).map_err(|_| {
+            self.detail = up_to_bar(after_blanks(args)).to_vec();
+            TRAILING_PART
+        })
     }
     /// Read over a command. Blocks open and end all the same.
     fn skip<'a>(
@@ -480,7 +605,7 @@ impl Editor {
             }
             Word::ElseIf | Word::Else => return self.other_branch(word, args, next, out),
             Word::EndIf => {
-                let rest = self.after(args);
+                let rest = self.alone(args);
                 if let (Err(_), Some(branch)) = (&rest, self.branches.last_mut()) {
                     // Measured: the block stays open and nothing more of it runs.
                     branch.runs = false;
@@ -512,13 +637,13 @@ impl Editor {
                 }
             }
             Word::For => return self.begin_for(args, next, out),
-            Word::EndWhile | Word::EndFor => return self.end_loop(word, args, next, out),
+            Word::EndWhile | Word::EndFor => return self.end_loop(word, args, next),
             Word::Break | Word::Continue => {
                 let inside = self
                     .branches
                     .iter()
                     .any(|branch| branch.live && branch.is_loop());
-                *next = self.after(args)?;
+                *next = self.alone(args)?;
                 let how = match word {
                     Word::Break if !inside => return Err(NO_LOOP_BREAK),
                     Word::Continue if !inside => return Err(NO_LOOP_CONTINUE),
@@ -528,7 +653,7 @@ impl Editor {
                 self.leave_blocks(how);
             }
             Word::Try => {
-                *next = self.after(args)?;
+                *next = self.alone(args)?;
                 self.trying += 1;
                 let before = self.caught.clone();
                 self.begin(
@@ -542,7 +667,7 @@ impl Editor {
             }
             Word::Catch => return self.catch(args, next),
             Word::Finally => {
-                *next = self.after(args)?;
+                *next = self.alone(args)?;
                 let Some(branch) = self.branches.last_mut() else {
                     return Err(NO_TRY_FINALLY);
                 };
@@ -557,7 +682,7 @@ impl Editor {
                 branch.runs = live;
             }
             Word::EndTry => {
-                *next = self.after(args)?;
+                *next = self.alone(args)?;
                 let Some(Branch {
                     kind: Kind::Try { .. },
                     ..
@@ -588,13 +713,13 @@ impl Editor {
             }
             Word::Throw => {
                 let text = self.last_value(args, next, out)?.text()?;
-                if text.starts_with(b"Vim") {
+                if matches!(text.strip_prefix(b"Vim"), Some([] | [b'(' | b':', ..])) {
                     return Err("E608: Cannot :throw exceptions with 'Vim' prefix");
                 }
-                let place = self.throw_place();
                 self.thrown = Some(Thrown {
                     text,
-                    place,
+                    place: self.throw_place(),
+                    chain: self.chain(),
                     error: None,
                 });
                 return Err(THROWN);
@@ -603,7 +728,7 @@ impl Editor {
                 if self.sources.last().is_none_or(|source| source.function) {
                     return Err(NO_FILE);
                 }
-                *next = self.after(args)?;
+                *next = self.alone(args)?;
                 self.ended = true;
             }
             Word::Return => {
@@ -642,7 +767,22 @@ impl Editor {
             }
             Word::Unlet => return self.forget_variables(args, next, out),
             Word::Lock | Word::Unlock => {
-                return self.lock_variables(word == Word::Lock, args, next)
+                return self.lock_variables(word == Word::Lock, args, next, out)
+            }
+            Word::Defer => {
+                let rest = self.keep_call(args, out)?;
+                *next = self.after(rest)?;
+            }
+            Word::ScriptNames => {
+                *next = self.alone(args)?;
+                let mut text = Vec::new();
+                for (at, name) in self.scripts.iter().enumerate() {
+                    text.extend(format!("{:3}: ", at + 1).bytes());
+                    text.extend([name, &b"\n"[..]].concat());
+                }
+                if let Some(text) = text.strip_suffix(b"\n") {
+                    return self.echo(text, false, out);
+                }
             }
             Word::Echo | Word::EchoOn => {
                 let mut values = Vec::new();
@@ -667,6 +807,7 @@ impl Editor {
                 self.messages.push(text.clone());
                 return self.echo(&text, false, out);
             }
+            Word::EchoError if after_blanks(args).is_empty() => {}
             Word::EchoError => {
                 let text = self.texts_joined(args, next, true, out)?;
                 return Err(self.blame(&text, SAID));
@@ -823,9 +964,11 @@ impl Editor {
             _ => None,
         };
         let caught = match caught {
-            Some(thrown) if pattern.is_empty() || self.matches(&thrown.text, pattern, false)? => {
-                Some(thrown)
-            }
+            Some(thrown) if pattern.is_empty() => Some(thrown),
+            Some(thrown) => match self.matches(&thrown.text, pattern, false) {
+                Ok(found) => found.then_some(thrown),
+                Err(_) => return Err(self.blame(&args[1..], WRONG_ARGUMENT)),
+            },
             _ => None,
         };
         if let Some(branch) = self.branches.last_mut() {
@@ -856,18 +999,13 @@ impl Editor {
             ..
         }) = branch
         else {
-            return Err(if asks {
-                "E582: :elseif without :if"
-            } else {
-                NO_IF_ELSE
-            });
+            if asks && after_blanks(args).is_empty() {
+                return self.evaluate(b"", true, out).map(drop);
+            }
+            return Err(if asks { NO_IF_ELSEIF } else { NO_IF_ELSE });
         };
         if *last {
-            return Err(if asks {
-                "E584: :elseif after :else"
-            } else {
-                MORE_ELSE
-            });
+            return Err(if asks { LATE_ELSEIF } else { MORE_ELSE });
         }
         let turn = !done && *live;
         if let Some(branch) = self.branches.last_mut() {
@@ -881,7 +1019,7 @@ impl Editor {
                 false
             }
             (false, turn) => {
-                *next = self.after(args)?;
+                *next = self.alone(args)?;
                 turn
             }
         };
@@ -919,9 +1057,16 @@ impl Editor {
         let value = self.last_value(s.ok_or(NO_IN)?, next, out)?;
         let items = match value {
             Value::List(list) => list,
-            Text(text) => {
-                let part = |(at, unit): (usize, Unit)| Text(text[at..at + unit.width()].to_vec());
-                List::new(text.unit_indices().map(part).collect())
+            Text(text) => List::new(
+                super::builtin::characters(&text)
+                    .into_iter()
+                    .map(Text)
+                    .collect(),
+            ),
+            // Measured: what comes to a blob in the loop has no turn.
+            Value::Blob(bytes) => {
+                let bytes = bytes.items.borrow();
+                List::new(bytes.iter().map(|&b| Number(b.into())).collect())
             }
             _ => return Err(NO_ITEMS),
         };
@@ -930,10 +1075,10 @@ impl Editor {
             branch.live = true;
             branch.kind = kind(body, true, Rc::new(names), items);
         }
-        self.next_item(out)
+        self.next_item()
     }
     /// Give the names of the innermost :for the next item, if there is one.
-    fn next_item(&mut self, out: &mut dyn Write) -> Result<()> {
+    fn next_item(&mut self) -> Result<()> {
         let Some(branch) = self.branches.last_mut() else {
             return Ok(());
         };
@@ -956,7 +1101,7 @@ impl Editor {
         branch.runs = item.is_some();
         let names = names.clone();
         match item {
-            Some(item) => self.give(&names, b"=", item, out),
+            Some(item) => self.give(&names, b"=", item, false),
             None => Ok(()),
         }
     }
@@ -965,10 +1110,10 @@ impl Editor {
         word: Word,
         args: &'a [u8],
         next: &mut Option<&'a [u8]>,
-        out: &mut dyn Write,
     ) -> Result<()> {
-        *next = self.after(args)?;
-        let Some(branch) = self.branches.last_mut() else {
+        *next = self.alone(args)?;
+        let any = self.branches.iter().any(Branch::is_loop);
+        let Some(branch) = self.branches.last_mut().filter(|_| any) else {
             return Err(if word == Word::EndFor {
                 NO_FOR
             } else {
@@ -976,8 +1121,15 @@ impl Editor {
             });
         };
         let start = match (&branch.kind, word) {
-            (Kind::While { .. }, Word::EndFor) => return Err(WHILE_FOR),
-            (Kind::For { .. }, Word::EndWhile) => return Err(FOR_WHILE),
+            // Measured: the wrong end is the end all the same.
+            (Kind::While { .. }, Word::EndFor) => {
+                self.branches.pop();
+                return Err(WHILE_FOR);
+            }
+            (Kind::For { .. }, Word::EndWhile) => {
+                self.branches.pop();
+                return Err(FOR_WHILE);
+            }
             (Kind::While { start, again: true }, _) if branch.live => *start,
             (
                 Kind::For {
@@ -995,7 +1147,11 @@ impl Editor {
         if word == Word::EndWhile {
             self.branches.pop();
         } else {
-            self.next_item(out)?;
+            if let Err(error) = self.next_item() {
+                // The loop ends there, so that a :catch around it has its turn.
+                self.branches.pop();
+                return Err(error);
+            }
             if self.skips() {
                 self.branches.pop();
                 return Ok(());
@@ -1024,6 +1180,9 @@ impl Editor {
         if let Some(line) = self.answered.take() {
             self.echo_marks.push((0, Vec::new()));
             self.echoing = Some(line);
+        }
+        if self.capturing && self.echoes_on.is_none() {
+            self.echoes_on = Some(goes_on);
         }
         let whole = self.echoing.get_or_insert_default();
         self.echo_marks.push((whole.len(), look));
@@ -1175,11 +1334,16 @@ impl Editor {
         let (mut all, mut takes_rest) = (Vec::new(), false);
         loop {
             rest = after_blanks(rest);
-            all.push(self.name_at(&mut rest, out)?);
+            let named = self.name_at(&mut rest, out);
+            all.push(named.map_err(|error| match error {
+                super::settings::INVALID => WRONG_ARGUMENT,
+                error => error,
+            })?);
             rest = after_blanks(rest);
             match rest {
                 [b',', tail @ ..] if !takes_rest => rest = tail,
                 [b';', tail @ ..] if !takes_rest => (rest, takes_rest) = (tail, true),
+                [b';', ..] => return Err(TWO_RESTS),
                 [b']', tail @ ..] => {
                     *s = tail;
                     return Ok(Names {
@@ -1188,7 +1352,7 @@ impl Editor {
                         rest: takes_rest,
                     });
                 }
-                _ => return Err(self.blame(rest, super::settings::INVALID)),
+                _ => return Err(self.blame(rest, WRONG_ARGUMENT)),
             }
         }
     }
@@ -1199,7 +1363,7 @@ impl Editor {
                 let count = rest[scope..].iter().take_while(|b| is_name(b)).count();
                 *s = &rest[scope + count..];
                 if count == 0 {
-                    return Err("E112: Option name missing");
+                    return Err(self.blame(&[b"&", rest].concat(), "E112: Option name missing:"));
                 }
                 Place::Option(rest[..scope].to_vec(), rest[scope..scope + count].to_vec())
             }
@@ -1216,15 +1380,9 @@ impl Editor {
         })
     }
     /// Give a value to one name, or its items to many.
-    fn give(
-        &mut self,
-        names: &Names,
-        sign: &[u8],
-        value: Value,
-        out: &mut dyn Write,
-    ) -> Result<()> {
+    fn give(&mut self, names: &Names, sign: &[u8], value: Value, constant: bool) -> Result<()> {
         if !names.many {
-            return self.give_one(&names.all[0], sign, value);
+            return self.give_one(&names.all[0], sign, value, constant);
         }
         let Value::List(list) = &value else {
             return Err(LIST_WANTED);
@@ -1237,23 +1395,178 @@ impl Editor {
         if items.len() > least && !names.rest {
             return Err(FEWER_NAMES);
         }
-        let _ = out;
         for (place, item) in names.all.iter().zip(&items[..least]) {
-            self.give_one(place, sign, item.clone())?;
+            self.give_one(place, sign, item.clone(), constant)?;
         }
         match names.all.last().filter(|_| names.rest) {
-            Some(last) => self.give_one(last, sign, items[least..].to_vec().into()),
+            Some(last) => self.give_one(last, sign, items[least..].to_vec().into(), constant),
             None => Ok(()),
         }
     }
-    fn give_one(&mut self, place: &Place, sign: &[u8], value: Value) -> Result<()> {
+    /// Fail if :const cannot have a place.
+    fn can_be_constant(&mut self, place: &Place) -> Result<()> {
+        if let Place::Variable(target) = place {
+            if !target.steps.is_empty() {
+                self.holder(target)?;
+            }
+        }
+        Err(match place {
+            Place::Variable(target) if !target.steps.is_empty() => {
+                "E996: Cannot lock a list or dict"
+            }
+            Place::Variable(target) => match self.has_variable(&target.name) {
+                true => VARIABLE_THERE,
+                false => return Ok(()),
+            },
+            Place::Option(..) => "E996: Cannot lock an option",
+            Place::Register(_) => "E996: Cannot lock a register",
+            Place::Environment(_) => "E996: Cannot lock an environment variable",
+        })
+    }
+    /// What a value is after a sign as += has: Vim's reference manual, :let+=. Measured.
+    fn combined(&mut self, old: Value, sign: &[u8], new: &Value) -> Result<Value> {
+        let (plain, float) = (
+            |value: &Value| value.kind() < 2,
+            |value: &Value| value.kind() == 5,
+        );
+        let fits_in = match sign[0] {
+            b'.' => plain(&old) && (plain(new) || matches!(new, Value::Special(_))),
+            b'%' => plain(&old) && plain(new),
+            _ => (plain(&old) || float(&old)) && (plain(new) || float(new)),
+        };
+        if !fits_in {
+            if let (true, Value::Blob(_)) = (plain(&old), new) {
+                return Err(match sign[0] {
+                    b'.' => new.text().err(),
+                    _ => new.number().err(),
+                }
+                .unwrap_or(WRONG_SIGN));
+            }
+            let sign = if sign[0] == b'.' { b".=" } else { sign };
+            return Err(self.blame(sign, WRONG_SIGN));
+        }
+        if sign[0] != b'.' {
+            return old.with(sign[0], new);
+        }
+        let (mut text, new) = (old.text()?, new.text()?);
+        fits(text.len().saturating_add(new.len()))?;
+        text.extend(new);
+        Ok(Text(text))
+    }
+    /// Give an option a value, or change the one that it has.
+    fn give_option(&mut self, scope: &[u8], name: &[u8], sign: &[u8], new: Value) -> Result<()> {
+        let old = self.read_option(scope, name);
+        let old = old.ok_or_else(|| self.blame(name, NO_SUCH_OPTION))?;
+        let is_text = matches!(old, Text(_));
+        let value = if is_text {
+            if !matches!(sign, b"=" | b".=" | b"..=") {
+                return Err(self.blame(sign, WRONG_SIGN));
+            }
+            if let Value::Special(_) = new {
+                return Err(TEXT_WANTED);
+            }
+            let (mut text, new) = (old.text()?, new.text()?);
+            if sign == b"=" {
+                text.clear();
+            }
+            text.extend(new);
+            Text(text)
+        } else {
+            if sign[0] == b'.' {
+                return Err(self.blame(b".=", WRONG_SIGN));
+            }
+            if let (Text(text), b"=") = (&new, sign) {
+                let digits = text.strip_prefix(b"-").unwrap_or(text);
+                if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+                    let text = new.written()?;
+                    let about = [b"E521: Number required: &", name, b" = ", &text].concat();
+                    return Err(self.blame(&about, WHOLE));
+                }
+            }
+            let new = Number(new.number()?);
+            match sign {
+                b"=" => new,
+                sign => old.with(sign[0], &new)?,
+            }
+        };
+        let result = self.set_value(&[scope, name].concat(), &value);
+        result.map_err(|error| match error {
+            // Measured: this one does not name the option.
+            "Expected positive number" => "E487: Argument must be positive",
+            error => error,
+        })
+    }
+    /// Put a text at the end of the one that a variable has, in its place. Returns whether that
+    /// could be done so.
+    fn append(&mut self, target: &Target, new: &Value) -> Result<bool> {
+        let (Text(_) | Number(_) | Value::Special(_)) = new else {
+            return Ok(false);
+        };
+        let Some(scope) = self.appendable(target) else {
+            return Ok(false);
+        };
+        let name = target.name.get(2..).filter(|_| target.name[1] == b':');
+        let mut items = scope.items.borrow_mut();
+        let Some(Text(old)) = items.get_mut(name.unwrap_or(&target.name)) else {
+            return Ok(false);
+        };
+        match new {
+            Text(new) => {
+                fits(old.len().saturating_add(new.len()))?;
+                old.extend(new);
+            }
+            new => old.extend(new.text()?),
+        }
+        Ok(true)
+    }
+    fn give_one(&mut self, place: &Place, sign: &[u8], value: Value, constant: bool) -> Result<()> {
+        if constant {
+            self.can_be_constant(place)?;
+        }
+        let of_text = matches!(place, Place::Register(_) | Place::Environment(_));
+        if of_text && !matches!(sign, b"=" | b".=" | b"..=") {
+            return Err(self.blame(sign, WRONG_SIGN));
+        }
+        if let Place::Variable(target) = place {
+            if sign != b"=" && target.steps.is_empty() {
+                self.can_be_set(&target.name)?;
+            }
+        }
         let old = match place {
+            Place::Option(scope, name) => return self.give_option(scope, name, sign, value),
             _ if sign == b"=" => None,
             Place::Variable(target) => {
+                if let Some(&Step::Items(from, to)) = target.steps.last() {
+                    return self.change_items(target, (from, to), &value, |editor, old, new| {
+                        match (&old, new, sign) {
+                            // The list itself grows, and so whoever else has it sees that.
+                            (Value::List(list), Value::List(new), b"+=") => {
+                                list.open()?;
+                                let new = new.items.borrow().clone();
+                                fits_items(list.items.borrow().len().saturating_add(new.len()))?;
+                                list.items.borrow_mut().extend(new);
+                                Ok(old)
+                            }
+                            (Value::Blob(bytes), Value::Blob(new), b"+=") => {
+                                bytes.open()?;
+                                let new = new.items.borrow().clone();
+                                fits(bytes.items.borrow().len().saturating_add(new.len()))?;
+                                bytes.items.borrow_mut().extend(new);
+                                Ok(old)
+                            }
+                            _ => editor.combined(old, sign, new),
+                        }
+                    });
+                }
+                if sign[0] == b'.' && self.append(target, &value)? {
+                    return Ok(());
+                }
                 let old = self.held(target)?;
-                Some(old.ok_or_else(|| self.blame(&target.name, UNDEFINED))?)
+                Some(match old {
+                    Some(old) => old,
+                    None => self.nothing_there(target)?,
+                })
             }
-            Place::Option(scope, name) => self.read_option(scope, name),
             Place::Register(name) => Some(Text(self.register_text(*name))),
             Place::Environment(name) => Some(Text(environment(name))),
         };
@@ -1272,28 +1585,32 @@ impl Editor {
                 list.items.borrow_mut().extend(new);
                 return Ok(());
             }
-            (Some(old), b"+=" | b"-=" | b"*=" | b"/=" | b"%=") => {
-                let shared = |value: &Value| matches!(value.kind(), 2..=4);
-                if shared(&old) || shared(&value) {
+            (Some(Value::Blob(bytes)), b"+=") => {
+                let Value::Blob(new) = &value else {
                     return Err(self.blame(sign, WRONG_SIGN));
-                }
-                old.with(sign[0], &value)?
+                };
+                bytes.open().map_err(|error| match place {
+                    Place::Variable(target) => self.blame(&target.name, error),
+                    _ => error,
+                })?;
+                let new = new.items.borrow().clone();
+                fits(bytes.items.borrow().len().saturating_add(new.len()))?;
+                bytes.items.borrow_mut().extend(new);
+                return Ok(());
             }
-            (Some(old), _) => {
-                if matches!(old.kind(), 2..=4) {
-                    return Err(self.blame(sign, WRONG_SIGN));
-                }
-                let (old, new) = (old.text()?, value.text()?);
-                fits(old.len().saturating_add(new.len()))?;
-                Text([old, new].concat())
+            (Some(Text(mut old)), _) if of_text => {
+                old.extend(value.text()?);
+                Text(old)
             }
+            (Some(old), _) => self.combined(old, sign, &value)?,
         };
         match place {
             Place::Variable(target) => self.put(target, value),
-            Place::Option(scope, name) => self.set_value(&[&scope[..], name].concat(), &value),
+            Place::Option(scope, name) => self.give_option(scope, name, b"=", value),
             Place::Register(name) => self.fill_register(*name, &value.text()?),
             Place::Environment(name) => {
                 use std::os::unix::ffi::OsStrExt;
+                self.trusted()?;
                 let text = value.text()?;
                 if name.is_empty() || text.contains(&0) {
                     return Err(self.blame(name, super::settings::INVALID));
@@ -1322,32 +1639,29 @@ impl Editor {
             return self.list_variables(b"g:", out);
         }
         let start = s;
-        let names = self.names(&mut s, out)?;
+        let names = self.names(&mut s, out).map_err(|error| match error {
+            super::settings::INVALID if start.starts_with(b"=") => WRONG_ARGUMENT,
+            super::settings::INVALID => BAD_INNER,
+            error => error,
+        })?;
         s = after_blanks(s);
         let signs: [&[u8]; 8] = [b"..=", b".=", b"+=", b"-=", b"*=", b"/=", b"%=", b"="];
         let Some(sign) = signs.into_iter().find(|sign| s.starts_with(sign)) else {
-            if constant || names.many {
+            if names.many {
                 return Err(self.blame(s, super::settings::INVALID));
             }
-            return self.show_variables(start, next, out);
+            let shown = self.show_variables(start, next, out);
+            return shown.map_err(|error| match error {
+                super::settings::INVALID => BAD_INNER,
+                error => error,
+            });
         };
-        if constant {
-            for place in &names.all {
-                match place {
-                    Place::Variable(target) if self.held(target)?.is_some() => {
-                        return Err(VARIABLE_THERE)
-                    }
-                    Place::Variable(_) => {}
-                    _ => return Err(NO_CONSTANT),
-                }
-            }
+        if constant && sign != b"=" {
+            return Err(VARIABLE_THERE);
         }
         let value = match s.strip_prefix(b"=<<") {
             Some(rest) => {
                 let (marker, evaluates, trims) = marker_of(rest)?;
-                if evaluates {
-                    return Err("=<< eval is not here");
-                }
                 let mut following = self.following(input);
                 let mut lines = Vec::new();
                 loop {
@@ -1358,19 +1672,23 @@ impl Editor {
                     lines.push(line);
                 }
                 let blank = |b: &&u8| matches!(b, b' ' | b'\t');
-                let first = lines.iter().find(|line| !line.trim_ascii().is_empty());
+                let first = lines.iter().find(|line| !line.is_empty());
                 let first = first.filter(|_| trims).map_or(Vec::new(), |line| {
                     line[..line.iter().take_while(blank).count()].to_vec()
                 });
-                let line = |line: &Vec<u8>| {
+                let mut texts = Vec::with_capacity(lines.len());
+                for line in lines {
                     let same = line.iter().zip(&first).take_while(|(a, b)| a == b).count();
-                    Text(line[same..].to_vec())
-                };
-                lines.iter().map(line).collect::<Vec<_>>().into()
+                    texts.push(Text(match evaluates {
+                        true => self.fill_line(&line[same..], out)?,
+                        false => line[same..].to_vec(),
+                    }));
+                }
+                texts.into()
             }
             None => self.last_value(&s[sign.len()..], next, out)?,
         };
-        self.give(&names, sign, value, out)?;
+        self.give(&names, sign, value, constant)?;
         if constant {
             for place in &names.all {
                 if let Place::Variable(target) = place {
@@ -1408,9 +1726,10 @@ impl Editor {
                 }
                 _ => {
                     let target = self.target(&mut s, out)?;
-                    let name = target.name.clone();
-                    self.held(&target)?
-                        .ok_or_else(|| self.blame(&name, UNDEFINED))?
+                    match self.held(&target)? {
+                        Some(value) => value,
+                        None => self.nothing_there(&target)?,
+                    }
                 }
             };
             self.show_variable(&start[..start.len() - s.len()], &value, out)?;
@@ -1427,6 +1746,10 @@ impl Editor {
         line.extend([b' ', mark]);
         if let Value::List(_) | Value::Dict(_) = value {
             line.pop();
+        }
+        if let Value::Special(Special::Null | Special::None) = value {
+            line.pop();
+            line.push(b' ');
         }
         line.extend(value.echoed()?);
         if let Value::Function(_) = value {
@@ -1456,9 +1779,6 @@ impl Editor {
     ) -> Result<()> {
         let force = args.starts_with(b"!");
         let mut s = trimmed(&args[usize::from(force)..]);
-        if s.is_empty() {
-            return Err("Argument required");
-        }
         loop {
             s = after_blanks(s);
             match s {
@@ -1466,6 +1786,7 @@ impl Editor {
                     *next = self.after(s)?;
                     return Ok(());
                 }
+                [b'0'..=b'9' | b'&' | b'@', ..] => return Err(self.blame(s, TRAILING)),
                 [b'$', rest @ ..] => {
                     use std::os::unix::ffi::OsStrExt;
                     let count = rest.iter().take_while(|b| is_name(b)).count();
@@ -1486,32 +1807,88 @@ impl Editor {
         on: bool,
         args: &'a [u8],
         next: &mut Option<&'a [u8]>,
+        out: &mut dyn Write,
     ) -> Result<()> {
         let mut depth = if args.starts_with(b"!") { 100 } else { 2 };
-        let end = args.iter().position(|&b| matches!(b, b'|' | b'\n'));
-        *next = end.map(|at| &args[at + 1..]);
-        let args = &args[usize::from(args.starts_with(b"!"))..end.unwrap_or(args.len())];
-        for name in args
-            .split(u8::is_ascii_whitespace)
-            .filter(|name| !name.is_empty())
-        {
-            if name.iter().all(u8::is_ascii_digit) {
-                depth = super::value::number_of(name).clamp(0, 100) as usize;
-            } else if !name.iter().all(|b| is_name(b) || matches!(b, b':' | b'#')) {
-                return Err("Only whole variables can be locked here");
-            } else {
-                self.lock_variable(name, on, depth)?;
+        let mut s = after_blanks(&args[usize::from(args.starts_with(b"!"))..]);
+        let digits = s.iter().take_while(|b| b.is_ascii_digit()).count();
+        if digits > 0 {
+            depth = super::value::number_of(&s[..digits]).clamp(0, 100) as usize;
+            s = &s[digits..];
+        }
+        loop {
+            s = after_blanks(s);
+            match s {
+                [] | [b'|' | b'"' | b'\n', ..] => {
+                    *next = self.after(s)?;
+                    return Ok(());
+                }
+                [b'$', rest @ ..] => {
+                    let count = rest.iter().take_while(|b| is_name(b)).count();
+                    return Err(self.blame(&s[..=count], NOT_LOCKABLE));
+                }
+                [b'0'..=b'9' | b'&' | b'@', ..] => return Err(self.blame(s, TRAILING)),
+                _ => {
+                    let target = self.target(&mut s, out)?;
+                    self.lock_target(&target, on, depth)?;
+                    if !matches!(s, [] | [b' ' | b'\t' | b'|' | b'"' | b'\n', ..]) {
+                        return Err(self.blame(s, TRAILING));
+                    }
+                }
             }
         }
-        Ok(())
     }
 
     /// Where a command is, as v:throwpoint says it.
     pub(crate) fn throw_place(&self) -> Vec<u8> {
-        let mut place = self.chain();
+        let mut place = self.trace();
         let line = self.sources.last().map_or(0, |source| source.row);
         if line > 0 {
             place.extend(format!(", line {line}").bytes());
+        }
+        place
+    }
+    /// What led to the command that runs, as v:throwpoint and <stack> say it: the command line,
+    /// events, files, and functions. Measured.
+    pub(crate) fn trace(&self) -> Vec<u8> {
+        let early = self
+            .sources
+            .first()
+            .is_some_and(|source| source.name == super::startup::BEFORE);
+        let line = |name: &[u8]| (Link::Line, name.to_vec(), 0);
+        let mut steps = Vec::new();
+        if early {
+            steps.push(line(b"pre-vimrc command line"));
+        } else if self.caller.is_some() {
+            steps.push(line(b"command line"));
+        }
+        for source in &self.sources[usize::from(early)..] {
+            let event = source
+                .name
+                .windows(14)
+                .any(|part| part == b" Autocommands ");
+            steps.push(match &source.file {
+                _ if source.function => (Link::Function, source.name.clone(), source.row),
+                Some(file) if !event => (Link::File, file.clone(), source.row),
+                _ => (Link::Line, source.name.clone(), source.row),
+            });
+        }
+        let mut place = Vec::new();
+        let mut before = None;
+        for (at, (kind, name, row)) in steps.iter().enumerate() {
+            place.extend_from_slice(match kind {
+                Link::Function if before != Some(kind) => b"function ",
+                Link::File if before.is_some_and(|before| before != kind) => b"script ",
+                _ => &b""[..],
+            });
+            place.extend_from_slice(name);
+            if at + 1 < steps.len() {
+                if *row > 0 {
+                    place.extend(format!("[{row}]").bytes());
+                }
+                place.extend(b"..");
+            }
+            before = Some(kind);
         }
         place
     }
@@ -1639,6 +2016,14 @@ fn split_function(text: &[u8]) -> Option<(&[u8], &[u8])> {
     let makes = Word::of(word) == Some(Word::Function) && defines(args);
     makes.then(|| (&text[..at], &text[at + 1..]))
 }
+
+/// A command up to the bar that ends it, with that text for an error.
+fn up_to_bar(line: &[u8]) -> &[u8] {
+    let end = line.iter().position(|&b| matches!(b, b'|' | b'\n'));
+    &line[..end.unwrap_or(line.len())]
+}
+/// Something comes after a command that has no arguments, which the detail has.
+const TRAILING_PART: &str = "Trailing characters after a command";
 
 /// The arguments of a :call.
 pub(crate) fn called(line: &[u8]) -> Option<&[u8]> {

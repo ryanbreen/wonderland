@@ -34,3 +34,34 @@ result=$(TERM=xterm /pty 2000 '[{"wait":"2 words","row":23,"col":1},
  {"send":"\u0003:qa!\r"},{"exit":true}]' /editor tty -u rc doc)
 printf '%s\n' "$result"
 test "$(printf '%s\n' "$result" | head -1)" = 'status 0'
+
+# A script can catch the first Ctrl-C, but not the next one, and a program that system() waits for
+# ends with it. What the script said last stays, and the ruler comes back.
+cat >rc <<'EOF'
+function! Stop()
+  try
+    call system('printf now >/dev/tty; sleep 60')
+  catch /^Vim:Interrupt$/
+    call writefile([v:exception], 'caught')
+  finally
+    call writefile(['finally'], 'finally')
+  endtry
+  while 1
+    try
+      echo 'again'
+      while 1
+      endwhile
+    catch
+    endtry
+  endwhile
+endfunction
+EOF
+result=$(TERM=xterm /pty 2000 '[{"wait":"onehello","row":1,"col":1},
+ {"send":":call Stop()\r"},{"wait":"now","row":24,"any_col":true},
+ {"signal":2},{"wait":"again","row":24,"col":1},{"signal":2},
+ {"wait":"1,1 ","row":24,"any_col":true},
+ {"send":"\u001b:qa!\r"},{"exit":true}]' /editor tty -u rc doc)
+printf '%s\n' "$result"
+test "$(printf '%s\n' "$result" | head -1)" = 'status 0'
+echo 'Vim:Interrupt' | cmp - caught
+echo 'finally' | cmp - finally
