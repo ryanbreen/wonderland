@@ -138,13 +138,13 @@ impl Tree {
             let (part, tail) = rest.split_at(end);
             let slashes = tail.iter().take_while(|&&byte| byte == b'/').count();
             let (slashes, next) = tail.split_at(slashes);
-            found = self.glob_part(found, part, slashes);
+            found = self.glob_part(found, part, slashes, next.is_empty());
             rest = next;
         }
         found
     }
 
-    fn glob_part(&mut self, bases: Vec<Vec<u8>>, part: &[u8], slashes: &[u8]) -> Vec<Vec<u8>> {
+    fn glob_part(&mut self, bases: Vec<Vec<u8>>, part: &[u8], slashes: &[u8], last: bool) -> Vec<Vec<u8>> {
         let mut found = Vec::new();
         if !is_pattern(part) {
             let name = unquoted(part);
@@ -174,7 +174,8 @@ impl Tree {
             for name in names {
                 let mut name = [&base[..], &name[..]].concat();
                 if !slashes.is_empty() {
-                    if !fs::metadata(path(&name)).is_ok_and(|data| data.is_dir()) {
+                    // Where more follows, that finds nothing in what is no directory.
+                    if last && !fs::metadata(path(&name)).is_ok_and(|data| data.is_dir()) {
                         continue;
                     }
                     name.extend_from_slice(slashes);

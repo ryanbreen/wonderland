@@ -98,9 +98,20 @@ impl Make {
         } else {
             std::fs::read(path(name))?
         };
-        let list = self.vars.get(&b"MAKEFILE_LIST"[..]).map(|var| var.value.to_vec()).unwrap_or_default();
-        let list = if list.is_empty() { name.to_vec() } else { [&list[..], name].join(&b' ') };
-        if let Err(stop) = self.set(b"MAKEFILE_LIST", list.into(), false, Origin::File) {
+        // The list can be long, so its bytes are in one buffer all the time, and copied once.
+        let mut list = std::mem::take(&mut self.list);
+        let known: &[u8] = self.vars.get(&b"MAKEFILE_LIST"[..]).map_or(b"", |var| &var.value);
+        if list != known {
+            list.clear();
+            list.extend_from_slice(known);
+        }
+        if !list.is_empty() {
+            list.push(b' ');
+        }
+        list.extend_from_slice(name);
+        let done = self.set(b"MAKEFILE_LIST", list.as_slice().into(), false, Origin::File);
+        self.list = list;
+        if let Err(stop) = done {
             return Ok(Err(stop));
         }
         let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
@@ -675,7 +686,7 @@ impl Make {
 
     fn enter_rule(&mut self, mut open: Open) -> Res<()> {
         let recipe = (!open.lines.is_empty()).then(|| {
-            let file = open.place.as_ref().map(|place| place.file.clone());
+            let file = open.place.as_ref().map(|place| place.file.clone()).filter(|file| !file.is_empty());
             Rc::new(Recipe { file, lines: open.lines.clone(), prefix: self.prefix_byte })
         });
         if open.grouped && recipe.is_none() {

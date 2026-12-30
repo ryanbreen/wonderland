@@ -81,6 +81,8 @@ pub struct Make {
     pattern_vars: Vec<(Pattern, Vec<Own>)>,
     tree: Tree,
     directory: Vec<u8>,
+    /// The makefiles read so far, as MAKEFILE_LIST has them.
+    list: Vec<u8>,
     /// Where it was before `-C`. A new run starts there.
     first_directory: Vec<u8>,
     files: Files,
@@ -186,6 +188,7 @@ impl Make {
             tree: Tree::default(),
             directory: std::env::current_dir().map(|name| name.into_os_string().into_vec()).unwrap_or_default(),
             first_directory: Vec::new(),
+            list: Vec::new(),
             files: Files::default(),
             names: Map::default(),
             rules: Vec::new(),

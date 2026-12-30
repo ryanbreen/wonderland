@@ -414,6 +414,11 @@ impl Make {
                 }
             }
             let (text, ignore, recursive) = (command.text.clone(), command.ignore, command.recursive);
+            // This line does nothing, and needs no program for that.
+            if text == b":" && self.vars.get(&b"SHELL"[..]).is_none_or(|shell| is_posix_shell(&shell.value)) {
+                job.ran = true;
+                continue;
+            }
             let args = self.arguments(&text, ignore)?;
             let environment = match &job.environment {
                 Some(environment) => environment.clone(),
