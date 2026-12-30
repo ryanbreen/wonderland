@@ -1,0 +1,9 @@
+sign.nft:1:19-27: Error: negation can only be used with singleton bitmask values.  Did you mean "!="?
+add rule inet t c tcp dport ! 22 accept
+                  ^^^^^^^^^   ~~
+sign.nft:2:19-26: Error: negation can only be used with singleton bitmask values.  Did you mean "!="?
+add rule inet t c ip saddr ! 192.0.2.1 accept
+                  ^^^^^^^^   ~~~~~~~~~
+sign.nft:3:19-30: Error: negation can only be used with singleton bitmask values.  Did you mean "!="?
+add rule inet t c meta l4proto ! { tcp, udp } accept
+                  ^^^^^^^^^^^^   ~~~~~~~~~~~~

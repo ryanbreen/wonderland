@@ -1,0 +1,53 @@
+hosts lists 0
+nets lists 4
+doors lists 8
+ip6 lists a use 0
+ip6 lists b use 0
+hosts lists 0
+	element b80d0120 00000000 00000000 01000000  : 0 [end]	element b80d0120 00000000 00000000 02000000  : 0 [end]  userdata = { \x00\x08printer\x00 }
+nets lists 0
+	element 00000000 00000000 00000000 00000000  : 1 [end]	element b80d0120 00000100 00000000 00000000  : 0 [end]	element b80d0120 00000300 00000000 00000000  : 1 [end]	element 000000fd 00000000 00000000 00000000  : 0 [end]	element 000000fe 00000000 00000000 00000000  : 1 [end]	element 000002ff 00000000 00000000 01000000  : 0 [end]	element 000002ff 00000000 00000000 00010000  : 1 [end]
+doors lists 0
+	element 00001600  : jump -> a 0 [end]	element 00005000  : goto -> b 0 [end]	element  : drop 2 [end]
+ip6 lists a
+  [ payload load 16b @ network header + 8 => reg 1 ]
+  [ lookup reg 1 set hosts ]
+  [ payload load 16b @ network header + 24 => reg 1 ]
+  [ lookup reg 1 set nets 0x1 ]
+  [ immediate reg 0 accept ]
+__set%d lists 87
+__set%d lists 0
+	element b80d0120 00000000 00000000 01000000 00001600  - b80d0120 00000000 00000000 01000000 00001600  : 0 [end]	element b80d0120 00000900 00000000 00000000 00000100  - b80d0120 00000900 ffffffff ffffffff 0000ff03  : 0 [end]
+ip6 lists a
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 16b @ network header + 8 => reg 1 ]
+  [ payload load 2b @ transport header + 2 => reg 2 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 accept ]
+ip6 lists b
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set doors dreg 0 ]
+__set%d lists 3
+__set%d lists 0
+	element 00000006  : 0 [end]	element 00000011  : 0 [end]	element 0000003a  : 0 [end]
+ip6 lists b
+  [ payload load 1b @ network header + 6 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ counter pkts 0 bytes 0 ]
+ip6 lists b
+  [ exthdr load ipv6 1b @ 44 + 0 present => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ immediate reg 0 drop ]
+ip6 lists b
+  [ payload load 1b @ network header + 7 => reg 1 ]
+  [ cmp eq reg 1 0x000000ff ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000003a ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x00000086 ]
+  [ immediate reg 0 accept ]
+hosts lists 0
+	element b80d0120 00000000 00000000 01000000  : 0 [end]

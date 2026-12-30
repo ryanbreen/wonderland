@@ -35,6 +35,12 @@ const NETLINK_CAP_ACK: i32 = 10;
 const NETLINK_EXT_ACK: i32 = 11;
 const NETLINK_GET_STRICT_CHK: i32 = 12;
 const MSG_TRUNC: i32 = 0x20;
+const MSG_DONTWAIT: i32 = 0x40;
+const SOL_SOCKET: i32 = 1;
+const SO_SNDBUF: i32 = 7;
+const SO_RCVBUF: i32 = 8;
+const SO_SNDBUFFORCE: i32 = 32;
+const SO_RCVBUFFORCE: i32 = 33;
 const ENOBUFS: i32 = 105;
 
 fn open(domain: i32, kind: i32, protocol: i32) -> Result<OwnedFd> {
@@ -120,7 +126,7 @@ pub fn netlink(protocol: i32, request: &[u8], take: Take) -> Result<()> {
     }
     let mut datagram = vec![0; DATAGRAM];
     loop {
-        let (received, _) = receive(&socket, &mut datagram)?;
+        let (received, _) = receive(&socket, &mut datagram, 0)?;
         if received.is_empty() || take(received)? {
             return Ok(());
         }
@@ -131,7 +137,11 @@ pub fn netlink(protocol: i32, request: &[u8], take: Take) -> Result<()> {
 const DATAGRAM: usize = 1 << 18;
 /// Wait for the kernel's next datagram on a netlink(7) socket, and return with
 /// it the number of the network namespace that it is of, when that is another.
-fn receive<'a>(socket: &OwnedFd, datagram: &'a mut [u8]) -> Result<(&'a [u8], Option<u32>)> {
+fn receive<'a>(
+    socket: &OwnedFd,
+    datagram: &'a mut [u8],
+    flags: i32,
+) -> Result<(&'a [u8], Option<u32>)> {
     loop {
         let mut from = [0u32; 3];
         let mut control = [0u64; 8];
@@ -150,7 +160,7 @@ fn receive<'a>(socket: &OwnedFd, datagram: &'a mut [u8]) -> Result<(&'a [u8], Op
         };
         // SAFETY: the address, the vector, the datagram, and the control buffer are
         // distinct live buffers of the lengths given.
-        let n = unsafe { recvmsg(socket.as_raw_fd(), &mut header, MSG_TRUNC) };
+        let n = unsafe { recvmsg(socket.as_raw_fd(), &mut header, MSG_TRUNC | flags) };
         if n < 0 {
             let error = Error::last_os_error();
             match error.raw_os_error() {
@@ -215,8 +225,44 @@ impl Listener {
         self.2
     }
     pub fn next(&mut self) -> Result<Vec<u8>> {
-        let (datagram, namespace) = receive(&self.0, &mut self.1)?;
+        let (datagram, namespace) = receive(&self.0, &mut self.1, 0)?;
         self.2 = namespace;
         Ok(datagram.into())
+    }
+    /// The next datagram, or None when none has come yet.
+    pub fn waiting(&mut self) -> Result<Option<Vec<u8>>> {
+        match receive(&self.0, &mut self.1, MSG_DONTWAIT) {
+            Ok((datagram, _)) => Ok(Some(datagram.into())),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+    /// Ask for the kernel's own words with an error, and for no copy of the request. A kernel
+    /// without either still answers.
+    pub fn explain(&self) {
+        for option in [NETLINK_EXT_ACK, NETLINK_CAP_ACK] {
+            let _ = set_bytes(self.0.as_fd(), SOL_NETLINK, option, &1i32.to_ne_bytes());
+        }
+    }
+    /// Room for a datagram of `bytes` each way: as much as the administrator may have, or else as
+    /// much as anyone may. What is refused shows when the datagram is sent.
+    pub fn reserve(&self, bytes: usize) {
+        let size = i32::try_from(bytes).unwrap_or(i32::MAX).to_ne_bytes();
+        for (force, plain) in [(SO_SNDBUFFORCE, SO_SNDBUF), (SO_RCVBUFFORCE, SO_RCVBUF)] {
+            if set_bytes(self.0.as_fd(), SOL_SOCKET, force, &size).is_err() {
+                let _ = set_bytes(self.0.as_fd(), SOL_SOCKET, plain, &size);
+            }
+        }
+    }
+    /// Send one datagram to the kernel.
+    pub fn send(&self, messages: &[u8]) -> Result<()> {
+        // struct sockaddr_nl, as in rtnetlink above.
+        let kernel = [AF_NETLINK as u32, 0, 0];
+        let (data, len) = (messages.as_ptr(), messages.len());
+        // SAFETY: the messages and the 12-byte sockaddr_nl are readable for this call.
+        if unsafe { sendto(self.0.as_raw_fd(), data, len, 0, kernel.as_ptr(), 12) } < 0 {
+            return Err(Error::last_os_error());
+        }
+        Ok(())
     }
 }

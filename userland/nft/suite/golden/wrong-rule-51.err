@@ -1,0 +1,3 @@
+Error: Could not parse conntrack direction expression; did you you mean `original`?
+add rule inet t c ct direction orig
+                               ^^^^

@@ -19,6 +19,11 @@ While /etc/nologin exists, only root can log in. Everyone gets the text of the f
 the answer does not tell whether a name exists.
 .PP
 TERM stays the caller's. Without one it is dumb, or breenix on a Breenix system.
+.SS With the rules of PAM
+Where a Linux or Breenix system has the folder /etc/pam.d or /usr/lib/pam.d, or the file /etc/pam.conf, the rules in
+.BR pam.d (5)
+say who gets in, and what a session gets, in place of what the text above says: the checks of the password and the account, /etc/nologin, the message of the day, mail, the last login,
+the variables, the limits, and the umask. The service is login, and remote with \-h. login then waits for the shell, closes the session when it ends, and ends with 0.
 .SH OPTIONS
 .TP
 .B \-p
@@ -29,8 +34,7 @@ Do not ask for a password. An expired or inactive account is refused all the sam
 .TP
 .B \-h HOST
 Record HOST as where the user comes from. As with Debian's login, such a session gets nothing of /etc/environment,
-/etc/default/locale, and the message of the day, unless there is a file /etc/pam.d/remote. Of that file only its presence
-counts here.
+/etc/default/locale, and the message of the day by itself. The rules for it are those in /etc/pam.d/remote.
 .TP
 .B \-H
 Leave the host name out of the login prompt.
@@ -77,21 +81,26 @@ Refused attempts. Only root can read this file.
 .IR /etc/environment ", " /etc/default/locale
 Variables for each session, such as LANG=en_US.UTF\-8, a line for each, as su(1) reads them. They count for more than the caller's and than what login itself sets, except MAIL. A session with
 .B \-h
-gets them only if there is a file /etc/pam.d/remote.
+does not get them. With rules in pam.d(5), the module pam_env reads them, and not login itself.
 .TP
 .I /etc/nologin
 Keeps out everyone but root, and says why.
 .TP
 .IR /etc/security/limits.conf ", " /etc/security/limits.d/*.conf
 The limits of the session, and how many the user can have. With too many, login says so and ends with 1. See limits.conf(5).
+.TP
+.IR /etc/pam.d/login ", " /etc/pam.d/remote
+The rules, if this system has any. See pam.d(5).
 .SH LIMITS
-The other files in /etc/security do not take effect.
+Without rules in pam.d(5), the other files in /etc/security do not take effect. With them, their modules read them.
+.PP
+When nobody answers any more, as at the end of the input, login ends, also with tries left.
 .SH HOSTS
 On macOS login refuses at the start with status 1. Passwords and sessions belong to
 Apple's own login system there. Use Apple's login(1).
 .PP
 On FreeBSD login is /usr/bin/login, and getty(8) and telnetd(8) here start that one. It checks passwords in
-/etc/master.passwd, as su(1) says under HOSTS. There is no PAM: nothing in /etc/pam.d counts, and neither does
+/etc/master.passwd, as su(1) says under HOSTS. It does not ask PAM there: nothing in /etc/pam.d counts, and neither does
 /etc/login.access.
 .PP
 The class of the user in login.conf(5) sets the limits, the priority, the umask, the environment, and the PATH, and login heeds what it says

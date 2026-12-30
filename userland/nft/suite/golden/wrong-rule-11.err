@@ -1,0 +1,3 @@
+Error: Could not process rule: Invalid argument
+add rule inet t c ct proto-dst 22
+                  ^^^^^^^^^^^^

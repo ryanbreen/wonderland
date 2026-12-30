@@ -1,0 +1,3 @@
+Error: Protocol out of range
+add rule inet t c ip protocol 256
+                              ^^^

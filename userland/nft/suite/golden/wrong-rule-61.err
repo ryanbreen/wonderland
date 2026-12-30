@@ -1,0 +1,3 @@
+Error: datatype mismatch: expected integer, expression has type network interface index
+add rule inet t c ct zone set meta iif
+                  ~~~~~~~~~~~~^^^^^^^^

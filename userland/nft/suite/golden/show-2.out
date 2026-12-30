@@ -1,0 +1,79 @@
+table inet t { # handle 1
+	counter cn { # handle 4
+		packets 0 bytes 0
+	}
+
+	counter cn2 { # handle 5
+		packets 0 bytes 0
+	}
+
+	limit li { # handle 6
+		rate 5/second
+	}
+
+	set s { # handle 7
+		type ipv4_addr
+		elements = { 1.2.3.4, 1.2.3.5 }
+	}
+
+	set si { # handle 8
+		type ipv4_addr
+		flags interval
+		elements = { 1.2.3.0/24, 9.0.0.0-9.0.0.9 }
+	}
+
+	set st { # handle 9
+		type ipv4_addr
+		flags timeout
+	}
+
+	set sc { # handle 10
+		type ipv4_addr
+		counter
+		elements = { 1.2.3.4 counter packets 0 bytes 0,
+			     1.2.3.5 counter packets 3 bytes 4 }
+	}
+
+	set d { # handle 11
+		type ipv4_addr . inet_service
+		flags interval
+	}
+
+	map m { # handle 12
+		type inet_service : ipv4_addr
+		elements = { 80 : 1.2.3.4 }
+	}
+
+	map mi { # handle 13
+		type inet_service : ipv4_addr
+		flags interval
+		elements = { 80-90 : 1.2.3.4 }
+	}
+
+	map v { # handle 14
+		type inet_service : verdict
+		elements = { 80 : accept,
+			     81 : jump o }
+	}
+
+	map mo { # handle 15
+		type inet_service : counter
+		elements = { 80 : "cn" }
+	}
+
+	chain o { # handle 1
+	}
+
+	chain u { # handle 2
+		tcp dport 5 accept # handle 16
+	}
+
+	chain c { # handle 3
+		type filter hook input priority filter; policy accept;
+		tcp dport 22 accept comment "ssh" # handle 17
+		tcp dport { 80, 443 } counter packets 0 bytes 0 accept # handle 19
+		ip saddr @s drop # handle 20
+	}
+}
+table ip t { # handle 2
+}

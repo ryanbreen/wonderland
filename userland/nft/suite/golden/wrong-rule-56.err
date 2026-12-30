@@ -1,0 +1,3 @@
+Error: Could not parse symbolic invalid expression
+add rule inet t c meta mark set ip saddr . 5
+                                           ^

@@ -1,0 +1,3 @@
+Error: syntax error, unexpected colon
+add rule inet t c tcp dport 80 snat ip to :1024-2048
+                                          ^

@@ -1,0 +1,62 @@
+.TH FAILLOCK 8 "December 2026" "Wonderland"
+.SH NAME
+faillock \- show failed logins, and end the locks that they lead to
+.SH SYNOPSIS
+.B faillock [\-\-conf FILE] [\-\-dir DIRECTORY] [\-\-user USER] [\-\-reset]
+.SH DESCRIPTION
+The module pam_faillock counts the failed logins of each user, and locks the account for a while when there are too many. faillock
+shows what it counted, and with \-\-reset it ends a lock. Without \-\-user it does so for every user with a file.
+.BR faillock.conf (5)
+says how many failures lock an account, and for how long, and has rules to copy.
+.PP
+The attempts are in a folder with a file for each user, /run/faillock by default, in the format of Debian 13. The folder does not
+survive a restart unless the settings name another one. A user can read and clear their own file, and root can do so for everybody.
+.PP
+Each line has the time, the kind of the source (TTY for a terminal, RHOST for another host, and SVC for a service), the source, and V if the attempt still counts, or I if it does not.
+.SH OPTIONS
+.TP
+.B \-\-conf FILE
+Read the settings from FILE.
+.TP
+.B \-\-dir DIRECTORY
+Look in DIRECTORY, whatever the settings say.
+.TP
+.B \-\-user USER
+Show or clear only the attempts of USER.
+.TP
+.B \-\-reset
+Clear the attempts.
+.TP
+.B \-\-legacy\-output
+Show one line for each user: the name, how many attempts there are, and the last one.
+.TP
+.B \-\-help
+Show the help.
+.TP
+.B \-\-version
+Show the version.
+.SH EXIT STATUS
+0, 1 for a wrong option or a user who does not exist, 2 if the folder cannot be read, or 3 for a file that cannot be read or written.
+.SH FILES
+.TP
+.I /run/faillock
+The failed attempts, in a file for each user.
+.TP
+.I /etc/security/faillock.conf
+The settings.
+.SH EXAMPLES
+See why somebody cannot log in, and end the lock.
+.EX
+faillock \-\-user alice
+faillock \-\-user alice \-\-reset
+.EE
+.SH LIMITS
+If the file of a user cannot be read or written, as on a full disk, a rule with the module refuses, because nobody knows then whether the account is locked.
+.PP
+A character of a source that could control a terminal is shown as a question mark.
+.PP
+The files that faillog(8) and tally programs use are others, and this program does not read them.
+.SH HOSTS
+On macOS and FreeBSD no program counts attempts in this way, so there is something to show only for a folder from another system, with \-\-dir.
+.SH SEE ALSO
+faillock.conf(5), pam.d(5), pam_modules(8), faillog(8), login(1), su(1)

@@ -1,0 +1,3 @@
+Error: Could not parse conntrack status expression; did you you mean `assured`?
+add rule inet t c ct status assurd
+                            ^^^^^^

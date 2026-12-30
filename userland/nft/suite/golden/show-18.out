@@ -1,0 +1,22 @@
+table inet t {
+	map m {
+		type inet_service : ipv4_addr
+		elements = { 80 : 1.2.3.4 }
+	}
+	map mi {
+		type inet_service : ipv4_addr
+		flags interval
+		elements = { 80-90 : 1.2.3.4 }
+	}
+	map v {
+		type inet_service : verdict
+		elements = { 80 : accept,
+			     81 : jump o }
+	}
+	map mo {
+		type inet_service : counter
+		elements = { 80 : "cn" }
+	}
+}
+table ip t {
+}

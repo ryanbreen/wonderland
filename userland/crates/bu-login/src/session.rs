@@ -197,6 +197,13 @@ pub struct Status {
 pub fn inspect(root: &Path, name: &str) -> Result<Status> {
     inspect_in(&Database::read_for_login(root)?, root, name)
 }
+/// The account of a name, and whether its login shell is in `/etc/shells`, for a program
+/// whose modules say who gets in.
+pub fn known(root: &Path, name: &str) -> Option<(Account, bool)> {
+    let account = Database::read_public(root).ok()?.account(name)?;
+    let listed = shells(root).contains(&account.shell);
+    Some((account, listed))
+}
 /// The same with files that have been read.
 pub fn inspect_in(db: &Database, root: &Path, name: &str) -> Result<Status> {
     let account = db.account(name).ok_or("unknown or malformed account")?;

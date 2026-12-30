@@ -1,0 +1,3 @@
+Error: specify `snat ip' or 'snat ip6' in inet table to disambiguate
+add rule inet t c snat to 1.2.3.4
+                  ^^^^

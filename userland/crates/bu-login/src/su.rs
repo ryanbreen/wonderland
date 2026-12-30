@@ -8,12 +8,14 @@ use super::{
     input::{self, Held, Input, Stop},
     launch::{self, Env, Limits, Session, Start},
     limits::Rules,
+    pam::{self, Opened, Refused, Speaker, Way},
     log, parse, renew, root,
     session::{self, LoginDefs, Secret, Status},
     value, UNSUPPORTED,
 };
 use bu_accounts::{parse::PasswordAge, Account};
 use bu_opt::{Arg, Parsed, Spec};
+use bu_pam::{Code, Flags, Handle, Item};
 use bu_sys::{
     shell::{self, Limit},
     signal::{Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP},
@@ -97,6 +99,8 @@ const SPECS: &[Spec] = &[
 
 /// An account nobody here can name.
 const UNKNOWN: &str = "does not exist or the user entry does not contain all the required fields";
+/// The longest answer to a question that shows what is typed.
+pub const MAX_ANSWER: usize = 512;
 /// What may end su while it waits for a password.
 const ENDING: [i32; 4] = [SIGHUP, SIGINT, SIGQUIT, SIGTERM];
 
@@ -171,22 +175,35 @@ impl Caller {
                 b"this copy does not run as root, so it cannot switch users; use the system's su",
             ]));
         }
-        let defs = LoginDefs::read(root());
-        let mut status = self.authorize(&request, &defs)?;
-        let account = &mut status.entry.account;
-        // runuser(8) leaves the umask alone.
-        let umask = match self.name {
-            "su" => defs.session_umask(root(), account, self.umask),
-            _ => self.umask,
-        };
-        let rules = Rules::read(self.name, account);
-        if let Err(status) = launch::admit(self.name, &rules) {
-            let tty = session::stdin_terminal().unwrap_or_else(|| "-".into());
-            let caller = session::caller_name(root());
-            let _ = log(self.name, &caller, &account.name, &tty, Some("too-many-logins"), "");
-            return Err(status);
+        let (stdin, stderr) = (std::io::stdin(), std::io::stderr());
+        let mut umask = self.umask;
+        let mut limits = reset(&self.limits);
+        let (mut account, shell_listed, rules, opened);
+        if pam::governs() {
+            let input = Input::with_output(stdin.as_fd(), stderr.as_fd(), None, &ENDING);
+            let (handle, talk);
+            (handle, talk, account, shell_listed) = self.govern(&request, input)?;
+            self.groups(parsed, &mut account)?;
+            let begun = Opened::begin(handle, talk, Way::Su, &mut account, &mut umask, &mut limits);
+            opened = Some(begun.map_err(|refused| self.not_opened(&account, refused))?);
+            rules = None;
+        } else {
+            let defs = LoginDefs::read(root());
+            let status = self.authorize(&request, &defs)?;
+            (account, shell_listed) = (status.entry.account, status.shell_listed);
+            // runuser(8) leaves the umask alone.
+            if self.name == "su" {
+                umask = defs.session_umask(root(), &account, umask);
+            }
+            let own = Rules::read(self.name, &account);
+            if let Err(status) = launch::admit(self.name, &own) {
+                self.log_refusal(&account.name, "too-many-logins");
+                return Err(status);
+            }
+            self.groups(parsed, &mut account)?;
+            (rules, opened) = (Some(own), None);
         }
-        self.groups(parsed, account)?;
+        let account = &account;
         let config = Config::load(match self.name {
             "su" => &["etc/login.defs", "etc/default/su"],
             _ => &["etc/login.defs", "etc/default/runuser"],
@@ -199,13 +216,16 @@ impl Caller {
             .or_else(inherited)
             .filter(|shell| !shell.is_empty())
             .unwrap_or_else(|| own.clone());
-        if self.uid != 0 && !status.shell_listed && shell != own {
+        if self.uid != 0 && !shell_listed && shell != own {
             complain(self.name, &[b"using restricted shell ", own.as_bytes()]);
             shell = own;
         }
         let mut env = self.environment(&request, account, &shell, &config, parsed);
         // Also with --preserve-environment, as the original has it.
-        if self.name == "su" {
+        if let Some(opened) = &opened {
+            // A login shell has HOME, PATH, and the like from su itself.
+            opened.add_variables(&mut env, |_, has| !has || !request.login);
+        } else if self.name == "su" {
             launch::add_system_variables(&mut env, account);
         }
 
@@ -251,8 +271,9 @@ impl Caller {
             name: self.name,
             account,
             umask,
-            limits: &reset(&self.limits),
-            rules: Some(&rules),
+            limits: &limits,
+            rules: rules.as_ref(),
+            opened: opened.as_ref().map(|opened| opened as _),
             ceilings: &[],
             enter_home: request.login,
             env,
@@ -311,6 +332,91 @@ impl Caller {
         })
     }
 
+    /// A line in the authentication log about a caller who does not get in.
+    fn log_refusal(&self, target: &str, why: &str) {
+        let tty = session::stdin_terminal().unwrap_or_else(|| "-".into());
+        let caller = session::caller_name(root());
+        let _ = log(self.name, &caller, target, &tty, Some(why), "");
+    }
+    /// Say why the modules opened no session.
+    fn not_opened(&self, account: &Account, refused: Refused) -> u8 {
+        let (what, code): (&[u8], _) = match refused {
+            Refused::Credentials(code) => (b"failed to establish user credentials: ", code),
+            Refused::Session(code) => (b"cannot open session: ", code),
+        };
+        self.log_refusal(&account.name, code.word());
+        self.fail(&[what, code.text().as_bytes()])
+    }
+    /// Have the modules of the service say whether the caller may become the account, and
+    /// log the answer. runuser(1) asks them for the session alone. The account comes with
+    /// whether its shell is in /etc/shells.
+    fn govern<'a>(
+        &self,
+        request: &Request<'_>,
+        input: Input<'a>,
+    ) -> Result<(Handle, Speaker<'a>, Account, bool), u8> {
+        let caller = session::caller_name(root());
+        let terminal = session::stdin_terminal();
+        let shown = request.target.to_string_lossy();
+        let found = request.target.to_str().and_then(|name| session::known(root(), name));
+        let refuse = |why: &str| {
+            self.log_refusal(&shown, why);
+            let origin = Origin::local(terminal.as_deref().unwrap_or_default().as_bytes());
+            let _ = Store(root()).refused(&origin, std::process::id(), request.target.as_bytes());
+        };
+        if self.uid == 0 && found.is_none() {
+            refuse("unknown-or-malformed-account");
+            return Err(self.fail(&[b"user ", request.target.as_bytes(), b" ", UNKNOWN.as_bytes()]));
+        }
+        let service = format!("{}{}", self.name, if request.login { "-l" } else { "" });
+        let handle = Handle::start(self.name, &service, Some(request.target.as_bytes()));
+        let mut handle = handle.map_err(|code| {
+            refuse("no-rules");
+            self.fail(&[code.text().as_bytes()])
+        })?;
+        let line = terminal.as_ref().map(|name| format!("/dev/{name}"));
+        handle.set(Item::Terminal, line.as_ref().map(String::as_bytes));
+        handle.set(Item::RemoteUser, Some(caller.as_bytes()));
+        let error = |e: std::io::Error| self.fail(&[bu_diag::file_error(&e).as_bytes()]);
+        let stop = Held::set(&[SIGTSTP], Sigaction::ignore()).map_err(error)?;
+        let ending = input.catch().map_err(error)?;
+        let mut talk = Speaker::new(move |hidden, prompt| {
+            if hidden {
+                return input.secret(prompt);
+            }
+            input.print(prompt);
+            input.line(MAX_ANSWER).map(Secret)
+        });
+        let mut code = Code::Success;
+        if self.name == "su" {
+            let flags = Flags::default();
+            code = handle.authenticate(&mut talk, flags);
+            if code.is_success() {
+                code = handle.account(&mut talk, flags);
+            }
+            if code == Code::NewAuthtokReqd {
+                code = handle.password(&mut talk, Flags { expired_only: true, ..flags });
+            }
+        }
+        // To another caller than root the answer does not tell that there is no such account.
+        let absent = found.is_none();
+        if let Some((account, listed)) = found.filter(|_| code.is_success()) {
+            let tty = terminal.unwrap_or_else(|| "-".into());
+            self.accept(&caller, &tty, request, &account)?;
+            return Ok((handle, talk, account, listed));
+        }
+        refuse(code.word());
+        drop((stop, ending));
+        talk.wait_out();
+        let why = match (talk.stopped(), code) {
+            (Some(Stop::Signal(sig)), _) => input::die(sig),
+            (Some(Stop::Failed(why)), _) => why,
+            _ if absent => Code::AuthErr.text().into(),
+            _ => code.text().into(),
+        };
+        Err(self.fail(&[why.as_bytes()]))
+    }
+
     /// Decide whether this caller may become the account, and log the answer.
     fn authorize(&self, request: &Request<'_>, defs: &LoginDefs) -> Result<Status, u8> {
         let caller = session::caller_name(root());
@@ -359,7 +465,7 @@ impl Caller {
             if self.name == "su" {
                 self.age(&status)?;
             }
-            return self.accept(&caller, &tty, request, status);
+            return self.accept(&caller, &tty, request, &status.entry.account).map(|()| status);
         }
         // Before the password, and with the same answer whatever state the account is in.
         if !session::may_become(root(), self.uid, &shown) {
@@ -401,9 +507,9 @@ impl Caller {
         unblock.restore().map_err(error)?;
         self.age(&status)?;
         input::all_signals().block().map_err(error)?;
-        let accepted = self.accept(&caller, &tty, request, status);
+        let accepted = self.accept(&caller, &tty, request, &status.entry.account);
         unblock.restore().map_err(error)?;
-        accepted
+        accepted.map(|()| status)
     }
 
     /// Tell of a password that is too old, or soon will be, and ask for a new one.
@@ -439,9 +545,8 @@ impl Caller {
         caller: &str,
         tty: &str,
         request: &Request<'_>,
-        status: Status,
-    ) -> Result<Status, u8> {
-        let account = &status.entry.account;
+        account: &Account,
+    ) -> Result<(), u8> {
         let command = match (request.command, request.operands.first()) {
             (Some(command), _) => command.to_string_lossy(),
             (None, Some(command)) if request.direct => command.to_string_lossy(),
@@ -455,7 +560,7 @@ impl Caller {
             }
             self.fail(&[b"unable to write log file ", why]);
         }
-        Ok(status)
+        Ok(())
     }
 
     fn groups(&self, parsed: &Parsed, account: &mut Account) -> Result<(), u8> {

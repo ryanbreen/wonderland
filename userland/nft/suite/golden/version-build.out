@@ -1,0 +1,5 @@
+nft (Wonderland) 0.1.0
+  cli:		bu-lines
+  json:		yes
+  minigmp:	no
+  libxtables:	no

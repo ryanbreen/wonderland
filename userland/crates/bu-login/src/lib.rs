@@ -9,9 +9,10 @@ pub mod input;
 pub mod job;
 mod issue;
 pub mod launch;
-pub mod limits;
+pub use bu_pam::limits;
 pub mod session;
 pub mod login;
+pub mod pam;
 mod proxy;
 pub mod su;
 pub mod sulogin;
@@ -38,7 +39,7 @@ mod tflag {
 
 use bu_opt::{Parsed, Spec};
 use bu_accounts as accounts;
-use bu_crypt::By;
+use bu_pam::modules::decoy;
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},
@@ -142,23 +143,6 @@ fn log(
             cmd,
         },
     )
-}
-
-/// Spend the time of the password checks that a refused attempt did not make.
-/// An account's hash is checked here or by the program for yescrypt, and a missing
-/// account's by nobody. With both checks behind each refusal, its timing does
-/// not tell the three apart, at the costs that passwd here and Debian's use.
-fn decoy(password: &[u8], done: Option<By>) {
-    // A hash of a random password that was not kept, by Debian's mkpasswd.
-    const YESCRYPT: &[u8] =
-        b"$y$j9T$imK9qJcijVEjL24UZNBE81$uxo7urtYxDPbXrIzaNjK4oNhUY76Oh6w2Yiwyz6w9z5";
-    if done != Some(By::Own) {
-        let setting = format!("$6$rounds={}$wonderlanddecoy.", bu_crypt::DEFAULT_ROUNDS);
-        let _ = bu_crypt::crypt(password, &setting);
-    }
-    if done != Some(By::Program) {
-        let _ = bu_crypt::check(YESCRYPT, password);
-    }
 }
 
 /// Have the owner of an account choose a new password, as the age of the old one

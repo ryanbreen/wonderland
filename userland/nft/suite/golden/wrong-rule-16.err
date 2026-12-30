@@ -1,0 +1,3 @@
+Error: unknown identifier 'x'
+add rule inet t c log prefix "a $x"
+                             ^^^^^^

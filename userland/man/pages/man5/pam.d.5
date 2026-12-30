@@ -1,0 +1,175 @@
+.TH PAM.D 5 "December 2026" "Wonderland"
+.SH NAME
+pam.d \- the rules for who gets in, and for what a session gets
+.SH DESCRIPTION
+On Linux and Breenix, su(1), runuser(1), login(1), sudo(8), and sudoedit(8) ask the rules of the system, mostly those in /etc/pam.d, who
+gets in, whether an account may be used now, and what happens when a session starts and ends. They have the
+form of the files of PAM on other systems, so the files that a Debian system has work as they are.
+.PP
+The names of the modules in a rule stand for modules of Wonderland, which are a part of each of these programs.
+.BR pam_modules (8)
+lists them. No file of a module is ever loaded. A rule with a module that is not in that list is not left out: it
+answers with the error module_unknown, and its control says what comes of that. With required, for example, nobody gets in.
+The log says which module it was.
+.PP
+A system without the folders /etc/pam.d and /usr/lib/pam.d and without the file /etc/pam.conf has no such rules. One of the three is enough, even an empty folder. There each program checks
+the password and the account itself, as its page says. That is so on FreeBSD and macOS too, where those files belong to the system's own library.
+.SH FILES OF RULES
+A program asks for the rules of a service. These are the services:
+.PP
+.nf
+su                 su, or su\-l with \-\-login
+runuser            runuser, or runuser\-l with \-\-login
+login              login, or remote with \-h
+sudo, sudoedit     sudo, or sudo\-i with \-i (sudoers(5) can change both)
+.fi
+.PP
+The rules of a service are in the file of its name in /etc/pam.d, or else in /usr/lib/pam.d. The name is always taken in small letters, for the file and for what the modules see. The file
+.I other
+has the rules for each service without a file, and for each type of which the service's own file has no rule. With neither, nobody gets in.
+.PP
+If neither folder is there, the rules are in /etc/pam.conf. Each line there starts with one word more, the name of the service.
+.SH RULES
+A rule is a line:
+.PP
+.RS
+TYPE CONTROL MODULE [ARGUMENT]...
+.RE
+.PP
+A # starts a comment, and a backslash at the end of a line joins it with the next. An argument with blanks stands in
+brackets, [like this one], where \e] is a bracket. The case of a type and of a word for a control does not matter.
+.PP
+The four types are:
+.TP
+.B auth
+Who the user is, mostly by a password. These rules also give the user credentials, such as more groups, before the session.
+.TP
+.B account
+Whether the account may be used now: whether it has expired, for example, or whether this is an hour for it.
+.TP
+.B session
+What happens when a session starts, and once more when it ends.
+.TP
+.B password
+How a new password is chosen. These rules run when an old password has run out.
+.PP
+A dash in front of a type, as in \-session, says that the module may be missing on some systems. The log then does not name it. It still answers module_unknown.
+.PP
+The modules of a type run in the order of the rules, and the CONTROL of each one says what its answer does:
+.TP
+.B required
+It has to say yes. If it does not, the rules after it still run, and the answer at the end is no.
+.TP
+.B requisite
+The same, but a no ends the rules at once.
+.TP
+.B sufficient
+A yes ends the rules with a yes, unless a rule before said no. Anything else does not count.
+.TP
+.B optional
+Its answer counts only if no other rule has one that does.
+.TP
+.B include
+The next word is a file. Its rules of the same type take the place of this line.
+.TP
+.B substack
+The same, but what ends the rules of that file ends only those, and a jump does not leave them.
+.TP
+.B [ANSWER=ACTION ...]
+What each answer does. default stands for each answer that is not named.
+.PP
+A line
+.B @include FILE
+puts in the rules of all types of a file. A FILE is a name in /etc/pam.d or a whole path.
+.PP
+These are the actions:
+.TP
+.B ok
+A yes, unless a rule before said no.
+.TP
+.B done
+The same, and the rules end.
+.TP
+.B bad
+A no. The first one says why.
+.TP
+.B die
+The same, and the rules end.
+.TP
+.B ignore
+The answer does not count.
+.TP
+.B reset
+Everything before is forgotten.
+.TP
+.B NUMBER
+Leave out as many of the next rules. The answer itself does not count.
+.PP
+The answers are success, open_err, symbol_err, service_err, system_err, buf_err, perm_denied, auth_err, cred_insufficient,
+authinfo_unavail, user_unknown, maxtries, new_authtok_reqd, acct_expired, session_err, cred_unavail, cred_expired, cred_err,
+no_module_data, conv_err, authtok_err, authtok_recover_err, authtok_lock_busy, authtok_disable_aging, try_again, ignore, abort,
+authtok_expired, module_unknown, bad_item, conv_again, and incomplete.
+.PP
+If no answer counts, the answer is no. When a session ends, and when the credentials are given, the rules take the way
+that they took when the session began, and when the user was asked.
+.SH WHEN RULES ARE DAMAGED
+Nobody gets in by a mistake in these files, and that includes root with su. So keep a root shell open while you change them, and try the change in another one.
+.PP
+A service has no rules at all, and the program ends with "Critical error \- immediate abort", if the file is there and cannot be read, is no
+regular file, is larger than 1 MiB, has a byte that is zero, ends in the middle of a line that goes on, names with @include a file that is
+not there, names itself, or has more than 10,000 rules. Files can name others 15 deep.
+.PP
+A rule with an unknown type, an unknown control, a wrong word in the brackets, or no module says no, whatever the module
+would answer. So does one that includes a file that is missing or damaged. The log has a line that starts with PAM about each of them.
+.SH PROGRAMS IN A SESSION
+su, runuser, login, and sudo stay behind the program in the session, close the session when that ends or is killed, and then
+end as it did. If they get a signal themselves, they end the program first. Only a SIGKILL to them leaves a session open.
+.PP
+The umask, the groups, the limits, and the variables of a session are those that its rules leave. FAIL_DELAY and UMASK in
+/etc/login.defs count only where a rule has pam_faildelay or pam_umask, /etc/environment only with pam_env, and limits.conf(5) only with pam_limits.
+.SH FILES
+.TP
+.I /etc/pam.d, /usr/lib/pam.d
+The rules, a file for each service.
+.TP
+.I /etc/pam.conf
+The rules of a system without those folders.
+.TP
+.I /var/log/auth.log
+The lines of the modules, from syslogd(8), with the facility authpriv.
+.SH EXAMPLES
+Let the members of the group wheel become root with their password, and nobody else. This is a file /etc/pam.d/su:
+.PP
+.nf
+auth       sufficient  pam_rootok.so
+auth       required    pam_wheel.so
+auth       required    pam_unix.so
+account    required    pam_unix.so
+session    required    pam_env.so
+session    required    pam_limits.so
+session    required    pam_unix.so
+password   required    pam_unix.so
+.fi
+.PP
+Refuse each service that has no file. This is /etc/pam.d/other:
+.PP
+.nf
+auth       required    pam_warn.so
+auth       required    pam_deny.so
+account    required    pam_deny.so
+session    required    pam_deny.so
+password   required    pam_deny.so
+.fi
+.PP
+Lock an account for ten minutes after three wrong passwords:
+.PP
+.nf
+auth  required  pam_faillock.so preauth
+auth  [success=1 default=ignore]  pam_unix.so
+auth  [default=die]  pam_faillock.so authfail
+auth  required  pam_faillock.so authsucc
+.fi
+.SH LIMITS
+sshd(8), passwd(1), chsh(1), chfn(1), cron(8), atd(8), sulogin(8), vlock(1), and ftpd(8) do not read these files. They check passwords and accounts themselves, as their pages say.
+.SH SEE ALSO
+pam_modules(8), faillock(8), limits.conf(5), su(1), runuser(1), login(1), sudo(8), sudoers(5)

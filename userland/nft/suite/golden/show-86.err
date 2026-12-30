@@ -1,0 +1,3 @@
+Error: syntax error, unexpected string, expecting end of file or newline or semicolon
+list table inet t zz
+                  ^^

@@ -1,0 +1,3 @@
+Error: invalid priority expression value in this context.
+add chain inet t n { type filter hook input priority foo; }
+                                            ^^^^^^^^^^^^

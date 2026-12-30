@@ -1,0 +1,110 @@
+inet t c use 0
+inet t c
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 << 0x00000001 ) ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ immediate reg 0 accept ]
+inet t c
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 >> 0x00000004 ) ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ immediate reg 0 accept ]
+inet t c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 8 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 << 0x00000001 ) ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ immediate reg 0 accept ]
+inet t c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 2b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000c00f ) ^ 0x00000000 ]
+  [ byteorder reg 1 = ntoh(reg 1, 2, 2) ]
+  [ bitwise reg 1 = ( reg 1 >> 0x00000006 ) ]
+  [ bitwise reg 1 = ( reg 1 << 0x00000001 ) ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ immediate reg 0 accept ]
+inet t c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 2b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000c00f ) ^ 0x00000000 ]
+  [ byteorder reg 1 = ntoh(reg 1, 2, 2) ]
+  [ bitwise reg 1 = ( reg 1 >> 0x00000006 ) ]
+  [ bitwise reg 1 = ( reg 1 >> 0x00000001 ) ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ immediate reg 0 accept ]
+inet t c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 2b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000c00f ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00008000 ]
+  [ immediate reg 0 accept ]
+__set%d t 3
+__set%d t 0
+	element 00010000  : 0 [end]	element 00000400  : 0 [end]
+inet t c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 3b @ network header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00ff3f00 ) ^ 0x00000000 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 accept ]
+__set%d t 3
+__set%d t 0
+	element 00000008  : 0 [end]	element 00000010  : 0 [end]
+inet t c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 2b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000c00f ) ^ 0x00000000 ]
+  [ byteorder reg 1 = ntoh(reg 1, 2, 2) ]
+  [ bitwise reg 1 = ( reg 1 >> 0x00000006 ) ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000038 ) ^ 0x00000000 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 accept ]
+inet t c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000ff ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x0000001f ]
+  [ immediate reg 0 accept ]
+__set%d t 3
+__set%d t 0
+	element 00000000  : 0 [end]	element 00001000  : 0 [end]
+inet t c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ exthdr load ipv6 2b @ 44 + 2 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000f8ff ) ^ 0x00000000 ]
+  [ byteorder reg 1 = ntoh(reg 1, 2, 2) ]
+  [ bitwise reg 1 = ( reg 1 >> 0x00000003 ) ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000010 ) ^ 0x00000000 ]
+  [ byteorder reg 1 = hton(reg 1, 2, 2) ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 accept ]
+__set%d t 3
+__set%d t 0
+	element 00000000 00001600  : 0 [end]
+inet t c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ exthdr load ipv6 2b @ 44 + 2 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000f8ff ) ^ 0x00000000 ]
+  [ byteorder reg 1 = ntoh(reg 1, 2, 2) ]
+  [ bitwise reg 1 = ( reg 1 >> 0x00000003 ) ]
+  [ byteorder reg 1 = hton(reg 1, 2, 2) ]
+  [ payload load 2b @ transport header + 2 => reg 9 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 accept ]
+inet t c
+  [ payload load 1b @ network header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000fc ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ immediate reg 0 accept ]

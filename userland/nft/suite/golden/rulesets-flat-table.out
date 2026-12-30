@@ -1,0 +1,33 @@
+table ip side {
+	ct timeout quick {
+		protocol tcp
+		l3proto ip
+		policy = { established : 3600s, close_wait : 20s }
+	}
+
+	ct expectation later {
+		protocol tcp
+		dport 6100
+		timeout 600s
+		size 4
+		l3proto ip
+	}
+
+	chain prerouting {
+		type filter hook prerouting priority -300; policy accept;
+		udp dport { 5060, 5061 } notrack
+		ip daddr 198.51.100.7 dup to 10.9.9.9 device "eth1"
+		tcp dport 8080 ct timeout set "quick"
+		meta nftrace set 1
+	}
+
+	chain input {
+		type filter hook input priority 0; policy accept;
+		tcp dport 5100 ct expectation set "later"
+		tcp dport 25 queue flags bypass,fanout to 3-6
+		udp dport 514 log prefix "sys" group 5 snaplen 128 queue-threshold 10
+		udp sport 53 @th,64,16 0x1234 accept
+		ct zone 5 ct bytes > 1000000 ct avgpkt > 900 ct direction 1 drop
+		ct original ip saddr 10.0.0.0/8 ct reply proto-src 80 accept
+	}
+}

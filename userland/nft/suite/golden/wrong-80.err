@@ -1,0 +1,3 @@
+Error: syntax error, unexpected semicolon, expecting priority
+add chain inet t n { type filter hook input; }
+                                           ^

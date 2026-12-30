@@ -1,0 +1,3 @@
+Error: syntax error, unexpected priority, expecting string or last
+add chain inet t priority
+                 ^^^^^^^^

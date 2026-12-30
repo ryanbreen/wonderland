@@ -1,0 +1,6 @@
+Error: syntax error, unexpected colon, expecting newline or semicolon
+add set inet t n { type ipv4_addr : verdict; }
+                                  ^
+Error: set definition does not specify key
+add set inet t n { type ipv4_addr : verdict; }
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^

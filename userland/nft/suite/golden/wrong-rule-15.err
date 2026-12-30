@@ -1,0 +1,3 @@
+Error: packet limit burst must be > 0
+add rule inet t c limit rate 10/second burst 0 packets
+                                       ^^^^^^^^^^^^^^^

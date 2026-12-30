@@ -9,9 +9,11 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 1 of its [2 te
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: yes, without PAM · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** PAM. The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian).
+> **What's missing:** Modules of PAM other than [our own](pam_modules.md), such as those for a second factor or a directory server. Where a rule requires one, nobody gets in. The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian).
 >
-> **Limits:** The other files in `/etc/security` do not take effect.
+> **Limits:** Without rules in [pam.d(5)](pam.d.5.md), the other files in `/etc/security` do not take effect. With them, their modules read them.
+>
+> When nobody answers any more, as at the end of the input, login ends, also with tries left.
 
 ## Usage
 
@@ -31,6 +33,10 @@ While `/etc/nologin` exists, only root can log in. Everyone gets the text of the
 
 TERM stays the caller's. Without one it is dumb, or breenix on a Breenix system.
 
+### With the rules of PAM
+
+Where a Linux or Breenix system has the folder `/etc/pam.d` or `/usr/lib/pam.d`, or the file `/etc/pam.conf`, the rules in [pam.d(5)](pam.d.5.md) say who gets in, and what a session gets, in place of what the text above says: the checks of the password and the account, `/etc/nologin`, the message of the day, mail, the last login, the variables, the limits, and the umask. The service is login, and remote with `-h`. login then waits for the shell, closes the session when it ends, and ends with 0.
+
 ## Options
 
 - **`-p`**\
@@ -40,7 +46,7 @@ TERM stays the caller's. Without one it is dumb, or breenix on a Breenix system.
   Do not ask for a password. An expired or inactive account is refused all the same. `/etc/nologin` does not count then, as with Debian's login.
 
 - **`-h HOST`**\
-  Record HOST as where the user comes from. As with Debian's login, such a session gets nothing of `/etc/environment`, `/etc/default/locale`, and the message of the day, unless there is a file `/etc/pam.d/remote`. Of that file only its presence counts here.
+  Record HOST as where the user comes from. As with Debian's login, such a session gets nothing of `/etc/environment`, `/etc/default/locale`, and the message of the day by itself. The rules for it are those in `/etc/pam.d/remote`.
 
 - **`-H`**\
   Leave the host name out of the login prompt.
@@ -88,7 +94,7 @@ These items in `/etc/login.defs` change what login does.
   Refused attempts. Only root can read this file.
 
 - **`/etc/environment`**, **`/etc/default/locale`**\
-  Variables for each session, such as `LANG=en_US.UTF-8`, a line for each, as [su(1)](su.md) reads them. They count for more than the caller's and than what login itself sets, except MAIL. A session with `-h` gets them only if there is a file `/etc/pam.d/remote`.
+  Variables for each session, such as `LANG=en_US.UTF-8`, a line for each, as [su(1)](su.md) reads them. They count for more than the caller's and than what login itself sets, except MAIL. A session with `-h` does not get them. With rules in [pam.d(5)](pam.d.5.md), the module `pam_env` reads them, and not login itself.
 
 - **`/etc/nologin`**\
   Keeps out everyone but root, and says why.
@@ -96,11 +102,14 @@ These items in `/etc/login.defs` change what login does.
 - **`/etc/security/limits.conf`**, **`/etc/security/limits.d/*.conf`**\
   The limits of the session, and how many the user can have. With too many, login says so and ends with 1. See [limits.conf(5)](limits.conf.5.md).
 
+- **`/etc/pam.d/login`**, **`/etc/pam.d/remote`**\
+  The rules, if this system has any. See [pam.d(5)](pam.d.5.md).
+
 ## Where it works
 
 On macOS login refuses at the start with status 1. Passwords and sessions belong to Apple's own login system there. Use Apple's login(1).
 
-On FreeBSD login is `/usr/bin/login`, and [getty(8)](getty.md) and [telnetd(8)](telnetd.md) here start that one. It checks passwords in `/etc/master.passwd`, as [su(1)](su.md) says under [Where it works](#where-it-works). There is no PAM: nothing in `/etc/pam.d` counts, and neither does `/etc/login.access`.
+On FreeBSD login is `/usr/bin/login`, and [getty(8)](getty.md) and [telnetd(8)](telnetd.md) here start that one. It checks passwords in `/etc/master.passwd`, as [su(1)](su.md) says under [Where it works](#where-it-works). It does not ask PAM there: nothing in `/etc/pam.d` counts, and neither does `/etc/login.access`.
 
 The class of the user in login.conf(5) sets the limits, the priority, the umask, the environment, and the PATH, and login heeds what it says of the times and the terminals of a login (times.allow, times.deny, ttys.allow, and ttys.deny), of the hosts (host.allow and host.deny), and of the file nologin. login does not look up the name of a host: a name in host.allow lets in nobody, and one in host.deny keeps out everybody who comes from another host. The file that keeps out everyone but root is `/var/run/nologin`, and the class can say ignorenologin. Root logs in on a terminal that ttys(5) calls secure.
 

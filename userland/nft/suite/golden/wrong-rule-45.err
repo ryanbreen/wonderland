@@ -1,0 +1,3 @@
+Error: Could not parse TCP flag expression; did you you mean `syn`?
+add rule inet t c tcp flags sync
+                            ^^^^

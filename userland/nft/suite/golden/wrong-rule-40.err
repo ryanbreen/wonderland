@@ -1,0 +1,3 @@
+Error: Could not parse Day of week of packet reception expression; did you you mean `Sunday`?
+add rule inet t c meta day "Sun"
+                           ^^^^^

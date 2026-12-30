@@ -1,0 +1,87 @@
+inet classes output use 0
+inet classes bulk use 0
+inet classes clock use 0
+by_port classes 8c
+by_port classes 0
+	element 00000006 00001600  - 00000006 00001600  : 00000001 0 [end]	element 00000011 00001027  - 00000011 0000204e  : 00000002 0 [end]	element 00000006 00000000  - 00000006 0000ff03  : 00000003 0 [end]
+by_user classes c
+by_user classes 0
+	element 00000000  : 00010010 0 [end]	element 01000000  : 1 [end]	element e8030000  : 00010020 0 [end]	element d0070000  : 1 [end]
+inet classes output
+  [ meta load l4proto => reg 1 ]
+  [ payload load 2b @ transport header + 2 => reg 9 ]
+  [ lookup reg 1 set by_port dreg 1 ]
+  [ meta set mark with reg 1 ]
+inet classes output
+  [ meta load skuid => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ lookup reg 1 set by_user dreg 1 ]
+  [ meta set priority with reg 1 ]
+inet classes output
+  [ meta load mark => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 2b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000003ff ) ^ 0x0000b800 ]
+  [ payload write reg 1 => 2b @ network header + 0 csum_type 1 csum_off 10 csum_flags 0x0 ]
+inet classes output
+  [ meta load mark => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 2b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00003ff0 ) ^ 0x0000800b ]
+  [ payload write reg 1 => 2b @ network header + 0 csum_type 0 csum_off 0 csum_flags 0x0 ]
+inet classes output
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000ff00 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00001200 ]
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000ff ) ^ 0x00003400 ]
+  [ meta set mark with reg 1 ]
+__set%d classes 3
+__set%d classes 0
+	element 00000020  : 0 [end]	element 00000028  : 0 [end]	element 00000030  : 0 [end]
+inet classes output
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000fc ) ^ 0x00000000 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 goto -> bulk ]
+inet classes bulk
+  [ immediate reg 1 0x00010030 ]
+  [ meta set priority with reg 1 ]
+inet classes bulk
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x7fffffff ) ^ 0x80000000 ]
+  [ ct set mark with reg 1 ]
+inet classes bulk
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 8 => reg 1 ]
+  [ cmp lt reg 1 0x00000005 ]
+  [ payload load 2b @ network header + 8 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000ff00 ) ^ 0x00000005 ]
+  [ payload write reg 1 => 2b @ network header + 8 csum_type 1 csum_off 10 csum_flags 0x0 ]
+inet classes bulk
+  [ immediate reg 0 return ]
+__set%d classes 3
+__set%d classes 0
+	element 00000006  : 0 [end]	element 00000000  : 0 [end]
+inet classes clock
+  [ meta load day => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 accept ]
+inet classes clock
+  [ meta load hour => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ range eq reg 1 0x80700000 0x18f60000 ]
+  [ immediate reg 1 0x00000009 ]
+  [ meta set mark with reg 1 ]
+inet classes clock
+  [ meta load time => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 8, 8) ]
+  [ cmp gt reg 1 0x6f42f418 0x004020fe ]
+  [ immediate reg 0 accept ]

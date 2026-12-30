@@ -1,0 +1,3 @@
+Error: No symbol type information
+add rule inet t c foo bar
+                  ^^^

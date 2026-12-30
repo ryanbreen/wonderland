@@ -1,0 +1,5 @@
+add rule inet t c udp dport 53 accept # handle 11
+insert rule inet t c iif "lo" accept # handle 12
+add element inet t s { 192.0.2.9 }
+add chain inet t new { type filter hook output priority filter + 5; policy accept; } # handle 13
+# new generation 3 by process {time} (nft)

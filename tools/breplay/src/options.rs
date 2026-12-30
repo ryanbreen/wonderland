@@ -331,6 +331,7 @@ impl Inventory {
                     | "chroot"
                     | "getopt"
                     | "ip"
+                    | "nft"
                     | "bash"
                     | "bsh"
                     | "psh"

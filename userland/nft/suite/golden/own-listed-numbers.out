@@ -1,0 +1,118 @@
+table inet t {
+	set protocols {
+		type inet_proto
+		elements = { 6, 17 }
+	}
+
+	chain c {
+		type filter hook input priority 0; policy drop;
+		ip6 dscp vmap { 0x08-0x0f : accept }
+		ip6 dscp vmap { 0x08-0x0f : accept, 0x30-0x3f : drop }
+		ip dscp vmap { 0x08-0x0f : accept, 0x30-0x3f : drop }
+		ip6 dscp { 0x0a, 0x20-0x3f } accept
+		ip dscp != { 0x00-0x07, 0x38 } accept
+		ip6 dscp . tcp dport { 0x08-0x0f . 22 } accept
+		meta l4proto { 6, 17-18 } meta l4proto 6 tcp dport 443 accept
+		meta l4proto { 6, 17 } meta l4proto 6 tcp dport 443 accept
+		meta l4proto { 6, 17 } meta l4proto 6 tcp dport 443 accept
+		meta l4proto 6-17 meta l4proto 6 tcp dport 443 accept
+		meta l4proto != 17 meta l4proto 6 tcp dport 443 accept
+		tcp dport 443 accept
+		meta l4proto { 6, 17 } th dport 53 accept
+		meta l4proto { 6, 17 } meta l4proto 6 reject with tcp reset
+		meta l4proto vmap { 6 : continue, 17 : continue } tcp dport 443 accept
+		ip protocol { 6, 17 } meta l4proto 17 udp dport 53 accept
+		ip6 nexthdr { 6, 17 } meta l4proto 17 udp dport 53 accept
+		meta nfproto { 2, 10 } ip saddr != 192.0.2.1 accept
+		meta nfproto { 2, 10 } ip6 saddr != 2001:db8::1 accept
+		meta nfproto { 2, 10 } reject
+		meta nfproto 2 ct original saddr 192.0.2.1 accept
+		icmp type { 0, 8 } icmp id 5 accept
+		icmp type { 3, 8 } icmp type { 0, 8 } icmp id 5 accept
+		icmp type 0-8 icmp type { 0, 8 } icmp id 5 accept
+		icmpv6 type { 2, 128 } icmpv6 type 2 icmpv6 mtu 1280 accept
+		meta mark << 1 == 0x00000002 accept
+		meta mark >> 4 == 0x00000001 accept
+		ip ttl << 1 == 6 accept
+		ip6 dscp << 1 == 6 accept
+		ip6 dscp >> 1 == 1 accept
+		ip6 dscp 0x02 accept
+		meta nfproto 10 @nh,8,24 & 0x3fff == { 0x1, 0x400 } accept
+		ip6 dscp & 0x38 == { 0x08, 0x10 } accept
+		tcp dport & 65280 == 7936 accept
+		frag frag-off & 16 == { 0, 16 } accept
+		frag frag-off . tcp dport { 0 . 22 } accept
+		@nh,8,8 & 0xfc == 0x1 accept
+		ip6 nexthdr 6 tcp dport 443 accept
+		ip6 nexthdr 58 icmpv6 type 128 accept
+		meta nfproto 2 meta l4proto 1 accept
+		ip saddr 192.0.2.1 accept
+		ip protocol 6 tcp dport 443 accept
+		meta nfproto 2 ip saddr & 255.255.255.0 == 192.0.2.0 accept
+		meta nfproto 10 ip6 saddr & ffff:: == fe80:: accept
+		fib saddr . iif oif missing drop
+		fib saddr . iif oif exists accept
+		meta l4proto 6 meta nfproto 2 ip saddr 192.0.2.1 tcp dport 5 accept
+		meta nfproto 2 meta l4proto 6 tcp dport 5 ip saddr 192.0.2.1 accept
+		meta nfproto 2 ip saddr 192.0.2.1 meta l4proto 6 ip daddr 192.0.2.2 tcp sport 6 tcp dport 5 accept
+		meta nfproto 2 meta l4proto 1 meta mark 0x00000001 icmp type 3 icmp code 0 accept
+		meta nfproto 2 meta mark 0x00000001 ip ttl 5 ip protocol 6 ip checksum 7 meta mark 0x00000002 accept
+		meta iiftype 1 meta mark 0x00000001 ether saddr 00:11:22:33:44:55 ether type 0x0800 accept
+		meta l4proto 6 ct state 0x8 tcp sport 6 tcp dport 5 accept
+		meta nfproto 2 iif != "lo" ip id != 65535 accept
+		ip dscp << 1 & 0x3f != 0x00 accept
+		meta l4proto 6 meta mark vmap { 0x00000001 : accept } meta l4proto 6 reject with tcp reset
+		@th,0,32 & 0xffff0000 < 0x400 accept
+		ct status >> 1 & 0x1 != 0x0 drop
+		icmp type 8 icmp type set 3 icmp type { 0, 8 } icmp id 42 accept
+		tcp dport 22 ip dscp set 0x08 reject with tcp reset
+		meta l4proto @protocols meta l4proto 6 tcp dport 443 accept
+		meta l4proto != @protocols meta l4proto 6 tcp dport 443 accept
+		ct expiration 500ms-1500ms drop
+		ct expiration { 1ms, 1001ms, 172800003ms } drop
+	}
+}
+table bridge t {
+	chain c {
+		type filter hook prerouting priority 0; policy drop;
+		ether type { 0x0800, 0x86dd } ip saddr 192.0.2.1 accept
+		ether type { 0x0800, 0x8100 } vlan id 5 accept
+		ether type 0x8100 vlan type { 0x0800, 0x86dd } ip6 saddr 2001:db8::1 accept
+		meta protocol { 0x0800, 0x0806 } arp operation 1 accept
+		ether type 0x0800 ip saddr 192.0.2.1 accept
+		arp operation 1 accept
+		ip saddr 192.0.2.1 accept
+		ether type 0x88a8 vlan type 0x8100 vlan id 100 accept
+		ether type { 0x8100, 0x88a8 } vlan id 100 accept
+		vlan id 100 accept
+	}
+}
+table ip t {
+	chain c {
+		type filter hook input priority 0; policy drop;
+		ct original saddr 192.0.2.1 accept
+		ip protocol 6 tcp dport 22 accept
+	}
+}
+table ip s {
+	set x {
+		type ipv4_addr
+		timeout 1500ms
+		gc-interval 2500ms
+	}
+}
+table inet "drop" {
+	set "a b" {
+		type ipv4_addr
+		comment 'say "no"'
+	}
+
+	chain "accept" {
+		ip saddr @"a b" drop comment '"'
+		log prefix "it's: "
+		jump "5"
+	}
+
+	chain "5" {
+	}
+}

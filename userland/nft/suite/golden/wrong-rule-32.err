@@ -1,0 +1,3 @@
+Error: Basetype of type internet network service is not bitmask
+add rule inet t c tcp dport ssh,http
+                            ^^^

@@ -22,6 +22,7 @@ PROGRAM = Path("/usr/libexec/yescrypt-hash")
 THEIRS = ("$gy$", "$md5")
 ASK = b"password for ua: "
 ORIGINAL = Path("/original")
+RULES = ORIGINAL / "pam.d"
 FOREIGN = b"cannot check the password: its hash is damaged, or of a method that is not supported here"
 LACKING = b"cannot check the password: this needs /usr/libexec/yescrypt-hash, which is missing"
 REFUSED = "refused:missing-/usr/libexec/yescrypt-hash "
@@ -32,8 +33,10 @@ METHODS = [line.split()[0] for line in subprocess.run(
 def prepare():
     """Keep Debian's programs, and put ours where they were."""
     ORIGINAL.mkdir(exist_ok=True)
+    if not RULES.exists():
+        shutil.copytree("/etc/pam.d", RULES)
     # Debian's su then answers a wrong password without its wait of two seconds.
-    asks = Path("/etc/pam.d/common-auth")
+    asks = RULES / "common-auth"
     put(asks, asks.read_text().replace("pam_unix.so nullok\n", "pam_unix.so nullok nodelay\n"))
     for name in ("su", "passwd", "chpasswd"):
         kept = ORIGINAL / name
@@ -47,6 +50,16 @@ def prepare():
         shutil.copy(BINS / name, path)
         os.chown(path, 0, 0)
         path.chmod(0o4755)
+
+
+@contextmanager
+def rules():
+    """Debian's programs ask PAM. Ours have no rules here (pam.py is about those)."""
+    RULES.rename("/etc/pam.d")
+    try:
+        yield
+    finally:
+        Path("/etc/pam.d").rename(RULES)
 
 
 def quick():
@@ -80,6 +93,9 @@ def su(password, program="/bin/su"):
 
 def su_each(passwords, program="/bin/su"):
     """Whether ub becomes ua with each of these, all asked at the same time."""
+    if program == ORIGINAL / "su" and RULES.exists():
+        with rules():
+            return su_each(passwords, program)
     answers = []
     for password, t in [(password, Terminal(program, "ua", "-c", "echo I am $(id -u)", uid=2002).password(password))
                         for password in passwords]:
@@ -249,11 +265,13 @@ def test_bigcrypt():
 def test_accounts_made_by_debian():
     """Debian's passwd and chpasswd write yescrypt, and so do ours."""
     quick()
-    subprocess.run([ORIGINAL / "chpasswd"], input=b"ua:%s\n" % NEW, check=True, capture_output=True)
+    with rules():
+        subprocess.run([ORIGINAL / "chpasswd"], input=b"ua:%s\n" % NEW, check=True, capture_output=True)
     assert field("ua").startswith("$y$"), field("ua")
     assert su(NEW) and not su(GOOD)
-    t = Terminal(ORIGINAL / "passwd", "ua").password(GOOD, b"New password: ").password(GOOD, b"new password: ")
-    t.end(0)
+    with rules():
+        t = Terminal(ORIGINAL / "passwd", "ua").password(GOOD, b"New password: ").password(GOOD, b"new password: ")
+        t.end(0)
     assert field("ua").startswith("$y$"), field("ua")
     for name, program in ALL.items():
         assert program(GOOD), name

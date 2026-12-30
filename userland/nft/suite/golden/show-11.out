@@ -1,0 +1,9 @@
+table inet t {
+	chain o {
+	}
+	chain u {
+	}
+	chain c {
+		type filter hook input priority filter; policy accept;
+	}
+}
