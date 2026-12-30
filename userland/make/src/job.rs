@@ -200,7 +200,7 @@ impl Make {
         self.frames.push(Frame::Target(Box::new(automatic), scope));
         let started = self.work.started;
         // A target that is only touched needs no expansion, unless one of its lines runs all the same.
-        let touches = self.options.touch && !self.options.question && !self.files[file].flags.phony;
+        let touches = self.options.touch && !self.files[file].flags.phony;
         let commands = if touches && !recipe.lines.iter().any(|line| is_recursive(&line.text) || prefixes(&line.text).2) {
             Ok(Vec::new())
         } else {
@@ -321,11 +321,13 @@ impl Make {
             let posix = is_posix_shell(crate::text::split_word(&own).0);
             let (at, minus, plus, end) = prefixes(&text);
             let mut script = Vec::with_capacity(text.len());
+            let mut goes_on = false;
             for (number, line) in text[end..].split(|&byte| byte == b'\n').enumerate() {
                 if number > 0 {
                     script.push(b'\n');
                 }
-                script.extend_from_slice(if posix && number > 0 { &line[prefixes(line).3..] } else { line });
+                script.extend_from_slice(if posix && number > 0 && !goes_on { &line[prefixes(line).3..] } else { line });
+                goes_on = line.iter().rev().take_while(|&&byte| byte == b'\\').count() % 2 == 1;
             }
             if !script.iter().all(|&byte| crate::text::is_space(byte)) {
                 commands.push(Command {
@@ -350,6 +352,9 @@ impl Make {
         if !self.options.silent {
             self.out.write(&[b"touch ", &name[..], b"\n"].concat());
         }
+        if self.options.just_print {
+            return Ok(());
+        }
         let opened = fs::OpenOptions::new().write(true).create(true).truncate(false).open(path(&name));
         let done = opened.and_then(|file| {
             let now = std::time::SystemTime::now();
@@ -369,7 +374,7 @@ impl Make {
         let mut late = false;
         while let Some(command) = job.commands.get(job.next) {
             job.next += 1;
-            if self.options.question && !command.recursive {
+            if self.only_asks() && !command.recursive {
                 self.finish(job, Status::Question);
                 return Ok(());
             }
@@ -573,8 +578,12 @@ impl Make {
 
     /// Start a program whose output goes to these files instead of the ones of make.
     fn start_with(&mut self, args: &[Vec<u8>], environment: &Environment, held: Option<&Held>) -> io::Result<i32> {
+        let Some(held) = held else {
+            self.out.enter();
+            self.out.flush();
+            return start(args, environment);
+        };
         self.out.flush();
-        let Some(held) = held else { return start(args, environment) };
         let own = (shell::duplicate_number(1), shell::duplicate_number(2));
         shell::replace(held.out.as_raw_fd(), 1)?;
         shell::replace(held.err.as_ref().unwrap_or(&held.out).as_raw_fd(), 2)?;
@@ -820,6 +829,7 @@ impl Make {
     /// What a program below gets as its environment, for a target with these variables.
     fn environment(&mut self, scope: Option<&Scope>) -> Res<Rc<Environment>> {
         let mut names: Vec<(Str, crate::vars::Var)> = Vec::new();
+        let inside = self.frames.iter().any(|frame| matches!(frame, Frame::Target(..)));
         let mut at = scope;
         while let Some(here) = at {
             for (name, var) in &here.vars {
@@ -827,11 +837,7 @@ impl Make {
                 if (outer && var.private) || names.iter().any(|(other, _)| other == name) {
                     continue;
                 }
-                let mut var = var.clone();
-                if var.export == Export::Unsaid {
-                    var.export = self.early_exports.get(name).copied().unwrap_or(Export::Unsaid);
-                }
-                names.push((name.clone(), var));
+                names.push((name.clone(), var.clone()));
             }
             at = here.parent.as_deref();
         }
@@ -841,8 +847,9 @@ impl Make {
                 return Ok(known.clone());
             }
         }
-        let globals: Vec<Str> = self.vars.iter().filter(|(name, var)| self.is_exported(name, var)).map(|(name, _)| name.clone()).collect();
-        let mut constant = names.is_empty();
+        let globals = self.vars.iter().filter(|(name, var)| self.is_exported(name, var));
+        let mut constant = names.is_empty() && !globals.clone().any(|(_, var)| var.private);
+        let globals: Vec<Str> = globals.filter(|(_, var)| !(inside && var.private)).map(|(name, _)| name.clone()).collect();
         let mut strings = Vec::with_capacity(globals.len() + names.len());
         let mut search = Vec::new();
         let mut add = |name: &[u8], value: Vec<u8>| {
@@ -870,11 +877,6 @@ impl Make {
             }
             let value = self.exported_value(name, &var, &mut constant)?;
             add(name, value);
-        }
-        for (name, export) in &self.early_exports {
-            if *export == Export::Yes && !self.vars.contains_key(name) && !names.iter().any(|(other, _)| other == name) {
-                strings.extend(CString::new([name, &b"="[..]].concat()));
-            }
         }
         let environment = Rc::new(Environment { strings, path: search });
         if constant {
@@ -907,7 +909,12 @@ impl Make {
             *constant = false;
         }
         let mut out = Vec::new();
+        let kept = self.place.clone();
+        if kept.is_none() {
+            self.place.clone_from(&var.place);
+        }
         self.expand_variable(name, &var.value, false, &mut out)?;
+        self.place = kept;
         Ok(out)
     }
 
@@ -935,7 +942,10 @@ impl Make {
         }
         let args = self.arguments(text, false)?;
         // It has a target's variables only if a recipe asks for it.
+        self.out.enter();
+        self.shells += 1;
         let environment = self.environment(None)?;
+        self.shells -= 1;
         if let Some(server) = &self.server {
             server.share(false);
         }
@@ -982,21 +992,15 @@ impl Make {
     /// Replace this program by a new run of it, which reads the makefiles that were just made.
     pub fn run_again(&mut self, args: &[Vec<u8>]) -> Res<()> {
         self.use_input(true);
-        self.environment = None;
-        let kept = self.level;
-        let environment = self.environment(None)?;
-        let restarts = format!("MAKE_RESTARTS={}", self.restarts + 1);
-        let level = format!("MAKELEVEL={kept}");
-        let mut strings: Vec<CString> = environment.strings.iter().filter(|text| !text.as_bytes().starts_with(b"MAKELEVEL=")).cloned().collect();
-        // The options are on the command line, or came from the environment as they were.
-        strings.retain(|text| !text.as_bytes().starts_with(b"MAKEFLAGS=") && !text.as_bytes().starts_with(b"MFLAGS="));
-        for (name, value) in self.first_environment.iter().filter(|(name, _)| matches!(&name[..], b"MAKEFLAGS" | b"MFLAGS" | b"GNUMAKEFLAGS")) {
-            strings.retain(|text| !text.as_bytes().starts_with(&[&name[..], b"="].concat()));
+        // The new run gets the environment that this one had. The makefiles are read once more.
+        let mut strings = Vec::with_capacity(self.first_environment.len() + 2);
+        for (name, value) in self.first_environment.iter().filter(|(name, _)| !matches!(&name[..], b"MAKELEVEL" | b"MAKE_RESTARTS")) {
             strings.extend(CString::new([&name[..], b"=", &value[..]].concat()));
         }
-        strings.extend(CString::new(restarts));
-        strings.extend(CString::new(level));
-        let environment = Environment { strings, path: environment.path.clone() };
+        strings.extend(CString::new(format!("MAKE_RESTARTS={}", self.restarts + 1)));
+        strings.extend(CString::new(format!("MAKELEVEL={}", self.level)));
+        let search = self.first_environment.iter().find(|(name, _)| **name == *b"PATH").map(|(_, value)| value.to_vec()).unwrap_or_default();
+        let environment = Environment { strings, path: search };
         self.out.flush();
         if let Some(text) = &self.read_input {
             // The new run reads the makefile from standard input once more.

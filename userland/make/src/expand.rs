@@ -115,6 +115,16 @@ impl Make {
         let outer = place.map(|place| self.value_place.replace(place));
         let this = Rc::as_ptr(value).cast::<u8>();
         if !called && self.active.iter().rev().any(|&(other, calls)| other == this && !calls) {
+            if self.shells > 0 {
+                // For the environment of a `$(shell)` it has the value that came with make's own.
+                if let Some((_, value)) = self.first_environment.iter().find(|(other, _)| **other == *name) {
+                    out.extend_from_slice(value);
+                }
+                if let Some(outer) = outer {
+                    self.value_place = outer;
+                }
+                return Ok(());
+            }
             let mut text = b"Recursive variable '".to_vec();
             text.extend_from_slice(name);
             text.extend_from_slice(b"' references itself (eventually)");
@@ -134,6 +144,11 @@ impl Make {
         if !self.options.warn_undefined || is_quiet(name) {
             return;
         }
+        // `$(@D)` is the directory of `$@`.
+        let name = match name {
+            [letter, b'D' | b'F'] if b"@%*<^+?".contains(letter) => &name[..1],
+            _ => name,
+        };
         let mut text = b"warning: undefined variable '".to_vec();
         text.extend_from_slice(name);
         text.push(b'\'');
@@ -149,8 +164,9 @@ fn change_equal(text: &[u8]) -> Option<usize> {
 /// Names that a makefile may ask for though nothing gave them a value.
 fn is_quiet(name: &[u8]) -> bool {
     match name {
-        b"MAKECMDGOALS" | b"MAKE_RESTARTS" | b"MAKE_TERMOUT" | b"MAKE_TERMERR" | b"MAKEOVERRIDES" | b".DEFAULT_GOAL" | b"-*-command-variables-*-" => true,
-        [letter] | [letter, b'D' | b'F'] => b"@%*<^+?|".contains(letter),
+        b"MAKECMDGOALS" | b"MAKE_RESTARTS" | b"MAKE_TERMOUT" | b"MAKE_TERMERR" | b"MAKEOVERRIDES" | b".DEFAULT_GOAL" | b"-*-command-variables-*-" | b"VPATH" => {
+            true
+        }
         _ => false,
     }
 }

@@ -252,6 +252,7 @@ pub fn parse_define(text: &[u8]) -> (&[u8], Op, &[u8]) {
 impl Make {
     /// What a name stands for now, and whether that has to be expanded.
     pub fn find(&self, name: &[u8]) -> Option<(Str, bool)> {
+        let mut inside = false;
         for frame in self.frames.iter().rev() {
             match frame {
                 Frame::Call(args) => {
@@ -278,17 +279,20 @@ impl Make {
                     if let Some(var) = scope.as_ref().and_then(|scope| scope.find(name)) {
                         return Some((var.value.clone(), var.recursive));
                     }
+                    inside = true;
                 }
             }
         }
         if name == b".VARIABLES" {
             return Some((self.names_of_variables().into(), false));
         }
-        self.vars.get(name).map(|var| (var.value.clone(), var.recursive))
+        // A private one of the whole makefile is not there for its targets.
+        self.vars.get(name).filter(|var| !(inside && var.private)).map(|var| (var.value.clone(), var.recursive))
     }
 
     /// The variable itself, for what is asked about it. Automatic values and arguments have none.
     pub fn find_var(&self, name: &[u8]) -> Option<Var> {
+        let mut inside = false;
         for frame in self.frames.iter().rev() {
             match frame {
                 Frame::Target(automatic, scope) => {
@@ -300,6 +304,7 @@ impl Make {
                     if let Some(var) = scope.as_ref().and_then(|scope| scope.find(name)) {
                         return Some(var.clone());
                     }
+                    inside = true;
                 }
                 Frame::Loop(names) => {
                     if let Some((_, value)) = names.iter().rev().find(|(own, _)| **own == *name) {
@@ -319,7 +324,7 @@ impl Make {
         if name == b".VARIABLES" {
             return Some(Var::new(&b""[..], false, Origin::Default));
         }
-        self.vars.get(name).cloned()
+        self.vars.get(name).filter(|var| !(inside && var.private)).cloned()
     }
 
     fn names_of_variables(&self) -> Vec<u8> {
@@ -333,9 +338,19 @@ impl Make {
     /// Set a global variable by its operator.
     pub fn assign(&mut self, name: &[u8], op: Op, raw: &[u8], origin: Origin) -> Res<()> {
         let old = self.vars.get(name).map(|var| (var.value.clone(), var.recursive, var.origin));
-        let Some((value, recursive)) = self.evaluate(op, raw, old.as_ref().map(|(value, recursive, _)| (value, *recursive)))? else {
+        let Some((mut value, recursive)) = self.evaluate(op, raw, old.as_ref().map(|(value, recursive, _)| (value, *recursive)))? else {
             return Ok(());
         };
+        if let (Op::Append, Some((old, ..))) = (op, &old) {
+            if value[..] == old[..] {
+                return Ok(());
+            }
+            // Options go in front of the variables.
+            if let Some(at) = crate::functions::find(old, b" -- $(MAKEOVERRIDES)").filter(|_| name == b"MAKEFLAGS") {
+                let new = &value[old.len()..];
+                value = [&old[..at], if at == 0 { crate::text::trim(new) } else { new }, &old[at..]].concat();
+            }
+        }
         if let Some((_, _, old)) = old {
             if old == Origin::Environment && self.options.environment_wins && origin == Origin::File {
                 if let Some(var) = self.vars.get_mut(name) {
@@ -362,7 +377,7 @@ impl Make {
                 None => (raw.to_vec(), true),
                 Some((old, recursive)) => {
                     let new = if recursive { raw.to_vec() } else { self.expand(raw)? };
-                    (joined(old, &new), recursive)
+                    (if new.is_empty() { old.to_vec() } else { joined(old, &new) }, recursive)
                 }
             },
             Op::Shell => {
@@ -389,12 +404,10 @@ impl Make {
                 var.value = value;
                 var.recursive = recursive;
                 var.origin = origin;
-                var.private = false;
                 var.place = place;
             }
             None => {
-                let export = self.early_exports.remove(name).unwrap_or(Export::Unsaid);
-                let var = Var { place, export, ..Var::new(value, recursive, origin) };
+                let var = Var { place, ..Var::new(value, recursive, origin) };
                 self.vars.insert(name.into(), var);
             }
         }
@@ -517,7 +530,7 @@ impl Make {
         let at = scope.vars.iter().position(|(name, _)| *name == own.name);
         let outer = match at {
             Some(at) => Some(&scope.vars[at].1),
-            None => scope.inherited(&own.name).or_else(|| self.vars.get(&own.name)),
+            None => scope.inherited(&own.name).or_else(|| self.vars.get(&own.name).filter(|var| !var.private)),
         };
         let mut var = own.var.clone();
         if let Some(outer) = outer {

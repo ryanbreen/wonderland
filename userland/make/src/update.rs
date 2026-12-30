@@ -89,6 +89,10 @@ impl Make {
                 _ => self.walk(goal)?,
             }
             self.report(goal, before, &mut worst, &mut open);
+            if self.work.stopping && self.only_asks() && self.work.worst == Status::Question && self.work.jobs.is_empty() {
+                // The others can still be found not to have a rule.
+                self.work.stopping = false;
+            }
             if self.work.stopping {
                 break;
             }
@@ -123,7 +127,7 @@ impl Make {
         }
         *worst = (*worst).max(file.status);
         match file.status {
-            Status::Good if before == self.work.started && !self.options.question && !self.is_silent() => {
+            Status::Good if before == self.work.started && !self.only_asks() && !self.is_silent() => {
                 let text = if file.recipe.is_none() && file.double.iter().all(|&one| self.files[one].recipe.is_none()) || file.flags.phony {
                     about("Nothing to be done for", &file.name, ".")
                 } else {
@@ -131,7 +135,9 @@ impl Make {
                 };
                 self.tell(&text);
             }
-            Status::Failed if file.flags.given_up && !file.flags.tried && self.options.keep_going && !self.options.just_print => {
+            Status::Failed
+                if file.flags.given_up && !file.flags.tried && self.options.keep_going && !self.options.just_print && !self.options.question =>
+            {
                 self.say(&about("Target", &file.name, " not remade because of errors."));
             }
             _ => {}
@@ -163,9 +169,9 @@ impl Make {
     /// Make the makefiles themselves. The answer is whether one of them changed.
     pub fn update_makefiles(&mut self) -> Res<bool> {
         self.debug(0, 'b', || b"Updating makefiles....".to_vec());
-        let shown = self.options.debug.clone();
-        if !shown.makefiles {
-            self.options.debug = Default::default();
+        let shown = (self.options.debug.clone(), self.options.trace);
+        if !shown.0.makefiles {
+            (self.options.debug, self.options.trace) = (Default::default(), false);
         }
         let kept = (self.options.just_print, self.options.question, self.options.touch, self.options.always);
         (self.options.just_print, self.options.question, self.options.touch) = (false, false, false);
@@ -176,7 +182,11 @@ impl Make {
         let done = self.try_makefiles();
         self.work.makefiles = false;
         self.work.makefile = None;
-        self.options.debug = shown;
+        (self.options.debug, self.options.trace) = shown;
+        // The files in between go away for real, too.
+        if done.is_err() {
+            self.remove_intermediates();
+        }
         (self.options.just_print, self.options.question, self.options.touch, self.options.always) = kept;
         done
     }
@@ -412,7 +422,7 @@ impl Make {
             self.debug(depth + 1, 'b', || about("File", &name, " does not exist."));
         }
         let flags = self.files[id].flags;
-        if self.files[id].recipe.is_none() && !flags.phony && !flags.searched && !self.files[id].is_double {
+        if self.files[id].recipe.is_none() && !flags.phony && !flags.searched {
             self.files[id].flags.searched = true;
             self.settle(id)?;
             if !self.search_rule(id, depth + 1)? && !flags.target {
@@ -456,7 +466,13 @@ impl Make {
         let mut back = std::mem::take(&mut self.work.back);
         loop {
             let at = self.files[id].next;
-            let Some(&dep) = self.files[id].deps.get(at) else { break };
+            let Some(&dep) = self.files[id].deps.get(at) else {
+                if !all && !std::mem::replace(&mut self.files[id].flags.joined, true) {
+                    self.join_peers(id)?;
+                    continue;
+                }
+                break;
+            };
             if self.files[id].pending > 0 && (dep.wait || serial) {
                 self.work.split = true;
                 self.leave_waiting(id);
@@ -516,10 +532,40 @@ impl Make {
         Ok(None)
     }
 
+    /// The recipe makes the other targets too, so it needs what they need.
+    fn join_peers(&mut self, id: FileId) -> Res<()> {
+        if self.files[id].is_double {
+            return Ok(());
+        }
+        for peer in self.files[id].peers.clone() {
+            if !self.files[peer].double.is_empty() || matches!(self.files[peer].state, State::Done | State::Open) {
+                continue;
+            }
+            if !self.files[peer].flags.scoped {
+                self.scope(peer);
+            }
+            self.settle(peer)?;
+            let known: crate::text::Set<FileId> = self.files[id].deps.iter().map(|dep| dep.file).collect();
+            let more = self.files[peer].deps.iter().filter(|dep| !known.contains(&dep.file) && !dep.wait);
+            let more: Vec<Dep> = more.map(|&dep| Dep { hidden: true, ..dep }).collect();
+            if let Some(shown) = &mut self.files[id].shown {
+                shown.extend(more.iter().copied());
+            }
+            self.files[id].deps.extend(more);
+        }
+        Ok(())
+    }
+
     fn drop_circle(&mut self, id: FileId, at: usize) {
         let dep = self.files[id].deps.remove(at);
         if let Some(shown) = &mut self.files[id].shown {
             shown.retain(|other| other.file != dep.file);
+        }
+        if dep.hidden {
+            // It goes from the list of the target that it came from.
+            for peer in self.files[id].peers.clone() {
+                self.files[peer].deps.retain(|other| other.file != dep.file);
+            }
         }
         let text = [b"Circular ", &self.files[id].name[..], b" <- ", &self.files[dep.file].name[..], b" dependency dropped."].concat();
         self.say(&text);
@@ -606,7 +652,8 @@ impl Make {
             self.wake(id);
             return Ok(true);
         }
-        if self.has_failed_dep(id).is_some() {
+        // With -k those in between are made even so.
+        if self.has_failed_dep(id).is_some() && !(self.options.keep_going && self.must_make(id)) {
             return self.make(id).map(|()| true);
         }
         if self.files[id].flags.grouped {
@@ -651,7 +698,7 @@ impl Make {
         if !self.options.debug.basic || file.stamp == Stamp::Missing || file.flags.phony {
             return;
         }
-        for dep in &file.deps {
+        for dep in file.deps.iter().filter(|dep| !dep.hidden) {
             let name = &self.files[dep.file].name;
             let (kind, says): (char, &[u8]) = if dep.order {
                 ('v', b"is order-only for")
@@ -683,7 +730,11 @@ impl Make {
         let missing = self.files[id].stamp == Stamp::Missing || self.files[id].flags.phony;
         for at in 0..self.files[id].deps.len() {
             let dep = self.files[id].deps[at];
-            let newer = missing || self.options.always || self.is_newer(self.counts(dep.file), id);
+            let stamp = self.counts(dep.file);
+            let mut newer = missing || self.options.always || self.is_newer(stamp, id);
+            if !newer && self.files[id].flags.grouped {
+                newer = self.files[id].peers.iter().any(|&peer| self.files[peer].stamp == Stamp::Missing || self.is_newer(stamp, peer));
+            }
             self.files[id].deps[at].newer = newer;
             if let Some(shown) = self.files[id].shown.as_mut().and_then(|shown| shown.iter_mut().find(|other| other.file == dep.file)) {
                 shown.newer = newer;
@@ -783,7 +834,7 @@ impl Make {
                 continue;
             }
             self.after_recipe(peer, true);
-            let known = self.files[peer].flags.read || self.files[peer].flags.target;
+            let known = matches!(self.files[id].stamp, Stamp::At(_));
             if self.files[id].flags.peered && known && status == Status::Good && self.files[peer].stamp == Stamp::New && !self.options.just_print {
                 let place = self.files[id].recipe.as_ref().map(|recipe| recipe.place(recipe.first_line()));
                 self.say_at(place.as_ref(), &about("warning: pattern recipe did not update peer target", &self.files[peer].name, "."));

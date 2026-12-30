@@ -326,18 +326,18 @@ impl Make {
         let options = &mut self.options;
         match letter {
             b'B' => options.always = true,
-            b'C' => options.directories.extend(value),
+            b'C' => add_new(&mut options.directories, value),
             b'd' => {
                 options.all_debug = true;
                 options.debug = Debug::default();
                 self.debug_level(b"a")?;
             }
             b'e' => options.environment_wins = true,
-            b'E' => options.evals.extend(value),
+            b'E' => add_new(&mut options.evals, value),
             b'f' => options.makefiles.extend(value),
             b'h' | b'?' => options.help = true,
             b'i' => options.ignore_errors = true,
-            b'I' => options.includes.extend(value),
+            b'I' => add_new(&mut options.includes, value),
             b'j' => {
                 let count = match &value {
                     None => Some(0),
@@ -602,6 +602,13 @@ fn quote(text: &[u8], out: &mut Vec<u8>) {
             out.push(b'\\');
         }
         out.push(byte);
+    }
+}
+
+/// Some options count once for each value.
+fn add_new(list: &mut Vec<Vec<u8>>, value: Option<Vec<u8>>) {
+    if let Some(value) = value.filter(|value| !list.contains(value)) {
+        list.push(value);
     }
 }
 

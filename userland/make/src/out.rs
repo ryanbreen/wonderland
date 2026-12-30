@@ -78,11 +78,18 @@ pub struct Out {
 }
 impl Out {
     pub fn write(&self, bytes: &[u8]) {
+        if self.held.borrow().is_none() {
+            self.enter();
+        }
+        self.write_aside(bytes);
+    }
+
+    /// Write what does not count as output, so that the directory is not named for it.
+    pub fn write_aside(&self, bytes: &[u8]) {
         if let Some(held) = &*self.held.borrow() {
             let _ = (&held.out).write_all(bytes);
             return;
         }
-        self.enter();
         let mut buffer = self.buffer.borrow_mut();
         buffer.extend_from_slice(bytes);
         if buffer.len() > 1 << 15 {
@@ -160,7 +167,7 @@ impl Make {
 
     /// The same with a place in a makefile in front, if there is one.
     pub fn say_at(&self, place: Option<&Place>, text: &[u8]) {
-        match place.filter(|place| !place.file.is_empty()) {
+        match place.filter(|place| !place.file.is_empty() && *place.file != *b"<builtin>") {
             Some(place) if place.line == 0 => self.out.error(&[&place.file[..], b": ", text, b"\n"].concat()),
             Some(place) => {
                 let line = format!(":{}: ", place.line);
@@ -187,7 +194,7 @@ impl Make {
             let mut line = vec![b' '; depth as usize];
             line.extend_from_slice(&text());
             line.push(b'\n');
-            self.out.write(&line);
+            self.out.write_aside(&line);
         }
     }
 }

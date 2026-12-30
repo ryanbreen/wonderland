@@ -109,6 +109,8 @@ pub struct Flags {
     pub target: bool,
     /// The makefile names it, so it cannot be an intermediate file by itself.
     pub mentioned: bool,
+    /// It does so in more than a static pattern rule.
+    pub explicit: bool,
     /// It did so when it was read, and not only in a second expansion.
     pub read: bool,
     pub phony: bool,
@@ -141,6 +143,8 @@ pub struct Flags {
     pub tried: bool,
     /// It has the recipe of `.DEFAULT`.
     pub by_default: bool,
+    /// The prerequisites of the other targets of its recipe are among its own.
+    pub joined: bool,
     /// Its variables are known.
     pub scoped: bool,
     /// Its list of prerequisites is complete.
@@ -189,6 +193,12 @@ pub struct File {
     pub parent: Option<FileId>,
 }
 impl File {
+    /// Whether the makefile names the other one as a prerequisite of this one.
+    pub fn names(&self, other: FileId) -> bool {
+        let is = |dep: &Dep| dep.file == other;
+        self.deps.iter().any(is) || self.items.iter().any(|item| matches!(&item.added, Added::Deps(deps) if deps.iter().any(is)))
+    }
+
     fn new(name: Str) -> Self {
         Self {
             name,

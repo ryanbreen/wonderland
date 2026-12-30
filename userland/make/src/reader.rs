@@ -152,7 +152,9 @@ impl Make {
                 }
                 if let Some(open) = &mut open {
                     // In what a function made, each recipe counts from the line of the function.
-                    let number = if inner { first + u32::try_from(open.lines.len()).unwrap_or(0) } else { number };
+                    // GNU make counts the lines of a recipe from its first one, and not those of the file.
+                    let from = if inner { first } else { open.lines.first().map_or(number, |line| line.number) };
+                    let number = from + u32::try_from(open.lines.len()).unwrap_or(0);
                     open.lines.push(Line { text: raw[1..].into(), number });
                     continue;
                 }
@@ -372,12 +374,12 @@ impl Make {
                     self.export_all = word == b"export";
                 }
                 for name in words(&names) {
-                    match self.vars.get_mut(name) {
-                        Some(var) => var.export = export,
-                        None => {
-                            // It has no value yet, but keeps this for one.
-                            self.early_exports.insert(name.into(), export);
-                        }
+                    if !self.vars.contains_key(name) {
+                        // From now on it is there, with nothing in it.
+                        self.set(name, Str::from(&b""[..]), false, Origin::File)?;
+                    }
+                    if let Some(var) = self.vars.get_mut(name) {
+                        var.export = export;
                     }
                 }
                 self.environment = None;
@@ -419,7 +421,7 @@ impl Make {
         let mut value: Vec<u8> = Vec::new();
         let mut first = true;
         let mut depth = 1;
-        loop {
+        let last = loop {
             let Some((raw, number)) = lines.logical() else {
                 self.place = started;
                 return Err(self.fail("missing 'endef', unterminated 'define'"));
@@ -436,7 +438,7 @@ impl Make {
                             self.place = started.as_ref().map(|place| Place { file: place.file.clone(), line: number });
                             self.say_here(b"extraneous text after 'endef' directive");
                         }
-                        break;
+                        break number;
                     }
                 }
             }
@@ -444,9 +446,15 @@ impl Make {
                 value.push(b'\n');
             }
             value.extend_from_slice(&line);
+        };
+        // What goes wrong in the value now is at the last line, and the variable is at the first.
+        self.place = started.as_ref().map(|place| Place { file: place.file.clone(), line: last });
+        self.assign_global(&name, op, &value, modifiers)?;
+        if let Some(var) = self.vars.get_mut(&name[..]).filter(|var| var.place == self.place) {
+            var.place.clone_from(&started);
         }
         self.place = started;
-        self.assign_global(&name, op, &value, modifiers)
+        Ok(())
     }
 
     /// `vpath PATTERN DIRECTORIES`, `vpath PATTERN`, or `vpath`.
@@ -483,6 +491,7 @@ impl Make {
             [b"Reading makefile '", name, b"'", how.as_bytes()].concat()
         });
         // A makefile that includes itself ends here and not on the stack.
+        let turn = self.makefiles.len();
         self.depth += 8;
         if self.depth > crate::expand::DEEPEST {
             return Err(self.fail("makefiles include one another too deeply"));
@@ -514,8 +523,8 @@ impl Make {
             }
         };
         let file = self.file(without_dot(&read));
-        self.files[file].flags.mentioned = true;
-        self.makefiles.push(Makefile { file, optional, place: self.place.clone(), trouble });
+        (self.files[file].flags.mentioned, self.files[file].flags.explicit) = (true, true);
+        self.makefiles.insert(turn, Makefile { file, optional, place: self.place.clone(), trouble });
         Ok(())
     }
 
@@ -583,13 +592,21 @@ impl Make {
         }
         let mut fixed = None;
         if let Some(colon) = find_unquoted(right, b':') {
-            let mut patterns = quoted_words(&right[..colon]);
-            let Some(pattern) = patterns.next() else { return Err(self.fail("missing target pattern")) };
+            let text = &right[..colon];
+            let mut patterns = quoted_words(text);
+            let Some(mut pattern) = patterns.next() else { return Err(self.fail("missing target pattern")) };
+            let mut more = patterns.next().is_some();
+            if bu_bytes::find_byte(text, b'\n').is_some() {
+                // The end of a line inside of a value does not part two patterns.
+                let mut parts = text.split(|&byte| is_blank(byte)).filter(|part| !part.is_empty());
+                pattern = parts.next().unwrap_or_default().to_vec().into();
+                more = parts.next().is_some();
+            }
+            if more {
+                return Err(self.fail("multiple target patterns"));
+            }
             if Pattern::new(&pattern).is_plain() {
                 return Err(self.fail("target pattern contains no '%'"));
-            }
-            if patterns.next().is_some() {
-                return Err(self.fail("multiple target patterns"));
             }
             fixed = Some(without_dot(&pattern).to_vec());
             right = &right[colon + 1..];
@@ -649,7 +666,7 @@ impl Make {
         Ok(())
     }
 
-    fn enter_rule(&mut self, open: Open) -> Res<()> {
+    fn enter_rule(&mut self, mut open: Open) -> Res<()> {
         let recipe = (!open.lines.is_empty()).then(|| {
             let file = open.place.as_ref().map(|place| place.file.clone());
             Rc::new(Recipe { file, lines: open.lines.clone(), prefix: self.prefix_byte })
@@ -663,9 +680,17 @@ impl Make {
             if open.fixed.is_some() {
                 return Err(self.fail("mixed implicit and static pattern rules"));
             }
-            if patterns < open.targets.len() {
+            if patterns < open.targets.len() && !Pattern::new(&open.targets[0]).is_plain() {
                 return Err(self.fail("mixed implicit and normal rules"));
             }
+        }
+        if patterns > 0 && patterns < open.targets.len() {
+            // Behind a file, a pattern is left out with a word that it should not be there.
+            for _ in 0..patterns {
+                self.say_here(b"*** mixed implicit and normal rules: deprecated syntax");
+            }
+            open.targets.retain(|target| Pattern::new(target).is_plain());
+        } else if patterns > 0 {
             let deps = if later { Vec::new() } else { self.rule_deps(&open.deps) };
             let rule = Rule {
                 targets: open.targets.iter().map(|target| (Str::from(&target[..]), Pattern::new(target))).collect(),
@@ -705,7 +730,10 @@ impl Make {
                 (None, stem) if later => Added::Later { text: Str::from(&open.deps[..]), stem: stem.clone(), place: open.place.clone() },
                 (None, Some(stem)) => {
                     let filled = fill_words(&open.deps, stem);
-                    Added::Deps(self.deps_of(&filled))
+                    self.vague = true;
+                    let deps = self.deps_of(&filled);
+                    self.vague = false;
+                    Added::Deps(deps)
                 }
                 (None, None) => Added::Deps(Vec::new()),
             };
@@ -735,7 +763,9 @@ impl Make {
         if open.grouped {
             for &file in &group {
                 if std::mem::replace(&mut self.files[file].flags.grouped, true) {
-                    self.say_here(&[b"warning: overriding group membership for target '", &self.files[file].name[..], b"'"].concat());
+                    let text = [b"warning: overriding group membership for target '", &self.files[file].name[..], b"'"].concat();
+                    let place = recipe.as_ref().map(|recipe| recipe.place(recipe.first_line()));
+                    self.say_at(place.as_ref(), &text);
                     self.files[file].peers.clear();
                 }
                 self.files[file].peers.extend(group.iter().filter(|&&other| other != file));
@@ -773,6 +803,20 @@ impl Make {
         match name {
             b".POSIX" => {
                 self.posix = true;
+                // The values that POSIX names, where the makefile has not said another.
+                let values: [(&str, &[u8]); 6] = [
+                    ("ARFLAGS", b"-rvU"),
+                    ("CC", b"c99"),
+                    ("CFLAGS", b"-O1"),
+                    ("FC", b"fort77"),
+                    ("FFLAGS", b"-O1"),
+                    ("SCCSGETFLAGS", b"-s"),
+                ];
+                for (name, value) in values {
+                    if self.vars.get(name.as_bytes()).is_none_or(|var| var.origin == Origin::Default) {
+                        self.set_default(name, value, false, Origin::Default);
+                    }
+                }
                 if self.vars.get(&b".SHELLFLAGS"[..]).is_some_and(|var| var.origin == Origin::Default) {
                     self.set_default(".SHELLFLAGS", b"-ec", false, Origin::Default);
                 }
@@ -783,10 +827,6 @@ impl Make {
                 self.files[file].recipe = None;
             }
             b".ONESHELL" => self.one_shell = true,
-            b".EXPORT_ALL_VARIABLES" => {
-                self.export_all = true;
-                self.environment = None;
-            }
             b".SUFFIXES" if deps.is_empty() => {
                 let file = self.file(name);
                 self.files[file].items.clear();
@@ -818,6 +858,7 @@ impl Make {
             for name in &names {
                 let file = self.file(name);
                 self.files[file].flags.mentioned = true;
+                self.files[file].flags.explicit |= !self.vague;
                 self.files[file].flags.read |= !self.running;
                 deps.push(Dep { file, order, wait: std::mem::take(&mut wait), newer: false, hidden: false });
             }

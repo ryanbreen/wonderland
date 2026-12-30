@@ -23,6 +23,8 @@ struct Need {
     order: bool,
     wait: bool,
     through: Option<Box<Match>>,
+    /// Only an old rule of the search lets it pass.
+    vague: bool,
 }
 
 /// Which rules can match a name, by the last character of their patterns.
@@ -207,6 +209,8 @@ impl Make {
     /// Give a file the recipe and the prerequisites of a pattern rule that fits.
     pub fn search_rule(&mut self, file: FileId, depth: u32) -> Res<bool> {
         self.index_rules();
+        self.impossible.clear();
+        self.sought = Some(file);
         let name = self.files[file].path().clone();
         let name = if self.files[file].found.is_some() { self.files[file].name.clone() } else { name };
         self.debug(depth, 'i', || [b"Looking for an implicit rule for '", &name[..], b"'."].concat());
@@ -268,6 +272,18 @@ impl Make {
     }
 
     fn find_rule(&mut self, name: &[u8], depth: u32, inside: u32) -> Res<Option<Match>> {
+        let doubted = std::mem::replace(&mut self.doubted, false);
+        let mut found = self.find_rule_with(name, depth, inside, false)?;
+        if found.is_none() && self.doubted {
+            // Older ones took any name that the makefile has.
+            self.debug(depth, 'i', || [b"Searching for a compatibility rule for '", name, b"'."].concat());
+            found = self.find_rule_with(name, depth, inside, true)?;
+        }
+        self.doubted = doubted;
+        Ok(found)
+    }
+
+    fn find_rule_with(&mut self, name: &[u8], depth: u32, inside: u32, any: bool) -> Res<Option<Match>> {
         let depth = depth + 1;
         // The length of the stem, the rule, and which of its targets fits.
         let mut candidates: Vec<(usize, usize, usize)> = Vec::new();
@@ -282,7 +298,7 @@ impl Make {
         }
         for &at in self.index.ends[last].iter().chain(&self.index.open) {
             let rule = &self.rules[at];
-            if rule.busy || (rule.terminal && inside > 0 && rule.targets.iter().any(|target| target.0[..] == *b"%")) {
+            if rule.busy {
                 continue;
             }
             for (which, (text, pattern)) in rule.targets.iter().enumerate() {
@@ -314,7 +330,7 @@ impl Make {
                 if harder && self.rules[at].terminal {
                     continue;
                 }
-                if let Some(found) = self.try_rule(name, at, which, harder, depth, inside)? {
+                if let Some(found) = self.try_rule(name, at, which, (harder, any), depth, inside)? {
                     return Ok(Some(found));
                 }
             }
@@ -322,7 +338,7 @@ impl Make {
         Ok(None)
     }
 
-    fn try_rule(&mut self, name: &[u8], at: usize, which: usize, harder: bool, depth: u32, inside: u32) -> Res<Option<Match>> {
+    fn try_rule(&mut self, name: &[u8], at: usize, which: usize, (harder, any): (bool, bool), depth: u32, inside: u32) -> Res<Option<Match>> {
         let rule = &self.rules[at];
         let (text, pattern) = &rule.targets[which];
         let (directory, base) = directory_for(text, name);
@@ -346,32 +362,60 @@ impl Make {
                     _ => {
                         let name = fill_behind(&word, &directory, &stem);
                         let plain = Pattern::new(&word).is_plain();
-                        needs.push(Need { name: crate::text::without_dot(&name).into(), plain, order, wait: std::mem::take(&mut wait), through: None });
+                        needs.push(Need { name: crate::text::without_dot(&name).into(), plain, order, wait: std::mem::take(&mut wait), vague: false, through: None });
                     }
                 }
             }
         } else {
             for dep in &rule.deps {
                 let name = fill_behind(&dep.text, &directory, &stem);
-                needs.push(Need { name: name.into(), plain: dep.plain, order: dep.order, wait: dep.wait, through: None });
+                needs.push(Need { name: name.into(), plain: dep.plain, order: dep.order, wait: dep.wait, vague: false, through: None });
             }
         }
         for place in 0..needs.len() {
             let need = needs[place].name.clone();
+            if self.impossible.contains(&need) {
+                self.debug(depth, 'i', || {
+                    [b"Rejecting rule '", &self.rule_text(at)[..], b"' due to impossible implicit prerequisite '", &need[..], b"'."].concat()
+                });
+                return Ok(None);
+            }
             self.debug(depth, 'i', || [b"Trying implicit prerequisite '", &need[..], b"'."].concat());
-            let known = self.names.get(&need).is_some_and(|&file| {
-                let flags = self.files[file].flags;
-                flags.target || flags.mentioned
+            let known = self.names.get(&need).copied();
+            let explicit = known.is_some_and(|file| {
+                // An entry of a double-colon rule stands under no name.
+                let own = if inside == 0 { self.sought } else { self.names.get(name).copied() };
+                self.files[file].flags.target || own.is_some_and(|own| self.files[own].names(file))
             });
-            if known || self.tree.exists(&need) || self.search_paths(&need).is_some() || self.library(&need).is_some() {
+            if explicit {
+                self.debug(depth, 'i', || [b"'", &need[..], b"' ought to exist."].concat());
+                continue;
+            }
+            if self.tree.exists(&need) || self.search_paths(&need).is_some() || self.library(&need).is_some() {
                 self.debug(depth, 'i', || [b"Found '", &need[..], b"'."].concat());
                 continue;
+            }
+            let mentioned = known.is_some_and(|file| self.files[file].flags.mentioned);
+            if mentioned && any {
+                self.debug(depth, 'i', || [b"Using compatibility rule '", &self.rule_text(at)[..], b"' due to '", &need, b"'."].concat());
+                needs[place].vague = true;
+                continue;
+            }
+            if mentioned {
+                self.doubted = true;
+                self.debug(depth, 'i', || {
+                    [b"Prerequisite '", &need[..], b"' of rule '", &self.rule_text(at), b"' does not qualify as ought to exist."].concat()
+                });
             }
             if !harder {
                 self.debug(depth, 'i', || [b"Not found '", &need[..], b"'."].concat());
                 return Ok(None);
             }
-            self.debug(depth, 'i', || [b"Looking for a rule with intermediate file '", &need[..], b"'."].concat());
+            self.debug(depth, 'i', || {
+                let explicit = known.is_some_and(|file| self.files[file].flags.explicit);
+                let kind: &[u8] = if explicit { b"explicit" } else { b"intermediate" };
+                [b"Looking for a rule with ", kind, b" file '", &need[..], b"'."].concat()
+            });
             self.rules[at].busy = true;
             let through = self.find_rule(&need, depth, inside + 1);
             self.rules[at].busy = false;
@@ -382,6 +426,9 @@ impl Make {
                 None => [shown.as_bytes(), &need[..], b"'."].concat(),
             });
             let Some(through) = through else {
+                if !mentioned {
+                    self.impossible.insert(need.clone());
+                }
                 self.debug(depth, 'i', || {
                     [b"Rejecting rule '", &self.rule_text(at)[..], b"' due to impossible prerequisite '", &need[..], b"'."].concat()
                 });
@@ -412,13 +459,17 @@ impl Make {
                 let file = &mut self.files[dep];
                 file.flags.searched = true;
                 file.flags.mentioned |= need.plain;
+                file.flags.explicit |= need.plain;
                 file.flags.settled |= file.items.is_empty();
                 if self.files[dep].recipe.is_none() {
                     self.apply(dep, *through);
                 }
                 let flags = &mut self.files[dep].flags;
-                flags.intermediate |= !flags.mentioned && !flags.target && !flags.not_intermediate && !self.none_intermediate;
+                flags.intermediate |= !flags.explicit && !flags.target && !flags.not_intermediate && !self.none_intermediate;
                 flags.secondary |= self.all_secondary;
+            } else if need.vague {
+                let flags = &mut self.files[dep].flags;
+                flags.intermediate |= !flags.explicit && !flags.target && !flags.not_intermediate && !self.none_intermediate;
             }
             deps.push(Dep { file: dep, order: need.order, wait: need.wait, newer: false, hidden: false });
         }

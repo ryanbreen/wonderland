@@ -94,7 +94,16 @@ pub struct Make {
     include_directories: Vec<Str>,
     export_all: bool,
     /// What `export` and `unexport` said of names that had no value then.
-    early_exports: Map<Str, Export>,
+    /// Whether a name was not taken in a search for a rule since it only stands somewhere.
+    doubted: bool,
+    /// The names that no rule makes, as far as the search of now has seen.
+    impossible: text::Set<Str>,
+    /// The file that the search of now is for.
+    sought: Option<files::FileId>,
+    /// Whether the rule that is read now is a static pattern rule.
+    vague: bool,
+    /// How many times the environment of a `$(shell)` is being put together.
+    shells: usize,
     second: bool,
     posix: bool,
     one_shell: bool,
@@ -185,7 +194,11 @@ impl Make {
             makefiles: Vec::new(),
             include_directories: Vec::new(),
             export_all: false,
-            early_exports: Map::default(),
+            shells: 0,
+            doubted: false,
+            impossible: Default::default(),
+            sought: None,
+            vague: false,
             second: false,
             posix: false,
             one_shell: false,
@@ -239,6 +252,11 @@ impl Make {
 
     /// Decide whether to name the directory in front of the first output. The options can still
     /// change until that comes.
+    /// Whether -q only wants an answer. With -t the files are touched all the same.
+    pub fn only_asks(&self) -> bool {
+        self.options.question && !self.options.touch
+    }
+
     pub fn plan_directory(&mut self) {
         let options = &self.options;
         let custom = !options.directories.is_empty() || self.level > 0;
@@ -286,8 +304,14 @@ impl Make {
         self.plan_directory();
         self.starting = false;
         self.read_makefiles()?;
-        self.out.enter();
+        if !self.options.debug.basic {
+            self.out.enter();
+        }
         self.after_reading()?;
+        if self.options.no_builtin_variables && !self.vars.contains_key(&b"GNUMAKEFLAGS"[..]) {
+            self.warn_undefined(b"GNUMAKEFLAGS");
+            self.set_default("GNUMAKEFLAGS", b"", false, Origin::Override);
+        }
         if self.catch_signals().is_err() {
             return Err(self.fail("cannot catch signals"));
         }
@@ -457,7 +481,9 @@ impl Make {
         self.set_default("MAKE", b"$(MAKE_COMMAND)", true, Origin::Default);
         self.set_default("CURDIR", &self.directory.clone(), false, Origin::File);
         self.set_default("MAKELEVEL", self.level.to_string().as_bytes(), false, from);
-        self.set_default("GNUMAKEFLAGS", b"", false, Origin::Override);
+        if !self.options.no_builtin_variables {
+            self.set_default("GNUMAKEFLAGS", b"", false, Origin::Override);
+        }
         if self.restarts > 0 {
             self.set_default("MAKE_RESTARTS", self.restarts.to_string().as_bytes(), false, from);
         }
@@ -489,10 +515,10 @@ impl Make {
     }
 
     fn read_makefiles(&mut self) -> Res<()> {
-        self.debug(0, 'b', || b"Reading makefiles...".to_vec());
         for text in self.options.evals.clone() {
             self.eval(text)?;
         }
+        self.debug(0, 'b', || b"Reading makefiles...".to_vec());
         let more = self.expand_name(b"MAKEFILES")?;
         self.no_goal = true;
         for name in words(&more) {
@@ -524,6 +550,7 @@ impl Make {
 
     fn read_one(&mut self, name: &[u8], optional: bool, told: bool) -> Res<()> {
         self.debug(0, 'v', || [b"Reading makefile '", name, b"'...".as_slice()].concat());
+        let turn = self.makefiles.len();
         let trouble = match self.read_makefile(name) {
             Ok(done) => {
                 done?;
@@ -545,8 +572,8 @@ impl Make {
             return Ok(());
         }
         let file = self.file(text::without_dot(name));
-        self.files[file].flags.mentioned = true;
-        self.makefiles.push(Makefile { file, optional, place: None, trouble });
+        (self.files[file].flags.mentioned, self.files[file].flags.explicit) = (true, true);
+        self.makefiles.insert(turn, Makefile { file, optional, place: None, trouble });
         Ok(())
     }
 
@@ -609,6 +636,10 @@ impl Make {
             self.serial = files.is_empty();
             files.iter().for_each(|&file| self.files[file].flags.not_parallel = true);
         }
+        if self.listed(b".EXPORT_ALL_VARIABLES").is_some() {
+            self.export_all = true;
+            self.environment = None;
+        }
         self.delete_on_error = self.listed(b".DELETE_ON_ERROR").is_some();
         if self.options.no_builtin_rules && self.builtin_suffixes {
             let file = self.file(b".SUFFIXES");
@@ -616,7 +647,7 @@ impl Make {
         }
         if self.options.no_builtin_variables {
             for (name, _) in builtin::VARIABLES {
-                if self.vars.get(name.as_bytes()).is_some_and(|var| var.origin == Origin::Default) {
+                if !self.posix && self.vars.get(name.as_bytes()).is_some_and(|var| var.origin == Origin::Default) {
                     self.vars.remove(name.as_bytes());
                 }
             }
