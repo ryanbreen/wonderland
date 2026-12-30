@@ -168,19 +168,9 @@ fn environment(call: &mut Call, text: &[u8]) {
     }
 }
 
-/// The user's own file, which only the user or root can have made.
+/// The user's own file, which can be a link to one that only root may read.
 fn own_text(user: &User, name: &str) -> io::Result<Option<Vec<u8>>> {
-    let path = Path::new(OsStr::from_bytes(&user.home)).join(name);
-    let file = std::fs::OpenOptions::new().read(true).custom_flags(rules::NONBLOCK).open(path);
-    let file = match file {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        file => file?,
-    };
-    let about = file.metadata()?;
-    if !about.is_file() || about.uid() != user.uid && about.uid() != 0 {
-        return Err(io::Error::other("not a file of the user"));
-    }
-    rules::whole(file).map(Some)
+    as_user(user, || rules::bytes(&Path::new(OsStr::from_bytes(&user.home)).join(name)))
 }
 pub fn set(call: &mut Call) -> Code {
     if call.phase == Phase::Delete {

@@ -197,9 +197,10 @@ mod tests {
     fn networks() {
         let is = |own: &str, net: &str, mask: &str| within(address(own).unwrap(), address(net).unwrap(), mask);
         assert!(is("192.0.2.9", "192.0.2.0", "24") && is("::ffff:192.0.2.9", "192.0.2.0", "255.255.255.0"));
-        assert!(is("2001:db8::1", "2001:db8::", "32") && is("192.0.2.9", "0.0.0.0", "0"));
+        assert!(is("2001:db8::1", "2001:db8::", "32"));
         assert!(!is("192.0.3.9", "192.0.2.0", "24") && !is("2001:db9::1", "2001:db8::", "32"));
-        for wrong in ["33", "", "x", "-1", "255.255"] {
+        // As in Debian's module, a mask without bits has nobody.
+        for wrong in ["0", "33", "", "x", "-1", "255.255"] {
             assert!(!is("192.0.2.9", "192.0.2.0", wrong), "{wrong}");
         }
     }

@@ -13,6 +13,8 @@ mod engine;
 pub mod limits;
 pub mod modules;
 mod rules;
+#[cfg(test)]
+mod tests;
 
 pub use bu_sys::accounts::session::Secret;
 pub use code::Code;
