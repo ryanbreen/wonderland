@@ -1,0 +1,16 @@
+t() { echo "--- $*"; eval "$*"; echo "[$?]"; }
+exec 2>&1
+t 'enable -f /nowhere/basename.so basename dirname; type -t basename dirname; enable -d basename dirname'
+t 'enable -f ./plugin.so plugin || echo go on; type -t plugin'
+t 'enable -f /usr/lib/bash/basename nosuch basename; type -t basename nosuch'
+t 'enable -f x true ln getconf realpath mkdir; enable -d true; type -t true; true; echo $?'
+mkdir d e; ln -s d l
+t 'ln -sfn e l; [ l -ef e ]; echo $?; ln -s a l; [ -L e/a ]; echo $?'
+echo a >a
+t 'ln -f a a; echo "$(<a)"'
+t 'ln nof nof2 a d; echo $? d/*'
+t 'getconf NAME_MAX; [ "$(getconf NAME_MAX .)" -ge 14 ]'
+t 'getconf NAME_MAX nofile'
+t 'p=$(realpath -s nod/../a); [ "$p" = "$(pwd -P)/a" ]'
+t 'getconf INT_MAX >&-'
+t 'help ln'

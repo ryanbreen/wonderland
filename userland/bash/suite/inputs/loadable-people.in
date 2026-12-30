@@ -1,0 +1,19 @@
+t() { echo "--- $*"; eval "$*"; echo "[$?]"; }
+exec 2>&1
+for n in id whoami logname tty uname; do enable -f $n $n; done
+gid=$(id -g) system=$(uname) machine=$(uname -m)
+t '[ "$(id -u)" = $EUID ]; echo $?; [ "$(id -ur)" = $UID ]; echo $?; [ $gid = ${GROUPS[0]} ]; echo $?; [ -n "$system" -a -n "$machine" ]'
+t '[[ $(id) == "uid=$UID"* ]]; echo $?; [[ " $(id -G) " == *" $gid "* ]]; echo $?'
+t 'id root root'
+t 'id -n'
+t 'id -r'
+t 'id -ug'
+t 'id -x'
+t 'whoami a'
+t 'whoami -x'
+t 'logname -x'
+t 'tty </dev/null; tty -s </dev/null; echo $?; tty -s a </dev/null'
+t 'tty -x'
+t '[ "$(uname -ms)" = "$system $machine" ]; echo $?; [[ $(uname -a) == "$system "*"$machine"* ]]; echo $?'
+t '[ "$(uname -p)" = "$machine" ]'
+t 'uname a'

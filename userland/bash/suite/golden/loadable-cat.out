@@ -1,0 +1,141 @@
+--- cat f g
+one
+two
+no newline[0]
+--- cat <f; cat - g - <f
+one
+two
+one
+two
+no newline[0]
+--- cat f nofile g
+one
+two
+cat: cannot open nofile: No such file or directory
+no newline[0]
+--- cat nofile
+cat: cannot open nofile: No such file or directory
+[1]
+--- cat f <&-
+one
+two
+[0]
+--- cat -- f
+cat: cannot open --: No such file or directory
+one
+two
+[0]
+--- head s
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+[0]
+--- head -n 2 s; head -n2 s f; head -2 s; head -n 0 s; head -n 1 -- g; head -n 3 <g
+1
+2
+==> s <==
+1
+2
+
+==> f <==
+one
+two
+1
+2
+main: line 1: head: bad line count: 0
+no newlineno newline[0]
+--- head -n -1 s
+main: line 1: head: bad line count: -1
+[2]
+--- head -n x s
+main: line 1: head: bad line count: x
+[2]
+--- head -n 1k s
+1
+[0]
+--- head -n +2 s; head -n " 2" s
+1
+2
+1
+2
+[0]
+--- head -n
+main: line 1: head: -n: option requires an argument
+head: usage: head [-n num] [file ...]
+[2]
+--- head -c 3 s
+main: line 1: head: -c: invalid option
+head: usage: head [-n num] [file ...]
+[2]
+--- head -n 1 nofile f
+main: line 1: head: nofile: No such file or directory
+==> f <==
+one
+[0]
+--- head -n 1 f nofile s
+==> f <==
+one
+main: line 1: head: nofile: No such file or directory
+
+==> s <==
+1
+[0]
+--- head -n 1 empty f; head -n 1 - f <g
+==> empty <==
+
+==> f <==
+one
+main: line 1: head: -: No such file or directory
+==> f <==
+one
+[0]
+--- head -n 1 f f
+==> f <==
+one
+
+==> f <==
+one
+[0]
+--- tee <f
+one
+two
+[0]
+--- tee a b <f; echo "$(<a)" "$(<b)"
+one
+two
+one
+two one
+two
+[0]
+--- tee -a a <g; echo "$(<a)"; tee -i a <g; echo "$(<a)"
+no newlineone
+two
+no newline
+no newlineno newline
+[0]
+--- tee nodir/x a <f; echo "$(<a)"
+main: line 1: tee: nodir/x: cannot open: No such file or directory
+one
+two
+one
+two
+[0]
+--- tee -x
+main: line 1: tee: -x: invalid option
+tee: usage: tee [-ai] [file ...]
+[2]
+--- printf "x\n" | tee - >/dev/null; echo "$(<-)"
+x
+[0]
+--- cat f | tee a | cat; echo "${PIPESTATUS[@]}"
+one
+two
+0 0 0
+[0]

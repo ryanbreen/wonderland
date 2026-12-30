@@ -3,6 +3,7 @@ use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use std::io::BufRead;
 use std::process::ExitCode;
+pub mod replace;
 const HELP: &str = "Usage: ln [OPTION]... TARGET... [DESTINATION]
 Make hard links, or symbolic links with -s.
   -s --symbolic   -r --relative  Store a relative symbolic target
@@ -206,13 +207,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 in_the_way = true;
                 return Ok(false);
             }
-            // Replacing the only name of the file a symbolic link leads to loses it.
-            let last_name = symbolic
-                && old.nlink() == 1
-                && src
-                    .metadata()
-                    .is_ok_and(|m| (m.dev(), m.ino()) == (old.dev(), old.ino()));
-            if (last_name || same_entry(src, &dst))
+            if replace::loses(src, &dst, &old, symbolic)
                 && (!symbolic || matches!(backups, Backup::None))
             {
                 same = true;
@@ -228,11 +223,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 }
             }
             // Stage in the same directory. A failed link keeps the old name.
-            let temp = parent.join(format!(".ln-{}", std::process::id()));
-            create(&temp)?;
-            let change = (|| loop {
+            let change = |temp: &Path| loop {
                 let Some(path) = backups.name(&dst)? else {
-                    return fs::rename(&temp, &dst);
+                    return fs::rename(temp, &dst);
                 };
                 if same_entry(&path, src)
                     || same_entry(&path, &dst)
@@ -252,7 +245,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 };
                 // What another program puts at the destination meanwhile stays, and so does
                 // the backup then. With numbers, it gets one too.
-                match bu_copy::rename_new(&temp, &dst) {
+                match bu_copy::rename_new(temp, &dst) {
                     Err(e) if taken(&e) && (!kept || matches!(backups, Backup::Numbered)) => {
                         continue
                     }
@@ -268,10 +261,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         return Ok(());
                     }
                 }
-            })();
-            // A rename between two links to one inode succeeds but keeps both names.
-            let _ = fs::remove_file(temp);
-            change.map(|_| true)
+            };
+            replace::staged(&dst, create, change).map(|()| true)
         })();
         if same {
             status = diag.error(format!("{} and {} are the same file", q(src), q(&dst)), 1)
@@ -339,22 +330,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     reports.finish(&diag, status)
 }
 use bu_copy::{Backup, Overwrite, Replacing};
-use std::{collections::HashSet, ffi::OsString, fs, io, os::unix::fs::MetadataExt, path::Path};
+use replace::{parent_dir, place, same_entry};
+use std::{collections::HashSet, fs, io, os::unix::fs::MetadataExt, path::Path};
 fn q(p: &Path) -> String {
     bu_quote::diagnostic(p)
-}
-fn parent_dir(path: &Path) -> &Path {
-    path.parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."))
-}
-/// The directory of an entry and its name there, however its path is spelled.
-fn place(path: &Path) -> Option<(u64, u64, OsString)> {
-    let parent = parent_dir(path).metadata().ok()?;
-    Some((parent.dev(), parent.ino(), path.file_name()?.to_owned()))
-}
-/// Whether two spellings name one directory entry. Other links to the same
-/// inode are separate entries, which can be replaced without losing the file.
-fn same_entry(a: &Path, b: &Path) -> bool {
-    a.file_name() == b.file_name() && place(a).is_some_and(|a| place(b) == Some(a))
 }

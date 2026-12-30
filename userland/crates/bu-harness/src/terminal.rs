@@ -35,8 +35,24 @@ fn initial() -> bu_sys::Termios {
     t
 }
 
+/// The modes of the terminal. The line editor of the shells has a read not wait while it takes a
+/// key, for a moment only. A look in that moment waits until it is over. A program that keeps
+/// such reads shows them at the last look.
+fn settled(master: &File) -> io::Result<bu_sys::Termios> {
+    const ICANON: u32 = 2;
+    const VMIN: usize = 6;
+    let end = Instant::now() + Duration::from_millis(20);
+    loop {
+        let t = bu_sys::terminal_attributes(master.as_fd())?;
+        if t.c_lflag & ICANON != 0 || t.c_cc[VMIN] != 0 || Instant::now() >= end {
+            return Ok(t);
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 fn settings(master: &File, out: &mut Vec<u8>, phase: &str) -> io::Result<()> {
-    let t = bu_sys::terminal_attributes(master.as_fd())?;
+    let t = settled(master)?;
     let w = window_size(master.as_fd())?;
     write!(
         out,

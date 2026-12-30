@@ -1,0 +1,70 @@
+--- rm
+rm: usage: rm [-rf] file ...
+[1]
+--- rm -f
+[0]
+--- rm nofile; rm -f nofile
+main: line 1: rm: nofile: No such file or directory
+[0]
+--- : >a; : >b; rm a nofile b; L
+main: line 1: rm: nofile: No such file or directory
+
+[0]
+--- mkdir d; rm d; rm -f d; L; rm -r d; L
+main: line 1: rm: d: Is a directory
+d
+
+[0]
+--- mkdir -p d/e/f keep; : >d/g; : >d/e/h; : >keep/x; ln -s ../keep d/link; rm -r d; L
+keep keep/x
+[0]
+--- ln -s keep l; rm -r l; L
+keep keep/x
+[0]
+--- ln -s nowhere dang; rm dang; L; [ -L dang ]
+keep keep/x
+[1]
+--- rm -x a
+main: line 1: rm: -x: invalid option
+rm: usage: rm [-rf] file ...
+[2]
+--- rm -R a
+main: line 1: rm: a: No such file or directory
+[1]
+--- : >-f; rm -- -f; L
+keep keep/x
+[0]
+--- rm f/x; rm -f f/x; rm -rf nofile/x
+main: line 1: rm: f/x: No such file or directory
+[0]
+--- mkdir e1 e2; rm -r e1 nofile e2; L
+main: line 1: rm: nofile: No such file or directory
+keep keep/x
+[0]
+--- mkfifo p; rm p; rm -rf keep; L
+
+[0]
+--- : >a; L
+a
+[0]
+--- mkdir -p r/s/t r/u; ln -s u r/l; rm -r ./r/s/; L; rm -r -f r; L
+a r r/l r/u
+a
+[0]
+--- unlink
+unlink: usage: unlink name
+[2]
+--- unlink a; L; unlink a
+
+main: line 1: unlink: a: cannot unlink: No such file or directory
+[1]
+--- : >a; : >b; unlink a b; L
+b
+[0]
+--- unlink -x
+main: line 1: unlink: -x: cannot unlink: No such file or directory
+[1]
+--- : >-x; unlink -- -x; L
+main: line 1: unlink: --: cannot unlink: No such file or directory
+-x b
+[0]

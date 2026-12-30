@@ -1,0 +1,20 @@
+t() { echo "--- $*"; (eval "$*"); echo "[$?]"; }
+exec 2>&1
+for n in csv dsv cut realpath stat asort; do enable -f $n $n; done
+R() { a=(keep first second); unset -n f; declare -gn f='a[1]'; }
+t 'R; csv -a f red,blue; declare -p a'
+t 'R; dsv -a f red,blue; declare -p a'
+t 'R; cut -a f -d, -f1,2 <<<red,blue; declare -p a'
+t 'csv -a "a[1]" x,y; declare -p a'
+t 'declare -n f=b; csv -a f x,y; declare -p b'
+t 'row=(o l d e r); csv -a row x,y; declare -p row'
+t 'row=(o l d e r); csv -a row ""; declare -p row'
+t 'row=(o l d e r); cut -a row -d, -f1-3 </dev/null; declare -p row'
+t 'declare -i num=(1 2 3); csv -a num 1+1,2+2; declare -p num'
+t 'declare -u up; csv -a up a,b; cut -a up -d, -f1- <<<c,d; declare -p up'
+t 'declare -A m=([a]=1); csv -a m x,y; dsv -a m x,y; cut -a m -d, -f1 <<<x,y; declare -p m'
+t 'declare -A m=([a]=1); realpath -a m /; declare -p m'
+t 'declare -i num=(1); realpath -a num /; declare -p num'
+t 'declare -A st=([a]=1 [size]=2); stat -A st /; echo ${st[a]}; echo ${#st[@]}'
+t 'readonly ro=(a b); csv -a ro x,y; dsv -a ro x,y; cut -a ro -d, -f1 <<<x,y; asort ro; stat -A ro /; declare -p ro'
+t 'f() { local a=(1 2); csv -a a x; declare -p a; csv -a new p; }; f; declare -p new'

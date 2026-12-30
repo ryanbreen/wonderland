@@ -1,0 +1,23 @@
+t() { echo "--- $*"; eval "$*"; echo "[$?]"; }
+exec 2>&1
+for n in print printenv; do enable -f $n $n; done
+t print
+t 'print a b; print -n a b'
+t "print 'a\\tb\\c' d; echo; print -r 'a\\tb\\c' d; print -R 'a\\tb' -n -r d"
+t 'print -Rn a -x; print -R -n a -x; print -R -- a; print -nR a b; print -r -- -a; print -n - a'
+t 'print -- -n; print - -n; print -; print --; print +n'
+t 'print -u2 a; print -u 2 a >/dev/null; print -ux a; print -n -ux a'
+t 'print -f "%s-%d\n" a 3 b 4; print -nf "%s\n" a; print -f "%b" "a\tb"; print -f ""; print -f "%d\n" x'
+t 'print -p a; print -s a; print "" a ""'
+t 'print -x'
+t 'print -f'
+t 'print -u'
+t 'print -f -x'
+t "print 'a\\101b\\x41\\u00e9\\e[m\\a\\q\\\\ \\1012 \\\" \\? \\'\\'' '"
+t 'exec 5>o; print -u5 hi; exec 5>&-; echo "$(<o)"'
+t 'print -v V a; echo $V'
+export HOME=/h EMP= NOV; NOTX=1
+t 'printenv HOME; printenv EMP; printenv NOV; printenv NOSUCH; printenv NOTX; printenv HOME EMP; printenv -- HOME'
+t 'printenv -0'
+t 'Z=5 printenv Z; (HOME=/x; printenv HOME); export N1=$'"'a\nb'"'; printenv N1'
+t 'n=0; while IFS= read -r l; do [[ $l == HOME=/h ]] && n=1; done < <(printenv); echo $n'

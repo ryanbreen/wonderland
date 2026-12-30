@@ -1,0 +1,174 @@
+--- cut
+cut: usage: cut [-a ARRAY] [-b LIST] [-c LIST] [-f LIST] [-d CHAR] [-sn] [file ...]
+[2]
+--- cut c
+cut: usage: cut [-a ARRAY] [-b LIST] [-c LIST] [-f LIST] [-d CHAR] [-sn] [file ...]
+[2]
+--- cut -f 1 c
+a:b:c:d
+no delim
+:x:
+
+last:one
+[0]
+--- cut -d: -f1 c; cut -d: -f 2,4 c; cut -d: -f 2- c; cut -d: -f -2 c; cut -d: -f 3,1 c; cut -d: -f 1-2,2-3 c
+a
+no delim
+
+
+last
+b:d
+no delim
+x
+
+one
+b:c:d
+no delim
+x:
+
+one
+a:b
+no delim
+:x
+
+last:one
+a:c
+no delim
+:
+
+last
+a:b:c
+no delim
+:x:
+
+last:one
+[0]
+--- cut -d: -sf 2 c; cut -s -d : -f 1 -- c
+b
+x
+one
+a
+
+last
+[0]
+--- cut -c 1-3 c; cut -b 1-3 c; cut -c 2 u; cut -b 2,3 u; cut -nb 2,3 u; cut -c 1,3- u; cut -c +1,+3 u
+a:b
+no 
+:x:
+
+las
+a:b
+no 
+:x:
+
+las
+é
+é
+é
+hllo wörld
+hl
+[0]
+--- cut -f 0 c
+main: line 1: cut: 0: invalid list value
+[1]
+--- cut -f x c
+main: line 1: cut: x: invalid list value
+[1]
+--- cut -f "" c
+main: line 1: cut: missing list of positions
+[1]
+--- cut -f , c
+main: line 1: cut: missing list of positions
+[1]
+--- cut -f 3-1 c; cut -d: -f " 2" c; cut -d: -f 2,,3 c
+a:b:c:d
+no delim
+:x:
+
+last:one
+b
+no delim
+x
+
+one
+b:c
+no delim
+x:
+
+one
+[0]
+--- cut -f "1 2" c
+main: line 1: cut: 1 2: invalid list value
+[1]
+--- cut -d: -f 2-3-4 c
+main: line 1: cut: 3-4: invalid list value
+[1]
+--- cut -f 99999999999999999999 c
+main: line 1: cut: 99999999999999999999: invalid list value
+[1]
+--- cut -d: -f 1,3 -b 2 c
+cut: usage: cut [-a ARRAY] [-b LIST] [-c LIST] [-f LIST] [-d CHAR] [-sn] [file ...]
+[2]
+--- cut -d "" -f 1 c
+main: line 1: cut: delimiter must be a single non-null character
+[2]
+--- cut -d ab -f 1 c
+main: line 1: cut: delimiter must be a single non-null character
+[2]
+--- cut -d: -f 1 nofile c
+main: line 1: nofile: No such file or directory
+[1]
+--- cut -d: -f 1 c nofile
+a
+no delim
+
+
+last
+main: line 1: nofile: No such file or directory
+[1]
+--- cut -d: -f 1 - <c; cut -d: -f 1 <c
+a
+no delim
+
+
+last
+a
+no delim
+
+
+last
+[0]
+--- cut -a A -d: -f 1,3 c; declare -p A
+declare -a A=([0]="last" [1]="")
+[0]
+--- cut -a A -c 1,2 c; declare -p A
+declare -a A=([0]="la")
+[0]
+--- cut -a A -d: -f 1- <<<"p:q:r"; declare -p A; cut -a A -d: -f 2- <<<"p:q:r"; declare -p A; cut -a A -b 1-2,4 <<<"pqrst"; declare -p A
+declare -a A=([0]="p" [1]="q" [2]="r")
+declare -a A=([0]="q" [1]="r")
+declare -a A=([0]="pqs")
+[0]
+--- cut -a A -d: -sf 1 <<<"pqr"; declare -p A; cut -a A -d: -f 1 <<<"pqr"; declare -p A; cut -a A -d: -f 5 <<<"p:q"; declare -p A
+declare -a A=()
+declare -a A=([0]="pqr")
+declare -a A=()
+[0]
+--- cut -a 1x -f 1 c
+main: line 1: cut: `1x': not a valid identifier
+[1]
+--- declare -A M; cut -a M -f 1 c; declare -p M
+main: line 1: cut: M: not an indexed array
+declare -A M
+[0]
+--- readonly RO=1; cut -a RO -f 1 c
+main: line 1: RO: readonly variable
+[1]
+--- cut -a
+main: line 1: cut: -a: option requires an argument
+cut: usage: cut [-a ARRAY] [-b LIST] [-c LIST] [-f LIST] [-d CHAR] [-sn] [file ...]
+[2]
+--- cut -x
+main: line 1: cut: -x: invalid option
+cut: usage: cut [-a ARRAY] [-b LIST] [-c LIST] [-f LIST] [-d CHAR] [-sn] [file ...]
+[2]

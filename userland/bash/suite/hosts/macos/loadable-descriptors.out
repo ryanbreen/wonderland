@@ -1,0 +1,71 @@
+--- exec 5<f 6>>g 7<>f; fdflags 5 6 7; fdflags -v 5
+5:
+6:append
+7:
+5:-append,-async,-sync,-nonblock,-fsync,-dsync,-cloexec
+[0]
+--- fdflags -s +cloexec 5; fdflags 5; fdflags -s -cloexec 5; fdflags 5
+5:cloexec
+5:
+[0]
+--- fdflags -s +nonblock,+append 7; fdflags 7; fdflags -s -nonblock,-append 7; fdflags 7
+7:append,nonblock
+7:
+[0]
+--- fdflags -s append 7; fdflags 7; fdflags -s +foo 7
+7:
+main: line 1: fdflags: invalid flag `foo'
+[0]
+--- fdflags -s
+main: line 1: fdflags: -s: option requires an argument
+fdflags: usage: fdflags [-v] [-s flags_string] [fd ...]
+[2]
+--- fdflags 99
+main: line 1: fdflags: can't get status for fd 99: Bad file descriptor
+[0]
+--- fdflags x
+main: line 1: fdflags: x: invalid file descriptor
+[1]
+--- fdflags -x
+main: line 1: fdflags: -x: invalid option
+fdflags: usage: fdflags [-v] [-s flags_string] [fd ...]
+[2]
+--- fdflags 5 99 6; exec 5<&- 6<&- 7<&-
+5:
+main: line 1: fdflags: can't get status for fd 99: Bad file descriptor
+6:append
+[0]
+--- setpgid
+setpgid: usage: setpgid pid pgrpid
+[2]
+--- setpgid 1
+setpgid: usage: setpgid pid pgrpid
+[2]
+--- setpgid 1 2 3
+main: line 1: setpgid: setpgid failed: No such process
+[1]
+--- setpgid -1 2
+main: line 1: setpgid: -1: negative pid  values not allowed
+[1]
+--- setpgid 1 x
+main: line 1: setpgid: x: pgrp argument must be numeric
+[1]
+--- command sleep 5 & setpgid $! $!; echo $?; kill -TERM -$!; wait $! 2>/dev/null; echo $?
+0
+143
+[0]
+--- push -x
+main: line 1: push: -x: invalid option
+push: usage: push
+[2]
+--- bash -c "enable -f push push; V=2; q=\$SHLVL; push <<<\"echo in \\\$((SHLVL-q)) \\\$V; exit 7\"; echo back \$? \$V" </dev/null
+back 0 2
+[0]
+--- bash <pp.sh
+other 1 1 2 3 fun parent
+status 0
+[5]
+--- bash pp.sh
+same
+status 0
+[5]
