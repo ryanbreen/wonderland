@@ -137,7 +137,7 @@ On Breenix, an smb mount and the default automatic pass over `/etc/shares` run `
   Request read-only access. This is `-o` ro, and the last one of `-r`, `-w`, and the ro and rw of `-o` counts
 
 - **`-w`**, **`--rw`**, **`--read-write`**\
-  Request writable access. Without this option, a source that takes no writes, or that is mounted read-only already, is mounted read-only with a warning.
+  Request writable access. Without this option, a source that takes no writes, or that is mounted read-only already, is mounted read-only with a warning. So is a disk with features that the system reads and does not write, such as those of ext4 on Breenix: the warning names them, and says how to get a disk that can be written. With `-w` such a disk is refused before it is mounted. A `rw` in fstab is no `-w`, so an entry with it is mounted so too.
 
 - **`-T`**, **`--fstab FILE`**\
   Read this configuration instead. A directory stands for the files in it whose names end in `.fstab` and do not start with a dot, in the order of their versions. The option can be given again for more files. Anything else, such as a device or a pipe, is refused. `LIBMOUNT_FSTAB` names a file when the option does not.

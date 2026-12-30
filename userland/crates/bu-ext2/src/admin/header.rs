@@ -34,6 +34,24 @@ pub fn feature(name: &str) -> Option<(usize, usize)> {
             Some((word, 1 << bit))
         })
 }
+/// The names of the features that keep a driver of ext2 from writing a filesystem, or nothing
+/// if it is none of ext2, ext3, or ext4. One that ext2 needs and that is absent has a circumflex
+/// before it, as tune2fs(8) writes it. The second is whether its journal is on another device.
+pub fn beyond_ext2(f: &File) -> Result<(Vec<String>, bool)> {
+    let mut sb = [0; 0xe0];
+    f.read_exact_at(&mut sb, 1024)?;
+    if word(&sb, 56) != 0xef53 {
+        return Ok((Vec::new(), false));
+    }
+    // The first revision has no words of features.
+    let has = |at| if long(&sb, 76) == 0 { 0 } else { long(&sb, at) };
+    let (needed, written) = (has(96), has(100));
+    let filetype = needed & FILETYPE == 0;
+    let absent = filetype.then(|| "^filetype".to_string());
+    let more = names([0, needed & !FILETYPE, written & !(SPARSE | LARGE_FILE)]);
+    // The checker goes by the same field.
+    Ok((absent.into_iter().chain(more).collect(), sb[0xd0..] != [0; 16]))
+}
 /// The names of the features of a superblock that are not among those of the
 /// three words.
 pub(super) fn missing(known: [usize; 3], sb: &[u8]) -> Vec<String> {
