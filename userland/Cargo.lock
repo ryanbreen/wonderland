@@ -820,6 +820,13 @@ name = "bu-idn"
 version = "0.1.0"
 
 [[package]]
+name = "bu-ignore"
+version = "0.1.0"
+dependencies = [
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-inet"
 version = "0.1.0"
 dependencies = [
@@ -1113,6 +1120,15 @@ dependencies = [
  "bu-probe",
  "bu-sys",
  "bu-uuid",
+]
+
+[[package]]
+name = "bu-pattern"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-pcre",
+ "bu-regex",
 ]
 
 [[package]]
@@ -2518,6 +2534,18 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-sys",
+]
+
+[[package]]
+name = "fd"
+version = "0.1.0"
+dependencies = [
+ "bu-color",
+ "bu-diag",
+ "bu-ignore",
+ "bu-pattern",
+ "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -5212,6 +5240,27 @@ dependencies = [
  "bu-diag",
  "bu-opt",
  "bu-sys",
+]
+
+[[package]]
+name = "rg"
+version = "0.1.0"
+dependencies = [
+ "bu-brotli",
+ "bu-bytes",
+ "bu-bzip2",
+ "bu-diag",
+ "bu-flate",
+ "bu-ignore",
+ "bu-locale",
+ "bu-lz4",
+ "bu-lzw",
+ "bu-pattern",
+ "bu-pcre",
+ "bu-regex",
+ "bu-sys",
+ "bu-xz",
+ "bu-zstd",
 ]
 
 [[package]]

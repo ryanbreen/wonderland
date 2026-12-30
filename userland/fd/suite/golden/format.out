@@ -1,0 +1,6 @@
+b.rs b.rs . b b {}
+bin bin . bin bin {}
+sub sub . sub sub {}
+sub/build build sub sub/build build {}
+sub/build.log build.log sub sub/build build {}
+sub/deep/b.txt b.txt sub/deep sub/deep/b b {}

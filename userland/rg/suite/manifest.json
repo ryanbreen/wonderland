@@ -1,0 +1,1523 @@
+{
+  "format": 1,
+  "program": "rg",
+  "binary": "rg",
+  "cases": [
+    {
+      "id": "plain",
+      "argv": [
+        "fox",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "none",
+      "argv": [
+        "wolf",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "ignore-case",
+      "argv": [
+        "-i",
+        "FOX",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "smart-case",
+      "argv": [
+        "-S",
+        "fox",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "smart-case-capital",
+      "argv": [
+        "-S",
+        "Fox",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "case-last",
+      "argv": [
+        "-i",
+        "-s",
+        "Fox",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "fixed",
+      "argv": [
+        "-F",
+        "{}",
+        "code.rs"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "fixed-dot",
+      "argv": [
+        "-nF",
+        ".",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "many-patterns",
+      "argv": [
+        "-e",
+        "fox",
+        "-e",
+        "dog",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "pattern-file",
+      "argv": [
+        "-f",
+        "pats",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "word",
+      "argv": [
+        "-w",
+        "cat",
+        "words"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "line",
+      "argv": [
+        "-x",
+        "cat",
+        "words"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "invert",
+      "argv": [
+        "-vn",
+        "o",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "digits",
+      "argv": [
+        "-o",
+        "\\d{4}-\\d{2}-\\d{2}",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "greek",
+      "argv": [
+        "-o",
+        "\\p{Greek}+",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "unicode-word",
+      "argv": [
+        "-ow",
+        "\\w+ç\\w+",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "unicode-case",
+      "argv": [
+        "-oi",
+        "αβγ",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "no-unicode",
+      "argv": [
+        "-c",
+        "--no-unicode",
+        "^\\W",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "class-ascii",
+      "argv": [
+        "-o",
+        "[[:upper:]][a-z]+",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "lazy",
+      "argv": [
+        "-o",
+        "f.*?o",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "verbose",
+      "argv": [
+        "-o",
+        "(?x) \\d{4} # the year\n",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "alternatives",
+      "argv": [
+        "-n",
+        "quick|lazy|slept",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "boundary",
+      "argv": [
+        "-o",
+        "\\bfoo\\b",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "half-boundary",
+      "argv": [
+        "-c",
+        "\\b{start}foo",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "empty-pattern",
+      "argv": [
+        "-c",
+        "",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "empty-lines",
+      "argv": [
+        "-n",
+        "^$",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "context",
+      "argv": [
+        "-n",
+        "-C1",
+        "dog",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "context-apart",
+      "argv": [
+        "-n",
+        "-A1",
+        "-B1",
+        "hit",
+        "blocks"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "context-separator",
+      "argv": [
+        "--context-separator",
+        "##",
+        "-A1",
+        "hit",
+        "blocks"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "no-context-separator",
+      "argv": [
+        "--no-context-separator",
+        "-A1",
+        "hit",
+        "blocks"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "max-count",
+      "argv": [
+        "-m2",
+        "-A1",
+        "hit",
+        "blocks"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "passthru",
+      "argv": [
+        "-n",
+        "--passthru",
+        "hit",
+        "blocks"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "columns",
+      "argv": [
+        "--column",
+        "foo",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "offsets",
+      "argv": [
+        "-b",
+        "foo",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "offsets-each",
+      "argv": [
+        "-bo",
+        "foo",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "vimgrep",
+      "argv": [
+        "--vimgrep",
+        "foo",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "count",
+      "argv": [
+        "-c",
+        "foo",
+        "poem",
+        "code.rs"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "count-zero",
+      "argv": [
+        "-c",
+        "--include-zero",
+        "--sort",
+        "path",
+        "foo",
+        "poem",
+        "code.rs"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "count-matches",
+      "argv": [
+        "--count-matches",
+        "foo",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "replace",
+      "argv": [
+        "-r",
+        "<$0>",
+        "foo",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "replace-groups",
+      "argv": [
+        "-or",
+        "$d.$2.${y}",
+        "(?P<y>\\d{4})-(\\d\\d)-(?P<d>\\d\\d)",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "replace-next-to-text",
+      "argv": [
+        "-or",
+        "$1x ${1}x $$",
+        "(fo)o_",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "trim",
+      "argv": [
+        "--trim",
+        "total",
+        "code.rs"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "width",
+      "argv": [
+        "-M50",
+        "match",
+        "long"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "width-preview",
+      "argv": [
+        "-M50",
+        "--max-columns-preview",
+        "match",
+        "long"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "crlf",
+      "argv": [
+        "--crlf",
+        "-n",
+        "one$",
+        "crlf"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "no-crlf",
+      "argv": [
+        "-c",
+        "one$",
+        "crlf"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "null-data",
+      "argv": [
+        "--null-data",
+        "-c",
+        "match",
+        "nul"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "binary",
+      "argv": [
+        "match",
+        "nul"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "binary-text",
+      "argv": [
+        "-a",
+        "match",
+        "nul"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "binary-count",
+      "argv": [
+        "-c",
+        "match",
+        "nul"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "utf16",
+      "argv": [
+        "match",
+        "utf16"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "latin1",
+      "argv": [
+        "-E",
+        "latin1",
+        "café",
+        "latin1"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "no-encoding",
+      "argv": [
+        "-E",
+        "none",
+        "-a",
+        "-c",
+        "match",
+        "utf16"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "bom",
+      "argv": [
+        "^match",
+        "bom"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "bad-bytes",
+      "argv": [
+        "-o",
+        "ok . ?match",
+        "bad"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "bytes",
+      "argv": [
+        "-o",
+        "(?-u:\\xff)",
+        "bad"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "gzip",
+      "argv": [
+        "-z",
+        "match|very",
+        "gone.gz"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "multiline",
+      "argv": [
+        "-nU",
+        "fox\\njumps",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "multiline-dotall",
+      "argv": [
+        "-U",
+        "--multiline-dotall",
+        "quick.*?over",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "multiline-only",
+      "argv": [
+        "-Uo",
+        "dog\\.\\n+the",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "multiline-count",
+      "argv": [
+        "-Uc",
+        "foo\\s",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "perl-look",
+      "argv": [
+        "-oP",
+        "(?<=foo_)\\w+",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "perl-again",
+      "argv": [
+        "-P",
+        "\\b(foo)\\1\\b",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "engine-auto",
+      "argv": [
+        "--engine=auto",
+        "-o",
+        "\\w+(?=\\.)",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "stop-on-nonmatch",
+      "argv": [
+        "--stop-on-nonmatch",
+        "hit",
+        "blocks"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "colors",
+      "argv": [
+        "--color=always",
+        "-n",
+        "--heading",
+        "-H",
+        "foo",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "colors-columns",
+      "argv": [
+        "--color=always",
+        "--column",
+        "--no-heading",
+        "-H",
+        "-A1",
+        "fox",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "colors-own",
+      "argv": [
+        "--color=always",
+        "--colors",
+        "match:fg:blue",
+        "--colors",
+        "match:style:underline",
+        "--colors",
+        "path:none",
+        "-H",
+        "fox",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "colors-replace",
+      "argv": [
+        "--color=always",
+        "-r",
+        "cat",
+        "fox",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "colors-invert",
+      "argv": [
+        "--color=always",
+        "-v",
+        "-n",
+        "line",
+        "blocks"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "settings",
+      "argv": [
+        "fox",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data",
+      "env": {
+        "RIPGREP_CONFIG_PATH": "config"
+      }
+    },
+    {
+      "id": "settings-off",
+      "argv": [
+        "--no-config",
+        "fox",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data",
+      "env": {
+        "RIPGREP_CONFIG_PATH": "config"
+      }
+    },
+    {
+      "id": "names",
+      "argv": [
+        "-H",
+        "fox",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "no-names",
+      "argv": [
+        "-I",
+        "--sort",
+        "path",
+        "match",
+        "long",
+        "bom"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "null-names",
+      "argv": [
+        "-0",
+        "-l",
+        "fox",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "with",
+      "argv": [
+        "-l",
+        "--sort",
+        "path",
+        "match",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "without",
+      "argv": [
+        "--files-without-match",
+        "--sort",
+        "path",
+        "match",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "quiet",
+      "argv": [
+        "-q",
+        "fox",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "quiet-none",
+      "argv": [
+        "-q",
+        "wolf",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "empty-file",
+      "argv": [
+        "-c",
+        "",
+        "empty"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "separators",
+      "argv": [
+        "--field-match-separator",
+        "|",
+        "--field-context-separator",
+        "~",
+        "-n",
+        "-H",
+        "-A1",
+        "dog",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "pretty",
+      "argv": [
+        "-p",
+        "fox",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "path-separator",
+      "argv": [
+        "--path-separator",
+        "+",
+        "-H",
+        "fox",
+        "./poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "pre",
+      "argv": [
+        "--pre",
+        "cat",
+        "wide|quick",
+        "poem"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "no-pattern-list",
+      "argv": [
+        "-e",
+        "fox",
+        "--files",
+        "--sort",
+        "path"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "large-count",
+      "argv": [
+        "-c",
+        "hit",
+        "large"
+      ],
+      "source": "gnu",
+      "fixture": "large"
+    },
+    {
+      "id": "large-rows",
+      "argv": [
+        "-n",
+        "h.t of",
+        "large"
+      ],
+      "source": "gnu",
+      "fixture": "large"
+    },
+    {
+      "id": "large-offsets",
+      "argv": [
+        "-bo",
+        "\\d{4}",
+        "large"
+      ],
+      "source": "gnu",
+      "fixture": "large"
+    },
+    {
+      "id": "large-invert",
+      "argv": [
+        "-vc",
+        "line",
+        "large"
+      ],
+      "source": "gnu",
+      "fixture": "large"
+    },
+    {
+      "id": "large-none",
+      "argv": [
+        "nothing here",
+        "large"
+      ],
+      "source": "gnu",
+      "fixture": "large"
+    },
+    {
+      "id": "large-most",
+      "argv": [
+        "-m3",
+        "-ino",
+        "LINE 9[0-9]",
+        "large"
+      ],
+      "source": "gnu",
+      "fixture": "large"
+    },
+    {
+      "id": "stdin",
+      "argv": [
+        "-n",
+        "two"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "stdin-dash",
+      "argv": [
+        "two",
+        "-"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "tree",
+      "argv": [
+        "--sort",
+        "path",
+        "needle",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "files",
+      "argv": [
+        "--sort",
+        "path",
+        "--files"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "files-hidden",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "--hidden"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "files-u",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "-u"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "files-uu",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "-uu"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "tree-uuu",
+      "argv": [
+        "--sort",
+        "path",
+        "-uuu",
+        "needle",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "no-ignore-vcs",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "--no-ignore-vcs"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "no-ignore-dot",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "--no-ignore-dot"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "no-ignore-exclude",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "--no-ignore-exclude"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "no-ignore-parent",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "--no-ignore-parent",
+        "sub/deep"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "sub",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "sub/deep"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "above",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "sub/deep",
+        "./sub"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "glob",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "-g",
+        "*.txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "glob-not",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "-g",
+        "!*.txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "glob-both",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "-g",
+        "*.{txt,rs}",
+        "-g",
+        "!sub/**"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "glob-over-ignore",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "-g",
+        "*.log"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "iglob",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "--iglob",
+        "*.c"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "glob-folder",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "-g",
+        "/sub/deep/*"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "type",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "-t",
+        "rust"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "type-not",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "-T",
+        "txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "type-add",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "--type-add",
+        "odd:*.C",
+        "-t",
+        "odd"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "type-include",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "--type-add",
+        "both:include:rust,txt",
+        "-t",
+        "both"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "type-all",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "-tall"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "depth",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "--max-depth",
+        "2"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "size",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "--max-filesize",
+        "10"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "follow",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "-L",
+        "link"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "sort-reverse",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "--sortr",
+        "path"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "ignore-file",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "--ignore-file",
+        "a.list"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "heading",
+      "argv": [
+        "--sort",
+        "path",
+        "--heading",
+        "-n",
+        "needle",
+        "./"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "tree-count",
+      "argv": [
+        "--sort",
+        "path",
+        "-c",
+        "needle",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "one-system",
+      "argv": [
+        "--sort",
+        "path",
+        "--files",
+        "--one-file-system"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "no-git",
+      "argv": [
+        "--files",
+        "--sort",
+        "path"
+      ],
+      "source": "gnu",
+      "fixture": "bare"
+    },
+    {
+      "id": "no-require-git",
+      "argv": [
+        "--files",
+        "--no-require-git",
+        "--sort",
+        "path"
+      ],
+      "source": "gnu",
+      "fixture": "bare"
+    },
+    {
+      "id": "tree-binary",
+      "argv": [
+        "--sort",
+        "path",
+        "--binary",
+        "needle",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "says-option",
+      "argv": [
+        "--nonsense",
+        "x"
+      ],
+      "source": "gnu",
+      "fixture": "bare"
+    },
+    {
+      "id": "says-value",
+      "argv": [
+        "-m",
+        "x",
+        "y"
+      ],
+      "source": "gnu",
+      "fixture": "bare"
+    },
+    {
+      "id": "says-pattern",
+      "argv": [
+        "a(b",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "bare"
+    },
+    {
+      "id": "says-type",
+      "argv": [
+        "-t",
+        "nonsense",
+        "x",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "bare"
+    },
+    {
+      "id": "says-look",
+      "argv": [
+        "(?=a)",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "bare"
+    },
+    {
+      "id": "says-missing",
+      "argv": [
+        "x",
+        "missing"
+      ],
+      "source": "gnu",
+      "fixture": "bare"
+    },
+    {
+      "id": "says-end-of-line",
+      "argv": [
+        "a\\nb",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "bare"
+    },
+    {
+      "id": "types",
+      "argv": [
+        "--type-list"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "help",
+      "argv": [
+        "--help"
+      ],
+      "source": "manual",
+      "fixture": "file"
+    },
+    {
+      "id": "version",
+      "argv": [
+        "--version"
+      ],
+      "source": "manual",
+      "fixture": "file"
+    },
+    {
+      "id": "says-no-pattern",
+      "argv": [],
+      "source": "manual",
+      "fixture": "file"
+    },
+    {
+      "id": "refuses-debug",
+      "argv": [
+        "--debug",
+        "x",
+        "."
+      ],
+      "source": "manual",
+      "fixture": "file"
+    },
+    {
+      "id": "refuses-generate",
+      "argv": [
+        "--generate",
+        "man"
+      ],
+      "source": "manual",
+      "fixture": "file"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{prog}: regex parse error:
+    (?:(?=a))
+       ^^^
+error: look-around, including look-ahead and look-behind, is not supported
+
+Consider enabling PCRE2 with the --pcre2 flag, which can handle backreferences
+and look-around.

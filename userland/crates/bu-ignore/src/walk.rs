@@ -1,0 +1,611 @@
+//! A walk through trees by many threads, without what the rules say to ignore.
+use super::rules::{Level, Rules, Seen, Which};
+use bu_sys::{visit_names, Entry};
+use std::{
+    ffi::OsStr,
+    fmt,
+    fs::File,
+    io,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Condvar, Mutex,
+    },
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    File,
+    Folder,
+    Link,
+    Other,
+}
+
+const FMT: u32 = 0o170000;
+
+impl Kind {
+    pub fn of(mode: u32) -> Self {
+        match mode & FMT {
+            0o100000 => Self::File,
+            0o040000 => Self::Folder,
+            0o120000 => Self::Link,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// Something in a tree.
+pub struct Found<'a> {
+    /// The open folder that it is in, if there is one.
+    pub dir: Option<&'a File>,
+    /// As the user named the tree, and from there on.
+    pub path: &'a [u8],
+    /// Where its name starts.
+    pub name: usize,
+    pub kind: Kind,
+    /// It is a link, and KIND says what that leads to.
+    pub link: bool,
+    pub depth: usize,
+}
+
+impl Found<'_> {
+    pub fn name(&self) -> &OsStr {
+        OsStr::from_bytes(&self.path[self.name..])
+    }
+    /// The whole path.
+    pub fn whole(&self) -> &OsStr {
+        OsStr::from_bytes(self.path)
+    }
+    /// Open it for reading.
+    pub fn open(&self) -> io::Result<File> {
+        let name = match self.dir {
+            Some(_) => self.name(),
+            None => OsStr::from_bytes(self.path),
+        };
+        Entry {
+            parent: self.dir,
+            name: Path::new(name),
+        }
+        .open_read(true, false)
+    }
+}
+
+/// What to do next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Next {
+    Go,
+    /// Not into this folder.
+    Pass,
+    Stop,
+}
+
+#[derive(Debug)]
+pub enum Trouble {
+    Io(io::Error),
+    /// A link leads to this folder, which it is in.
+    Loop(Vec<u8>),
+    /// Something else, in words, about no path of its own.
+    Words(String),
+    /// The same, about a file with rules in a folder above the tree.
+    Above(String),
+}
+
+impl fmt::Display for Trouble {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => error.fmt(f),
+            Self::Loop(path) => write!(f, "points to an ancestor {}", String::from_utf8_lossy(path)),
+            Self::Words(words) | Self::Above(words) => f.write_str(words),
+        }
+    }
+}
+
+/// What each thread does with what is found.
+pub trait Visit: Send {
+    fn found(&mut self, found: &Found) -> Next;
+    fn trouble(&mut self, path: &[u8], trouble: Trouble);
+    /// There is nothing to do for now.
+    fn idle(&mut self) {}
+}
+
+/// Whether a file with this name is wanted, also if it is hidden. None if nothing says so.
+pub type Wanted = Box<dyn Fn(&[u8]) -> Option<bool> + Sync + Send>;
+
+/// What the walk leaves out and what it takes.
+pub struct Walk {
+    pub which: Which,
+    pub hidden: bool,
+    pub follow: bool,
+    /// With FOLLOW, a link that leads nowhere is found as a link, whatever the rules say, and
+    /// is no trouble.
+    pub dangling: bool,
+    pub one_system: bool,
+    pub most: Option<usize>,
+    /// Globs that the user gave, the last of which go first. They go before all else.
+    pub globs: Vec<Rules>,
+    /// They are about the paths from where the walk began, and not from the current folder.
+    pub inside: bool,
+    /// Some of them take names in, so that no other file is.
+    pub only: bool,
+    /// Files with rules that the user gave, the last of which goes first.
+    pub files: Vec<Rules>,
+    pub wanted: Option<Wanted>,
+    /// In the order of the names, by one thread.
+    pub sorted: bool,
+}
+
+/// The folders on the way to one, to find links that go around.
+struct Way {
+    id: (u64, u64),
+    path: Vec<u8>,
+    above: Option<Arc<Way>>,
+}
+
+/// What is known of all that is in a folder.
+struct Place {
+    path: Vec<u8>,
+    /// What stands for the start of the tree at the front of a path.
+    skip: usize,
+    /// The same for what the user's own globs are about.
+    shown: usize,
+    depth: usize,
+    level: Option<Arc<Level>>,
+    way: Option<Arc<Way>>,
+    device: u64,
+    /// The user's file for all repositories.
+    global: Arc<Rules>,
+}
+
+struct Child {
+    name: Vec<u8>,
+    kind: Kind,
+    link: bool,
+}
+
+enum Job {
+    /// A folder to read, in the open one.
+    Folder(Option<Arc<File>>, Arc<Place>, Box<Child>),
+    Files(Option<Arc<File>>, Arc<Place>, Vec<Child>),
+}
+
+struct Queue {
+    jobs: Mutex<(Vec<Job>, usize)>,
+    ready: Condvar,
+    stop: AtomicBool,
+}
+
+/// As many files are one job.
+const BATCH: usize = 64;
+/// Deeper folders are opened by their whole path, so that only so many are open.
+const DEEP: usize = 24;
+
+impl Walk {
+    /// Go through the trees at ROOTS with the VISITORS, each on a thread of its own.
+    pub fn run<V: Visit>(&self, roots: &[Vec<u8>], mut visitors: Vec<V>) -> Vec<V> {
+        let stop = AtomicBool::new(false);
+        let mut jobs = Vec::new();
+        let alone = self.sorted || visitors.len() == 1;
+        let Some(first) = visitors.first_mut() else {
+            return visitors;
+        };
+        let home = std::env::current_dir().ok();
+        for root in roots {
+            if let Some(job) = self.start(root, home.as_deref(), first, &stop) {
+                jobs.push(job);
+            }
+        }
+        if alone {
+            jobs.reverse();
+            let mut later = Vec::new();
+            while let Some(job) = jobs.pop() {
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                self.work(job, first, &mut later, &stop);
+                while let Some(job) = later.pop() {
+                    jobs.push(job);
+                }
+            }
+            return visitors;
+        }
+        jobs.reverse();
+        let queue = Queue {
+            jobs: Mutex::new((jobs, 0)),
+            ready: Condvar::new(),
+            stop,
+        };
+        std::thread::scope(|scope| {
+            for visitor in &mut visitors {
+                let queue = &queue;
+                scope.spawn(move || self.worker(queue, visitor));
+            }
+        });
+        visitors
+    }
+
+    fn worker<V: Visit>(&self, queue: &Queue, visitor: &mut V) {
+        let mut later = Vec::new();
+        let Ok(mut state) = queue.jobs.lock() else {
+            return;
+        };
+        loop {
+            let done = queue.stop.load(Ordering::Relaxed) || state.0.is_empty() && state.1 == 0;
+            if done {
+                queue.ready.notify_all();
+                return;
+            }
+            let Some(job) = state.0.pop() else {
+                visitor.idle();
+                match queue.ready.wait(state) {
+                    Ok(next) => state = next,
+                    Err(_) => return,
+                }
+                continue;
+            };
+            state.1 += 1;
+            drop(state);
+            self.work(job, visitor, &mut later, &queue.stop);
+            match queue.jobs.lock() {
+                Ok(next) => state = next,
+                Err(_) => return,
+            }
+            state.1 -= 1;
+            let more = later.len();
+            state.0.append(&mut later);
+            if more > 1 {
+                queue.ready.notify_all();
+            } else if more == 1 {
+                queue.ready.notify_one();
+            }
+        }
+    }
+
+    fn start<V: Visit>(
+        &self,
+        root: &[u8],
+        home: Option<&Path>,
+        visitor: &mut V,
+        stop: &AtomicBool,
+    ) -> Option<Job> {
+        let named = if root.is_empty() { b"." } else { root };
+        let path = Path::new(OsStr::from_bytes(named));
+        let data = match std::fs::metadata(path) {
+            Ok(data) => data,
+            Err(error) => {
+                visitor.trouble(named, Trouble::Io(error));
+                return None;
+            }
+        };
+        let kind = Kind::of(data.mode());
+        let found = Found {
+            dir: None,
+            path: root,
+            name: 0,
+            kind,
+            link: false,
+            depth: 0,
+        };
+        match visitor.found(&found) {
+            Next::Stop => stop.store(true, Ordering::Relaxed),
+            Next::Go if kind == Kind::Folder && self.most != Some(0) => {
+                // What is above counts by its real names.
+                let full = match (path.is_absolute(), home) {
+                    (false, Some(home)) if named == b"." => Some(home.to_path_buf()),
+                    _ => path.canonicalize().ok(),
+                };
+                let mut say = |words| visitor.trouble(b"", Trouble::Above(words));
+                let level = full.and_then(|full| Level::parents(&full, &self.which, &mut say));
+                let mut global = Rules::default();
+                if self.which.global {
+                    let text = super::rules::global().and_then(|path| std::fs::read(path).ok());
+                    global = Rules::read(&text.unwrap_or_default(), self.which.icase).0;
+                }
+                let shown = match home {
+                    _ if root.starts_with(b"./") => 2,
+                    Some(home) if path.starts_with(home) => home.as_os_str().len() + 1,
+                    _ => 0,
+                };
+                let slash = !root.is_empty() && !root.ends_with(b"/");
+                let place = Place {
+                    path: Vec::new(),
+                    skip: root.len() + usize::from(slash),
+                    shown: if root == b"." { 2 } else { shown },
+                    depth: 0,
+                    level,
+                    way: None,
+                    device: data.dev(),
+                    global: Arc::new(global),
+                };
+                return Some(Job::Folder(
+                    None,
+                    Arc::new(place),
+                    Box::new(Child {
+                        name: root.to_vec(),
+                        kind,
+                        link: false,
+                    }),
+                ));
+            }
+            _ => {}
+        }
+        None
+    }
+
+    fn work<V: Visit>(&self, job: Job, visitor: &mut V, later: &mut Vec<Job>, stop: &AtomicBool) {
+        match job {
+            Job::Folder(dir, place, child) => self.folder(dir, place, *child, visitor, later, stop),
+            Job::Files(dir, place, files) => {
+                let mut path = place.path.clone();
+                for child in files {
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    self.visit(dir.as_deref(), &place, &child, &mut path, visitor, stop);
+                }
+            }
+        }
+    }
+
+    /// Show a child of PLACE to the visitor. PATH is that of the place, before and after.
+    fn visit<V: Visit>(
+        &self,
+        dir: Option<&File>,
+        place: &Place,
+        child: &Child,
+        path: &mut Vec<u8>,
+        visitor: &mut V,
+        stop: &AtomicBool,
+    ) -> Next {
+        let name = path.len();
+        path.extend_from_slice(&child.name);
+        let next = visitor.found(&Found {
+            dir,
+            path,
+            name,
+            kind: child.kind,
+            link: child.link,
+            depth: place.depth + 1,
+        });
+        path.truncate(name);
+        if next == Next::Stop {
+            stop.store(true, Ordering::Relaxed);
+        }
+        next
+    }
+
+    fn folder<V: Visit>(
+        &self,
+        parent: Option<Arc<File>>,
+        outer: Arc<Place>,
+        child: Child,
+        visitor: &mut V,
+        later: &mut Vec<Job>,
+        stop: &AtomicBool,
+    ) {
+        let start = outer.path.is_empty() && outer.depth == 0 && outer.skip >= child.name.len();
+        let mut path = [&outer.path[..], &child.name].concat();
+        let own = path.clone();
+        let named = match own.is_empty() {
+            true => Path::new("."),
+            false => Path::new(OsStr::from_bytes(&own)),
+        };
+        let at = Entry {
+            parent: parent.as_deref(),
+            name: match &parent {
+                Some(_) => Path::new(OsStr::from_bytes(&child.name)),
+                None => named,
+            },
+        };
+        let follow = child.link || parent.is_none() || start;
+        let opened = at.open_read(follow, true);
+        let file = match opened {
+            Ok(file) => Arc::new(file),
+            Err(error) => return visitor.trouble(&own, Trouble::Io(error)),
+        };
+        drop(parent);
+        if !path.is_empty() && !path.ends_with(b"/") {
+            path.push(b'/');
+        }
+        let mut way = None;
+        if self.follow || self.one_system {
+            let Ok(data) = file.metadata() else {
+                return;
+            };
+            if self.one_system && data.dev() != outer.device {
+                return;
+            }
+            if self.follow {
+                let id = (data.dev(), data.ino());
+                way = Some(Arc::new(Way {
+                    id,
+                    path: own.clone(),
+                    above: outer.way.clone(),
+                }));
+            }
+        }
+        let mut all: Vec<Child> = Vec::new();
+        let mut seen = Seen::default();
+        let read = visit_names(&file, |name, mode, _| {
+            seen.note(name, &self.which);
+            let name = name.as_bytes();
+            if name != b"." && name != b".." {
+                all.push(Child {
+                    name: name.to_vec(),
+                    kind: Kind::of(mode),
+                    link: mode == 0,
+                });
+            }
+            Ok(true)
+        });
+        if let Err(error) = read {
+            visitor.trouble(&own, Trouble::Io(error));
+        }
+        let mut say = |words| visitor.trouble(b"", Trouble::Words(words));
+        let base = path.len() - outer.skip.min(path.len());
+        // A tree without a name is the current folder, and messages say so.
+        let place;
+        let named = match outer.skip {
+            0 if !own.is_empty() => {
+                place = Path::new(".").join(named);
+                &place
+            }
+            _ => named,
+        };
+        let level = Level::below(outer.level.as_ref(), named, base, seen, &self.which, &mut say);
+        let place = Arc::new(Place {
+            path,
+            skip: outer.skip,
+            shown: outer.shown,
+            depth: outer.depth + usize::from(!start),
+            level,
+            way,
+            device: outer.device,
+            global: Arc::clone(&outer.global),
+        });
+        let mut path = place.path.clone();
+        all.retain_mut(|child| self.takes(&file, &place, child, &mut path, visitor));
+        if self.sorted {
+            all.sort_by(|a, b| a.name.cmp(&b.name));
+        }
+        let into = self.most.is_none_or(|most| place.depth + 1 < most);
+        let keep = (place.depth < DEEP).then(|| Arc::clone(&file));
+        let mut files = Vec::new();
+        for child in all {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            if child.kind == Kind::Folder {
+                if self.sorted && !files.is_empty() {
+                    let files = std::mem::take(&mut files);
+                    later.push(Job::Files(Some(Arc::clone(&file)), Arc::clone(&place), files));
+                }
+                let next = match self.sorted {
+                    // It shows itself when its turn comes.
+                    true => Next::Go,
+                    false => self.visit(Some(&file), &place, &child, &mut path, visitor, stop),
+                };
+                if self.sorted {
+                    later.push(Job::Files(keep.clone(), Arc::clone(&place), vec![Child {
+                        name: child.name.clone(),
+                        ..child
+                    }]));
+                }
+                if next == Next::Go && into {
+                    later.push(Job::Folder(keep.clone(), Arc::clone(&place), Box::new(child)));
+                }
+            } else {
+                files.push(child);
+                if files.len() == BATCH {
+                    let files = std::mem::take(&mut files);
+                    later.push(Job::Files(Some(Arc::clone(&file)), Arc::clone(&place), files));
+                }
+            }
+        }
+        if self.sorted {
+            if !files.is_empty() {
+                later.push(Job::Files(Some(file), place, files));
+            }
+            return;
+        }
+        for child in &files {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            self.visit(Some(&file), &place, child, &mut path, visitor, stop);
+        }
+    }
+
+    /// Whether the walk takes CHILD in, whose kind this settles.
+    fn takes<V: Visit>(
+        &self,
+        dir: &File,
+        place: &Place,
+        child: &mut Child,
+        path: &mut Vec<u8>,
+        visitor: &mut V,
+    ) -> bool {
+        let name = path.len();
+        path.extend_from_slice(&child.name);
+        let entry = Entry {
+            parent: Some(dir),
+            name: Path::new(OsStr::from_bytes(&child.name)),
+        };
+        // The file system left the kind out.
+        if std::mem::take(&mut child.link) {
+            if let Ok(status) = entry.status() {
+                child.kind = Kind::of(status.st_mode);
+            }
+        }
+        let is_link = child.kind == Kind::Link;
+        if is_link && self.follow {
+            match std::fs::metadata(OsStr::from_bytes(path)) {
+                Ok(data) => {
+                    (child.kind, child.link) = (Kind::of(data.mode()), true);
+                    let id = (data.dev(), data.ino());
+                    let mut above = place.way.as_deref();
+                    while let Some(one) = above {
+                        if one.id == id {
+                            visitor.trouble(path, Trouble::Loop(one.path.clone()));
+                            path.truncate(name);
+                            return false;
+                        }
+                        above = one.above.as_deref();
+                    }
+                }
+                Err(error) if self.dangling && error.kind() == io::ErrorKind::NotFound => {
+                    path.truncate(name);
+                    return true;
+                }
+                Err(error) => {
+                    visitor.trouble(path, Trouble::Io(error));
+                    path.truncate(name);
+                    return false;
+                }
+            }
+        }
+        let takes = self.allows(place, path, name, child.kind);
+        path.truncate(name);
+        takes
+    }
+
+    fn allows(&self, place: &Place, path: &[u8], name: usize, kind: Kind) -> bool {
+        let folder = kind == Kind::Folder;
+        let hidden = !self.hidden && path[name] == b'.';
+        let skip = place.skip.min(name);
+        let (rest, at) = (&path[skip..], name - skip);
+        let shown = place.shown.min(name);
+        let (own, own_at) = (&path[shown..], name - shown);
+        // These say what is wanted, and `!` stands before what is not.
+        let mut globs = self.globs.iter().rev();
+        let (text, text_at) = if self.inside { (rest, at) } else { (own, own_at) };
+        match globs.find_map(|rules| rules.ignores(text, text_at, folder)) {
+            Some(wanted) => return wanted,
+            None if self.only && !folder => return false,
+            None => {}
+        }
+        let level = place.level.as_deref();
+        let mut verdict = level.and_then(|level| level.ignores(rest, at, folder, &self.which));
+        let inside = !self.which.repository || level.is_some_and(Level::within);
+        if verdict.is_none() && inside {
+            let skip = usize::from(path.starts_with(b"./")) * 2;
+            let skip = skip.min(name);
+            verdict = place.global.ignores(&path[skip..], name - skip, folder);
+        }
+        if verdict.is_none() {
+            let mut files = self.files.iter().rev();
+            verdict = files.find_map(|rules| rules.ignores(own, own_at, folder));
+        }
+        if verdict == Some(true) {
+            return false;
+        }
+        if !folder {
+            if let Some(wanted) = &self.wanted {
+                if let Some(wanted) = wanted(&path[name..]) {
+                    return wanted;
+                }
+            }
+        }
+        !hidden || verdict == Some(false)
+    }
+}

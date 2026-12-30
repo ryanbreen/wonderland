@@ -1,0 +1,17 @@
+{"entries": [
+  {"path": "poem", "kind": "file", "text": "The quick brown fox\njumps over the lazy dog.\n\nthe Fox returned at 2024-05-17,\n\tand 2025-01-02 it slept.\nNaïve façade, ΑΒΓ and straße\nfoofoo foo_bar foo\nlast line without end"},
+  {"path": "code.rs", "kind": "file", "text": "fn main() {\n    let total = 0;\n    println!(\"total: {}\", total);\n    // TODO: Total\n}\n"},
+  {"path": "crlf", "kind": "file", "text": "one\r\ntwo\r\none two\r\n"},
+  {"path": "nul", "kind": "file", "hex": "6669727374206d617463680a00207365636f6e64206d617463680a7468697264206d617463680a"},
+  {"path": "utf16", "kind": "file", "hex": "fffe770069006400650020006d0061007400630068000a006d006f00720065000a00"},
+  {"path": "latin1", "kind": "file", "hex": "636166e9206d617463680a"},
+  {"path": "bad", "kind": "file", "hex": "6f6b20ff206d617463680a"},
+  {"path": "long", "kind": "file", "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx match yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\nshort match\n"},
+  {"path": "words", "kind": "file", "text": "cat\nconcat\ncat-egory\ncat\n"},
+  {"path": "blocks", "kind": "file", "text": "1 line\n2 line\n3 hit\n4 hit\n5 line\n6 line\n7 line\n8 line\n9 hit\n10 line\n11 line\n12 line\n13 line\n14 line\n15 line\n16 line\n17 line\n18 line\n19 line\n20 hit\n21 line\n22 line\n23 line\n24 line\n"},
+  {"path": "pats", "kind": "file", "text": "fox\ndog\n"},
+  {"path": "gone.gz", "kind": "file", "hex": "1f8b08000000000000ff4b5428484cce4e4d51c84d2c49cee02a4b2daa5428ce4dccc9e10200e045f4a51a000000"},
+  {"path": "config", "kind": "file", "text": "# the settings\n--line-number\n\n--color=always\n"},
+  {"path": "bom", "kind": "file", "hex": "efbbbf6d61746368206174207468652073746172740a"},
+  {"path": "empty", "kind": "file"}
+]}
