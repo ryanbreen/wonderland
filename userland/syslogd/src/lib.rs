@@ -2,13 +2,16 @@
 //! network, and the kernel go where syslog.conf(5) sends them.
 #![forbid(unsafe_code)]
 mod forward;
+mod journal;
 mod names;
 mod output;
 use bu_opt::{Arg, Parsed, Spec};
 use bu_sys::{
+    sender::{self, Sender},
     signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM},
     socket::{self, Setting},
 };
+use journal::Journal;
 use names::Names;
 use output::{named, Message, Outputs};
 use std::{
@@ -33,6 +36,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("ipv4", Some('4'), Arg::Flag),
     Spec::new("ipv6", Some('6'), Arg::Flag),
     Spec::new("ipany", None, Arg::Flag),
+    Spec::new("journal", None, Arg::Required),
     Spec::new("more-sockets", Some('a'), Arg::Required),
     Spec::new("bind", Some('b'), Arg::Required),
     Spec::new("bind-port", Some('B'), Arg::Required),
@@ -78,6 +82,8 @@ Write the messages of the system log where /etc/syslog.conf sends them.
   -T, --local-time      give messages the time of their arrival
   -m, --mark=MINUTES    write a mark when nothing else came; 0 for none
   -S, --sync            bring each line to the disk at once
+      --journal=DIR     keep each message in the journal in this folder too,
+                        as is done in /var/log/journal on Breenix
   -P, --pidfile=FILE    write the process ID to this file
       --input -         route the lines of standard input, and end
   -?, --help            show this text; -V, --version: the version
@@ -206,6 +212,7 @@ fn message(wire: &[u8], own_time: bool) -> Message {
         host: Vec::new(),
         body,
         stays: false,
+        sender: None,
     }
 }
 
@@ -299,6 +306,8 @@ impl Local {
                 }
             }
             let socket = UnixDatagram::bind(path)?;
+            // Where the kernel does not say who sends, nobody knows it.
+            let _ = sender::ask(&socket);
             fs::set_permissions(path, fs::Permissions::from_mode(0o666))?;
             Ok(socket)
         };
@@ -314,6 +323,7 @@ impl Drop for Local {
 
 struct Daemon {
     outputs: Outputs,
+    journal: Option<Journal>,
     names: Names<Message>,
     own_time: bool,
     /// Send on what comes from other hosts.
@@ -328,19 +338,34 @@ impl Daemon {
     }
 
     fn log(&mut self, message: &Message) {
+        self.keep(message);
         let wrong = self.outputs.write(message);
         self.complain(wrong);
     }
 
-    /// Report errors here and in the log. One about that report is only shown here.
+    /// Bring a message into the journal. An error of the journal is for the other logs, and there once.
+    fn keep(&mut self, message: &Message) {
+        if let Some(wrong) = self.journal.as_mut().and_then(|j| j.keep(message)) {
+            self.report(&wrong);
+        }
+    }
+
+    fn report(&mut self, text: &str) -> Message {
+        let _ = writeln!(io::stderr(), "syslogd: {text}");
+        let mut message = own(ERROR, text);
+        message.host = host();
+        // An error about this report is only shown here.
+        for text in self.outputs.write(&message) {
+            let _ = writeln!(io::stderr(), "syslogd: {text}");
+        }
+        message
+    }
+
+    /// Report errors here and in the logs.
     fn complain(&mut self, wrong: Vec<String>) {
         for text in wrong {
-            let _ = writeln!(io::stderr(), "syslogd: {text}");
-            let mut message = message(format!("<{ERROR}>syslogd: {text}").as_bytes(), false);
-            message.host = host();
-            for text in self.outputs.write(&message) {
-                let _ = writeln!(io::stderr(), "syslogd: {text}");
-            }
+            let message = self.report(&text);
+            self.keep(&message);
         }
     }
 
@@ -351,14 +376,18 @@ impl Daemon {
             ""
         };
         let version = env!("CARGO_PKG_VERSION");
-        let line = format!("<{INFO}>syslogd (Wonderland {version}): restart{how}");
-        let mut start = message(line.as_bytes(), false);
+        let mut start = own(INFO, &format!("restart{how} (Wonderland {version})"));
         start.stays = stays;
-        self.own(start);
+        start.host = host();
+        self.keep(&start);
+        start.body = format!("syslogd (Wonderland {version}): restart{how}").into();
+        let wrong = self.outputs.write(&start);
+        self.complain(wrong);
     }
 
-    fn receive(&mut self, wire: &[u8], peer: Option<IpAddr>) {
+    fn receive(&mut self, wire: &[u8], sender: Option<Sender>, peer: Option<IpAddr>) {
         let mut message = message(wire, self.own_time);
+        message.sender = sender;
         let Some(ip) = peer else {
             return self.own(message);
         };
@@ -372,6 +401,19 @@ impl Daemon {
         for (host, message) in messages {
             self.log(&Message { host, ..message });
         }
+    }
+}
+
+/// A message of this program without its host.
+fn own(priority: u8, text: &str) -> Message {
+    let line = format!("<{priority}>syslogd: {text}");
+    let sender = Sender {
+        pid: std::process::id(),
+        uid: bu_sys::user_ids().1,
+    };
+    Message {
+        sender: Some(sender),
+        ..message(line.as_bytes(), false)
     }
 }
 
@@ -427,8 +469,13 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
         };
         udp = net.bind()?;
     }
+    // The system's own log of Breenix has its journal without being told.
+    let system = cfg!(target_os = "breenix") && !input && !local.is_empty() && !has("socket");
+    let folder = system.then_some(Path::new(bu_journal::FOLDER));
+    let folder = value("journal").map(Path::new).or(folder);
     let mut daemon = Daemon {
         outputs,
+        journal: folder.map(|folder| Journal::new(folder, has("sync"))),
         names: Names::new(list("short-hosts"), list("strip-domains"))?,
         own_time: has("local-time"),
         hop: has("hop"),
@@ -466,8 +513,7 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     daemon.named(rest);
     let wrong = daemon.outputs.flush();
     daemon.complain(wrong);
-    let end = format!("<{ERROR}>syslogd: exiting on signal {signal}");
-    daemon.own(message(end.as_bytes(), false));
+    daemon.own(own(ERROR, &format!("exiting on signal {signal}")));
     let wrong = daemon.outputs.finish(Duration::from_secs(1));
     daemon.complain(wrong);
     // Another one may have been started with the same file.
@@ -546,8 +592,8 @@ fn serve(
         }
         for (socket, ready) in local.iter().zip(ready.by_ref()) {
             if ready {
-                match socket.0.recv(&mut buf) {
-                    Ok(n) => daemon.receive(&buf[..n], None),
+                match sender::receive(&socket.0, &mut buf) {
+                    Ok((n, sender)) => daemon.receive(&buf[..n], sender, None),
                     Err(e) => idle(e)?,
                 }
             }
@@ -555,7 +601,7 @@ fn serve(
         for (socket, ready) in udp.iter().zip(ready.by_ref()) {
             if ready {
                 match socket.recv_from(&mut buf) {
-                    Ok((n, peer)) => daemon.receive(&buf[..n], Some(peer.ip())),
+                    Ok((n, peer)) => daemon.receive(&buf[..n], None, Some(peer.ip())),
                     Err(e) => idle(e)?,
                 }
             }
@@ -622,19 +668,20 @@ fn route_input(mut daemon: Daemon, local: &[Local], udp: &[UdpSocket]) -> io::Re
     };
     for row in io::stdin().lock().split(b'\n') {
         let row = row?;
-        let (n, peer) = match (&target, local.first()) {
+        let (n, from, peer) = match (&target, local.first()) {
             (Some((udp, sender, at)), _) => {
                 sender.send_to(&row, at)?;
                 let (n, peer) = udp.recv_from(&mut buf)?;
-                (n, Some(peer.ip()))
+                (n, None, Some(peer.ip()))
             }
             (None, Some(Local(socket, path))) => {
                 bu_syslog::send(path, &row)?;
-                (socket.recv(&mut buf)?, None)
+                let (n, from) = sender::receive(socket, &mut buf)?;
+                (n, from, None)
             }
             (None, None) => return Err(bad("--input needs a socket")),
         };
-        daemon.receive(&buf[..n], peer);
+        daemon.receive(&buf[..n], from, peer);
     }
     let rest = daemon.names.rest();
     daemon.named(rest);

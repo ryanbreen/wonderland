@@ -242,6 +242,7 @@ history	-	-a -c -d:- -n -p -r -s -w	-a,-n,-r,-w>file
 host	host	-4 -6 -A -a -C -c: -d --help -i -l -m: -N: -n -p:- -R: -r -s -T -t: -U -V -v --version -W:- -w
 hostid	-	--help --version
 hostname	-	-A -a --alias --all-fqdns --all-ip-addresses -b --boot -d --domain -F:file -f --file=file --fqdn -h --help -I -i --ip-address --long -s --short -V -v --verbose --version
+hostnamectl		-h --help -j --json=short,pretty,off --no-ask-password --static --transient --version
 htop	-	-C -d: --delay= -F:- --filter=- -H?- -h --help --highlight-changes?- -M --max-iterations=- -n:- --no-color --no-colour --no-mouse --no-unicode -p: --pid= --readonly -s: --sort-key= -t --tree -U -u?user --user?user -V --version
 hugetop		-d: --delay: -H -h --help --human -n --numa -o --once -V --version
 hwclock		-a --adjfile=file --adjust -D --date=- --debug --delay=- --directisa -f:device --get -h --hctosys --help -l --localtime --noadjfile --param-get= --param-index=- --param-set= --predict -r --rtc=device -s --set --show --systohc --systz --test -u --update-drift --utc -V -v --verbose --version --vl-clear --vl-read -w
@@ -321,7 +322,7 @@ irqtop		-b --batch -C: -c:always,auto,never --cpu-list: --cpu-stat:always,auto,n
 isosize		-d: --divisor= -h --help --sectors -V --version -x
 jobs	job	-l -n -p -r -s -x:command
 join		-1:- -2:- -a: --check-order -e:- --header --help -i --ignore-case -j:- --nocheck-order -o: -t:- -v: --version -z --zero-terminated
-journalctl	-	-a --all -b? --boot? --catalog -D:dir --directory=dir --disk-usage --dmesg -e -f --file=file --follow -g:- --grep=- --help --identifier=- -k --lines=- --list-boots -n:- --no-pager -o:entryform --output=entryform -p:loglevel --pager-end --priority=loglevel -q --quiet -r --reverse -S:- --since=- -t:- -U:- -u:unitfile --unit=unitfile --until=- --version -x
+journalctl	-	-a --all -b? --boot? --case-sensitive? --catalog -D:dir --directory=dir --disk-usage --dmesg -e --exclude-identifier= -F: -f --facility= --field= --fields --file=file --follow --full -g:- --grep=- -h --help --identifier=- -k -l --lines=- --list-boots -N -n:- --no-full --no-hostname --no-pager --no-tail -o:entryform --output=entryform --output-fields= -p:loglevel --pager-end --priority=loglevel -q --quiet -r --reverse --root=dir -S:- --since=- --system -T: -t:- -U:- -u:unitfile --unit=unitfile --until=- --utc --version -x
 jq	- file	-a --arg: --argjson: --args --ascii-output --build-configuration -C -c --color-output --compact-output -e --exit-status -f --from-file -h --help --indent:- -j --join-output --jsonargs -L:dir -M --monochrome-output -n --null-input -R -r --raw-input --raw-output --raw-output0 --rawfile: -S -s --seq --slurp --slurpfile: --sort-keys --stream --stream-errors --tab --unbuffered -V --version	-f,--from-file>file
 kbd_mode		-a --ascii -C:device --console=device -d --disable -f --force --help -k --keycode -s --scancode -u --unicode --version
 kbdinfo	=chvt
@@ -348,6 +349,7 @@ loadkeys		-a --ascii -b --bkeymap -C:device -c --clearcompose --clearstrings --c
 loadunimap		-C:device --console=device -h --help -o:file --output=file -V --version
 local	=declare
 locale		-? -? -a --all-locales -c --category-name --charmaps --help -k --keyword-name -m --usage -V -v --verbose --version
+localectl		--full -h --help -l --no-ask-password --no-pager --version
 localedef		-? -? -A:file --add-to-archive --alias-file=file --big-endian -c --charmap= --delete-from-archive -f: --force --help -i: --inputfile= --list-archive --little-endian --no-archive --no-hard-links --no-warnings= --posix --prefix=dir --quiet --repertoire-map=file --replace -u:file --usage -V -v --verbose --version --warnings=
 locate		-0 -A --all -b --basename -c --count -d:file --database:file -E -e --existing --follow -H --help -i --ignore-case -L -l:- --limit:- -m --max-database-age:- --mmap --nofollow --non-existing --null -P -p --print -r --regex --regextype: -S -s --statistics --stdio --version -w --wholename
 logger		-d -e -f:file --file:file --help -i --id?- --journald?file --msgid:- -n:host --no-act --octet-count -P:- -p: --port:- --prio-prefix --priority: --rfc3164 --rfc5424? -S:- -s --sd-id:- --sd-param: --server:host --size:- --skip-empty --socket:file --socket-errors:on,off,auto --stderr -T -t: --tag: --tcp -u:file --udp --version
@@ -361,6 +363,7 @@ look		-a --alphanum --alternative -d -f --help --ignore-case -t:- --terminate:- 
 losetup		-a --all --associated:file -b:- -c: -D -d: --detach: --detach-all --direct-io?on,off -f --find -h --help -J -j:file --json -L -l --list --loop-ref:- -n --noheadings --nooverlap -O:- -o:- --offset:- --output:- --output-all -P --partscan -r --raw --read-only --sector-size:- --set-capacity: --show --sizelimit:- -V -v --verbose --version
 ls	=dir
 lsattr		-a -d --help -l -p -R -V -v --version
+lsb_release		-a --all -c --codename -d --description -h --help -i --id -r --release -s --short -v --version
 lsblk	device|file	-A -a --all --ascii -b --bytes --ct: --ct-filter:- -D -d --dedup: --discard -E: -e: --exclude: -f --filter:- --fs -H -h --help --highlight:- -I: -i --include: --inverse -J --json -l --list --list-columns -M -m --merge -N -n --nodeps --noempty --noheadings --nvme -O -o: --output: --output-all -P -p --pairs --paths --perms --properties-by: -Q:- -r --raw -S -s --scsi --shell --sort: --sysroot:dir -T -t --topology --tree? -V -v --version --virtio -w:- --width:- -x: -y -z --zoned
 lsclocks		-c:pid --cpu-clock:pid -d:file --dynamic-clock:file -h --help -J --json -n --no-discover-dynamic --no-discover-rtc --noheadings -o: --output: --output-all -r --raw --rtc:file -t: --time: -V --version -x:file
 lscpu		-a --all -B -b --bytes -C? -c --caches? -e? --extended? -H -h --help --hex --hierarchic?always,auto,never -J --json --list-columns --offline --online --output-all -p? --parse? --physical -r --raw -s:dir --sysroot:dir -V --version -x -y
@@ -536,7 +539,7 @@ sdiff		-a -B -b -d --diff-program=command -E --expand-tabs -H --help -I: -i --ig
 sed	- file	-b --binary --debug -E -e:- --expression=- -f:file --file=file --follow-symlinks --help -i?- --in-place?- -l:- --line-length=- -n --null-data --posix --quiet -r --regexp-extended -s --sandbox --separate --silent -u --unbuffered --version -z --zero-terminated	-e,--expression,-f,--file>file
 sendmail		-A: -Ac -Am -B: -b: -bi -bm -bp -bv -C:file -D: -d? -F: -f: -G -h:- --help -i -L: -m -N:always,auto,never -n -O: -o: -odb -odd -odi -odq -oee -oem -oep -oeq -oew -oi -p: -Q? -q?- -qf -qI:- -qR: -qS: -R: -r: -t -V: -v --version -X:
 seq	-	--equal-width -f:- --format=- --help -s:- --separator=- --version -w
-service	service start,stop,restart,reload,status	--help --status-all --version
+service	service start,stop,restart,reload,status	--full-restart -h --help --status-all --version
 set	-	-- +o:setopt -a -B -b -C -E -e -f -H -h -k -m -n -o:setopt -P -p -T -t -u -v -x
 setarch	command	-3 --32bit --3gb --4gb --addr-compat-layout --addr-no-randomize -B -F --fdpic-funcptrs -h --help -I -L --list --mmap-page-zero -R --read-implies-exec -S --short-inode --show? --sticky-timeouts -T --uname-2.6 -V -v --verbose --version --whole-seconds -X -Z
 setfacl	file	-b -d --default -h --help -k -L --logical -M:file -m: --mask --modify: --modify-file:file -n --no-mask -P --physical -R --recursive --remove: --remove-all --remove-default --remove-file:file --restore=file --set: --set-file:file --test -v --version -X:file -x:
@@ -610,7 +613,7 @@ swapon	device|file	-a --all --bytes -d? --discard? -e -f --fixpgsz --fstab:file 
 switch_root	=accton
 sync	-	-d --data -f --file-system --help --version
 sysctl		-A -a --all -b --binary -d --deprecated --dry-run -e -f?file -h --help --ignore --load?file -N -n --names -o -p?file --pattern:- -q --quiet -r:- --system -V --values --version -w --write -X -x
-syslogd		-4 -6 -? -a:file -B:- -b: --bind= --bind-port=- -D:dir -d --debug -f:file -h --help --hop --inet --input --ipany --ipv4 --ipv6 -l: --local-time -m: --mark= -n --no-detach --no-forward --no-klog --no-unixaf -P:file -p:file --pidfile=file -r --rcdir=dir --rcfile=file -S -s: --socket=file --sync -T --usage -V --version
+syslogd		-4 -6 -? -a:file -B:- -b: --bind= --bind-port=- -D:dir -d --debug -f:file -h --help --hop --inet --input --ipany --ipv4 --ipv6 --journal=dir -l: --local-time -m: --mark= -n --no-detach --no-forward --no-klog --no-unixaf -P:file -p:file --pidfile=file -r --rcdir=dir --rcfile=file -S -s: --socket=file --sync -T --usage -V --version
 systemctl	-	-a --all -f --failed --force --full -h --help -i -l --legend=yes,no --lines=- -n:- --no-ask-password --no-block --no-legend --no-pager --no-reload --no-wall --no-warn --now -o:entryform --output=entryform -P:- -p:- --plain --property=- -q --quiet --root=dir --state=+active,inactive,failed,running,exited,dead,loaded,enabled,disabled,static,masked,not-found --system -t:+unittype --timestamp=pretty,utc,unix --type=+unittype --value --version
 systemctl cat	unit
 systemctl daemon-reload	-
@@ -653,6 +656,7 @@ tftp	host	-4 -6 -c --help -m:- -V -v --version
 tftpd		-4 -6 -a: --address= -B:- --blocksize=- -c --create --foreground --help --ipv4 --ipv6 -L -l --listen -m:file --map-file=file -P:file -p --permissive --pidfile=file --port-range= -R: -r: --refuse= --retransmit= -s --secure -T: -t:- --timeout=- -U:- -u:user --umask=- --user=user -V -v --verbose --verbosity=- --version
 tic	=captoinfo
 time	command	-a --append -f:- --format=- --help -o:file --output=file -p --portability -q --quiet -v --verbose --version
+timedatectl		-a --all -h --help --no-ask-password --no-pager -P: -p: --property= --value --version
 timeout	- command	-f --foreground --help -k: --kill-after= -p --preserve-status -s:signal --signal=signal -v --verbose --version
 times	-
 tload	-	-d:- --delay:- -h --help -s: --scale: -V --version

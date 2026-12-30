@@ -1,0 +1,7 @@
+nothing	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 lsb_release	lsb-release 12.1-1
+modules	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 lsb_release	lsb-release 12.1-1
+option-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 lsb_release	lsb-release 12.1-1
+option-short-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 lsb_release	lsb-release 12.1-1
+option-value	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 lsb_release	lsb-release 12.1-1
+short-alone	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 lsb_release	lsb-release 12.1-1
+operand	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 lsb_release manual: lsb_release extra; our usage text; the error and the status are Debian's	lsb-release 12.1-1

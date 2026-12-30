@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "program": "timedatectl",
+  "binary": "timedatectl",
+  "provenance": "timedatectl(1). Every case is a command line that is wrong or refused, or one for a system that is not there, so none sets the clock.",
+  "cases": [
+    {"id": "verb-wrong", "argv": ["xyzzyxyzzyxyzzy"], "source": "manual"},
+    {"id": "option-wrong", "argv": ["--frob"], "source": "gnu"},
+    {"id": "too-many", "argv": ["status", "extra"], "source": "manual"},
+    {"id": "zone-nothing", "argv": ["set-timezone"], "source": "manual"},
+    {"id": "time-nothing", "argv": ["set-time"], "source": "manual"},
+    {"id": "time-wrong", "argv": ["set-time", "garbage"], "source": "manual"},
+    {"id": "ntp-nothing", "argv": ["set-ntp"], "source": "manual"},
+    {"id": "ntp-wrong", "argv": ["set-ntp", "maybe"], "source": "manual"},
+    {"id": "hardware-wrong", "argv": ["set-local-rtc", "maybe"], "source": "manual"},
+    {"id": "property-value", "argv": ["show", "-p"], "source": "gnu"},
+    {"id": "time-server", "argv": ["timesync-status"], "source": "manual"},
+    {"id": "other-machine", "argv": ["-H", "x", "status"], "source": "manual"},
+    {"id": "servers", "argv": ["ntp-servers", "eth0", "10.0.0.1"], "source": "manual"},
+    {"id": "zone-unknown", "argv": ["set-timezone", "Nowhere/City"], "source": "manual"}
+  ]
+}

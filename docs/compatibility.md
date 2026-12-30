@@ -8,12 +8,12 @@ was really compared with, and Wonderland claims no other version. When Debian st
 to a new one, nothing here speaks for it until its output has been captured and compared.
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
-security updates, on 2026-12-28. The original's own version decides, so the revision of
-Debian's package can differ. The 637 installed names stand like this:
+security updates, on 2026-12-29. The original's own version decides, so the revision of
+Debian's package can differ. The 644 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 609 | Debian stable's version, in every recorded case |
+| 616 | Debian stable's version, in every recorded case |
 | 5 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 14 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,9 +21,9 @@ Debian's package can differ. The 637 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 637 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 628 of them have such records,
-from 102 projects, and 6 have none. Being listed does not mean that every option works:
+expected output, or that read ours back, and its version. 644 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 635 of them have such records,
+from 105 projects, and 6 have none. Being listed does not mean that every option works:
 see the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
@@ -85,6 +85,9 @@ the one that these cases were run from.
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | shadow-utils 4.17.5 | util-linux 2.41.6-1.fc43 | 1 | `chsh` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.38.1 | wtmpdb 0.73.0 | util-linux 2.38.1-5+deb12u4 | 22 | `last` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | 2.41.5 | util-linux-extra 2.42.4-1 | 7 | `lsirq` |
+| [systemd](https://github.com/systemd/systemd/tags) | 257.13 | same | systemd 257.13-1~deb13u1 | 155 | `hostnamectl journalctl localectl systemctl timedatectl` |
+| [lsb-release](https://tracker.debian.org/pkg/lsb-release-minimal) | 12.1 | same | lsb-release 12.1-1 | 7 | `lsb_release` |
+| [init-system-helpers](https://tracker.debian.org/pkg/init-system-helpers) | 1.69~deb13u1 | same | init-system-helpers 1.69~deb13u1 | 4 | `service` |
 | [ncal](https://tracker.debian.org/pkg/bsdmainutils) | 12.1.8+b1 | same | ncal 12.1.8+b1 | 21 | `cal` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 276 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.7 | no package | procps 4.0.7-2.1 | 10 | `hugetop` |
@@ -385,7 +388,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 56 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
-own manuals' options, and `psh` has no original manual. For the other 576 names the
+own manuals' options, and `psh` has no original manual. For the other 583 names the
 version is unknown.
 
 | Project | Manual | Commands |

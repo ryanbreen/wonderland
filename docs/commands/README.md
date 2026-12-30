@@ -377,7 +377,7 @@ Manual pages, their index, and their search.
 
 ## Processes, users, and the running system
 
-[util-linux](#util-linux) · [ncal](#ncal) · [procps](#procps) · [psmisc](#psmisc) · [lsof](#lsof) · [sysstat](#sysstat) · [shadow-utils](#shadow-utils) · [adduser](#adduser) · [sudo](#sudo) · [cron](#cron) · [cronie](#cronie) · [anacron](#anacron) · [at](#at) · [logrotate](#logrotate) · [sysvinit](#sysvinit) · [GNU Accounting Utilities](#gnu-accounting-utilities) · [sysklogd](#sysklogd) · [dpkg](#dpkg) · [debianutils](#debianutils) · [watchdog](#watchdog) · [adjtimex](#adjtimex) · [GNU C Library](#gnu-c-library) · [GNU gettext](#gnu-gettext)
+[util-linux](#util-linux) · [ncal](#ncal) · [procps](#procps) · [psmisc](#psmisc) · [lsof](#lsof) · [sysstat](#sysstat) · [shadow-utils](#shadow-utils) · [adduser](#adduser) · [sudo](#sudo) · [cron](#cron) · [cronie](#cronie) · [anacron](#anacron) · [at](#at) · [logrotate](#logrotate) · [sysvinit](#sysvinit) · [systemd](#systemd) · [init-system-helpers](#init-system-helpers) · [lsb-release](#lsb-release) · [GNU Accounting Utilities](#gnu-accounting-utilities) · [sysklogd](#sysklogd) · [dpkg](#dpkg) · [debianutils](#debianutils) · [watchdog](#watchdog) · [adjtimex](#adjtimex) · [GNU C Library](#gnu-c-library) · [GNU gettext](#gnu-gettext)
 
 ### util-linux
 
@@ -644,6 +644,24 @@ Jobs that run once.
 - [`runlevel`](runlevel.md): Report the last run level change
 - [`shutdown`](shutdown.md): Announce and schedule a system transition
 - [`telinit`](telinit.md): Ask init for another run level
+
+### systemd
+
+Services, logs, the clock, and names, for the init of Breenix.
+
+- [`hostnamectl`](hostnamectl.md): Show and set the name of the machine
+- [`journalctl`](journalctl.md): Show the logs of the system in the order in which they were written
+- [`localectl`](localectl.md): Show and set the locale that sessions begin with
+- [`systemctl`](systemctl.md): Show and control the services of Breenix
+- [`timedatectl`](timedatectl.md): Show and set the clock, the time zone, and network time
+
+### init-system-helpers
+
+- [`service`](service.md): Control a service with the older words
+
+### lsb-release
+
+- [`lsb_release`](lsb_release.md): Show which system this is
 
 ### GNU Accounting Utilities
 

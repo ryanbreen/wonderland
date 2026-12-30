@@ -1,0 +1,7 @@
+[    5.000001] here kernel: Memory: 512 MiB
+[   10.000002] here sshd[52]: Accepted publickey for bob
+[   11.000003] here web: before the clock was set back
+[   16.000004] here app[60]: after the clock was set back
+[   17.000005] here sshd[90]: Accepted publickey for mallory
+[   18.000006] here web: still here
+[   19.000007] here CRON[95]: (ann) CMD (date)

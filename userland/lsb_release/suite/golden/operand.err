@@ -1,0 +1,14 @@
+Usage: lsb_release [OPTION]...
+Show which system this is, from /etc/os-release or /usr/lib/os-release.
+
+  -i, --id           the name of the distributor
+  -d, --description  the name of the system
+  -r, --release      its version
+  -c, --codename     the name of the version
+  -a, --all          all of them
+  -s, --short        the values alone
+  -v                 the LSB modules of the system: it has none
+  -h, --help
+      --version
+
+{prog}: error: No arguments are permitted

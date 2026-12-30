@@ -371,3 +371,47 @@ fn the_background_tells_how_it_started() {
     wait_for(&log, "exiting on signal 15");
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// What a message says about its sender does not count: the journal has what the kernel says, where it says it.
+#[test]
+fn journal_names_the_sender_that_the_kernel_names() {
+    use bu_journal::record;
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("journal");
+    let folder = dir.join("journal");
+    fs::write(
+        dir.join("rules"),
+        format!("*.* {}\n", dir.join("all").display()),
+    )
+    .unwrap();
+    let mut cmd = daemon(&dir);
+    cmd.args(["-D", "none", "-P", "pid", "--no-klog", "--journal=journal"]);
+    let mut child = started(&mut cmd, &dir.join("all"));
+    let local = UnixDatagram::unbound().unwrap();
+    let forged = b"<38>Dec 19 01:02:03 sshd[1]: Accepted";
+    local.send_to(forged, dir.join("sock")).unwrap();
+    wait_for(&dir.join("all"), "Accepted");
+    let pid = i32::try_from(child.id()).unwrap();
+    bu_sys::signal::kill(pid, bu_sys::signal::SIGTERM).unwrap();
+    assert!(child.wait().unwrap().success());
+    let files = record::files(&folder).unwrap();
+    let file = record::path(&folder, files[0]);
+    let modes =
+        [&folder, &file].map(|path| fs::metadata(path).unwrap().permissions().mode() & 0o777);
+    let bytes = fs::read(&file).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!((files, modes), (vec![1], [0o750, 0o640]));
+    let entries: Vec<_> = bytes
+        .split(|&c| c == b'\n')
+        .filter_map(record::Record::decode)
+        .collect();
+    let numbers: Vec<_> = entries.iter().map(|entry| entry.number).collect();
+    assert_eq!(numbers, [1, 2, 3]);
+    let entry = &entries[1];
+    assert_eq!(
+        (entry.tag, entry.tag_pid, entry.text),
+        (b"sshd".as_slice(), Some(1), b"Accepted".as_slice())
+    );
+    let told = cfg!(any(target_os = "linux", target_os = "breenix"));
+    assert_eq!(entry.pid, told.then(std::process::id));
+}

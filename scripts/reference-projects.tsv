@@ -57,6 +57,9 @@ project	man-db	https://download.savannah.nongnu.org/releases/man-db/	man-db
 project	GNU groff	https://ftp.gnu.org/gnu/groff/	groff-base
 project	GNU Texinfo	https://ftp.gnu.org/gnu/texinfo/	info
 project	util-linux	https://www.kernel.org/pub/linux/utils/util-linux/	util-linux util-linux-extra bsdutils bsdextrautils mount fdisk uuid-runtime login+really
+project	systemd	https://github.com/systemd/systemd/tags	systemd
+project	lsb-release	https://tracker.debian.org/pkg/lsb-release-minimal	lsb-release
+project	init-system-helpers	https://tracker.debian.org/pkg/init-system-helpers	init-system-helpers
 project	ncal	https://tracker.debian.org/pkg/bsdmainutils	ncal
 project	procps	https://gitlab.com/procps-ng/procps/-/tags	procps
 project	psmisc	https://gitlab.com/psmisc/psmisc/-/tags	psmisc

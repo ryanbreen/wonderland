@@ -1,0 +1,17 @@
+[package]
+name = "bu-journal"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+bu-flate = { path = "../bu-flate" }
+bu-json = { path = "../bu-json" }
+bu-quote = { path = "../bu-quote" }
+bu-sys = { path = "../bu-sys" }
+bu-table = { path = "../bu-table" }
+bu-time = { path = "../bu-time" }
+
+[lints]
+workspace = true

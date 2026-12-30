@@ -29,6 +29,9 @@ fn requests_and_replies() {
     );
     assert_eq!(ask("runlevel S", "ok runlevel S accepted\n").1, Ok(()));
     assert_eq!(ask("reload", "ok reloaded 12 services\n").1, Ok(()));
+    // What init could not record comes after the answer.
+    let noted = "ok shutdown poweroff accepted\ndone, but not recorded: No space left on device\n";
+    assert_eq!(ask("shutdown poweroff", noted).1, Ok(()));
     // Anything but the answer to this request is an error.
     for (reply, error) in [
         ("error only root may do that\n", "only root may do that"),
