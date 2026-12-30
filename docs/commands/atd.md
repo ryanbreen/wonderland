@@ -90,6 +90,8 @@ When it gets the signal HUP, atd looks at the folder again, and tries at once wh
 
 The original starts a job again that a crash ended.
 
+If the system stops in the instant between the mark that a job has started and the start of its shell, the job did not run and does not run later. Its mail says that it may not have done all of its work.
+
 While the load of the system cannot be read, jobs of [batch(1)](batch.md) wait, and the log says why.
 
 What a program in the background of a job prints after the job's shell has ended is not mailed, as with the original.

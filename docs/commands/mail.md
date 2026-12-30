@@ -290,6 +290,10 @@ These differ from the original on purpose. An empty line comes before a message 
 
 If mail ends while it moves messages to your mbox, they can be in both files afterward, but never in none.
 
+If the system stops in the middle of the rewrite of a mailbox, a letter can be lost only if another one that is the same byte for byte arrives before that user's next mail.
+
+When root changes the mailbox of another user with `-u` and is cut off, it is root's next mail `-u` for that user that finishes the change, and not the user's own mail.
+
 ## Where it works
 
 On macOS and FreeBSD, mail sends through the system's own `/usr/sbin/sendmail`, and reads `/var/mail/USER`, where that delivers.

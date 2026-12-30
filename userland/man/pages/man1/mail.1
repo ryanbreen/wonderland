@@ -256,6 +256,12 @@ part of the last one there. A failed command changes no message and counts for t
 aliases are looked up. With \-d, no file is written and no command runs, and ~. asks for copies as a period does.
 .PP
 If mail ends while it moves messages to your mbox, they can be in both files afterward, but never in none.
+.PP
+If the system stops in the middle of the rewrite of a mailbox, a letter can be lost only if another one that is the same byte for byte
+arrives before that user's next mail.
+.PP
+When root changes the mailbox of another user with \-u and is cut off, it is root's next mail \-u for that user that finishes the
+change, and not the user's own mail.
 .SH SECURITY
 mail has no right of its own and needs none. Do not install it set\-user\-ID or set\-group\-ID. The system lets it read
 only the mailbox of the caller.
