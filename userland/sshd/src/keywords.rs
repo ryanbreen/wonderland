@@ -141,7 +141,6 @@ const KEX_SPEC: Shown = ("SSH2 KexAlgorithms", "{k} missing argument.");
 const KEY_SPEC: Shown = ("key types", "Missing argument.");
 const FLAG: Form = Form::Choice(YES_NO, OPTION);
 
-const TUNNELS: &str = "this server makes no tunnels";
 const KERBEROS: &str = "this server has no Kerberos";
 const HOSTBASED: &str = "this server has no host-based logins";
 
@@ -386,7 +385,7 @@ pub const TABLE: &[Keyword] = &[
         "securitykeyprovider",
         File,
         "",
-        Only(&[], "this server has no security keys"),
+        Only(&[], "the key of the server cannot be in a security key"),
     ),
     matched(
         "authorizedprincipalsfile",
@@ -498,7 +497,7 @@ pub const TABLE: &[Keyword] = &[
             ("bad {k} argument {v}", "{k} missing argument."),
         ),
         "no",
-        Only(&["no"], TUNNELS),
+        Every,
     ),
     matched(
         "ipqos",

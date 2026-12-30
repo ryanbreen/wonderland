@@ -49,6 +49,7 @@ pub mod system;
 #[cfg(test)]
 mod tests;
 mod transport;
+pub mod tunnel;
 pub mod wire;
 
 pub use agent::Agent;

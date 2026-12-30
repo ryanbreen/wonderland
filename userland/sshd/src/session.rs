@@ -323,6 +323,8 @@ pub struct Setting<'a> {
     pub display: Option<&'a Display>,
     /// The file that says how the user logged in.
     pub steps: Option<&'a Path>,
+    /// The network interface of the client's tunnel.
+    pub tunnel: Option<String>,
     /// The other programs of this connection that still run.
     pub others: Vec<i32>,
 }
@@ -371,6 +373,9 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
     }
     if let Some(display) = setting.display {
         more.push(format!("DISPLAY={}", display.name).into_bytes());
+    }
+    if let Some(name) = &setting.tunnel {
+        last.push(format!("SSH_TUNNEL={name}").into_bytes());
     }
     if let Some(path) = setting.steps {
         last.push([b"SSH_USER_AUTH=", path.as_os_str().as_bytes()].concat());

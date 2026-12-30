@@ -40,6 +40,10 @@ impl Device {
     /// Become the device of this name, made when there is none. An empty name
     /// lets the kernel choose.
     pub fn attach(&self, name: &[u8], flags: u16) -> io::Result<()> {
+        self.become_one(name, flags).map(drop)
+    }
+    /// The same, for the name that the device has then.
+    pub fn become_one(&self, name: &[u8], flags: u16) -> io::Result<Vec<u8>> {
         if name.len() > 15 || name.contains(&0) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -49,7 +53,12 @@ impl Device {
         // SAFETY: TUNSETIFF reads and writes one struct ifreq, which is the
         // 40 bytes of this live array.
         unsafe { ioctl(self.0.as_fd(), SET_INTERFACE, request.as_mut_ptr() as usize) }?;
-        Ok(())
+        let name = request[..16].split(|b| *b == 0).next();
+        Ok(name.unwrap_or_default().to_vec())
+    }
+    /// What reads and writes the packets.
+    pub fn into_file(self) -> File {
+        self.0
     }
     fn number(&self, request: usize, value: u32) -> io::Result<()> {
         // SAFETY: these requests take a number and no pointer.

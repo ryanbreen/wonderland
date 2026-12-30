@@ -4,7 +4,7 @@ use crate::{
     place::Place,
     x11::{Guard, Judged},
 };
-use bu_ssh::wire::Put;
+use bu_ssh::{tunnel::Tunnel, wire::Put};
 use std::{
     collections::VecDeque,
     fs::File,
@@ -155,6 +155,8 @@ pub struct Channel {
     /// Where its data goes, and where what it calls errors.
     pub sinks: [Sink; 2],
     pub source: Option<Source>,
+    /// The device of a tunnel, in place of these.
+    pub tunnel: Option<Tunnel>,
     /// The same socket as both, for a connection.
     socket: Option<TcpStream>,
     /// What came from SOCKS, or for a connection that is not there yet.
@@ -196,6 +198,7 @@ impl Channel {
             used: 0,
             sinks: Default::default(),
             source: None,
+            tunnel: None,
             socket: None,
             said: Vec::new(),
             answer: Vec::new(),
@@ -263,6 +266,11 @@ impl Channel {
         // An escape that turns out to be none adds a byte to those that are read.
         open && self.source.is_some() && self.room > 1 && self.most > 1
     }
+    /// Whether the far side can take a packet of any length.
+    pub fn carries(&self) -> bool {
+        let open = self.is_open() && !self.closed && self.tunnel.is_some();
+        open && self.room as usize >= self.most && self.most > 0
+    }
     pub fn hears(&self) -> bool {
         self.sinks.iter().any(|sink| !sink.waiting.is_empty())
     }
@@ -287,7 +295,7 @@ impl Channel {
     }
     /// Let go of all that brings something to the far side.
     pub fn stop(&mut self) {
-        self.source = None;
+        (self.source, self.tunnel) = (None, None);
         self.said.clear();
     }
 }

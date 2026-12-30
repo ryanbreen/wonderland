@@ -12,7 +12,7 @@ use crate::{
         self, dial, listen, socks, wanted, Caller, Ear, Reached, Socks, Terms, FROM_TCP, FROM_UNIX,
         TO_AGENT,
     },
-    keywords::key_of,
+    keywords::{devices, key_of},
     log::{self, Level},
     login,
     mux::Guest,
@@ -35,6 +35,7 @@ use bu_ssh::{
         OPENED, OPEN_NO, WINDOW, YES,
     },
     patterns,
+    tunnel::{self, Layer, Tunnel},
     wire::{Fields, Put},
     Beat, Error, Pulse,
 };
@@ -165,6 +166,8 @@ enum Main {
 }
 
 pub struct Client<'a> {
+    /// The device of a tunnel that has no channel yet.
+    pub tunnel: Option<Tunnel>,
     plan: &'a Plan,
     book: Book,
     trusted: Trusted,
@@ -305,6 +308,7 @@ impl<'a> Client<'a> {
             path => Some(PathBuf::from(bu_sys::os_str(path))),
         };
         let mut this = Self {
+            tunnel: None,
             plan,
             book,
             trusted,
@@ -347,7 +351,7 @@ impl<'a> Client<'a> {
             keyed: now,
             renew: renew.and_then(seconds),
             began: now,
-            piece: vec![0; PIECE + 9],
+            piece: vec![0; PIECE + 10],
         };
         this.limit = this.timeout("global");
         this.line.stream().be_patient(this.pulse.patience());
@@ -443,7 +447,7 @@ impl<'a> Client<'a> {
         if stays || forks {
             // What becomes of -R is for the user, whom a process without streams cannot reach.
             let waits = silent || settings.yes("exitonforwardfailure");
-            while waits && !self.wanted.is_empty() {
+            while waits && (!self.wanted.is_empty() || self.digs()) {
                 self.turn()?;
             }
             self.line.flush()?;
@@ -467,6 +471,11 @@ impl<'a> Client<'a> {
         loop {
             self.turn()?;
         }
+    }
+    /// Whether the server has yet to say something about a tunnel.
+    fn digs(&self) -> bool {
+        let mut all = self.channels.values();
+        all.any(|channel| channel.tunnel.is_some() && !channel.answered)
     }
     /// Go on in a process of its own, away from the terminal. The answer is whether this is the
     /// old one, which leaves the connection to the new one.
@@ -623,12 +632,25 @@ impl<'a> Client<'a> {
         let strict = settings.yes("exitonforwardfailure");
         if !self.trusted.sure {
             // It was said that this does not happen.
-            if strict && (!settings.forwards.is_empty() || self.plan.straight.is_some()) {
+            let tunnel = Layer::named(settings.word("tunnel")).is_some();
+            let any = !settings.forwards.is_empty() || self.plan.straight.is_some() || tunnel;
+            if strict && any {
                 log::error("Error: forwarding disabled due to host key check failure");
                 self.typed = false;
                 return Err(Stop::Exit(255));
             }
             return Ok(());
+        }
+        let layer = Layer::named(settings.word("tunnel"));
+        if let Some((tunnel, layer)) = self.tunnel.take().zip(layer) {
+            let (_, unit) = devices(settings.word("tunneldevice"));
+            let mut channel = Channel::new(State::Asked, tunnel::KIND.into());
+            channel.tunnel = Some(tunnel);
+            let own = self.open_far(channel, tunnel::KIND, &tunnel::wanted(layer, unit))?;
+            let limit = self.timeout(tunnel::TIMEOUT);
+            if let Some(channel) = self.channels.get_mut(&own) {
+                channel.limit = limit;
+            }
         }
         let all = &settings.forwards;
         let (far, near): (Vec<_>, Vec<_>) = all.iter().partition(|one| one.way == Way::Remote);
@@ -944,6 +966,9 @@ impl<'a> Client<'a> {
                     return Err(WRONG.into());
                 }
                 channel.agree(fields.number()?, fields.number()?, fields.number()?);
+                if channel.tunnel.is_some() {
+                    channel.most = channel.most.min(channel.room as usize);
+                }
                 channel.state = State::Open;
                 channel.answered = true;
                 channel.at = Instant::now();
@@ -977,7 +1002,14 @@ impl<'a> Client<'a> {
                     if shared { Level::Debug } else { Level::Error },
                     &format!("channel {own}: open failed: {reason}{end}{why}"),
                 );
-                self.channels.remove(&own);
+                let gone = self.channels.remove(&own);
+                if gone.is_some_and(|channel| channel.tunnel.is_some()) {
+                    log::error("Tunnel forwarding failed");
+                    if self.plan.settings.yes("exitonforwardfailure") {
+                        self.typed = false;
+                        return Err(Stop::Exit(255));
+                    }
+                }
                 if let Some(guest) = self.guest.as_mut().filter(|_| is_main) {
                     guest.refused();
                     return Err(Stop::Leave);
@@ -1013,6 +1045,12 @@ impl<'a> Client<'a> {
                 channel.at = Instant::now();
                 match (&channel.state, channel.sinks.get_mut(kind)) {
                     _ if channel.ended => channel.used += size,
+                    _ if channel.tunnel.is_some() => {
+                        if let Some(tunnel) = channel.tunnel.as_ref().filter(|_| kind == 0) {
+                            tunnel.write(bytes);
+                        }
+                        channel.used += size;
+                    }
                     // The answer to the question where it goes is not here yet.
                     (State::Asking { .. } | State::Dialing(_), _) if kind == 0 => {
                         channel.said.extend(bytes);
@@ -1494,10 +1532,12 @@ impl<'a> Client<'a> {
                 channel.deaf = true;
             }
             if channel.ended && channel.is_open() && !channel.hears() {
+                channel.tunnel = None;
                 channel.finish();
             }
             if channel.is_open()
                 && channel.source.is_none()
+                && channel.tunnel.is_none()
                 && channel.said.is_empty()
                 && !channel.quiet
                 && !channel.closed
@@ -1669,6 +1709,7 @@ impl<'a> Client<'a> {
             Dial(u32),
             Sink(u32, usize),
             Source(u32),
+            Tunnel(u32),
             Guest,
         }
         if !self.ahead.is_empty() && self.line.waiting() < CROWDED {
@@ -1713,6 +1754,13 @@ impl<'a> Client<'a> {
                     let entry = Ready::new(file.as_fd(), false, true);
                     add(entry, Token::Sink(*own, at));
                 }
+            }
+            if let Some(tunnel) = channel
+                .tunnel
+                .as_ref()
+                .filter(|_| room && channel.carries())
+            {
+                add(Ready::new(tunnel.as_fd(), true, false), Token::Tunnel(*own));
             }
             let asks = matches!(channel.state, State::Asking { here: true, .. });
             if let Some(source) = &channel.source {
@@ -1760,6 +1808,7 @@ impl<'a> Client<'a> {
                     }
                 }
                 Token::Source(own) => self.carry(own)?,
+                Token::Tunnel(own) => self.carry_packets(own)?,
                 Token::Guest => {
                     if self.guest.as_mut().is_some_and(|guest| !guest.is_there()) {
                         return Err(Stop::Leave);
@@ -1828,6 +1877,36 @@ impl<'a> Client<'a> {
         message.push(1);
         self.line.say(&message)?;
         self.asked.push_back(VEIL);
+        Ok(())
+    }
+    /// Bring what the network here has for a tunnel to the far side.
+    fn carry_packets(&mut self, own: u32) -> Result<()> {
+        let Some(channel) = self.channels.get_mut(&own) else {
+            return Ok(());
+        };
+        while channel.carries() && self.line.waiting() < CROWDED {
+            let Some(tunnel) = &channel.tunnel else { break };
+            // A byte more than one message can have shows that a packet is too long.
+            let size = match tunnel.read(&mut self.piece[9..channel.most + 10]) {
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                // Somebody took the device away.
+                Err(_) => {
+                    channel.tunnel = None;
+                    break;
+                }
+                Ok(size) => size,
+            };
+            if size == 0 {
+                continue;
+            }
+            self.piece[0] = DATA;
+            self.piece[1..5].copy_from_slice(&channel.theirs.to_be_bytes());
+            self.piece[5..9].copy_from_slice(&(size as u32).to_be_bytes());
+            self.line.say(&self.piece[..9 + size])?;
+            channel.room -= size as u32;
+            channel.at = Instant::now();
+        }
         Ok(())
     }
     /// Bring what is typed, or what a socket has, to the far side.

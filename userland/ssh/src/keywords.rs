@@ -3,6 +3,7 @@
 use bu_ssh::{
     algorithms::Family,
     config::{port_number, seconds, timeout},
+    tunnel::{unit, ANY},
 };
 
 /// What the values of a keyword look like.
@@ -657,6 +658,12 @@ pub fn key_of(shown: &[u8]) -> Option<u8> {
         [key, ..] => Some(*key),
         [] => None,
     }
+}
+/// The number of the device here and there, of a value that is one.
+pub fn devices(value: &[u8]) -> (u32, u32) {
+    let mut both = value.split(|b| *b == b':');
+    let mut next = || both.next().and_then(unit).unwrap_or(ANY);
+    (next(), next())
 }
 /// The numbers of two devices for a tunnel.
 pub fn tunnel(shown: &str) -> Option<String> {

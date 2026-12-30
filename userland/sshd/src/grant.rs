@@ -4,7 +4,11 @@
 use crate::{file::Connection, patterns};
 use bu_ssh::certificate::{value, Certificate};
 use bu_ssh::config::{port_number, shown};
-use bu_ssh::{granted, Proof};
+use bu_ssh::{
+    granted,
+    tunnel::{unit, ANY},
+    Proof,
+};
 use std::net::IpAddr;
 
 /// HOST:PORT, where a `*` stands for any host or port.
@@ -80,6 +84,8 @@ pub struct Grant {
     pub variables: Vec<Vec<u8>>,
     opens: Vec<Place>,
     listens: Vec<Place>,
+    /// The number of the only device for a tunnel.
+    tunnel: Option<u32>,
     /// Another key of the same login, whose limits hold too.
     also: Option<Box<Grant>>,
     /// The key is not one to log in with, but one that signs certificates, and those with one of
@@ -105,6 +111,7 @@ impl Default for Grant {
             variables: Vec::new(),
             opens: Vec::new(),
             listens: Vec::new(),
+            tunnel: None,
             also: None,
             authority: false,
             principals: None,
@@ -129,6 +136,19 @@ impl Grant {
         self.forwards
             && (places.is_empty() || places.iter().any(fits))
             && also.is_none_or(|also| also.permits(listens, host, port))
+    }
+    /// The number of the device for a tunnel, where a client wants this one. None is for no tunnel. A
+    /// key that may not forward ports gets one only with a number of its own, or "any".
+    pub fn tunnel(&self, wanted: u32) -> Option<u32> {
+        let own = match self.tunnel.or(self.forwards.then_some(ANY))? {
+            ANY => wanted,
+            own if [ANY, own].contains(&wanted) => own,
+            _ => return None,
+        };
+        match &self.also {
+            Some(also) => also.tunnel(own),
+            None => Some(own),
+        }
     }
     /// Whether nothing limits the places that a forwarding may go to, or listen on.
     pub fn anywhere(&self, listens: bool) -> bool {
@@ -163,6 +183,7 @@ impl Grant {
     /// Leave nothing but the session and its terminal.
     pub fn close(&mut self) {
         (self.forwards, self.agent, self.display) = (false, false, false);
+        (self.tunnel, self.also) = (None, None);
     }
     /// Why the key is not good for this client now. `now` tells the time as 14 digits, in UTC or
     /// in the zone of the system.
@@ -235,6 +256,7 @@ impl Grant {
         let gives = |name: &[u8]| extensions.iter().any(|(own, _)| *own == name);
         self.terminal &= gives(b"permit-pty");
         self.forwards &= gives(b"permit-port-forwarding");
+        self.tunnel = self.tunnel.filter(|_| gives(b"permit-port-forwarding"));
         self.agent &= gives(b"permit-agent-forwarding");
         self.display &= gives(b"permit-X11-forwarding");
         self.rc &= gives(b"permit-user-rc");
@@ -307,8 +329,10 @@ impl Grant {
                 (b"principals", Some(value)) if this.principals.is_none() => {
                     this.principals = Some(value);
                 }
-                // No tunnel is there to have the number.
-                (b"tunnel", Some(value)) if value.iter().all(u8::is_ascii_digit) => {}
+                (b"tunnel", Some(value)) => {
+                    let any = (value == b"any").then_some(ANY);
+                    this.tunnel = Some(any.or_else(|| unit(&value))?);
+                }
                 _ => return None,
             }
         }
@@ -416,6 +440,31 @@ mod tests {
         assert!(!grant.permits(true, b"localhost", 91) && !grant.permits(true, b"::1", 90));
     }
 
+    #[test]
+    fn a_tunnel_has_the_device_of_the_key() {
+        for (line, any, five) in [
+            ("pty", Some(ANY), Some(5)),
+            ("tunnel=\"5\"", Some(5), Some(5)),
+            ("tunnel=\"6\"", Some(6), None),
+            ("tunnel=\"5\",tunnel=\"6\"", Some(6), None),
+            ("restrict", None, None),
+            ("no-port-forwarding", None, None),
+            ("restrict,port-forwarding", Some(ANY), Some(5)),
+            ("restrict,tunnel=\"5\"", Some(5), Some(5)),
+            ("restrict,tunnel=\"any\"", Some(ANY), Some(5)),
+        ] {
+            let own = grant(line);
+            assert_eq!((own.tunnel(ANY), own.tunnel(5)), (any, five), "{line}");
+            // With a certificate, both have a say.
+            let both = |other| grant(line).along(grant(other)).unwrap().tunnel(ANY);
+            assert_eq!(both("restrict"), None, "{line}");
+            assert_eq!(both("tunnel=\"5\""), any.and(five), "{line}");
+        }
+        let mut none = grant("tunnel=\"5\"");
+        none.close();
+        assert_eq!(none.tunnel(5), None);
+    }
+
     // A key with an option that is not known is no key: the option could be a limit.
     #[test]
     fn unknown_options_and_wrong_ones_leave_the_key_out() {
@@ -432,6 +481,9 @@ mod tests {
             "expiry-time=\"2026\"",
             "permitopen=\"80\"",
             "command=\"a\",command=\"b\"",
+            "tunnel=\"\"",
+            "tunnel=\"0:1\"",
+            "tunnel=\"2147483646\"",
             "environment=\"A\"",
             "environment=\"=x\"",
             "environment=\"A-B=x\"",

@@ -690,7 +690,6 @@ impl Plan {
                 "ProxyUseFdpass",
                 "ProxyCommand has to carry the data",
             ),
-            ("tunnel", "Tunnel", "use -L, -R, or -D"),
         ] {
             if !matches!(settings.word(name), b"no" | b"false") {
                 return no(shown, why);

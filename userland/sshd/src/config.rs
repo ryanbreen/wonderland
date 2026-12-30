@@ -654,7 +654,7 @@ pub mod tests {
                 assert!(last.starts_with(&format!("c line {line}: ")), "{last}");
             }
         }
-        let quiet = settings(&["-oX11Forwarding=no"], "PermitTunnel yes\nX11Forwarding yes\n");
+        let quiet = settings(&["-oX11Forwarding=no"], "IPQoS ef\nX11Forwarding yes\n");
         assert_eq!(quiet.config.said.len(), 1);
     }
 
