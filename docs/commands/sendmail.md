@@ -16,7 +16,7 @@ Compared with **Sendmail 8.18.1**, the version in Debian 13, in all of its [17 t
 ```
 sendmail [OPTION ...] [RECIPIENT ...]
 sendmail -q [TIME] [-qI ID] [-qR PART] [-qS PART]
-mailq
+mailq [-qI ID] [-qR PART] [-qS PART]
 newaliases
 ```
 
@@ -28,7 +28,7 @@ Mail is for this host if its address has no domain, or has the name of this host
 
 An address without a domain gets the name of this host, in full where `/etc/hosts` gives it. A message gets a Received field, and Date, From, and Message-Id fields if it has none. The name in From is that of `-F`, or that of the account. A user other than root who names another sender leaves an X-Authentication-Warning field. When some recipients do not get the message, the others still do, and the sender gets a report.
 
-The names mailq and newaliases do what `-bp` and `-bi` do.
+The names mailq and newaliases do what `-bp` and `-bi` do. They are links to sendmail, and take its options.
 
 ## Options
 
@@ -54,7 +54,7 @@ The names mailq and newaliases do what `-bp` and `-bi` do.
   Send nothing, and say where mail for the recipients would go.
 
 - **`-bp`**\
-  List the messages in the queue: the ID, the size, the time, the sender, why the message waits, and its recipients. An asterisk marks a message that is being sent. With `-v` the list is the same.
+  List the messages in the queue: the ID, the size without the header, the time, the sender, why the message waits, and its recipients. An asterisk marks a message that is being sent. With `-qI`, `-qR`, or `-qS`, list only those. With `-v` the list is the same, and has no priorities. There is one queue here, so the mailq of Debian's package, which lists that of the mail server too, has a line above each of the two.
 
 - **`-bi`**\
   Read the aliases, name the lines that are wrong, and count the rest. The aliases need no other form, so nothing is written.

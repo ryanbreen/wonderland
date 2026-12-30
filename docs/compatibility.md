@@ -9,11 +9,11 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-29. The original's own version decides, so the revision of
-Debian's package can differ. The 649 installed names stand like this:
+Debian's package can differ. The 651 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 621 | Debian stable's version, in every recorded case |
+| 623 | Debian stable's version, in every recorded case |
 | 5 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 14 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,8 +21,8 @@ Debian's package can differ. The 649 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 649 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 640 of them have such records,
+expected output, or that read ours back, and its version. 651 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 642 of them have such records,
 from 108 projects, and 6 have none. Being listed does not mean that every option works:
 see the [status](../README.md#status).
 
@@ -135,7 +135,7 @@ the one that these cases were run from.
 | [ipcalc-ng](https://gitlab.com/ipcalc/ipcalc/-/tags) | 1.0.3 | same | ipcalc-ng 1.0.3-2+b1 | 56 | `ipcalc` |
 | [NTPsec](https://ftp.ntpsec.org/pub/releases/) | 1.2.3 | same | ntpsec 1.2.3+dfsg1-8 | 3 | `ntpd` |
 | [rdate](https://github.com/resurrecting-open-source-projects/openrdate/tags) | 1.11 | same | rdate 1:1.11-3+b1 | 17 | `rdate` |
-| [Sendmail](https://ftp.sendmail.org/) | 8.18.1 | same | sendmail-bin 8.18.1-6+b1 | 17 | `sendmail` |
+| [Sendmail](https://ftp.sendmail.org/) | 8.18.1 | same | sendmail-bin 8.18.1-6+b1 | 17 | `mailq newaliases sendmail` |
 | [GNU Binutils](https://ftp.gnu.org/gnu/binutils/) | 2.44 | same | binutils 2.44-3 | 301 | `addr2line ar c++filt cxxfilt elfedit nm objcopy objdump ranlib readelf size strings strip` |
 | [e2fsprogs](https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/) | 1.47.2 | same | e2fsprogs 1.47.2-3+b12, logsave 1.47.2-3+b12 | 304 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck-ext2 fsck-ext3 fsck-ext4 fsck.ext2 fsck.ext3 fsck.ext4 logsave lsattr mke2fs mkfs-ext2 mkfs-ext3 mkfs-ext4 mkfs.ext2 mkfs.ext3 mkfs.ext4 mklost+found mklost-found resize2fs tune2fs` |
 | [dosfstools](https://github.com/dosfstools/dosfstools/releases) | 4.2 | same | dosfstools 4.2-1.2 | 121 | `dosfsck dosfslabel fatlabel fsck-fat fsck-msdos fsck-vfat fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs-fat mkfs-msdos mkfs-vfat mkfs.fat mkfs.msdos mkfs.vfat` |
@@ -395,7 +395,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 56 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
-own manuals' options, and `psh` has no original manual. For the other 588 names the
+own manuals' options, and `psh` has no original manual. For the other 590 names the
 version is unknown.
 
 | Project | Manual | Commands |

@@ -29,7 +29,7 @@ mod report;
 mod tune;
 mod undo;
 pub use check::{check, visible, Damaged, Event, Halt, Mode, Problem, Report, Request};
-pub use header::{beyond_ext2, feature, history};
+pub use header::{feature, history, unwritten};
 use layout::{Fault, How, JOURNAL_DEVICE, SPARSE, SPARSE_2};
 pub use tune::mount_options;
 pub use undo::Undo;

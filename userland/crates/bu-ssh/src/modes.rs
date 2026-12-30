@@ -82,6 +82,13 @@ const PARITY: [(u8, u32); 2] = [(92, pick(0x100, 0x1000)), (93, pick(0x200, 0x20
 const INPUT_SPEED: u8 = 128;
 const OUTPUT_SPEED: u8 = 129;
 
+/// A terminal with each mode and each key off.
+pub fn off() -> Termios {
+    let mut off = Termios::default();
+    off.c_cc.fill(DISABLED);
+    off
+}
+
 /// The modes of a terminal as a message has them.
 pub fn modes(from: &Termios) -> Vec<u8> {
     let mut out = Vec::new();
@@ -196,6 +203,20 @@ mod tests {
         assert_eq!((there.c_iflag, there.c_oflag, there.c_cflag), (from.c_iflag, from.c_oflag, from.c_cflag));
         let known = LOCAL.iter().fold(0, |all, (_, flag)| all | flag);
         assert_eq!((there.c_lflag & known, there.c_cc), (from.c_lflag, from.c_cc));
+    }
+
+    /// As a message of OpenSSH 10.0p1 left a terminal: `stty -a` shows each key as <undef>, each flag with a
+    /// minus sign, and cs8, which nobody turned off.
+    #[test]
+    fn everything_is_off() {
+        let mut there = Termios { c_iflag: u32::MAX, c_oflag: u32::MAX, c_lflag: u32::MAX, ..Termios::default() };
+        there.c_cflag = SIZE;
+        there.c_cc[cc::VINTR] = 3;
+        set_modes(&mut there, &[&modes(&off())[..], &[0]].concat());
+        assert_eq!((there.c_cc[cc::VINTR], there.c_cflag), (DISABLED, SIZE));
+        assert_eq!(there.c_iflag & (iflag::ICRNL | iflag::IXON), 0);
+        assert_eq!(there.c_oflag & (oflag::OPOST | oflag::ONLCR), 0);
+        assert_eq!(there.c_lflag & (lflag::ISIG | lflag::ICANON | lflag::ECHO), 0);
     }
 
     /// What clients on Linux, macOS, and FreeBSD send for their usual modes. Each sends what it has.

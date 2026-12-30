@@ -73,7 +73,8 @@ mode 0700, or mode 1730 with a group for crontab(1). Each table belongs to root 
 its account, and is mode 0600 with one link.
 .TP
 .I /run/crond.pid
-The process ID, locked by the running daemon.
+The process ID, locked by the running daemon. It locks the folder /var/spool/cron too, so that no
+second daemon runs when a full disk has no room for this file.
 .TP
 .I /run/crond.reboot
 Shows that every @reboot entry has started since the system did.
@@ -81,6 +82,12 @@ Shows that every @reboot entry has started since the system did.
 .I /run/crond.starting
 Which @reboot entries have started and which tables are still to be read, until the
 first check at which nothing is left.
+.SH "FULL DISK"
+Nothing that cannot be written ends the daemon or keeps a job from running, so a job that empties a
+log does its work. The log tells of each of the files in /run that cannot be written once, and again
+when that changes. They are written as soon as there is room, within a minute. Until then a daemon
+that starts again starts the @reboot entries again. The output of a job is lost as far as there is
+no room for it in /tmp, and the log says so.
 .SH LIMITS
 A folder or a table that cannot be read is logged, and the jobs of the others run. It is
 tried again every minute, and so its @reboot entries run once when it can be read. The

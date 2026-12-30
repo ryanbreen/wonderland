@@ -1,6 +1,6 @@
 //! The destinations of syslog.conf. Each one holds back the copies of a message that
 //! come after it, and then writes how many there were.
-use crate::{bad, forward::Forward};
+use crate::{bad, forward::Forward, host};
 use bu_sys::errno::ENXIO;
 use bu_sys::sender::Sender;
 use bu_syslog::Rule;
@@ -10,7 +10,7 @@ use std::{
     io::{self, IsTerminal, Write},
     os::unix::{
         ffi::OsStrExt,
-        fs::{FileTypeExt, OpenOptionsExt},
+        fs::{FileExt, FileTypeExt, OpenOptionsExt},
     },
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -41,8 +41,8 @@ struct Output {
     /// When the last line was written, and how long copies may wait after that.
     since: Instant,
     wait: Duration,
-    /// Its last error was reported.
-    failed: bool,
+    /// The last error, which was reported, until something is written again.
+    failed: Option<String>,
 }
 
 pub struct Options {
@@ -191,6 +191,14 @@ fn visible(line: &[u8]) -> Vec<u8> {
     safe
 }
 
+/// Whether a file ends within a line.
+fn is_torn(path: &Path) -> io::Result<bool> {
+    let file = File::open(path)?;
+    let mut last = [0];
+    let size = file.metadata()?.len();
+    Ok(size > 0 && file.read_at(&mut last, size - 1)? == 1 && last != *b"\n")
+}
+
 /// Write a line to a file or the terminals of users.
 fn deliver(action: &[u8], line: &[u8], sync: bool) -> io::Result<()> {
     if action.starts_with(b"/") || action.starts_with(b"-/") {
@@ -206,6 +214,10 @@ fn deliver(action: &[u8], line: &[u8], sync: bool) -> io::Result<()> {
                 .open(path)?;
             if out.is_terminal() {
                 out.write_all(&visible(line))?;
+            } else if !line.is_empty() && out.metadata()?.is_file() && is_torn(path).unwrap_or(false) {
+                // A full disk had room for a part of the last line only. The part stays: others
+                // write here too, and what is cut off could be theirs by now.
+                out.write_all(&[b"\n", line].concat())?;
             } else {
                 out.write_all(line)?;
             }
@@ -244,7 +256,7 @@ impl Output {
             copies: 0,
             since: Instant::now(),
             wait: FIRST,
-            failed: false,
+            failed: None,
         }
     }
 
@@ -277,14 +289,23 @@ impl Output {
             let line = [&line.join(&b' ')[..], b"\n"].concat();
             match action.strip_prefix(b"|") {
                 Some(path) => feed(&mut self.pipe, Path::new(OsStr::from_bytes(path)), &line),
-                None => deliver(action, &line, options.sync),
+                None => {
+                    // A log says where some of its messages are missing.
+                    let gap = self.failed.as_ref().filter(|_| action.contains(&b'/'));
+                    let gap = gap.map_or(Vec::new(), |why| {
+                        let text = format!("syslogd: messages are missing here: {why}\n");
+                        [&message.stamp, &host(), text.as_bytes()].join(&b' ')
+                    });
+                    deliver(action, &[gap, line].concat(), options.sync)
+                }
             }
         };
         let Err(error) = sent else {
-            self.failed = false;
+            self.failed = None;
             return None;
         };
-        (!std::mem::replace(&mut self.failed, true)).then(|| bu_diag::file_error(&error))
+        let why = bu_diag::file_error(&error);
+        self.failed.replace(why.clone()).is_none().then_some(why)
     }
 
     /// Write the copies that were held back.
@@ -360,8 +381,9 @@ impl Outputs {
             let action = &output.rule.action;
             if action.starts_with(b"/") || action.starts_with(b"-/") {
                 if let Err(e) = deliver(action, b"", false) {
-                    output.failed = true;
-                    wrong.push(bu_diag::file_error(&e));
+                    let why = bu_diag::file_error(&e);
+                    output.failed = Some(why.clone());
+                    wrong.push(why);
                 }
             }
         }

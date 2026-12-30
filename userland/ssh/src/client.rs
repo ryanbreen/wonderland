@@ -791,7 +791,7 @@ impl<'a> Client<'a> {
             let mut message = ask("pty-req", true);
             message.string(own_term.unwrap_or(term.as_bytes()));
             message.extend(self.terminal.size());
-            message.string(&self.terminal.modes());
+            message.string(&self.terminal.modes(self.line.is_shared()));
             self.line.say(&message)?;
             self.asked.push_back("PTY allocation");
         }

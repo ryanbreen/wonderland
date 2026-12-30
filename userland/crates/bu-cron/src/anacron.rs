@@ -14,6 +14,7 @@ use std::{
     },
     path::Path,
     process::{Command, Stdio},
+    sync::OnceLock,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 #[derive(Clone, Copy, PartialEq)]
@@ -175,6 +176,8 @@ pub struct Options<'a> {
     pub now: bool,
     pub quiet: bool,
     pub version: &'a str,
+    /// The lock on the spool, which stands for the date files that a full disk has no room for.
+    pub folder: OnceLock<Option<File>>,
 }
 /// Run in the background or with -d, a message goes to the log and to standard error.
 pub fn tell(quiet: bool, message: &str) {
@@ -262,9 +265,22 @@ impl Options<'_> {
         }
         out
     }
-    /// The job's date file, locked, unless the job is not due or runs already.
-    fn claim(&self, job: &Job, date: &str) -> io::Result<Option<File>> {
-        let mut file = OpenOptions::new()
+    fn lock_folder(&self) -> io::Result<File> {
+        let folder = File::open(self.spool)?;
+        bu_sys::lock_exclusive(folder.as_fd()).map(|()| folder)
+    }
+    /// Whether this is the only anacron that runs jobs without a date file.
+    fn is_alone(&self) -> bool {
+        self.folder.get_or_init(|| self.lock_folder().ok()).is_some()
+    }
+    /// Whether another anacron does that.
+    fn has_other(&self) -> bool {
+        !matches!(self.folder.get(), Some(Some(_)))
+            && self.lock_folder().is_err_and(|e| e.kind() == io::ErrorKind::WouldBlock)
+    }
+    /// Open and lock the job's date file. If another anacron has the lock, the error is `WouldBlock`.
+    fn date_file(&self, job: &Job) -> io::Result<File> {
+        let file = OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
@@ -276,34 +292,59 @@ impl Options<'_> {
         if !meta.is_file() || meta.nlink() != 1 {
             return Err(invalid());
         }
-        if let Err(e) = bu_sys::lock_exclusive(file.as_fd()) {
-            if e.kind() == io::ErrorKind::WouldBlock {
-                self.tell(&format!(
-                    "Job `{}' locked by another anacron - skipping",
-                    String::from_utf8_lossy(&job.id)
-                ));
-                return Ok(None);
-            }
-            return Err(e);
+        bu_sys::lock_exclusive(file.as_fd()).map(|()| file)
+    }
+    /// The job's date file, locked, unless the job is not due or runs already. On a full disk it can
+    /// have none, and counts as due.
+    fn claim(&self, job: &Job, date: &str) -> io::Result<Option<Option<File>>> {
+        let busy = || {
+            self.tell(&format!(
+                "Job `{}' locked by another anacron - skipping",
+                String::from_utf8_lossy(&job.id)
+            ));
+            Ok(None)
+        };
+        let mut file = self.date_file(job);
+        let is_full = matches!(&file, Err(e) if e.kind() == io::ErrorKind::StorageFull);
+        let alone = is_full && !self.update && self.is_alone();
+        if alone {
+            // Another one can have made it just before it could see the lock on the folder.
+            file = self.date_file(job);
         }
+        let mut file = match file {
+            Err(e) if alone && e.kind() == io::ErrorKind::StorageFull => {
+                self.tell(&format!(
+                    "Job `{}' runs without a timestamp file: {}",
+                    String::from_utf8_lossy(&job.id),
+                    bu_diag::file_error(&e)
+                ));
+                return Ok(Some(None));
+            }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => return busy(),
+            file => file?,
+        };
         let mut previous = Vec::new();
         Read::by_ref(&mut file)
             .take(32)
             .read_to_end(&mut previous)?;
         // A date that cannot be read counts as none, and so does one in the future.
-        let last = previous.trim_ascii();
+        let last = day(previous.trim_ascii());
+        // A job without one can be waiting or running in an anacron that had no room for the file.
+        if last.is_err() && !self.update && self.has_other() {
+            return busy();
+        }
         if !self.force && !self.update {
-            if let Ok(then) = day(last) {
+            if let Ok(then) = last {
                 let elapsed = day(date.as_bytes())? - then;
                 if elapsed >= 0 && elapsed < job.period.days(date.as_bytes())? {
                     return Ok(None);
                 }
             }
         }
-        Ok(Some(file))
+        Ok(Some(Some(file)))
     }
     /// Wait for the delay, run the command, mail its output, and record the date.
-    fn run(&self, job: &Job, mut file: File, start: Instant) -> io::Result<bool> {
+    fn run(&self, job: &Job, file: Option<File>, start: Instant) -> io::Result<bool> {
         let name = String::from_utf8_lossy(&job.id);
         if !self.now {
             let delay = Duration::from_secs(u64::from(job.delay) * 60);
@@ -333,21 +374,30 @@ impl Options<'_> {
         for (k, v) in job.env.iter() {
             cmd.env(OsStr::from_bytes(k), OsStr::from_bytes(v));
         }
-        let output = anonymous()?;
-        let status = cmd
-            .arg("-c")
+        cmd.arg("-c")
             .arg(OsStr::from_bytes(&job.command))
             .current_dir("/")
-            .stdin(Stdio::null())
-            .stdout(output.try_clone()?)
-            .stderr(output.try_clone()?)
-            .status()?;
+            .stdin(Stdio::null());
+        // Without a file for the output it is lost, and the job runs all the same.
+        let output = anonymous();
+        match &output {
+            Ok(file) => cmd.stdout(file.try_clone()?).stderr(file.try_clone()?),
+            Err(_) => cmd.stdout(Stdio::null()).stderr(Stdio::null()),
+        };
+        let status = cmd.status()?;
         let mut how = match (status.code(), status.signal()) {
             (Some(0), _) => String::new(),
             (Some(n), _) => format!(" (exit status: {n})"),
             (None, n) => format!(" due to signal {}", n.unwrap_or_default()),
         };
-        if output.metadata()?.len() > 0 {
+        let output = match output {
+            Ok(file) => Some(file).filter(|file| file.metadata().is_ok_and(|meta| meta.len() > 0)),
+            Err(e) => {
+                how.push_str(&format!(" (cannot keep output: {})", bu_diag::file_error(&e)));
+                None
+            }
+        };
+        if let Some(output) = output {
             let user =
                 bu_sys::identity::session::account_by_uid(Path::new("/"), bu_sys::user_ids().0)
                     .map_or_else(
@@ -366,8 +416,16 @@ impl Options<'_> {
                 how.push_str(" (mailing output)");
             }
         }
-        self.record(&mut file)?;
         self.tell(&format!("Job `{name}' terminated{how}"));
+        // The job may have made room for it.
+        let recorded = match file {
+            Some(file) => Ok(file),
+            None => self.date_file(job),
+        };
+        recorded.and_then(|mut file| self.record(&mut file)).inspect_err(|e| {
+            let why = bu_diag::file_error(e);
+            self.tell(&format!("Cannot write timestamp file for job `{name}', so it runs again the next time: {why}"));
+        })?;
         Ok(true)
     }
     fn record(&self, file: &mut File) -> io::Result<()> {
@@ -396,7 +454,7 @@ impl Options<'_> {
         };
         if self.update {
             for job in &jobs {
-                if let Some(mut file) = claim(job, &mut result) {
+                if let Some(Some(mut file)) = claim(job, &mut result) {
                     let done = self.record(&mut file);
                     if done.is_ok() {
                         self.tell(&format!(
@@ -494,12 +552,9 @@ mod tests {
             assert_eq!(Period::Year.days(today.as_bytes()).unwrap(), 365);
         }
     }
-    #[test]
-    fn a_date_file_that_cannot_be_opened_does_not_stop_the_others() {
-        let spool = std::env::temp_dir().join(format!("anacron-{}", std::process::id()));
-        std::fs::create_dir_all(spool.join("bad")).unwrap();
-        let mut options = Options {
-            spool: &spool,
+    fn options(spool: &Path) -> Options<'_> {
+        Options {
+            spool,
             patterns: &[],
             update: false,
             force: false,
@@ -507,7 +562,47 @@ mod tests {
             now: true,
             quiet: true,
             version: "",
+            folder: OnceLock::new(),
+        }
+    }
+    /// The first one had no room for the date file, and there is room now.
+    #[test]
+    fn a_job_that_waits_without_a_date_file_does_not_run_in_a_second_one() {
+        let spool = std::env::temp_dir().join(format!("anacron-second-{}", std::process::id()));
+        std::fs::create_dir_all(&spool).unwrap();
+        std::fs::write(spool.join("old"), "20200101\n").unwrap();
+        let (first, second) = (options(&spool), options(&spool));
+        assert!(first.is_alone());
+        let jobs = parse(b"1 0 new true\n1 0 old true\n", "t").0;
+        let claims = |by: &Options<'_>| {
+            [0, 1].map(|n| by.claim(&jobs[n], "20260101").unwrap().is_some())
         };
+        let during = claims(&second);
+        drop(first);
+        let after = claims(&second);
+        std::fs::remove_dir_all(&spool).unwrap();
+        assert_eq!((during, after), ([false, true], [true, true]));
+    }
+    #[test]
+    fn a_late_date_goes_into_no_other_file() {
+        let spool = std::env::temp_dir().join(format!("anacron-late-{}", std::process::id()));
+        std::fs::create_dir_all(&spool).unwrap();
+        let other = spool.join("other");
+        std::fs::write(&other, "something of somebody\n").unwrap();
+        std::fs::hard_link(&other, spool.join("job")).unwrap();
+        let options = options(&spool);
+        let jobs = parse(b"1 0 job true\n1 0 free true\n", "t").0;
+        let ran = [0, 1].map(|n| options.run(&jobs[n], None, Instant::now()).is_ok());
+        let text = std::fs::read_to_string(&other).unwrap();
+        let date = std::fs::read(spool.join("free")).unwrap();
+        std::fs::remove_dir_all(&spool).unwrap();
+        assert_eq!((ran, text.as_str(), date.len()), ([false, true], "something of somebody\n", 9));
+    }
+    #[test]
+    fn a_date_file_that_cannot_be_opened_does_not_stop_the_others() {
+        let spool = std::env::temp_dir().join(format!("anacron-{}", std::process::id()));
+        std::fs::create_dir_all(spool.join("bad")).unwrap();
+        let mut options = options(&spool);
         let table = b"1 0 good true\n1 0 bad true\n1 0 last true\n";
         for update in [false, true] {
             options.update = update;

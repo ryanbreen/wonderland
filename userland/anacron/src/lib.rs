@@ -101,6 +101,7 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
         now: has("n"),
         quiet: has("q"),
         version: env!("CARGO_PKG_VERSION"),
+        folder: Default::default(),
     };
     opts.execute(jobs)?;
     Ok(0)

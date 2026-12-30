@@ -75,8 +75,7 @@ const RARELY: Duration = Duration::from_secs(3600);
 const FOLLOW: Duration = Duration::from_secs(5);
 /// The exit status of a runner or a sender that will not do better the next time.
 const REFUSED: u8 = 3;
-/// The file with the time of the last start of a batch job. Where there is no /run, and in a
-/// folder of one's own, it is also the lock that keeps a second atd away.
+/// The file with the time of the last start of a batch job.
 const BATCH: &str = ".batch";
 
 fn bad(text: impl Into<String>) -> io::Error {
@@ -95,6 +94,14 @@ struct Log {
     to_error: bool,
 }
 impl Log {
+    /// Tell of something that atd goes on without: once, and again when it changes.
+    fn note(self, told: &mut Option<String>, done: io::Result<()>, again: &str) {
+        let now = done.err().map(|e| bu_diag::file_error(&e));
+        if now != *told {
+            self.say(now.as_deref().unwrap_or(again));
+            *told = now;
+        }
+    }
     fn say(self, text: &str) {
         let tag = format!("{NAME}[{}]", std::process::id());
         // LOG_CRON | LOG_INFO. macOS forgets messages below LOG_NOTICE soon.
@@ -150,13 +157,13 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         bu_sys::ignore_sigpipe()?;
         let log = Log { to_error: has("debug") || value("spool").is_some() };
         let spool = Spool::prepare(value("spool"))?;
-        let lock = only(&spool)?;
+        let lock = Only::hold(&spool)?;
         if !has("once") && !has("foreground") && !has("debug") {
             // The daemon takes the lock again for itself.
             drop(lock);
             return detach(&args).map(|()| true);
         }
-        let daemon = Daemon::new(spool, log, load, interval, lock)?;
+        let daemon = Daemon::new(spool, log, load, interval, lock);
         if has("once") {
             daemon.once()
         } else {
@@ -185,28 +192,83 @@ fn settings(load: Option<&OsStr>, interval: Option<&OsStr>) -> io::Result<(f64, 
     };
     Ok((load, Duration::from_secs(interval.into())))
 }
-/// Hold the lock that keeps a second atd away, also one that runs only once: they would start
-/// batch jobs side by side.
-fn only(spool: &Spool) -> io::Result<File> {
-    let has_pid = HAS_RUN && !spool.is_private;
-    let path = if has_pid { PID_FILE.into() } else { spool.dir.join(BATCH) };
-    let mut file = kept(&path, if has_pid { 0o644 } else { 0o600 })?;
-    if let Err(e) = bu_sys::lock_exclusive(file.as_fd()) {
-        if e.kind() != io::ErrorKind::WouldBlock {
-            return Err(bu_diag::labeled(path.display(), e));
+/// What keeps a second atd away, also one that runs only once: they would start batch jobs side by
+/// side. A lock on the folder needs no room. Another program's atd knows only the one on the file with
+/// the process ID, which the system's has too.
+struct Only {
+    _folder: Option<File>,
+    has_pid: bool,
+    file: Option<File>,
+    is_named: bool,
+    told: Option<String>,
+}
+impl Only {
+    fn hold(spool: &Spool) -> io::Result<Self> {
+        let has_pid = HAS_RUN && !spool.is_private;
+        let shown = spool.dir.display();
+        let folder = File::open(&spool.dir).map_err(|e| bu_diag::labeled(&shown, e));
+        let folder = match folder.and_then(|folder| lock(folder, &shown)) {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Err(second(has_pid)),
+            Err(e) if !has_pid => return Err(e),
+            folder => folder.ok(),
+        };
+        let has_folder = folder.is_some();
+        let mut only = Self { _folder: folder, has_pid, file: None, is_named: !has_pid, told: None };
+        match only.open() {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => Err(second(has_pid)),
+            Err(e) if !has_folder => Err(e),
+            _ => Ok(only),
         }
-        if !has_pid {
-            return Err(bad("another one runs already for this folder"));
+    }
+    fn open(&mut self) -> io::Result<()> {
+        if self.has_pid && self.file.is_none() {
+            self.file = Some(kept(Path::new(PID_FILE), 0o644).and_then(|file| lock(file, PID_FILE))?);
         }
-        let mut other = String::new();
-        let _ = file.read_to_string(&mut other);
-        return Err(bad(format!("another one runs already, with process ID {}", other.trim())));
+        Ok(())
     }
-    if has_pid {
-        file.set_len(0)?;
-        writeln!(file, "{}", std::process::id())?;
+    /// Write the process ID, now or as soon as there is room. The answer is whether it is there.
+    fn name(&mut self, log: Log) -> bool {
+        if !self.is_named {
+            let done = self.open().and_then(|()| match &self.file {
+                Some(file) => {
+                    // The ID of an atd that ended can be another process's by now.
+                    let done = file.set_len(0).and_then(|()| {
+                        file.write_all_at(format!("{}\n", std::process::id()).as_bytes(), 0)
+                    });
+                    done.map_err(|e| bu_diag::labeled(PID_FILE, e))
+                }
+                None => Ok(()),
+            });
+            self.is_named = done.is_ok();
+            log.note(&mut self.told, done, "/run/atd.pid is written again");
+        }
+        self.is_named
     }
-    Ok(file)
+}
+fn lock(file: File, shown: impl std::fmt::Display) -> io::Result<File> {
+    match bu_sys::lock_exclusive(file.as_fd()) {
+        Ok(()) => Ok(file),
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => Err(e),
+        Err(e) => Err(bu_diag::labeled(shown, e)),
+    }
+}
+fn second(has_pid: bool) -> io::Error {
+    if !has_pid {
+        return bad("another one runs already for this folder");
+    }
+    // On a full disk it has none there.
+    match fs::read_to_string(PID_FILE).unwrap_or_default().trim() {
+        "" => bad("another one runs already"),
+        other => bad(format!("another one runs already, with process ID {other}")),
+    }
+}
+/// Where the output of a job goes until its end. Without room for the file the job runs all the same.
+fn or_lost(output: io::Result<File>, uid: u32) -> io::Result<Result<File, io::Error>> {
+    // /dev/stdout is this file for the job.
+    match output.and_then(|output| fchown(&output, Some(uid), None).map(|()| output)) {
+        Err(e) if e.kind() != io::ErrorKind::StorageFull => Err(e),
+        output => Ok(output),
+    }
 }
 /// Open a file of the daemon's own, and make it if it is not there.
 fn kept(path: &Path, mode: u32) -> io::Result<File> {
@@ -241,7 +303,7 @@ struct Known {
     later: BTreeMap<String, (u32, Instant)>,
     /// The files that were refused, each of which the log tells of once.
     refused: BTreeSet<String>,
-    /// The jobs that outlived the atd before this one, and that this one has seen running.
+    /// The jobs that this atd has seen running, also those that outlived the one before it.
     followed: BTreeSet<String>,
     has_failed: bool,
     is_once: bool,
@@ -252,37 +314,39 @@ struct Daemon {
     log: Log,
     load: f64,
     interval: Duration,
-    /// The file with the time of the last batch job, and that time.
-    batch: (File, Option<Duration>),
+    /// The time of the last batch job.
+    batch: Option<Duration>,
     known: Arc<Mutex<Known>>,
     says_load: bool,
     workers: Vec<JoinHandle<()>>,
-    _lock: File,
+    lock: Only,
 }
 impl Daemon {
-    fn new(spool: Spool, log: Log, load: f64, interval: Duration, lock: File) -> io::Result<Self> {
-        let mut file = kept(&spool.dir.join(BATCH), 0o600)?;
+    fn new(spool: Spool, log: Log, load: f64, interval: Duration, lock: Only) -> Self {
         let mut text = String::new();
         // Whatever else is in it is no time.
-        let _ = file.read_to_string(&mut text);
+        let _ = kept(&spool.dir.join(BATCH), 0o600).and_then(|mut file| file.read_to_string(&mut text));
         let last = text.trim().parse().ok().map(Duration::from_millis);
-        Ok(Self {
+        Self {
             spool,
             log,
             load,
             interval,
-            batch: (file, last),
+            batch: last,
             known: Default::default(),
             says_load: true,
             workers: Vec::new(),
-            _lock: lock,
-        })
+            lock,
+        }
     }
     /// Start what is due, and wait for its end. The answer says whether all went well.
     fn once(mut self) -> io::Result<bool> {
         if let Ok(mut known) = self.known.lock() {
             known.is_once = true;
         }
+        self.lock.name(self.log);
+        // The next atd that stays has the pipe then, also on a full disk.
+        let _ = self.spool.listen();
         self.spool.sweep()?;
         self.round()?;
         for worker in self.workers {
@@ -294,10 +358,17 @@ impl Daemon {
     fn serve(mut self) -> io::Result<bool> {
         // A hangup asks for a look at the spool, as with the original.
         signal::sigaction(signal::SIGHUP, Some(&Sigaction::counted()), None)?;
-        let mut pipe = self.spool.listen()?;
+        let mut pipe = None;
+        let mut deaf = None;
         let mut swept = None;
         let mut hangups = 0;
         loop {
+            let has_name = self.lock.name(self.log);
+            if pipe.is_none() {
+                let done = self.spool.listen().map(|made| pipe = Some(made));
+                let done = done.map_err(|e| bu_diag::labeled("a new job can start a minute late, without a pipe", e));
+                self.log.note(&mut deaf, done, "a new job starts in time again");
+            }
             let asked = bu_sys::handlers::caught(signal::SIGHUP);
             if std::mem::replace(&mut hangups, asked) != asked {
                 // Somebody has changed something, so each job gets another chance.
@@ -315,14 +386,17 @@ impl Daemon {
                 Some(LONGEST)
             });
             self.workers.retain(|worker| !worker.is_finished());
+            // What is missing may be there in a minute.
+            let wait = if has_name && pipe.is_some() { wait } else { wait.or(Some(LONGEST)) };
             // A little later than asked for is not a round too early.
             let wait = wait.map_or(-1, |wait| wait.min(LONGEST).as_millis() as i32 + 1);
-            match bu_sys::terminal::poll_inputs(&[pipe.as_fd()], wait) {
+            let inputs: Vec<_> = pipe.iter().map(File::as_fd).collect();
+            match bu_sys::terminal::poll_inputs(&inputs, wait) {
                 Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
                 _ => (),
             }
             let mut wakes = [0; 4096];
-            while pipe.read(&mut wakes).is_ok_and(|n| n > 0) {}
+            while pipe.as_mut().is_some_and(|pipe| pipe.read(&mut wakes).is_ok_and(|n| n > 0)) {}
         }
     }
     /// Start what is due. The answer is how long nothing else is, or none when no job waits.
@@ -361,7 +435,7 @@ impl Daemon {
             }
             if job.state == State::Waiting && job.is_batch() {
                 // A clock that was set back does not hold them up.
-                let since = self.batch.1.and_then(|last| now.checked_sub(last));
+                let since = self.batch.and_then(|last| now.checked_sub(last));
                 let left = since.map_or(Duration::ZERO, |since| self.interval.saturating_sub(since));
                 if !left.is_zero() {
                     sooner(left);
@@ -374,10 +448,11 @@ impl Daemon {
             }
             match self.take(&job) {
                 Ok(true) if job.state == State::Waiting && job.is_batch() => {
-                    self.batch.1 = Some(now);
+                    self.batch = Some(now);
                     // Without the file the next atd would not know, and that delays nothing.
                     let text = format!("{:<20}\n", now.as_millis());
-                    let _ = self.batch.0.write_all_at(text.as_bytes(), 0);
+                    let _ = kept(&self.spool.dir.join(BATCH), 0o600)
+                        .and_then(|file| file.write_all_at(text.as_bytes(), 0));
                 }
                 Ok(true) => (),
                 // Another program has it, such as the shell of a job that outlived its daemon.
@@ -513,16 +588,27 @@ impl Work {
                 let path = self.spool.output(&self.job);
                 // A try before this one can have left it.
                 gone(fs::remove_file(&path))?;
-                let output = File::options().read(true).append(true).create_new(true).mode(0o600).open(&path)?;
-                // /dev/stdout is this file for the job.
-                fchown(&output, Some(uid), None)?;
-                runner.stdout(output.try_clone()?);
-                Some(output)
+                let output = File::options().read(true).append(true).create_new(true).mode(0o600).open(&path);
+                match or_lost(output, uid)? {
+                    Ok(output) => {
+                        runner.stdout(output.try_clone()?);
+                        Some(output)
+                    }
+                    Err(e) => {
+                        runner.stdout(Stdio::null());
+                        self.lost(&e);
+                        None
+                    }
+                }
             }
         };
         let whose = if self.spool.is_private { String::new() } else { format!(" of user ID {uid}") };
         self.log.say(&format!("job {}{whose} starts", self.job.number));
         Ok((runner.spawn()?, output))
+    }
+    fn lost(&self, e: &io::Error) {
+        let why = bu_diag::file_error(e);
+        self.log.say(&format!("job {}: its output cannot be kept, and is not sent: {why}", self.job.number));
     }
     /// Wait for the runner, which is the shell by then.
     fn wait(&self, mut child: Child, file: &File, output: Option<File>) -> io::Result<()> {
@@ -537,8 +623,11 @@ impl Work {
             }
             return Err(io::Error::other("it did not start"));
         }
+        if let Ok(mut known) = self.known.lock() {
+            known.followed.insert(self.job.name());
+        }
         if let Some(signal) = status.signal() {
-            self.tell(output.as_ref(), &format!("signal {signal} ended the job"))?;
+            self.tell(output.as_ref(), &format!("signal {signal} ended the job"));
         }
         self.end(file, output)
     }
@@ -555,9 +644,8 @@ impl Work {
                 let output = options.open(&path).or_else(|e| match e.kind() {
                     io::ErrorKind::NotFound => options.create_new(true).open(&path),
                     _ => Err(e),
-                })?;
-                fchown(&output, Some(file.metadata()?.uid()), None)?;
-                Some(output)
+                });
+                or_lost(output, file.metadata()?.uid())?.inspect_err(|e| self.lost(e)).ok()
             }
         };
         if state == State::Ended {
@@ -565,19 +653,21 @@ impl Work {
         }
         // One that this atd saw running has ended on its own.
         if !self.known.lock().is_ok_and(|known| known.followed.contains(&self.job.name())) {
-            self.tell(output.as_ref(), "atd or the system stopped while the job ran")?;
+            self.tell(output.as_ref(), "atd or the system stopped while the job ran");
         }
         self.end(file, output)
     }
     /// Tell the log and the job's owner that it may have ended too early.
-    fn tell(&self, output: Option<&File>, what: &str) -> io::Result<()> {
+    fn tell(&self, output: Option<&File>, what: &str) {
         let what = format!("{what}, so it may not have done all of its work. It does not run again.");
         self.log.say(&format!("job {}: {what}", self.job.number));
-        output.map_or(Ok(()), |mut output| output.write_all(format!("\natd: {what}\n").as_bytes()))
+        if let Some(mut output) = output {
+            let _ = output.write_all(format!("\natd: {what}\n").as_bytes());
+        }
     }
     fn end(&self, file: &File, output: Option<File>) -> io::Result<()> {
         if let Some(output) = &output {
-            output.sync_all()?;
+            spool::sync(output)?;
             self.spool.sync()?;
         }
         State::Ended.write(file)?;

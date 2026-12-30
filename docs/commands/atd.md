@@ -58,6 +58,8 @@ A job goes on when atd ends or another atd takes its place. The new one waits fo
 
 A job belongs to an account by name and number. When the account is gone, or its number has another name now, the job does not run and stays, and the log names it. root can remove it with [atrm(1)](atrm.md).
 
+A full disk does not end atd, and jobs still start. The output of a job for which there is no room is lost: the log says so when its file cannot be made, and a job that writes more than fits sees the error itself, as with the original. What atd cannot write for itself is told once, and is written within a minute of there being room.
+
 When it gets the signal HUP, atd looks at the folder again, and tries at once what it had refused or put off.
 
 ## Options
@@ -101,13 +103,13 @@ A job has the limits of resources that atd has, as jobs of [cron(8)](cron.md) ha
 ## Files
 
 - **`/var/spool/cron/atjobs`**\
-  The jobs. It belongs to root and the group daemon, with mode 1770. atd makes it when it is not there. The mode of a job's file is 0700 while it waits, 0500 when it has started, and 0400 when it has ended and its output is still to be sent. That output is beside it, in a file whose name begins with a period and ends in `.out`.
+  The jobs. It belongs to root and the group daemon, with mode 1770. atd makes it when it is not there. The mode of a job's file is 0700 while it waits, 0500 when it has started, and 0400 when it has ended and its output is still to be sent. That output is beside it, in a file whose name begins with a period and ends in `.out`. The running atd locks the folder, and a second one ends.
 
 - **`/var/spool/cron/atjobs/.batch`**\
-  The time of the last start of a job of [batch(1)](batch.md). Without `/run`, it is also the lock that keeps a second atd away.
+  The time of the last start of a job of [batch(1)](batch.md).
 
 - **`/run/atd.pid`**\
-  The process ID, on Linux and Breenix. A second atd finds it locked and ends.
+  The process ID, on Linux and Breenix. It is locked too, for the atd of another system that knows only this file.
 
 ## Exit status
 

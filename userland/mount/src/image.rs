@@ -79,7 +79,7 @@ pub fn has_device(kind: &OsStr) -> bool {
 
 /// What the superblock on a source says of writing there.
 pub enum Look {
-    /// Nothing that would keep Breenix from it.
+    /// Nothing that is known to keep Breenix from it.
     Fine,
     /// Why Breenix does not, and what to do about it, in lines to go below what is said of it.
     Reason(String),
@@ -118,7 +118,7 @@ pub fn look(source: &OsStr, kind: &OsStr, mounted: Option<(u64, u64)>) -> Look {
             Err(e) if e.kind() == ErrorKind::PermissionDenied => return Ok(Default::default()),
             file => file?,
         };
-        bu_ext2::beyond_ext2(&file)
+        bu_ext2::unwritten(&file)
     };
     let (features, journal_elsewhere) = match read() {
         Ok(found) => found,
@@ -127,10 +127,16 @@ pub fn look(source: &OsStr, kind: &OsStr, mounted: Option<(u64, u64)>) -> Look {
     let shown = source.to_string_lossy();
     Look::Reason(if features.is_empty() {
         return Look::Fine;
+    } else if features == ["has_journal"] {
+        format!(
+            "\n       This system reads {shown}, but does not write a file system with: has_journal.\
+             \n       To write there, take the journal away while it is not mounted: tune2fs -O ^has_journal {shown}"
+        )
     } else if features != ["needs_recovery"] {
         format!(
             "\n       This system reads {shown}, but does not write a file system with: {}.\
-             \n       To write there, make a new one with mkfs.ext2 or mkfs.breenfs, which erases what is on it.",
+             \n       To write there, make a new one with mkfs.ext2, mkfs.breenfs, or \
+             mkfs.ext4 -O ^has_journal,^extent,^64bit, which erases what is on it.",
             features.join(", ")
         )
     } else if journal_elsewhere {
@@ -286,34 +292,36 @@ mod tests {
     #[test]
     fn what_keeps_an_ext4_from_being_written_is_named() {
         let path = std::env::temp_dir().join(format!("mount-unwritten-{}", std::process::id()));
-        let image = |needed: u32, written: u32, journal: u8| {
+        let image = |old: u32, needed: u32, written: u32, journal: u8| {
             let mut image = vec![0; 2048];
             image[1024 + 56..][..2].copy_from_slice(&[0x53, 0xef]);
             image[1024 + 76] = 1;
+            image[1024 + 92..][..4].copy_from_slice(&old.to_le_bytes());
             image[1024 + 96..][..4].copy_from_slice(&needed.to_le_bytes());
             image[1024 + 100..][..4].copy_from_slice(&written.to_le_bytes());
             image[1024 + 0xd0] = journal;
             fs::write(&path, image).unwrap();
         };
         let as_kind = |kind: &str| look(path.as_os_str(), OsStr::new(kind), None).lines();
-        let why = |needed: u32, written: u32| {
-            image(needed, written, 0);
+        let why = |old: u32, needed: u32, written: u32| {
+            image(old, needed, written, 0);
             as_kind("ext4")
         };
-        assert_eq!(why(2, 3), "", "an ext2 or ext3 that was unmounted");
-        assert!(why(6, 3).contains("e2fsck(8)"), "an ext3 that was not");
-        // What mkfs.ext4 of e2fsprogs 1.47.2 makes.
-        let words = why(0x2c2, 0x46b);
-        let names = "extent, 64bit, flex_bg, huge_file, dir_nlink, extra_isize, metadata_csum.";
+        assert_eq!(why(0x3c, 2, 3), "", "an ext3 that was unmounted");
+        assert!(why(0x3c, 6, 3).contains("e2fsck(8)"), "an ext3 that was not");
+        // What mkfs.ext4 of e2fsprogs 1.47.2 makes, without options and with those of the hint.
+        let words = why(0x103c, 0x2c2, 0x46b);
         assert!(
-            words.contains(names) && words.contains("mkfs.breenfs"),
+            words.contains("with: has_journal, extent.") && words.contains("mkfs.breenfs"),
             "{words}"
         );
+        assert_eq!(why(0x38, 0x202, 0x46b), "");
+        assert!(why(0x103c, 0x202, 0x46b).contains("tune2fs -O ^has_journal"));
         // The same bytes can be left over below a file system of another type.
         assert_eq!(as_kind("vfat"), "");
-        assert!(why(0, 0).contains("^filetype"));
+        assert!(why(0, 0, 0).contains("^filetype"));
         // The checker replays no journal that is elsewhere, so nothing says that it does.
-        image(6, 3, 7);
+        image(0x3c, 6, 3, 7);
         let words = as_kind("ext3");
         assert!(words.contains("another device") && !words.contains("e2fsck"), "{words}");
         fs::remove_file(&path).unwrap();

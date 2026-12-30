@@ -107,15 +107,14 @@ pub struct Options {
 }
 
 pub fn read(argv: &[OsString]) -> io::Result<Option<Options>> {
-    let called = argv
-        .first()
-        .map(|a| a.as_bytes().rsplit(|&b| b == b'/').next());
+    let called = argv.first().and_then(|a| a.as_bytes().rsplit(|&b| b == b'/').next());
+    let (called, mode) = match called {
+        Some(b"mailq") => ("mailq", Mode::Queue),
+        Some(b"newaliases") => ("newaliases", Mode::Aliases),
+        _ => ("sendmail", Mode::Deliver),
+    };
     let mut set = Options {
-        mode: match called.flatten() {
-            Some(b"mailq") => Mode::Queue,
-            Some(b"newaliases") => Mode::Aliases,
-            _ => Mode::Deliver,
-        },
+        mode,
         run: None,
         extract: false,
         ignore_dot: false,
@@ -147,7 +146,7 @@ pub fn read(argv: &[OsString]) -> io::Result<Option<Options>> {
         }
         match bytes {
             b"--version" => {
-                let line = bu_diag::version_line("sendmail", env!("CARGO_PKG_VERSION"));
+                let line = bu_diag::version_line(called, env!("CARGO_PKG_VERSION"));
                 writeln!(bu_sys::stdout(), "{line}")?;
                 return Ok(None);
             }

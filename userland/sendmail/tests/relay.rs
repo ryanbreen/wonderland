@@ -453,6 +453,39 @@ fn a_message_that_nobody_takes_back_ends_when_it_is_old() {
     }
 }
 
+/// As the links of sendmail 8.18.1 do: a list of what waits, with sizes that leave the header out,
+/// and of what -q selects, and a count of the aliases.
+#[test]
+fn mailq_and_newaliases_are_names_of_sendmail() {
+    let post = Post::new("names", "team: root, daemon\npostmaster: root\n");
+    let queue = post.folder.join("queue");
+    let run = |name: &str, args: &[&str]| {
+        let link = post.folder.join(name);
+        let _ = std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_sendmail"), &link);
+        let own = [format!("-oQ{}", queue.display()), format!("-oA{}", post.folder.join("aliases").display())];
+        let out = Command::new(link).args(own).args(args).output().unwrap();
+        (out.status.code(), String::from_utf8([out.stdout, out.stderr].concat()).unwrap())
+    };
+    let none = format!("{} is empty\n\t\tTotal requests: 0\n", queue.display());
+    assert_eq!(run("mailq", &[]), (Some(0), none.clone()));
+    for to in ["one@example.invalid", "two@example.invalid"] {
+        assert_eq!(put(&queue, &[to]), Some(0));
+    }
+    let (status, shown) = run("mailq", &[]);
+    let start = format!("\t\t{} (2 requests)\n-----Q-ID----- --Size-- -----Q-Time----- ", queue.display());
+    assert!(status == Some(0) && shown.starts_with(&start), "{shown}");
+    let line = shown.lines().nth(2).unwrap();
+    assert!(line.contains("        5 ") && line.ends_with(" <>"), "{shown}");
+    assert!(shown.ends_with("\t <two@example.invalid>\n\t\tTotal requests: 2\n"), "{shown}");
+    let (_, shown) = run("mailq", &["-qRTWO@"]);
+    assert!(shown.contains(" (1 request)\n") && !shown.contains("<one@"), "{shown}");
+    assert_eq!(run("mailq", &["-qRnobody"]), (Some(0), none));
+    assert!(run("mailq", &["--version"]).1.starts_with("mailq (Wonderland) "));
+    assert_eq!(run("mailq", &["-Z"]), (Some(64), "sendmail: illegal option -- Z\n".into()));
+    let count = format!("{}: 2 aliases, longest 12 bytes, 30 bytes total\n", post.folder.join("aliases").display());
+    assert_eq!(run("newaliases", &[]), (Some(0), count));
+}
+
 #[test]
 fn a_message_waits_for_the_relay() {
     let queue = std::env::temp_dir().join(format!("sendmail-wait-{}", std::process::id()));
