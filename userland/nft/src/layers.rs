@@ -181,7 +181,12 @@ impl Layers {
         };
         let has_type = |known: &Option<u32>| known.is_some_and(|n| is_free || values.contains(&n));
         match (&left.node, field) {
-            (_, ("ip", "protocol") | ("ip6", "nexthdr")) => self.name_transport(values, sure, is_free),
+            (_, ("ip", "protocol") | ("ip6", "nexthdr")) => {
+                // A number without a header here may be an extension, and any protocol follows it.
+                let known: Vec<u32> = values.iter().copied().filter(|v| Header::transport(*v).is_some()).collect();
+                let is_known = known.len() == values.len();
+                self.name_transport(&known, sure && is_known, is_free || !is_known);
+            }
             (Node::Meta(key), _) if key.number == L4PROTO => self.name_transport(values, sure, is_free),
             (_, ("ether", "type")) => {
                 note(&mut self.ether, &mut self.open.ether, Some(last), sure, has_type);

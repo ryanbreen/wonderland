@@ -288,7 +288,9 @@ impl<'a> Maker<'a> {
         let is_bridge = tunnel.is_some() || family == 7;
         match layers.check_of(family, header, by_type, tunnel) {
             Check::Tagged => {
-                self.agrees(proto::LINK, 128, at, tunnel)?;
+                if !by_type {
+                    self.agrees(proto::LINK, 128, at, tunnel)?;
+                }
                 self.check_ether(16, header.key, tunnel);
                 let layers = self.layers(tunnel);
                 layers.tagged = Some(header.key);
@@ -303,7 +305,9 @@ impl<'a> Maker<'a> {
                 self.compared.push((proto::LINK, 96, at));
             }
             Check::Ether => {
-                self.agrees(proto::LINK, 96, at, tunnel)?;
+                if !by_type {
+                    self.agrees(proto::LINK, 96, at, tunnel)?;
+                }
                 self.check_ether(12, header.key, tunnel);
                 self.compared.push((proto::LINK, 96, at));
                 self.is_ether(header.key, tunnel);
@@ -435,8 +439,14 @@ impl<'a> Maker<'a> {
     /// header of Ethernet, or behind the tag of a VLAN, is looked at where that header is known.
     fn first_net(&mut self, header: &'static Header, at: Span, by_type: bool) -> Result<()> {
         match self.layers.check_of(self.family, header, by_type, None) {
+            Check::Tagged | Check::Ether if self.family != 7 => {
+                // What the rule says of the type before stands beside this check.
+                let compared = std::mem::take(&mut self.compared);
+                let done = self.need_net(header, at, by_type, None);
+                self.compared.splice(..0, compared);
+                done
+            }
             Check::Tagged => self.need_net(header, at, by_type, None),
-            Check::Ether if self.family != 7 => self.need_net(header, at, by_type, None),
             _ => self.first(|m| m.need_net(header, at, by_type, None)),
         }
     }

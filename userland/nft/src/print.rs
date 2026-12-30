@@ -137,7 +137,9 @@ impl Printer<'_> {
                     },
                     _ => self.expr(e),
                 };
-                format!("{}-{}", one(a), one(b))
+                // The word for nothing would be read as one word with what follows it.
+                let is_none = matches!(a.part().ty.look, Look::Class) && a.number() == Some(0);
+                format!("{}-{}", if is_none { "0:0".into() } else { one(a) }, one(b))
             }
             Node::List(items) => {
                 let sign = if between == Between::Comma { "," } else { " | " };

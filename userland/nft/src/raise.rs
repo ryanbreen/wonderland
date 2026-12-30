@@ -47,6 +47,8 @@ struct Raiser<'a> {
     pending_inner: Pending,
     /// The checks of the network and of the transport protocol that the rule begins with.
     front: (Option<Net>, Option<usize>),
+    /// The last of IPv4 and IPv6 that a match has named.
+    said: Option<&'static Header>,
     out: Vec<Option<Stmt>>,
 }
 
@@ -60,6 +62,7 @@ pub fn rule(table: &Table, raw: &Raw) -> Rule {
         pending: Pending::default(),
         pending_inner: Pending::default(),
         front: (None, None),
+        said: None,
         out: Vec::new(),
     };
     for step in &raw.steps {
@@ -111,18 +114,27 @@ fn slot(reg: u32) -> Option<usize> {
 }
 
 impl Net {
-    /// Whether a field of this protocol would bring this check, had it not been there.
-    fn is_of(&self, family: u8, header: &Header, by_type: bool, tunnel: Option<&'static Header>) -> bool {
+    /// Whether a field of this protocol would bring this check, had it not been there: at the place
+    /// of the field, with all that the rule says up to it.
+    fn is_of(&self, now: &Layers, family: u8, header: &Header, by_type: bool, tunnel: Option<&'static Header>) -> bool {
         let is_known = self.before.sure_net().is_none() && self.before.other_net(header).is_none();
-        tunnel.is_some() || is_known && self.before.check_of(family, header, by_type, tunnel) == self.check
+        let mut then = self.before.clone();
+        (then.link, then.open.link) = (now.link, now.open.link);
+        if self.check != Check::Ether {
+            (then.ether, then.open.ether) = (now.ether, now.open.ether);
+        }
+        if self.check != Check::Tagged {
+            (then.tagged, then.open.tagged) = (now.tagged, now.open.tagged);
+        }
+        tunnel.is_some() || is_known && then.check_of(family, header, by_type, tunnel) == self.check
     }
 }
 
 impl Pending {
     /// The check of the network protocol that a field brings itself.
-    fn brought(&mut self, family: u8, header: &Header, by_type: bool, tunnel: Option<&'static Header>) -> Option<usize> {
+    fn brought(&mut self, now: &Layers, family: u8, header: &Header, by_type: bool, tunnel: Option<&'static Header>) -> Option<usize> {
         let by = self.link_by;
-        self.net.take_if(|n| n.is_of(family, header, by_type, tunnel) && (tunnel.is_some() || by != Some(n.at))).map(|n| n.at)
+        self.net.take_if(|n| n.is_of(now, family, header, by_type, tunnel) && (tunnel.is_some() || by != Some(n.at))).map(|n| n.at)
     }
 }
 
@@ -187,8 +199,7 @@ impl Raiser<'_> {
                     let number = key.number + if is_six { 13 } else { 11 };
                     let named = proto::CT.iter().find(|k| k.number == number)?;
                     self.value(*reg, Node::Ct(named, *dir), ty)?;
-                    let gone = [self.pending.net.take().map(|n| n.at)];
-                    self.drop(&gone);
+                    self.has_family();
                     return Some(());
                 }
                 self.value(*reg, Node::Ct(key, *dir), ty)?;
@@ -701,7 +712,7 @@ impl Raiser<'_> {
                         }
                     }
                     proto::NETWORK => {
-                        gone.push(pending.brought(family, header, false, p.tunnel));
+                        gone.push(pending.brought(layers, family, header, false, p.tunnel));
                         // This field needs the check as it stands.
                         pending.net = None;
                     }
@@ -713,7 +724,7 @@ impl Raiser<'_> {
                             if p.tunnel.is_none() && !is_known(below) {
                                 return;
                             }
-                            gone.push(pending.brought(family, below, true, p.tunnel));
+                            gone.push(pending.brought(layers, family, below, true, p.tunnel));
                         }
                         gone.push(transport);
                         if needs_one_type && layers.icmp.as_ref().is_some_and(|t| t.list.len() == 1) {
@@ -733,8 +744,7 @@ impl Raiser<'_> {
             }
             Node::Ct(key, _) if matches!(key.number, 8 | 9) => {
                 self.front.0 = None;
-                let gone = [self.pending.net.take().map(|n| n.at)];
-                self.drop(&gone);
+                self.has_family();
             }
             Node::Binary(_, a, b) => {
                 self.uses(a);
@@ -747,10 +757,22 @@ impl Raiser<'_> {
     }
     /// What needs a network protocol puts the check before everything else in the rule.
     fn brings_first(&mut self, header: &Header, by_type: bool) {
-        let family = self.table.family;
-        let front = self.front.0.take().filter(|n| n.is_of(family, header, by_type, None)).map(|n| n.at);
-        let gone = [self.pending.brought(family, header, by_type, None), front];
+        let (family, now) = (self.table.family, &self.layers);
+        let front = self.front.0.take().filter(|n| n.is_of(now, family, header, by_type, None)).map(|n| n.at);
+        let brought = self.pending.brought(now, family, header, by_type, None);
+        self.pending.net = None;
+        let is_in_place = family != 7 && matches!(now.check_of(family, header, by_type, None), Check::Ether | Check::Tagged);
+        let gone = [brought.filter(|at| is_in_place || self.is_early(*at)), front];
         self.drop(&gone);
+    }
+    /// Whether a check here says the same at the start of the rule: only matches are before it.
+    fn is_early(&self, at: usize) -> bool {
+        self.out[..at].iter().flatten().all(|s| matches!(s.act, Act::Match(..)))
+    }
+    /// An address of a connection that names its family needs no check of the packet's.
+    fn has_family(&mut self) {
+        let net = self.pending.net.take().filter(|n| matches!(n.check, Check::Family | Check::Protocol));
+        self.drop(&[net.map(|n| n.at)]);
     }
     fn drop(&mut self, gone: &[Option<usize>]) {
         for at in gone.iter().flatten() {
@@ -899,6 +921,7 @@ impl Raiser<'_> {
         };
         let value = right.number().map(|n| n as u32).filter(|_| rel == Rel::Implicit);
         let is_net = |value| Header::network(value).is_some_and(|h| h != &proto::VLAN);
+        let mut said = None;
         {
             let (layers, pending) = self.layers_of(tunnel);
             if let Some(value) = value {
@@ -908,6 +931,9 @@ impl Raiser<'_> {
                 let is_first = before.named.iter().all(|n| *n == value) && before.sure_transport().is_none();
                 let net = |check| Some(Net { at, check, before: before.clone() });
                 layers.learn(if tunnel.is_some() { 7 } else { family }, &left, &[value], true);
+                if tunnel.is_none() {
+                    said = layers.sure_net().filter(|n| *n == &proto::IP || *n == &IP6);
+                }
                 // Behind such a device, and for such a protocol, a field does not bring its check.
                 let is_bare = layers.no_ether && tunnel.is_none() && family != 7;
                 let is_strange = layers.other_net(&proto::IP).and(layers.other_net(&IP6)).is_some();
@@ -948,6 +974,7 @@ impl Raiser<'_> {
                 layers.learn(if tunnel.is_some() { 7 } else { family }, &left, &values, values.len() == elems.len());
             }
         }
+        self.said = said.or(self.said);
         self.push(Act::Match(rel, left, right));
     }
 
@@ -1002,7 +1029,17 @@ impl Raiser<'_> {
         if set.flags & ANONYMOUS == 0 {
             return Some((left, Expr::typed(Node::Named(set.name.clone()), set.key.clone())));
         }
-        let elems = elements(self.table, set, Some(&left.ty), shift);
+        let mut elems = elements(self.table, set, Some(&left.ty), shift);
+        // Bits that are moved to the right have no value above the largest one of their field.
+        if let Some(most) = most_of(&left) {
+            for elem in &mut elems {
+                if let Node::Range(from, to) = &mut elem.key.node {
+                    if to.number() > Some(most) && from.number() <= Some(most) {
+                        to.node = Node::Number(most);
+                    }
+                }
+            }
+        }
         let right = Expr::typed(Node::Set(elems), left.ty.clone());
         Some((left, right))
     }
@@ -1016,7 +1053,7 @@ impl Raiser<'_> {
         let how = match (kind, code) {
             (1, _) => {
                 if matches!(self.table.family, 2 | 10) {
-                    let gone = [self.pending.transport.take(), self.front.1.take()];
+                    let gone = [self.pending.transport.take().filter(|at| self.is_early(*at)), self.front.1.take()];
                     self.drop(&gone);
                 }
                 Refusal::Reset
@@ -1024,7 +1061,9 @@ impl Raiser<'_> {
             (2, 1) => Refusal::Default,
             (2, code) => Refusal::Icmp("icmpx", number(u128::from(code), &Ty::one(&types::ICMPX_CODE, 8))),
             (_, code) => {
-                let is_six = self.layers.sure_net() == Some(&IP6);
+                // Beside a type of Ethernet that is neither, the check of the packet's protocol says it.
+                let net = self.layers.sure_net().filter(|n| *n == &proto::IP || *n == &IP6).or(self.said);
+                let is_six = net == Some(&IP6);
                 let (word, ty) = if is_six { ("icmpv6", &types::ICMPV6_CODE) } else { ("icmp", &types::ICMP_CODE) };
                 self.brings_first(if is_six { &IP6 } else { &proto::IP }, false);
                 let is_plain = matches!((self.table.family, code), (2, 3) | (10, 4));
@@ -1093,6 +1132,24 @@ impl Raiser<'_> {
             ends.rev().find_map(|end| Some((self.field(whole, Some(types::most(size) << end))?, end)))
         })
     }
+}
+
+/// The largest value of a field that is moved to the right and never to the left.
+fn most_of(e: &Expr) -> Option<u128> {
+    let (mut e, mut is_moved) = (e, false);
+    while let Node::Binary(op, a, _) = &e.node {
+        if *op == Op::Left {
+            return None;
+        }
+        is_moved |= *op == Op::Right;
+        e = a;
+    }
+    let bits = match &e.node {
+        Node::Payload(p) => p.bits,
+        Node::Exthdr(x) => x.bits,
+        _ => return None,
+    };
+    is_moved.then(|| types::most(bits))
 }
 
 /// The bits that stay of the bytes that a value was read from, and those that are flipped then.
