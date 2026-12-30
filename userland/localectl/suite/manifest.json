@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "program": "localectl",
+  "binary": "localectl",
+  "provenance": "localectl(1). Every case is a command line that is wrong or refused, so none reads or sets the locale.",
+  "cases": [
+    {"id": "verb-wrong", "argv": ["xyzzyxyzzyxyzzy"], "source": "manual"},
+    {"id": "option-wrong", "argv": ["--frob"], "source": "gnu"},
+    {"id": "too-many", "argv": ["status", "extra"], "source": "manual"},
+    {"id": "set-nothing", "argv": ["set-locale"], "source": "manual"},
+    {"id": "keymap", "argv": ["set-keymap", "us"], "source": "manual"},
+    {"id": "layouts", "argv": ["list-x11-keymap-layouts"], "source": "manual"}
+  ]
+}

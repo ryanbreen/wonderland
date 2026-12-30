@@ -1,7 +1,7 @@
 # Debian stable's packages, written by `python3 scripts/reference-versions.py stable`.
 # release, its version, its codename, and the day that its package index was read
 # package, its project, its name, its version, and which of our commands it has
-release	13.8	trixie	2026-12-28
+release	13.8	trixie	2026-12-29
 package	GNU Accounting Utilities	acct	6.6.4-8	ac accton dump-acct dump-utmp lastcomm sa
 package	acl	acl	2.3.2-2+b1	chacl getfacl setfacl
 package	adduser	adduser	3.152	addgroup adduser delgroup deluser
@@ -54,6 +54,7 @@ package	GNU Inetutils	inetutils-syslogd	2:2.6-3+deb13u3	syslogd
 package	GNU Inetutils	inetutils-telnet	2:2.6-3+deb13u3	
 package	GNU Inetutils	inetutils-telnetd	2:2.6-3+deb13u3	telnetd
 package	GNU Texinfo	info	7.1.1-1+b1	info
+package	init-system-helpers	init-system-helpers	1.69~deb13u1	service
 package	ipcalc-ng	ipcalc-ng	1.0.3-2+b1	
 package	iproute2	iproute2	6.15.0-1	ip ss
 package	iputils	iputils-arping	3:20240905-3	arping
@@ -68,6 +69,7 @@ package	GNU Findutils	locate	4.10.0-3	locate updatedb
 package	util-linux	login	1:4.16.0-2+really2.41.5-0+deb13u1	login newgrp nologin sg
 package	logrotate	logrotate	3.22.0-1+b2	logrotate
 package	e2fsprogs	logsave	1.47.2-3+b12	logsave
+package	lsb-release	lsb-release	12.1-1	lsb_release
 package	lsof	lsof	4.99.4+dfsg-2	lsof
 package	lzop	lzop	1.04-2+b1	lzop
 package	GNU M4	m4	1.4.19-8	m4
@@ -104,6 +106,8 @@ package	strace	strace	6.13+ds-1	strace
 package	sudo	sudo	1.9.16p2-3+deb13u9	sudo sudoedit sudoreplay visudo
 package	sudo	sudo-ldap	1.9.16p2-3+deb13u9	sudo sudoedit sudoreplay visudo
 package	sysstat	sysstat	12.7.5-2+b2	iostat mpstat pidstat sadf sar
+package	systemd	systemd	257.13-1~deb13u1	hostnamectl journalctl localectl systemctl timedatectl
+package	systemd	systemd-sysv	257.13-1~deb13u1	halt poweroff reboot runlevel shutdown telinit
 package	sysvinit	sysvinit-core	3.14-4	halt poweroff reboot runlevel shutdown telinit
 package	sysvinit	sysvinit-utils	3.14-4	killall5 pidof
 package	GNU tar	tar	1.35+dfsg-3.1	tar

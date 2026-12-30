@@ -195,6 +195,7 @@ hexedit
 host
 hostid
 hostname
+hostnamectl
 htop
 hugetop
 hwclock
@@ -221,6 +222,7 @@ iptunnel
 irqtop
 isosize
 join
+journalctl
 jq
 kbd_mode
 kbdinfo
@@ -243,6 +245,7 @@ ln
 loadkeys
 loadunimap
 locale
+localectl
 localedef
 locate
 logger
@@ -255,6 +258,7 @@ look
 losetup
 ls
 lsattr
+lsb_release
 lsblk
 lsclocks
 lscpu
@@ -418,6 +422,7 @@ sdiff
 sed
 sendmail
 seq
+service
 setarch
 setfacl
 setfattr
@@ -480,6 +485,7 @@ switch_root
 sync
 sysctl
 syslogd
+systemctl
 tabs
 tac
 tail
@@ -496,6 +502,7 @@ tftp
 tftpd
 tic
 time
+timedatectl
 timeout
 tload
 tmux

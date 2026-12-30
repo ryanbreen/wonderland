@@ -1,0 +1,47 @@
+.TH HOSTNAMECTL 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+hostnamectl \- show and set the name of the machine
+.SH SYNOPSIS
+.B hostnamectl [OPTION]... [COMMAND]
+.SH DESCRIPTION
+Show the name of the machine, the system, and its kernel, or set the name, with the words of systemd's command.
+.TP
+.B status
+The names, the ID of this start of the system, which journalctl \-\-list\-boots shows too, the system, the kernel, and the architecture. This is the command if there is none.
+.TP
+.B hostname [NAME]
+Print the name, or set it in the kernel and in /etc/hostname, from which each start of the system takes it. Only root can set it. A name has letters, digits, hyphens, and periods, and at most 64 bytes.
+.TP
+.B set\-hostname NAME
+The older word for that.
+.SH OPTIONS
+.TP
+.B \-\-static
+Only the name in /etc/hostname.
+.TP
+.B \-\-transient
+Only the name that the kernel has until the next start.
+.TP
+.B \-\-json=short|pretty|off, \-j
+JSON for status. \-j is pretty on a terminal and short elsewhere.
+.TP
+.B \-\-no\-ask\-password
+Nothing here asks for a password.
+.TP
+.B \-h, \-\-help, \-\-version
+Show the options, or the version.
+.SH EXIT STATUS
+0, or 1 for an error.
+.SH LIMITS
+Breenix keeps no other name of the machine, no icon, chassis, deployment, or location, no ID of the machine, and no names of its hardware. The commands for them are refused, and status leaves them out.
+.SH HOSTS
+On a system without the init of Breenix the command says so and ends with status 1.
+.SH FILES
+/etc/hostname, /etc/os\-release
+.SH EXAMPLES
+.EX
+hostnamectl
+sudo hostnamectl hostname web.example.org
+.EE
+.SH SEE ALSO
+hostname(1), uname(1), lsb_release(1)
