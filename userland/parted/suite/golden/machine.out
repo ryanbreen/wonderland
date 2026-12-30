@@ -1,0 +1,9 @@
+BYT;
+/work/disk:262144B:file:512:512:gpt::;
+1:17408B:20479B:3072B:free;
+1:20480B:86015B:65536B:ext2:root:;
+1:86016B:102399B:16384B:free;
+2:102400B:167935B:65536B:linux-swap(v1):swap space:swap;
+1:167936B:184319B:16384B:free;
+4:184320B:204799B:20480B::EFI:boot, legacy_boot, esp;
+1:204800B:245247B:40448B:free;

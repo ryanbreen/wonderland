@@ -1,0 +1,13 @@
+Model:  (file)
+Disk /work/disk: 6144s
+Sector size (logical/physical): 512B/512B
+Partition Table: msdos
+Disk Flags: 
+
+Number  Start  End    Size   Type      File system  Flags
+        32s    2047s  2016s            Free Space
+ 1      2048s  6143s  4096s  extended               lba
+ 5      2080s  3906s  1827s  logical   ext2
+ 6      3908s  4882s  975s   logical
+        4883s  6143s  1261s            Free Space
+

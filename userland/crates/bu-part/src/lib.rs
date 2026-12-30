@@ -118,6 +118,12 @@ pub struct Table {
     odd: bool,
     /// The second copy of a GPT is not at the end of the disk, which has grown.
     pub displaced: bool,
+    /// The protective entry in front of a GPT is marked as the one to boot from, which some
+    /// firmware wants.
+    pub pmbr_boot: bool,
+    /// The heads of the disk, and the sectors of a track, by which the entries of a DOS table
+    /// name cylinders, heads, and sectors.
+    pub geometry: [usize; 2],
     /// Why this DOS table, which stands in front of a GPT, cannot be changed.
     hidden: Option<&'static str>,
 }
@@ -160,6 +166,8 @@ impl Table {
             loaded: false,
             odd: false,
             displaced: false,
+            pmbr_boot: false,
+            geometry: dos::GEOMETRY,
             hidden: None,
         })
     }
@@ -385,7 +393,10 @@ impl Table {
         m[510..].copy_from_slice(&[85, 170]);
         if self.gpt {
             let id = Uuid::parse(self.id.as_bytes()).ok_or_else(invalid)?;
-            m[447..454].copy_from_slice(&[0, 2, 0, 238, 255, 255, 255]);
+            m[446..454].copy_from_slice(&[0, 0, 2, 0, 238, 255, 255, 255]);
+            if self.pmbr_boot {
+                m[446] = 128;
+            }
             put32(&mut m, 454, 1);
             let disk = bu_probe::size(f)? as usize / self.sector;
             put32(&mut m, 458, (disk - 1).min(u32::MAX as usize));
@@ -430,7 +441,7 @@ impl Table {
                 u32::from_str_radix(self.id.trim_start_matches("0x"), 16).map_err(|_| invalid())?;
             put32(&mut m, 440, id as usize);
             for (i, p) in self.parts().take_while(|(i, _)| *i <= 4) {
-                m[446 + (i - 1) * 16..][..16].copy_from_slice(&dos::entry(p, 0)?);
+                m[446 + (i - 1) * 16..][..16].copy_from_slice(&dos::entry(p, 0, self.geometry)?);
             }
             dos::save(f, self)?;
             for at in [n - 1, 1] {

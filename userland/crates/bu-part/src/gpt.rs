@@ -57,6 +57,7 @@ pub(super) fn load(f: &mut File, m: &[u8], sectors: usize, sector: usize) -> Res
     if m[450] != 238 || m[462..510].iter().any(|&v| v != 0) {
         return Err(invalid());
     }
+    t.pmbr_boot = m[446] == 128 && m[450] == 0xee;
     let (told, whole) = (long(m, 458), (sectors - 1).min(u32::MAX as usize));
     if told != whole && told != u32::MAX as usize {
         t.notes.push(format!(

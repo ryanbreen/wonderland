@@ -1,0 +1,2 @@
+Warning: The resulting partition is not properly aligned for best performance: 2080s % 2048s != 0s
+Warning: The resulting partition is not properly aligned for best performance: 3908s % 2048s != 0s

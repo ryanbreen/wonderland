@@ -3,7 +3,7 @@ use bu_diag::Diagnostics;
 use bu_opt::{Arg, Parsed, Spec};
 use std::{
     ffi::{OsStr, OsString},
-    io::{self, Read, Seek, Write},
+    io::{self, Read, Seek, SeekFrom, Write},
     os::unix::ffi::OsStrExt,
     path::Path,
     process::ExitCode,
@@ -56,7 +56,7 @@ use std::{
 };
 /// The kind of a table that is neither DOS nor GPT, by the bytes that mark it. All but those of
 /// atari, which parted writes itself, are the numbers that the formats have for that.
-fn other_kind(f: &mut File) -> io::Result<Option<&'static str>> {
+pub fn other_kind(f: &mut File) -> io::Result<Option<&'static str>> {
     let mut start = Vec::new();
     f.rewind()?;
     f.take(16 * 512).read_to_end(&mut start)?;
@@ -182,13 +182,53 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
     }
     Ok(true)
 }
+/// The file system in this part of a disk, from its first byte on.
+pub fn file_system(file: &File, start: u64, size: u64) -> io::Result<Option<&'static str>> {
+    let mut part = bu_probe::Window::new(file, start, size);
+    let found = bu_probe::identify(&mut part)?;
+    let known = found.iter().find_map(|s| match (s.kind, s.version.as_str()) {
+        ("vfat", "FAT12") => Some("fat12"),
+        ("vfat", "FAT16") => Some("fat16"),
+        ("vfat", _) => Some("fat32"),
+        ("swap", _) => Some("linux-swap(v1)"),
+        (kind @ ("xfs" | "ext4" | "ext3" | "ext2" | "ntfs" | "btrfs" | "f2fs" | "breenfs"), _) => Some(kind),
+        _ => None,
+    });
+    if known.is_some() || !found.is_empty() {
+        return Ok(known);
+    }
+    // The numbers that these formats have for that.
+    const MARKS: [(&str, u64, &[u8]); 7] = [
+        ("hfs+", 1024, b"H+\0\x04"),
+        ("hfsx", 1024, b"HX\0\x05"),
+        ("hfs", 1024, b"BD"),
+        ("jfs", 32768, b"JFS1"),
+        ("nilfs2", 1030, &[0x34, 0x34]),
+        ("reiserfs", 65588, b"ReIsEr"),
+        ("linux-swap(v0)", 4086, b"SWAP-SPACE"),
+    ];
+    for (name, at, mark) in MARKS {
+        let mut bytes = vec![0; mark.len()];
+        if at + mark.len() as u64 > size {
+            continue;
+        }
+        part.seek(SeekFrom::Start(at))?;
+        part.read_exact(&mut bytes)?;
+        if bytes == mark {
+            return Ok(Some(name));
+        }
+    }
+    Ok(None)
+}
+
 /// Whether this disk is one partition as a whole, by the file system on it, or by the text that
 /// parted leaves there.
-fn is_loop(f: &mut File) -> io::Result<bool> {
+pub fn is_loop(f: &mut File) -> io::Result<bool> {
     let mut start = Vec::new();
     f.rewind()?;
     f.take(22).read_to_end(&mut start)?;
-    Ok(start == b"GNU Parted Loopback 0\0" || bu_probe::identify(f)?.iter().any(|s| !s.partition))
+    let size = f.seek(SeekFrom::End(0))?;
+    Ok(start == b"GNU Parted Loopback 0\0" || file_system(f, 0, size)?.is_some())
 }
 
 fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
