@@ -11,8 +11,8 @@ nseq              ocsp              passwd            pkcs12
 pkcs7             pkcs8             pkey              pkeyparam         
 pkeyutl           prime             rand              req               
 rsa               s_client          s_server          smime             
-speed             spkac             verify            version           
-x509              
+speed             spkac             ts                verify            
+version           x509              
 
 Digests, which are commands too (dgst has their options)
 blake2b512        md5               rmd160            sha1              

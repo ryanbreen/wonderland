@@ -1,0 +1,3 @@
+Using configuration from ts.cnf
+Response is not generated.
+ts: The certificate plain.pem is not for time stamps: it needs the critical extension extendedKeyUsage with timeStamping alone

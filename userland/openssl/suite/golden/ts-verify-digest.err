@@ -1,0 +1,2 @@
+Using configuration from /dev/null
+Warning: certificate from 'tsa.pem' with subject '/O=Example/CN=stamps' is not a CA cert

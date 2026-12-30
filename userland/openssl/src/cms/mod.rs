@@ -6,7 +6,7 @@ mod damaged;
 mod mime;
 mod sealed;
 mod show;
-mod signed;
+pub mod signed;
 mod store;
 
 use super::{

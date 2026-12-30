@@ -645,3 +645,37 @@ kdf-no-length	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d532236203
 kdf-extra	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 kdf-option	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl kdf -keylen 10 -kdfopt nope:secret -digest sha256 HKDF	manual: The value can be the key, so the message has the name of the option alone.	openssl 3.5.10-1~deb13u1
 kdf-missing	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl kdf -keylen 10 -digest sha256 HKDF	manual: The message names the function that lacks an option.	openssl 3.5.10-1~deb13u1
+ts-none	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ts-two	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ts-query	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ts-query-text	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ts-query-digest	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ts-query-short	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ts-query-both	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ts-query-policy	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ts -query -data d.txt -tspolicy nope	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+ts-query-show	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ts-query-long	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ts -query -data d.txt -shake128	manual: A line tells the reason.	openssl 3.5.10-1~deb13u1
+ts-query-junk	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ts -query -in d.txt -text	manual: A line tells the reason.	openssl 3.5.10-1~deb13u1
+ts-query-no-file	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ts -query -data none	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+ts-reply	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ts -reply -queryfile full.tsq -out own.tsr	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+ts-reply-digest	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ts -reply -queryfile query.tsq -config ts.cnf -section bad	manual: A line tells the reason.	openssl 3.5.10-1~deb13u1
+ts-reply-signer	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ts -reply -queryfile query.tsq -signer plain.pem -inkey plain.key -out own.tsr	manual: A line tells the reason.	openssl 3.5.10-1~deb13u1
+ts-reply-junk	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ts -reply -queryfile d.txt -text	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+ts-reply-settings	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ts -reply -queryfile query.tsq	manual: A line tells the reason.	openssl 3.5.10-1~deb13u1
+ts-reply-show	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ts-reply-refused	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ts-reply-token	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ts-reply-token-in	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ts-reply-token-text	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ts-reply-usage	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ts-verify	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ts-verify-data	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ts-verify-digest	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ts-verify-other	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ts -verify -data e.txt -in full.tsr -CAfile ca.pem	manual: A line tells the reason.	openssl 3.5.10-1~deb13u1
+ts-verify-query	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ts -verify -queryfile full.tsq -in reply.tsr -CAfile ca.pem -untrusted tsa.pem	manual: A line tells the reason.	openssl 3.5.10-1~deb13u1
+ts-verify-signer	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ts -verify -data d.txt -in reply.tsr -CAfile ca.pem	manual: A line tells the reason.	openssl 3.5.10-1~deb13u1
+ts-verify-trust	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ts -verify -data d.txt -in reply.tsr -CAfile plain.pem -untrusted tsa.pem	manual: A line tells the reason.	openssl 3.5.10-1~deb13u1
+ts-verify-broken	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ts -verify -data d.txt -in broken.tsr -CAfile ca.pem	manual: A line tells the reason.	openssl 3.5.10-1~deb13u1
+ts-verify-refused	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ts -verify -data d.txt -in no.tsr -CAfile ca.pem	manual: A line tells the reason.	openssl 3.5.10-1~deb13u1
+ts-verify-time	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ts -verify -data d.txt -in full.tsr -CAfile ca.pem -attime 1000000000	manual: A line tells the reason.	openssl 3.5.10-1~deb13u1
+ts-verify-usage	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1

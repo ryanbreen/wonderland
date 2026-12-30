@@ -40,6 +40,7 @@ mod spkac;
 mod text;
 mod tls;
 mod trust;
+mod ts;
 mod verify;
 mod x509;
 
@@ -70,7 +71,7 @@ fn help(usage: &str, about: &str, tables: &[&[args::Row]]) -> Result<()> {
 
 type Run = fn(&[OsString]) -> Result<()>;
 /// The commands, in the order of a list.
-const COMMANDS: [(&str, Run); 41] = [
+const COMMANDS: [(&str, Run); 42] = [
     ("asn1parse", asn1parse::main),
     ("ca", ca::main),
     ("ciphers", info::ciphers),
@@ -109,6 +110,7 @@ const COMMANDS: [(&str, Run); 41] = [
     ("smime", cms::smime),
     ("speed", speed::main),
     ("spkac", spkac::main),
+    ("ts", ts::main),
     ("verify", verify::main),
     ("version", info::version),
     ("x509", x509::main),
@@ -166,7 +168,7 @@ fn run(args: &[OsString]) -> Result<()> {
     if name == "base64" || ciphers::is(name) {
         return enc::named(name, rest);
     }
-    if MISSING.contains(&name) || ["ts", "zlib", "brotli", "zstd"].contains(&name) {
+    if MISSING.contains(&name) || ["zlib", "brotli", "zstd"].contains(&name) {
         return fail(format!("{name}: This command is not built"));
     }
     let shown = String::from_utf8_lossy(&bu_tls::printable(name.as_bytes())).into_owned();

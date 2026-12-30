@@ -326,24 +326,39 @@ fn capabilities() -> Vec<u8> {
 }
 /// The attribute that names the certificate of the signer.
 fn own_certificate(view: &View, digest: Kind) -> Result<Vec<u8>> {
-    let hash = value(4, &digest.of(&[view.raw]));
-    let issuer = sequence(&[&value(0xa4, view.issuer)]);
-    let issuer = sequence(&[&issuer, &value(2, view.serial)]);
+    names(&[(view, true)], digest)
+}
+/// The same as a time stamp has it: without the issuer of the first one, and with others behind it.
+pub fn named(view: &View, others: &[View], digest: Kind) -> Result<Vec<u8>> {
+    let others = others.iter().map(|own| (own, true));
+    let all: Vec<_> = [(view, false)].into_iter().chain(others).collect();
+    names(&all, digest)
+}
+/// The attribute for these certificates, each with its issuer or without.
+fn names(all: &[(&View, bool)], digest: Kind) -> Result<Vec<u8>> {
     let (oid, first) = match digest.name {
         "sha1" => (CERTIFICATE, Vec::new()),
         // This is the one that it has when it names none.
         "sha256" => (CERTIFICATE_2, Vec::new()),
         _ => (CERTIFICATE_2, identifier(digest, false)?),
     };
-    let one = sequence(&[&first, &hash, &issuer]);
-    Ok(told(oid, &sequence(&[&sequence(&[&one])])))
+    let one = |(view, whole): &(&View, bool)| {
+        let hash = value(4, &digest.of(&[view.raw]));
+        let issuer = sequence(&[&value(0xa4, view.issuer)]);
+        let issuer = sequence(&[&issuer, &value(2, view.serial)]);
+        let issuer: &[u8] = if *whole { &issuer } else { &[] };
+        sequence(&[&first, &hash, issuer])
+    };
+    let all: Vec<_> = all.iter().map(one).collect();
+    Ok(told(oid, &sequence(&[&sequence(&[&all.concat()])])))
 }
 impl Hand {
     /// SignerInfo for a content of this kind with this digest, which is that of the hand.
     pub fn sign(&self, kind: &[u8], content: &[u8], own: &Manner) -> Result<Vec<u8>> {
         self.sign_with(kind, content, own, Vec::new())
     }
-    fn sign_with(
+    /// The same with more attributes.
+    pub fn sign_with(
         &self,
         kind: &[u8],
         content: &[u8],

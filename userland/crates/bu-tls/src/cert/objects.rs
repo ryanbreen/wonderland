@@ -5,7 +5,7 @@
 use std::sync::RwLock;
 
 /// The number, the short name, and the long name of each.
-pub const OBJECTS: [(&str, &str, &str); 688] = [
+pub const OBJECTS: [(&str, &str, &str); 690] = [
     ("0.3.4401.5.3.1.9.1", "CAMELLIA-128-ECB", "camellia-128-ecb"),
     ("0.3.4401.5.3.1.9.3", "CAMELLIA-128-OFB", "camellia-128-ofb"),
     ("0.3.4401.5.3.1.9.4", "CAMELLIA-128-CFB", "camellia-128-cfb"),
@@ -459,6 +459,8 @@ pub const OBJECTS: [(&str, &str, &str); 688] = [
     ("1.3.14.3.2.26", "SHA1", "sha1"),
     ("1.3.14.3.2.27", "DSA-SHA1-old", "dsaWithSHA1-old"),
     ("1.3.14.3.2.29", "RSA-SHA1-2", "sha1WithRSA"),
+    ("1.3.36.3.2.1", "RIPEMD160", "ripemd160"),
+    ("1.3.36.3.3.1.2", "RSA-RIPEMD160", "ripemd160WithRSA"),
     ("1.3.36.3.3.2.8.1.1.7", "brainpoolP256r1", "brainpoolP256r1"),
     ("1.3.36.3.3.2.8.1.1.11", "brainpoolP384r1", "brainpoolP384r1"),
     ("1.3.36.3.3.2.8.1.1.13", "brainpoolP512r1", "brainpoolP512r1"),
