@@ -217,6 +217,7 @@
     {"id":"recursive-project","source":"gnu","argv":["-sf","run"],"fixture":"run"},
     {"id":"names-are-not-commands","source":"gnu","argv":["-sf","run"],"fixture":"run"},
     {"id":"touch-members","source":"gnu","argv":["-sf","run"],"fixture":"run"},
-    {"id":"temporary-files","source":"gnu","argv":["-sf","run"],"fixture":"run"}
+    {"id":"temporary-files","source":"gnu","argv":["-sf","run"],"fixture":"run"},
+    {"id":"interrupt-both","source":"gnu","argv":["-sf","run"],"fixture":"run"}
   ]
 }

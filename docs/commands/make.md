@@ -4,7 +4,7 @@
 
 Bring files up to date by the rules of a makefile.
 
-Compared with **GNU Make 4.4.1**, the version in Debian 13, in all of its [215 test cases](../../userland/make/suite).
+Compared with **GNU Make 4.4.1**, the version in Debian 13, in all of its [216 test cases](../../userland/make/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -351,7 +351,7 @@ The shell is `/bin/sh`, or the variable SHELL of the makefile, and never that of
 - **`2`**\
   An error, in the makefile, in a recipe, or of make itself.
 
-make ends with the signal that interrupted it.
+make ends with the signal that interrupted it, but with 1 after SIGQUIT (`Ctrl-\`).
 
 ## Environment
 

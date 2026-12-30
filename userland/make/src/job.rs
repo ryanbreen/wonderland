@@ -721,7 +721,7 @@ impl Make {
 
     /// Say that the jobs that still run are not left behind.
     pub fn say_waiting(&mut self) {
-        if !self.work.jobs.is_empty() && !std::mem::replace(&mut self.work.said_waiting, true) {
+        if !self.ending && !self.work.jobs.is_empty() && !std::mem::replace(&mut self.work.said_waiting, true) {
             self.say(b"*** Waiting for unfinished jobs....");
         }
     }
@@ -801,7 +801,9 @@ impl Make {
             ended = shell::wait(-1, false, false);
         }
         let _ = old.restore();
-        self.check_signals()?;
+        if self.is_signaled() {
+            return self.end_by_signal(ended.ok().flatten());
+        }
         match ended {
             Ok(Some((pid, status))) => self.reaped(pid, status),
             // Somebody else took the end of the last programs. Nothing is left to wait for.
@@ -825,13 +827,15 @@ impl Make {
         if !self.is_signaled() {
             return Ok(());
         }
+        self.end_by_signal(None)
+    }
+
+    /// The same, where one program has ended already.
+    fn end_by_signal(&mut self, mut ended: Option<(i32, ExitStatus)>) -> Res<()> {
         self.ending = true;
         let signal = ENDINGS.into_iter().find(|signal| caught(signal.number()) > 0).unwrap_or(Signal::TERM);
         for at in 0..self.work.jobs.len() {
-            let (id, held) = (self.work.jobs[at].file, self.work.jobs[at].held.clone());
-            if signal != Signal::HUP {
-                self.delete_target(id, held.as_ref());
-            }
+            self.delete_target(self.work.jobs[at].file, None);
         }
         // The keys of a terminal send the others to the jobs too.
         if signal == Signal::TERM {
@@ -840,13 +844,12 @@ impl Make {
             }
         }
         while !self.work.jobs.is_empty() {
-            match shell::wait(-1, true, false) {
+            let next = ended.take().map_or_else(|| shell::wait(-1, true, false), |ended| Ok(Some(ended)));
+            match next {
                 Ok(Some((pid, status))) => {
                     let Some(at) = self.work.jobs.iter().position(|job| job.pid == pid) else { continue };
                     let mut job = self.work.jobs.remove(at);
-                    if signal == Signal::TERM {
-                        self.after_line(&mut job, status);
-                    }
+                    self.after_line(&mut job, status);
                     self.finish(job, Status::Failed);
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
@@ -855,7 +858,12 @@ impl Make {
         }
         self.remove_intermediates();
         self.out.flush();
+        self.remove_mutex();
         self.server = None;
+        if signal == Signal::QUIT {
+            // This one would leave a core file.
+            return Err(Stop(1));
+        }
         let _ = sigaction(signal.number(), Some(&Sigaction::default_action()), None);
         let _ = kill(i32::try_from(std::process::id()).unwrap_or(0), signal.number());
         Err(Stop(128 + signal.number()))

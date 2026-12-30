@@ -403,7 +403,7 @@ With \-q: something is not.
 2
 An error, in the makefile, in a recipe, or of make itself.
 .PP
-make ends with the signal that interrupted it.
+make ends with the signal that interrupted it, but with 1 after SIGQUIT (Ctrl-\e).
 .SH ENVIRONMENT
 Each variable of the environment is a variable of the makefile, which can change it.
 .TP

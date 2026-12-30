@@ -337,6 +337,12 @@ impl Make {
     }
 
     /// The end of the work: wait for what still runs, clean up, and write the last lines.
+    fn remove_mutex(&mut self) {
+        if let Some(mutex) = self.options.sync_mutex.take().filter(|_| self.level == 0) {
+            let _ = std::fs::remove_file(path(mutex.strip_prefix(b"fnm:").unwrap_or(&mutex)));
+        }
+    }
+
     fn end(&mut self, done: Res<Status>) -> i32 {
         (self.place, self.value_place) = (None, None);
         self.frames.clear();
@@ -365,9 +371,7 @@ impl Make {
             self.say_directory(false);
         }
         self.out.flush();
-        if let Some(mutex) = self.options.sync_mutex.take().filter(|_| self.level == 0) {
-            let _ = std::fs::remove_file(path(mutex.strip_prefix(b"fnm:").unwrap_or(&mutex)));
-        }
+        self.remove_mutex();
         self.server = None;
         if let Some(error) = self.out.take_trouble() {
             let _ = error;
@@ -730,9 +734,7 @@ impl Make {
     fn begin_again(&mut self, args: &[Vec<u8>]) -> Res<Status> {
         self.debug(0, 'b', || [format!("Re-executing[{}]: ", self.restarts + 1).as_bytes(), &args.join(&b' ')].concat());
         self.remove_intermediates();
-        if let Some(mutex) = self.options.sync_mutex.take().filter(|_| self.level == 0) {
-            let _ = std::fs::remove_file(path(mutex.strip_prefix(b"fnm:").unwrap_or(&mutex)));
-        }
+        self.remove_mutex();
         self.run_again(args)?;
         Ok(Status::Failed)
     }
