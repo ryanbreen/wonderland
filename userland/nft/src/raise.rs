@@ -22,9 +22,20 @@ enum Held {
 struct Pending {
     link: Option<usize>,
     vlan: Option<usize>,
-    net: Option<usize>,
+    net: Option<Net>,
     transport: Option<usize>,
     icmp: Option<usize>,
+    /// This match stands for the check that the packet has an Ethernet header.
+    link_by: Option<usize>,
+}
+
+/// A check of the network protocol. A field stands for it only where it brings the same one.
+#[derive(Clone, Debug)]
+struct Net {
+    at: usize,
+    check: Check,
+    /// What was known of the packet before.
+    before: Layers,
 }
 
 struct Raiser<'a> {
@@ -35,7 +46,7 @@ struct Raiser<'a> {
     pending: Pending,
     pending_inner: Pending,
     /// The checks of the network and of the transport protocol that the rule begins with.
-    front: (Option<usize>, Option<usize>),
+    front: (Option<Net>, Option<usize>),
     out: Vec<Option<Stmt>>,
 }
 
@@ -99,6 +110,22 @@ fn slot(reg: u32) -> Option<usize> {
     }
 }
 
+impl Net {
+    /// Whether a field of this protocol would bring this check, had it not been there.
+    fn is_of(&self, family: u8, header: &Header, by_type: bool, tunnel: Option<&'static Header>) -> bool {
+        let is_known = self.before.net.is_none_or(|n| n == header && self.before.open.net);
+        tunnel.is_some() || is_known && self.before.check_of(family, header, by_type, tunnel) == self.check
+    }
+}
+
+impl Pending {
+    /// The check of the network protocol that a field brings itself.
+    fn brought(&mut self, family: u8, header: &Header, by_type: bool, tunnel: Option<&'static Header>) -> Option<usize> {
+        let by = self.link_by;
+        self.net.take_if(|n| n.is_of(family, header, by_type, tunnel) && (tunnel.is_some() || by != Some(n.at))).map(|n| n.at)
+    }
+}
+
 impl Raiser<'_> {
     fn push(&mut self, act: Act) {
         // Only matches in a row stand for each other.
@@ -107,13 +134,17 @@ impl Raiser<'_> {
             if !matches!(act, Act::Verdict(_)) {
                 self.front = (None, None);
             }
-            for (front, at) in [(&mut self.front.0, self.pending.net), (&mut self.front.1, self.pending.transport)] {
-                if matches!(act, Act::Verdict(_)) && at.is_some_and(|at| self.out[..at].iter().all(Option::is_none)) {
-                    *front = at;
+            let pending = std::mem::take(&mut self.pending);
+            self.pending_inner = Pending::default();
+            if matches!(act, Act::Verdict(_)) {
+                let is_first = |at: usize| self.out[..at].iter().all(Option::is_none);
+                if let Some(net) = pending.net.filter(|n| is_first(n.at)) {
+                    self.front.0 = Some(net);
+                }
+                if let Some(at) = pending.transport.filter(|at| is_first(*at)) {
+                    self.front.1 = Some(at);
                 }
             }
-            self.pending = Pending::default();
-            self.pending_inner = Pending::default();
         }
         self.out.push(Some(Stmt { act, at: Span::default() }));
     }
@@ -150,13 +181,13 @@ impl Raiser<'_> {
                 let key = proto::CT.iter().find(|k| k.number == *key)?;
                 let mut ty = Ty::one(key.ty, key.bits);
                 if matches!(key.number, 8 | 9) {
-                    let is_six = self.layers.net == Some(&IP6);
+                    let is_six = self.layers.sure_net() == Some(&IP6);
                     ty = address_type(is_six);
                     // The word for it names the family.
                     let number = key.number + if is_six { 13 } else { 11 };
                     let named = proto::CT.iter().find(|k| k.number == number)?;
                     self.value(*reg, Node::Ct(named, *dir), ty)?;
-                    let gone = [self.pending.net.take()];
+                    let gone = [self.pending.net.take().map(|n| n.at)];
                     self.drop(&gone);
                     return Some(());
                 }
@@ -604,22 +635,29 @@ impl Raiser<'_> {
                     _ => {}
                 }
                 let needs_one_type = icmp_types(header, field).len() == 1;
+                let (next, family) = (self.out.len(), self.table.family);
                 let (layers, pending) = self.layers_of(p.tunnel);
                 let mut gone = Vec::new();
                 match header.base {
                     proto::LINK => {
+                        if pending.link.is_some() {
+                            pending.link_by = Some(next);
+                        }
                         gone.push(pending.link.take());
                         if header == &proto::VLAN && header.fields[field].name != "type" {
                             gone.push(pending.vlan.take());
                         }
                     }
-                    proto::NETWORK => gone.push(pending.net.take()),
-                    proto::TRANSPORT if layers.transport == Transport::Is(header.key) => {
-                        gone.push(pending.transport.take());
-                        if matches!(header.id, 4 | 14) {
-                            gone.push(pending.net.take());
+                    proto::NETWORK => gone.push(pending.brought(family, header, false, p.tunnel)),
+                    proto::TRANSPORT if layers.sure_transport() == Some(header.key) => {
+                        let transport = pending.transport.take();
+                        // Only with its own check does a field of ICMP bring that of the network.
+                        if transport.is_some() && matches!(header.id, 4 | 14) {
+                            let below = if header.id == 4 { &proto::IP } else { &IP6 };
+                            gone.push(pending.brought(family, below, true, p.tunnel));
                         }
-                        if needs_one_type && layers.icmp.as_ref().is_some_and(|t| t.len() == 1) {
+                        gone.push(transport);
+                        if needs_one_type && layers.icmp.as_ref().is_some_and(|t| t.list.len() == 1) {
                             gone.push(pending.icmp.take());
                         }
                     }
@@ -631,12 +669,12 @@ impl Raiser<'_> {
                 self.drop(&gone);
             }
             Node::Exthdr(x) if matches!(x.group, proto::IPV6 | proto::IP_OPTION) => {
-                let gone = [self.pending.net.take(), self.front.0.take()];
-                self.drop(&gone);
+                let header = if x.group == proto::IPV6 { &IP6 } else { &proto::IP };
+                self.brings_first(header, true);
             }
             Node::Ct(key, _) if matches!(key.number, 8 | 9) => {
                 self.front.0 = None;
-                let gone = [self.pending.net.take()];
+                let gone = [self.pending.net.take().map(|n| n.at)];
                 self.drop(&gone);
             }
             Node::Binary(_, a, b) => {
@@ -647,6 +685,13 @@ impl Raiser<'_> {
             Node::Jhash { of, .. } => self.uses(of),
             _ => {}
         }
+    }
+    /// What needs a network protocol puts the check before everything else in the rule.
+    fn brings_first(&mut self, header: &Header, by_type: bool) {
+        let family = self.table.family;
+        let front = self.front.0.take().filter(|n| n.is_of(family, header, by_type, None)).map(|n| n.at);
+        let gone = [self.pending.brought(family, header, by_type, None), front];
+        self.drop(&gone);
     }
     fn drop(&mut self, gone: &[Option<usize>]) {
         for at in gone.iter().flatten() {
@@ -801,13 +846,16 @@ impl Raiser<'_> {
             _ => (None, None),
         };
         let value = right.number().map(|n| n as u32).filter(|_| rel == Rel::Implicit);
-        let is_ip = matches!(family, 2 | 10);
         let is_net = |value| Header::network(value).is_some_and(|h| h != &proto::VLAN);
         {
             let (layers, pending) = self.layers_of(tunnel);
             if let Some(value) = value {
                 let was_bare = layers.no_ether;
-                layers.learn(if tunnel.is_some() { 7 } else { family }, &left, value);
+                let before = layers.clone();
+                // A field brings the check of its protocol only if no other was named before.
+                let is_first = before.named.iter().all(|n| *n == value) && before.sure_transport().is_none();
+                let net = |check| Some(Net { at, check, before: before.clone() });
+                layers.learn(if tunnel.is_some() { 7 } else { family }, &left, &[value], true);
                 // Behind such a device, and for such a protocol, a field does not bring its check.
                 let is_bare = layers.no_ether && tunnel.is_none() && family != 7;
                 let is_strange = layers.net.is_some_and(|n| n != &crate::proto::IP && n != &IP6);
@@ -815,39 +863,37 @@ impl Raiser<'_> {
                     pending.net = None;
                 }
                 match (&left.node, name) {
-                    (_, Some((_, "protocol"))) | (_, Some((_, "nexthdr"))) if is_ip && tunnel.is_none() => {
-                        pending.transport = Some(at);
+                    // In IPv6 the next header may be an extension that the protocol comes after, so
+                    // there it says more than the check of the protocol.
+                    (_, Some((_, "protocol"))) if family == 2 && tunnel.is_none() => {
+                        pending.transport = is_first.then_some(at);
                     }
                     (_, Some((h, "type"))) if matches!(h.name, "ether" | "vlan") => {
+                        let check = if h.name == "ether" { Check::Ether } else { Check::Tagged };
                         // The word "vlan" stands for the usual tag alone.
                         if is_vlan(value) {
                             pending.vlan = (value == 0x8100).then_some(at);
                         } else if is_net(value) && !is_bare {
-                            pending.net = Some(at);
+                            pending.net = net(check);
                         }
                     }
-                    (_, Some((h, "type"))) if matches!(h.name, "icmp" | "icmpv6") => pending.icmp = Some(at),
+                    (_, Some((h, "type"))) if matches!(h.name, "icmp" | "icmpv6") => {
+                        pending.icmp = before.icmp.is_none().then_some(at);
+                    }
                     (Node::Meta(key), _) => match key.number {
-                        L4PROTO => {
-                            pending.transport = (!is_strange).then_some(at);
-                            // These protocols say which family it is.
-                            if matches!(value, 1 | 58) {
-                                let gone = [pending.net.take()];
-                                self.drop(&gone);
-                            }
-                        }
-                        NFPROTO => pending.net = (!is_bare).then_some(at),
+                        L4PROTO => pending.transport = (!is_strange && is_first).then_some(at),
+                        NFPROTO => pending.net = net(Check::Family).filter(|_| !is_bare),
                         PROTOCOL if matches!(family, 5 | 7) && is_net(value) && !is_bare => {
-                            pending.net = Some(at);
+                            pending.net = net(Check::Protocol);
                         }
                         IIFTYPE if value == 1 && !was_bare => pending.link = Some(at),
                         _ => {}
                     },
                     _ => {}
                 }
-            } else if let Node::Set(elems) = &right.node {
-                let values = elems.iter().filter_map(|e| Some(e.key.number()? as u8)).collect();
-                layers.learn_several(&left, values);
+            } else if let (Node::Set(elems), Rel::Implicit) = (&right.node, rel) {
+                let values: Vec<u32> = elems.iter().filter_map(|e| Some(e.key.number()? as u32)).collect();
+                layers.learn(if tunnel.is_some() { 7 } else { family }, &left, &values, values.len() == elems.len());
             }
         }
         self.push(Act::Match(rel, left, right));
@@ -914,10 +960,9 @@ impl Raiser<'_> {
             (2, 1) => Refusal::Default,
             (2, code) => Refusal::Icmp("icmpx", number(u128::from(code), &Ty::one(&types::ICMPX_CODE, 8))),
             (_, code) => {
-                let is_six = self.layers.net == Some(&IP6);
+                let is_six = self.layers.sure_net() == Some(&IP6);
                 let (word, ty) = if is_six { ("icmpv6", &types::ICMPV6_CODE) } else { ("icmp", &types::ICMP_CODE) };
-                let gone = [self.pending.net.take(), self.front.0.take()];
-                self.drop(&gone);
+                self.brings_first(if is_six { &IP6 } else { &proto::IP }, false);
                 let is_plain = matches!((self.table.family, code), (2, 3) | (10, 4));
                 if is_plain { Refusal::Default } else { Refusal::Icmp(word, number(u128::from(code), &Ty::one(ty, 8))) }
             }
@@ -1028,7 +1073,7 @@ fn shift_of(e: &Expr) -> u32 {
 /// Whether the types of ICMP that are left have this field.
 fn allowed(layers: &Layers, header: &Header, field: usize) -> bool {
     let types = icmp_types(header, field);
-    types.is_empty() || layers.icmp.as_ref().is_some_and(|known| known.iter().all(|t| types.contains(t)))
+    types.is_empty() || layers.icmp.as_ref().is_some_and(|known| known.are_all(types))
 }
 
 /// The option of a number.

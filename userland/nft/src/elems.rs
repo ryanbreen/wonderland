@@ -262,7 +262,10 @@ pub fn lay_out(set: &Set, ranges: Vec<Interval>, len: usize, created: bool, out:
         Node::Payload(Payload { at, bits, .. }) | Node::Exthdr(Exthdr { at, bits, .. }) => (at + bits) % 8 != 0,
         _ => false,
     });
-    let most = types::most(if set.key.0.len() == 1 && !is_moved { set.key.first().bits } else { len as u32 * 8 });
+    // The largest value that the key can have, as it stands in the set. A value that is moved to
+    // the left may fill the bytes.
+    let has_bits = set.key.0.len() == 1 && !is_moved && !set.key_of.as_ref().is_some_and(moves_left);
+    let most = types::most(if has_bits { set.key.first().bits + set.shift } else { len as u32 * 8 });
     let end = |n: u128| Item { key: bytes(n, len, Order::Big), flags: END, ..Item::default() };
     if created && ranges.first().is_some_and(|r| r.low > 0) {
         out.push(end(0));
@@ -283,6 +286,11 @@ pub fn lay_out(set: &Set, ranges: Vec<Interval>, len: usize, created: bool, out:
             out.push(end(range.high + 1));
         }
     }
+}
+
+/// Whether a value is moved to the left before a set is asked.
+fn moves_left(e: &Expr) -> bool {
+    matches!(&e.node, Node::Binary(op, a, _) if *op == Op::Left || moves_left(a))
 }
 
 /// What a map gives for an element.
