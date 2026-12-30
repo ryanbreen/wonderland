@@ -137,7 +137,9 @@ Any user can choose the name of a socket of the host and the first word of a pro
 
 On Linux the tables come from procfs, and the addresses of interfaces from the kernel's interface requests. macOS has neither, so a live read there fails with "network configuration is not supported on this host".
 
-FreeBSD tells of the sockets of TCP, of UDP, and of the host itself, and `-p` works for your own processes, or for all as root. The number in the column I-Node is the kernel's own for the socket. `-i`, `-r`, `-s`, `-g`, and `-o` are not supported there, and the system's `/usr/bin/netstat` has them.
+FreeBSD tells of the sockets of TCP, of UDP, and of the host itself, and `-p` works for your own processes, or for all as root. The number in the column I-Node is the kernel's own for the socket.
+
+`-i` and `-r` have the interfaces and the routes of FreeBSD's kernel, which any user may see. A route there has no metric, reference count, or window, and these show as 0. `-s` shows the counters that both systems keep. Those that only one has are left out, and the system's `/usr/bin/netstat` has the rest. `-s` with `-6`, `-i` with `-e`, `-r` with `-C`, `-g`, and `-o` are not supported there.
 
 ## Related
 

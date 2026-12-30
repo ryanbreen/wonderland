@@ -26,18 +26,21 @@ pub fn unmount(path: &OsStr, flags: u32) -> io::Result<()> {
             return Err(io::Error::last_os_error());
         }
     }
-    // unmount(2) takes its own flag values, so only Linux's plain request,
-    // with no flags, maps onto it.
+    // unmount(2) takes its own flag values. Of Linux's requests, only the plain one and
+    // MNT_FORCE, which is 1 there, map onto it.
     #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     {
-        if flags != 0 {
-            return Err(io::ErrorKind::Unsupported.into());
-        }
+        const MNT_FORCE: i32 = 0x80000;
+        let flags = match flags {
+            0 => 0,
+            1 => MNT_FORCE,
+            _ => return Err(io::ErrorKind::Unsupported.into()),
+        };
         extern "C" {
             fn unmount(path: *const std::ffi::c_char, flags: i32) -> i32;
         }
         // SAFETY: unmount borrows the terminated name only during this call.
-        if unsafe { unmount(name.as_ptr(), 0) } < 0 {
+        if unsafe { unmount(name.as_ptr(), flags) } < 0 {
             return Err(io::Error::last_os_error());
         }
     }

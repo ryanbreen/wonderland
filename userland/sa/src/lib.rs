@@ -18,8 +18,17 @@ use std::{
 mod tests;
 
 const NAME: &str = "sa";
-const SAVACCT: &str = "/var/log/account/savacct";
-const USRACCT: &str = "/var/log/account/usracct";
+// FreeBSD's sa keeps databases of another format in savacct and usracct, so these stay apart.
+const SAVACCT: &str = if cfg!(target_os = "freebsd") {
+    "/var/account/savacct.wonderland"
+} else {
+    "/var/log/account/savacct"
+};
+const USRACCT: &str = if cfg!(target_os = "freebsd") {
+    "/var/account/usracct.wonderland"
+} else {
+    "/var/log/account/usracct"
+};
 /// The summary files' row sizes: a name, a forked flag (savacct only) and a
 /// count as 64-bit integers, then eight doubles.
 const SAV_ROW: usize = 16 + 8 + 8 + 64;
@@ -98,10 +107,8 @@ impl Sums {
             user: r.utime as f64 / r.hz,
             sys: r.stime as f64 / r.hz,
             real: f64::from(r.etime) / r.hz,
-            // Kilobytes in four-kilobyte units, and I/O in ticks, as the
-            // reference keeps them.
-            mem: r.mem as f64 / 4.0,
-            io: r.io as f64 / bu_acct::AHZ,
+            mem: r.mem as f64 / r.mem_unit,
+            io: r.io as f64 / r.io_unit,
             minflt: r.minflt as f64,
             majflt: r.majflt as f64,
             swaps: r.swaps as f64,
@@ -318,7 +325,10 @@ fn settings(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> Resu
         let value = option.value.unwrap_or_default();
         match option.name {
             "help" => {
-                let _ = out.write_all(HELP.as_bytes());
+                let _ = out.write_all(bu_acct::help(HELP)
+                    .replace("/var/log/account/savacct", SAVACCT)
+                    .replace("/var/log/account/usracct", USRACCT)
+                    .as_bytes());
                 return Err(0);
             }
             "version" => {

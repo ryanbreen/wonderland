@@ -6,6 +6,8 @@ Ask for a login name on a terminal line.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [9 test cases](../../userland/agetty/suite).
 
+[Where it works](#where-it-works) says how the systems differ.
+
 ## Usage
 
 ```
@@ -139,6 +141,10 @@ LINE and BAUD can come in either order. Several speeds are tried in turn when a 
 The text is `/etc/issue` with the files in `/etc/issue.d`, or the same below `/run` or `/usr/lib`. A backslash and a letter insert a value: s, n, r, v, and m from uname, l for the line, b for its speed, d and t for the date and time, u and U for the number of users, 4 and 6 for an interface address, o and O for the domain, S for an os-release value, and e for a color. A backslash before any other character is left out.
 
 4{NAME} and 6{NAME} show the first IPv4 or IPv6 address of the interface NAME, and nothing when it has none. Without a name they show the first address of an interface that is up and is not the loopback interface. S{ITEM} names the os-release item, and e{COLOR} the color.
+
+## Where it works
+
+On FreeBSD agetty starts `/usr/bin/login` if `-l` names no other program. That login never shows the host name in its prompt and has no option for it, so `-E` passes it only `--host`. The sessions are in utmpx(5), and no file has the refused attempts.
 
 ## Files
 

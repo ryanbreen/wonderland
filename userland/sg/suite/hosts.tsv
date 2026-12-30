@@ -1,2 +1,3 @@
 identity	unsupported	privileged
+identity	freebsd-unsupported	host lacks the facility
 missing	unsupported	host lacks the facility

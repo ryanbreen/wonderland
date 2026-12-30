@@ -112,7 +112,8 @@ impl Session {
     pub fn draw_windows(&self, display: Id, list: &Windows, w: usize, h: usize, focus: bool) -> (Vec<Vec<Glyph>>, Option<usize>) {
         let place = Place { display: Some(display), width: Some(w), focus, ..Place::of(None) };
         let mut rows = Vec::new();
-        if let Some(group) = self.window(list.group) { rows.push(format::glyphs(&format!("Group: {}", group.title), Default::default())); }
+        let user = self.displays.get(&display).map_or(0, |display| display.user);
+        if let Some(group) = self.window(list.group) { rows.push(format::glyphs(&format!("Group: {}", self.title_for(user, group)), Default::default())); }
         rows.extend([self.expand(place, &self.settings.list_title).0, Vec::new()]);
         let above = rows.len();
         let all = self.listed(list);

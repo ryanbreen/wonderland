@@ -124,13 +124,13 @@ the project's test tools and shared libraries.
 | **GNU Wget** | 1 | [`wget`](docs/commands/wget.md) |
 | **nginx** | 1 | [`teapot`](docs/commands/teapot.md) |
 | **Certbot** | 1 | [`waxseal`](docs/commands/waxseal.md) |
-| **OpenSSH**<br>`sshd` serves connections on Linux and Breenix | 10 | [`scp`](docs/commands/scp.md) [`sftp`](docs/commands/sftp.md) [`sftp-server`](docs/commands/sftp-server.md) [`ssh`](docs/commands/ssh.md) [`ssh-add`](docs/commands/ssh-add.md) [`ssh-agent`](docs/commands/ssh-agent.md) [`ssh-copy-id`](docs/commands/ssh-copy-id.md) [`ssh-keygen`](docs/commands/ssh-keygen.md) [`ssh-keyscan`](docs/commands/ssh-keyscan.md) [`sshd`](docs/commands/sshd.md) |
+| **OpenSSH**<br>`sshd` serves connections on Linux, FreeBSD, and Breenix | 10 | [`scp`](docs/commands/scp.md) [`sftp`](docs/commands/sftp.md) [`sftp-server`](docs/commands/sftp-server.md) [`ssh`](docs/commands/ssh.md) [`ssh-add`](docs/commands/ssh-add.md) [`ssh-agent`](docs/commands/ssh-agent.md) [`ssh-copy-id`](docs/commands/ssh-copy-id.md) [`ssh-keygen`](docs/commands/ssh-keygen.md) [`ssh-keyscan`](docs/commands/ssh-keyscan.md) [`sshd`](docs/commands/sshd.md) |
 | **iproute2** | 2 | [`ip`](docs/commands/ip.md) [`ss`](docs/commands/ss.md) |
 | **net-tools** | 7 | [`arp`](docs/commands/arp.md) [`ifconfig`](docs/commands/ifconfig.md) [`ipmaddr`](docs/commands/ipmaddr.md) [`iptunnel`](docs/commands/iptunnel.md) [`nameif`](docs/commands/nameif.md) [`netstat`](docs/commands/netstat.md) [`route`](docs/commands/route.md) |
 | **iputils** | 5 | [`arping`](docs/commands/arping.md) [`clockdiff`](docs/commands/clockdiff.md) [`ping`](docs/commands/ping.md) [`ping6`](docs/commands/ping6.md) [`tracepath`](docs/commands/tracepath.md) |
 | **traceroute** | 1 | [`traceroute`](docs/commands/traceroute.md) |
 | **wtmpdb** | 1 | [`last`](docs/commands/last.md) |
-| **GNU Inetutils**<br>`ftpd` serves only anonymous clients on macOS and FreeBSD | 6 | [`ftp`](docs/commands/ftp.md) [`ftpd`](docs/commands/ftpd.md) [`inetd`](docs/commands/inetd.md) [`syslogd`](docs/commands/syslogd.md) [`telnet`](docs/commands/telnet.md) [`telnetd`](docs/commands/telnetd.md) |
+| **GNU Inetutils**<br>`ftpd` serves only anonymous clients on macOS | 6 | [`ftp`](docs/commands/ftp.md) [`ftpd`](docs/commands/ftpd.md) [`inetd`](docs/commands/inetd.md) [`syslogd`](docs/commands/syslogd.md) [`telnet`](docs/commands/telnet.md) [`telnetd`](docs/commands/telnetd.md) |
 | **BIND 9**<br>DNS lookups | 3 | [`dig`](docs/commands/dig.md) [`host`](docs/commands/host.md) [`nslookup`](docs/commands/nslookup.md) |
 | **whois** | 2 | [`mkpasswd`](docs/commands/mkpasswd.md) [`whois`](docs/commands/whois.md) |
 | **OpenBSD netcat** | 1 | [`nc`](docs/commands/nc.md) |
@@ -363,8 +363,8 @@ stand:
 - **Limits.** Some commands do a lot less than the originals.
   [What's missing](#whats-missing) names names.
 - **Hosts.** Linux gets the most, for [the reason above](#a-closer-look). The saved
-  [FreeBSD record](docs/portable/freebsd-15.2/runtime.tsv) covers 161 commands and is
-  older than this repository. For macOS and Linux we've saved only the shell's results, so
+  [FreeBSD record](docs/portable/freebsd-15.2/suites.tsv) covers the suites of 606 commands
+  on ARM64: 16,128 of 16,673 cases pass, 1 fails, and 544 can't run there. For macOS and Linux we've saved only the shell's results, so
   [run the tests yourself](#run-the-tests).
 
 ## What's missing
@@ -391,7 +391,7 @@ either, it isn't here.
 | [`ssh`](docs/commands/ssh.md) | Security keys, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
-| [`sshd`](docs/commands/sshd.md) | Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes need [another program](#passwords-of-debian). `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
+| [`sshd`](docs/commands/sshd.md) | Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes need [another program](#passwords-of-debian). `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 | [`teapot`](docs/commands/teapot.md), our nginx | Mail and streams. It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. A relay that takes only TLS from the start, as on port 465. Without a login, the certificate of the relay is not checked. |
@@ -426,14 +426,16 @@ either, it isn't here.
 |---|---|---|---|---|
 | [`ps`](docs/commands/ps.md), [`top`](docs/commands/top.md) | yes | with fewer fields | with fewer fields | yes |
 | [`free`](docs/commands/free.md), [`ss`](docs/commands/ss.md), [`vmstat`](docs/commands/vmstat.md) | yes | no | yes | yes |
-| [`ip`](docs/commands/ip.md), [`ifconfig`](docs/commands/ifconfig.md), [`route`](docs/commands/route.md), [`arp`](docs/commands/arp.md) | yes | no | no | yes |
-| [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md) | yes | no | cannot check the system's passwords | yes |
-| [`passwd`](docs/commands/passwd.md), [`useradd`](docs/commands/useradd.md), [`logoutd`](docs/commands/logoutd.md) | yes | only other trees (`-R`) | only other trees (`-R`) | yes |
-| [`sshd`](docs/commands/sshd.md) | yes | only checks its settings | only checks its settings | yes |
+| [`ip`](docs/commands/ip.md), [`ifconfig`](docs/commands/ifconfig.md), [`arp`](docs/commands/arp.md) | yes | no | no | yes |
+| [`route`](docs/commands/route.md) | yes | no | only shows the routes | yes |
+| [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md) | yes | no | yes, without PAM | yes |
+| [`passwd`](docs/commands/passwd.md), [`useradd`](docs/commands/useradd.md) | yes | only other trees (`-R`) | yes | yes |
+| [`logoutd`](docs/commands/logoutd.md) | yes | only other trees (`-R`) | only other trees (`-R`) | yes |
+| [`sshd`](docs/commands/sshd.md) | yes | only checks its settings | yes, without PAM | yes |
 | [`shutdown`](docs/commands/shutdown.md), [`reboot`](docs/commands/reboot.md), [`halt`](docs/commands/halt.md), [`poweroff`](docs/commands/poweroff.md), [`telinit`](docs/commands/telinit.md) | yes | no | no | yes |
 | [`lsusb`](docs/commands/lsusb.md) | yes | no | no | yes |
 | [`watchdog`](docs/commands/watchdog.md) | yes | only without a restart (`-q`) | only without a restart (`-q`) | yes |
-| [`ftpd`](docs/commands/ftpd.md) | yes | only anonymous clients | only anonymous clients | yes |
+| [`ftpd`](docs/commands/ftpd.md) | yes | only anonymous clients | yes, without PAM | yes |
 | [`stdbuf`](docs/commands/stdbuf.md) | yes | only for Wonderland's commands | only for Wonderland's commands | yes |
 | [`loadkeys`](docs/commands/loadkeys.md) | yes | only checks and converts keymaps | only checks and converts keymaps | yes |
 | [`dumpkeys`](docs/commands/dumpkeys.md) | yes | no | no | yes |
@@ -444,8 +446,8 @@ either, it isn't here.
 | [`beep`](docs/commands/beep.md) | yes | only the terminal's bell | only the terminal's bell | yes, with a sound device |
 | [`tones`](docs/commands/tones.md) | no | no | no | yes, with a sound device |
 
-Where the table says no, a command cannot do its main job. FreeBSD keeps its
-accounts and passwords in `master.passwd`, which none of these commands reads or changes.
+Where the table says no, a command cannot do its main job. Without PAM, a rule or a second
+factor from FreeBSD's `/etc/pam.d` does not hold for these commands.
 
 ## How it was built and tested
 
@@ -678,12 +680,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 16,749 cases. bcapture records the 15,412 marked
+The suites' manifests hold 16,752 cases. bcapture records the 15,415 marked
 `"source":"gnu"`, and the 1,337 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 16,060 rows, for 599 commands: 15,918 name a pinned reference
+ORACLE files hold 16,063 rows, for 599 commands: 15,921 name a pinned reference
 program (563 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 725 of 16,749
+no reference (`none`): Breenix-only cases with no reference golden. 725 of 16,752
 cases have no ORACLE row (725 of the 1,337 marked `manual`).
 <!-- goldens: end -->
 

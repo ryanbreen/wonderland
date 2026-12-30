@@ -51,7 +51,7 @@ impl Connection {
     }
 }
 /// An address for the log and the session. A client that did not come over TCP has none.
-#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn address(ip: IpAddr) -> String {
     match ip.is_unspecified() {
         true => "UNKNOWN".into(),
@@ -544,6 +544,14 @@ impl Config {
             let line = "AuthenticationMethods cannot be satisfied by enabled authentication methods";
             return self.stop(line.into());
         }
+        // FreeBSD's own sshd asks PAM without the line too, and a rule there may keep somebody out.
+        if cfg!(target_os = "freebsd") && self.asks_for_pam() {
+            let line = "sshd: The configuration has no UsePAM line. That means yes on FreeBSD, but this sshd has no PAM.";
+            self.said.push(line.into());
+            let line = "sshd: Write UsePAM no to start it without the rules in /etc/pam.d/sshd, which are then not applied, \
+                        and PasswordAuthentication yes if people log in with passwords.";
+            return self.stop(line.into());
+        }
         Ok(())
     }
 
@@ -618,7 +626,7 @@ impl Config {
     /// not count elsewhere, but keyboard-interactive is there only with it (`steps.rs`).
     pub fn asks_for_pam(&self) -> bool {
         let mut lines = self.lines.iter().filter(|line| line.keyword.name == "usepam");
-        lines.next().is_some_and(|line| line.values[0] == b"yes")
+        lines.next().map_or(cfg!(target_os = "freebsd"), |line| line.values[0] == b"yes")
     }
     /// The family of AddressFamily, as whether it is IPv6. None for both.
     pub fn family(&self) -> Option<bool> {
@@ -667,7 +675,7 @@ impl Config {
 }
 
 /// What the server asks of the configuration while it runs.
-#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 impl Config {
     /// The value of a keyword that has one word.
     pub fn word(&self, name: &str, to: Option<&Connection>) -> &[u8] {

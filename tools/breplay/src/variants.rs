@@ -25,6 +25,8 @@ pub struct Variant<'a> {
     creates: Vec<&'a OsStr>,
     refused: bool,
     pub unsupported: Option<Reason>,
+    /// The reason is this host's own, which counts before the one for every host.
+    reason_of_host: bool,
     pub missing_on_host: bool,
     pub unprivileged: bool,
     mount_root: bool,
@@ -137,6 +139,12 @@ pub fn load<'a>(dir: &Path, suite: &'a Suite) -> Result<BTreeMap<&'a str, Varian
                     variant.golden = Some("x86_64");
                 }
             }
+            // A case that has another end there.
+            (Some("golden"), Some("freebsd"), None) => {
+                if env::consts::OS == "freebsd" {
+                    variant.golden = Some("freebsd");
+                }
+            }
             // Breenix's own test runner reads these.
             (Some("golden"), Some("breenix"), None) => {}
             (Some("breenix-unsupported"), Some(word), None)
@@ -225,10 +233,15 @@ pub fn load<'a>(dir: &Path, suite: &'a Suite) -> Result<BTreeMap<&'a str, Varian
                     .ok_or_else(|| format!("{id}: unknown reason {reason:?}"))?;
                 let os = field.strip_suffix("-unsupported");
                 if os.is_none_or(|os| os == env::consts::OS) {
-                    if variant.unsupported.replace(reason).is_some() {
+                    if variant.unsupported.is_some() && variant.reason_of_host == os.is_some() {
                         return Err(format!("{id}: more than one reason").into());
                     }
-                    variant.missing_on_host = os.is_some() && reason == Reason::MissingFacility;
+                    if os.is_some() || variant.unsupported.is_none() {
+                        variant.unsupported = Some(reason);
+                        variant.reason_of_host = os.is_some();
+                        variant.missing_on_host =
+                            os.is_some() && reason == Reason::MissingFacility;
+                    }
                 }
             }
             // The manifest marks a whole suite for root. This case ends before
@@ -285,6 +298,16 @@ pub fn load<'a>(dir: &Path, suite: &'a Suite) -> Result<BTreeMap<&'a str, Varian
         }
     }
     Ok(variants)
+}
+
+#[test]
+fn a_reason_of_this_host_counts_first() {
+    let path = env::current_dir().unwrap().join("../../userland/umount/suite");
+    let suite = Suite::parse(&fs::read_to_string(path.join("manifest.json")).unwrap()).unwrap();
+    let lazy = load(&path, &suite).unwrap().remove("lazy").unwrap();
+    let missing = cfg!(target_os = "freebsd");
+    let reason = if missing { Reason::MissingFacility } else { Reason::Privileged };
+    assert_eq!((lazy.unsupported, lazy.missing_on_host), (Some(reason), missing));
 }
 
 /// Whether proc_net_dev(5) lists an interface.

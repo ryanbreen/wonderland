@@ -1,5 +1,10 @@
 other-id	unsupported	privileged
+other-id	freebsd-unsupported	host lacks the facility
 more-than-own	unsupported	privileged
+more-than-own	freebsd-unsupported	host lacks the facility
 range	unsupported	privileged
+range	freebsd-unsupported	host lacks the facility
 second-range	unsupported	privileged
+second-range	freebsd-unsupported	host lacks the facility
 base-0	unsupported	privileged
+base-0	freebsd-unsupported	host lacks the facility

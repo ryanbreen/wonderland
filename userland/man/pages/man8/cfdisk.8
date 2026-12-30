@@ -71,5 +71,7 @@ logical ones need. A DOS table whose boot record for a logical partition is
 damaged is refused by every command that edits. So is a DOS table that hides a GPT,
 as a damaged protective one does, and the table of a disk that ends before its GPT
 does. Use \-z to begin with a new table.
+.SH HOSTS
+macOS and FreeBSD have no /dev/sda, so FILE must be given there. cfdisk edits the image file of a disk on them, and no device.
 .SH SEE ALSO
 fdisk(8), sfdisk(8)

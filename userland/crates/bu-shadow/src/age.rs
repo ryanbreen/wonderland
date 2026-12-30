@@ -64,9 +64,10 @@ fn list(row: &Row, iso: bool) -> Result<()> {
             show(d)
         }
     };
+    let unknown = commands::passwords::unknown_day(row);
     let mut dates = Vec::new();
     for (label, date) in [
-        ("Last password change\t\t\t\t\t", display(last)?),
+        ("Last password change\t\t\t\t\t", if unknown { b"unknown".to_vec() } else { display(last)? }),
         ("Password expires\t\t\t\t\t", display(expiry)?),
         ("Password inactive\t\t\t\t\t", display(inactive)?),
         ("Account expires\t\t\t\t\t\t", show(field(7))?),
@@ -82,7 +83,7 @@ fn list(row: &Row, iso: bool) -> Result<()> {
     );
     bu_sys::println!(
         "Maximum number of days between password change\t\t: {}",
-        interval(4)
+        if unknown { -1 } else { interval(4) }
     );
     bu_sys::println!(
         "Number of days of warning before password expires\t: {}",
@@ -99,7 +100,11 @@ fn own_entry(root: Option<&Path>, login: Option<&[u8]>, missing: Kind) -> Result
     if root.is_some() && (real != effective || bu_sys::real_gid() != bu_sys::effective_gid()) {
         return Err("elevated invocation refused".into());
     }
-    let read = |name| fs::read(root.unwrap_or(Path::new("/")).join("etc").join(name));
+    let place = root.unwrap_or(Path::new("/"));
+    let read = |name| match ac::master::used(place) {
+        true => read(place, name, 0).map(Option::unwrap_or_default).map_err(io::Error::other),
+        false => fs::read(place.join("etc").join(name)),
+    };
     let (users, passwords) = (read("passwd"), read("shadow"));
     // Another tree has no caller, and stands in for root's.
     let real = if root.is_some() { 0 } else { real };
@@ -158,7 +163,8 @@ pub fn expiry(args: &Args) -> Result<()> {
     if !args.0.operands.is_empty() {
         return Err(Kind::Combination.with("unexpected operand"));
     }
-    let root = args.get("root").map(path);
+    let root = args.get("root").map(|root| store::absolute(path(root))).transpose()?;
+    let root = root.as_deref();
     let Some(row) = own_entry(root, None, Kind::Status(10))? else {
         return Ok(());
     };

@@ -1,2 +1,3 @@
 {prog}: group 'wheel' is in gshadow but not in group
-group changed. Edit gshadow too? [y/N] 
+group changed. Edit gshadow too? [y/N] vigr: the edited copy is kept in db/etc/group.edited
+{prog}: the edited copy is kept in db/etc/gshadow.edited

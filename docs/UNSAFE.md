@@ -48,7 +48,8 @@ unsafe code with reasons of its own.
   that is the manual: we did not read the source of any system but Breenix.
 - Silence is the weakest promise. No manual says that a call keeps none of the addresses that it
   was given, for example. We take it that a call which did would say so.
-- FreeBSD's headers were compared, and the code compiles for it. No test of this page ran on it.
+- FreeBSD's headers were compared, and the tests of `bu-sys` ran on ARM64 only. A statement about
+  FreeBSD that says *Argued* below still rests on the manual.
 - Breenix's promises were read in its source. Its tests are its own, and this repository does
   not run them.
 - Vector code is proved nowhere. Miri runs it for x86-64 without AVX2. The ARM64 code and the
@@ -65,7 +66,7 @@ again.
 | macOS | the headers of the macOS 27.3 SDK for both processors; the tests on macOS 27.3.1, ARM64 |
 | Linux | the headers of musl 1.2.5 and Linux 4.19.88, for both processors; the tests on ARM64 |
 | the kernel under it | the tests ran in a container, so 7.0.14-linuxkit answered, and not Debian's kernel |
-| FreeBSD | the headers of 15.2-RELEASE for both processors, and the manual pages of 15.0; nothing ran |
+| FreeBSD | the headers of 15.2-RELEASE for both processors, and the manual pages of 15.0; the 86 tests of `bu-sys` on 15.2-RELEASE, ARM64 |
 | Breenix | the source at `f09b8dfdc007aab84e133a83294f19369bda80ec`, and the headers that it has |
 
 ## How to check it

@@ -6,7 +6,7 @@ Start a session.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in 1 of its [2 test cases](../../userland/login/suite).
 
-**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: cannot check the system's passwords · Breenix: yes
+**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: yes, without PAM · Breenix: yes
 
 > [!NOTE]
 > **What's missing:** PAM. The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian).
@@ -99,5 +99,11 @@ These items in `/etc/login.defs` change what login does.
 ## Where it works
 
 On macOS login refuses at the start with status 1. Passwords and sessions belong to Apple's own login system there. Use Apple's login(1).
+
+On FreeBSD login is `/usr/bin/login`, and [getty(8)](getty.md) and [telnetd(8)](telnetd.md) here start that one. It checks passwords in `/etc/master.passwd`, as [su(1)](su.md) says under [Where it works](#where-it-works). There is no PAM: nothing in `/etc/pam.d` counts, and neither does `/etc/login.access`.
+
+The class of the user in login.conf(5) sets the limits, the priority, the umask, the environment, and the PATH, and login heeds what it says of the times and the terminals of a login (times.allow, times.deny, ttys.allow, and ttys.deny), of the hosts (host.allow and host.deny), and of the file nologin. login does not look up the name of a host: a name in host.allow lets in nobody, and one in host.deny keeps out everybody who comes from another host. The file that keeps out everyone but root is `/var/run/nologin`, and the class can say ignorenologin. Root logs in on a terminal that ttys(5) calls secure.
+
+A session is recorded in utmpx(5) with pututxline(3), for the system's [w(1)](w.md) and [last(1)](last.md) too. There is no place for a refused attempt, so only `/var/log/auth.log` has it.
 
 [Manual page](../../userland/man/pages/man1/login.1) · [All commands](README.md)

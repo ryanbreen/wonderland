@@ -22,6 +22,7 @@ def main():
     parser.add_argument("account")
     parser.add_argument("login", type=Path)
     parser.add_argument("signer", type=Path)
+    parser.add_argument("--root", action="store_true", help="let the login key in as root too, for a machine that is thrown away")
     args = parser.parse_args()
     if not re.fullmatch("[a-z][a-z0-9_]{0,15}", args.account):
         parser.error("invalid account")
@@ -29,6 +30,7 @@ def main():
     signer = public_key(args.signer)
     if login == signer:
         parser.error("use a separate bundle signing key")
+    root = "yes" if args.root else ""
     jail = Path(__file__).with_name("freebsd-chroot-jail.sh")
     payload = base64.b64encode(jail.read_bytes()).decode("ascii")
     args.directory.mkdir(mode=0o700)
@@ -41,17 +43,23 @@ umask 077
 log=$(mktemp /var/run/breplay-seed.XXXXXXXX)
 exec >"$log" 2>&1
 trap 'echo "Seed status $?"; cat "$log" > /dev/ttyu0' EXIT
-if ! grep -q '^root:[*]LOCKED[*]' /etc/master.passwd; then
-    pw lock root
+if [ -n "{root}" ]; then
+    # sshd lets nobody into a locked account, whatever key they have.
+    pw usermod root -w no
+    grep -q '^root:[*]:' /etc/master.passwd
+else
+    if ! grep -q '^root:[*]LOCKED[*]' /etc/master.passwd; then
+        pw lock root
+    fi
+    grep -q '^root:[*]LOCKED[*]' /etc/master.passwd
 fi
-grep -q '^root:[*]LOCKED[*]' /etc/master.passwd
 echo 'Root console password locked'
 if pw usershow freebsd >/dev/null 2>&1; then pw lock freebsd; fi
 ssh-keygen -A
 cat /etc/ssh/ssh_host_ed25519_key.pub
 printf '%s\\n' 'UsePAM yes' 'AuthenticationMethods publickey' 'PubkeyAuthentication yes' \\
     'PasswordAuthentication no' 'KbdInteractiveAuthentication no' \\
-    'PermitRootLogin no' 'AllowUsers {args.account}' > /etc/ssh/sshd_config
+    'PermitRootLogin {"prohibit-password" if root else "no"}' 'AllowUsers {args.account}{" root" if root else ""}' > /etc/ssh/sshd_config
 echo 'Checking SSH policy'
 /usr/sbin/sshd -T > "$log.ssh"
 grep -iE '^(authenticationmethods|passwordauthentication|kbdinteractiveauthentication|permitrootlogin|allowusers) ' "$log.ssh"
@@ -63,6 +71,10 @@ pw useradd {args.account} -d "$home" -m -s /bin/sh -w no
 install -d -m 0700 -o {args.account} "$home/.ssh"
 printf '%s\\n' 'restrict {login}' > "$home/.ssh/authorized_keys"
 chown {args.account} "$home/.ssh/authorized_keys"
+if [ -n "{root}" ]; then
+    install -d -m 0700 /root/.ssh
+    install -m 0600 "$home/.ssh/authorized_keys" /root/.ssh/authorized_keys
+fi
 
 umask 022
 echo 'Installing doas'

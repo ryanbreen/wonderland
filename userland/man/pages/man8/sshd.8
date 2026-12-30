@@ -95,9 +95,9 @@ name, the server says so in its log, and goes on with its old settings.
 Names of files in the arguments that do not begin with / still work after SIGHUP. OpenSSH's sshd
 ends with such a name, unless \-D keeps it in its folder.
 .PP
-Serving connections needs Linux or Breenix. On other systems sshd reads
+Serving connections needs Linux, FreeBSD, or Breenix. On macOS sshd reads
 its options, configuration, and host keys, and only \-t, \-T, and \-G are
-useful.
+useful. HOSTS says what is different on FreeBSD.
 .PP
 A server for everyone needs root. One that another account runs lets in that account and no other,
 and only with a key, because it cannot read shadow(5). It needs a host key of its own, a port from 1024 on, and a PidFile that it can write, or
@@ -293,6 +293,10 @@ With UseDNS yes, record the name of a client in utmp(5) only when it is no longe
 its address otherwise. The default, 65, is also the most: with a larger number, as with 0, there
 are only addresses, and only a pattern makes sshd look up a name.
 .TP
+.B \-\-only\-port=PORT
+Listen on this port alone. It takes the place of \-p, of the Port lines, and of the port in a ListenAddress line, whose address stays. So a second
+server can use the configuration of the first one.
+.TP
 .B \-V, \-\-version
 Display the program version.
 .TP
@@ -357,6 +361,26 @@ The limits of each connection, also of one that only forwards ports, and how man
 ends with the status 254. So does one whose priority or root directory cannot be set. Neither can forward anything, and sshd says in its log why. With another root directory from there, ChrootDirectory is a path in it, and so are
 those of forwarded Unix sockets and of the socket of the client's agent. SFTP starts there only if nobody but root can change that directory.
 Only a server that runs as root reads the files. See limits.conf(5).
+.SH HOSTS
+On FreeBSD sshd takes keys and passwords, and it checks accounts and passwords in /etc/master.passwd, as login(1) says under
+HOSTS. An account that pw(8) has locked, or whose time is over, is refused, with a key too. The class of the user in login.conf(5) sets
+the limits, the priority, the umask, and the environment, and says when and from where a user can log in. Sessions are recorded in utmpx(5).
+.PP
+.B sshd starts there only with UsePAM no, and then the rules in /etc/pam.d/sshd are not applied.
+This sshd does not ask PAM, there or elsewhere. FreeBSD's own sshd does, also when its configuration has no UsePAM line. So a second factor or
+another rule that is set in /etc/pam.d, or in /etc/login.access, and that keeps somebody out there, does not hold for this server. With UsePAM yes,
+without the line, and without a configuration, sshd does not start, and \-t, \-T, and \-G fail with the same message and the status 255. Write
+UsePAM no if no such rule matters, and PasswordAuthentication yes if users log in with passwords. The system's sshd reads the same
+/etc/ssh/sshd_config and would stop asking PAM too, so while it runs, leave that file alone and give this server
+.BR "\-o UsePAM=no" .
+.PP
+The other defaults are those of the system's sshd: PasswordAuthentication and PermitRootLogin are no, XAuthLocation is
+/usr/local/bin/xauth, and PidFile is /var/run/sshd.pid.
+.PP
+The file sshd/rc.d/wonderland_sshd of Wonderland's sources starts it with rc(8), beside the system's own sshd, on the port 2222, also if a
+ListenAddress line in the configuration has a port. Put
+it into /usr/local/etc/rc.d, and set wonderland_sshd_enable to YES and wonderland_sshd_flags to "\-o UsePAM=no" with sysrc(8). The lines at its top say which other
+settings there are. "service wonderland_sshd configtest" says whether sshd can start. A restart asks the same before it stops the server that runs.
 .SH LIMITS
 sshd has no PAM, and so no other way to check a password than shadow(5). It checks hashes of SHA512
 ($6$), SHA256, bcrypt, scrypt, MD5, DES, and NT. For the yescrypt ($y$) that Debian's passwd

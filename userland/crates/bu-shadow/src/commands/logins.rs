@@ -89,7 +89,13 @@ fn columns(a: &Args, detail: bool) -> Result<Vec<&'static str>> {
 }
 
 fn table(root: &Path, file: &str, fields: usize) -> Result<Table> {
-    let bytes = match fs::read(root.join("etc").join(file)) {
+    // Whoever may not read the file of FreeBSD has passwd(5), without the passwords.
+    let master = root.join("etc").join(ac::master::NAME);
+    let read = match ac::master::used(root) && file != "group" && fs::File::open(master).is_ok() {
+        true => read(root, file, 0).map(Option::unwrap_or_default).map_err(io::Error::other),
+        false => fs::read(root.join("etc").join(file)),
+    };
+    let bytes = match read {
         Ok(b) => b,
         Err(e)
             if file == "shadow"
@@ -516,7 +522,10 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
     let zone = zone(root);
     let date = |s| written(&zone, s, "%Y-%m-%dT%H:%M:%S%:z");
     let groups = table(root, "group", 4)?;
-    let shadow = table(root, "shadow", 9)?;
+    let mut shadow = table(root, "shadow", 9)?;
+    for row in shadow.iter_mut().filter(|row| passwords::unknown_day(row)) {
+        (row[2], row[4]) = Default::default();
+    }
     // The first entry of a name counts.
     let secrets: HashMap<_, _> = shadow.iter().rev().map(|row| (&row[0], row)).collect();
     let history_ok = |names: &[&str]| cols.iter().any(|s| names.contains(s));

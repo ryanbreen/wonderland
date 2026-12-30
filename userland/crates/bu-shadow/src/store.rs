@@ -35,6 +35,8 @@ pub struct Db {
     /// holds them all the same, in rows without days, and `users` has an x for each.
     pub plain: bool,
     pub others: others::Others,
+    /// The accounts that have another name now.
+    pub renamed: Vec<ac::master::Rename>,
 }
 pub fn trusted(root: &Path) -> Result<()> {
     let uid = bu_sys::user_ids().1;
@@ -56,11 +58,13 @@ pub fn trusted(root: &Path) -> Result<()> {
     }
     Ok(())
 }
-fn absolute(root: &Path) -> Result<PathBuf> {
-    if root.is_absolute() {
-        return Ok(root.to_owned());
-    }
-    Ok(std::env::current_dir().map_err(ioerr)?.join(root))
+/// The place of a root that an option names. Some of what works on it runs in another folder.
+pub(super) fn absolute(root: &Path) -> Result<PathBuf> {
+    let from = match root.is_absolute() {
+        true => PathBuf::new(),
+        false => std::env::current_dir().map_err(ioerr)?,
+    };
+    Ok(from.join(root).components().collect())
 }
 const UNSAFE_ROOT: &str = "unsafe root directory";
 /// Where the links in the name of another root lead. Every link and every directory
@@ -70,7 +74,7 @@ pub fn behind_links(root: &Path) -> Result<PathBuf> {
     use std::path::Component;
     let path = absolute(root)?;
     if !path.ancestors().any(Path::is_symlink) {
-        return Ok(root.to_owned());
+        return Ok(path);
     }
     let steps = |path: &Path| path.components().rev().map(|c| PathBuf::from(c.as_os_str())).collect::<Vec<_>>();
     let (mut at, mut names, mut links) = (PathBuf::from("/"), steps(&path), 0);
@@ -319,6 +323,7 @@ impl Db {
             kept: all,
             subids: BTreeMap::new(),
             others: others::Others::of(root),
+            renamed: Vec::new(),
         };
         db.part();
         Ok(db)

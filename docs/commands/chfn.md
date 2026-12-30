@@ -4,7 +4,7 @@
 
 Change the public profile fields.
 
-Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [14 test cases](../../userland/chfn/suite).
+Compared with **shadow-utils 4.17.5**, the version in Debian 13, in 14 of its [15 test cases](../../userland/chfn/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -50,5 +50,7 @@ Without an option that sets a field, chfn asks for each one, and shows its value
 ## Where it works
 
 On macOS the accounts are not in `/etc/passwd`, so chfn refuses there with status 1, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
+
+On FreeBSD chfn changes `/etc/master.passwd`, and pwd\_mkdb(8) makes the databases of it. [passwd(1)](passwd.md) says more under [Where it works](#where-it-works).
 
 [Manual page](../../userland/man/pages/man1/chfn.1) · [All commands](README.md)

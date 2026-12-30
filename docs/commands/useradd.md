@@ -6,7 +6,7 @@ Create an account, or show or change the defaults for new ones.
 
 Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [16 test cases](../../userland/useradd/suite).
 
-**[Where it works](#where-it-works):** Linux: yes · macOS: only other trees (`-R`) · FreeBSD: only other trees (`-R`) · Breenix: yes
+**[Where it works](#where-it-works):** Linux: yes · macOS: only other trees (`-R`) · FreeBSD: yes · Breenix: yes
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -141,5 +141,7 @@ While a group still has LOGIN in its list, or gshadow has it as a member or an a
 On macOS the accounts are not in `/etc/passwd`, so useradd refuses there with status 1, unless `-R` or `-P` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
 On Linux, an ID or a name is taken too if another source of `/etc/nsswitch.conf` has it, such as a directory. If one cannot be asked, useradd says so in one warning and goes on, so the name or the ID can be another account's too. [id(1)](id.md) says how each source is asked, and when one cannot be. With `-R` or `-P` only the files of that tree count.
+
+On FreeBSD useradd changes `/etc/master.passwd`, and pwd\_mkdb(8) makes the databases of it. [passwd(1)](passwd.md) says more under [Where it works](#where-it-works). The class of a new account is empty, which stands for default. `-f` is refused, because the file has no field for it.
 
 [Manual page](../../userland/man/pages/man8/useradd.8) · [All commands](README.md)

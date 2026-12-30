@@ -134,7 +134,7 @@ fn settings(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> Resu
         let bytes = value.as_bytes().to_vec();
         match option.name {
             "help" => {
-                let _ = out.write_all(HELP.as_bytes());
+                let _ = out.write_all(bu_acct::help(HELP).as_bytes());
                 return Err(0);
             }
             "version" => {

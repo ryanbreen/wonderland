@@ -22,6 +22,7 @@ as-group	unsupported	privileged
 login-shell	unsupported	privileged
 shell	unsupported	privileged
 list-command	unsupported	privileged
+list-command	freebsd-unsupported	host lacks the facility
 validate	unsupported	privileged
 reset	unsupported	privileged
 remove	unsupported	privileged

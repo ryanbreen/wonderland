@@ -393,6 +393,7 @@ pub(super) fn serve(first: TcpStream, listener: TcpListener, port: u16) -> io::R
                 Some(stream) => stream,
                 None => listener.accept()?.0,
             };
+            stream.set_nodelay(true)?;
             stream.set_read_timeout(Some(TIME))?;
             stream.set_write_timeout(Some(TIME))?;
             if stream.peek(&mut [0])? == 0 {

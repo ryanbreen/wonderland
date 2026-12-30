@@ -6,6 +6,8 @@ Find indexed names by substring, shell pattern, or regular expression.
 
 Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 35 of its [36 test cases](../../userland/locate/suite).
 
+[Where it works](#where-it-works) says how the systems differ.
+
 > [!NOTE]
 > **Limits:** Only the LOCATE02 format is read. The older format of locate and that of slocate are refused.
 >
@@ -88,5 +90,9 @@ Read LOCATE02 files from `LOCATE_PATH` or `/var/cache/locate/locatedb`. Ordinary
 
 - **`LC_ALL`**, **`LC_COLLATE`**, **`LANG`**\
   The first one that is not empty names the locale whose sequence says what is in a range such as \[a-c], as in [find(1)](find.md).
+
+## Where it works
+
+FreeBSD's own locate(1) has another database, `/var/db/locate.database`. Run [updatedb(1)](updatedb.md) here once before the first search. If root does, the database has the files that the user nobody can see.
 
 [Manual page](../../userland/man/pages/man1/locate.1) · [All commands](README.md)

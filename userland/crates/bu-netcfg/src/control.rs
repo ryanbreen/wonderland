@@ -34,6 +34,8 @@ pub struct Resources {
 pub struct Net {
     pub root: PathBuf,
     pub(crate) replay: Option<Replay>,
+    /// Whether FreeBSD's own tables are in the place of Linux's.
+    pub(crate) host_tables: bool,
 }
 pub(crate) struct Replay {
     links: Vec<u8>,
@@ -58,7 +60,16 @@ impl Net {
         } else {
             None
         };
-        Ok(Self { root, replay })
+        Ok(Self {
+            root,
+            replay,
+            host_tables: false,
+        })
+    }
+    /// Take FreeBSD's own tables of interfaces, routes, and counters for those of
+    /// proc_pid_net(5). They do not tell enough of an interface to configure one.
+    pub fn take_host_tables(&mut self) {
+        self.host_tables = cfg!(target_os = "freebsd") && !self.fixture()
     }
     pub fn fixture(&self) -> bool {
         self.replay.is_some()
@@ -145,6 +156,10 @@ impl Net {
     }
     pub fn table(&self, file: &str) -> Result<Vec<u8>> {
         if !self.fixture() {
+            #[cfg(target_os = "freebsd")]
+            if self.host_tables {
+                return crate::freebsd::table(file);
+            }
             live()?;
         }
         read(self.root.join("proc/net").join(file))
@@ -168,6 +183,10 @@ impl Net {
     }
     pub fn link(&self, dev: &[u8]) -> Result<Link> {
         name(dev)?;
+        #[cfg(target_os = "freebsd")]
+        if self.host_tables {
+            return crate::freebsd::link(dev);
+        }
         if let Some(r) = self.replay.as_ref().filter(|r| !r.recorded()) {
             for row in lines(&r.links) {
                 let f: Vec<_> = fields(row).take(10).collect();
@@ -254,6 +273,10 @@ impl Net {
     /// A list that cannot be read is an error, for a label that is missing from
     /// it would be taken for a free one.
     pub fn addressed(&self) -> Result<Vec<Vec<u8>>> {
+        // That table has every interface.
+        if self.host_tables {
+            return Ok(vec![]);
+        }
         let whole = |r: &[u8]| r.split(|&b| b == 0).next().unwrap_or_default().to_vec();
         if let Some(r) = &self.replay {
             if let Some(kernel) = r.kernel.as_ref().filter(|_| r.recorded()) {

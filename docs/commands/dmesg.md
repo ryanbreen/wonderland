@@ -57,7 +57,7 @@ An empty message has its time as others do, and `-J` has it too. The original pr
 
 ## Where it works
 
-On FreeBSD the messages come from the variable kern.msgbuf of sysctl(3). The kernel there writes the time of a message only while kern.msgbuf\_show\_timestamp is 1 or 2, and by default it is 0. A line without a time is shown without one, and counts for `--since` and `--until` as written with the line before it. If no line has a time, the options that ask for one are refused: `-T`, `-e`, `-d`, `--time-format`, `--since`, and `--until`. `-H` then gives colors and pages alone. `-w` and `-W` are always refused. A message that a program wrote has its priority, and one of the kernel's own counts as kern.info. The log cannot be cleared.
+On FreeBSD the messages come from the variable kern.msgbuf of sysctl(3). The kernel there writes the time of a message only while kern.msgbuf\_show\_timestamp is 1 or 2, and by default it is 0. A line without a time is shown without one, and counts for `--since` and `--until` as written with the line before it. If no line has a time, the options that ask for one are refused: `-T`, `-e`, `-d`, `--time-format`, `--since`, and `--until`. `-H` then gives colors and pages alone. `-w` and `-W` are always refused. A message that a program wrote has its priority, and one of the kernel's own counts as kern.info. Root can clear the log with `-C` and `-c`. The kernel has no way to read the log and clear it in one step, so a message that comes in the moment between the two is cleared, and `-c` does not show it. The level of the console, with `-n`, `-D`, and `-E`, cannot be set.
 
 macOS gives its log to log(1) alone, so dmesg only reads files there.
 
