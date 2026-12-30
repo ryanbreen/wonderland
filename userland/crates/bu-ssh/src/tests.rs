@@ -795,13 +795,13 @@ fn signatures_for_the_user_who_logs_in() {
         line.greet().unwrap();
         line.exchange(None).unwrap();
         assert!(line.informed && !line.retold);
-        line.inform(SIGNATURES, b"rsa-sha2-512,rsa-sha2-256")
+        line.inform(&[(SIGNATURES, b"rsa-sha2-512,rsa-sha2-256")])
             .unwrap();
         line.recv().unwrap();
         line.say(&[6]).unwrap();
         line.recv().unwrap();
         assert!(line.retold);
-        line.inform(SIGNATURES, b"rsa-sha2-256").unwrap();
+        line.inform(&[(SIGNATURES, b"rsa-sha2-256")]).unwrap();
         let mut failure = vec![51];
         failure.string(b"publickey");
         failure.push(0);

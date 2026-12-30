@@ -692,21 +692,8 @@ impl Plan {
                 return no(shown, why);
             }
         }
-        if settings.word("pubkeyauthentication") == b"host-bound" {
-            // The original logs in all the same where the server has no such logins. Here none has.
-            return no(
-                "PubkeyAuthentication host-bound",
-                "logins do not name the key of the host",
-            );
-        }
         if settings.some("pkcs11provider").is_some() {
             return no("PKCS11Provider", "use an agent for the keys of a token");
-        }
-        if settings.word("securitykeyprovider") != b"internal" {
-            return no(
-                "SecurityKeyProvider",
-                "use an agent for the keys of a token",
-            );
         }
         None
     }

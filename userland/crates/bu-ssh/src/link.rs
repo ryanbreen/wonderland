@@ -1,6 +1,7 @@
 //! The messages above the transport, which come and go without waiting once a user is logged in,
 //! at either end of a connection.
 use super::{
+    login::Bond,
     transport::{number::UNIMPLEMENTED, Transport},
     wire::Put,
     Error, Result,
@@ -33,6 +34,10 @@ impl<S: Stream> Link<S> {
     /// The key that the server showed, or a certificate for it.
     pub fn host(&self) -> &[u8] {
         &self.0.host
+    }
+    /// What tells an agent that this connection leads to the server.
+    pub fn bond(&self) -> Bond {
+        Bond::of(&self.0)
     }
     /// The hash that names this session, which a login signs.
     pub fn session(&self) -> &[u8] {

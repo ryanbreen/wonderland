@@ -1177,7 +1177,10 @@ impl<'a> Client<'a> {
                     return self.refuse(theirs, PROHIBITED, "no agent is forwarded");
                 };
                 channel.limit = self.timeout("agent-connection");
-                (forward::local(path).map(Reached::Now), None)
+                (
+                    forward::agent(path, self.line.bond()).map(Reached::Now),
+                    None,
+                )
             }
             FROM_TCP | FROM_UNIX => {
                 let name = fields.string()?;

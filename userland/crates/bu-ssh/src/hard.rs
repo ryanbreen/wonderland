@@ -1,7 +1,7 @@
 //! Keys that a security key has. A file or an agent knows only what the security key needs to find
 //! its own half again, and that one makes the signatures (`bu_fido`).
 use super::{
-    ask::{ask_or_read, Notice},
+    ask::{ask, ask_apart, ask_or_read, Notice, Secret},
     host::Kind,
     key::{fingerprint, title},
     wire::{Fields, Put},
@@ -181,6 +181,8 @@ pub struct Person {
     /// What to say while the security key waits for a touch.
     touch: Option<String>,
     notice: Option<Notice>,
+    /// How to ask for the PIN.
+    ask: fn(&str) -> Option<Secret>,
 }
 impl Person {
     pub fn new(prompt: String, touch: Option<String>) -> Self {
@@ -188,6 +190,21 @@ impl Person {
             prompt,
             touch,
             notice: None,
+            ask: |prompt| ask_or_read(prompt).ok(),
+        }
+    }
+    /// Ask through the program for that alone, as an agent does.
+    pub fn apart(self) -> Self {
+        Self {
+            ask: ask_apart,
+            ..self
+        }
+    }
+    /// Leave standard input alone, which is for something else.
+    pub fn beside(self) -> Self {
+        Self {
+            ask: |prompt| ask(prompt, false).map(Secret),
+            ..self
         }
     }
     /// One who signs with this key. `more` follows the kind of the key in the prompt.
@@ -206,7 +223,7 @@ impl User for Person {
         if again {
             crate::log::error("PIN incorrect");
         }
-        let mut own = ask_or_read(&self.prompt).ok()?;
+        let mut own = (self.ask)(&self.prompt)?;
         Some(std::mem::take(&mut own.0)).filter(|own| !own.is_empty())
     }
     fn touch(&mut self) {

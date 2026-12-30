@@ -1,6 +1,7 @@
 //! The side of a server: the other half of each key exchange, and the messages above the
 //! transport, which come and go without waiting once a user is logged in.
 use super::{
+    bound::OFFER,
     certificate, hard,
     host::{self, Kind, Proof},
     kex,
@@ -119,7 +120,7 @@ impl<S: Stream> Link<S> {
         line.greet()?;
         line.exchange(None)?;
         if line.informed {
-            line.inform(SIGNATURES, terms.signatures.as_bytes())?;
+            line.inform(&[(SIGNATURES, terms.signatures.as_bytes()), (OFFER, b"0")])?;
         }
         Ok(Self(line))
     }
@@ -127,7 +128,7 @@ impl<S: Stream> Link<S> {
     /// know.
     pub fn takes(&mut self, signatures: &[u8]) -> Result<()> {
         match self.0.retold {
-            true => self.0.inform(SIGNATURES, signatures),
+            true => self.0.inform(&[(SIGNATURES, signatures)]),
             false => Ok(()),
         }
     }
@@ -194,6 +195,9 @@ pub(crate) fn answer<S: Read + Write>(
     };
     let own = line.own.iter().find(|own| own.names.contains(&agreed.host));
     let own = own.ok_or(ODD)?.clone();
+    if line.session.is_empty() {
+        line.host = own.shown.clone();
+    }
     let halves = [half, &ours[..]];
     let hash = line.told(agreed, begun, &own.shown, &group, halves, &shared);
     let mut reply = vec![first + 1];

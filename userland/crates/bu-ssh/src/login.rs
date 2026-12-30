@@ -1,6 +1,7 @@
 //! How a user logs in (RFC 4252): with a key, a password, or answers to what the
 //! server asks (RFC 4256).
 use super::{
+    bound::METHOD,
     certificate::{self, Certificate},
     host::{kind, Kind},
     transport::{
@@ -49,8 +50,32 @@ pub struct Login<S> {
     inside: bool,
     /// Whether the last method was right, but is not enough.
     partial: bool,
+    /// Whether no login names the key of the server.
+    free: bool,
     /// Who gets what the server has to say to the user before the login.
     banner: Box<dyn FnMut(&[u8])>,
+}
+/// The key of a server, a session with it, and its signature for that. An agent wants to see it
+/// before it uses a key that is not for each server.
+#[derive(Clone)]
+pub struct Bond {
+    host: Vec<u8>,
+    session: Vec<u8>,
+    proof: Vec<u8>,
+}
+impl Bond {
+    pub(crate) fn of<S>(line: &Transport<S>) -> Self {
+        Self {
+            host: line.host.clone(),
+            session: line.session.clone(),
+            proof: line.proof.clone(),
+        }
+    }
+    /// Show it to an agent. `forwards` says that the server gets to use the connection to the
+    /// agent. The answer is whether the agent took it; older ones do not know what it is.
+    pub fn show(&self, agent: &mut Agent<impl Read + Write>, forwards: bool) -> Result<bool> {
+        agent.bind(&self.host, &self.session, &self.proof, forwards)
+    }
 }
 /// What a server asks (RFC 4256 section 3.2).
 pub struct Asked<'a> {
@@ -67,6 +92,7 @@ impl<S: Read + Write> Login<S> {
             names: Vec::new(),
             inside: false,
             partial: false,
+            free: false,
             banner: Box::new(|_| {}),
         }
     }
@@ -155,13 +181,25 @@ impl<S: Read + Write> Login<S> {
         let there = |name: &&str| names(list).any(|one| one == name.as_bytes());
         all.find(there).unwrap_or("rsa-sha2-256")
     }
+    /// What tells an agent that this connection leads to the server.
+    pub fn bond(&self) -> Bond {
+        Bond::of(&self.line)
+    }
+    /// Whether a login with a key names the key of the server too, if the server takes that.
+    pub fn bind(&mut self, on: bool) {
+        self.free = !on;
+    }
     /// The request with a key, and what is signed: the session, and then the
     /// request (RFC 4252 section 7).
     fn keyed(&self, key: &[u8], algorithm: &str, signed: bool) -> (Vec<u8>, Vec<u8>) {
-        let mut message = self.request("publickey");
+        let bound = self.line.bound && !self.free;
+        let mut message = self.request(if bound { METHOD } else { "publickey" });
         message.push(u8::from(signed));
         message.string(algorithm.as_bytes());
         message.string(key);
+        if bound {
+            message.string(&self.line.host);
+        }
         let mut told = Vec::new();
         told.string(&self.line.session);
         told.extend(&message);

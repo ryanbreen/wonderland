@@ -34,6 +34,10 @@ pub fn ask(prompt: &str, shown: bool) -> Option<Vec<u8>> {
 pub fn ask_or_read(prompt: &str) -> Result<Secret, Silence> {
     asked(prompt, false, true).map(Secret)
 }
+/// The same by the program alone, for whoever has no terminal of the user.
+pub fn ask_apart(prompt: &str) -> Option<Secret> {
+    other(&program()?, prompt).map(Secret)
+}
 fn asked(prompt: &str, shown: bool, reads: bool) -> Result<Vec<u8>, Silence> {
     let wish = env::var_os("SSH_ASKPASS_REQUIRE").unwrap_or_default();
     let program = program();

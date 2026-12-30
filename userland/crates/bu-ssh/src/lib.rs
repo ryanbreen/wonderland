@@ -12,6 +12,7 @@
 pub mod agent;
 pub mod algorithms;
 pub mod ask;
+pub mod bound;
 pub mod certificate;
 mod channel;
 mod cipher;
@@ -57,7 +58,7 @@ pub use key::{Key, Shut};
 pub use known::{Known, Verdict};
 pub use line::Line;
 pub use link::{number, Link, Stream};
-pub use login::{Asked, Login, Method};
+pub use login::{Asked, Bond, Login, Method};
 pub use pulse::{Beat, Pulse};
 pub use sealed::Sealed;
 pub use transport::{Greeted, Offer, Unproven};

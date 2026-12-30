@@ -263,6 +263,12 @@ impl Key {
             Half::Hard(own) => Some(own),
         }
     }
+    /// The same key again, if a security key has the secret.
+    pub fn twin(&self) -> Option<Self> {
+        let mut twin = Self::hardware(self.kind, self.public.clone(), self.hard()?.clone());
+        twin.comment = self.comment.clone();
+        Some(twin)
+    }
     /// The public key, in the form of SSH.
     pub fn public(&self) -> &[u8] {
         &self.public

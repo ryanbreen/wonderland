@@ -15,13 +15,14 @@ use bu_ssh::{
     certificate::Certificate,
     config::shown,
     file::{self, open_to_others, File, Stuck},
+    hard::{self, Person, Place},
     key::{self, title},
     rsa_bits, Agent, Asked, Error, Key, Line, Login, Method,
 };
 use std::{
     fs,
     io::ErrorKind,
-    os::unix::net::UnixStream,
+    os::unix::{ffi::OsStringExt, net::UnixStream},
     path::{Path, PathBuf},
 };
 
@@ -77,7 +78,8 @@ pub fn enter(
     }
     let lost = |error: Error| lost(peer, &error);
     login.begin(settings.word("user")).map_err(lost)?;
-    let agent = agent_path(plan).and_then(|path| match UnixStream::connect(&path) {
+    login.bind(settings.word("pubkeyauthentication") != b"unbound");
+    let mut agent = agent_path(plan).and_then(|path| match UnixStream::connect(&path) {
         Ok(socket) => Some(Agent(socket)),
         Err(error) => {
             let why = bu_diag::file_error(&error);
@@ -87,6 +89,14 @@ pub fn enter(
             None
         }
     });
+    if let Some(own) = &mut agent {
+        match login.bond().show(own, false) {
+            Ok(true) => log::debug("get_agent_identities: bound agent to hostkey"),
+            Ok(false) => log::debug("get_agent_identities: the agent takes no key of a server"),
+            // It can have ended, but its keys are asked for all the same, and that says so.
+            Err(why) => log::debug(&format!("get_agent_identities: {why}")),
+        }
+    }
     let mut this = Entrance {
         plan,
         login,
@@ -429,12 +439,41 @@ impl Entrance<'_> {
             }
         }
         let Some(key) = ready else { return Ok(()) };
-        let signature = key.sign(&simple, &told)?;
+        let signature = match key.hard() {
+            None => key.sign(&simple, &told)?,
+            Some(_) => match self.touched(one, &key, &told) {
+                Ok(signature) => signature,
+                Err(why) => {
+                    log::error(&format!(
+                        "sign_and_send_pubkey: signing failed for {} \"{}\": {why}",
+                        title(&shown),
+                        one.name
+                    ));
+                    return Ok(());
+                }
+            },
+        };
         self.login.prove(&shown, algorithm, &signature)
+    }
+    /// The provider of security keys, which a variable can have.
+    fn provider(&self) -> Vec<u8> {
+        match self.plan.settings.word("securitykeyprovider") {
+            [b'$', name @ ..] => std::env::var_os(bu_sys::os_str(name))
+                .map(OsStringExt::into_vec)
+                .unwrap_or_default(),
+            own => own.to_vec(),
+        }
+    }
+    /// The signature that a security key makes, which can want a touch and a PIN.
+    fn touched(&self, one: &Identity, key: &Key, told: &[u8]) -> Result<Vec<u8>, hard::Problem> {
+        let place = Place::named(&self.provider())?;
+        let mut person = Person::signs(key, &format!(" {}", one.name)).beside();
+        hard::sign(key, &place, told, &mut person)
     }
     /// Give the agent the key of a file, if AddKeysToAgent wants that.
     fn lend(&mut self, one: &Identity, key: &Key) {
         let wish = self.plan.settings.text("addkeystoagent");
+        let provider = key.hard().map(|_| self.provider());
         let Some(agent) = self.agent.as_mut().filter(|_| wish != "false") else {
             return;
         };
@@ -450,8 +489,10 @@ impl Entrance<'_> {
         let limits = Limits {
             confirm: words.next_if_eq(&"confirm").is_some(),
             life: words.next().and_then(|life| life.parse().ok()),
+            provider,
+            ..Limits::default()
         };
-        match agent.add(key, None, comment, limits) {
+        match agent.add(key, None, comment, &limits) {
             Ok(true) => log::debug(&format!("identity added to agent: {}", one.name)),
             Ok(false) => log::debug("could not add identity to agent: agent refused operation"),
             Err(why) => log::debug(&format!("could not add identity to agent: {why}")),
@@ -469,6 +510,10 @@ impl Entrance<'_> {
                 return None;
             }
         };
+        // A file with the public key alone is one for the agent, and that did not sign.
+        if key::line(first_line(&text)).is_some() {
+            return None;
+        }
         let mut file = File::new(text);
         if let Some(lines) = open_to_others(&status, &one.name) {
             lines.iter().for_each(|line| log::error(line));
@@ -478,8 +523,6 @@ impl Entrance<'_> {
         match file.key() {
             Ok(key) => return Some(key),
             Err(Stuck::Passphrase) => {}
-            // A file with the public key alone is one for the agent, and that has it not.
-            Err(Stuck::Form) if one.shown.is_some() => return None,
             Err(why) => {
                 failed(&why.to_string());
                 return None;

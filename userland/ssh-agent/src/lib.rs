@@ -22,7 +22,7 @@ use std::{
     path::{absolute, Path, PathBuf},
     process::{Command, ExitCode},
 };
-use store::Store;
+use store::{Store, Trust};
 
 /// The end of the program with this status, after it said why.
 struct Exit(u8);
@@ -30,9 +30,9 @@ type Result<T> = std::result::Result<T, Exit>;
 
 const USAGE: &str = "\
 usage: ssh-agent [-c | -s] [-Dd] [-a bind_address] [-E fingerprint_hash]
-                 [-t life]
-       ssh-agent [-a bind_address] [-E fingerprint_hash] [-t life]
-                 command [arg ...]
+                 [-O option] [-P allowed_providers] [-t life]
+       ssh-agent [-a bind_address] [-E fingerprint_hash] [-O option]
+                 [-P allowed_providers] [-t life] command [arg ...]
        ssh-agent [-c | -s] -k
 ";
 fn usage() -> Exit {
@@ -63,6 +63,7 @@ struct Options {
     stay: bool,
     life: Option<u32>,
     print: Print,
+    trust: Trust,
 }
 fn options(words: &[Vec<u8>]) -> Result<(Options, usize)> {
     let shell = env::var_os("SHELL").unwrap_or_default();
@@ -73,9 +74,15 @@ fn options(words: &[Vec<u8>]) -> Result<(Options, usize)> {
         stay: false,
         life: None,
         print: Print::USUAL,
+        trust: Trust::default(),
     };
     let (given, rest) = letters::read(words, b"cdDks", b"aEOPt").ok_or_else(usage)?;
     let has = |letter: u8| given.iter().any(|one| one.letter == letter);
+    let fatal = |text: &str| {
+        log::error(text);
+        Err(Exit(255))
+    };
+    let mut lists = [false; 2];
     for one in &given {
         let text = config::shown(one.value);
         match one.letter {
@@ -96,10 +103,22 @@ fn options(words: &[Vec<u8>]) -> Result<(Options, usize)> {
                 })?;
                 options.life = Some(life).filter(|life| *life > 0);
             }
-            b'O' | b'P' => {
-                let letter = char::from(one.letter);
-                log::error(&format!("-{letter} is not supported: keys in hardware"));
-                return Err(Exit(255));
+            b'O' => match one.value {
+                b"allow-remote-pkcs11" => options.trust.far = true,
+                b"no-restrict-websafe" => options.trust.applications = None,
+                own => match own.strip_prefix(b"websafe-allow=") {
+                    Some(_) if lists[0] => return fatal("websafe-allow already set"),
+                    Some(list) => {
+                        lists[0] = true;
+                        options.trust.applications = Some(list.to_vec());
+                    }
+                    None => return fatal("Unknown -O option"),
+                },
+            },
+            b'P' if lists[1] => return fatal("-P option already specified"),
+            b'P' => {
+                lists[1] = true;
+                options.trust.providers = one.value.to_vec();
             }
             letter => {
                 options.stay = true;
@@ -255,11 +274,11 @@ fn handed() -> Result<Option<Door>> {
 }
 
 /// Be the agent until something ends it.
-fn agent(options: &Options, door: &Door, parent: Option<u32>) -> Result<()> {
+fn agent(options: Options, door: &Door, parent: Option<u32>) -> Result<()> {
     // No copy of the memory, which has the keys, gets into a file or to another process.
     let _ = shell::set_limit(Limit::Core, [Some(0); 2]);
     let _ = bu_sys::privilege::set_dumpable(false);
-    let mut store = Store::new(options.life, options.print);
+    let mut store = Store::new(options.life, options.print, options.trust);
     match serve::serve(door, &mut store, parent) {
         Ok(0) => Ok(()),
         Ok(status) => Err(Exit(status)),
@@ -294,7 +313,7 @@ fn run(words: &[Vec<u8>]) -> Result<()> {
     }
     if options.stay && options.address.is_none() {
         if let Some(door) = handed()? {
-            return agent(&options, &door, None);
+            return agent(options, &door, None);
         }
     }
     if rest == words.len() {
@@ -307,7 +326,7 @@ fn run(words: &[Vec<u8>]) -> Result<()> {
     if options.stay {
         print(&format!("{socket}echo Agent pid {own};\n"))?;
         return match &place.door {
-            Some(door) => agent(&options, door, None),
+            Some(door) => agent(options, door, None),
             None => Err(Exit(1)),
         };
     }
@@ -317,7 +336,7 @@ fn run(words: &[Vec<u8>]) -> Result<()> {
             let parent = (!command.is_empty()).then_some(own);
             leave().map_err(failed("cannot go to the background"))?;
             return match &place.door {
-                Some(door) => agent(&options, door, parent),
+                Some(door) => agent(options, door, parent),
                 None => Err(Exit(1)),
             };
         }

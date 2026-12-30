@@ -197,6 +197,14 @@ pub fn algorithms(kind: Kind) -> &'static [&'static str] {
         Kind::SkP256 => &["sk-ecdsa-sha2-nistp256-cert-v01@openssh.com"],
     }
 }
+/// Whether a login with this key or certificate can name this algorithm.
+pub fn signs(shown: &[u8], algorithm: &[u8]) -> bool {
+    let all = match Certificate::read(shown) {
+        Ok(own) => host::kind(&own.key).map(algorithms),
+        Err(_) => host::kind(shown).map(Kind::signatures),
+    };
+    all.is_some_and(|all| all.iter().any(|own| own.as_bytes() == algorithm))
+}
 
 fn strings(bytes: &[u8]) -> Result<Vec<&[u8]>> {
     let mut fields = Fields(bytes);

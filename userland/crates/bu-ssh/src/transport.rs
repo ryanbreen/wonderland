@@ -3,6 +3,7 @@
 //! (draft-ietf-sshm-strict-kex) no packet can be added or lost before the first
 //! keys.
 use super::{
+    bound::OFFER,
     certificate::{plain, Certificate},
     cipher::{self, Cipher, MACS, MOST},
     host::{self, Kind},
@@ -139,6 +140,10 @@ pub(crate) struct Transport<S> {
     pub(crate) session: Vec<u8>,
     pub(crate) offer: Offer,
     pub(crate) host: Vec<u8>,
+    /// What the host signed the first exchange with.
+    pub(crate) proof: Vec<u8>,
+    /// Whether the server takes a login that names its key.
+    pub(crate) bound: bool,
     /// The keys of the host on the side of a server.
     pub(crate) own: Vec<Own>,
     /// Whether this is that side.
@@ -179,7 +184,7 @@ impl<S: Read + Write> Greeted<S> {
         let mut this = self.0;
         this.exchange(None)?;
         if this.informed {
-            this.inform(RETOLD, b"0")?;
+            this.inform(&[(RETOLD, b"0")])?;
         }
         Ok(Unproven(this))
     }
@@ -232,6 +237,8 @@ impl<S: Read + Write> Transport<S> {
             session: Vec::new(),
             offer,
             host: Vec::new(),
+            proof: Vec::new(),
+            bound: false,
             own: Vec::new(),
             serves: false,
             informed: false,
@@ -421,18 +428,21 @@ impl<S: Read + Write> Transport<S> {
                         self.signatures = Some(value.to_vec());
                     }
                     self.retold |= name == RETOLD;
+                    self.bound |= name == OFFER && value == b"0";
                 }
                 Ok(None)
             }
             _ => Ok(Some(packet)),
         }
     }
-    /// Tell the other side about one extension.
-    pub(crate) fn inform(&mut self, name: &[u8], value: &[u8]) -> Result<()> {
+    /// Tell the other side about extensions.
+    pub(crate) fn inform(&mut self, all: &[(&[u8], &[u8])]) -> Result<()> {
         let mut message = vec![EXT_INFO];
-        message.number(1);
-        message.string(name);
-        message.string(value);
+        message.number(all.len() as u32);
+        for (name, value) in all {
+            message.string(name);
+            message.string(value);
+        }
         self.say(&message)
     }
     /// The next message for the layers above, of those that have come.
@@ -726,6 +736,7 @@ impl<S: Read + Write> Transport<S> {
         host::check(own, plain(algorithm), &hash, signature)?;
         if self.session.is_empty() {
             self.host = key.to_vec();
+            self.proof = signature.to_vec();
         } else if self.host != key {
             return Err(Error::Wrong(
                 "another host key in the middle of the session",

@@ -16,7 +16,7 @@ use bu_ssh::{
     door::{is_own, number_of, Door},
     number::{GLOBAL, GLOBAL_NO, GLOBAL_YES},
     wire::{Fields, Put},
-    Error, Line, Link, Result, Stream,
+    Bond, Error, Line, Link, Result, Stream,
 };
 use bu_sys::socket;
 use std::{
@@ -193,6 +193,13 @@ impl Road {
         match self {
             Self::Own(link) => link.stream(),
             Self::Shared(pipe) => &pipe.line,
+        }
+    }
+    /// What tells an agent that this connection leads to the server. The master shows it.
+    pub fn bond(&self) -> Option<Bond> {
+        match self {
+            Self::Own(link) => Some(link.bond()),
+            Self::Shared(_) => None,
         }
     }
     /// The key that the server showed, and the hash that names the session. Only the master

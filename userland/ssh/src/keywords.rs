@@ -262,7 +262,13 @@ pub const TABLE: &[Row] = &[
     row("proxyjump", Own, ""),
 ];
 /// The keys that a user has when nothing names others.
-pub const IDENTITIES: [&str; 3] = ["~/.ssh/id_rsa", "~/.ssh/id_ecdsa", "~/.ssh/id_ed25519"];
+pub const IDENTITIES: [&str; 5] = [
+    "~/.ssh/id_rsa",
+    "~/.ssh/id_ecdsa",
+    "~/.ssh/id_ecdsa_sk",
+    "~/.ssh/id_ed25519",
+    "~/.ssh/id_ed25519_sk",
+];
 
 /// Other names, most of them from older versions.
 const OTHERS: [[&str; 2]; 11] = [
