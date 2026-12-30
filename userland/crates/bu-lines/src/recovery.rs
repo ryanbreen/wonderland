@@ -1,5 +1,6 @@
 //! POSIX.1-2024 ex, Preserve, Recover and -r.
 use super::{
+    access::closed,
     files::Disk,
     format::{Form, Format},
     journal::{self, Kept, Source},
@@ -431,12 +432,7 @@ impl Editor {
         {
             return Err(SAVE);
         }
-        let file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&unfinished)
-            .map_err(|_| SAVE)?;
+        let file = closed(&unfinished).map_err(|_| SAVE)?;
         let mut copy = Snapshot {
             file,
             path: unfinished,

@@ -6,6 +6,8 @@ Inspect disk layouts and edit partition tables in images.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in 5 of its [9 test cases](../../userland/cfdisk/suite).
 
+[Where it works](#where-it-works) says how the systems differ.
+
 > [!NOTE]
 > **What's missing:** SGI and Sun labels. [Limits](#limits) has more.
 
@@ -53,6 +55,10 @@ Use the up and down arrows to select a row. The left and right arrows select a m
 Use n on a free row to add a partition, r to resize one, or d to delete one. Enter a size in bytes or append a binary suffix such as K, MiB, or G. Sizes round up to a sector. An empty response accepts the displayed size. Use t to set the partition type, b to toggle the DOS boot flag, and s to number entries in start order.
 
 Use x for details, h for help, u to export the staged layout to a new sfdisk script, W to save, and q to exit.
+
+## Where it works
+
+macOS and FreeBSD have no `/dev/sda`, so FILE must be given there. cfdisk edits the image file of a disk on them, and no device.
 
 ## Related
 

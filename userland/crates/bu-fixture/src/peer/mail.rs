@@ -275,12 +275,14 @@ pub(super) fn serve(stream: TcpStream, listener: &TcpListener, id: &str) -> io::
                 break;
             }
             workers.push(scope.spawn(|| {
-                if serve_one(stream, id, &log)? {
+                let served = serve_one(stream, id, &log);
+                // After a failure no other client comes, and the loop above would wait forever.
+                if !matches!(served, Ok(false)) {
                     done.store(true, SeqCst);
                     // This wakes the loop above.
                     TcpStream::connect(listener.local_addr()?)?;
                 }
-                io::Result::Ok(())
+                served.map(drop)
             }));
         }
         for worker in workers {
@@ -291,6 +293,8 @@ pub(super) fn serve(stream: TcpStream, listener: &TcpListener, id: &str) -> io::
 }
 /// Whether the client said nothing.
 fn serve_one(stream: TcpStream, id: &str, log: &Mutex<Vec<String>>) -> io::Result<bool> {
+    // Answers go out in small pieces, and none waits for the client's receipt of the last.
+    stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(TIME))?;
     stream.set_write_timeout(Some(TIME))?;
     let mut link = Link {

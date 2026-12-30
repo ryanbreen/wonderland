@@ -75,7 +75,12 @@ class Tree:
         assert child.returncode >= 0 and not out, (child.returncode, out, err)
         return child.returncode, err
 
-    def check(self, **changed):
+    def check(self, edited=None, **changed):
+        """The databases, and the edited copies that did not become one, which root alone can read."""
+        kept = {name + ".edited": data for name, data in (edited or {}).items()}
+        for name, data in kept.items():
+            path = self.etc / name
+            assert path.read_bytes() == data and path.stat().st_mode & 0o777 == 0o600, name
         want = dict(self.start, **changed)
         for name, data in want.items():
             assert (self.etc / name).read_bytes() == data, (name, (self.etc / name).read_bytes())
@@ -86,7 +91,7 @@ class Tree:
         for name, data in old.items():
             assert (self.etc / name).read_bytes() == data, name
         names = {p.name for p in self.etc.iterdir()}
-        assert names - {"gshadow-"} == {".pwd.lock", *want, *old} - {"gshadow-"}, names
+        assert names - {"gshadow-"} == {".pwd.lock", *want, *old, *kept} - {"gshadow-"}, names
 
 
 def published(temp):
@@ -116,7 +121,8 @@ def reported(temp):
                     quoted = b"'" + ALONE[tool][edit] + b"'"
                     assert status == 1 and quoted in err, (tool, edit, flags, err)
                     assert public.encode() in err and secret.encode() in err, err
-                    tree.check()
+                    assert f"/{name}.edited\n".encode() in err and b"the edited copy is kept in " in err, err
+                    tree.check(edited={name: data})
 
 
 def other_edits(temp):
@@ -141,14 +147,17 @@ def other_edits(temp):
     tree.new(group=BASE["group"].replace(b"staff:x:1000:", b"staff:x:1000:absent"))
     status, err = tree.run("vigr")
     assert status == 1 and b"'absent'" in err, err
-    tree.check()
+    tree.check(edited={"group": BASE["group"].replace(b"staff:x:1000:", b"staff:x:1000:absent")})
+    # A second one has a place of its own.
+    assert tree.run("vigr")[0] == 1 and (tree.etc / "group.edited-2").exists()
     # Two files that both list members must agree.
     tree = Tree(temp)
-    tree.new(group=BASE["group"].replace(b"wheel:x:10:", b"wheel:x:11:"),
-             gshadow=BASE["gshadow"].replace(b"users:!::a", b"users:!::b"))
+    new = {"group": BASE["group"].replace(b"wheel:x:10:", b"wheel:x:11:"),
+           "gshadow": BASE["gshadow"].replace(b"users:!::a", b"users:!::b")}
+    tree.new(**new)
     status, err = tree.run("vigr", answers=b"y\n")
     assert status == 1 and b"'users'" in err, err
-    tree.check()
+    tree.check(edited=new)
 
     # Lists that did not agree before take over only the names that came or went,
     # and those of the other groups stay.
@@ -169,11 +178,12 @@ def other_edits(temp):
 
     # A primary group stays while an account needs it.
     tree = Tree(temp)
-    tree.new(group=BASE["group"].replace(b"staff:x:1000:\n", b""),
-             gshadow=BASE["gshadow"].replace(b"staff:!::\n", b""))
+    new = {"group": BASE["group"].replace(b"staff:x:1000:\n", b""),
+           "gshadow": BASE["gshadow"].replace(b"staff:!::\n", b"")}
+    tree.new(**new)
     status, err = tree.run("vigr", answers=b"y\n")
     assert status == 1 and b"'a'" in err and b"1000" in err, err
-    tree.check()
+    tree.check(edited=new)
 
     # Without gshadow, group has no pair. The first -s creates one.
     tree = Tree(temp, missing=["gshadow"])
@@ -225,7 +235,8 @@ def signalled(temp):
         for number in (signal.SIGKILL, signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             for step in ("first editor", "pair question", "second editor", "retry question"):
                 tree = Tree(temp)
-                tree.new(**{public: first, secret: b"bad\n" if "retry" in step else second})
+                new = {public: first, secret: b"bad\n" if "retry" in step else second}
+                tree.new(**new)
                 stop = {"first editor": public, "second editor": secret}.get(step, "none")
                 # The copy is complete when the editor announces itself.
                 tree.script(f'cp "$NEW/$1" "$1"\n[ "$1" != {stop} ] || {{ echo ready; read end; }}')
@@ -243,7 +254,9 @@ def signalled(temp):
                 # The cleaner holds the output pipes until it has finished.
                 child.communicate(timeout=30)
                 assert child.returncode == -number, (tool, number, step, child.returncode)
-                tree.check()
+                if step in ("first editor", "pair question"):
+                    del new[secret]
+                tree.check(edited=new)
 
 
 def question(stream, text):

@@ -33,6 +33,7 @@ mod line;
 mod link;
 pub mod log;
 mod login;
+pub mod modes;
 pub mod own;
 pub mod patterns;
 mod pulse;

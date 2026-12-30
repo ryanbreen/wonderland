@@ -46,6 +46,7 @@ impl Visual {
             // Measured: the mode takes the place of the pattern.
             self.unsay();
         }
+        self.settle_folds();
         self.settle_message(before);
     }
 
@@ -63,7 +64,8 @@ impl Visual {
             skip: self.skip,
             first: self.editor.buffer.line_id(self.top),
             end: self.end(),
-            after: self.end().saturating_sub(bottom),
+            folds: self.editor.folds_version(),
+            after: self.end().saturating_sub(self.last_shown()),
             rows: self.between(self.top, bottom + 1),
         }
     }
@@ -95,18 +97,21 @@ impl Visual {
         let at_end = before.after == 0
             && before.made != self.editor.buffer.made()
             && self.editor.buffer.ends_changed();
+        // Folds that open or close move the lines below, but the message stays.
+        let folded = before.folds != self.editor.folds_version();
         // With rows for messages of their own, a mode does not take their place.
         let mode = self.mode();
         let enters = before.mode.is_empty() && self.message_rows() > 1;
         let same = (before.mode == mode || enters)
             && before.asking == self.asking
             && (rows == Some(before.rows)
+                || folded
                 || at_end
                 || self.pushed(before.top, before.first, before.end));
         // Measured: how far it can move, which is less for the way up.
         let height = self.height as isize;
         let moved = self.rows_since(before.top) + self.skip as isize - before.skip as isize;
-        let scrolled = moved != 0 && (3 - height..height).contains(&moved);
+        let scrolled = moved != 0 && !folded && (3 - height..height).contains(&moved);
         // Measured: what :r says of a file goes when the lines below it move on the screen, but not
         // when all of them do.
         let named = self.message.starts_with(b"\"");
@@ -218,6 +223,7 @@ impl Visual {
         self.settle(true, out);
         self.type_waiting(out);
         self.fire_mode(out);
+        self.settle_folds();
         self.settle_message(before);
     }
 
@@ -376,6 +382,10 @@ impl Visual {
                 let other = local && self.waiting.is_empty() && key != SCRIPT;
                 self.literal = !mapped || skip && i == 0 || other;
                 self.key(key, out);
+                // Measured: here a selection takes closed folds at each key, not under :normal.
+                if !self.normal {
+                    self.settle_folds();
+                }
                 if self.editor.done() || self.failed || self.editor.asked != asked {
                     break 'expand;
                 }
@@ -431,6 +441,9 @@ impl Typist for Visual {
         self.waiting = waiting;
         self.editor.buffer.focus(self.pos.row);
         self.editor.cursor = self.pos.col;
+        let mode = self.editor.mode;
+        self.inform();
+        self.editor.mode = mode;
         self.editor.swap(editor);
     }
 

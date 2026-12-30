@@ -1,5 +1,5 @@
 //! TypeScript, whose words count by the brackets that they are in.
-use super::code::{js_text, regex_end, template, BRACE, COMMENT, HOLE, PLAIN_1, PLAIN_2, TEMPLATE};
+use super::code::{js_text, regex_end, template, BRACE, COMMENT, DOC, HOLE, PLAIN_1, PLAIN_2, TEMPLATE};
 use super::{is_blank, is_word, words, Scan, DEEPEST};
 
 // What is open: statements, the parts of a value, what a function gets, and types.
@@ -33,7 +33,7 @@ pub(super) fn typescript(scan: &mut Scan) {
     };
     while !scan.done() {
         match scan.mode() {
-            COMMENT => scan.block(b"*/", b'C'),
+            COMMENT | DOC => scan.block(b"*/", b'C'),
             TEMPLATE => template(scan, true),
             PLAIN_1 => js_text(scan, b'"'),
             PLAIN_2 => js_text(scan, b'\''),
@@ -156,6 +156,9 @@ impl Line {
         }
         match b {
             b'/' if scan.peek(1) == b'/' => scan.comment(scan.s.len(), b'C'),
+            b'/' if scan.starts(b"/**") && !scan.starts(b"/**/") => {
+                scan.open_block(2, DOC, b"*/", b'C');
+            }
             b'/' if scan.peek(1) == b'*' => scan.open_block(2, COMMENT, b"*/", b'C'),
             b'/' => match regex_end(scan) {
                 Some(end) => scan.to(end, b'S'),

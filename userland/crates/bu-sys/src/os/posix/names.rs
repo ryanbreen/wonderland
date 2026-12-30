@@ -374,6 +374,10 @@ pub fn interface_flags() -> io::Result<Vec<(Vec<u8>, u32, Option<bool>)>> {
 #[cfg(target_os = "freebsd")]
 pub struct Traffic {
     pub name: Vec<u8>,
+    pub index: u32,
+    /// As the host numbers them.
+    pub flags: u32,
+    pub mtu: u32,
     /// Bytes, packets, errors, and packets dropped: those received, then those sent.
     pub moved: [[u64; 4]; 2],
     /// Packets received that were for a group.
@@ -386,8 +390,9 @@ pub struct Traffic {
 #[cfg(target_os = "freebsd")]
 pub fn interface_traffic() -> io::Result<Vec<Traffic>> {
     const AF_LINK: u32 = 18;
-    // struct if_data has its length in the two bytes at 6. Its counters are the
-    // 64-bit words from ifi_ipackets, at 24.
+    // struct if_data has its length in the two bytes at 6, and its MTU in the four at 8. Its
+    // counters are the 64-bit words from ifi_ipackets, at 24. The address, a struct
+    // sockaddr_dl, has the number of the interface in the two bytes at 2.
     const LENGTH: usize = 6;
     const COUNTERS: usize = 24;
     let mut head = ptr::null_mut();
@@ -409,6 +414,10 @@ pub fn interface_traffic() -> io::Result<Vec<Traffic>> {
         if usize::from(length) < COUNTERS + size_of::<[u64; 11]>() {
             return Err(io::ErrorKind::Unsupported.into());
         }
+        // SAFETY: the structure is longer than that, and four bytes need no alignment.
+        let mtu = u32::from_ne_bytes(unsafe { data.add(8).cast::<[u8; 4]>().read() });
+        // SAFETY: the address is one of a link, which has these two bytes after its first two.
+        let index = unsafe { entry.address.cast::<u8>().add(2).cast::<[u8; 2]>().read() };
         // SAFETY: the structure is as long as that, so it has the eleven words, and any
         // bytes are integers.
         let counters = unsafe { data.add(COUNTERS).cast::<[u64; 11]>().read_unaligned() };
@@ -423,6 +432,9 @@ pub fn interface_traffic() -> io::Result<Vec<Traffic>> {
         let name = unsafe { CStr::from_ptr(entry.name) };
         found.push(Traffic {
             name: name.to_bytes().to_vec(),
+            index: u16::from_ne_bytes(index).into(),
+            flags: entry.flags,
+            mtu,
             moved: [
                 [bytes, packets, errors, dropped],
                 [bytes_sent, sent, failed, dropped_sent],

@@ -1011,6 +1011,8 @@ impl Editor {
                     .find_map(std::env::var_os);
                 Text(name.map_or(b"C".to_vec(), |name| name.into_encoded_bytes()))
             }
+            b"foldstart" | b"foldend" | b"foldlevel" | b"lnum" => Number(0),
+            b"folddashes" => Text(Vec::new()),
             b"numbermax" => Number(i64::MAX),
             b"numbermin" => Number(i64::MIN),
             b"numbersize" => Number(64),

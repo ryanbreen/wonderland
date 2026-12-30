@@ -1,0 +1,1 @@
+debian line 2: Unsupported option UsePAM: there is no PAM, and nothing in /etc/pam.d/sshd would count. Write UsePAM no in its place, and PasswordAuthentication yes if people log in with passwords

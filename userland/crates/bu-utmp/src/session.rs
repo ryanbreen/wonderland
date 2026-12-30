@@ -47,6 +47,13 @@ fn id(line: &[u8]) -> [u8; 4] {
     id
 }
 
+/// The identifier of a session in the databases of FreeBSD, the end of the name of its
+/// terminal.
+#[cfg(target_os = "freebsd")]
+fn mark(line: &[u8]) -> &[u8] {
+    &line[line.len().saturating_sub(8)..]
+}
+
 /// The live and historical record files below `root`.
 pub struct Store<'a>(pub &'a Path);
 impl Store<'_> {
@@ -57,11 +64,29 @@ impl Store<'_> {
     /// A getty waits for a name on this line. The previous session there is over.
     pub fn waiting(&self, origin: &Origin<'_>, pid: u32) -> io::Result<()> {
         self.ended(origin)?;
+        // The databases of FreeBSD have sessions only.
+        if self.is_native() {
+            return Ok(());
+        }
         let record = origin.record(LOGIN, pid, b"LOGIN");
         update_within(&self.path(LIVE), &record, LOGIN_WAIT)
     }
 
+    /// Whether this is the running system, and the records are those of getutxent(3) of
+    /// FreeBSD. They have no failed logins, and the last login of a user is one of them.
+    fn is_native(&self) -> bool {
+        cfg!(target_os = "freebsd") && self.0 == Path::new("/")
+    }
+
+    /// Record a login. Whoever wants the one before asks `last_login` first.
     pub fn started(&self, origin: &Origin<'_>, pid: u32, user: &[u8]) -> io::Result<()> {
+        #[cfg(target_os = "freebsd")]
+        if self.is_native() {
+            // A session without a terminal, such as one of ftpd(8), has no line there.
+            let file = Path::new("/dev").join(OsStr::from_bytes(origin.line));
+            let line = if file.exists() { origin.line } else { b"" };
+            return bu_sys::utmpx::record(mark(origin.line), pid as i32, Some(user), line, origin.host).map(drop);
+        }
         let record = origin.record(USER, pid, user);
         // A busy live file does not keep the login out of the history.
         let live = update_within(&self.path(LIVE), &record, LOGIN_WAIT);
@@ -71,11 +96,18 @@ impl Store<'_> {
     /// Record the logout, if the line still shows a session. init may have
     /// recorded it already, when it reaped the session.
     pub fn ended(&self, origin: &Origin<'_>) -> io::Result<()> {
+        #[cfg(target_os = "freebsd")]
+        if self.is_native() {
+            return bu_sys::utmpx::record(mark(origin.line), std::process::id() as i32, None, b"", b"").map(drop);
+        }
         let here = |row: &Record| row.kind == USER && row.line == origin.line;
         close(&self.path(LIVE), &self.path(HISTORY), LOGIN_WAIT, here)
     }
 
     pub fn refused(&self, origin: &Origin<'_>, pid: u32, user: &[u8]) -> io::Result<()> {
+        if self.is_native() {
+            return Ok(());
+        }
         append_within(
             &self.path(FAILED),
             &origin.record(LOGIN, pid, user),
@@ -83,8 +115,11 @@ impl Store<'_> {
         )
     }
 
-    /// The account's last login, replaced by this one.
-    pub fn last_login(&self, origin: &Origin<'_>, uid: u32) -> io::Result<LastLogin> {
+    /// The account's last login, replaced by this one, which FreeBSD leaves to `started`.
+    pub fn last_login(&self, origin: &Origin<'_>, uid: u32, user: &[u8]) -> io::Result<LastLogin> {
+        if self.is_native() {
+            return Ok(NativeLogins::open(self.0)?.of(uid, user));
+        }
         let path = self.path(LASTLOG);
         let previous = match File::open(&path) {
             Ok(mut file) => LastLogin::load(&mut file, uid)?,
@@ -166,8 +201,8 @@ mod tests {
         let want = [(USER, 7, &b"ua"[..]), (USER, 8, b"ub"), (DEAD, 7, b"")];
         assert_eq!(history, want.map(|(k, p, u)| (k, p, u.to_vec())));
 
-        assert_eq!(store.last_login(&line, 3).unwrap(), LastLogin::default());
-        assert_eq!(store.last_login(&line, 3).unwrap().line, b"pts/12");
+        assert_eq!(store.last_login(&line, 3, b"ua").unwrap(), LastLogin::default());
+        assert_eq!(store.last_login(&line, 3, b"ua").unwrap().line, b"pts/12");
         store.refused(&line, 9, &[b'x'; 40]).unwrap();
         assert_eq!(load(FAILED)[0].user, [b'x'; 32]);
         // People read who and last. Only root reads what was typed at a prompt.

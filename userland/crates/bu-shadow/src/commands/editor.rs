@@ -51,19 +51,52 @@ pub(super) fn edit(root: &Path, tool: &str, a: &Args, old: &Db, dir: &Path) -> R
             if !edit.quiet {
                 bu_sys::eprintln!("{tool}: /etc/{} is unchanged", files[0])
             }
-            return Ok(());
+            return Ok(ac::journal::accepted(dir, &files)?);
         };
         match result {
             Ok(db) => {
                 publish(root, old, &db)?;
                 edit.memberships(&db);
-                return Ok(());
+                return Ok(ac::journal::accepted(dir, &files)?);
             }
             Err(why) => {
                 if !edit.ask(&format!("{why}\nEdit again?"))? {
                     return Err("the account files are unchanged".into());
                 }
             }
+        }
+    }
+}
+
+/// The same for the accounts of FreeBSD, which are in one file. pwd_mkdb(8) looks at the
+/// new one, and takes none that is wrong.
+pub(super) fn edit_master(root: &Path, tool: &str, a: &Args, dir: &Path) -> Result<()> {
+    use ac::master::{MODE, NAME};
+    if !a.0.operands.is_empty() || a.has("shadow") {
+        return Err(Kind::Combination.with(format!("passwd and shadow are one file here, {NAME}")));
+    }
+    let old = &Db::default();
+    let edit = Edit { root, tool, dir, old, group: false, quiet: a.has("quiet"), files: [NAME; 2], paired: false };
+    let before = read(root, NAME, MODE)?.ok_or_else(|| format!("missing {NAME}"))?;
+    loop {
+        let after = edit.open(NAME, &before)?;
+        if after == before {
+            if !edit.quiet {
+                bu_sys::eprintln!("{tool}: /etc/{NAME} is unchanged");
+            }
+            return Ok(ac::journal::accepted(dir, &[NAME])?);
+        }
+        let wrong = match ac::master::looks_wrong(&before, &after) {
+            Some(why) => Failure::from(why),
+            None => match replace(root, &[(NAME, MODE, after, before.clone())], &[], &mut ac::journal::no_hook) {
+                Ok(()) => return Ok(ac::journal::accepted(dir, &[NAME])?),
+                // The journal is at its end, so there is no second attempt. It keeps what
+                // was edited.
+                Err(why) => return Err(why),
+            },
+        };
+        if !edit.ask(&format!("{wrong}\nEdit again?"))? {
+            return Err("the account files are unchanged".into());
         }
     }
 }
@@ -279,17 +312,17 @@ impl Edit<'_> {
             .mode(0o600)
             .open(self.dir.join(file))
         {
-            Ok(mut f) => f
-                .write_all(bytes)
-                .and_then(|_| f.sync_all())
-                .map_err(ioerr)?,
+            Ok(mut f) => {
+                f.write_all(bytes).and_then(|_| f.sync_all()).map_err(ioerr)?;
+                ac::journal::shown(self.dir, file, bytes)?
+            }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(ioerr(e).into()),
         }
         let editor = ["VISUAL", "EDITOR"]
             .iter()
             .find_map(|key| std::env::var_os(key).filter(|s| !s.is_empty()))
-            .unwrap_or_else(|| "/bin/vi".into());
+            .unwrap_or_else(|| if cfg!(target_os = "freebsd") { "/usr/bin/vi" } else { "/bin/vi" }.into());
         // The shell reads it, so it can have arguments. A path alone takes the
         // shell's place.
         let plain = |b: &u8| b.is_ascii_alphanumeric() || b"/._+-".contains(b);

@@ -18,9 +18,9 @@ pub(crate) const COMMAND: Key = Key::Function(202);
 
 const NO_END: &str = "E1255: <Cmd> mapping must end with <CR>";
 /// The identity of the first window, as scripts see it.
-const FIRST_WINDOW: usize = 1000;
+pub(crate) const FIRST_WINDOW: usize = 1000;
 /// The options whose values are formats.
-const FORMATS: [&str; 3] = ["statusline", "rulerformat", "tabline"];
+const FORMATS: [&str; 4] = ["statusline", "rulerformat", "tabline", "titlestring"];
 
 impl Visual {
     /// The mode as mode() names it.
@@ -228,6 +228,18 @@ impl Visual {
         Some(result)
     }
 
+    /// The same, also for the current window.
+    pub(crate) fn in_window_of<T>(
+        &mut self,
+        place: &Place,
+        act: impl FnOnce(&mut Self) -> Option<T>,
+    ) -> Option<T> {
+        match place.id == self.windows.current {
+            true => act(self),
+            false => self.in_window(place, act).flatten(),
+        }
+    }
+
     /// Where all windows are, for functions.
     pub(crate) fn describe(&mut self) -> Vec<Described> {
         let ids = self.layout().ids();
@@ -267,7 +279,7 @@ impl Visual {
             height: place.height,
             width: place.width,
             top: self.top,
-            bottom: self.bottom().min(self.end()),
+            bottom: self.last_shown().min(self.end()),
             left: self.left,
             lines: self.end(),
             place: (self.pos.row, self.pos.col),
@@ -322,6 +334,11 @@ impl Visual {
                 crate::typing::stay(&mut self.editor);
             }
             if let Err(error) = result {
+                if option == "titlestring" {
+                    // Vim's reference manual, titlestring: it is as it is then.
+                    self.formats[which] = vec![Item::Text(self.editor.value(option).to_vec())];
+                    continue;
+                }
                 self.complain(error);
                 self.editor.drop_format(option);
             }

@@ -22,6 +22,7 @@ bad-address-port	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357
 two-addresses	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sshd -t -f addresses -h key	openssh-server 1:10.0p1-7+deb13u4; manual: bcapture reserves statuses above 123 (status 255)
 only-a-comment	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sshd -t -f comment -h key	openssh-server 1:10.0p1-7+deb13u4; manual: bcapture reserves statuses above 123 (status 255)
 debian-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sshd -t -f debian -h key	openssh-server 1:10.0p1-7+deb13u4; manual: the reference accepts each line and exits 0; this server does too, and warns about the comforts that it lacks
+no-pam-line	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sshd	openssh-server 1:10.0p1-7+deb13u4
 settings	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sshd	openssh-server 1:10.0p1-7+deb13u4
 old-settings	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sshd	openssh-server 1:10.0p1-7+deb13u4
 show	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sshd -G -T -f settings -C user=al,addr=10.1.1.1,lport=22 -h /nonexistent/key	openssh-server 1:10.0p1-7+deb13u4; manual: run in the image as 65534 in the staged fixture; the line of each setting that the file or the command line gives is the reference's; the others show what this server does, such as what it forwards and which algorithms it has

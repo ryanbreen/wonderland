@@ -710,7 +710,7 @@ Locales, time zones, and system queries.
 
 ### OpenSSH
 
-`sshd` serves connections on Linux and Breenix.
+`sshd` serves connections on Linux, FreeBSD, and Breenix.
 
 - [`scp`](scp.md): Copy files between computers
 - [`sftp`](sftp.md): Copy and manage files on another computer
@@ -756,7 +756,7 @@ Locales, time zones, and system queries.
 
 ### GNU Inetutils
 
-`ftpd` serves only anonymous clients on macOS and FreeBSD.
+`ftpd` serves only anonymous clients on macOS.
 
 - [`ftp`](ftp.md): Transfer files over FTP
 - [`ftpd`](ftpd.md): Serve FTP file transfers

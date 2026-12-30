@@ -86,6 +86,13 @@ A file that e cannot read leaves the buffer as it is, where the original empties
 w does not replace a file that is there and could not be read when it gave the buffer
 its name, not under another spelling of the name either, until e or r reads the file.
 The original replaces it. Write to another file, or add to this one with W.
+.PP
+w puts a new file in the place of the old one, with its owner, group, permissions, access control list, and
+extended attributes. Where that cannot be, as for a file with two names or in a folder where you
+cannot make files, it writes in place, and the old text is in a copy until the new one is on the
+disk. The copy is FILE~, or FILE~.NUMBER if there is one already, in the folder of the file, or in
+/var/tmp or /tmp, and only a crash or a kill leaves it there. If no copy can be made, w writes nothing.
+On FreeBSD access control lists are not kept.
 .SH EXAMPLE
 Change a word throughout the file, print matching lines and save.
 .EX

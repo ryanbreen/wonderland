@@ -292,6 +292,18 @@
       "fixture": "config"
     },
     {
+      "id": "no-pam-line",
+      "argv": [
+        "-t",
+        "-f",
+        "silent",
+        "-h",
+        "key"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
       "id": "settings",
       "argv": [
         "-t",

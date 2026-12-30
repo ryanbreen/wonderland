@@ -1,8 +1,11 @@
 all-none	unsupported	privileged
+all-none	freebsd-unsupported	host lacks the facility
 all-verbose	unsupported	privileged
+all-verbose	freebsd-unsupported	host lacks the facility
 label-gone	unsupported	privileged
 uuid-gone	unsupported	privileged
 tag-gone	unsupported	privileged
 user	unsupported	privileged
+user	freebsd-unsupported	host lacks the facility
 no-operand	run	unprivileged
 bad-option	run	unprivileged

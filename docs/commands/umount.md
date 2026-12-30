@@ -4,7 +4,7 @@
 
 Detach mounted filesystems.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 13 of its [17 test cases](../../userland/umount/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 14 of its [19 test cases](../../userland/umount/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -100,6 +100,6 @@ A mount table of more than 256 MiB is refused.
 
 ## Where it works
 
-On macOS and FreeBSD the mount table comes from the kernel's mount list. A plain detach uses unmount(2); `-l` and `-f` fail there.
+On macOS and FreeBSD the mount table comes from the kernel's mount list. A plain detach uses unmount(2). `-l` fails there, and so does `-f` on macOS. On FreeBSD `-f` detaches a mount that is busy.
 
 [Manual page](../../userland/man/pages/man1/umount.1) · [All commands](README.md)

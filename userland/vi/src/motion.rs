@@ -292,15 +292,27 @@ impl Visual {
         let mut p = self.pos;
         // "cw" on a word changes to its end, and leaves the blanks after it.
         if k == b'w' && op == Some(b'c') && !matches!(self.kind(p, big), EMPTY | BLANK) {
+            let past = |p: Pos| match self.editor.closed_fold(p.row) {
+                Some((_, last)) => Pos::new(last, prev(self.line(last), self.line(last).len())),
+                None => p,
+            };
+            p = past(p);
             let n = n - usize::from(self.ends_word(p, big));
             for _ in 0..n {
                 p = self
-                    .seek_word(p, big, false, true)
+                    .seek_word(past(p), big, false, true)
                     .unwrap_or_else(|| self.last());
             }
             return Ok((p, Inclusive));
         }
         for left in (0..n).rev() {
+            if let Some((first, last)) = self.editor.closed_fold(p.row).filter(|_| keys.0 == 0) {
+                // It counts as an empty line.
+                p = match back {
+                    true => Pos::new(first, 0),
+                    false => Pos::new(last, prev(self.line(last), self.line(last).len())),
+                };
+            }
             let Some(q) = self.seek_word(p, big, back, ends) else {
                 let edge = if back { Pos::new(1, 0) } else { self.last() };
                 if op.is_some() && k == b'w' {
@@ -315,7 +327,8 @@ impl Visual {
                     p = Pos::new(edge.row, self.line(edge.row).len());
                     break;
                 }
-                let stuck = ends || self.line(1).is_empty();
+                let empty = self.line(1).is_empty() || self.editor.closed_fold(1).is_some();
+                let stuck = ends || empty;
                 if edge == self.pos && (back || op.is_none()) || back && stuck && edge == p {
                     self.pos = p;
                     return Err("No more words");
@@ -453,7 +466,7 @@ impl Visual {
             loop {
                 if row == if back { 1 } else { self.end() } {
                     let edge = if back { Pos::new(1, 0) } else { self.last() };
-                    if left > 0 || edge == self.pos && op.is_none() {
+                    if left > 0 || edge == self.pos && op.is_none() && !back {
                         return Err("No more paragraphs");
                     }
                     let shape = if back { Exclusive } else { Inclusive };
@@ -515,7 +528,8 @@ impl Visual {
             let mut indent = !back && blanks && (p.row == 1 || empty(p.row - 1));
             loop {
                 let Some(q) = self.step(p, back) else {
-                    if left > 0 || p == start && (op.is_none() || start != self.pos) {
+                    let moved = start != self.pos;
+                    if left > 0 || p == start && (moved || !back && op.is_none()) {
                         return Err("No more sentences");
                     }
                     let shape = if back { Exclusive } else { Inclusive };
@@ -537,6 +551,10 @@ impl Visual {
                     }
                 }
             }
+        }
+        if back && p.row == 1 && self.line(1)[..p.col].iter().all(blank) {
+            // Measured: the first sentence of the text has its indent too.
+            p.col = 0;
         }
         Ok((p, Exclusive))
     }
@@ -570,7 +588,12 @@ impl Visual {
                 p = self.move_in_rows(keys.1, n, op.is_some())?;
             }
             (0, b'^') => p.col = first(line),
-            (0, b'|') => p.col = self.rows().at_column(line, n - 1),
+            (0, b'|') => {
+                p.col = self.rows().at_column(line, n - 1);
+                if op.is_none() {
+                    self.goal = Some(n - 1);
+                }
+            }
             (b'g', b'M') => {
                 // The middle of the line, or a percentage of it.
                 let part = if count == 0 { 50 } else { count.min(100) };
@@ -719,15 +742,8 @@ impl Visual {
             }
             (0 | b'g', b'j' | b'k') | (0, 10 | 14 | 16) => {
                 let up = matches!(keys.1, b'k' | 16);
-                if p.row == if up { 1 } else { self.end() } {
-                    return Err("No more lines");
-                }
-                let beyond = n > if up { p.row - 1 } else { self.end() - p.row };
-                p.row = if up {
-                    p.row.saturating_sub(n).max(1)
-                } else {
-                    p.row.saturating_add(n).min(self.end())
-                };
+                let beyond;
+                (p.row, beyond) = self.lines_away(up, n)?;
                 let rows = self.rows();
                 let goal = self.goal.unwrap_or_else(|| self.goal_here(&rows));
                 let line = self.line(p.row);
@@ -747,30 +763,22 @@ impl Visual {
             }
             (0, b'+' | b'-' | b'G' | 13 | b'_' | b'H' | b'M' | b'L') | (b'g', b'g') => {
                 shape = Lines;
-                let edge = match keys.1 {
-                    b'-' => 1,
-                    b'+' | 13 => self.end(),
-                    b'_' if n > 1 => self.end(),
-                    _ => 0,
-                };
-                if p.row == edge {
-                    return Err("No more lines");
-                }
                 p.row = match keys.1 {
                     b'G' if count == 0 => self.end(),
                     b'g' | b'G' => n,
-                    b'-' => p.row.saturating_sub(n),
-                    b'_' => p.row.saturating_add(n - 1),
+                    b'_' if n == 1 => p.row,
+                    b'_' => self.lines_away(false, n - 1)?.0,
                     b'H' => {
-                        let row = self.top.saturating_add(n - 1).min(self.bottom());
+                        let row = self.editor.below(self.top, n - 1).min(self.bottom());
                         op.map_or_else(|| self.within(row), |_| row)
                     }
                     b'L' => {
-                        let row = self.bottom().saturating_sub(n - 1).max(self.top);
-                        op.map_or_else(|| self.within(row), |_| row)
+                        let row = self.editor.above(self.bottom(), n - 1).max(self.top);
+                        let row = op.map_or_else(|| self.within(row), |_| row);
+                        self.editor.fold_end(row)
                     }
                     b'M' => self.middle(),
-                    _ => p.row.saturating_add(n),
+                    key => self.lines_away(key == b'-', n)?.0,
                 }
                 .clamp(1, self.end());
                 if matches!(keys.1, b'g' | b'G' | b'H' | b'M' | b'L') {
@@ -815,6 +823,20 @@ impl Visual {
                 let back = keys.1 == b';';
                 p = self.go_to_change(if back { n as isize } else { -(n as isize) })?;
             }
+            (b'z', b'j' | b'k') | (b'[' | b']', b'z') => {
+                // As many as there are, if the count is too large.
+                let next = |row| match keys.1 {
+                    b'z' => self.editor.fold_edge(row, keys.0 == b']'),
+                    key => self.editor.next_fold(row, key == b'j'),
+                };
+                p.row = next(p.row).ok_or("No more lines")?;
+                for _ in 1..n {
+                    p.row = next(p.row).unwrap_or(p.row);
+                }
+                // Measured: the first column, and what goes on from there has the old one.
+                p.col = 0;
+                self.goal = Some(self.goal.unwrap_or_else(|| self.goal_here(&self.rows())));
+            }
             (b'g', b'd' | b'D') => {
                 (p, shape) = self.declaration(keys.1 == b'd')?;
                 self.editor.sought = None;
@@ -823,6 +845,25 @@ impl Visual {
             _ => return Err(NOT_HERE),
         }
         Ok((p, shape))
+    }
+
+    /// The line so many rows of the screen down or up, or the last one there, and whether the
+    /// count was too large. A closed fold is one row.
+    fn lines_away(&self, up: bool, n: usize) -> Result<(usize, bool)> {
+        let (editor, row) = (&self.editor, self.pos.row);
+        if up {
+            if editor.fold_start(row) == 1 {
+                return Err("No more lines");
+            }
+            let above = editor.above(row, n);
+            return Ok((above.max(1), above == 0));
+        }
+        let end = self.end();
+        if editor.fold_end(row) >= end {
+            return Err("No more lines");
+        }
+        let below = editor.below(row, n);
+        Ok((editor.fold_start(below.min(end)), below > end))
     }
 
     /// The nth place with a lowercase mark before or after the cursor, or the last one there
@@ -1018,6 +1059,12 @@ impl Visual {
         // The search starts where the cursor would be without the offset, which can be
         // before the text or after it.
         let mut from = from;
+        if let Some((first, last)) = self.editor.closed_fold(from.row) {
+            from = match back {
+                true => Pos::new(first, 0),
+                false => Pos::new(last, self.line(last).len()),
+            };
+        }
         if let Offset::Start(n) | Offset::End(n) = offset {
             for _ in 0..n.unsigned_abs() {
                 match self.step(from, n > 0) {

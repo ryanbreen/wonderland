@@ -1,0 +1,7 @@
+bad-lines	stdout	freebsd
+command-text	stdout	freebsd
+every-listing	stdout	freebsd
+exclude-user	stdout	freebsd
+forms-of-cronie	stdout	freebsd
+no-match	stdout	freebsd
+tables	stdout	freebsd

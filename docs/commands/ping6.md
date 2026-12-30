@@ -6,7 +6,9 @@ Measure IPv6 echo delivery and delay.
 
 Compared with **iputils 20240905**, the version in Debian 13, in all of its [36 test cases](../../userland/ping6/suite).
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Access](#access) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
+[Where it works](#where-it-works) says how the systems differ.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Access](#access) · [Exit status](#exit-status) · [Notes](#notes) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -161,6 +163,10 @@ Other text in a value for `-i` or `-W` is not an error. ping6 prints a warning, 
 ## Notes
 
 On a kernel without IPv6 sockets, ping6 reports the error that socket(2) gives and exits with status 2. FreeBSD lets only root open an ICMPv6 socket, so there ping6 needs root.
+
+## Where it works
+
+On FreeBSD `-M` do and `-M` probe forbid fragments, and `-M` want and `-M` dont allow them.
 
 ## Related
 

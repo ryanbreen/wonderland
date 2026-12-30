@@ -4,9 +4,9 @@
 
 Run a command as another user.
 
-Compared with **sudo 1.9.16p2**, the version in Debian 13, in 18 of its [33 test cases](../../userland/sudo/suite).
+Compared with **sudo 1.9.16p2**, the version in Debian 13, in 18 of its [34 test cases](../../userland/sudo/suite).
 
-**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: cannot check the system's passwords · Breenix: yes
+**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: yes, without PAM · Breenix: yes
 
 > [!NOTE]
 > **What's missing:** PAM. The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian).
@@ -231,6 +231,8 @@ The status of the command. If a signal ended the command, as at the end of its t
 ## Where it works
 
 On macOS sudo refuses at the start with status 1. Passwords and sessions belong to Apple's own login system there. Use Apple's sudo(8).
+
+On FreeBSD sudo reads its rules from `/etc/sudoers`, as elsewhere, and not from the folder of the sudo that comes from the ports. It asks for the caller's password in `/etc/master.passwd`, as [su(1)](su.md) says under [Where it works](#where-it-works). A caller whom pw(8) has locked, or whose account is over, is refused, also where a rule has NOPASSWD. There is no PAM, so nothing in `/etc/pam.d` counts. The command gets the limits, the priority, and the class of its user in login.conf(5).
 
 ## Related
 

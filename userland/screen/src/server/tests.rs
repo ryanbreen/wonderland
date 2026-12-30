@@ -618,6 +618,26 @@ fn who_may_not_read_sees_nothing_of_a_window() {
 }
 
 #[test]
+fn a_list_names_its_group_as_any_other_window() {
+    let (mut own, owner, guest, _) = shared("group-title");
+    own.command(owner, "screen -t given //group");
+    let group = own.session.displays[&owner].region().window.unwrap();
+    own.session.windows.get_mut(&group).unwrap().title = "chosen".to_owned();
+    own.command(owner, "screen cat");
+    let inside = own.session.displays[&owner].region().window.unwrap();
+    own.session.windows.get_mut(&inside).unwrap().group = Some(group);
+    let number = own.session.windows[&group].number;
+    own.session.show_window(guest, Some(inside));
+    for (right, title) in [("-r", "given"), ("+r", "chosen")] {
+        own.command(owner, &format!("aclchg guest {right} {number}"));
+        own.command(guest, "windowlist");
+        let text = picture(&mut own, guest);
+        assert!(text.contains(&format!("Group: {title}")), "{right}: {text}");
+        own.display(guest).region_mut().over.clear();
+    }
+}
+
+#[test]
 fn an_ended_window_takes_keys_only_from_who_may_type() {
     let (mut own, owner, guest, window) = shared("ended-guest");
     own.command(owner, "zombie kr");

@@ -58,6 +58,8 @@ S ran with privilege, F forked without exec, C used compatibility mode, D dumped
 
 On macOS a file that Apple's accton(8) made is read too. Such a record has no process ID, exit status, or count of page faults, and its times are in units of 1/64 second.
 
+On FreeBSD the kernel writes to `/var/account/acct`, and a file that it wrote is read. Its records have times to the microsecond and no process ID, exit status, or count of page faults.
+
 ## Related
 
 [accton(8)](accton.md), [sa(8)](sa.md), [dump-acct(8)](dump-acct.md), acct(5)

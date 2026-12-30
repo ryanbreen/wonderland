@@ -42,7 +42,7 @@ pub(crate) struct Window {
     skip: usize,
     left: usize,
     scrolled: Option<(usize, usize)>,
-    settled: Option<[usize; 7]>,
+    settled: Option<[usize; 8]>,
     goal: Option<usize>,
     height: usize,
     cols: usize,
@@ -52,6 +52,7 @@ pub(crate) struct Window {
     alternate: Option<usize>,
     left_at: BTreeMap<usize, usize>,
     options: Local,
+    bound: Option<isize>,
     folder: Folder,
     matches: Vec<Match>,
     /// Which file of the argument list it has.
@@ -99,6 +100,8 @@ pub(crate) struct Windows {
     pages: Vec<tabs::Page>,
     pub page: usize,
     last_page: usize,
+    /// The window that the others were last bound to.
+    leader: usize,
 }
 
 impl Windows {
@@ -163,6 +166,7 @@ impl Visual {
             alternate: self.editor.alternate(),
             left_at: self.editor.left_at.clone(),
             options: self.editor.window_options(),
+            bound: self.bound,
             folder: self.editor.folder.clone(),
             matches: self.editor.matches.clone(),
             argument: self.editor.index,
@@ -171,6 +175,7 @@ impl Visual {
 
     /// Take the place of a window whose file is here.
     pub(crate) fn take_place(&mut self, window: &Window) {
+        self.editor.window_id = self.window_id();
         self.editor.set_window_options(&window.options);
         self.editor.folder.clone_from(&window.folder);
         self.editor.matches.clone_from(&window.matches);
@@ -190,6 +195,7 @@ impl Visual {
         self.cols = window.cols;
         self.aim = window.aim;
         self.jumped = window.jumped;
+        self.bound = window.bound;
         self.change = window.change;
     }
 
@@ -214,6 +220,14 @@ impl Visual {
         let others = self.windows.others.values().map(|window| window.file);
         let pages = self.windows.pages.iter().flat_map(tabs::Page::files);
         self.editor.elsewhere = others.chain(pages).collect();
+        let windows = &self.windows;
+        self.editor.keep_folds(|id| {
+            let id = id.saturating_sub(crate::scripted::FIRST_WINDOW);
+            let paged = |page: &tabs::Page| page.has(id);
+            id == windows.current
+                || windows.others.contains_key(&id)
+                || windows.pages.iter().any(paged)
+        });
     }
 
     /// The rows and columns that the current window has at least.
@@ -319,6 +333,7 @@ impl Visual {
         self.windows.made = new;
         self.windows.before = old;
         self.windows.current = new;
+        self.editor.window_id = self.window_id();
         self.lowered = None;
         self.windows.entered = self.top;
         if size.is_none() {
@@ -421,6 +436,8 @@ impl Visual {
     fn copy_trail(&mut self, to: usize) {
         let trail = (self.editor.jumps.clone(), self.editor.tag_stack.clone());
         self.editor.trails.insert(to, trail);
+        let made = crate::scripted::FIRST_WINDOW + self.windows.made + 1;
+        self.editor.share_folds(made);
     }
 
     /// Show the text of the window that is current now.
@@ -903,7 +920,8 @@ impl Visual {
     /// The cell of the cursor in the current window.
     pub(crate) fn cursor_cell(&self) -> (usize, usize) {
         let (down, col) = self.cell(&self.rows(), self.pos);
-        (self.between(self.top, self.pos.row) + down, col)
+        let row = self.editor.fold_start(self.pos.row);
+        (self.between(self.top, row) + down, col)
     }
 
     /// Remember how far down its window the cursor is, unless only the window's size changed.
@@ -928,13 +946,15 @@ impl Visual {
                 let row = (part * height).div_ceil(whole).max(1) - 1;
                 let within = self.row_in_line(self.pos);
                 // Measured: the lines are folded as before, and only then get their width.
-                self.top = self.under(self.pos.row, row.saturating_sub(within));
+                let line = self.editor.fold_start(self.pos.row);
+                self.top = self.under(line, row.saturating_sub(within));
                 self.skip = 0;
                 self.aim.row = row;
             }
             self.aim.resized = !std::mem::take(&mut self.aim.made);
         }
         self.cols = cols;
+        self.editor.text_width = Some(self.rows().width);
         if self.skip > 0 {
             // The line at the top can be shorter now, or another one.
             let hidden = self.tall(self.top).saturating_sub(self.height);
@@ -986,6 +1006,7 @@ impl Visual {
             self.scroll_sideways(&layout, here);
         }
         if self.previewed.is_none() {
+            self.settled_at = Some(here);
             self.take_aim();
         }
     }
@@ -1015,6 +1036,7 @@ impl Visual {
             lines: vec![Vec::new(); rows],
             ..Default::default()
         };
+        self.bind_windows(here, &places);
         for place in &places {
             // Beside a window is a line, up to its last status line.
             let beside = match place.col + place.width < cols {
@@ -1045,8 +1067,59 @@ impl Visual {
             drawn.cursor.0 += 1;
             drawn.corner.0 += 1;
         }
+        if self.editor.flag("title") {
+            self.work_out(&[3]);
+        }
         self.drawing = None;
         drawn
+    }
+
+    /// Bring the windows with scrollbind to where this one has scrolled, and the cursors of those
+    /// with cursorbind to the place of this one's: Vim's reference manual, scroll-binding.
+    fn bind_windows(&mut self, here: Pos, places: &[Place]) {
+        let options = self.editor.value("scrollopt");
+        let has = |name: &[u8]| options.split(|&b| b == b',').any(|part| part == name);
+        let (down, across, jumps) = (has(b"ver"), has(b"hor"), has(b"jump"));
+        let (scrolls, moves) = (self.editor.flag("scrollbind"), self.editor.flag("cursorbind"));
+        let entered = self.windows.leader != self.windows.current;
+        self.windows.leader = self.windows.current;
+        self.bound = self.bound.filter(|_| scrolls && down);
+        if !scrolls && !moves || self.previewed.is_some() {
+            return;
+        }
+        self.show(here);
+        let top = self.top as isize;
+        let kept = self.bound.filter(|_| jumps || !entered);
+        let by = top - kept.unwrap_or(top);
+        self.bound = (scrolls && down).then_some(top);
+        let left = self.left;
+        for place in places {
+            self.in_window(place, |vi| {
+                let at = vi.top as isize;
+                vi.bound = (vi.editor.flag("scrollbind") && down).then(|| vi.bound.unwrap_or(at) + by);
+                if let Some(bound) = vi.bound.filter(|_| scrolls && by != 0) {
+                    let top = usize::try_from(bound).unwrap_or(1).clamp(1, vi.end());
+                    vi.top = vi.editor.fold_start(top);
+                    vi.skip = 0;
+                    let row = vi.within(vi.pos.row);
+                    vi.pos = vi.clamp(Pos::new(row, vi.pos.col), false);
+                }
+                if scrolls && across && vi.editor.flag("scrollbind") {
+                    vi.left = left;
+                    // The cursor stays in view.
+                    let (rows, line) = (vi.rows(), vi.line(vi.pos.row));
+                    if !rows.wrap && rows.place(line, vi.pos.col).start < left {
+                        let at = rows.at_column(line, left);
+                        let hidden = rows.place(line, at).start < left;
+                        vi.pos.col = if hidden { crate::motion::next(line, at) } else { at };
+                    }
+                }
+                if moves && vi.editor.flag("cursorbind") {
+                    vi.pos = vi.clamp(Pos::new(here.row.min(vi.end()), here.col), false);
+                    vi.follow(vi.pos);
+                }
+            });
+        }
     }
 
     /// Draw the window whose state is here. Returns where its cursor is, from 1.
@@ -1059,6 +1132,7 @@ impl Visual {
         current: bool,
     ) -> (usize, usize) {
         self.work_out(if place.status { &[0, 1] } else { &[1] });
+        self.tell_folds();
         let (text, cursor) = self.text_rows(here, current);
         let mut text = text.into_iter();
         for line in &mut drawn.lines[place.row..][..place.height] {
@@ -1164,7 +1238,7 @@ impl Visual {
         Value::Text(text.into_bytes())
     }
     /// The line that an option asks for, if it has a format.
-    fn formatted(&self, option: &str, cols: usize, here: Pos, ruler: &Ruler) -> Option<Shown> {
+    pub(crate) fn formatted(&self, option: &str, cols: usize, here: Pos, ruler: &Ruler) -> Option<Shown> {
         let items = self.line_format(option);
         let value = |key: &Key<'_>| match key {
             Key::Field(key) => self.field(*key, here, ruler),

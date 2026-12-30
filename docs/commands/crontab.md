@@ -62,6 +62,8 @@ Two FILE operands are refused. An edit within one second of the start counts as 
 
 macOS has no folder `/var/spool/cron/crontabs` at first, and crontab says so. Root makes it with mode 0700, and then sets the tables with `-u`. [cron(8)](cron.md) runs them. Apple's own cron does not read them, and this command does not show Apple's.
 
+On FreeBSD the tables are in `/var/cron/tabs`, and the two access lists are `/var/cron/allow` and `/var/cron/deny`. The system's own cron runs the tables that this command writes, and its crontab(1) shows them.
+
 ## Related
 
 [cron(8)](cron.md)

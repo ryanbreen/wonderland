@@ -229,7 +229,7 @@ impl Login<'_> {
         let mut secret = None;
         // As in Debian, the text goes to everyone who is asked for a password, and only root is
         // asked at all. So the answer is the same for a name that does not exist.
-        let notice = root().join("etc/nologin");
+        let notice = root().join(session::NOLOGIN.trim_start_matches('/'));
         let closed = !force && notice.exists();
         if closed {
             let mut text = files(&notice, "");
@@ -241,7 +241,7 @@ impl Login<'_> {
         let of_root = |status: &Status| status.entry.account.uid == 0;
         let checked = if force {
             found.and_then(su::current)
-        } else if closed && !found.as_ref().is_ok_and(of_root) {
+        } else if closed && !found.as_ref().is_ok_and(|status| session::passes_nologin(&status.entry.account)) {
             Err("nologin".into())
         } else {
             let typed = input.secret(b"Password: ")?;
@@ -253,7 +253,11 @@ impl Login<'_> {
             if of_root(&status) && !session::root_may_log_in(&self.defs, self.tty) {
                 return Err("root-login".into());
             }
-            Ok(status)
+            let address = std::str::from_utf8(self.origin.host).ok().filter(|host| !host.is_empty());
+            match session::barred(&status.entry.account, Some(self.tty), address).filter(|_| !force) {
+                Some(why) => Err(why),
+                None => Ok(status),
+            }
         });
         let status = match checked {
             Ok(status) => status,
@@ -340,11 +344,12 @@ impl Login<'_> {
             complain(NAME, &[b"auth log: ", why.as_bytes()]);
         }
         let store = Store(root());
-        let started = store.started(&self.origin, std::process::id(), account.name.as_bytes());
-        self.warn("login records", started);
+        let name = account.name.as_bytes();
         let last = (u64::from(account.uid) <= self.config.number("LASTLOG_UID_MAX", u64::MAX))
-            .then(|| self.warn("lastlog", store.last_login(&self.origin, account.uid)))
+            .then(|| self.warn("lastlog", store.last_login(&self.origin, account.uid, name)))
             .flatten();
+        let started = store.started(&self.origin, std::process::id(), name);
+        self.warn("login records", started);
         let (group, mode) = self.terminal();
         if let Err(why) = session::grant_terminal_as(io::stdin().as_fd(), account, group, mode) {
             return fail(why);

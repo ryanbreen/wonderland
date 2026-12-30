@@ -131,6 +131,10 @@ mod host {
                 IPPROTO_IPV6,
                 if cfg!(target_os = "macos") { 36 } else { 61 },
             ),
+            // IP_DONTFRAG and IPV6_DONTFRAG, which `set` gives a value of their own.
+            Setting::Discovery if cfg!(target_os = "freebsd") => {
+                if six { (IPPROTO_IPV6, 62) } else { (IPPROTO_IP, 67) }
+            }
             Setting::Mark | Setting::Discovery => return None,
         })
     }
@@ -261,6 +265,12 @@ impl Socket {
 
     pub fn set(&self, setting: Setting, value: i32) -> io::Result<()> {
         let option = host::option(setting, self.six).ok_or(io::ErrorKind::Unsupported)?;
+        // Linux's way to find the path's size is one bit here: whether a packet may be split.
+        // Its ways 2 and 3, `do` and `probe`, forbid that.
+        let value = match setting {
+            Setting::Discovery if cfg!(target_os = "freebsd") => i32::from(value >= 2),
+            _ => value,
+        };
         if matches!(setting, Setting::MulticastInterface) && !self.six {
             // An ip_mreqn: two addresses, which are not needed, and the index.
             let mut interface = [0; 12];

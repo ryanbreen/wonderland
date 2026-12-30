@@ -1,18 +1,16 @@
 //! The options undofile and undodir: the changes of a text stay from one session to the next.
 //! Vim's reference manual, persistent-undo.
 use super::{
+    access::{closed, pass_access, Heir},
     files::expanded,
     recovery::{folders, opened, remove_own},
     Editor,
 };
 use std::{
     ffi::OsStr,
-    fs::{self, File, OpenOptions, Permissions},
+    fs::{self, File},
     io::{Read, Write},
-    os::unix::{
-        ffi::OsStrExt,
-        fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
-    },
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
 };
 
@@ -51,24 +49,12 @@ fn write(to: &Path, text: &Path, parts: [&[u8]; 4]) -> std::io::Result<()> {
         }
         remove_own(&old, to);
     }
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(to)?;
+    let mut file = closed(to)?;
     let result = (|| {
         for part in parts {
             file.write_all(part)?;
         }
-        let (text, own) = (fs::metadata(text)?, file.metadata()?);
-        let group = if text.gid() == own.gid() {
-            0o660
-        } else {
-            0o600
-        };
-        let others = if text.uid() == own.uid() { 0o006 } else { 0 };
-        let mode = text.mode() & (group | others) | 0o600;
-        file.set_permissions(Permissions::from_mode(mode))
+        pass_access(text, &fs::metadata(text)?, &file, Heir::Copy).map(|_| ())
     })();
     if result.is_err() {
         remove_own(&file, to);

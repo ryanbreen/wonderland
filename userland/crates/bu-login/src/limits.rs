@@ -4,10 +4,11 @@
 //! leave open, such as which of two entries wins, was found by running Debian 13's
 //! su, runuser, login, sudo, and sshd over files that differ in one point each.
 use bu_accounts::{parse, Account, Database};
-use bu_sys::{process, shell, shell::Limit};
+use bu_sys::{accounts::class::{self, Depth}, process, shell, shell::Limit};
 use std::{
     ffi::{CString, OsStr},
-    fs, io,
+    fs,
+    io::{self, Read, Write},
     os::{fd::AsFd, unix::ffi::OsStrExt},
     path::{Path, PathBuf},
 };
@@ -75,6 +76,33 @@ pub struct Rules {
     priority: Option<i32>,
     sealed: bool,
     root: Option<PathBuf>,
+    /// What to take of the login class of FreeBSD.
+    class: Option<Depth>,
+}
+
+/// Do something in a process of its own, which ends then, and say what came of it.
+fn apart(what: impl FnOnce() -> Result<(), String>) -> io::Result<Result<(), String>> {
+    let (mut answer, mut end) = io::pipe()?;
+    let child = match shell::fork()? {
+        shell::Fork::Child => {
+            drop(answer);
+            let why = what().err();
+            let told = why.as_ref().map_or(Ok(()), |why| end.write_all(why.as_bytes()));
+            std::process::exit(i32::from(why.is_some() || told.is_err()))
+        }
+        shell::Fork::Parent(child) => child,
+    };
+    drop(end);
+    let mut why = String::new();
+    answer.read_to_string(&mut why)?;
+    loop {
+        match shell::wait(child, true, false) {
+            Ok(Some((_, status))) if status.success() => return Ok(Ok(())),
+            Ok(_) => return Ok(Err(why)),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 /// Whether there is a process with this number.
@@ -218,7 +246,11 @@ impl Rules {
             user: account.name.clone(),
             ..Self::default()
         };
-        // Elsewhere other files set the limits, such as login.conf(5).
+        // login.conf(5) sets the limits there, and nobody counts logins.
+        if cfg!(target_os = "freebsd") {
+            let whole = matches!(program, "login" | "sshd");
+            rules.class = Some(if whole { Depth::Session } else { Depth::Limits });
+        }
         if !cfg!(any(target_os = "linux", target_os = "breenix")) {
             return rules;
         }
@@ -474,18 +506,38 @@ impl Rules {
     /// enters one more root directory from there. This process then leaves both again.
     pub fn rehearse(&self, further: Option<&dyn Fn() -> Result<(), String>>) -> Result<(), String> {
         if self.root.is_none() && further.is_none() {
-            return self.begin();
+            return self.start();
         }
         let said = |error: io::Error| format!("/: {}", bu_diag::file_error(&error));
+        if cfg!(target_os = "freebsd") {
+            // chroot(2) there lets nobody out again, so another process goes in.
+            self.start()?;
+            return apart(|| further.map_or(Ok(()), |enter| enter())).unwrap_or_else(|error| Err(said(error)));
+        }
         let outside = fs::File::open("/").map_err(said)?;
-        let begun = self.begin().and_then(|()| further.map_or(Ok(()), |enter| enter()));
+        let begun = self.start().and_then(|()| further.map_or(Ok(()), |enter| enter()));
         let back = bu_sys::change_directory(outside.as_fd()).and_then(|()| process::chroot(c"."));
         // Whoever has no right to go back had none to leave.
         begun.and(back.map_err(said))
     }
 
-    /// Set what a session cannot start without: its priority, nonewprivs, and root directory.
+    /// Set what a session cannot start without: its login class, its priority, nonewprivs,
+    /// and its root directory.
     pub fn begin(&self) -> Result<(), String> {
+        if let Some(depth) = self.class {
+            // The name of the user is that of a whole session, so only its leader sets it.
+            let leads = shell::session_of(0).is_ok_and(|id| id as u32 == std::process::id());
+            let depth = if leads { depth } else { Depth::Limits };
+            class::enter(&self.user, depth).map_err(|error| {
+                let why = bu_diag::file_error(&error);
+                let why = format!("/etc/login.conf: cannot set the class of {}: {why}", self.user);
+                self.log(WRONG, &why);
+                why
+            })?;
+        }
+        self.start()
+    }
+    fn start(&self) -> Result<(), String> {
         let failed = |what: &str, error: &io::Error| {
             let why = format!("{FILE}: cannot {what} for {}: {}", self.user, bu_diag::file_error(error));
             self.log(WRONG, &why);

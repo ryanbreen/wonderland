@@ -132,6 +132,12 @@ impl Visual {
         };
         let head = &heads[0];
         let line = self.line(from);
+        // Measured: the indent of a paragraph is made again, of tabs or without them.
+        let indented = |start: &[u8]| {
+            let count = start.iter().take_while(|b| blank(b)).count();
+            let blanks = self.editor.gap(0, columns.width(&start[..count]));
+            [&blanks[..], &start[count..]].concat()
+        };
         let start = &line[..head.bytes];
         // The lines after the first have the same marks, and with autoindent its indent.
         let mut next = match (&head.marks, comments) {
@@ -151,6 +157,7 @@ impl Visual {
             _ if self.editor.flag("autoindent") => start.to_vec(),
             _ => Vec::new(),
         };
+        next = indented(&next);
         if let Some(item) = head.item {
             let blanks = columns.width(&line[..item]);
             let blanks = blanks.saturating_sub(columns.width(&next));
@@ -183,7 +190,10 @@ impl Visual {
                 (blanks, rest) = rest.split_at(gap);
             }
         }
-        let mut line = start.to_vec();
+        let mut line = match self.editor.flag("preserveindent") {
+            true => start.to_vec(),
+            false => indented(start),
+        };
         let mut alone = true;
         let mut place = None;
         let lone = self.editor.formats(b'1');

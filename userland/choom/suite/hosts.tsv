@@ -19,6 +19,7 @@ out-of-range	run	unprivileged
 out-of-range	macos-unsupported	host lacks the facility
 out-of-range	freebsd-unsupported	host lacks the facility
 lower	unsupported	privileged
+lower	freebsd-unsupported	host lacks the facility
 options-after-command	run	unprivileged
 extra	run	unprivileged
 no-value	run	unprivileged

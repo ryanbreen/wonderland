@@ -4,7 +4,7 @@
 `SUITE/manifest.json` as the invoking account.
 `breplay [--nice VALUE] --all BINARIES SUITES NEW_WORK_ROOT` does that for
 [every suite](#every-suite). Use an unprivileged account
-except for chroot on Linux and FreeBSD as described below. It requires
+except for chroot on Linux and FreeBSD, and for `--root`, as described below. It requires
 a trusted, prebuilt command for the host and a trusted suite. It does no
 installation or guest setup. On macOS, the guard checks the suite program's
 Cargo tree and refuses a dependency on libbreenix. It has Cargo build the
@@ -73,6 +73,20 @@ it, unlike in a run of one suite: read their count. On Linux, the five suites th
 The suite of renice comes last. On a FreeBSD account with no other processes, its `user` case
 raises the nice value of the account's processes, breplay and the login shell among them, by
 4. Log in again before it reaches 18, or snice's `change` case fails.
+
+## Root on FreeBSD
+
+`breplay --root --all BINARIES SUITES NEW_WORK_ROOT` runs, as root, the cases whose reason is
+`privileged`, and no others. `breplay --root BINARY SUITE NEW_WORK_ROOT` does that for one suite. The
+cases change accounts, mounts, the host name, and the processes of others, so this is only for a
+FreeBSD machine that is thrown away afterward, and the runner refuses it on any other system.
+
+The machine needs the groups `adm` and `users`, and `/etc/hosts` has to know its host name. Process
+accounting has to be as on a new machine: off, with no `/var/account/acct`. The runner
+puts `/bin` and `/usr/bin` behind the staged programs in `PATH`, mounts a memory disk for the
+cases of umount, sets and restores the host name, and gives a program its set-user-ID bit or an
+ordinary account where a case asks for one, as btest does in the guest. renice's cases, which signal
+no process but touch those of a whole account, stay out.
 
 ## Helpers
 
@@ -267,9 +281,13 @@ tab-separated fields. Case IDs refer to the shared manifest.
 | `x-refused` | `macos-unsupported` | `host lacks the facility` | Only macOS lacks it. `linux-unsupported` and `freebsd-unsupported` work the same way. |
 | `add-gre` | `linux-interface` | `gre0` | The case asks the Linux kernel for a tunnel of this kind, which it has only with this interface in `/proc/net/dev`. Without it the host lacks the facility. |
 | `linux32` | `golden` | `x86_64` | On x86-64, require the capture under `SUITE/hosts/x86_64/golden/` in place of the shared one, with its exit status and its output tree. |
+| `debian-file` | `golden` | `freebsd` | The same on FreeBSD, where the command ends in another way. |
 | `limits` | `golden` | `breenix` | Only Breenix's test runner reads it, which then takes `SUITE/hosts/breenix/golden/`: there a program's start makes calls of its own. |
 | `max` | `breenix-unsupported` | `deadline-scheduling` | Only Breenix's test runner reads it: Breenix lacks this on purpose. The runner counts the case apart, and it refuses a word that it does not know. |
 | `native` | `refused-name` | `macos` | The file system on macOS refuses a name this case needs. |
+
+A row for one host counts before an `unsupported` row for all of them. So a case that needs root
+on every host, and that FreeBSD cannot run for root either, has both.
 
 An unsupported case takes one of the five reasons listed below. The test
 `core_suites_declare_their_reasons` fails when a core case cannot run on

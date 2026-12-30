@@ -62,4 +62,6 @@ On macOS the accounts are not in `/etc/passwd`, so pwck refuses there with statu
 
 On Linux, a name also counts as known if another source of `/etc/nsswitch.conf` has it, such as a directory. If one cannot be asked, pwck says so in the place of its question whether to remove the member or the line. [id(1)](id.md) says how each source is asked, and when one cannot be.
 
+On FreeBSD pwck refuses to look at the accounts of the system, because pwd\_mkdb(8) `-C` checks master.passwd(5). It takes files of the form of [passwd(5)](passwd.5.md) and shadow(5) as operands.
+
 [Manual page](../../userland/man/pages/man8/pwck.8) · [All commands](README.md)

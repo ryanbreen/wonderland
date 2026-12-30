@@ -71,6 +71,44 @@ fn filter_preserves_bytes_and_undo() {
     assert_eq!(vi.editor.buffer.bytes(), b"\xff\nkeep\n");
 }
 
+/// Measured with Vim: dot repeats the last command, also one that found nothing to do or that
+/// changed the line again that another command of the same :normal had changed.
+#[test]
+fn dot_repeats_the_last_command_that_could_change_the_text() {
+    for (keys, after) in [
+        ("ox\x1bggX3Gll.", "abc\nx\noe\n"),
+        ("ox\x1bggi\x1b3G.", "abc\nx\none\n"),
+        ("ox\x1bgg\x013G.", "abc\nx\none\n"),
+        (":norm! xrq\r2G.", "qc\nqne\n"),
+        (":set fdm=marker\rxzfjzR2G.", "bc/* {{{ */\nne/* }}} */\n"),
+    ] {
+        let vi = edit(b"abc\none", keys.as_bytes());
+        let text = vi.editor.buffer.bytes();
+        assert_eq!(text, after.as_bytes(), "{keys:?}");
+    }
+}
+/// Measured with Vim: gq makes the indent of a paragraph again.
+#[test]
+fn a_paragraph_gets_its_indent_of_tabs_or_of_blanks() {
+    let text = b"            one two\n            three";
+    for (options, after) in [
+        ("", "\t    one two\nthree\n"),
+        ("ai", "\t    one two\n\t    three\n"),
+        ("ai et", "            one two\n            three\n"),
+        ("pi", "            one two\nthree\n"),
+    ] {
+        let keys = format!(":set tw=20 {options}\r1Ggqj");
+        let vi = edit(text, keys.as_bytes());
+        assert_eq!(vi.editor.buffer.bytes(), after.as_bytes(), "{options}");
+    }
+}
+
+#[test]
+fn a_program_that_formats_lines_does_so_again_with_dot() {
+    let vi = edit(b"one\ntwo\nthree\nfour", b":set fp=tr\\ a-z\\ A-Z\rgqjj.");
+    assert_eq!(vi.editor.buffer.bytes(), b"ONE\nTWO\nTHREE\nFOUR\n");
+}
+
 #[test]
 fn failed_filter_is_atomic() {
     let vi = edit(b"keep", b":%!printf partial; exit 1\r");
@@ -112,7 +150,7 @@ fn filename_never_becomes_shell_syntax() {
     assert_eq!(ed.buffer.line(2), Some(name.as_slice()));
 }
 
-fn edit(text: &[u8], keys: &[u8]) -> Visual {
+pub(super) fn edit(text: &[u8], keys: &[u8]) -> Visual {
     let mut ed = Editor::new(Options {
         ex: true,
         ..Default::default()
@@ -454,7 +492,7 @@ fn an_empty_text_has_its_line_until_all_of_a_command_is_done() {
     }
 }
 
-fn press(vi: &mut Visual, keys: &[u8]) {
+pub(super) fn press(vi: &mut Visual, keys: &[u8]) {
     for &b in keys {
         let key = match b {
             8 => Key::Backspace,

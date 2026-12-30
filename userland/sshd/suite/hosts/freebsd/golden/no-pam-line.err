@@ -1,0 +1,2 @@
+{prog}: The configuration has no UsePAM line. That means yes on FreeBSD, but this sshd has no PAM.
+{prog}: Write UsePAM no to start it without the rules in /etc/pam.d/sshd, which are then not applied, and PasswordAuthentication yes if people log in with passwords.

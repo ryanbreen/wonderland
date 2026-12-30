@@ -171,7 +171,7 @@ fn edit_files(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -
     }
     let mut made = files.before(root)?;
     if !writes.is_empty() {
-        commands::replace(root, &writes, &mut ac::journal::no_hook)?;
+        commands::replace(root, &writes, &db.renamed, &mut ac::journal::no_hook)?;
     }
     let kept = made.leave_old_home(root);
     made.keep();
