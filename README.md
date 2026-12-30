@@ -139,7 +139,7 @@ the project's test tools and shared libraries.
 | **nginx** | 1 | [`teapot`](docs/commands/teapot.md) |
 | **Certbot** | 1 | [`waxseal`](docs/commands/waxseal.md) |
 | **OpenSSH**<br>`sshd` serves connections on Linux, FreeBSD, and Breenix | 10 | [`scp`](docs/commands/scp.md) [`sftp`](docs/commands/sftp.md) [`sftp-server`](docs/commands/sftp-server.md) [`ssh`](docs/commands/ssh.md) [`ssh-add`](docs/commands/ssh-add.md) [`ssh-agent`](docs/commands/ssh-agent.md) [`ssh-copy-id`](docs/commands/ssh-copy-id.md) [`ssh-keygen`](docs/commands/ssh-keygen.md) [`ssh-keyscan`](docs/commands/ssh-keyscan.md) [`sshd`](docs/commands/sshd.md) |
-| **GnuPG**<br>signatures and public keys; making keys, signing, and encrypting are still to come | 2 | [`gpg`](docs/commands/gpg.md) [`gpgv`](docs/commands/gpgv.md) |
+| **GnuPG**<br>keys, encryption, and signatures; the agent and keyservers are still to come | 2 | [`gpg`](docs/commands/gpg.md) [`gpgv`](docs/commands/gpgv.md) |
 | **OpenSSL**<br>keys, certificates, digests, and tests of TLS | 1 | [`openssl`](docs/commands/openssl.md) |
 | **rsync** | 1 | [`rsync`](docs/commands/rsync.md) |
 | **iproute2** | 2 | [`ip`](docs/commands/ip.md) [`ss`](docs/commands/ss.md) |
@@ -300,8 +300,9 @@ Some of these commands are big programs in their own right:
   parts of a file that differ. It has the filters, batches, and deletions of the original, keeps
   hard links, access control lists, and extended attributes, and can be the daemon itself.
 - **`openssl`** makes keys, requests, certificates, and PKCS #12 files, checks chains, computes
-  digests, encrypts files, and tries TLS with a client and a server of its own. **`gpg`** and
-  **`gpgv`** check signatures.
+  digests, encrypts files, and tries TLS with a client and a server of its own.
+- **`gpg`** encrypts files to the owners of keys or with a passphrase, signs them, and makes and
+  keeps the keys for it, in the same files as Debian's. **`gpgv`** checks signatures alone.
 - **`tcpdump`** shows, filters, and saves the packets of a network, and **`strace`** the system
   calls of a program, which it can also make fail.
 - **`ftp`** has all 77 commands of the original, with macros, resumed transfers, and
@@ -440,7 +441,7 @@ either, it isn't here.
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
 | [`sshd`](docs/commands/sshd.md) | Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes need [another program](#passwords-of-debian). `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
-| [`gpg`](docs/commands/gpg.md) | Private keys, and so making keys, signing, encrypting, and decrypting. Key servers. It checks signatures and keeps public keys. |
+| [`gpg`](docs/commands/gpg.md) | An agent that remembers passphrases, smartcards, and keyservers. |
 | [`openssl`](docs/commands/openssl.md) | `ca`, `cms`, `ocsp`, `pkcs7`, `smime`, `speed`, `ts`, and some others. Keys for DH and DSA, and those against quantum computers. |
 | [`rsync`](docs/commands/rsync.md) | `rsync-ssl`, `--copy-as`, and the flags of `--debug`. |
 | [`teapot`](docs/commands/teapot.md), our nginx | Mail and streams. It refuses a directive that it lacks, and names its line. |
@@ -743,13 +744,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 18,977 cases. bcapture records the 17,287 marked
-`"source":"gnu"`, and the 1,690 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 18,283 rows, for 622 commands: 18,141 name a pinned reference
-program (911 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 19,126 cases. bcapture records the 17,386 marked
+`"source":"gnu"`, and the 1,740 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 18,432 rows, for 622 commands: 18,290 name a pinned reference
+program (961 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 730 of 18,977
-cases have no ORACLE row (730 of the 1,690 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 730 of 19,126
+cases have no ORACLE row (730 of the 1,740 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

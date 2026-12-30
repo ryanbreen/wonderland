@@ -1,0 +1,718 @@
+//! The folder with the private keys: one file for each, named after its keygrip, in the form that
+//! the agent of Debian reads and writes. A file has names with values, and one of the values is
+//! the key, as a list (see [`crate::sexp`]).
+//!
+//! A new file is whole and on the disk before it has its name, so a key is never half there, and
+//! an old one stays until the new one is.
+use crate::{
+    algorithm::{self, plain, Hash},
+    cipher::{bytes, Cipher, Stretch},
+    key::PublicKey,
+    private::{Locked, Private},
+    ring::beside,
+    say::{hex, now, Failure, Result},
+    sexp::{atom, pair, Item},
+};
+use bu_cipher::{
+    aes::Aes,
+    ocb::{Core, Ocb},
+};
+use bu_secret::Secret;
+use std::{
+    fs::{DirBuilder, File},
+    io::{self, Write},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{DirBuilderExt, MetadataExt},
+    },
+    path::{Path, PathBuf},
+    time::Instant,
+};
+
+pub struct Store {
+    pub folder: PathBuf,
+}
+/// A file with a private key, as far as it can be read without a passphrase.
+pub struct Kept {
+    /// What stands in it besides the key, which stays there.
+    lines: Vec<Vec<u8>>,
+    pub form: Form,
+}
+pub enum Form {
+    Open(Private),
+    /// As it came in a packet.
+    Locked(Locked),
+    /// As an agent guards it.
+    Sealed(Sealed),
+    /// The file says that the key is in a card.
+    Card,
+}
+/// The numbers of a key under AES-128 in the mode OCB, with a passphrase that is hashed many times.
+pub struct Sealed {
+    salt: Vec<u8>,
+    total: usize,
+    nonce: Vec<u8>,
+    data: Vec<u8>,
+    /// The public part, which nobody can change without the passphrase.
+    about: Vec<u8>,
+}
+const SEAL: &str = "openpgp-s2k3-ocb-aes";
+/// How many bytes are hashed at least, which is the most that a packet can ask for.
+const LEAST: usize = 65_011_712;
+
+fn not(why: &str) -> Failure {
+    Failure::new(why, 84)
+}
+/// The name of the algorithm in a file, and those of its public and its private numbers.
+fn names(algorithm: u8) -> (&'static str, &'static str, &'static str) {
+    match algorithm {
+        algorithm::RSA | algorithm::RSA_ENCRYPTS | algorithm::RSA_SIGNS => ("rsa", "ne", "dpqu"),
+        algorithm::DSA => ("dsa", "pqgy", "x"),
+        algorithm::ELGAMAL | algorithm::ELGAMAL_OLD => ("elg", "pgy", "x"),
+        _ => ("ecc", "", "d"),
+    }
+}
+/// The name of a curve as a file has it.
+fn curve(key: &PublicKey) -> Option<&'static str> {
+    let own = key.curve()?;
+    Some(match own.name {
+        "ed25519" => "Ed25519",
+        "ed448" => "Ed448",
+        "cv25519" => "Curve25519",
+        "cv448" => "X448",
+        "nistp256" => "NIST P-256",
+        "nistp384" => "NIST P-384",
+        "nistp521" => "NIST P-521",
+        own => own,
+    })
+}
+/// A number with a zero in front where it would be below zero otherwise.
+fn signed(raw: &[u8]) -> Secret {
+    let own = plain(raw);
+    let zero = own.first().is_none_or(|b| b & 128 != 0);
+    let mut out = Secret(Vec::with_capacity(own.len() + 1));
+    out.0.extend(&[0][..usize::from(zero)]);
+    out.0.extend(own);
+    out
+}
+fn number(name: &str, raw: &[u8]) -> Item {
+    Item::List(vec![atom(name), Item::Atom(signed(raw))])
+}
+/// The public part of a list, without the end where the private numbers follow.
+fn public(key: &PublicKey) -> Option<Vec<Item>> {
+    let (name, letters, _) = names(key.algorithm);
+    let mut all = vec![atom(name)];
+    if name == "ecc" {
+        let own = curve(key)?;
+        all.push(pair("curve", own));
+        match own {
+            "Ed25519" | "Ed448" => all.push(pair("flags", "eddsa")),
+            "Curve25519" | "X448" => all.push(pair("flags", "djb-tweak")),
+            _ => {}
+        }
+        all.push(pair("q", &key.numbers[1]));
+    }
+    let letters = letters.chars().zip(&key.numbers);
+    all.extend(letters.map(|(name, own)| number(&name.to_string(), own)));
+    Some(all)
+}
+/// The private numbers with their names.
+fn secrets(own: &Private) -> Vec<Item> {
+    let (_, _, letters) = names(own.key.algorithm);
+    // A private key of Ed25519 is no number, and all of its bytes stand there.
+    let whole = own.key.algorithm == algorithm::EDDSA;
+    let one = |(name, own): (char, &Secret)| {
+        let name = name.to_string();
+        match whole {
+            true => {
+                let size = own.len().next_multiple_of(32);
+                let own = crate::private::filled(own, size).map(Item::Atom);
+                Item::List(vec![atom(name), own.unwrap_or_else(|| atom(b""))])
+            }
+            false => number(&name, own),
+        }
+    };
+    letters.chars().zip(own.numbers()).map(one).collect()
+}
+fn told(kind: &str, own: Vec<Item>) -> Item {
+    Item::List(vec![atom(kind), Item::List(own)])
+}
+fn time() -> String {
+    crate::say::stamp(now())
+}
+/// How many bytes are hashed for a new file, so that it takes a tenth of a second.
+fn effort() -> usize {
+    const TRIAL: usize = 1 << 24;
+    let from = Instant::now();
+    let _ = crate::cipher::stretched(Hash::SHA1, &[0; 8], b"some passphrase", TRIAL, 16);
+    let spent = from.elapsed().as_micros().max(1);
+    let own = TRIAL as u128 * 100_000 / spent;
+    // The number is a multiple of what a hash takes at once, and stands in the file as a word.
+    (own.clamp(LEAST as u128, 0x7fff_ffff) as usize) & !1023
+}
+fn sealing(word: &[u8], salt: &[u8], total: usize) -> Option<Ocb> {
+    let own = crate::cipher::stretched(Hash::SHA1, salt, word, total, 16)?;
+    Some(Ocb::new(Core::Aes(Aes::new(&own))))
+}
+/// The text of a file with a key under a passphrase, or in the open without one.
+pub fn guarded(own: &Private, word: &[u8]) -> Result<Secret> {
+    let unusable = || not("Unsupported algorithm");
+    let mut all = public(&own.key).ok_or_else(unusable)?;
+    if word.is_empty() {
+        all.extend(secrets(own));
+        return Ok(form(&told("private-key", all)));
+    }
+    all.push(pair("protected-at", time()));
+    let mut about = Vec::new();
+    Item::List(all).canonical(&mut about);
+    let text = Item::List(vec![Item::List(secrets(own))]);
+    let mut data = Secret(Vec::with_capacity(text.size() + 16));
+    text.canonical(&mut data.0);
+    let (salt, nonce) = (bu_cipher::random::<8>()?, bu_cipher::random::<12>()?);
+    let total = effort();
+    let seal = sealing(word, &salt, total).ok_or_else(unusable)?;
+    let tag = seal.seal(&nonce, &about, &mut data.0);
+    data.0.extend(tag);
+    let own = Sealed {
+        salt: salt.into(),
+        total,
+        nonce: nonce.into(),
+        data: data.to_vec(),
+        about,
+    };
+    own.told().ok_or_else(unusable)
+}
+/// The same for the numbers as they came in a packet, whose passphrase nobody has to know.
+pub fn kept(key: &PublicKey, own: &Locked) -> Result<Secret> {
+    let unusable = || not("Unsupported algorithm");
+    let mut all = public(key).ok_or_else(unusable)?;
+    let name = match key.algorithm {
+        algorithm::RSA | algorithm::RSA_ENCRYPTS | algorithm::RSA_SIGNS => "RSA",
+        algorithm::ELGAMAL => "ELG",
+        algorithm::DSA => "DSA",
+        algorithm::ECDH => "ECDH",
+        algorithm::ECDSA => "ECDSA",
+        algorithm::EDDSA => "EDDSA",
+        _ => return Err(unusable()),
+    };
+    let mut parts = vec![
+        atom("openpgp-private-key"),
+        pair("version", "4"),
+        pair("algo", name),
+    ];
+    let mut numbers = vec![atom("skey")];
+    if let Some(own) = curve(key) {
+        parts.push(pair("curve", own));
+        numbers.extend([atom("_"), atom(&key.numbers[1])]);
+    } else {
+        for own in &key.numbers {
+            numbers.extend([atom("_"), Item::Atom(signed(own))]);
+        }
+    }
+    numbers.extend([atom("e"), atom(&own.data)]);
+    parts.push(Item::List(numbers));
+    parts.push(pair("csum", "0"));
+    let how = &own.stretch;
+    parts.push(Item::List(vec![
+        atom("protection"),
+        atom(if own.sums { "sum" } else { "sha1" }),
+        atom(own.cipher.name()),
+        atom(&own.iv),
+        atom(how.mode.to_string()),
+        atom(how.hash.name()),
+        atom(how.salt),
+        atom(how.count.to_string()),
+    ]));
+    all.push(Item::List(vec![
+        atom("protected"),
+        atom("openpgp-native"),
+        Item::List(parts),
+    ]));
+    Ok(form(&told("protected-private-key", all)))
+}
+impl Form {
+    /// What is in a list, for a key whose public part is known.
+    fn read(key: &PublicKey, own: &Item) -> Result<Self> {
+        let broken = || Failure::new("Invalid secret key file", 0);
+        let kind = own.name();
+        let inner = own.list().and_then(|own| own.get(1)).ok_or_else(broken)?;
+        match kind {
+            b"private-key" => {
+                let (_, _, letters) = names(key.algorithm);
+                let one = |name: char| Some(Secret(inner.value(&name.to_string())?.to_vec()));
+                let numbers: Option<Vec<_>> = letters.chars().map(one).collect();
+                Ok(Self::Open(Private::new(key, numbers.ok_or_else(broken)?)?))
+            }
+            b"protected-private-key" => {
+                let guard = inner.find("protected").and_then(Item::list);
+                let guard = guard.ok_or_else(broken)?;
+                match guard.get(1).and_then(Item::bytes) {
+                    Some(b"openpgp-native") => {
+                        let own = guard.get(2).and_then(native);
+                        Ok(Self::Locked(own.ok_or_else(broken)?))
+                    }
+                    Some(own) if own == SEAL.as_bytes() => {
+                        let own = Sealed::read(inner, guard).ok_or_else(broken)?;
+                        Ok(Self::Sealed(own))
+                    }
+                    own => Err(not(&format!(
+                        "the file guards the key with '{}', which is not here",
+                        crate::say::shown(own.unwrap_or_default())
+                    ))),
+                }
+            }
+            b"shadowed-private-key" => Ok(Self::Card),
+            _ => Err(broken()),
+        }
+    }
+    /// Whether it needs a passphrase.
+    pub fn is_guarded(&self) -> bool {
+        matches!(self, Self::Locked(_) | Self::Sealed(_))
+    }
+    /// The key. None where the passphrase is not the right one.
+    pub fn open(&self, key: &PublicKey, word: &[u8]) -> Result<Option<Private>> {
+        match self {
+            Self::Locked(own) => own.open(key, word),
+            Self::Sealed(own) => match own.text(word) {
+                Some(text) => own.numbers(key, &text).map(Some),
+                None => Ok(None),
+            },
+            _ => Ok(None),
+        }
+    }
+}
+/// The bytes of a list for a file.
+fn form(own: &Item) -> Secret {
+    // More than any form of it takes, so that no copy stays behind when it grows.
+    let mut out = Secret(Vec::with_capacity(own.size() * 3 + 64));
+    own.told(&mut out.0);
+    out
+}
+/// The parts of a packet, from the list that keeps them.
+fn native(own: &Item) -> Option<Locked> {
+    let guard = own.find("protection")?.list()?;
+    let part = |at: usize| guard.get(at)?.bytes();
+    let small = |at: usize| guard.get(at)?.text()?.parse::<u8>().ok();
+    let sums = match part(1)? {
+        b"sha1" => false,
+        b"sum" => true,
+        _ => return None,
+    };
+    let mode = small(4)?;
+    let stretch = Stretch {
+        mode,
+        hash: Hash::named(part(5)?)?,
+        salt: match part(6)? {
+            own if own.len() == 8 => own.try_into().ok()?,
+            _ => [0; 8],
+        },
+        count: small(7).unwrap_or(0),
+    };
+    let numbers = own.find("skey")?.list()?;
+    // Each number has a letter in front that says whether it is encrypted.
+    let mut numbers = numbers.get(1..)?.chunks(2);
+    let last = numbers.find(|own| own[0].bytes() == Some(b"e"))?;
+    let own = Locked {
+        cipher: Cipher::named(part(2)?)?,
+        stretch,
+        iv: part(3)?.to_vec(),
+        sums,
+        data: last.get(1)?.bytes()?.to_vec(),
+    };
+    (own.iv.len() == own.cipher.block()).then_some(own)
+}
+impl Sealed {
+    fn read(whole: &Item, guard: &[Item]) -> Option<Self> {
+        let how = guard.get(2)?.list()?;
+        let hash = how.first()?.list()?;
+        if hash.first()?.bytes()? != b"sha1" {
+            return None;
+        }
+        // What the tag covers is all but the numbers themselves.
+        let mut about = vec![b'('];
+        let others = whole
+            .list()?
+            .iter()
+            .filter(|own| own.name() != b"protected");
+        others.for_each(|own| own.canonical(&mut about));
+        about.push(b')');
+        let total: usize = hash.get(2)?.text()?.parse().ok()?;
+        let own = Self {
+            salt: hash.get(1)?.bytes()?.to_vec(),
+            total,
+            nonce: how.get(1)?.bytes()?.to_vec(),
+            data: guard.get(3)?.bytes()?.to_vec(),
+            about,
+        };
+        let sound = own.nonce.len() == 12 && own.data.len() >= 16 && total <= u32::MAX as usize;
+        sound.then_some(own)
+    }
+    fn told(&self) -> Option<Secret> {
+        let mut all = Item::read(&self.about)?;
+        let hash = Item::List(vec![
+            atom("sha1"),
+            atom(&self.salt),
+            atom(self.total.to_string()),
+        ]);
+        let guard = Item::List(vec![
+            atom("protected"),
+            atom(SEAL),
+            Item::List(vec![hash, atom(&self.nonce)]),
+            atom(&self.data),
+        ]);
+        if let Item::List(own) = &mut all {
+            // The time stays the last one.
+            own.insert(own.len() - 1, guard);
+        }
+        let Item::List(all) = all else { return None };
+        Some(form(&told("protected-private-key", all)))
+    }
+    fn text(&self, word: &[u8]) -> Option<Secret> {
+        let seal = sealing(word, &self.salt, self.total)?;
+        let (text, tag) = self.data.split_at(self.data.len() - 16);
+        let mut text = Secret(text.to_vec());
+        let right = seal.open(&self.nonce, &self.about, &mut text.0, tag);
+        right.then_some(text)
+    }
+    fn numbers(&self, key: &PublicKey, text: &[u8]) -> Result<Private> {
+        let (_, _, letters) = names(key.algorithm);
+        let own = Item::read(text);
+        let list = own.as_ref().and_then(Item::list);
+        // The numbers are a list of their own, without a word in front.
+        let all = list.and_then(<[Item]>::first).and_then(Item::list);
+        let one = |name: char| {
+            let own = all?.iter();
+            let mut own = own.filter(|own| own.name() == name.to_string().as_bytes());
+            Some(Secret(own.next()?.list()?.get(1)?.bytes()?.to_vec()))
+        };
+        let numbers: Option<Vec<_>> = letters.chars().map(one).collect();
+        let broken = || Failure::new("Invalid secret key file", 0);
+        Private::new(key, numbers.ok_or_else(broken)?)
+    }
+}
+/// How many times a packet hashes for a new passphrase.
+pub const COUNT: u8 = 255;
+const _: () = assert!(bytes(COUNT) as usize == LEAST);
+
+impl Store {
+    pub fn new(home: &Path) -> Self {
+        Self {
+            folder: home.join("private-keys-v1.d"),
+        }
+    }
+    pub fn path(&self, grip: &[u8]) -> PathBuf {
+        self.folder.join(format!("{}.key", hex(grip)))
+    }
+    /// Whether there is a file for a key.
+    pub fn has(&self, key: &PublicKey) -> bool {
+        key.keygrip().is_some_and(|own| self.path(&own).exists())
+    }
+    /// The file of a key. None where there is none.
+    pub fn read(&self, key: &PublicKey) -> Result<Option<Kept>> {
+        let Some(grip) = key.keygrip() else {
+            return Ok(None);
+        };
+        let raw = match std::fs::read(self.path(&grip)) {
+            Ok(own) => Secret(own),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        Kept::read(key, &raw).map(Some)
+    }
+    /// Put a key into a file. Without `over`, one that is there stays, which gives false.
+    pub fn put(&self, key: &PublicKey, raw: &[u8], old: Option<&Kept>, over: bool) -> Result<bool> {
+        let grip = key.keygrip().ok_or_else(|| not("Unsupported algorithm"))?;
+        let path = self.path(&grip);
+        if path.exists() && !over {
+            return Ok(false);
+        }
+        let scratch = self.ready(&path, key, raw, old)?;
+        if over {
+            std::fs::rename(scratch.path(), &path)?;
+            scratch.keep()?;
+        } else {
+            // Another program may have been faster, and its file is as good.
+            match std::fs::hard_link(scratch.path(), &path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
+                Err(_) => {
+                    std::fs::rename(scratch.path(), &path)?;
+                    scratch.keep()?;
+                }
+            }
+        }
+        self.settled();
+        Ok(true)
+    }
+    /// Give several keys, each with its old file, new ones. All of these are on the disk before the
+    /// first one takes its place. An error has with it how many did, which are the first ones.
+    pub fn change(
+        &self,
+        all: &[(&PublicKey, &[u8], &Kept)],
+    ) -> std::result::Result<(), (Failure, usize)> {
+        let ready = |(key, raw, old): &(&PublicKey, &[u8], &Kept)| {
+            let grip = key.keygrip().ok_or_else(|| not("Unsupported algorithm"))?;
+            let path = self.path(&grip);
+            self.sweep(&path);
+            Ok((self.ready(&path, key, raw, Some(old))?, path))
+        };
+        let ready: Result<Vec<_>> = all.iter().map(ready).collect();
+        let ready = ready.map_err(|e| (e, 0))?;
+        let mut done = Ok(());
+        for (at, (new, path)) in ready.into_iter().enumerate() {
+            if let Err(e) = std::fs::rename(new.path(), &path) {
+                done = Err((e.into(), at));
+                break;
+            }
+            // It has its place now, whatever becomes of the list of files to clean up.
+            let _ = new.keep();
+        }
+        self.settled();
+        done
+    }
+    /// Remove the new files for a key that programs left behind which were killed.
+    fn sweep(&self, path: &Path) {
+        let Some(name) = path.file_name() else { return };
+        let front = [name.as_bytes(), b".new-"].concat();
+        let all = std::fs::read_dir(&self.folder);
+        for own in all.into_iter().flatten().flatten() {
+            if own.file_name().as_bytes().starts_with(&front) {
+                let _ = std::fs::remove_file(own.path());
+            }
+        }
+    }
+    /// The new file for a key under another name, whole and on the disk.
+    fn ready(
+        &self,
+        path: &Path,
+        key: &PublicKey,
+        raw: &[u8],
+        old: Option<&Kept>,
+    ) -> Result<bu_sys::ScratchFile> {
+        if !self.folder.exists() {
+            let made = DirBuilder::new().mode(0o700).create(&self.folder);
+            made.or_else(|e| match e.kind() {
+                io::ErrorKind::AlreadyExists => Ok(()),
+                _ => Err(e),
+            })?;
+        }
+        let mut out = Secret(Vec::with_capacity(raw.len() + 4096));
+        match old {
+            Some(old) => old.lines.iter().for_each(|own| out.0.extend(own)),
+            None => {
+                let made = crate::say::stamp(key.created.into());
+                out.0.extend(format!("Created: {made}\n").bytes());
+            }
+        }
+        out.0.extend(b"Key: ");
+        out.0.extend(raw);
+        out.0.push(b'\n');
+        let place = beside(path);
+        // One that a stopped program with the same number left behind.
+        let _ = std::fs::remove_file(&place);
+        let (scratch, mut file) = bu_sys::ScratchFile::create(place)?;
+        file.write_all(&out)?;
+        file.sync_all()?;
+        Ok(scratch)
+    }
+    /// Delete the file of a key. False where there is none.
+    pub fn remove(&self, key: &PublicKey) -> Result<bool> {
+        let Some(grip) = key.keygrip() else {
+            return Ok(false);
+        };
+        match std::fs::remove_file(self.path(&grip)) {
+            Ok(()) => {
+                self.settled();
+                Ok(true)
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e.into()),
+        }
+    }
+    /// Not every system can sync a folder.
+    fn settled(&self) {
+        let _ = File::open(&self.folder).and_then(|own| own.sync_all());
+    }
+    /// Whether others can read what is in the folder.
+    pub fn is_exposed(&self) -> bool {
+        std::fs::metadata(&self.folder).is_ok_and(|own| own.mode() & 0o77 != 0)
+    }
+}
+impl Kept {
+    pub fn read(key: &PublicKey, raw: &[u8]) -> Result<Self> {
+        let broken = || Failure::new("Invalid secret key file", 0);
+        // The oldest files have nothing but the list.
+        if raw.trim_ascii_start().starts_with(b"(") {
+            let own = Item::read(raw).ok_or_else(broken)?;
+            let form = Form::read(key, &own)?;
+            return Ok(Self {
+                lines: Vec::new(),
+                form,
+            });
+        }
+        let mut lines: Vec<Vec<u8>> = Vec::new();
+        let mut list: Option<Secret> = None;
+        let mut in_key = false;
+        for line in raw.split_inclusive(|b| *b == b'\n') {
+            let goes_on = line.first().is_some_and(|b| matches!(b, b' ' | b'\t'));
+            if !goes_on {
+                let name = line.iter().position(|b| *b == b':').map(|at| &line[..at]);
+                in_key = name.is_some_and(|own| own.eq_ignore_ascii_case(b"key"));
+                if in_key {
+                    if list.is_some() {
+                        return Err(broken());
+                    }
+                    let mut own = Secret(Vec::with_capacity(raw.len()));
+                    own.0.extend(&line[4..]);
+                    list = Some(own);
+                    continue;
+                }
+            }
+            match &mut list {
+                // The end of the line before and the first blank are no part of the value, and a
+                // word can go over it.
+                Some(own) if in_key => {
+                    let end = own.trim_ascii_end().len();
+                    own.0.truncate(end);
+                    own.0.extend(&line[1..]);
+                }
+                _ => lines.push(line.to_vec()),
+            }
+        }
+        let list = list.ok_or_else(broken)?;
+        let own = Item::read(&list).ok_or_else(broken)?;
+        let form = Form::read(key, &own)?;
+        // A line without its end would run into the next one.
+        if let Some(own) = lines.last_mut().filter(|own| !own.ends_with(b"\n")) {
+            own.push(b'\n');
+        }
+        Ok(Self { lines, form })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{algorithm::Curve, private::Make};
+
+    /// The two keys of a key that Debian's program made for this test, and the files of its agent.
+    const KEYS: [&str; 3] = [
+        "046b34fdf616092b06010401da470f010107402c13474f319643a8f7660f9ebdf32b574d407bc93313a8f6340745d760b02b88",
+        "046b34fdf6120a2b06010401975501050101074056a84f593b27bf4d40fe4b0e0286cd5f77eb3e41eb8ac5fcd170d5a37ef7275703010807",
+        "046b34fdf613082a8648ce3d0301070203042df62b8c75a071d960d8798b78b0fce3983eff10b7d4b3052c2a6c172122723e7b50eb6c27a6852d4cc8b3706eb9572fa3d43c0e98f6fa21fe2ba532b7c374c5",
+    ];
+    const FILES: [&str; 4] = [
+        r##"Created: 20261230T124958
+Key: (protected-private-key (ecc (curve Ed25519)(flags eddsa)(q
+  #402C13474F319643A8F7660F9EBDF32B574D407BC93313A8F6340745D760B02B88#)
+ (protected openpgp-s2k3-ocb-aes ((sha1 #BE66C42173386905#
+  "495572992")#D1503426B6BA1271EDF5FBF2#)#540586F8FD56A32589FA24358EF59
+ CF686E30DBDF495FB5E5389E8C7BFDA7E11BA39F8A641256CFF7E1E69C1DF0E57D1015
+ B20E94A269B46909A2344#)(protected-at "20261230T124958")))
+"##,
+        r##"Created: 20261230T124958
+Label: mine
+Key: (protected-private-key (ecc (curve Curve25519)(flags djb-tweak)(q
+  #4056A84F593B27BF4D40FE4B0E0286CD5F77EB3E41EB8AC5FCD170D5A37EF72757#)
+ (protected openpgp-s2k3-ocb-aes ((sha1 #4B50EC113FF9C8DA#
+  "495572992")#71FE9FF9E4CD43B55BBAD3EA#)#34AA3ECE79A4F75B6C58DFADD951C
+ 2D836D6289B722E1809225D993D717FEB71974F18109102F398F498B37932E708E50A3
+ D167195DF03DDBE65FB7B#)(protected-at "20261230T125000")))
+"##,
+        r##"Key: (protected-private-key (ecc (curve Ed25519)(flags eddsa)(q
+  #402C13474F319643A8F7660F9EBDF32B574D407BC93313A8F6340745D760B02B88#)
+ (protected openpgp-native (openpgp-private-key (version "4")(algo
+  EDDSA)(curve Ed25519)(skey _ #402C13474F319643A8F7660F9EBDF32B574D407
+ BC93313A8F6340745D760B02B88# e #EE2E51AAA5CA6161D359A0541E662FBE187554
+ 2E2BA4EC81493F2FCD44ABDB9C403F1C32E627DEACEEFFE837710A88812DECA0CE482F
+ #)(csum "0")(protection sha1 AES #99F647C08B3735C014BC149E1D82D544#
+  "3" SHA1 #ED8A61C4DC598669# "255")))))"##,
+        // A line ends within a word.
+        r##"Created: 20261230T142941
+Key: (protected-private-key (ecc (curve "NIST P-256")(q
+  #042DF62B8C75A071D960D8798B78B0FCE3983EFF10B7D4B3052C2A6C172122723E7B
+ 50EB6C27A6852D4CC8B3706EB9572FA3D43C0E98F6FA21FE2BA532B7C374C5#)(prote
+ cted openpgp-s2k3-ocb-aes ((sha1 #055BBFDB0E864E10#
+  "599855104")#F260F98BFBF7A26ED461CAFB#)#6F91AE90E120DD1757AD14509B8DD
+ 021FEA1602A7BC2A74A0D234CFF57D18CB5B829262870CBFA2A1D80FACC247BB634CFD
+ 80D62710E1178D000AB44#)(protected-at "20261230T142944")))
+"##,
+    ];
+    fn key(hex: &str) -> PublicKey {
+        let raw = crate::say::unhex(hex.as_bytes()).unwrap();
+        PublicKey::read(&raw).unwrap().0
+    }
+    #[test]
+    fn files_of_the_agent_are_read() {
+        let [one, two, three] = KEYS.map(key);
+        for (key, file) in [&one, &two, &one, &three].into_iter().zip(FILES) {
+            let kept = Kept::read(key, file.as_bytes()).unwrap();
+            assert!(kept.form.is_guarded() && kept.form.open(key, b"abd").unwrap().is_none());
+            assert!(kept.form.open(key, b"abc").unwrap().is_some());
+        }
+        let kept = Kept::read(&two, FILES[1].as_bytes()).unwrap();
+        assert_eq!(kept.lines[1], b"Label: mine\n");
+        // The numbers of one key under the name of another one.
+        let kept = Kept::read(&two, FILES[0].as_bytes()).unwrap();
+        assert!(kept.form.open(&two, b"abc").is_err());
+        // Somebody wrote another public part into the file.
+        let odd = FILES[0].replace("402C13", "402C14");
+        let kept = Kept::read(&one, odd.as_bytes()).unwrap();
+        assert!(kept.form.open(&one, b"abc").unwrap().is_none());
+    }
+    #[test]
+    fn what_is_written_is_read() {
+        let home = std::env::temp_dir().join(format!("bu-pgp-store-{}", std::process::id()));
+        std::fs::create_dir(&home).unwrap();
+        let store = Store::new(&home);
+        let curves = [
+            "ed25519",
+            "cv25519",
+            "nistp256",
+            "nistp521",
+            "brainpoolP384r1",
+        ];
+        let curves = curves.map(|own| Make::Curve(Curve::named(own).unwrap(), own == "cv25519"));
+        for make in curves.into_iter().chain([Make::Rsa(1024)]) {
+            let own = make.key(7).unwrap();
+            let same = |other: &Private| {
+                let mut all = own.numbers().iter().zip(other.numbers());
+                assert!(all.all(|(a, b)| a[..] == b[..]), "{make:?}");
+            };
+            let open = guarded(&own, b"").unwrap();
+            assert!(store.put(&own.key, &open, None, false).unwrap());
+            assert!(!store.put(&own.key, b"other", None, false).unwrap());
+            let kept = store.read(&own.key).unwrap().unwrap();
+            match &kept.form {
+                Form::Open(own) => same(own),
+                _ => panic!("{make:?}"),
+            }
+            let raw = guarded(&own, b"word").unwrap();
+            assert!(store.put(&own.key, &raw, Some(&kept), true).unwrap());
+            let kept = store.read(&own.key).unwrap().unwrap();
+            assert!(kept.lines.len() == 1 && kept.lines[0].starts_with(b"Created: "));
+            same(&kept.form.open(&own.key, b"word").unwrap().unwrap());
+
+            let raw = own.packet(Some(b"word"), 0).unwrap();
+            let rest = PublicKey::read(&raw).unwrap().1;
+            let Ok(crate::private::Part::Locked(locked)) =
+                crate::private::Part::read(&own.key, rest)
+            else {
+                panic!("{make:?}");
+            };
+            let raw = kept_text(&own.key, &locked);
+            let again = Kept::read(&own.key, &raw).unwrap();
+            same(&again.form.open(&own.key, b"word").unwrap().unwrap());
+
+            let mode = |path: &Path| std::fs::metadata(path).unwrap().mode() & 0o777;
+            let path = store.path(&own.key.keygrip().unwrap());
+            assert_eq!((mode(&path), mode(&store.folder)), (0o600, 0o700));
+            assert!(store.remove(&own.key).unwrap() && !store.remove(&own.key).unwrap());
+        }
+        assert!(std::fs::read_dir(&store.folder).unwrap().next().is_none());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+    fn kept_text(key: &PublicKey, own: &Locked) -> Vec<u8> {
+        [b"Key: ", &super::kept(key, own).unwrap()[..]].concat()
+    }
+}

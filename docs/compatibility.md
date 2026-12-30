@@ -29,7 +29,7 @@ see the [status](../README.md#status).
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 303 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 353 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -119,7 +119,7 @@ the one that these cases were run from.
 | [Certbot](https://eff-certbot.readthedocs.io/) | 4.0.0 | same | certbot 4.0.0-2+deb13u1 | 87 | `waxseal` |
 | [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-client 1:10.0p1-7+deb13u4, openssh-server 1:10.0p1-7+deb13u4, openssh-sftp-server 1:10.0p1-7+deb13u4 | 118 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan sshd` |
 | [OpenSSL](https://openssl-library.org/news/) | 3.5.10 | same | openssl 3.5.10-1~deb13u1 | 262 | `openssl` |
-| [GnuPG](https://gnupg.org/) | 2.4.7 | same | gpg 2.4.7-21+deb13u1+b5, gpgv 2.4.7-21+deb13u1+b5 | 597 | `gpg gpgv` |
+| [GnuPG](https://gnupg.org/) | 2.4.7 | same | gpg 2.4.7-21+deb13u1+b5, gpgv 2.4.7-21+deb13u1+b5 | 696 | `gpg gpgv` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 246 | `ip ss` |
 | [net-tools](https://sourceforge.net/projects/net-tools/files/) | 2.10 | same | net-tools 2.10-1.3 | 230 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
 | [iputils](https://github.com/iputils/iputils/releases) | 20240905 | same | iputils-arping 3:20240905-3, iputils-clockdiff 3:20240905-3, iputils-ping 3:20240905-3, iputils-tracepath 3:20240905-3 | 75 | `arping clockdiff ping ping6 tracepath` |
@@ -337,8 +337,8 @@ written by hand.
 | `fd` | fd 10.2.0 | 83 | `help version says-option says-pattern says-slash says-size says-folder says-time says-command refuses-hyperlink refuses-gen-completions says-hidden says-hidden-glob says-apart` |
 | `fgconsole` | kbd 2.7.1 | 3 | `active next` |
 | `funzip` | none | 26 | `password-ask` |
-| `gpg` | GnuPG 2.4.7 | 321 | `dearmor-there dearmor-clear form-desig form-evil form-evil2 form-expself form-foreignrev odd-dupuid odd-names trust-key import-form-desig import-form-evil import-form-evil2 import-form-foreignrev verify-revoked verify-subrev message-cut285 message-cut300 message-cut310 message-cut330 message-cut400 message-zcut refused-s refused-b refused-clear-sign refused-e refused-c refused-gen-key refused-quick-gen-key refused-recv-keys refused-search-keys refused-refresh-keys refused-locate-keys refused-send-keys refused-export-secret-keys refused-quick-add-uid refused-sign-key decrypt-sealed import-private list-secret help version text-around text-message-around text-two-clear part-g-cut-asc part-z-cut-asc part-g-junk-asc part-g-nocrc-asc part-cutsig-gpg part-zcut-gpg dearmor-cut dearmor-cut-stdin import-primary-missing` |
-| `gpgv` | GnuPG 2.4.7 | 276 | `key-revoked key-subrev key-form-evil key-form-evil2 key-form-revoked1 clear-after clear-before help version text-end-cr text-end-crcr text-lines-cr text-lines-after text-around text-message-around text-two-clear part-g-cut-asc part-z-cut-asc part-g-junk-asc part-g-nocrc-asc part-cutsig-gpg part-zcut-gpg` |
+| `gpg` | GnuPG 2.4.7 | 422 | `dearmor-there dearmor-clear form-desig form-evil form-evil2 form-expself form-foreignrev odd-dupuid odd-names trust-key import-form-desig import-form-evil import-form-evil2 import-form-foreignrev verify-revoked verify-subrev message-cut285 message-cut300 message-cut310 message-cut330 message-cut400 message-indet message-zcut refused-recv-keys refused-search-keys refused-refresh-keys refused-locate-keys refused-send-keys refused-card-status refused-export-secret-ssh-key refused-quick-add-adsk word-cut word-bad word-flip own-export-word-wrong own-delete-batch quick-uid-back quick-expire-word quick-sign quick-sign-local quick-sign-own open-cut open-bad sign-no-key help version text-around text-message-around text-two-clear part-g-cut-asc part-z-cut-asc part-g-junk-asc part-g-nocrc-asc part-cutsig-gpg part-zcut-gpg dearmor-cut dearmor-cut-stdin import-primary-missing said-no-sig said-first-missing said-last-missing said-bad-and-missing said-other-signer said-pass-zero-id said-one-too-many said-sig-version-9-of-two said-over-nothing said-text-pass said-zipped-no-sig said-zipped-more-after said-e-no-sig said-e-last-missing said-e-sig-outside said-c-empty-block said-c-no-block said-c-pass-and-sig said-c-sig-and-text said-c-two-last-unsigned said-lent-id said-e-lent-id said-two-ids said-e-two-ids said-zipped-zero-after said-zipped-open-zero-after said-no-sig-guess said-no-sig-verify said-c-empty-block-guess most-less most-word change-word-wrong change-word-nobody` |
+| `gpgv` | GnuPG 2.4.7 | 274 | `key-revoked key-subrev key-form-evil key-form-evil2 key-form-revoked1 clear-after clear-before clear-mess packets-compafter packets-nosig packets-wrongid help version text-end-cr text-end-crcr text-lines-cr text-lines-after text-around text-message-around text-two-clear part-g-cut-asc part-z-cut-asc part-g-junk-asc part-g-nocrc-asc part-cutsig-gpg part-zcut-gpg said-lent-id said-two-ids said-zipped-zero-after said-no-sig said-last-missing said-other-signer said-one-too-many said-zipped-more-after said-c-empty-block` |
 | `halt` | sysvinit 3.14 | 2 | `operand` |
 | `hexedit` | hexedit 1.6 | 15 | `bad-option extra-operand` |
 | `iostat` | sysstat 12.7.5 | 3 | `usage` |

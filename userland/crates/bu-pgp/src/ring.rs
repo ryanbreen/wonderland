@@ -13,6 +13,7 @@ use crate::{
     say::{now, Console, Failure, Result},
     signature::{mailbox, Signature},
 };
+use bu_secret::Secret;
 use std::{
     fs::{File, Metadata, OpenOptions},
     io::{self, Cursor, Read, Write},
@@ -56,6 +57,16 @@ impl Stored {
         let raw = raw.ok_or_else(|| Failure::new("Key too large", 0))?;
         Ok(Box::new(Self { block, raw, kind }))
     }
+    /// Whether a private part stands among its packets, as very old programs left it there.
+    pub fn has_private(&self) -> bool {
+        let raw = match self.kind {
+            Kind::Box => parts::packets(&self.raw).unwrap_or_default(),
+            Kind::Packets => &self.raw,
+        };
+        let (all, _) = parts::pieces(raw);
+        all.iter()
+            .any(|own| matches!(own.tag, tag::SECRET_KEY | tag::SECRET_SUBKEY))
+    }
     /// The key with other parts. What is not understood of it stays.
     pub fn change(&mut self, block: Keyblock) -> Result<()> {
         let raw = match self.kind {
@@ -82,10 +93,15 @@ pub struct Blocks {
 }
 /// Something that stands on its own among the packets of a file with keys.
 pub enum Found {
-    /// A key, and whether it is a private one.
-    Key(Keyblock, bool),
+    /// A key, and what stands behind each public part if it is a private one.
+    Key(Keyblock, Option<Vec<Behind>>),
     /// A signature that takes a key back.
     Revocation(Signature),
+}
+/// The private part of a key in a packet, which may be there without any protection.
+pub struct Behind {
+    pub key: PublicKey,
+    pub raw: Secret,
 }
 impl Blocks {
     pub fn new(packets: Packets) -> Self {
@@ -122,7 +138,7 @@ impl Blocks {
             let text = format!("packet({tag}) {why}");
             own.packets.notes.add(Note::Error(text));
         };
-        let mut found: Option<(Keyblock, bool)> = None;
+        let mut found: Option<(Keyblock, Option<Vec<Behind>>)> = None;
         let mut part = Part::Primary;
         // What belongs to a part that is not understood is passed over with it.
         let mut skips = false;
@@ -161,7 +177,13 @@ impl Blocks {
                             self.old += 1;
                             skips = true;
                         }
-                        Ok((own, _)) => found = Some((Keyblock::new(own), kind == tag::SECRET_KEY)),
+                        Ok((own, rest)) => {
+                            let behind = (kind == tag::SECRET_KEY).then(|| Behind {
+                                key: own.clone(),
+                                raw: Secret(rest.to_vec()),
+                            });
+                            found = Some((Keyblock::new(own), behind.map(|own| vec![own])));
+                        }
                         Err(why) => {
                             error(self, kind, &why);
                             skips = true;
@@ -194,8 +216,16 @@ impl Blocks {
                     };
                     skips = false;
                     match PublicKey::read(raw) {
-                        _ if self.of_file && kind == tag::SECRET_SUBKEY && !*secret => skips = true,
-                        Ok((key, _)) if key.version > 3 => {
+                        _ if self.of_file && kind == tag::SECRET_SUBKEY && secret.is_none() => {
+                            skips = true;
+                        }
+                        Ok((key, rest)) if key.version > 3 => {
+                            if let (Some(all), tag::SECRET_SUBKEY) = (secret, kind) {
+                                all.push(Behind {
+                                    key: key.clone(),
+                                    raw: Secret(rest.to_vec()),
+                                });
+                            }
                             part = Part::Subkey(block.subkeys.len());
                             block.subkeys.push(Subkey {
                                 key,
@@ -412,7 +442,7 @@ impl Ring {
                 let next = blocks.next();
                 self.faults.extend(blocks.notes().take());
                 match next {
-                    Ok(Some(Found::Key(block, false))) => found = Some(block),
+                    Ok(Some(Found::Key(block, None))) => found = Some(block),
                     Ok(Some(_)) => {}
                     own => break own.map(drop),
                 }

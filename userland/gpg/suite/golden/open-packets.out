@@ -1,0 +1,24 @@
+# off=0 ctb=84 tag=1 hlen=2 plen=94
+:pubkey enc packet: version 3, algo 18, keyid B832CDD1F85BC6EB
+	data: [263 bits]
+	data: [392 bits]
+[GNUPG:] ENC_TO B832CDD1F85BC6EB 18 0
+# off=96 ctb=d2 tag=18 hlen=2 plen=89 new-ctb
+:encrypted data packet:
+	length: 89
+	mdc_method: 2
+[GNUPG:] KEY_CONSIDERED D00F1D38CC170743EBC77C3FCBD19273CD038447 0
+[GNUPG:] KEY_CONSIDERED D00F1D38CC170743EBC77C3FCBD19273CD038447 0
+[GNUPG:] KEY_CONSIDERED D00F1D38CC170743EBC77C3FCBD19273CD038447 0
+[GNUPG:] DECRYPTION_KEY 79308360E8275238BFC979F3B832CDD1F85BC6EB D00F1D38CC170743EBC77C3FCBD19273CD038447 u
+[GNUPG:] BEGIN_DECRYPTION
+[GNUPG:] DECRYPTION_INFO 2 9 0
+# off=117 ctb=a3 tag=8 hlen=1 plen=0 indeterminate
+:compressed packet: algo=2
+# off=119 ctb=ac tag=11 hlen=2 plen=36
+:literal data packet:
+	mode b (62), created 1768003200, name="m.txt",
+	raw data: 25 bytes
+[GNUPG:] DECRYPTION_OKAY
+[GNUPG:] GOODMDC
+[GNUPG:] END_DECRYPTION

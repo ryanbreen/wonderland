@@ -1,1 +1,3 @@
 {prog}: no valid OpenPGP data found.
+{prog}: no signature found
+{prog}: the message announces a signature by RSA key 8708C95D1069F331, which is not there

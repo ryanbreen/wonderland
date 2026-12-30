@@ -1,0 +1,4 @@
+{prog}: packet(2) with unknown version 9
+{prog}: the message announces a signature by EDDSA key 18E56B07414D1588, which is not there
+{prog}: number of one-pass packets does not match number of signature packets
+{prog}: can't handle this ambiguous signature data

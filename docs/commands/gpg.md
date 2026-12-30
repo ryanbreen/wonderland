@@ -2,16 +2,43 @@
 
 # gpg
 
-Check OpenPGP signatures, and keep the public keys for it.
+Encrypt, sign, and check files with OpenPGP keys.
 
-Compared with **GnuPG 2.4.7**, the version in Debian 13, in 321 of its [375 test cases](../../userland/gpg/suite).
+Compared with **GnuPG 2.4.7**, the version in Debian 13, in 422 of its [513 test cases](../../userland/gpg/suite).
 
 > [!NOTE]
-> **What's missing:** Private keys, and so making keys, signing, encrypting, and decrypting. Key servers. It checks signatures and keeps public keys. [Limits](#limits) has more.
+> **What's missing:** An agent that remembers passphrases, smartcards, and keyservers. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Commands](#commands) · [Filters](#filters) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
 
 ## Examples
+
+Encrypt a backup with a passphrase, and open it again.
+
+```sh
+tar -cz photos | gpg -c -o photos.tar.gz.gpg
+gpg -d photos.tar.gz.gpg | tar -xz
+```
+
+Make a key, and give its public part to others.
+
+```sh
+gpg --quick-generate-key 'Una Quill <una@example.org>'
+gpg -a -o una.asc --export una@example.org
+```
+
+Encrypt a file for somebody, and sign it.
+
+```sh
+gpg --import theo.asc
+gpg -s -e -r theo@example.org letter.txt
+```
+
+Sign a release.
+
+```sh
+gpg -a -b notes-1.0.tar.gz
+```
 
 Turn the key of a software source into the form that apt(8) wants.
 
@@ -47,36 +74,44 @@ Check a list that is signed in place, and use only the text that the signature i
 gpg -o SHA256SUMS -d SHA256SUMS.asc && sha256sum -c SHA256SUMS
 ```
 
-Give a public key to somebody else.
-
-```sh
-gpg -a -o una.asc --export una@example.org
-```
-
 ## Usage
 
 ```
 gpg [option]... [command] [argument]...
 ```
 
-A signature shows that a file is the one that the owner of a key has signed. `gpg` checks signatures, imports, lists, exports, and deletes public keys, turns keys and signatures from text into bytes and back, and shows what such a file is made of. It has no private keys yet: see [Limits](#limits).
+`gpg` encrypts a file so that only the owners of some keys can read it, or whoever knows a passphrase. It signs files, which shows that they come from the owner of a key, and it checks such signatures. It makes, imports, lists, changes, exports, and deletes the keys for this.
 
-A file without a command is checked if it is a message or a signature, and shown if it is a key. A hyphen, or no file, is standard input. Options can stand in any order in front of the first file, name, or other word, and `--` ends them.
+A key has two parts. The public one is for everybody: others encrypt to it, and check signatures with it. The private one opens and signs, and it stays with you, locked with a passphrase.
+
+A file without a command is opened and checked if it is a message or a signature, and shown if it is a key. A hyphen, or no file, is standard input. Options can stand in any order in front of the first file, name, or other word, and `--` ends them.
 
 `Good signature` means that the text or file is, byte for byte, what somebody signed with that key, that the key or subkey may sign, and that the main key vouches for the subkey and the subkey for its main key. It does not say whose key it is. Anyone can make a key with any name, so compare its fingerprint with one from a source that you trust. A signature by a key that has expired or was revoked is told as such, and with a revoked key the exit status is 1.
 
 Every byte of a file counts. A signature that is made for text, whose lines may end in two ways, is bad if more than one carriage return stands in front of the end of a line, if the file ends with one, or if a line has more than 19,993 bytes. Text in front of a message or behind it is no part of what was signed. A warning tells of it, and it is never written out.
 
+An encrypted message has a check at its end as well. If it was changed or cut, `gpg` says so and ends with 2, and a file that `--output` names is not made. What went into a pipe before that is there already, so use it only after an exit status of 0.
+
+A message says in front of its text who signed it, and the signatures stand behind it. If one of them is not there, because the message was cut or changed, `gpg` names the key, makes no file, and ends with 2, with `--decrypt`, with `--verify`, and without a command. The same goes for a signature by another key than the message names, for more signatures than it names, for packets behind a message that is compressed, and for a clear-signed text without its signature. What counts is the key that a signature was checked with, and a signature that names two keys is bad. The exit status is 0 only if every signature was checked and is good. The status lines tell of one signature after the other, so a good one can stand there before a bad one: a script reads all lines, or goes by the exit status. A message that names no signature has none, and with `--decrypt` that is no error, so look at the status lines if a text has to be signed.
+
 ### Keys and their names
 
 Most commands take the name of a key as a fingerprint, a key ID of 16 or 8 digits, an address in angle brackets (`<una@example.org>`), a whole name behind an equals sign, or a part of a name. Only a fingerprint names one key for certain. An exclamation mark behind a fingerprint or an ID means this very key or subkey.
+
+### Passphrases
+
+A passphrase is asked for on the terminal, with nothing shown as you type, and twice where it is a new one. Each run of the program asks again, since there is no agent that remembers it. With `--batch`, it comes from `--passphrase-fd` or `--passphrase-file`, together with `--pinentry-mode loopback`. An empty one leaves a private key without a lock, so that whoever reads its file has the key.
+
+### Kinds of keys, uses, and ends
+
+A kind is `ed25519` or a curve of NIST or brainpool, such as `nistp256`, to sign, `cv25519` or one of these curves to encrypt, and `rsa` with 1024 to 4096 bits, as in `rsa3072`, for both. A plus sign joins the kinds of a key and its subkey, and `default` is ed25519+cv25519. A use is `sign`, `encr`, `auth`, `cert`, or some of them with commas between them. An end is a number of days, a number with `w`, `m`, or `y` for weeks, months, or years, a date such as 2030-01-31, or `never`.
 
 ## Options
 
 ### What is written
 
 - **`-a`**, **`--armor`**, **`--armour`**\
-  Export keys as text.
+  Write messages, signatures, and keys as text.
 
 - **`--no-armor`**, **`--no-armour`**\
   Take the input for bytes, even if it looks like text.
@@ -118,7 +153,7 @@ Most commands take the name of a key as a fingerprint, a key ID of 16 or 8 digit
   List the signatures as well, or check them too.
 
 - **`--with-secret`**\
-  Tell which keys have a private key here, which none has.
+  Tell which keys have a private part here.
 
 - **`--keyid-format format`**\
   Show the IDs of keys as `none`, `short`, `long`, `0xshort`, or `0xlong`.
@@ -166,6 +201,102 @@ Most commands take the name of a key as a fingerprint, a key ID of 16 or 8 digit
 
 - **`--allow-non-selfsigned-uid`**, **`--no-allow-non-selfsigned-uid`**\
   Import a name that its owner has not signed, which is the default, or do not. Such a name never counts for a signature.
+
+### Who a message is for, and who signs it
+
+- **`-r`**, **`--recipient key`**\
+  Encrypt to this key. It can be given more than once.
+
+- **`-R`**, **`--hidden-recipient key`**\
+  The same, and the message does not say which key it is.
+
+- **`-f`**, **`--recipient-file file`**, **`-F`**, **`--hidden-recipient-file file`**\
+  Encrypt to the key in a file, without the keyring. Nobody is asked whether it can be believed.
+
+- **`--encrypt-to key`**, **`--hidden-encrypt-to key`**, **`--encrypt-to-default-key`**\
+  Encrypt to this key too, whoever else gets the message. `--no-encrypt-to` turns it off.
+
+- **`--default-recipient key`**, **`--default-recipient-self`**\
+  Encrypt to this key, or to your own, if no recipient is named. `--no-default-recipient` turns it off.
+
+- **`--group name=key...`**\
+  Let one name stand for several keys. `--ungroup` and `--no-groups` take that back.
+
+- **`--throw-keyids`**, **`--no-throw-keyids`**\
+  Hide all recipients, or do not. Whoever opens such a message has to try every key.
+
+- **`--try-secret-key key`**, **`--try-all-secrets`**, **`--skip-hidden-recipients`**\
+  Try this key first on a message that hides its recipients, try every key on every message, or do not try any on hidden ones.
+
+- **`-u`**, **`--local-user key`**\
+  Sign with this key. More of them make more signatures.
+
+- **`--default-key key`**\
+  Sign with this key if none is named. Without it, the first good one in the keyring signs.
+
+- **`--sender address`**\
+  Say in the signature which of the addresses on the key it is for. `--disable-signer-uid` leaves the address out.
+
+### How a message is written
+
+- **`--cipher-algo name`**, **`--digest-algo name`**, **`--compress-algo name`**\
+  Take this cipher, hash, or compression, whatever the recipients can read. Without them, it is what all of them like. AES256, SHA512, and ZIP are usual.
+
+- **`--personal-cipher-preferences list`**, **`--personal-digest-preferences list`**, **`--personal-compress-preferences list`**\
+  Take the first of these that all recipients can read.
+
+- **`-z`**, **`--compress-level n`**, **`--bzip2-compress-level n`**\
+  Compress a little (1) up to as much as possible (9), or not at all (0, or `--no-compress`). Data that are compressed already stay as they are.
+
+- **`-t`**, **`--textmode`**, **`--no-textmode`**\
+  Treat the input as a text, whose lines may end in two ways.
+
+- **`--set-filename name`**, **`--for-your-eyes-only`**\
+  Write another name of the file into the message, or a mark that asks a reader not to keep the text.
+
+- **`--force-ocb`**\
+  Protect the message with OCB. It is faster, and fewer programs can read it. `--chunk-size` sets how much is checked at once, as a power of two.
+
+- **`--max-output n`**\
+  Stop with an error, and make no file, if the text of a message is longer than this many bytes. A small message can hold a very long text, so use this for messages of strangers. Without it, or with 0, there is no limit. It applies to the text of a message, and not to messages, signatures, and keys that are made.
+
+- **`--compliance name`**\
+  Keep to an older standard: `rfc4880`, `rfc2440`, `pgp7`, or `pgp8`. `gnupg` is the default. Each name is an option as well.
+
+- **`--s2k-mode n`**, **`--s2k-count n`**, **`--s2k-digest-algo name`**, **`--s2k-cipher-algo name`**\
+  How a key is made from a passphrase: again and again (3), once with salt (1), or once without (0), over so many bytes, with this hash, and for this cipher.
+
+- **`--default-sig-expire end`**, **`--ask-sig-expire`**\
+  Let signatures end at this time, or ask for it.
+
+- **`-N`**, **`--set-notation name=text`**, **`--set-policy-url address`**, **`--sig-keyserver-url address`**\
+  Write a remark, the address of a policy, or that of the key into a signature. In the text, %k, %K, and %f are the key that is signed, %s, %S, and %g the one that signs, and %p its main key. An exclamation mark in front asks readers to reject the signature if they do not know the remark. `--sig-notation` and `--sig-policy-url` do so for files alone, and `--cert-notation` and `--cert-policy-url` for keys alone.
+
+- **`--not-dash-escaped`**, **`--no-escape-from-lines`**\
+  Leave lines of a clear text that begin with a hyphen, or with From, as they are. The first is for patches, and only `gpg` can check it.
+
+### Passphrases and private keys
+
+- **`--pinentry-mode mode`**\
+  `ask` (the default) asks on the terminal, `loopback` takes the passphrase from an option or from `--command-fd`, and `cancel` and `error` give up at once.
+
+- **`--passphrase-fd n`**, **`--passphrase-file file`**, **`--passphrase text`**\
+  Take the first line of a descriptor or a file, or the text itself, which every user of the machine may see in the list of processes. This needs `--batch`, or `--pinentry-mode loopback`.
+
+- **`--passphrase-repeat n`**\
+  Ask so many times more for a new one.
+
+- **`--show-session-key`**, **`--override-session-key key`**, **`--override-session-key-fd n`**\
+  Show the key of this one message, which opens it without your private key, or open it with such a key.
+
+- **`--list-only`**\
+  Say whom a message is for, and do not open it.
+
+- **`--default-new-key-algo kinds`**, **`--default-preference-list list`**, **`--default-keyserver-url address`**, **`--cert-digest-algo name`**\
+  What a new key is, what is written into it, and the hash of signatures over keys.
+
+- **`--default-cert-level n`**, **`--ask-cert-level`**, **`--default-cert-expire end`**, **`--ask-cert-expire`**, **`--force-sign-key`**\
+  How well you checked whose key it is, from 1 (not) to 3 (very well), with 0 for no word about it, when your signature over a key ends, and whether you sign a key again that you signed before.
 
 ### What counts
 
@@ -258,9 +389,32 @@ Most commands take the name of a key as a fingerprint, a key ID of 16 or 8 digit
 - **`--multifile`**\
   Let a command take several files.
 
-Options that only matter for signing, encrypting, agents, and servers are accepted and do nothing, so an existing gpg.conf works.
+Options that only matter for agents, smartcards, and servers are accepted and do nothing, so an existing gpg.conf works. So does `--include-key-block`.
 
 ## Commands
+
+### Write a message
+
+- **`-e`**, **`--encrypt [file]`**\
+  Encrypt for the keys that `--recipient` names. The message goes into a file with `.gpg` at its end, or `.asc` with `--armor`. A key that nobody vouches for takes a yes, and with `--batch` it is an error. One that has expired, was revoked, or cannot encrypt is never used.
+
+- **`-c`**, **`--symmetric [file]`**\
+  Encrypt with a passphrase. With `-e` as well, either a key or the passphrase opens the message.
+
+- **`-s`**, **`--sign [file]`**\
+  Sign, and put the file and the signature into one message. With `-e` or `-c`, the message is encrypted too, and only who can open it sees who signed it.
+
+- **`--clear-sign`**, **`--clearsign [file]`**\
+  Sign a text and leave it readable, with the signature behind it.
+
+- **`-b`**, **`--detach-sign [file...]`**\
+  Write a signature alone, into a file with `.sig` or `.asc` at its end. Several files are signed as one.
+
+- **`--store [file]`**\
+  Put a file into a message that is neither encrypted nor signed.
+
+- **`--encrypt-files file...`**\
+  Encrypt each file into one of its own.
 
 ### Check and read
 
@@ -271,7 +425,7 @@ Options that only matter for signing, encrypting, agents, and servers are accept
   Check several messages, or those whose names standard input has, one on each line.
 
 - **`-d`**, **`--decrypt [file]`**\
-  Write the text of a message that is signed, and check it. Wait for the exit status before you use the text.
+  Open a message with a private key or a passphrase, check its signatures, and write its text. Wait for the exit status before you use the text.
 
 - **`--decrypt-files file...`**\
   Write the text of each into a file without the `.gpg` or `.asc` at the end.
@@ -297,7 +451,7 @@ Options that only matter for signing, encrypting, agents, and servers are accept
 ### Keys
 
 - **`--import [file...]`**\
-  Put the keys of files into the keyring. What does not hold is left out: signatures that are wrong, and subkeys that the main key does not vouch for. A revocation is put to the key that it is about. Everything else in the keyring stays as it is, also what this program does not know. A key is told as imported when the keyring has it.
+  Put the keys of files into the keyring. What does not hold is left out: signatures that are wrong, and subkeys that the main key does not vouch for. A revocation is put to the key that it is about. Everything else in the keyring stays as it is, also what this program does not know. A key is told as imported when the keyring has it. Private keys are kept as well, locked as they were in the file.
 
 - **`--show-keys`**, **`--show-key [file...]`**\
   Show the keys in files, and import nothing.
@@ -315,13 +469,68 @@ Options that only matter for signing, encrypting, agents, and servers are accept
   Check these signatures too, and mark them with ! if they are good and `-` if they are not.
 
 - **`-K`**, **`--list-secret-keys [name...]`**\
-  Show the private keys, of which there are none.
+  Show the keys with a private part. A # behind the first word means that the private part is not here.
 
 - **`--export [name...]`**\
   Write keys, or all of them, to standard output or a file.
 
+- **`--export-secret-keys`**, **`--export-secret-subkeys [name...]`**\
+  Write them with their private parts, or with those of the subkeys alone. They are locked with the passphrase that they have, which has to be entered for it.
+
 - **`--delete-keys name...`**\
   Take keys out of the keyring, after a question for each. With `--batch`, this needs `--yes` or a fingerprint.
+
+- **`--delete-secret-keys`**, **`--delete-secret-and-public-keys name...`**\
+  Take private keys away, or both parts. Without a copy, nothing that was encrypted to such a key can be read again. With `--batch`, this needs a fingerprint and `--yes`.
+
+### Keys of your own
+
+- **`--quick-generate-key`**, **`--quick-gen-key name [kind [use [end]]]`**\
+  Make a key in one step, with a subkey to encrypt. A hyphen stands for what is usual. A certificate that takes the key back is written as well: see [Files](#files).
+
+- **`--generate-key`**, **`--gen-key [file]`**\
+  Ask for a name and an address, and make a key. With `--batch`, read a file with lines such as Key-Type: and Name-Real:.
+
+- **`--full-generate-key`**, **`--full-gen-key`**\
+  The same with a question for each choice.
+
+- **`--quick-add-key fingerprint [kind [use [end]]]`**\
+  Add a subkey.
+
+- **`--quick-add-uid key name`**\
+  Add a name.
+
+- **`--quick-set-primary-uid key name`**\
+  Make this name the one that is shown first.
+
+- **`--quick-revoke-uid key name`**\
+  Say that a name is not to be used any more. The last good one stays.
+
+- **`--quick-set-expire fingerprint end [subkey...]`**\
+  Set the end of a key, or of the subkeys with these fingerprints. \* means all of them.
+
+- **`--quick-update-pref key`**\
+  Write into the key what this program can read, or what `--default-preference-list` has.
+
+- **`--change-passphrase`**, **`--passwd key`**\
+  Lock the private parts of a key with another passphrase. The new files are complete and on the disk before the first of them takes its place. If one cannot take it, the command stops there, says of each part whether it has the new passphrase or the old one, and ends with 2. The next change asks for both. A wrong passphrase or a key that is not there is an error, and nothing is changed.
+
+- **`--generate-revocation`**, **`--gen-revoke key`**\
+  Make a certificate that takes the key back when somebody imports it.
+
+### Keys of others
+
+- **`--sign-key key`**\
+  Say with a signature that the names on a key are those of its owner. Compare its fingerprint with the owner first: what you sign is taken as good from then on, by you and by who trusts you.
+
+- **`--lsign-key key`**\
+  The same for you alone. No export has this signature.
+
+- **`--quick-sign-key`**, **`--quick-lsign-key fingerprint [name...]`**\
+  The same in one step without a question, for all names or some.
+
+- **`--quick-revoke-sig key signer [name...]`**\
+  Take back what *signer* said of a key.
 
 ### Trust
 
@@ -389,6 +598,12 @@ The properties are `uid`, `mbox`, `primary`, `expired`, and `revoked` for a name
 - **`~/.gnupg/trustdb.gpg`**\
   The levels of trust, and what follows from them.
 
+- **`~/.gnupg/private-keys-v1.d`**\
+  A file for each private key, named by its keygrip. The agent of Debian 13 reads and writes the same files. A new one is complete and on the disk before it has its name, and the old one stays until then.
+
+- **`~/.gnupg/openpgp-revocs.d`**\
+  A certificate for each key that you made, which takes it back. Whoever has it can do so. To use it, take away the colon in front of its first hyphens, and import it.
+
 - **`~/.gnupg/gpg.conf`**\
   Options without their two hyphens, one on each line. A number sign begins a comment.
 
@@ -396,11 +611,15 @@ Several programs can change a keyring at the same time. Each waits for the other
 
 ## Limits
 
-- There are no private keys and no passphrases. Every command that makes a key, signs, encrypts, or opens an encrypted message says so, and ends with 2. From a file with a private key, `--import` takes the public part, and ends with 2 as well. A key whose private part another program has put into the folder is not deleted.
+- There is no `gpg-agent`: `gpg` reads the private keys itself, and remembers no passphrase from one run to the next. An agent of Debian that runs is not asked, and no window opens for a passphrase. There are no smartcards and no keys for ssh (`--card-status`, `--export-secret-ssh-key`), and no keys that can revoke others (`--generate-designated-revocation`, `--quick-add-adsk`).
+- New keys are RSA, or on the curves ed25519, cv25519, NIST, and brainpool. Keys of DSA, ElGamal, secp256k1, Ed448, and X448 are not made. The ciphers Twofish, Blowfish, and IDEA are missing.
+- A private key that is locked in another way than Debian's agent uses today is refused by name. The rules that this agent has for new passphrases, such as a least length, are not applied here.
+- Some calls are refused where the result could mislead: a clear text with a line of more than 19,993 bytes, `--not-dash-escaped` with a line that begins with five hyphens, a signature that would end before it is made, and `-b` together with `-e`.
+- No key is looked up in the web for an address that the keyring does not have.
 - There are no keyservers: `--receive-keys`, `--search-keys`, `--refresh-keys`, `--locate-keys`, `--fetch-keys`, and `--send-keys` are refused. Fetch a key with [curl(1)](curl.md).
 - Keys are RSA (1024 to 16384 bits for a check), DSA, ECDSA on the NIST curves, brainpool, and secp256k1, Ed25519, and Ed448. Signatures of version 6, and by the algorithms that RFC 9580 has added, are not checked, as in Debian 13.
 - The `tofu` models of trust are missing. A trust signature, which lets its owner vouch for others, counts as an ordinary one. Also missing are `--list-trustdb`, `--export-ssh-key`, `--server`, photo IDs in a viewer, and commands in gpg.conf.
-- `--edit-key` changes trust alone.
+- `--edit-key` changes trust alone. For the rest there are `--sign-key` and the commands that begin with `--quick`.
 - An import leaves out signatures that are wrong, also those of others, and counts what is left.
 - Control characters in a name, bytes that are no text, and characters that turn the direction of a line around are shown as \\x and digits. Other names are shown in UTF-8 in every locale.
 - Messages that only help to debug the original are missing, and what `--edit-key` says is in words of our own.

@@ -1,5 +1,6 @@
 {prog}: key 8708C95D1069F331: public key "Rosa Quill <rosa@example.org>" imported
-{prog}: key 8708C95D1069F331: its private part is left out: this gpg keeps public keys only
+{prog}: key 8708C95D1069F331: secret key imported
 {prog}: Total number processed: 1
 {prog}:               imported: 1
 {prog}:       secret keys read: 1
+{prog}:   secret keys imported: 1

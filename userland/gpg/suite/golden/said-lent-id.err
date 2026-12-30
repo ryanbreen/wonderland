@@ -1,0 +1,2 @@
+{prog}: the message announces a signature by EDDSA key CBD19273CD038447, which is not there
+{prog}: can't handle this ambiguous signature data

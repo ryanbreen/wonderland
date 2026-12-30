@@ -1,0 +1,6 @@
+{prog}: encrypted with cv25519 key, ID B832CDD1F85BC6EB, created 2026-01-10
+      "Ann Example <ann@example.org>"
+{prog}: encrypted with cv25519 key, ID DED55C374C6A6F67, created 2026-01-10
+      "Zed Example <zed@example.org>"
+{prog}: public key decryption failed: No secret key
+{prog}: decryption failed: No secret key

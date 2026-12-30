@@ -1,0 +1,6 @@
+{prog}: WARNING: running with faked system time: 2026-02-01 00:00:00
+[GNUPG:] KEY_CONSIDERED 5ECE455D02D4B4517420C2D2F9C0D90F5B83CEF1 3
+{prog}: skipped "gone@": Unusable secret key
+[GNUPG:] INV_SGNR 9 gone@
+[GNUPG:] FAILURE sign 54
+{prog}: signing failed: Unusable secret key

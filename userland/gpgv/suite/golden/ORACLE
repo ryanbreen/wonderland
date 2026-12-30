@@ -231,7 +231,7 @@ clear-junkstart	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8
 clear-kind0	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 clear-litin	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 clear-lower	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
-clear-mess	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+clear-mess	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: the lines about what is wrong differ, and the status does not	gpgv 2.4.7-21+deb13u1+b5
 clear-nl	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 clear-nohash	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 clear-nosep	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
@@ -251,7 +251,7 @@ packets-after	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b9
 packets-badlit	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 packets-before	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 packets-comp	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
-packets-compafter	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+packets-compafter	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: packets behind the compressed data are no success	gpgv 2.4.7-21+deb13u1+b5
 packets-compbefore	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 packets-compjunk	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 packets-crc	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
@@ -261,12 +261,12 @@ packets-kind	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b94
 packets-name	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 packets-nest	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 packets-noops	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
-packets-nosig	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+packets-nosig	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: the signature that is missing has its name	gpgv 2.4.7-21+deb13u1+b5
 packets-old	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 packets-two	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 packets-twolit	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 packets-wronghash	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
-packets-wrongid	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+packets-wrongid	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: a signature that the message announces, and that is not there, is no success, and leaves no file	gpgv 2.4.7-21+deb13u1+b5
 help	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: words of our own	gpgv 2.4.7-21+deb13u1+b5
 version	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: the version is our own	gpgv 2.4.7-21+deb13u1+b5
 text-end	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
@@ -296,3 +296,14 @@ part-g-two-asc	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b
 part-cutsig-gpg	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: an input that is cut is no success and leaves no file	gpgv 2.4.7-21+deb13u1+b5
 part-zcut-gpg	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: an input that is cut is no success and leaves no file	gpgv 2.4.7-21+deb13u1+b5
 part-extra-gpg	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+said-lent-id	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: the key that made the signature is not the one that the message announces	gpgv 2.4.7-21+deb13u1+b5
+said-two-ids	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: a signature that names two keys is bad	gpgv 2.4.7-21+deb13u1+b5
+said-zipped-zero-after	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: packets behind the compressed data are no success	gpgv 2.4.7-21+deb13u1+b5
+said-no-sig	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: a signature that the message announces, and that is not there, is no success, and leaves no file	gpgv 2.4.7-21+deb13u1+b5
+said-last-missing	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: a signature that the message announces, and that is not there, is no success, and leaves no file	gpgv 2.4.7-21+deb13u1+b5
+said-other-signer	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: a signature that the message announces, and that is not there, is no success, and leaves no file	gpgv 2.4.7-21+deb13u1+b5
+said-one-too-many	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: it is told once	gpgv 2.4.7-21+deb13u1+b5
+said-wrong-order	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+said-good-and-bad	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+said-zipped-more-after	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: packets behind the compressed data are no success	gpgv 2.4.7-21+deb13u1+b5
+said-c-empty-block	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: a signature that the message announces, and that is not there, is no success, and leaves no file	gpgv 2.4.7-21+deb13u1+b5
