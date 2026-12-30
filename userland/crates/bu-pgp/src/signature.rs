@@ -245,6 +245,22 @@ impl Signature {
     pub fn long_id(&self) -> String {
         hex(&self.issuer_id())
     }
+    /// The key ID of who made it, as far as the signature covers that. Any other word for it only
+    /// helps to find a key.
+    pub fn signer_id(&self) -> [u8; 8] {
+        let of = |own: Option<&[u8]>| own.and_then(|own| own.try_into().ok());
+        let print = self.issuer().and_then(|own| match own.len() {
+            32 => of(own.get(..8)),
+            size => of(own.get(size - 8..)),
+        });
+        print.unwrap_or_else(|| self.issuer_id())
+    }
+    /// Whether it names another key as well.
+    pub fn names_two(&self) -> bool {
+        let id = self.signer_id();
+        let mut all = self.all_subs().filter(|own| own.kind == sub::ISSUER);
+        all.any(|own| own.body.len() == 8 && own.body != id)
+    }
     pub fn notations(&self) -> impl Iterator<Item = Notation<'_>> {
         let own = self.subs().filter(|own| own.kind == sub::NOTATION);
         own.filter_map(notation)

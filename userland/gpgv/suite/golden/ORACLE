@@ -296,6 +296,9 @@ part-g-two-asc	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b
 part-cutsig-gpg	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: an input that is cut is no success and leaves no file	gpgv 2.4.7-21+deb13u1+b5
 part-zcut-gpg	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: an input that is cut is no success and leaves no file	gpgv 2.4.7-21+deb13u1+b5
 part-extra-gpg	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+said-lent-id	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: the key that made the signature is not the one that the message announces	gpgv 2.4.7-21+deb13u1+b5
+said-two-ids	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: a signature that names two keys is bad	gpgv 2.4.7-21+deb13u1+b5
+said-zipped-zero-after	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: packets behind the compressed data are no success	gpgv 2.4.7-21+deb13u1+b5
 said-no-sig	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: a signature that the message announces, and that is not there, is no success, and leaves no file	gpgv 2.4.7-21+deb13u1+b5
 said-last-missing	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: a signature that the message announces, and that is not there, is no success, and leaves no file	gpgv 2.4.7-21+deb13u1+b5
 said-other-signer	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: a signature that the message announces, and that is not there, is no success, and leaves no file	gpgv 2.4.7-21+deb13u1+b5

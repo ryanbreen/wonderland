@@ -866,9 +866,23 @@ impl Checker<'_> {
         own.signed = Some(signed);
         Ok(true)
     }
+    /// The key that a signature is checked with, and its place there.
+    fn signer(&self, sig: &Signature) -> Option<(&Keyblock, usize)> {
+        let who = match sig.issuer() {
+            Some(own) => own.to_vec(),
+            None => sig.issuer_id().to_vec(),
+        };
+        self.rings.find(&Who::Id(who))
+    }
     /// Tell of the signatures that a message announces and does not have. False if there are none.
     fn missing(&self, own: &Message) -> bool {
-        let mut here: Vec<_> = own.sigs.iter().map(Signature::issuer_id).collect();
+        // Only the key that checks a signature is the one that was announced, whatever else the
+        // signature says of it.
+        let by = |sig: &Signature| {
+            let key = self.signer(sig).and_then(|(own, at)| own.keys().nth(at));
+            key.map_or_else(|| sig.signer_id(), |own| own.id())
+        };
+        let mut here: Vec<_> = own.sigs.iter().map(by).collect();
         let mut told = Vec::new();
         for one in &own.announced {
             if let Some(at) = here.iter().position(|id| *id == one.issuer) {
@@ -1189,7 +1203,7 @@ impl Checker<'_> {
     /// Check one signature. False for a bad one.
     fn check(&self, sig: &Signature, signed: Option<&Signed>) -> bool {
         let con = self.con;
-        let id = sig.long_id();
+        let id = hex(&sig.signer_id());
         let by = sig.issuer().map(hex);
         let mail = sig.sub(sub::SIGNER).and_then(mailbox);
         let mail = mail.map(|own| String::from_utf8_lossy(&own).into_owned());
@@ -1254,11 +1268,7 @@ impl Checker<'_> {
             return fails(crate::keyblock::Why::Algorithm.failure());
         }
         // The key, which must be allowed to sign.
-        let who = match sig.issuer() {
-            Some(own) => own.to_vec(),
-            None => sig.issuer_id().to_vec(),
-        };
-        let Some((block, at)) = self.rings.find(&Who::Id(who)) else {
+        let Some((block, at)) = self.signer(sig) else {
             self.rings.complain(con);
             return fails(Failure::no_key());
         };
@@ -1326,7 +1336,13 @@ impl Checker<'_> {
         if let Some(at) = ended {
             con.status(format!("KEYEXPIRED {at}"));
         }
-        match concluded(key, sig, &digest, self.rules, con) {
+        let verdict = if sig.names_two() {
+            con.log("the signature names two keys");
+            Verdict::Bad
+        } else {
+            concluded(key, sig, &digest, self.rules, con)
+        };
+        match verdict {
             Verdict::Good => {}
             Verdict::Bad => {
                 let (name, state) = (block.name(&state), &state);

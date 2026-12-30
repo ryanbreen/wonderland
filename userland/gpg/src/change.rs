@@ -488,9 +488,8 @@ impl Gpg {
             .map(|((kept, own), raw)| (&own.key, &raw[..], kept))
             .collect();
         self.store.change(&new).map_err(|(e, changed)| {
-            // Only where the way back failed as well.
-            for (at, (_, own)) in all.iter().enumerate().filter(|_| !changed.is_empty()) {
-                let word = if changed.contains(&at) { "new" } else { "old" };
+            for (at, (_, own)) in all.iter().enumerate() {
+                let word = if at < changed { "new" } else { "old" };
                 let id = own.key.long_id();
                 self.con
                     .error(format_args!("key {id} has the {word} passphrase"));

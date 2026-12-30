@@ -4,7 +4,7 @@
 
 Check OpenPGP signatures with a keyring of trusted keys.
 
-Compared with **GnuPG 2.4.7**, the version in Debian 13, in 274 of its [306 test cases](../../userland/gpgv/suite).
+Compared with **GnuPG 2.4.7**, the version in Debian 13, in 274 of its [309 test cases](../../userland/gpgv/suite).
 
 > [!NOTE]
 > **Limits:** The kinds of keys, and how names are shown, are those of [gpg(1)](gpg.md).
@@ -42,7 +42,7 @@ A signature is good if it holds for exactly these bytes, by a key of the keyring
 
 Every byte of a file counts. A signature that is made for text, whose lines may end in two ways, is bad if more than one carriage return stands in front of the end of a line, if the file ends with one, or if a line has more than 19,993 bytes. Text in front of a message or behind it is no part of what was signed. A warning tells of it, and it is never written out.
 
-A message says in front of its text who signed it, and the signatures stand behind it. One that is not there, one by another key than the message names, more of them than it names, and packets behind a message that is compressed end with an error.
+A message says in front of its text who signed it, and the signatures stand behind it. One that is not there, one by another key than the message names, more of them than it names, and packets behind a message that is compressed end with an error. What counts is the key that a signature was checked with, and a signature that names two keys is bad.
 
 ## Options
 

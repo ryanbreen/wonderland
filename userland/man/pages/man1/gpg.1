@@ -45,8 +45,10 @@ names the key, makes no file, and ends with 2, with
 with
 .BR \-\-verify ,
 and without a command. The same goes for a signature by another key than the message names, for more signatures than
-it names, for packets behind a message that is compressed, and for a clear-signed text without its signature. The exit
-status is 0 only if every signature was checked and is good. A message that names no signature has none, and with
+it names, for packets behind a message that is compressed, and for a clear-signed text without its signature. What counts is
+the key that a signature was checked with, and a signature that names two keys is bad. The exit
+status is 0 only if every signature was checked and is good. The status lines tell of one signature after the
+other, so a good one can stand there before a bad one: a script reads all lines, or goes by the exit status. A message that names no signature has none, and with
 .B \-\-decrypt
 that is no error, so look at the status lines if a text has to be signed.
 .SS Keys and their names
@@ -243,9 +245,10 @@ Write into the key what this program can read, or what
 has.
 .TP
 .BI "\-\-change\-passphrase, \-\-passwd" " " key
-Lock the private parts of a key with another passphrase. All parts get it or none: the new files are complete before the
-first of them takes its place, and if one cannot, the old ones come back. A wrong passphrase or a key that is not there is an
-error, and nothing is changed.
+Lock the private parts of a key with another passphrase. The new files are complete and on the disk before the
+first of them takes its place. If one cannot take it, the command stops there, says of each part whether it has the new
+passphrase or the old one, and ends with 2. The next change asks for both. A wrong passphrase or a key that is not
+there is an error, and nothing is changed.
 .TP
 .BI "\-\-generate\-revocation, \-\-gen\-revoke" " " key
 Make a certificate that takes the key back when somebody imports it.

@@ -4,7 +4,7 @@
 
 Encrypt, sign, and check files with OpenPGP keys.
 
-Compared with **GnuPG 2.4.7**, the version in Debian 13, in 422 of its [507 test cases](../../userland/gpg/suite).
+Compared with **GnuPG 2.4.7**, the version in Debian 13, in 422 of its [513 test cases](../../userland/gpg/suite).
 
 > [!NOTE]
 > **What's missing:** An agent that remembers passphrases, smartcards, and keyservers. [Limits](#limits) has more.
@@ -92,7 +92,7 @@ Every byte of a file counts. A signature that is made for text, whose lines may 
 
 An encrypted message has a check at its end as well. If it was changed or cut, `gpg` says so and ends with 2, and a file that `--output` names is not made. What went into a pipe before that is there already, so use it only after an exit status of 0.
 
-A message says in front of its text who signed it, and the signatures stand behind it. If one of them is not there, because the message was cut or changed, `gpg` names the key, makes no file, and ends with 2, with `--decrypt`, with `--verify`, and without a command. The same goes for a signature by another key than the message names, for more signatures than it names, for packets behind a message that is compressed, and for a clear-signed text without its signature. The exit status is 0 only if every signature was checked and is good. A message that names no signature has none, and with `--decrypt` that is no error, so look at the status lines if a text has to be signed.
+A message says in front of its text who signed it, and the signatures stand behind it. If one of them is not there, because the message was cut or changed, `gpg` names the key, makes no file, and ends with 2, with `--decrypt`, with `--verify`, and without a command. The same goes for a signature by another key than the message names, for more signatures than it names, for packets behind a message that is compressed, and for a clear-signed text without its signature. What counts is the key that a signature was checked with, and a signature that names two keys is bad. The exit status is 0 only if every signature was checked and is good. The status lines tell of one signature after the other, so a good one can stand there before a bad one: a script reads all lines, or goes by the exit status. A message that names no signature has none, and with `--decrypt` that is no error, so look at the status lines if a text has to be signed.
 
 ### Keys and their names
 
@@ -513,7 +513,7 @@ Options that only matter for agents, smartcards, and servers are accepted and do
   Write into the key what this program can read, or what `--default-preference-list` has.
 
 - **`--change-passphrase`**, **`--passwd key`**\
-  Lock the private parts of a key with another passphrase. All parts get it or none: the new files are complete before the first of them takes its place, and if one cannot, the old ones come back. A wrong passphrase or a key that is not there is an error, and nothing is changed.
+  Lock the private parts of a key with another passphrase. The new files are complete and on the disk before the first of them takes its place. If one cannot take it, the command stops there, says of each part whether it has the new passphrase or the old one, and ends with 2. The next change asks for both. A wrong passphrase or a key that is not there is an error, and nothing is changed.
 
 - **`--generate-revocation`**, **`--gen-revoke key`**\
   Make a certificate that takes the key back when somebody imports it.

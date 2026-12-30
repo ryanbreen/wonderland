@@ -496,6 +496,12 @@ said-c-good-and-bad	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b1545
 said-c-pass-and-sig	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: the lines about what is wrong differ, and the status does not	gpg 2.4.7-21+deb13u1+b5
 said-c-sig-and-text	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: a second text spoils the signature	gpg 2.4.7-21+deb13u1+b5
 said-c-two-last-unsigned	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: the lines about what is wrong differ, and the status does not	gpg 2.4.7-21+deb13u1+b5
+said-lent-id	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: the key that made the signature is not the one that the message announces	gpg 2.4.7-21+deb13u1+b5
+said-e-lent-id	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: the key that made the signature is not the one that the message announces	gpg 2.4.7-21+deb13u1+b5
+said-two-ids	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: a signature that names two keys is bad	gpg 2.4.7-21+deb13u1+b5
+said-e-two-ids	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: a signature that names two keys is bad	gpg 2.4.7-21+deb13u1+b5
+said-zipped-zero-after	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: packets behind the compressed data are no success	gpg 2.4.7-21+deb13u1+b5
+said-zipped-open-zero-after	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: packets behind the compressed data are no success	gpg 2.4.7-21+deb13u1+b5
 said-no-sig-guess	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: a signature that the message announces, and that is not there, is no success, and leaves no file	gpg 2.4.7-21+deb13u1+b5
 said-no-sig-verify	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: the signature that is missing has its name	gpg 2.4.7-21+deb13u1+b5
 said-c-empty-block-guess	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: a signature that the message announces, and that is not there, is no success, and leaves no file	gpg 2.4.7-21+deb13u1+b5

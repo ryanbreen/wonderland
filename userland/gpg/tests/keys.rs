@@ -225,18 +225,26 @@ fn a_full_disk_costs_no_key() {
         assert!(before == state(&home), "{own}: {err}");
     }
 }
-/// A key has several private parts. Where one of them cannot change, none does.
+/// A key has several private parts. Where one of them cannot change, each is named with the
+/// passphrase that it has.
 #[cfg(target_os = "macos")]
 #[test]
-fn a_passphrase_changes_for_all_parts_or_none() {
+fn a_passphrase_that_changes_for_a_part_is_told() {
     let home = Home::new("parts");
     home.good(&quietly("--quick-gen-key ada@example.org"), b"");
     let answers = format!("{WORD}\nanother\n");
     let asks =
         "--pinentry-mode loopback --no-tty --status-fd 2 --command-fd 0 --change-passphrase ada";
-    let before = private(&home);
-    for grip in field(&home, "grp", 9) {
-        let own = home.path(&format!("private-keys-v1.d/{grip}.key"));
+    let ids = [field(&home, "sec", 4), field(&home, "ssb", 4)].concat();
+    let grips = field(&home, "grp", 9);
+    // What a program left behind that was killed.
+    let left = format!("private-keys-v1.d/{}.key.new-1", grips[1]);
+    fs::write(home.path(&left), "old").unwrap();
+    for (at, grip) in grips.iter().enumerate() {
+        let name = format!("{grip}.key");
+        let own = home.path(&format!("private-keys-v1.d/{name}"));
+        let mut before = private(&home);
+        before.retain(|own| own.0.ends_with(".key"));
         // Nothing takes the place of such a file, not even for its owner.
         let flag = |flag: &str| {
             let done = Command::new("/usr/bin/chflags")
@@ -249,9 +257,22 @@ fn a_passphrase_changes_for_all_parts_or_none() {
         let (code, _, err) = home.run(asks, answers.as_bytes());
         flag("nouchg");
         assert!(code == 2 && !err.contains("SUCCESS"), "{err}");
-        // The same names as well: no copy of a part is left.
-        assert!(before == private(&home), "{err}");
+        for (part, id) in ids.iter().enumerate() {
+            let word = if part < at { "new" } else { "old" };
+            let text = format!("key {id} has the {word} passphrase");
+            assert!(err.contains(&text), "{err}");
+        }
+        // The files say the same, and there are no others.
+        let after = private(&home);
+        assert_eq!(after.len(), 2, "{err}");
+        for (old, new) in before.iter().zip(&after) {
+            let stays = at == 0 || old.0 == name;
+            assert!(old.0 == new.0 && (old.1 == new.1) == stays, "{err}");
+        }
     }
+    // The next change asks for both.
+    let before = private(&home);
+    let answers = format!("another\n{WORD}\nthird\n");
     let (code, _, err) = home.run(asks, answers.as_bytes());
     assert!(code == 0 && err.contains("SUCCESS keyedit.passwd"), "{err}");
     let after = private(&home);

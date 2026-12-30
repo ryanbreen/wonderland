@@ -21,7 +21,10 @@ use bu_secret::Secret;
 use std::{
     fs::{DirBuilder, File},
     io::{self, Write},
-    os::unix::fs::{DirBuilderExt, MetadataExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{DirBuilderExt, MetadataExt},
+    },
     path::{Path, PathBuf},
     time::Instant,
 };
@@ -441,41 +444,42 @@ impl Store {
         self.settled();
         Ok(true)
     }
-    /// Give several keys, each with its old file, new ones, and all of them or none. An error has
-    /// with it which of them have their new files nevertheless.
+    /// Give several keys, each with its old file, new ones. All of these are on the disk before the
+    /// first one takes its place. An error has with it how many did, which are the first ones.
     pub fn change(
         &self,
         all: &[(&PublicKey, &[u8], &Kept)],
-    ) -> std::result::Result<(), (Failure, Vec<usize>)> {
+    ) -> std::result::Result<(), (Failure, usize)> {
         let ready = |(key, raw, old): &(&PublicKey, &[u8], &Kept)| {
             let grip = key.keygrip().ok_or_else(|| not("Unsupported algorithm"))?;
             let path = self.path(&grip);
-            // The old one stays at hand under another name, so that the way back needs no room.
-            let mut back = beside(&path).into_os_string();
-            back.push(".old");
-            let _ = std::fs::remove_file(&back);
-            let (back, mut file) = bu_sys::ScratchFile::create(back.into())?;
-            file.write_all(&Secret(std::fs::read(&path)?))?;
-            file.sync_all()?;
-            Ok((back, self.ready(&path, key, raw, Some(old))?, path))
+            self.sweep(&path);
+            Ok((self.ready(&path, key, raw, Some(old))?, path))
         };
         let ready: Result<Vec<_>> = all.iter().map(ready).collect();
-        let ready = ready.map_err(|e| (e, Vec::new()))?;
-        for (at, (_, new, path)) in ready.iter().enumerate() {
-            let Err(e) = std::fs::rename(new.path(), path) else {
-                continue;
-            };
-            let stays = |own: &(usize, &(_, _, PathBuf))| {
-                let (back, _, path): &(bu_sys::ScratchFile, _, _) = own.1;
-                std::fs::rename(back.path(), path).is_err()
-            };
-            let left = ready[..at].iter().enumerate().filter(stays);
-            let left = left.map(|own| own.0).collect();
-            self.settled();
-            return Err((e.into(), left));
+        let ready = ready.map_err(|e| (e, 0))?;
+        let mut done = Ok(());
+        for (at, (new, path)) in ready.into_iter().enumerate() {
+            if let Err(e) = std::fs::rename(new.path(), &path) {
+                done = Err((e.into(), at));
+                break;
+            }
+            // It has its place now, whatever becomes of the list of files to clean up.
+            let _ = new.keep();
         }
         self.settled();
-        Ok(())
+        done
+    }
+    /// Remove the new files for a key that programs left behind which were killed.
+    fn sweep(&self, path: &Path) {
+        let Some(name) = path.file_name() else { return };
+        let front = [name.as_bytes(), b".new-"].concat();
+        let all = std::fs::read_dir(&self.folder);
+        for own in all.into_iter().flatten().flatten() {
+            if own.file_name().as_bytes().starts_with(&front) {
+                let _ = std::fs::remove_file(own.path());
+            }
+        }
     }
     /// The new file for a key under another name, whole and on the disk.
     fn ready(

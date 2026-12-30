@@ -174,25 +174,43 @@ impl Inside {
     fn pass(&mut self) -> io::Result<()> {
         loop {
             let next = self.input.below.reader().fill_buf()?;
-            let Some(first) = next.first() else {
+            if next.is_empty() {
                 return Ok(());
-            };
-            let size = next.len();
-            // Behind compressed data, an empty line or some zeros do not count, but packets do.
-            let counts = self.sealed || *first > 127;
-            if let Some(notes) = self.alone.take().filter(|_| counts) {
-                let kind = if self.sealed {
-                    "encrypted"
-                } else {
-                    "compressed"
-                };
-                notes.add(Note::Error(format!(
-                    "WARNING: what is behind the {kind} data is left out"
-                )));
             }
+            let (size, counts) = (next.len(), self.sealed || has_packet(next));
+            self.left_out(counts);
             self.input.consume(size);
         }
     }
+    /// The same from the end of compressed data on, which can come before that of the packet.
+    fn pass_all(&mut self) -> io::Result<()> {
+        loop {
+            let next = self.input.some(&mut self.rest)?;
+            if next.is_empty() {
+                return self.pass();
+            }
+            let (size, counts) = (next.len(), has_packet(next));
+            self.left_out(counts);
+            self.input.take(&mut self.rest, size);
+        }
+    }
+    /// Tell once of what `counts`.
+    fn left_out(&mut self, counts: bool) {
+        if let Some(notes) = self.alone.take_if(|_| counts) {
+            let kind = if self.sealed {
+                "encrypted"
+            } else {
+                "compressed"
+            };
+            notes.add(Note::Error(format!(
+                "WARNING: what is behind the {kind} data is left out"
+            )));
+        }
+    }
+}
+/// Whether a packet can begin somewhere in these bytes. Zeros and ends of lines are none.
+fn has_packet(raw: &[u8]) -> bool {
+    raw.iter().any(|own| *own > 127)
 }
 impl BufRead for Inside {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
@@ -366,6 +384,7 @@ fn unpack(mut from: Inside, algorithm: u8, notes: Notes) -> io::Result<Unpacked>
             }
         };
         let _ = out.flush();
+        let good = done.is_ok();
         if let Err((name, why)) = done {
             notes.add(Note::Error(format!("{name} problem: {why}")));
             notes.add(Note::Status("ERROR zlib.inflate 33554521"));
@@ -373,7 +392,10 @@ fn unpack(mut from: Inside, algorithm: u8, notes: Notes) -> io::Result<Unpacked>
         }
         // The end of the thread tells the end of the packets, so this comes first. Only at its end
         // is it known whether encrypted data are whole.
-        let _ = io::copy(&mut from, &mut io::sink());
+        let _ = match good {
+            true => from.pass_all(),
+            false => io::copy(&mut from, &mut io::sink()).map(drop),
+        };
     };
     thread::Builder::new().spawn(work)?;
     Ok(Unpacked {

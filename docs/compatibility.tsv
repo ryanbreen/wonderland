@@ -190,8 +190,8 @@ gettext	GNU gettext	0.23.1	gettext-base 0.23.1-2	55	https://ftp.gnu.org/gnu/gett
 getty	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	3	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 gmake	GNU Make	4.4.1	make 4.4.1-2	293	https://ftp.gnu.org/gnu/make/	unknown	0	none	4.4.1	make 4.4.1-2	same
 gpasswd	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	6	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
-gpg	GnuPG	2.4.7	gpg 2.4.7-21+deb13u1+b5	422	https://gnupg.org/	unknown	85	none	2.4.7	gpg 2.4.7-21+deb13u1+b5	same
-gpgv	GnuPG	2.4.7	gpgv 2.4.7-21+deb13u1+b5	274	https://gnupg.org/	unknown	32	none	2.4.7	gpgv 2.4.7-21+deb13u1+b5	same
+gpg	GnuPG	2.4.7	gpg 2.4.7-21+deb13u1+b5	422	https://gnupg.org/	unknown	91	none	2.4.7	gpg 2.4.7-21+deb13u1+b5	same
+gpgv	GnuPG	2.4.7	gpgv 2.4.7-21+deb13u1+b5	274	https://gnupg.org/	unknown	35	none	2.4.7	gpgv 2.4.7-21+deb13u1+b5	same
 grep	GNU Grep	3.11	grep 3.11-4+b1	213	https://ftp.gnu.org/gnu/grep/	unknown	0	none	3.11	grep 3.11-4+b1	same
 groupadd	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	6	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 groupdel	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	3	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
