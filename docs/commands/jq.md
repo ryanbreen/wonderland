@@ -7,7 +7,7 @@ Filter, change, and format JSON.
 Compared with **jq 1.7.1**, the version in Debian 13, in 89 of its [92 test cases](../../userland/jq/suite).
 
 > [!NOTE]
-> See [Limits](#limits) for what is missing or different.
+> **What's missing:** Some functions of mathematics, such as `gamma` and `erf`, and the flag `l` of regular expressions. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Language](#language) · [Functions](#functions) · [Modules](#modules) · [Colors](#colors) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Hosts](#hosts) · [Related](#related)
 

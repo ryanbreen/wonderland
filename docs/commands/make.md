@@ -7,7 +7,7 @@ Bring files up to date by the rules of a makefile.
 Compared with **GNU Make 4.4.1**, the version in Debian 13, in all of its [293 test cases](../../userland/make/suite).
 
 > [!NOTE]
-> See [Limits](#limits) for what is missing or different.
+> **What's missing:** Modules that `load` adds, and Guile. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Rules](#rules) · [Variables](#variables) · [Functions](#functions) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
 

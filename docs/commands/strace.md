@@ -6,10 +6,10 @@ Show the system calls and the signals of a program.
 
 Compared with **strace 6.13**, the version in Debian 13, in all of its [88 test cases](../../userland/strace/suite).
 
-[Where it works](#where-it-works) says how the systems differ.
+**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
-> See [Limits](#limits) for what is missing or different.
+> **What's missing:** The functions that lead to a call (`-k`), and what is in the structures of `bpf`, `io_uring`, and `perf_event_open`. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [What to show](#what-to-show) · [Programs](#programs) · [How it looks](#how-it-looks) · [Counting](#counting) · [Changing calls](#changing-calls) · [Other options](#other-options) · [Exit status](#exit-status) · [Notes](#notes) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 
