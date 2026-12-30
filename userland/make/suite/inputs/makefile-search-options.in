@@ -1,0 +1,1 @@
+printf 'all: ; @echo all\n%%.y: in ; touch $@\n%%.c: %%.y ; touch $@\n%%.mk: %%.c ; touch $@\ninclude a.mk\n' > Makefile; touch -d 2020-01-01 in; make -n; ls; rm a.mk; make -t; ls; rm a.mk; make -q; ls; sed -i "s/%.c: .*/%.c: %.y ; false/" Makefile; rm a.mk; make -n; ls; make -t; ls; make -k; ls

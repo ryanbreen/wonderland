@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+all: a.z
+%.z: %.y ; cp $< $@
+%.y: %.x ; cp $< $@
+E
+touch -d 2020-01-01 a.x; make; ls; make; touch a.y; make; ls; touch -d 2020-01-01 a.y; make; ls; touch a.x; touch -d 2020-01-01 a.y; make; ls

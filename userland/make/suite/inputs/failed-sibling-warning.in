@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+%.x %.y: %.a ; $R
+one two &: ; $R
+E
+touch p.a; make p.x R='touch p.x; false'; make p.x R='touch p.y; false'; make p.x R=false; make p.x R=true; make p.x R='touch p.y'; make p.x R='touch p.x'
+make one R='touch one; false'; make one R='touch one'; make one R='touch two'

@@ -1,0 +1,10 @@
+false
+make: [Makefile:4: a] Error 1 (ignored)
+quiet
+false
+make: *** [Makefile:6: c] Error 1
+false
+make: [Makefile:4: a] Error 1 (ignored)
+quiet
+false
+make: *** [Makefile:6: c] Error 1

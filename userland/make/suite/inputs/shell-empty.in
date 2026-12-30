@@ -1,0 +1,2 @@
+printf 'SHELL =\nall: ; @echo a; echo $$0\nb: ; @echo b\nx := $(shell echo x; echo $$0)\n$(info $x)\n' > Makefile
+make; make b; make b SHELL=; make all SHELL=

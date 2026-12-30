@@ -1,0 +1,25 @@
+== a: b c: d
+Makefile:1: *** multiple target patterns.  Stop.
+== a: b: d
+Makefile:1: *** target pattern contains no '%'.  Stop.
+== a: %.a %.b: d
+Makefile:1: *** multiple target patterns.  Stop.
+== a: x %.b: d
+Makefile:1: *** multiple target patterns.  Stop.
+== a: %.b x: d
+Makefile:1: *** multiple target patterns.  Stop.
+== a: : d
+Makefile:1: *** missing target pattern.  Stop.
+== a.x: %.b: d
+Makefile:1: target 'a.x' doesn't match the target pattern
+make: Nothing to be done for 'a.x'.
+== a:: %: b: c
+make: *** No rule to make target 'b:', needed by 'a'.  Stop.
+== %.a: %.b: c
+Makefile:1: *** mixed implicit and static pattern rules.  Stop.
+== : %: x
+ok
+== a: b c d: e
+Makefile:1: *** multiple target patterns.  Stop.
+== a: %x% y%: d
+Makefile:1: *** multiple target patterns.  Stop.

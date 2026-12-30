@@ -1,0 +1,10 @@
+cat > Makefile <<'E'
+Makefile: Makefile.in
+	cp $< $@
+all: ; @echo done
+E
+cp Makefile Makefile.in; echo '# new' >> Makefile.in; touch -d 2020-01-01 Makefile
+for f in -n -q -t; do make $f all; echo "$f all $?"; tail -1 Makefile; grep -v new Makefile.in > Makefile; touch -d 2020-01-01 Makefile
+make $f Makefile all; echo "$f both $?"; tail -1 Makefile;  grep -v new Makefile.in > Makefile; touch -d 2020-01-01 Makefile
+make $f Makefile; echo "$f it $?"; tail -1 Makefile;  grep -v new Makefile.in > Makefile; touch -d 2020-01-01 Makefile
+make $f ./Makefile; echo "$f it $?"; tail -1 Makefile;  grep -v new Makefile.in > Makefile; touch -d 2020-01-01 Makefile; done

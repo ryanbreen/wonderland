@@ -1,0 +1,25 @@
+keep/one.o
+.:
+Makefile
+keep
+one.y
+run
+steps
+
+keep:
+one.c
+one.o
+making keep/one.c from keep/one.y
+making keep/one.o from keep/one.c
+keep/one.o
+.:
+Makefile
+keep
+one.y
+run
+steps
+
+keep:
+one.c
+one.o
+one.y

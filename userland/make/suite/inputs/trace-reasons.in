@@ -1,0 +1,12 @@
+cat > Makefile <<'E'
+all: p d o e.o f
+.PHONY: p
+p: ; @:
+d:: ; @:
+d:: p ; @:
+o: | p ; @touch o
+f: n ; @touch f
+n:
+	
+E
+touch d e.c; make --trace CC=: ; make --trace CC=:; make --trace -t; make --trace -k -q; make --trace -W e.c CC=:

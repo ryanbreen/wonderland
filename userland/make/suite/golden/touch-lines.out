@@ -1,0 +1,20 @@
+y
+touch all
+z
+z
+touch d
+make: Nothing to be done for 'e'.
+touch f
+make: Nothing to be done for 'g'.
+touch h
+i
+touch i
+touch i
+Makefile
+all
+d
+f
+h
+i
+run
+steps

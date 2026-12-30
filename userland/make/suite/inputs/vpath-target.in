@@ -1,0 +1,6 @@
+mkdir s; touch s/x.c; cat > Makefile <<'E'
+VPATH = s
+all: x.o ; @echo '$^ $<'
+x.o: x.c ; @echo '$^ $< $?'; touch $@
+E
+make; mv x.o s; make; touch s/x.c; make; ls s

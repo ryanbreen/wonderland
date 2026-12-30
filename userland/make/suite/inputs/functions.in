@@ -1,0 +1,34 @@
+cat > Makefile <<'E'
+empty :=
+s := $(empty) $(empty)
+p = $(info $1=[$2])
+$(call p,comma,$(subst a,b,a,a,a)$(strip a,b , c))
+$(call p,dollar,$$ $$x $ x $(empty)a$$$$b)
+a.b = 7
+$(call p,comp,$(a.$(subst x,b,x)) $(a$(empty).b) $(a.b )$( a.b))
+$(call p,guile,$(guile 1))
+$(warning warn a,b)
+$(info info a,b)
+$(call p,1,$1$2)
+$(call p,subst3,$(subst   a,b,  aa ))
+$(call p,callself,$(call nothing,a)$(call strip,  a  b )$(call or,,b)$(call if,a,b)$(call word,2,a b))
+$(call p,evalscope,$(foreach i,1 2,$(eval i := 5)$i)$i)
+$(call p,evallet,$(let j,1 2,$(eval j := 6)$j)$j)
+w = $(info in#side)
+$(call p,value w,$(value w))
+w2 = $(subst #,x,a#b)
+$(call p,w2,$(w2))
+w3 = ${subst \#,x,a#b} # c
+$(call p,w3,$(w3) $(value w3))
+$(call p,words,$(words $(s)a$(s)) $(subst $(s),_,$(wordlist 1,3, a  b   c d)) $(subst $(s),_,$(filter a b,  a   b )))
+$(call p,arg spaces, $(subst x,y, x ))
+$(call p,nested call,$(call p,in,$1))
+fib = $(if $(filter 0 1,$1),x,$(call fib,$(call dec,$1))$(call fib,$(call dec,$(call dec,$1))))
+dec = $(words $(wordlist 2,$1,x x x x x x x x))
+$(call p,fib,$(words $(subst x,x ,$(call fib,6))))
+$(call p,shellq,$(shell echo "a'b" '$$HOME' | tr a-z A-Z))
+$(call p,shellerr,$(shell nosuchcmd) $(.SHELLSTATUS) $(shell echo err >&2))
+$(call p,filterpc,$(filter a\%b,a%b axb) $(filter %,x y) $(filter-out ,x y) $(filter a%,a ab ba) $(patsubst %,,a b) $(patsubst ,z,a b) $(patsubst x,%,x y))
+$(error stop $(s)x)
+E
+make

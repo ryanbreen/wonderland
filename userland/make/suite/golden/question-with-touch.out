@@ -1,0 +1,203 @@
+== a -q
+plus a
+[0]
+Makefile
+run
+steps
+== a -q -t
+plus a
+[0]
+Makefile
+run
+steps
+== a -t -q
+plus a
+[0]
+Makefile
+run
+steps
+== a -q -n
+echo plus a
+plus a
+[0]
+Makefile
+run
+steps
+== a -n -t
+echo plus a
+plus a
+[0]
+Makefile
+run
+steps
+== a -q -n -t
+echo plus a
+plus a
+[0]
+Makefile
+run
+steps
+== b -q
+[1]
+Makefile
+run
+steps
+== b -q -t
+touch b
+[0]
+Makefile
+b
+run
+steps
+== b -t -q
+touch b
+[0]
+Makefile
+b
+run
+steps
+== b -q -n
+[1]
+Makefile
+run
+steps
+== b -n -t
+touch b
+[0]
+Makefile
+run
+steps
+== b -q -n -t
+touch b
+[0]
+Makefile
+run
+steps
+== c -q
+[1]
+Makefile
+run
+steps
+== c -q -t
+[1]
+Makefile
+run
+steps
+== c -t -q
+[1]
+Makefile
+run
+steps
+== c -q -n
+[1]
+Makefile
+run
+steps
+== c -n -t
+echo plus c
+plus c
+touch c
+[0]
+Makefile
+run
+steps
+== c -q -n -t
+[1]
+Makefile
+run
+steps
+== d -q
+plus d
+[1]
+Makefile
+run
+steps
+== d -q -t
+plus d
+[1]
+Makefile
+run
+steps
+== d -t -q
+plus d
+[1]
+Makefile
+run
+steps
+== d -q -n
+echo plus d
+plus d
+[1]
+Makefile
+run
+steps
+== d -n -t
+echo plus d
+plus d
+echo more d
+more d
+touch d
+[0]
+Makefile
+run
+steps
+== d -q -n -t
+echo plus d
+plus d
+[1]
+Makefile
+run
+steps
+== all -q
+plus a
+[1]
+Makefile
+run
+steps
+== all -q -t
+plus a
+touch b
+[1]
+Makefile
+b
+run
+steps
+== all -t -q
+plus a
+touch b
+[1]
+Makefile
+b
+run
+steps
+== all -q -n
+echo plus a
+plus a
+[1]
+Makefile
+run
+steps
+== all -n -t
+echo plus a
+plus a
+touch b
+echo plus c
+plus c
+touch c
+echo plus d
+plus d
+echo more d
+more d
+touch d
+[0]
+Makefile
+run
+steps
+== all -q -n -t
+echo plus a
+plus a
+touch b
+[1]
+Makefile
+run
+steps

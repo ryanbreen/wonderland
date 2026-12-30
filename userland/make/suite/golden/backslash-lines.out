@@ -1,0 +1,21 @@
+\
+@echo a
+make: @echo: No such file or directory
+make: *** [Makefile:2: a] Error 127
+\
+@echo a
+\
+    @echo b
+\
+echo c
+\
+ \
+  -@false
+\
+@echo a
+make: @echo: No such file or directory
+make: *** [Makefile:2: a] Error 127
+\
+@echo a
+echo b
+echo b

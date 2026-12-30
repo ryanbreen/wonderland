@@ -1,0 +1,18 @@
+cat > Makefile <<'E'
+include a.mk $(wildcard z*) b*.mk
+-include none.mk
+sinclude none2.mk
+include
+$(info list $(MAKEFILE_LIST))
+all: ; @echo $x
+a.mk: ; echo x=made > $@
+b.mk: ; echo x+=b > $@
+E
+make; make; echo 'include nope' >> Makefile; make; echo 'nope: nope2' >>Makefile; make; make -I/nowhere all; echo 'nope2: ; false'>>Makefile; make; mkdir inc; echo '$(info inc)' > inc/i.mk
+cat > Makefile <<'E'
+include i.mk
+$(info $(filter inc .,$(.INCLUDE_DIRS)))
+all: ;
+E
+make -I inc; make -Iinc -I- -I . ; make --include-dir=inc
+echo '-include ./x/'>Makefile; make;

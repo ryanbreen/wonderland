@@ -1,0 +1,11 @@
+make: *** No rule to make target 'bar', needed by 'foo'.  Stop.
+2
+make: *** No rule to make target 'bar', needed by 'foo'.
+make: *** No rule to make target 'baz', needed by 'foo'.
+make: Target 'foo' not remade because of errors.
+2
+make: *** No rule to make target 'bar', needed by 'foo'.  Stop.
+make: *** No rule to make target 'bar', needed by 'foo'.  Stop.
+2
+make: *** No rule to make target 'bar', needed by 'foo'.  Stop.
+2

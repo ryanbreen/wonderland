@@ -1,0 +1,10 @@
+cat > Makefile <<'E'
+%.y: V = 1
+%h.y: V += 2
+h%: V += 3
+h.y ah.y h: ; @echo '$@ $(V)'
+%.q: ; @echo any $@
+%h.q: ; @echo close $@
+.PRECIOUS: %h.q
+E
+make h.y ah.y h; make h.q ah.q .q

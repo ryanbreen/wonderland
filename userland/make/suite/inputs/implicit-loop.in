@@ -1,0 +1,7 @@
+touch z.w; cat > Makefile <<'E'
+all: z.y
+%.y: %.c ; touch $@
+%.c: %.y ; echo cy; touch $@
+%.c: %.w ; touch $@
+E
+make; rm z.y; make z.c; rm z.c; echo 'z.y: in' >> Makefile; touch in; make z.y; rm z.y; make z.c

@@ -1,0 +1,21 @@
+== a: b d: c
+Makefile:3: *** multiple target patterns.  Stop.
+== a: b.c d: c
+Makefile:3: *** multiple target patterns.  Stop.
+== a: b c d: e
+Makefile:3: *** multiple target patterns.  Stop.
+== a: b c: e
+Makefile:3: *** multiple target patterns.  Stop.
+== a: 1 2 : e
+Makefile:3: *** multiple target patterns.  Stop.
+== a: b c :e
+Makefile:3: *** multiple target patterns.  Stop.
+== $(X)
+Makefile:3: *** multiple target patterns.  Stop.
+== a: $(Y)
+Makefile:3: *** multiple target patterns.  Stop.
+make: *** No rule to make target 'b', needed by 'a'.  Stop.
+Makefile:5: *** multiple target patterns.  Stop.
+Makefile:5: *** multiple target patterns.  Stop.
+Makefile:5: target 'a' doesn't match the target pattern
+make: Nothing to be done for 'a'.

@@ -1,0 +1,13 @@
+cat > Makefile <<'E'
+export V = global
+W = global
+t: unexport V = own
+t: export W = own
+t: sub ; @echo t $${V-none} $${W-none}
+sub: ; @echo sub $${V-none} $${W-none}
+u: unexport V += more
+u: sub ; @echo u $${V-none} '$(V)'
+v: private unexport V = own
+v: sub ; @echo v $${V-none} '$(V)'
+E
+make t u v

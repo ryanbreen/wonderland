@@ -1,0 +1,9 @@
+Makefile:3: update target 'z' due to: unknown reasons
+touch z
+Makefile:2: update target 'a' due to: x y z
+touch a 'x y z'
+make: 'a' is up to date.
+touch z
+touch a 'x y z'
+Makefile:2: update target 'a' due to: y
+touch a 'y'

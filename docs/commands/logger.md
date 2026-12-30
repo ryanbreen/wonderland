@@ -15,7 +15,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [25
 
 Send the output of a build to the system log, with a name.
 
-```
+```sh
 make 2>&1 | logger -t build -p local0.info
 ```
 

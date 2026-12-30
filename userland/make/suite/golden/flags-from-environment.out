@@ -1,0 +1,14 @@
+k
+ks
+k --no-print-directory -- x=1 1
+ -- x=1 1
+k -- y=2 x=3 3
+ -j4 --jobserver-auth=fifo:NAME -- x=a\ b a b
+ks
+ -j3 --jobserver-auth=fifo:NAME
+make[3]: Entering directory 'DIR'
+make[3]: *** No rule to make target 'nofile'.  Stop.
+make[3]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+w
+make[1]: Leaving directory 'DIR'

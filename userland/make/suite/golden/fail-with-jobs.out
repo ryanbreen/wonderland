@@ -1,0 +1,11 @@
+c
+make: *** [Makefile:4: b] Error 3
+make: *** Waiting for unfinished jobs....
+a1
+a2
+2
+make: *** [Makefile:4: b] Error 3
+make: *** Waiting for unfinished jobs....
+a1
+a2
+2

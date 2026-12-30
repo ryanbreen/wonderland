@@ -1,0 +1,25 @@
+touch x.c x.h; false
+make: *** [Makefile:4: x.c] Error 1
+make: *** Deleting file 'x.c'
+Makefile
+run
+steps
+x.h
+x.y
+touch x.c x.h; false
+make: *** [Makefile:4: x.h] Error 1
+make: *** [x.h] Deleting file 'x.c'
+Makefile:4: warning: pattern recipe did not update peer target 'x.c'.
+Makefile
+run
+steps
+x.h
+x.y
+touch x.p; false
+make: *** [Makefile:6: x.p] Error 1
+Makefile
+run
+steps
+x.h
+x.p
+x.y

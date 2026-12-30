@@ -1,0 +1,8 @@
+Makefile:6: x
+Makefile:6: x
+[] z []
+Makefile:6: x
+Makefile:6: x
+[a ] a
+
+

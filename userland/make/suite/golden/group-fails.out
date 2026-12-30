@@ -1,0 +1,12 @@
+make: *** No rule to make target 'none', needed by 'b'.
+make: Target 'b' not remade because of errors.
+make: Target 'd' not remade because of errors.
+make: *** No rule to make target 'none', needed by 'd'.
+make: Target 'd' not remade because of errors.
+make: Target 'b' not remade because of errors.
+make: *** No rule to make target 'none', needed by 'q.b'.
+make: Target 'q.b' not remade because of errors.
+make: Target 'q.d' not remade because of errors.
+make: *** No rule to make target 'none', needed by 'q.d'.
+make: Target 'q.d' not remade because of errors.
+make: Target 'q.b' not remade because of errors.

@@ -1,0 +1,57 @@
+## -n
+cp deps.in deps.i
+cp deps.i deps.mk
+rm deps.i
+echo all 1
+Makefile
+deps.i
+deps.in
+deps.mk
+run
+steps
+## -t
+cp deps.i deps.mk
+touch all
+Makefile
+all
+deps.i
+deps.in
+deps.mk
+run
+steps
+## -q
+cp deps.i deps.mk
+Makefile
+all
+deps.i
+deps.in
+deps.mk
+run
+steps
+## -n goal
+cp deps.i deps.mk
+make: 'deps.mk' is up to date.
+Makefile
+all
+deps.i
+deps.in
+deps.mk
+run
+steps
+touch deps.mk
+make: 'deps.mk' is up to date.
+Makefile
+all
+deps.i
+deps.in
+deps.mk
+run
+steps
+1
+Makefile
+all
+deps.i
+deps.in
+deps.mk
+run
+steps

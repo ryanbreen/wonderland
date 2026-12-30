@@ -182,6 +182,13 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         // The script that stands for a daemon.
         names.extend(["cat", "dd"]);
     }
+    if program == "make" {
+        // What the recipes run. The scripts of the cases also run make itself, by its name.
+        names.extend([
+            "ar", "cat", "chmod", "cmp", "cp", "cut", "echo", "env", "false", "grep", "head", "kill", "ln", "ls", "mkdir",
+            "mv", "od", "printf", "pwd", "rm", "sed", "sleep", "sort", "tail", "test", "touch", "tr", "true",
+        ]);
+    }
     if program == "bsh" {
         names.extend(["bash", "cat", "echo", "env", "false", "head", "kill", "mkdir", "printf", "pwd", "sleep", "sort", "true", "wc"]);
     }
@@ -338,6 +345,8 @@ fn shell(program: &str, case: &Case) -> bool {
                     | "sparse"
             ),
             "dc" | "m4" => case.id == "shell",
+            // Recipes are for a shell.
+            "make" => true,
             "psh" => case.id == "more-shell",
             "ftp" => case.id == "alone",
             "ed" => matches!(

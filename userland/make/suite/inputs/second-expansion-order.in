@@ -1,0 +1,20 @@
+cat > Makefile <<'E'
+.SECONDEXPANSION:
+app: main.o
+app: $$(patsubst %.o,%.ld,$$^)
+	@echo $@ from $^ new $?
+app: more.o $$(info [$$^][$$+][$$<][$$?][$$|]) | $$(addsuffix .d,$$^)
+two: a $$(info 1[$$^][$$<]) ; @echo $^ '|' $|
+two: b $$(info 2[$$^][$$<])
+two: c | d $$(info 3[$$^][$$<][$$|])
+two: $$^ $$(info 4[$$^][$$<][$$|])
+st1 st2: st%: a% $$(info $$* [$$^]) ; @echo $@ $^
+st1: b $$(info x[$$*][$$^])
+three: a $$(info 1[$$^])
+three: b $$(info 2[$$^])
+three: c $$(info 3[$$^])
+dd:: a $$(info 1[$$^]) ; @echo dd $^
+dd:: b $$(info 2[$$^]) ; @echo dd $^
+%: ; @:
+E
+touch app; make app; make two; make st1 st2; make three; make dd

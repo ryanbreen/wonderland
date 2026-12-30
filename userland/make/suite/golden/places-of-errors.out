@@ -1,0 +1,14 @@
+Makefile:6: w
+Makefile:4: *** first argument to 'word' function must be greater than 0.  Stop.
+Makefile:5: *** x.  Stop.
+Makefile:5: *** x.  Stop.
+Makefile:3: s
+Makefile:5: w
+Makefile:2: *** invalid first argument to 'word' function: 'x'.  Stop.
+Makefile:3: s
+Makefile:5: w
+Makefile:6: r
+Makefile:6: *** s.  Stop.
+make: *** ev.  Stop.
+make: *** missing separator.  Stop.
+make: *** envy.  Stop.

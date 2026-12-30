@@ -1,0 +1,10 @@
+cat > Makefile <<'E'
+export A = $(shell echo a$$A)
+B := $(A)
+$(info $B)
+export C = $(shell echo c$$C$$D)
+export D = $(shell echo d$$C$$D)
+$(info $C $D)
+all: ; @echo $$A $$C $$D
+E
+make 2>&1 | cut -c1-200

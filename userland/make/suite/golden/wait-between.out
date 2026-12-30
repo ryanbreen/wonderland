@@ -1,0 +1,6 @@
+a: common new 
+b: common preparation extra new extra
+make: 'c' is up to date.
+make extra
+a: common new 
+make: 'c' is up to date.

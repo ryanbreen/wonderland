@@ -1,0 +1,10 @@
+make: *** No rule to make target 'z.y'.  Stop.
+touch z.c
+touch z.y
+rm z.c
+touch z.c
+touch z.y
+rm z.c
+touch z.c
+touch z.y
+rm z.c

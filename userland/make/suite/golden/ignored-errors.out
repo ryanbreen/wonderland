@@ -1,0 +1,6 @@
+make: [Makefile:1: a] Error 1 (ignored)
+make: [Makefile:2: b] Error 1 (ignored)
+false
+false
+make: [Makefile:1: a] Error 1 (ignored)
+make: [Makefile:2: b] Error 1 (ignored)

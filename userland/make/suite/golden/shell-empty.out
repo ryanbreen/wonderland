@@ -1,0 +1,16 @@
+make: -c: No such file or directory
+
+make: -c: No such file or directory
+make: *** [Makefile:2: all] Error 127
+make: -c: No such file or directory
+
+make: -c: No such file or directory
+make: *** [Makefile:3: b] Error 127
+make: -c: No such file or directory
+
+make: -c: No such file or directory
+make: *** [Makefile:3: b] Error 127
+make: -c: No such file or directory
+
+make: -c: No such file or directory
+make: *** [Makefile:2: all] Error 127

@@ -1,0 +1,14 @@
+Makefile.o [] [] [Makefile] [] [] []
+one own
+one own.x one.y
+two global
+two global.x two.y
+main.o [config.h] [main.o] [main] [] [] []
+main.o main.c config.h new main.c config.h
+other.o [] [other.o] [other] [] [] [pattern]
+other.o other.c new other.c
+d/a.o [d.h] [] [d/a] [] [] []
+d/a.o d/a.c d.h new d/a.c d.h
+Makefile.o [] [] [Makefile] [] [] []
+main.o [config.h] [main.o] [main] [] [] []
+main.o main.c config.h new config.h

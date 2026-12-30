@@ -1,0 +1,29 @@
+making
+Makefile:1: x.mk: No such file or directory
+make: *** [Makefile:3: x.mk] Error 1
+2
+making
+Makefile:1: x.mk: No such file or directory
+make: *** [Makefile:3: x.mk] Error 1
+Makefile:1: Failed to remake makefile 'x.mk'.
+2
+all
+all
+making
+make: *** [Makefile:3: x.mk] Error 1
+2
+all
+0
+making
+all
+0
+Makefile:1: w.mk: No such file or directory
+make: *** No rule to make target 'w.mk'.  Stop.
+2
+y
+Makefile:1: x.mk: No such file or directory
+make: *** [Makefile:4: y] Error 4
+2
+Makefile:1: x.mk: No such file or directory
+2
+Makefile:1: x.mk: No such file or directory

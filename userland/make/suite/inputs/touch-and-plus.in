@@ -1,0 +1,20 @@
+cat > Makefile <<'E'
+a: ; echo 1
+	+@echo p1
+b:
+	+@echo p1
+	echo 1
+	+@echo p2
+c:
+	+@echo p1
+	+@echo p2
+	
+d:
+	echo 1
+	echo 2
+e: ; $(info e)
+f: ;
+g: a ; echo g
+g:
+E
+for t in a b c d e f g; do echo "== $t"; make -t $t; done; ls; rm -f a b c d e f; make -t -s d; make -q b; echo $?; make -q a; echo $?;

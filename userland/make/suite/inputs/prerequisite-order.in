@@ -1,0 +1,1 @@
+printf 'all: x.o y.so\nx.o: x_efi.o\nx_efi.o: x_efi.so f.o\n%%.o: %%.S ; @echo $@: $^\n%%.S: %%.efi; @echo $@: $^\n%%.efi: %%.so ; @echo $@: $^\n%%_efi.so: %%.w c.o r.o f.o ; @echo $@: $^ / $+ / $<\n%%.w c.o r.o f.o: ; @echo $@\n' > Makefile; make -r

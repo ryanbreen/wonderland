@@ -1,0 +1,29 @@
+[k] [-k] file 9
+false
+make: *** [Makefile:4: a] Error 1
+b k 9
+make: Target 'all' not remade because of errors.
+[ks] [-ks] file 9
+make: *** [Makefile:4: a] Error 1
+b ks 9
+make: Target 'all' not remade because of errors.
+[rRs --no-print-directory] [cc] [] [.out .a .ln .o .c .cc .C .cpp .p .f .F .m .r .y .l .ym .yl .s .S .mod .sym .def .h .info .dvi .tex .texinfo .texi .txinfo .w .ch .web .sh .elc .el]
+make[1]: x3: No such file or directory
+make[1]: *** No rule to make target 'x3'.  Stop.
+make: *** [Makefile:4: b] Error 2
+[rRs --no-print-directory] [cc] [] [.out .a .ln .o .c .cc .C .cpp .p .f .F .m .r .y .l .ym .yl .s .S .mod .sym .def .h .info .dvi .tex .texinfo .texi .txinfo .w .ch .web .sh .elc .el]
+make: *** No rule to make target 'a.o', needed by 'all'.  Stop.
+echo 'k -- A=1'; make -f x2 A=2
+k -- A=1
+make[1]: Entering directory 'DIR'
+echo "k -- A=2" 2 A=2
+k -- A=2 2 A=2
+make[1]: Leaving directory 'DIR'
+echo 'n'; make -f x2 A=2
+n
+make[1]: Entering directory 'DIR'
+echo "n -- A=2" 2 A=2
+make[1]: Leaving directory 'DIR'
+echo 'n';
+echo 1
+1

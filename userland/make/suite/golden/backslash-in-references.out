@@ -1,0 +1,17 @@
+Makefile:13: *** missing separator.  Stop.
+b c d
+b c d
+\
+echo a \
+  b
+a b
+\
+  echo c
+c
+echo b c d
+echo b c d
+\
+echo a \
+  b
+\
+  echo c

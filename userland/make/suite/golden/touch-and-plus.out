@@ -1,0 +1,32 @@
+== a
+p1
+touch a
+== b
+p1
+p2
+touch b
+== c
+p1
+p2
+touch c
+== d
+touch d
+== e
+touch e
+== f
+touch f
+== g
+touch g
+Makefile
+a
+b
+c
+d
+e
+f
+g
+run
+steps
+p1
+1
+1

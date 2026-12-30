@@ -1,0 +1,84 @@
+cat > Makefile <<'E'
+a = x
+ifeq ($(a),x)
+$(info 1)
+endif
+ifeq ( $(a) ,x)
+$(info 2)
+endif
+ifeq "$(a)" 'x'
+$(info 3)
+endif
+ifeq ($(subst (,x,(),x)
+$(info 4)
+endif
+ifdef a
+$(info 5)
+else
+$(info no)
+endif
+n = a
+ifdef $(n)
+$(info 6)
+endif
+e =
+ifdef e
+$(info no)
+endif
+f = $(e)
+ifdef f
+$(info 7)
+endif
+ifndef nope
+$(info 8)
+else ifdef a
+$(info no)
+endif
+ifeq (a,b)
+  ifeq (a,a)
+$(info no)
+  else
+$(info no)
+  endif
+bad line here
+	recipe
+else
+ifneq (a,b)
+$(info 9)
+endif
+endif
+ifeq (,)
+$(info 10)
+endif
+ifeq ('a b', 'a b')
+$(info 11)
+endif
+ifeq (a, b)) c
+$(info 12)
+endif
+all: ; @echo one
+ifdef a
+	@echo in
+else
+	@echo out
+endif
+	@echo last
+	ifdef a
+E
+make
+cat > Makefile <<'E'
+ifeq (a,b
+endif
+E
+make
+cat > Makefile <<'E'
+ifeq
+endif
+E
+make
+cat > Makefile <<'E'
+ifdef
+endif
+all:;
+E
+make

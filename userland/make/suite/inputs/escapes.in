@@ -1,0 +1,23 @@
+cat > Makefile <<'E'
+all: one
+# comment \
+  continued
+one: ; @echo a \
+	b \
+  c
+	@echo 'x \
+	  y'
+	
+	@echo $(foo) \
+	>end # not comment
+two: # comment ; echo no
+	echo two
+\# = hash
+three\ four: ; @echo '$@'
+five\#: ; @echo '$@'
+%.q: ; @echo '$@ $*'
+a\:b: ; @echo '$@'
+c$$d: ; @echo '$@'
+$(info $(\#))
+E
+make; make two; make 'three four' 'five#' z.q 'a:b' 'c$d'

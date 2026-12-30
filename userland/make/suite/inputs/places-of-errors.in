@@ -1,0 +1,23 @@
+cat > Makefile <<'E'
+a = $(error x)
+b = $(a)
+c = $(warning w) $(d)
+d = $(word 0,x)
+e = $(warning
+$(info $(c))
+$(info $(b))
+E
+make; sed -i '5,6d' Makefile; make; make c='$(warning cmd)'
+cat > Makefile <<'E'
+c = $(warning w)
+d = $(word x,x)
+v := $(warning s)
+all:
+	echo $(c)
+	echo $(d)
+define z
+$(warning in z)
+endef
+E
+make; make v='$(warning q)' d='$(warning r)$(error s)'
+make --eval='$(error ev)'; make --eval='foo bar'; Z='$(error envy)' make --eval='$(info $Z)'

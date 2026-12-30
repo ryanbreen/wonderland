@@ -1,0 +1,13 @@
+cat > Makefile <<'E'
+.INTERMEDIATE: a
+all: a b ; @echo $@
+last: a b c ; @touch $@
+a b c &: s ; @sleep 0.05; echo $@; touch a b c
+E
+touch s; make -B; make -B -j2; rm -f a b c; make -j8 last a b; ls
+cat > old <<'E'
+.DELETE_ON_ERROR:
+all: q.x q.y q.z ; @echo $@
+%.x %.y %.z: ; @sleep 0.05; echo $@; false
+E
+touch q.x q.y q.z; make -r -B -j8 -f old; ls

@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+.DELETE_ON_ERROR:
+.PRECIOUS: index
+data index &:
+	echo incomplete > data
+	false
+E
+echo i > index; make data; ls; make data; ls; rm -f data; make index; ls

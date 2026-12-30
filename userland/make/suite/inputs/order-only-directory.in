@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+all: a | d
+	@echo '$^ | $|'
+a: ; touch a
+d: ; mkdir d
+E
+make; make; touch d; make

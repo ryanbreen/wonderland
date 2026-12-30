@@ -1,0 +1,52 @@
+== a
+1 2 3 override simple
+== b
+g t
+== c
+g
+priv
+== e.x
+g px ex
+== ab.x
+g pa px
+== f
+two
+== h
+make: *** No rule to make target 'define', needed by 'h'.  Stop.
+== i
+make: *** No rule to make target 'unexport', needed by 'i'.  Stop.
+== j
+make: *** No rule to make target 'undefine', needed by 'j'.  Stop.
+== k
+$HOME
+== l
+l.0 l.0
+== m
+3
+== n
+5 ; echo bad
+== o
+b
+== q
+1
+== r
+11
+== t
+t1 tt
+== t2
+t1 t2
+t2 t2
+== t t2
+t1 tt
+t2 t2
+== t2 t
+t1 t2
+t2 t2
+make: Nothing to be done for 't'.
+cmd 3 override recursive
+cmd
+cmd
+cmd
+cmd
+env 3 override recursive
+env

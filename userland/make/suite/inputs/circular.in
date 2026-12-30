@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+a: b ; echo a $^
+b: a c ; echo b $^
+c: c
+E
+make

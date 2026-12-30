@@ -1,0 +1,29 @@
+echo MODE=incomplete > config.mk
+false
+make: *** Deleting file 'config.mk'
+[]
+Makefile
+run
+steps
+echo MODE=incomplete > config.mk
+false
+make: *** Deleting file 'config.mk'
+[]
+Makefile
+run
+steps
+echo MODE=incomplete > config.mk
+false
+[]
+Makefile
+config.mk
+m2
+run
+steps
+[incomplete]
+make: 'config.mk' is up to date.
+Makefile
+config.mk
+m2
+run
+steps

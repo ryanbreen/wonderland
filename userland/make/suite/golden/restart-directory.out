@@ -1,0 +1,24 @@
+make: Entering directory 'DIR'
+making
+1 1 0
+make: Leaving directory 'DIR'
+make: Entering directory 'DIR'
+making
+1 1 0
+make: Leaving directory 'DIR'
+make: Entering directory 'DIR'
+making
+1 1 0
+make: Leaving directory 'DIR'
+make: Entering directory 'DIR'
+making
+echo 1 1 0
+make: Leaving directory 'DIR'
+making
+1 1 0
+making
+make: 'x.mk' is up to date.
+making
+1 1 0
+making
+make: 'x.mk' is up to date.

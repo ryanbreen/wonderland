@@ -1,0 +1,16 @@
+Makefile:6: *** grouped targets must provide a recipe.  Stop.
+grp a
+cd c x
+cd c x
+grp a
+cd c x
+make: 'b' is up to date.
+gh1
+g2
+make: 'h' is up to date.
+pat pxr
+make: Nothing to be done for 'pxq'.
+touch b1
+make: 'b2' is up to date.
+touch b1
+touch b1

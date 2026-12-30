@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+all:
+	kill -9 $$$$
+b:
+	-kill -15 $$$$
+E
+make; echo $?; make b

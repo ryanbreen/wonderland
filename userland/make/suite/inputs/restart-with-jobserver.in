@@ -1,0 +1,10 @@
+cat > Makefile <<'E'
+all: ; +@$(MAKE) --no-print-directory -f sub $(MORE)
+E
+cat > sub <<'E'
+include deps.mk
+deps.mk: sub ; @echo 'X = $(MAKE_RESTARTS)' > $@
+all: a b c ; @echo $(X) $(filter-out --jobserver%,$(MAKEFLAGS))
+a b c: ; @sleep 0.1; echo $@
+E
+for s in pipe fifo; do make -j3 --jobserver-style=$s; mv deps.mk old; done; make -j3 -f sub --jobserver-style=pipe

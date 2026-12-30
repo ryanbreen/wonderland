@@ -1,0 +1,14 @@
+false; echo incomplete > out
+make: *** [Makefile:2: out] Error 1
+Makefile
+run
+steps
+anything here; x
+-c anything here; x
+plain words
+-c plain words
+-c echo -c pwd >/dev/null; echo hi
+-c echo five.in a; echo b
+-c echo five
+-c one
+-two

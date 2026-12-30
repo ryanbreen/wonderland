@@ -1,0 +1,13 @@
+cat > Makefile <<'E'
+.PHONY: p1 p2
+a: d ; @sleep 0.05; echo a
+b: d
+c: d ; @sleep 0.1; echo c
+p1: d
+p2: d e
+d: ; @sleep 0.2; echo d; touch d
+e: ; @sleep 0.3; echo e; touch e
+f: e g
+g: ; @sleep 0.1; echo g
+E
+make -j4 a b; mv d d1; make -j4 b a; mv d d1; make -j4 a p1; mv d d1; make -j4 a p2; mv e e1; mv d d1; make -j4 p1 p2; mv e e1; make -j4 e f; make -j4 a c

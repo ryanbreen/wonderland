@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+include x.mk
+x.mk: in y ; +echo 'X = made' > $@
+	echo not
+y: in ; echo y > y
+all: ; @echo $(X) $(Y)
+E
+touch in; touch -d 2020-01-01 x.mk; make -n x.mk; echo $?; ls; cat x.mk; rm -f x.mk y; make -n x.mk; ls; cat x.mk; rm -f y; touch -d 2020-01-01 x.mk; make -q x.mk; echo $?; ls;  rm -f y; touch -d 2020-01-01 x.mk; make -t x.mk; echo $?; ls;cat y

@@ -1,0 +1,15 @@
+make: *** Deleting file 'a'
+130
+Makefile
+run
+steps
+make[1]: Entering directory 'DIR'
+make[1]: *** Deleting file 'c'
+make[1]: *** [Makefile:4: c] Terminated
+make: *** [<builtin>: x] Terminated
+2
+Makefile
+run
+steps
+make: *** [Makefile:5: d] Interrupt
+2

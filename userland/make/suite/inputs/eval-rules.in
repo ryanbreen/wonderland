@@ -1,0 +1,11 @@
+cat > Makefile <<'E'
+define T
+$(1): $(2) ; @echo $$@ from $$^
+endef
+$(foreach p,a b,$(eval $(call T,$p,$p.in)))
+%.in: ; @echo in $@
+all: a b
+$(eval $$(info x$$$$y))
+$(eval .DEFAULT_GOAL := all)
+E
+make

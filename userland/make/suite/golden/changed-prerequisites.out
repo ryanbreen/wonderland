@@ -1,0 +1,12 @@
+t
+touch u
+echo q 't u'; touch q
+q t u
+t
+t
+echo q 't'; touch q
+q t
+t
+t
+echo p 't FORCE'
+p t FORCE

@@ -1,0 +1,11 @@
+touch x
+touch w
+touch q
+touch y
+touch z
+a from x w q y new x w q y | z < x + x w x q y
+b from q x new q x |  < x + x q
+c from q new q | x < q + q
+a from x w q y new q | z < x + x w x q y
+b from q x new q |  < x + x q
+c from q new q | x < q + q

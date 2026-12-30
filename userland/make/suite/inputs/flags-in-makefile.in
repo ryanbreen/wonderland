@@ -1,0 +1,27 @@
+cat > Makefile <<'E'
+MAKEFLAGS += -k x=9
+$(info [$(MAKEFLAGS)] [$(MFLAGS)] $(origin x) $x)
+all: a b ; @echo $(MAKEFLAGS)
+a: ; false
+b: ; @echo b $(MAKEFLAGS) $x
+E
+make; make -s
+cat > Makefile <<'E'
+MAKEFLAGS += -rR --no-print-directory -s
+$(info [$(MAKEFLAGS)] [$(CC)] [$(.SUFFIXES)] [$(SUFFIXES)])
+all: a.o ; echo $(MAKEFLAGS) $(CC)
+b: ; +cd . && $(MAKE) -n -f x3
+E
+make b; touch a.c; make;
+cat > Makefile <<'E'
+MAKEFLAGS =
+all: ; echo '$(MAKEFLAGS)'; $(MAKE) -f x2 A=2
+E
+echo 'x: ; echo "$(MAKEFLAGS)" $A $(MAKEOVERRIDES)' > x2; make -k A=1; make -n
+cat > Makefile <<'E'
+MAKEOVERRIDES=
+MAKEFLAGS += -n
+all: ; echo '$(MAKEFLAGS)';
+	+echo $(A)
+E
+make A=1

@@ -1,0 +1,21 @@
+Makefile:3: *** extraneous 'endif'.  Stop.
+Makefile:2: *** missing 'endif'.  Stop.
+Makefile:3: *** only one 'else' per conditional.  Stop.
+Makefile:1: *** invalid syntax in conditional.  Stop.
+Makefile:1: *** invalid syntax in conditional.  Stop.
+Makefile:1: extraneous text after 'ifeq' directive
+Makefile:2: extraneous text after 'endif' directive
+make: 'all' is up to date.
+Makefile:1: *** extraneous 'else'.  Stop.
+Makefile:2: extraneous text after 'else' directive
+make: 'all' is up to date.
+ok
+ok2
+Makefile:12: extraneous text after 'ifeq' directive
+ok3
+Makefile:15: *** missing 'endef', unterminated 'define'.  Stop.
+Makefile:1: *** missing separator.  Stop.
+Makefile:1: *** empty variable name.  Stop.
+Makefile:3: extraneous text after 'endef' directive
+bar
+make: *** No targets.  Stop.

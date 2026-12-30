@@ -1,0 +1,22 @@
+cat > Makefile <<'E'
+define T
+$1:
+	true
+	false
+
+b$1: ; false
+c$1: ; true
+	false
+endef
+$(info x)
+
+$(eval $(call T,a))
+define U
+x = 1
+
+$(call T,k)
+endef
+$(eval $(U))
+$(eval bad line)
+E
+make a; make ba; make ca; sed -i '$d' Makefile; make a; make ba; make ca; make k; make bk; make ck

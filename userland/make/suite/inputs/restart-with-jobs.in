@@ -1,0 +1,10 @@
+cat > Makefile <<'E'
+all: ; +@$(MAKE) -f sub
+E
+cat > sub <<'E'
+include x.mk
+x.mk: ; @sleep 0.01; echo X = 1 > x.mk
+all: a b c
+a b c: ; @echo + >> n; sleep 0.2; echo $$(($$(wc -l < n) > 1))
+E
+for s in fifo pipe; do rm -f x.mk n; make -j3 --jobserver-style=$s --no-print-directory 2>&1; done

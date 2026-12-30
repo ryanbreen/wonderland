@@ -1,0 +1,28 @@
+5
+5
+z
+false
+false
+make: [Makefile:9: two] Error 1 (ignored)
+y=5
+echo $y
+echo $y; false
+echo z
+5
+5
+z
+make: *** [Makefile:4: all] Error 1
+make: *** [Makefile:4: all] Error 1
+make: nosuch: No such file or directory
+make: *** [Makefile:4: all] Error 127
+make: *** [Makefile:4: all] Error 1
+-ec
+false; echo go
+make: *** [Makefile:2: all] Error 1
+-ec
+exit 3
+make: *** [Makefile:4: b] Error 3
+-ec
+(echo a; false; echo b)
+a
+b

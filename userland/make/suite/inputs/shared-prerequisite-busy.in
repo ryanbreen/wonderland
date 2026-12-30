@@ -1,0 +1,9 @@
+cat > Makefile <<'E'
+%.a: %.b %.c ; @echo $@ from $^
+%.c: %.b ; @echo $@ from $^
+%.b: %.a.x ; @echo $@ from $^
+%.b: %.d ; @echo $@ from $^
+%.a.x: %.c ; @echo $@ from $^
+%.d: ; @echo $@
+E
+make -r q.a; make -r q.c; make -r q.a.x q.b

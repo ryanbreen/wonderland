@@ -1,0 +1,78 @@
+make: 'final' is up to date.
+cp source cache
+Makefile
+cache
+fin2
+fin3
+final
+q.c
+run
+source
+steps
+cp source cache
+cp cache final
+Makefile
+cache
+fin2
+fin3
+final
+q.c
+run
+source
+steps
+make: 'fin2' is up to date.
+cp source inter
+Makefile
+cache
+fin2
+fin3
+final
+inter
+q.c
+run
+source
+steps
+cp source inter
+cp inter fin2
+Makefile
+cache
+fin2
+fin3
+final
+inter
+q.c
+run
+source
+steps
+cp q.c q.o
+cp q.o fin3
+make: 'q.o' is up to date.
+Makefile
+cache
+fin2
+fin3
+final
+inter
+q.c
+q.o
+run
+source
+steps
+cp q.c q.o
+cp q.o fin3
+cp source cache
+cp source inter
+make: 'fin2' is up to date.
+make: 'final' is up to date.
+make: 'q.o' is up to date.
+Makefile
+cache
+fin2
+fin3
+final
+inter
+q.c
+q.o
+run
+source
+steps

@@ -15,7 +15,7 @@ Compared with **moreutils 0.69**, the version in Debian 13, in 5 of its [6 test 
 
 Put the time before each line of a build.
 
-```
+```sh
 make 2>&1 | ts '%H:%M:%S'
 ```
 

@@ -1,0 +1,47 @@
+make: *** No rule to make target 'q.x', needed by 'q.a'.  Stop.
+make: *** No rule to make target 'b.x', needed by 'b.a'.  Stop.
+make: *** No rule to make target 'd.x', needed by 'c.a'.  Stop.
+make: *** No rule to make target 'e.x', needed by 'e.a'.  Stop.
+make: *** No rule to make target 'q.x', needed by 'q.a'.  Stop.
+Updating goal targets....
+Considering target file 'q.a'.
+ File 'q.a' does not exist.
+ Looking for an implicit rule for 'q.a'.
+  Trying pattern rule '%.a: %.x' with stem 'q'.
+  Trying implicit prerequisite 'q.x'.
+  Prerequisite 'q.x' of rule '%.a: %.x' does not qualify as ought to exist.
+  Not found 'q.x'.
+  Trying harder.
+  Trying pattern rule '%.a: %.x' with stem 'q'.
+  Trying implicit prerequisite 'q.x'.
+  Prerequisite 'q.x' of rule '%.a: %.x' does not qualify as ought to exist.
+  Looking for a rule with explicit file 'q.x'.
+   Avoiding implicit rule recursion for rule '%.a: %.x'.
+  No implicit rule found for 'q.x'.
+  Rejecting rule '%.a: %.x' due to impossible prerequisite 'q.x'.
+ Searching for a compatibility rule for 'q.a'.
+  Trying pattern rule '%.a: %.x' with stem 'q'.
+  Trying implicit prerequisite 'q.x'.
+  Using compatibility rule '%.a: %.x' due to 'q.x'.
+ Found implicit rule '%.a: %.x' for 'q.a'.
+ Considering target file 'q.x'.
+  File 'q.x' does not exist.
+  Looking for an implicit rule for 'q.x'.
+  No implicit rule found for 'q.x'.
+ Finished prerequisites of target file 'q.x'.
+ Must remake target 'q.x'.
+make: *** No rule to make target 'b.x', needed by 'b.a'.  Stop.
+Updating goal targets....
+Considering target file 'b.a'.
+ File 'b.a' does not exist.
+ Looking for an implicit rule for 'b.a'.
+  Trying pattern rule '%.a: %.x' with stem 'b'.
+  Trying implicit prerequisite 'b.x'.
+  'b.x' ought to exist.
+ Found implicit rule '%.a: %.x' for 'b.a'.
+ Considering target file 'b.x'.
+  File 'b.x' does not exist.
+  Looking for an implicit rule for 'b.x'.
+  No implicit rule found for 'b.x'.
+ Finished prerequisites of target file 'b.x'.
+ Must remake target 'b.x'.

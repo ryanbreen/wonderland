@@ -1,0 +1,31 @@
+cat > Makefile <<'E'
+override q = 1
+$(a)r = 5
+$(info $r)
+t =u=v
+$(info $t)
+w = $(v)
+v = last
+$(info $w)
+x:=1
+$(info $x)
+y?=2
+$(info $y)
+aa!=echo x
+$(info $(aa))
+export = 5
+$(info $(export))
+define = 6
+$(info $(define))
+include=7
+$(info $(include))
+ifeq=8
+$(info $(ifeq))
+override export private bb = 9
+$(info $(bb) $(origin bb))
+unexport bb
+undefine nothing
+vpath=3
+$(info $(vpath))
+E
+make MM=1 q=cmd bb=3

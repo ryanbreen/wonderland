@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+all: ; +@echo $(MAKEFLAGS)
+y: ; @echo y
+E
+mkdir t1 t2
+MAKE_TMPDIR=t2 TMPDIR=t1 make -j2; MAKE_TMPDIR=t3 TMPDIR=t1 make -j2; TMPDIR=t3 make y; MAKE_TMPDIR=t3 TMPDIR=mf.txt make -O y; MAKE_TMPDIR= make y; ls t1 t2

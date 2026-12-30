@@ -1,0 +1,30 @@
+cat > Makefile <<'E'
+.SECONDEXPANSION:
+a b: $$@.1 $$(@F).2 ; @echo '$@: $^'
+%.1 %.2: ; @echo '$*'
+d/e: $$(@D)/x $$(@F)y ; @echo '$^'
+d/x ey: ;
+s1 s2: s%: $$*.p $$(info at $$@ $$*) %.q ; @echo '$^'
+%.p %.q: ; @echo 'mk $@'
+%.i: $$*.p $$(dir $$@)z.p | $$@.oo ; @echo '$^ | $|'
+%.oo: ;
+V = v1
+g: $$V $V ; @echo '$^'
+V = v2
+v1 v2: ;
+h: h1
+h: h2 $$^ $$+ $$< ; @echo '$^'
+h1 h2: ;
+dd:: $$@1 ; @echo $^
+dd:: $$@2 ; @echo $^
+dd1 dd2: ;
+$$x: ; @echo dollar $@
+w: *.zz $$(wildcard Make*) $$$$ ; @echo '$^'
+*.zz $$: ;
+E
+make a b d/e s1 s2 q/k.i g h dd w '$x'
+cat > Makefile <<'E'
+a: $$@.1 $$$$x ; @echo '$^'
+%.1 $$$$x: ; @echo '[$@]'
+E
+make

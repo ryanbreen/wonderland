@@ -1,0 +1,12 @@
+Makefile:2: warning: undefined variable 'y'
+Makefile:2: warning: undefined variable 'foo'
+Makefile:2: warning: undefined variable 'bar'
+Makefile:2: warning: undefined variable '1'
+Makefile:3: warning: undefined variable 'nothere'
+Makefile:3: warning: undefined variable 'zip'
+   undefined  
+Makefile:4: warning: undefined variable 'zz'
+Makefile:7: warning: undefined variable 'mm'
+Makefile:4: warning: undefined variable 'LDFLAGS'
+Makefile:4: warning: undefined variable 'qq'
+all

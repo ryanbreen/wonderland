@@ -1,0 +1,25 @@
+make[1]: Entering directory 'DIR'
+parser.c
+make[1]: *** [parser.c] Deleting file 'parser.h'
+make[1]: *** [Makefile:2: parser.c] Terminated
+make: *** [<builtin>: x] Terminated
+Makefile
+parser.q
+parser.y
+run
+steps
+make[1]: Entering directory 'DIR'
+parser.p
+make[1]: *** [parser.p] Deleting file 'parser.q'
+make[1]: *** [Makefile:4: parser.p] Terminated
+make: *** [<builtin>: x] Terminated
+Makefile
+parser.y
+run
+steps
+parser.p
+make: *** [parser.p] Deleting file 'parser.q'
+Makefile
+parser.y
+run
+steps

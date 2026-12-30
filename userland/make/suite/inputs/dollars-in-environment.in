@@ -1,0 +1,5 @@
+cat > Makefile <<'E'
+$(info [$Q])
+all: ; @echo "$$Q" "$Q"
+E
+Q='a$$b$(CC)' make; Q='x$(' make

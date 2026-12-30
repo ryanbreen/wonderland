@@ -1,0 +1,31 @@
+false
+make: *** [Makefile:2: a] Error 1
+2
+false
+make: *** [Makefile:2: a] Error 1
+false
+make: [Makefile:3: b] Error 1 (ignored)
+make: [Makefile:4: b] Error 3 (ignored)
+echo go
+go
+make: *** [Makefile:6: c] Error 5
+make: Target 'all' not remade because of errors.
+2
+false
+make: [Makefile:2: a] Error 1 (ignored)
+false
+make: [Makefile:3: b] Error 1 (ignored)
+make: [Makefile:4: b] Error 3 (ignored)
+echo go
+go
+make: [Makefile:6: c] Error 5 (ignored)
+0
+make: *** [Makefile:2: a] Error 1
+go
+make: *** [Makefile:6: c] Error 5
+make: Target 'all' not remade because of errors.
+false
+make: [Makefile:3: b] Error 1 (ignored)
+make: [Makefile:4: b] Error 3 (ignored)
+echo go
+go

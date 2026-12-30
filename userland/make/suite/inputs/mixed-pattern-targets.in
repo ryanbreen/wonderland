@@ -1,0 +1,1 @@
+for l in 'a %.o: x' '%.o a: x' 'a b %.o: x' '%.o %.d a b: x' 'a %: x' 'a %.o b %.c: x' 'a %:: x' '%.o a: V = 1' 'a %.o: V = 1' '%.o a &: x'; do printf '%s\n\t@echo $@\nb:\n\t@echo ok\nx y.o:\n' "$l" > Makefile; echo "== $l"; make b; make y.o; make a; done

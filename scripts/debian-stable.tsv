@@ -75,6 +75,7 @@ package	lsb-release	lsb-release	12.1-1	lsb_release
 package	lsof	lsof	4.99.4+dfsg-2	lsof
 package	lzop	lzop	1.04-2+b1	lzop
 package	GNU M4	m4	1.4.19-8	m4
+package	GNU Make	make	4.4.1-2	gmake make
 package	man-db	man-db	2.13.1-1	accessdb apropos catman lexgrog man man-recode mandb manpath whatis
 package	moreutils	moreutils	0.69-1+b1	ts
 package	util-linux	mount	2.41.5-0+deb13u1	losetup mount swapoff swapon umount

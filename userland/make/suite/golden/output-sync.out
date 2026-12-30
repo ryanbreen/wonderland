@@ -1,0 +1,38 @@
+a1
+a2
+a3
+b1
+b2
+==
+a1
+a2
+a3
+b1
+b2
+==
+b1
+a1
+a2
+a3
+b2
+==
+a1
+b1
+a2
+a3
+b2
+==
+make: Entering directory 'DIR'
+a1
+a2
+a3
+make: Leaving directory 'DIR'
+make: Entering directory 'DIR'
+b1
+b2
+make: Leaving directory 'DIR'
+==
+a1
+a3
+b1
+b2

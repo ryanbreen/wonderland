@@ -1,0 +1,14 @@
+echo 'X = 1' > x.mk
+make: 'x.mk' is up to date.
+in
+run
+steps
+tmp
+x.mk
+0
+make: 'x.mk' is up to date.
+DIR/tmp/GmX
+DIR/tmp/GmX:2: *** unterminated variable reference.  Stop.
+false
+make: *** [DIR/tmp/GmX:1: all] Error 1
+0

@@ -1,0 +1,14 @@
+release build status=0
+release build; /bin/sh
+release build status=0
+1 2; x y
+release build status=0
+in quotes $HOME 'x' \ "q";*;a  b
+release build status=0
+make: "env": No such file or directory
+make: *** [Makefile:11: e] Error 127
+release build status=0
+home x
+release build status=0
+echo
+

@@ -1,0 +1,16 @@
+cat > Makefile <<'E'
+.EXTRA_PREREQS = x
+all: a ; @echo '$^'
+a: ; @echo a '$^'
+x: ; @echo x
+E
+make; make a; make x
+cat > Makefile <<'E'
+a: private .EXTRA_PREREQS = x
+a: b ; @echo a '$^' '$?' '$<' '$+'
+b: ; @echo b '$^'
+%.q: ; @echo q
+c.q: .EXTRA_PREREQS := b
+x: ; @echo x
+E
+make; make c.q

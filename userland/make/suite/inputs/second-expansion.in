@@ -1,0 +1,18 @@
+cat > Makefile <<'E'
+.SECONDEXPANSION:
+main_S = m.o t.o
+all: main foo
+main lib: $$($$@_S) $$(info D=$$(@D))
+%.o: ; @echo $@
+foo: foo.1 bar.1 $$< $$^ $$+
+foo: foo.2 bar.2 $$< $$^ $$+
+foo: foo.3 bar.3 $$< $$^ $$+ ; @echo '$+'
+%.1 %.2 %.3: ; @echo p $@
+sub/x.q: %.q: $$(addsuffix /%.c,foo bar) $$*.h ; @echo '$^'
+sub/%.c %.h: ; @echo '$@ [$*]'
+sub/y.z:
+%.z: $$(addsuffix /%.c,foo bar) foo.h $$*.k ; @echo '$^'
+%.c %.k: ; @echo '$@ [$*]'
+foo.h: ;
+E
+make -r; make sub/x.q; make sub/y.z

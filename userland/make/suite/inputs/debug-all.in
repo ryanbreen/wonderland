@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+all: a.o
+a.o: a.h
+b: ; echo b
+E
+touch a.c a.h
+make -d -r 2>&1 | sed -n -e '/child/d' -e '/^Reading/,$p'

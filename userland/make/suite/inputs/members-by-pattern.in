@@ -1,0 +1,22 @@
+for f in zz.o aa.o mm.o x.c; do echo $f > $f; done; ar -rc l.a zz.o aa.o x.c mm.o; cp l.a k.a; rm *.o
+cat > Makefile <<'E'
+all: l.a(*.o) l.a(*.q) n.a(*.o) l.a([am]*) ?.a(x.c) l.a(aa.o *.c) ; @echo '$^ | $? | $<'
+%.a: ; @echo mk $@
+(%): ; @echo member $@ $%
+$(info [$(wildcard l.a(*.o))] [$(wildcard ?.a(aa.o))] [$(wildcard *.a)])
+E
+make
+cat > Makefile <<'E'
+all: l.a(aa.o) l.a(q.o)
+l.a(*.o): ; @echo rule $@ $%
+l.a(*.zip): ; @echo none $@ $%
+E
+make; make 'l.a(*.zip)'; make 'l.a(mm.o)'; make 'l.a(zz.o)' -n -r
+cat > Makefile <<'E'
+all: q1
+q%: l.a(*.o) ; @echo '$^'
+l.a(aa.o) l.a(zz.o) l.a(mm.o): ;
+.SECONDEXPANSION:
+s: $$(X)l.a(*.o) ; @echo '$^'
+E
+make; make s

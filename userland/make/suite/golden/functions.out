@@ -1,0 +1,25 @@
+comma=[b,b,ba,b , c]
+dollar=[$ $x x a$$b]
+comp=[7 7 ]
+guile=[]
+Makefile:9: warn a,b
+info a,b
+1=[]
+subst3=[  bb ]
+callself=[a bbbb]
+evalscope=[1 25]
+evallet=[1 26]
+value w=[$(info in#side)]
+w2=[axb]
+w3=[a#b  ${subst \#,x,a#b} ]
+words=[1 a__b___c a_b]
+arg spaces=[  y ]
+in=[]
+nested call=[]
+fib=[13]
+shellq=[A'B $HOME]
+make: nosuchcmd: No such file or directory
+err
+shellerr=[ 127 ]
+filterpc=[a%b x y x y a ab  a b % y]
+Makefile:31: *** stop  x.  Stop.

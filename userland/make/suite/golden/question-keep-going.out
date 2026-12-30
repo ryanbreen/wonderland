@@ -1,0 +1,25 @@
+make: *** No rule to make target 'none', needed by 'b'.  Stop.
+[2]
+make: *** No rule to make target 'none', needed by 'b'.
+[1]
+make: *** No rule to make target 'none', needed by 'b'.  Stop.
+[2]
+make: *** No rule to make target 'none', needed by 'b'.
+[2]
+[1]
+make: *** No rule to make target 'none', needed by 'b'.
+[2]
+make: *** No rule to make target 'none', needed by 'b'.  Stop.
+[2]
+make: *** No rule to make target 'none', needed by 'b'.
+[2]
+make: *** No rule to make target 'x'.  Stop.
+[2]
+make: *** No rule to make target 'x'.
+[2]
+make: *** No rule to make target 'x'.  Stop.
+[2]
+make: *** No rule to make target 'x'.
+[1]
+[1]
+[1]

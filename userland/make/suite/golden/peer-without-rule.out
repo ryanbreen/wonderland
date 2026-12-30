@@ -1,0 +1,10 @@
+x
+make: *** No rule to make target 'none', needed by 'a'.  Stop.
+x
+make: *** No rule to make target 'none', needed by 'a'.
+make: Target 'a' not remade because of errors.
+x
+make: *** No rule to make target 'none', needed by 'a'.
+make: Target 'c' not remade because of errors.
+x
+make: *** No rule to make target 'none', needed by 'b'.  Stop.

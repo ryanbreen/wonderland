@@ -1,0 +1,26 @@
+mkdir -p lib/deep app
+cat > Makefile <<'E'
+SUBDIRS = lib app
+TARGETS = all clean
+.PHONY: $(TARGETS) $(SUBDIRS)
+export TOP := top
+all: $(SUBDIRS)
+app: lib
+$(SUBDIRS):
+	$(MAKE) -C $@ $(filter $(TARGETS),$(MAKECMDGOALS))
+clean:
+	@for d in $(SUBDIRS); do $(MAKE) -C $$d $@ || exit 1; done
+E
+cat > lib/Makefile <<'E'
+all: lib.a deep
+lib.a: ; @echo $(TOP) > $@; echo made $@ at level $(MAKELEVEL)
+deep: ; +@cd $@ && $(MAKE) V=$(V)
+clean: ; rm -f lib.a
+.PHONY: all clean deep
+E
+echo 'all: ; @echo deep V=$(V) $(MAKELEVEL) $(notdir $(CURDIR)); test "$(V)" != 9' > lib/deep/Makefile
+cat > app/Makefile <<'E'
+app: ../lib/lib.a ; cp $< $@
+clean: ; rm -f app
+E
+make; make -s; make -j2; make V=9; make -k V=9; make -n V=3; make clean; make --no-print-directory; ls app lib

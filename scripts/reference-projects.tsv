@@ -29,6 +29,7 @@ project	GNU Diffutils	https://ftp.gnu.org/gnu/diffutils/	diffutils gdiff
 project	GNU patch	https://ftp.gnu.org/gnu/patch/	patch gpatch
 project	GNU bc	https://ftp.gnu.org/gnu/bc/	bc dc
 project	GNU M4	https://ftp.gnu.org/gnu/m4/	m4
+project	GNU Make	https://ftp.gnu.org/gnu/make/	make
 project	GNU which	https://ftp.gnu.org/gnu/which/	gwhich gnu-which
 project	GNU Time	https://ftp.gnu.org/gnu/time/	time
 project	file	https://astron.com/pub/file/	file

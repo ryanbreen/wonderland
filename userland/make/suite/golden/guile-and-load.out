@@ -1,0 +1,7 @@
+[] [default] []
+Makefile:2: *** missing separator.  Stop.
+Makefile:1: warning: undefined variable 'guile 1'
+[] [default] []
+Makefile:2: warning: undefined variable 'guile (display "x"'
+Makefile:2: *** missing separator.  Stop.
+archives check-symlink else-if extra-prereqs grouped-target jobserver jobserver-fifo notintermediate oneshell order-only output-sync second-expansion shortest-stem target-specific undefine 4.4.1

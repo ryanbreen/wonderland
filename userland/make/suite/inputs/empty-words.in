@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+$(info [$(patsubst a%,,ab c ad e)] [$(patsubst %,,a b)] [$(patsubst a,,a b a)] [$(patsubst b,,a b c)])
+$(info [$(v:.c=)] [$(patsubst %.c,%,.c a.c .c)] [$(patsubst c,,a b c)] [$(patsubst c%,,a b cc)])
+$(info [$(foreach i,a b c,)] [$(addsuffix ,a b)] [$(join ,a b)])
+v = .c a.c .c
+$(info [$(v:.c=)] [$(v:%.c=%)])
+E
+make

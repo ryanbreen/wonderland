@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+a: b ; @echo a
+.DEFAULT:
+	@echo d $@ [$<] [$*] [$?]
+	false
+b: q.c
+E
+make; make -k; make -n b

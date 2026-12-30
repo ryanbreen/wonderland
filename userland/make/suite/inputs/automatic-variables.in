@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+all: d/t.c x.y
+d/t.c: a/b c b.a c | oo o2 c ; @echo '@=$@ <=$< ^=$^ +=$+ ?=$? |=$| *=$* %=$% D=$(@D) F=$(@F) <D=$(<D) <F=$(<F) ^D=$(^D) ^F=$(^F) +D=$(+D) +F=$(+F) ?D=$(?D) ?F=$(?F) *D=$(*D) *F=$(*F) |D=$(|D)'
+a/b c b.a oo o2: ;
+x.y: ; @echo '[$*] [$<] [$^]'
+E
+make; mkdir a d; touch a/b c b.a oo o2; make; touch d/t.c x.y; make; touch -d '+1 hour' c; make

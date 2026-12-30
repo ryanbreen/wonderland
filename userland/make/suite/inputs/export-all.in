@@ -1,0 +1,1 @@
+printf 'A = 1\n.EXPORT_ALL_VARIABLES:\n$(info [$(shell echo $$A)])\nB = 2\n$(info [$(shell echo $$B)])\nall: ; @echo $$A $$B\nexport\n$(info [$(shell echo $$B)])\nunexport\n$(info [$(shell echo $$B)])\n' > Makefile; make

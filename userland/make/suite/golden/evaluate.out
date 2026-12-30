@@ -1,0 +1,3 @@
+echo a.c > a.o
+echo b.c > b.o
+all: a.o b.o 2

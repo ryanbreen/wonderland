@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+all: a b c
+a: ; @sleep 0.2; echo a1
+	@echo a2
+b: ; @sleep 0.1; exit 3
+c: ; @echo c
+E
+make -j3; echo $?; make -j2; echo $?

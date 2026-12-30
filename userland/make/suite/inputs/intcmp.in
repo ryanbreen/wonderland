@@ -1,0 +1,14 @@
+cat > Makefile <<'E'
+$(info 1 $(intcmp -5,-4,lt,eq,gt))
+$(info 2 $(intcmp -4,-5,lt,eq,gt))
+$(info 3 $(intcmp -5,4,lt,eq,gt))
+$(info 4 $(intcmp 5,-4,lt,eq,gt))
+$(info 5 $(intcmp -5,-5,lt,eq,gt))
+$(info 6 $(intcmp -5,-14,lt,eq,gt))
+$(info 7 $(intcmp -14,-5,lt,eq,gt))
+$(info 8 $(intcmp -5,-14,lt,eq))
+$(info 9 $(intcmp +5,5,lt,eq,gt) $(intcmp -0,0,lt,eq,gt) $(intcmp -05,-5,lt,eq,gt))
+$(info 10 [$(intcmp -5,-5)] [$(intcmp -05,-5)] [$(intcmp +5,5)] [$(intcmp 005,5)] [$(intcmp 0,-0)] [$(intcmp 000,0)])
+$(info 11 $(intcmp 1,2,lt) $(intcmp 2,1,lt) $(intcmp 2,2,lt) $(intcmp -2,1,lt))
+E
+make

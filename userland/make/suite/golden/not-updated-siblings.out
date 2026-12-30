@@ -1,0 +1,67 @@
+## a a
+x
+make: 'a' is up to date.
+make: 'a' is up to date.
+make: 'a' is up to date.
+make: 'a' is up to date.
+x
+a x
+## x a
+a x
+a x
+a x
+make: 'a' is up to date.
+a x
+x
+a x
+## g g
+x
+g x
+g x
+g x
+make: 'g' is up to date.
+make: 'g' is up to date.
+x
+g x
+## h g
+x
+g x
+g x
+g x
+g x
+make: 'g' is up to date.
+x
+g x
+## i i
+x
+make: 'i' is up to date.
+make: 'i' is up to date.
+make: 'i' is up to date.
+make: 'i' is up to date.
+x
+i o1 x
+## y x
+x
+x
+make: 'x' is up to date.
+make: 'x' is up to date.
+make: 'x' is up to date.
+x
+## o1 i
+x
+i o1 x
+i o1 x
+i o1 x
+i x
+i o1
+x
+i o1 x
+## o2 i
+x
+i o1 x
+i o1 x
+i o1 x
+i o1 x
+i o1
+x
+i o1 x

@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+b d &: ; @echo $@; touch b d
+b: none
+d: s
+%.b %.d: %.s ; @echo $@
+q.b: none
+E
+touch s q.s; make -k b d; make -k d b; make -k q.b q.d; make -k q.d q.b

@@ -1,0 +1,7 @@
+make: *** b cannot be both .NOTINTERMEDIATE and .INTERMEDIATE.  Stop.
+make: *** b cannot be both .NOTINTERMEDIATE and .INTERMEDIATE.  Stop.
+all
+all
+all
+make: *** .NOTINTERMEDIATE and .SECONDARY are mutually exclusive.  Stop.
+make: *** x.b cannot be both .NOTINTERMEDIATE and .SECONDARY.  Stop.

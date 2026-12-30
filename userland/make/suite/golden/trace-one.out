@@ -1,0 +1,2 @@
+Makefile:5: update target 'a.o' due to: target does not exist
+echo a.c > a.o
