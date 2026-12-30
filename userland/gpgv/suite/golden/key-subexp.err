@@ -1,0 +1,4 @@
+{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
+{prog}:                using RSA key 093F3CCC4CD80C900A7084B1738C8958AB352950
+{prog}:                issuer "subexp@example.org"
+{prog}: Good signature from "Subex Pired <subexp@example.org>"

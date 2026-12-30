@@ -1,0 +1,9 @@
+# off=0 ctb=89 tag=2 hlen=3 plen=311
+:signature packet: algo 1, keyid 8708C95D1069F331
+	version 4, created 1707566400, md5len 0, sigclass 0x00
+	digest algo 8, begin of digest 0c b9
+	hashed subpkt 33 len 21 (issuer fpr v4 12B8B959A0BF51311A5859978708C95D1069F331)
+	hashed subpkt 2 len 4 (sig created 2024-02-10)
+	critical hashed subpkt 6 len 2 (regular expression: "x\0")
+	subpkt 16 len 8 (issuer key ID 8708C95D1069F331)
+	data: [2046 bits]

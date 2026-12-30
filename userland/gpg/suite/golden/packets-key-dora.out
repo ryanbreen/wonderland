@@ -1,0 +1,50 @@
+# off=0 ctb=99 tag=6 hlen=3 plen=814
+:public key packet:
+	version 4, algo 17, created 1704449700, expires 0
+	pkey[0]: [2048 bits]
+	pkey[1]: [256 bits]
+	pkey[2]: [2047 bits]
+	pkey[3]: [2045 bits]
+	keyid: AA451904C05401B4
+# off=817 ctb=b4 tag=13 hlen=2 plen=28
+:user ID packet: "Dora Salt <dora@example.org>"
+# off=847 ctb=88 tag=2 hlen=2 plen=144
+:signature packet: algo 17, keyid AA451904C05401B4
+	version 4, created 1704449700, md5len 0, sigclass 0x13
+	digest algo 8, begin of digest 48 7b
+	hashed subpkt 33 len 21 (issuer fpr v4 952D005E3FBEDE0E4536C815AA451904C05401B4)
+	hashed subpkt 2 len 4 (sig created 2024-01-05)
+	hashed subpkt 27 len 1 (key flags: 03)
+	hashed subpkt 11 len 4 (pref-sym-algos: 9 8 7 2)
+	hashed subpkt 21 len 5 (pref-hash-algos: 10 9 8 11 2)
+	hashed subpkt 22 len 3 (pref-zip-algos: 2 3 1)
+	hashed subpkt 30 len 1 (features: 01)
+	hashed subpkt 23 len 1 (keyserver preferences: 80)
+	subpkt 16 len 8 (issuer key ID AA451904C05401B4)
+	data: [253 bits]
+	data: [256 bits]
+# off=993 ctb=99 tag=6 hlen=3 plen=418
+:public key packet:
+	version 4, algo 17, created 1704449700, expires 0
+	pkey[0]: [1024 bits]
+	pkey[1]: [160 bits]
+	pkey[2]: [1024 bits]
+	pkey[3]: [1021 bits]
+	keyid: DE1350AB29F3FB84
+# off=1414 ctb=b4 tag=13 hlen=2 plen=30
+:user ID packet: "Old Dora <olddora@example.org>"
+# off=1446 ctb=88 tag=2 hlen=2 plen=120
+:signature packet: algo 17, keyid DE1350AB29F3FB84
+	version 4, created 1704449700, md5len 0, sigclass 0x13
+	digest algo 2, begin of digest b8 29
+	hashed subpkt 33 len 21 (issuer fpr v4 99B977A85C8F4776C73186F4DE1350AB29F3FB84)
+	hashed subpkt 2 len 4 (sig created 2024-01-05)
+	hashed subpkt 27 len 1 (key flags: 03)
+	hashed subpkt 11 len 4 (pref-sym-algos: 9 8 7 2)
+	hashed subpkt 21 len 5 (pref-hash-algos: 10 9 8 11 2)
+	hashed subpkt 22 len 3 (pref-zip-algos: 2 3 1)
+	hashed subpkt 30 len 1 (features: 01)
+	hashed subpkt 23 len 1 (keyserver preferences: 80)
+	subpkt 16 len 8 (issuer key ID DE1350AB29F3FB84)
+	data: [155 bits]
+	data: [160 bits]

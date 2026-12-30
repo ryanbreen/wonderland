@@ -203,3 +203,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends make=4.4.1-2 \
 RUN apt-get update && apt-get install -y --no-install-recommends ncdu \
     && dpkg-query -W -f='${Package}\t${Version}\n' ncdu >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# gpg and gpgv, with the agent and the key daemon that gpg starts for secret keys. The cases have
+# public keys only, and keys of tests alone.
+RUN apt-get update && apt-get install -y --no-install-recommends gpg gpgv gpg-agent dirmngr \
+    && dpkg-query -W -f='${Package}\t${Version}\n' gpg gpgv libgcrypt20 >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*

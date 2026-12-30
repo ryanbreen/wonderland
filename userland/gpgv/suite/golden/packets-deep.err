@@ -1,0 +1,3 @@
+{prog}: input data with too deeply nested packets
+{prog}: uncompressing failed: Bad data
+{prog}: verify signatures failed: Bad data

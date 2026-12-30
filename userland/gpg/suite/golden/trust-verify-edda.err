@@ -1,0 +1,4 @@
+{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
+{prog}:                using EDDSA key 08D74D6E6A80A08D7066CA958AADE2AF67A5DCFF
+{prog}:                issuer "edda@example.org"
+{prog}: Good signature from "Edda Finch <edda@example.org>" [ultimate]

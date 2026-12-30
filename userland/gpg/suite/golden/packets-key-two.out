@@ -1,0 +1,83 @@
+# off=0 ctb=99 tag=6 hlen=3 plen=269
+:public key packet:
+	version 4, algo 1, created 1704449700, expires 0
+	pkey[0]: [2048 bits]
+	pkey[1]: [17 bits]
+	keyid: 72A73B9A9EDEAE38
+# off=272 ctb=b4 tag=13 hlen=2 plen=27
+:user ID packet: "Two Names <two@example.org>"
+# off=301 ctb=89 tag=2 hlen=3 plen=340
+:signature packet: algo 1, keyid 72A73B9A9EDEAE38
+	version 4, created 1704449700, md5len 0, sigclass 0x13
+	digest algo 10, begin of digest 9f 71
+	hashed subpkt 33 len 21 (issuer fpr v4 B3A1272EBD6C8C1BCB77794472A73B9A9EDEAE38)
+	hashed subpkt 2 len 4 (sig created 2024-01-05)
+	hashed subpkt 27 len 1 (key flags: 03)
+	hashed subpkt 9 len 4 (key expires after 75y14d13h45m)
+	hashed subpkt 11 len 4 (pref-sym-algos: 9 8 7 2)
+	hashed subpkt 21 len 5 (pref-hash-algos: 10 9 8 11 2)
+	hashed subpkt 22 len 3 (pref-zip-algos: 2 3 1)
+	hashed subpkt 30 len 1 (features: 01)
+	hashed subpkt 23 len 1 (keyserver preferences: 80)
+	subpkt 16 len 8 (issuer key ID 72A73B9A9EDEAE38)
+	data: [2047 bits]
+# off=644 ctb=b4 tag=13 hlen=2 plen=29
+:user ID packet: "Zwei Namen <zwei@example.org>"
+# off=675 ctb=89 tag=2 hlen=3 plen=340
+:signature packet: algo 1, keyid 72A73B9A9EDEAE38
+	version 4, created 1707566400, md5len 0, sigclass 0x13
+	digest algo 10, begin of digest 11 af
+	hashed subpkt 33 len 21 (issuer fpr v4 B3A1272EBD6C8C1BCB77794472A73B9A9EDEAE38)
+	hashed subpkt 2 len 4 (sig created 2024-02-10)
+	hashed subpkt 27 len 1 (key flags: 03)
+	hashed subpkt 9 len 4 (key expires after 75y14d13h45m)
+	hashed subpkt 11 len 4 (pref-sym-algos: 9 8 7 2)
+	hashed subpkt 21 len 5 (pref-hash-algos: 10 9 8 11 2)
+	hashed subpkt 22 len 3 (pref-zip-algos: 2 3 1)
+	hashed subpkt 30 len 1 (features: 01)
+	hashed subpkt 23 len 1 (keyserver preferences: 80)
+	subpkt 16 len 8 (issuer key ID 72A73B9A9EDEAE38)
+	data: [2047 bits]
+# off=1018 ctb=b4 tag=13 hlen=2 plen=29
+:user ID packet: "\xc3\x9cn\xc3\xaf \xc3\x87ode <uni@example.org>"
+# off=1049 ctb=89 tag=2 hlen=3 plen=340
+:signature packet: algo 1, keyid 72A73B9A9EDEAE38
+	version 4, created 1709280000, md5len 0, sigclass 0x13
+	digest algo 10, begin of digest 47 b0
+	hashed subpkt 33 len 21 (issuer fpr v4 B3A1272EBD6C8C1BCB77794472A73B9A9EDEAE38)
+	hashed subpkt 2 len 4 (sig created 2024-03-01)
+	hashed subpkt 27 len 1 (key flags: 03)
+	hashed subpkt 9 len 4 (key expires after 75y14d13h45m)
+	hashed subpkt 11 len 4 (pref-sym-algos: 9 8 7 2)
+	hashed subpkt 21 len 5 (pref-hash-algos: 10 9 8 11 2)
+	hashed subpkt 22 len 3 (pref-zip-algos: 2 3 1)
+	hashed subpkt 30 len 1 (features: 01)
+	hashed subpkt 23 len 1 (keyserver preferences: 80)
+	subpkt 16 len 8 (issuer key ID 72A73B9A9EDEAE38)
+	data: [2048 bits]
+# off=1392 ctb=b4 tag=13 hlen=2 plen=28
+:user ID packet: "Gone Name <gone@example.org>"
+# off=1422 ctb=89 tag=2 hlen=3 plen=310
+:signature packet: algo 1, keyid 72A73B9A9EDEAE38
+	version 4, created 1709280001, md5len 0, sigclass 0x30
+	digest algo 10, begin of digest 97 5d
+	hashed subpkt 33 len 21 (issuer fpr v4 B3A1272EBD6C8C1BCB77794472A73B9A9EDEAE38)
+	hashed subpkt 2 len 4 (sig created 2024-03-01)
+	hashed subpkt 29 len 1 (revocation reason 0x20 ())
+	subpkt 16 len 8 (issuer key ID 72A73B9A9EDEAE38)
+	data: [2046 bits]
+# off=1735 ctb=89 tag=2 hlen=3 plen=340
+:signature packet: algo 1, keyid 72A73B9A9EDEAE38
+	version 4, created 1709280000, md5len 0, sigclass 0x13
+	digest algo 10, begin of digest 3c 3f
+	hashed subpkt 33 len 21 (issuer fpr v4 B3A1272EBD6C8C1BCB77794472A73B9A9EDEAE38)
+	hashed subpkt 2 len 4 (sig created 2024-03-01)
+	hashed subpkt 27 len 1 (key flags: 03)
+	hashed subpkt 9 len 4 (key expires after 75y14d13h45m)
+	hashed subpkt 11 len 4 (pref-sym-algos: 9 8 7 2)
+	hashed subpkt 21 len 5 (pref-hash-algos: 10 9 8 11 2)
+	hashed subpkt 22 len 3 (pref-zip-algos: 2 3 1)
+	hashed subpkt 30 len 1 (features: 01)
+	hashed subpkt 23 len 1 (keyserver preferences: 80)
+	subpkt 16 len 8 (issuer key ID 72A73B9A9EDEAE38)
+	data: [2047 bits]

@@ -1,0 +1,75 @@
+Usage: gpg [OPTION]... [COMMAND] [WORD]...
+Check signatures, and keep the public keys for it.
+
+Commands that check and read:
+      --verify [FILE [DATA...]]
+                                check a signed message, or a signature of DATA
+  -d, --decrypt [FILE]          check a signed message and write its text
+      --list-packets [FILE]     show the packets that a file is made of
+      --dearmor [FILE]          turn armor into bytes
+      --enarmor [FILE]          turn bytes into armor
+      --print-md HASH [FILE...] write the digests of files
+      --print-mds [FILE...]     write them for every hash
+
+Commands for keys:
+      --import [FILE...]        put keys into the keyring
+      --show-keys [FILE...]     show the keys in files
+  -k, --list-keys [KEY...]      show the keys in the keyrings
+      --fingerprint [KEY...]    show them with their fingerprints
+      --list-signatures [KEY...]
+                                show who signed them
+      --check-signatures [KEY...]
+                                show whether these signatures hold
+      --export [KEY...]         write keys to standard output or a file
+      --delete-keys KEY...      take keys out of the keyring
+      --edit-key KEY [WORD...]  say how far the owner of a key is trusted
+      --quick-set-ownertrust KEY LEVEL
+                                the same in one step
+      --import-ownertrust [FILE]
+                                read how far owners are trusted
+      --export-ownertrust       write it
+      --check-trustdb           find out which keys can be believed
+
+Options for what is written:
+  -a, --armor                   write armor
+  -o, --output FILE             write to FILE
+      --yes                     write over a file, and delete, without a question
+      --no                      answer no to these questions; --yes counts more
+      --comment TEXT            write a comment into the armor
+      --with-colons             list for a program
+      --with-fingerprint        list fingerprints in groups
+      --with-subkey-fingerprint list those of the subkeys as well
+      --with-keygrip            list keygrips
+      --keyid-format FORMAT     none, short, long, 0xshort, or 0xlong
+      --list-options LIST       what a listing has; help shows the names
+      --verify-options LIST     what is told about a good signature
+
+Options for keys:
+      --homedir FOLDER          the folder with the keys (default: ~/.gnupg)
+      --keyring FILE            look into FILE as well
+      --primary-keyring FILE    put new keys into FILE
+      --no-default-keyring      do not look into the usual keyring
+      --import-options LIST     what is imported
+      --export-options LIST     what is written of a key
+      --import-filter NAME=EXPR which names and signatures are imported
+      --export-filter NAME=EXPR which names and subkeys are written
+      --trust-model MODEL       pgp, classic, direct, always, or auto
+      --trusted-key KEY         trust KEY as one's own
+
+Other options:
+      --batch                   ask nothing
+      --no-tty                  do not use the terminal
+      --status-fd N             write lines for a program to descriptor N
+      --command-fd N            read answers from descriptor N
+      --logger-fd N             write messages to descriptor N
+      --log-file FILE           write messages to FILE, with their time
+      --options FILE            read options from FILE, not from gpg.conf
+      --no-options              read no such file
+  -n, --dry-run                 change nothing
+  -q, --quiet                   say less
+  -v, --verbose                 say more
+      --help                    show this help and exit
+      --version                 show the version and exit
+
+Private keys, passphrases, and keyservers are not here yet: a command that needs
+one says so and ends with 2.

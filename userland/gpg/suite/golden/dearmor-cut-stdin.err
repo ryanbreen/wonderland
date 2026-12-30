@@ -1,0 +1,2 @@
+{prog}: no valid OpenPGP data found.
+{prog}: error reading '[stdin]': the input ends before its data does

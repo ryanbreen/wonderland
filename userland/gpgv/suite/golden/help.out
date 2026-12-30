@@ -1,0 +1,30 @@
+Usage: gpgv [OPTION]... [FILE]...
+Check signatures with the keys of a keyring, all of which are trusted.
+
+With one FILE, check a signed message, or with no FILE one from standard input.
+With more, the first FILE has the signatures of what is in the others, where a
+hyphen is standard input.
+
+  -v, --verbose                 also tell how a signature was made
+  -q, --quiet                   say less
+      --keyring FILE            take the keys from FILE, which is in the home
+                                folder unless it has a slash (default:
+                                trustedkeys.kbx, or else trustedkeys.gpg)
+  -o, --output FILE             write the text of a signed message to FILE
+      --ignore-time-conflict    take a signature that is older than its key
+      --status-fd N             write lines for a program to descriptor N
+      --logger-fd N             write messages to descriptor N
+      --log-file FILE           write messages to FILE, with their time
+      --homedir FOLDER          look for keyrings in FOLDER
+      --weak-digest NAME        reject signatures with the hash NAME
+      --assert-pubkey-algo LIST only take signatures by keys of these kinds,
+                                as in rsa3072,ed25519 or >=rsa2048
+      --enable-special-filenames
+                                let -&N as a FILE stand for descriptor N
+      --help                    show this help and exit
+      --version                 show the version and exit
+      --warranty                show the license and exit
+      --dump-options            list the options and exit
+
+The exit status is 0 if every signature is good, 1 if one is bad, and 2 for
+other trouble.

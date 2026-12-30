@@ -1,0 +1,182 @@
+//! gpg(1) for everything that needs public keys only: check signatures, keep keys, and turn armor
+//! into bytes and back. Written from the manual page, the RFCs, and what the program of Debian
+//! prints. What needs a private key is refused by name.
+#![forbid(unsafe_code)]
+
+mod ask;
+mod delete;
+mod edit;
+mod export;
+mod filter;
+mod home;
+mod import;
+mod list;
+mod misc;
+mod options;
+mod owner;
+mod packets;
+mod read;
+
+use bu_pgp::{
+    keyblock::Rules,
+    ring::Rings,
+    say::{Console, Failure, Result},
+    trust::Trust,
+    verify::Checker,
+};
+use options::Settings;
+use std::{cell::RefCell, ffi::OsString, process::ExitCode};
+
+/// What the program has at hand while it runs.
+struct Gpg {
+    con: Console,
+    set: Settings,
+    rules: Rules,
+    rings: Rings,
+    /// The keyring that takes new keys, by its place.
+    takes: Option<usize>,
+    trust: RefCell<Trust>,
+    /// Where the answers to questions come from, once there was one.
+    answers: RefCell<Option<Box<dyn std::io::Read + Send>>>,
+}
+/// The code of a failure that was told already, and that ends the program at once.
+const STOPPED: u32 = u32::MAX - 1;
+/// Tell why the program cannot go on.
+fn stop(con: &Console, text: impl std::fmt::Display) -> Failure {
+    con.log(text);
+    Failure::new("", STOPPED)
+}
+
+pub fn main(args: std::env::ArgsOs) -> ExitCode {
+    let con = Console::new("gpg");
+    let (set, operands) = match options::read(args.skip(1), &con) {
+        Ok(own) => own,
+        Err(why) => {
+            con.log(why);
+            return ExitCode::from(2);
+        }
+    };
+    if set.about(&con) {
+        return ExitCode::from(con.code());
+    }
+    ExitCode::from(run(con, set, &operands))
+}
+fn run(con: Console, set: Settings, operands: &[OsString]) -> u8 {
+    for own in operands
+        .iter()
+        .filter(|own| own.as_encoded_bytes().starts_with(b"--"))
+    {
+        let own = bu_pgp::say::shown(own.as_encoded_bytes());
+        con.log(format_args!("Note: '{own}' is not considered an option"));
+    }
+    let mut rules = Rules::new(true);
+    rules.any_time = set.any_time;
+    rules.crossed = set.crossed;
+    rules.weak_vouchers = set.weak_vouchers;
+    rules.known.clone_from(&set.known);
+    if set.any_digest {
+        rules.weak.clear();
+    }
+    rules.weak.extend(&set.weak);
+    let (rings, trust, takes) = match home::open(&con, &set) {
+        Ok(own) => own,
+        Err(_) => return 2,
+    };
+    let mut gpg = Gpg {
+        con,
+        set,
+        rules,
+        rings,
+        takes,
+        trust: RefCell::new(trust),
+        answers: RefCell::new(None),
+    };
+    let done = gpg.command(operands);
+    gpg.con.flush();
+    // How the command itself failed is told in the place of the way the program ended.
+    let mut told = false;
+    if let Err(e) = done {
+        if e.code == STOPPED {
+            return 2;
+        }
+        gpg.con.set_failed();
+        if let Some((word, text)) = gpg.about(operands) {
+            if !word.is_empty() {
+                gpg.con.status(format!("FAILURE {word} {}", e.code));
+                told = true;
+            }
+            gpg.con.log(format_args!("{text}: {}", e.text));
+        } else if !e.text.is_empty() {
+            gpg.con.log(e.text);
+        }
+    }
+    let code = gpg.con.code();
+    if code != 0 && !told {
+        gpg.con.status("FAILURE gpg-exit 33554433");
+    }
+    code
+}
+
+impl Gpg {
+    /// What a command calls its failure: the word for a script, and the text for a person.
+    fn about(&self, _: &[OsString]) -> Option<(&'static str, &'static str)> {
+        Some(match self.set.command {
+            "verify" if self.set.many => ("", "verify files failed"),
+            "verify" => ("verify", "verify signatures failed"),
+            "decrypt" => ("decrypt", "decrypt_message failed"),
+            "" => ("", "processing message failed"),
+            "list-packets" => ("", "processing message failed"),
+            "dearmor" => ("", "dearmoring failed"),
+            "enarmor" => ("", "enarmoring failed"),
+            "export" => ("", "key export failed"),
+            _ => return None,
+        })
+    }
+    fn command(&mut self, operands: &[OsString]) -> Result<()> {
+        match self.set.command {
+            "" | "verify" | "decrypt" => self.read(operands),
+            "list-packets" => self.list_packets(operands),
+            "dearmor" => self.dearmor(operands),
+            "enarmor" => self.enarmor(operands),
+            "list-keys" | "list-sigs" | "check-sigs" | "list-secret-keys" => self.list(operands),
+            "show-keys" | "import" => self.import(operands),
+            "export" => self.export(operands),
+            "delete-keys" | "delete-secret-keys" | "delete-secret-and-public-keys" => {
+                self.delete(operands)
+            }
+            "import-ownertrust" => self.import_owners(operands),
+            "export-ownertrust" => self.export_owners(),
+            "check-trustdb" | "update-trustdb" => self.check_trust(),
+            "quick-set-ownertrust" => self.quick_owner(operands),
+            "edit-key" => self.edit(operands),
+            "print-md" => self.print_digest(operands),
+            "print-mds" => self.print_digests(operands),
+            "gen-random" => self.random(operands),
+            "list-config" => self.config(operands),
+            own => {
+                let text = format!(
+                    "--{own} is not here: this gpg checks signatures and keeps public keys, {}",
+                    options::why(own)
+                );
+                Err(Failure::general()).inspect_err(|_: &Failure| self.con.log(text))
+            }
+        }
+        .map_err(|e| match self.set.command {
+            // Told above.
+            own if !options::why(own).is_empty() => Failure::new("", e.code),
+            _ => e,
+        })
+    }
+    fn checker(&self) -> Checker<'_> {
+        Checker {
+            con: &self.con,
+            rules: &self.rules,
+            rings: &self.rings,
+            trust: Some(&self.trust),
+            renews: self.set.checks_trust,
+            shows: self.set.verify,
+            signers: self.set.signers.clone(),
+            kinds: self.set.kinds.clone(),
+        }
+    }
+}

@@ -1,0 +1,11 @@
+{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
+{prog}:                using RSA key 55BFBC444F19134694EBA64F573FF2B516554009
+{prog}:                issuer "subrev@example.org"
+{prog}: Good signature from "Subrev Oked <subrev@example.org>" [unknown]
+{prog}: WARNING: This subkey has been revoked by its owner!
+{prog}: reason for revocation: Key has been compromised
+{prog}: revocation comment: Old key
+{prog}: WARNING: The key's User ID is not certified with a trusted signature!
+{prog}:          There is no indication that the signature belongs to the owner.
+Primary key fingerprint: 4FC6 F8DE 107F 2403 BD61  990D 7E4B 9B64 D8FF 367D
+     Subkey fingerprint: 55BF BC44 4F19 1346 94EB  A64F 573F F2B5 1655 4009

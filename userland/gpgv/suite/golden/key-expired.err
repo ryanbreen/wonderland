@@ -1,0 +1,4 @@
+{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
+{prog}:                using RSA key 3CD2C36D1CE112CC63906EC2D6A911A9CD5F4874
+{prog}:                issuer "expired@example.org"
+{prog}: Good signature from "Ex Pired <expired@example.org>"

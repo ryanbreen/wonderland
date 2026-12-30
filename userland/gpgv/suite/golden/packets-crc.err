@@ -1,0 +1,5 @@
+{prog}: CRC error; 3D1300 - 00F44C
+{prog}: no signature found
+{prog}: the signature could not be verified.
+Please remember that the signature file (.sig or .asc)
+should be the first file given on the command line.
