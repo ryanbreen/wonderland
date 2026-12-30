@@ -16,7 +16,7 @@ Each command has a page with its options, and with examples and what it lacks wh
 
 ## Files, text, and everyday commands
 
-[GNU Coreutils](#gnu-coreutils) · [GNU Grep](#gnu-grep) · [GNU sed](#gnu-sed) · [GNU Awk](#gnu-awk) · [GNU Findutils](#gnu-findutils) · [ripgrep](#ripgrep) · [fd](#fd) · [GNU Diffutils](#gnu-diffutils) · [GNU patch](#gnu-patch) · [GNU bc](#gnu-bc) · [GNU M4](#gnu-m4) · [GNU which](#gnu-which) · [GNU Time](#gnu-time) · [file](#file) · [tree](#tree) · [ncdu](#ncdu) · [pv](#pv) · [moreutils](#moreutils) · [dos2unix](#dos2unix)
+[GNU Coreutils](#gnu-coreutils) · [GNU Grep](#gnu-grep) · [GNU sed](#gnu-sed) · [GNU Awk](#gnu-awk) · [GNU Findutils](#gnu-findutils) · [ripgrep](#ripgrep) · [fd](#fd) · [GNU Diffutils](#gnu-diffutils) · [GNU patch](#gnu-patch) · [GNU bc](#gnu-bc) · [GNU M4](#gnu-m4) · [GNU which](#gnu-which) · [GNU Time](#gnu-time) · [file](#file) · [jq](#jq) · [tree](#tree) · [ncdu](#ncdu) · [pv](#pv) · [moreutils](#moreutils) · [dos2unix](#dos2unix)
 
 ### GNU Coreutils
 
@@ -199,6 +199,12 @@ Macro processor.
 
 - [`file`](file.md): Say what a file holds
 
+### jq
+
+Reading, filtering, and changing JSON.
+
+- [`jq`](jq.md): Filter, change, and format JSON
+
 ### tree
 
 - [`tree`](tree.md): Draw a directory hierarchy with entry counts
@@ -331,7 +337,7 @@ Shell archives and uuencoding.
 
 ## Shell, editors, pagers, and manuals
 
-[psh](#psh) · [GNU Bash](#gnu-bash) · [Vim](#vim) · [GNU nano](#gnu-nano) · [GNU ed](#gnu-ed) · [hexedit](#hexedit) · [dialog](#dialog) · [newt](#newt) · [GNU less](#gnu-less) · [man-db](#man-db) · [GNU groff](#gnu-groff) · [GNU Texinfo](#gnu-texinfo)
+[psh](#psh) · [GNU Bash](#gnu-bash) · [tmux](#tmux) · [GNU screen](#gnu-screen) · [Vim](#vim) · [GNU nano](#gnu-nano) · [GNU ed](#gnu-ed) · [hexedit](#hexedit) · [dialog](#dialog) · [newt](#newt) · [GNU less](#gnu-less) · [man-db](#man-db) · [GNU groff](#gnu-groff) · [GNU Texinfo](#gnu-texinfo)
 
 ### psh
 
@@ -342,6 +348,18 @@ Wonderland's own POSIX shell, with no counterpart package.
 ### GNU Bash
 
 - [`bash`](bash.md): Run shell commands in the language of bash
+
+### tmux
+
+Sessions and split windows that outlast a connection.
+
+- [`tmux`](tmux.md): Keep programs running in sessions that a terminal can leave and come back to
+
+### GNU screen
+
+Windows that outlast a connection.
+
+- [`screen`](screen.md): Run programs in windows that stay when the terminal goes away
 
 ### Vim
 
@@ -408,7 +426,7 @@ Manual pages, their index, and their search.
 
 ## Processes, users, and the running system
 
-[util-linux](#util-linux) · [ncal](#ncal) · [procps](#procps) · [psmisc](#psmisc) · [lsof](#lsof) · [sysstat](#sysstat) · [shadow-utils](#shadow-utils) · [adduser](#adduser) · [sudo](#sudo) · [cron](#cron) · [cronie](#cronie) · [anacron](#anacron) · [at](#at) · [logrotate](#logrotate) · [sysvinit](#sysvinit) · [systemd](#systemd) · [init-system-helpers](#init-system-helpers) · [lsb-release](#lsb-release) · [GNU Accounting Utilities](#gnu-accounting-utilities) · [sysklogd](#sysklogd) · [dpkg](#dpkg) · [debianutils](#debianutils) · [watchdog](#watchdog) · [adjtimex](#adjtimex) · [GNU C Library](#gnu-c-library) · [GNU gettext](#gnu-gettext)
+[util-linux](#util-linux) · [ncal](#ncal) · [procps](#procps) · [htop](#htop) · [psmisc](#psmisc) · [lsof](#lsof) · [strace](#strace) · [sysstat](#sysstat) · [shadow-utils](#shadow-utils) · [adduser](#adduser) · [sudo](#sudo) · [cron](#cron) · [cronie](#cronie) · [anacron](#anacron) · [at](#at) · [logrotate](#logrotate) · [sysvinit](#sysvinit) · [systemd](#systemd) · [init-system-helpers](#init-system-helpers) · [lsb-release](#lsb-release) · [GNU Accounting Utilities](#gnu-accounting-utilities) · [sysklogd](#sysklogd) · [dpkg](#dpkg) · [debianutils](#debianutils) · [watchdog](#watchdog) · [adjtimex](#adjtimex) · [GNU C Library](#gnu-c-library) · [GNU gettext](#gnu-gettext)
 
 ### util-linux
 
@@ -562,6 +580,10 @@ Processes and memory.
 - [`w`](w.md): Show system load and terminal activity
 - [`watch`](watch.md): Refresh a terminal with successive command results
 
+### htop
+
+- [`htop`](htop.md): Watch and manage processes on one screen
+
 ### psmisc
 
 - [`fuser`](fuser.md): Find processes using a file or socket
@@ -574,6 +596,12 @@ Processes and memory.
 ### lsof
 
 - [`lsof`](lsof.md): List open files and sockets by process
+
+### strace
+
+The system calls of a program.
+
+- [`strace`](strace.md): Show the system calls and the signals of a program
 
 ### sysstat
 
@@ -749,7 +777,7 @@ Locales, time zones, and system queries.
 
 ## Networking
 
-[curl](#curl) · [GNU Wget](#gnu-wget) · [nginx](#nginx) · [Certbot](#certbot) · [OpenSSH](#openssh) · [GnuPG](#gnupg) · [iproute2](#iproute2) · [net-tools](#net-tools) · [iputils](#iputils) · [traceroute](#traceroute) · [wtmpdb](#wtmpdb) · [GNU Inetutils](#gnu-inetutils) · [BIND 9](#bind-9) · [whois](#whois) · [OpenBSD netcat](#openbsd-netcat) · [socat](#socat) · [tftp-hpa](#tftp-hpa) · [hostname](#hostname) · [ifupdown](#ifupdown) · [ipcalc-ng](#ipcalc-ng) · [NTPsec](#ntpsec) · [rdate](#rdate) · [Sendmail](#sendmail) · [bsd-mailx](#bsd-mailx)
+[curl](#curl) · [GNU Wget](#gnu-wget) · [nginx](#nginx) · [Certbot](#certbot) · [OpenSSH](#openssh) · [GnuPG](#gnupg) · [OpenSSL](#openssl) · [rsync](#rsync) · [iproute2](#iproute2) · [net-tools](#net-tools) · [iputils](#iputils) · [traceroute](#traceroute) · [tcpdump](#tcpdump) · [wtmpdb](#wtmpdb) · [GNU Inetutils](#gnu-inetutils) · [BIND 9](#bind-9) · [whois](#whois) · [OpenBSD netcat](#openbsd-netcat) · [socat](#socat) · [tftp-hpa](#tftp-hpa) · [hostname](#hostname) · [ifupdown](#ifupdown) · [ipcalc-ng](#ipcalc-ng) · [NTPsec](#ntpsec) · [rdate](#rdate) · [Sendmail](#sendmail) · [bsd-mailx](#bsd-mailx)
 
 ### curl
 
@@ -789,6 +817,16 @@ Signatures and public keys; making keys, signing, and encrypting are still to co
 - [`gpg`](gpg.md): Check OpenPGP signatures, and keep the public keys for it
 - [`gpgv`](gpgv.md): Check OpenPGP signatures with a keyring of trusted keys
 
+### OpenSSL
+
+Keys, certificates, digests, and tests of TLS.
+
+- [`openssl`](openssl.md): Make, show, and check keys and certificates, and try servers with TLS
+
+### rsync
+
+- [`rsync`](rsync.md): Make files the same in two places, and send only what differs
+
 ### iproute2
 
 - [`ip`](ip.md): Show, watch, and change addresses, links, routes, neighbours, rules, next hops, tunnel devices, and network namespaces
@@ -815,6 +853,10 @@ Signatures and public keys; making keys, signing, and encrypting are still to co
 ### traceroute
 
 - [`traceroute`](traceroute.md): Show the routers on the way to a host
+
+### tcpdump
+
+- [`tcpdump`](tcpdump.md): Show the packets of a network interface or of a file
 
 ### wtmpdb
 
@@ -895,7 +937,7 @@ Reading and writing mail.
 
 ## Binaries, file systems, and hardware
 
-[GNU Binutils](#gnu-binutils) · [e2fsprogs](#e2fsprogs) · [dosfstools](#dosfstools) · [GNU Parted](#gnu-parted) · [acl](#acl) · [attr](#attr) · [pciutils](#pciutils) · [usbutils](#usbutils) · [GNU ncurses](#gnu-ncurses) · [kbd](#kbd) · [vlock](#vlock) · [fbset](#fbset) · [beep](#beep) · [xterm](#xterm)
+[GNU Binutils](#gnu-binutils) · [GNU Make](#gnu-make) · [e2fsprogs](#e2fsprogs) · [dosfstools](#dosfstools) · [GNU Parted](#gnu-parted) · [acl](#acl) · [attr](#attr) · [pciutils](#pciutils) · [usbutils](#usbutils) · [GNU ncurses](#gnu-ncurses) · [kbd](#kbd) · [vlock](#vlock) · [fbset](#fbset) · [beep](#beep) · [xterm](#xterm)
 
 ### GNU Binutils
 
@@ -913,6 +955,10 @@ Object files and archives.
 - [`size`](size.md): Measure ELF section sizes
 - [`strings`](strings.md): Print the printable runs of characters in files
 - [`strip`](strip.md): Remove symbolic or debugging information from ELF files
+
+### GNU Make
+
+- [`make`](make.md): Bring files up to date by the rules of a makefile
 
 ### e2fsprogs
 
@@ -1059,15 +1105,6 @@ Commands of our own, with no counterpart package.
 
 - [`battery`](battery.md): Run an integration battery and compare it with its goldens
 - [`fixtured`](fixtured.md): Serve canned network replies for tests
-- [`htop`](htop.md): Watch and manage processes on one screen
-- [`jq`](jq.md): Filter, change, and format JSON
-- [`make`](make.md): Bring files up to date by the rules of a makefile
-- [`openssl`](openssl.md): Make, show, and check keys and certificates, and try servers with TLS
-- [`rsync`](rsync.md): Make files the same in two places, and send only what differs
-- [`screen`](screen.md): Run programs in windows that stay when the terminal goes away
-- [`strace`](strace.md): Show the system calls and the signals of a program
-- [`tmux`](tmux.md): Keep programs running in sessions that a terminal can leave and come back to
-- [`tcpdump`](tcpdump.md): Show the packets of a network interface or of a file
 
 ## Files that the commands read
 

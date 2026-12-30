@@ -9,7 +9,7 @@ Compared with **GNU screen 4.9.1**, the version in Debian 13, in 51 of its [54 t
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> See [Limits](#limits) for what is missing or different.
+> **What's missing:** Windows for a serial line, and encodings other than UTF-8 and ISO 8859-1. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys](#keys) · [Copy mode](#copy-mode) · [Commands](#commands) · [Strings](#strings) · [Programs in windows](#programs-in-windows) · [Files](#files-1) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 
