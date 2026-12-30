@@ -905,13 +905,16 @@ impl Service {
         self.queue.write(&waiting)
     }
 
-    /// What mailq(1) shows.
-    fn list(&self) -> io::Result<()> {
+    /// What mailq(1) shows, of the messages that the run would take if there is one.
+    fn list(&self, run: Option<&Run>) -> io::Result<()> {
         let directory = self.queue.directory.display();
-        let ids = match self.queue.list() {
+        let mut ids = match self.queue.list() {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
             ids => ids.map_err(|e| address::named(&self.queue.directory, &e))?,
         };
+        // One that cannot be read is shown with the reason.
+        let chosen = |id: &String| run.is_none_or(|run| self.queue.envelope(id).map_or(true, |one| run.takes(&one)));
+        ids.retain(chosen);
         let mut out = bu_sys::stdout();
         if ids.is_empty() {
             writeln!(out, "{directory} is empty")?;
@@ -1157,7 +1160,7 @@ fn start(argv: Vec<OsString>) -> io::Result<u8> {
     };
     match set.mode {
         Mode::Aliases => count_aliases(set.aliases.as_deref()),
-        Mode::Queue => Service::new(&set)?.list().map(|()| 0),
+        Mode::Queue => Service::new(&set)?.list(set.run.as_ref()).map(|()| 0),
         Mode::Verify => Service::new(&set)?.verify(&set),
         Mode::Deliver => match &set.run {
             None => Service::new(&set)?.submit(set),
