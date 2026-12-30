@@ -1,0 +1,4 @@
+{prog}: AES256.CFB encrypted session key
+{prog}: encrypted with 1 passphrase
+{prog}: encrypted with cv25519 key, ID DED55C374C6A6F67, created 2026-01-10
+      "Zed Example <zed@example.org>"

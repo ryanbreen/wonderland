@@ -352,7 +352,7 @@
 {"id": "word-make-there", "argv": ["--status-fd", "1", "--batch", "--pinentry-mode", "loopback", "--passphrase", "horse", "-o", "mine.txt", "-c", "mine.txt"], "source": "gnu", "fixture": "words", "env": {"GNUPGHOME": "h"}, "tree": ["mine.txt"]},
 {"id": "word-make-cipher", "argv": ["--batch", "--pinentry-mode", "loopback", "--passphrase", "horse", "--cipher-algo", "zz", "-c", "mine.txt"], "source": "gnu", "fixture": "words", "env": {"GNUPGHOME": "h"}},
 {"id": "word-make-none", "argv": ["--status-fd", "1", "--batch", "--pinentry-mode", "loopback", "-o", "out", "-c", "none"], "source": "gnu", "fixture": "words", "env": {"GNUPGHOME": "h"}},
-{"id": "own-list", "argv": ["-K"], "source": "gnu", "fixture": "own", "env": {"GNUPGHOME": "s"}},
+{"id": "own-list", "argv": ["-K", "ann@", "bob@", "old@", "gone@", "two@"], "source": "gnu", "fixture": "own", "env": {"GNUPGHOME": "s"}},
 {"id": "own-list-colons", "argv": ["--with-colons", "-K"], "source": "gnu", "fixture": "own", "env": {"GNUPGHOME": "s"}},
 {"id": "own-list-grip", "argv": ["--with-keygrip", "-K", "ann@", "cy@"], "source": "gnu", "fixture": "own", "env": {"GNUPGHOME": "s"}},
 {"id": "own-list-both", "argv": ["--with-secret", "--with-colons", "-k"], "source": "gnu", "fixture": "own", "env": {"GNUPGHOME": "s"}},

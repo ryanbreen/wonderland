@@ -1,0 +1,2 @@
+{prog}: key "zed@" not found
+{prog}: zed@: delete key failed: Not found

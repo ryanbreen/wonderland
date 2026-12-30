@@ -1,0 +1,2 @@
+{prog}: AES256.OCB encrypted session key
+{prog}: encrypted with 1 passphrase

@@ -1,0 +1,6 @@
+{prog}: key CBD19273CD038447: "Ann Example <ann@example.org>" not changed
+{prog}: key CBD19273CD038447: secret key imported
+{prog}: Total number processed: 1
+{prog}:              unchanged: 1
+{prog}:       secret keys read: 1
+{prog}:  secret keys unchanged: 1
