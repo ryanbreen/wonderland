@@ -810,8 +810,8 @@ and no keys that can revoke others
 New keys are RSA, or on the curves ed25519, cv25519, NIST, and brainpool. Keys of DSA, ElGamal, secp256k1, Ed448, and
 X448 are not made. The ciphers Twofish, Blowfish, and IDEA are missing.
 .IP \(bu 2
-A private key that is locked in another way than Debian's agent uses today is refused by name. So is one whose
-passphrase the agent keeps to rules of its own: those rules are not applied here.
+A private key that is locked in another way than Debian's agent uses today is refused by name. The rules that this
+agent has for new passphrases, such as a least length, are not applied here.
 .IP \(bu 2
 Some calls are refused where the result could mislead: a clear text with a line of more than 19,993 bytes,
 .B \-\-not\-dash\-escaped
