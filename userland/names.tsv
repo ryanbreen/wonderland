@@ -7,6 +7,7 @@
 #              only with --object-tools
 link	[	bracket
 link	c++filt	cxxfilt
+link	fdfind	fd
 link	fsck.ext2	fsck-ext2
 link	fsck.ext3	fsck-ext3
 link	fsck.ext4	fsck-ext4

@@ -47,20 +47,20 @@ use std::{
 };
 
 pub struct Builtin {
-    name: &'static str,
+    pub name: &'static str,
     /// Found before functions, and an error in it ends a script.
     pub special: bool,
     pub run: fn(&mut Shell, &[Bytes]) -> Flow<i32>,
 }
 
-const fn special(name: &'static str, run: fn(&mut Shell, &[Bytes]) -> Flow<i32>) -> Builtin {
+pub const fn special(name: &'static str, run: fn(&mut Shell, &[Bytes]) -> Flow<i32>) -> Builtin {
     Builtin {
         name,
         special: true,
         run,
     }
 }
-const fn regular(name: &'static str, run: fn(&mut Shell, &[Bytes]) -> Flow<i32>) -> Builtin {
+pub const fn regular(name: &'static str, run: fn(&mut Shell, &[Bytes]) -> Flow<i32>) -> Builtin {
     Builtin {
         name,
         special: false,
@@ -155,13 +155,14 @@ static BASH: [Builtin; 33] = [
     special("eval", bash_eval),
 ];
 
-/// The names of the built-ins, with those that only bash has or without.
-pub fn names(bash: bool) -> impl Iterator<Item = &'static str> {
-    let own = BASH.iter().filter(move |_| bash);
-    BUILTINS.iter().chain(own).map(|own| own.name)
+/// The names of the built-ins that this shell has.
+pub fn names(shell: &Shell) -> impl Iterator<Item = &'static str> + '_ {
+    let own = BASH.iter().filter(|_| shell.bash);
+    let own = BUILTINS.iter().chain(own).map(|own| own.name);
+    own.chain(shell.loaded.keys().copied())
 }
 
-/// The same in order, each once, with whether POSIX calls it special.
+/// Those of bash in order, each once, with whether POSIX calls it special.
 pub fn table() -> BTreeMap<&'static str, bool> {
     let all = BUILTINS.iter().chain(&BASH);
     all.map(|own| (own.name, own.special)).collect()
@@ -218,6 +219,15 @@ pub fn known(name: &[u8], shell: &Shell) -> Option<&'static Builtin> {
 
 /// The same, also when `enable -n` took it away.
 pub fn all_known(name: &[u8], shell: &Shell) -> Option<&'static Builtin> {
+    if !shell.loaded.is_empty() {
+        let name = std::str::from_utf8(name).ok();
+        if let Some((own, special)) = name.and_then(|name| shell.loaded.get(name)) {
+            return Some(match special {
+                true => &own.special,
+                false => &own.builtin,
+            });
+        }
+    }
     let own = BY_NAME[0].get(name).filter(|_| shell.bash);
     own.copied().or_else(|| find(name))
 }
@@ -243,11 +253,16 @@ fn all_valid(shell: &mut Shell, valid: bool) -> Flow<i32> {
 }
 
 pub fn write_out(shell: &Shell, name: &[u8], text: &[u8]) -> Flow<i32> {
-    if let Some(sink) = &mut *shell.sink.borrow_mut() {
+    write_out_to(shell, name, text, 1)
+}
+
+/// The same to another descriptor.
+pub fn write_out_to(shell: &Shell, name: &[u8], text: &[u8], to: i32) -> Flow<i32> {
+    if let Some(sink) = shell.sink.borrow_mut().as_mut().filter(|_| to == 1) {
         sink.extend_from_slice(text);
         return Ok(0);
     }
-    if let Err(error) = write_all(1, text) {
+    if let Err(error) = write_all(to, text) {
         if shell.traps.ending() == Some(SIGPIPE) {
             // The signal ends the shell, which is silent then.
             return Ok(1);
@@ -268,7 +283,8 @@ pub fn write_first(shell: &Shell, name: &[u8], text: &mut Bytes) -> Flow {
 }
 
 pub fn usage(shell: &Shell, name: &str, synopsis: &str) -> i32 {
-    shell.error_text(format!("{name}: usage: {name} {synopsis}\n").as_bytes());
+    let line = format!("{name}: usage: {name} {synopsis}");
+    shell.error_text(format!("{}\n", line.trim_end()).as_bytes());
     TROUBLE.into()
 }
 
@@ -298,6 +314,52 @@ pub fn letters<'a>(
         }
         found.extend(group);
         rest = &rest[1..];
+    }
+    Ok((found, rest))
+}
+
+/// The same where a colon in `known` follows a letter that takes a value. Gives each letter with
+/// its value.
+#[allow(clippy::type_complexity)]
+pub fn read_options<'a>(
+    shell: &Shell,
+    args: &'a [Bytes],
+    known: &[u8],
+    synopsis: &str,
+) -> Result<(Vec<(u8, &'a [u8])>, &'a [Bytes]), i32> {
+    let mut found = Vec::new();
+    let mut rest = &args[1..];
+    while let Some(mut group) = rest.first().and_then(|word| word.strip_prefix(b"-")) {
+        if group.is_empty() {
+            break;
+        }
+        rest = &rest[1..];
+        if group == b"-" {
+            break;
+        }
+        while let Some((&letter, after)) = group.split_first() {
+            group = after;
+            let refuse = |reason: &[u8]| {
+                shell.error(&[&args[0], &b": -"[..], &[letter], b": ", reason].concat());
+                usage(shell, &String::from_utf8_lossy(&args[0]), synopsis)
+            };
+            let place = known.iter().position(|&own| own == letter);
+            let Some(place) = place.filter(|_| letter != b':') else {
+                return Err(refuse(b"invalid option"));
+            };
+            let mut value = &b""[..];
+            if known.get(place + 1) == Some(&b':') {
+                value = if !group.is_empty() {
+                    std::mem::take(&mut group)
+                } else if let Some((value, after)) = rest.split_first() {
+                    rest = after;
+                    value
+                } else {
+                    return Err(refuse(b"option requires an argument"));
+                };
+            }
+            found.push((letter, value));
+        }
     }
     Ok((found, rest))
 }
@@ -584,6 +646,17 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if words.is_empty() {
         return Ok(usage(shell, "printf", SYNOPSIS));
     }
+    write_formatted(shell, b"printf", target, words, 1)
+}
+
+/// Write a format and its values, or give the result to the variable `target`.
+pub fn write_formatted(
+    shell: &mut Shell,
+    command: &[u8],
+    target: Option<&[u8]>,
+    words: &[Bytes],
+    to: i32,
+) -> Flow<i32> {
     let (made, written) = (Made::default(), Cell::new(0));
     // The variables of `%n`, and where this pass over the format started.
     let (counts, start) = (RefCell::new(Vec::new()), Cell::new(0));
@@ -602,10 +675,10 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             let end = text.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
             if end > 0 && target.is_none() {
                 let lines: Bytes = text.drain(..end).collect();
-                let status = write_out(shell, b"printf", &lines);
+                let status = write_out_to(shell, command, &lines, to);
                 written.set(status.unwrap_or(1).max(written.get()));
             }
-            shell.error_about(b"printf", message);
+            shell.error_about(command, message);
         };
         let count = |name: Option<&[u8]>| {
             let Some(name) = name else {
@@ -642,7 +715,7 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let text = made.text.into_inner();
     let Some(target) = target else {
-        return Ok(write_out(shell, b"printf", &text)?.max(status));
+        return Ok(write_out_to(shell, command, &text, to)?.max(status));
     };
     // A variable has no NUL.
     let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());

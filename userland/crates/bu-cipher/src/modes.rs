@@ -1,5 +1,5 @@
 //! Block ciphers in the modes of NIST SP 800-38A, and ChaCha20, over a text that comes in pieces.
-use super::{aes::Aes, camellia::Camellia, chacha::chacha20_xor, des::Triple};
+use super::{aes::Aes, camellia::Camellia, cast5::Cast5, chacha::chacha20_xor, des::Triple};
 
 /// How the blocks go together (SP 800-38A section 6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +18,7 @@ pub enum Block {
     Camellia(usize),
     /// With three keys, or with two, the first of which is the third as well.
     Des3(usize),
+    Cast5,
 }
 /// A cipher that takes a text of any length.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +34,7 @@ impl Suite {
     pub fn key(self) -> usize {
         match self {
             Self::Blocks(Block::Aes(size) | Block::Camellia(size) | Block::Des3(size), _) => size,
+            Self::Blocks(Block::Cast5, _) => 16,
             Self::ChaCha20 => 32,
         }
     }
@@ -40,7 +42,7 @@ impl Suite {
     pub fn iv(self) -> usize {
         match self {
             Self::Blocks(_, Mode::Ecb) => 0,
-            Self::Blocks(Block::Des3(_), _) => 8,
+            Self::Blocks(Block::Des3(_) | Block::Cast5, _) => 8,
             _ => 16,
         }
     }
@@ -48,7 +50,7 @@ impl Suite {
     pub fn block(self) -> usize {
         match self {
             Self::Blocks(block, Mode::Ecb | Mode::Cbc) => match block {
-                Block::Des3(_) => 8,
+                Block::Des3(_) | Block::Cast5 => 8,
                 _ => 16,
             },
             _ => 1,
@@ -60,6 +62,7 @@ enum Core {
     Aes(Aes),
     Camellia(Box<Camellia>),
     Des3(Box<Triple>),
+    Cast5(Box<Cast5>),
     ChaCha20([u8; 32], [u8; 12]),
 }
 impl Core {
@@ -73,6 +76,8 @@ impl Core {
             (Self::Camellia(own), false) => own.decrypt_blocks(wide),
             (Self::Des3(own), true) => data.chunks_exact_mut(8).for_each(|one| own.encrypt(one)),
             (Self::Des3(own), false) => data.chunks_exact_mut(8).for_each(|one| own.decrypt(one)),
+            (Self::Cast5(own), true) => data.chunks_exact_mut(8).for_each(|one| own.encrypt(one)),
+            (Self::Cast5(own), false) => data.chunks_exact_mut(8).for_each(|one| own.decrypt(one)),
             (Self::ChaCha20(..), _) => {}
         }
     }
@@ -116,6 +121,10 @@ impl Run {
                 bu_sys::wipe(&mut whole);
                 (Core::Des3(Box::new(own)), mode)
             }
+            Suite::Blocks(Block::Cast5, mode) => (
+                Core::Cast5(Box::new(Cast5::new(key.try_into().ok()?))),
+                mode,
+            ),
             Suite::ChaCha20 => {
                 let (count, _) = iv.split_first_chunk::<8>()?;
                 counter = u64::from_le_bytes(*count).into();
@@ -163,6 +172,7 @@ impl Run {
             Mode::Cfb(8) => self.eighths(data),
             Mode::Cfb(1) => self.bits(data),
             Mode::Cfb(_) if !self.encrypt && size == 16 => self.unfed(data),
+            Mode::Cfb(_) if matches!(self.core, Core::Aes(_)) => self.fed(data),
             Mode::Cfb(_) => {
                 for block in data.chunks_mut(size) {
                     let mut key = self.last.clone();
@@ -211,16 +221,41 @@ impl Run {
             }
         }
     }
+    /// Encrypt with feedback of whole blocks of AES. What each block is encrypted with is a block of
+    /// the same text in CBC mode, whose vector is the first of them. That has instructions of its
+    /// own.
+    fn fed(&mut self, data: &mut [u8]) {
+        let Core::Aes(own) = &self.core else { return };
+        let mut key = [0; 16];
+        key.copy_from_slice(&self.last);
+        own.encrypt_block(&mut key);
+        let mut keys = [[0; 16]; 64];
+        for part in data.chunks_mut(1024) {
+            let (blocks, rest) = part.as_chunks_mut::<16>();
+            let keys = &mut keys[..blocks.len()];
+            keys.copy_from_slice(blocks);
+            let first = key;
+            own.chain(&mut key, keys);
+            for (block, key) in blocks.iter_mut().zip([first].iter().chain(&*keys)) {
+                exclusive(block, key);
+            }
+            if let Some(end) = blocks.last() {
+                self.last.copy_from_slice(end);
+            }
+            exclusive(rest, &key);
+        }
+        bu_sys::wipe(&mut key);
+        bu_sys::wipe(&mut keys);
+    }
     /// Decrypt with feedback of whole blocks of 16 bytes, many at once.
     fn unfed(&mut self, data: &mut [u8]) {
+        let mut keys = [0; 1024 + 16];
         for part in data.chunks_mut(1024) {
-            let mut keys = [&self.last[..], &part[..]].concat();
-            let end = keys.len();
-            if let Some(start) = end.checked_sub(16) {
-                self.last.copy_from_slice(&keys[start..]);
-            }
-            keys.resize(end.div_ceil(16) * 16, 0);
-            self.core.blocks(true, &mut keys);
+            let end = 16 + part.len();
+            keys[..16].copy_from_slice(&self.last);
+            keys[16..end].copy_from_slice(part);
+            self.last.copy_from_slice(&keys[end - 16..end]);
+            self.core.blocks(true, &mut keys[..part.len().div_ceil(16) * 16]);
             exclusive(part, &keys);
         }
     }
@@ -347,6 +382,7 @@ fn pieces_of_any_cipher() {
         Block::Camellia(24),
         Block::Des3(24),
         Block::Des3(16),
+        Block::Cast5,
     ];
     let all = blocks
         .iter()

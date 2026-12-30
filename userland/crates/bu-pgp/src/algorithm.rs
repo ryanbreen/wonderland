@@ -21,6 +21,8 @@ impl Hash {
     pub const MD5: Self = Self(1);
     pub const SHA1: Self = Self(2);
     pub const SHA256: Self = Self(8);
+    pub const SHA384: Self = Self(9);
+    pub const SHA512: Self = Self(10);
     pub fn all() -> impl Iterator<Item = Self> {
         HASHES.iter().map(|own| Self(own.0))
     }
@@ -46,6 +48,21 @@ impl Hash {
     }
     pub fn start(self) -> Option<Box<dyn Digest>> {
         bu_hash::new(self.row()?.2, None)
+    }
+    /// The digest with a key of RFC 2104, whose blocks have 128 bytes for the long ones.
+    pub fn keyed(self, key: &[u8], raw: &[u8]) -> Vec<u8> {
+        let mut block = vec![0; if self.size() > 32 { 128 } else { 64 }];
+        let short = match key.len() > block.len() {
+            true => self.of(&[key]),
+            false => key.to_vec(),
+        };
+        block[..short.len()].copy_from_slice(&short);
+        let [inner, outer] = [0x36, 0x5c].map(|pad| {
+            let own = block.iter().map(|b| b ^ pad).collect::<Vec<u8>>();
+            bu_secret::Secret(own)
+        });
+        bu_sys::wipe(&mut block);
+        self.of(&[&outer, &self.of(&[&inner, raw])])
     }
     pub fn of(self, parts: &[&[u8]]) -> Vec<u8> {
         let Some(mut own) = self.start() else {
@@ -124,6 +141,16 @@ enum Kind {
     Montgomery,
 }
 use Kind::{Edwards, Koblitz, Montgomery, Named};
+/// What a private number does on a curve.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Doing {
+    Ecdsa(ec::Name),
+    /// secp256k1, of which only the check of a signature is here.
+    Koblitz,
+    Edwards(edwards::Name),
+    X25519,
+    X448,
+}
 const fn curve(
     oid: &'static [u8],
     name: &'static str,
@@ -158,6 +185,31 @@ static CURVES: [Curve; 13] = [
 impl Curve {
     pub fn of(oid: &[u8]) -> Option<&'static Self> {
         CURVES.iter().find(|own| own.oid == oid)
+    }
+    /// The one that a new key gets for a name, in any case of its letters.
+    pub fn named(name: &str) -> Option<&'static Self> {
+        CURVES.iter().find(|own| own.name.eq_ignore_ascii_case(name) || own.dotted == name)
+    }
+    pub fn oid(&self) -> &'static [u8] {
+        self.oid
+    }
+    pub fn does(&self) -> Doing {
+        match self.kind {
+            Named(own) => Doing::Ecdsa(own),
+            Koblitz => Doing::Koblitz,
+            Edwards(own) => Doing::Edwards(own),
+            Montgomery if self.bits == 255 => Doing::X25519,
+            Montgomery => Doing::X448,
+        }
+    }
+    /// The hash and the cipher for the key of a message (RFC 6637, 12.2.1).
+    pub fn wraps(&self) -> (Hash, crate::cipher::Cipher) {
+        use crate::cipher::Cipher;
+        match self.bits {
+            0..=256 => (Hash::SHA256, Cipher::AES),
+            257..=384 => (Hash::SHA384, Cipher::AES192),
+            _ => (Hash::SHA512, Cipher::AES256),
+        }
     }
     pub fn names() -> impl Iterator<Item = &'static str> {
         let new = |at: &usize| CURVES[..*at].iter().all(|own| own.name != CURVES[*at].name);
@@ -207,10 +259,8 @@ pub fn holds(
                 return Ok(false);
             };
             let key = signature::Key::Rsa(n, e);
-            // RIPEMD-160 has no place in the protocols that the library serves (RFC 9580, 5.2.2).
-            const RIPEMD: &[u8] = b"\x30\x21\x30\x09\x06\x05\x2b\x24\x03\x02\x01\x05\x00\x04\x14";
             if hash.0 == 3 {
-                let whole = signature::filled(&[RIPEMD, digest].concat(), n.len());
+                let whole = encoded(hash, digest, n.len());
                 return Ok(key.recovered(&sig).is_some_and(|own| own == whole));
             }
             let bits = 8 * hash.size();
@@ -260,6 +310,16 @@ pub fn holds(
             }
         }
     })
+}
+
+/// A digest as RSA signs it, in so many bytes, which have room for it.
+pub fn encoded(hash: Hash, digest: &[u8], size: usize) -> Vec<u8> {
+    // RIPEMD-160 has no place in the protocols that the library serves (RFC 9580, 5.2.2).
+    const RIPEMD: &[u8] = b"\x30\x21\x30\x09\x06\x05\x2b\x24\x03\x02\x01\x05\x00\x04\x14";
+    match hash.0 {
+        3 => signature::filled(&[RIPEMD, digest].concat(), size),
+        _ => signature::pkcs1(8 * hash.size(), digest, size),
+    }
 }
 
 /// The number that a key has whatever packets it is in: SHA-1 over its public numbers.

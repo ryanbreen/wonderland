@@ -1,0 +1,22 @@
+t() { echo "--- $*"; eval "$*"; echo "[$?]"; }
+exec 2>&1
+for n in asort; do enable -f $n $n; done
+t asort
+t 'a=(c a b 10 9); asort a; declare -p a; asort -r a; declare -p a'
+t 'a=(10 9 1 2.5 -3 +4 0x10 1e2 x " 7"); asort -n a; declare -p a'
+t 'a=(10 9 1 2.5 -3 inf); asort -nr a; declare -p a'
+t 'a=([5]=z [9]=y [2]=x); asort -i d a; declare -p d a; asort a; declare -p a'
+t 'declare -A m=([one]=3 [two]=1 [three]=20); asort -i d m; declare -p d; asort -ni d m; declare -p d; asort -nri d m; declare -p d'
+t 'asort m'
+t 'a=(b a) b=(d c); asort a b; declare -p a b'
+t 'unset nope; asort nope; declare -p nope'
+t 's=text; asort s; declare -p s'
+t 'asort 1x'
+t 'asort -i d'
+t 'asort -i 1x a'
+t 'asort -i m a; declare -p m'
+t 'asort -x a'
+t 'readonly -a ro=(b a); asort ro; declare -p ro; a=(b a); asort -i ro a'
+t 'e=(); asort e; declare -p e; a=(B a C b A c); asort a; declare -p a'
+t 'a=(x1 x1 x0 1a 1 1.0); asort -i d a; declare -p d; asort -n a; declare -p a'
+t 'declare -n ref=a; a=(b a); asort ref; declare -p a; f() { local a=(z y); asort a; echo ${a[@]}; }; f; declare -p a'

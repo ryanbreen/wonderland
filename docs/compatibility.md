@@ -9,11 +9,11 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-29. The original's own version decides, so the revision of
-Debian's package can differ. The 655 installed names stand like this:
+Debian's package can differ. The 658 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 627 | Debian stable's version, in every recorded case |
+| 630 | Debian stable's version, in every recorded case |
 | 5 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 14 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,15 +21,15 @@ Debian's package can differ. The 655 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 655 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 646 of them have such records,
-from 111 projects, and 6 have none. Being listed does not mean that every option works:
+expected output, or that read ours back, and its version. 658 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 649 of them have such records,
+from 113 projects, and 6 have none. Being listed does not mean that every option works:
 see the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 283 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 353 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -70,7 +70,7 @@ the one that these cases were run from.
 | [GNU cpio](https://ftp.gnu.org/gnu/cpio/) | 2.15 | same | cpio 2.15+dfsg-2 | 140 | `cpio` |
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 99 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
-| [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 298 | `bash rbash` |
+| [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 325 | `bash rbash` |
 | [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 344 | `ex vi view xxd` |
 | [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 130 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 82 | `ed red` |
@@ -119,7 +119,7 @@ the one that these cases were run from.
 | [Certbot](https://eff-certbot.readthedocs.io/) | 4.0.0 | same | certbot 4.0.0-2+deb13u1 | 87 | `waxseal` |
 | [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-client 1:10.0p1-7+deb13u4, openssh-server 1:10.0p1-7+deb13u4, openssh-sftp-server 1:10.0p1-7+deb13u4 | 118 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan sshd` |
 | [OpenSSL](https://openssl-library.org/news/) | 3.5.10 | same | openssl 3.5.10-1~deb13u1 | 262 | `openssl` |
-| [GnuPG](https://gnupg.org/) | 2.4.7 | same | gpg 2.4.7-21+deb13u1+b5, gpgv 2.4.7-21+deb13u1+b5 | 597 | `gpg gpgv` |
+| [GnuPG](https://gnupg.org/) | 2.4.7 | same | gpg 2.4.7-21+deb13u1+b5, gpgv 2.4.7-21+deb13u1+b5 | 696 | `gpg gpgv` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 246 | `ip ss` |
 | [net-tools](https://sourceforge.net/projects/net-tools/files/) | 2.10 | same | net-tools 2.10-1.3 | 230 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
 | [iputils](https://github.com/iputils/iputils/releases) | 20240905 | same | iputils-arping 3:20240905-3, iputils-clockdiff 3:20240905-3, iputils-ping 3:20240905-3, iputils-tracepath 3:20240905-3 | 75 | `arping clockdiff ping ping6 tracepath` |
@@ -152,7 +152,9 @@ the one that these cases were run from.
 | [beep](https://github.com/spkr-beep/beep/releases) | 1.4.9 | same | beep 1.4.9-1.1+b1 | 4 | `beep` |
 | [htop](https://github.com/htop-dev/htop/releases) | 3.4.1 | same | htop 3.4.1-5 | 66 | `htop` |
 | [ncdu](https://dev.yorhel.nl/ncdu) | 1.22 | same | ncdu 1.22-1 | 51 | `ncdu` |
-| [dialog](https://invisible-island.net/dialog/dialog.html) | 1.3-20250116 | same | dialog 1.3-20250116-1 | 142 | `dialog` |
+| [ripgrep](https://github.com/BurntSushi/ripgrep/releases) | 14.1.1 | same | ripgrep 14.1.1-1+b4 | 191 | `rg` |
+| [fd](https://github.com/sharkdp/fd/releases) | 10.2.0 | same | fd-find 10.2.0-1+b5 | 83 | `fd fdfind` |
+| [dialog](https://invisible-island.net/dialog/dialog.html) | 1.3-20250116 | same | dialog 1.3-20250116-1 | 144 | `dialog` |
 | [newt](https://pagure.io/newt) | 0.52.25 | same | whiptail 0.52.25-1 | 51 | `whiptail` |
 | [jq](https://github.com/jqlang/jq/releases) | 1.7.1 | same | jq 1.7.1-6+deb13u4 | 89 | `jq` |
 | [GNU screen](https://ftp.gnu.org/gnu/screen/) | 4.9.1 | same | screen 4.9.1-3 | 51 | `screen` |
@@ -226,6 +228,7 @@ runs.
 |---|---|---|---|---|
 | `accton` | FreeBSD | 1 | unknown | No record says. |
 | `bash` | FreeBSD | 2 | unknown | No record says. |
+| `bash` | macOS | 2 | unknown | No record says. |
 | `chcon` | FreeBSD | 3 | unknown | GNU's output with the system's own error for a file without a security context. |
 | `chcon` | macOS | 3 | unknown | GNU's output with the system's own error for a file without a security context. |
 | `chfn` | Breenix | 1 | unknown | No record says. |
@@ -326,16 +329,17 @@ written by hand.
 | `colcrt` | none | 12 | `motion raw grouped-help` |
 | `crond` | none | 1 | `startup` |
 | `deallocvt` | kbd 2.7.1 | 1 | `release unused busy bad-number` |
-| `dialog` | dialog 1.3-20250116 | 142 | `help version print-version create-rc says-nothing says-option says-trace says-no-kill says-missing says-no-terminal` |
+| `dialog` | dialog 1.3-20250116 | 144 | `help version print-version create-rc says-nothing says-option says-trace says-no-kill says-missing says-no-terminal` |
 | `dircolors` | none | 16 | `bterm` |
 | `dnsdomainname` | hostname 3.25 | 4 | `refuse` |
 | `dumpkeys` | kbd 2.7.1 | 1 | `long compose` |
 | `ed` | none | 79 | `cve-2008-3916-long-name` |
 | `fbset` | fbset 2.1 | 3 | `info show mode database timing unknown` |
+| `fd` | fd 10.2.0 | 83 | `help version says-option says-pattern says-slash says-size says-folder says-time says-command refuses-hyperlink refuses-gen-completions says-hidden says-hidden-glob says-apart` |
 | `fgconsole` | kbd 2.7.1 | 3 | `active next` |
 | `funzip` | none | 26 | `password-ask` |
-| `gpg` | GnuPG 2.4.7 | 321 | `dearmor-there dearmor-clear form-desig form-evil form-evil2 form-expself form-foreignrev odd-dupuid odd-names trust-key import-form-desig import-form-evil import-form-evil2 import-form-foreignrev verify-revoked verify-subrev message-cut285 message-cut300 message-cut310 message-cut330 message-cut400 message-zcut refused-s refused-b refused-clear-sign refused-e refused-c refused-gen-key refused-quick-gen-key refused-recv-keys refused-search-keys refused-refresh-keys refused-locate-keys refused-send-keys refused-export-secret-keys refused-quick-add-uid refused-sign-key decrypt-sealed import-private list-secret help version text-around text-message-around text-two-clear part-g-cut-asc part-z-cut-asc part-g-junk-asc part-g-nocrc-asc part-cutsig-gpg part-zcut-gpg dearmor-cut dearmor-cut-stdin import-primary-missing` |
-| `gpgv` | GnuPG 2.4.7 | 276 | `key-revoked key-subrev key-form-evil key-form-evil2 key-form-revoked1 clear-after clear-before help version text-end-cr text-end-crcr text-lines-cr text-lines-after text-around text-message-around text-two-clear part-g-cut-asc part-z-cut-asc part-g-junk-asc part-g-nocrc-asc part-cutsig-gpg part-zcut-gpg` |
+| `gpg` | GnuPG 2.4.7 | 422 | `dearmor-there dearmor-clear form-desig form-evil form-evil2 form-expself form-foreignrev odd-dupuid odd-names trust-key import-form-desig import-form-evil import-form-evil2 import-form-foreignrev verify-revoked verify-subrev message-cut285 message-cut300 message-cut310 message-cut330 message-cut400 message-indet message-zcut refused-recv-keys refused-search-keys refused-refresh-keys refused-locate-keys refused-send-keys refused-card-status refused-export-secret-ssh-key refused-quick-add-adsk word-cut word-bad word-flip own-export-word-wrong own-delete-batch quick-uid-back quick-expire-word quick-sign quick-sign-local quick-sign-own open-cut open-bad sign-no-key help version text-around text-message-around text-two-clear part-g-cut-asc part-z-cut-asc part-g-junk-asc part-g-nocrc-asc part-cutsig-gpg part-zcut-gpg dearmor-cut dearmor-cut-stdin import-primary-missing said-no-sig said-first-missing said-last-missing said-bad-and-missing said-other-signer said-pass-zero-id said-one-too-many said-sig-version-9-of-two said-over-nothing said-text-pass said-zipped-no-sig said-zipped-more-after said-e-no-sig said-e-last-missing said-e-sig-outside said-c-empty-block said-c-no-block said-c-pass-and-sig said-c-sig-and-text said-c-two-last-unsigned said-lent-id said-e-lent-id said-two-ids said-e-two-ids said-zipped-zero-after said-zipped-open-zero-after said-no-sig-guess said-no-sig-verify said-c-empty-block-guess most-less most-word change-word-wrong change-word-nobody` |
+| `gpgv` | GnuPG 2.4.7 | 274 | `key-revoked key-subrev key-form-evil key-form-evil2 key-form-revoked1 clear-after clear-before clear-mess packets-compafter packets-nosig packets-wrongid help version text-end-cr text-end-crcr text-lines-cr text-lines-after text-around text-message-around text-two-clear part-g-cut-asc part-z-cut-asc part-g-junk-asc part-g-nocrc-asc part-cutsig-gpg part-zcut-gpg said-lent-id said-two-ids said-zipped-zero-after said-no-sig said-last-missing said-other-signer said-one-too-many said-zipped-more-after said-c-empty-block` |
 | `halt` | sysvinit 3.14 | 2 | `operand` |
 | `hexedit` | hexedit 1.6 | 15 | `bad-option extra-operand` |
 | `iostat` | sysstat 12.7.5 | 3 | `usage` |
@@ -358,6 +362,7 @@ written by hand.
 | `pkill` | procps 4.0.4 | 13 | `release` |
 | `poweroff` | sysvinit 3.14 | 1 | `invalid` |
 | `reboot` | sysvinit 3.14 | 2 | `invalid` |
+| `rg` | ripgrep 14.1.1 | 191 | `help version says-no-pattern refuses-debug refuses-generate says-none-searched` |
 | `sa1` | sysstat 12.7.5 | 0 | `usage` |
 | `setfont` | kbd 2.7.1 | 1 | `save-only map-only save-load raw default reset byte-map double bad-map` |
 | `setkeycodes` | kbd 2.7.1 | 1 | `extended fixed overflow` |
@@ -402,7 +407,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 56 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
-own manuals' options, and `psh` has no original manual. For the other 594 names the
+own manuals' options, and `psh` has no original manual. For the other 597 names the
 version is unknown.
 
 | Project | Manual | Commands |

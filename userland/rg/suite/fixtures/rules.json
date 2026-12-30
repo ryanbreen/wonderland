@@ -1,0 +1,21 @@
+{"entries": [
+  {"path": ".git", "kind": "directory"},
+  {"path": ".ignore", "kind": "file", "text": "*.log\n"},
+  {"path": "src", "kind": "directory"},
+  {"path": "src/.gitignore", "kind": "file", "text": "!keep.log\n"},
+  {"path": "src/keep.log", "kind": "file", "text": "hit\n"},
+  {"path": "src/a", "kind": "file", "text": "hit\n"},
+  {"path": "conf", "kind": "directory"},
+  {"path": "conf/git", "kind": "directory"},
+  {"path": "conf/git/ignore", "kind": "file", "text": "/cache/\n"},
+  {"path": "cache", "kind": "directory"},
+  {"path": "cache/x", "kind": "file", "text": "hit\n"},
+  {"path": "src/cache", "kind": "directory"},
+  {"path": "src/cache/x", "kind": "file", "text": "hit\n"},
+  {"path": "wrong", "kind": "directory"},
+  {"path": "wrong/.ignore", "kind": "file", "text": "["},
+  {"path": "wrong/in", "kind": "directory"},
+  {"path": "wrong/in/f", "kind": "file", "text": "hit\n"},
+  {"path": "a.long", "kind": "file", "text": "a line\nhit\n"},
+  {"path": "b", "kind": "file", "text": "hit\n"}
+]}

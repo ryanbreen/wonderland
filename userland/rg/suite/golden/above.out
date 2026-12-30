@@ -1,0 +1,6 @@
+sub/deep/b.txt
+sub/deep/run
+./sub/build/x.C
+./sub/build.log
+./sub/deep/b.txt
+./sub/deep/run

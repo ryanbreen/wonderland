@@ -1,0 +1,6 @@
+b.rs
+bin
+sub/
+sub/build/
+sub/build.log
+sub/deep/b.txt

@@ -233,6 +233,8 @@ class Copies(unittest.TestCase):
         self.place = tempfile.TemporaryDirectory()
         self.addCleanup(self.place.cleanup)
         self.here = Path(self.place.name)
+        # The modules after this one start in the folder that was there.
+        self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.here)
         os.umask(0o022)
         (self.here / "there").mkdir()

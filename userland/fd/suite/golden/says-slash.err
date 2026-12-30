@@ -1,0 +1,7 @@
+{prog}: the pattern 'folder/' has a slash, which no name has. To see all that is in this folder, use:
+
+  fd . 'folder/'
+
+To look for the pattern in whole paths, use:
+
+  fd --full-path 'folder/'

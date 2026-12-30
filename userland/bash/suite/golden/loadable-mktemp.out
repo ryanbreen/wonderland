@@ -1,0 +1,51 @@
+--- mktemp a.XXXXXX | X; for f in a.*; do stat -A S $f; echo ${S[perms]} ${S[size]} ${S[type]}; done
+a.RANDOM
+0600 0 -
+[0]
+--- mktemp -d d.XXXXXX | X; for f in d.*; do stat -A S $f; echo ${S[perms]} ${S[type]}; done
+d.RANDOM
+0700 d
+[0]
+--- mktemp -u u.XXXXXX | X; compgen -G "u.*"
+u.RANDOM
+[1]
+--- TMPDIR=. mktemp | X; TMPDIR=. mktemp -t pre | X
+./shtmp.RANDOM
+./pre.RANDOM
+[0]
+--- mktemp -v V v.XXXXXX | X; mktemp -v V v.XXXXXX >/dev/null; echo $V | X; [ -f "$V" ]; echo $?
+v.RANDOM
+v.RANDOM
+0
+[0]
+--- mktemp -v V p.XXXXXX q.XXXXXX | X; compgen -G "[pq].*" | X
+p.RANDOM
+q.RANDOM
+p.RANDOM
+q.RANDOM
+[0]
+--- mktemp -v 1x v.XXXXXX
+main: line 1: mktemp: `1x': not a valid identifier
+[1]
+--- readonly RO; mktemp -v RO r.XXXXXX; compgen -G "r.*"
+main: line 1: mktemp: RO: readonly variable
+[1]
+--- mktemp nox
+main: line 1: mktemp: nox: cannot create file
+[1]
+--- mktemp aXXXXXXb
+main: line 1: mktemp: aXXXXXXb: cannot create file
+[1]
+--- mktemp -q nodir/aXXXXXX
+[1]
+--- mktemp nodir/aXXXXXX 2>&1 | while read -r l; do echo "${l/a??????:/aRANDOM:}"; done
+main: line 1: mktemp: nodir/aRANDOM: cannot create file
+[0]
+--- mktemp -x
+main: line 1: mktemp: -x: invalid option
+mktemp: usage: mktemp [-d] [-q] [-t prefix] [-u] [-v varname] [template] ...
+[2]
+--- mktemp -v
+main: line 1: mktemp: -v: option requires an argument
+mktemp: usage: mktemp [-d] [-q] [-t prefix] [-u] [-v varname] [template] ...
+[2]

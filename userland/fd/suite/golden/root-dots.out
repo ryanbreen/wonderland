@@ -1,0 +1,15 @@
+./--help.txt
+./cache/
+./cache/x
+./conf/
+./conf/git/
+./conf/git/ignore
+./sub/
+./sub/cache/
+./sub/cache/x
+./tree/
+./tree/a.tmp
+./tree/c
+./tree/d
+./tree/sub/
+./tree/sub/e

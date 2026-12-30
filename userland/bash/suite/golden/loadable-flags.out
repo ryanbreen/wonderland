@@ -1,0 +1,33 @@
+--- fdflags -s +cloexec 3; fdflags 3
+3:cloexec
+[0]
+--- : 3>other; fdflags 3
+3:cloexec
+[0]
+--- : 3>&-; fdflags 3
+3:cloexec
+[0]
+--- { fdflags 3; } 3>other; fdflags 3
+3:
+3:cloexec
+[0]
+--- f() { fdflags 3; }; f 3>other; fdflags 3
+3:
+3:cloexec
+[0]
+--- read -r x 3</dev/null <<<text; echo $x; fdflags 3
+text
+3:cloexec
+[0]
+--- eval ": 3>other"; fdflags 3
+3:cloexec
+[0]
+--- echo text >&3; cat out other
+text
+[0]
+--- fdflags -s -cloexec 3; : 3>other; fdflags 3
+3:
+[0]
+--- fdflags -s +cloexec 3; exec 3>other; fdflags 3
+3:
+[0]

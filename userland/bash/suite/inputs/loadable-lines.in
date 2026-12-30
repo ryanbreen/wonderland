@@ -1,0 +1,5 @@
+t() { echo "--- $*"; eval "$*"; echo "[$?]"; }
+exec 2>&1
+for n in accept asort basename cat csv cut dirname dsv fdflags finfo getconf head id ln logname mkdir mkfifo mktemp pathchk print printenv push realpath rm rmdir seq setpgid sleep stat strftime sync tee tty uname unlink whoami; do enable -f $n $n; done
+t 'for n in accept asort basename cat csv cut dirname dsv fdflags finfo getconf head id ln logname mkdir mkfifo mktemp pathchk print printenv push realpath rm rmdir seq setpgid sleep stat strftime sync tee tty uname unlink whoami; do help -s $n; done'
+t 'enable -f truefalse true false; help -s true false'

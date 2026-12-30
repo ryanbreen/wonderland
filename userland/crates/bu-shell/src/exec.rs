@@ -137,6 +137,7 @@ impl Shell {
         let kept = typed && !self.bash;
         // How much of the entry the history has.
         let mut recorded = 0;
+        let mut pushed = false;
         loop {
             if kept && input.at_line() {
                 self.settle_history();
@@ -232,6 +233,15 @@ impl Shell {
                         Err(Unwind::Abort) => return Err(Unwind::Fatal),
                         // The status is that of the error. A subshell ends.
                         Err(Unwind::Discard) if self.subshells == 0 => {}
+                        // The copy that `push` started goes on here, but not with a script.
+                        Err(Unwind::Interrupt) if std::mem::take(&mut self.pushed) => {
+                            self.subshells = 0;
+                            let script = self.levels == 0 && label.is_empty();
+                            if script && !input.is_stdin() {
+                                return Err(Unwind::Exit);
+                            }
+                            pushed = !input.is_stdin();
+                        }
                         result => result?,
                     }
                     if outer && self.option(Opt::OneCommand) {
@@ -268,6 +278,9 @@ impl Shell {
                     }
                 }
             }
+        }
+        if pushed {
+            return Err(Unwind::Exit);
         }
         // What a startup file left is the status of commands that do nothing.
         if !(input.ran || input.own && self.bash) {
@@ -1423,7 +1436,9 @@ impl Shell {
         body: &Rc<Command>,
         source: &std::cell::RefCell<Bytes>,
     ) -> Flow {
-        let special = builtins::find(name).is_some_and(|b| b.special) && !self.lenient();
+        let special = builtins::find(name).is_some_and(|b| b.special)
+            || builtins::known(name, self).is_some_and(|b| b.special);
+        let special = special && !self.lenient();
         if special {
             self.error(&[b"`", &name[..], b"': is a special builtin"].concat());
         }
@@ -1591,18 +1606,18 @@ impl Shell {
     fn assign_loop(&mut self, name: &[u8], value: Bytes) -> Flow<bool> {
         let lenient = self.lenient();
         match self.variables.get_mut(name) {
+            Some(variable) if variable.readonly && lenient => {
+                self.can_change(name);
+                self.status = 1;
+                return self.pass_error().map(|()| false);
+            }
             Some(variable) if variable.reference => {
                 if split_reference(&value).is_none() {
                     self.error(&[b"`", &value[..], b"': not a valid identifier"].concat());
                     self.status = 1;
                     return self.pass_error().map(|()| false);
                 }
-                self.put_target(name, value);
-            }
-            Some(variable) if variable.readonly && lenient => {
-                self.can_change(name);
-                self.status = 1;
-                return self.pass_error().map(|()| false);
+                self.put_target(name, value)?;
             }
             _ => self.assign(name, value)?,
         }
@@ -2313,7 +2328,15 @@ impl Shell {
         self.outside &= matches!(run, Run::File);
         match run {
             Run::Function(function) => self.call(&function, words.to_vec()),
-            Run::Builtin(builtin) => self.run_builtin(builtin, words),
+            Run::Builtin(builtin) => {
+                self.run_builtin(builtin, words)?;
+                // One of `enable -f` does not know that it is a special one.
+                let wrong = special && self.status == 2 && self.loaded.contains_key(builtin.name);
+                match wrong && !self.lenient() {
+                    true => Err(Unwind::Abort),
+                    false => Ok(()),
+                }
+            }
             Run::File => self.run_program(words, command, scope, later, tail),
         }
     }

@@ -1,0 +1,3 @@
+{prog}: encrypted with cv25519 key, ID B832CDD1F85BC6EB, created 2026-01-10
+      "Ann Example <ann@example.org>"
+{prog}: WARNING: encrypted message has been manipulated!

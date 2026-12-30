@@ -1,0 +1,55 @@
+--- enable -f basename basename nosuch 2>/dev/null; echo $?; type -t basename
+0
+builtin
+[0]
+--- enable -f basename nosuch 2>/dev/null; echo $?
+1
+[0]
+--- enable -f basename basename; [[ $(enable -s) == *basename* ]]
+[1]
+--- enable -s -f basename basename; [[ $(enable -s) == *basename* ]]
+[0]
+--- f; enable -f basename basename; set -o posix; basename a/b
+function
+[0]
+--- f; enable -s -f basename basename; basename a/b; set -o posix; basename a/b; [[ $(type -a basename) == *special* ]]
+function
+b
+[0]
+--- enable -s -f basename basename; X=1 basename /a; echo "X=$X"; set -o posix; X=1 basename /a; echo "X=$X"
+a
+X=
+a
+X=1
+[0]
+--- enable -f basename basename; set -o posix; X=1 basename /a; echo "X=$X"; basename -x; basename /a >/nowhere/x; echo on
+a
+X=
+main: line 1: basename: -x: invalid option
+basename: usage: basename string [suffix]
+main: line 1: /nowhere/x: No such file or directory
+on
+[0]
+--- enable -s -f basename basename; set -o posix; basename /a >/nowhere/x; echo on
+main: line 1: /nowhere/x: No such file or directory
+[1]
+--- enable -s -f basename basename; set -o posix; basename -x; echo on
+main: line 1: basename: -x: invalid option
+basename: usage: basename string [suffix]
+[2]
+--- enable -s -f basename basename; set -o posix; basename() { echo function; }; echo on
+main: line 1: `basename': is a special builtin
+[2]
+--- enable -s -f basename basename; set -o posix; type basename; command -V basename
+basename is a special shell builtin
+basename is a special shell builtin
+[0]
+--- f; enable -s -f basename basename; enable -f basename basename; set -o posix; basename a/b
+b
+[0]
+--- f; enable -f basename basename; enable -s -f basename basename; set -o posix; basename a/b
+b
+[0]
+--- f; enable -s -f basename basename; enable -d basename; enable -f basename basename; set -o posix; basename a/b
+function
+[0]

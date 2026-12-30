@@ -1,0 +1,4 @@
+{prog}: WARNING: running with faked system time: 2026-02-01 00:00:00
+"Ann Example <ann@example.org>" was already signed by key CBD19273CD038447
+Nothing to sign with key CBD19273CD038447
+{prog}: Key not changed so no update needed.

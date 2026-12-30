@@ -1,0 +1,10 @@
+sub/deep/run
+sub/deep/b.txt
+sub/build.log
+sub/build/x.C
+only-fd
+keep.log
+bin
+b.rs
+a.txt
+a.list

@@ -1,3 +1,2 @@
-{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
-{prog}:                using RSA key 12B8B959A0BF51311A5859978708C95D1069F331
-{prog}: Good signature from "Rosa Quill <rosa@example.org>"
+{prog}: the message announces a signature by RSA key 72A73B9A9EDEAE38, which is not there
+{prog}: can't handle this ambiguous signature data

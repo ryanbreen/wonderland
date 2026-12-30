@@ -575,6 +575,64 @@ pub fn access(fd: i32) -> io::Result<(bool, bool)> {
     Ok((mode != 1, mode != 0))
 }
 
+/// The status flags that fcntl(2) tells of an open file, by the names of the options of open(2).
+/// Some systems have one bit for several of them. The numbers are those of the libc crate.
+pub const STATUS_FLAGS: &[(&str, i32)] = {
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    {
+        const DIRECT: i32 = match cfg!(target_arch = "aarch64") {
+            true => 0x1_0000,
+            false => 0x4000,
+        };
+        &[
+            ("append", 0x400),
+            ("async", 0x2000),
+            ("sync", 0x10_1000),
+            ("nonblock", 0x800),
+            ("fsync", 0x10_1000),
+            ("dsync", 0x1000),
+            ("rsync", 0x10_1000),
+            ("direct", DIRECT),
+            ("noatime", 0x4_0000),
+        ]
+    }
+    #[cfg(target_os = "macos")]
+    {
+        &[
+            ("append", 8),
+            ("async", 0x40),
+            ("sync", 0x80),
+            ("nonblock", 4),
+            ("fsync", 0x80),
+            ("dsync", 0x40_0000),
+        ]
+    }
+    #[cfg(target_os = "freebsd")]
+    {
+        &[
+            ("append", 8),
+            ("async", 0x40),
+            ("sync", 0x80),
+            ("nonblock", 4),
+            ("fsync", 0x80),
+            ("dsync", 0x100_0000),
+            ("direct", 0x1_0000),
+        ]
+    }
+};
+
+/// The status flags of a number, which may be closed, and whether exec closes it.
+pub fn flags(fd: i32) -> io::Result<(i32, bool)> {
+    // FD_CLOEXEC is 1 everywhere.
+    let closes = flag_word(fd, FlagWord::GetDescriptor, 0)? & 1 != 0;
+    Ok((flag_word(fd, FlagWord::GetStatus, 0)?, closes))
+}
+
+/// Set the status flags of a number. The system leaves those alone that only open(2) sets.
+pub fn set_flags(fd: i32, status: i32) -> io::Result<()> {
+    flag_word(fd, FlagWord::SetStatus, status).map(|_| ())
+}
+
 /// Return unread bytes to a seekable file. A pipe or terminal fails.
 pub fn seek_back(fd: i32, count: usize) -> io::Result<()> {
     const SEEK_CUR: i32 = 1;

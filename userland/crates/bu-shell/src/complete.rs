@@ -85,7 +85,7 @@ impl Shell {
     pub fn command_names(&self, typed: &[u8], settings: &Settings) -> Vec<Bytes> {
         let bash = self.bash;
         let own = keywords().filter(|name| is_keyword(name.as_bytes(), bash));
-        let own = own.chain(builtins::names(bash));
+        let own = own.chain(builtins::names(self));
         let own = own.map(|name| name.as_bytes().to_vec());
         let mut all: Vec<Bytes> = own.filter(|name| !self.disabled.contains(name)).collect();
         all.extend(self.aliases.keys().cloned());

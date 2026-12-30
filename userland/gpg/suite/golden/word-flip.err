@@ -1,0 +1,3 @@
+{prog}: AES256.CFB encrypted data
+{prog}: encrypted with 1 passphrase
+{prog}: WARNING: encrypted message has been manipulated!

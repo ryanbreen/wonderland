@@ -1,0 +1,2 @@
+{prog}: number of one-pass packets does not match number of signature packets
+{prog}: can't handle this ambiguous signature data

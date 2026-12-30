@@ -15,6 +15,7 @@ bu-flate = { path = "../bu-flate" }
 bu-hash = { path = "../bu-hash" }
 bu-inet = { path = "../bu-inet" }
 bu-netcfg = { path = "../bu-netcfg" }
+bu-secret = { path = "../bu-secret" }
 bu-sys = { path = "../bu-sys" }
 bu-syslog = { path = "../bu-syslog" }
 
