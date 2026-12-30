@@ -1,5 +1,5 @@
 //! The formats of statusline, rulerformat, and tabline: Vim's reference manual, statusline.
-use crate::{locks::Lock, Result};
+use crate::Result;
 
 pub(crate) const ILLEGAL: &str = "Illegal character";
 pub(crate) const UNCLOSED: &str = "Unclosed expression sequence";
@@ -71,29 +71,10 @@ impl crate::Editor {
     /// these.
     pub fn format_now(&mut self, option: &str) -> Result<Vec<Item>> {
         let value = self.value(option).to_vec();
-        // Nothing of what the expressions do shows, but for the variables that they set.
-        let place = (self.buffer.dot, self.cursor, self.went, self.view);
-        let state = (self.typed, self.moved, self.jumped, self.loaded);
-        let (starts, note) = (self.starts, std::mem::take(&mut self.note));
-        let (redrawn, asker) = (self.redrawn, self.asker.take());
-        let keys = self.keys_to_type.len();
-        // Commands that copy or search set these.
-        let marks = b"[]'".map(|key| (key, self.buffer.mark_of(key)));
-        let span = self.buffer.spanned();
-        let items = self.locked(Lock::Drawing, |editor| {
+        self.quietly(|editor| {
             let items = editor.format_of(&value)?;
             editor.filled(items, 0)
-        });
-        self.keys_to_type.truncate(keys);
-        for (key, mark) in marks {
-            self.buffer.put_mark(key, mark);
-        }
-        self.buffer.work_again(span);
-        (self.redrawn, self.asker) = (redrawn, asker);
-        (self.starts, self.note) = (starts, note);
-        (self.typed, self.moved, self.jumped, self.loaded) = state;
-        (self.buffer.dot, self.cursor, self.went, self.view) = place;
-        items
+        })
     }
     fn filled(&mut self, items: Vec<Item>, depth: usize) -> Result<Vec<Item>> {
         let mut all = Vec::with_capacity(items.len());

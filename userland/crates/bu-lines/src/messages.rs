@@ -4,6 +4,7 @@ use super::{
     buffer::history::{now, Travel},
     buffer::{Buffer, NEWEST},
     colors,
+    confirm::{NO_BACKUP, NO_BACKUP_COPY, NO_ROOM_FOR_BACKUP},
     files::Disk,
     script::Thrown,
     without_controls, Editor, Result, Spot, ADDRESS, MODIFIED, NO_MATCH, UNKNOWN, WRITE,
@@ -11,6 +12,8 @@ use super::{
 use bu_time::{Timestamp, Zone};
 use std::{ffi::OsStr, io::Write, os::unix::ffi::OsStrExt, path::Path};
 
+/// A file has some of its new text, and not the old one. Its detail says where that is.
+pub(crate) const DAMAGED: &str = "The file is damaged";
 /// A file could not be written, and how Vim says that after its name.
 pub const UNWRITABLE: &str = "Cannot open output file";
 pub const CANNOT_OPEN: &[u8] = b" E212: Can't open file for writing";
@@ -69,7 +72,6 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     ),
     (super::own::NO_BANG, "E477: No ! allowed", false),
     (super::own::BAD_ATTRIBUTE, super::own::BAD_ATTRIBUTE, true),
-    (super::events::NO_EVENT, super::events::NO_EVENT, true),
     (super::session::NO_NUMBER, "E526: Missing number", true),
     (
         super::session::NO_FILES,
@@ -148,6 +150,11 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     (
         super::modelines::NOT_HERE,
         "E520: Not allowed in a modeline",
+        true,
+    ),
+    (
+        super::modelines::NOT_RUN,
+        super::modelines::NOT_RUN,
         true,
     ),
     (super::files::IGNORED, "E479: No match", false),
@@ -524,9 +531,17 @@ impl Editor {
                 E162: No write since last change for buffer \"";
             return [&start[..], &detail, b"\""].concat();
         }
-        if error == super::confirm::NO_BACKUP {
-            let end = b"\" E510: Can't make backup file (add ! to write anyway)";
-            return [b"\"", &detail[..], end].concat();
+        if error == DAMAGED {
+            return detail;
+        }
+        let unkept = match error {
+            NO_BACKUP => "E510: Can't make backup file (add ! to write anyway)",
+            NO_BACKUP_COPY => "E509: Cannot create backup file (add ! to override)",
+            NO_ROOM_FOR_BACKUP => "E506: Can't write to backup file (add ! to override)",
+            _ => "",
+        };
+        if !unkept.is_empty() {
+            return [b"\"", &detail[..], b"\" ", unkept.as_bytes()].concat();
         }
         if error == super::files::IS_FOLDER {
             return [b"E17: \"", &detail[..], b"\" is a directory"].concat();

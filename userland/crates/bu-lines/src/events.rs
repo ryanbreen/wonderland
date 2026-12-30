@@ -56,7 +56,108 @@ const EVENTS: &[(&str, &str)] = &[
     ("WinLeave", ""),
 ];
 
-pub(crate) const NO_EVENT: &str = "This event of :autocmd is not here";
+/// The other events of Vim. Their commands are kept, for :doautocmd, but nothing leads to them.
+const NEVER: &[&str] = &[
+    "BufAdd",
+    "BufDelete",
+    "BufFilePost",
+    "BufFilePre",
+    "BufHidden",
+    "BufNew",
+    "BufReadCmd",
+    "BufReadPre",
+    "BufUnload",
+    "BufWipeout",
+    "BufWriteCmd",
+    "CmdlineChanged",
+    "CmdlineEnter",
+    "CmdlineLeave",
+    "CmdUndefined",
+    "CmdwinEnter",
+    "CmdwinLeave",
+    "ColorSchemePre",
+    "CompleteChanged",
+    "CompleteDone",
+    "CompleteDonePre",
+    "CursorHold",
+    "CursorHoldI",
+    "CursorMoved",
+    "CursorMovedC",
+    "CursorMovedI",
+    "DiffUpdated",
+    "DirChanged",
+    "DirChangedPre",
+    "EncodingChanged",
+    "ExitPre",
+    "FileAppendCmd",
+    "FileAppendPost",
+    "FileAppendPre",
+    "FileChangedRO",
+    "FileChangedShell",
+    "FileChangedShellPost",
+    "FileReadCmd",
+    "FileReadPost",
+    "FileReadPre",
+    "FileWriteCmd",
+    "FileWritePost",
+    "FileWritePre",
+    "FilterReadPost",
+    "FilterReadPre",
+    "FilterWritePost",
+    "FilterWritePre",
+    "FocusGained",
+    "FocusLost",
+    "FuncUndefined",
+    "GUIEnter",
+    "GUIFailed",
+    "InsertChange",
+    "InsertCharPre",
+    "InsertLeavePre",
+    "KeyInputPre",
+    "MenuPopup",
+    "ModeChanged",
+    "OptionSet",
+    "QuickFixCmdPost",
+    "QuickFixCmdPre",
+    "QuitPre",
+    "RemoteReply",
+    "SafeState",
+    "SafeStateAgain",
+    "SessionLoadPost",
+    "SessionWritePost",
+    "ShellCmdPost",
+    "ShellFilterPost",
+    "SourceCmd",
+    "SourcePost",
+    "SourcePre",
+    "SpellFileMissing",
+    "StdinReadPost",
+    "StdinReadPre",
+    "SwapExists",
+    "Syntax",
+    "TabClosed",
+    "TabClosedPre",
+    "TabEnter",
+    "TabLeave",
+    "TabNew",
+    "TermChanged",
+    "TerminalOpen",
+    "TerminalWinOpen",
+    "TermResponse",
+    "TermResponseAll",
+    "TextChanged",
+    "TextChangedI",
+    "TextChangedP",
+    "TextChangedT",
+    "TextYankPost",
+    "VimResume",
+    "VimSuspend",
+    "WinClosed",
+    "WinNew",
+    "WinNewPre",
+    "WinScrolled",
+];
+
 pub(crate) const NO_GROUP: &str = "No such group";
 pub(crate) const NO_KIND: &str = "No such group or event";
 /// How deep events lead to others.
@@ -117,7 +218,8 @@ pub(crate) struct Registry {
 fn event(name: &[u8]) -> Option<&'static str> {
     let same = |own: &str| own.as_bytes().eq_ignore_ascii_case(name);
     let known = EVENTS.iter().find(|(own, other)| same(own) || same(other));
-    known.map(|(own, _)| *own)
+    let never = NEVER.iter().find(|own| same(own));
+    known.map(|(own, _)| *own).or(never.copied())
 }
 
 /// The parts of a list between commas that are not in braces. Fails if a brace has no other one.
@@ -248,7 +350,7 @@ fn word<'a>(s: &mut &'a [u8]) -> &'a [u8] {
 impl Editor {
     pub(crate) fn has_event(&self, name: &[u8]) -> bool {
         if let Some(name) = name.strip_prefix(b"#") {
-            return event(name).is_some();
+            return event(name).is_some_and(|event| !NEVER.contains(&event));
         }
         // Vim's reference manual, exists(): a group, an event, and a pattern as it was typed.
         let mut parts = name.split(|&b| b == b'#').peekable();
@@ -378,7 +480,7 @@ impl Editor {
             }
         }
         match unknown {
-            Some(name) => Err(self.blame(&name, NO_EVENT)),
+            Some(name) => Err(self.blame(&name, NO_KIND)),
             None => Ok(()),
         }
     }
@@ -391,7 +493,7 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         let mut text = b"--- Autocommands ---\n".to_vec();
-        for (event, _) in EVENTS {
+        for event in EVENTS.iter().map(|(event, _)| event).chain(NEVER) {
             let mut before = None;
             let mut shown: &[u8] = b"";
             for auto in &self.events.list {

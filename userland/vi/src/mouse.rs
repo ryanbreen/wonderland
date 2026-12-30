@@ -178,6 +178,8 @@ impl Mouse {
         let mut held = (bits >> 2) & 7;
         let which = bits & 0xc3;
         let n = match which {
+            // Measured: the end of a turn of the wheel is nothing.
+            64..=67 if released => return None,
             64..=67 => {
                 // Measured: a click after a turn of the wheel is the first one again.
                 self.pressed = None;
@@ -339,9 +341,9 @@ impl Visual {
     fn text_at(&self, down: usize, across: usize) -> (Pos, usize) {
         let rows = self.rows();
         let (mut row, mut rest) = (self.top, down + self.skip);
-        while row < self.end() && rest >= self.tall(row) {
+        while self.line_below(row) <= self.end() && rest >= self.tall(row) {
             rest -= self.tall(row);
-            row += 1;
+            row = self.line_below(row);
         }
         if rest >= self.tall(row) {
             // Measured: below the text it is the first row of that line.
@@ -365,7 +367,9 @@ impl Visual {
 
     /// Whether a row of the window is below the text.
     fn is_below(&self, down: usize) -> bool {
-        let tall = (self.top..=self.end()).map(|row| self.tall(row));
+        let tall = self
+            .lines(self.top, self.end() + 1)
+            .map(|row| self.tall(row));
         let rows = down + self.skip;
         tall.scan(0, |sum, tall| {
             *sum += tall;
@@ -581,6 +585,41 @@ impl Visual {
         self.go_there(there)
     }
 
+    /// Vim's reference manual, fold-foldcolumn: a click there on a closed fold opens it, and
+    /// one on an open fold closes that. Returns whether the pointer is on one.
+    fn press_on_fold(&mut self, spot: &Spot, out: &mut dyn Write) -> Result<bool> {
+        let Spot::Text(place, down, across) = spot else {
+            return Ok(false);
+        };
+        let clicked = self.in_window_of(place, |vi| {
+            let width = vi.fold_width();
+            if *across >= width || vi.is_below(*down) {
+                return None;
+            }
+            let row = vi.text_at(*down, 0).0.row;
+            let fill = vi.fill_chars();
+            let sign = vi.fold_column(row, width, &fill).chars().nth(*across);
+            let closed = vi.editor.closed_fold(row).is_some();
+            match sign {
+                Some(c) if closed && c == fill.foldclose => Some((row, b'o')),
+                Some(c) if c != ' ' => Some((row, if closed { 0 } else { b'c' })),
+                _ => None,
+            }
+        });
+        let Some((row, key)) = clicked else {
+            return Ok(false);
+        };
+        self.take_back();
+        if place.id != self.windows.current {
+            self.unselect();
+            self.enter_from(place.id, out)?;
+        }
+        if key != 0 {
+            self.editor.fold_key(key, (row, row), 1)?;
+        }
+        Ok(true)
+    }
+
     fn press(&mut self, button: Button, event: Event, out: &mut dyn Write) -> Result<()> {
         (self.mouse.grip, self.mouse.enters) = (Grip::Nothing, None);
         (self.mouse.held, self.mouse.dragged) = (self.mouse.cell, false);
@@ -595,6 +634,9 @@ impl Visual {
         }
         let spot = self.spot();
         let off_text = matches!(spot, Spot::Edge { .. } | Spot::Nothing);
+        if button == Button::Left && self.press_on_fold(&spot, out)? {
+            return Ok(());
+        }
         let labels = button == Button::Left || button == Button::Right && event.held & CONTROL == 0;
         if self.is_operating() && !(matches!(spot, Spot::Tabs) && labels) {
             return self.press_as_motion(button, event, spot, out);
@@ -1119,13 +1161,15 @@ impl Visual {
             false => (first.saturating_sub(row), false),
         };
         let mut moved = false;
-        while away > 0 && if down { self.top < self.end() } else { self.top > 1 } {
-            let line = if down { self.top } else { self.top - 1 };
+        while away > 0
+            && if down { self.line_below(self.top) <= self.end() } else { self.top > 1 }
+        {
+            let line = if down { self.top } else { self.line_above(self.top) };
             let tall = self.tall(line).min(self.height);
             if moved && tall > away {
                 break;
             }
-            self.top = if down { line + 1 } else { line };
+            self.top = if down { self.line_below(line) } else { line };
             away = away.saturating_sub(tall);
             moved = true;
         }

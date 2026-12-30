@@ -538,6 +538,16 @@ impl Editor {
         let taken = self.number;
         // Where the cursor goes is known, and a command can take it elsewhere.
         let name = self.name.clone();
+        let entered = !self.showing && before != self.number;
+        if !name.is_empty() && (entered || !here) {
+            if let Ok(level) = usize::try_from(self.signed("foldlevelstart")) {
+                self.set_fold_level(level);
+            }
+        }
+        if here && entered {
+            // Measured: the options of the window are set again.
+            self.follow_modelines(true, out)?;
+        }
         if !here && !name.is_empty() {
             let new = self.disk == Disk::Missing;
             let event = if new { "BufNewFile" } else { "BufReadPost" };
@@ -545,7 +555,7 @@ impl Editor {
             self.go_on_after(result, out)?;
             // The commands can have gone to another file.
             if self.number == taken {
-                self.follow_modelines(out)?;
+                self.follow_modelines(false, out)?;
             }
         }
         // A window has the file already, and says when it is entered.

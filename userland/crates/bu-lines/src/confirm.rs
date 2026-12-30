@@ -1,6 +1,7 @@
 //! The questions of the option confirm and of :confirm, and the copies that the option
 //! backup keeps of the files that are saved. Vim's reference manual, options.txt.
 use super::{
+    file::{copy_to, Old, Way},
     files::expanded,
     recovery::{folders, key},
     Editor, Result, REFUSED,
@@ -9,51 +10,30 @@ use std::{
     ffi::OsStr,
     fs, io,
     io::Write,
-    os::unix::{
-        ffi::OsStrExt,
-        fs::{fchown, MetadataExt, OpenOptionsExt, PermissionsExt},
-    },
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
 };
 
+/// Three ways to have no backup, which Vim tells apart: a file that is written in place has none,
+/// or there is no room for one, and a new file has none.
+pub(crate) const NO_BACKUP_COPY: &str = "Cannot create a backup file";
+pub(crate) const NO_ROOM_FOR_BACKUP: &str = "Cannot write a backup file";
 pub(crate) const NO_BACKUP: &str = "Cannot make a backup file";
 
 /// Copy a file, first to a new one that then takes the place of what has the name. A link
-/// that somebody put there does not lead the copy to another file. The copy lets nobody read it
-/// who could not read the file, and nobody is another user by running it.
+/// that somebody put there does not lead the copy to another file.
 fn copy(from: &Path, to: &Path) -> io::Result<()> {
     if fs::symlink_metadata(to).is_ok_and(|data| data.is_dir()) {
         return Err(io::ErrorKind::IsADirectory.into());
     }
     let mut new = to.as_os_str().to_owned();
     new.push(format!(".{}", std::process::id()));
-    let mut options = fs::OpenOptions::new();
-    let mut file = options
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&new)?;
-    let mut fill = || {
-        let mut old = fs::File::open(from)?;
-        io::copy(&mut old, &mut file)?;
-        let (old, made) = (old.metadata()?, file.metadata()?);
-        let (owner, group) = (old.uid(), old.gid());
-        if owner != made.uid() {
-            // Only root can do this. The copy belongs to who made it otherwise.
-            let _ = fchown(&file, Some(owner), None);
-        }
-        let shared = group == made.gid() || fchown(&file, None, Some(group)).is_ok();
-        // What the group may do is for that of the file. Another one may do what all may.
-        let mode = match (shared, old.mode() & 0o777) {
-            (true, mode) => mode,
-            (false, mode) => mode & 0o707 | (mode & 7) << 3,
-        };
-        file.set_permissions(fs::Permissions::from_mode(mode))?;
-        fs::rename(&new, to)
-    };
-    fill().inspect_err(|_| {
+    copy_to(from, Path::new(&new))?;
+    fs::rename(&new, to).inspect_err(|_| {
         let _ = fs::remove_file(&new);
-    })
+    })?;
+    super::file::sync_name(to);
+    Ok(())
 }
 
 impl Editor {
@@ -151,20 +131,65 @@ impl Editor {
         result
     }
 
-    /// Keep a copy of the file that a command is about to write.
-    pub(crate) fn back_up(&mut self, path: &Path) -> Result<()> {
-        let old = fs::metadata(path).is_ok_and(|data| data.is_file());
-        if !self.flag("backup") || !old {
-            return Ok(());
+    /// How a file gets its new text, and where the old one is meanwhile. The option backup keeps a
+    /// copy of it, which is made here.
+    pub(crate) fn way_to_save(&mut self, path: &Path, forced: bool) -> Result<Way> {
+        let words = self.value("backupcopy").split(|&b| b == b',');
+        let has = |word: &[u8]| self.options.ex && words.clone().any(|other| other == word);
+        let mut way = Way {
+            over: match (has(b"yes"), has(b"no")) {
+                (true, _) => Some(true),
+                (_, true) => Some(false),
+                // A link stays one, and so does the file that it leads to.
+                _ => Some(true).filter(|_| self.options.ex && path.is_symlink()),
+            },
+            breaks: (has(b"breaksymlink"), has(b"breakhardlink")),
+            old: Old::Nowhere,
+            forced,
+        };
+        let Some(names) = self.backup_names(path) else {
+            return Ok(way);
+        };
+        if !self.flag("backup") {
+            if !self.options.ex || self.flag("writebackup") {
+                way.old = Old::Copied(names);
+            }
+            return Ok(way);
+        }
+        let mut error = io::ErrorKind::NotFound.into();
+        for name in names {
+            match copy(path, &name) {
+                Ok(()) => {
+                    way.old = Old::Kept(name);
+                    return Ok(way);
+                }
+                Err(e) => error = e,
+            }
+        }
+        if forced {
+            return Ok(way);
+        }
+        Err(self.without_backup(path, &way, &error))
+    }
+
+    /// The names for a copy of the file that a command is about to write, the best first. None
+    /// if there is no file, or if nobody wants a copy of it.
+    fn backup_names(&self, path: &Path) -> Option<Vec<PathBuf>> {
+        fs::metadata(path).ok().filter(|data| data.is_file())?;
+        let last = path.file_name().unwrap_or_default().as_bytes();
+        let own = path.parent().unwrap_or(Path::new(""));
+        if !self.options.ex {
+            // ed has no options that say where, and cannot be told to go on without one.
+            let name = [last, b"~"].concat();
+            let folders = [own, Path::new("/var/tmp"), Path::new("/tmp")];
+            return Some(folders.map(|dir| dir.join(OsStr::from_bytes(&name))).into());
         }
         let named = path.as_os_str().as_bytes();
         let whole = key(named).unwrap_or_else(|_| named.to_vec());
         if !self.file_rules_of("backupskip").keeps(&whole) {
-            return Ok(());
+            return None;
         }
-        let last = path.file_name().unwrap_or_default().as_bytes();
-        let own = path.parent().unwrap_or(Path::new(""));
-        for folder in folders(self.value("backupdir")) {
+        let name_in = |folder: Vec<u8>| {
             let relative = folder == b"." || folder.starts_with(b"./");
             let mut to = PathBuf::from(OsStr::from_bytes(&expanded(&folder)));
             if relative {
@@ -179,11 +204,34 @@ impl Editor {
                 false => last.to_vec(),
             };
             name.extend(self.value("backupext"));
-            let to = to.join(OsStr::from_bytes(&name));
-            if copy(path, &to).is_ok() {
-                return Ok(());
-            }
-        }
-        Err(self.blame(named, NO_BACKUP))
+            to.join(OsStr::from_bytes(&name))
+        };
+        let folders = folders(self.value("backupdir"));
+        Some(folders.into_iter().map(name_in).collect())
+    }
+
+    /// Say why a file is not saved without a backup, as Vim does.
+    pub(crate) fn without_backup(
+        &mut self,
+        path: &Path,
+        way: &Way,
+        error: &io::Error,
+    ) -> &'static str {
+        // Where no new file can take its place, a file is written in place.
+        const W_OK: u32 = 2;
+        let folder = path.parent().filter(|dir| !dir.as_os_str().is_empty());
+        let folder = folder.unwrap_or(Path::new(".")).as_os_str().as_bytes();
+        let stays = || {
+            fs::metadata(path).is_ok_and(|data| data.nlink() > 1)
+                || bu_sys::check_access(folder, W_OK).is_err()
+        };
+        // Measured, for each of the three.
+        let why = match way.over {
+            _ if error.kind() == io::ErrorKind::StorageFull => NO_ROOM_FOR_BACKUP,
+            Some(false) => NO_BACKUP,
+            None if matches!(way.old, Old::Nowhere) && !stays() => NO_BACKUP,
+            _ => NO_BACKUP_COPY,
+        };
+        self.blame(path.as_os_str().as_bytes(), why)
     }
 }

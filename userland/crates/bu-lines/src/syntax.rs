@@ -12,6 +12,7 @@ use std::{
     rc::Rc,
 };
 
+pub(crate) mod blocks;
 mod code;
 mod markup;
 mod perl;
@@ -645,6 +646,20 @@ impl Buffer {
     /// The kinds of the words in a line, for a language, in the first `most` bytes of the line
     /// or in all of them.
     pub fn kinds(&self, name: &str, row: usize, most: usize) -> Vec<Span> {
+        let mut spans = Vec::new();
+        if row > 0 {
+            self.read_kinds(name, row - 1, most, &mut spans);
+        }
+        spans
+    }
+    /// The same for a row, from 0, and what is open before and after it, the innermost of it.
+    fn read_kinds(
+        &self,
+        name: &str,
+        row: usize,
+        most: usize,
+        spans: &mut Vec<Span>,
+    ) -> Option<[u8; 2]> {
         let mut painted = self.painted.borrow_mut();
         let painted = &mut *painted;
         if painted.name != name {
@@ -652,10 +667,9 @@ impl Buffer {
             painted.name = name.to_owned();
             painted.language = language(name).unwrap_or(usize::MAX);
         }
-        if painted.language == usize::MAX || row == 0 || row > self.len() {
-            return Vec::new();
+        if painted.language == usize::MAX || row >= self.len() {
+            return None;
         }
-        let row = row - 1;
         let mut changed = self.lines.since_painted.borrow_mut();
         match changed.get() {
             Some([]) => {}
@@ -670,14 +684,11 @@ impl Buffer {
             }
         }
         painted.reach(self, row, most);
-        let mut spans = Vec::new();
-        let Some(&state) = painted.states.get(row - painted.first) else {
-            return spans;
-        };
+        let &state = painted.states.get(row - painted.first)?;
         let line = self.line(row + 1).unwrap_or_default();
         let next = self.line(row + 2).unwrap_or_default();
-        painted.scan([line, next], state, most, Some(&mut spans));
-        spans
+        let after = painted.scan([line, next], state, most, Some(spans));
+        Some([state as u8, after as u8])
     }
 }
 

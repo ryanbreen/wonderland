@@ -309,16 +309,22 @@ impl Rows {
 }
 
 impl Visual {
-    /// The columns before the text: the sign of a command line, those of signcolumn, and the
-    /// line's number.
+    /// The columns before the text: the sign of a command line, those of the folds and of
+    /// signcolumn, and the line's number.
     pub(crate) fn margin(&self) -> usize {
-        usize::from(self.line_sign().is_some()) + self.sign_width() + self.number_width()
+        let sign = usize::from(self.line_sign().is_some());
+        sign + self.fold_width() + self.sign_width() + self.number_width()
+    }
+
+    /// The columns that show the folds.
+    pub(crate) fn fold_width(&self) -> usize {
+        self.editor.num("foldcolumn").min(self.width() - 1)
     }
 
     /// The columns of signcolumn, where nothing shows because nothing here has signs.
     pub(crate) fn sign_width(&self) -> usize {
         match self.editor.value("signcolumn") {
-            b"yes" => 2.min(self.width() - 1),
+            b"yes" => 2.min(self.width() - 1 - self.fold_width()),
             _ => 0,
         }
     }
@@ -329,7 +335,7 @@ impl Visual {
         }
         let least = self.editor.num("numberwidth");
         let digits = self.end().to_string().len();
-        let room = self.width() - 1 - self.sign_width();
+        let room = self.width() - 1 - self.fold_width() - self.sign_width();
         (digits + 1).max(least).min(room)
     }
 
@@ -406,16 +412,33 @@ impl Visual {
     pub(crate) fn rows_since(&self, top: usize) -> isize {
         let (low, high) = (self.top.min(top), self.top.max(top));
         let most = self.height + 1;
-        let mut rows = 0;
-        for row in low..high.min(low + most) {
-            rows += self.tall(row).min(most);
-        }
+        let lines = self.lines(low, high).take(most);
+        let rows: usize = lines.map(|row| self.tall(row).min(most)).sum();
         let rows = rows.min(most) as isize;
         if self.top < top {
             -rows
         } else {
             rows
         }
+    }
+
+    /// The lines from one up to another that have a row on the screen: the first of a closed fold,
+    /// and all that are in none.
+    pub(crate) fn lines(&self, from: usize, to: usize) -> impl Iterator<Item = usize> + '_ {
+        let mut next = from;
+        std::iter::from_fn(move || {
+            let row = next;
+            next = self.line_below(row);
+            (row < to).then_some(row)
+        })
+    }
+    /// The next one of those below a line, which can be past the end.
+    pub(crate) fn line_below(&self, row: usize) -> usize {
+        self.editor.below(row, 1)
+    }
+    /// And the one above it, or 0.
+    pub(crate) fn line_above(&self, row: usize) -> usize {
+        self.editor.above(row, 1)
     }
 
     /// How many rows a line has on the screen.
@@ -428,6 +451,9 @@ impl Visual {
         let Some(line) = line.filter(|line| rows.wrap && !rows.is_short(line)) else {
             return 1;
         };
+        if self.editor.closed_fold(row).is_some() {
+            return 1;
+        }
         // One key asks for this several times, and 1 MB takes 10 ms with linebreak.
         let mut last = self.measured.borrow_mut();
         let known = |m: &&Measured| m.line.is(line) && Rc::ptr_eq(&m.rows, rows) && m.ends == ends;
@@ -500,15 +526,18 @@ impl Visual {
             } else if !up && fold < last {
                 fold += 1;
             } else {
-                let edge = if up { 1 } else { self.end() };
-                if p.row == edge {
+                let next = match up {
+                    true => self.editor.above(p.row, 1),
+                    false => self.editor.below(p.row, 1),
+                };
+                if next == 0 || next > self.end() {
                     if step == 0 {
                         return Err("No more lines");
                     }
                     beyond = true;
                     break;
                 }
-                p.row = if up { p.row - 1 } else { p.row + 1 };
+                p.row = next;
                 last = self.tall(p.row) - 1;
                 fold = if up { last } else { 0 };
             }
@@ -534,7 +563,7 @@ impl Visual {
     /// The row of the screen where the cursor is in its line, from 0.
     pub(crate) fn row_in_line(&self, here: Pos) -> usize {
         let rows = self.rows();
-        match rows.wrap {
+        match rows.wrap && self.editor.closed_fold(here.row).is_none() {
             true => rows.place(self.line(here.row), here.col).start / rows.width,
             false => 0,
         }
@@ -550,7 +579,7 @@ impl Visual {
             if used > room {
                 break;
             }
-            row += 1;
+            row = self.line_below(row);
         }
         row
     }
@@ -559,12 +588,13 @@ impl Visual {
     pub(crate) fn under(&self, from: usize, room: usize) -> usize {
         let (mut row, mut used) = (from, 0);
         let laid = self.laid_out();
-        while row > 1 {
-            used += self.tall_in(row - 1, &laid);
+        while self.line_above(row) > 0 {
+            let above = self.line_above(row);
+            used += self.tall_in(above, &laid);
             if used > room {
                 break;
             }
-            row -= 1;
+            row = above;
         }
         row
     }
@@ -583,25 +613,32 @@ impl Visual {
         let (mut low, mut high) = (self.top, bottom);
         let mut used = 0;
         let above = around.min(self.height.saturating_sub(1) / 2);
-        while self.top > 1 && low < self.end() && used < above {
+        while self.top > 1 && self.line_below(low) <= self.end() && used < above {
             used += self.tall(low);
-            low += 1;
+            low = self.line_below(low);
         }
         used = 0;
-        while bottom < self.end() && high > self.top && used < around {
+        while self.line_below(bottom) <= self.end() && high > self.top && used < around {
             used += self.tall(high);
-            high -= 1;
+            high = self.line_above(high);
         }
         if low <= high {
-            return row.clamp(low, high);
+            // A line in a closed fold is as good as the first one.
+            let start = self.editor.fold_start(row);
+            let near = start.clamp(low, high);
+            return if near == start { row } else { near };
         }
         // Not both fit: the first line that has the most rows on its shorter side.
         let shorter = |row: usize| {
-            let below = self.between(row + 1, bottom + 1);
+            let below = self.between(self.line_below(row), bottom + 1);
             self.between(self.top, row).min(below)
         };
-        let lines = (high..=low.min(bottom)).rev();
-        lines.max_by_key(|&row| shorter(row)).unwrap_or(bottom)
+        let lines: Vec<_> = self.lines(high, low.min(bottom) + 1).collect();
+        lines
+            .into_iter()
+            .rev()
+            .max_by_key(|&row| shorter(row))
+            .unwrap_or(bottom)
     }
 
     /// The line in the middle of those on the screen, by their rows.
@@ -611,14 +648,20 @@ impl Visual {
         let mut row = self.top;
         while row < bottom && half >= self.tall(row) {
             half -= self.tall(row);
-            row += 1;
+            row = self.line_below(row);
         }
         row
     }
 
     /// The last line that the screen shows whole.
     pub(crate) fn bottom(&self) -> usize {
-        (self.over(self.top, self.height) - 1).max(self.top)
+        let last = self.over(self.top, self.height) - 1;
+        self.editor.fold_start(last).max(self.top)
+    }
+
+    /// The same, with all lines of a closed fold.
+    pub(crate) fn last_shown(&self) -> usize {
+        self.editor.fold_end(self.bottom())
     }
 
     /// The line at the top of the screen that puts another in the middle. Lines go around it
@@ -633,11 +676,16 @@ impl Visual {
                 std::cmp::Ordering::Equal => !above_first,
                 std::cmp::Ordering::Greater => true,
             };
-            let down = low == 1 || down && high < end;
-            if down && high == end {
+            let last = self.line_below(high) > end;
+            let down = low == 1 || down && !last;
+            if down && last {
                 return low;
             }
-            let next = if down { high + 1 } else { low - 1 };
+            let next = if down {
+                self.line_below(high)
+            } else {
+                self.line_above(low)
+            };
             let more = if next > self.end() {
                 1
             } else {
@@ -649,10 +697,10 @@ impl Visual {
                 return low;
             }
             if down {
-                high += 1;
+                high = next;
                 below += more;
             } else {
-                low -= 1;
+                low = next;
                 above += more;
             }
         }
@@ -662,16 +710,18 @@ impl Visual {
     /// lines below `row`. If it does, the window moves no further than it must to show `row`.
     fn reaches(&self, row: usize, bottom: usize) -> bool {
         let mut used = self.tall(row);
-        for step in 1..row.saturating_sub(bottom) {
-            used += self.tall(row - step);
-            used += if row + step > self.end() {
+        let (mut low, mut high) = (self.line_above(row), self.line_below(row));
+        while low > bottom {
+            used += self.tall(low);
+            used += if high > self.end() {
                 1
             } else {
-                self.tall(row + step)
+                self.tall(high)
             };
             if used > self.height {
                 return false;
             }
+            (low, high) = (self.line_above(low), self.line_below(high));
         }
         true
     }
@@ -683,18 +733,18 @@ impl Visual {
         let (mut low, mut high) = (row, row);
         let (mut above, mut used) = (0, self.tall(row));
         while above < around && low > 1 {
-            let more = self.tall(low - 1);
+            let more = self.tall(self.line_above(low));
             used += more;
             above += more;
             if used > self.height {
                 return (low, false);
             }
-            low -= 1;
+            low = self.line_above(low);
             if above > around {
                 break;
             }
-            if high < self.end() {
-                high += 1;
+            if self.line_below(high) <= self.end() {
+                high = self.line_below(high);
                 used += self.tall(high);
             }
             if used > self.height {
@@ -708,18 +758,18 @@ impl Visual {
     fn downward(&self, row: usize) -> (usize, bool) {
         let (mut low, mut high) = (row, row);
         let (mut below, mut used) = (0, self.tall(row));
-        while below < self.around() && high < self.end() {
-            let more = self.tall(high + 1);
+        while below < self.around() && self.line_below(high) <= self.end() {
+            let more = self.tall(self.line_below(high));
             used += more;
             if low > 1 {
-                low -= 1;
+                low = self.line_above(low);
                 used += self.tall(low);
             }
             if used > self.height {
                 return (high, false);
             }
             below += more;
-            high += 1;
+            high = self.line_below(high);
         }
         (high, true)
     }
@@ -729,24 +779,25 @@ impl Visual {
     fn paired(&self, row: usize, around: usize) -> (usize, usize, bool) {
         let (mut low, mut high) = (row, row);
         let (mut below, mut used) = (0, self.tall(row));
-        while below < around && high < self.end() {
-            let more = self.tall(high + 1);
+        while below < around && self.line_below(high) <= self.end() {
+            let next = self.line_below(high);
+            let more = self.tall(next);
             used += more;
             below += more;
             if used > self.height {
                 return (low, high, false);
             }
             if below >= around {
-                return (low, high + 1, true);
+                return (low, next, true);
             }
             if low > 1 {
-                used += self.tall(low - 1);
+                used += self.tall(self.line_above(low));
                 if used > self.height {
                     return (low, high, false);
                 }
-                low -= 1;
+                low = self.line_above(low);
             }
-            high += 1;
+            high = next;
         }
         (low, high, true)
     }
@@ -757,27 +808,27 @@ impl Visual {
         let (mut low, mut high) = (row, row);
         let (mut above, mut used) = (0, self.tall(row));
         while above < around && low > 1 {
-            let more = self.tall(low - 1);
+            let more = self.tall(self.line_above(low));
             used += more;
             above += more;
             if used > self.height {
                 break;
             }
-            if above < around && high < self.end() {
-                high += 1;
+            if above < around && self.line_below(high) <= self.end() {
+                high = self.line_below(high);
                 used += self.tall(high);
                 if used > self.height {
                     break;
                 }
             }
-            low -= 1;
+            low = self.line_above(low);
         }
         low
     }
 
     /// The rows from one line up to another, or a height that is too much.
     pub(crate) fn between(&self, from: usize, to: usize) -> usize {
-        let lines = (from..to).take(self.height + 1);
+        let lines = self.lines(from, to).take(self.height + 1);
         let laid = self.laid_out();
         lines.map(|row| self.tall_in(row, &laid)).sum()
     }
@@ -796,7 +847,8 @@ impl Visual {
                 self.top = self.centered(here.row, false, end, false);
             }
         }
-        self.top = self.top.max(1);
+        self.top = self.editor.fold_start(self.top.max(1));
+        let here = Pos::new(self.editor.fold_start(here.row), here.col);
         let around = self.around();
         let tall = self.tall(here.row);
         if tall > height {
@@ -851,21 +903,22 @@ impl Visual {
                 .min(self.height.saturating_sub(1));
             let last = self.under(self.end() + 1, self.height);
             let most = self.under(here.row, self.height / 2).min(last);
-            let next = self.under(here.row + 1, self.height - beyond);
-            self.top = next.max(before + least).min(most).max(self.top);
+            let next = self.under(self.line_below(here.row), self.height - beyond);
+            let far = self.editor.below(before, least);
+            self.top = next.max(far).min(most).max(self.top);
         } else {
-            let most = self.over(here.row + 1, around);
+            let most = self.over(self.line_below(here.row), around);
             let most = self.under(most, self.height).max(1);
             let next = self.under(here.row, around.max(least - 1));
             self.top = next
-                .min(before.saturating_sub(least))
+                .min(self.editor.above(before, least))
                 .max(most)
                 .min(self.top);
         }
     }
 
     /// What decides which line is at the top of the screen.
-    fn view(&self, row: usize) -> [usize; 7] {
+    fn view(&self, row: usize) -> [usize; 8] {
         let rows = self.rows();
         let revision = self.editor.buffer.revision() as usize;
         let wrap = usize::from(rows.wrap);
@@ -878,6 +931,7 @@ impl Visual {
             rows.width,
             wrap,
             around,
+            self.editor.folds_version(),
         ]
     }
 
@@ -887,8 +941,11 @@ impl Visual {
         let above = self.top > 1 && self.between(self.top, here.row) < around;
         if here.row < self.top || above {
             let (low, fits) = self.upward(here.row);
-            let far = (self.top + around).saturating_sub(here.row)
-                > (height / 2).saturating_sub(2).max(1);
+            let away = match here.row < self.top {
+                true => around + self.lines(here.row, self.top).take(height).count(),
+                false => around.saturating_sub(self.lines(self.top, here.row).count()),
+            };
+            let far = away > (height / 2).saturating_sub(2).max(1);
             self.top = match far || !fits {
                 true => self.centered(here.row, false, end, false),
                 false => low,
@@ -906,7 +963,7 @@ impl Visual {
             // Measured: the lower one of the two rows in the middle does too at the start.
             return;
         }
-        let below = self.between(here.row + 1, end + 1).min(around);
+        let below = self.between(self.line_below(here.row), end + 1).min(around);
         if self.between(self.top, here.row + 1) + below <= height {
             // Measured: such a window stays full at the end of the text too.
             let least = wanted.min(height.saturating_sub(below + self.tall(here.row)));
@@ -928,7 +985,8 @@ impl Visual {
         self.top = if middle && !fits {
             low
         } else if far {
-            let near = here.row - bottom - 1 <= height;
+            let lines = self.lines(bottom + 1, here.row);
+            let near = lines.take(height + 1).count() <= height;
             let most = if around > 0 {
                 hidden + around > height
             } else {
@@ -936,7 +994,8 @@ impl Visual {
             };
             self.centered(here.row, around > 0 || near, end, most)
         } else if fits {
-            self.under(high + 1, height).max(self.top).min(here.row)
+            let next = self.line_below(high);
+            self.under(next, height).max(self.top).min(here.row)
         } else if high <= bottom {
             self.top
         } else {
@@ -953,10 +1012,12 @@ impl Visual {
         }
         self.follow(self.pos);
         let height = self.height.max(1);
-        let mut row = match count {
+        let named = match count {
             0 => self.pos.row,
             _ => count.min(self.end()),
         };
+        let start = self.editor.fold_start(named);
+        let mut row = start;
         match key {
             10 | 13 | b't' => {
                 self.top = match self.upward(row) {
@@ -966,37 +1027,38 @@ impl Visual {
             }
             // The rows after the last line count as lines too.
             b'.' | b'z' => self.top = self.centered(row, false, usize::MAX, false),
-            b'-' | b'b' => self.top = self.under(self.downward(row).0 + 1, height),
+            b'-' | b'b' => self.top = self.under(self.line_below(self.downward(row).0), height),
             b'+' => {
                 if count == 0 {
-                    row = (self.bottom() + 1).min(self.end());
+                    let below = self.line_below(self.bottom()).min(self.end());
+                    row = self.editor.fold_start(below);
                 }
                 self.top = row;
             }
             b'^' => {
                 // The line above the window, or above the one that ends with the count's line.
                 row = match count {
-                    0 => self.top.saturating_sub(1).max(1),
-                    _ => self.under(row + 1, height),
+                    0 => self.line_above(self.top).max(1),
+                    _ => self.under(self.line_below(row), height),
                 };
-                self.top = self.under(row + 1, height);
+                self.top = self.under(self.line_below(row), height);
             }
             _ => return Err(crate::edit::NOT_HERE),
         }
         self.top = self.top.min(row);
         self.scrolled = None;
-        let line = self.line(row);
+        let line = self.line(if row == start { named } else { row });
         let col = match key {
             // These keep the column.
-            b't' | b'z' | b'b' if row == self.pos.row => self.pos.col,
+            b't' | b'z' | b'b' if row == self.editor.fold_start(self.pos.row) => return Ok(()),
             b't' | b'z' | b'b' => {
                 let rows = self.rows();
-                let goal = rows.column(self.line(self.pos.row), self.pos.col);
+                let goal = self.goal_here(&rows);
                 rows.at_column(line, goal)
             }
             _ => first(line),
         };
-        self.pos = Pos::new(row, col);
+        self.pos = Pos::new(if row == start { named } else { row }, col);
         self.goal = None;
         Ok(())
     }
@@ -1083,23 +1145,23 @@ impl Visual {
         self.follow(self.pos);
         let height = self.height.max(1);
         let end = self.end();
+        // The line of the last row.
+        let last = self.editor.fold_start(end);
         let n = count.max(1);
         let before = self.top;
-        let mut row = self.pos.row;
+        let mut row = self.editor.fold_start(self.pos.row);
         let mut page = 0;
         match key {
             5 | 25 => {
                 let top = match key {
-                    5 => self.top.saturating_add(n).min(end),
-                    _ => self.top.saturating_sub(n).max(1),
+                    5 => self.editor.below(self.top, n).min(last),
+                    _ => self.editor.above(self.top, n).max(1),
                 };
                 if top == self.top {
                     return Err("No more lines");
                 }
                 let rows = self.rows();
-                let goal = self
-                    .goal
-                    .unwrap_or_else(|| rows.column(self.line(row), self.pos.col));
+                let goal = self.goal.unwrap_or_else(|| self.goal_here(&rows));
                 self.goal = Some(goal);
                 self.top = top;
                 let there = self.within(row);
@@ -1114,7 +1176,7 @@ impl Visual {
                 return Ok(Pos::new(there, col));
             }
             4 | 21 => {
-                if row == if key == 4 { end } else { 1 } {
+                if row == if key == 4 { last } else { 1 } {
                     return Err("No more lines");
                 }
                 if count != 0 {
@@ -1127,8 +1189,14 @@ impl Visual {
                 }
                 let distance = self.distance();
                 if key == 4 {
-                    let there = self.over(self.top, distance).max(self.top + 1);
-                    let last = self.under(end + 1, height).max(self.top);
+                    let there = self.over(self.top, distance).max(self.line_below(self.top));
+                    let mut last = self.under(end + 1, height).max(self.top);
+                    if self.editor.closed_fold(self.top).is_some()
+                        && self.between(last, end + 1) == height
+                    {
+                        // Measured: from a closed fold on it goes one row further.
+                        last = self.line_below(last);
+                    }
                     self.top = there.min(last);
                     // Measured: the cursor goes as many rows as the text, or all of them
                     // where the text ends.
@@ -1140,44 +1208,47 @@ impl Visual {
                     row = self.over(row, far);
                 } else {
                     let there = self.under(self.top, distance);
-                    self.top = there.min(self.top - 1).max(1);
+                    self.top = there.min(self.line_above(self.top)).max(1);
                     let far = match self.top {
                         1 => distance,
                         top => self.between(top, before),
                     };
                     let above = self.under(row, far);
                     row = match self.between(above, row) < far {
-                        true => above.saturating_sub(1).max(1),
+                        true => self.line_above(above).max(1),
                         false => above,
                     };
                 }
-                row = row.clamp(1, end);
+                row = row.clamp(1, last);
                 if self.around() > 0 {
                     row = self.within(row);
                     self.scrolled = Some((self.top, row));
                 }
             }
             _ => {
-                if self.top == if key == 6 { end } else { 1 } {
+                if self.top == if key == 6 { last } else { 1 } {
                     return Err("No more lines");
                 }
                 if key == 6 {
                     // From the last full page it goes to the last line.
-                    let last = self.bottom() == end;
+                    let ends = self.bottom() == last;
                     for _ in 0..n.min(end) {
-                        page = self.page(self.over(self.top, height) as isize, -1);
-                        self.top = self.over(self.top, page).max(self.top + 1).min(end);
+                        page = self.page(self.over(self.top, height), true);
+                        let next = self.over(self.top, page).max(self.line_below(self.top));
+                        self.top = next.min(last);
                     }
-                    if last {
-                        self.top = end;
+                    if ends {
+                        self.top = last;
                     }
                     row = self.top;
                 } else {
                     // Measured: from past the last full page, the empty rows count too.
-                    let more = (self.top + 2).saturating_sub(end);
+                    let after = self.lines(self.line_below(self.top), end + 1);
+                    let more = 2 - after.take(2).count();
                     for _ in 0..n.min(end) {
-                        page = self.page(self.top as isize - 1, 1) + more;
-                        self.top = self.under(self.top, page).min(self.top - 1).max(1);
+                        page = self.page(self.line_above(self.top), false) + more;
+                        let next = self.under(self.top, page).min(self.line_above(self.top));
+                        self.top = next.max(1);
                     }
                     row = self.bottom();
                 }
@@ -1198,7 +1269,7 @@ impl Visual {
                     && self.over(before, distance) == self.top
                     && self.rows_since(before) < distance as isize
             }
-            _ => (self.top..before).any(folded),
+            _ => self.lines(self.top, before).any(folded),
         };
         self.said |= stays;
         Ok(Pos::new(row, self.landing(row)))
@@ -1208,13 +1279,21 @@ impl Visual {
     /// none where they are so tall that they would leave too little room. Measured: what
     /// counts are the first line outside the page and the three lines after it, on the way
     /// back into the page.
-    fn page(&self, outside: isize, way: isize) -> usize {
+    fn page(&self, outside: usize, up: bool) -> usize {
         let height = self.editor.num("window").min(self.height.max(1));
-        let tall = |n: isize| match usize::try_from(outside + n * way) {
-            Ok(row) if (1..=self.end()).contains(&row) => self.tall(row),
-            _ => 0,
-        };
-        let [next, first, second, third] = [0, 1, 2, 3].map(tall);
+        let mut line = outside;
+        let [next, first, second, third] = [(); 4].map(|()| {
+            let row = line;
+            line = if up {
+                self.line_above(row)
+            } else {
+                self.line_below(row)
+            };
+            match (1..=self.end()).contains(&row) {
+                true => self.tall(row),
+                false => 0,
+            }
+        });
         let fit = |rows: usize| rows + 2 <= height;
         let kept = if fit(next + first + second) && fit(first + second + third) {
             2

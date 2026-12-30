@@ -1,0 +1,21 @@
+before 16x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 16 6 visible true
+1| + a.txt
+2|    l1 (three
+3|        l2 four)
+4|    l4 }}}
+5|l3 {{{ five
+6|        l5 one two
+7|l6 (three
+8|    l7 four)
+9|        l8 {{{ five
+10|l9 }}}
+11|    l10 one two
+12|        l11 (three
+13|l12 four)
+14|    l13 {{{ five
+15|        l14 }}}
+16|:done
+after 16x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

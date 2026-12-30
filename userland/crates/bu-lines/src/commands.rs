@@ -265,6 +265,7 @@ fn moves(line: &[u8]) -> bool {
     let stays = name.starts_with(b"k")
         || name.starts_with(b"ma")
         || name.starts_with(b"ret")
+        || name.starts_with(b"fo") && !name.starts_with(b"foldd")
         || matches!(
             name,
             b"y" | b"ya" | b"yan" | b"yank" | b"w" | b"wr" | b"wri" | b"writ" | b"write"
@@ -923,7 +924,7 @@ impl Editor {
         self.run_list(&mut s, input, out)
     }
     /// Run the commands of :g on some lines. The kind can come with how G shows them.
-    fn over_lines(
+    pub(crate) fn over_lines(
         &mut self,
         ids: Vec<u64>,
         (kind, how): (u8, Option<u8>),
@@ -1073,6 +1074,9 @@ impl Editor {
             self.checkpoint()?;
             if self.options.ex {
                 self.buffer.lend();
+                if !self.in_global {
+                    self.update_folds();
+                }
             }
             let before = (self.buffer.dot, self.buffer.revision(), self.went);
             let typed = std::mem::take(&mut self.typed);
@@ -1268,24 +1272,46 @@ impl Editor {
         // The numbers before some commands are not those of lines.
         let start = s;
         let counted = if ex { self.counted(&mut s)? } else { None };
+        let mut folds = self.has_folds() && !self.in_global && counted.is_none();
+        // Whether the range has two addresses.
+        let mut two = false;
         let range = match counted {
             Some(range) => Some(range),
-            None => match self
-                .addresses(&mut s)
-                .map_err(|e| self.unheard(e, start, s))?
-            {
-                Some((low, high)) if low > high && self.unheard(ADDRESS, start, s) == UNKNOWN => {
-                    return Err(UNKNOWN);
+            None => {
+                let dot = self.buffer.dot;
+                let mut named = self.range(&mut s);
+                if folds && more::goes_by_line(s) {
+                    // Vim's help, fold-behavior: these take the lines as they are named.
+                    folds = false;
+                    (s, self.buffer.dot, self.as_named) = (start, dot, true);
+                    named = self.range(&mut s);
+                    self.as_named = false;
                 }
-                Some(range) => Some(self.turned(range, s.trim_ascii_start(), out)?),
-                None => None,
-            },
+                match named.map_err(|e| self.unheard(e, start, s))? {
+                    Some(((low, high), _))
+                        if low > high && self.unheard(ADDRESS, start, s) == UNKNOWN =>
+                    {
+                        return Err(UNKNOWN);
+                    }
+                    Some((range, both)) => {
+                        two = both;
+                        Some(self.turned(range, s.trim_ascii_start(), out)?)
+                    }
+                    None => None,
+                }
+            }
         };
-        // Whether the range has two addresses.
-        let two = start[..start.len() - s.len()].contains(&b',');
         s = after_blanks(s);
         let dot = self.buffer.dot;
         let len = self.buffer.rows();
+        // An end of the range that is in a closed fold takes all of it. This is the one place
+        // where that is done: what follows gets the numbers of lines and does not look at folds.
+        let named = range;
+        let whole = match range.unwrap_or((dot, dot)) {
+            range if folds && range.0 > 0 => self.whole_folds(range),
+            range => range,
+        };
+        let range = if two { range.and(Some(whole)) } else { range };
         let (mut lo, mut hi) = range.unwrap_or((dot, dot));
         if s.is_empty() || ex && matches!(s[0], b'|' | b'"' | b'\n') {
             if let [b'|' | b'\n', rest @ ..] = s {
@@ -1315,7 +1341,7 @@ impl Editor {
             }
         }
         if ex && s.first().is_some_and(u8::is_ascii_uppercase) {
-            if let Some(result) = self.run_own(s, range, next, input, out) {
+            if let Some(result) = self.run_own(s, (range, named), next, input, out) {
                 return result;
             }
         }
@@ -1337,6 +1363,12 @@ impl Editor {
                     return self.modified(modifier, bang, s, next, input, out);
                 }
             }
+            let range = match folds && what.takes_folds() {
+                true => range
+                    .or(what.is_of_line().then_some((dot, dot)))
+                    .and(Some(whole)),
+                false => range,
+            };
             let end = ends::of_more(self, what, s);
             *next = end.next;
             let plain = end.plain();
@@ -1365,6 +1397,13 @@ impl Editor {
         if ex && range.is_some() && b"FIePRLSHKJV@T".contains(&cmd) {
             return Err(more::NO_RANGE);
         }
+        if b"dys&~j><mtp#lnwWrx!gvaic".contains(&cmd) && (range.is_some() || cmd != b'!') {
+            (lo, hi) = whole;
+        }
+        let range = match cmd {
+            b'r' if folds => Some((lo, hi)),
+            _ => range.and(Some((lo, hi))),
+        };
         let mut plain = None;
         if ex {
             let end = ends::of_letter(self, cmd, s);
@@ -1505,7 +1544,7 @@ impl Editor {
                         self.buffer.check(lo, hi)?;
                         (lo - 1, hi - lo + 1)
                     }
-                    b'i' => (hi.saturating_sub(1), 0),
+                    b'i' => (self.fold_start(hi).saturating_sub(1), 0),
                     _ => (hi, 0),
                 };
                 self.start_over();
@@ -1630,7 +1669,7 @@ impl Editor {
                 let named = hi;
                 if force {
                     // pu! puts above the line.
-                    hi = hi.saturating_sub(1);
+                    hi = self.fold_start(hi).saturating_sub(1);
                 }
                 self.start_over();
                 let data = match made {
@@ -1909,6 +1948,8 @@ impl Editor {
                     writeln!(out, "{}", self.take_note()).map_err(|_| WRITE)?;
                 }
                 self.buffer.focus(hi);
+                self.update_folds();
+                self.show_line(hi);
             }
             4 if ex => {
                 let rows = self.num("scroll").max(1);

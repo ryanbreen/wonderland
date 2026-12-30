@@ -132,22 +132,32 @@ impl Visual {
         Some(reader)
     }
 
+    /// Put lines through a program that an option names.
+    pub(crate) fn send_lines(&mut self, program: &[u8], from: usize, to: usize) -> Result<()> {
+        let line = [format!("{from},{to}!").as_bytes(), program].concat();
+        let mut out = Vec::new();
+        self.locate();
+        self.run_command(|editor| editor.command(&line, &mut std::io::empty(), &mut out))?;
+        self.keep_keys();
+        self.pos = Pos::new(from, 0);
+        self.pos.col = first(self.line(from));
+        let note = self.editor.take_note();
+        if !note.is_empty() {
+            self.tell(note);
+        } else if from < to {
+            self.tell([format!(":.,.+{}!", to - from).as_bytes(), program].concat());
+        } else {
+            self.tell([b":.!", program].concat());
+        }
+        Ok(())
+    }
+
     /// The operator =: give lines the indent of the language, or that of C, or send them to the
     /// program of equalprg.
     pub(crate) fn reindent(&mut self, from: usize, to: usize) -> Result<()> {
         let program = self.editor.value("equalprg").to_vec();
         if !program.is_empty() {
-            let line = [format!("{from},{to}!").as_bytes(), &program[..]].concat();
-            let mut out = Vec::new();
-            self.locate();
-            self.run_command(|editor| editor.command(&line, &mut std::io::empty(), &mut out))?;
-            self.pos = Pos::new(from, 0);
-            self.pos.col = first(self.line(from));
-            let note = self.editor.take_note();
-            if !note.is_empty() {
-                self.tell(note);
-            }
-            return Ok(());
+            return self.send_lines(&program, from, to);
         }
         let mut styled = self.styled(from);
         let mut reader = self.reader(if styled.is_some() { 1 } else { from });

@@ -105,6 +105,11 @@ const FUNCTIONS: &[Known] = &{
         ("fmod", 2, 2, Nothing),
         ("fnameescape", 1, 1, Nothing),
         ("fnamemodify", 2, 2, Nothing),
+        ("foldclosed", 1, 1, Nothing),
+        ("foldclosedend", 1, 1, Nothing),
+        ("foldlevel", 1, 1, Nothing),
+        ("foldtext", 0, 0, Nothing),
+        ("foldtextresult", 1, 1, Nothing),
         ("foreach", 2, 2, Parts),
         ("funcref", 1, 3, Nothing),
         ("function", 1, 3, Nothing),
@@ -297,7 +302,7 @@ fn has(feature: &[u8]) -> bool {
         };
     }
     const KNOWN: &str = "autocmd autochdir cindent cmdline_compl cmdline_hist cmdline_info \
-        comments digraphs eval ex_extra extra_search file_in_path float insert_expand jumplist \
+        comments digraphs eval ex_extra extra_search file_in_path float folding insert_expand jumplist \
         lambda linebreak listcmds localmap modify_fname multi_byte multi_byte_encoding num64 \
         path_extra persistent_undo reltime smartindent statusline syntax system termguicolors \
         textobjects title unix user_commands vertsplit virtualedit visual visualextra vreplace \
@@ -1335,6 +1340,13 @@ impl Editor {
                     }
                 }
             }
+            b"foldclosed" | b"foldclosedend" | b"foldlevel" | b"foldtext" | b"foldtextresult" => {
+                let row = match given.first() {
+                    Some(row) => Some(self.row_named(row)?),
+                    None => None,
+                };
+                self.fold_function(name, row)?
+            }
             b"shiftwidth" => number(self.shift_width()),
             b"nextnonblank" => {
                 let row = self.row_named(&given[0])?.max(1);
@@ -2159,6 +2171,7 @@ impl Editor {
         if self.shapes.is_empty() {
             let rows = self.buffer.len().max(1);
             self.shapes.push(Shape {
+                id: self.window_id,
                 number: 1,
                 page: 1,
                 current: true,

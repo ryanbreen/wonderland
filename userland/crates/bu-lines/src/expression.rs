@@ -326,7 +326,7 @@ impl<'a> Reader<'a, '_> {
                 let name = &rest[scope..scope + count];
                 match self.idle {
                     true => Number(0),
-                    false => match self.editor.option_in(&rest[..scope], name) {
+                    false => match self.editor.read_option(&rest[..scope], name) {
                         Some(value) => value,
                         None => return Err(self.blame(name, NO_OPTION)),
                     },
