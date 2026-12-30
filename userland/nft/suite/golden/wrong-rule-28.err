@@ -1,0 +1,6 @@
+Error: syntax error, unexpected '{', expecting string or last or '$'
+add rule inet t c tcp dport vmap { 22 : jump { accept; } }
+                                             ^
+Error: syntax error, unexpected '}'
+add rule inet t c tcp dport vmap { 22 : jump { accept; } }
+                                                       ^

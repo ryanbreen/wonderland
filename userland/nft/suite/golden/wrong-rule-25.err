@@ -1,0 +1,3 @@
+Error: datatype mismatch, expected IPv4 address, expression has type internet network service
+add rule inet t c ip saddr @p
+                  ~~~~~~~~ ^^

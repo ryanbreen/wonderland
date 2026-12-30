@@ -10,6 +10,9 @@ my $script = $mode eq 'look' ? 'network.sh' : 'change.sh';
 $ENV{PATH} = '/usr/sbin:/usr/bin:/bin';
 system('/bin/cp', '-a', '/capture/fixture/.', '/work/') == 0 or die "copy fixture\n";
 chdir '/work' or die "work: $!\n";
+# The kernel tells the name of the program that changed the rules of nft(8).
+my $own = "/tmp/$name";
+symlink '/ours', $own or die "$own: $!\n";
 system('/bin/sh', '-e', $script) == 0 or die "$script failed\n";
 
 sub slurp {
@@ -54,7 +57,7 @@ if ($mode eq 'look') {
         # An age can pass a second between the runs: try again.
         for (1 .. 5) {
             my $first = run($dir, 'reference', $reference);
-            my $ours = run($dir, 'ours', '/ours');
+            my $ours = run($dir, 'ours', $own);
             last if $first eq run($dir, 'again', $reference) && $first eq $ours;
         }
     }
@@ -76,7 +79,7 @@ if ($mode eq 'look') {
     }
     spill('/capture/holders', $holders);
 } else {
-    run('/capture/0', $mode, $mode eq 'ours' ? '/ours' : $reference);
+    run('/capture/0', $mode, $mode eq 'ours' ? $own : $reference);
     # ip(8) shows what the case left behind. The hardware addresses
     # of the kernel's own tunnels are random, neighbours have no order, and
     # lifetimes run down.
@@ -88,5 +91,7 @@ if ($mode eq 'look') {
         $text =~ s/(_lft|expires) (\d+)sec/"$1 " . 10 * int(($2 + 9) \/ 10) . 'sec'/ge;
         $state .= "$command\n$text";
     }
+    # The reference shows the rules, whichever of the two set them.
+    $state = `$reference -a -n list ruleset 2>&1` if $name eq 'nft';
     spill("/capture/0/$mode.state", $state);
 }

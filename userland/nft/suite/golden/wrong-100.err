@@ -1,0 +1,3 @@
+Error: The bridge family does not support this hook
+add table bridge n ; add chain bridge n c { type filter hook ingress priority dstnat; }
+                                                             ^^^^^^^

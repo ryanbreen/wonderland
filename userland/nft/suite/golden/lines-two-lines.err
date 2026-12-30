@@ -1,0 +1,3 @@
+two-lines.nft:1:33-12: Error: datatype mismatch: expected packet mark, expression has type concatenation of (IPv4 address, IPv4 address)
+add rule inet t c meta mark set ip saddr \
+            

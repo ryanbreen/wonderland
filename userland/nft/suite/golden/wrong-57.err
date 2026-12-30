@@ -1,0 +1,3 @@
+Error: invalid log level
+add rule inet t c log level foo
+                            ^^^

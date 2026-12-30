@@ -1,0 +1,3 @@
+Error: conflicting protocols specified: ip vs. ip6. You must specify ip or ip6 family in snat statement
+add rule ip t c snat ip6 to ::1
+                ^^^^

@@ -4595,6 +4595,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "nft"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-glob",
+ "bu-inet",
+ "bu-json",
+ "bu-opt",
+ "bu-prompt",
+ "bu-sys",
+ "bu-time",
+ "libbreenix",
+]
+
+[[package]]
 name = "ngettext"
 version = "0.1.1"
 dependencies = [

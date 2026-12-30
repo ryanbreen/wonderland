@@ -1,0 +1,3 @@
+Error: datatype mismatch: expected integer, expression has type packet mark
+add rule inet t c ip ttl set meta mark
+                  ~~~~~~~~~~~^^^^^^^^^

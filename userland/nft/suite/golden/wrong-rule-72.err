@@ -1,0 +1,3 @@
+Error: conflicting protocols specified: arp vs. tcp
+add rule arp t c tcp dport 5
+                 ^^^^^^^^^

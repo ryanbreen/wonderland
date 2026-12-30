@@ -1,0 +1,8 @@
+payload expression, datatype igmp_type (IGMP type) (basetype integer), 8 bits
+
+pre-defined symbolic constants (in decimal):
+	membership-query              	                  17
+	membership-report-v1          	                  18
+	membership-report-v2          	                  22
+	membership-report-v3          	                  34
+	leave-group                   	                  23

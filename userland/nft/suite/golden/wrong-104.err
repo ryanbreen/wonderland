@@ -1,0 +1,3 @@
+Error: unqualified type integer specified in set definition. Try "typeof expression" instead of "type datatype".
+add set inet t n { type integer; }
+                 ^^^^^^^^^^^^^^^

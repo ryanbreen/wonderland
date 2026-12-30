@@ -1,0 +1,3 @@
+Error: Could not parse conntrack state
+add rule inet t c ct state foo
+                           ^^^

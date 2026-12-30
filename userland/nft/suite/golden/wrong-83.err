@@ -1,0 +1,3 @@
+Error: This chain type cannot be bound to device
+add chain inet t n { type filter hook input device lo priority 0; }
+                                            ^^^^^^^^^

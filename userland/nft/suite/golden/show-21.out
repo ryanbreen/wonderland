@@ -1,0 +1,6 @@
+table inet t {
+	set s {
+		type ipv4_addr
+		elements = { 1.2.3.4, 1.2.3.5 }
+	}
+}
