@@ -116,6 +116,7 @@ pub(super) fn run(start: &Start, tty: File, keyboard: bool) -> io::Result<u8> {
     if let Some(tell) = start.ended {
         tell(end);
     }
+    start.close();
     match lost {
         Some(why) => {
             super::complain(start.name, &[why.as_bytes()]);
@@ -160,6 +161,8 @@ pub fn follow(start: &Start, tty: File, keyboard: bool) -> io::Result<Outcome> {
     }
     // A signal for this group is not for the monitor, which leaves it first.
     let mask = input::all_signals().block()?;
+    // With a session to close, they all waited before.
+    let mask = start.opened.map_or(mask, |opened| opened.mask());
     if let Fork::Child = shell::fork()? {
         // The ends that belong to the first process. An open master here would
         // hide its hangup.
@@ -197,6 +200,10 @@ pub fn follow(start: &Start, tty: File, keyboard: bool) -> io::Result<Outcome> {
         late: start.timeout.map(|left| (Instant::now() + left, LATE)),
     };
     let ended = relay.work();
+    if let Some(opened) = start.opened {
+        // Before the handlers are gone.
+        opened.hold();
+    }
     relay.cook();
     let lost = taps.finish();
     let end = match ended? {

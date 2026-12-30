@@ -1,0 +1,139 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man8/pam_modules.8. Do not edit it by hand. -->
+
+# pam\_modules
+
+The modules that the rules in `/etc/pam.d` can name.
+
+> [!NOTE]
+> See [Limits](#limits) for what is missing or different.
+
+**On this page:** [Description](#description) · [Limits](#limits) · [Passwords and accounts](#passwords-and-accounts) · [Who may](#who-may) · [What a session gets](#what-a-session-gets) · [Others](#others) · [Files](#files) · [Related](#related)
+
+## Description
+
+Each module below has the name, the arguments, and the answers of the module of Linux-PAM with that name, as Debian 13 has it. They are a part of the programs that read [pam.d(5)](pam.d.5.md), and not files of their own. A rule can name one as `pam_unix.so`, or with a folder whose last part is security, such as `/lib/security/pam_unix.so`. A module of that name in another folder is somebody else's, and is not known here.
+
+The types of rules for which there is an answer stand behind the name. For another type the answer is `module_unknown`. "all" means auth, account, session, and password. The argument debug is taken by each module, and changes nothing.
+
+What a module cannot find out counts against whoever wants in: a file that cannot be read, or a list that everybody can write to, lets nobody in.
+
+Wherever a rule names a group, its members are the users that the group lists and those whose primary group it is. The names of users, groups, terminals, and services are compared letter by letter, so Ann is not ann. In access.conf and for `item=rhost` of `pam_listfile` the case of a host's name does not matter. The modules see the name of a service in small letters, whatever the program gave, so a line of access.conf, time.conf, or group.conf names it in small letters too.
+
+If a source of groups that nsswitch.conf(5) names cannot be asked, it is not known whether a user is in a group in which no other source has them. A rule that lets in, or gives something, then takes them for no member. A rule that refuses, and a limit, takes them for one. For root only the sources that answer count, so root is not locked out.
+
+## Limits
+
+These modules of Linux-PAM are not here, and so a rule that names one answers `module_unknown`: `pam_canonicalize_user`, `pam_filter`, `pam_ftp`, `pam_issue`, `pam_namespace`, `pam_rhosts`, `pam_selinux`, `pam_sepermit`, `pam_setquota`, `pam_stress`, `pam_timestamp`, `pam_tty_audit`, `pam_userdb`, and `pam_xauth`. The same goes for modules of others, such as `pam_systemd`, `pam_cap`, `pam_pwquality`, `pam_sss`, `pam_ldap`, `pam_krb5`, and those for a second factor.
+
+In Debian's own files, `pam_systemd` is optional and `pam_selinux` may be missing, so su, sudo, and login work with these files. Without `pam_systemd`, logind(8) does not hear of a session.
+
+Netgroups are not known. A rule for one in access.conf, time.conf, or group.conf counts as the one that lets in fewer, and in `pam_succeed_if` the condition does not hold. A new password is not held against a dictionary.
+
+## Passwords and accounts
+
+- **`pam_unix.so (all)`**\
+  The passwords and the accounts of [passwd(5)](passwd.5.md) and shadow(5). auth asks for the password, account says whether the account or its password has run out, password asks for a new one and stores it, and session writes a line to the log when a session starts and ends. An account without a password gets in only with nullok, or with nullresetok while the password has to be changed. A wrong password takes about two seconds, but not with nodelay, and as long for a name that does not exist. `try_first_pass` and `use_first_pass` take the password of the module before, and the second never asks. `broken_shadow` and `no_pass_expiry` forgive an account file that cannot be read, and an old password when the user came in another way. For a new password there are `use_authtok`, `authtok_type=WORD`, `minlen=NUMBER` (6), `remember=NUMBER`, `rounds=NUMBER`, and the methods sha256, sha512, blowfish, and yescrypt. With another method, or none, the hash is one of yescrypt if `/usr/libexec/yescrypt-hash` is there, and otherwise one of SHA512. [passwd(5)](passwd.5.md) says which hashes can be checked. quiet leaves out the lines about sessions.
+
+- **`pam_pwhistory.so (password)`**\
+  Keeps a user from taking one of the last 10 passwords again. The hashes are in `/etc/security/opasswd`. It takes `remember=NUMBER`, `retry=NUMBER` (1), `use_authtok`, `authtok_type=WORD`, `enforce_for_root`, `file=FILE`, and `conf=FILE`. The same words are in `/etc/security/pwhistory.conf`, a line for each.
+
+- **`pam_faillock.so (auth, account)`**\
+  Locks an account for a while after failed attempts. [faillock.conf(5)](faillock.conf.5.md) describes its settings and its rules, and [faillock(8)](faillock.md) shows what it counted.
+
+- **`pam_faildelay.so (auth)`**\
+  A refusal takes about this long: `delay=MICROSECONDS`, or else the seconds of `FAIL_DELAY` in `/etc/login.defs`. An hour is the most.
+
+- **`pam_localuser.so (all)`**\
+  Yes for an account that `/etc/passwd`, or `file=FILE`, has itself.
+
+- **`pam_shells.so (auth, account)`**\
+  Yes for an account whose shell `/etc/shells` lists.
+
+- **`pam_usertype.so (all)`**\
+  isregular says yes for the account of a person, and issystem for one of the system, by the numbers in `/etc/login.defs`. `use_uid` asks about the caller.
+
+## Who may
+
+- **`pam_rootok.so (auth, account, password)`**\
+  Yes if the caller is root.
+
+- **`pam_wheel.so (auth, account)`**\
+  No if the caller is not in the group wheel, or in the group with the number 0 where there is no wheel. Arguments: `group=NAME`, `root_only` (only root is protected), trust (a member needs no password if the rule is sufficient), deny (the other way around), and `use_uid`, which is so in any case. The caller is the one who started the program.
+
+- **`pam_succeed_if.so (all)`**\
+  Yes if all conditions hold. Each is three words: user, uid, gid, shell, home, ruser, rhost, tty, or service, then an operator, and then a value. The operators are =, !=, =\~ and !\~ for a pattern, eq, ne, lt, le, gt, and ge for numbers, in and notin for a list with colons, and with user also ingroup and notingroup. `use_uid` asks about the caller, and quiet, `quiet_fail`, `quiet_success`, and audit say what goes to the log.
+
+- **`pam_listfile.so (all)`**\
+  Yes or no for what a file lists, a line for each: `item=user`, tty, rhost, ruser, group, or shell, `sense=allow` or deny, `file=FILE`, `onerr=succeed` or fail, for a file that is not there, `apply=USER` or `apply=@GROUP`, and quiet.
+
+- **`pam_access.so (all)`**\
+  Who may come from where, by the lines of `/etc/security/access.conf` and of the `.conf` files in `/etc/security/access.d`. A line is *+ or -*:*USERS*:*ORIGINS*, and the first line that fits counts. Without one, the answer is yes. USERS are names, groups, groups in brackets, and ALL. ORIGINS are terminals, services, hosts, domains with a dot in front, addresses, networks as 192.0.2.0/24, LOCAL, and ALL. EXCEPT takes the ones behind it out. Arguments: `accessfile=FILE`, nodefgroup (only a name in brackets is a group), nodns, fieldsep=, listsep=, and `quiet_log`.
+
+- **`pam_time.so (account)`**\
+  When a service may be used, by the lines of `/etc/security/time.conf`: *SERVICES*;*TERMINALS*;*USERS*;*TIMES*. A time is days and hours, such as MoWe0800-1700, with Mo to Su, Wk for the five days of work, Wd for the weekend, and Al for all. SERVICES are in small letters. & and | join words, and ! in front of one means all but it. If no line is about the user, the answer is yes. `conffile=FILE` names another file.
+
+- **`pam_nologin.so (auth, account)`**\
+  While `/run/nologin` or `/etc/nologin` exists, everybody gets its text, and only root gets in. Arguments: `file=FILE`, and successok, which makes a yes of an answer that would not count.
+
+- **`pam_securetty.so (auth, account)`**\
+  Root gets in only on the terminals that `/etc/securetty` lists, a line for each, and on the console. noconsole takes the console out. Without the file, root gets in on each one.
+
+- **`pam_permit.so`**, **`pam_deny.so (all)`**\
+  Always yes, and always no.
+
+## What a session gets
+
+- **`pam_env.so (auth, session)`**\
+  The variables of `/etc/security/pam_env.conf` and `/etc/environment`. A line of the first is *NAME* `DEFAULT=VALUE` `OVERRIDE=VALUE`, where `${NAME}` is another variable and @{HOME}, @{SHELL}, `@{PAM_USER}`, and the like are about the user. A line of the second is `NAME=VALUE`. Arguments: `conffile=FILE`, `envfile=FILE`, `readenv=0` (leave the second one out), and `user_readenv=1`, for the file `.pam_environment` in the home, which `user_envfile=FILE` renames. That file is read with the rights of the user.
+
+- **`pam_limits.so (session)`**\
+  The limits of [limits.conf(5)](limits.conf.5.md), and how many sessions there can be. `conf=FILE` names another file. A line that is wrong is left out, but a file that cannot be read ends the session.
+
+- **`pam_umask.so (session)`**\
+  The umask, from `umask=NUMBER` in the comment of the account, or else from the argument `umask=NUMBER`, from UMASK in `/etc/login.defs`, or from `/etc/default/login`. Where the primary group of a user other than root has the user's own name, the group gets the bits of the owner, but not with nousergroups. The items `pri=NUMBER` and `ulimit=BLOCKS` in the comment set the priority and the largest file.
+
+- **`pam_group.so (auth)`**\
+  More groups for the session, by the lines of `/etc/security/group.conf`: *SERVICES*;*TERMINALS*;*USERS*;*TIMES*;*GROUPS*. The first four are as for `pam_time`, and %GROUP stands for the members of a group.
+
+- **`pam_mail.so (auth, session)`**\
+  Says whether there is mail, and sets MAIL. Arguments: `dir=FOLDER` (`/var/mail`), standard (the old words), quiet (only new mail), empty, noenv, nopen, close, and `hash=NUMBER`.
+
+- **`pam_motd.so (session)`**\
+  Shows the news of the day: the first of `/etc/motd`, `/run/motd`, and `/usr/lib/motd`, and then the files in the folders of the same names with `.d`. The user must be allowed to read them, and one larger than 64 KiB is not shown. `motd=FILES` and `motd_dir=FOLDERS` name others, with colons between them.
+
+- **`pam_lastlog2.so (session)`**\
+  Shows the last login. It reads `/var/lib/lastlog/lastlog2.db`, or `database=FILE`, and lastlog(5), and shows the later one. The new login goes to lastlog(5) alone. silent shows nothing.
+
+- **`pam_mkhomedir.so (session)`**\
+  Makes the home of a user who has none, from `/etc/skel` or `skel=FOLDER`. `umask=NUMBER` sets the modes. Without it the home has `HOME_MODE` of `/etc/login.defs`. silent says nothing.
+
+- **`pam_loginuid.so (account, session)`**\
+  Sets the ID of the login for the records of the kernel, if the kernel has it. With `require_auditd` the session does not start, because nobody here can ask auditd.
+
+- **`pam_keyinit.so (auth, session)`**\
+  A session keyring of its own. force makes one even if there is one already, and revoke takes it away at the end.
+
+## Others
+
+- **`pam_exec.so (all)`**\
+  Runs a program, and says yes if its status is 0. The program gets `PAM_USER`, `PAM_RUSER`, `PAM_RHOST`, `PAM_TTY`, `PAM_SERVICE`, and `PAM_TYPE`, and nothing of the caller's environment. Arguments in front of its name: `expose_authtok` (the password goes to its input, and a yes means that it is right), seteuid, stdout (show what it writes), `log=FILE`, `type=TYPE`, quiet, and `quiet_log`.
+
+- **`pam_echo.so (all)`**\
+  Shows a text, in which %u is the user, %U the caller, %s the service, %t the terminal, %h this host, and %H the other one. `file=FILE` takes it from a file. sudo shows it only with the setting `!pam_silent`.
+
+- **`pam_warn.so (all)`**\
+  Writes who asked for what to the log.
+
+- **`pam_debug.so (all)`**\
+  Gives the answer that an argument names, to try rules: auth=, cred=, acct=, `open_session=`, `close_session=`, prechauthtok=, and chauthtok=, with a name of [pam.d(5)](pam.d.5.md).
+
+## Files
+
+- **`/etc/security`**\
+  access.conf, faillock.conf, group.conf, limits.conf, `pam_env.conf`, pwhistory.conf, time.conf, and opasswd.
+
+## Related
+
+[pam.d(5)](pam.d.5.md), [faillock.conf(5)](faillock.conf.5.md), [faillock(8)](faillock.md), [limits.conf(5)](limits.conf.5.md), [passwd(5)](passwd.5.md), [su(1)](su.md), [login(1)](login.md), [sudo(8)](sudo.md)
+
+[Manual page](../../userland/man/pages/man8/pam_modules.8) · [All commands](README.md)

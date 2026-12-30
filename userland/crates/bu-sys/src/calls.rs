@@ -33,6 +33,7 @@ pub(crate) mod number {
     pub const SWAPON: usize = 167;
     pub const SWAPOFF: usize = 168;
     pub const EPOLL_CTL: usize = 233;
+    pub const KEYCTL: usize = 250;
     pub const MQ_OPEN: usize = 240;
     pub const MQ_UNLINK: usize = 241;
     pub const MQ_GETSETATTR: usize = 245;
@@ -96,6 +97,7 @@ pub(crate) mod number {
     pub const MQ_GETSETATTR: usize = 185;
     pub const SOCKET: usize = 198;
     pub const SWAPON: usize = 224;
+    pub const KEYCTL: usize = 219;
     #[cfg(target_os = "linux")]
     pub const CLONE: usize = 220;
     pub const EXECVE: usize = 221;

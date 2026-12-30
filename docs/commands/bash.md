@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 319 of its [321 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 325 of its [327 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -307,7 +307,7 @@ Those of [psh(1)](psh.md), and `bind`, `builtin`, `caller`, `compgen`, `complete
   Copy text, or parts of it. `cut -a` puts them in an array.
 
 - **`ln`**, **`mkdir`**, **`mkfifo`**, **`mktemp`**, **`rm`**, **`rmdir`**, **`unlink`**\
-  Make and remove files. `mktemp -v` gives the name to a variable. With `-i`, `rm` leaves the work to `/bin/rm`, and it never removes the root directory, or a folder that is named as `.` or `..`. `ln -f` replaces the file that it is told to replace, unless that is the last name of the file that the link is to.
+  Make and remove files. `mktemp -v` gives the name to a variable. With `-i`, `rm` leaves the work to `/bin/rm`, and it never removes the root directory, or a folder that is named as . or .. at the end of a path. `ln -f` replaces the file that it is told to replace, unless that is the last name of the file that the link is to.
 
 - **`stat`**, **`finfo`**, **`fdflags`**\
   `stat` puts what the system knows of a file in the associative array `STAT`. `finfo` prints it, and `fdflags` shows and sets the flags of open files, which stay after a redirection of one command.
@@ -630,7 +630,7 @@ Different from bash:
 - The original shortens the history file as soon as a startup file sets `HISTFILESIZE` or turns the history on, so `HISTFILESIZE=0` before `HISTFILE=/dev/null` empties the default one. This shell deliberately shortens nothing until the startup is over, and leaves a file whole that `HISTFILE` no longer names, so that no old commands are lost.
 - When `history -w` or a limit writes a history file that has two hard links, the text goes into the file itself, which keeps its links and its permissions. The original puts a new file in its place, which only its owner can read, and the other name keeps the old lines.
 - `Ctrl-Z` does not stop \$( ), as in the original. There, a command after `exec` or in ( ) inside \$( ) still stops, and no prompt comes back. Here it goes on, and `Ctrl-C` also ends one that has stopped itself.
-- Among the built-ins of `enable -f`, a failed write is always an error, `cat` and `tee` go on after a signal that has an action, `ln -n` and `ln -h` work, `tee -i` ignores `Ctrl-C` also at a prompt and with a trap for INT, `ln -f` keeps the last name of the file that the link is to, `rm -r` keeps `.`, `..`, and what is in them, `accept` needs two variables without attributes for the descriptor and the address, a list goes to a whole array and never to one element, `realpath -s` looks at no file, `strftime` goes by TZ from its first use on, and `seq` counts in decimal, so that no step is rounded.
+- Among the built-ins of `enable -f`, a failed write is always an error, `cat` and `tee` go on after a signal that has an action, `ln -n` and `ln -h` work, `tee -i` ignores `Ctrl-C` also at a prompt and with a trap for INT, `ln -f` keeps the last name of the file that the link is to, `rm -r` keeps ., .., and what is in them, `accept` needs two variables without attributes for the descriptor and the address, a list goes to a whole array and never to one element, `realpath -s` looks at no file, `strftime` goes by TZ from its first use on, and `seq` counts in decimal, so that no step is rounded.
 
 ## Exit status
 

@@ -24,6 +24,8 @@ With `-u`, the words after the user are the command and its arguments, and no sh
 
 Also with `-u`, the user has the limits of [limits.conf(5)](limits.conf.5.md), and of the caller's those that [su(1)](su.md) keeps.
 
+Where a Linux or Breenix system has rules in [pam.d(5)](pam.d.5.md), those of the types auth and session for the service runuser, or runuser-l with `--login`, say what the session gets: its limits, groups, umask, and variables. Nobody is asked for a password, and a rule cannot keep an account out but by refusing the session.
+
 ## Options
 
 - **`-u`**, **`--user=USER`**\
