@@ -1,0 +1,78 @@
+--- basename
+basename: usage: basename string [suffix]
+[2]
+--- basename ""; basename "" x; basename a b c; basename /; basename //; basename ///a///
+/
+/
+basename: usage: basename string [suffix]
+/
+/
+a
+[0]
+--- basename a/b.c .c; basename .c .c; basename a/b.c b.c; basename / /; basename -- -a; basename -- a.c .c
+b
+.c
+b.c
+/
+-a
+a
+[0]
+--- basename -a a b
+main: line 1: basename: -a: invalid option
+basename: usage: basename string [suffix]
+[2]
+--- basename a/. .; basename a//b// b
+.
+b
+[0]
+--- dirname
+dirname: usage: dirname string
+[2]
+--- dirname ""; dirname a; dirname /a; dirname //a; dirname ///a; dirname //a/b; dirname a//b; dirname a//b///; dirname /; dirname ///; dirname a/; dirname -- -a/b; dirname ./a; dirname /a/b/c/
+/
+.
+/
+/
+/
+//a
+a
+a
+/
+/
+.
+-a
+.
+/a/b
+[0]
+--- dirname a b
+dirname: usage: dirname string
+[2]
+--- dirname -z a
+main: line 1: dirname: -z: invalid option
+dirname: usage: dirname string
+[2]
+--- pathchk
+pathchk: usage: pathchk [-p] pathname ...
+[2]
+--- pathchk -x
+main: line 1: pathchk: -x: invalid option
+pathchk: usage: pathchk [-p] pathname ...
+[2]
+--- pathchk a ""  a_b.c-9 -- -a
+[0]
+--- pathchk "a b"; pathchk "a*" é; pathchk -p a:b
+main: line 1: pathchk: path `a b' contains nonportable character ` '
+main: line 1: pathchk: path `a*' contains nonportable character `*'
+main: line 1: pathchk: path `é' contains nonportable character `�'
+main: line 1: pathchk: path `a:b' contains nonportable character `:'
+[1]
+--- pathchk 123456789012345; pathchk 12345678901234 x/123456789012345/y
+main: line 1: pathchk: name `123456789012345' has length 15; exceeds limit of 14
+main: line 1: pathchk: name `123456789012345' has length 15; exceeds limit of 14
+[1]
+--- pathchk f/x; pathchk d/e/f/g/h nodir/x
+main: line 1: pathchk: `f' is not a directory
+[0]
+--- pathchk $big
+main: line 1: pathchk: path `a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/a/' has length 300; exceeds limit of 256
+[1]

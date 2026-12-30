@@ -70,7 +70,7 @@ the one that these cases were run from.
 | [GNU cpio](https://ftp.gnu.org/gnu/cpio/) | 2.15 | same | cpio 2.15+dfsg-2 | 140 | `cpio` |
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 99 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
-| [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 298 | `bash rbash` |
+| [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 319 | `bash rbash` |
 | [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 344 | `ex vi view xxd` |
 | [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 130 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 82 | `ed red` |
@@ -152,7 +152,7 @@ the one that these cases were run from.
 | [beep](https://github.com/spkr-beep/beep/releases) | 1.4.9 | same | beep 1.4.9-1.1+b1 | 4 | `beep` |
 | [htop](https://github.com/htop-dev/htop/releases) | 3.4.1 | same | htop 3.4.1-5 | 66 | `htop` |
 | [ncdu](https://dev.yorhel.nl/ncdu) | 1.22 | same | ncdu 1.22-1 | 51 | `ncdu` |
-| [dialog](https://invisible-island.net/dialog/dialog.html) | 1.3-20250116 | same | dialog 1.3-20250116-1 | 142 | `dialog` |
+| [dialog](https://invisible-island.net/dialog/dialog.html) | 1.3-20250116 | same | dialog 1.3-20250116-1 | 144 | `dialog` |
 | [newt](https://pagure.io/newt) | 0.52.25 | same | whiptail 0.52.25-1 | 51 | `whiptail` |
 | [jq](https://github.com/jqlang/jq/releases) | 1.7.1 | same | jq 1.7.1-6+deb13u4 | 89 | `jq` |
 | [GNU screen](https://ftp.gnu.org/gnu/screen/) | 4.9.1 | same | screen 4.9.1-3 | 51 | `screen` |
@@ -326,7 +326,7 @@ written by hand.
 | `colcrt` | none | 12 | `motion raw grouped-help` |
 | `crond` | none | 1 | `startup` |
 | `deallocvt` | kbd 2.7.1 | 1 | `release unused busy bad-number` |
-| `dialog` | dialog 1.3-20250116 | 142 | `help version print-version create-rc says-nothing says-option says-trace says-no-kill says-missing says-no-terminal` |
+| `dialog` | dialog 1.3-20250116 | 144 | `help version print-version create-rc says-nothing says-option says-trace says-no-kill says-missing says-no-terminal` |
 | `dircolors` | none | 16 | `bterm` |
 | `dnsdomainname` | hostname 3.25 | 4 | `refuse` |
 | `dumpkeys` | kbd 2.7.1 | 1 | `long compose` |

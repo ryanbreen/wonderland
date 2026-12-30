@@ -1,0 +1,33 @@
+t() { echo "--- $*"; eval "$*"; echo "[$?]"; }
+exec 2>&1
+for n in cut; do enable -f $n $n; done
+printf 'a:b:c:d\nno delim\n:x:\n\nlast:one' >c; printf 'h\303\251llo w\303\266rld\n' >u
+t cut
+t 'cut c'
+t 'cut -f 1 c'
+t 'cut -d: -f1 c; cut -d: -f 2,4 c; cut -d: -f 2- c; cut -d: -f -2 c; cut -d: -f 3,1 c; cut -d: -f 1-2,2-3 c'
+t 'cut -d: -sf 2 c; cut -s -d : -f 1 -- c'
+t 'cut -c 1-3 c; cut -b 1-3 c; cut -c 2 u; cut -b 2,3 u; cut -nb 2,3 u; cut -c 1,3- u; cut -c +1,+3 u'
+t 'cut -f 0 c'
+t 'cut -f x c'
+t 'cut -f "" c'
+t 'cut -f , c'
+t 'cut -f 3-1 c; cut -d: -f " 2" c; cut -d: -f 2,,3 c'
+t 'cut -f "1 2" c'
+t 'cut -d: -f 2-3-4 c'
+t 'cut -f 99999999999999999999 c'
+t 'cut -d: -f 1,3 -b 2 c'
+t 'cut -d "" -f 1 c'
+t 'cut -d ab -f 1 c'
+t 'cut -d: -f 1 nofile c'
+t 'cut -d: -f 1 c nofile'
+t 'cut -d: -f 1 - <c; cut -d: -f 1 <c'
+t 'cut -a A -d: -f 1,3 c; declare -p A'
+t 'cut -a A -c 1,2 c; declare -p A'
+t 'cut -a A -d: -f 1- <<<"p:q:r"; declare -p A; cut -a A -d: -f 2- <<<"p:q:r"; declare -p A; cut -a A -b 1-2,4 <<<"pqrst"; declare -p A'
+t 'cut -a A -d: -sf 1 <<<"pqr"; declare -p A; cut -a A -d: -f 1 <<<"pqr"; declare -p A; cut -a A -d: -f 5 <<<"p:q"; declare -p A'
+t 'cut -a 1x -f 1 c'
+t 'declare -A M; cut -a M -f 1 c; declare -p M'
+t 'readonly RO=1; cut -a RO -f 1 c'
+t 'cut -a'
+t 'cut -x'

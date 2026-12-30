@@ -242,8 +242,19 @@ dependencies = [
 name = "bash"
 version = "0.1.0"
 dependencies = [
+ "bu-bytes",
+ "bu-diag",
+ "bu-fmt",
+ "bu-jobs",
+ "bu-nls",
+ "bu-num",
  "bu-shell",
  "bu-sys",
+ "bu-walk",
+ "getconf",
+ "id",
+ "seq",
+ "stat",
 ]
 
 [[package]]

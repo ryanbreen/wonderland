@@ -546,6 +546,13 @@ both, and with
 .B \-s
 only the special ones.
 .TP
+.B enable \-f FILE NAME...
+Turn on a built-in that is not on at the start, as the part
+.B MORE BUILT-INS
+below has them. FILE can be any name, and nothing reads it.
+.B "enable \-d"
+turns them off again, and a restricted shell refuses both.
+.TP
 .B fc [\-e EDITOR] [\-lnr] [FIRST] [LAST]
 .TQ
 .B fc \-s [OLD=NEW] [COMMAND]
@@ -765,6 +772,58 @@ waits until a job ends, and not until it stops.
 .B "export \-f"
 gives a function to the bash commands that the shell starts. A shell takes a
 function from its environment only if the text is that one function.
+.SH MORE BUILT-INS
+.B "enable \-f"
+turns these on. They do in the shell what a program would do, so a loop over them starts no program.
+Their options are those of the loadable built-ins of Bash 5.2, which are fewer than those of
+the commands with the same names.
+.B help
+and the name shows them.
+.TP
+.BR basename ", " dirname ", " pathchk ", " realpath
+Work with paths.
+.TP
+.BR cat ", " head ", " tee ", " cut
+Copy text, or parts of it.
+.B "cut \-a"
+puts them in an array.
+.TP
+.BR ln ", " mkdir ", " mkfifo ", " mktemp ", " rm ", " rmdir ", " unlink
+Make and remove files.
+.B "mktemp \-v"
+gives the name to a variable. With
+.BR \-i ,
+.B rm
+leaves the work to /bin/rm, and it never removes the root directory.
+.TP
+.BR stat ", " finfo ", " fdflags
+.B stat
+puts what the system knows of a file in the associative array
+.BR STAT .
+.B finfo
+prints it, and
+.B fdflags
+shows and sets the flags of open files.
+.TP
+.BR asort ", " csv ", " dsv
+Sort an array, and take a line apart at commas or at another character.
+.TP
+.BR print ", " printenv ", " seq ", " strftime
+Print words, variables, numbers, and times.
+.TP
+.BR getconf ", " id ", " logname ", " tty ", " uname ", " whoami
+Tell about the system and the user.
+.TP
+.BR accept ", " push ", " setpgid ", " sleep ", " sync ", " true ", " false
+.B accept
+waits for a connection and gives its descriptor to a variable, and
+.B push
+starts a copy of the shell.
+.PP
+.EX
+enable \-f csv csv; enable \-f basename basename
+while IFS= read \-r line; do csv "$line"; basename "${CSV[1]}"; done <list.csv
+.EE
 .SH COMPATIBILITY LEVELS
 A script for an older version of bash can ask for what that version did. The variable
 .B BASH_COMPAT
@@ -1282,13 +1341,14 @@ complete \-F greet say
 These parts of bash are not there. An option that is not there gives an error,
 and a command that is not there is not found.
 .PP
-Commands:
-.BR "enable \-f" ,
-which reads a built-in from a file. The manual of the original does not say what such a
-file must have.
-.PP
-Variables:
-.BR BASH_LOADABLES_PATH .
+The commands of Wonderland are static and load no compiled files, so
+.B "enable \-f"
+does not read the file that it names, and turns on a built-in of this program in its place. For
+a name that is not in
+.BR "MORE BUILT-INS" ,
+such as that of a plug-in of your own, it gives an error and the status 1, and the shell goes on.
+.B BASH_LOADABLES_PATH
+has its usual value, for scripts that look at it, and changes nothing.
 .PP
 Different from bash:
 .IP \(bu 2
@@ -1507,6 +1567,22 @@ Ctrl\-Z does not stop $( ), as in the original. There, a command after
 .B exec
 or in ( ) inside $( ) still stops, and no prompt comes back. Here it goes on, and Ctrl\-C
 also ends one that has stopped itself.
+.IP \(bu 2
+Among the built-ins of
+.BR "enable \-f" ,
+a failed write is always an error,
+.BR cat " and " tee
+go on after the action of a trap,
+.BR "ln \-n" " and " "ln \-h"
+work,
+.B "ln \-f"
+keeps a file that would be linked to itself,
+.B "realpath \-s"
+looks at no file,
+.B strftime
+goes by TZ from its first use on, and
+.B seq
+counts in decimal, so that no step is rounded.
 .SH EXIT STATUS
 As in
 .BR psh (1).

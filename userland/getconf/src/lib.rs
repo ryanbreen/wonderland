@@ -75,6 +75,31 @@ fn value(name: &str, query: Query, path: &Path) -> io::Result<Option<Vec<u8>>> {
     query.value(path)
 }
 
+/// What a program can ask for by name.
+pub enum Answer {
+    /// No such name.
+    Unknown,
+    /// Only a path has a value for this name.
+    NeedsPath,
+    /// The value, or why there is none.
+    Value(io::Result<Option<Vec<u8>>>),
+}
+
+/// The names that `getconf -a` lists.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    VARIABLES.iter().map(|(name, _)| *name)
+}
+
+/// The value for a name, and for a path if it needs one.
+pub fn ask(name: &str, path: Option<&Path>) -> Answer {
+    let mut all = VARIABLES.iter().chain(MORE);
+    match all.find(|(key, _)| name == *key) {
+        None => Answer::Unknown,
+        Some((_, Query::Path(_))) if path.is_none() => Answer::NeedsPath,
+        Some(&(name, query)) => Answer::Value(value(name, query, path.unwrap_or(Path::new("/")))),
+    }
+}
+
 fn complain(parts: &[&[u8]], status: u8) -> ExitCode {
     let _ = io::stderr().lock().write_all(&parts.concat());
     status.into()

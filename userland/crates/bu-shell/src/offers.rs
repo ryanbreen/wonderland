@@ -9,7 +9,7 @@ use crate::{
     ast::Bytes,
     complete::{files_at, Place, Words},
     exec::{is_executable, Found},
-    help::TOPICS,
+    help::topics,
     shell::{Flow, Shell},
     traps,
 };
@@ -617,7 +617,8 @@ impl Shell {
                 names.map(|name| [&name[..], sign].concat()).collect()
             }
             "topic" => {
-                let names = TOPICS.iter().map(|topic| topic.name.as_bytes().to_vec());
+                let topics = topics(self);
+                let names = topics.iter().map(|topic| topic.name.as_bytes().to_vec());
                 names.collect()
             }
             "binding" => {
@@ -1132,6 +1133,7 @@ mod tests {
         version: "",
         help: "",
         bash: true,
+        loadables: &[],
     };
 
     #[test]

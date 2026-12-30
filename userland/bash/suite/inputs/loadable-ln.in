@@ -1,0 +1,21 @@
+t() { echo "--- $*"; eval "$*"; echo "[$?]"; }
+exec 2>&1
+for n in ln stat mkdir; do enable -f $n $n; done
+L() { for f in * .[!.]* */*; do if [ -L "$f" ]; then stat -A S -L "$f"; echo "$f ${S[link]}"; elif stat -A S "$f" 2>/dev/null; then echo "$f ${S[type]} ${S[nlink]}"; fi; done; }
+echo a >a; mkdir d
+t ln
+t 'ln -x a b'
+t 'ln a b; [ a -ef b ]; echo $?; ln a b'
+t 'ln -s a s; ln -s a s'
+t 'ln -sf b s; [ s -ef b ]; echo $?; ln a d; [ d/a -ef a ]; echo $?'
+t 'ln -s ../a d; ln -sf ../a d; [ -L d/a ]; echo $?'
+t 'ln -s x y d; ln -s d dl; ln -s zz dl; [ -L d/zz ]; echo $?'
+t 'ln x y a'
+t 'ln nofile q; ln -f nofile a; echo "$(<a)"'
+t 'ln d dd; ln -f d b; echo "$(<b)"'
+t 'ln -s nofile q; ln q q2; [ -L q2 ]; echo $?'
+t 'ln dl q3; [ -e q3 ]; echo $?'
+t 'mkdir e; ln nof q nof2 a e; echo $?; ln -s "" emp'
+t 'ln a nodir/x; ln -s a nodir/x'
+t 'echo b >b2; ln -f a b2; [ a -ef b2 ]; echo $? "$(<b2)"'
+t 'cd e; ln ../b2; ln -s ../b2; ln -- ../a -z; [ b2 -ef -z ]; echo $?; cd ..'

@@ -1,0 +1,98 @@
+--- stat
+stat: usage: stat [-lL] [-A aname] file
+[2]
+--- stat f; echo ${STAT[name]} ${STAT[type]} ${STAT[size]} ${STAT[perms]} ${STAT[nlink]} "${STAT[link]}" ${#STAT[@]}; [ ${STAT[uid]} = $EUID ]; echo $?
+f - 6 0644 1 f 16
+0
+[0]
+--- stat -A S f; for k in atime blocks ctime device gid inode link mtime name nlink perms rdev size type uid; do [ "${S[$k]+x}" ] || echo no $k; done
+[0]
+--- stat -l -A S f; echo ${S[perms]} ${S[type]}; stat -l d; echo ${STAT[perms]}; stat p; echo ${STAT[type]} ${STAT[perms]}
+u=rw,g=r,o=r -
+u=rwx,g=rx,o=rx
+p 0644
+[0]
+--- stat l; echo ${STAT[name]} ${STAT[type]} ${STAT[link]}; stat -L l; echo ${STAT[name]} ${STAT[type]} ${STAT[link]}; stat -L dang; echo ${STAT[link]}
+l - l
+l l f
+nowhere
+[0]
+--- stat dang; echo ${STAT[name]-none}
+main: line 1: stat: dang: cannot stat: No such file or directory
+dang
+[0]
+--- stat nofile; echo ${STAT[name]-none}
+main: line 1: stat: nofile: cannot stat: No such file or directory
+dang
+[0]
+--- stat f d; echo ${STAT[name]}
+f
+[0]
+--- stat -x f
+main: line 1: stat: -x: invalid option
+stat: usage: stat [-lL] [-A aname] file
+[2]
+--- stat -A
+main: line 1: stat: -A: option requires an argument
+stat: usage: stat [-lL] [-A aname] file
+[2]
+--- stat -A 1x f
+main: line 1: stat: `1x': not a valid identifier
+[1]
+--- declare -a IX=(1); stat -A IX f; declare -p IX
+main: line 1: IX: cannot convert indexed to associative array
+main: line 1: stat: IX: cannot create variable
+declare -a IX=([0]="1")
+[0]
+--- readonly RO=1; stat -A RO f
+main: line 1: RO: readonly variable
+main: line 1: stat: RO: cannot create variable
+[1]
+--- declare -A PRE=([q]=1); stat -A PRE f; echo ${PRE[q]-gone}
+1
+[0]
+--- fn() { local -A Q; stat -A Q f; echo ${Q[name]}; }; fn; declare -p Q
+f
+main: line 1: declare: Q: not found
+[1]
+--- finfo
+finfo: usage: finfo [-acdgiflmnopsuACGMPU] file [file...]
+[1]
+--- finfo -p f d l g; finfo -o f d g; finfo -n f g; finfo -s f g
+u=rw,g=r,o=r
+u=rwx,g=rx,o=rx
+u=rwx,g=rwx,o=rwx
+u=rw,g=r,o=
+644
+755
+640
+1
+1
+6
+0
+[0]
+--- finfo -P 022 f; finfo -P x f
+0
+0
+[0]
+--- finfo -z f
+finfo: illegal option -- z
+finfo: usage: finfo [-acdgiflmnopsuACGMPU] file [file...]
+[1]
+--- finfo -s nofile f
+main: line 1: finfo: nofile: cannot stat: No such file or directory
+6
+[0]
+--- finfo -s f nofile
+6
+main: line 1: finfo: nofile: cannot stat: No such file or directory
+[1]
+--- finfo -l l
+f
+[0]
+--- [ "$(finfo -u f)" = $EUID ]; echo $?; [ "$(finfo -m f)" = "$(finfo -m f)" ]; echo $?; stat f; [ "$(finfo -i f)" = ${STAT[inode]-${STAT[ino]}} ]; echo $?; [ "$(finfo -m f)" = "${STAT[mtime]}" ]; echo $?
+0
+0
+0
+0
+[0]

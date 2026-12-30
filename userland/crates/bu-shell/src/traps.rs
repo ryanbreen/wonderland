@@ -239,6 +239,13 @@ impl Traps {
         }
     }
 
+    /// Ignore the interrupt key for a while, or no longer. Gives what was before.
+    pub fn ignore_interrupt(&mut self, on: bool) -> bool {
+        let old = std::mem::replace(&mut self.states[SIGINT as usize].muted, on);
+        self.apply(SIGINT);
+        old
+    }
+
     /// Whether this process must live until its commands end, to run an
     /// action.
     pub fn any(&self) -> bool {
@@ -789,6 +796,19 @@ impl Shell {
             self.run_traps()?;
         }
         Ok(goes_on)
+    }
+
+    /// Whether a built-in of `enable -f` goes on. If a signal came that has an action, that runs
+    /// first. One without an action ends the built-in.
+    pub fn works_on(&mut self) -> Flow<bool> {
+        let Some(number) = self.traps.interrupting() else {
+            return Ok(true);
+        };
+        let acts = self.traps.has(number);
+        if acts {
+            self.run_traps()?;
+        }
+        Ok(acts)
     }
 
     /// Run the action for SIGCHLD of bash, once for each child that ended, also

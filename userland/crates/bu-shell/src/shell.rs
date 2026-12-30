@@ -8,6 +8,7 @@ use crate::{
     input::Host,
     interactive::Typing,
     jobs::{Jobs, Terminal},
+    loadable::Loadable,
     mail::Mail,
     parser::{is_name, Dialect},
     pattern::Charset,
@@ -376,6 +377,8 @@ pub struct Shell {
     pub trap_answer: i32,
     /// Whether the last `Unwind::Interrupt` is that of SIGINT.
     pub interrupted: bool,
+    /// Whether it is that of `push`, in the copy.
+    pub pushed: bool,
     /// The last word of the last command, for `$_`.
     pub last_word: Bytes,
     /// `$0`.
@@ -449,6 +452,8 @@ pub struct Shell {
     pub directories: Vec<Bytes>,
     /// The built-ins that `enable -n` took away.
     pub disabled: BTreeSet<Bytes>,
+    /// The built-ins that `enable -f` turned on.
+    pub loaded: BTreeMap<&'static str, &'static Loadable>,
     /// Where in `saved` the redirections of a command start for which the shell
     /// itself writes to the standard error from before them: a trace of `psh`,
     /// or how a process of the command died.
@@ -605,6 +610,7 @@ impl Shell {
             for_program: false,
             trap_answer: 0,
             interrupted: false,
+            pushed: false,
             arguments: Vec::new(),
             first_arguments: OnceCell::new(),
             last_word: Bytes::new(),
@@ -649,6 +655,7 @@ impl Shell {
             behind: false,
             directories: Vec::new(),
             disabled: BTreeSet::new(),
+            loaded: BTreeMap::new(),
             trace_scope: None,
             set_aside: None,
             assigning: false,

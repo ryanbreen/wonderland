@@ -137,6 +137,7 @@ impl Shell {
         let kept = typed && !self.bash;
         // How much of the entry the history has.
         let mut recorded = 0;
+        let mut pushed = false;
         loop {
             if kept && input.at_line() {
                 self.settle_history();
@@ -232,6 +233,15 @@ impl Shell {
                         Err(Unwind::Abort) => return Err(Unwind::Fatal),
                         // The status is that of the error. A subshell ends.
                         Err(Unwind::Discard) if self.subshells == 0 => {}
+                        // The copy that `push` started goes on here, but not with a script.
+                        Err(Unwind::Interrupt) if std::mem::take(&mut self.pushed) => {
+                            self.subshells = 0;
+                            let script = self.levels == 0 && label.is_empty();
+                            if script && !input.is_stdin() {
+                                return Err(Unwind::Exit);
+                            }
+                            pushed = !input.is_stdin();
+                        }
                         result => result?,
                     }
                     if outer && self.option(Opt::OneCommand) {
@@ -268,6 +278,9 @@ impl Shell {
                     }
                 }
             }
+        }
+        if pushed {
+            return Err(Unwind::Exit);
         }
         // What a startup file left is the status of commands that do nothing.
         if !(input.ran || input.own && self.bash) {

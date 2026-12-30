@@ -7,6 +7,7 @@ static BASH: Program = Program {
     version: "",
     help: "",
     bash: true,
+    loadables: &[],
 };
 
 /// Adds the value of `x` and its attributes to `r`.

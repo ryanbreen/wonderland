@@ -2,8 +2,9 @@
 //! in the suite.
 use std::{
     io::{Read, Write},
-    net::TcpListener,
-    process::Command,
+    net::{TcpListener, TcpStream},
+    process::{Command, Stdio},
+    time::Duration,
 };
 
 /// Both ways of a connection work, on one descriptor and in one command.
@@ -35,4 +36,39 @@ fn tcp_connections_read_and_write() {
     assert_eq!(output.stderr.escape_ascii().to_string(), "");
     assert_eq!(output.stdout, b"got first\nsecond\n");
     assert_eq!(server.join().unwrap(), (*b"hello", b"bye\n".to_vec()));
+}
+
+/// `accept` of `enable -f` gives the descriptor and the address of a client, and nothing after
+/// its time.
+#[test]
+fn accept_takes_a_connection() {
+    // Nobody else listens at the port that was just free.
+    let port = {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let shell = Command::new(env!("CARGO_BIN_EXE_bash"))
+        .args([
+            "-c",
+            "enable -f accept accept; accept -t 60 -b 127.0.0.1 -v fd -r from $1; echo $? $from; read -r line <&$fd; \
+             echo \"got $line\"; echo pong >&$fd; exec {fd}>&-; \
+             accept -t 0.1 -b 127.0.0.1 $1; echo $? ${ACCEPT_FD-none}",
+            "bash",
+            &port.to_string(),
+        ])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stream = loop {
+        match TcpStream::connect(("127.0.0.1", port)) {
+            Ok(stream) => break stream,
+            Err(_) => std::thread::sleep(Duration::from_millis(50)),
+        }
+    };
+    stream.write_all(b"ping\n").unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    let output = shell.wait_with_output().unwrap();
+    assert_eq!(answer, "pong\n");
+    assert_eq!(output.stdout, b"0 127.0.0.1\ngot ping\n1 none\n");
 }
