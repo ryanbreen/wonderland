@@ -1015,8 +1015,13 @@ impl Parser {
             }
             self.take();
             // The name of a protocol is a value here, where no field of its header follows.
-            let is_value = matches!(self.tok(), Tok::Word(w) if VALUES.contains(&&w[..]) && Header::named(w).is_some())
-                && self.ahead(1).is_operator();
+            let is_value = match (self.tok(), self.ahead(1)) {
+                (Tok::Word(w), Tok::Word(next)) if VALUES.contains(&&w[..]) => {
+                    Header::named(w).is_some_and(|h| h.field(next).is_none() && next != "option" && next != "chunk")
+                }
+                (Tok::Word(w), _) => VALUES.contains(&&w[..]) && Header::named(w).is_some(),
+                _ => false,
+            };
             let right = self.binary(tighter, only_values || is_value)?;
             left = self.expr(Node::Binary(*op, Box::new(left), Box::new(right)), at);
         }

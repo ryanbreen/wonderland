@@ -113,7 +113,7 @@ fn slot(reg: u32) -> Option<usize> {
 impl Net {
     /// Whether a field of this protocol would bring this check, had it not been there.
     fn is_of(&self, family: u8, header: &Header, by_type: bool, tunnel: Option<&'static Header>) -> bool {
-        let is_known = self.before.net.is_none_or(|n| n == header && self.before.open.net);
+        let is_known = self.before.sure_net().is_none() && self.before.other_net(header).is_none();
         tunnel.is_some() || is_known && self.before.check_of(family, header, by_type, tunnel) == self.check
     }
 }
@@ -693,7 +693,11 @@ impl Raiser<'_> {
                             gone.push(pending.vlan.take());
                         }
                     }
-                    proto::NETWORK => gone.push(pending.brought(family, header, false, p.tunnel)),
+                    proto::NETWORK => {
+                        gone.push(pending.brought(family, header, false, p.tunnel));
+                        // This field needs the check as it stands.
+                        pending.net = None;
+                    }
                     proto::TRANSPORT if layers.sure_transport() == Some(header.key) => {
                         let transport = pending.transport.take();
                         // A field of ICMP brings the check of the network with its own.
@@ -899,7 +903,7 @@ impl Raiser<'_> {
                 layers.learn(if tunnel.is_some() { 7 } else { family }, &left, &[value], true);
                 // Behind such a device, and for such a protocol, a field does not bring its check.
                 let is_bare = layers.no_ether && tunnel.is_none() && family != 7;
-                let is_strange = layers.net.is_some_and(|n| n != &crate::proto::IP && n != &IP6);
+                let is_strange = layers.other_net(&proto::IP).and(layers.other_net(&IP6)).is_some();
                 if is_bare {
                     pending.net = None;
                 }
@@ -1071,6 +1075,9 @@ impl Raiser<'_> {
     }
     /// The shortest field that has all these bits, and how far it is from the right end.
     fn around(&self, whole: &Expr, bits: u128) -> Option<(Expr, u32)> {
+        if bits == 0 {
+            return None;
+        }
         let len = whole.part().bits;
         let last = bits.trailing_zeros();
         let least = 128 - bits.leading_zeros() - last;

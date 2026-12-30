@@ -16,12 +16,6 @@ pub enum Tok {
     Junk,
 }
 
-impl Tok {
-    /// Whether this compares two things, or makes one number of them.
-    pub fn is_operator(&self) -> bool {
-        matches!(self, Tok::Sign("==" | "!=" | "<" | ">" | "<=" | ">=" | "&" | "|" | "^" | ")"))
-    }
-}
 
 #[derive(Clone, Debug)]
 pub struct Token {

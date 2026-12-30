@@ -275,14 +275,12 @@ impl<'a> Maker<'a> {
     fn need_net(&mut self, header: &'static Header, at: Span, by_type: bool, tunnel: Option<&'static Header>) -> Result<()> {
         let family = self.family;
         let layers = self.layers(tunnel).clone();
-        if let Some(known) = layers.net {
-            if known != header {
-                let what = format!("conflicting network layer protocols specified: {} vs. {}", known.name, header.name);
-                return Err(Trouble::new(at, what));
-            }
-            if !layers.open.net {
-                return Ok(());
-            }
+        if let Some(known) = layers.other_net(header) {
+            let what = format!("conflicting network layer protocols specified: {} vs. {}", known.name, header.name);
+            return Err(Trouble::new(at, what));
+        }
+        if layers.sure_net().is_some() {
+            return Ok(());
         }
         if family != 7 && tunnel.is_none() && layers.no_ether {
             return Err(Trouble::new(at, format!("conflicting protocols specified: unknown vs. {}", header.name)));
@@ -290,11 +288,6 @@ impl<'a> Maker<'a> {
         let is_bridge = tunnel.is_some() || family == 7;
         match layers.check_of(family, header, by_type, tunnel) {
             Check::Tagged => {
-                if layers.sure_ether().is_none() {
-                    // The packet may have no tag at all.
-                    self.check_ether(12, layers.ether.unwrap_or(VLAN.key), tunnel);
-                    self.is_ether(layers.ether.unwrap_or(VLAN.key), tunnel);
-                }
                 self.agrees(proto::LINK, 128, at, tunnel)?;
                 self.check_ether(16, header.key, tunnel);
                 let layers = self.layers(tunnel);
@@ -341,21 +334,18 @@ impl<'a> Maker<'a> {
             return Err(Trouble::new(at, what));
         }
         let layers = self.layers(tunnel).clone();
+        let name = |n: u32| Header::transport(n).map_or("unknown", |h| h.name);
         if let (Some(other), true) = (layers.named.iter().find(|n| **n != header.key), layers.named.len() > 1) {
-            let known = Header::transport(*other).map_or("unknown", |h| h.name);
-            return Err(Trouble::new(at, format!("conflicting protocols specified: {known} vs. {}", header.name)));
+            return Err(Trouble::new(at, format!("conflicting protocols specified: {} vs. {}", name(*other), header.name)));
         }
-        if let Transport::Is(known) = layers.transport {
-            if known != header.key {
-                let known = Header::transport(known).map_or("unknown", |h| h.name);
-                let what = format!("conflicting transport layer protocols specified: {known} vs. {}", header.name);
-                return Err(Trouble::new(at, what));
-            }
-            if !layers.open.transport {
-                return Ok(());
-            }
+        if let Some(known) = layers.other_transport(header.key) {
+            let what = if layers.open.transport { "protocols" } else { "transport layer protocols" };
+            return Err(Trouble::new(at, format!("conflicting {what} specified: {} vs. {}", name(known), header.name)));
         }
-        if let Some(net) = layers.net.filter(|n| *n != &IP && *n != &IP6) {
+        if layers.sure_transport().is_some() {
+            return Ok(());
+        }
+        if let Some(net) = layers.other_net(&IP).and(layers.other_net(&IP6)) {
             return Err(Trouble::new(at, format!("conflicting protocols specified: {} vs. {}", net.name, header.name)));
         }
         let below = match header.id {
@@ -402,9 +392,7 @@ impl<'a> Maker<'a> {
             if known.are_all(types) {
                 return Ok(());
             }
-            // Of the types of a set the last one counts, and of those of a check each.
-            let mut last = known.list.iter().rev().take(if known.is_check { known.list.len() } else { 1 });
-            if !last.any(|t| types.contains(t)) {
+            if !known.is_open && !known.list.iter().any(|t| types.contains(t)) {
                 // An answer counts as its request.
                 let has = match known.list[0] {
                     0 if header == &ICMP => 8,
@@ -437,9 +425,9 @@ impl<'a> Maker<'a> {
         Ok(())
     }
     fn no_other(&self, wanted: &Header, at: Span) -> Result<()> {
-        match self.layers.net {
-            Some(net) if net != wanted => Err(Trouble::new(at, format!("cannot use exthdr with {}", net.name))),
-            _ => Ok(()),
+        match self.layers.other_net(wanted) {
+            Some(net) => Err(Trouble::new(at, format!("cannot use exthdr with {}", net.name))),
+            None => Ok(()),
         }
     }
     /// Make the check of the network protocol before everything else in the rule. A type in the
@@ -549,7 +537,7 @@ impl<'a> Maker<'a> {
                     _ => return Ok(out),
                 };
                 let _ = dir;
-                if let Some(net) = self.layers.net.filter(|n| *n != wanted && *n != Header::UNKNOWN) {
+                if let Some(net) = self.layers.other_net(wanted).filter(|n| *n != Header::UNKNOWN) {
                     let what = format!("conflicting protocols specified: {} vs. {}", net.name, wanted.name);
                     return Err(Trouble::with(e.at, self.net_at, what));
                 }
@@ -1471,28 +1459,28 @@ impl<'a> Maker<'a> {
 
     fn reject(&mut self, how: &Refusal) -> Result<()> {
         let at = self.at;
-        let net = self.layers.net;
+        // Of neither protocol that has messages for this.
+        let strange = self.layers.other_net(&IP).and(self.layers.other_net(&IP6));
         match self.family {
             3 => return Err(Trouble::new(at, "cannot use reject with arp")),
             1 | 2 | 10 | 5 | 7 => {}
             _ => return Err(Trouble::new(at, "cannot reject this network family")),
         }
-        if self.family == 7 && net.is_some_and(|n| n != &IP && n != &IP6) {
+        if self.family == 7 && strange.is_some() {
             return Err(Trouble::with(at, self.net_at, "cannot reject this network family"));
         }
-        if net == Some(Header::UNKNOWN) && !matches!(how, Refusal::Reset | Refusal::Icmp("icmpx", _)) {
+        if strange == Some(Header::UNKNOWN) && !matches!(how, Refusal::Reset | Refusal::Icmp("icmpx", _)) {
             let word = self.at_word(6);
             return Err(Trouble::new(word, "cannot infer ICMP reject variant to use: explicit value required.\n"));
         }
         let (kind, code) = match how {
             Refusal::Reset => {
+                if self.layers.other_transport(6).is_some() {
+                    return Err(Trouble::with(at, self.transport_at, "you cannot use tcp reset with this protocol"));
+                }
                 match self.layers.transport {
-                    Transport::Is(6) if !self.layers.open.transport => {}
                     // A set allows more than this.
-                    Transport::Is(6) => self.need_transport(&proto::TCP, at, None)?,
-                    Transport::Is(_) => {
-                        return Err(Trouble::with(at, self.transport_at, "you cannot use tcp reset with this protocol"));
-                    }
+                    Transport::Is(_) => self.need_transport(&proto::TCP, at, None)?,
                     Transport::Unknown => self.first(|m| m.need_transport(&proto::TCP, at, None))?,
                 }
                 (1, 0)
@@ -1525,7 +1513,7 @@ impl<'a> Maker<'a> {
                     }
                     None => (2, number),
                     Some(wanted) => {
-                        if net.is_some_and(|n| n != wanted) {
+                        if self.layers.other_net(wanted).is_some() {
                             return Err(Trouble::with(code.at, before, "conflicting protocols specified: ip vs ip6"));
                         }
                         self.first_net(wanted, at, false)?;
@@ -1646,9 +1634,9 @@ impl<'a> Maker<'a> {
                     return Err(Trouble::new(word_at, what));
                 }
             }
-            if let (Some(wanted), Some(net)) = (family, self.layers.net) {
+            if let (Some(wanted), Some(net)) = (family, self.layers.sure_net()) {
                 let is_six = net == &IP6;
-                if is_six != (wanted == 10) && !self.layers.open.net {
+                if is_six != (wanted == 10) {
                     let (a, b) = if is_six { ("ip6", "ip") } else { ("ip", "ip6") };
                     let what = format!("conflicting protocols specified: {a} vs. {b}. You must specify ip or ip6 family in {word} statement");
                     return Err(Trouble::with(word_at, self.net_at, what));
@@ -1788,15 +1776,15 @@ impl<'a> Maker<'a> {
             Transport::Unknown => return Err(Trouble::new(at, "Transparent proxy support requires transport protocol match")),
         }
         let mut family = target.family.unwrap_or(if self.family == 1 { 0 } else { self.family });
-        if let (Some(net), 0) = (self.layers.net, family) {
+        if let (Some(net), 0) = (self.layers.sure_net(), family) {
             let what = format!("conflicting protocols specified: {} vs. unknown. You must specify ip or ip6 family in tproxy statement", net.name);
             return Err(Trouble::with(at, self.net_at, what));
         }
         if target.addr.is_some() && family == 0 {
             return Err(Trouble::new(at, "specify `tproxy ip' or 'tproxy ip6' in inet table to disambiguate"));
         }
-        if let (Some(net), true) = (self.layers.net, matches!(family, 2 | 10)) {
-            if (net == &IP6) != (family == 10) {
+        if matches!(family, 2 | 10) {
+            if let Some(net) = self.layers.other_net(if family == 10 { &IP6 } else { &IP }) {
                 let what = format!("conflicting protocols specified: {} vs. {}. You must specify ip or ip6 family in tproxy statement",
                     net.name, proto::family_word(family));
                 return Err(Trouble::with(at, self.net_at, what));
