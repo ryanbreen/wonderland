@@ -108,6 +108,8 @@ A line that a service prints has no level, and counts as info. A line of the ker
 \-x is refused, because Breenix has no catalog of explanations. So are cursors, namespaces, \-\-vacuum\-size and its like, for which logrotate(8) is there, and the formats export, short\-monotonic, and short\-delta.
 .PP
 A log of a service has the time at which the line was read, in whole seconds. A log that a Breenix older than this command wrote has times only where the system started; its lines have the time of the one before.
+.PP
+The order is that of the times. When the clock is set back, what is written after that comes before older lines with a later time, and \-n can leave it out. \-f shows every line as it comes.
 .SH HOSTS
 The command reads the logs of Breenix. On a system without its init, it says so and ends with status 1, except with \-D and \-\-root. It never reads a journal of systemd.
 .SH FILES

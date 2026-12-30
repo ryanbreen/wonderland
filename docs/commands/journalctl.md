@@ -145,6 +145,8 @@ A message cannot act on the terminal. One that is not plain text appears as its 
 
 A log of a service has the time at which the line was read, in whole seconds. A log that a Breenix older than this command wrote has times only where the system started; its lines have the time of the one before.
 
+The order is that of the times. When the clock is set back, what is written after that comes before older lines with a later time, and `-n` can leave it out. `-f` shows every line as it comes.
+
 ## Times
 
 A time is a date and a time as in 2026-12-30 18:17:16, one of them alone, now, today, yesterday, tomorrow, @ and the seconds since 1970, or a distance as in `-1h30min` and '2 days ago'. A weekday may stand in front, and UTC, an offset, or the name of a time zone at the end.
