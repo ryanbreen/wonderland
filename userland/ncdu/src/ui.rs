@@ -9,7 +9,8 @@ use crate::{
 use bu_screen::{Decoder, Input, InputMode, Key, Screen, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGPIPE, SIGQUIT, SIGTERM};
 use std::{
-    io::{self, BufWriter, Stdout, Write},
+    fs::File,
+    io::{self, BufWriter, Write},
     time::Duration,
 };
 
@@ -18,7 +19,9 @@ const SMALLEST: (usize, usize) = (17, 60);
 
 pub struct Ui {
     /// None while a shell has the terminal. It has to end before the settings come back.
-    screen: Option<Screen<BufWriter<Stdout>>>,
+    screen: Option<Screen<BufWriter<Box<dyn Write>>>>,
+    /// Standard output is something else.
+    direct: bool,
     tty: Terminal,
     keys: Decoder,
     pub rows: usize,
@@ -35,13 +38,15 @@ pub enum Got {
 }
 
 impl Ui {
-    pub fn open(scheme: Scheme) -> Result<Self, String> {
+    /// With `direct`, the screen goes to the terminal itself, and not to standard output.
+    pub fn open(scheme: Scheme, direct: bool) -> Result<Self, String> {
         let tty = Terminal::open_in(InputMode::Cbreak)
             .map_err(|e| format!("Error opening terminal: {}.", bu_diag::file_error(&e)))?;
         tty.end_on(&[SIGTERM, SIGINT, SIGQUIT, SIGHUP, SIGPIPE]);
         let (rows, columns) = tty.size();
         let mut ui = Self {
             screen: None,
+            direct,
             tty,
             keys: Decoder::default(),
             rows,
@@ -54,7 +59,11 @@ impl Ui {
         Ok(ui)
     }
     fn enter(&mut self) -> io::Result<()> {
-        let mut screen = Screen::new(BufWriter::new(io::stdout()), self.color)?;
+        let out: Box<dyn Write> = match self.direct {
+            true => Box::new(File::options().write(true).open("/dev/tty")?),
+            false => Box::new(io::stdout()),
+        };
+        let mut screen = Screen::new(BufWriter::new(out), self.color)?;
         screen.show_cursor(false)?;
         self.screen = Some(screen);
         Ok(())

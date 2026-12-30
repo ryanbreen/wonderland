@@ -94,6 +94,7 @@ pub struct View {
     pub scheme: Scheme,
 }
 
+#[derive(Clone)]
 pub struct Settings {
     pub scan: Options,
     pub view: View,
@@ -410,7 +411,13 @@ impl Settings {
             if line.is_empty() || line.starts_with(b"#") {
                 continue;
             }
-            match self.line(line) {
+            // A line with a mistake changes nothing, also in the part before it.
+            let before = self.clone();
+            let result = self.line(line);
+            if result.is_err() {
+                *self = before;
+            }
+            match result {
                 Err(Bad::Unknown(option)) if !quiet => {
                     let option = text(&option);
                     return Err(format!(
@@ -503,6 +510,18 @@ mod tests {
             Err(Bad::Unknown(name)) => Err(String::from_utf8(name).unwrap()),
             Err(Bad::Said(text)) => Err(text),
         }
+    }
+
+    #[test]
+    fn a_line_with_a_mistake_changes_nothing() {
+        let path = std::env::temp_dir().join(format!("ncdu-settings-{}", std::process::id()));
+        let text = "@--no-confirm-delete=false\n@-xZ\n@--exclude-from=/nowhere\n--si\n";
+        std::fs::write(&path, text).unwrap();
+        let mut settings = Settings::default();
+        settings.file(&path).unwrap();
+        assert!(settings.view.ask_delete && settings.view.si);
+        assert!(!settings.scan.one_file_system && settings.scan.patterns.is_empty());
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

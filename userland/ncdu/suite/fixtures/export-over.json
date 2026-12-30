@@ -1,0 +1,6 @@
+{
+  "entries": [
+    {"path": "bad.json", "kind": "file", "text": "[1,2,{\"progname\":\"ncdu\"},\n[{\"name\":\"/srv\"},\n{\"name\":\"a\",\"asize\":-5}]]"},
+    {"path": "old.json", "kind": "file", "text": "what was there\n"}
+  ]
+}

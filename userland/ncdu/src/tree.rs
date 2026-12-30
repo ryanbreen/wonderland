@@ -1,8 +1,8 @@
 //! What was found, in memory. A million files have to fit, so an item is a record of 40 bytes and
 //! its name, and only folders, files with more than one name, and the extended information have
 //! more.
-use crate::item::{Extended, Item, Sink, DIRECTORY, ERROR, ERROR_BELOW, LINKED};
-use std::{cmp::Reverse, io};
+use crate::item::{Extended, Item, Sink, DIRECTORY, ERROR, ERROR_BELOW, EXCLUDED, LINKED};
+use std::{cmp::Reverse, collections::HashSet, io};
 
 pub type Id = u32;
 pub const NONE: Id = Id::MAX;
@@ -17,8 +17,15 @@ pub struct Node {
     /// The record of a folder or of a link.
     more: u32,
     pub flags: u16,
+    /// The end of the inode's number, in room that the record has anyway. With it, a second name
+    /// that a file gets after the scan leads to the first one.
+    inode: Short,
     size: u64,
     disk: u64,
+}
+type Short = [u16; 3];
+fn short(inode: u64) -> Short {
+    [inode as u16, (inode >> 16) as u16, (inode >> 32) as u16]
 }
 
 pub struct Folder {
@@ -221,6 +228,7 @@ impl Tree {
             name,
             more: more as u32,
             flags,
+            inode: short(item.inode),
             size: item.size,
             disk: item.disk,
         });
@@ -347,39 +355,98 @@ impl Tree {
         siblings.take_while(|&c| c != id).last()
     }
 
-    /// Put what was read again in the place of what a folder had. Its name stays.
+    /// Put an item that was read again in the place of what was there.
     pub fn replace(&mut self, old: Id, new: Id) {
-        let children: Vec<Id> = self.children(old).collect();
-        for child in children {
-            self.forget(child);
+        let Node { parent, next, .. } = self.nodes[old as usize];
+        let before = self.before(old);
+        let node = &mut self.nodes[new as usize];
+        (node.parent, node.next) = (parent, next);
+        if parent == NONE {
+            self.root = Some(new);
+        } else {
+            if let Some(before) = before {
+                self.nodes[before as usize].next = new;
+            }
+            let folder = self.folder_mut(parent);
+            if before.is_none() {
+                folder.first = new;
+            }
+            if folder.last == old {
+                folder.last = new;
+            }
         }
-        for child in self.children(new).collect::<Vec<_>>() {
-            self.nodes[child as usize].parent = old;
-        }
-        let Node {
-            size,
-            disk,
-            flags,
-            more,
-            ..
-        } = self.nodes[new as usize];
-        let node = &mut self.nodes[old as usize];
-        (node.size, node.disk, node.flags) = (size, disk, flags);
-        self.folders.swap(node.more as usize, more as usize);
-        if self.with_extended {
-            self.extended[old as usize] = self.extended[new as usize];
-        }
-        self.nodes[new as usize].flags |= GONE;
-        self.gone += 1;
+        self.forget(old);
+    }
+    /// It could not be read whole.
+    pub fn mark(&mut self, id: Id) {
+        self.nodes[id as usize].flags |= ERROR;
     }
 
-    /// When more is gone than is left, copy what is left. Returns the new number of an item.
-    pub fn tidy(&mut self, keep: Id) -> io::Result<Id> {
+    /// The number that the next item gets.
+    pub fn end(&self) -> Id {
+        self.nodes.len() as Id
+    }
+    /// The files with several names among the items from this number on, by device and inode,
+    /// and the older items that can be names of them, although the scan knew them as files with
+    /// one name. Whether they are is for the disk to say.
+    pub fn new_names(&self, from: Id) -> (HashSet<(u64, u64)>, Vec<Id>) {
+        let is_new = |link: &&Link| link.node >= from && self.flags(link.node) & GONE == 0;
+        let links = self.links.iter().filter(is_new);
+        let files: HashSet<(u64, u64)> = links.map(|link| (link.device, link.inode)).collect();
+        if files.is_empty() {
+            return (files, Vec::new());
+        }
+        let ends: HashSet<Short> = files.iter().map(|file| short(file.1)).collect();
+        let others = DIRECTORY | LINKED | EXCLUDED | GONE;
+        let can_be = |&id: &Id| {
+            let node = self.node(id);
+            node.flags & others == 0 && ends.contains(&node.inode)
+        };
+        let old = (0..from).filter(can_be).collect();
+        (files, old)
+    }
+    /// A file that was taken for one with one name has more.
+    pub fn link(&mut self, node: Id, (device, inode): (u64, u64)) {
+        let more = self.links.len() as u32;
+        self.links.push(Link {
+            device,
+            inode,
+            node,
+        });
+        let node = &mut self.nodes[node as usize];
+        (node.more, node.flags) = (more, node.flags | LINKED);
+    }
+    /// A file that was read again and has one name now, while another folder still shows one that
+    /// is gone. They count once, as before.
+    pub fn link_to_old_names(&mut self, from: Id) {
+        let is_old = |link: &&Link| link.node < from && self.flags(link.node) & GONE == 0;
+        let links = self.links.iter().filter(is_old);
+        let files: HashSet<(u64, u64)> = links.map(|link| (link.device, link.inode)).collect();
+        if files.is_empty() {
+            return;
+        }
+        for id in from..self.end() {
+            let node = self.node(id);
+            if node.flags & (DIRECTORY | LINKED | EXCLUDED | GONE) != 0 {
+                continue;
+            }
+            let end = node.inode.iter().rev();
+            let inode = end.fold(0, |all, &part| all << 16 | u64::from(part));
+            let folder = self.parent(id).and_then(|parent| self.folder(parent));
+            let file = folder.map(|folder| (folder.device, inode));
+            if let Some(file) = file.filter(|file| files.contains(file)) {
+                self.link(id, file);
+            }
+        }
+    }
+
+    /// When more is gone than is left, copy what is left. The items of `keep` get new numbers.
+    pub fn tidy(&mut self, keep: &mut [Id]) -> io::Result<()> {
         let Some(root) = self.root.filter(|_| self.gone > self.nodes.len() / 2) else {
-            return Ok(keep);
+            return Ok(());
         };
         let mut new = Self::new(self.with_extended);
-        let (mut kept, mut left) = (NONE, vec![(root, NONE)]);
+        let (mut kept, mut left) = (keep.to_vec(), vec![(root, NONE)]);
         while let Some((id, parent)) = left.pop() {
             let node = self.node(id);
             let (device, inode) = match self.folder(id) {
@@ -390,6 +457,7 @@ impl Tree {
                 }
                 None => (0, 0),
             };
+            let end = node.inode;
             let copy = new.add(&Item {
                 name: self.name(id),
                 size: node.size,
@@ -404,8 +472,9 @@ impl Tree {
                 NONE => new.root = Some(copy),
                 parent => new.append(parent, copy),
             }
-            if id == keep {
-                kept = copy;
+            new.nodes[copy as usize].inode = end;
+            for (kept, _) in kept.iter_mut().zip(&*keep).filter(|k| *k.1 == id) {
+                *kept = copy;
             }
             let from = left.len();
             left.extend(self.children(id).map(|child| (child, copy)));
@@ -413,7 +482,8 @@ impl Tree {
         }
         new.count();
         *self = new;
-        Ok(kept)
+        keep.copy_from_slice(&kept);
+        Ok(())
     }
 }
 
@@ -610,7 +680,7 @@ mod tests {
         let mut tree = sample();
         let b = find(&tree, "b");
         let mut again = Builder::new(&mut tree);
-        again.item(&folder("/top/b")).unwrap();
+        again.item(&folder("b")).unwrap();
         again.item(&item("new", 50)).unwrap();
         let new = again.top.unwrap();
         tree.replace(b, new);
@@ -618,6 +688,7 @@ mod tests {
         assert_eq!(tree.path(find(&tree, "b/new")), b"/top/b/new");
         let root = tree.root.unwrap();
         assert_eq!((tree.size(root), tree.items(root)), (159, 8));
+        assert_eq!(find(&tree, "b"), new);
         // What is copied is the same.
         let list = |tree: &Tree| {
             let mut left = vec![tree.root.unwrap()];
@@ -630,8 +701,9 @@ mod tests {
         };
         let was = list(&tree);
         tree.gone = tree.nodes.len();
-        let kept = tree.tidy(b).unwrap();
-        assert_eq!(tree.path(kept), b"/top/b");
+        let mut kept = [new, root];
+        tree.tidy(&mut kept).unwrap();
+        assert_eq!(kept.map(|id| tree.path(id)), [&b"/top/b"[..], b"/top"]);
         assert_eq!((list(&tree), tree.gone), (was, 0));
     }
 }

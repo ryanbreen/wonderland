@@ -4,7 +4,7 @@
 
 See what fills the disk, and delete it.
 
-Compared with **ncdu 1.22**, the version in Debian 13, in 46 of its [53 test cases](../../userland/ncdu/suite).
+Compared with **ncdu 1.22**, the version in Debian 13, in 46 of its [58 test cases](../../userland/ncdu/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -72,7 +72,7 @@ Most options have an opposite, which counts when it comes later.
   Show the export in FILE, or from standard input with `-`.
 
 - **`-o FILE`**\
-  Write an export to FILE, or to standard output with `-`, and show no list.
+  Write an export to FILE, or to standard output with `-`, and show no list. The export is written beside FILE, in a folder that has to allow it, and takes its name when it is whole. So FILE can be the one that `-f` reads, and it stays as it was when the export fails or is stopped. A pipe or a device is written straight.
 
 - **`-e`**, **`--extended`**, **`--no-extended`**\
   Keep the owner, the permissions, and the time of the last change of each item too. The list and an export can have them only then.
@@ -103,7 +103,7 @@ Most options have an opposite, which counts when it comes later.
 ### While it reads
 
 - **`-0`**, **`-1`**, **`-2`**\
-  Show nothing, one line, or a window. Without one of them, the list has a window, an export to a file a line, and one to standard output nothing. With `-0` or `-1` the list takes the terminal only when all is read. That is good for a slow one.
+  Show nothing, one line, or a window. Without one of them, the list has a window, an export to a file a line, and one to standard output nothing. With `-0` or `-1` the list takes the terminal only when all is read. That is good for a slow one. The window of an export is on the terminal, also when standard output goes to a file.
 
 - **`-q`**, **`--slow-ui-updates`**, **`--fast-ui-updates`**\
   Show it every two seconds and not ten times a second.
@@ -205,7 +205,7 @@ An export cannot be read again with r. The binary form of version 2 is refused, 
   Show all about the item, and with 2 the other names of a file that has several.
 
 - **`r`**\
-  Read the open folder again.
+  Read the open folder again. What the options left out stays out.
 
 - **`b`**\
   Run a shell in the open folder. What it changes shows after r.
@@ -224,7 +224,7 @@ An export cannot be read again with r. The binary form of version 2 is refused, 
 A sign before the size tells more about an item.
 
 - **`!`**, **`.`**\
-  The folder could not be read, or one below it could not. Its size is too small then.
+  The folder could not be read whole, or one below it could not. Its size is too small then. The first row says \[incomplete] when it is the open folder.
 
 - **`<`**\
   A pattern or a cache tag leaves it out.
@@ -243,7 +243,7 @@ A sign before the size tells more about an item.
 
 ## Deleting
 
-d asks first. Of its answers, "don't ask me again" says yes, and counts until ncdu ends. When something cannot be deleted, a window shows why, and asks whether to stop, go on, or go on without more questions. Then the list shows what is left, with its sizes.
+d asks first. Of its answers, "don't ask me again" says yes, and counts until ncdu ends. When something cannot be deleted, a window shows why, and asks whether to stop, go on, or go on without more questions. Then what is left is read again, so the list shows what is on the disk.
 
 ncdu deletes what the list shows, and nothing else:
 
@@ -251,23 +251,23 @@ ncdu deletes what the list shows, and nothing else:
   A symbolic link is deleted, and never what it leads to.
 
 - **`Other folders`**\
-  Each folder has to be the very one that was read. If somebody has moved it, or put a link or another folder in its place, it stays, and all that is in it.
+  Each folder has to be the very one that was read, at the path that the list shows, from the top down. If somebody has moved it, or put a link or another folder in its place, it stays, and all that is in it. ncdu looks at the whole path before it starts, after each question, and every twentieth of a second in between.
 
 - **`New files`**\
   A file that came after the scan stays, and so does its folder.
 
 - **`What was left out`**\
-  A folder that was left out is deleted only if it is empty.
+  What an option left out stays, and so do the folders around it. On its own line, a file that was left out can be deleted, and so can a cache or another file system if it is empty. A folder that a pattern left out cannot.
 
 - **`An export`**\
   Nothing can be deleted from it, because the disk can be another one by now.
 
-A file is known by its name. If another file has taken it since the scan, that one is deleted.
+A file is known by its name. If another file has taken it since the scan, that one is deleted. A folder is known by its number on the disk, and a new folder can get the number of one that somebody has deleted.
 
 ## Files
 
 - **`/etc/ncdu.conf`**, **`~/.config/ncdu/config`**\
-  Options, one in a line, read in this order and before the command line. An argument follows a blank or a =, and \~/ at its start is the home folder. A line that starts with # is a comment. After an @ an option that does not exist is no error. `-f`, `-o`, and a folder cannot be there.
+  Options, one in a line, read in this order and before the command line. An argument follows a blank or a =, and \~/ at its start is the home folder. A line that starts with # is a comment. A line with a mistake ends ncdu, or after an @ is passed over as a whole. `-f`, `-o`, and a folder cannot be there.
 
 ## Export
 
@@ -303,15 +303,15 @@ What ncdu does not know in an export is passed over. ncdu of Debian reads these 
 
 ## Exit status
 
-1 for a wrong option, a folder or an export that cannot be read, or a terminal that ncdu cannot use, and 0 otherwise. A folder below the top that cannot be read is no failure: the list marks it.
+1 for a wrong option, a folder or an export that cannot be read, a terminal that ncdu cannot use, or an export that was stopped, and 0 otherwise. An export with something in it that could not be read is written, with a mark there, and the exit status is 1. For the list, a folder below the top that cannot be read is no failure.
 
 ## Notes
 
 Names are bytes. Control characters, and bytes that are no text, are shown as signs such as `^G` and \~A, so they do nothing to the terminal.
 
-A million files need about 60 MB of memory for the list, and an export needs only a few, however many files there are.
+A million files need about 60 MB of memory for the list. An export needs less than 10 MB, but it holds the names of the folder that it reads, and of those above it, which is about 50 MB for a million files in one folder.
 
-The original, whose version is in the first row, leaves with 0 after some failures. ncdu allows deleting from no export, also not with `--enable-delete`. When it cannot read a folder again, it says so and keeps the list.
+The original, whose version is in the first row, leaves with 0 after some failures, and an export that is stopped or fails has taken the place of the old file. ncdu allows deleting from no export, also not with `--enable-delete`. When it cannot read a folder again, it says so and keeps the list. When it reads one again, a file that has got a second name counts once.
 
 ## Related
 

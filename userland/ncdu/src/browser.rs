@@ -2,17 +2,17 @@
 use crate::{
     item::DIRECTORY,
     page::{help_end, Page, Window, LINK_ROWS},
+    refresh::{read_again, Again},
     remove::{self, Answer, Keeper},
-    scan::{scan, Options, Top},
-    tree::{Builder, Column, Id, Tree},
+    scan::{Options, Top},
+    text::visible,
+    tree::{Column, Id, Tree},
     ui::{Got, Progress, Ui},
     watch::{Pace, Stop},
 };
 use bu_screen::Key;
 use bu_sys::Entry;
-use std::{
-    ffi::OsStr, fs::File, io, os::unix::ffi::OsStrExt, path::Path, process::Command, time::Duration,
-};
+use std::{ffi::OsStr, io, os::unix::ffi::OsStrExt, path::Path, process::Command, time::Duration};
 
 pub struct Browser {
     pub ui: Ui,
@@ -261,7 +261,17 @@ impl Browser {
             self.page.window = Some(Window::Message("Shell feature disabled."));
             return Ok(());
         }
-        let folder = self.tree.path(self.page.folder);
+        let path = self.tree.path(self.page.folder);
+        // The shell is for the folder that the list shows, and for no other one that has its
+        // place now.
+        let folder = match &self.top {
+            Some(top) => remove::open_folder(&self.tree, top, self.page.folder),
+            None => Entry {
+                parent: None,
+                name: Path::new(OsStr::from_bytes(&path)),
+            }
+            .open_read(true, true),
+        };
         let named = |name| std::env::var_os(name).filter(|value| !value.is_empty());
         let shell = named("NCDU_SHELL")
             .or_else(|| named("SHELL"))
@@ -270,30 +280,21 @@ impl Browser {
             .ok()
             .and_then(|level| level.parse::<u32>().ok());
         self.ui.lend(|| {
-            let folder = Path::new(OsStr::from_bytes(&folder));
-            let there = std::fs::metadata(folder);
-            if let Some(e) = there
-                .map(|there| !there.is_dir())
-                .map_or_else(Some, |file| {
-                    file.then(|| io::ErrorKind::NotADirectory.into())
-                })
-            {
-                let reason = bu_diag::file_error(&e);
-                return Some(format!(
-                    "ERROR: Can't change directory: {} ({reason})",
-                    folder.display()
-                ));
-            }
-            let status = Command::new("/bin/sh")
-                .arg("-c")
-                .arg(&shell)
-                .current_dir(folder)
-                .env(
-                    "NCDU_LEVEL",
-                    level.unwrap_or(0).saturating_add(1).to_string(),
-                )
-                .status();
-            let shell = shell.display();
+            let folder = match folder {
+                Ok(folder) => folder,
+                Err(e) => {
+                    let (path, reason) = (visible(&path, 0), bu_diag::file_error(&e));
+                    return Some(format!("ERROR: Can't change directory: {path} ({reason})"));
+                }
+            };
+            let mut command = Command::new("/bin/sh");
+            command.arg("-c").arg(&shell).env(
+                "NCDU_LEVEL",
+                level.unwrap_or(0).saturating_add(1).to_string(),
+            );
+            bu_sys::child_directory(&mut command, folder);
+            let status = command.status();
+            let shell = visible(shell.as_bytes(), 0);
             match status {
                 // The shell says so of a command that it does not find.
                 Ok(status) if status.code() == Some(127) => {
@@ -336,119 +337,79 @@ impl Browser {
             page: &mut self.page,
             pace: Pace::new(false),
         };
-        let result = remove::remove(&mut self.tree, &top.folder, id, &mut work);
+        match remove::remove(&mut self.tree, top, id, &mut work) {
+            Ok(()) | Err(Stop::Quit) => (),
+            result => return result,
+        }
         self.page.window = None;
+        let is_there = {
+            let mut children = self.tree.children(self.page.folder);
+            children.any(|child| child == id)
+        };
+        let mut keep = next;
+        if is_there {
+            // It did not finish. The list shows what is there now.
+            match self.read_again(id)? {
+                Some(Again::Read(new)) => keep = Some(new),
+                Some(Again::Gone) => (),
+                Some(Again::Lost(_)) | None => {
+                    self.tree.mark(id);
+                    keep = Some(id);
+                }
+            }
+        }
         self.tree.count();
-        let is_gone = !self
-            .tree
-            .children(self.page.folder)
-            .any(|child| child == id);
-        self.page
-            .load(&self.tree, if is_gone { next } else { Some(id) });
-        if is_gone && next.is_none() {
+        self.page.load(&self.tree, keep);
+        if keep.is_none() {
             self.page.select(line);
         }
-        match result {
-            Err(Stop::Quit) => Ok(()),
-            result => result,
+        Ok(())
+    }
+
+    /// Read an item again, with a window meanwhile. None if the user has stopped it. The totals
+    /// are not counted yet.
+    fn read_again(&mut self, id: Id) -> Result<Option<Again>, Stop> {
+        let Some(top) = &mut self.top else {
+            return Ok(None);
+        };
+        let view = self.page.view.clone();
+        let mut progress = Progress::new(&mut self.ui, &view, false, true, self.slow);
+        match read_again(&mut self.tree, top, id, &self.options, &mut progress) {
+            Ok(again) => Ok(Some(again)),
+            Err(Stop::Quit) => Ok(None),
+            Err(stop) => Err(stop),
         }
     }
 
     /// Read the folder that is open again.
     fn refresh(&mut self) -> Result<(), Stop> {
-        let Some(top) = self
-            .top
-            .as_mut()
-            .filter(|_| self.page.view.refresh != Some(false))
-        else {
+        if self.top.is_none() || self.page.view.refresh == Some(false) {
             self.page.window = Some(Window::Message("Directory refresh feature disabled."));
             return Ok(());
-        };
+        }
         let folder = self.page.folder;
-        let path = self.tree.path(folder);
-        let opened = match self.tree.parent(folder) {
-            // The path can stand for another folder now.
-            None => Top::open(Path::new(OsStr::from_bytes(&path))).and_then(|new| {
-                *top = new;
-                top.folder
-                    .try_clone()
-                    .map_err(|e| bu_diag::file_error(&e).to_string())
-            }),
-            Some(parent) => match open_again(&self.tree, &top.folder, parent, folder) {
-                Err(e) if is_missing(&e) => {
-                    self.back();
-                    self.tree.remove(folder, self.tree.before(folder));
-                    self.tree.count();
-                    self.page.load(&self.tree, None);
-                    return Ok(());
-                }
-                opened => opened
-                    .map_err(|e| format!("Error changing directory: {}", bu_diag::file_error(&e))),
-            },
-        };
-        let device = self
-            .tree
-            .root
-            .filter(|&root| root != folder)
-            .and_then(|root| Some(self.tree.folder(root)?.device));
-        let view = self.page.view.clone();
-        let opened = match opened {
-            Ok(opened) => opened,
-            Err(reason) => {
+        let parent = self.tree.parent(folder);
+        let mut keep = match self.read_again(folder)? {
+            None => return Ok(()),
+            Some(Again::Lost(reason)) => {
+                let path = self.tree.path(folder);
                 self.page.window = Some(Window::Lost { path, reason });
                 return Ok(());
             }
+            Some(Again::Gone) => [parent.unwrap_or(folder); 2],
+            // A file can have the name now.
+            Some(Again::Read(new)) => {
+                let is_folder = self.tree.folder(new).is_some();
+                let open = parent.filter(|_| !is_folder).unwrap_or(new);
+                [open, new]
+            }
         };
-        let mut progress = Progress::new(&mut self.ui, &view, false, true, self.slow);
-        let mut sink = Builder::new(&mut self.tree);
-        let result = scan(
-            opened,
-            &path,
-            device,
-            &self.options,
-            &mut sink,
-            &mut progress,
-        );
-        let new = sink.top;
-        match (result, new) {
-            (Ok(()), Some(new)) => {
-                self.tree.replace(folder, new);
-                self.tree.count();
-                self.page.folder = self.tree.tidy(folder).map_err(Stop::Output)?;
-                self.page.load(&self.tree, None);
-                Ok(())
-            }
-            (result, new) => {
-                if let Some(new) = new {
-                    self.tree.forget(new);
-                }
-                match result {
-                    Err(Stop::Said(reason)) => {
-                        self.page.window = Some(Window::Lost { path, reason });
-                        Ok(())
-                    }
-                    Err(Stop::Quit) => Ok(()),
-                    result => result,
-                }
-            }
-        }
+        self.tree.count();
+        self.tree.tidy(&mut keep).map_err(Stop::Output)?;
+        self.page.folder = keep[0];
+        self.page.load(&self.tree, Some(keep[1]));
+        Ok(())
     }
-}
-
-/// The folder that has the name now, in the very folder that was scanned.
-fn open_again(tree: &Tree, top: &File, parent: Id, folder: Id) -> io::Result<File> {
-    let above = remove::open_folder(tree, top, parent)?;
-    let at = Entry {
-        parent: Some(&above),
-        name: Path::new(OsStr::from_bytes(tree.name(folder))),
-    };
-    at.open_directory()
-}
-
-fn is_missing(e: &io::Error) -> bool {
-    use io::ErrorKind::{NotADirectory, NotFound};
-    // Some systems call a link in its place a loop.
-    matches!(e.kind(), NotFound | NotADirectory) || e.raw_os_error() == Some(bu_sys::errno::ELOOP)
 }
 
 /// The window while something is deleted, with the list behind it.

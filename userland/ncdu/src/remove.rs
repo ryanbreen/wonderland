@@ -1,15 +1,27 @@
-//! Deletes what a line of the list shows, and nothing else. It goes by what the scan found, not
-//! by what is on the disk now: each folder on the way is opened in the one above it, without
-//! following a link, and has to be the very folder that was scanned. A file that came later is
-//! not deleted, and its folder stays with it.
+//! Deletes what a line of the list shows, where the list shows it, and nothing else. It goes by
+//! what the scan found, not by what is on the disk now: the path is walked again from the top,
+//! each folder on the way is opened in the one above it, without following a link, and has to be
+//! the very folder that was scanned. A file that came later is not deleted, and neither is what
+//! was left out of the scan. Their folder stays with them.
 use crate::{
     item::{DIRECTORY, EXCLUDED, KERNEL_SYSTEM, OTHER_SYSTEM},
-    scan::{above_of, OPEN},
+    scan::{above_of, verify, Top, OPEN},
     tree::{Id, Tree},
     watch::Stop,
 };
 use bu_sys::Entry;
-use std::{ffi::OsStr, fs::File, io, os::unix::ffi::OsStrExt, path::Path};
+use std::{
+    ffi::OsStr,
+    fs::File,
+    io,
+    os::unix::ffi::OsStrExt,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+/// Others can move folders while a removal goes on, or while it waits for an answer. So the path
+/// is walked again after this time.
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Answer {
@@ -33,11 +45,16 @@ struct Level {
 
 struct Remover<'a> {
     tree: &'a mut Tree,
+    top: &'a Top,
     keeper: &'a mut dyn Keeper,
     quiet: bool,
+    /// What the line shows.
+    item: Id,
+    /// When the path was walked last. None after a question.
+    looked: Option<Instant>,
 }
 
-fn entry<'a>(tree: &'a Tree, parent: &'a File, id: Id) -> Entry<'a> {
+pub fn entry<'a>(tree: &'a Tree, parent: &'a File, id: Id) -> Entry<'a> {
     Entry {
         parent: Some(parent),
         name: Path::new(OsStr::from_bytes(tree.name(id))),
@@ -52,16 +69,16 @@ fn known(tree: &Tree, id: Id) -> io::Result<(u64, u64)> {
 
 fn open(tree: &Tree, parent: &File, id: Id) -> io::Result<File> {
     let folder = entry(tree, parent, id).open_directory()?;
-    bu_walk::verify_directory(&folder, known(tree, id)?)?;
+    verify(&folder, known(tree, id)?)?;
     Ok(folder)
 }
 
-/// The folder of an item, from the one that was scanned down.
-pub fn open_folder(tree: &Tree, top: &File, id: Id) -> io::Result<File> {
+/// A folder of the list, from the path of the top down.
+pub fn open_folder(tree: &Tree, top: &Top, id: Id) -> io::Result<File> {
     let mut line: Vec<Id> = std::iter::successors(Some(id), |&id| tree.parent(id)).collect();
     let root = line.pop().ok_or(io::ErrorKind::NotFound)?;
-    let mut folder = top.try_clone()?;
-    bu_walk::verify_directory(&folder, known(tree, root)?)?;
+    let mut folder = top.again()?;
+    verify(&folder, known(tree, root)?)?;
     for id in line.into_iter().rev() {
         folder = open(tree, &folder, id)?;
     }
@@ -70,11 +87,14 @@ pub fn open_folder(tree: &Tree, top: &File, id: Id) -> io::Result<File> {
 
 /// Delete an item with all that the scan found in it. `top` is the folder that was scanned, which
 /// itself is never deleted. The totals of the tree are the caller's to count.
-pub fn remove(tree: &mut Tree, top: &File, id: Id, keeper: &mut dyn Keeper) -> Result<(), Stop> {
+pub fn remove(tree: &mut Tree, top: &Top, id: Id, keeper: &mut dyn Keeper) -> Result<(), Stop> {
     let mut remover = Remover {
         tree,
+        top,
         keeper,
         quiet: false,
+        item: id,
+        looked: Some(Instant::now()),
     };
     let Some(parent) = remover.tree.parent(id) else {
         return Ok(());
@@ -105,14 +125,13 @@ pub fn remove(tree: &mut Tree, top: &File, id: Id, keeper: &mut dyn Keeper) -> R
                 (_, Err(e)) => Err(e),
                 (None, _) => Err(io::ErrorKind::NotFound.into()),
             };
-            above.folder = match found {
-                Ok(folder) => Some(folder),
+            match found {
+                Ok(folder) => above.folder = Some(folder),
                 Err(e) => {
-                    // Without it, nothing above can be deleted either.
-                    remover.failed(done.id, &e)?;
-                    return Ok(());
+                    remover.go_back(&mut levels, &e)?;
+                    continue;
                 }
-            };
+            }
         }
         // What the folder held open must not keep it.
         drop(done.folder);
@@ -131,6 +150,7 @@ impl Remover<'_> {
         if self.quiet {
             return Ok(());
         }
+        self.looked = None;
         match self.keeper.failed(self.tree, id, error)? {
             Answer::Abort => return Err(Stop::Quit),
             Answer::Ignore => (),
@@ -143,9 +163,13 @@ impl Remover<'_> {
     fn start(&mut self, levels: &mut Vec<Level>, id: Id) -> Result<(), Stop> {
         self.keeper.step(self.tree, id)?;
         let flags = self.tree.flags(id);
-        // Nobody has looked into the ones that were left out, so they go only if they are empty.
-        let is_unknown = flags & (EXCLUDED | OTHER_SYSTEM | KERNEL_SYSTEM) != 0;
-        if flags & DIRECTORY == 0 || is_unknown {
+        let is_left_out = flags & (EXCLUDED | OTHER_SYSTEM | KERNEL_SYSTEM) != 0;
+        if is_left_out && id != self.item {
+            self.keep(levels, id);
+            return self.failed(id, &io::Error::other("it was left out of the scan"));
+        }
+        // Nobody has looked into one that was left out, so it goes only if it is empty.
+        if flags & DIRECTORY == 0 || is_left_out {
             return self.end(levels, id, flags & DIRECTORY != 0);
         }
         let parent = levels.last().and_then(|l| l.folder.as_ref());
@@ -176,13 +200,45 @@ impl Remover<'_> {
         }
     }
 
+    /// The folder that is worked on is not where the list shows it any more. Go back to the last
+    /// one that still is. Without one, there is no level left, and nothing more to do.
+    fn go_back(&mut self, levels: &mut Vec<Level>, error: &io::Error) -> Result<(), Stop> {
+        while let Some(moved) = levels.pop() {
+            let Some(above) = levels.last_mut() else {
+                break;
+            };
+            if let Ok(folder) = open_folder(self.tree, self.top, above.id) {
+                (above.folder, above.before) = (Some(folder), Some(moved.id));
+                return self.failed(moved.id, error);
+            }
+        }
+        self.failed(self.item, error)
+    }
+
     /// Delete a file, or a folder that is empty by now.
-    fn end(&mut self, levels: &mut [Level], id: Id, is_folder: bool) -> Result<(), Stop> {
+    fn end(&mut self, levels: &mut Vec<Level>, id: Id, is_folder: bool) -> Result<(), Stop> {
         let Some(level) = levels.last_mut() else {
             return Ok(());
         };
+        if self.looked.is_none_or(|at| at.elapsed() >= LOOK_AGAIN) {
+            if let Err(e) = open_folder(self.tree, self.top, level.id) {
+                return self.go_back(levels, &e);
+            }
+            self.looked = Some(Instant::now());
+        }
         let removed = match &level.folder {
-            Some(parent) => entry(self.tree, parent, id).remove(is_folder),
+            Some(parent) => {
+                let at = entry(self.tree, parent, id);
+                at.remove(is_folder).map_err(|e| {
+                    // Systems name this in different ways, and some of them badly.
+                    let is_other = !is_folder && at.status().is_ok_and(|s| s.is_dir());
+                    if is_other {
+                        io::ErrorKind::IsADirectory.into()
+                    } else {
+                        e
+                    }
+                })
+            }
             None => Err(io::ErrorKind::NotFound.into()),
         };
         match removed {
@@ -202,7 +258,7 @@ impl Remover<'_> {
 mod tests {
     use super::*;
     use crate::{
-        scan::{scan, Options, Top},
+        scan::{scan, Options, Pattern, Top},
         tree::Builder,
         watch::Quiet,
     };
@@ -247,27 +303,26 @@ mod tests {
         fn has(&self, path: &str) -> bool {
             self.0.join(path).symlink_metadata().is_ok()
         }
-        fn read(&self) -> (Tree, Top) {
+        fn read(&self, options: &Options) -> (Tree, Top) {
             let mut tree = Tree::new(false);
             let top = Top::open(&self.0.join("top")).unwrap();
             let mut sink = Builder::new(&mut tree);
-            let folder = top.folder.try_clone().unwrap();
-            scan(
-                folder,
-                b"/top",
-                None,
-                &Options::default(),
-                &mut sink,
-                &mut Quiet,
-            )
-            .unwrap();
+            scan(&top, options, &mut sink, &mut Quiet).unwrap();
             tree.root = sink.top;
             tree.count();
             (tree, top)
         }
         /// Delete a, or what is in it.
         fn delete(&self, name: &str, answer: Answer, at: impl FnMut(&str)) -> (Tree, Vec<String>) {
-            let (mut tree, top) = self.read();
+            self.delete_from(self.read(&Options::default()), name, answer, at)
+        }
+        fn delete_from(
+            &self,
+            (mut tree, top): (Tree, Top),
+            name: &str,
+            answer: Answer,
+            at: impl FnMut(&str),
+        ) -> (Tree, Vec<String>) {
             let mut left = vec![tree.root.unwrap()];
             let id = loop {
                 let id = left.pop().unwrap();
@@ -281,7 +336,7 @@ mod tests {
                 answer,
                 failed: Vec::new(),
             };
-            let _ = remove(&mut tree, &top.folder, id, &mut keeper);
+            let _ = remove(&mut tree, &top, id, &mut keeper);
             tree.count();
             (tree, keeper.failed)
         }
@@ -336,6 +391,81 @@ mod tests {
         });
         assert_eq!(failed, ["two"]);
         assert!(place.has("top/a/two/three") && place.has("away/three"));
+    }
+
+    #[test]
+    fn what_has_moved_stays_where_it_is() {
+        // Before the removal: the top, with another folder in its place or with none.
+        for is_new in [false, true] {
+            let place = Place::new(&format!("moved-{is_new}"));
+            let read = place.read(&Options::default());
+            fs::rename(place.0.join("top"), place.0.join("archive")).unwrap();
+            if is_new {
+                fs::create_dir_all(place.0.join("top/a")).unwrap();
+                fs::write(place.0.join("top/a/one"), "new").unwrap();
+            }
+            let (_, failed) = place.delete_from(read, "a", Answer::Ignore, |_| ());
+            assert_eq!(failed, ["a"]);
+            assert!(place.has("archive/a/two/three") && place.has("archive/a/one"));
+            assert_eq!(place.has("top/a/one"), is_new);
+        }
+        // In the middle of it: the top, the folder itself, and one below.
+        for (from, to, reason) in [
+            ("top", "archive", "a"),
+            ("top/a", "archive", "a"),
+            ("top/a/two", "archive", "two"),
+        ] {
+            let place = Place::new(&format!("moves-{reason}-{}", from.len()));
+            let mut moved = false;
+            let (_, failed) = place.delete("a", Answer::Ignore, |name| {
+                if ["three", "zoo"].contains(&name) && !std::mem::replace(&mut moved, true) {
+                    fs::rename(place.0.join(from), place.0.join(to)).unwrap();
+                    std::thread::sleep(LOOK_AGAIN);
+                }
+            });
+            assert_eq!(failed, [reason], "{from}");
+            let two = ["archive/a/two", "archive/two", "archive"][from.matches('/').count()];
+            for file in ["three", "zoo"] {
+                assert!(place.has(&format!("{two}/{file}")), "{from} {file}");
+            }
+            // The rest of a goes, as far as it is where it was.
+            if from == "top/a/two" {
+                assert!(!place.has("top/a/one"));
+            }
+        }
+    }
+
+    #[test]
+    fn what_was_left_out_stays_with_its_folder() {
+        let place = Place::new("out");
+        for folder in ["build", "cache"] {
+            fs::create_dir(place.0.join("top/a").join(folder)).unwrap();
+        }
+        let tag = "Signature: 8a477f597d28d172789f06886806bc55\n";
+        fs::write(place.0.join("top/a/cache/CACHEDIR.TAG"), tag).unwrap();
+        let options = Options {
+            patterns: ["zoo", "build"]
+                .map(|text| Pattern::new(text.as_bytes()))
+                .into(),
+            exclude_caches: true,
+            ..Options::default()
+        };
+        // The empty folder is a folder, and does not go as a file would.
+        let read = place.read(&options);
+        let (_, failed) = place.delete_from(read, "build", Answer::Ignore, |_| ());
+        assert_eq!(failed, ["build"]);
+        let read = place.read(&options);
+        let (_, mut failed) = place.delete_from(read, "a", Answer::Ignore, |_| ());
+        failed.sort();
+        assert_eq!(failed, ["build", "cache", "zoo"]);
+        for left in ["build", "cache/CACHEDIR.TAG", "two/zoo"] {
+            assert!(place.has(&format!("top/a/{left}")), "{left}");
+        }
+        assert!(!place.has("top/a/one") && !place.has("top/a/two/three"));
+        // The file itself goes when it is the one that the line shows.
+        let read = place.read(&options);
+        let (_, failed) = place.delete_from(read, "zoo", Answer::Ignore, |_| ());
+        assert!(failed.is_empty() && !place.has("top/a/two/zoo"));
     }
 
     #[test]

@@ -11,14 +11,17 @@ use std::{
     ffi::OsStr,
     fs::{self, File},
     io::{self, Read},
-    os::{fd::AsFd, unix::ffi::OsStrExt},
+    os::{
+        fd::AsFd,
+        unix::{ffi::OsStrExt, fs::MetadataExt},
+    },
     path::{Path, PathBuf},
 };
 
 /// As many folders are open at once. The ones above them are found again through dot-dot.
 pub const OPEN: usize = 64;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Options {
     pub extended: bool,
     pub one_file_system: bool,
@@ -26,8 +29,11 @@ pub struct Options {
     pub exclude_caches: bool,
     pub exclude_kernfs: bool,
     pub patterns: Vec<Pattern>,
+    /// The file that an export is written to for now, by device and inode. It is not listed.
+    pub own: Option<(u64, u64)>,
 }
 
+#[derive(Clone)]
 pub struct Pattern {
     text: Vec<u8>,
     /// It has nothing but its own characters.
@@ -50,11 +56,11 @@ impl Pattern {
     }
 }
 
-/// The folder that is scanned. It stays open, so that nothing that takes its name later is
-/// taken for it.
+/// The folder that is scanned. It stays open, so that no new folder gets its number and is taken
+/// for it.
 pub struct Top {
     pub path: PathBuf,
-    pub folder: File,
+    folder: File,
 }
 impl Top {
     pub fn open(path: &Path) -> Result<Self, String> {
@@ -72,6 +78,27 @@ impl Top {
         let folder = folder.map_err(|e| failed("Error changing directory", e))?;
         Ok(Self { path, folder })
     }
+    /// The folder that the path leads to now, which has to be the one that was scanned.
+    pub fn again(&self) -> io::Result<File> {
+        let at = Entry {
+            parent: None,
+            name: &self.path,
+        };
+        let folder = at.open_directory()?;
+        let was = self.folder.metadata()?;
+        verify(&folder, (was.dev(), was.ino()))?;
+        Ok(folder)
+    }
+}
+
+/// What a scan could not do.
+#[derive(Debug, Default)]
+pub struct Report {
+    /// The folders that were not read whole, and the files that nobody could look at. What was
+    /// deleted in the meantime is none of them.
+    pub lost: u64,
+    /// Why the item that was asked for, with all others in it, was not read whole.
+    pub error: Option<String>,
 }
 
 /// The names of the folders that are open, in one piece of memory.
@@ -130,9 +157,14 @@ fn is_cache(folder: &File) -> bool {
         parent: Some(folder),
         name: Path::new("CACHEDIR.TAG"),
     };
+    // It can be a link that somebody made to a device, which can do something when it is opened.
+    let look = bu_sys::Found::open(at, true).and_then(|there| there.look());
+    if !look.is_ok_and(|look| look.mode & bu_sys::S_IFMT == bu_sys::S_IFREG) {
+        return false;
+    }
     let mut start = Vec::new();
     let read = at.open_read(true, false).and_then(|file| {
-        // A device or a pipe is no tag, and could wait forever.
+        // By now it can be a pipe, which could wait forever.
         match file.metadata()?.is_file() {
             true => file.take(TAG.len() as u64).read_to_end(&mut start),
             false => Ok(0),
@@ -173,47 +205,98 @@ pub struct Scan<'a> {
     device: u64,
     /// Whether the file systems seen so far are the kernel's.
     kernel: Vec<(u64, bool)>,
+    report: Report,
+    /// The first item is told.
+    is_begun: bool,
 }
 
-/// Read a folder that is open, whose path is only for what is told and for the patterns. A
-/// part of a tree has the device of its top, for `-x`.
+/// Read a folder from the top.
 pub fn scan(
-    folder: File,
-    path: &[u8],
-    device: Option<u64>,
+    top: &Top,
     options: &Options,
     sink: &mut dyn Sink,
     watch: &mut dyn Watch,
-) -> Result<(), Stop> {
-    let mut scan = Scan {
-        options,
-        sink,
-        watch,
-        names: Names::default(),
-        name: Vec::new(),
-        levels: Vec::new(),
-        path: path.to_owned(),
-        device: 0,
-        kernel: Vec::new(),
+) -> Result<Report, Stop> {
+    let folder = top.folder.try_clone().map_err(Stop::Output)?;
+    scan_open(folder, &top.path, options, sink, watch)
+}
+fn scan_open(
+    folder: File,
+    path: &Path,
+    options: &Options,
+    sink: &mut dyn Sink,
+    watch: &mut dyn Watch,
+) -> Result<Report, Stop> {
+    let here = Entry {
+        parent: Some(&folder),
+        name: Path::new("."),
     };
-    scan.run(folder, device)
+    let status = here.status().map_err(|e| {
+        Stop::Said(format!(
+            "Error obtaining directory information: {}",
+            bu_diag::file_error(&e)
+        ))
+    })?;
+    let path = path.as_os_str().as_bytes();
+    let mut scan = Scan::new(path, status.st_dev, options, sink, watch);
+    scan.enter(path, folder, &status, false)?;
+    scan.run()
 }
 
-impl Scan<'_> {
-    fn run(&mut self, folder: File, device: Option<u64>) -> Result<(), Stop> {
-        let here = Entry {
-            parent: Some(&folder),
-            name: Path::new("."),
-        };
-        let status = here.status().map_err(|e| {
-            Stop::Said(format!(
-                "Error obtaining directory information: {}",
-                bu_diag::file_error(&e)
-            ))
-        })?;
-        self.device = device.unwrap_or(status.st_dev);
-        let name = self.path.clone();
-        self.enter(&name, folder, &status, false)?;
+/// Read one item below the top again. What keeps items out of a scan holds for this one as it
+/// did the first time. `parent` is the folder that has it, with its path, and `device` that of
+/// the top, for `-x`.
+pub fn scan_item(
+    (parent, path): (File, &[u8]),
+    name: &[u8],
+    device: u64,
+    options: &Options,
+    sink: &mut dyn Sink,
+    watch: &mut dyn Watch,
+) -> Result<Report, Stop> {
+    let id = parent.metadata().map(|m| (m.dev(), m.ino()));
+    let mut scan = Scan::new(path, device, options, sink, watch);
+    scan.names.text.extend_from_slice(name);
+    scan.names.list.push(Name {
+        inode: 0,
+        at: 0,
+        len: name.len() as u16,
+    });
+    scan.levels.push(Level {
+        folder: Some(parent),
+        id: id.map_err(Stop::Output)?,
+        names: 0,
+        next: 0,
+        text: 0,
+        path: path.len(),
+    });
+    scan.run()
+}
+
+impl<'a> Scan<'a> {
+    fn new(
+        path: &[u8],
+        device: u64,
+        options: &'a Options,
+        sink: &'a mut dyn Sink,
+        watch: &'a mut dyn Watch,
+    ) -> Self {
+        Self {
+            options,
+            sink,
+            watch,
+            names: Names::default(),
+            name: Vec::new(),
+            levels: Vec::new(),
+            path: path.to_owned(),
+            device,
+            kernel: Vec::new(),
+            report: Report::default(),
+            is_begun: false,
+        }
+    }
+
+    fn run(mut self) -> Result<Report, Stop> {
         while let Some(level) = self.levels.last_mut() {
             if level.next == self.names.list.len() {
                 self.leave()?;
@@ -235,10 +318,22 @@ impl Scan<'_> {
             self.name = name;
             result?;
         }
-        Ok(())
+        Ok(self.report)
+    }
+
+    /// Something could not be read.
+    fn fail(&mut self, what: &str, e: &io::Error) {
+        self.watch.failed(&self.path);
+        if !self.is_begun {
+            self.report.error = Some(format!("{what}: {}", bu_diag::file_error(e)));
+        }
+        if !self.is_begun || e.kind() != io::ErrorKind::NotFound {
+            self.report.lost += 1;
+        }
     }
 
     fn put(&mut self, item: &Item) -> Result<(), Stop> {
+        self.is_begun = true;
         self.watch.found(&self.path, item.disk)?;
         self.sink.item(item).map_err(Stop::Output)
     }
@@ -258,7 +353,8 @@ impl Scan<'_> {
             ..Item::default()
         };
         let Some(folder) = self.levels.last().and_then(|l| l.folder.as_ref()) else {
-            self.watch.failed(&self.path);
+            // Somebody has moved the folder that this one is in.
+            self.fail("Error changing directory", &io::Error::other("moved"));
             return self.put(&lost);
         };
         let entry = Entry {
@@ -267,11 +363,14 @@ impl Scan<'_> {
         };
         let mut status = match entry.status() {
             Ok(status) => status,
-            Err(_) => {
-                self.watch.failed(&self.path);
+            Err(e) => {
+                self.fail("Error obtaining file information", &e);
                 return self.put(&lost);
             }
         };
+        if self.options.own == Some(id(&status)) {
+            return Ok(());
+        }
         if self.options.one_file_system && status.st_dev != self.device {
             let folder = if status.is_dir() { DIRECTORY } else { 0 };
             let item = Item {
@@ -299,8 +398,8 @@ impl Scan<'_> {
         }
         match entry.open_directory() {
             Ok(folder) => self.enter(name, folder, &status, true),
-            Err(_) => {
-                self.watch.failed(&self.path);
+            Err(e) => {
+                self.fail("Error changing directory", &e);
                 let mut item = item(name, &status, self.options);
                 item.flags |= ERROR;
                 self.put(&item)?;
@@ -311,7 +410,6 @@ impl Scan<'_> {
 
     /// What the link at the path leads to, if that is a file.
     fn target(&self) -> Option<Status> {
-        use std::os::unix::fs::MetadataExt;
         let there = fs::metadata(OsStr::from_bytes(&self.path)).ok()?;
         (!there.is_dir()).then(|| Status {
             st_dev: there.dev(),
@@ -348,6 +446,7 @@ impl Scan<'_> {
             let item = Item {
                 name,
                 device: status.st_dev,
+                inode: status.st_ino,
                 flags: DIRECTORY | KERNEL_SYSTEM,
                 ..Item::default()
             };
@@ -380,14 +479,15 @@ impl Scan<'_> {
             let item = Item {
                 name,
                 device: status.st_dev,
+                inode: status.st_ino,
                 flags: DIRECTORY | EXCLUDED,
                 ..Item::default()
             };
             self.put(&item)?;
             return self.sink.leave().map_err(Stop::Output);
         }
-        if read.is_err() {
-            self.watch.failed(&self.path);
+        if let Err(e) = read {
+            self.fail("Error reading directory", &e);
             item.flags |= ERROR;
         }
         self.put(&item)?;
@@ -427,8 +527,13 @@ pub fn above_of(folder: &File, id: (u64, u64)) -> io::Result<File> {
         name: Path::new(".."),
     };
     let above = up.open_directory()?;
-    bu_walk::verify_directory(&above, id)?;
+    verify(&above, id)?;
     Ok(above)
+}
+
+pub fn verify(folder: &File, id: (u64, u64)) -> io::Result<()> {
+    let same = bu_walk::verify_directory(folder, id);
+    same.map_err(|_| io::Error::other("it is another folder now"))
 }
 
 #[cfg(test)]
@@ -482,15 +587,38 @@ mod tests {
         let mut tree = Tree::new(false);
         let mut sink = Builder::new(&mut tree);
         let top = Top::open(&root).unwrap();
-        let folder = top.folder.try_clone().unwrap();
-        let path = top.path.as_os_str().as_bytes();
-        let options = Options::default();
-        scan(folder, path, None, &options, &mut sink, &mut Quiet).unwrap();
+        let report = scan(&top, &Options::default(), &mut sink, &mut Quiet).unwrap();
+        assert!(report.lost == 0 && report.error.is_none());
         let id = sink.top.unwrap();
         tree.root = Some(id);
         tree.count();
         assert_eq!(tree.items(id), deep as u64 * 3);
         assert_eq!(tree.flags(id), DIRECTORY);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_was_not_read_whole_says_so() {
+        let root = std::env::temp_dir().join(format!("ncdu-whole-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("file"), "").unwrap();
+        let at = Entry {
+            parent: None,
+            name: &root,
+        };
+        // This way of opening a folder does not allow reading it.
+        let folder = at.pin_directory().unwrap();
+        let mut tree = Tree::new(false);
+        let mut sink = Builder::new(&mut tree);
+        let options = Options::default();
+        let report = scan_open(folder, &root, &options, &mut sink, &mut Quiet).unwrap();
+        let id = sink.top.unwrap();
+        assert_eq!(tree.flags(id), DIRECTORY | ERROR);
+        assert_eq!(report.lost, 1);
+        assert!(report
+            .error
+            .unwrap()
+            .starts_with("Error reading directory: "));
         fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -2188,6 +2188,312 @@
           "terminal_only": true
         }
       ]
+    },
+    {
+      "id": "export-over",
+      "argv": [
+        "--ignore-config",
+        "-0",
+        "-o",
+        "old.json",
+        "-f",
+        "bad.json"
+      ],
+      "source": "manual",
+      "fixture": "export-over",
+      "tree": [
+        "old.json"
+      ]
+    },
+    {
+      "id": "settings-mistake",
+      "argv": [
+        "place"
+      ],
+      "source": "manual",
+      "fixture": "mistake",
+      "env": {
+        "TERM": "linux"
+      },
+      "tree": [
+        "place"
+      ],
+      "steps": [
+        {
+          "wait": "Items: ",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "d"
+        },
+        {
+          "wait": "Are you sure you want to delete \"keep\"?",
+          "row": 11,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "wait": "Items: 1",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "delete-left-out",
+      "argv": [
+        "--ignore-config",
+        "--apparent-size",
+        "--hide-graph",
+        "--sort",
+        "name",
+        "--no-confirm-delete",
+        "--exclude",
+        "deep",
+        "place"
+      ],
+      "source": "manual",
+      "fixture": "folder",
+      "env": {
+        "TERM": "linux"
+      },
+      "tree": [
+        "place",
+        "outside"
+      ],
+      "steps": [
+        {
+          "wait": "Items: ",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "d"
+        },
+        {
+          "wait": "it was left out of the scan",
+          "row": 12,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[C"
+        },
+        {
+          "send": "\u001b[C"
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "/gone",
+          "row": 6,
+          "any_col": true
+        },
+        {
+          "wait": "Items: 8",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "shell-new-file",
+      "argv": [
+        "--ignore-config",
+        "--apparent-size",
+        "--hide-graph",
+        "--sort",
+        "name",
+        "--no-confirm-delete",
+        "place"
+      ],
+      "source": "manual",
+      "fixture": "folder",
+      "env": {
+        "TERM": "xterm",
+        "NCDU_SHELL": "echo ready; read x; echo 1 >gone/new"
+      },
+      "tree": [
+        "place",
+        "outside"
+      ],
+      "steps": [
+        {
+          "wait": "Items: ",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "b"
+        },
+        {
+          "wait": "ready",
+          "row": 1,
+          "any_col": true
+        },
+        {
+          "send": "\n"
+        },
+        {
+          "wait": "29.3 KiB  keep",
+          "row": 7,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "d"
+        },
+        {
+          "wait": "Directory not empty",
+          "row": 12,
+          "any_col": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "/gone",
+          "row": 6,
+          "any_col": true
+        },
+        {
+          "wait": "Items: 8",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "shell-tag",
+      "argv": [
+        "--ignore-config",
+        "--apparent-size",
+        "--hide-graph",
+        "--sort",
+        "name",
+        "--no-confirm-delete",
+        "--exclude-caches",
+        "place"
+      ],
+      "source": "manual",
+      "fixture": "folder",
+      "env": {
+        "TERM": "xterm",
+        "NCDU_SHELL": "echo ready; read x; echo Signature: 8a477f597d28d172789f06886806bc55 >gone/CACHEDIR.TAG"
+      },
+      "tree": [
+        "place",
+        "outside"
+      ],
+      "steps": [
+        {
+          "wait": "Items: ",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "b"
+        },
+        {
+          "wait": "ready",
+          "row": 1,
+          "any_col": true
+        },
+        {
+          "send": "\n"
+        },
+        {
+          "wait": "29.3 KiB  keep",
+          "row": 7,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "\u001b[C"
+        },
+        {
+          "wait": "Items: 3",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "r"
+        },
+        {
+          "wait": "Items: 0",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[D"
+        },
+        {
+          "wait": "<   0.0   B /gone",
+          "row": 6,
+          "any_col": true
+        },
+        {
+          "wait": "Items: 5",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
     }
   ]
 }

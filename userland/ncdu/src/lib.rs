@@ -6,7 +6,9 @@ mod grid;
 mod import;
 mod item;
 mod options;
+mod output;
 mod page;
+mod refresh;
 mod remove;
 mod scan;
 mod text;
@@ -17,6 +19,7 @@ mod watch;
 use browser::Browser;
 use item::Sink;
 use options::{complain, Run, Settings};
+use output::Output;
 use page::Page;
 use scan::Top;
 use std::{
@@ -65,22 +68,23 @@ enum Source {
     Import(OsString, File),
 }
 
-/// Fill the sink from the folder or the export. The folder stays open.
+/// The folder that was scanned, which stays open, and how much of it could not be read.
+type Read = (Option<Top>, u64);
+
+/// Fill the sink from the folder or the export.
 fn fill(
     source: Source,
     settings: &Settings,
     sink: &mut dyn Sink,
     watch: &mut dyn Watch,
-) -> Result<Option<Top>, Stop> {
+) -> Result<Read, Stop> {
     match source {
         Source::Folder(path) => {
             let top = Top::open(Path::new(&path)).map_err(Stop::Said)?;
-            let folder = top.folder.try_clone().map_err(Stop::Output)?;
-            let path = top.path.as_os_str().as_bytes();
-            scan::scan(folder, path, None, &settings.scan, sink, watch)?;
-            Ok(Some(top))
+            let report = scan::scan(&top, &settings.scan, sink, watch)?;
+            Ok((Some(top), report.lost))
         }
-        Source::Import(_, file) => import::import(file, sink, watch).map(|()| None),
+        Source::Import(_, file) => import::import(file, sink, watch).map(|()| (None, 0)),
     }
 }
 
@@ -91,7 +95,7 @@ fn read(
     progress: u8,
     sink: &mut dyn Sink,
     ui: &mut Option<Ui>,
-) -> Result<Option<Top>, Stop> {
+) -> Result<Read, Stop> {
     let sentence = |stop| match stop {
         Stop::Said(text) if !text.ends_with('.') => Stop::Said(text + "."),
         stop => stop,
@@ -119,7 +123,11 @@ fn read(
     let is_import = matches!(source, Source::Import(..));
     let ui = match ui {
         Some(ui) => ui,
-        None => ui.insert(Ui::open(settings.view.scheme).map_err(Stop::Said)?),
+        None => {
+            // An export can go to standard output, and the screen would spoil it there.
+            let direct = settings.export.is_some() && !io::stdout().is_terminal();
+            ui.insert(Ui::open(settings.view.scheme, direct).map_err(Stop::Said)?)
+        }
     };
     let mut progress = Progress::new(ui, &settings.view, is_import, with_size, settings.slow);
     match fill(source, settings, sink, &mut progress) {
@@ -132,7 +140,7 @@ fn read(
     }
 }
 
-fn run(settings: Settings) -> Result<(), Stop> {
+fn run(mut settings: Settings) -> Result<(), Stop> {
     let is_import = settings.import.is_some();
     let from_stdin = settings.import.as_ref().is_some_and(|path| path == "-");
     let progress = settings.progress.unwrap_or(match &settings.export {
@@ -151,7 +159,7 @@ fn run(settings: Settings) -> Result<(), Stop> {
         if term.to_str().and_then(bu_screen::entry).is_none() {
             return Err(Stop::Said(format!(
                 "Error opening terminal: {}.",
-                term.display()
+                text::visible(term.as_bytes(), 0)
             )));
         }
     }
@@ -169,26 +177,39 @@ fn run(settings: Settings) -> Result<(), Stop> {
     };
     let mut ui = None;
     if let Some(path) = &settings.export {
-        let out = match path == "-" {
-            true => io::stdout().as_fd().try_clone_to_owned().map(File::from),
-            false => File::create(path),
-        };
-        let out = BufWriter::with_capacity(1 << 16, out.map_err(cannot_open(path))?);
+        let output = Output::open(path).map_err(cannot_open(path))?;
+        settings.scan.own = output.own();
+        let out = BufWriter::with_capacity(1 << 16, &output.file);
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
         let time = now.map_or(0, |now| now.as_secs());
         let mut exporter = export::Exporter::new(out, time, settings.scan.extended);
         return match read(source, &settings, progress, &mut exporter, &mut ui) {
-            Ok(_) => exporter.finish().map_err(Stop::Output),
+            Ok((_, lost)) => {
+                let done = exporter.finish().and_then(|()| output.finish());
+                done.map_err(Stop::Output)?;
+                match lost {
+                    0 => Ok(()),
+                    1 => Err("1 item could not be read. The export marks it.".into()),
+                    n => Err(format!(
+                        "{n} items could not be read. The export marks them."
+                    )),
+                }
+                .map_err(Stop::Said)
+            }
             Err(stop) => {
-                // What is there can still be of use.
+                // On standard output, what is there can still be of use.
                 let _ = exporter.stop();
-                Err(stop)
+                // It is no export without its end, whoever has ended it.
+                Err(match stop {
+                    Stop::Quit => Stop::Said(String::new()),
+                    stop => stop,
+                })
             }
         };
     }
     let mut tree = Tree::new(settings.scan.extended);
     let mut sink = Builder::new(&mut tree);
-    let top = read(source, &settings, progress, &mut sink, &mut ui)?;
+    let (top, _) = read(source, &settings, progress, &mut sink, &mut ui)?;
     tree.root = sink.top;
     tree.count();
     let Some(root) = tree.root else {
@@ -196,7 +217,7 @@ fn run(settings: Settings) -> Result<(), Stop> {
     };
     let ui = match ui {
         Some(ui) => ui,
-        None => Ui::open(settings.view.scheme).map_err(Stop::Said)?,
+        None => Ui::open(settings.view.scheme, false).map_err(Stop::Said)?,
     };
     let page = Page::new(settings.view, is_import, root);
     let mut browser = Browser {

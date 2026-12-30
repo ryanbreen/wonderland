@@ -188,7 +188,12 @@ impl Page {
             (_, true) => "[read-only]",
             _ => "",
         };
-        ui::header(&mut grid, scheme, mark);
+        // The folder at the top has no line that could say so.
+        let mark = match tree.flags(self.folder) & ERROR != 0 {
+            true => format!("[incomplete]{mark}"),
+            false => mark.into(),
+        };
+        ui::header(&mut grid, scheme, &mark);
         let path = crop(
             &visible(&tree.path(self.folder), 0),
             columns.saturating_sub(8),

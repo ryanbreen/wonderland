@@ -51,3 +51,8 @@ says-import	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d
 help-window	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu -f project.json	ncdu 1.22-1; manual: the help on the screen is written fresh, never copied
 says-bad-export	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu -f bad.json	ncdu 1.22-1; manual: the window names the file and the place in our own words
 says-dumb	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 TERM=dumb ncdu -f project.json	ncdu 1.22-1; manual: ours refuses a terminal that cannot place text, as htop and top do
+export-over	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu -0 -o old.json -f bad.json	ncdu 1.22-1; manual: an export that fails leaves the old file, which the reference empties
+settings-mistake	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu place	ncdu 1.22-1; manual: a line of the settings with a mistake changes nothing
+delete-left-out	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu --exclude deep place	ncdu 1.22-1; manual: what was left out stays, and so does its folder
+shell-new-file	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu place	ncdu 1.22-1; manual: a file that came after the scan stays, and the list has it
+shell-tag	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu --exclude-caches place	ncdu 1.22-1; manual: what an option left out stays out when its folder is read again

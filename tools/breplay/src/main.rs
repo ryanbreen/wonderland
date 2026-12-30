@@ -337,7 +337,8 @@ fn shell(program: &str, case: &Case) -> bool {
                     | "check-link"
                     | "sparse"
             ),
-            "dc" | "m4" | "ncdu" => case.id == "shell",
+            "dc" | "m4" => case.id == "shell",
+            "ncdu" => case.id.starts_with("shell"),
             "psh" => case.id == "more-shell",
             "ftp" => case.id == "alone",
             "ed" => matches!(
