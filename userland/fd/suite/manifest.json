@@ -858,6 +858,7 @@
     {
       "id": "dangling-hidden",
       "argv": [
+        "-j2",
         "-L",
         "-H",
         "-E",
@@ -871,6 +872,7 @@
     {
       "id": "dangling-depth",
       "argv": [
+        "-j2",
         "-L",
         "--min-depth=1",
         "",
@@ -882,6 +884,7 @@
     {
       "id": "exec-dash",
       "argv": [
+        "-j1",
         "-e",
         "txt",
         "-x",
@@ -897,6 +900,7 @@
     {
       "id": "root-dots",
       "argv": [
+        "-j2",
         "",
         "./."
       ],
@@ -906,6 +910,7 @@
     {
       "id": "root-slashes",
       "argv": [
+        "-j2",
         "",
         ".//",
         "-E",
@@ -929,6 +934,7 @@
     {
       "id": "rules-global-spelled",
       "argv": [
+        "-j2",
         "x",
         "./sub",
         "cache"
@@ -942,6 +948,7 @@
     {
       "id": "dot-hidden",
       "argv": [
+        "-j2",
         "-H",
         "^\\.s"
       ],
@@ -951,6 +958,7 @@
     {
       "id": "dot-group",
       "argv": [
+        "-j2",
         "^(\\.s|c)",
         "tree"
       ],

@@ -79,3 +79,16 @@ says-time	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b28
 says-command	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd -j1 file -x missing-command	fd-find 10.2.0-1+b5; manual: the message is in our own words
 refuses-hyperlink	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd --hyperlink	fd-find 10.2.0-1+b5; manual: an option without support is refused by name
 refuses-gen-completions	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd --gen-completions bash	fd-find 10.2.0-1+b5; manual: an option without support is refused by name
+dangling	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd	fd-find 10.2.0-1+b5
+dangling-hidden	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd	fd-find 10.2.0-1+b5
+dangling-depth	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd	fd-find 10.2.0-1+b5
+exec-dash	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd	fd-find 10.2.0-1+b5
+root-dots	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd	fd-find 10.2.0-1+b5
+root-slashes	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd	fd-find 10.2.0-1+b5
+rules-global	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd	fd-find 10.2.0-1+b5
+rules-global-spelled	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd	fd-find 10.2.0-1+b5
+dot-hidden	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd	fd-find 10.2.0-1+b5
+dot-group	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd	fd-find 10.2.0-1+b5
+says-hidden	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd ^\.s	fd-find 10.2.0-1+b5; manual: the message is in our own words
+says-hidden-glob	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd -g .*	fd-find 10.2.0-1+b5; manual: the message is in our own words
+says-apart	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd --prune -S+1k	fd-find 10.2.0-1+b5; manual: the message is in our own words

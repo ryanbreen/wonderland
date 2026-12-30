@@ -1,0 +1,2 @@
+{prog}: ./wrong/.ignore: line 1: error parsing glob '[': unclosed character class; missing ']'
+{prog}: no file was searched, because the rules and options leave all of them out. A path that is named is always searched

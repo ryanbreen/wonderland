@@ -12,7 +12,7 @@
   {"path": "end", "kind": "file", "text": "x\nabc"},
   {"path": "twice", "kind": "file", "text": "hit\n  hit\nno\nhit\n"},
   {"path": "head", "kind": "file", "text": "head\nbody\n"},
-  {"path": "--help", "kind": "file", "text": "needle\n"},
+  {"path": "-n", "kind": "file", "text": "needle\n"},
   {"path": "report.txt", "kind": "file", "text": "report\n"},
   {"path": "s", "kind": "directory"},
   {"path": "s/report.txt", "kind": "file", "text": "report\n"},

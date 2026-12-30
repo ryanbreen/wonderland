@@ -1728,10 +1728,11 @@
     {
       "id": "pre-dash",
       "argv": [
-        "--pre=cat",
+        "--pre",
+        "cat",
         "needle",
         "--",
-        "--help"
+        "-n"
       ],
       "source": "gnu",
       "fixture": "ways"
@@ -2103,7 +2104,8 @@
         "--no-messages",
         "hit",
         "-g",
-        "*.none"
+        "*.none",
+        "."
       ],
       "source": "gnu",
       "fixture": "rules"
