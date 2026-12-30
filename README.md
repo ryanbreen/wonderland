@@ -364,7 +364,7 @@ stand:
   [What's missing](#whats-missing) names names.
 - **Hosts.** Linux gets the most, for [the reason above](#a-closer-look). The saved
   [FreeBSD record](docs/portable/freebsd-15.2/suites.tsv) covers the suites of 606 commands
-  on ARM64: 16,127 of 16,672 cases pass, 1 fails, and 544 can't run there. For macOS and Linux we've saved only the shell's results, so
+  on ARM64: 16,128 of 16,673 cases pass, 1 fails, and 544 can't run there. For macOS and Linux we've saved only the shell's results, so
   [run the tests yourself](#run-the-tests).
 
 ## What's missing
