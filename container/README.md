@@ -80,7 +80,7 @@ that made them.
 - The originals of `crond` and `cronnext` are unpacked in `/usr/lib/debian`, and
   their packages are not installed, because they conflict with others here.
 - None of ours is set-user-ID. You are root in the container, so `su`, `sudo`, and `passwd`
-  work, but another user cannot become root with them. That user cannot use `crontab` either.
+  work, but another user cannot become root with them. That user cannot use `crontab`, `at`, or `batch` either.
 - `killall /usr/bin/sleep` and `start-stop-daemon --stop --exec /usr/bin/sleep` go by the file that
   a process runs, so ours and Debian's find each `sleep` of ours, and no `debian-sleep`.
 - `ssh-keygen -A; service ssh start` starts our `sshd`. It takes keys and passwords, but root needs

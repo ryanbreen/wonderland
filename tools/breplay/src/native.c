@@ -162,6 +162,8 @@ int settings(int fd, unsigned *v) {
     struct termios t;
     struct winsize w;
     if (tcgetattr(fd, &t) < 0 || ioctl(fd, TIOCGWINSZ, &w) < 0) return -1;
+    // The system sets this one itself when a program goes back to whole lines, until the next read.
+    t.c_lflag &= ~PENDIN;
     if (t.c_cflag & ~(CSIZE|CREAD|CLOCAL|HUPCL|CSTOPB|PARENB|PARODD) ||
         t.c_iflag & ~(IGNBRK|BRKINT|IGNPAR|PARMRK|INPCK|ISTRIP|INLCR|IGNCR|ICRNL|IXON|IXANY|IXOFF|IMAXBEL|IUTF8) ||
         t.c_oflag & ~(OPOST|ONLCR|OCRNL|ONOCR|ONLRET|OXTABS|TABDLY|CRDLY) ||

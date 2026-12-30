@@ -1,0 +1,15 @@
+{
+ "entries": [
+  {
+   "path": "spool",
+   "kind": "directory",
+   "mode": "0700"
+  },
+  {
+   "path": "commands",
+   "kind": "file",
+   "mode": "0644",
+   "text": "echo from a file\n"
+  }
+ ]
+}

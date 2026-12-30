@@ -1,0 +1,11 @@
+Usage: atd [-l LOAD] [-b SECONDS] [-dfs]
+Run the jobs of at(1) and batch(1) when they are due.
+
+  -l LOAD     start no batch job while the system's load is LOAD or more (1.5)
+  -b SECONDS  start batch jobs at least so long after one another (60)
+  -d          write messages to standard error, and stay in the foreground
+  -f          stay in the foreground
+  -s          start what is due, wait for its end, and exit
+  --spool DIR    run the jobs in a folder of your own, as yourself
+  -h, --help     show this help
+  -V, --version  show the version

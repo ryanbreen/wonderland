@@ -1,0 +1,22 @@
+{
+ "entries": [
+  {
+   "path": "spool",
+   "kind": "directory",
+   "mode": "0700"
+  },
+  {
+   "path": "spool/a0000100000005",
+   "kind": "file",
+   "mode": "0700",
+   "text": "#!/bin/sh\n# atrun uid={uid} gid={gid}\n# mail ann 0\numask 22\necho \"$0 $# $(umask)\"\nexit 3\n",
+   "owner_ids": true
+  },
+  {
+   "path": "spool/a00002020d4a10",
+   "kind": "file",
+   "mode": "0700",
+   "text": "#!/bin/sh\n# atrun uid=1000 gid=1000\n# mail ann 0\numask 22\necho later\n"
+  }
+ ]
+}

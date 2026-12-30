@@ -14,6 +14,10 @@ ar
 arch
 arp
 arping
+at
+atd
+atq
+atrm
 attr
 awk
 b2sum
@@ -23,6 +27,7 @@ base64
 basename
 basenc
 bash
+batch
 bc
 beep
 bits
@@ -285,6 +290,7 @@ lzmainfo
 lzmore
 lzop
 m4
+mail
 make
 man
 man-recode

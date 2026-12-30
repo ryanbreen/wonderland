@@ -1,0 +1,15 @@
+#!/bin/sh
+# atrun uid=1000 gid=1000
+# mail ann 0
+umask 22
+HOME=/home/ann; export HOME
+cd /home/ann || {
+	 echo 'Execution directory inaccessible' >&2
+	 exit 1
+}
+echo one
+#!/bin/sh
+# atrun uid=1000 gid=1000
+# mail ann 0
+umask 22
+echo two

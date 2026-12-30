@@ -518,6 +518,12 @@ logrotate	-f -d -s -v	-f,--force -d,--debug -s:,--state: --skip-state-lock --wai
 anacron	-f -n -s -d -q -t -S -T	-f -u -s -n -d -q -t: -T -S: -V -h
 cron	-f -l -L	-f -l -L: -n: -N -x: -h -i -P --spool: --once -V
 cronnext	-t -q -j	-i: -e: -s -a -t: -q: -j: -l -c -f -h -V
+at	-f -t -l -c -d -q -m	-q: -f: -u: -m -M -v -t: -l -r -d -b -c -o: --spool: -h,--help -V,--version
+atq	-q	-q: -o: --spool: -h,--help -V,--version
+atrm	--spool	--spool: -h,--help -V,--version
+batch	-f -q -m	-q: -f: -u: -m -M -v --spool: -h,--help -V,--version
+atd	-l -b -f	-l: -b: -d -f -s --spool: -h,--help -V,--version
+mail	-s -c -b -a -f -u -e -H -N	-s: -c: -b: -a: -r: -E -v -f -u: -e -H -N -I -i -n -d --help --version
 telinit	@level	@level -t: -e:
 tracepath	-4 -n -b -l -m -p	-4 -6 -n -b -l: -m: -p: -V
 clockdiff	-I -T	-o -o1 -T:,--time-format: -I -h,--help -V,--version
@@ -590,6 +596,8 @@ logoutd	-R	-R:,--root: -h,--help
 #witness	curl	--proxy-capath	web-proxy-unknown	-sk	--proxy-cacert	other.pem	--proxy-capath	certs	-w	%{http_connect}\n	-x	https://h.test:29433	--resolve	h.test:29433:127.0.0.1	http://h.test/a
 #witness	curl	--proxy-pinnedpubkey	web-proxy-pin	-sS	--proxy-insecure	--proxy-pinnedpubkey	sha256//x	-x	https://127.0.0.1:29433	http://h.test/a
 #witness	curl	--tls-earlydata	web-ahead	-sSk	-A	t	--tls-earlydata	-w	%{tls_earlydata} %{num_connects}\n	--http1.1	https://127.0.0.1:29439/last	https://127.0.0.1:29439/last	https://127.0.0.1:29439/last	https://127.0.0.1:29439/last	https://127.0.0.1:29439/last
+#witness	at	-u	no-user	--spool	spool	-u	nobody-here	noon	2035-06-15
+#witness	at	-b	batch-time	--spool	spool	-b	noon
 # The integration battery runner and its fixture server (userland/batteries).
 battery	-p --sh -n -r --check	-p:,--path: --sh: --fixtured: --reference-path: --reference-sh: -n:,--runs: -r:,--record: --step-limit: --check --coverage: --json -k,--keep --help --version
 fixtured	-l -c	-l:,--listen: -c,--check --help --version

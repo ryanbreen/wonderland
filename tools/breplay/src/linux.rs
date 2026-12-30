@@ -564,8 +564,9 @@ pub fn command(
             allow(&rules, Path::new(path), READ_FILE)?;
         }
     }
-    if program == "grpck" || program == "tmux" && case.id == "access" {
-        // Each member of a group is looked up, and each user whom server-access names.
+    if matches!(program, "at" | "atq" | "batch" | "grpck" | "mail") || program == "tmux" && case.id == "access" {
+        // Each member of a group is looked up, each user whom server-access names, and who
+        // runs at and mail.
         allow(&rules, Path::new("/etc/passwd"), READ_FILE)?;
     }
     // It says which sources of accounts there are beside those two files.
@@ -648,6 +649,8 @@ pub fn command(
         ("setarch", _) => Some((c"/proc/self/personality", READ_FILE)),
         // runcon reads its own security context, proc_pid_attr(5).
         ("runcon", _) => Some((c"/proc/self/attr/current", READ_FILE)),
+        // A batch job waits for the load, proc_loadavg(5).
+        ("atd", _) => Some((c"/proc/loadavg", READ_FILE)),
         ("ls", "proc-self-fd" | "fd-color" | "fd-classify" | "fd-recursive") => {
             Some((c"/proc/self/fd", READ_DIR))
         }

@@ -1,0 +1,115 @@
+{
+ "format": 1,
+ "program": "atq",
+ "binary": "atq",
+ "cases": [
+  {
+   "id": "first",
+   "argv": [
+    "--spool",
+    "spool"
+   ],
+   "source": "manual",
+   "fixture": "jobs",
+   "stdout_prefix_bytes": 29
+  },
+  {
+   "id": "queue",
+   "argv": [
+    "-q",
+    "c",
+    "--spool",
+    "spool"
+   ],
+   "source": "manual",
+   "fixture": "jobs",
+   "stdout_prefix_bytes": 29
+  },
+  {
+   "id": "running",
+   "argv": [
+    "-q",
+    "=",
+    "--spool",
+    "spool"
+   ],
+   "source": "manual",
+   "fixture": "jobs",
+   "stdout_prefix_bytes": 29
+  },
+  {
+   "id": "format",
+   "argv": [
+    "-o",
+    "%F %T",
+    "--spool",
+    "spool",
+    "1"
+   ],
+   "source": "manual",
+   "fixture": "jobs",
+   "stdout_prefix_bytes": 24
+  },
+  {
+   "id": "none",
+   "argv": [
+    "--spool",
+    "spool"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "other-queue",
+   "argv": [
+    "-q",
+    "x",
+    "--spool",
+    "spool"
+   ],
+   "source": "manual",
+   "fixture": "jobs"
+  },
+  {
+   "id": "other-job",
+   "argv": [
+    "--spool",
+    "spool",
+    "9"
+   ],
+   "source": "manual",
+   "fixture": "jobs"
+  },
+  {
+   "id": "no-number",
+   "argv": [
+    "--spool",
+    "spool",
+    "x"
+   ],
+   "source": "manual",
+   "fixture": "jobs"
+  },
+  {
+   "id": "unknown-option",
+   "argv": [
+    "-z"
+   ],
+   "source": "manual"
+  },
+  {
+   "id": "help",
+   "argv": [
+    "--help"
+   ],
+   "source": "manual"
+  },
+  {
+   "id": "version",
+   "argv": [
+    "-V"
+   ],
+   "source": "manual"
+  }
+ ]
+}

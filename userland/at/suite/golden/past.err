@@ -1,0 +1,3 @@
+warning: commands will be executed using /bin/sh
+job 1 at Sat Jan  1 00:00:00 2000
+Warning: no atd is running, so the job waits until one starts

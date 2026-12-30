@@ -232,6 +232,6 @@ Zero means that every recipient got the message, that the relay took it, or that
 
 ## Related
 
-[cron(8)](cron.md), [logger(1)](logger.md), [syslogd(8)](syslogd.md)
+[mail(1)](mail.md), [cron(8)](cron.md), [logger(1)](logger.md), [syslogd(8)](syslogd.md)
 
 [Manual page](../../userland/man/pages/man8/sendmail.8) · [All commands](README.md)

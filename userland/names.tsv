@@ -19,6 +19,7 @@ link	i386	setarch
 link	linux32	setarch
 link	linux64	setarch
 link	mac2unix	dos2unix
+link	mailx	mail
 link	mkfs.ext2	mkfs-ext2
 link	mkfs.ext3	mkfs-ext3
 link	mkfs.ext4	mkfs-ext4
@@ -31,8 +32,13 @@ link	rbash	bash
 link	uname26	setarch
 link	unix2mac	unix2dos
 link	x86_64	setarch
+original	bsd-mailx	mail
 original	certbot	waxseal
 original	nginx	teapot
+privileged	at
+privileged	atq
+privileged	atrm
+privileged	batch
 privileged	chage
 privileged	chfn
 privileged	chsh

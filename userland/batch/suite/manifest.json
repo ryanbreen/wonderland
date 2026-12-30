@@ -1,0 +1,38 @@
+{
+ "format": 1,
+ "program": "batch",
+ "binary": "batch",
+ "cases": [
+  {
+   "id": "time",
+   "argv": [
+    "--spool",
+    "spool",
+    "noon"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "unknown-option",
+   "argv": [
+    "-z"
+   ],
+   "source": "manual"
+  },
+  {
+   "id": "help",
+   "argv": [
+    "--help"
+   ],
+   "source": "manual"
+  },
+  {
+   "id": "version",
+   "argv": [
+    "-V"
+   ],
+   "source": "manual"
+  }
+ ]
+}
