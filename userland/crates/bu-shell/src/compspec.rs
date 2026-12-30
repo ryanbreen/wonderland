@@ -2,11 +2,11 @@
 //! built-ins `complete`, `compgen`, and `compopt`. The rules themselves are in `bu_prompt`.
 use crate::{
     ast::Bytes,
-    builtins::{table, usage, write_out},
+    builtins::{names, usage, write_out},
     complete::{directory_of, Words, BREAKS},
     exec::is_executable,
     expand::Text,
-    help::TOPICS,
+    help::topics,
     input::Input,
     parser::{keywords, Parser},
     pattern::Pattern,
@@ -159,6 +159,7 @@ impl Completes for Shell {
         let sorted = |names: &mut dyn Iterator<Item = &str>| {
             let mut names = words(names);
             names.sort_unstable();
+            names.dedup();
             names
         };
         let wants = |which: &dyn Fn(&Variable) -> bool| {
@@ -175,15 +176,15 @@ impl Completes for Shell {
                 let names = names.filter(|name| is_list(name) == Some(true));
                 with_start(names.cloned(), word)
             }
-            Action::Builtin => words(&mut table().into_keys()),
+            Action::Builtin => sorted(&mut names(self)),
             Action::Enabled | Action::Disabled => {
-                let mut names = words(&mut table().into_keys());
+                let mut names = sorted(&mut names(self));
                 names.retain(|name| self.disabled.contains(name) == (action == Action::Disabled));
                 names
             }
             Action::Export => wants(&|variable| variable.export),
             Action::Function => with_start(self.functions.keys().cloned(), word),
-            Action::HelpTopic => words(&mut TOPICS.iter().map(|topic| topic.name)),
+            Action::HelpTopic => words(&mut topics(self).iter().map(|topic| topic.name)),
             Action::Job => self.job_names(None),
             Action::Running => self.job_names(Some(false)),
             Action::Stopped => self.job_names(Some(true)),

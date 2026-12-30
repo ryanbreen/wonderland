@@ -1,0 +1,27 @@
+t() { echo "--- $*"; eval "$*"; echo "[$?]"; }
+exec 2>&1
+for n in stat finfo mkdir ln mkfifo; do enable -f $n $n; done
+umask 022; echo hello >f; ln -s f l; mkdir d; mkfifo p; ln -s nowhere dang; umask 027; : >g
+t stat
+t 'stat f; echo ${STAT[name]} ${STAT[type]} ${STAT[size]} ${STAT[perms]} ${STAT[nlink]} "${STAT[link]}" ${#STAT[@]}; [ ${STAT[uid]} = $EUID ]; echo $?'
+t 'stat -A S f; for k in atime blocks ctime device gid inode link mtime name nlink perms rdev size type uid; do [ "${S[$k]+x}" ] || echo no $k; done'
+t 'stat -l -A S f; echo ${S[perms]} ${S[type]}; stat -l d; echo ${STAT[perms]}; stat p; echo ${STAT[type]} ${STAT[perms]}'
+t 'stat l; echo ${STAT[name]} ${STAT[type]} ${STAT[link]}; stat -L l; echo ${STAT[name]} ${STAT[type]} ${STAT[link]}; stat -L dang; echo ${STAT[link]}'
+t 'stat dang; echo ${STAT[name]-none}'
+t 'stat nofile; echo ${STAT[name]-none}'
+t 'stat f d; echo ${STAT[name]}'
+t 'stat -x f'
+t 'stat -A'
+t 'stat -A 1x f'
+t 'declare -a IX=(1); stat -A IX f; declare -p IX'
+t 'readonly RO=1; stat -A RO f'
+t 'declare -A PRE=([q]=1); stat -A PRE f; echo ${PRE[q]-gone}'
+t 'fn() { local -A Q; stat -A Q f; echo ${Q[name]}; }; fn; declare -p Q'
+t finfo
+t 'finfo -p f d l g; finfo -o f d g; finfo -n f g; finfo -s f g'
+t 'finfo -P 022 f; finfo -P x f'
+t 'finfo -z f'
+t 'finfo -s nofile f'
+t 'finfo -s f nofile'
+t 'finfo -l l'
+t '[ "$(finfo -u f)" = $EUID ]; echo $?; [ "$(finfo -m f)" = "$(finfo -m f)" ]; echo $?; stat f; [ "$(finfo -i f)" = ${STAT[inode]-${STAT[ino]}} ]; echo $?; [ "$(finfo -m f)" = "${STAT[mtime]}" ]; echo $?'

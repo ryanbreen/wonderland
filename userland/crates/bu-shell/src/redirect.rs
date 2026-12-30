@@ -102,6 +102,7 @@ impl Shell {
             self.saved.push(Saved {
                 fd: number,
                 copy: None,
+                closes: false,
                 traced: false,
             });
         }
@@ -208,6 +209,7 @@ impl Shell {
                     self.saved.push(Saved {
                         fd,
                         copy: None,
+                        closes: false,
                         traced: false,
                     });
                     sys::replace(from, fd)
@@ -546,25 +548,51 @@ impl Shell {
         self.report(0, done)
     }
 
-    /// Copy a descriptor before it changes.
-    pub fn save(&mut self, fd: i32) -> io::Result<()> {
-        // A script can name a number that the shell uses itself.
+    /// Copy a descriptor to a number that no redirection has, as the end of that one would take
+    /// it away.
+    fn copy_apart(&self, fd: i32) -> io::Result<i32> {
+        let mut passed = Vec::new();
+        let result = loop {
+            match copy(fd) {
+                Ok(number) if self.saved.iter().any(|saved| saved.fd == number) => {
+                    passed.push(number);
+                }
+                result => break result,
+            }
+        };
+        passed.into_iter().for_each(sys::close);
+        result
+    }
+
+    /// Move what the shell itself has at a number that a script names.
+    fn make_way(&mut self, fd: i32) -> io::Result<()> {
         if let Some(file) = &mut self.terminal.file {
             if file.as_raw_fd() == fd {
                 *file = sys::duplicate_owned(file.as_fd())?.into();
             }
         }
-        for own in self.own_descriptors().filter(|own| **own == fd) {
-            *own = copy(fd)?;
+        if self.own_descriptors().any(|own| *own == fd) {
+            let number = self.copy_apart(fd)?;
+            // Only one of them has it.
+            for own in self.own_descriptors().filter(|own| **own == fd) {
+                *own = number;
+            }
             sys::close(fd);
         }
-        let copy = match sys::access(fd) {
-            Ok(_) => Some(copy(fd)?),
-            Err(_) => None,
+        Ok(())
+    }
+
+    /// Copy a descriptor before it changes.
+    pub fn save(&mut self, fd: i32) -> io::Result<()> {
+        self.make_way(fd)?;
+        let (copy, closes) = match sys::flags(fd) {
+            Ok((_, closes)) => (Some(self.copy_apart(fd)?), closes),
+            Err(_) => (None, false),
         };
         self.saved.push(Saved {
             fd,
             copy,
+            closes,
             traced: false,
         });
         Ok(())
@@ -574,10 +602,16 @@ impl Shell {
     pub fn restore(&mut self, scope: usize) {
         while self.saved.len() > scope {
             let Some(saved) = self.saved.pop() else { break };
+            let _ = self.make_way(saved.fd);
             match saved.copy {
                 Some(copy) => {
                     let _ = sys::replace(copy, saved.fd);
-                    sys::close(copy);
+                    if saved.closes {
+                        let _ = bu_sys::launch::inherit(saved.fd, true);
+                    }
+                    if copy != saved.fd {
+                        sys::close(copy);
+                    }
                 }
                 None => sys::close(saved.fd),
             }
@@ -658,3 +692,6 @@ fn here_document(text: &Bytes) -> io::Result<File> {
     }
     unreachable!("the loop only ends by returning")
 }
+
+#[cfg(test)]
+mod tests;

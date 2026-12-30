@@ -110,6 +110,8 @@ pub struct Traps {
     pub pseudo: bool,
     /// The ones of those whose action runs.
     busy: Vec<i32>,
+    /// The interrupt key does nothing for now, whatever its action.
+    deaf: bool,
 }
 
 /// The name of a condition without its prefix. A real-time signal is named
@@ -224,6 +226,7 @@ impl Default for Traps {
             held: false,
             pseudo: false,
             busy: Vec::new(),
+            deaf: false,
         }
     }
 }
@@ -236,6 +239,17 @@ impl Traps {
             if std::mem::take(&mut self.states[number as usize].muted) {
                 self.apply(number);
             }
+        }
+    }
+
+    /// Ignore the interrupt key for a while, or no longer, whatever it does else. One that came
+    /// before waits.
+    pub fn ignore_interrupt(&mut self, on: bool) {
+        let seen = self.states[SIGINT as usize].seen;
+        self.deaf = on;
+        self.apply(SIGINT);
+        if !on {
+            self.states[SIGINT as usize].seen = seen;
         }
     }
 
@@ -305,6 +319,9 @@ impl Traps {
     }
 
     fn wanted(&mut self, number: i32) -> Action {
+        if self.deaf && number == SIGINT {
+            return Action::Ignore;
+        }
         match self.actions.get(&number) {
             Some(action) if !action.is_empty() => return Action::Catch,
             // A shell that ignored this one could not wait for its children.
@@ -702,6 +719,18 @@ impl Traps {
     pub fn interrupting(&self) -> Option<i32> {
         self.pending()
             .find(|number| ![SIGCHLD, SIGWINCH].contains(number))
+    }
+
+    /// A signal that ends a built-in of `enable -f`. One with an action does not: the action
+    /// waits until the built-in is complete.
+    pub fn ending_work(&self) -> Option<i32> {
+        self.pending()
+            .find(|&number| ![SIGCHLD, SIGWINCH].contains(&number) && !self.has(number))
+    }
+
+    /// The signals with an action that has yet to run.
+    pub fn waiting(&self) -> impl Iterator<Item = i32> + '_ {
+        self.pending().filter(|&number| self.has(number))
     }
 
     /// A signal that the reading of a command does not leave for later: that

@@ -1,0 +1,11 @@
+t() { echo "--- $*"; eval "$*"; echo "[$?]"; }
+exec 2>&1
+t 'bash -rc "enable -f basename basename; echo \$?; enable -d basename; echo \$?"'
+t 'bash -c "enable -f basename basename; set -r; basename /a/b; enable -d basename; echo \$?"'
+t 'bash --posix -c "enable -f basename basename; echo \$?; basename() { echo f; }; basename a/b; enable -f nofile x 2>/dev/null; echo here"'
+t 'bash -ec "enable -f nofile x 2>/dev/null || echo or; enable -f nofile x 2>/dev/null; echo not here"; echo $?'
+t 'set -o posix; enable -f basename basename; basename a/b; enable -d basename; set +o posix'
+t 'enable -f sleep sleep; enable -f cat cat; enable -f basename basename; umask 027; cd /; exec 7<>/dev/null; sleep 0; basename a >/dev/null; cat </dev/null; umask; pwd; echo x >&7; echo $?'
+t 'trap "echo usr1" USR1; { command sleep 0.3; kill -USR1 $$; } & sleep 60; echo $?; wait; trap - USR1'
+t 'trap "echo exit" EXIT; trap - EXIT; f() { sleep 0; local r=$?; cat nofile; return $r; }; f; echo $?'
+t 'printf "1\n2\n3\n" | { read -r a; cat; echo "$a"; }'

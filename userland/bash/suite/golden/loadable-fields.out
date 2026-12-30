@@ -1,0 +1,94 @@
+--- csv
+main: line 1: csv: csv string argument required
+[2]
+--- csv a,b,c; declare -p CSV
+declare -a CSV=([0]="a" [1]="b" [2]="c")
+[0]
+--- csv -a X "a,\"b c\",,\"d\"\"e\",f\"g,"; declare -p X; csv -a X ""; declare -p X
+declare -a X=([0]="a" [1]="b c" [2]="" [3]="d\"e" [4]="f\"g" [5]="")
+declare -a X=()
+[0]
+--- csv ","; declare -p CSV; csv "a, b ,c "; declare -p CSV; csv "\"a,b"; declare -p CSV; csv "\"a\"b,c"; declare -p CSV; csv " \"a\",c"; declare -p CSV
+declare -a CSV=([0]="" [1]="")
+declare -a CSV=([0]="a" [1]=" b " [2]="c ")
+declare -a CSV=([0]="a,b")
+declare -a CSV=([0]="ab" [1]="c")
+declare -a CSV=([0]=" \"a\"" [1]="c")
+[0]
+--- csv $'a,b\r\nc,d\n'; declare -p CSV; csv $'"a\nb",c'; declare -p CSV
+declare -a CSV=([0]="a" [1]=$'b\r\nc' [2]=$'d\n')
+declare -a CSV=([0]=$'a\nb' [1]="c")
+[0]
+--- csv "\"\""; declare -p CSV; csv "\"\"\"\""; declare -p CSV; csv "a\\,b"; declare -p CSV; csv a b; declare -p CSV
+declare -a CSV=([0]="")
+declare -a CSV=([0]="\"")
+declare -a CSV=([0]="a\\" [1]="b")
+declare -a CSV=([0]="a")
+[0]
+--- csv -a 1x a
+main: line 1: csv: `1x': not a valid identifier
+[1]
+--- readonly RO=1; csv -a RO a
+main: line 1: RO: readonly variable
+[1]
+--- OLD=(1 2 3); csv -a OLD x; declare -p OLD; SC=1; csv -a SC x,y; declare -p SC
+declare -a OLD=([0]="x")
+declare -a SC=([0]="x" [1]="y")
+[0]
+--- csv -a
+main: line 1: csv: -a: option requires an argument
+csv: usage: csv [-a ARRAY] string
+[2]
+--- csv -x
+main: line 1: csv: -x: invalid option
+csv: usage: csv [-a ARRAY] string
+[2]
+--- csv -- -a,b; declare -p CSV
+declare -a CSV=([0]="-a" [1]="b")
+[0]
+--- dsv
+main: line 1: dsv: dsv string argument required
+[2]
+--- dsv a,b,c; declare -p DSV; dsv -d: a:b:c; declare -p DSV; dsv -d: -a X a:b::c:; declare -p X
+declare -a DSV=([0]="a" [1]="b" [2]="c")
+declare -a DSV=([0]="a" [1]="b" [2]="c")
+declare -a X=([0]="a" [1]="b" [2]="" [3]="c" [4]="")
+[0]
+--- dsv -d: -g ":a:b::c:"; declare -p DSV; dsv -d: -g ":::"; declare -p DSV; dsv -d: ""; declare -p DSV
+declare -a DSV=([0]="a" [1]="b" [2]="c")
+declare -a DSV=()
+declare -a DSV=()
+[0]
+--- dsv -d: -p "a:\"b:c\":d\"\"e"; declare -p DSV; dsv -d: "a:\"b:c\":d\"\"e:\"f\"\"g\""; declare -p DSV
+declare -a DSV=([0]="a" [1]="\"b:c\"" [2]="d\"\"e")
+declare -a DSV=([0]="a" [1]="b:c" [2]="d\"\"e" [3]="f\"g")
+[0]
+--- dsv -d: -S 'a:"b\"c\n\$\\d":'\''e:f"g'\'':h\:i'; declare -p DSV
+declare -a DSV=([0]="a" [1]="b\"c\\n\$\\d" [2]="e:f\"g" [3]="h\\" [4]="i")
+[0]
+--- dsv -d: -Sp 'a:"b\"c\n\$\\d":'\''e:f"g'\'':h\:i'; declare -p DSV
+declare -a DSV=([0]="a" [1]="\"b\"c\\n\$\\d\"" [2]="'e:f\"g'" [3]="h\\" [4]="i")
+[0]
+--- dsv -d: 'x"a:b"y:z'\''q:w'\''v'; declare -p DSV
+declare -a DSV=([0]="x\"a" [1]="b\"y" [2]="z'q" [3]="w'v")
+[0]
+--- dsv -d " " -g "  a  b c "; declare -p DSV
+declare -a DSV=([0]="a" [1]="b" [2]="c")
+[0]
+--- dsv -d "\"" "a\"b"; declare -p DSV; dsv -g -d "\"" "\"\"a\"\"b\""; declare -p DSV
+declare -a DSV=([0]="a" [1]="b")
+declare -a DSV=([0]="a" [1]="b")
+[0]
+--- dsv "a,\"\",b"; declare -p DSV; dsv -p "a,\"\",b"; declare -p DSV; dsv -g "a,\"\",b"; declare -p DSV; dsv -gp "a,\"\",b"; declare -p DSV
+declare -a DSV=([0]="a" [1]="" [2]="b")
+declare -a DSV=([0]="a" [1]="\"\"" [2]="b")
+declare -a DSV=([0]="a" [1]="b")
+declare -a DSV=([0]="a" [1]="\"\"" [2]="b")
+[0]
+--- dsv -x
+main: line 1: dsv: -x: invalid option
+dsv: usage: dsv [-a ARRAYNAME] [-d DELIMS] [-Sgp] string
+[2]
+--- dsv -a 1x a
+main: line 1: dsv: `1x': not a valid identifier
+[1]

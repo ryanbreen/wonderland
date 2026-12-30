@@ -1,0 +1,72 @@
+--- asort
+asort: usage: asort [-nr] array ...  or  asort [-nr] -i dest source
+[2]
+--- a=(c a b 10 9); asort a; declare -p a; asort -r a; declare -p a
+declare -a a=([0]="10" [1]="9" [2]="a" [3]="b" [4]="c")
+declare -a a=([0]="c" [1]="b" [2]="a" [3]="9" [4]="10")
+[0]
+--- a=(10 9 1 2.5 -3 +4 0x10 1e2 x " 7"); asort -n a; declare -p a
+declare -a a=([0]="-3" [1]="x" [2]="1" [3]="2.5" [4]="+4" [5]=" 7" [6]="9" [7]="10" [8]="0x10" [9]="1e2")
+[0]
+--- a=(10 9 1 2.5 -3 inf); asort -nr a; declare -p a
+declare -a a=([0]="inf" [1]="10" [2]="9" [3]="2.5" [4]="1" [5]="-3")
+[0]
+--- a=([5]=z [9]=y [2]=x); asort -i d a; declare -p d a; asort a; declare -p a
+declare -a d=([0]="2" [1]="9" [2]="5")
+declare -a a=([2]="x" [5]="z" [9]="y")
+declare -a a=([0]="x" [1]="y" [2]="z")
+[0]
+--- declare -A m=([one]=3 [two]=1 [three]=20); asort -i d m; declare -p d; asort -ni d m; declare -p d; asort -nri d m; declare -p d
+declare -a d=([0]="two" [1]="three" [2]="one")
+declare -a d=([0]="two" [1]="one" [2]="three")
+declare -a d=([0]="three" [1]="one" [2]="two")
+[0]
+--- asort m
+main: line 1: asort: m: Not an array
+[0]
+--- a=(b a) b=(d c); asort a b; declare -p a b
+declare -a a=([0]="a" [1]="b")
+declare -a b=([0]="c" [1]="d")
+[0]
+--- unset nope; asort nope; declare -p nope
+main: line 1: asort: nope: Not an array
+main: line 1: declare: nope: not found
+[1]
+--- s=text; asort s; declare -p s
+main: line 1: asort: s: Not an array
+declare -- s="text"
+[0]
+--- asort 1x
+main: line 1: asort: `1x': not a valid identifier
+[1]
+--- asort -i d
+asort: usage: asort [-nr] array ...  or  asort [-nr] -i dest source
+[2]
+--- asort -i 1x a
+main: line 1: asort: `1x': not a valid identifier
+[1]
+--- asort -i m a; declare -p m
+declare -a m=([0]="0" [1]="1")
+[0]
+--- asort -x a
+main: line 1: asort: -x: invalid option
+asort: usage: asort [-nr] array ...  or  asort [-nr] -i dest source
+[2]
+--- readonly -a ro=(b a); asort ro; declare -p ro; a=(b a); asort -i ro a
+main: line 1: ro: readonly variable
+declare -ar ro=([0]="b" [1]="a")
+main: line 1: ro: readonly variable
+[1]
+--- e=(); asort e; declare -p e; a=(B a C b A c); asort a; declare -p a
+declare -a e=()
+declare -a a=([0]="A" [1]="B" [2]="C" [3]="a" [4]="b" [5]="c")
+[0]
+--- a=(x1 x1 x0 1a 1 1.0); asort -i d a; declare -p d; asort -n a; declare -p a
+declare -a d=([0]="4" [1]="5" [2]="3" [3]="2" [4]="0" [5]="1")
+declare -a a=([0]="x1" [1]="x1" [2]="x0" [3]="1a" [4]="1" [5]="1.0")
+[0]
+--- declare -n ref=a; a=(b a); asort ref; declare -p a; f() { local a=(z y); asort a; echo ${a[@]}; }; f; declare -p a
+declare -a a=([0]="a" [1]="b")
+y z
+declare -a a=([0]="a" [1]="b")
+[0]

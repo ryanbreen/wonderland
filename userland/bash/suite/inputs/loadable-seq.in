@@ -1,0 +1,25 @@
+t() { echo "--- $*"; eval "$*"; echo "[$?]"; }
+exec 2>&1
+for n in seq; do enable -f $n $n; done
+t seq
+t 'seq 3; seq 2 4; seq 4 2; seq 1 2 6; seq 6 -2 1; seq 0; seq -2; seq -3 -1; seq -- -2'
+t 'seq 1 -1 3'
+t 'seq 1 0 3'
+t 'seq 3 1 1'
+t 'seq 1.5 3; seq 1 .5 3; seq .1 .1 .5; seq 10 -2.5 0; seq 0.1 0.1 0.35; seq 1.0 2; seq 1e1 11; seq 0x3; seq "" 2'
+t 'seq -w 8 11; seq -w -1 1 10; seq -w 1 0.5 3; seq -w 1.50 0.50 3; seq -w 0.10 1; seq -w 1 1 2.00; seq -w 1000000 -1 999998'
+t 'seq -s, 3; seq -s " " 3; seq -s "" 3; seq -s ab -w 9 10'
+t 'seq -f %g 2; seq -f %05.1f 2; seq -f x%gy%% 2; seq -f %e 2; seq -f %-8.2fz 2; seq -f %.3G 2'
+t 'seq -f %d 3'
+t 'seq -f %g%g 3'
+t 'seq -f x 3'
+t 'seq -f % 3'
+t 'seq -w -f %g 2'
+t 'seq x'
+t 'seq 1 0xx'
+t 'seq 1 2 3 4'
+t 'seq -x 3'
+t 'seq -s'
+t 'seq 999999 1000001; seq 1000001 999999; seq 999999.5 1000001; seq 1000000 +1 1000001; seq 123456789012345678 123456789012345680'
+t 'seq 5 nan 5; seq 5 nan 6; seq nan; seq 2 inf 3; seq inf | read -r x; echo "${PIPESTATUS[1]}"'
+t 'n=0; for i in $(seq 1 7 7000); do ((n+=i)); done; echo $n'

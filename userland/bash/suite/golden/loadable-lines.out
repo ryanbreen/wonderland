@@ -1,0 +1,45 @@
+--- for n in accept asort basename cat csv cut dirname dsv fdflags finfo getconf head id ln logname mkdir mkfifo mktemp pathchk print printenv push realpath rm rmdir seq setpgid sleep stat strftime sync tee tty uname unlink whoami; do help -s $n; done
+accept: accept [-b address] [-t timeout] [-v varname] [-r addrvar ] port
+asort: asort [-nr] array ...  or  asort [-nr] -i dest source
+basename: basename string [suffix]
+cat: cat [-] [file ...]
+csv: csv [-a ARRAY] string
+cut: cut [-a ARRAY] [-b LIST] [-c LIST] [-f LIST] [-d CHAR] [-sn] [file ...]
+dirname: dirname string
+dsv: dsv [-a ARRAYNAME] [-d DELIMS] [-Sgp] string
+fdflags: fdflags [-v] [-s flags_string] [fd ...]
+finfo: finfo [-acdgiflmnopsuACGMPU] file [file...]
+getconf: getconf -[ah] or getconf [-v spec] sysvar or getconf [-v spec] pathvar pathname
+head: head [-n num] [file ...]
+id: id [user]
+	id -G [-n] [user]
+	id -g [-nr] [user]
+	id -u [-nr] [user]
+ln: ln [-fhns] file1 [file2] OR ln [-fhns] file ... directory
+logname: logname
+mkdir: mkdir [-p] [-m mode] directory [directory ...]
+mkfifo: mkfifo [-m mode] fifo_name [fifo_name ...]
+mktemp: mktemp [-d] [-q] [-t prefix] [-u] [-v varname] [template] ...
+pathchk: pathchk [-p] pathname ...
+print: print [-Rnprs] [-u unit] [-f format] [arguments]
+printenv: printenv [varname]
+push: push
+realpath: realpath [-a varname] [-cqsv] pathname [pathname...]
+rm: rm [-rf] file ...
+rmdir: rmdir directory ...
+seq: seq [-f format] [-s separator] [-w] [FIRST [INCR]] LAST
+setpgid: setpgid pid pgrpid
+sleep: sleep seconds[.fraction]
+stat: stat [-lL] [-A aname] file
+strftime: strftime format [seconds]
+sync: sync
+tee: tee [-ai] [file ...]
+tty: tty [-s]
+uname: uname [-amnrsv]
+unlink: unlink name
+whoami: whoami
+[0]
+--- enable -f truefalse true false; help -s true false
+true: true
+false: false
+[0]

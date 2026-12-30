@@ -1,0 +1,87 @@
+--- print
+
+[0]
+--- print a b; print -n a b
+a b
+a b[0]
+--- print 'a\tb\c' d; echo; print -r 'a\tb\c' d; print -R 'a\tb' -n -r d
+a	b
+a\tb\c d
+a\tb -n -r d
+[0]
+--- print -Rn a -x; print -R -n a -x; print -R -- a; print -nR a b; print -r -- -a; print -n - a
+-Rn a -x
+a -x-- a
+a b-a
+- a[0]
+--- print -- -n; print - -n; print -; print --; print +n
+-n
+- -n
+-
+
++n
+[0]
+--- print -u2 a; print -u 2 a >/dev/null; print -ux a; print -n -ux a
+a
+a
+-ux a
+-ux a[0]
+--- print -f "%s-%d\n" a 3 b 4; print -nf "%s\n" a; print -f "%b" "a\tb"; print -f ""; print -f "%d\n" x
+a-3
+b-4
+a
+a	bmain: line 1: print: x: invalid number
+0
+[1]
+--- print -p a; print -s a; print "" a ""
+a
+a
+ a 
+[0]
+--- print -x
+main: line 1: print: -x: invalid option
+print: usage: print [-Rnprs] [-u unit] [-f format] [arguments]
+[2]
+--- print -f
+main: line 1: print: -f: option requires an argument
+print: usage: print [-Rnprs] [-u unit] [-f format] [arguments]
+[2]
+--- print -u
+main: line 1: print: -u: option requires an argument
+print: usage: print [-Rnprs] [-u unit] [-f format] [arguments]
+[2]
+--- print -f -x
+main: line 1: print: -x: invalid option
+print: usage: print [-Rnprs] [-u unit] [-f format] [arguments]
+[2]
+--- print 'a\101b\x41\u00e9\e[m\a\q\\ \1012 \" \? \'\'' '
+aAbAé[m\q\ A2 " ? ' 
+[0]
+--- exec 5>o; print -u5 hi; exec 5>&-; echo "$(<o)"
+hi
+[0]
+--- print -v V a; echo $V
+main: line 1: print: -v: invalid option
+print: usage: print [-Rnprs] [-u unit] [-f format] [arguments]
+
+[0]
+--- printenv HOME; printenv EMP; printenv NOV; printenv NOSUCH; printenv NOTX; printenv HOME EMP; printenv -- HOME
+/h
+
+
+/h
+/h
+[0]
+--- printenv -0
+main: line 1: printenv: -0: invalid option
+printenv: usage: printenv [varname]
+[2]
+--- Z=5 printenv Z; (HOME=/x; printenv HOME); export N1=$'a\nb'; printenv N1
+5
+/x
+a
+b
+[0]
+--- n=0; while IFS= read -r l; do [[ $l == HOME=/h ]] && n=1; done < <(printenv); echo $n
+1
+[0]

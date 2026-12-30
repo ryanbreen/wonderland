@@ -1,0 +1,19 @@
+t() { echo "--- $*"; o=$(eval "$*" 2>&1; echo "[$?]"); echo "${o//"$here"/.}"; }
+here=$(pwd -P)
+exec 2>&1
+for n in realpath mkdir ln; do enable -f $n $n; done
+: >f; mkdir -p d/e; ln -s f l; ln -s nowhere dang; ln -s loop loop; ln -s d/e le
+t realpath
+t 'realpath .; realpath f; realpath l d ./d//e/../e le/.. d/.. f/ f/. f/..'
+t 'realpath nofile f nod/x'
+t 'realpath ""'
+t 'realpath dang; realpath loop; realpath f/x'
+t 'realpath -q f; realpath -q nofile'
+t 'realpath -v f nofile l'
+t 'realpath -a R f nofile l; echo "${R[@]}"; realpath -a R -q d; echo "${R[@]}"'
+t 'realpath -a R nofile; echo "${#R[@]}"'
+t 'readonly Q=1; realpath -a Q f'
+t 'realpath -a 1x f'
+t 'realpath -a'
+t 'realpath -x'
+t 'realpath -- f'

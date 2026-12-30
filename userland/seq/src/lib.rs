@@ -18,7 +18,8 @@ const OPTIONS: &[Spec] = &[
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
 ];
-fn decimal(s: &str) -> Option<Number> {
+/// Read a decimal or hexadecimal number without a loss.
+pub fn decimal(s: &str) -> Option<Number> {
     if let Some((x, len)) = bu_fmt::hex_prefix(s) {
         return (len == s.len())
             .then(|| x.to_string().parse().ok())
@@ -126,7 +127,7 @@ const SAME: usize = 3;
 /// Write each number from `first` through `last`, with `sep` between them. The next one comes from
 /// the digits of the last one, which is quicker than to divide it into digits again. A whole
 /// block comes from the one before, without its last digits.
-fn count(
+pub fn count(
     out: &mut impl Write,
     sep: &[u8],
     (first, step, last): (u64, u64, u64),
