@@ -144,6 +144,24 @@ impl Tree {
         found
     }
 
+    /// The members of archives that a pattern stands for. Nothing means that it is no such pattern.
+    pub fn glob_members(&mut self, word: &[u8]) -> Option<Vec<(Vec<u8>, Vec<u8>)>> {
+        let (library, member) = crate::archive::parts(word).filter(|_| is_pattern(word))?;
+        let libraries = if is_pattern(library) { self.glob(library) } else { vec![with_home(library)] };
+        if !is_pattern(member) {
+            return Some(libraries.into_iter().map(|library| (library, member.to_vec())).collect());
+        }
+        let pattern = Pattern::plain(member, Charset::of_locale());
+        let mut found = Vec::new();
+        for library in libraries {
+            let Ok(Some(members)) = crate::archive::members(&library) else { continue };
+            let mut names: Vec<&Str> = members.keys().filter(|name| pattern.matches(name)).collect();
+            names.sort_unstable();
+            found.extend(names.into_iter().map(|name| (library.clone(), name.to_vec())));
+        }
+        Some(found)
+    }
+
     fn glob_part(&mut self, bases: Vec<Vec<u8>>, part: &[u8], slashes: &[u8], last: bool) -> Vec<Vec<u8>> {
         let mut found = Vec::new();
         if !is_pattern(part) {

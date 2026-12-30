@@ -7,6 +7,9 @@ use crate::{
 };
 use bu_time::{Timestamp, Zone};
 
+/// The second and nanosecond that a dry run gives to files, as GNU make shows them.
+const NEWEST: (i64, u32) = ((1 << 34) - 1, 107_374_182);
+
 fn origin_text(var: &Var) -> &'static str {
     match var.origin {
         Origin::Default => "default",
@@ -139,6 +142,17 @@ impl Make {
                 file.double.iter().for_each(|&one| self.print_file(out, id, one, zone));
             }
         }
+        if !self.options.no_builtin_rules {
+            for (from, to, recipe) in crate::builtin::SUFFIX_RULES.iter().filter(|(_, to, _)| !to.is_empty()) {
+                let name = [from.as_bytes(), to.as_bytes()].concat();
+                if self.files.iter().any(|file| *file.name == *name) {
+                    continue;
+                }
+                add(out, &[b"\n", &name, b":\n#  Builtin rule\n#  Implicit rule search has not been done."]);
+                add(out, &[b"#  Modification time never checked.\n#  File has not been updated."]);
+                add(out, &[b"#  recipe to execute (built-in):\n\t", recipe.as_bytes()]);
+            }
+        }
     }
 
     /// One rule of a file, which has its variables with its name.
@@ -159,7 +173,7 @@ impl Make {
         } else {
             let mut deps = Vec::new();
             for item in &file.items {
-                match &item.added {
+                match item {
                     crate::files::Added::Deps(some) => deps.extend(some.iter().copied()),
                     crate::files::Added::Later { text, .. } => {
                         out.push(b' ');
@@ -206,15 +220,22 @@ impl Make {
             }
             says(true, &text);
         }
-        let changed = crate::tree::changed(file.path(), self.options.links).ok().flatten();
+        // What a dry run would make is as new as a time can be.
+        let changed = match file.stamp {
+            Stamp::New if self.options.just_print && file.recipe.is_some() => Some(NEWEST),
+            _ => crate::tree::changed(file.path(), self.options.links).ok().flatten().map(|time| {
+                (time.div_euclid(1_000_000_000), u32::try_from(time.rem_euclid(1_000_000_000)).unwrap_or(0))
+            }),
+        };
         match file.stamp {
             _ if flags.assumed_old => says(true, b"File is very old."),
             Stamp::Unknown if !flags.phony => says(true, b"Modification time never checked."),
             Stamp::Old => says(true, b"File is very old."),
             _ => match changed.filter(|_| !flags.phony) {
-                Some(time) => {
-                    let stamp = Timestamp::new(time.div_euclid(1_000_000_000), u32::try_from(time.rem_euclid(1_000_000_000)).unwrap_or(0));
-                    let text = stamp.ok().and_then(|time| zone.format(time, "%Y-%m-%d %H:%M:%S.%N").ok()).unwrap_or_default();
+                Some((seconds, part)) => {
+                    let stamp = Timestamp::new(seconds, part);
+                    let form = if part == 0 { "%Y-%m-%d %H:%M:%S" } else { "%Y-%m-%d %H:%M:%S.%N" };
+                    let text = stamp.ok().and_then(|time| zone.format(time, form).ok()).unwrap_or_default();
                     says(true, &[b"Last modified ", text.as_bytes()].concat());
                 }
                 None => says(true, b"File does not exist."),

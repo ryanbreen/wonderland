@@ -200,7 +200,7 @@ impl Make {
             let file = &self.files[goal];
             let endless = file.double.iter().any(|&one| {
                 let one = &self.files[one];
-                one.recipe.is_some() && one.items.iter().all(|item| matches!(&item.added, Added::Deps(deps) if deps.is_empty()))
+                one.recipe.is_some() && one.items.iter().all(|item| matches!(item, Added::Deps(deps) if deps.is_empty()))
             });
             if endless || (file.flags.phony && self.makefiles[at].trouble.is_none()) {
                 if self.makefiles[at].trouble.is_some() && !optional {
@@ -668,7 +668,7 @@ impl Make {
         let name = self.files[id].name.clone();
         self.debug(depth, 'v', || about("Finished prerequisites of target file", &name, "."));
         self.explain(id);
-        if self.files[id].recipe.is_none() && !self.files[id].deps.is_empty() {
+        if self.files[id].recipe.is_none() && !self.options.always && (self.files[id].flags.target || !self.files[id].deps.is_empty()) {
             self.debug(depth, 'v', || about("No recipe for", &name, " and no prerequisites actually changed."));
         }
         self.debug(depth, 'v', || about("No need to remake target", &name, "."));
@@ -680,6 +680,9 @@ impl Make {
         let file = &self.files[id];
         if file.stamp == Stamp::Missing || file.flags.phony || (self.options.always && file.recipe.is_some()) {
             return true;
+        }
+        if file.recipe.is_none() && !self.options.always && !file.deps.iter().any(|dep| !dep.order && self.files[dep.file].flags.remade) {
+            return false;
         }
         if file.is_double && file.deps.iter().all(|dep| dep.order) {
             return true;
@@ -702,6 +705,8 @@ impl Make {
             let name = &self.files[dep.file].name;
             let (kind, says): (char, &[u8]) = if dep.order {
                 ('v', b"is order-only for")
+            } else if self.files[dep.file].flags.absent {
+                ('b', b"of")
             } else if self.is_newer(self.counts(dep.file), id) {
                 ('b', b"is newer than")
             } else if self.files[dep.file].state == State::Checked {
@@ -745,6 +750,7 @@ impl Make {
             self.debug(depth, 'b', || about("Target", &name, " is double-colon and has no prerequisites."));
         }
         self.debug(depth, 'b', || about("Must remake target", &name, "."));
+        self.files[id].flags.remade = true;
         if let Some(shown) = self.files[id].shown.take() {
             self.files[id].deps = shown;
         }
@@ -807,6 +813,7 @@ impl Make {
         if status == Status::Good {
             if file.stamp == Stamp::Missing || file.flags.phony {
                 file.stamp = Stamp::New;
+                file.flags.absent = true;
             }
             if file.phase == 3 {
                 self.debug(depth, 'b', || about("Successfully remade target file", &self.files[id].name, "."));
@@ -834,6 +841,7 @@ impl Make {
                 continue;
             }
             self.after_recipe(peer, true);
+            self.files[peer].flags.remade = true;
             let known = matches!(self.files[id].stamp, Stamp::At(_));
             if self.files[id].flags.peered && known && status == Status::Good && self.files[peer].stamp == Stamp::New && !self.options.just_print {
                 let place = self.files[id].recipe.as_ref().map(|recipe| recipe.place(recipe.first_line()));
@@ -855,6 +863,7 @@ impl Make {
             self.files[id].stamp = Stamp::New;
         } else if self.stamp(id) == Stamp::Missing {
             self.files[id].stamp = Stamp::New;
+            self.files[id].flags.absent = true;
         }
         if before == Stamp::Missing && !self.files[id].flags.phony {
             self.files[id].flags.made = true;
@@ -892,11 +901,13 @@ impl Make {
         let newest = ones.clone().map(|file| file.stamp).max_by_key(|&stamp| rank(stamp));
         let given_up = ones.clone().any(|file| file.flags.given_up) && !ones.clone().any(|file| file.status == Status::Failed && !file.flags.given_up);
         let started = ones.clone().any(|file| file.flags.started);
+        let remade = ones.clone().any(|file| file.flags.remade);
+        let absent = ones.clone().any(|file| file.flags.absent);
         let found = ones.clone().find_map(|file| file.found.clone());
         let file = &mut self.files[id];
         file.stamp = newest.unwrap_or(Stamp::New);
         file.flags.given_up = given_up;
-        file.flags.started = started;
+        (file.flags.started, file.flags.remade, file.flags.absent) = (started, remade, absent);
         file.found = found;
         self.done(id, status);
         self.say_considered(id, self.files[id].depth);
@@ -920,10 +931,10 @@ impl Make {
             return Ok(());
         }
         let items = self.files[id].items.clone();
-        if items.iter().all(|item| matches!(item.added, Added::Deps(_))) {
+        if items.iter().all(|item| matches!(item, Added::Deps(_))) {
             let mut deps = Vec::new();
             for item in items {
-                if let Added::Deps(some) = item.added {
+                if let Added::Deps(some) = item {
                     if deps.is_empty() {
                         deps = some;
                     } else {
@@ -934,19 +945,14 @@ impl Make {
             self.files[id].deps = deps;
             return Ok(());
         }
-        // Each rule sees those that stand before it in the makefile.
-        let mut parts: Vec<Vec<Dep>> = vec![Vec::new(); items.len()];
-        let mut order: Vec<usize> = (0..items.len()).collect();
-        order.sort_by_key(|&at| items[at].number);
-        for at in order {
-            let part = match &items[at].added {
+        // Each rule sees what the rules before it gave, and the one with the recipe is the first.
+        for item in &items {
+            let part = match item {
                 Added::Deps(deps) => deps.clone(),
                 Added::Later { text, stem, place } => self.expand_later(id, text, stem.as_ref(), place.clone())?,
             };
-            self.files[id].deps.extend(part.iter().copied());
-            parts[at] = part;
+            self.files[id].deps.extend(part);
         }
-        self.files[id].deps = parts.concat();
         Ok(())
     }
 
@@ -1061,7 +1067,8 @@ impl Make {
         }
         let (_, members) = self.work.archives.get(library)?;
         let base = crate::text::split_directory(member).1;
-        members.as_ref()?.get(base).copied()
+        // ar writes no time unless it is told to, and what has none counts as missing.
+        members.as_ref()?.get(base).copied().filter(|&time| time > 0)
     }
 
     /// A file from the future will look new for ever, which is worth a word.

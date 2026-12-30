@@ -52,7 +52,10 @@ impl Make {
             self.depth -= 1;
             return Ok(used);
         }
-        let Some(end) = closing(text, open) else {
+        // Only a name with a reference inside has pairs of its own.
+        let close = if open == b'(' { b')' } else { b'}' };
+        let first = bu_bytes::find_byte(text, close).filter(|&at| bu_bytes::find_byte(&text[..at], b'$').is_none());
+        let Some(end) = first.or_else(|| closing(text, open)) else {
             return Err(self.fail("unterminated variable reference"));
         };
         let inside = &text[..end];

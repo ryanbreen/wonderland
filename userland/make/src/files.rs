@@ -60,12 +60,6 @@ pub enum Added {
     /// Prerequisites that are expanded again when the target is considered.
     Later { text: Str, stem: Option<Str>, place: Option<Place> },
 }
-#[derive(Clone, Debug)]
-pub struct Item {
-    /// Its place among the rules of the target, which can differ from the one in the list.
-    pub number: usize,
-    pub added: Added,
-}
 
 /// When a file changed last, as far as its targets care.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,6 +122,10 @@ pub struct Flags {
     pub peered: bool,
     /// Its file was made during this run, so it can be removed in the end.
     pub made: bool,
+    /// This run took it to be out of date.
+    pub remade: bool,
+    /// It is not there, even after it was made.
+    pub absent: bool,
     /// -o names it.
     pub assumed_old: bool,
     pub low_resolution: bool,
@@ -160,7 +158,7 @@ pub struct File {
     pub name: Str,
     /// Where a search path found it.
     pub found: Option<Str>,
-    pub items: Vec<Item>,
+    pub items: Vec<Added>,
     pub deps: Vec<Dep>,
     /// The prerequisites as the makefile has them, while --shuffle goes through them.
     pub shown: Option<Vec<Dep>>,
@@ -196,7 +194,7 @@ impl File {
     /// Whether the makefile names the other one as a prerequisite of this one.
     pub fn names(&self, other: FileId) -> bool {
         let is = |dep: &Dep| dep.file == other;
-        self.deps.iter().any(is) || self.items.iter().any(|item| matches!(&item.added, Added::Deps(deps) if deps.iter().any(is)))
+        self.deps.iter().any(is) || self.items.iter().any(|item| matches!(item, Added::Deps(deps) if deps.iter().any(is)))
     }
 
     fn new(name: Str) -> Self {
@@ -329,7 +327,10 @@ impl Make {
             let (mut out, mut first) = (Vec::new(), true);
             for dep in deps.iter().filter(|dep| !dep.hidden && wanted(dep) && !normal.contains(&dep.file)) {
                 let shown = self.shown(dep.file);
-                if repeats || seen.insert(shown) {
+                // Two archives can have members of one name.
+                let name = &self.files[dep.file].name;
+                let whole = if name.ends_with(b")") { &name[..] } else { shown };
+                if repeats || seen.insert(whole) {
                     push_word(&mut out, &mut first, shown);
                 }
             }

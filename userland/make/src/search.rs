@@ -50,7 +50,7 @@ impl Make {
             Some(file) => {
                 let mut deps = Vec::new();
                 for item in &self.files[file].items {
-                    if let crate::files::Added::Deps(some) = &item.added {
+                    if let crate::files::Added::Deps(some) = item {
                         deps.extend(some.iter().map(|dep| self.files[dep.file].name.clone()));
                     }
                 }
@@ -71,7 +71,7 @@ impl Make {
                 Some((from, to + 1))
             });
             let Some((from, to)) = whole.or_else(|| pairs.next()) else { continue };
-            if !file.items.iter().all(|item| matches!(&item.added, crate::files::Added::Deps(deps) if deps.is_empty())) {
+            if !file.items.iter().all(|item| matches!(item, crate::files::Added::Deps(deps) if deps.is_empty())) {
                 // For POSIX it is a rule for a file with this name, and nothing else.
                 if self.posix {
                     plain.push((from, to));

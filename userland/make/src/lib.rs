@@ -17,7 +17,7 @@ mod tree;
 mod update;
 mod vars;
 
-use files::{Added, FileId, Files, Item, Rule, Stamp, Status};
+use files::{Added, FileId, Files, Rule, Stamp, Status};
 use job::Environment;
 use options::{Options, Sync, Words};
 use out::Out;
@@ -513,7 +513,7 @@ impl Make {
         if !suffixes.is_empty() {
             let deps = self.deps_of(suffixes.as_bytes());
             let file = self.file(b".SUFFIXES");
-            self.files[file].items.push(Item { number: 0, added: Added::Deps(deps) });
+            self.files[file].items.push(Added::Deps(deps));
             self.builtin_suffixes = true;
         }
         self.take_assignments(&words.assignments)?;
@@ -593,7 +593,7 @@ impl Make {
         }
         let mut names = Vec::new();
         for item in &file.items {
-            if let Added::Deps(deps) = &item.added {
+            if let Added::Deps(deps) = item {
                 names.extend(deps.iter().map(|dep| dep.file));
             }
         }
@@ -651,7 +651,8 @@ impl Make {
         self.delete_on_error = self.listed(b".DELETE_ON_ERROR").is_some();
         if self.options.no_builtin_rules && self.builtin_suffixes {
             let file = self.file(b".SUFFIXES");
-            self.files[file].items.retain(|item| item.number != 0);
+            self.files[file].items.remove(0);
+            self.builtin_suffixes = false;
         }
         if self.options.no_builtin_variables {
             for (name, _) in builtin::VARIABLES {

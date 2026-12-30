@@ -1,6 +1,6 @@
 //! Reads makefiles: conditionals, variables, directives, and rules.
 use crate::{
-    files::{Added, Dep, FileId, Item, Line, Recipe, Rule, RuleDep},
+    files::{Added, Dep, FileId, Line, Recipe, Rule, RuleDep},
     text::{
         collapse, find_outside, is_blank, is_space, slashes_before, split_directory, split_word, trim, trim_end, trim_start, without_comment, without_dot,
         words, Pattern, Str,
@@ -658,6 +658,10 @@ impl Make {
 
     /// The names that a word of a rule stands for.
     fn names_of(&mut self, word: &[u8], out: &mut Vec<Vec<u8>>) {
+        if let Some(found) = self.tree.glob_members(word).filter(|found| !found.is_empty()) {
+            out.extend(found.into_iter().map(|(library, member)| [without_dot(&library), b"(", &member, b")"].concat()));
+            return;
+        }
         if word.first() == Some(&b'~') || is_pattern(word) {
             let found = self.tree.glob(word);
             if !found.is_empty() {
@@ -800,10 +804,9 @@ impl Make {
                 }
             }
             let items = &mut self.files[file].items;
-            let item = Item { number: items.len(), added };
             // The prerequisites of the rule with the recipe come first.
             let place = if recipe.is_some() { 0 } else { items.len() };
-            items.insert(place, item);
+            items.insert(place, added);
             group.push(file);
             self.default_goal(&name)?;
         }
