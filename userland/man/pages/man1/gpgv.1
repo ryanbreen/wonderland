@@ -1,0 +1,114 @@
+.TH GPGV 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+gpgv \- check OpenPGP signatures with a keyring of trusted keys
+.SH SYNOPSIS
+.B gpgv
+.RI [ option ]...
+.RI [ file
+.RI [ data ]...]
+.SH DESCRIPTION
+Check a signature with the keys of a keyring, all of which are trusted. This is what a script or a package
+manager needs: there is no database of trust, nothing is asked, and nothing is written but the
+result. gpg(1) makes such a keyring with
+.B \-\-dearmor
+or
+.BR \-\-export .
+.PP
+With one
+.IR file ,
+it is a message that has its signature in it. With none, that comes from standard input. With
+.IR data ,
+the first file has the signature of what is in the others, where a hyphen is standard input.
+.PP
+A signature is good if it holds for exactly these bytes, by a key of the keyring that may sign. Keys that have
+expired or were revoked are told as such, and with a revoked key the exit status is 1.
+.PP
+Every byte of a file counts. A signature that is made for text, whose lines may end in two ways, is bad if more
+than one carriage return stands in front of the end of a line, if the file ends with one, or if a line has more than
+19,993 bytes. Text in front of a message or behind it is no part of what was signed. A warning tells
+of it, and it is never written out.
+.SH OPTIONS
+.TP
+.BI "\-\-keyring " file
+Take the keys from this file, which can be given more than once. A name without a slash is in
+the folder of the keys. Without this option, it is trustedkeys.kbx, or else trustedkeys.gpg. A keyring in
+the form of text, which begins with a line of hyphens, has to be turned into bytes first.
+.TP
+.BI "\-o, \-\-output " file
+Write the text of a signed message to a file, or with a hyphen to standard output. Wait for the exit status
+before you use it. The file gets its name when the message was read to its end.
+.TP
+.BI "\-\-status\-fd " n
+Write lines that begin with [GNUPG:] and that a program can read to descriptor
+.IR n .
+.TP
+.BI "\-\-logger\-fd " n "\fR, \fP\-\-log\-file " file
+Write messages there, and not to standard error.
+.TP
+.BI "\-\-homedir " folder
+Look for keyrings in this folder.
+.TP
+.BI "\-\-weak\-digest " hash
+Reject signatures with this hash. MD5 is rejected without it.
+.TP
+.BI "\-\-assert\-pubkey\-algo " list
+Fail unless the key is of one of these kinds, as in
+.BR rsa3072,ed25519 ,
+or
+.BR >=rsa3072 .
+.TP
+.B \-\-ignore\-time\-conflict
+Take a signature that is older than its key.
+.TP
+.B \-\-enable\-special\-filenames
+.BI \-& n
+in place of a file is descriptor
+.IR n .
+.TP
+.B "\-q, \-\-quiet"
+Say less.
+.TP
+.B "\-v, \-\-verbose"
+Say more.
+.TP
+.B "\-h, \-\-help"
+Show a list of the options.
+.TP
+.B \-\-version
+Show the version.
+.TP
+.B \-\-warranty
+Show the license.
+.TP
+.B \-\-dump\-options
+List every option, each on a line of its own.
+.SH EXIT STATUS
+0 when every signature is good, 1 when one is bad or its key was revoked, and 2 when anything else is wrong, such
+as a key that is not in the keyring or a message that ends too early.
+.SH ENVIRONMENT
+.TP
+.B GNUPGHOME
+The folder of the keys, in place of ~/.gnupg.
+.SH FILES
+.TP
+.I ~/.gnupg/trustedkeys.kbx, ~/.gnupg/trustedkeys.gpg
+The keyring without the option
+.BR \-\-keyring .
+.SH LIMITS
+The kinds of keys, and how names are shown, are those of gpg(1).
+.PP
+Text for standard output is written as it is read, so some of it can be there before damage further on is
+found. The exit status tells.
+.SH EXAMPLES
+Check a download against the key of its authors.
+.EX
+gpg \-\-dearmor \-o authors.gpg KEYS
+gpgv \-\-keyring ./authors.gpg notes\-1.0.tar.gz.asc notes\-1.0.tar.gz
+.EE
+.PP
+Take the text of a signed list only if the signature is good.
+.EX
+gpgv \-q \-\-keyring ./authors.gpg \-o SHA256SUMS SHA256SUMS.asc && sha256sum \-c SHA256SUMS
+.EE
+.SH SEE ALSO
+gpg(1), sha256sum(1)

@@ -1,0 +1,6 @@
+{prog}: encrypted with cv25519 key, ID 99D9944198F3DCD7, created 2024-01-05
+      "Edda Finch <edda@example.org>"
+{prog}: encrypted with rsa2048 key, ID 91C06DFF96FB50D7, created 2024-01-05
+      "Rosa Quill <rosa@example.org>"
+{prog}: public key decryption failed: No secret key
+{prog}: decryption failed: No secret key

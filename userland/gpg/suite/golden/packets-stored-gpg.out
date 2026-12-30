@@ -1,0 +1,6 @@
+# off=0 ctb=a3 tag=8 hlen=1 plen=0 indeterminate
+:compressed packet: algo=1
+# off=2 ctb=ac tag=11 hlen=2 plen=78
+:literal data packet:
+	mode b (62), created 1707566400, name="m.txt",
+	raw data: 67 bytes

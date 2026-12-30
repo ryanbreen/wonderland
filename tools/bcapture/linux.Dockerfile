@@ -204,6 +204,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends ncdu \
     && dpkg-query -W -f='${Package}\t${Version}\n' ncdu >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
 
+# gpg and gpgv, with the agent and the key daemon that gpg starts for secret keys. The cases have
+# public keys only, and keys of tests alone.
+RUN apt-get update && apt-get install -y --no-install-recommends gpg gpgv gpg-agent dirmngr \
+    && dpkg-query -W -f='${Package}\t${Version}\n' gpg gpgv libgcrypt20 >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
+
+# dialog and whiptail, each with the library that draws its boxes.
+RUN apt-get update && apt-get install -y --no-install-recommends dialog whiptail \
+    && dpkg-query -W -f='${Package}\t${Version}\n' dialog whiptail >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
+
 # ripgrep and fd, which Debian calls fdfind. The cases name it fd, as our program is named.
 RUN apt-get update && apt-get install -y --no-install-recommends ripgrep fd-find \
     && ln -s fdfind /usr/bin/fd \

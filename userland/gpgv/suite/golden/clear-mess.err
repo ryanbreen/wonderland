@@ -1,0 +1,3 @@
+{prog}: WARNING: multiple plaintexts seen
+{prog}: handle plaintext failed: Unexpected error
+{prog}: can't handle this ambiguous signature data

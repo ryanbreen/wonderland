@@ -455,6 +455,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-boxes"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-locale",
+ "bu-screen",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-brotli"
 version = "0.1.0"
 dependencies = [
@@ -1136,6 +1146,21 @@ name = "bu-pcre"
 version = "0.1.0"
 dependencies = [
  "bu-bytes",
+]
+
+[[package]]
+name = "bu-pgp"
+version = "0.1.0"
+dependencies = [
+ "bu-bzip2",
+ "bu-cipher",
+ "bu-crc",
+ "bu-damage",
+ "bu-diag",
+ "bu-flate",
+ "bu-hash",
+ "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -2136,6 +2161,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dialog"
+version = "0.1.0"
+dependencies = [
+ "bu-boxes",
+ "bu-diag",
+ "bu-nls",
+ "bu-sys",
+ "bu-time",
+]
+
+[[package]]
 name = "diff"
 version = "0.1.5"
 dependencies = [
@@ -2961,6 +2997,26 @@ name = "gpasswd"
 version = "0.1.1"
 dependencies = [
  "bu-shadow",
+]
+
+[[package]]
+name = "gpg"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-pgp",
+ "bu-sys",
+ "libbreenix",
+]
+
+[[package]]
+name = "gpgv"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-pgp",
+ "bu-sys",
+ "libbreenix",
 ]
 
 [[package]]
@@ -7131,6 +7187,15 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
+name = "whiptail"
+version = "0.1.0"
+dependencies = [
+ "bu-boxes",
+ "bu-diag",
  "bu-sys",
 ]
 

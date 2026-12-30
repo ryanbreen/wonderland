@@ -4,6 +4,7 @@
 mod blake2b;
 mod crc;
 mod md5;
+mod ripemd;
 mod sha;
 mod sha3;
 mod sum;
@@ -17,6 +18,11 @@ pub trait Digest {
     fn update(&mut self, data: &[u8]);
     /// Consume the state and return raw digest bytes (big-endian for CRCs).
     fn finish(self: Box<Self>) -> Vec<u8>;
+    /// Another one with the same bytes so far, for whoever needs the digests of several endings.
+    /// Only MD5, SHA-1, SHA-2, and RIPEMD-160 have one.
+    fn twin(&self) -> Option<Box<dyn Digest>> {
+        None
+    }
 }
 
 /// Select by cksum algorithm name and optional output length in bits.
@@ -30,6 +36,7 @@ pub fn new(name: &str, bits: Option<usize>) -> Option<Box<dyn Digest>> {
         ("crc", None) => Box::new(crc::Crc::posix()),
         ("crc32b", None) => Box::new(crc::Crc::reflected()),
         ("md5", None) => Box::new(md5::Md5::new()),
+        ("ripemd160", None) => Box::new(ripemd::Ripemd::new()),
         ("sha1", None) => Box::new(sha::Sha::new(160)),
         ("sha224", None) => Box::new(sha::Sha::new(224)),
         ("sha256", None) => Box::new(sha::Sha::new(256)),

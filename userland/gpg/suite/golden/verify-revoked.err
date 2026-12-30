@@ -1,0 +1,10 @@
+{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
+{prog}:                using RSA key 479EEC1229E4D6B23CB054528BE252A01441FF44
+{prog}:                issuer "revoked@example.org"
+{prog}: Good signature from "Re Voked <revoked@example.org>" [unknown]
+{prog}: WARNING: This key has been revoked by its owner!
+{prog}:          This could mean that the signature is forged.
+{prog}: reason for revocation: No reason specified
+{prog}: WARNING: The key's User ID is not certified with a trusted signature!
+{prog}:          There is no indication that the signature belongs to the owner.
+Primary key fingerprint: 479E EC12 29E4 D6B2 3CB0  5452 8BE2 52A0 1441 FF44

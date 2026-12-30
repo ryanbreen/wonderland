@@ -1,0 +1,21 @@
+w/pubring.kbx
+-------------
+pub   rsa2048 2024-01-05 [SC]
+      12B8B959A0BF51311A5859978708C95D1069F331
+uid           [ultimate] Rosa Quill <rosa@example.org>
+
+pub   rsa2048 2024-01-05 [SC]
+      B3A1272EBD6C8C1BCB77794472A73B9A9EDEAE38
+uid           [  full  ] Two Names <two@example.org>
+
+pub   rsa2048 2024-01-05 [SC]
+      32262FD8D1A8F13CF9A59084EBED99D8B1361D48
+uid           [marginal] Sub Second <sub2@example.org>
+uid           [  full  ] Sub Marlow <sub@example.org>
+
+./twoR.key
+----------
+pub   rsa2048 2024-01-05 [SC]
+      B3A1272EBD6C8C1BCB77794472A73B9A9EDEAE38
+uid           [  full  ] Two Names <two@example.org>
+

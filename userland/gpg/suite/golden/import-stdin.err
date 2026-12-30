@@ -1,0 +1,20 @@
+{prog}: key 8708C95D1069F331: public key "Rosa Quill <rosa@example.org>" imported
+{prog}: key 8AADE2AF67A5DCFF: public key "Edda Finch <edda@example.org>" imported
+{prog}: key EBED99D8B1361D48: public key "Sub Marlow <sub@example.org>" imported
+{prog}: key E9BB72D4EE3F4E7F: public key "Curve nistp256 <nistp256@example.org>" imported
+{prog}: key B86BAE03ED032936: public key "Curve nistp384 <nistp384@example.org>" imported
+{prog}: key 13DAB3868E0879CB: public key "Curve nistp521 <nistp521@example.org>" imported
+{prog}: key C933785ACD56BB0C: public key "Curve brainpoolP256r1 <brainpoolP256r1@example.org>" imported
+{prog}: key EF6F2691AFB18C69: public key "Curve brainpoolP384r1 <brainpoolP384r1@example.org>" imported
+{prog}: key E1A6265D82BB26B8: public key "Curve brainpoolP512r1 <brainpoolP512r1@example.org>" imported
+{prog}: key 991C608B8F9D5A45: public key "Curve secp256k1 <secp256k1@example.org>" imported
+{prog}: key AA451904C05401B4: public key "Dora Salt <dora@example.org>" imported
+{prog}: key DE1350AB29F3FB84: public key "Old Dora <olddora@example.org>" imported
+{prog}: key D6A911A9CD5F4874: public key "Ex Pired <expired@example.org>" imported
+{prog}: key 8BE252A01441FF44: public key "Re Voked <revoked@example.org>" imported
+{prog}: key 72A73B9A9EDEAE38: public key "Ünï Çode <uni@example.org>" imported
+{prog}: key C593A7D539D5452C: public key "Goldi Locks <goldi@example.org>" imported
+{prog}: key AEDF91C7F45FCEF9: public key "Subex Pired <subexp@example.org>" imported
+{prog}: key 7E4B9B64D8FF367D: public key "Subrev Oked <subrev@example.org>" imported
+{prog}: Total number processed: 18
+{prog}:               imported: 18

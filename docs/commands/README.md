@@ -318,7 +318,7 @@ Shell archives and uuencoding.
 
 ## Shell, editors, pagers, and manuals
 
-[psh](#psh) · [GNU Bash](#gnu-bash) · [Vim](#vim) · [GNU nano](#gnu-nano) · [GNU ed](#gnu-ed) · [hexedit](#hexedit) · [GNU less](#gnu-less) · [man-db](#man-db) · [GNU groff](#gnu-groff) · [GNU Texinfo](#gnu-texinfo)
+[psh](#psh) · [GNU Bash](#gnu-bash) · [Vim](#vim) · [GNU nano](#gnu-nano) · [GNU ed](#gnu-ed) · [hexedit](#hexedit) · [dialog](#dialog) · [newt](#newt) · [GNU less](#gnu-less) · [man-db](#man-db) · [GNU groff](#gnu-groff) · [GNU Texinfo](#gnu-texinfo)
 
 ### psh
 
@@ -350,6 +350,18 @@ Wonderland's own POSIX shell, with no counterpart package.
 ### hexedit
 
 - [`hexedit`](hexedit.md): Edit bytes in a file or a device
+
+### dialog
+
+Boxes for shell scripts.
+
+- [`dialog`](dialog.md): Ask questions in boxes on the terminal, from a shell script
+
+### newt
+
+Simpler boxes for shell scripts.
+
+- [`whiptail`](whiptail.md): Ask questions in boxes on the terminal, from a shell script
 
 ### GNU less
 
@@ -724,7 +736,7 @@ Locales, time zones, and system queries.
 
 ## Networking
 
-[curl](#curl) · [GNU Wget](#gnu-wget) · [nginx](#nginx) · [Certbot](#certbot) · [OpenSSH](#openssh) · [iproute2](#iproute2) · [net-tools](#net-tools) · [iputils](#iputils) · [traceroute](#traceroute) · [wtmpdb](#wtmpdb) · [GNU Inetutils](#gnu-inetutils) · [BIND 9](#bind-9) · [whois](#whois) · [OpenBSD netcat](#openbsd-netcat) · [socat](#socat) · [tftp-hpa](#tftp-hpa) · [hostname](#hostname) · [ifupdown](#ifupdown) · [ipcalc-ng](#ipcalc-ng) · [NTPsec](#ntpsec) · [rdate](#rdate) · [Sendmail](#sendmail) · [bsd-mailx](#bsd-mailx)
+[curl](#curl) · [GNU Wget](#gnu-wget) · [nginx](#nginx) · [Certbot](#certbot) · [OpenSSH](#openssh) · [GnuPG](#gnupg) · [iproute2](#iproute2) · [net-tools](#net-tools) · [iputils](#iputils) · [traceroute](#traceroute) · [wtmpdb](#wtmpdb) · [GNU Inetutils](#gnu-inetutils) · [BIND 9](#bind-9) · [whois](#whois) · [OpenBSD netcat](#openbsd-netcat) · [socat](#socat) · [tftp-hpa](#tftp-hpa) · [hostname](#hostname) · [ifupdown](#ifupdown) · [ipcalc-ng](#ipcalc-ng) · [NTPsec](#ntpsec) · [rdate](#rdate) · [Sendmail](#sendmail) · [bsd-mailx](#bsd-mailx)
 
 ### curl
 
@@ -756,6 +768,13 @@ Locales, time zones, and system queries.
 - [`ssh-keygen`](ssh-keygen.md): Make, show, change, convert, and certify keys for SSH, and sign files
 - [`ssh-keyscan`](ssh-keyscan.md): Ask SSH servers for their host keys
 - [`sshd`](sshd.md): Serve SSH logins, commands, file transfers, and forwarding
+
+### GnuPG
+
+Signatures and public keys; making keys, signing, and encrypting are still to come.
+
+- [`gpg`](gpg.md): Check OpenPGP signatures, and keep the public keys for it
+- [`gpgv`](gpgv.md): Check OpenPGP signatures with a keyring of trusted keys
 
 ### iproute2
 

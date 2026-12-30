@@ -6,7 +6,7 @@ use bu_sys::{
     },
     set_terminal_attributes,
     signal::*,
-    terminal::{lflag, window_size, Termios, TCSANOW},
+    terminal::{cc, iflag, lflag, window_size, Termios, TCSANOW},
     terminal_attributes,
 };
 use std::{
@@ -40,6 +40,9 @@ pub enum InputMode {
     Editor,
     /// Raw keystrokes and output like the editor's, with signal generation.
     Reader,
+    /// Raw keystrokes and output, where the interrupt, quit, and suspend keys are keys like
+    /// the others, and only the flow control stays with the terminal.
+    Boxes,
     /// Single keys, with signal generation and literal CR and LF.
     Cbreak,
     /// The same, with the keys from stdin even where that is a pipe or a file.
@@ -193,6 +196,16 @@ impl Terminal {
                 attrs.c_oflag = (self.saved.c_oflag | OPOST) & !ONLCR;
                 attrs.c_cc[VLNEXT] = u8::MAX;
             }
+            InputMode::Boxes => {
+                // whiptail/suite Linux PTY captures.
+                screen::raw(&mut attrs)?;
+                attrs.c_iflag = self.saved.c_iflag & iflag::IXON;
+                attrs.c_lflag = ISIG | lflag::NOFLSH;
+                for key in [cc::VINTR, cc::VQUIT, cc::VSUSP, VLNEXT] {
+                    attrs.c_cc[key] = screen::DISABLED;
+                }
+                attrs.c_cc[cc::VEOF] = 1;
+            }
             InputMode::Cbreak | InputMode::Stream | InputMode::Prompt => {
                 attrs.c_lflag &= !(ICANON | ECHO | ECHONL);
                 attrs.c_lflag |= ISIG;
@@ -298,6 +311,13 @@ impl Terminal {
         if self.eof && timeout == Duration::MAX {
             return Ok(Event::Eof);
         }
+        self.serve(timeout, !self.eof)
+    }
+    /// The same without a look at the keys: what is typed stays for the next `wait`.
+    pub fn rest(&mut self, time: Duration) -> io::Result<Event> {
+        self.serve(time, false)
+    }
+    fn serve(&mut self, timeout: Duration, keys: bool) -> io::Result<Event> {
         let start = Instant::now();
         loop {
             if let Some(sig) = self.take_signal() {
@@ -309,7 +329,7 @@ impl Terminal {
             if guard::take_resize() {
                 return Ok(Event::Resize);
             }
-            let active = (!self.eof).then(|| self.fd());
+            let active = keys.then(|| self.fd());
             // Bound signal latency if delivery races the transition into poll.
             let left = timeout
                 .saturating_sub(start.elapsed())

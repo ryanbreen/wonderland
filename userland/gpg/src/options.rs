@@ -1,0 +1,1208 @@
+//! The options of the command line and of gpg.conf, and what they set.
+use bu_pgp::{
+    algorithm::Hash,
+    files,
+    options::{command, file, flag, number, parse, value, Given, Known},
+    say::{shown, Console},
+    trust::Model,
+    verify::Shows,
+};
+use std::{ffi::OsString, path::PathBuf};
+
+/// What this program does, and the options that change it.
+const OWN: &[Known] = &[
+    command("verify"),
+    command("verify-files"),
+    command("decrypt").or('d'),
+    command("decrypt-files"),
+    command("list-packets"),
+    command("dearmor"),
+    command("dearmour"),
+    command("enarmor"),
+    command("enarmour"),
+    command("import"),
+    command("fast-import"),
+    command("show-keys"),
+    command("show-key"),
+    command("list-keys").or('k'),
+    command("list-key"),
+    command("list-public-keys"),
+    command("list-sigs"),
+    command("list-sig"),
+    command("list-signatures"),
+    command("check-sigs"),
+    command("check-sig"),
+    command("check-signatures"),
+    command("list-secret-keys").or('K'),
+    command("fingerprint"),
+    command("export"),
+    command("delete-keys"),
+    command("delete-secret-keys"),
+    command("delete-secret-and-public-keys"),
+    command("import-ownertrust"),
+    command("export-ownertrust"),
+    command("check-trustdb"),
+    command("update-trustdb"),
+    command("quick-set-ownertrust"),
+    command("edit-key"),
+    command("key-edit"),
+    command("print-md"),
+    command("print-mds"),
+    command("gen-random"),
+    command("list-config"),
+    command("help").or('h'),
+    command("version"),
+    command("warranty"),
+    command("dump-options"),
+    command("dump-option-table"),
+    flag("allow-non-selfsigned-uid"),
+    flag("no-allow-non-selfsigned-uid"),
+    flag("allow-weak-digest-algos"),
+    flag("allow-weak-key-signatures"),
+    flag("always-trust"),
+    flag("armor").or('a'),
+    flag("armour"),
+    flag("no-armor"),
+    flag("no-armour"),
+    value("assert-pubkey-algo"),
+    value("assert-signer"),
+    flag("auto-check-trustdb"),
+    flag("no-auto-check-trustdb"),
+    flag("batch"),
+    flag("no-batch"),
+    value("command-fd"),
+    value("command-file"),
+    value("comment"),
+    flag("no-comments"),
+    value("completes-needed"),
+    value("marginals-needed"),
+    value("max-cert-depth"),
+    flag("dry-run").or('n'),
+    flag("emit-version"),
+    flag("no-emit-version"),
+    flag("no-version"),
+    flag("enable-special-filenames"),
+    value("export-filter"),
+    value("import-filter"),
+    value("export-options"),
+    value("import-options"),
+    value("faked-system-time"),
+    flag("fixed-list-mode"),
+    value("homedir"),
+    flag("ignore-time-conflict"),
+    value("keyid-format"),
+    value("keyring"),
+    value("primary-keyring"),
+    flag("no-keyring"),
+    flag("no-default-keyring"),
+    value("known-notation"),
+    value("list-options"),
+    value("log-file"),
+    value("logger-file"),
+    value("logger-fd"),
+    value("status-fd"),
+    value("status-file"),
+    flag("multifile"),
+    flag("no"),
+    flag("yes"),
+    flag("no-options"),
+    value("options"),
+    flag("no-permission-warning"),
+    flag("no-tty"),
+    value("output").or('o'),
+    flag("quiet").or('q'),
+    flag("verbose").or('v'),
+    flag("no-verbose"),
+    flag("require-cross-certification"),
+    flag("no-require-cross-certification"),
+    flag("require-backsigs"),
+    flag("no-require-backsigs"),
+    flag("show-keyring"),
+    flag("show-notation"),
+    flag("no-show-notation"),
+    flag("show-policy-url"),
+    flag("no-show-policy-url"),
+    flag("skip-verify"),
+    value("trust-model"),
+    value("trustdb-name"),
+    value("trusted-key"),
+    value("verify-options"),
+    value("weak-digest"),
+    flag("with-colons"),
+    flag("with-fingerprint"),
+    flag("with-subkey-fingerprint"),
+    flag("with-subkey-fingerprints"),
+    flag("with-key-data"),
+    flag("with-keygrip"),
+    flag("with-secret"),
+    flag("with-sig-list"),
+    flag("with-sig-check"),
+];
+/// What needs a private key, or a secret that a person knows.
+const SECRET: &[Known] = &[
+    command("sign").or('s'),
+    command("clear-sign"),
+    command("clearsign"),
+    command("detach-sign").or('b'),
+    command("encrypt").or('e'),
+    command("encrypt-files"),
+    command("symmetric").or('c'),
+    command("store"),
+    command("generate-key"),
+    command("gen-key"),
+    command("full-generate-key"),
+    command("full-gen-key"),
+    command("quick-generate-key"),
+    command("quick-gen-key"),
+    command("quick-add-key"),
+    command("quick-addkey"),
+    command("quick-add-adsk"),
+    command("quick-add-uid"),
+    command("quick-adduid"),
+    command("quick-revoke-uid"),
+    command("quick-revuid"),
+    command("quick-revoke-sig"),
+    command("quick-set-expire"),
+    command("quick-set-primary-uid"),
+    command("quick-update-pref"),
+    command("quick-sign-key"),
+    command("quick-lsign-key"),
+    command("generate-revocation"),
+    command("gen-revoke"),
+    command("generate-designated-revocation"),
+    command("desig-revoke"),
+    command("sign-key"),
+    command("lsign-key"),
+    command("change-passphrase"),
+    command("passwd"),
+    command("export-secret-keys"),
+    command("export-secret-subkeys"),
+    command("export-secret-ssh-key"),
+    command("card-status"),
+    command("card-edit"),
+    command("edit-card"),
+    command("change-pin"),
+];
+/// What asks a server.
+const NET: &[Known] = &[
+    command("receive-keys"),
+    command("recv-keys"),
+    command("send-keys"),
+    command("search-keys"),
+    command("refresh-keys"),
+    command("fetch-keys"),
+    command("locate-keys"),
+    command("locate-external-keys"),
+];
+/// The rest that others have.
+const REST: &[Known] = &[
+    command("export-ssh-key"),
+    command("server"),
+    command("tofu-policy"),
+    command("list-trustdb"),
+    command("fix-trustdb"),
+    command("rebuild-keydb-caches"),
+    command("list-gcrypt-config"),
+    command("unwrap"),
+];
+/// Options for signing, encrypting, agents, and servers, and old ones without any effect. A
+/// gpg.conf that has them is fine.
+const IDLE: &[&str] = &[
+    "allow-freeform-uid",
+    "no-allow-freeform-uid",
+    "allow-secret-key-import",
+    "ask-cert-expire",
+    "no-ask-cert-expire",
+    "ask-cert-level",
+    "no-ask-cert-level",
+    "ask-sig-expire",
+    "no-ask-sig-expire",
+    "auto-key-import",
+    "no-auto-key-import",
+    "auto-key-retrieve",
+    "no-auto-key-retrieve",
+    "no-auto-key-locate",
+    "no-autostart",
+    "bzip2-decompress-lowmem",
+    "compress-keys",
+    "compress-sigs",
+    "no-compress",
+    "default-recipient-self",
+    "no-default-recipient",
+    "disable-ccid",
+    "disable-dirmngr",
+    "disable-mdc",
+    "no-disable-mdc",
+    "disable-signer-uid",
+    "encrypt-to-default-key",
+    "no-encrypt-to",
+    "exit-on-status-write-error",
+    "expert",
+    "no-expert",
+    "force-mdc",
+    "no-force-mdc",
+    "force-ocb",
+    "force-aead",
+    "force-v3-sigs",
+    "no-force-v3-sigs",
+    "force-v4-certs",
+    "no-force-v4-certs",
+    "full-timestrings",
+    "gnupg",
+    "no-greeting",
+    "no-groups",
+    "ignore-crc-error",
+    "ignore-mdc-error",
+    "ignore-valid-from",
+    "include-key-block",
+    "no-include-key-block",
+    "legacy-list-mode",
+    "interactive",
+    "lock-multiple",
+    "lock-never",
+    "lock-once",
+    "no-mdc-warning",
+    "openpgp",
+    "pgp6",
+    "pgp7",
+    "pgp8",
+    "preserve-permissions",
+    "no-random-seed-file",
+    "require-secmem",
+    "no-require-secmem",
+    "rfc2440",
+    "rfc4880",
+    "rfc4880bis",
+    "no-secmem-warning",
+    "no-show-photos",
+    "no-sig-cache",
+    "no-symkey-cache",
+    "textmode",
+    "no-textmode",
+    "throw-keyids",
+    "no-throw-keyids",
+    "try-all-secrets",
+    "use-agent",
+    "no-use-agent",
+    "no-use-embedded-filename",
+    "utf8-strings",
+    "no-utf8-strings",
+    "no-escape-from-lines",
+    "no-for-your-eyes-only",
+    "no-mangle-dos-filenames",
+];
+const IDLE_WITH: &[&str] = &[
+    "aead-algo",
+    "agent-program",
+    "auto-key-locate",
+    "bzip2-compress-level",
+    "cert-digest-algo",
+    "cert-notation",
+    "cert-policy-url",
+    "charset",
+    "cipher-algo",
+    "compatibility-flags",
+    "compliance",
+    "compress-algo",
+    "compress-level",
+    "debug",
+    "debug-level",
+    "default-cert-expire",
+    "default-cert-level",
+    "default-key",
+    "default-keyserver-url",
+    "default-new-key-algo",
+    "default-preference-list",
+    "default-recipient",
+    "default-sig-expire",
+    "digest-algo",
+    "dirmngr-program",
+    "display",
+    "display-charset",
+    "encrypt-to",
+    "group",
+    "hidden-encrypt-to",
+    "hidden-recipient",
+    "input-size-hint",
+    "key-origin",
+    "keyserver",
+    "keyserver-options",
+    "lc-ctype",
+    "lc-messages",
+    "local-user",
+    "passphrase",
+    "passphrase-fd",
+    "passphrase-file",
+    "passphrase-repeat",
+    "personal-aead-preferences",
+    "personal-cipher-preferences",
+    "personal-compress-preferences",
+    "personal-digest-preferences",
+    "photo-viewer",
+    "pinentry-mode",
+    "recipient",
+    "recipient-file",
+    "request-origin",
+    "s2k-cipher-algo",
+    "s2k-count",
+    "s2k-digest-algo",
+    "s2k-mode",
+    "secret-keyring",
+    "sender",
+    "set-filename",
+    "set-notation",
+    "set-policy-url",
+    "sig-keyserver-url",
+    "sig-notation",
+    "sig-policy-url",
+    "temp-directory",
+    "try-secret-key",
+    "ttyname",
+    "ttytype",
+    "ungroup",
+    "xauthority",
+];
+/// All that the program knows.
+fn table() -> Vec<Known> {
+    let mut all = [OWN, SECRET, NET, REST].concat();
+    all.extend(IDLE.iter().map(|own| {
+        let own = flag(own);
+        match own.name {
+            "textmode" => own.or('t'),
+            "interactive" => own.or('i'),
+            _ => own,
+        }
+    }));
+    all.extend(IDLE_WITH.iter().map(|own| {
+        let own = value(own);
+        match own.name {
+            "local-user" => own.or('u'),
+            "recipient" => own.or('r'),
+            "hidden-recipient" => own.or('R'),
+            "recipient-file" => own.or('f'),
+            "set-notation" => own.or('N'),
+            "compress-level" => own.or('z'),
+            _ => own,
+        }
+    }));
+    all
+}
+/// Why a command is not here. Nothing for one that is.
+pub fn why(name: &str) -> &'static str {
+    let has = |all: &[Known]| all.iter().any(|own| own.name == name);
+    match () {
+        () if has(SECRET) => "and has no private keys and no passphrases yet",
+        () if has(NET) => "and asks no servers yet",
+        () if has(REST) => "and has no more than that yet",
+        () => "",
+    }
+}
+/// The names of a command that mean the same.
+fn plain(name: &'static str) -> &'static str {
+    match name {
+        "list-key" | "list-public-keys" | "fingerprint" => "list-keys",
+        "list-sig" | "list-signatures" => "list-sigs",
+        "check-sig" | "check-signatures" => "check-sigs",
+        "show-key" => "show-keys",
+        "dearmour" => "dearmor",
+        "enarmour" => "enarmor",
+        "key-edit" => "edit-key",
+        "fast-import" => "import",
+        "verify-files" => "verify",
+        "decrypt-files" => "decrypt",
+        "receive-keys" => "recv-keys",
+        own => own,
+    }
+}
+
+/// How key IDs are shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Ids {
+    #[default]
+    None,
+    Short,
+    Long,
+}
+/// What a listing shows.
+#[derive(Clone, Debug)]
+pub struct Lists {
+    pub usage: bool,
+    pub validity: bool,
+    pub users: bool,
+    pub subkeys: bool,
+    pub ring: bool,
+    pub ends: bool,
+    pub policy: bool,
+    pub standard: bool,
+    pub others: bool,
+    pub keyserver: bool,
+    pub mailboxes: bool,
+}
+impl Default for Lists {
+    fn default() -> Self {
+        Self {
+            usage: true,
+            validity: true,
+            users: false,
+            subkeys: false,
+            ring: false,
+            ends: false,
+            policy: false,
+            standard: false,
+            others: false,
+            keyserver: false,
+            mailboxes: false,
+        }
+    }
+}
+/// What is taken from a file with keys.
+#[derive(Clone, Debug, Default)]
+pub struct Imports {
+    pub local: bool,
+    pub keep_owner: bool,
+    pub show: bool,
+    pub only_show: bool,
+    pub merge_only: bool,
+    pub clean: bool,
+    pub minimal: bool,
+    pub own_sigs: bool,
+    pub export: bool,
+    pub fast: bool,
+}
+#[derive(Clone, Debug)]
+pub struct Exports {
+    pub local: bool,
+    pub pictures: bool,
+    pub clean: bool,
+    pub minimal: bool,
+    pub dane: bool,
+    pub sensitive: bool,
+}
+impl Default for Exports {
+    fn default() -> Self {
+        Self {
+            local: false,
+            pictures: true,
+            clean: false,
+            minimal: false,
+            dane: false,
+            sensitive: false,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Settings {
+    pub command: &'static str,
+    /// Each operand is a file of its own.
+    pub many: bool,
+    pub armor: Option<bool>,
+    pub output: Option<OsString>,
+    pub yes: bool,
+    pub no: bool,
+    pub no_tty: bool,
+    pub dry_run: bool,
+    pub commands: Option<OsString>,
+    pub comments: Vec<String>,
+    pub version: u8,
+    pub special: bool,
+    /// The home folder, and whether it is the usual one, which is made where it is missing.
+    pub home: PathBuf,
+    pub usual_home: bool,
+    /// The keyrings by their names, and which of them gets new keys.
+    pub rings: Vec<OsString>,
+    pub primary: Option<OsString>,
+    pub no_default: bool,
+    pub no_rings: bool,
+    pub no_warning: bool,
+    pub model: Option<Model>,
+    pub trust_file: Option<OsString>,
+    pub trusted: Vec<OsString>,
+    /// How many of these stand in the file with options, and the next three as they are there.
+    pub always_trusted: usize,
+    pub usual: [Option<u8>; 3],
+    pub marginals: Option<u8>,
+    pub completes: Option<u8>,
+    pub depth: Option<u8>,
+    pub checks_trust: bool,
+    pub any_time: bool,
+    pub any_digest: bool,
+    pub weak_vouchers: bool,
+    pub crossed: bool,
+    pub weak: Vec<Hash>,
+    pub known: Vec<String>,
+    pub no_own_word: bool,
+    pub skip_verify: bool,
+    pub signers: Vec<Vec<u8>>,
+    pub kinds: Vec<String>,
+    pub verify: Shows,
+    pub ids: Ids,
+    /// `0x` in front of key IDs.
+    pub hex_ids: bool,
+    pub prints: u8,
+    pub sub_prints: bool,
+    pub colons: bool,
+    pub grips: bool,
+    pub key_data: bool,
+    pub sig_list: bool,
+    pub sig_check: bool,
+    pub lists: Lists,
+    pub imports: Imports,
+    pub exports: Exports,
+    pub import_filters: Vec<String>,
+    pub export_filters: Vec<String>,
+}
+
+type Told<T> = Result<T, String>;
+/// A name of an option within a list, what it does, and its switch.
+type Switch<'a> = (&'static str, &'static str, Option<&'a mut bool>);
+/// Set the switches that a list names. True where it asks for help instead.
+fn switches(what: &str, list: &str, mut table: Vec<Switch<'_>>, con: &Console) -> Told<bool> {
+    if list == "help" {
+        let width = table.iter().map(|own| own.0.len()).max().unwrap_or(0);
+        for (name, text, _) in table.iter().filter(|own| !own.1.is_empty()) {
+            con.line(format!("{name:width$}  {text}"));
+        }
+        return Ok(true);
+    }
+    for word in list.split([',', ' ']).filter(|own| !own.is_empty()) {
+        let name = word.split('=').next().unwrap_or(word);
+        let (on, name) = match name.strip_prefix("no-") {
+            Some(own) => (false, own),
+            None => (true, name),
+        };
+        let whole = table.iter().position(|own| own.0 == name);
+        let mut fits = (0..table.len()).filter(|at| table[*at].0.starts_with(name));
+        let at = whole.or_else(|| match (fits.next(), fits.next()) {
+            (own, None) => own,
+            _ => None,
+        });
+        let Some(at) = at else {
+            con.log(format_args!("unknown option '{}'", shown(word.as_bytes())));
+            return Err(format!("invalid {what} options"));
+        };
+        if let Some(own) = &mut table[at].2 {
+            **own = on;
+        }
+    }
+    Ok(false)
+}
+
+/// What the words of the command line and the files with options say.
+pub fn read(
+    args: impl Iterator<Item = OsString>,
+    con: &Console,
+) -> Told<(Settings, Vec<OsString>)> {
+    let table = table();
+    let (given, operands) = parse(&table, args)?;
+    let mut set = Settings {
+        checks_trust: true,
+        crossed: true,
+        ..Settings::default()
+    };
+    let of = |name: &str| given.iter().rev().find(|own| own.name == name);
+    let folder = of("homedir").map(|own| &own.value[..]);
+    set.home = files::folder(folder);
+    let named = folder.is_some_and(|own| !own.is_empty())
+        || std::env::var_os("GNUPGHOME").is_some_and(|own| !own.is_empty());
+    set.usual_home = !named || set.home == files::home().join(".gnupg");
+    // The file comes first, so that the command line has the last word.
+    let asked = of("options").map(|own| files::expanded(&own.value));
+    let usual = set.home.join("gpg.conf");
+    let path = match (&asked, of("no-options")) {
+        (Some(own), _) => Some(own),
+        (None, None) => Some(&usual),
+        _ => None,
+    };
+    let mut from_file = Vec::new();
+    if let Some(path) = path {
+        let name = shown(path.as_os_str().as_encoded_bytes());
+        match std::fs::read(path) {
+            Ok(raw) => {
+                let own = file(&table, &raw);
+                from_file = own.map_err(|(line, why)| format!("{name}:{line}: {why}"))?;
+            }
+            Err(e) if asked.is_some() => {
+                return Err(format!("option file '{name}': {}", bu_diag::file_error(&e)));
+            }
+            Err(_) => {}
+        }
+    }
+    for own in from_file
+        .iter()
+        .filter(|own| own.name != "homedir" && own.name != "options")
+    {
+        set.take(own, con)?;
+    }
+    set.always_trusted = set.trusted.len();
+    set.usual = [set.marginals, set.completes, set.depth];
+    for own in &given {
+        if table
+            .iter()
+            .any(|one| one.name == own.name && one.is_command)
+        {
+            set.choose(own.name)?;
+        } else if set.take(own, con)? {
+            set.command = "help-shown";
+        }
+    }
+    if of("fingerprint").is_some() {
+        let count = given.iter().filter(|own| own.name == "fingerprint").count();
+        set.prints = set.prints.saturating_add(count.min(9) as u8);
+    }
+    Ok((set, operands))
+}
+impl Settings {
+    /// Take a command. There is only one for each run.
+    fn choose(&mut self, name: &'static str) -> Told<()> {
+        let own = plain(name);
+        let lists = [
+            "list-keys",
+            "list-sigs",
+            "check-sigs",
+            "list-secret-keys",
+            "show-keys",
+        ];
+        self.many |= name.ends_with("-files");
+        match self.command {
+            "" => self.command = own,
+            now if now == own => {}
+            // A listing with fingerprints.
+            now if name == "fingerprint" && lists.contains(&now) => {}
+            _ => return Err("conflicting commands".into()),
+        }
+        Ok(())
+    }
+    /// One option. True where it asked for help about itself.
+    fn take(&mut self, own: &Given, con: &Console) -> Told<bool> {
+        let value = &own.value;
+        let text = || value.to_string_lossy().into_owned();
+        let small = || number(value).clamp(0, 255) as u8;
+        match own.name {
+            "armor" | "armour" => self.armor = Some(true),
+            "no-armor" | "no-armour" => self.armor = Some(false),
+            "output" => self.output = Some(value.clone()),
+            "batch" => con.batch.set(true),
+            "no-batch" => con.batch.set(false),
+            "yes" => self.yes = true,
+            "no" => self.no = true,
+            "no-tty" => self.no_tty = true,
+            "dry-run" => self.dry_run = true,
+            "quiet" => con.quiet.set(true),
+            "verbose" => con.verbose.set(con.verbose.get().saturating_add(1)),
+            "no-verbose" => con.verbose.set(0),
+            "status-fd" | "status-file" | "logger-fd" | "logger-file" | "log-file" => {
+                files::channel(own.name, value, con)?;
+            }
+            "command-fd" | "command-file" => {
+                let bad = || format!("{} is invalid: Bad file descriptor", own.name);
+                let by_number = own.name == "command-fd";
+                let number = number(value);
+                if by_number && number >= 0 {
+                    files::descriptor(number).map_err(|_| bad())?;
+                    let raw = format!("-&{number}");
+                    self.commands = Some(raw.into());
+                } else if !by_number {
+                    self.commands = Some(value.clone());
+                }
+            }
+            "comment" => self.comments.push(shown(value.as_encoded_bytes())),
+            "no-comments" => self.comments.clear(),
+            "emit-version" => self.version = 1,
+            "no-emit-version" | "no-version" => self.version = 0,
+            "enable-special-filenames" => self.special = true,
+            "multifile" => self.many = true,
+            "keyring" => self.rings.push(value.clone()),
+            "primary-keyring" => {
+                self.rings.push(value.clone());
+                self.primary = Some(value.clone());
+            }
+            "no-default-keyring" => self.no_default = true,
+            "no-keyring" => self.no_rings = true,
+            "no-permission-warning" => self.no_warning = true,
+            "always-trust" => self.model = Some(Model::Always),
+            "trust-model" => {
+                self.model = match &text().to_ascii_lowercase()[..] {
+                    "pgp" => Some(Model::Pgp),
+                    "classic" => Some(Model::Classic),
+                    "direct" => Some(Model::Direct),
+                    "always" => Some(Model::Always),
+                    "auto" => None,
+                    "tofu" | "tofu+pgp" => {
+                        return Err(format!("the trust model '{}' is not here", text()));
+                    }
+                    _ => {
+                        let own = shown(value.as_encoded_bytes());
+                        return Err(format!("unknown trust model '{own}'"));
+                    }
+                }
+            }
+            "trustdb-name" => self.trust_file = Some(value.clone()),
+            "trusted-key" => self.trusted.push(value.clone()),
+            "marginals-needed" => match number(value) {
+                own @ 2..=255 => self.marginals = Some(own as u8),
+                _ => return Err("marginals-needed must be greater than 1".into()),
+            },
+            "completes-needed" => match number(value) {
+                own @ 1..=255 => self.completes = Some(own as u8),
+                _ => return Err("completes-needed must be greater than 0".into()),
+            },
+            "max-cert-depth" => match small() {
+                own @ 1..=255 => self.depth = Some(own),
+                0 => return Err("max-cert-depth must be in the range from 1 to 255".into()),
+            },
+            "auto-check-trustdb" => self.checks_trust = true,
+            "no-auto-check-trustdb" => self.checks_trust = false,
+            "ignore-time-conflict" => self.any_time = true,
+            "allow-weak-digest-algos" => self.any_digest = true,
+            "allow-weak-key-signatures" => self.weak_vouchers = true,
+            "require-cross-certification" | "require-backsigs" => self.crossed = true,
+            "no-require-cross-certification" | "no-require-backsigs" => self.crossed = false,
+            "weak-digest" => self.weak.push(files::weak(value)?),
+            "known-notation" => self.known.push(text()),
+            "allow-non-selfsigned-uid" => self.no_own_word = false,
+            "no-allow-non-selfsigned-uid" => self.no_own_word = true,
+            "skip-verify" => self.skip_verify = true,
+            "assert-signer" => {
+                let own = value.as_encoded_bytes();
+                if bu_pgp::say::unhex(own).is_some_and(|own| own.len() >= 20) {
+                    self.signers.push(own.to_vec());
+                } else {
+                    let read = std::fs::read(files::expanded(value));
+                    let raw = read.map_err(|e| {
+                        let name = shown(own);
+                        format!("can't open '{name}': {}", bu_diag::file_error(&e))
+                    })?;
+                    let lines = raw.split(|b| *b == b'\n').map(<[u8]>::trim_ascii);
+                    let lines = lines.filter(|own| !own.is_empty() && own[0] != b'#');
+                    self.signers.extend(lines.map(<[u8]>::to_vec));
+                    // A list without anybody asserts nothing, so nobody fits it.
+                    self.signers.push(Vec::new());
+                }
+            }
+            "assert-pubkey-algo" => {
+                let list = text();
+                let list = list.split([',', ' ']).filter(|own| !own.is_empty());
+                self.kinds.extend(list.map(String::from));
+            }
+            "faked-system-time" => self.fake(value, con)?,
+            "keyid-format" => {
+                (self.ids, self.hex_ids) = match &text().to_ascii_lowercase()[..] {
+                    "none" => (Ids::None, false),
+                    "short" => (Ids::Short, false),
+                    "long" => (Ids::Long, false),
+                    "0xshort" => (Ids::Short, true),
+                    "0xlong" => (Ids::Long, true),
+                    _ => {
+                        let own = shown(value.as_encoded_bytes());
+                        return Err(format!("unknown keyid-format '{own}'"));
+                    }
+                }
+            }
+            "with-colons" => self.colons = true,
+            "with-fingerprint" => self.prints = self.prints.saturating_add(1),
+            "with-subkey-fingerprint" | "with-subkey-fingerprints" => self.sub_prints = true,
+            "with-keygrip" => self.grips = true,
+            "with-key-data" => (self.key_data, self.grips) = (true, true),
+            "with-sig-list" => self.sig_list = true,
+            "with-sig-check" => self.sig_check = true,
+            "show-keyring" => self.lists.ring = true,
+            "show-notation" | "no-show-notation" => {
+                let on = own.name == "show-notation";
+                (self.verify.standard, self.verify.others) = (on, on);
+                (self.lists.standard, self.lists.others) = (on, on);
+            }
+            "show-policy-url" | "no-show-policy-url" => {
+                let on = own.name == "show-policy-url";
+                (self.verify.policy, self.lists.policy) = (on, on);
+            }
+            "verify-options" => return self.verify_options(&text(), con),
+            "list-options" => return self.list_options(&text(), con),
+            "import-options" => return self.import_options(&text(), con),
+            "export-options" => return self.export_options(&text(), con),
+            "import-filter" => self.import_filters.push(text()),
+            "export-filter" => self.export_filters.push(text()),
+            _ => {}
+        }
+        Ok(false)
+    }
+    fn verify_options(&mut self, list: &str, con: &Console) -> Told<bool> {
+        let own = &mut self.verify;
+        let mut notes = own.standard && own.others;
+        let before = notes;
+        let told = switches(
+            "verify",
+            list,
+            vec![
+                ("show-photos", "", None),
+                (
+                    "show-policy-urls",
+                    "show the policy that a signature points to",
+                    Some(&mut own.policy),
+                ),
+                (
+                    "show-notations",
+                    "show all remarks in a signature",
+                    Some(&mut notes),
+                ),
+                (
+                    "show-std-notations",
+                    "show the remarks with a standard name",
+                    Some(&mut own.standard),
+                ),
+                (
+                    "show-user-notations",
+                    "show the remarks with other names",
+                    Some(&mut own.others),
+                ),
+                (
+                    "show-keyserver-urls",
+                    "show the keyserver that the signer likes",
+                    Some(&mut own.keyserver),
+                ),
+                (
+                    "show-uid-validity",
+                    "show how far each name can be believed",
+                    Some(&mut own.validity),
+                ),
+                (
+                    "show-unusable-uids",
+                    "show revoked and expired names as well",
+                    Some(&mut own.unusable),
+                ),
+                (
+                    "show-primary-uid-only",
+                    "show only the first name",
+                    Some(&mut own.primary_only),
+                ),
+                ("pka-lookups", "", None),
+                ("pka-trust-increase", "", None),
+            ],
+            con,
+        );
+        if notes != before {
+            (own.standard, own.others) = (notes, notes);
+        }
+        told
+    }
+    fn list_options(&mut self, list: &str, con: &Console) -> Told<bool> {
+        let own = &mut self.lists;
+        let mut notes = own.standard && own.others;
+        let before = notes;
+        let told = switches(
+            "list",
+            list,
+            vec![
+                ("show-photos", "", None),
+                (
+                    "show-usage",
+                    "show what each key is for",
+                    Some(&mut own.usage),
+                ),
+                (
+                    "show-policy-urls",
+                    "show the policies that signatures point to",
+                    Some(&mut own.policy),
+                ),
+                (
+                    "show-notations",
+                    "show all remarks in signatures",
+                    Some(&mut notes),
+                ),
+                (
+                    "show-std-notations",
+                    "show the remarks with a standard name",
+                    Some(&mut own.standard),
+                ),
+                (
+                    "show-user-notations",
+                    "show the remarks with other names",
+                    Some(&mut own.others),
+                ),
+                (
+                    "show-keyserver-urls",
+                    "show the keyservers that signers like",
+                    Some(&mut own.keyserver),
+                ),
+                (
+                    "show-uid-validity",
+                    "show how far each name can be believed",
+                    Some(&mut own.validity),
+                ),
+                (
+                    "show-unusable-uids",
+                    "show revoked and expired names as well",
+                    Some(&mut own.users),
+                ),
+                (
+                    "show-unusable-subkeys",
+                    "show revoked and expired subkeys as well",
+                    Some(&mut own.subkeys),
+                ),
+                ("show-unusable-sigs", "", None),
+                (
+                    "show-keyring",
+                    "show the keyring that a key is in",
+                    Some(&mut own.ring),
+                ),
+                (
+                    "show-sig-expire",
+                    "show when signatures expire",
+                    Some(&mut own.ends),
+                ),
+                (
+                    "show-only-fpr-mbox",
+                    "show only fingerprints and mail addresses",
+                    Some(&mut own.mailboxes),
+                ),
+            ],
+            con,
+        );
+        if notes != before {
+            (own.standard, own.others) = (notes, notes);
+        }
+        told
+    }
+    fn import_options(&mut self, list: &str, con: &Console) -> Told<bool> {
+        let own = &mut self.imports;
+        switches(
+            "import",
+            list,
+            vec![
+                (
+                    "import-local-sigs",
+                    "take signatures that are for one place only",
+                    Some(&mut own.local),
+                ),
+                (
+                    "keep-ownertrust",
+                    "keep the ownertrust of keys that are new",
+                    Some(&mut own.keep_owner),
+                ),
+                (
+                    "fast-import",
+                    "do not check the trustdb at the end",
+                    Some(&mut own.fast),
+                ),
+                (
+                    "import-show",
+                    "show the keys that are imported",
+                    Some(&mut own.show),
+                ),
+                (
+                    "show-only",
+                    "show the keys and import none",
+                    Some(&mut own.only_show),
+                ),
+                (
+                    "merge-only",
+                    "import only what is about keys that are there",
+                    Some(&mut own.merge_only),
+                ),
+                (
+                    "import-clean",
+                    "leave out what is of no use",
+                    Some(&mut own.clean),
+                ),
+                (
+                    "import-minimal",
+                    "leave out all that a key can do without",
+                    Some(&mut own.minimal),
+                ),
+                (
+                    "self-sigs-only",
+                    "leave out the signatures of others",
+                    Some(&mut own.own_sigs),
+                ),
+                (
+                    "import-export",
+                    "write the keys out and import none",
+                    Some(&mut own.export),
+                ),
+                ("repair-keys", "", None),
+                ("repair-pks-subkey-bug", "", None),
+                ("bulk-import", "", None),
+                ("restore", "", None),
+                ("import-restore", "", None),
+            ],
+            con,
+        )
+    }
+    fn export_options(&mut self, list: &str, con: &Console) -> Told<bool> {
+        let own = &mut self.exports;
+        switches(
+            "export",
+            list,
+            vec![
+                (
+                    "export-local-sigs",
+                    "write signatures that are for one place only",
+                    Some(&mut own.local),
+                ),
+                (
+                    "export-attributes",
+                    "write pictures and the like",
+                    Some(&mut own.pictures),
+                ),
+                (
+                    "export-sensitive-revkeys",
+                    "write who may revoke, even if this is a secret",
+                    Some(&mut own.sensitive),
+                ),
+                (
+                    "export-clean",
+                    "leave out what is of no use",
+                    Some(&mut own.clean),
+                ),
+                (
+                    "export-minimal",
+                    "leave out all that a key can do without",
+                    Some(&mut own.minimal),
+                ),
+                (
+                    "export-dane",
+                    "write records for the domain name system",
+                    Some(&mut own.dane),
+                ),
+                ("backup", "", None),
+                ("export-backup", "", None),
+            ],
+            con,
+        )
+    }
+    /// Take another time for the one of the system.
+    fn fake(&mut self, value: &OsString, con: &Console) -> Told<()> {
+        let text = value.to_string_lossy();
+        let (text, stands) = match text.strip_suffix('!') {
+            Some(own) => (own, true),
+            None => (&text[..], false),
+        };
+        let digits = |own: &str| !own.is_empty() && own.bytes().all(|b| b.is_ascii_digit());
+        let time = match text.split_once('T') {
+            Some((day, clock))
+                if day.len() == 8 && clock.len() == 6 && digits(day) && digits(clock) =>
+            {
+                bu_pgp::say::seconds(day, clock)
+            }
+            _ if digits(text) => text.parse().ok(),
+            _ => None,
+        };
+        let Some(time) = time else {
+            let own = shown(value.as_encoded_bytes());
+            return Err(format!("the time '{own}' is invalid"));
+        };
+        bu_pgp::say::set_now(time, stands);
+        let told = bu_pgp::say::moment(time);
+        con.log(format_args!(
+            "WARNING: running with faked system time: {told}"
+        ));
+        Ok(())
+    }
+    /// Tell about the program itself. True where this was all to do.
+    pub fn about(&self, con: &Console) -> bool {
+        match self.command {
+            "help-shown" => {}
+            "help" => con.out(HELP),
+            "version" => con.line(format!(
+                "{}\n\n{}",
+                bu_diag::version_line("gpg", env!("CARGO_PKG_VERSION")),
+                bu_diag::LICENSE.trim_end()
+            )),
+            "warranty" => con.out(bu_diag::LICENSE),
+            "dump-options" | "dump-option-table" => {
+                for own in table().iter().filter(|own| why(own.name).is_empty()) {
+                    con.line(format!("--{}", own.name));
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
+const HELP: &str = "\
+Usage: gpg [OPTION]... [COMMAND] [WORD]...
+Check signatures, and keep the public keys for it.
+
+Commands that check and read:
+      --verify [FILE [DATA...]]
+                                check a signed message, or a signature of DATA
+  -d, --decrypt [FILE]          check a signed message and write its text
+      --list-packets [FILE]     show the packets that a file is made of
+      --dearmor [FILE]          turn armor into bytes
+      --enarmor [FILE]          turn bytes into armor
+      --print-md HASH [FILE...] write the digests of files
+      --print-mds [FILE...]     write them for every hash
+
+Commands for keys:
+      --import [FILE...]        put keys into the keyring
+      --show-keys [FILE...]     show the keys in files
+  -k, --list-keys [KEY...]      show the keys in the keyrings
+      --fingerprint [KEY...]    show them with their fingerprints
+      --list-signatures [KEY...]
+                                show who signed them
+      --check-signatures [KEY...]
+                                show whether these signatures hold
+      --export [KEY...]         write keys to standard output or a file
+      --delete-keys KEY...      take keys out of the keyring
+      --edit-key KEY [WORD...]  say how far the owner of a key is trusted
+      --quick-set-ownertrust KEY LEVEL
+                                the same in one step
+      --import-ownertrust [FILE]
+                                read how far owners are trusted
+      --export-ownertrust       write it
+      --check-trustdb           find out which keys can be believed
+
+Options for what is written:
+  -a, --armor                   write armor
+  -o, --output FILE             write to FILE
+      --yes                     write over a file, and delete, without a question
+      --no                      answer no to these questions; --yes counts more
+      --comment TEXT            write a comment into the armor
+      --with-colons             list for a program
+      --with-fingerprint        list fingerprints in groups
+      --with-subkey-fingerprint list those of the subkeys as well
+      --with-keygrip            list keygrips
+      --keyid-format FORMAT     none, short, long, 0xshort, or 0xlong
+      --list-options LIST       what a listing has; help shows the names
+      --verify-options LIST     what is told about a good signature
+
+Options for keys:
+      --homedir FOLDER          the folder with the keys (default: ~/.gnupg)
+      --keyring FILE            look into FILE as well
+      --primary-keyring FILE    put new keys into FILE
+      --no-default-keyring      do not look into the usual keyring
+      --import-options LIST     what is imported
+      --export-options LIST     what is written of a key
+      --import-filter NAME=EXPR which names and signatures are imported
+      --export-filter NAME=EXPR which names and subkeys are written
+      --trust-model MODEL       pgp, classic, direct, always, or auto
+      --trusted-key KEY         trust KEY as one's own
+
+Other options:
+      --batch                   ask nothing
+      --no-tty                  do not use the terminal
+      --status-fd N             write lines for a program to descriptor N
+      --command-fd N            read answers from descriptor N
+      --logger-fd N             write messages to descriptor N
+      --log-file FILE           write messages to FILE, with their time
+      --options FILE            read options from FILE, not from gpg.conf
+      --no-options              read no such file
+  -n, --dry-run                 change nothing
+  -q, --quiet                   say less
+  -v, --verbose                 say more
+      --help                    show this help and exit
+      --version                 show the version and exit
+
+Private keys, passphrases, and keyservers are not here yet: a command that needs
+one says so and ends with 2.
+";
+
+#[test]
+fn every_name_is_there_once() {
+    let mut all: Vec<&str> = table().iter().map(|own| own.name).collect();
+    let count = all.len();
+    all.sort_unstable();
+    all.dedup();
+    assert_eq!(count, all.len());
+}

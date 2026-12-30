@@ -1,0 +1,4 @@
+{prog}: error in '[stdin]': colon missing
+{prog}: error in '[stdin]': invalid fingerprint
+{prog}: inserting ownertrust of 4
+{prog}: changing ownertrust from 4 to 99

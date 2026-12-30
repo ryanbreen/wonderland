@@ -1,0 +1,5 @@
+{prog}: key 8708C95D1069F331: 1 bad signature
+{prog}: key 8708C95D1069F331: accepted non self-signed user ID "Rosa Quill <rosa@example.org>"
+{prog}: key 8708C95D1069F331: public key "Rosa Quill <rosa@example.org>" imported
+{prog}: Total number processed: 1
+{prog}:               imported: 1

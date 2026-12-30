@@ -1,0 +1,81 @@
+pub   rsa2048 2024-01-05 [SC]
+      12B8B959A0BF51311A5859978708C95D1069F331
+uid                      Rosa Quill <rosa@example.org>
+sub   rsa2048 2024-01-05 [E]
+
+pub   ed25519 2024-01-05 [SC]
+      08D74D6E6A80A08D7066CA958AADE2AF67A5DCFF
+uid                      Edda Finch <edda@example.org>
+sub   cv25519 2024-01-05 [E]
+
+pub   rsa2048 2024-01-05 [C]
+      32262FD8D1A8F13CF9A59084EBED99D8B1361D48
+uid                      Sub Marlow <sub@example.org>
+sub   rsa2048 2024-01-05 [S]
+sub   ed25519 2024-02-10 [S]
+
+pub   nistp256 2024-01-05 [SC]
+      CC8B8F57B03EF361E8DB0D57E9BB72D4EE3F4E7F
+uid                      Curve nistp256 <nistp256@example.org>
+
+pub   nistp384 2024-01-05 [SC]
+      068A6E198AAABA6D987C2A42B86BAE03ED032936
+uid                      Curve nistp384 <nistp384@example.org>
+
+pub   nistp521 2024-01-05 [SC]
+      8A4703E6037B83F47AB6599B13DAB3868E0879CB
+uid                      Curve nistp521 <nistp521@example.org>
+
+pub   brainpoolP256r1 2024-01-05 [SC]
+      AE3506E1BDAA0221074EBFCEC933785ACD56BB0C
+uid                      Curve brainpoolP256r1 <brainpoolP256r1@example.org>
+
+pub   brainpoolP384r1 2024-01-05 [SC]
+      0D9568BF8FAA8D0CEB61DB16EF6F2691AFB18C69
+uid                      Curve brainpoolP384r1 <brainpoolP384r1@example.org>
+
+pub   brainpoolP512r1 2024-01-05 [SC]
+      C38C1021EA699167DEE0FB65E1A6265D82BB26B8
+uid                      Curve brainpoolP512r1 <brainpoolP512r1@example.org>
+
+pub   secp256k1 2024-01-05 [SC]
+      7660E2E351F13956597D4821991C608B8F9D5A45
+uid                      Curve secp256k1 <secp256k1@example.org>
+
+pub   dsa2048 2024-01-05 [SC]
+      952D005E3FBEDE0E4536C815AA451904C05401B4
+uid                      Dora Salt <dora@example.org>
+
+pub   dsa1024 2024-01-05 [SC]
+      99B977A85C8F4776C73186F4DE1350AB29F3FB84
+uid                      Old Dora <olddora@example.org>
+
+pub   rsa2048 2024-01-05 [SC] [expired: 2024-06-01]
+      3CD2C36D1CE112CC63906EC2D6A911A9CD5F4874
+uid                      Ex Pired <expired@example.org>
+
+pub   rsa2048 2024-01-05 [SC] [revoked: 2024-01-05]
+      479EEC1229E4D6B23CB054528BE252A01441FF44
+uid                      Re Voked <revoked@example.org>
+
+pub   rsa2048 2024-01-05 [SC] [expires: 2099-01-01]
+      B3A1272EBD6C8C1BCB77794472A73B9A9EDEAE38
+uid                      Ünï Çode <uni@example.org>
+uid                      Two Names <two@example.org>
+uid                      Zwei Namen <zwei@example.org>
+uid           [ revoked] Gone Name <gone@example.org>
+
+pub   ed448 2024-01-05 [SC]
+      C593A7D539D5452C35F901B3A14918CB1F16534E4FC2498DF843EBE7FDE4530A
+uid                      Goldi Locks <goldi@example.org>
+
+pub   rsa2048 2024-01-05 [C]
+      BDBE0464B6BA59E0390C9592AEDF91C7F45FCEF9
+uid                      Subex Pired <subexp@example.org>
+sub   rsa2048 2024-01-05 [S] [expired: 2024-06-01]
+
+pub   rsa2048 2024-01-05 [C]
+      4FC6F8DE107F2403BD61990D7E4B9B64D8FF367D
+uid                      Subrev Oked <subrev@example.org>
+sub   rsa2048 2024-01-05 [S] [revoked: 2024-04-15]
+

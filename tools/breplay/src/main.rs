@@ -394,6 +394,7 @@ fn shell(program: &str, case: &Case) -> bool {
                 .any(|a| a.as_bytes().starts_with(b"--filter=")),
             "zless" | "zstdless" | "xzless" | "lzless" => true,
             "unshar" => true,
+            "dialog" => case.argv.iter().any(|a| a == "--prgbox"),
             // The scripts of a configuration file.
             "logrotate" => matches!(case.id.as_str(), "scripts" | "shared" | "script-fails"),
             // The hooks of a renewal, and those in its folders.

@@ -1,0 +1,4 @@
+{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
+{prog}:                using EDDSA key 8EECA2EAB2D851FC8D05818C4877E55B7E0E494A
+{prog}:                issuer "sub@example.org"
+{prog}: Good signature from "Sub Marlow <sub@example.org>" [full]

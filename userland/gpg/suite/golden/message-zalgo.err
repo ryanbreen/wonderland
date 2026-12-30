@@ -1,0 +1,2 @@
+{prog}: uncompressing failed: Unknown compression algorithm
+{prog}: decrypt_message failed: Unknown compression algorithm

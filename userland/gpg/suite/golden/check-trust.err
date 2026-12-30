@@ -1,0 +1,4 @@
+{prog}: marginals needed: 3  completes needed: 1  trust model: pgp
+{prog}: depth: 0  valid:   1  signed:   1  trust: 0-, 0q, 0n, 0m, 0f, 1u
+{prog}: depth: 1  valid:   1  signed:   1  trust: 0-, 0q, 0n, 0m, 1f, 0u
+{prog}: depth: 2  valid:   1  signed:   0  trust: 0-, 0q, 0n, 1m, 0f, 0u

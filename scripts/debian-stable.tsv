@@ -29,6 +29,7 @@ package	dash	dash	0.5.12-12
 package	GNU bc	dc	1.07.1-4+b1	dc
 package	debianutils	debianutils	5.23.2	run-parts which
 package	GNU Diffutils	diffutils	1:3.10-4	cmp diff diff3 sdiff
+package	dialog	dialog	1.3-20250116-1	dialog
 package	dos2unix	dos2unix	7.5.2-1+b1	dos2unix mac2unix unix2dos unix2mac
 package	dosfstools	dosfstools	4.2-1.2	dosfsck dosfslabel fatlabel fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs.fat mkfs.msdos mkfs.vfat
 package	dpkg	dpkg	1.22.22	start-stop-daemon
@@ -41,6 +42,8 @@ package	GNU Findutils	findutils	4.10.0-3	find xargs
 package	GNU Awk	gawk	1:5.2.1-2+b2	gawk
 package	GNU gettext	gettext-base	0.23.1-2	envsubst gettext ngettext
 package	GNU which	gnu-which	2.21+dfsg-5+b1	which
+package	GnuPG	gpg	2.4.7-21+deb13u1+b5	gpg
+package	GnuPG	gpgv	2.4.7-21+deb13u1+b5	gpgv
 package	GNU Grep	grep	3.11-4+b1	egrep fgrep grep
 package	GNU groff	groff-base	1.23.0-9	nroff
 package	GNU Gzip	gzip	1.13-1+deb13u1	gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew
@@ -85,6 +88,7 @@ package	GNU ncurses	ncurses-bin	6.5+20250216-2	captoinfo clear infocmp infotocap
 package	net-tools	net-tools	2.10-1.3	arp ifconfig ipmaddr iptunnel nameif netstat route
 package	OpenBSD netcat	netcat-openbsd	1.229-1	nc
 package	ncdu	ncdu	1.22-1	ncdu
+package	newt	whiptail	0.52.25-1	whiptail
 package	nginx	nginx	1.26.3-3+deb13u12	teapot
 package	NTPsec	ntpsec	1.2.3+dfsg1-8	ntpd
 package	OpenSSH	openssh-client	1:10.0p1-7+deb13u4	scp sftp ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan

@@ -1,0 +1,17 @@
+pub   rsa2048 2024-01-05 [SC] [expires: 2099-01-01]
+      B3A1272EBD6C8C1BCB77794472A73B9A9EDEAE38
+uid           [ unknown] Ünï Çode <uni@example.org>
+uid           [ unknown] Two Names <two@example.org>
+uid           [ unknown] Zwei Namen <zwei@example.org>
+uid           [ revoked] Gone Name <gone@example.org>
+
+pub   rsa2048 2024-01-05 [C]
+      BDBE0464B6BA59E0390C9592AEDF91C7F45FCEF9
+uid           [ unknown] Subex Pired <subexp@example.org>
+sub   rsa2048 2024-01-05 [S] [expired: 2024-06-01]
+
+pub   rsa2048 2024-01-05 [C]
+      4FC6F8DE107F2403BD61990D7E4B9B64D8FF367D
+uid           [ unknown] Subrev Oked <subrev@example.org>
+sub   rsa2048 2024-01-05 [S] [revoked: 2024-04-15]
+
