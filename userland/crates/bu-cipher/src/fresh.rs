@@ -168,7 +168,7 @@ fn is_strong<const N: usize>(raw: &[u8]) -> bool {
 }
 /// A prime of this many bits, whose two highest are set, so that the product of two has
 /// twice as many bits.
-fn prime(bits: usize) -> io::Result<Natural> {
+fn prime(bits: usize, exponent: u64) -> io::Result<Natural> {
     let one = Natural::from(1u64);
     let small = small_primes();
     let strong = |raw: &[u8]| match bits {
@@ -183,9 +183,16 @@ fn prime(bits: usize) -> io::Result<Natural> {
         let highest = Natural::from(3u64).shl(bits - 2);
         let found = number(&raw).combine(&highest, |a, b| a | b);
         let found = found.combine(&one, |a, b| a | b);
-        // The exponent is prime, so it has to have no part in what is one less.
+        // The exponent has no factor in common with what is one less.
+        let alone = |less: Natural| {
+            let (mut a, mut b) = (exponent, less.div_small(exponent).1);
+            while b != 0 {
+                (a, b) = (b, a % b);
+            }
+            a == 1
+        };
         if !has_factor(found.limbs(), &small)
-            && found.sub(&one).div_small(EXPONENT).1 != 0
+            && alone(found.sub(&one))
             && strong(&bytes(&found))
             && found.passes_lucas()
         {
@@ -198,12 +205,20 @@ impl Rsa {
     /// A new key of 1024 to 8192 bits. Its primes are random, and making them takes a time that
     /// depends on them.
     pub fn new(bits: usize) -> io::Result<Self> {
-        if !(1024..=8192).contains(&bits) {
+        Self::with(bits, EXPONENT as u32)
+    }
+    /// The same with another public exponent, which is odd and at least 3.
+    pub fn with(bits: usize, exponent: u32) -> io::Result<Self> {
+        let exponent = u64::from(exponent);
+        if !(1024..=8192).contains(&bits) || exponent < 3 || exponent % 2 == 0 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let one = Natural::from(1u64);
         let (p, q) = loop {
-            let (p, q) = (prime(bits.div_ceil(2))?, prime(bits / 2)?);
+            let (p, q) = (
+                prime(bits.div_ceil(2), exponent)?,
+                prime(bits / 2, exponent)?,
+            );
             // Two primes near each other give the key away (FIPS 186-5 appendix A.1.3).
             let (high, low) = if p > q { (p, q) } else { (q, p) };
             if high.sub(&low).bits() > bits / 2 - 100 {
@@ -217,10 +232,10 @@ impl Rsa {
             (a, b) = (b.clone(), a.div_rem(&b).1);
         }
         let common = less_p.div_rem(&a).0.mul(&less_q);
-        let d = inverse(&Natural::from(EXPONENT), &common);
+        let d = inverse(&Natural::from(exponent), &common);
         Ok(Self {
             n: bytes(&p.mul(&q)),
-            e: bytes(&Natural::from(EXPONENT)),
+            e: bytes(&Natural::from(exponent)),
             dp: bytes(&d.div_rem(&less_p).1),
             dq: bytes(&d.div_rem(&less_q).1),
             qi: bytes(&inverse(&q, &p)),
@@ -230,7 +245,7 @@ impl Rsa {
         })
     }
     /// The numbers of a key that is there, if it has its primes.
-    pub(crate) fn of(key: &rsa::Private) -> Option<Self> {
+    pub fn of(key: &rsa::Private) -> Option<Self> {
         let one = Natural::from(1u64);
         let parts = key.parts()?;
         let d = number(parts.d);
@@ -329,6 +344,10 @@ mod tests {
             signs(&made.info(), Algorithm::Pkcs1(256));
         }
         assert!(Rsa::new(512).is_err() && Rsa::new(16384).is_err());
+        let made = Rsa::with(1024, 3).unwrap();
+        assert_eq!(made.e, [3]);
+        signs(&made.der(), Algorithm::Pkcs1(256));
+        assert!(Rsa::with(1024, 1).is_err() && Rsa::with(1024, 4).is_err());
     }
 
     /// 2^127 - 1 and 2^255 - 19 are primes, as is 2^64 - 2^32 + 1, which is one after 32 twos.

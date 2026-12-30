@@ -2,6 +2,7 @@
 //! RFC 8017 appendix A.1.2), and the signature that proves they belong
 //! together.
 use super::cert::{fitting, leaf_key};
+use super::pkcs12::Content;
 use super::*;
 use bu_cipher::{
     pem::blocks,
@@ -54,9 +55,12 @@ impl Identity {
     /// each after the one that it signed (RFC 5246 section 7.4.2).
     pub fn package(raw: &[u8], password: &[u8]) -> std::result::Result<Self, Shut> {
         let found = pkcs12::read(raw, password)?;
-        let key = found.keys.first().and_then(|raw| Private::der(raw));
+        let is_key = |own| matches!(own, Content::Key | Content::SealedKey);
+        let mut keys = found.having(is_key);
+        let key = keys.first().and_then(|raw| Private::der(raw));
+        keys.iter_mut().for_each(|raw| bu_sys::wipe(raw));
         let key = key.ok_or(Shut::Missing)?;
-        let mut chain = found.certificates;
+        let mut chain = found.having(|own| own == Content::Certificate);
         let fits = |raw: &Vec<u8>| leaf_key(raw).is_some_and(|own| key.fits(own));
         let own = chain.iter().position(fits).ok_or(Shut::Missing)?;
         chain[..=own].rotate_right(1);

@@ -26,7 +26,7 @@ mod met;
 pub mod names;
 mod older;
 pub mod pin;
-mod pkcs12;
+pub mod pkcs12;
 mod premaster;
 pub mod quic;
 mod record;
@@ -34,6 +34,13 @@ pub mod server;
 mod session;
 mod srp;
 mod wait;
+/// For programs that show, make, and examine certificates, and not only trust them.
+pub mod x509 {
+    pub use crate::cert::describe::{extension, integer, text, time};
+    pub use crate::cert::examine::*;
+    pub use crate::cert::objects::*;
+    pub use crate::cert::view::*;
+}
 pub use bu_cipher::locked::Shut;
 pub use cert::{endpoint, printable, Answer, Card, Inquiry, Naming, Revocations, Sheet, Status};
 pub use client::{Authorities, Client, Grounds, Settings, Trust, Version};

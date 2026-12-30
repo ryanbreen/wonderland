@@ -88,11 +88,16 @@ impl Hash {
         }
         own.resize(self.block(), 0);
         let pad = |with: u8| own.iter().map(|b| b ^ with).collect::<Vec<u8>>();
-        let inner = self.of(&[&[&pad(0x36)[..]], parts].concat());
-        self.of(&[&pad(0x5c), &inner])
+        let (mut one, mut two) = (pad(0x36), pad(0x5c));
+        let inner = self.of(&[&[&one[..]], parts].concat());
+        let mac = self.of(&[&two, &inner]);
+        [&mut own, &mut one, &mut two]
+            .into_iter()
+            .for_each(|part| bu_sys::wipe(part));
+        mac
     }
     /// PBKDF2 (RFC 8018 section 5.2).
-    fn stretch(self, password: &[u8], salt: &[u8], rounds: u32, size: usize) -> Vec<u8> {
+    pub fn stretch(self, password: &[u8], salt: &[u8], rounds: u32, size: usize) -> Vec<u8> {
         let mut key = Vec::new();
         for at in 1u32.. {
             if key.len() >= size {
@@ -108,6 +113,29 @@ impl Hash {
         }
         key.truncate(size);
         key
+    }
+    /// The derivation of the older PEM format and of enc(1ssl) without PBKDF2: each hash is one of
+    /// the last one, the password, and the salt.
+    pub fn chained(self, password: &[u8], salt: &[u8], size: usize) -> Vec<u8> {
+        let (mut key, mut last) = (Vec::with_capacity(size + 64), Vec::new());
+        while key.len() < size {
+            last = self.of(&[&last, password, salt]);
+            key.extend(&last);
+        }
+        bu_sys::wipe(&mut key[size..]);
+        key.truncate(size);
+        key
+    }
+    /// The object identifier.
+    fn oid(self) -> &'static [u8] {
+        match self {
+            Self::Md5 => b"\x2a\x86\x48\x86\xf7\x0d\x02\x05",
+            Self::Sha1 => b"\x2b\x0e\x03\x02\x1a",
+            Self::Sha2(256) => b"\x60\x86\x48\x01\x65\x03\x04\x02\x01",
+            Self::Sha2(384) => b"\x60\x86\x48\x01\x65\x03\x04\x02\x02",
+            Self::Sha2(512) => b"\x60\x86\x48\x01\x65\x03\x04\x02\x03",
+            Self::Sha2(_) => b"\x60\x86\x48\x01\x65\x03\x04\x02\x04",
+        }
     }
     /// The derivation of PKCS #12 (RFC 7292 appendix B.2), where `id` tells
     /// keys (1), initial vectors (2), and keys of a MAC (3) apart.
@@ -141,21 +169,33 @@ impl Hash {
 }
 
 /// A cipher in CBC mode.
-#[derive(Clone, Copy, PartialEq)]
-enum Cipher {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cipher {
     /// AES, and the bytes of its key.
     Aes(usize),
     Des3,
 }
 impl Cipher {
+    const ALL: [Self; 4] = [Self::Aes(16), Self::Aes(24), Self::Aes(32), Self::Des3];
     fn named(oid: &[u8]) -> Option<Self> {
-        Some(match oid {
-            b"\x60\x86\x48\x01\x65\x03\x04\x01\x02" => Self::Aes(16),
-            b"\x60\x86\x48\x01\x65\x03\x04\x01\x16" => Self::Aes(24),
-            b"\x60\x86\x48\x01\x65\x03\x04\x01\x2a" => Self::Aes(32),
-            b"\x2a\x86\x48\x86\xf7\x0d\x03\x07" => Self::Des3,
-            _ => return None,
-        })
+        Self::ALL.into_iter().find(|own| own.oid() == oid)
+    }
+    fn oid(self) -> &'static [u8] {
+        match self {
+            Self::Aes(16) => b"\x60\x86\x48\x01\x65\x03\x04\x01\x02",
+            Self::Aes(24) => b"\x60\x86\x48\x01\x65\x03\x04\x01\x16",
+            Self::Aes(_) => b"\x60\x86\x48\x01\x65\x03\x04\x01\x2a",
+            Self::Des3 => b"\x2a\x86\x48\x86\xf7\x0d\x03\x07",
+        }
+    }
+    /// The name in a file of the older PEM format.
+    fn label(self) -> &'static str {
+        match self {
+            Self::Aes(16) => "AES-128-CBC",
+            Self::Aes(24) => "AES-192-CBC",
+            Self::Aes(_) => "AES-256-CBC",
+            Self::Des3 => "DES-EDE3-CBC",
+        }
     }
     fn key(self) -> usize {
         match self {
@@ -253,33 +293,66 @@ pub fn chain(key: &[u8], des: bool, iv: &[u8], data: &mut [u8]) {
 /// PBES2 (RFC 8018 section 6.2): PBKDF2 of so many rounds of HMAC with SHA-256, and AES of 256
 /// bits.
 pub fn seal(info: &[u8], password: &[u8], rounds: u32) -> std::io::Result<Vec<u8>> {
+    let (how, data) = seal_with(info, password, rounds, Cipher::Aes(32))?;
+    Ok(sequence(&[&how, &value(4, &data)]))
+}
+/// The same with another cipher: the AlgorithmIdentifier that `open` reads, and what is encrypted.
+pub fn seal_with(
+    info: &[u8],
+    password: &[u8],
+    rounds: u32,
+    cipher: Cipher,
+) -> std::io::Result<(Vec<u8>, Vec<u8>)> {
     let (salt, iv): (Fresh, Fresh) = (super::random(), super::random());
-    let (salt, iv) = (salt?, iv?);
-    let mut key = Hash::Sha2(256).stretch(password, &salt, rounds, 32);
-    let data = Cipher::Aes(32).seal(&key, &iv, info);
+    let (salt, iv) = (salt?, &iv?[..cipher.block()]);
+    let mut key = Hash::Sha2(256).stretch(password, &salt, rounds, cipher.key());
+    let data = cipher.seal(&key, iv, info);
     bu_sys::wipe(&mut key);
     let oid = |oid: &[u8]| value(6, oid);
     let hash = sequence(&[&oid(b"\x2a\x86\x48\x86\xf7\x0d\x02\x09"), &value(5, &[])]);
     let costs = [value(4, &salt), integer(&rounds.to_be_bytes()), hash];
     let costs = sequence(&costs.each_ref().map(|part| &part[..]));
     let kdf = sequence(&[&oid(b"\x2a\x86\x48\x86\xf7\x0d\x01\x05\x0c"), &costs]);
-    let scheme = oid(b"\x60\x86\x48\x01\x65\x03\x04\x01\x2a");
-    let scheme = sequence(&[&scheme, &value(4, &iv)]);
+    let scheme = sequence(&[&oid(cipher.oid()), &value(4, iv)]);
     let how = oid(b"\x2a\x86\x48\x86\xf7\x0d\x01\x05\x0d");
     let how = sequence(&[&how, &sequence(&[&kdf, &scheme])]);
-    Ok(sequence(&[&how, &value(4, &data)]))
+    Ok((how, data))
+}
+/// The MacData of a package (RFC 7292 section 4) with SHA-256, whose salt has 8 bytes. `wide` is
+/// what the function of that name makes of the password.
+pub fn seal_package(data: &[u8], wide: &[u8], rounds: u32) -> std::io::Result<Vec<u8>> {
+    let salt: [u8; 8] = super::random()?;
+    let hash = Hash::Sha2(256);
+    let mut key = hash.package(3, wide, &salt, rounds, 32);
+    let mac = hash.mac(&key, &[data]);
+    bu_sys::wipe(&mut key);
+    let name = sequence(&[&value(6, hash.oid()), &value(5, &[])]);
+    let info = sequence(&[&name, &value(4, &mac)]);
+    let rounds = integer(&rounds.to_be_bytes());
+    Ok(sequence(&[&info, &value(4, &salt), &rounds]))
 }
 /// A file in the older PEM format, which `older` opens, with AES of 128 bits.
 pub fn seal_older(label: &str, raw: &[u8], password: &[u8]) -> std::io::Result<String> {
+    seal_older_with(label, raw, password, Cipher::Aes(16))
+}
+/// The same with another cipher.
+pub fn seal_older_with(
+    label: &str,
+    raw: &[u8],
+    password: &[u8],
+    cipher: Cipher,
+) -> std::io::Result<String> {
     let iv: [u8; 16] = super::random()?;
-    let mut key = Hash::Md5.of(&[password, &iv[..8]]);
-    let data = Cipher::Aes(16).seal(&key, &iv, raw);
+    let iv = &iv[..cipher.block()];
+    let mut key = Hash::Md5.chained(password, &iv[..8], cipher.key());
+    let data = cipher.seal(&key, iv, raw);
     bu_sys::wipe(&mut key);
     let iv: String = iv.iter().map(|byte| format!("{byte:02X}")).collect();
     let text = super::pem::encode(label, &data);
     let (first, rest) = text.split_once('\n').unwrap_or_default();
     Ok(format!(
-        "{first}\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,{iv}\n\n{rest}"
+        "{first}\nProc-Type: 4,ENCRYPTED\nDEK-Info: {},{iv}\n\n{rest}",
+        cipher.label()
     ))
 }
 
@@ -423,13 +496,8 @@ pub fn older(body: &[u8], password: &[u8]) -> Opened<Vec<u8>> {
     let (name, iv) = info
         .and_then(|info| info.trim().split_once(','))
         .ok_or(Shut::Broken)?;
-    let cipher = match name {
-        "AES-128-CBC" => Cipher::Aes(16),
-        "AES-192-CBC" => Cipher::Aes(24),
-        "AES-256-CBC" => Cipher::Aes(32),
-        "DES-EDE3-CBC" => Cipher::Des3,
-        _ => return Err(Shut::Unsupported),
-    };
+    let cipher = Cipher::ALL.into_iter().find(|own| own.label() == name);
+    let cipher = cipher.ok_or(Shut::Unsupported)?;
     let iv: Option<Vec<u8>> = (0..iv.len().min(32))
         .step_by(2)
         .map(|at| u8::from_str_radix(iv.get(at..at + 2)?, 16).ok())
@@ -439,12 +507,10 @@ pub fn older(body: &[u8], password: &[u8]) -> Opened<Vec<u8>> {
         .ok_or(Shut::Broken)?;
     let data: String = lines.collect();
     let data = super::pem::decode(data.as_bytes()).ok_or(Shut::Broken)?;
-    let (mut key, mut last) = (Vec::new(), Vec::new());
-    while key.len() < cipher.key() {
-        last = Hash::Md5.of(&[&last, password, &iv[..8]]);
-        key.extend(&last);
-    }
-    cipher.open(&key[..cipher.key()], &iv, &data)
+    let mut key = Hash::Md5.chained(password, &iv[..8], cipher.key());
+    let text = cipher.open(&key, &iv, &data);
+    bu_sys::wipe(&mut key);
+    text
 }
 
 /// Salsa20/8 (RFC 7914 section 3).
@@ -540,7 +606,20 @@ mod tests {
         let text = seal_older("EC PRIVATE KEY", &key, b"sesame").unwrap();
         let body = crate::pem::texts(text.as_bytes())[0].1;
         assert_eq!(older(body, b"sesame"), Ok(key.clone()));
-        assert_ne!(older(body, b"Sesame"), Ok(key));
+        assert_ne!(older(body, b"Sesame"), Ok(key.clone()));
+        for cipher in Cipher::ALL {
+            let (how, data) = seal_with(&key, b"sesame", 9, cipher).unwrap();
+            let how = Der::sequence(&how).unwrap();
+            assert_eq!(open(how, &data, b"sesame", &[]), Ok(key.clone()));
+            let text = seal_older_with("KEY", &key, b"sesame", cipher).unwrap();
+            let body = crate::pem::texts(text.as_bytes())[0].1;
+            assert_eq!(older(body, b"sesame"), Ok(key.clone()));
+        }
+        let mac = seal_package(b"text", &wide(b"sesame"), 9).unwrap();
+        for (text, fits) in [(b"text", true), (b"next", false)] {
+            let mac = Der::sequence(&mac).unwrap();
+            assert_eq!(sealed(mac, text, b"", &wide(b"sesame")), Ok(fits));
+        }
     }
     /// RFC 6070 for SHA-1, and RFC 7914 section 11 for SHA-256.
     #[test]

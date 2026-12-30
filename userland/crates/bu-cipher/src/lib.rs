@@ -19,6 +19,7 @@ pub mod fresh;
 pub mod gcm;
 pub mod locked;
 pub mod mlkem;
+pub mod modes;
 mod num;
 pub mod pem;
 pub mod poly1305;
