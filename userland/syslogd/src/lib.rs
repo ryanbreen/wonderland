@@ -324,6 +324,9 @@ impl Drop for Local {
 struct Daemon {
     outputs: Outputs,
     journal: Option<Journal>,
+    /// The folder of the journal, and the socket that it comes with, if it is not there without one.
+    place: Option<(PathBuf, Option<PathBuf>)>,
+    sync: bool,
     names: Names<Message>,
     own_time: bool,
     /// Send on what comes from other hosts.
@@ -331,6 +334,16 @@ struct Daemon {
     remote: bool,
 }
 impl Daemon {
+    /// Open the journal, once the socket that it comes with is there.
+    fn open_journal(&mut self, local: &[Local]) {
+        let is_there = |socket: &PathBuf| local.iter().any(|l| l.1 == *socket);
+        if let Some((folder, socket)) = &self.place {
+            if self.journal.is_none() && socket.as_ref().is_none_or(is_there) {
+                self.journal = Some(Journal::new(folder, self.sync));
+            }
+        }
+    }
+
     /// A message of this host.
     fn own(&mut self, mut message: Message) {
         message.host = host();
@@ -449,15 +462,10 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     let mut later = Later::default();
     if !has("no-unixaf") {
         let main = value("socket").unwrap_or(OsStr::new(bu_syslog::SOCKET));
-        let mut paths = vec![main];
-        paths.extend(values("more-sockets"));
-        for path in paths {
-            match Local::bind(Path::new(path)) {
-                Err(e) if is_full(&e) => later.sockets.push((path.into(), e)),
-                socket => local.push(socket?),
-            }
-        }
+        later.sockets.push(main.into());
+        later.sockets.extend(values("more-sockets").map(PathBuf::from));
     }
+    let missing = only_full(later.open_sockets(&mut local))?;
     let mut udp = Vec::new();
     if has("inet") {
         let family = p.options.iter().rev().map(|o| o.name);
@@ -474,17 +482,19 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
         udp = net.bind()?;
     }
     // The system's own log of Breenix has its journal without being told.
-    let system = cfg!(target_os = "breenix") && !input && !local.is_empty() && !has("socket");
-    let folder = system.then_some(Path::new(bu_journal::FOLDER));
-    let folder = value("journal").map(Path::new).or(folder);
+    let system = cfg!(target_os = "breenix") && !input && !has("socket");
+    let system = system.then(|| (bu_journal::FOLDER.into(), Some(bu_syslog::SOCKET.into())));
     let mut daemon = Daemon {
         outputs,
-        journal: folder.map(|folder| Journal::new(folder, has("sync"))),
+        journal: None,
+        place: value("journal").map(|folder| (folder.into(), None)).or(system),
+        sync: has("sync"),
         names: Names::new(list("short-hosts"), list("strip-domains"))?,
         own_time: has("local-time"),
         hop: has("hop"),
         remote: has("inet"),
     };
+    daemon.open_journal(&local);
     if input {
         daemon.complain(wrong);
         return route_input(daemon, &local, &udp).map(|()| 0);
@@ -493,16 +503,12 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     for signal in [SIGHUP, SIGINT, SIGQUIT, SIGTERM] {
         sigaction(signal, Some(&Sigaction::counted()), None)?;
     }
-    let pid = match write_pid(value("pidfile").map(Path::new)) {
-        Err((path, e)) if is_full(&e) => {
-            later.pid = Some((path.clone(), e));
-            Some(path)
-        }
-        pid => pid.map_err(|(_, e)| e)?,
-    };
+    later.pid = Some(value("pidfile").map(PathBuf::from));
+    let unnamed = only_full(later.write_pid().err().into_iter().collect())?;
     daemon.started(true);
     daemon.complain(wrong);
-    daemon.complain(later.errors());
+    later.told = [missing, unnamed].concat();
+    daemon.complain(later.told.clone());
     let kernel = if has("no-klog") { None } else { Kernel::open() };
     if std::env::var_os(BACKGROUND).is_some() {
         // The command that waits for this process ends when it reads this.
@@ -529,51 +535,86 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     daemon.complain(wrong);
     // Another one may have been started with the same file.
     let own = std::process::id().to_string();
-    let ours = |path: &PathBuf| fs::read_to_string(path).is_ok_and(|text| text.trim() == own);
-    if let Some(path) = pid.filter(ours) {
+    let ours = |path: &&Path| fs::read_to_string(path).is_ok_and(|text| text.trim() == own);
+    if let Some(path) = pid_place(value("pidfile").map(Path::new)).filter(ours) {
         let _ = fs::remove_file(path);
     }
     Ok(0)
 }
 
-/// What a full disk had no room for at the start. Without it the log goes on, and tries again.
+/// What is not there yet. The start tries all of it, and what a full disk had no room for is
+/// tried again in the same way. The log goes on without it.
 #[derive(Default)]
 struct Later {
-    sockets: Vec<(PathBuf, io::Error)>,
-    pid: Option<(PathBuf, io::Error)>,
+    sockets: Vec<PathBuf>,
+    /// The file of -P, or none for the usual one, until it is written.
+    pid: Option<Option<PathBuf>>,
     tried: Option<Instant>,
+    /// Why something was missing the last time, which was told.
+    told: Vec<String>,
 }
 impl Later {
-    fn errors(&self) -> Vec<String> {
-        let all = self.sockets.iter().chain(&self.pid);
-        all.map(|(_, e)| bu_diag::file_error(e)).collect()
+    /// Open the sockets that are missing. The answer is why some still are.
+    fn open_sockets(&mut self, local: &mut Vec<Local>) -> Vec<io::Error> {
+        let mut wrong = Vec::new();
+        self.sockets.retain(|path| match Local::bind(path) {
+            Ok(socket) => {
+                local.push(socket);
+                false
+            }
+            Err(e) => {
+                wrong.push(e);
+                true
+            }
+        });
+        wrong
     }
-    /// Try again now and then. The answer is what is there now.
-    fn again(&mut self, local: &mut Vec<Local>) -> io::Result<Vec<PathBuf>> {
+    /// Write the process ID, but not while a socket is missing: another syslogd can have it,
+    /// and the file is that one's. The answer is the file, if it was written now.
+    fn write_pid(&mut self) -> io::Result<Option<PathBuf>> {
+        let written = match &self.pid {
+            Some(path) if self.sockets.is_empty() => write_pid(path.as_deref())?,
+            _ => return Ok(None),
+        };
+        self.pid = None;
+        Ok(written)
+    }
+    /// Try again now and then, and tell what is there now.
+    fn again(&mut self, local: &mut Vec<Local>, daemon: &mut Daemon) -> io::Result<()> {
         let none = self.sockets.is_empty() && self.pid.is_none();
         if none || self.tried.is_some_and(|at| at.elapsed() < SLEEP) {
-            return Ok(Vec::new());
+            return Ok(());
         }
         self.tried = Some(Instant::now());
+        let before = local.len();
+        let mut wrong = self.open_sockets(local);
         let mut found = Vec::new();
-        for (path, e) in std::mem::take(&mut self.sockets) {
-            match Local::bind(&path) {
-                Ok(socket) => {
-                    socket.0.set_nonblocking(true)?;
-                    local.push(socket);
-                    found.push(path);
-                }
-                Err(_) => self.sockets.push((path, e)),
-            }
+        for Local(socket, path) in &local[before..] {
+            socket.set_nonblocking(true)?;
+            found.push(path.clone());
         }
-        if let Some((path, _)) = self.pid.take_if(|(path, _)| write_pid(Some(path)).is_ok()) {
-            found.push(path);
+        daemon.open_journal(local);
+        match self.write_pid() {
+            Ok(path) => found.extend(path),
+            Err(e) => wrong.push(e),
         }
-        Ok(found)
+        for path in found {
+            daemon.own(own(INFO, &format!("{} is there now", path.display())));
+        }
+        let wrong: Vec<_> = wrong.iter().map(bu_diag::file_error).collect();
+        let new = wrong.iter().filter(|text| !self.told.contains(text));
+        daemon.complain(new.cloned().collect());
+        self.told = wrong;
+        Ok(())
     }
 }
 fn is_full(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::StorageFull
+}
+/// The program starts without what a full disk has no room for. Any other error ends it.
+fn only_full(errors: Vec<io::Error>) -> io::Result<Vec<String>> {
+    let text = |e| if is_full(&e) { Ok(bu_diag::file_error(&e)) } else { Err(e) };
+    errors.into_iter().map(text).collect()
 }
 
 /// How often a mark is written without -m, in minutes.
@@ -614,9 +655,7 @@ fn serve(
                 Err(e) => daemon.complain(vec![bu_diag::file_error(&e)]),
             }
         }
-        for path in later.again(local)? {
-            daemon.own(own(INFO, &format!("{} is there now", path.display())));
-        }
+        later.again(local, daemon)?;
         let mut wrong = daemon.outputs.flush_old();
         wrong.extend(daemon.outputs.news());
         daemon.complain(wrong);
@@ -747,11 +786,14 @@ fn route_input(mut daemon: Daemon, local: &[Local], udp: &[UdpSocket]) -> io::Re
     Ok(())
 }
 
+/// Where the process ID goes. The system's own log has the usual place on macOS.
+fn pid_place(path: Option<&Path>) -> Option<&Path> {
+    path.or((!cfg!(target_os = "macos")).then_some(Path::new("/run/syslog.pid")))
+}
+
 /// Write the process ID. A default place that the user may not write is no error.
-fn write_pid(path: Option<&Path>) -> Result<Option<PathBuf>, (PathBuf, io::Error)> {
-    // The system's own log has the usual place on macOS.
-    let default = (!cfg!(target_os = "macos")).then_some(Path::new("/run/syslog.pid"));
-    let Some(place) = path.or(default) else {
+fn write_pid(path: Option<&Path>) -> io::Result<Option<PathBuf>> {
+    let Some(place) = pid_place(path) else {
         return Ok(None);
     };
     let mut options = OpenOptions::new();
@@ -763,7 +805,7 @@ fn write_pid(path: Option<&Path>) -> Result<Option<PathBuf>, (PathBuf, io::Error
     match written {
         Ok(()) => Ok(Some(place.to_path_buf())),
         Err(e) if path.is_none() && !is_full(&e) => Ok(None),
-        Err(e) => Err((place.to_path_buf(), named(place, &e))),
+        Err(e) => Err(named(place, &e)),
     }
 }
 
@@ -790,5 +832,59 @@ fn detach(args: &[OsString]) -> io::Result<u8> {
             let status = child.wait()?.code();
             Ok(status.and_then(|code| u8::try_from(code).ok()).unwrap_or(1))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two of them began on a full disk, and the other one was the first to have room.
+    #[test]
+    fn what_comes_later_is_for_the_one_with_the_socket() {
+        let folder = std::env::temp_dir().join(format!("log-later-{}", std::process::id()));
+        fs::create_dir(&folder).unwrap();
+        let at = |name: &str| folder.join(name);
+        fs::write(at("rules"), format!("*.* {}\n", at("log").display())).unwrap();
+        let options = output::Options {
+            file: Some(at("rules")),
+            directory: at("none"),
+            sync: false,
+            debug: false,
+            alone: true,
+        };
+        let mut daemon = Daemon {
+            outputs: Outputs::load(options).unwrap().0,
+            journal: None,
+            place: Some((at("journal"), Some(at("socket")))),
+            sync: false,
+            names: Names::new(Vec::new(), Vec::new()).unwrap(),
+            own_time: false,
+            hop: false,
+            remote: false,
+        };
+        let mut later = Later {
+            sockets: vec![at("socket")],
+            pid: Some(Some(at("pid"))),
+            ..Later::default()
+        };
+        let mut local = Vec::new();
+        let other = Local::bind(&at("socket")).unwrap();
+        fs::write(at("pid"), "other\n").unwrap();
+        later.again(&mut local, &mut daemon).unwrap();
+        let before = (local.len(), daemon.journal.is_some(), fs::read_to_string(at("pid")).unwrap());
+
+        drop(other);
+        later.tried = None;
+        later.again(&mut local, &mut daemon).unwrap();
+        let after = (local.len(), daemon.journal.is_some(), fs::read_to_string(at("pid")).unwrap());
+        let files = bu_journal::record::files(&at("journal")).unwrap();
+        let log = fs::read_to_string(at("log")).unwrap();
+        drop(local);
+        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(before, (0, false, "other\n".to_owned()));
+        assert_eq!(after, (1, true, format!("{}\n", std::process::id())));
+        assert_eq!(files.len(), 1);
+        assert_eq!(log.matches("is there now").count(), 2, "{log}");
     }
 }

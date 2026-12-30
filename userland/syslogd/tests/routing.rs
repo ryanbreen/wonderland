@@ -75,7 +75,9 @@ fn udp_peer() {
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     let local = UnixDatagram::unbound().unwrap();
-    while !log.exists() && Instant::now() < deadline {
+    // The log is there before the port is.
+    let is_ready = || fs::read_to_string(&log).is_ok_and(|text| text.contains("ready"));
+    while !is_ready() && Instant::now() < deadline {
         let _ = local.send_to(b"<13>ready", dir.join("sock"));
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -207,7 +209,42 @@ fn program_blocks_and_wrong_lines() {
     );
 }
 
-/// A host without an address must not hold up the file, whatever the resolver does.
+/// A log that may not grow, as on a full disk, while somebody else writes to it.
+#[test]
+fn a_log_keeps_the_lines_of_others() {
+    let dir = scratch("others");
+    let log = dir.join("log");
+    // The part of a line that an earlier one had room for.
+    fs::write(&log, "a part").unwrap();
+    fs::write(dir.join("rules"), format!("*.* {}\n", log.display())).unwrap();
+    // The limit is 512 or 1024 bytes, and holds for syslogd alone.
+    let limited = "trap '' XFSZ; ulimit -f 1; exec \"$0\" -n -p sock -f rules -D none -P pid --no-klog";
+    let mut child = Command::new("sh")
+        .args(["-c", limited, env!("CARGO_BIN_EXE_syslogd")])
+        .current_dir(&dir)
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_for(&dir.join("pid"), "\n");
+    let mut other = fs::OpenOptions::new().append(true).open(&log).unwrap();
+    let local = UnixDatagram::unbound().unwrap();
+    for n in 0..5_000 {
+        if n % 25 == 0 {
+            // macOS refuses one when its reader is slow.
+            let _ = local.send_to(format!("<13>job {n}: {:200}", "").as_bytes(), dir.join("sock"));
+        }
+        // At once, and not in parts as writeln! does.
+        other.write_all(format!("line {n} of another\n").as_bytes()).unwrap();
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let text = fs::read_to_string(&log).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    let lost = (0..5_000).filter(|n| !text.contains(&format!("line {n} of another\n")));
+    assert_eq!(lost.count(), 0);
+    assert!(text.starts_with("a part\n"), "{}", &text[..100]);
+}
+
 #[test]
 fn a_log_says_where_messages_are_missing() {
     let dir = scratch("missing");
@@ -235,6 +272,7 @@ fn a_log_says_where_messages_are_missing() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// A host without an address must not hold up the file, whatever the resolver does.
 #[test]
 fn unknown_host() {
     let dir = scratch("unknown");

@@ -136,7 +136,7 @@ When a destination gets the same message again and again, only the first is writ
 
 ### A full disk
 
-A file gets each line whole or not at all. The error is told once, where it can be. When there is room again, the next line comes after one that says that messages are missing there. The file with the process ID, and a socket that could not be made at the start, are tried again every 30 seconds.
+When there is room for a part of a line only, that part stays in the file on a line of its own, because other programs can write there too. The error is told once, where it can be. When there is room again, the next line comes after one that says that messages are missing there. A socket that could not be made at the start is tried again every 30 seconds. The journal of the system's socket and the file with the process ID come after it, so they are never those of a second syslogd that has no socket.
 
 ## The journal
 

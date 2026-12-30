@@ -3,7 +3,8 @@
 full_disk.py DIR: DIR has cron, at, atd, anacron, and syslogd. It replaces the tables, the jobs, and
 the logs, so it runs only as root in a container that may mount. /run, the spool, the logs, and the
 temporary files are on one small disk, which is full of bytes the first time and of names the second.
-It takes about six minutes.
+At the end a second syslogd and a second anacron start beside those that began without room.
+It takes about eight minutes.
 """
 import os
 from pathlib import Path
@@ -138,9 +139,39 @@ def main(kind):
         daemon.wait()
 
 
-for kind in ("bytes", "names"):
+def second():
+    """Two of each: the first began on a full disk, and the second when there was room again."""
+    prepare()
+    table = HERE / "waits"
+    table.write_text(f"1 1 waits echo waited >> {RAN}\n")
+    anacron = ("-d", "-t", table, "-S", SMALL / "ana")
+    syslogd = ("-n", "--no-klog", "-f", HERE / "rules", "-D", HERE / "none", "-p", "/run/one", "-P", "/run/one.pid")
+    name = Path("/run/one.pid")
+    fill("names")
+    waiting, first = start("anacron", *anacron), start("syslogd", *syslogd)
+    time.sleep(2)
+    check("syslogd goes on without its socket", (first.poll(), Path("/run/one").exists()), (None, False))
+    for filler in SMALL.glob("filler*"):
+        filler.unlink()
+    other = start("syslogd", *syslogd)
+    call("anacron", "-n", *anacron)
+    check("a second anacron leaves the job to the first", times("waited"), 0)
+    time.sleep(32)
+    check("the process ID is that of the syslogd with the socket", name.read_text().strip(), str(other.pid))
+    other.terminate()
+    other.wait()
+    time.sleep(32)
+    check("  and the other's after its end", name.read_text().strip() if name.exists() else "", str(first.pid))
+    waiting.wait(timeout=60)
+    check("the job ran once", times("waited"), 1)
+    check("  and has its date", (SMALL / "ana/waits").stat().st_size, 9)
+    first.kill()
+    first.wait()
+
+
+for run in (lambda: main("bytes"), lambda: main("names"), second):
     try:
-        main(kind)
+        run()
     finally:
         for path in (*PLACES.values(), SMALL):
             subprocess.run(["umount", path], check=False)

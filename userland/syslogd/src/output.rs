@@ -10,7 +10,7 @@ use std::{
     io::{self, IsTerminal, Write},
     os::unix::{
         ffi::OsStrExt,
-        fs::{FileTypeExt, OpenOptionsExt},
+        fs::{FileExt, FileTypeExt, OpenOptionsExt},
     },
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -191,6 +191,14 @@ fn visible(line: &[u8]) -> Vec<u8> {
     safe
 }
 
+/// Whether a file ends within a line.
+fn is_torn(path: &Path) -> io::Result<bool> {
+    let file = File::open(path)?;
+    let mut last = [0];
+    let size = file.metadata()?.len();
+    Ok(size > 0 && file.read_at(&mut last, size - 1)? == 1 && last != *b"\n")
+}
+
 /// Write a line to a file or the terminals of users.
 fn deliver(action: &[u8], line: &[u8], sync: bool) -> io::Result<()> {
     if action.starts_with(b"/") || action.starts_with(b"-/") {
@@ -206,15 +214,12 @@ fn deliver(action: &[u8], line: &[u8], sync: bool) -> io::Result<()> {
                 .open(path)?;
             if out.is_terminal() {
                 out.write_all(&visible(line))?;
+            } else if !line.is_empty() && out.metadata()?.is_file() && is_torn(path).unwrap_or(false) {
+                // A full disk had room for a part of the last line only. The part stays: others
+                // write here too, and what is cut off could be theirs by now.
+                out.write_all(&[b"\n", line].concat())?;
             } else {
-                let before = out.metadata()?;
-                if let Err(e) = out.write_all(line) {
-                    // On a full disk a part of the line would spoil the next one.
-                    if before.is_file() {
-                        let _ = out.set_len(before.len());
-                    }
-                    return Err(e);
-                }
+                out.write_all(line)?;
             }
             if sync && !action.starts_with(b"-") {
                 out.sync_data()?;
