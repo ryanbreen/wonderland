@@ -6,6 +6,7 @@ use crate::{
     keys,
     paint::{Paint, Shown},
     settings::{Settings, Switch},
+    words::quoted,
 };
 
 /// What a key asks to complete.
@@ -49,6 +50,9 @@ pub struct Matches {
     pub pattern: bool,
     /// They need no quotes.
     pub ready: bool,
+    /// They are values of a command. No `=`, `:`, or `@` in them gets a backslash, and one that
+    /// ends with `/`, `=`, or `:` goes on, so nothing follows it.
+    pub values: bool,
     /// What follows the only match, which is a blank for most of them.
     pub suffix: Vec<u8>,
 }
@@ -161,6 +165,8 @@ impl Editor {
         text.extend(matches.quote.filter(|_| matches.opens));
         if matches.ready {
             text.extend(name);
+        } else if matches.values {
+            text.extend(quoted(name, matches.quote, matches.head.is_empty(), b""));
         } else {
             text.extend(host.quote(name, matches.quote, matches.head.is_empty()));
         }
@@ -194,6 +200,9 @@ impl Editor {
     ) -> (Vec<u8>, bool) {
         let path = [&matches.directory[..], name].concat();
         let mut suffix = &matches.suffix[..];
+        if matches.values && matches!(name.last(), Some(b'/' | b'=' | b':')) {
+            return (Vec::new(), false);
+        }
         if matches.files && matches.names.len() > 1 && !name.ends_with(b"/") {
             let typed = name.len() == matches.typed;
             suffix = host.slash(&path, typed, &self.settings).unwrap_or(suffix);

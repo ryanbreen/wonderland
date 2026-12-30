@@ -401,6 +401,8 @@ fn shell(program: &str, case: &Case) -> bool {
             "flock" => case.argv.iter().any(|a| a == "-c"),
             "zip" => case.argv.iter().any(|a| a == "-TT"),
             "watch" => !matches!(case.id.as_str(), "direct" | "invalid"),
+            // Scripts of the fixture stand for ssh, tar, and tmux, which the completion asks.
+            "bash" => matches!(case.id.as_str(), "words-hosts" | "words-of-files" | "words-options"),
             _ => false,
         }
 }
