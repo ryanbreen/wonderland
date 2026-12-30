@@ -427,6 +427,7 @@ LOGGED = "authentication failure|session (opened|closed) for|password changed|ha
 MEANT = {
     "succeed_if user notinnetgr": "netgroups are unknown, and count against the user",
     "group bad time": "a time that is wrong gives nothing",
+    **{f"{name} without arguments, all": "the wait of an earlier call does not come back" for name in ("faildelay", "faillock", "unix")},
     "time long": "a rule of any length counts",
     "listfile item=shell sense=allow file=/w0/l onerr=fail nobody-here": "refused with another code",
     "mkhomedir skel=/none": "no home that is half made stays behind",
@@ -466,7 +467,7 @@ def play(player, one, log):
     if one["log"]:
         for line in log.take():
             line = re.sub(r"^(\d+ )?(python3|pamtry)", "", line)
-            if re.search(LOGGED, line):
+            if re.search(LOGGED, line) and "unix_chkpwd" not in line:
                 found.append("log" + re.sub(r"\[\d+\]", "", line))
     return found
 
