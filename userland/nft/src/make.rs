@@ -739,9 +739,10 @@ impl<'a> Maker<'a> {
             }
             _ if e.is_constant() => self.put(Kx::Immediate(reg, Data::Value(value_bytes(e, part)))),
             Node::Binary(op, a, b) => {
-                self.load_value(a, slot);
                 if matches!(op, Op::Left | Op::Right) {
-                    self.convert(a, Part { ty: &types::HOST_INTEGER, bits: 32 }, slot);
+                    self.load_as(a, Part { ty: &types::HOST_INTEGER, bits: room(a) as u32 * 8 }, slot);
+                } else {
+                    self.load_value(a, slot);
                 }
                 if let Some(n) = b.number() {
                     let is_moved = matches!(op, Op::Left | Op::Right);
@@ -789,8 +790,17 @@ impl<'a> Maker<'a> {
             _ => self.put(mask_step(reg, len, change.mask, change.xor, order_of(part))),
         }
     }
-    /// Fill registers with the value itself: a field that shares its bytes moves to their right end.
+    /// Fill registers with the value itself, in the order that its type has.
     fn load_value(&mut self, e: &Expr, slot: Slot) {
+        self.load_moved(e, slot);
+        if is_turned(bottom(e)) && !moves(e) && e.part().len() > 1 {
+            let len = e.part().len() as u32;
+            self.put(Kx::Byteorder { sreg: register(slot), dreg: register(slot), to_net: true, len, size: len });
+        }
+    }
+    /// The same, but a field that shares its bytes moves to their right end, and if there are
+    /// several, it is a number of this machine then.
+    fn load_moved(&mut self, e: &Expr, slot: Slot) {
         if let Node::Concat(parts) = &e.node {
             let mut slot = slot;
             for part in parts {
@@ -809,8 +819,9 @@ impl<'a> Maker<'a> {
                 self.put(mask_step(register(slot), len, change.mask & all, change.xor & all, Order::Big));
                 return;
             }
-            self.load_value(base, slot);
-            self.put(mask_step(register(slot), part.len() as u32, change.mask, change.xor, order_of(part)));
+            let order = if is_turned(base) { Order::Host } else { order_of(part) };
+            self.load_moved(base, slot);
+            self.put(mask_step(register(slot), part.len() as u32, change.mask, change.xor, order));
             return;
         }
         let loaded = self.load(e, slot);
@@ -1565,6 +1576,9 @@ impl<'a> Maker<'a> {
                 return;
             }
         }
+        if to.ty.order == Order::Host && is_turned(bottom(e)) && !moves(e) {
+            return self.load_moved(e, slot);
+        }
         self.load_value(e, slot);
         self.convert(e, to, slot);
     }
@@ -1577,9 +1591,13 @@ impl<'a> Maker<'a> {
         let (a, b) = (order_of(from), order_of(to));
         if let Node::Payload(Payload { at, bits, .. }) | Node::Exthdr(Exthdr { at, bits, .. }) = value.node {
             if at % 8 != 0 || bits % 8 != 0 {
-                // One that was moved to the end of its bytes is turned already.
                 let (_, len) = place(at, bits);
-                if len > 1 && (at + bits) % 8 == 0 && b == Order::Host {
+                if from.len() < len as usize {
+                    // It was moved to the end of its bytes, and is turned already.
+                    if b == Order::Big {
+                        self.put(Kx::Byteorder { sreg: register(slot), dreg: register(slot), to_net: true, len, size: len });
+                    }
+                } else if len > 1 && b == Order::Host {
                     self.turn(register(slot), len);
                 }
                 return;
@@ -2031,6 +2049,15 @@ pub fn bottom(e: &Expr) -> &Expr {
     match &e.node {
         Node::Binary(_, a, _) => bottom(a),
         _ => e,
+    }
+}
+/// Whether a field is moved to the right end of its bytes, and those are turned around for it.
+fn is_turned(e: &Expr) -> bool {
+    match e.node {
+        Node::Payload(Payload { at, bits, .. }) | Node::Exthdr(Exthdr { at, bits, present: false, .. }) => {
+            (at + bits) % 8 != 0 && place(at, bits).1 > 1
+        }
+        _ => false,
     }
 }
 /// Whether something in a value moves its bits.

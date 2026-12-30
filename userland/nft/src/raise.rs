@@ -579,10 +579,19 @@ impl Raiser<'_> {
     fn masked(&self, e: Expr, values: impl IntoIterator<Item = u128>) -> (Expr, u32) {
         let (base, steps) = steps_of(&e);
         let is_bare = matches!(base.node, Node::Payload(Payload { header: None, .. }) | Node::Exthdr(Exthdr { field: None, .. }));
-        let field = match steps.first() {
+        let mut steps = steps;
+        let mut field = match steps.first() {
             Some((Op::And, mask)) if is_bare => self.narrow(base, *mask),
             _ => None,
         };
+        // Some bits of a field of an extension, whose bytes have no other name.
+        if let (None, Node::Exthdr(_), Some((Op::And, mask)), true) = (&field, &base.node, steps.first(), is_bare) {
+            if let Some((found, shift)) = self.around(base, *mask) {
+                steps.insert(1, (Op::And, *mask));
+                steps[0].1 = types::most(found.part().bits) << shift;
+                field = Some(found);
+            }
+        }
         let Some(field) = field else {
             let shift = if steps.is_empty() { shift_of(&e) } else { 0 };
             return (self.named(e), shift);
@@ -956,9 +965,17 @@ impl Raiser<'_> {
             Held::Value(e, turned) if set.key.0.len() == 1 && is_nameless && matches!(e.node, Node::Binary(..)) => {
                 let order = if set.flags & INTERVAL != 0 { Order::Big } else { turned.unwrap_or_else(|| order_of(e.part())) };
                 // The end of a range is the first value behind it.
+                let below = match &steps_of(&e).1.first() {
+                    Some((Op::And, mask)) if set.is_map => types::most(mask.trailing_zeros().min(127)),
+                    _ => 0,
+                };
                 let values = set.items.iter().filter(|i| i.flags & CATCH_ALL == 0).map(|i| {
                     let n = value_of(&i.key, order);
-                    if i.flags & END != 0 && n != 0 { n - 1 } else { n }
+                    match n.checked_sub(1) {
+                        // In a map, a range has all values below the bits of its last one.
+                        Some(last) if i.flags & END != 0 => if last & below == below { last & !below } else { n },
+                        _ => n,
+                    }
                 });
                 let (e, shift) = self.masked(e, values);
                 (self.whole(e), shift)
