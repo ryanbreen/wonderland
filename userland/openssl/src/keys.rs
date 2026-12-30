@@ -233,7 +233,8 @@ fn found(raw: &[u8], form: Option<Format>, asked: &mut Asked) -> Result<Option<P
     written(raw, asked).unwrap_or(Ok(None))
 }
 /// The first private key in PEM that opens. One that is damaged, or has another password, is passed
-/// over. None inside stands for one of a kind that is not built, which ends the search.
+/// over. None inside stands for one of a kind, or under a cipher, that is not built. That is the one
+/// that is meant, so it ends the search.
 fn written(raw: &[u8], asked: &mut Asked) -> Option<Result<Option<Private>>> {
     let mut one = |label: &[u8], body: &[u8]| -> Result<Option<Option<Private>>> {
         let own = match (label, pem::decode(body)) {
@@ -247,18 +248,20 @@ fn written(raw: &[u8], asked: &mut Asked) -> Option<Result<Option<Private>>> {
                     return Ok(None);
                 }
                 let password = asked.get(None)?;
-                locked::Opener::new(&password.0).key(&raw).ok()
+                locked::Opener::new(&password.0).key(&raw)
             }
-            (b"PRIVATE KEY" | b"RSA PRIVATE KEY" | b"EC PRIVATE KEY", Some(own)) => Some(own),
+            (b"PRIVATE KEY" | b"RSA PRIVATE KEY" | b"EC PRIVATE KEY", Some(own)) => Ok(own),
             (b"PRIVATE KEY" | b"RSA PRIVATE KEY" | b"EC PRIVATE KEY", None)
                 if body.windows(9).any(|own| own == b"DEK-Info:") =>
             {
-                locked::older(body, &asked.get(None)?.0).ok()
+                locked::older(body, &asked.get(None)?.0)
             }
-            _ => None,
+            _ => return Ok(None),
         };
-        let Some(own) = own.map(Secret) else {
-            return Ok(None);
+        let own = match own {
+            Ok(own) => Secret(own),
+            Err(locked::Shut::Unsupported) => return Ok(Some(None)),
+            Err(_) => return Ok(None),
         };
         Ok(match opened(&own.0)? {
             None if is_foreign_private(&own.0) => Some(None),

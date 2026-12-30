@@ -564,7 +564,10 @@ pub fn pkcs8(args: &[OsString]) -> Result<()> {
         let der = der_out(&own)?;
         let mut out = Out::open("pkcs8", own.value("out"))?;
         let Some(key) = key? else {
-            return fail(format!("Could not find key from {}", keys::shown(path)));
+            return fail(format!(
+                "Could not find private key of key from {}",
+                keys::shown(path)
+            ));
         };
         let info = Secret(key.info().unwrap_or_default());
         if own.has("nocrypt") {

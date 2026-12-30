@@ -203,8 +203,19 @@ fn blocks_that_do_not_hold() {
             .text
             .starts_with("Could not find key from"));
     }
-    let own = keys::private(put([&other("PRIVATE KEY", curve), good]), None, None, "key");
-    assert!(own.is_err());
+    let text = String::from_utf8_lossy(older).into_owned();
+    let cipher = text
+        .split_once("DEK-Info: ")
+        .unwrap()
+        .1
+        .split(',')
+        .next()
+        .unwrap();
+    let missing = text.replace(cipher, "SEED-CBC").into_bytes();
+    for bad in [other("PRIVATE KEY", curve), missing] {
+        let own = keys::private(put([&bad, good]), None, Some(&wrong), "key");
+        assert!(own.is_err());
+    }
     let bad = block("PUBLIC KEY", "MAA=");
     assert_eq!(
         keys::public(put([&bad, shared]), None, None, "key").unwrap(),

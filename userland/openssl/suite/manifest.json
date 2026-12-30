@@ -265,6 +265,6 @@
     {"id": "next-key-locked", "argv": ["pkey", "-in", "next-locked.pem", "-passin", "pass:wrong", "-noout", "-text_pub"], "source": "gnu", "fixture": "pki"},
     {"id": "next-public", "argv": ["pkey", "-pubin", "-in", "next-pub.pem", "-noout", "-text"], "source": "gnu", "fixture": "pki"},
     {"id": "next-crl", "argv": ["crl", "-in", "next-crl.pem", "-noout", "-lastupdate"], "source": "gnu", "fixture": "pki"},
-    {"id": "next-request", "argv": ["req", "-in", "next-request.pem", "-noout", "-subject"], "source": "manual", "fixture": "pki"}
+    {"id": "next-request", "argv": ["req", "-in", "next-request.pem", "-noout", "-subject"], "source": "manual", "fixture": "pki", "env": {"OPENSSL_CONF": "/dev/null"}}
   ]
 }
