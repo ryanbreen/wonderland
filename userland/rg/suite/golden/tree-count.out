@@ -1,0 +1,7 @@
+./a.txt:1
+./b.rs:1
+./keep.log:1
+./only-fd:1
+./sub/build/x.C:1
+./sub/build.log:1
+./sub/deep/b.txt:2

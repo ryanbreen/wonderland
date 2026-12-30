@@ -1,0 +1,22 @@
+{"entries": [
+  {"path": "tree", "kind": "directory"},
+  {"path": "tree/.ignore", "kind": "file", "text": "*.txt\n"},
+  {"path": "tree/.skip.tmp", "kind": "symlink", "target": "missing"},
+  {"path": "tree/a.tmp", "kind": "symlink", "target": "missing"},
+  {"path": "tree/b.txt", "kind": "symlink", "target": "missing"},
+  {"path": "tree/c", "kind": "symlink", "target": "missing"},
+  {"path": "tree/d", "kind": "file"},
+  {"path": "tree/sub", "kind": "directory"},
+  {"path": "tree/sub/-n.txt", "kind": "file"},
+  {"path": "tree/sub/e", "kind": "file"},
+  {"path": "--help.txt", "kind": "file"},
+  {"path": "cache", "kind": "directory"},
+  {"path": "cache/x", "kind": "file"},
+  {"path": "sub", "kind": "directory"},
+  {"path": "sub/cache", "kind": "directory"},
+  {"path": "sub/cache/x", "kind": "file"},
+  {"path": "conf", "kind": "directory"},
+  {"path": "conf/git", "kind": "directory"},
+  {"path": "conf/git/ignore", "kind": "file", "text": "/cache/\n"},
+  {"path": ".git", "kind": "directory"}
+]}

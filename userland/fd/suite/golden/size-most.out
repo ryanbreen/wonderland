@@ -1,0 +1,13 @@
+.hidden
+build/out
+build.log
+excluded
+keep.log
+notes.txt
+only-fd
+only-rg
+sub/build/x.C
+sub/build.log
+sub/cache/c
+sub/deep/a.tmp
+sub/secret

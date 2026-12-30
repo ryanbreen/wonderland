@@ -18,9 +18,10 @@ pub(super) struct Window {
 
 /// The ASCII characters that INST takes, if it takes no others and is no line's end.
 fn range(p: &Prog, inst: Inst) -> Option<u128> {
+    // Letters have cases outside ASCII. A closed set has them in it.
+    let cased = p.icase && !(p.closed && matches!(inst, Inst::Bracket(_)));
     let plain = |lo: char, hi: char| {
-        // Letters have cases outside ASCII.
-        let letters = p.icase && (lo..=hi).any(|c| c.is_ascii_alphabetic());
+        let letters = cased && (lo..=hi).any(|c| c.is_ascii_alphabetic());
         hi.is_ascii() && !letters
     };
     let ascii = match inst {

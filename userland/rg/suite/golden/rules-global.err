@@ -1,0 +1,1 @@
+{prog}: ./wrong/.ignore: line 1: error parsing glob '[': unclosed character class; missing ']'

@@ -1,0 +1,2 @@
+{prog}: unexpected argument '--nonsense' found
+Try '{prog} --help' for more information.

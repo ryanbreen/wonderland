@@ -1,0 +1,5 @@
+keep.log
+only-fd
+sub/build/x.C
+sub/build.log
+sub/deep/run
