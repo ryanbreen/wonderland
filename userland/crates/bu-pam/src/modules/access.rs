@@ -46,8 +46,7 @@ fn within(address: IpAddr, network: IpAddr, mask: &str) -> bool {
     let mask = match mask.parse::<Ipv4Addr>() {
         Ok(mask) if size == 32 => u128::from(u32::from(mask)) << 96,
         _ => match mask.parse::<u32>() {
-            Ok(0) => 0,
-            Ok(count) if count <= size => u128::MAX << (128 - count),
+            Ok(count) if (1..=size).contains(&count) => u128::MAX << (128 - count),
             _ => return false,
         },
     };

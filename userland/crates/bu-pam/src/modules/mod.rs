@@ -66,6 +66,9 @@ impl Module {
 fn success(_: &mut Call) -> Code {
     Code::Success
 }
+fn wrong(_: &mut Call) -> Code {
+    Code::ServiceErr
+}
 fn ignore(_: &mut Call) -> Code {
     Code::Ignore
 }
@@ -75,7 +78,7 @@ static MODULES: &[Module] = &[
     Module::new("pam_debug.so").all(small::debug, small::debug),
     Module::new("pam_deny.so").all(small::deny, small::deny),
     Module::new("pam_echo.so").auth(tell::echo, ignore).account(tell::echo).session(tell::echo, ignore).password(tell::echo),
-    Module::new("pam_env.so").auth(ignore, variables::set).session(variables::set, success),
+    Module::new("pam_env.so").auth(ignore, variables::set).account(wrong).session(variables::set, success).password(wrong),
     Module::new("pam_exec.so").all(exec::run, ignore),
     Module::new("pam_faildelay.so").auth(small::faildelay, ignore),
     Module::new("pam_faillock.so").auth(faillock::authenticate, success).account(faillock::account),

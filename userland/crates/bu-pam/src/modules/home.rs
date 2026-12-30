@@ -194,11 +194,14 @@ pub fn make(call: &mut Call) -> Code {
             return Code::PermDenied;
         }
     }
-    let mask = given.or_else(|| defined(LOGIN_DEFS, "UMASK").and_then(|mask| octal(&mask))).unwrap_or(0o022);
-    let own = defined(LOGIN_DEFS, "HOME_MODE").and_then(|mode| octal(&mode)).filter(|_| given.is_none());
-    let mode = own.unwrap_or(0o777 & !mask);
+    let mask = given.unwrap_or(0o022);
+    let own = || defined(LOGIN_DEFS, "HOME_MODE").and_then(|mode| octal(&mode));
+    let usual = || defined(LOGIN_DEFS, "UMASK").and_then(|mask| octal(&mask)).map(|mask| 0o777 & !mask);
+    let mode = if given.is_some() { None } else { own().or_else(usual) }.unwrap_or(0o777 & !mask);
     let shown = home.to_string_lossy().into_owned();
-    call.say(format!("Creating directory '{shown}'.").as_bytes());
+    if !call.has("silent") {
+        call.say(format!("Creating directory '{shown}'.").as_bytes());
+    }
     let skeleton = PathBuf::from(OsStr::from_bytes(call.value("skel=").unwrap_or(b"/etc/skel")));
     if let Err(error) = furnish(home, &skeleton, &user, mode, mask) {
         call.log(ERROR, &format!("{shown}: {error}"));

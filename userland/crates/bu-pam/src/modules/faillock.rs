@@ -116,7 +116,7 @@ impl Settings {
                 None => return false,
             },
             "root_unlock_time" => match time() {
-                Some(time) => (self.root_unlock, self.even_root) = (Some(time), true),
+                Some(time) => self.root_unlock = Some(time),
                 None => return false,
             },
             "admin_group" if !value.is_empty() => self.admins = Some(value.into()),

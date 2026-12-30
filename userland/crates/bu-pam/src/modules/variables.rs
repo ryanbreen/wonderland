@@ -1,9 +1,9 @@
 //! pam_env.conf(5) and /etc/environment: the variables of a session.
 use super::*;
-use bu_sys::accounts::database::User;
+use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
 /// The most that a value can have.
-const LONGEST: usize = 8192;
+const LONGEST: usize = 100_000;
 
 /// The value of an option, whose quotes come off, and what follows it. Nothing if it is wrong.
 fn value(text: &[u8]) -> Option<(Option<Vec<u8>>, &[u8])> {
@@ -61,12 +61,11 @@ fn expanded(call: &Call, user: Option<&User>, text: &[u8]) -> Option<Vec<u8>> {
                         b"PAM_TTY" => call.item(Item::Terminal).map(<[u8]>::to_vec),
                         b"PAM_RUSER" => call.item(Item::RemoteUser).map(<[u8]>::to_vec),
                         b"PAM_RHOST" => call.item(Item::RemoteHost).map(<[u8]>::to_vec),
-                        b"PAM_SERVICE" => Some(call.pam.service().into()),
                         b"HOME" => user.map(|user| user.home.clone()),
                         b"SHELL" => user.map(|user| user.shell.clone()),
                         _ => {
                             call.log(ERROR, &format!("there is no item {}", name.escape_ascii()));
-                            return None;
+                            None
                         }
                     }
                 };
@@ -121,6 +120,10 @@ fn configured(call: &mut Call, user: Option<&User>, file: &str, text: &[u8]) -> 
         let filled = |value: Option<Result<Vec<u8>, _>>| value.and_then(|value: Result<_, Vec<u8>>| value.ok());
         let (default, over) = (filled(default), filled(over));
         let value = over.filter(|value| !value.is_empty()).or(default);
+        if value.is_none() && call.pam.variable(&name).is_none() && !name.contains(&b'=') {
+            call.log(ERROR, &format!("{file}: there is no variable {} to take away", name.escape_ascii()));
+            return Err(Code::Abort);
+        }
         store(call, &name, value.as_deref());
     }
     Ok(())
@@ -132,6 +135,7 @@ fn store(call: &mut Call, name: &[u8], value: Option<&[u8]>) {
             let more = [&name[at + 1..], b"=", value].concat();
             call.pam.set_variable(&name[..at], Some(&more));
         }
+        (Some(at), None) if at > 0 => call.pam.set_variable(&name[..at], Some(&name[at + 1..])),
         (Some(_), _) => {}
         (None, value) => call.pam.set_variable(name, value),
     }
@@ -178,8 +182,6 @@ fn own_text(user: &User, name: &str) -> io::Result<Option<Vec<u8>>> {
     }
     rules::whole(file).map(Some)
 }
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
-
 pub fn set(call: &mut Call) -> Code {
     if call.phase == Phase::Delete {
         return Code::Success;
@@ -211,7 +213,7 @@ pub fn set(call: &mut Call) -> Code {
         }
         Err(error) => call.log(ERROR, &why(&first, &error)),
     }
-    if call.number("readenv=") != Some(0) {
+    if call.value("readenv=").is_none() || call.number("readenv=").is_some_and(|on| on != 0) {
         match text(&second) {
             Ok(None) => {}
             Ok(Some(text)) => {

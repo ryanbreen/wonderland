@@ -113,8 +113,8 @@ pub fn run(call: &mut Call) -> Code {
     // The ends that only the program keeps go with this.
     drop(command);
     if let (Some(mut input), Some(token)) = (child.stdin.take(), token) {
-        // A program need not read it. The zero byte ends it, as there.
-        let _ = input.write_all(&token.0).and_then(|()| input.write_all(b"\0"));
+        // A program need not read it.
+        let _ = input.write_all(&token.0);
     }
     if let Some(output) = output {
         let mut output = BufReader::new(output);

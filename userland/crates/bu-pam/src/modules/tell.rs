@@ -140,7 +140,7 @@ pub fn mail(call: &mut Call) -> Code {
         }
     };
     if !call.has("noenv") {
-        call.pam.set_variable(b"MAIL", (call.phase != Phase::Delete).then_some(&path));
+        call.pam.set_variable(b"MAIL", (!matches!(call.phase, Phase::Delete | Phase::Close)).then_some(&path));
     }
     let shows = match call.phase {
         Phase::Close => call.has("close"),

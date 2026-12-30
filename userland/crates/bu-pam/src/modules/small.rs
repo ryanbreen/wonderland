@@ -34,10 +34,13 @@ pub fn debug(call: &mut Call) -> Code {
         Phase::Check => "prechauthtok=",
         Phase::Update => "chauthtok=",
     };
-    match call.value(start) {
-        Some(word) => Code::named(word).unwrap_or(Code::Success),
-        None => Code::Success,
+    // The first one counts, if it is the name of a code.
+    let word = call.args.iter().find_map(|arg| arg.strip_prefix(start.as_bytes()));
+    let code = word.and_then(Code::named);
+    if let Some(code) = code {
+        call.say(format!("{start}{}", code.word()).as_bytes());
     }
+    code.unwrap_or(Code::Success)
 }
 
 pub fn warn(call: &mut Call) -> Code {
@@ -130,7 +133,7 @@ pub fn localuser(call: &mut Call) -> Code {
     };
     if name.is_empty() || name.contains(&b':') || name.contains(&b'\n') {
         call.log(NOTICE, &format!("bad user name {}", name.escape_ascii()));
-        return Code::ServiceErr;
+        return if name.is_empty() { Code::ServiceErr } else { Code::PermDenied };
     }
     let file = String::from_utf8_lossy(call.value("file=").unwrap_or(b"/etc/passwd")).into_owned();
     match text(&file).and_then(|text| text.ok_or_else(|| io::ErrorKind::NotFound.into())) {
@@ -190,7 +193,7 @@ pub fn securetty(call: &mut Call) -> Code {
     let terminal = terminal(call).to_vec();
     let file = "/etc/securetty";
     let listed = match list(file) {
-        Ok(text) => text.split(|&b| b == b'\n').any(|line| !line.is_empty() && line.trim_ascii() == terminal),
+        Ok(text) => text.split(|&b| b == b'\n').any(|line| !line.is_empty() && line == terminal),
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Code::Success,
         Err(error) => {
             call.log(ERROR, &why(file, &error));

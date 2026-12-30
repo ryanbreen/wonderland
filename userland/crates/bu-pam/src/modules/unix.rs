@@ -67,6 +67,8 @@ pub fn decoy(password: &[u8], done: Option<By>) {
     }
 }
 
+/// How long a refusal takes.
+const DELAY: Duration = Duration::from_secs(2);
 const OPTIONS: [&str; 26] = ["debug", "audit", "quiet", "nullok", "nullresetok", "try_first_pass", "use_first_pass",
     "nodelay", "use_authtok", "authtok_type=", "nis", "remember=", "shadow", "md5", "bigcrypt", "sha256", "sha512",
     "blowfish", "gost_yescrypt", "yescrypt", "rounds=", "broken_shadow", "minlen=", "no_pass_expiry", "obscure", "nonull"];
@@ -97,9 +99,11 @@ fn log_failure(call: &Call, user: Option<&[u8]>) {
     call.log(NOTICE, &line);
 }
 
-/// What `unix` found out of the user, for the account rules.
+/// The user has shown the password, which the account rules want to know.
 struct Proven;
 const PROVEN: &str = "unix proven";
+/// The refusals since the last password that was right, of which the third is the last.
+const REFUSED: &str = "unix refused";
 
 pub fn authenticate(call: &mut Call) -> Code {
     options(call);
@@ -136,6 +140,9 @@ pub fn authenticate(call: &mut Call) -> Code {
         };
         call.pam.token = Some(answer);
     }
+    if !call.has("nodelay") {
+        call.pam.delay(DELAY);
+    }
     let password = call.pam.token.as_ref().map_or(&[][..], |token| &token.0);
     let (own, no) = match &found {
         Ok(Some(Entry { shadow: Some(own), .. })) => (Some(&own.hash.0), Code::AuthErr),
@@ -146,13 +153,11 @@ pub fn authenticate(call: &mut Call) -> Code {
     // No password opens an account without one, not even an empty one.
     let checked = own.filter(|hash| !hash.is_empty()).map(|hash| bu_crypt::check(hash, password));
     if checked.as_ref().is_some_and(|checked| checked.matches) {
+        call.pam.drop_kept(REFUSED);
         call.pam.keep(PROVEN, Proven);
         return Code::Success;
     }
     decoy(password, checked.as_ref().and_then(|checked| checked.by));
-    if !call.has("nodelay") {
-        call.pam.delay(Duration::from_secs(2));
-    }
     if let Err(error) = &found {
         call.log(CRITICAL, error);
     }
@@ -166,7 +171,9 @@ pub fn authenticate(call: &mut Call) -> Code {
     } else {
         log_failure(call, Some(&name));
     }
-    no
+    let count = call.pam.kept::<u32>(REFUSED).map_or(1, |count| count + 1);
+    call.pam.keep(REFUSED, count);
+    if count < 3 { no } else { Code::MaxTries }
 }
 
 const EXPIRED: &str = "Your account has expired; please contact your system administrator.";
@@ -371,10 +378,11 @@ pub fn password(call: &mut Call) -> Code {
 
 /// Have the owner of the account show that they are the one.
 fn old_password(call: &mut Call, own: &Entry) -> Code {
-    let Some(hidden) = &own.shadow else {
-        return Code::AuthinfoUnavail;
-    };
-    if !hidden.hash.0.is_empty() {
+    let hash = own.shadow.as_ref().map_or(&b"*"[..], |own| &own.hash.0);
+    if !hash.is_empty() {
+        if !call.has("nodelay") {
+            call.pam.delay(DELAY);
+        }
         if call.pam.old_token.is_none() {
             call.say(format!("Changing password for {}.", own.name).as_bytes());
             match call.talk.ask(true, b"Current password: ") {
@@ -386,28 +394,24 @@ fn old_password(call: &mut Call, own: &Entry) -> Code {
             }
         }
         let old = call.pam.old_token.as_ref().map_or(&[][..], |old| &old.0);
-        let checked = bu_crypt::check(&hidden.hash.0, old);
+        let checked = bu_crypt::check(hash, old);
         if !checked.matches {
             decoy(old, checked.by);
-            call.pam.delay(Duration::from_secs(2));
             call.pam.old_token = None;
             log_failure(call, Some(own.name.as_bytes()));
-            return Code::AuthErr;
+            return if own.shadow.is_some() { Code::AuthErr } else { Code::AuthinfoUnavail };
         }
-    } else if bu_sys::user_ids().0 != 0 {
-        // Nobody has shown whose account it is, so the first one to come would have it.
-        call.log(NOTICE, "an account without a password gets one from root alone");
-        return Code::AuthErr;
     }
-    if hidden.expired {
-        call.complain(EXPIRED.as_bytes());
+    let Some(own) = &own.shadow else {
+        return Code::AuthinfoUnavail;
+    };
+    if own.expired {
         return Code::AcctExpired;
     }
-    if hidden.age == PasswordAge::Inactive {
-        call.complain(EXPIRED.as_bytes());
+    if own.age == PasswordAge::Inactive {
         return Code::AuthtokExpired;
     }
-    if hidden.is_early && bu_sys::user_ids().0 != 0 {
+    if own.is_early && bu_sys::user_ids().0 != 0 {
         call.complain(b"You must wait longer to change your password.");
         return Code::AuthtokErr;
     }
@@ -510,13 +514,8 @@ pub fn history(call: &mut Call) -> Code {
         let given = call.value(&format!("{key}=")).map(|value| String::from_utf8_lossy(value).into_owned());
         given.or_else(|| set(key))
     };
-    let number = |key: &str, usual: usize| match value(key) {
-        Some(value) => value.parse().unwrap_or_else(|_| {
-            call.log(ERROR, &format!("{key}={} is no number", value.escape_debug()));
-            usual
-        }),
-        None => usual,
-    };
+    // A word that is no number is 0, as there. The next module then has no new password.
+    let number = |key: &str, usual: usize| value(key).map_or(usual, |value| value.parse().unwrap_or(0));
     let (count, tries) = (number("remember", 10), number("retry", 1).max(1));
     let file = value("file").unwrap_or(PAST.into());
     let kind = value("authtok_type").unwrap_or_default();
