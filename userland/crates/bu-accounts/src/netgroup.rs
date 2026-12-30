@@ -1,4 +1,4 @@
-//! /etc/netgroup: groups of users and of hosts, each a list of triples
+//! netgroup(5) from /etc/netgroup: groups of users and of hosts, each a list of triples
 //! `(HOST,USER,DOMAIN)` and of other groups.
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -15,7 +15,7 @@ enum Member {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Netgroups {
+pub struct Netgroups {
     groups: BTreeMap<Vec<u8>, Vec<Member>>,
     /// The NIS domain of this host. Without one, no domain is compared.
     domain: Option<Vec<u8>>,

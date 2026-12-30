@@ -117,10 +117,7 @@ fn about(call: &Call, name: &[u8], row: &[Vec<u8>], groups: bool, unsure: bool) 
     });
     let users = row[2].trim_ascii();
     let user = || match users.first() {
-        Some(b'@') => {
-            call.log(ERROR, "netgroups are not known here");
-            unsure
-        }
+        Some(b'@') => in_netgroup(call, &users[1..], None, Some(name)).unwrap_or(unsure),
         Some(b'%') if groups => named_member(call, name, &users[1..]).unwrap_or(unsure),
         _ => is(users, name),
     };

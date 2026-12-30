@@ -6,7 +6,7 @@ Runs in a container of Debian with python3, as its root:
     python3 modules.py PAMTRY [PART OF A NAME]...
 
 With --show it prints what Debian's say, for a new case."""
-import ctypes, os, re, shutil, sys, time
+import ctypes, glob, os, re, shutil, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from players import Debians, Log, Ours
 
@@ -58,7 +58,7 @@ def accounts(more=""):
 
 BASE = {**accounts(), "/etc/pam.d/other": "auth required pam_deny.so\n", "/etc/pam.conf": None, "/etc/environment": "", "/etc/default/locale": None, "/etc/nologin": None, "/run/nologin": None, "/etc/motd": None,
         "/run/motd": None, "/etc/security/limits.conf": "", "/etc/security/opasswd": None, "/etc/security/faillock.conf": "",
-        "/etc/nsswitch.conf": "passwd: files\ngroup: files\n", "/etc/sssd/sssd.conf": None, "/var/lib/extrausers/group": None, "/run/utmp": None,
+        "/etc/nsswitch.conf": "passwd: files\ngroup: files\n", "/etc/netgroup": None, "/etc/sssd/sssd.conf": None, "/var/lib/extrausers/group": None, "/run/utmp": None,
         "/etc/security/pam_env.conf": "", "/etc/securetty": None, "/etc/security/access.conf": "", "/etc/security/time.conf": "",
         "/var/log/lastlog": "", "/var/lib/lastlog/lastlog2.db": None, "/etc/security/group.conf": "", "/etc/security/pwhistory.conf": "", "/etc/shells": "/bin/sh\n/bin/bash\n",
         "/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\nHOME_MODE 0700\nSYS_UID_MAX 999\nUID_MIN 1000\nFAIL_DELAY 3\n"}
@@ -114,8 +114,8 @@ IN = "call a;call m;call c;call o;env;state;call x;call d"
 CASES = []
 
 
-def case(name, rules, steps, user="ann", files=(), look=(), uid=0, user_set=None, log=False, before=None):
-    CASES.append(dict(name=name, rules=rules, steps=steps, user=user, files=dict(files), look=look, uid=uid, log=log, before=before))
+def case(name, rules, steps, user="ann", files=(), look=(), uid=0, user_set=None, log=False, before=None, env=()):
+    CASES.append(dict(name=name, rules=rules, steps=steps, user=user, files=dict(files), look=look, uid=uid, log=log, before=before, env=dict(env)))
 
 
 def every(name, rules, steps, users, **more):
@@ -395,6 +395,48 @@ for user in ("ann", "Ann", "prim"):
 case("listfile group of two names", "auth required pam_listfile.so item=group sense=deny file=/w0/l onerr=fail", "call a", "ann", files={"/w0/l": "dev\n", **OTHERS, "/etc/group": "twin:x:901:\ndev:x:901:ann\n"})
 for sense in ("allow", "deny"):
     case(f"listfile the case of a host, {sense}", f"auth required pam_listfile.so item=rhost sense={sense} file=/w0/l onerr=fail", "set rhost FAR.example;call a", "ann", files={"/w0/l": "far.example\n"})
+# Netgroups of users and of hosts. The rule after the one with a netgroup says the opposite.
+NETS = {"/etc/nsswitch.conf": "passwd: files\ngroup: files\nnetgroup: files\n", "/etc/netgroup": f"""people (,ann,) (-,old,)
+all (,,)
+none (-,-,-)
+nested people (,root,)
+loop1 loop2 (,ann,)
+loop2 loop1 (,bob,)
+farhosts (far.example,,) (192.168.1.5,-,)
+Here ({os.uname().nodename},ann,)
+there (elsewhere,ann,)
+tty (tty1,,)
+foreign (,ann,other.example)
+CASE (FAR.EXAMPLE,ANN,)
+"""}
+def net(rule, user, where, files=NETS):
+    rest = "-:ALL:ALL" if rule[0] == "+" else "+:ALL:ALL"
+    case(f"netgroups, {user} {rule} {where}{'' if files is NETS else 'other source'}", "account required pam_access.so nodns", where + "call m", user, files={"/etc/security/access.conf": f"{rule}\n{rest}\n", **files})
+NAMES = "people all none nested loop1 loop2 farhosts Here here there tty foreign CASE missing"
+for name in NAMES.split() + [""]:
+    for user in ("ann", "bob", "old"):
+        net(f"+:@{name}:ALL", user, "set tty tty1;")
+        net(f"+:@@{name}:ALL", user, "set tty tty1;")
+        case(f"netgroups, succeed_if {user} {name}", f"auth required pam_succeed_if.so quiet user innetgr {name}", "call a", user, files=NETS)
+        case(f"netgroups, succeed_if not {user} {name}", f"auth required pam_succeed_if.so quiet user notinnetgr {name}", "call a", user, files=NETS)
+        case(f"netgroups, time {user} {name}", "account required pam_time.so", "set tty tty1;call m", user, files={"/etc/security/time.conf": f"*;*;@{name};!Al0000-2400\n", **NETS})
+        case(f"netgroups, group {user} {name}", "auth required pam_group.so", "set tty tty1;call c;state", user, files={"/etc/security/group.conf": f"*;*;@{name};Al0000-2400;floppy\n", **NETS})
+    for where in ("set tty tty1;", "set rhost far.example;", "set rhost Far.Example;", "set rhost 192.168.1.5;", ""):
+        net(f"+:ann:@{name}", "ann", where)
+        net(f"-:ann:@{name}", "ann", where)
+for rule in ("-:@people:ALL", "-:ALL EXCEPT @people:ALL", "+:ALL:@@farhosts", "+:(@people):ALL", "+:@people@@farhosts:ALL"):
+    net(rule, "ann", "set rhost far.example;")
+for left in ("uid", "ruser", "tty", "service", "home"):
+    for group in ("all", "people"):
+        for ruser in ("ann", "bob"):
+            case(f"netgroups, succeed_if on {left} {group} {ruser}", f"auth required pam_succeed_if.so quiet {left} innetgr {group}", f"set ruser {ruser};set tty ann;call a", "ann", files=NETS)
+for where in ("set rhost far.example", "set rhost FAR.example", "set rhost near.example", "set rhost "):
+    for group in ("farhosts", "people", "none", "CASE"):
+        case(f"netgroups, succeed_if {group} {where}", f"auth required pam_succeed_if.so quiet user innetgr {group}", where + ";call a", "ann", files=NETS)
+        case(f"netgroups, succeed_if not {group} {where}", f"auth required pam_succeed_if.so quiet user notinnetgr {group}", where + ";call a", "ann", files=NETS)
+for name, source in {"nis": "netgroup: nis\n", "no line": "", "two": "netgroup: nis files\n"}.items():
+    for sign in "+-":
+        net(f"{sign}:@people:ALL", "ann", f"set tty {name[:3].strip()};", {**NETS, "/etc/nsswitch.conf": "passwd: files\ngroup: files\n" + source})
 case("access.d is no folder", "account required pam_access.so", "call m", "ann", files={"/etc/security/access.d": "x"})
 case("limits.d is no folder", "session required pam_limits.so", "call o", "ann", files={"/etc/security/limits.d": "x"})
 # Where the rules are, and where the names in them lead.
@@ -485,6 +527,61 @@ case("loginuid of another", "session required pam_loginuid.so", "call o;set user
 case("exec password", "password required pam_exec.so stdout /w0/s\npassword required pam_exec.so expose_authtok stdout /w0/s", "answer good-secret;call k", "ann", files={"/w0/s": SH}, before="chmod 755 /w0/s")
 for args in (" even_deny_root root_unlock_time=5 deny=1", " root_unlock_time=5 deny=1", " admin_group=dev deny=1 unlock_time=60"):
     every(f"faillock arguments{args}", F.format(args), bad * 2 + good, "root ann bob")
+# pam_pwquality comes with a package of its own. What it says of a password is in quality.py.
+Q = "password required pam_pwquality.so{}\npassword required pam_unix.so sha512 use_authtok"
+CONF = "/etc/security/pwquality.conf"
+if glob.glob("/usr/lib/*/security/pam_pwquality.so"):
+    for path in (CONF, CONF + ".d/a.conf", CONF + ".d/b.conf"):
+        BASE[path] = None
+    FOLDERS.append(CONF + ".d")
+    short, fine = word("kqzw7"), word("kqzw7vpxm", "kqzw7vpxm")
+    for name, args, answers in [("good", "", fine), ("short", "", short), ("two tries", " retry=2", short + fine), ("tries used up", " retry=3", short * 3), ("no more answers", " retry=3", short), ("typed wrong", " retry=2", word("kqzw7vpxm", "x") + fine),
+                                ("typed wrong once", "", word("kqzw7vpxm", "x")), ("empty", " retry=2", word("") + fine), ("not enforcing", " enforcing=0", short + word("kqzw7")), ("only told", " enforcing=0 retry=2", short + word("x") + fine),
+                                ("another word for it", " authtok_type=LDAP", fine), ("a type without a name", " authtok_type=", fine), ("use_authtok without one", " use_authtok", fine), ("use_first_pass without one", " use_first_pass", fine), ("try_first_pass without one", " try_first_pass", fine),
+                                ("local only", " local_users_only", short), ("root too", " enforce_for_root", short), ("unknown word", " nope=1 minlen=4", short), ("no number", " minlen=x", short), ("a lower limit", " minlen=3", word("kqz7p")),
+                                ("no dictionary", " dictpath=/none", fine), ("a dictionary is a text", " dictpath=/w0/words", word("vpxmkqzw", "vpxmkqzw")), ("without a dictionary", " dictpath=/none dictcheck=0", fine), ("silent", "", None)]:
+        for user in ("bob", "nobody-here"):
+            for uid in (0, 1001):
+                case(f"pwquality {name}, {user} by {uid}", Q.format(args), "call k silent" if answers is None else answers + "call k", user, files={"/w0/words": "vpxmkqzw\n"}, uid=uid, look=["/etc/shadow"])
+    for name, files in {"file": {CONF: "minlen = 12\n"}, "blanks": {CONF: "  minlen=12  # yes\n\n#difok = x\n"}, "no sign": {CONF: "minlen 12\n"}, "capitals": {CONF: "MinLen = 12\n"}, "unknown": {CONF: "nope = 1\nminlen = 12\n"}, "unknown later": {CONF: "minlen = 12\nnope = 1\n"},
+                        "no number": {CONF: "minlen = x\nminlen = 12\n"}, "parts": {CONF + ".d/a.conf": "minlen = 12\n", CONF + ".d/b.conf": "minlen = 7\n"}, "parts and file": {CONF + ".d/a.conf": "minlen = 12\n", CONF: "minlen = 7\n"},
+                        "a part is wrong": {CONF + ".d/a.conf": "nope\n", CONF: "minlen = 12\n"}, "tries": {CONF: "retry = 2\n"}, "for root": {CONF: "enforce_for_root\n"}, "not enforcing": {CONF: "enforcing = 0\n"}, "local": {CONF: "local_users_only\n"}}.items():
+        for uid in (0, 1001):
+            case(f"pwquality conf {name} by {uid}", Q.format(""), word("kqzw7") + fine + "call k", "bob", files=files, uid=uid)
+            case(f"pwquality conf {name}, longer, by {uid}", Q.format(""), fine + "call k", "bob", files=files, uid=uid)
+    case("pwquality after another", "password required pam_pwhistory.so\n" + Q.format(" use_authtok"), short + word("kqzw7") + "call k", "bob", uid=1001)
+    case("pwquality with the old one", Q.format(""), word("good-secret", "good-secreT") + "call k", "ann", uid=1000)
+    case("pwquality with a wrong old one", Q.format(""), word("bad", "kqzw7vpxm", "kqzw7vpxm") + "call k", "ann", uid=1000)
+    case("pwquality other calls", "".join(f"{kind} optional pam_pwquality.so\n" for kind in D), "call a;call c;call m;call o;call x", "ann")
+# The keys of a display. The one of ann and the one of root are for :7.
+KEY = "for home in /home/ann /root; do rm -f $home/.Xauthority; XAUTHORITY=$home/.Xauthority xauth add :7 . 0123456789abcdef0123456789abcdef 2>/dev/null; done; for u in ann bob; do chown -R $u:$u /home/$u; done"
+if os.path.exists("/usr/bin/xauth"):
+    BASE.update({"/root/.xauth": None, "/home/ann/.xauth": None})
+    def keys(name, user="bob", args="", steps="call o;env;call x", uid=1000, display=":7", before="", more=(), **rest):
+        env = {**({} if display is None else {"DISPLAY": display}), **dict(more)}
+        case(f"xauth {name}", f"session required pam_xauth.so {args}", steps, user, uid=uid, before=KEY + before, env=env, look=["/home/ann", "/home/bob"], **rest)
+    for user in ("ann", "bob", "root", "sys1", "nobody-here"):
+        for uid in (0, 1000, 1001, 4000):
+            for steps in ("call o;env", "call o;env;call x;env", "call x"):
+                keys(f"{user} by {uid} {steps}", user, uid=uid, steps=steps)
+    for text in ("bob\n", "bob", "", "b*\n", "# x\nbob\n", " bob\n", "bob \n", "bob\r\n", "bobby\n", "ann\nbob\n", "b?b\n", "[ab]ob\n", "BOB\n", "bob ann\n", "!bob\n*\n", "old\n", "\n", "->/etc/shadow", "->/etc/passwd", "->/none"):
+        for uid, home in ((0, "/root"), (1000, "/home/ann")):
+            keys(f"export {text!r} by {uid}", uid=uid, files={f"{home}/.xauth/export": text})
+        keys(f"export {text!r} for ann alone", "ann", files={"/home/ann/.xauth/export": text})
+        keys(f"import {text!r}", files={"/home/bob/.xauth/import": text.replace("bob", "ann").replace("b", "a")})
+    keys("export is a folder", files={"/home/ann/.xauth/export/x": "bob\n"})
+    keys("the import of root", "root", files={"/root/.xauth/import": "old\n"})
+    keys("root by its own list", uid=0, files={"/root/.xauth/export": "*\n", "/home/bob/.xauth/import": "old\n"})
+    keys("without a display", display=None)
+    keys("without a key", display=":8")
+    keys("without a name of a display", display="")
+    keys("this host", display="localhost:7.0")
+    keys("another file", more={"XAUTHORITY": "/home/ann/k"}, before="; mv /home/ann/.Xauthority /home/ann/k")
+    keys("another file, empty", more={"XAUTHORITY": ""})
+    for args in ("systemuser=1001", "systemuser=1000", "systemuser=1001 targetuser=1001", "systemuser=2000 targetuser=1000", "nope systemuser=x", "xauthpath=/none", "xauthpath=/usr/bin/xauth", "xauthpath=/bin/true", "xauthpath=/bin/false"):
+        keys(args, args=args)
+    for uid in (499, 500):
+        keys(f"for the account {uid}", "zed", files={"/etc/passwd": BASE["/etc/passwd"] + f"zed:x:{uid}:{uid}::/home/zed:/bin/sh\n"}, before=f"; mkdir -p /home/zed; chown {uid}:{uid} /home/zed")
 case("access all networks", "account required pam_access.so nodns", "set rhost 192.168.1.5;call m", "ann", files={"/etc/security/access.conf": "+:ann:0.0.0.0/0\n-:ALL:ALL\n"})
 case("issue", "auth required pam_issue.so issue=/w0/i\nauth required pam_unix.so", "answer ann;answer good-secret;call a;call c", None, files={"/w0/i": "Hello \\l\n"})
 
@@ -545,7 +642,7 @@ MEANT = {
     "listfile the case of a host, deny": ("the name of a host has no case", "a=7 "),
     "access.d is no folder": ("what cannot be read lets nobody in", "m=26 "),
     "limits.d is no folder": ("what cannot be read lets nobody in", "o=3 "),
-    "succeed_if user notinnetgr": "netgroups are unknown, and count against the user",
+    "pwquality a dictionary is a text": ("a dictionary can be a list of words", "it is based on a dictionary word"),
     "group bad time": "a time that is wrong gives nothing",
     **{f"{name} without arguments, all": "the wait of an earlier call does not come back" for name in ("faildelay", "faillock", "unix")},
     "time long": "a rule of any length counts",
@@ -558,7 +655,7 @@ MEANT = {
     "env conf line 13": "a comment behind a value does not take the value away",
     "loginuid require_auditd": "refused before the number is set",
     "faillock success clears": "each refusal has its line in the log at once",
-    **{name: "not here yet, and so unknown" for name in ("xauth", "canonicalize_user", "issue", "setquota")},
+    **{name: "not here yet, and so unknown" for name in ("canonicalize_user", "issue", "setquota")},
 }
 
 FILE = "/etc/pam.d/t"
@@ -576,11 +673,12 @@ def play(player, one, log):
         os.system(one["before"])
     log.take()
     def become():
+        os.environ.update(one["env"])
         if one["uid"]:
             os.setresuid(one["uid"], 0, 0)
     start = "start t" if one["user"] is None else "start t " + one["user"]
     steps = [start] + [step for step in one["steps"].split(";") if step]
-    lines = player.play(steps, preexec_fn=become, env={"PATH": "/usr/bin:/bin"})
+    lines = player.play(steps, preexec_fn=become, env={"PATH": "/usr/bin:/bin", **one["env"]})
     said = [line for line in steps if line.split()[0] not in ("answer", "set")]
     found = [f"{step}: {line}" for step, line in zip(said, lines)] + lines[len(said):]
     found += tree(one["look"])
@@ -608,7 +706,7 @@ def main():
             continue
         ours = play(Ours(program), one, log)
         # How long exactly a refusal takes is random.
-        theirs, ours = [[re.sub("wait<[^>]*>", "wait", line) for line in lines] for lines in (theirs, ours)]
+        theirs, ours = [[re.sub(r"\.xauth\w{6,}", ".xauth-new", re.sub("wait<[^>]*>", "wait", line)) for line in lines] for lines in (theirs, ours)]
         if theirs != ours:
             why = next((MEANT[name] for name in MEANT if one["name"].startswith(name)), None)
             if why and (isinstance(why, str) or why[1] in "\n".join(ours)):

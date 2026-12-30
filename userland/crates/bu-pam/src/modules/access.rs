@@ -67,9 +67,13 @@ impl Who<'_, '_> {
         found && !(rest.len() > 1 && self.listed(&rest[1..].join(&self.separators[0]), one, !unsure))
     }
     fn is_user(&self, word: &[u8]) -> Option<bool> {
-        if word.starts_with(b"@") {
-            self.call.log(ERROR, "netgroups are not known here");
-            return None;
+        if let Some(group) = word.strip_prefix(b"@") {
+            // With two signs, the triple has to be for this host too.
+            let (group, host) = match group.strip_prefix(b"@") {
+                Some(group) => (group, Some(host_name())),
+                None => (group, None),
+            };
+            return in_netgroup(self.call, group, host.as_deref(), Some(&self.user.name));
         }
         let id = |text: &[u8]| std::str::from_utf8(text).ok()?.parse::<u32>().ok();
         if let Some(group) = word.strip_prefix(b"(").and_then(|word| word.strip_suffix(b")")) {
@@ -83,9 +87,8 @@ impl Who<'_, '_> {
         if self.groups { member(self.call, &self.user, &Wanted::Name(word.to_vec())) } else { Some(false) }
     }
     fn is_origin(&self, word: &[u8]) -> Option<bool> {
-        if word.starts_with(b"@") {
-            self.call.log(ERROR, "netgroups are not known here");
-            return None;
+        if let Some(group) = word.strip_prefix(b"@") {
+            return in_netgroup(self.call, group, Some(&self.from), None);
         }
         if word.eq_ignore_ascii_case(b"ALL") {
             return Some(true);
