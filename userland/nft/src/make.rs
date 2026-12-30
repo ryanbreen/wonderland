@@ -442,6 +442,14 @@ impl<'a> Maker<'a> {
             _ => Ok(()),
         }
     }
+    /// Make the check of the network protocol before everything else in the rule. The type behind
+    /// the tag of a VLAN is only looked at after the tag.
+    fn first_net(&mut self, header: &'static Header, at: Span, by_type: bool) -> Result<()> {
+        if self.layers.check_of(self.family, header, by_type, None) == Check::Tagged {
+            return self.need_net(header, at, by_type, None);
+        }
+        self.first(|m| m.need_net(header, at, by_type, None))
+    }
     /// Make a check that stands before everything else in the rule.
     fn first(&mut self, make: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
         let from = self.steps.len();
@@ -506,11 +514,11 @@ impl<'a> Maker<'a> {
                     _ if self.is_free => {}
                     proto::IPV6 => {
                         self.no_other(&IP6, e.at)?;
-                        self.first(|m| m.need_net(&IP6, e.at, true, None))?;
+                        self.first_net(&IP6, e.at, true)?;
                     }
                     proto::IP_OPTION => {
                         self.no_other(&IP, e.at)?;
-                        self.first(|m| m.need_net(&IP, e.at, true, None))?;
+                        self.first_net(&IP, e.at, true)?;
                     }
                     _ => {}
                 }
@@ -735,9 +743,14 @@ impl<'a> Maker<'a> {
                     self.convert(a, Part { ty: &types::HOST_INTEGER, bits: 32 }, slot);
                 }
                 if let Some(n) = b.number() {
-                    let bits = a.part().bits;
-                    let change = Change::none(bits).then(*op, n);
-                    self.change(reg, a.part(), *op, n as u32, change);
+                    let is_moved = matches!(op, Op::Left | Op::Right);
+                    let part = match a.part() {
+                        // All bytes that hold the field are moved.
+                        p if is_moved && p.len() < room(a) => Part { ty: &types::HOST_INTEGER, bits: room(a) as u32 * 8 },
+                        p => p,
+                    };
+                    let change = Change::none(part.bits).then(*op, n);
+                    self.change(reg, part, *op, n as u32, change);
                 } else {
                     let other = slot + 4;
                     self.load_value(b, other);
@@ -1507,7 +1520,7 @@ impl<'a> Maker<'a> {
                         if net.is_some_and(|n| n != wanted) {
                             return Err(Trouble::with(code.at, before, "conflicting protocols specified: ip vs ip6"));
                         }
-                        self.first(|m| m.need_net(wanted, at, false, None))?;
+                        self.first_net(wanted, at, false)?;
                         (0, number)
                     }
                 }
