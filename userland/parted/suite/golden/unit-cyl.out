@@ -1,0 +1,14 @@
+Model:  (file)
+Disk /work/disk: 3cyl
+Sector size (logical/physical): 512B/512B
+BIOS cylinder,head,sector geometry: 4,4,32.  Each cylinder is 65.5kB.
+Partition Table: msdos
+Disk Flags: 
+
+Number  Start  End   Size  Type      File system  Flags
+ 1      0cyl   0cyl  0cyl  primary                boot
+ 2      0cyl   3cyl  2cyl  extended
+ 5      0cyl   1cyl  1cyl  logical   ext2
+ 6      2cyl   2cyl  0cyl  logical                swap
+ 3      3cyl   3cyl  0cyl  primary
+

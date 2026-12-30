@@ -1,0 +1,13 @@
+Fixing, due to --fix
+Fixing, due to --fix
+Model:  (file)
+Disk /work/disk: 640s
+Sector size (logical/physical): 512B/512B
+Partition Table: gpt
+Disk Flags: 
+
+Number  Start  End   Size  File system  Name  Flags
+        34s    39s   6s    Free Space
+ 1      40s    167s  128s               root
+        168s   606s  439s  Free Space
+

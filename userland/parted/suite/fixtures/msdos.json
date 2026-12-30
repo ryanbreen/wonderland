@@ -1,0 +1,35 @@
+{
+  "entries": [
+    {"path": "disk", "kind": "file", "hex": "00", "repeat": 262144, "parts": [
+      {"at": 0, "hex": "41206c6f6164657220636f756c642062652068657265"},
+      {"at": 440, "hex": "7856341200008000090083020800080000004000000000021100050120035000000070010000000201030b022003c0010000200000000000000000000000000000000000000055aa"},
+      {"at": 41407, "hex": "0305008303040114000000800000000000010205021c02b00000005c"},
+      {"at": 41470, "hex": "55aa"},
+      {"at": 52224, "hex": "1000000040000000000000002a000000050000000100000000000000000000000020000000200000100000000000000000f153650000ffff53ef01000100000000f15365000000000000000001000000000000000b0000000001000008000000020000000300000011111111222243338444555555555511"},
+      {"at": 52460, "hex": "11111111222243338444555555555512010000000c0000000000000000f15365"},
+      {"at": 52572, "hex": "2000200002"},
+      {"at": 52808, "hex": "09"},
+      {"at": 53248, "hex": "0300000004000000050000002a000500020004"},
+      {"at": 54272, "hex": "ffff1f0000000080ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff07ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff000000000000000000f1536500f1536500f15365"},
+      {"at": 56576, "hex": "ed4100000004000000f1536500f1536500f15365000000000000030002000000000000000000000009"},
+      {"at": 56704, "hex": "2000000000000000000000000000000000f15365"},
+      {"at": 58880, "hex": "c04100000030000000f1536500f1536500f1536500000000000002001800000000000000000000000a0000000b0000000c0000000d0000000e0000000f000000100000001100000012000000130000001400000015"},
+      {"at": 59008, "hex": "2000000000000000000000000000000000f15365"},
+      {"at": 60416, "hex": "020000000c0001022e000000020000000c0002022e2e00000b000000e8030a026c6f73742b666f756e64"},
+      {"at": 61440, "hex": "0b0000000c0001022e00000002000000f40302022e2e"},
+      {"at": 62469, "hex": "04"},
+      {"at": 63493, "hex": "04"},
+      {"at": 64517, "hex": "04"},
+      {"at": 65541, "hex": "04"},
+      {"at": 66565, "hex": "04"},
+      {"at": 67589, "hex": "04"},
+      {"at": 68613, "hex": "04"},
+      {"at": 69637, "hex": "04"},
+      {"at": 70661, "hex": "04"},
+      {"at": 71685, "hex": "04"},
+      {"at": 72709, "hex": "04"},
+      {"at": 131519, "hex": "010d0282021c022c00000030"},
+      {"at": 131582, "hex": "55aa"}
+    ]}
+  ]
+}

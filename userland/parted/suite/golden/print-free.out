@@ -1,0 +1,15 @@
+Model:  (file)
+Disk /work/disk: 262kB
+Sector size (logical/physical): 512B/512B
+Partition Table: gpt
+Disk Flags: 
+
+Number  Start   End     Size    File system     Name        Flags
+        17.4kB  20.5kB  3072B   Free Space
+ 1      20.5kB  86.0kB  65.5kB  ext2            root
+        86.0kB  102kB   16.4kB  Free Space
+ 2      102kB   168kB   65.5kB  linux-swap(v1)  swap space  swap
+        168kB   184kB   16.4kB  Free Space
+ 4      184kB   205kB   20.5kB                  EFI         boot, legacy_boot, esp
+        205kB   245kB   40.4kB  Free Space
+

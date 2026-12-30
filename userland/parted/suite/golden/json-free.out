@@ -1,0 +1,81 @@
+{
+   "disk": {
+      "path": "/work/disk",
+      "size": "512s",
+      "model": "",
+      "transport": "file",
+      "logical-sector-size": 512,
+      "physical-sector-size": 512,
+      "label": "msdos",
+      "max-partitions": 4,
+      "partitions": [
+         {
+            "number": 1,
+            "start": "8s",
+            "end": "71s",
+            "size": "64s",
+            "type": "primary",
+            "type-id": "0x83",
+            "flags": [
+                "boot"
+            ]
+         },{
+            "number": 0,
+            "start": "72s",
+            "end": "79s",
+            "size": "8s",
+            "type": "free"
+         },{
+            "number": 2,
+            "start": "80s",
+            "end": "447s",
+            "size": "368s",
+            "type": "extended",
+            "type-id": "0x05"
+         },{
+            "number": 5,
+            "start": "100s",
+            "end": "227s",
+            "size": "128s",
+            "type": "logical",
+            "type-id": "0x83",
+            "filesystem": "ext2"
+         },{
+            "number": 0,
+            "start": "228s",
+            "end": "255s",
+            "size": "28s",
+            "type": "free"
+         },{
+            "number": 6,
+            "start": "300s",
+            "end": "347s",
+            "size": "48s",
+            "type": "logical",
+            "type-id": "0x82",
+            "flags": [
+                "swap"
+            ]
+         },{
+            "number": 0,
+            "start": "348s",
+            "end": "447s",
+            "size": "100s",
+            "type": "free"
+         },{
+            "number": 3,
+            "start": "448s",
+            "end": "479s",
+            "size": "32s",
+            "type": "primary",
+            "type-id": "0x0b"
+         },{
+            "number": 0,
+            "start": "480s",
+            "end": "511s",
+            "size": "32s",
+            "type": "free"
+         }
+      ]
+   }
+}

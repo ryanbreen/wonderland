@@ -183,3 +183,50 @@ fn ext_label_is_bytes_and_false_boot_marker_is_not_fat() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].label, [255]);
 }
+
+/// What a deleted partition had is found again by the size that its file system tells.
+#[test]
+fn file_systems_tell_how_many_bytes_they_have() {
+    const SIZE: u64 = 300 << 20;
+    let bytes = |parts: &[(usize, &[u8])]| {
+        let found = probe(&mut Cursor::new(image(parts))).unwrap();
+        (found[0].kind, found[0].bytes())
+    };
+    let xfs = bytes(&[
+        (0, b"XFSB\0\0\x10\0"),
+        (8, &(SIZE / 4096).to_be_bytes()),
+        (32, &[1; 16]),
+        (84, &19200_u32.to_be_bytes()),
+        (88, &4_u32.to_be_bytes()),
+        (96, &2560_u32.to_be_bytes()),
+        (100, &[0xb4, 0xa4, 2, 0, 1, 0, 0, 16]),
+        (120, &[12, 9, 8, 4, 16]),
+    ]);
+    assert_eq!(xfs, ("xfs", Some(SIZE)));
+    let f2fs = bytes(&[
+        (1024, &[0x10, 0x20, 0xf5, 0xf2, 1, 0, 16, 0, 9, 0, 0, 0, 3, 0, 0, 0, 12, 0, 0, 0, 9]),
+        (1060, &(SIZE / 4096).to_le_bytes()),
+    ]);
+    assert_eq!(f2fs, ("f2fs", Some(SIZE)));
+    // The last sector of its partition is not among those that it counts.
+    let ntfs = bytes(&[
+        (0, b"\xeb\x52\x90NTFS    \0\x02\x08"),
+        (40, &(SIZE / 512 - 1).to_le_bytes()),
+        (48, &4_u64.to_le_bytes()),
+        (64, &[0xf6]),
+        (510, &[85, 170]),
+        (16384, b"FILE"),
+        (19456, b"FILE"),
+    ]);
+    assert_eq!(ntfs, ("ntfs", Some(SIZE)));
+    // 17 TiB, in blocks of 4096 bytes.
+    let ext = bytes(&[
+        (1028, &(1_u32 << 28).to_le_bytes()),
+        (1048, &[2]),
+        (1080, &[83, 239]),
+        (1100, &[1]),
+        (1120, &[0xc2, 2]),
+        (1360, &[1]),
+    ]);
+    assert_eq!(ext, ("ext4", Some(17 << 40)));
+}

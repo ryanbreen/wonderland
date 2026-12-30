@@ -1,0 +1,23 @@
+parted (Wonderland) 0.1.0
+Using /work/disk
+Each command writes its change at once. Type 'help' for a list of commands.
+                                                                          (parted) remove 1
+  align-check min|opt N             tell whether partition N is aligned
+  help [COMMAND]                    list the commands, or explain one
+  mklabel gpt|msdos                 write a new, empty partition table
+  mktable gpt|msdos                 the same as mklabel
+  mkpart NAME|TYPE [FS] START END   make a partition
+  name N NAME                       name partition N of a gpt disk
+  print [devices|free|list|all|N]   show the partition table
+  quit                              leave
+  rescue START END                  find a file system that no partition has
+  resizepart N END                  move the end of partition N
+  rm N                              delete partition N
+  select DISK                       work on another disk
+  disk_set FLAG on|off              set or clear a flag of the disk
+  disk_toggle FLAG                  turn a flag of the disk over
+  set N FLAG on|off                 set or clear a flag of partition N
+  toggle N FLAG                     turn a flag of partition N over
+  type N ID                         set the type of partition N
+  unit UNIT                         show and read numbers in this unit
+  version                           show the version

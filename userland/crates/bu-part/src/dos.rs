@@ -178,8 +178,8 @@ pub(super) fn validate(t: &Table) -> Result<()> {
 }
 
 /// The 16 bytes that P has in the boot record in sector BASE.
-pub(super) fn entry(p: &Partition, base: usize) -> Result<[u8; 16]> {
-    let [first, last] = positions(p);
+pub(super) fn entry(p: &Partition, base: usize, geometry: [usize; 2]) -> Result<[u8; 16]> {
+    let [first, last] = positions(p, geometry);
     let mut e = [0; 16];
     e[0] = if p.boot { 128 } else { 0 };
     e[1..4].copy_from_slice(&first);
@@ -314,7 +314,7 @@ fn records(
         }
         let part = |k: usize| t.slots.get(4 + k).and_then(Option::as_ref);
         let p = part(k).ok_or_else(invalid)?;
-        record[446..462].copy_from_slice(&entry(p, at)?);
+        record[446..462].copy_from_slice(&entry(p, at, t.geometry)?);
         if let (Some(&next), Some(q)) = (places.get(k + 1), part(k + 1)) {
             // The link has the next record and all that follows, up to the end
             // of the next partition, and counts from the extended partition.
@@ -326,7 +326,7 @@ fn records(
                 entry: None,
                 ..q.clone()
             };
-            let link = entry(&link, outer.start)?;
+            let link = entry(&link, outer.start, t.geometry)?;
             let same = |e: &&[u8]| {
                 matches!(e[4], 5 | 15 | 0x85) && e[8..] == link[8..] && old.contains(&at)
             };
@@ -368,24 +368,33 @@ pub(super) fn check(f: &mut File, t: &Table) -> Result<()> {
     Ok(())
 }
 
-fn pack(sector: usize) -> [u8; 3] {
-    let cylinder = sector / (255 * 63);
+/// The heads and the sectors of a track that every disk is said to have today.
+pub(super) const GEOMETRY: [usize; 2] = [255, 63];
+
+fn pack(sector: usize, [heads, track]: [usize; 2]) -> [u8; 3] {
+    let cylinder = sector / (heads * track);
     if cylinder > 1023 {
-        return [254, 255, 255];
+        return [(heads - 1) as u8, (track | 192) as u8, 255];
     }
     [
-        (sector / 63 % 255) as u8,
-        ((sector % 63 + 1) | ((cylinder >> 2) & 192)) as u8,
+        (sector / track % heads) as u8,
+        ((sector % track + 1) | ((cylinder >> 2) & 192)) as u8,
         cylinder as u8,
     ]
 }
 
+/// A cylinder, a head, and a sector.
+fn unpack([head, sector, cylinder]: [u8; 3]) -> [usize; 3] {
+    let high = usize::from(sector & 192) << 2;
+    [usize::from(cylinder) | high, usize::from(head), usize::from(sector & 63)]
+}
+
 /// The first and the last sector of P as its entry packs them: as the disk
 /// has them while the partition stays where it was.
-pub(super) fn positions(p: &Partition) -> Packed {
+pub(super) fn positions(p: &Partition, geometry: [usize; 2]) -> Packed {
     match p.entry {
         Some(e) if (e.start, e.size) == (p.start, p.size) => e.packed,
-        _ => [pack(p.start), pack(p.last())],
+        _ => [p.start, p.last()].map(|at| pack(at, geometry)),
     }
 }
 
@@ -398,9 +407,9 @@ impl Partition {
     }
     /// The first and the last sector as cylinder, head, and sector.
     pub fn positions(&self) -> [String; 2] {
-        positions(self).map(|[head, sector, cylinder]| {
-            let cylinder = usize::from(cylinder) | usize::from(sector & 192) << 2;
-            format!("{cylinder}/{head}/{}", sector & 63)
+        positions(self, GEOMETRY).map(|packed| {
+            let [cylinder, head, sector] = unpack(packed);
+            format!("{cylinder}/{head}/{sector}")
         })
     }
 }
@@ -466,6 +475,59 @@ impl Table {
         self.records.push(at);
         self.slots.push(Some(p));
         Ok(self.slots.len() - 1)
+    }
+    /// Add a logical partition as `add_logical` does, also where the boot record of another
+    /// one is, which moves then. A record goes to the last multiple of this many sectors
+    /// before its partition, or right behind what is there.
+    pub fn insert_logical(&mut self, p: Partition, cylinder: usize) -> Result<usize> {
+        self.room_for_another()?;
+        let (_, outer) = self.extended().ok_or_else(invalid)?;
+        let base = outer.start;
+        let start = p.start;
+        let mut slots = self.slots.clone();
+        slots.push(Some(p));
+        let mut records = self.records.clone();
+        records.push(base);
+        let own = |slot: &Option<Partition>| slot.as_ref().map(|p| (p.start, p.last()));
+        let mut parts: Vec<_> = slots[4..].iter().map(own).enumerate().collect();
+        parts.sort_by_key(|(_, part)| *part);
+        // The first sector behind what comes before a partition.
+        let mut free = base + 1;
+        for (k, part) in parts {
+            let (first, last) = part.ok_or_else(invalid)?;
+            if k > 0 && !(free..first).contains(&records[k]) {
+                records[k] = free.max((first - 1) / cylinder * cylinder);
+                if records[k] >= first {
+                    return Err(Error::other(format!("Start sector {start} out of range.")));
+                }
+            }
+            free = last + 1;
+        }
+        (self.slots, self.records) = (slots, records);
+        Ok(self.slots.len() - 1)
+    }
+    /// The heads and the sectors of a track that whoever wrote a primary partition counted
+    /// with. Two places in the first 1023 cylinders tell that, unless they are in one cylinder.
+    pub fn told_geometry(&self) -> Option<[usize; 2]> {
+        let told = |p: &Partition| {
+            let entry = p.entry.filter(|e| e.size > 0)?;
+            let places = [entry.start, entry.start + entry.size - 1];
+            let [a, b] = entry.packed.map(|packed| unpack(packed).map(|n| n as i64));
+            // Each says: cylinder * heads * track + head * track = place - sector + 1.
+            let [x, y] = [places[0] as i64 - a[2] + 1, places[1] as i64 - b[2] + 1];
+            let both = a[0] * b[1] - b[0] * a[1];
+            if both == 0 || a[0].max(b[0]) >= 1023 || a[2].min(b[2]) == 0 {
+                return None;
+            }
+            let [cylinder, track] = [x * b[1] - y * a[1], y * a[0] - x * b[0]].map(|n| (n % both == 0).then_some(n / both));
+            let (cylinder, track) = (cylinder?, track?);
+            let heads = (1..=63).contains(&track).then(|| cylinder / track)?;
+            let fits = (1..=255).contains(&heads)
+                && cylinder % track == 0
+                && [a, b].iter().all(|at| at[1] < heads && at[2] <= track);
+            fits.then_some([heads as usize, track as usize])
+        };
+        self.slots.iter().take(4).flatten().find_map(told)
     }
     /// Refuse one more logical partition than there can be.
     pub fn room_for_another(&self) -> Result<()> {
@@ -1006,5 +1068,48 @@ mod tests {
         assert_eq!(p.positions(), ["515/1/2", "0/0/0"]);
         p.size = 63 * 255 * 2000;
         assert_eq!(p.positions(), ["0/32/33", "1023/254/63"]);
+    }
+
+    /// A new partition can take the place of the boot record of the one behind it.
+    #[test]
+    fn a_covered_record_moves() {
+        let chain: &[(u64, &[Vec<u8>])] = &[
+            (22528, &[slot(0, 0x83, 2048, 2048), slot(0, 5, 18432, 12288)]),
+            (40960, &[slot(0, 0x82, 2048, 10240)]),
+        ];
+        let read = || Table::load(&mut disk("cover", chain)).unwrap().unwrap();
+        let new = |start, size| partition(&slot(0, 0x83, start, size), 0).unwrap();
+        let mut t = read();
+        t.add_logical(new(30000, 12000)).unwrap();
+        assert!(t.validate().is_err());
+        let mut t = read();
+        assert_eq!(t.insert_logical(new(30000, 12000), 1000).unwrap(), 6);
+        assert_eq!(t.records, [22528, 43000, 29000]);
+        t.validate().unwrap();
+        let mut t = read();
+        t.insert_logical(new(26625, 16382), 1000).unwrap();
+        assert_eq!(t.records, [22528, 43007, 26624]);
+        // Without a sector for the record there is no room.
+        let mut t = read();
+        assert!(t.insert_logical(new(26625, 16383), 1000).is_err());
+        assert_eq!((t.records.len(), t.slots.len()), (2, 6));
+    }
+
+    #[test]
+    fn a_table_tells_the_geometry_that_it_was_made_with() {
+        for geometry in [[255, 63], [4, 32], [16, 63]] {
+            let told = |start, size| {
+                let mut p = partition(&slot(0, 0x83, start, size), 0).unwrap();
+                let packed = positions(&Partition { entry: None, ..p.clone() }, geometry);
+                p.entry = p.entry.map(|e| Entry { packed, ..e });
+                let mut t = Table::new(1 << 24, false, 512).unwrap();
+                t.slots[0] = Some(p);
+                t.told_geometry()
+            };
+            assert_eq!(told(2048, 40000), Some(geometry));
+            // Both ends are in one cylinder, or too far away to say.
+            assert_eq!(told(0, 10), None);
+            assert_eq!(told(2048, 1 << 24), None);
+        }
     }
 }

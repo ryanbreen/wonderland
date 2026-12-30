@@ -1,0 +1,11 @@
+{
+   "disk": {
+      "path": "/work/disk",
+      "size": "262kB",
+      "model": "",
+      "transport": "file",
+      "logical-sector-size": 512,
+      "physical-sector-size": 512,
+      "label": "unknown"
+   }
+}

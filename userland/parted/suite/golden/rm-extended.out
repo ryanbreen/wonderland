@@ -1,0 +1,10 @@
+Model:  (file)
+Disk /work/disk: 262kB
+Sector size (logical/physical): 512B/512B
+Partition Table: msdos
+Disk Flags: 
+
+Number  Start  End     Size    Type     File system  Flags
+ 1      4096B  36.9kB  32.8kB  primary               boot
+ 3      229kB  246kB   16.4kB  primary
+

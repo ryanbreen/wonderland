@@ -1,0 +1,3 @@
+Warning: You requested a partition from 51.2kB to 92.2kB (sectors 100..180).
+The closest location we can manage is 86.0kB to 92.2kB (sectors 168..180).
+Is this still acceptable to you?

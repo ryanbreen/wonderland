@@ -6,13 +6,15 @@ mod formats;
 mod held;
 mod lock;
 mod loops;
+mod system;
 pub mod tags;
 mod target;
 mod window;
 use bu_uuid::Uuid;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 pub use held::{held, restore, Held, Known, WHOLE};
-pub use lock::lock;
+pub use lock::{lock, lock_briefly, Lock};
+pub use system::system;
 pub use target::{
     image, image_file, image_in_use, image_shared, in_use, is_behind_loop, is_divided, mount_point,
     need_devices, refuse_in_use, reread, sector, size, update, Refused, Use,
@@ -76,6 +78,22 @@ impl Signature {
             "swap" | "jbd" => "other",
             _ => "filesystem",
         }
+    }
+    /// The bytes that it has of the device, as far as its header says that.
+    pub fn bytes(&self) -> Option<u64> {
+        let number = |name| {
+            let (_, text) = self.tags.iter().find(|(tag, _)| *tag == name)?;
+            std::str::from_utf8(text).ok()?.parse::<u64>().ok()
+        };
+        let size = match self.kind {
+            // Its size as a tag leaves out the log.
+            "xfs" => number("FSLASTBLOCK")?.checked_mul(number("FSBLOCKSIZE")?),
+            // The last sector is a copy of the first, and is not counted.
+            "ntfs" => number("FSSIZE")?.checked_add(number("BLOCK_SIZE")?),
+            _ if self.blocks > 0 => self.block.checked_mul(self.blocks),
+            _ => number("FSSIZE"),
+        };
+        size.filter(|size| *size > 0)
     }
 }
 fn signature(kind: &'static str, offset: u64, bytes: &[u8]) -> Signature {
@@ -335,6 +353,10 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
             s.damaged = summed && formats::crc32c(!0, &sb[..1020]) != u32at(sb, 1020);
             s.block = 1024 << u32at(sb, 24);
             s.blocks = u32at(sb, 4).into();
+            // With 64-bit numbers of blocks, the high half stands apart.
+            if u32at(sb, 96) & 0x80 != 0 {
+                s.blocks |= u64::from(u32at(sb, 336)) << 32;
+            }
             s.tag("LABEL", label(&sb[120..136]));
             s.id(uuid(&sb[104..], false));
             if kind != "jbd" && u32at(sb, 92) & 4 != 0 {
@@ -347,7 +369,7 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
             s.number("FSBLOCKSIZE", s.block);
             s.number("BLOCK_SIZE", s.block);
             s.number("FSLASTBLOCK", s.blocks);
-            s.number("FSSIZE", s.blocks * s.block);
+            s.number("FSSIZE", s.blocks.saturating_mul(s.block));
             if kind == "jbd" {
                 s.tag("LOGUUID", s.uuid.clone());
             }

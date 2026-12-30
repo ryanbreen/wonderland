@@ -1,0 +1,11 @@
+Model:  (file)
+Disk /work/disk: 262144B
+Sector size (logical/physical): 512B/512B
+Partition Table: gpt
+Disk Flags: 
+
+Number  Start    End      Size    File system     Name        Flags
+ 1      20480B   86015B   65536B  ext2            root
+ 2      102400B  167935B  65536B  linux-swap(v1)  swap space  swap
+ 4      184320B  204799B  20480B                  EFI         boot, legacy_boot, esp
+
