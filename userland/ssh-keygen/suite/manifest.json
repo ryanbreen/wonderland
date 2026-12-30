@@ -545,6 +545,55 @@
         "known",
         "known.old"
       ]
+    },
+    {
+      "id": "revoked-list",
+      "argv": [
+        "-Q",
+        "-l",
+        "-f",
+        "list",
+        "una7-cert.pub",
+        "ben0-cert.pub",
+        "eve900-cert.pub",
+        "other.pub",
+        "una.pub"
+      ],
+      "source": "gnu",
+      "fixture": "revoked"
+    },
+    {
+      "id": "revoked-none",
+      "argv": [
+        "-Q",
+        "-f",
+        "list",
+        "una.pub",
+        "ec.pub",
+        "eve900-cert.pub"
+      ],
+      "source": "gnu",
+      "fixture": "revoked"
+    },
+    {
+      "id": "revoke-more",
+      "argv": [
+        "-k",
+        "-u",
+        "-s",
+        "ca.pub",
+        "-z",
+        "4",
+        "-f",
+        "list",
+        "more",
+        "ben.pub"
+      ],
+      "source": "gnu",
+      "fixture": "revoked",
+      "tree": [
+        "list"
+      ]
     }
   ]
 }

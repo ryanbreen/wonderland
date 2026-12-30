@@ -3,9 +3,10 @@
 use super::{
     certificate::Certificate,
     key::{self, lines},
-    wire::Fields,
+    wire::{Fields, Put},
     Error, Result,
 };
+use std::collections::{BTreeMap, BTreeSet};
 
 const MARK: &[u8] = b"SSHKRL\n\0";
 /// The parts of a revocation list, and those of its part about certificates.
@@ -53,69 +54,110 @@ fn whole(
     keys: &[Option<&[u8]>; 2],
     certificate: Option<&Certificate>,
 ) -> Result<bool> {
+    let mut found = false;
+    walk(list, &mut |entry| {
+        let is = |test: &dyn Fn(&[u8]) -> bool| keys.iter().flatten().any(|key| test(key));
+        // An entry without an authority is about the certificates of all.
+        let of = |authority: &[u8], test: &dyn Fn(&Certificate) -> bool| {
+            certificate
+                .is_some_and(|c| (authority.is_empty() || c.authority == authority) && test(c))
+        };
+        found |= match entry {
+            Entry::Key(own) => is(&|key| key == own),
+            Entry::Sha1(own) => is(&|key| bu_cipher::hash(160, key) == own),
+            Entry::Sha256(own) => is(&|key| bu_cipher::hash(256, key) == own),
+            Entry::Serials(authority, first, last) => {
+                of(authority, &|c| (first..=last).contains(&c.serial))
+            }
+            Entry::Name(authority, name) => of(authority, &|c| c.id == name),
+        };
+    })?;
+    Ok(found)
+}
+
+/// What a list takes away.
+enum Entry<'a> {
+    Key(&'a [u8]),
+    Sha1(&'a [u8]),
+    Sha256(&'a [u8]),
+    /// The certificates of an authority, which is empty for any, from one serial number to another.
+    Serials(&'a [u8], u64, u64),
+    Name(&'a [u8], &'a [u8]),
+}
+/// Give each entry of a list, whose mark is taken off, to `each`. What comes back is the number of
+/// the list, its time, and its comment.
+fn walk<'a>(list: &'a [u8], each: &mut dyn FnMut(Entry<'a>)) -> Result<(u64, u64, &'a [u8])> {
     let mut fields = Fields(list);
     if fields.number()? != 1 {
         return Err(Error::Wrong("a list of another version"));
     }
-    // The number of the list, its time, its flags, a reserved field, and a comment.
-    (fields.long()?, fields.long()?, fields.long()?);
-    (fields.string()?, fields.string()?);
-    let mut found = false;
+    let (number, time) = (fields.long()?, fields.long()?);
+    // The flags, and a reserved field.
+    (fields.long()?, fields.string()?);
+    let comment = fields.string()?;
     while !fields.0.is_empty() {
         let kind = fields.byte()?;
         let mut part = Fields(fields.string()?);
         if kind == CERTIFICATES {
-            found |= certificates(part, certificate)?;
+            certificates(part, each)?;
             continue;
         }
         while !part.0.is_empty() {
             let own = part.string()?;
-            let mut keys = keys.iter().flatten();
-            found |= match kind {
-                KEYS => keys.any(|key| *key == own),
-                SHA1 => keys.any(|key| bu_cipher::hash(160, key) == own),
-                SHA256 => keys.any(|key| bu_cipher::hash(256, key) == own),
+            each(match (kind, own.len()) {
+                (KEYS, _) => Entry::Key(own),
+                (SHA1, 20) => Entry::Sha1(own),
+                (SHA256, 32) => Entry::Sha256(own),
+                (SHA1 | SHA256, _) => return Err(Error::Wrong("a hash of another size")),
                 _ => return Err(Error::Wrong("an unknown part")),
-            };
+            });
         }
     }
-    Ok(found)
+    Ok((number, time, comment))
 }
 /// The certificates of one authority, or of any without one.
-fn certificates(mut part: Fields, certificate: Option<&Certificate>) -> Result<bool> {
+fn certificates<'a>(mut part: Fields<'a>, each: &mut dyn FnMut(Entry<'a>)) -> Result<()> {
     let authority = part.string()?;
     part.string()?;
-    let about = certificate.filter(|c| authority.is_empty() || c.authority == authority);
-    let mut found = false;
     while !part.0.is_empty() {
         let kind = part.byte()?;
         let mut own = Fields(part.string()?);
-        let is = |test: &dyn Fn(&Certificate) -> bool| about.is_some_and(test);
         match kind {
             SERIALS => {
                 while !own.0.is_empty() {
                     let serial = own.long()?;
-                    found |= is(&|c| c.serial == serial);
+                    each(Entry::Serials(authority, serial, serial));
                 }
             }
             RANGE => {
-                let range = own.long()?..=own.long()?;
-                found |= is(&|c| range.contains(&c.serial));
+                let (first, last) = (own.long()?, own.long()?);
+                each(Entry::Serials(authority, first, last));
             }
             // A number whose bits stand for the serials from the first one on.
             BITS => {
                 let (first, bits) = (own.long()?, own.integer()?);
-                let has = |at: u64| {
-                    let byte = usize::try_from(at / 8).ok()?;
-                    Some(bits.iter().rev().nth(byte)? >> (at % 8) & 1 == 1)
-                };
-                let test = |c: &Certificate| c.serial.checked_sub(first).and_then(has);
-                found |= is(&|c| test(c) == Some(true));
+                let mut begun = None;
+                let end = 8 * bits.len() as u64;
+                for at in 0..=end {
+                    let byte = bits.iter().nth_back((at / 8) as usize);
+                    let is = byte.is_some_and(|byte| byte >> (at % 8) & 1 == 1);
+                    let serial = first.checked_add(at);
+                    match (is, begun) {
+                        (true, None) => {
+                            begun = Some(serial.ok_or(Error::Wrong("a number that is too large"))?);
+                        }
+                        (false, Some(from)) => {
+                            let last = serial.map_or(u64::MAX, |serial| serial - 1);
+                            each(Entry::Serials(authority, from, last));
+                            begun = None;
+                        }
+                        _ => {}
+                    }
+                }
             }
             NAMES => {
                 while !own.0.is_empty() {
-                    let name = own.string()?;
-                    found |= is(&|c| c.id == name);
+                    each(Entry::Name(authority, own.string()?));
                 }
             }
             _ => return Err(Error::Wrong("an unknown part")),
@@ -124,7 +166,213 @@ fn certificates(mut part: Fields, certificate: Option<&Certificate>) -> Result<b
             return Err(Error::Wrong("a part with more behind it"));
         }
     }
-    Ok(found)
+    Ok(())
+}
+
+/// Certificates of one authority that are taken away.
+#[derive(Default)]
+pub struct Withdrawn {
+    /// Where each range of serial numbers begins, and where it ends. No two of them touch.
+    serials: BTreeMap<u64, u64>,
+    pub names: BTreeSet<Vec<u8>>,
+}
+impl Withdrawn {
+    pub fn serials(&self) -> impl Iterator<Item = (u64, u64)> + '_ {
+        self.serials.iter().map(|(first, last)| (*first, *last))
+    }
+    /// Take away the serial numbers from the first to the last one.
+    pub fn take(&mut self, mut first: u64, mut last: u64) {
+        // Ranges that this one meets or touches become a part of it.
+        let near = last.saturating_add(1);
+        while let Some((from, to)) = self.serials.range(..=near).next_back() {
+            let (from, to) = (*from, *to);
+            if to.saturating_add(1) < first {
+                break;
+            }
+            self.serials.remove(&from);
+            (first, last) = (first.min(from), last.max(to));
+        }
+        self.serials.insert(first, last);
+    }
+}
+/// A revocation list that can grow.
+#[derive(Default)]
+pub struct List {
+    pub number: u64,
+    /// When it was made, in seconds since 1970.
+    pub time: u64,
+    pub comment: Vec<u8>,
+    pub keys: BTreeSet<Vec<u8>>,
+    pub sha1: BTreeSet<Vec<u8>>,
+    pub sha256: BTreeSet<Vec<u8>>,
+    /// The certificates of each authority, whose key is empty for any of them.
+    pub authorities: Vec<(Vec<u8>, Withdrawn)>,
+}
+impl List {
+    /// Read a list. None is for a file that is none.
+    pub fn read(list: &[u8]) -> Option<Result<Self>> {
+        let list = list.strip_prefix(MARK)?;
+        let mut own = Self::default();
+        let done = walk(list, &mut |entry| match entry {
+            Entry::Key(key) => drop(own.keys.insert(key.to_vec())),
+            Entry::Sha1(hash) => drop(own.sha1.insert(hash.to_vec())),
+            Entry::Sha256(hash) => drop(own.sha256.insert(hash.to_vec())),
+            Entry::Serials(authority, first, last) => {
+                if first <= last {
+                    own.of(authority).take(first, last);
+                }
+            }
+            Entry::Name(authority, name) => {
+                own.of(authority).names.insert(name.to_vec());
+            }
+        });
+        Some(done.map(|(number, time, comment)| {
+            (own.number, own.time, own.comment) = (number, time, comment.to_vec());
+            own
+        }))
+    }
+    /// The certificates of an authority.
+    pub fn of(&mut self, authority: &[u8]) -> &mut Withdrawn {
+        let mut all = self.authorities.iter();
+        let at = all.position(|(own, _)| own == authority);
+        let at = at.unwrap_or_else(|| {
+            let new = (authority.to_vec(), Withdrawn::default());
+            self.authorities.push(new);
+            self.authorities.len() - 1
+        });
+        &mut self.authorities[at].1
+    }
+    pub fn write(&self) -> Vec<u8> {
+        let mut out = MARK.to_vec();
+        out.number(1);
+        for field in [self.number, self.time, 0] {
+            out.long(field);
+        }
+        out.string(b"");
+        out.string(&self.comment);
+        for (authority, own) in &self.authorities {
+            let mut part = Vec::new();
+            part.string(authority);
+            part.string(b"");
+            Run::write(own.serials(), &mut part);
+            if !own.names.is_empty() {
+                section(&mut part, NAMES, &strings(&own.names));
+            }
+            section(&mut out, CERTIFICATES, &part);
+        }
+        for (kind, own) in [
+            (KEYS, &self.keys),
+            (SHA1, &self.sha1),
+            (SHA256, &self.sha256),
+        ] {
+            if !own.is_empty() {
+                section(&mut out, kind, &strings(own));
+            }
+        }
+        out
+    }
+}
+fn section(out: &mut Vec<u8>, kind: u8, data: &[u8]) {
+    out.push(kind);
+    out.string(data);
+}
+fn strings(all: &BTreeSet<Vec<u8>>) -> Vec<u8> {
+    let mut out = Vec::new();
+    all.iter().for_each(|own| out.string(own));
+    out
+}
+
+/// Serial numbers that stand together in a list, in the form that takes the least room.
+enum Run {
+    /// Each with its own number.
+    Each(Vec<u64>),
+    Range(u64, u64),
+    /// A bit for each number from the first one on: the ranges in it.
+    Bits(Vec<(u64, u64)>),
+}
+impl Run {
+    /// The most numbers that one map of bits is about. OpenSSH reads no longer ones.
+    const MOST: u64 = 16_000;
+    /// The bytes of a map from one number to another, and those of its place, its size, and its
+    /// kind.
+    fn map(first: u64, last: u64) -> Option<u64> {
+        let far = last - first;
+        (far < Self::MOST).then_some(far / 8 + 1 + 1)
+    }
+    const MAP: u64 = 5 + 8 + 4;
+
+    fn write(ranges: impl Iterator<Item = (u64, u64)>, out: &mut Vec<u8>) {
+        let mut runs: Vec<Self> = Vec::new();
+        for (first, last) in ranges {
+            let one = first == last;
+            // What this one takes alone: a number, a range, or a map of its own.
+            let alone = match runs.last() {
+                Some(Self::Each(_)) if one => 8,
+                _ if one => 5 + 8,
+                _ => (5 + 16).min(Self::map(first, last).map_or(u64::MAX, |own| own + Self::MAP)),
+            };
+            // And together with what is before it.
+            match runs.last_mut() {
+                Some(Self::Bits(own)) => {
+                    let (from, to) = (own[0].0, own[own.len() - 1].1);
+                    let more = Self::map(from, last);
+                    if more.is_some_and(|more| more <= Self::map(from, to).unwrap_or(0) + alone) {
+                        own.push((first, last));
+                        continue;
+                    }
+                }
+                Some(Self::Each(own)) => {
+                    let before = own[own.len() - 1];
+                    let saved = if own.len() == 1 { 5 + 8 } else { 8 };
+                    let both = Self::map(before, last);
+                    if both.is_some_and(|both| both + Self::MAP <= saved + alone) {
+                        own.pop();
+                        if own.is_empty() {
+                            runs.pop();
+                        }
+                        runs.push(Self::Bits(vec![(before, before), (first, last)]));
+                        continue;
+                    }
+                    if one {
+                        own.push(first);
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            runs.push(match one {
+                true => Self::Each(vec![first]),
+                false if alone < 5 + 16 => Self::Bits(vec![(first, last)]),
+                false => Self::Range(first, last),
+            });
+        }
+        for run in runs {
+            let mut own = Vec::new();
+            let kind = match run {
+                Self::Each(all) => {
+                    all.iter().for_each(|serial| own.long(*serial));
+                    SERIALS
+                }
+                Self::Range(first, last) => {
+                    own.long(first);
+                    own.long(last);
+                    RANGE
+                }
+                Self::Bits(all) => {
+                    let first = all[0].0;
+                    let size = (all[all.len() - 1].1 - first) as usize / 8 + 1;
+                    let mut bits = vec![0; size];
+                    for at in all.iter().flat_map(|(from, to)| from - first..=to - first) {
+                        bits[size - 1 - at as usize / 8] |= 1 << (at % 8);
+                    }
+                    own.long(first);
+                    own.integer(&bits);
+                    BITS
+                }
+            };
+            section(out, kind, &own);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -170,6 +418,82 @@ mod tests {
             }
             let most = &list[..list.len() - 1];
             assert_eq!(holds(most, &key, None).is_err(), true, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_list_comes_back_from_what_is_written() {
+        // Numbers with all kinds of gaps, from a generator of Lehmer's.
+        let mut last = 7u64;
+        let mut next = |most: u64| {
+            last = last * 48_271 % 0x7fff_ffff;
+            last % most
+        };
+        for round in 0..300 {
+            let mut list = List {
+                number: round,
+                time: 5,
+                comment: b"mine".to_vec(),
+                ..List::default()
+            };
+            let mut all = BTreeSet::new();
+            let mut at = 0;
+            for _ in 0..next(60) {
+                let gap = [3, 30, 3000, 40_000][next(4) as usize];
+                at += 1 + next(gap);
+                let most = [1, 4, 400][next(3) as usize];
+                let end = at + next(most);
+                all.extend(at..=end);
+                // Some overlap, and come in another order.
+                list.of(b"a").take(at.midpoint(end), end);
+                list.of(b"a").take(at, at.midpoint(end));
+                at = end - next(2).min(end - at);
+            }
+            list.of(b"").take(u64::MAX - next(9), u64::MAX);
+            list.of(b"").names.insert(b"name".to_vec());
+            list.keys.insert(b"key".to_vec());
+            list.sha1.insert(vec![1; 20]);
+            list.sha256.insert(vec![2; 32]);
+            let bytes = list.write();
+            let again = List::read(&bytes).unwrap().unwrap();
+            assert_eq!(again.write(), bytes);
+            let own = &again.authorities[0].1;
+            let numbers: Vec<_> = own.serials().flat_map(|(a, b)| a..=b).collect();
+            match all.is_empty() {
+                true => assert_eq!(again.authorities.len(), 1),
+                false => assert_eq!(numbers, Vec::from_iter(all)),
+            }
+            assert_eq!(again.authorities.last().unwrap().1.names.len(), 1);
+            assert_eq!((again.number, again.time), (round, 5));
+            assert_eq!((again.keys, again.comment), (list.keys, list.comment));
+            // Damage ends in an error, or in another list, and never in a loop.
+            for _ in 0..20 {
+                let mut bytes = bytes.clone();
+                let at = 8 + next(bytes.len() as u64 - 8) as usize;
+                bytes[at] = next(256) as u8;
+                if let Some(Ok(other)) = List::read(&bytes) {
+                    other.write();
+                }
+            }
+        }
+    }
+    #[test]
+    fn a_short_form_is_what_is_written() {
+        // The sizes of what ssh-keygen of OpenSSH 10.0 writes for the same numbers.
+        for (ranges, size) in [
+            (&[(7, 7)][..], 13),
+            (&[(7, 7), (9, 9)], 18),
+            (
+                &[(7, 7), (90_000, 90_000), (90_000_000_000, 90_000_000_000)],
+                29,
+            ),
+            (&[(5, 6)], 18),
+            (&[(5, u64::MAX)], 21),
+            (&[(3, 3), (5, 21)], 20),
+        ] {
+            let mut out = Vec::new();
+            Run::write(ranges.iter().copied(), &mut out);
+            assert_eq!(out.len(), size, "{ranges:?}");
         }
     }
 }

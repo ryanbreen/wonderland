@@ -1,0 +1,76 @@
+{
+  "entries": [
+    {
+      "path": "ben.pub",
+      "kind": "file",
+      "mode": "0644",
+      "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOpCB2K9dZ1BlT3UVIJAYBTbsPpiJpwH93M0DUQLbhZM ben@web\n"
+    },
+    {
+      "path": "ben0-cert.pub",
+      "kind": "file",
+      "mode": "0644",
+      "text": "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAIDnnlvqtIiFLL8GBn+qISXGwR/hJHv0QDiY3cKhdHAwaAAAAIOpCB2K9dZ1BlT3UVIJAYBTbsPpiJpwH93M0DUQLbhZMAAAAAAAAAAAAAAABAAAABWJlbiAwAAAABQAAAAF4AAAAAAAAAAD//////////wAAAAAAAACCAAAAFXBlcm1pdC1YMTEtZm9yd2FyZGluZwAAAAAAAAAXcGVybWl0LWFnZW50LWZvcndhcmRpbmcAAAAAAAAAFnBlcm1pdC1wb3J0LWZvcndhcmRpbmcAAAAAAAAACnBlcm1pdC1wdHkAAAAAAAAADnBlcm1pdC11c2VyLXJjAAAAAAAAAAAAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIKbvGVBQ7hyq6FN/WnS2qat2n4dGje9r0hRyRptYSe1kAAAAUwAAAAtzc2gtZWQyNTUxOQAAAEC7Zc7gudAVk/heXNIwM2MD4WxZr+YEh5o7OJB1Eoggn6Qv9mYmQjqaELcZQ5NNeuTq56QEMU0H4fGl8rF3z0YJ ben@web\n"
+    },
+    {
+      "path": "ca.pub",
+      "kind": "file",
+      "mode": "0644",
+      "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKbvGVBQ7hyq6FN/WnS2qat2n4dGje9r0hRyRptYSe1k ca@web\n"
+    },
+    {
+      "path": "ec.pub",
+      "kind": "file",
+      "mode": "0644",
+      "text": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBJsKNHj6vlOU0BXVv6leM82d5CwTxjzcDNfGArWqxrIWYhKx+z6N6Uh1ZcYFZVtshnpQgGbwRIgdKNp+s+V6X34= ec@web\n"
+    },
+    {
+      "path": "eve.pub",
+      "kind": "file",
+      "mode": "0644",
+      "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJeED/qm2zeqzlskEq4HbJoznWDzygvw6sA9k3bqv0An eve@web\n"
+    },
+    {
+      "path": "eve900-cert.pub",
+      "kind": "file",
+      "mode": "0644",
+      "text": "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAIEWZf/LS2WXF5cJ/YvyPr9zRUVFokBPlrNbyfYjnIUCxAAAAIJeED/qm2zeqzlskEq4HbJoznWDzygvw6sA9k3bqv0AnAAAAAAAAA4QAAAABAAAAB2V2ZSA5MDAAAAAFAAAAAXgAAAAAAAAAAP//////////AAAAAAAAAIIAAAAVcGVybWl0LVgxMS1mb3J3YXJkaW5nAAAAAAAAABdwZXJtaXQtYWdlbnQtZm9yd2FyZGluZwAAAAAAAAAWcGVybWl0LXBvcnQtZm9yd2FyZGluZwAAAAAAAAAKcGVybWl0LXB0eQAAAAAAAAAOcGVybWl0LXVzZXItcmMAAAAAAAAAAAAAADMAAAALc3NoLWVkMjU1MTkAAAAgpu8ZUFDuHKroU39adLapq3afh0aN72vSFHJGm1hJ7WQAAABTAAAAC3NzaC1lZDI1NTE5AAAAQOmQNigCGjI6+2cGYrLVg4ajkrAK7c/ivJEAlXwCSwHhknxv+PpO26QMWEaDCFvl/ql+QyUjPYMRAPhIBYButAU= eve@web\n"
+    },
+    {
+      "path": "list",
+      "kind": "file",
+      "mode": "0644",
+      "hex": "5353484b524c0a00000000010000000000000003000000006b35636b0000000000000000000000000000000b666f7220746865207765620100000070000000330000000b7373682d6564323535313900000020a6ef195050ee1caae8537f5a74b6a9ab769f87468def6bd21472469b5849ed6400000000220000000d00000000000000010000000147210000001000000000000003e80000000000015f9023000000090000000562656e20300200000037000000330000000b7373682d65643235353139000000201a8b87f0823588f423b2433a42f3c9d74c258d340bf321d709e7113af922d546"
+    },
+    {
+      "path": "more",
+      "kind": "file",
+      "mode": "0644",
+      "text": "serial: 4\nid: a new one\nsha1: ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBJsKNHj6vlOU0BXVv6leM82d5CwTxjzcDNfGArWqxrIWYhKx+z6N6Uh1ZcYFZVtshnpQgGbwRIgdKNp+s+V6X34= ec@web\nsha256: ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBJsKNHj6vlOU0BXVv6leM82d5CwTxjzcDNfGArWqxrIWYhKx+z6N6Uh1ZcYFZVtshnpQgGbwRIgdKNp+s+V6X34= ec@web\nhash: SHA256:eXJ2Qo9eyi/NZL7cxsbsRJoe8SRmbh9cnhp4w7rrmcI\nssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAIEWZf/LS2WXF5cJ/YvyPr9zRUVFokBPlrNbyfYjnIUCxAAAAIJeED/qm2zeqzlskEq4HbJoznWDzygvw6sA9k3bqv0AnAAAAAAAAA4QAAAABAAAAB2V2ZSA5MDAAAAAFAAAAAXgAAAAAAAAAAP//////////AAAAAAAAAIIAAAAVcGVybWl0LVgxMS1mb3J3YXJkaW5nAAAAAAAAABdwZXJtaXQtYWdlbnQtZm9yd2FyZGluZwAAAAAAAAAWcGVybWl0LXBvcnQtZm9yd2FyZGluZwAAAAAAAAAKcGVybWl0LXB0eQAAAAAAAAAOcGVybWl0LXVzZXItcmMAAAAAAAAAAAAAADMAAAALc3NoLWVkMjU1MTkAAAAgpu8ZUFDuHKroU39adLapq3afh0aN72vSFHJGm1hJ7WQAAABTAAAAC3NzaC1lZDI1NTE5AAAAQOmQNigCGjI6+2cGYrLVg4ajkrAK7c/ivJEAlXwCSwHhknxv+PpO26QMWEaDCFvl/ql+QyUjPYMRAPhIBYButAU= eve@web\n"
+    },
+    {
+      "path": "other.pub",
+      "kind": "file",
+      "mode": "0644",
+      "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBqLh/CCNYj0I7JDOkLzyddMJY00C/Mh1wnnETr5ItVG other@web\n"
+    },
+    {
+      "path": "spec",
+      "kind": "file",
+      "mode": "0644",
+      "text": "# What is lost\nserial: 1-3\nserial: 0x7   # the laptop\nserial: 1000-90000\nid: ben 0\nkey: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBqLh/CCNYj0I7JDOkLzyddMJY00C/Mh1wnnETr5ItVG other@web\n"
+    },
+    {
+      "path": "una.pub",
+      "kind": "file",
+      "mode": "0644",
+      "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINnWrLUqIdvahls1ZEgjXEVApebOiAAvVD92TypLTcuk una@web\n"
+    },
+    {
+      "path": "una7-cert.pub",
+      "kind": "file",
+      "mode": "0644",
+      "text": "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAIMzRih95yUfa6p0Q9OoO8JJE3DDtoVMxdWKgncmGnCxlAAAAINnWrLUqIdvahls1ZEgjXEVApebOiAAvVD92TypLTcukAAAAAAAAAAcAAAABAAAABXVuYSA3AAAABQAAAAF4AAAAAAAAAAD//////////wAAAAAAAACCAAAAFXBlcm1pdC1YMTEtZm9yd2FyZGluZwAAAAAAAAAXcGVybWl0LWFnZW50LWZvcndhcmRpbmcAAAAAAAAAFnBlcm1pdC1wb3J0LWZvcndhcmRpbmcAAAAAAAAACnBlcm1pdC1wdHkAAAAAAAAADnBlcm1pdC11c2VyLXJjAAAAAAAAAAAAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIKbvGVBQ7hyq6FN/WnS2qat2n4dGje9r0hRyRptYSe1kAAAAUwAAAAtzc2gtZWQyNTUxOQAAAEASVx0lkLcp1tfjJmP+ckFj2DZPwcCkxuWGXiG7i+IIogN37RfUi3Hw9QT9dsRxxDfwB2zFFeHl7z4LBFfYEoYM una@web\n"
+    }
+  ]
+}

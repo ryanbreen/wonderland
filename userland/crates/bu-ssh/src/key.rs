@@ -477,7 +477,7 @@ pub fn entry(text: &[u8]) -> Option<(Vec<u8>, &[u8])> {
 /// A key in two forms would be two keys for a list that takes one away, so a zero that has no
 /// place in front of a number of RSA (RFC 4251 section 5) makes it none. One of a kind that is not
 /// known here passes.
-pub(crate) fn is_whole(key: &[u8]) -> bool {
+pub fn is_whole(key: &[u8]) -> bool {
     let fits = |kind: Kind| -> Result<bool> {
         let mut fields = Fields(key);
         let name = fields.string()?;

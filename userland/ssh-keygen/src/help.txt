@@ -42,6 +42,16 @@ Certificates:
   -t ALGORITHM  how a key of RSA signs: rsa-sha2-512 or rsa-sha2-256
   -L            print what is in the certificates of a file
 
+Lists of keys and certificates that are not good any more:
+  -k -f LIST FILE...
+                make a LIST from public keys, certificates, and lines such as
+                serial: 7-9 or id: una@laptop
+  -u            add to the LIST that is there
+  -s KEY        the authority whose numbers and names a FILE has, or none for any
+  -z NUMBER     the version of the LIST; -C COMMENT stands in it too
+  -Q -f LIST FILE...
+                tell whether each key is on the LIST; with -l, print the LIST
+
 Signatures of files, for a use that -n names, such as file or git:
   -Y sign -f KEY -n USE [FILE...]
                 sign each FILE into FILE.sig, or standard input

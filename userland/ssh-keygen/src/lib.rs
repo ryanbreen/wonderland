@@ -9,6 +9,7 @@ mod convert;
 mod hosts;
 mod make;
 mod options;
+mod revoke;
 mod show;
 mod sign;
 
@@ -162,6 +163,8 @@ fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
         Task::Hosts => make::missing(&options),
         Task::Certify => certify::sign(&options),
         Task::Show => certify::show(&options),
+        Task::Revoke => revoke::make(&options),
+        Task::Ask => revoke::ask(&options),
         Task::Signature(what) => sign::run(&options, *what),
         Task::Find(name) => hosts::find(&options, name),
         Task::Remove(name) => hosts::remove(&options, name),

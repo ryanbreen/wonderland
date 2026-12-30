@@ -4,7 +4,7 @@
 
 Make, show, change, convert, and certify keys for SSH, and sign files.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [41 test cases](../../userland/ssh-keygen/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 41 of its [44 test cases](../../userland/ssh-keygen/suite).
 
 > [!NOTE]
 > **What's missing:** Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. [Limits](#limits) has more.
@@ -12,7 +12,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [41 te
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys with a passphrase](#keys-with-a-passphrase) · [Allowed signers](#allowed-signers) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys with a passphrase](#keys-with-a-passphrase) · [Lines of revoked keys](#lines-of-revoked-keys) · [Allowed signers](#allowed-signers) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -75,6 +75,13 @@ git commit -S -m 'Say more'
 git log --show-signature
 ```
 
+Take back the certificates 7 to 9 and a lost key, for a server with `"RevokedKeys /etc/ssh/revoked"` in [sshd\_config(5)](sshd_config.5.md).
+
+```sh
+echo 'serial: 7-9' | ssh-keygen -k -f revoked -s ca.pub - lost.pub
+ssh-keygen -Q -f revoked id_ed25519-cert.pub
+```
+
 ## Usage
 
 ```
@@ -88,6 +95,8 @@ ssh-keygen -e | -i [-m FORM] [-f FILE]
 ssh-keygen -s KEY -I ID [-hqU] [-n NAMES] [-V TIMES] [-z NUMBER] [-O LIMIT] [-t ALGORITHM]
            [-P PASSPHRASE] FILE...
 ssh-keygen -L [-E HASH] [-f FILE]
+ssh-keygen -k -f LIST [-u] [-s KEY] [-z NUMBER] [-C COMMENT] FILE...
+ssh-keygen -Q -f LIST [-l] [FILE...]
 ssh-keygen -F HOST [-l] [-f FILE]
 ssh-keygen -R HOST [-f FILE]
 ssh-keygen -H [-f FILE]
@@ -237,6 +246,25 @@ A certificate is a public key that an authority has signed, which is a key itsel
 - **`-L`**\
   Print what is in each certificate of a file, or of the standard input for `-f` `-`. A certificate whose signature is wrong is not shown.
 
+### Lists of revoked keys
+
+Such a list takes keys and certificates away before their time, for example after somebody lost a laptop. [sshd(8)](sshd.md) reads one with RevokedKeys, [ssh(1)](ssh.md) with RevokedHostKeys, and `-Y` verify with `-r`.
+
+- **`-k -f LIST FILE...`**\
+  Make LIST. Each FILE has public keys and certificates, one on each line, as a `.pub` file does, or lines that say more, which [Lines of revoked keys](#lines-of-revoked-keys) describes. `-` is the standard input. A key takes all certificates for it along. A certificate goes by its serial number, or by its ID if it has no number.
+
+- **`-u`**\
+  With `-k`, add to the LIST that is there.
+
+- **`-s KEY`**\
+  The public key of the authority whose certificates the serial numbers and the IDs in FILE are about. none stands for every authority.
+
+- **`-z NUMBER`**\
+  The version of LIST, which is for you alone. `-C` puts a comment into it.
+
+- **`-Q -f LIST [FILE...]`**\
+  Tell whether the first public key or certificate in each FILE is on LIST. The status is 0 only when none is. With `-l`, print what is on LIST first.
+
 ### Signatures of files
 
 A signature shows who made a file, and that nobody changed it since. The key can be any one of these, also with a certificate, and git uses them when gpg.format is ssh. Each signature is for one use, which `-n` names: one that was made for file is no good for git.
@@ -298,6 +326,25 @@ These take `~/.ssh/known_hosts`, or the file of `-f`.
 
 OpenSSH's own form needs one more program for a passphrase: bcrypt-pbkdf, from `https://github.com/ryanbreen/bcrypt-pbkdf`. It makes the secret that locks the key out of the passphrase. ssh-keygen looks for it in the folders of PATH, as [ssh(1)](ssh.md) does. Without it, ssh-keygen says so and ends with an error, and never writes the key without its lock. A key of ecdsa or rsa can have the form of PKCS8 instead, which needs no other program.
 
+## Lines of revoked keys
+
+A FILE of `-k` can have these lines beside plain keys. What follows a # does not count, and a word can have capital letters.
+
+- **`serial: NUMBER[-NUMBER]`**\
+  The certificates with this serial number, or with the numbers from the first to the last. It is decimal, octal after 0, or hexadecimal after 0x.
+
+- **`id: ID`**\
+  The certificates with this ID.
+
+- **`key: KEY`**\
+  A public key. If KEY is a certificate, the key in it.
+
+- **`sha1: KEY`**, **`sha256: KEY`**\
+  The same, but the list gets only the hash of the key, which is shorter.
+
+- **`hash: FINGERPRINT`**\
+  The key with this fingerprint, as `-l` and the logs of [sshd(8)](sshd.md) print it: SHA256: and the letters after it.
+
 ## Allowed signers
 
 The file for `-Y` has a line for each key. Empty lines, and lines that begin with #, do not count. A line has these parts, with blanks between them:
@@ -344,7 +391,6 @@ The options are these:
 
 This is missing. Each of these options ends ssh-keygen with an error that says so.
 
-- Lists of revoked keys (`-k`, `-u`, and `-Q`).
 - Primes for a key exchange (`-M`).
 - Keys in hardware: security keys (ed25519-sk, ecdsa-sk, `-K`, and `-w`), and tokens and smart cards (`-D`).
 - `-O` without `-r`, `-s`, or `-Y`, and `-U` without `-s` or `-Y` sign.
@@ -378,6 +424,7 @@ It differs from the original here too:
 - `-Y` sign takes a locked key of PEM or PKCS8 without its `.pub` file. The original ends with an error.
 - `-Y` find-principals leaves out a name of a certificate that the line takes out with !, as `-Y` verify does. The original prints it.
 - `-Y` prints control characters in names as octal numbers, and tells why the list of `-r` cannot be read. The original refuses the signer then without a word.
+- `-k` takes no serial number with a minus sign in front, and names the file and the line of each mistake. A large list has several maps of numbers, so that OpenSSH reads it too.
 - A file of PEM or PKCS8 that cannot be read has an "invalid format" where the original names its library of ciphers.
 
 ## Related
