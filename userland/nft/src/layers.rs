@@ -118,7 +118,7 @@ impl Layers {
     pub fn other_transport(&self, wanted: u32) -> Option<u32> {
         let may_be = self.may_transport.is_empty() || self.may_transport.contains(&wanted);
         match self.transport {
-            Transport::Is(n) if self.open.transport => (!may_be).then_some(n),
+            Transport::Is(n) if self.open.transport => (!may_be).then(|| self.may_transport.first().copied().unwrap_or(n)),
             Transport::Is(n) => (n != wanted).then_some(n),
             Transport::Unknown => None,
         }

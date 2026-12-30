@@ -138,6 +138,10 @@ impl Pending {
     /// The check of the network protocol that a field brings itself.
     fn brought(&mut self, now: &Layers, family: u8, header: &Header, by_type: bool, tunnel: Option<&'static Header>) -> Option<usize> {
         let by = self.link_by;
+        // The field stands behind the tag, so a field of the tag after it can't bring that check.
+        if now.sure_ether().is_some_and(is_vlan) {
+            self.vlan = None;
+        }
         self.net.take_if(|n| n.is_of(now, family, header, by_type, tunnel) && (tunnel.is_some() || by != Some(n.at))).map(|n| n.at)
     }
 }
@@ -244,7 +248,7 @@ impl Raiser<'_> {
                 self.value(*dreg, node, Ty::one(&types::HOST_INTEGER, 32))?;
             }
             Kx::Hash { sreg, dreg, len, modulus, seed, offset } => {
-                let of = Box::new(self.gather(*sreg, *len as usize, &Ty::default())?);
+                let of = Box::new(self.gather(*sreg, *len as usize, &Ty::default(), false)?);
                 let node = Node::Jhash { of, modulus: *modulus, seed: *seed, offset: *offset };
                 self.value(*dreg, node, Ty::one(&types::HOST_INTEGER, 32))?;
             }
@@ -303,10 +307,10 @@ impl Raiser<'_> {
             }
             Kx::Dynset(d) => {
                 let set = self.table.sets.iter().find(|s| s.name == d.set)?;
-                let key = self.gather(d.key, set.key.len(), &set.key)?;
+                let key = self.gather(d.key, set.key.len(), &set.key, true)?;
                 let data = match d.data {
                     Some(reg) => Some(match &set.data {
-                        Some(ty) if ty.0.len() > 1 => self.gather(reg, ty.len(), ty)?,
+                        Some(ty) if ty.0.len() > 1 => self.gather(reg, ty.len(), ty, true)?,
                         ty => self.argument(reg, &ty.clone().unwrap_or_default())?,
                     }),
                     None => None,
@@ -431,7 +435,7 @@ impl Raiser<'_> {
         }
     }
     /// The value of so many bytes from a register on, which may have several parts.
-    fn gather(&mut self, reg: u32, len: usize, ty: &Ty) -> Option<Expr> {
+    fn gather(&mut self, reg: u32, len: usize, ty: &Ty, is_named: bool) -> Option<Expr> {
         let first = slot(reg)?;
         // Some bits of the packet can be in more bytes than they fill.
         let len = if ty.0.len() == 1 { len.min(4) } else { len };
@@ -442,7 +446,7 @@ impl Raiser<'_> {
             let e = match self.held.get(first + at / 4)?.clone()? {
                 Held::Value(e, turned) => {
                     let e = self.named(e);
-                    let mut e = self.whole(e);
+                    let mut e = self.whole(as_port(e, ty.0.get(parts.len()).filter(|_| is_named)));
                     // One of several parts is a number of this machine if it was turned around.
                     let is_turned = turned == Some(Order::Host) && ty.0.len() > 1 && e.ty.0.len() == 1;
                     if is_turned && e.part().len() > 1 && order_of(e.part()) == Order::Big {
@@ -704,12 +708,15 @@ impl Raiser<'_> {
                 }
                 let needs_one_type = icmp_types(header, field).len() == 1;
                 let net = self.layers.sure_net();
-                let is_known = |below: &'static Header| net == Some(below);
+
                 let (next, family) = (self.out.len(), self.table.family);
                 let is_ahead = self.is_link_ahead;
                 let (layers, pending) = self.layers_of(p.tunnel);
                 let mut now = layers.clone();
-                now.link &= !(is_ahead && pending.link.is_some());
+                if is_ahead {
+                    now.link &= pending.link.is_none();
+                    now.ether = now.ether.filter(|_| pending.vlan.is_none());
+                }
                 let mut gone = Vec::new();
                 match header.base {
                     proto::LINK => {
@@ -730,7 +737,7 @@ impl Raiser<'_> {
                         // A field of ICMP brings the check of the network with its own.
                         if (transport.is_some() || p.tunnel.is_some()) && matches!(header.id, 4 | 14) {
                             let below = if header.id == 4 { &proto::IP } else { &IP6 };
-                            if p.tunnel.is_none() && !is_known(below) {
+                            if p.tunnel.is_none() && net.is_none() {
                                 return;
                             }
                             gone.push(pending.brought(&now, family, below, true, p.tunnel));
@@ -1033,7 +1040,7 @@ impl Raiser<'_> {
                 let (e, shift) = self.masked(e, values);
                 (self.whole(e), shift)
             }
-            _ => (self.gather(reg, set.key.len(), &set.key)?, 0),
+            _ => (self.gather(reg, set.key.len(), &set.key, !is_nameless)?, 0),
         };
         if set.flags & ANONYMOUS == 0 {
             return Some((left, Expr::typed(Node::Named(set.name.clone()), set.key.clone())));
@@ -1140,6 +1147,21 @@ impl Raiser<'_> {
             let ends = (last + least).saturating_sub(size)..=last.min(len - size);
             ends.rev().find_map(|end| Some((self.field(whole, Some(types::most(size) << end))?, end)))
         })
+    }
+}
+
+/// Where a set with a name has ports, the bytes of a port are one, also behind a header that has
+/// other fields there.
+fn as_port(e: Expr, wanted: Option<&Part>) -> Expr {
+    let Node::Payload(p) = e.node else { return e };
+    let is_port = wanted.is_some_and(|w| w.ty.id == types::INET_SERVICE.id) && e.part().ty.id != types::INET_SERVICE.id;
+    let field = proto::TH.fields.iter().position(|f| (f.at, f.bits) == (p.at, p.bits) && f.ty.id == types::INET_SERVICE.id);
+    match field.filter(|_| is_port && p.base == proto::TRANSPORT && p.tunnel.is_none()) {
+        Some(field) => {
+            let node = Node::Payload(Payload { header: Some((&proto::TH, field)), ..p });
+            Expr::typed(node, Ty::one(&types::INET_SERVICE, p.bits))
+        }
+        None => e,
     }
 }
 

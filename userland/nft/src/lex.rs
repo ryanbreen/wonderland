@@ -16,7 +16,6 @@ pub enum Tok {
     Junk,
 }
 
-
 #[derive(Clone, Debug)]
 pub struct Token {
     pub tok: Tok,
