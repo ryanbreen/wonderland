@@ -11,9 +11,10 @@ use std::{
 /// The most that is read of a file with keys, certificates, or settings.
 const LIMIT: u64 = 1 << 26;
 
-/// All of a file, or of standard input.
+/// All of a file, or of standard input. There is room for a key at first, so that no piece of it
+/// stays behind in memory that was too small.
 pub fn read(path: Option<&OsStr>) -> io::Result<Vec<u8>> {
-    let mut raw = Vec::new();
+    let mut raw = Vec::with_capacity(1 << 16);
     match path {
         Some(path) => File::open(path)?.take(LIMIT + 1).read_to_end(&mut raw)?,
         None => bu_sys::stdin()?.take(LIMIT + 1).read_to_end(&mut raw)?,

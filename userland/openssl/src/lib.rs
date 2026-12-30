@@ -9,6 +9,8 @@ mod base64;
 mod ciphers;
 mod config;
 mod crl;
+#[cfg(test)]
+mod damaged;
 mod dgst;
 mod digests;
 mod enc;

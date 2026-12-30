@@ -4477,6 +4477,7 @@ dependencies = [
 name = "openssl"
 version = "0.1.0"
 dependencies = [
+ "bu-case",
  "bu-cipher",
  "bu-crypt",
  "bu-damage",

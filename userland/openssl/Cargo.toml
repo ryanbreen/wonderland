@@ -17,6 +17,7 @@ bu-time = { path = "../crates/bu-time" }
 bu-tls = { path = "../crates/bu-tls" }
 
 [dev-dependencies]
+bu-case = { path = "../crates/bu-case" }
 bu-damage = { path = "../crates/bu-damage" }
 
 [target.'cfg(target_os = "breenix")'.dependencies]
