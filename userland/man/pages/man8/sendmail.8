@@ -9,6 +9,7 @@ sendmail \- send a prepared message, or run and list the mail queue
 [TIME] [\-qI ID] [\-qR PART] [\-qS PART]
 .br
 .B mailq
+[\-qI ID] [\-qR PART] [\-qS PART]
 .br
 .B newaliases
 .SH DESCRIPTION
@@ -35,7 +36,8 @@ name in From is that of \-F, or that of the account. A user other than root who 
 another sender leaves an X-Authentication-Warning field. When some recipients do not get
 the message, the others still do, and the sender gets a report.
 .PP
-The names mailq and newaliases do what \-bp and \-bi do.
+The names mailq and newaliases do what \-bp and \-bi do. They are links to sendmail, and take
+its options.
 .SH OPTIONS
 .TP
 .B \-t
@@ -66,9 +68,11 @@ Send one message, as without \-b.
 Send nothing, and say where mail for the recipients would go.
 .TP
 .B \-bp
-List the messages in the queue: the ID, the size, the time, the sender, why the message
-waits, and its recipients. An asterisk marks a message that is being sent. With \-v the
-list is the same.
+List the messages in the queue: the ID, the size without the header, the time, the sender, why
+the message waits, and its recipients. An asterisk marks a message that is being sent. With
+\-qI, \-qR, or \-qS, list only those. With \-v the list is the same, and has no priorities.
+There is one queue here, so the mailq of Debian's package, which lists that of the mail server
+too, has a line above each of the two.
 .TP
 .B \-bi
 Read the aliases, name the lines that are wrong, and count the rest. The aliases need no

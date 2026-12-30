@@ -1,7 +1,7 @@
 //! The user's terminal: what the far side is told about it, and the mode in which every key goes
 //! to the far side.
 use bu_ssh::{
-    modes::{modes, INPUT, LOCAL},
+    modes::{modes, off, INPUT, LOCAL},
     wire::Put,
 };
 use bu_sys::{
@@ -30,9 +30,12 @@ impl Terminal {
     pub fn is_raw(&self) -> bool {
         self.raw
     }
-    /// The modes for the far side, with the byte that ends them.
-    pub fn modes(&self) -> Vec<u8> {
-        let mut out = self.old.as_ref().map(modes).unwrap_or_default();
+    /// The modes for the far side, with the byte that ends them. Without a terminal here there are
+    /// none, and the far side keeps its own. Over a shared connection the original (10.0p1) asks for
+    /// each mode to be off then, so what comes back has no carriage returns and no echo.
+    pub fn modes(&self, shared: bool) -> Vec<u8> {
+        let none = || if shared { modes(&off()) } else { Vec::new() };
+        let mut out = self.old.as_ref().map_or_else(none, modes);
         out.push(0);
         out
     }

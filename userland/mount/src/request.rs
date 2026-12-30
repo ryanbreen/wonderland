@@ -614,15 +614,12 @@ impl Request<'_> {
         let new = flags & (BIND | MOVE | REMOUNT) == 0 && !self.opts.read_only;
         // Breenix mounts what it cannot write, and makes it read-only. Linux refuses it.
         let alone = (self.opts.top.set | self.opts.tree.set) & attribute::READ_ONLY != 0;
-        let look = (READS_ALONE && new && !alone && image::has_device(job.kind))
-            .then(|| image::look(source, job.kind, None));
-        if let (Some(Look::Reason(why)), true) = (&look, self.opts.writable) {
-            *other_type = false;
-            let source = source.to_string_lossy();
-            return Err(refused(target, &format!("{source} {EXPLICIT}{why}")));
-        }
+        let ask = READS_ALONE && new && !alone && image::has_device(job.kind);
         let failure = match job.run() {
-            Ok(()) if look.is_some() => return self.tell(&job, &look.unwrap_or(Look::Fine)),
+            Ok(()) if ask => {
+                *other_type = false;
+                return self.tell(&job);
+            }
             Ok(()) => return Ok(()),
             Err(e) => e,
         };
@@ -666,8 +663,9 @@ impl Request<'_> {
         })
     }
 
-    /// Say that a new mount can only be read, and why, or take it back if -w was given.
-    fn tell(&self, job: &Job<'_>, look: &Look) -> Result<(), Failure> {
+    /// Say that a new mount can only be read, and why, or take it back if -w was given. The
+    /// kernel decides, and shows no reason but a line among its messages.
+    fn tell(&self, job: &Job<'_>) -> Result<(), Failure> {
         const RDONLY: i64 = 1;
         let target = job.target;
         let found = match bu_sys::statfs(Path::new(target)) {
@@ -679,11 +677,13 @@ impl Request<'_> {
                 format!("was mounted, but the system does not say whether it can be written: {e}.")
             }
         };
+        let look = image::look(job.source, job.kind, None);
         let why = look.lines();
         if !self.opts.writable {
             let warning = match look {
                 Look::Reason(_) => WARNING,
-                _ => b": WARNING: mounted read-only.",
+                Look::Fine => b": WARNING: mounted read-only. dmesg(1) may say why.",
+                Look::Unread(_) => b": WARNING: mounted read-only.",
             };
             say(&[target.as_bytes(), warning, why.as_bytes()].concat());
             return Ok(());

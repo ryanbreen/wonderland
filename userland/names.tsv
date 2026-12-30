@@ -19,6 +19,7 @@ link	i386	setarch
 link	linux32	setarch
 link	linux64	setarch
 link	mac2unix	dos2unix
+link	mailq	sendmail
 link	mailx	mail
 link	mkfs.ext2	mkfs-ext2
 link	mkfs.ext3	mkfs-ext3
@@ -28,6 +29,7 @@ link	mkfs.minix	mkfs-minix
 link	mkfs.msdos	mkfs-msdos
 link	mkfs.vfat	mkfs-vfat
 link	mklost+found	mklost-found
+link	newaliases	sendmail
 link	rbash	bash
 link	uname26	setarch
 link	unix2mac	unix2dos

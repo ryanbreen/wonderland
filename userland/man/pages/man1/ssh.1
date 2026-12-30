@@ -261,6 +261,8 @@ Ask for no terminal.
 .TP
 .B \-t
 Ask for a terminal for a COMMAND too. With \-tt, also when the standard input is none.
+Then the far terminal keeps its usual modes, or, over a shared connection, has all of them off, as with the original:
+no echo, and no carriage returns.
 .TP
 .BR \-V ", " \-\-version
 Show the version. As in the original, \-V writes it to standard error.

@@ -98,6 +98,8 @@ pub(super) const HUGE_FILE: usize = 1 << 3;
 pub(super) const GROUP_SUMS: usize = 1 << 4;
 /// Directories have more links than fit into the count.
 pub(super) const MANY_FOLDERS: usize = 1 << 5;
+/// Inodes keep room for more fields.
+pub(super) const EXTRA_SIZE: usize = 1 << 6;
 pub(super) const BIGALLOC: usize = 1 << 9;
 pub(super) const METADATA_SUMS: usize = 1 << 10;
 /// Files count what each user, group, and project has.
@@ -123,6 +125,7 @@ pub(super) const JOURNAL: usize = 1 << 2;
 pub(super) const ATTRIBUTE_BLOCKS: usize = 1 << 3;
 pub(super) const RESIZE: usize = 1 << 4;
 pub(super) const INDEXES: usize = 1 << 5;
+pub(super) const SNAPSHOTS: usize = 1 << 8;
 pub(super) const SPARSE_2: usize = 1 << 9;
 pub(super) const FAST_COMMIT: usize = 1 << 10;
 pub(super) const STABLE_INODES: usize = 1 << 11;

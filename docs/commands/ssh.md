@@ -275,7 +275,7 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
   Ask for no terminal.
 
 - **`-t`**\
-  Ask for a terminal for a COMMAND too. With `-tt`, also when the standard input is none.
+  Ask for a terminal for a COMMAND too. With `-tt`, also when the standard input is none. Then the far terminal keeps its usual modes, or, over a shared connection, has all of them off, as with the original: no echo, and no carriage returns.
 
 - **`-V`**, **`--version`**\
   Show the version. As in the original, `-V` writes it to standard error.

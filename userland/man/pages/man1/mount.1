@@ -124,9 +124,9 @@ and rw of \-o counts
 .B \-w, \-\-rw, \-\-read\-write
 Request writable access. Without this option, a source that takes no writes, or that
 is mounted read-only already, is mounted read-only with a warning. So is a disk with features
-that the system reads and does not write, such as those of ext4 on Breenix: the warning
-names them, and says how to get a disk that can be written. With \-w such a disk is refused
-before it is mounted. A
+that the system reads and does not write, such as the extents of ext4 on Breenix: the warning
+names those that are known, and says how to get a disk that can be written. The kernel decides,
+so with \-w such a disk is mounted, and unmounted again at once. A
 .B rw
 in fstab is no \-w, so an entry with it is mounted so too.
 .TP

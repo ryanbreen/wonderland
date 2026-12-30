@@ -92,7 +92,7 @@ A name that a message needs, or an address that a rule names, is looked up apart
   Keep each message in the journal in DIR too, whatever the rules say. This is done in `/var/log/journal` by itself on Breenix when the program listens on the system's socket.
 
 - **`-P`**, **`--pidfile=FILE`**\
-  Write the process ID to FILE, not to `/run/syslog.pid`. macOS has no default. The file goes when the program ends.
+  Write the process ID to FILE, not to `/run/syslog.pid`. macOS has no default. The file goes when the program ends. It is an error if FILE cannot be written, but not on a full disk.
 
 - **`--input -`**\
   Route the lines of standard input through the first socket, and end. With `-r` each line goes through the UDP port, to 127.0.0.1 if no address is given, and counts as a message from that host; `-B` 0 takes a free port. This is our own option, to try rules out.
@@ -134,6 +134,10 @@ Without `/etc/syslog.conf` and with nothing in the directory, everything goes to
 
 When a destination gets the same message again and again, only the first is written at once. The copies are counted for 30 seconds, and then for 60 seconds at a time, or until another message comes. Then the line is `last message repeated N times`, or the message itself if there was only one copy. For another host, a message with another priority is no copy, because the priority is sent too.
 
+### A full disk
+
+When there is room for a part of a line only, that part stays in the file on a line of its own, because other programs can write there too. The error is told once, where it can be. When there is room again, the next line comes after one that says that messages are missing there. A socket that could not be made at the start is tried again every 30 seconds. The journal of the system's socket and the file with the process ID come after it, so they are never those of a second syslogd that has no socket.
+
 ## The journal
 
 [journalctl(1)](journalctl.md) reads the journal, and nothing else writes it. The folder has the mode 0750 and the group adm, and its files 0640. An entry has a number that only goes up, the start of the system that it belongs to, the time since that start, the time of the clock, the process and the user that the kernel names as the sender, the service that init says the process is of, and the message with the name and the process ID that it gives itself. On a kernel that names no sender those fields stay empty.
@@ -158,7 +162,7 @@ HUP reads the rules again. If a file cannot be read, the old ones hold. TERM, IN
 
 ## Differences
 
-GNU Inetutils differs in these points. It sends to other hosts only with `-r`. It goes on without a socket or an address that it cannot use, and removes a plain file that is in the socket's place. It counts copies for another host whatever their priority, so an error can go unseen among them, and it writes control characters from 0x80 to 0x9f, and the byte 127, to a terminal as they came. It cuts a message off after 1024 bytes. Ours ends with an error and removes only a socket that nobody listens on. It goes on without the FILE of `-f`. Without rules, its errors go to the console and its emergencies to everybody. It makes files that all may read. It takes any 16 characters in the form of a time for one; ours wants the name of a month and digits. It turns `-d` on and off with the signal USR1, which ends ours, and shows other lines for it.
+GNU Inetutils differs in these points. It sends to other hosts only with `-r`. It goes on without a socket or an address that it cannot use, and removes a plain file that is in the socket's place. It counts copies for another host whatever their priority, so an error can go unseen among them, and it writes control characters from 0x80 to 0x9f, and the byte 127, to a terminal as they came. It cuts a message off after 1024 bytes. Ours ends with an error, but not on a full disk, and removes only a socket that nobody listens on. It goes on without the FILE of `-f`. Without rules, its errors go to the console and its emergencies to everybody. It makes files that all may read. It takes any 16 characters in the form of a time for one; ours wants the name of a month and digits. It turns `-d` on and off with the signal USR1, which ends ours, and shows other lines for it.
 
 ## Files
 

@@ -369,12 +369,15 @@ impl Queue {
         Envelope::decode(id, &text)
     }
 
-    /// The size of the message, and whether somebody works on it.
+    /// The size of the message without its header, and whether somebody works on it.
     pub fn state(&self, id: &str) -> io::Result<(u64, bool)> {
-        let file = open(&self.path("df", id))?;
+        let mut file = open(&self.path("df", id))?;
+        let mut start = Vec::new();
+        Read::by_ref(&mut file).take(1 << 17).read_to_end(&mut start)?;
+        let header = start.windows(2).position(|two| two == b"\n\n").map_or(0, |at| at + 2);
         let busy = bu_sys::lock_exclusive(file.as_fd())
             .is_err_and(|e| e.kind() == io::ErrorKind::WouldBlock);
-        Ok((file.metadata()?.len(), busy))
+        Ok((file.metadata()?.len().saturating_sub(header as u64), busy))
     }
 
     /// Take a message to deliver it. There is none if somebody else has it, or had it.
