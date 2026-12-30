@@ -423,9 +423,15 @@ impl Raiser<'_> {
         let (mut at, mut parts) = (0, Vec::new());
         while at < len {
             let e = match self.held.get(first + at / 4)?.clone()? {
-                Held::Value(e, _) => {
+                Held::Value(e, turned) => {
                     let e = self.named(e);
-                    self.whole(e)
+                    let mut e = self.whole(e);
+                    // One of several parts is a number of this machine if it was turned around.
+                    let is_turned = turned == Some(Order::Host) && ty.0.len() > 1 && e.ty.0.len() == 1;
+                    if is_turned && e.part().len() > 1 && order_of(e.part()) == Order::Big {
+                        e.ty = Ty::one(&types::HOST_INTEGER, e.part().bits);
+                    }
+                    e
                 }
                 Held::Bytes(bytes) => {
                     let part = *ty.0.get(parts.len())?;
@@ -965,14 +971,14 @@ impl Raiser<'_> {
             Held::Value(e, turned) if set.key.0.len() == 1 && is_nameless && matches!(e.node, Node::Binary(..)) => {
                 let order = if set.flags & INTERVAL != 0 { Order::Big } else { turned.unwrap_or_else(|| order_of(e.part())) };
                 // The end of a range is the first value behind it.
-                let below = match &steps_of(&e).1.first() {
-                    Some((Op::And, mask)) if set.is_map => types::most(mask.trailing_zeros().min(127)),
+                let below = match steps_of(&e).1.first() {
+                    Some((Op::And, mask)) => types::most(mask.trailing_zeros().min(127)),
                     _ => 0,
                 };
                 let values = set.items.iter().filter(|i| i.flags & CATCH_ALL == 0).map(|i| {
                     let n = value_of(&i.key, order);
                     match n.checked_sub(1) {
-                        // In a map, a range has all values below the bits of its last one.
+                        // A range has all values below the bits of its last one.
                         Some(last) if i.flags & END != 0 => if last & below == below { last & !below } else { n },
                         _ => n,
                     }

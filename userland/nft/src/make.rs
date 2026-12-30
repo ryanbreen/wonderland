@@ -1589,12 +1589,13 @@ impl<'a> Maker<'a> {
     fn convert(&mut self, value: &Expr, to: Part, slot: Slot) {
         let from = value.part();
         let (a, b) = (order_of(from), order_of(to));
-        if let Node::Payload(Payload { at, bits, .. }) | Node::Exthdr(Exthdr { at, bits, .. }) = value.node {
+        let field = if moves(value) { value } else { bottom(value) };
+        if let Node::Payload(Payload { at, bits, .. }) | Node::Exthdr(Exthdr { at, bits, .. }) = field.node {
             if at % 8 != 0 || bits % 8 != 0 {
                 let (_, len) = place(at, bits);
                 if from.len() < len as usize {
                     // It was moved to the end of its bytes, and is turned already.
-                    if b == Order::Big {
+                    if b == Order::Big && to.len() > 1 {
                         self.put(Kx::Byteorder { sreg: register(slot), dreg: register(slot), to_net: true, len, size: len });
                     }
                 } else if len > 1 && b == Order::Host {
