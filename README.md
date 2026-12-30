@@ -190,8 +190,7 @@ the project's test tools and shared libraries.
 
 ## A closer look
 
-I wanted to see how far the rabbit hole goes. Some of these commands are big programs in
-their own right:
+Some of these commands are big programs in their own right:
 
 - **`psh`** is a POSIX shell with functions, arithmetic, here-documents, job control,
   line editing with the keys of Emacs or vi, and completion with Tab, as in `bash`. In the last
