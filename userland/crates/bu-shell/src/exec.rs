@@ -1606,18 +1606,18 @@ impl Shell {
     fn assign_loop(&mut self, name: &[u8], value: Bytes) -> Flow<bool> {
         let lenient = self.lenient();
         match self.variables.get_mut(name) {
+            Some(variable) if variable.readonly && lenient => {
+                self.can_change(name);
+                self.status = 1;
+                return self.pass_error().map(|()| false);
+            }
             Some(variable) if variable.reference => {
                 if split_reference(&value).is_none() {
                     self.error(&[b"`", &value[..], b"': not a valid identifier"].concat());
                     self.status = 1;
                     return self.pass_error().map(|()| false);
                 }
-                self.put_target(name, value);
-            }
-            Some(variable) if variable.readonly && lenient => {
-                self.can_change(name);
-                self.status = 1;
-                return self.pass_error().map(|()| false);
+                self.put_target(name, value)?;
             }
             _ => self.assign(name, value)?,
         }

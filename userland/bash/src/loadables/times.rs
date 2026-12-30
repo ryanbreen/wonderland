@@ -1,7 +1,7 @@
 //! `sleep`, `strftime`, and `sync`.
 use super::{fail, failed, line, options, stopped};
 use bu_shell::loadable::{loadable, number, usage, Bytes, Flow, Loadable, Shell};
-use bu_sys::screen::poll_input;
+use bu_sys::{screen::poll_input, signal::SIGCHLD};
 use std::{
     io,
     time::{Duration, Instant, SystemTime},
@@ -46,10 +46,12 @@ fn sleep(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     // A signal that comes right before a wait does not end it, so that none is long.
     const LONGEST: Duration = Duration::from_secs(1);
     loop {
-        if let Some(number) = shell.traps.interrupting_work() {
-            // The shell runs the action.
-            let acts = shell.traps.has(number);
-            return Ok(if acts { 0 } else { stopped(shell) });
+        if shell.traps.ending_work().is_some() {
+            return Ok(stopped(shell));
+        }
+        // As in the original, the end of a child does not end this. The shell runs the action.
+        if shell.traps.waiting().any(|number| number != SIGCHLD) {
+            return Ok(0);
         }
         let left = end.map_or(LONGEST, |end| end.saturating_duration_since(Instant::now()));
         if left.is_zero() {

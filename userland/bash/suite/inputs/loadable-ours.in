@@ -8,6 +8,7 @@ mkdir d e; ln -s d l
 t 'ln -sfn e l; [ l -ef e ]; echo $?; ln -s a l; [ -L e/a ]; echo $?'
 echo a >a
 t 'ln -f a a; echo "$(<a)"'
+t 'ln nof nof2 a d; echo $? d/*'
 t 'getconf NAME_MAX; [ "$(getconf NAME_MAX .)" -ge 14 ]'
 t 'getconf NAME_MAX nofile'
 t 'p=$(realpath -s nod/../a); [ "$p" = "$(pwd -P)/a" ]'

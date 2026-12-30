@@ -1,7 +1,7 @@
 //! `accept`: one connection that comes to a port.
 use super::{fail, failed, options, stopped, value};
 use bu_shell::loadable::{
-    are_same, give, loadable, number, unset, usage, Bytes, Flow, Loadable, Shell,
+    give, is_free, loadable, number, unset, usage, Bytes, Flow, Loadable, Shell,
 };
 use bu_sys::{
     screen::poll_input,
@@ -63,16 +63,11 @@ fn accept(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let remote = value(&options, b'r');
     // Before a connection, which would be lost.
     for name in [Some(name), remote].into_iter().flatten() {
-        if !shell.check_name("accept", name) {
-            return Ok(1);
-        }
-        let own = shell.follow(name).0;
-        if !shell.can_change(&own) {
-            shell.pass_error()?;
+        if !is_free(shell, "accept", name) {
             return Ok(1);
         }
     }
-    if let Some(remote) = remote.filter(|remote| are_same(shell, name, remote)) {
+    if let Some(remote) = remote.filter(|&remote| remote == name) {
         let reason = b": the descriptor and the address need two variables";
         return Ok(fail(shell, &[b"accept: ", remote, reason]));
     }
@@ -83,13 +78,16 @@ fn accept(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let end = limit.map(|limit| Instant::now().checked_add(limit));
     const LONGEST: Duration = Duration::from_secs(1);
     let (stream, from) = loop {
-        if let Some(number) = shell.traps.interrupting_work() {
-            if !shell.traps.has(number) {
-                return Ok(stopped(shell));
-            }
+        if shell.traps.ending_work().is_some() {
+            return Ok(stopped(shell));
+        }
+        if shell.traps.waiting().next().is_some() {
             // The same number on all systems.
             const EINTR: i32 = 4;
             let error = io::Error::from_raw_os_error(EINTR);
+            for name in [Some(name), remote].into_iter().flatten() {
+                unset(shell, "accept", name)?;
+            }
             return Ok(failed(shell, &[b"accept: select failure"], &error));
         }
         let left = end
@@ -124,13 +122,14 @@ fn accept(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         Err(error) => return Ok(failed(shell, &[b"accept"], &error)),
     };
     let from = from.ip().to_string();
-    let texts = [(Some(name), given.to_string()), (remote, from)];
+    let texts = [(remote, from), (Some(name), given.to_string())];
     for (name, text) in texts {
         let Some(name) = name else { continue };
-        if !shell.try_assign(name, text.into())? {
+        let done = shell.try_assign(name, text.into());
+        if !matches!(done, Ok(true)) {
             // Nobody else would know of it.
             bu_sys::shell::close(given);
-            return Ok(1);
+            return done.map(|_| 1);
         }
     }
     Ok(0)

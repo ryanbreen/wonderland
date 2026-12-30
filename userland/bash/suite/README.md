@@ -233,7 +233,7 @@ In the built-ins of `enable -f`:
   gives. After `enable -d true`, the `true` that is always there is back.
 - `compgen -c` lists a built-in that is turned on once.
 - A write that fails gives a message and 1, also where the reference is silent, and `cat` and
-  `tee` go on after the action of a trap. `tee -i` ignores the interrupt key also at a prompt
+  `tee` go on after a signal that has an action, which runs when they are complete. `tee -i` ignores the interrupt key also at a prompt
   and with a trap for INT.
 - A built-in of `enable -s -f` counts before a function in POSIX mode, and `type` says so.
 - A redirection of descriptor 0, 1, or 2 for one command puts its flags back too, as that of any
@@ -244,6 +244,7 @@ In the built-ins of `enable -f`:
 - `ln -n` and `ln -h` work, and refuse a link where several files go. `ln -f` keeps a file that
   would be linked to itself, the only copy that a new symbolic link would lead to, and one whose
   new link would be on another device, and the message for a folder that is not there has a reason.
+  The status is 1 when links could not be made, however many.
 - `realpath -s` looks at no file, and with `-c` it tells of a path where nothing is.
 - `id USER` lists the groups of the user and gives 0.
 - `getconf NAME PATH` works. `getconf -a` has another order, and says `undefined` for a name
@@ -258,7 +259,9 @@ In the built-ins of `enable -f`:
 - `finfo` shows a set-user-ID bit without the right to run as `S`, and `fdflags` without a number
   lists all that are open.
 - `accept` checks its variables before it listens: the descriptor and the address need two, and
-  a read-only one stays. It closes the connection when it cannot give it to its variable.
+  neither can be an array, an element, a name reference, or read-only, or change its text as with
+  `declare -i`. It closes the connection when it cannot give it to its variable. The end of a
+  child ends the wait only with a trap for CHLD.
 - `realpath -a`, `stat -A`, and `asort` take no reference to one element as the name of an array.
 - `printenv` lists the variables in order.
 - The copy that `push` starts in a file of `.` ends at once, as in a script.

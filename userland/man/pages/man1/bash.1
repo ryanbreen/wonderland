@@ -780,7 +780,11 @@ turns these on. They do in the shell what a program would do, so a loop over the
 Their options are those of the loadable built-ins of Bash 5.2, which are fewer than those of
 the commands with the same names.
 .B help
-and the name shows them.
+and the name shows them. The action of a trap waits until the built-in is complete.
+.BR sleep " and " accept
+end early for it, but
+.B sleep
+not for CHLD.
 .TP
 .BR basename ", " dirname ", " pathchk ", " realpath
 Work with paths.
@@ -799,7 +803,8 @@ gives the name to a variable. With
 leaves the work to /bin/rm, and it never removes the root directory, or a folder that is named
 as . or .. at the end of a path.
 .B "ln \-f"
-keeps a file whose new link would only lead back to itself.
+replaces the file that it is told to replace, unless that is the last name of the file that the
+link is to.
 .TP
 .BR stat ", " finfo ", " fdflags
 .B stat
@@ -821,9 +826,9 @@ Tell about the system and the user.
 .TP
 .BR accept ", " push ", " setpgid ", " sleep ", " sync ", " true ", " false
 .B accept
-waits for a connection and gives its descriptor to a variable.
-.B sleep
-ends when a signal comes that has an action, and
+waits for a connection and gives its descriptor to a variable, which has to be one without
+attributes such as
+.BR \-i ", " \-n ", or " \-a .
 .B push
 starts a copy of the shell.
 .PP
@@ -1580,17 +1585,17 @@ Among the built-ins of
 .BR "enable \-f" ,
 a failed write is always an error,
 .BR cat " and " tee
-go on after the action of a trap,
+go on after a signal that has an action,
 .BR "ln \-n" " and " "ln \-h"
 work,
 .B "tee \-i"
 ignores Ctrl\-C also at a prompt and with a trap for INT,
 .B "ln \-f"
-keeps a file that would be linked to itself,
+keeps the last name of the file that the link is to,
 .B "rm \-r"
 keeps ., .., and what is in them,
 .B accept
-needs two variables for the descriptor and the address, a list goes to a whole array and never
+needs two variables without attributes for the descriptor and the address, a list goes to a whole array and never
 to one element,
 .B "realpath \-s"
 looks at no file,

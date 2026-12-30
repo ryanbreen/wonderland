@@ -98,7 +98,7 @@ fn tell(shell: &Shell, parts: &[&[u8]]) {
 
 /// The status of a built-in that a signal ended.
 fn stopped(shell: &Shell) -> i32 {
-    128 + shell.traps.interrupting_work().unwrap_or(0)
+    128 + shell.traps.ending_work().unwrap_or(0)
 }
 
 fn is_stop(error: &io::Error) -> bool {

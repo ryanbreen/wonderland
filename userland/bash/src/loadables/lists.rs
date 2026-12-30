@@ -3,7 +3,8 @@ use super::{fail, failed, has, is_stop, options, stopped, value};
 use bu_bytes::Unit;
 use bu_num::Quad;
 use bu_shell::loadable::{
-    can_put_list, finish, loadable, open, put, put_list, take, usage, Bytes, Flow, Key, Loadable, Old, Shell,
+    can_put_list, finish, loadable, open, put, put_list, take, usage, Bytes, Flow, Key, Loadable,
+    Old, Shell,
 };
 use bu_sys::shell::O_RDONLY;
 use std::{
@@ -331,7 +332,7 @@ fn cut(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let from = if file == b"-" {
             0
         } else {
-            match open(shell, file, O_RDONLY)? {
+            match open(shell, file, O_RDONLY) {
                 Ok(opened) => own = opened,
                 Err(error) if is_stop(&error) => return Ok(stopped(shell)),
                 Err(error) => {
@@ -428,7 +429,7 @@ impl Cutter {
         let mut room = vec![0; ROOM];
         let mut line = Vec::new();
         loop {
-            let count = match take(shell, from, &mut room)? {
+            let count = match take(shell, from, &mut room) {
                 Ok(count) => count,
                 Err(error) if is_stop(&error) => return Ok(Some(stopped(shell))),
                 // As in the original, a directory and a closed input have no lines.
@@ -450,7 +451,7 @@ impl Cutter {
                 self.line(shell, &line);
             }
             let text = std::mem::take(&mut self.text);
-            let result = put(shell, &text, 1)?;
+            let result = put(shell, &text, 1);
             if result.is_err() {
                 return Ok(Some(finish(shell, b"cut", result)));
             }

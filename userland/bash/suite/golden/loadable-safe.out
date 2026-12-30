@@ -57,31 +57,42 @@ declare -a a=([0]="keep" [1]="first" [2]="second")
 declare -a m=([0]="1" [1]="0")
 [0]
 --- readonly ro=1; accept -b 127.0.0.1 -t 1 -v ro 45671; accept -b 127.0.0.1 -t 1 -r ro 45671; declare -p ro
-main: line 1: ro: readonly variable
-main: line 1: ro: readonly variable
+main: line 1: accept: ro: not a variable without attributes
+main: line 1: accept: ro: not a variable without attributes
 declare -r ro="1"
 [0]
---- accept -b 127.0.0.1 -t 1 -v v -r v 45671; accept -b 127.0.0.1 -t 1 -r ACCEPT_FD 45671; declare -n n=v; accept -b 127.0.0.1 -t 1 -v v -r n 45671; accept -b 127.0.0.1 -v 1x 45671
+--- accept -b 127.0.0.1 -t 1 -v v -r v 45671; accept -b 127.0.0.1 -t 1 -r ACCEPT_FD 45671; accept -b 127.0.0.1 -v 1x 45671
 main: line 1: accept: v: the descriptor and the address need two variables
 main: line 1: accept: ACCEPT_FD: the descriptor and the address need two variables
-main: line 1: accept: n: the descriptor and the address need two variables
 main: line 1: accept: `1x': not a valid identifier
 [1]
+--- a=(x y); declare -n n=v e="a[@]"; declare -i i; for name in n e i a; do accept -b 127.0.0.1 -t 1 -v $name 45671; accept -b 127.0.0.1 -t 1 -r $name 45671; done; declare -p a
+main: line 1: accept: n: not a variable without attributes
+main: line 1: accept: n: not a variable without attributes
+main: line 1: accept: e: not a variable without attributes
+main: line 1: accept: e: not a variable without attributes
+main: line 1: accept: i: not a variable without attributes
+main: line 1: accept: i: not a variable without attributes
+main: line 1: accept: a: not a variable without attributes
+main: line 1: accept: a: not a variable without attributes
+declare -a a=([0]="x" [1]="y")
+[0]
 --- fdflags -s +cloexec 0; : </dev/null; fdflags 0
 0:cloexec
 [0]
+text
 action
-action
-text
-text
-0
-text
 action
 text
 0
 text
 text
+action
 0
 text
+text
+0
+text
+0
 text
 trap -- '' SIGINT

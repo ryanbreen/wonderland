@@ -22,6 +22,11 @@ builtin
 main: line 1: ln: `a' and `a' are the same file
 a
 [0]
+--- ln nof nof2 a d; echo $? d/*
+main: line 1: ln: nof: No such file or directory
+main: line 1: ln: nof2: No such file or directory
+1 d/a
+[0]
 --- getconf NAME_MAX; [ "$(getconf NAME_MAX .)" -ge 14 ]
 getconf: usage: getconf -[ah] or getconf [-v spec] sysvar or getconf [-v spec] pathvar pathname
 [0]

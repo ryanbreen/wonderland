@@ -17,7 +17,8 @@ R() { a=(keep first second); unset -n f; declare -gn f='a[1]'; }
 t 'R; realpath -a f /; stat -A f /; asort f; asort -i f a; declare -p a'
 t 'declare -A m=([a]=1); b=(z y); asort -i m b; declare -p m'
 t 'readonly ro=1; accept -b 127.0.0.1 -t 1 -v ro 45671; accept -b 127.0.0.1 -t 1 -r ro 45671; declare -p ro'
-t 'accept -b 127.0.0.1 -t 1 -v v -r v 45671; accept -b 127.0.0.1 -t 1 -r ACCEPT_FD 45671; declare -n n=v; accept -b 127.0.0.1 -t 1 -v v -r n 45671; accept -b 127.0.0.1 -v 1x 45671'
+t 'accept -b 127.0.0.1 -t 1 -v v -r v 45671; accept -b 127.0.0.1 -t 1 -r ACCEPT_FD 45671; accept -b 127.0.0.1 -v 1x 45671'
+t 'a=(x y); declare -n n=v e="a[@]"; declare -i i; for name in n e i a; do accept -b 127.0.0.1 -t 1 -v $name 45671; accept -b 127.0.0.1 -t 1 -r $name 45671; done; declare -p a'
 t 'fdflags -s +cloexec 0; : </dev/null; fdflags 0' </dev/null
 mkfifo p
 trap 'echo action' WINCH USR1 INT
@@ -26,4 +27,6 @@ trap 'echo action' WINCH USR1 INT
 (sleep 0.4; kill -USR1 $$; sleep 0.4; echo text) >p & tee -i copy <p; echo $?; cat copy; wait
 trap - INT
 (sleep 0.4; kill -INT $$; sleep 0.4; echo text) >p & tee -i copy <p; echo $?; cat copy; wait
+mkfifo q; trap 'echo action' INT
+(sleep 0.4; kill -INT $$; sleep 0.4; cat q) & tee -i q </dev/null; echo $?; wait
 trap '' INT; tee -i copy <only; trap -p INT

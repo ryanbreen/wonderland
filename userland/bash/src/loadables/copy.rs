@@ -32,7 +32,7 @@ fn cat(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let (from, name) = if file == b"-" {
             (0, &b"standard input"[..])
         } else {
-            match open(shell, file, O_RDONLY)? {
+            match open(shell, file, O_RDONLY) {
                 Ok(opened) => own = opened,
                 Err(error) if is_stop(&error) => return Ok(stopped(shell)),
                 Err(error) => {
@@ -48,7 +48,7 @@ fn cat(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         };
         status = 0;
         loop {
-            let count = match take(shell, from, &mut room)? {
+            let count = match take(shell, from, &mut room) {
                 Ok(0) => break,
                 Ok(count) => count,
                 Err(error) if is_stop(&error) => return Ok(stopped(shell)),
@@ -62,8 +62,8 @@ fn cat(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                     break;
                 }
             };
-            if let Err(error) = put(shell, &room[..count], 1)? {
-                if shell.traps.interrupting_work().is_some() {
+            if let Err(error) = put(shell, &room[..count], 1) {
+                if shell.traps.ending_work().is_some() {
                     return Ok(stopped(shell));
                 }
                 tell(shell, &[b"cat: write error: ", reason(&error).as_bytes()]);
@@ -121,7 +121,7 @@ fn head(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let mut shown = false;
     for file in files {
-        let own = match open(shell, file, O_RDONLY)? {
+        let own = match open(shell, file, O_RDONLY) {
             Ok(own) => own,
             Err(error) if is_stop(&error) => return Ok(stopped(shell)),
             Err(error) => {
@@ -131,7 +131,7 @@ fn head(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         };
         if files.len() > 1 {
             let start: &[u8] = if shown { b"\n==> " } else { b"==> " };
-            let result = put(shell, &[start, file, b" <==\n"].concat(), 1)?;
+            let result = put(shell, &[start, file, b" <==\n"].concat(), 1);
             if result.is_err() {
                 return Ok(finish(shell, b"head", result));
             }
@@ -151,7 +151,7 @@ fn first_lines(shell: &mut Shell, from: i32, mut left: i64, shared: bool) -> Flo
     let mut room = vec![0; if seeks { ROOM } else { 1 }];
     let mut text = Vec::new();
     while left > 0 {
-        let count = match take(shell, from, &mut room)? {
+        let count = match take(shell, from, &mut room) {
             Ok(0) => break,
             Ok(count) => count,
             Err(error) if is_stop(&error) => return Ok(stopped(shell)),
@@ -176,14 +176,14 @@ fn first_lines(shell: &mut Shell, from: i32, mut left: i64, shared: bool) -> Flo
         }
         text.extend_from_slice(&room[..end]);
         if seeks || room[0] == b'\n' || text.len() == ROOM {
-            let result = put(shell, &text, 1)?;
+            let result = put(shell, &text, 1);
             if result.is_err() {
                 return Ok(finish(shell, b"head", result));
             }
             text.clear();
         }
     }
-    let result = put(shell, &text, 1)?;
+    let result = put(shell, &text, 1);
     Ok(finish(shell, b"head", result))
 }
 
@@ -201,37 +201,37 @@ pub const TEE: Loadable = loadable(
 
 fn tee(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let (options, files) = options!(shell, args, b"ai", "[-ai] [file ...]");
-    let mut status = 0;
     let how = if has(&options, b'a') {
         O_APPEND
     } else {
         O_TRUNC
     };
+    if !has(&options, b'i') {
+        return Ok(spread(shell, files, how));
+    }
+    // The opening of a file can wait too.
+    ignore_interrupt(shell, true);
+    let status = spread(shell, files, how);
+    ignore_interrupt(shell, false);
+    Ok(status)
+}
+
+fn spread(shell: &Shell, files: &[Bytes], how: u32) -> i32 {
+    let mut status = 0;
     let mut to: Vec<(Option<OwnedFd>, &[u8])> = vec![(None, b"stdout")];
     for file in files {
-        match open(shell, file, O_WRONLY | O_CREAT | how)? {
+        match open(shell, file, O_WRONLY | O_CREAT | how) {
             Ok(own) => to.push((Some(own), file)),
-            Err(error) if is_stop(&error) => return Ok(stopped(shell)),
+            Err(error) if is_stop(&error) => return stopped(shell),
             Err(error) => status = failed(shell, &[b"tee: ", file, b": cannot open"], &error),
         }
     }
-    if !has(&options, b'i') {
-        return spread(shell, to, status);
-    }
-    ignore_interrupt(shell, true);
-    let result = spread(shell, to, status);
-    ignore_interrupt(shell, false);
-    result
-}
-
-fn spread(shell: &mut Shell, mut to: Vec<(Option<OwnedFd>, &[u8])>, first: i32) -> Flow<i32> {
-    let mut status = first;
     let mut room = vec![0; ROOM];
     while !to.is_empty() {
-        let count = match take(shell, 0, &mut room)? {
+        let count = match take(shell, 0, &mut room) {
             Ok(0) => break,
             Ok(count) => count,
-            Err(error) if is_stop(&error) => return Ok(stopped(shell)),
+            Err(error) if is_stop(&error) => return stopped(shell),
             Err(error) => {
                 failed(shell, &[b"tee: read error"], &error);
                 break;
@@ -240,12 +240,12 @@ fn spread(shell: &mut Shell, mut to: Vec<(Option<OwnedFd>, &[u8])>, first: i32) 
         let mut place = 0;
         while let Some((file, name)) = to.get(place) {
             let number = file.as_ref().map_or(1, AsRawFd::as_raw_fd);
-            let Err(error) = put(shell, &room[..count], number)? else {
+            let Err(error) = put(shell, &room[..count], number) else {
                 place += 1;
                 continue;
             };
-            if shell.traps.interrupting_work().is_some() {
-                return Ok(stopped(shell));
+            if shell.traps.ending_work().is_some() {
+                return stopped(shell);
             }
             // The others still get the text.
             let name = [b"tee: ", *name].concat();
@@ -254,5 +254,5 @@ fn spread(shell: &mut Shell, mut to: Vec<(Option<OwnedFd>, &[u8])>, first: i32) 
             to.remove(place);
         }
     }
-    Ok(status)
+    status
 }

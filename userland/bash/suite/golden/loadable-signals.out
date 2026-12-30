@@ -1,4 +1,4 @@
---- (sleep 0.4; kill -WINCH $$) & SECONDS=0; sleep 2; echo $? $((SECONDS >= 2)); wait
+--- (sleep 0.4; kill -WINCH $$) & SECONDS=0; sleep 1; echo $? $((SECONDS >= 1)); wait
 0 1
 [0]
 --- (sleep 0.4; kill -WINCH $$) & SECONDS=0; sleep 5; echo $? $((SECONDS < 4)); wait
@@ -9,7 +9,12 @@ winch
 usr1
 0 1
 [0]
---- (sleep 0.4) & SECONDS=0; sleep 2; echo $? $((SECONDS >= 2)); wait
+--- (sleep 0.4) & SECONDS=0; sleep 1; echo $? $((SECONDS >= 1)); wait
 child
 0 1
+[0]
+--- (sleep 0.4) & SECONDS=0; accept -b 127.0.0.1 -t 5 0; echo $? $((SECONDS < 4)) ${ACCEPT_FD-none}; wait
+main: line 1: accept: select failure: Interrupted system call
+child
+1 1 none
 [0]

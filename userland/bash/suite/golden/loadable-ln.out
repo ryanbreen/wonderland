@@ -44,11 +44,11 @@ main: line 1: ln: q: No such file or directory
 main: line 1: ln: dl: Is a directory
 1
 [0]
---- mkdir e; ln nof q nof2 a e; echo $?
+--- mkdir e; ln nof q nof2 a e; [ $? -gt 0 ]; echo $?
 main: line 1: ln: nof: No such file or directory
 main: line 1: ln: q: No such file or directory
 main: line 1: ln: nof2: No such file or directory
-3
+0
 [0]
 --- ln a nodir/x; ln -s a nodir/x
 main: line 1: ln: cannot link nodir/x to a: No such file or directory

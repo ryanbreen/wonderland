@@ -5,6 +5,7 @@ use crate::{
     help::{for_builtin, topic, Topic},
     jobs::Job,
     traps::Session,
+    variables::Variable,
 };
 use bu_sys::shell::{self as sys, Fork};
 use std::{
@@ -56,63 +57,57 @@ impl Loadable {
     }
 }
 
+/// Do a call again that a signal interrupted. The error is `ErrorKind::Interrupted` if the signal
+/// ends the built-in.
+fn go_on<T>(shell: &Shell, mut call: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    loop {
+        if shell.traps.ending_work().is_some() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        match call() {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            done => return done,
+        }
+    }
+}
+
 /// Write to a descriptor, or to what stands for standard output. The error is
 /// `ErrorKind::Interrupted` if a signal ends the built-in.
-pub fn put(shell: &mut Shell, mut text: &[u8], to: i32) -> Flow<io::Result<()>> {
+pub fn put(shell: &Shell, mut text: &[u8], to: i32) -> io::Result<()> {
     if let Some(sink) = shell.sink.borrow_mut().as_mut().filter(|_| to == 1) {
         sink.extend_from_slice(text);
-        return Ok(Ok(()));
+        return Ok(());
     }
     while !text.is_empty() {
         // Output without end is stopped here too.
-        if !shell.works_on()? {
-            return Ok(Err(io::ErrorKind::Interrupted.into()));
-        }
-        match sys::write(to, text) {
-            Ok(0) => return Ok(Err(io::ErrorKind::WriteZero.into())),
-            Ok(count) => text = &text[count..],
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) => return Ok(Err(error)),
+        match go_on(shell, || sys::write(to, text))? {
+            0 => return Err(io::ErrorKind::WriteZero.into()),
+            count => text = &text[count..],
         }
     }
-    Ok(Ok(()))
+    Ok(())
 }
 
 /// Read once. The error is `ErrorKind::Interrupted` if a signal ends the built-in.
-pub fn take(shell: &mut Shell, from: i32, bytes: &mut [u8]) -> Flow<io::Result<usize>> {
-    loop {
-        if !shell.works_on()? {
-            return Ok(Err(io::ErrorKind::Interrupted.into()));
-        }
-        match sys::read(from, bytes) {
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            done => return Ok(done),
-        }
-    }
+pub fn take(shell: &Shell, from: i32, bytes: &mut [u8]) -> io::Result<usize> {
+    go_on(shell, || sys::read(from, bytes))
 }
 
 /// Open a file with the flags of open(2), above the numbers of the standard streams, which can
 /// be closed.
-pub fn open(shell: &mut Shell, name: &[u8], flags: u32) -> Flow<io::Result<OwnedFd>> {
-    let Ok(name) = CString::new(name) else {
-        return Ok(Err(io::ErrorKind::InvalidInput.into()));
-    };
-    loop {
-        if !shell.works_on()? {
-            return Ok(Err(io::ErrorKind::Interrupted.into()));
-        }
-        return Ok(match sys::open(&name, flags) {
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Ok(file) if file.as_raw_fd() < 3 => sys::duplicate_number(file.as_raw_fd()),
-            done => done,
-        });
+pub fn open(shell: &Shell, name: &[u8], flags: u32) -> io::Result<OwnedFd> {
+    let name = CString::new(name)?;
+    let file = go_on(shell, || sys::open(&name, flags))?;
+    match file.as_raw_fd() {
+        ..3 => sys::duplicate_number(file.as_raw_fd()),
+        _ => Ok(file),
     }
 }
 
 /// The status after the end of the output, with a message about an error.
 pub fn finish(shell: &Shell, name: &[u8], result: io::Result<()>) -> i32 {
     let Err(error) = result else { return 0 };
-    if let Some(number) = shell.traps.interrupting_work() {
+    if let Some(number) = shell.traps.ending_work() {
         // The shell is silent about SIGPIPE too, which ends it.
         return 128 + number;
     }
@@ -120,37 +115,16 @@ pub fn finish(shell: &Shell, name: &[u8], result: io::Result<()>) -> i32 {
     1
 }
 
-/// Standard output as a writer. What unwinds the shell meanwhile waits for `finish`.
-pub struct Output<'a> {
-    shell: &'a mut Shell,
-    unwind: Option<Unwind>,
-}
-impl<'a> Output<'a> {
-    pub fn new(shell: &'a mut Shell) -> Self {
-        Self {
-            shell,
-            unwind: None,
-        }
-    }
-    pub fn finish(self, name: &[u8], result: io::Result<()>) -> Flow<i32> {
-        match self.unwind {
-            Some(unwind) => Err(unwind),
-            None => Ok(finish(self.shell, name, result)),
-        }
-    }
-}
+/// Standard output as a writer.
+pub struct Output<'a>(pub &'a Shell);
 impl Write for Output<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        match put(self.shell, bytes, 1) {
+        match put(self.0, bytes, 1) {
             // `write_all` would go on after the kind `Interrupted`.
-            Ok(Err(error)) if error.kind() == io::ErrorKind::Interrupted => {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {
                 Err(io::Error::other(error))
             }
-            Ok(done) => done.map(|()| bytes.len()),
-            Err(unwind) => {
-                self.unwind = Some(unwind);
-                Err(io::Error::other("unwound"))
-            }
+            done => done.map(|()| bytes.len()),
         }
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -235,13 +209,18 @@ pub fn unset(shell: &mut Shell, command: &str, name: &[u8]) -> Flow<bool> {
     }
 }
 
-/// Whether two names lead to one variable, or to one element.
-pub fn are_same(shell: &Shell, one: &[u8], other: &[u8]) -> bool {
-    let place = |name| {
-        let (own, element) = shell.follow(name);
-        (own, element.unwrap_or_else(|| b"0".to_vec()))
-    };
-    place(one) == place(other)
+/// Whether a name can be given any text without an error: that of a variable without attributes
+/// that change or refuse it, or of none. Otherwise there is a message.
+pub fn is_free(shell: &mut Shell, command: &str, name: &[u8]) -> bool {
+    if !shell.check_name(command, name) {
+        return false;
+    }
+    let free = shell.variables.get(name).is_none_or(Variable::is_plain);
+    if !free {
+        let subject = [command.as_bytes(), b": ", name].concat();
+        shell.error_about(&subject, "not a variable without attributes");
+    }
+    free
 }
 
 /// Add to the elements of an associative array, which the variable becomes. False after a

@@ -1,8 +1,6 @@
 //! What makes and removes files: `ln`, `mkdir`, `mkfifo`, `mktemp`, `rm`, `rmdir`, and `unlink`.
 use super::{fail, failed, has, options, path, stopped, value};
-use bu_shell::loadable::{
-    loadable, run_program, usage, write_out, Bytes, Flow, Loadable, Shell, Unwind,
-};
+use bu_shell::loadable::{loadable, run_program, usage, write_out, Bytes, Flow, Loadable, Shell};
 use bu_sys::Entry;
 use rm::removal::{self, Problem, Remover};
 use std::{io, os::unix::ffi::OsStrExt, path::Path};
@@ -257,10 +255,9 @@ fn ln(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             for one in all {
                 let slash: &[u8] = if target.ends_with(b"/") { b"" } else { b"/" };
                 let new = [&target[..], slash, &tail(one)].concat();
-                status += link(shell, one, &new, symbolic, force);
+                status |= link(shell, one, &new, symbolic, force);
             }
-            // As many as could not be made.
-            Ok(status.min(255))
+            Ok(status)
         }
     }
 }
@@ -454,6 +451,11 @@ fn rm(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
         return Ok((!force).into());
     }
+    // Without it, nothing would keep the root directory.
+    let root = match removal::root() {
+        Ok(root) => root,
+        Err(error) => return Ok(failed(shell, &[b"rm: /"], &error)),
+    };
     let mut remover = Remover {
         host: Work {
             shell,
@@ -468,13 +470,12 @@ fn rm(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         one_file_system: false,
         keeps_mounts: false,
         through_links: false,
-        root: removal::root().ok(),
+        root: Some(root),
     };
     for name in names {
         match remover.operand(path(name).as_os_str()) {
             Ok(()) => {}
-            Err(End::Stopped) => return Ok(stopped(remover.host.shell)),
-            Err(End::Unwound(unwind)) => return Err(unwind),
+            Err(Stopped) => return Ok(stopped(remover.host.shell)),
         }
     }
     let Work {
@@ -485,26 +486,22 @@ fn rm(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 
 /// Removing in the process of the shell.
 struct Work<'a> {
-    shell: &'a mut Shell,
+    shell: &'a Shell,
     silent: bool,
     failed: bool,
     /// An operand is the root directory, or a folder that the work goes on in.
     refused: bool,
 }
 
-/// What ends the work: a signal, or the action of one.
-enum End {
-    Stopped,
-    Unwound(Unwind),
-}
+/// A signal ends the work.
+struct Stopped;
 
 impl removal::Host for Work<'_> {
-    type End = End;
-    fn goes_on(&mut self) -> Result<(), End> {
-        match self.shell.works_on() {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(End::Stopped),
-            Err(unwind) => Err(End::Unwound(unwind)),
+    type End = Stopped;
+    fn goes_on(&mut self) -> Result<(), Stopped> {
+        match self.shell.traps.ending_work() {
+            None => Ok(()),
+            Some(_) => Err(Stopped),
         }
     }
     fn failed(&mut self, name: &Path, why: &Problem) {

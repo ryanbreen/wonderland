@@ -3,7 +3,7 @@
 use super::{fail, has, options, value};
 use bu_nls::Numbers;
 use bu_num::{Number, Quad};
-use bu_shell::loadable::{loadable, usage, Bytes, Flow, Loadable, Output, Shell};
+use bu_shell::loadable::{finish, loadable, usage, Bytes, Flow, Loadable, Output, Shell};
 use std::io::{self, Write};
 
 pub const SEQ: Loadable = loadable(
@@ -244,9 +244,8 @@ fn seq(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         format,
         wide,
     };
-    let mut out = Output::new(shell);
-    let result = sequence.write(&mut out);
-    out.finish(b"seq", result)
+    let result = sequence.write(&mut Output(shell));
+    Ok(finish(shell, b"seq", result))
 }
 
 struct Sequence<'a> {
