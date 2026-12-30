@@ -5977,11 +5977,13 @@ dependencies = [
 name = "socat"
 version = "0.1.1"
 dependencies = [
+ "bu-cipher",
  "bu-diag",
  "bu-inet",
  "bu-sys",
  "bu-syslog",
  "bu-time",
+ "bu-tls",
 ]
 
 [[package]]

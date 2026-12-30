@@ -1,0 +1,733 @@
+//! OPENSSL and OPENSSL-LISTEN: a TCP connection with TLS (RFC 8446 and RFC 5246).
+use super::{
+    address::{path, Address, Kind},
+    log::*,
+    options::Options,
+    stopping, Context,
+};
+use bu_cipher::der::Der;
+use bu_sys::accounts::session::{read_password, wait_ready, Ready};
+use bu_tls::{
+    names,
+    server::{Agreed, Callers, Failure as Refusal, Keeps, Server, Site, Sites},
+    x509::{self, View},
+    Authorities, Client, Fault, Identity, IdentityError, Settings, Trust, Version,
+};
+use std::{
+    fs::File,
+    io::{self, ErrorKind, Read, Write},
+    net::TcpStream,
+    os::fd::AsFd,
+    rc::Rc,
+    time::Duration,
+};
+
+/// The most that waits for a peer that does not read. What TLS itself answers comes to no more
+/// than a few bytes for each message, and only a peer that wants to fill the memory gets here.
+const ROOM: usize = 1 << 20;
+/// How much one read takes from the socket of a client.
+const BLOCK: usize = 1 << 16;
+/// The most that one record holds.
+const RECORD: usize = 16384;
+/// How many authorities may come between a client and one that is trusted.
+const DEPTH: usize = 100;
+
+/// The connection under TLS. The handshake waits for the peer, and nothing after it does.
+struct Wire {
+    stream: TcpStream,
+    /// What is still to go out.
+    out: Vec<u8>,
+    waits: bool,
+}
+impl Wire {
+    fn new(stream: TcpStream) -> io::Result<Self> {
+        stream.set_nonblocking(true)?;
+        Ok(Self {
+            stream,
+            out: Vec::new(),
+            waits: true,
+        })
+    }
+    /// Wait until the socket can be read, or written. A signal that stops socat ends the wait.
+    fn wait(&self, read: bool) -> io::Result<()> {
+        loop {
+            if stopping().is_some() {
+                return Err(io::Error::other("a signal came"));
+            }
+            let mut fds = [Ready::new(self.stream.as_fd(), read, !read)];
+            match wait_ready(&mut fds, Some(Duration::from_millis(500))) {
+                Err(e) if e.kind() != ErrorKind::Interrupted => return Err(e),
+                _ if fds[0].ready => return Ok(()),
+                _ => {}
+            }
+        }
+    }
+    /// Send what waits, as far as the peer takes it.
+    fn push(&mut self) -> io::Result<()> {
+        let mut at = 0;
+        let result = loop {
+            if at == self.out.len() {
+                break Ok(());
+            }
+            match self.stream.write(&self.out[at..]) {
+                Ok(size) => at += size,
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == ErrorKind::WouldBlock => match self.waits {
+                    true => self.wait(false)?,
+                    false => break Ok(()),
+                },
+                Err(e) => break Err(e),
+            }
+        };
+        match at == self.out.len() {
+            true => self.out.clear(),
+            false => drop(self.out.drain(..at)),
+        }
+        result
+    }
+    /// Take what is to go out, and leave the buffer empty.
+    fn put(&mut self, data: &mut Vec<u8>) -> io::Result<()> {
+        if self.out.is_empty() {
+            std::mem::swap(&mut self.out, data);
+            return Ok(());
+        }
+        self.write_all(data)?;
+        data.clear();
+        Ok(())
+    }
+}
+impl Drop for Wire {
+    /// The alert about a failed handshake still goes out. After the handshake the connection can
+    /// belong to another process, which goes on with it.
+    fn drop(&mut self) {
+        if std::mem::take(&mut self.waits) {
+            let _ = self.push();
+        }
+    }
+}
+impl Read for Wire {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if self.waits {
+            self.push()?;
+        }
+        loop {
+            match self.stream.read(buffer) {
+                Err(e) if e.kind() == ErrorKind::WouldBlock && self.waits => self.wait(true)?,
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                result => return result,
+            }
+        }
+    }
+}
+impl Write for Wire {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if self.out.len() > ROOM {
+            return Err(io::Error::other("the peer does not read"));
+        }
+        self.out.extend(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The one site that a listener has.
+struct One(Rc<Site>);
+impl Sites for One {
+    fn site(&self, _: Option<&[u8]>) -> Option<Rc<Site>> {
+        Some(Rc::clone(&self.0))
+    }
+}
+struct Served {
+    wire: Wire,
+    server: Server,
+    site: One,
+    /// How much of the plain text has been read.
+    read: usize,
+    buffer: Vec<u8>,
+}
+impl Served {
+    /// Take once what the client has sent. False at the end of the connection.
+    fn take(&mut self) -> io::Result<bool> {
+        let size = self.wire.read(&mut self.buffer)?;
+        if size == 0 {
+            return Ok(false);
+        }
+        let taken = self.server.take(&self.buffer[..size], &self.site);
+        self.wire.put(&mut self.server.out)?;
+        if let Err(Refusal(_, why)) = taken {
+            let _ = self.wire.push();
+            return Err(io::Error::new(ErrorKind::InvalidData, why));
+        }
+        Ok(true)
+    }
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        loop {
+            let rest = &self.server.plain[self.read..];
+            if !rest.is_empty() {
+                let size = rest.len().min(buffer.len());
+                buffer[..size].copy_from_slice(&rest[..size]);
+                self.read += size;
+                if self.read == self.server.plain.len() {
+                    self.server.plain.clear();
+                    self.read = 0;
+                }
+                return Ok(size);
+            }
+            if self.server.is_over() {
+                return Ok(0);
+            }
+            if !self.take()? {
+                return Err(Fault::Cut.into());
+            }
+        }
+    }
+}
+
+enum Side {
+    Client(Box<Client<Wire>>),
+    Server(Box<Served>),
+}
+/// A connection after its handshake, which both ways of an address share.
+pub(super) struct Secure {
+    side: Side,
+    /// The most data in one record.
+    size: usize,
+    /// Whether the last read got something, so that more can be here that the socket does not
+    /// tell of any more.
+    more: bool,
+    finished: bool,
+}
+impl Secure {
+    fn wire(&mut self) -> &mut Wire {
+        match &mut self.side {
+            Side::Client(own) => own.get_mut(),
+            Side::Server(own) => &mut own.wire,
+        }
+    }
+    pub fn socket(&mut self) -> io::Result<TcpStream> {
+        self.wire().stream.try_clone()
+    }
+    /// Whether something still has to go out.
+    pub fn is_waiting(&self) -> bool {
+        match &self.side {
+            Side::Client(own) => !own.get_ref().out.is_empty(),
+            Side::Server(own) => !own.wire.out.is_empty(),
+        }
+    }
+    pub fn is_ready(&self) -> bool {
+        self.more
+    }
+    pub fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let result = match &mut self.side {
+            Side::Client(own) => own.read(buffer),
+            Side::Server(own) => own.read(buffer),
+        };
+        self.more = matches!(result, Ok(1..));
+        // An answer of TLS itself can wait now.
+        let _ = self.wire().push();
+        result
+    }
+    /// Send data, or with none what waits.
+    pub fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.wire().push()?;
+        if self.is_waiting() {
+            return Err(ErrorKind::WouldBlock.into());
+        }
+        let data = &data[..data.len().min(BLOCK)];
+        match &mut self.side {
+            _ if data.is_empty() => {}
+            Side::Client(own) => {
+                for part in data.chunks(self.size) {
+                    own.write_all(part)?;
+                }
+            }
+            Side::Server(own) => {
+                own.server.send(data, self.size)?;
+                own.wire.put(&mut own.server.out)?;
+            }
+        }
+        self.wire().push()?;
+        Ok(data.len())
+    }
+    /// Say that no more data follows. What the peer still sends can be read after this.
+    pub fn finish(&mut self) {
+        if std::mem::replace(&mut self.finished, true) {
+            return;
+        }
+        match &mut self.side {
+            Side::Client(own) => {
+                let _ = own.finish();
+            }
+            Side::Server(own) => {
+                // The server's own way to close would end what comes in, too.
+                own.server.farewell();
+                let _ = own.wire.put(&mut own.server.out);
+            }
+        }
+        let _ = self.wire().push();
+    }
+    /// End the connection. What has come and nobody reads, such as a ticket for a next session,
+    /// would make the system take back what the peer has not read yet.
+    pub fn hang_up(&mut self) {
+        self.finish();
+        let wire = self.wire();
+        let mut rest = [0; 4096];
+        let mut most = 64;
+        while most > 0 && matches!(wire.stream.read(&mut rest), Ok(1..)) {
+            most -= 1;
+        }
+    }
+}
+
+/// What the options ask for, with the files that they name.
+pub(super) struct Terms {
+    identity: Option<Rc<Identity>>,
+    /// Those that vouch for the peer. None is the system's.
+    trusted: Option<Authorities>,
+    verifies: bool,
+    versions: (Version, Version),
+    suites: Vec<u16>,
+    site: Option<Rc<Site>>,
+    size: usize,
+    fragment: Option<u16>,
+}
+
+fn unread(what: &str, name: &[u8], e: &io::Error) -> Failure {
+    fail(format!("{what} \"{}\": {}", show(name), bu_inet::reason(e)))
+}
+fn load(what: &str, name: &[u8]) -> Result<Vec<u8>> {
+    std::fs::read(path(name)).map_err(|e| unread(what, name, &e))
+}
+fn version(text: &[u8], newest: bool) -> Result<Version> {
+    Ok(match &text.to_ascii_uppercase()[..] {
+        b"SSL3" | b"SSLV3" if !newest => Version::Tls10,
+        b"TLS1" | b"TLS1.0" => Version::Tls10,
+        b"TLS1.1" => Version::Tls11,
+        b"TLS1.2" => Version::Tls12,
+        b"TLS1.3" => Version::Tls13,
+        _ => return Err(fail(format!("Unknown SSL/TLS version \"{}\"", show(text)))),
+    })
+}
+/// The password of a private key, from the terminal.
+fn phrase() -> Option<Vec<u8>> {
+    let terminal = File::options().read(true).write(true).open("/dev/tty");
+    let found = read_password(terminal.ok()?.as_fd(), "pass phrase:");
+    found.ok().map(|secret| secret.0.clone())
+}
+fn identity(o: &Options) -> Result<Option<Rc<Identity>>> {
+    let Some(name) = o.text("openssl-certificate") else {
+        if let Some(name) = o.text("openssl-key") {
+            let text = "a key without a certificate";
+            return Err(fail(format!("openssl-key \"{}\": {text}", show(name))));
+        }
+        return Ok(None);
+    };
+    let chain = load("openssl-certificate", name)?;
+    let (what, name, key) = match o.text("openssl-key") {
+        Some(key) => ("openssl-key", key, load("openssl-key", key)?),
+        None => ("openssl-certificate", name, chain.clone()),
+    };
+    let found = Identity::open(&chain, &key, &mut phrase);
+    let found = found.map_err(|why| {
+        let what = match why {
+            IdentityError::Certificate => "openssl-certificate",
+            _ => what,
+        };
+        fail(format!("{what} \"{}\": {why}", show(name)))
+    })?;
+    Ok(Some(Rc::new(found)))
+}
+/// The certificates of a directory, for a server, which cannot look for a single one.
+fn all_in(name: &[u8]) -> Vec<u8> {
+    let entries = std::fs::read_dir(path(name)).into_iter().flatten();
+    let files = entries.flatten().map(|entry| entry.path());
+    let mut out = Vec::new();
+    for file in files.filter(|file| file.is_file()) {
+        out.extend(std::fs::read(file).unwrap_or_default());
+        out.push(b'\n');
+    }
+    out
+}
+
+impl Terms {
+    pub fn new(ctx: &mut Context, a: &Address) -> Result<Self> {
+        let o = &a.options;
+        let serves = a.kind == Kind::SecureListen;
+        let bound = |name: &str, newest| o.text(name).map(|text| version(text, newest)).transpose();
+        let oldest = bound("openssl-min-proto-version", false)?.unwrap_or(Version::Tls12);
+        let newest = bound("openssl-max-proto-version", true)?.unwrap_or(Version::Tls13);
+        let too_old = serves && newest < Version::Tls12;
+        if oldest > newest && o.text("openssl-min-proto-version").is_some() || too_old {
+            return Err(fail("no version of TLS is left"));
+        }
+        if let Some(text) = o.text("openssl-compress") {
+            if !matches!(text, b"none" | b"auto") {
+                let text = show(text);
+                return Err(fail(format!(
+                    "openssl-compress=\"{text}\": unknown compression method"
+                )));
+            }
+        }
+        let mut suites = Vec::new();
+        if let Some(list) = o.text("openssl-cipherlist") {
+            let Some((older, _)) = names::older_suites(list) else {
+                return Err(fail(format!(
+                    "openssl-cipherlist \"{}\": no cipher match",
+                    show(list)
+                )));
+            };
+            // The list says nothing about TLS 1.3 (ciphers(1ssl)).
+            suites = [names::usual(Version::Tls13), older].concat();
+        }
+        let size = match o.number("openssl-maxsendfrag") {
+            None => RECORD,
+            Some(size @ 512..=16384) => size as usize,
+            Some(size) => {
+                return Err(fail(format!(
+                    "openssl: maxsendfrag {size} out of range 512 - 16384"
+                )))
+            }
+        };
+        let fragment = match o.number("openssl-maxfraglen") {
+            None => None,
+            Some(size @ (512 | 1024 | 2048 | 4096)) => Some(size as u16),
+            Some(size) => {
+                return Err(fail(format!(
+                    "openssl: maxfraglen {size} is not one of 512, 1024, 2048, or 4096"
+                )))
+            }
+        };
+        let file = match o.text("openssl-cafile") {
+            Some(name) => Some(load("openssl-cafile", name)?),
+            None => None,
+        };
+        let directory = o.text("openssl-capath");
+        let trusted = match (&file, directory) {
+            (None, None) => None,
+            _ => {
+                let mut own = Authorities::default();
+                if let Some(text) = &file {
+                    let read = Authorities::read(text);
+                    own = read.ok_or_else(|| {
+                        let name = show(o.text("openssl-cafile").unwrap_or_default());
+                        fail(format!("openssl-cafile \"{name}\": no certificate"))
+                    })?;
+                }
+                if let Some(name) = directory {
+                    own.join(Authorities::hashed(path(name)));
+                }
+                Some(own)
+            }
+        };
+        let mut own = Self {
+            identity: identity(o)?,
+            trusted,
+            verifies: o.number("openssl-verify") != Some(0),
+            // An older version than usual has to be asked for.
+            versions: (oldest.min(newest), newest),
+            suites,
+            site: None,
+            size: fragment.map_or(size, |most| size.min(most.into())),
+            fragment,
+        };
+        if serves {
+            let shown = [
+                file.unwrap_or_default(),
+                directory.map(all_in).unwrap_or_default(),
+            ]
+            .concat();
+            own.site = Some(Rc::new(own.site(ctx, o, &shown)?));
+        }
+        Ok(own)
+    }
+    fn site(&self, ctx: &mut Context, o: &Options, shown: &[u8]) -> Result<Site> {
+        let Some(identity) = &self.identity else {
+            // Nothing that this server has goes without one.
+            return Err(fail("no certificate given; use option \"cert\""));
+        };
+        let mut site = Site::new(vec![(Rc::clone(identity), None)]);
+        site.versions.retain(|own| {
+            let (oldest, newest) = self.versions;
+            (oldest..=newest).contains(own)
+        });
+        if !self.suites.is_empty() {
+            site.suites.clone_from(&self.suites);
+        }
+        if let Some(name) = o.text("openssl-dhparam") {
+            match std::fs::read(path(name)) {
+                Ok(text) => site.field = bu_tls::server::field(&text),
+                Err(e) => {
+                    let text = unread("openssl-dhparam", name, &e).text;
+                    ctx.log.say(Warning, text);
+                }
+            }
+        }
+        if self.verifies {
+            let mut more = Vec::new();
+            if self.trusted.is_none() {
+                for raw in x509::anchors().unwrap_or_default() {
+                    more.extend(bu_cipher::pem::encode("CERTIFICATE", &raw).bytes());
+                }
+            }
+            let callers = Callers::new(shown, &more, None, DEPTH, Keeps::Good);
+            site.ask(Rc::new(callers.ok_or_else(|| fail("no authority"))?));
+        }
+        Ok(site)
+    }
+
+    /// Begin TLS on a connection to HOST.
+    pub fn connect(
+        &self,
+        ctx: &mut Context,
+        o: &Options,
+        stream: TcpStream,
+        (host, port): (&[u8], &[u8]),
+    ) -> Result<Secure> {
+        let bare = host
+            .strip_prefix(b"[")
+            .and_then(|own| own.strip_suffix(b"]"))
+            .unwrap_or(host);
+        let wanted = o.text("openssl-commonname").unwrap_or(bare);
+        let named = o.text("openssl-snihost").unwrap_or(wanted);
+        let trust = match (&self.trusted, self.verifies) {
+            (_, false) => Trust::Anyone,
+            (Some(own), _) => Trust::Only(own),
+            _ => Trust::System,
+        };
+        let settings = Settings {
+            trust,
+            identity: self.identity.as_deref(),
+            oldest: self.versions.0,
+            newest: self.versions.1,
+            suites: &self.suites,
+            // What is wrong with the name is said below.
+            unnamed: true,
+            silent: o.on("openssl-no-sni") || named.is_empty(),
+            fragment: self.fragment,
+            ..Settings::default()
+        };
+        let made = Client::connect(Wire::new(stream)?, named, &settings);
+        ctx.check()?;
+        let mut client = made.map_err(|e| Failure {
+            text: format!("SSL_connect(): {}", reason(&e)).into_bytes(),
+            status: 255,
+        })?;
+        let wire = client.get_mut();
+        wire.push()
+            .map_err(|e| fail(format!("SSL_connect(): {}", bu_inet::reason(&e))))?;
+        wire.waits = false;
+        let certificate = client.certificates().first().cloned();
+        if !self.verifies {
+            let text = "option openssl-verify disabled, no check of certificate";
+            ctx.log.say(Notice, text);
+        } else if wanted.is_empty() {
+            let text = "trusting certificate, no check of commonName";
+            ctx.log.say(Notice, text);
+        } else if client.named(wanted).fits() {
+            let text = "trusting certificate, commonName matches";
+            ctx.log.say(Notice, text);
+        } else {
+            return Err(unlike(wanted));
+        }
+        let (suite, ..) = client.agreed();
+        tell(ctx, client.version(), suite, certificate.as_deref());
+        let place = format!("{}:{}", show(host), show(port));
+        let text = format!("successfully connected to SSL server {place}");
+        ctx.log.say(Notice, text);
+        Ok(Secure::new(Side::Client(Box::new(client)), self.size))
+    }
+    /// Answer a client.
+    pub fn accept(&self, ctx: &mut Context, o: &Options, stream: TcpStream) -> Result<Secure> {
+        let site = self.site.clone().ok_or_else(|| fail("no certificate"))?;
+        let mut own = Served {
+            wire: Wire::new(stream)?,
+            server: Server::default(),
+            site: One(site),
+            read: 0,
+            buffer: vec![0; BLOCK],
+        };
+        let failed = |why: String| fail(format!("SSL_accept(): {why}"));
+        while !own.server.is_open() {
+            let taken = own.take();
+            ctx.check()?;
+            match taken {
+                Ok(true) if !own.server.is_over() => {}
+                Ok(_) => return Err(failed("the client ended the connection".into())),
+                Err(e) => return Err(failed(reason(&e))),
+            }
+        }
+        own.wire.push().map_err(|e| failed(bu_inet::reason(&e)))?;
+        if self.verifies {
+            if let Err(why) = judge(&own.server.agreed, o.text("openssl-commonname")) {
+                // 116 is certificate_required, and 42 bad_certificate (section 6.2).
+                let code = if own.server.agreed.caller.is_none() {
+                    116
+                } else {
+                    42
+                };
+                own.server.refuse(code);
+                let _ = own.wire.put(&mut own.server.out);
+                let _ = own.wire.push();
+                return Err(failed(why));
+            }
+            ctx.log.say(
+                Notice,
+                match o.text("openssl-commonname") {
+                    Some(_) => "trusting certificate, commonName matches",
+                    None => "trusting certificate, no check of commonName",
+                },
+            );
+        } else {
+            ctx.log.say(Notice, "no peer certificate and no check");
+        }
+        own.wire.waits = false;
+        let agreed = &own.server.agreed;
+        let version = agreed.version.unwrap_or_default();
+        let certificate = agreed.caller.as_ref().map(|own| own.certificate.clone());
+        let suite = agreed.suite().unwrap_or_default();
+        tell(ctx, version, suite, certificate.as_deref());
+        Ok(Secure::new(Side::Server(Box::new(own)), self.size))
+    }
+}
+impl Secure {
+    fn new(side: Side, size: usize) -> Self {
+        Self {
+            side,
+            size,
+            // Data can have come with the end of the handshake.
+            more: true,
+            finished: false,
+        }
+    }
+}
+
+fn reason(e: &io::Error) -> String {
+    match e.get_ref() {
+        _ if e.kind() == ErrorKind::UnexpectedEof => "the peer ended the connection".into(),
+        Some(own) => own.to_string(),
+        None => bu_inet::reason(e),
+    }
+}
+fn unlike(name: &[u8]) -> Failure {
+    fail(format!(
+        "certificate is valid but its commonName does not match hostname \"{}\"",
+        show(name)
+    ))
+}
+/// What is wrong with a client that has to have a good certificate.
+fn judge(agreed: &Agreed, name: Option<&[u8]>) -> std::result::Result<(), String> {
+    let Some(caller) = &agreed.caller else {
+        return Err("peer did not return a certificate".into());
+    };
+    if !caller.is_good() {
+        return Err(format!("certificate verify failed: {}", caller.text()));
+    }
+    match name {
+        Some(name) if !bu_tls::named(&caller.certificate, name).fits() => {
+            Err(show(&unlike(name).text).into_owned())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Say what the two sides agreed on, and put it into the environment of a program.
+fn tell(ctx: &mut Context, version: Version, suite: &str, certificate: Option<&[u8]>) {
+    let version = match version {
+        Version::Tls10 => "TLSv1",
+        Version::Tls11 => "TLSv1.1",
+        Version::Tls12 => "TLSv1.2",
+        Version::Tls13 => "TLSv1.3",
+    };
+    ctx.log
+        .say(Notice, format!("SSL proto version used: {version}"));
+    ctx.log.say(Notice, format!("SSL connection using {suite}"));
+    ctx.set("OPENSSL_PROTO_VERSION", version.into());
+    ctx.set("OPENSSL_CIPHER", suite.into());
+    for (name, value) in certificate.map(described).unwrap_or_default() {
+        ctx.set(&format!("OPENSSL_{name}"), value.into());
+    }
+}
+/// The variables for the certificate of a peer, whose text it chose itself.
+fn described(certificate: &[u8]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let Some(view) = View::read(certificate) else {
+        return out;
+    };
+    let clean = |raw: &[u8]| String::from_utf8_lossy(&bu_tls::printable(raw)).into_owned();
+    for (name, own) in [("X509_ISSUER", view.issuer), ("X509_SUBJECT", view.subject)] {
+        if let Some(line) = x509::line(own) {
+            out.push((name.into(), clean(&line)));
+        }
+    }
+    let mut add = |name: String, value: String| {
+        // An environment variable of one name holds all the values.
+        match out.iter_mut().find(|(own, _)| *own == name) {
+            Some((_, all)) => {
+                all.push_str(" // ");
+                all.push_str(&value);
+            }
+            None => out.push((name, value)),
+        }
+    };
+    for (name, value) in x509::parts(view.subject).unwrap_or_default() {
+        let name = format!("X509_{}", name.to_ascii_uppercase());
+        if name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            add(name, clean(value.as_bytes()));
+        }
+    }
+    // 2.5.29.17, whose names of hosts have the tag 2 (RFC 5280 section 4.2.1.6).
+    if let Some(mut names) = view.extension(17).and_then(Der::sequence) {
+        while let Some(tag) = names.peek() {
+            let Some(value) = names.read(tag) else { break };
+            if tag == 0x82 {
+                add("X509V3_SUBJECTALTNAME_DNS".into(), clean(value));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_have_the_names_of_the_manual() {
+        assert_eq!(version(b"TLS1.3", true).unwrap(), Version::Tls13);
+        assert_eq!(version(b"SSL3", false).unwrap(), Version::Tls10);
+        // Nothing is left of what ends with SSL 3.
+        assert!(version(b"SSL3", true).is_err());
+        assert!(version(b"DTLS1.2", false).is_err());
+    }
+
+    /// What a stranger sends in place of TLS ends in an error, and in nothing else.
+    #[test]
+    fn a_client_without_sense_is_turned_away() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut seed = 0x9e37_79b9_u32;
+        for round in 0..200 {
+            let mut far = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let (near, _) = listener.accept().unwrap();
+            let mut data = vec![22, 3, 1, 2, 0, 1, 0, 1, 252, 3, 3];
+            for _ in 0..600 {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                data.push(seed as u8);
+            }
+            data.drain(..round % 11);
+            far.write_all(&data).unwrap();
+            far.shutdown(std::net::Shutdown::Write).unwrap();
+            let mut own = Served {
+                wire: Wire::new(near).unwrap(),
+                server: Server::default(),
+                site: One(Rc::new(Site::new(Vec::new()))),
+                read: 0,
+                buffer: vec![0; BLOCK],
+            };
+            assert!(!matches!(own.read(&mut [0; 16]), Ok(1..)));
+        }
+    }
+}

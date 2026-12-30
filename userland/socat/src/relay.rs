@@ -1,6 +1,6 @@
 //! The transfer: both ways at once until the data ends.
 use super::{
-    channel::{End, Input, Reader, Writer},
+    channel::{End, Input, Line, Reader, Way, Writer},
     log::*,
     Context,
 };
@@ -44,7 +44,7 @@ struct Lane {
 }
 impl Lane {
     fn pending(&self) -> bool {
-        self.sent < self.held.len()
+        self.sent < self.held.len() || self.writer.is_waiting()
     }
 }
 
@@ -157,10 +157,14 @@ pub(super) fn transfer(
         result = ctx.check();
     }
     ctx.programs.stop_all(&mut ctx.log);
-    result?;
     for lane in lanes.iter().flatten() {
-        lane.writer.hang_up();
+        let ways = [Some(&lane.reader.way), lane.writer.way.as_ref()];
+        ways.into_iter().flatten().for_each(Way::leave);
+        if result.is_ok() {
+            lane.writer.hang_up();
+        }
     }
+    result?;
     // Only now, for a program at a closed terminal would report an error.
     drop((lanes, keep));
     if ctx.programs.failed {
@@ -364,7 +368,12 @@ fn take(
         file.write_all(&buf[..size])
             .map_err(|e| fail(format!("write(): {}", bu_inet::reason(&e))))?;
     }
-    lane.held = lane.reader.line.convert(lane.writer.line, &buf[..size]);
+    if lane.reader.line == lane.writer.line && lane.reader.line != Line::CrNl {
+        lane.held.clear();
+        lane.held.extend(&buf[..size]);
+    } else {
+        lane.held = lane.reader.line.convert(lane.writer.line, &buf[..size]);
+    }
     lane.sent = 0;
     if settings.text || settings.hex {
         let mut out = ctx.log.heading(at, lane.held.len(), lane.bytes);

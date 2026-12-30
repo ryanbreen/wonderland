@@ -562,7 +562,11 @@ fn one_name_for_two() {
             address: None,
         };
         let answer = super::examine::examine(&chain[0], &question).unwrap();
-        let first = answer.events.iter().map(|own| own.0).find(|code| *code != 0);
+        let first = answer
+            .events
+            .iter()
+            .map(|own| own.0)
+            .find(|code| *code != 0);
         assert_eq!(first, verdict);
     }
 }

@@ -147,6 +147,26 @@ fn name(mut sets: Der, style: Style) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// A name such as "C = US, CN = Name", as `View` has it.
+pub fn line(own: &[u8]) -> Option<Vec<u8>> {
+    name(Der::sequence(own)?, Style::Quoted)
+}
+/// The attributes of such a name, each with its long name and its text.
+pub fn parts(own: &[u8]) -> Option<Vec<(String, String)>> {
+    let mut sets = Der::sequence(own)?;
+    let mut out = Vec::new();
+    while sets.peek().is_some() {
+        let mut set = Der(sets.read(49)?);
+        while set.peek().is_some() {
+            let mut pair = set.seq()?;
+            let name = word(pair.oid()?);
+            let tag = pair.peek()?;
+            out.push((name, text(tag, pair.read(tag)?)));
+        }
+    }
+    Some(out)
+}
+
 /// A name as RFC 2253 has it: from its end on, such as "CN=Name,O=Company\, Inc.,C=US".
 fn backwards(mut sets: Der) -> Option<Vec<u8>> {
     let mut out = Vec::new();

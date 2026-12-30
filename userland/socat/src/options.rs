@@ -24,6 +24,7 @@ pub(super) const TERMIOS: u32 = 1 << 16;
 pub(super) const PTY: u32 = 1 << 17;
 pub(super) const SOCKS: u32 = 1 << 18;
 pub(super) const HTTP: u32 = 1 << 19;
+pub(super) const OPENSSL: u32 = 1 << 20;
 const ALL: u32 = u32::MAX;
 const IP: u32 = IP4 | IP6;
 
@@ -171,6 +172,32 @@ const TABLE: &[(&str, Kind, u32)] = &[
     ("proxy-auth proxy-authorization proxyauth", Text, HTTP),
     ("resolve proxy-resolve resolv", Switch, HTTP),
     ("http-version", Text, HTTP),
+    ("openssl-cafile cafile", Text, OPENSSL),
+    ("openssl-capath capath", Text, OPENSSL),
+    ("openssl-certificate cert certificate", Text, OPENSSL),
+    ("openssl-key key", Text, OPENSSL),
+    (
+        "openssl-cipherlist cipher cipherlist ciphers",
+        Text,
+        OPENSSL,
+    ),
+    ("openssl-commonname cn commonname", Text, OPENSSL),
+    ("openssl-verify verify", Switch, OPENSSL),
+    ("openssl-no-sni no-sni nosni", Switch, OPENSSL),
+    ("openssl-snihost snihost", Text, OPENSSL),
+    ("openssl-min-proto-version min-version", Text, OPENSSL),
+    ("openssl-max-proto-version max-version", Text, OPENSSL),
+    ("openssl-maxfraglen maxfraglen", Count, OPENSSL),
+    ("openssl-maxsendfrag maxsendfrag", Count, OPENSSL),
+    (
+        "openssl-dhparam dh dhparam dhparams openssl-dhparams",
+        Text,
+        OPENSSL,
+    ),
+    ("openssl-compress compress", Text, OPENSSL),
+    // The system itself has good random numbers for every program.
+    ("openssl-egd egd", Text, OPENSSL),
+    ("openssl-pseudo pseudo", Switch, OPENSSL),
 ];
 
 /// The names for -hh.

@@ -190,7 +190,9 @@ impl View<'_> {
                 Some(0x80) => own.read(0x80),
                 _ => None,
             };
-            let mut same = id.zip(other.key_id()).is_none_or(|(own, other)| own == other);
+            let mut same = id
+                .zip(other.key_id())
+                .is_none_or(|(own, other)| own == other);
             if own.peek() == Some(0xa1) {
                 own.read(0xa1)?;
                 same &= own.read(0x82)? == other.serial;
@@ -217,7 +219,13 @@ fn strength(info: &[u8]) -> Option<usize> {
             describe::strength(8 * n.len() - n.first()?.leading_zeros() as usize)
         }
         Key::Ec(curve, _) => 4 * curve.size(),
-        Key::Edwards(curve, _) => if curve.size() == 32 { 128 } else { 224 },
+        Key::Edwards(curve, _) => {
+            if curve.size() == 32 {
+                128
+            } else {
+                224
+            }
+        }
     })
 }
 
@@ -283,8 +291,16 @@ const TRIES: usize = 48;
 
 /// Examine a certificate. None when it is none.
 pub fn examine(raw: &[u8], question: &Question) -> Option<Answer> {
-    let trusted: Vec<View> = question.trusted.iter().filter_map(|raw| View::read(raw)).collect();
-    let others: Vec<View> = question.others.iter().filter_map(|raw| View::read(raw)).collect();
+    let trusted: Vec<View> = question
+        .trusted
+        .iter()
+        .filter_map(|raw| View::read(raw))
+        .collect();
+    let others: Vec<View> = question
+        .others
+        .iter()
+        .filter_map(|raw| View::read(raw))
+        .collect();
     let first = View::read(raw)?;
     let mut events = Vec::new();
     let known = trusted.iter().any(|own| own.raw == raw);
@@ -331,10 +347,15 @@ fn climb<'a, 'b>(
             };
             let dates = |own: &&'b View<'a>| {
                 let (start, end) = (Der(own.start).time()?, Der(own.end).time()?);
-                question.now.is_none_or(|now| start <= now && now <= end).then_some(())
+                question
+                    .now
+                    .is_none_or(|now| start <= now && now <= end)
+                    .then_some(())
             };
-            let (good, bad): (Vec<_>, Vec<_>) =
-                all.iter().filter(fits).partition(|own| dates(own).is_some());
+            let (good, bad): (Vec<_>, Vec<_>) = all
+                .iter()
+                .filter(fits)
+                .partition(|own| dates(own).is_some());
             good.into_iter().chain(bad).map(move |own| (own, known))
         };
         if chain.len() <= DEPTH && !own {
@@ -382,7 +403,10 @@ fn uses(chain: &Chain, question: &Question, events: &mut Vec<(u8, usize)>) {
         let (ca, limit) = authority(own);
         if at > 0 && !ca {
             events.push((79, at));
-        } else if question.purpose.is_some_and(|purpose| !own.is_for(purpose, at > 0)) {
+        } else if question
+            .purpose
+            .is_some_and(|purpose| !own.is_for(purpose, at > 0))
+        {
             events.push((26, at));
         }
         if at > 1 && limit.is_some_and(|limit| below > limit) {
@@ -402,7 +426,10 @@ fn names(chain: &Chain, question: &Question, events: &mut Vec<(u8, usize)>) {
     if question.mail.is_some_and(|mail| !own.is_mail(mail)) {
         events.push((63, 0));
     }
-    if question.address.is_some_and(|address| !own.is_address(address)) {
+    if question
+        .address
+        .is_some_and(|address| !own.is_address(address))
+    {
         events.push((64, 0));
     }
 }
@@ -478,7 +505,10 @@ fn outside(mut limits: Der, own: &View) -> Option<u8> {
     if own.subject.len() > 2 {
         names.push((0xa4, own.subject));
     }
-    let mut more = own.extension(17).and_then(Der::sequence).unwrap_or(Der(&[]));
+    let mut more = own
+        .extension(17)
+        .and_then(Der::sequence)
+        .unwrap_or(Der(&[]));
     while let Some(tag) = more.peek() {
         names.push((tag, more.read(tag)?));
     }
@@ -524,7 +554,10 @@ fn below(tag: u8, tree: &[u8], name: &[u8]) -> bool {
     match tag {
         0x82 => host(name, true),
         0x81 if tree.contains(&b'@') => name.eq_ignore_ascii_case(tree),
-        0x81 => name.rsplit(|b| *b == b'@').next().is_some_and(|name| host(name, false)),
+        0x81 => name
+            .rsplit(|b| *b == b'@')
+            .next()
+            .is_some_and(|name| host(name, false)),
         0x86 => {
             let text = String::from_utf8_lossy(name);
             let rest = text.split_once("://").map_or("", |(_, rest)| rest);

@@ -36,7 +36,7 @@ mod srp;
 mod wait;
 /// For programs that show, make, and examine certificates, and not only trust them.
 pub mod x509 {
-    pub use crate::cert::describe::{extension, integer, text, time};
+    pub use crate::cert::describe::{extension, integer, line, parts, text, time};
     pub use crate::cert::examine::*;
     pub use crate::cert::objects::*;
     pub use crate::cert::view::*;
@@ -222,6 +222,10 @@ fn ensure(ok: bool) -> io::Result<()> {
     } else {
         Err(invalid("invalid TLS message"))
     }
+}
+/// What a certificate in DER says about this name.
+pub fn named(certificate: &[u8], host: &[u8]) -> Naming {
+    cert::naming(&[certificate.to_vec()], host)
 }
 /// The address that a host name stands for, without its zone (RFC 6874).
 pub fn address(host: &[u8]) -> Option<std::net::IpAddr> {

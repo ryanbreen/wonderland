@@ -78,6 +78,8 @@ pub(super) enum Kind {
     Socks4a,
     Socks5,
     Proxy,
+    Secure,
+    SecureListen,
 }
 
 pub(super) struct Address {
@@ -103,6 +105,8 @@ pub(super) const TYPES: &[&str] = &[
     "FD:<fdnum>",
     "GOPEN:<filename>",
     "OPEN:<filename>",
+    "OPENSSL:<host>:<port>",
+    "OPENSSL-LISTEN:<port>",
     "PIPE[:<filename>]",
     "PROXY:<proxy-server>:<host>:<port>",
     "PTY",
@@ -205,6 +209,13 @@ fn named(word: &[u8]) -> Option<Type> {
             3,
             4,
         ),
+        "OPENSSL" | "OPENSSL-CONNECT" | "SSL" => {
+            far("OPENSSL", Kind::Secure, "<host>:<port>", OPENSSL, 2, 2)
+        }
+        "OPENSSL-LISTEN" | "SSL-LISTEN" | "SSL-L" | "OPENSSL-L" => {
+            let groups = OPENSSL | LISTEN | RANGE;
+            far("OPENSSL-LISTEN", Kind::SecureListen, "<port>", groups, 1, 1)
+        }
         "PROXY" | "PROXY-CONNECT" => far(
             "PROXY",
             Kind::Proxy,
@@ -479,7 +490,9 @@ fn opened(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
         | Kind::Socks4
         | Kind::Socks4a
         | Kind::Socks5
-        | Kind::Proxy => socket::stream(ctx, a, way),
+        | Kind::Proxy
+        | Kind::Secure
+        | Kind::SecureListen => socket::stream(ctx, a, way),
         Kind::UdpConnect
         | Kind::UdpListen
         | Kind::Send

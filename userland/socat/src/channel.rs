@@ -1,8 +1,9 @@
 //! The two ends of a transfer: where each reads and writes, what happens to
 //! the data on the way, and how each hears that the other has finished.
-use super::{log::*, options::Options, socket::Guard};
+use super::{log::*, options::Options, secure::Secure, socket::Guard};
 use bu_inet::Cidr;
 use std::{
+    cell::RefCell,
     fs::File,
     io::{self, IsTerminal, Read, Write},
     net::{IpAddr, Shutdown, SocketAddr, TcpStream, UdpSocket},
@@ -69,12 +70,21 @@ pub(super) enum Way {
         to: Option<Peer>,
         from: Filter,
     },
+    /// TLS, with its socket to wait for.
+    Secure(TcpStream, Rc<RefCell<Secure>>),
 }
 impl Way {
     pub fn fd(&self) -> BorrowedFd<'_> {
         match self {
             Self::Stream(file) => file.as_fd(),
             Self::Packets { socket, .. } => socket.fd(),
+            Self::Secure(socket, _) => socket.as_fd(),
+        }
+    }
+    /// End TLS, also on an endpoint that is only read, and after a failure elsewhere.
+    pub fn leave(&self) {
+        if let Self::Secure(_, own) = self {
+            own.borrow_mut().hang_up();
         }
     }
 }
@@ -195,6 +205,7 @@ impl Reader {
                 Err(e) if self.terminal && e.raw_os_error() == Some(5) => 0,
                 result => result?,
             },
+            Way::Secure(_, own) => own.borrow_mut().read(buf)?,
             Way::Packets { socket, from, .. } => {
                 let (n, peer) = socket.receive(buf)?;
                 match (from, &peer) {
@@ -230,7 +241,8 @@ impl Reader {
     }
     /// Whether the next read needs no input.
     pub fn ready(&self) -> bool {
-        self.first.is_some() || self.once || self.left == Some(0)
+        let more = matches!(&self.way, Way::Secure(_, own) if own.borrow().is_ready());
+        more || self.first.is_some() || self.once || self.left == Some(0)
     }
 }
 
@@ -269,7 +281,7 @@ impl Writer {
                     _ => Some(4096),
                 }
             }
-            Way::Packets { .. } => Some(usize::MAX),
+            Way::Packets { .. } | Way::Secure(..) => Some(usize::MAX),
         };
         Self {
             way: Some(way),
@@ -291,8 +303,13 @@ impl Writer {
             };
         }
     }
+    /// Whether something still has to go out that the other side does not have to give again.
+    pub fn is_waiting(&self) -> bool {
+        matches!(&self.way, Some(Way::Secure(_, own)) if own.borrow().is_waiting())
+    }
     pub fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         match &mut self.way {
+            Some(Way::Secure(_, own)) => own.borrow_mut().write(data),
             Some(Way::Stream(file)) => {
                 file.write(&data[..data.len().min(self.chunk.unwrap_or(usize::MAX))])
             }
@@ -303,6 +320,7 @@ impl Writer {
             None => Err(io::ErrorKind::BrokenPipe.into()),
         }
     }
+
     /// End a connection in both directions before it closes. A peer then
     /// sees the end of the data where a close alone could reset it.
     pub fn hang_up(&self) {
@@ -314,6 +332,11 @@ impl Writer {
     }
     /// The data has ended.
     pub fn finish(&mut self) {
+        if let (Shut::Down | Shut::Close(_), Some(Way::Secure(_, own))) = (self.shut, &self.way) {
+            // The end of TLS says it, and answers can still come.
+            own.borrow_mut().finish();
+            return;
+        }
         match self.shut {
             Shut::Nothing => {}
             Shut::Down => {
@@ -371,6 +394,19 @@ impl End {
     /// An endpoint that reads and writes one descriptor.
     pub fn both(fd: OwnedFd, shut: Shut, way: super::address::Use) -> io::Result<Self> {
         Ok(Self::halves(fd.try_clone()?, fd, shut, way))
+    }
+    /// An endpoint with TLS.
+    pub fn secure(mut own: Secure, way: super::address::Use) -> io::Result<Self> {
+        let (one, two) = (own.socket()?, own.socket()?);
+        let own = Rc::new(RefCell::new(own));
+        let mut end = Self::default();
+        if way.reading {
+            end.reader = Some(Reader::new(Way::Secure(one, Rc::clone(&own))));
+        }
+        if way.writing {
+            end.writer = Some(Writer::new(Way::Secure(two, own), Shut::Down));
+        }
+        Ok(end)
     }
     /// Take the writing half of another endpoint.
     pub fn join(&mut self, other: Self) {

@@ -128,7 +128,8 @@ impl<'a> View<'a> {
     /// The value of an extension by the last part of its number, 2.5.29.X.
     pub fn extension(&self, last: u8) -> Option<&'a [u8]> {
         let mut own = self.extensions.iter();
-        own.find(|own| own.oid == [85, 29, last]).map(|own| own.value)
+        own.find(|own| own.oid == [85, 29, last])
+            .map(|own| own.value)
     }
     /// What the holder of the key calls it (section 4.2.1.2).
     pub fn key_id(&self) -> Option<&'a [u8]> {

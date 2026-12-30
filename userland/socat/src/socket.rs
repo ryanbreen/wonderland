@@ -5,6 +5,7 @@ use super::{
     channel::{within, Datagram, End, Filter, Peer, Shut},
     log::*,
     options::{integer, Options},
+    secure::Terms,
     waited, Context, Family,
 };
 use bu_inet::{
@@ -267,10 +268,22 @@ fn describe(ctx: &mut Context, peer: Option<SocketAddr>, own: Option<SocketAddr>
 }
 
 pub(super) fn stream(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
-    let fd = if a.kind == Kind::Listen {
-        listen(ctx, a)?
-    } else {
-        retrying(ctx, a, |ctx| connect(ctx, a))?
+    let fd = match a.kind {
+        Kind::Secure => {
+            let terms = Terms::new(ctx, a)?;
+            let own = retrying(ctx, a, |ctx| {
+                let stream = TcpStream::from(connect(ctx, a)?);
+                terms.connect(ctx, &a.options, stream, (&a.words[0], &a.words[1]))
+            })?;
+            return Ok(End::secure(own, way)?);
+        }
+        Kind::SecureListen => {
+            let terms = Terms::new(ctx, a)?;
+            let stream = TcpStream::from(listen(ctx, a)?);
+            return Ok(End::secure(terms.accept(ctx, &a.options, stream)?, way)?);
+        }
+        Kind::Listen => listen(ctx, a)?,
+        _ => retrying(ctx, a, |ctx| connect(ctx, a))?,
     };
     Ok(End::both(fd, Shut::Down, way)?)
 }
@@ -380,7 +393,7 @@ fn reach(ctx: &mut Context, a: &Address, host: &[u8], port: u16, label: &str) ->
 
 fn connect(ctx: &mut Context, a: &Address) -> Result<OwnedFd> {
     let (o, w) = (&a.options, &a.words);
-    if a.kind == Kind::Connect {
+    if matches!(a.kind, Kind::Connect | Kind::Secure) {
         let number = port(&w[1], b"tcp")?;
         return reach(ctx, a, &w[0], number, &a.name).map(OwnedFd::from);
     }
