@@ -1,0 +1,43 @@
+.TH LSB_RELEASE 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+lsb_release \- show which system this is
+.SH SYNOPSIS
+.B lsb_release [OPTION]...
+.SH DESCRIPTION
+Print what /etc/os\-release says about the system, or /usr/lib/os\-release if there is no such file. A value that the file does not have is n/a. Without an option, nothing is printed.
+.SH OPTIONS
+.TP
+.B \-i, \-\-id
+The name of the distributor, which is ID with a capital.
+.TP
+.B \-d, \-\-description
+The name of the system, PRETTY_NAME.
+.TP
+.B \-r, \-\-release
+Its version, VERSION_ID.
+.TP
+.B \-c, \-\-codename
+The name of its version, VERSION_CODENAME.
+.TP
+.B \-a, \-\-all
+All of them.
+.TP
+.B \-s, \-\-short
+The values without their names.
+.TP
+.B \-v
+The modules of the Linux Standard Base that the system has. There are none, and nothing is printed.
+.TP
+.B \-h, \-\-help, \-\-version
+Show the options, or the version of this command.
+.SH EXIT STATUS
+0, or 2 for a wrong command line.
+.SH DIFFERENCES
+In the original, \-\-version is \-v.
+.SH EXAMPLES
+.EX
+lsb_release \-a
+lsb_release \-cs
+.EE
+.SH SEE ALSO
+uname(1), hostnamectl(1)

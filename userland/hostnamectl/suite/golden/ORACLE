@@ -1,0 +1,9 @@
+verb-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 hostnamectl manual: hostnamectl xyzzyxyzzyxyzzy; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
+option-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 hostnamectl	systemd 257.13-1~deb13u1
+too-many	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 hostnamectl manual: hostnamectl hostname a b; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
+json-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 hostnamectl	systemd 257.13-1~deb13u1
+set-nothing	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 hostnamectl manual: hostnamectl set-hostname; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
+chassis	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 hostnamectl manual: hostnamectl chassis laptop; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1
+pretty	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 hostnamectl manual: hostnamectl --pretty hostname; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1
+name-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 hostnamectl manual: hostnamectl hostname 'my machine'; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1
+container	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 hostnamectl manual: hostnamectl -M x status; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1

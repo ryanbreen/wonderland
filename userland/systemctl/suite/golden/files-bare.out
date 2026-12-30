@@ -1,0 +1,3 @@
+batch.service disabled enabled
+sshd.service  enabled  enabled
+web.service   enabled  enabled

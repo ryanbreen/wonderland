@@ -1,0 +1,60 @@
+.TH TIMEDATECTL 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+timedatectl \- show and set the clock, the time zone, and network time
+.SH SYNOPSIS
+.B timedatectl [OPTION]... [COMMAND]
+.SH DESCRIPTION
+Show or change what Breenix knows about the time, with the words of systemd's command. Only root can change it.
+.TP
+.B status
+The time here and in UTC, the hardware clock, the time zone, whether the clock is synchronized, and whether the time client runs. This is the command if there is none. The time zone is that of the system, whatever TZ says.
+.TP
+.B show
+The same as properties for scripts.
+.TP
+.B set\-time TIME
+Set the clock, and the hardware clock with it. TIME is a date and a time as in 2026\-12\-30 18:17:16, or another form that journalctl(1) lists. It is refused while network time is on.
+.TP
+.B set\-timezone ZONE
+Make this the time zone of the system: /etc/localtime becomes a link to its file. Programs that start later use it, and so do cron(8) and syslogd(8), which look again.
+.TP
+.B list\-timezones
+The names of the time zones that are installed.
+.TP
+.B set\-ntp BOOL
+Turn network time on or off, now and for later starts of the system. This is the setting that Date & Time in Preferences has, and it starts or stops the service ntp. When a later request for that service comes before this one is done, the command says what network time is set to now, and ends with status 1.
+.TP
+.B set\-local\-rtc BOOL
+Breenix keeps the hardware clock in UTC, so no is how it is, and yes is refused.
+.SH OPTIONS
+.TP
+.B \-p, \-\-property=NAME, \-\-value, \-P NAME
+In show, only these properties, only the values, or both.
+.TP
+.B \-a, \-\-all
+Also properties without a value.
+.TP
+.B \-\-no\-pager
+Do not use a pager.
+.TP
+.B \-\-no\-ask\-password
+Nothing here asks for a password.
+.TP
+.B \-h, \-\-help, \-\-version
+Show the options, or the version.
+.SH EXIT STATUS
+0, or 1 for an error.
+.SH LIMITS
+timesync\-status, show\-timesync, ntp\-servers, and revert belong to the time client of systemd, and are refused with a line that names what to use.
+.SH HOSTS
+On a system without the init of Breenix the command says so and ends with status 1.
+.SH FILES
+/etc/localtime, /etc/breenix/network\-time, /etc/breenix/sntp\-servers
+.SH EXAMPLES
+.EX
+timedatectl
+sudo timedatectl set\-timezone Europe/Paris
+sudo timedatectl set\-ntp true
+.EE
+.SH SEE ALSO
+date(1), hwclock(8), systemctl(1)

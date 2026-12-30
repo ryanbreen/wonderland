@@ -8,12 +8,12 @@ was really compared with, and Wonderland claims no other version. When Debian st
 to a new one, nothing here speaks for it until its output has been captured and compared.
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
-security updates, on 2026-12-28. The original's own version decides, so the revision of
-Debian's package can differ. The 630 installed names stand like this:
+security updates, on 2026-12-29. The original's own version decides, so the revision of
+Debian's package can differ. The 637 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 602 | Debian stable's version, in every recorded case |
+| 609 | Debian stable's version, in every recorded case |
 | 5 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 14 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,9 +21,9 @@ Debian's package can differ. The 630 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 630 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 621 of them have such records,
-from 100 projects, and 6 have none. Being listed does not mean that every option works:
+expected output, or that read ours back, and its version. 637 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 628 of them have such records,
+from 103 projects, and 6 have none. Being listed does not mean that every option works:
 see the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
@@ -85,6 +85,9 @@ the one that these cases were run from.
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | shadow-utils 4.17.5 | util-linux 2.41.6-1.fc43 | 1 | `chsh` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.38.1 | wtmpdb 0.73.0 | util-linux 2.38.1-5+deb12u4 | 22 | `last` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | 2.41.5 | util-linux-extra 2.42.4-1 | 7 | `lsirq` |
+| [systemd](https://github.com/systemd/systemd/tags) | 257.13 | same | systemd 257.13-1~deb13u1 | 155 | `hostnamectl journalctl localectl systemctl timedatectl` |
+| [lsb-release](https://tracker.debian.org/pkg/lsb-release-minimal) | 12.1 | same | lsb-release 12.1-1 | 7 | `lsb_release` |
+| [init-system-helpers](https://tracker.debian.org/pkg/init-system-helpers) | 1.69~deb13u1 | same | init-system-helpers 1.69~deb13u1 | 4 | `service` |
 | [ncal](https://tracker.debian.org/pkg/bsdmainutils) | 12.1.8+b1 | same | ncal 12.1.8+b1 | 21 | `cal` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 276 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.7 | no package | procps 4.0.7-2.1 | 10 | `hugetop` |
@@ -113,7 +116,7 @@ the one that these cases were run from.
 | [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 245 | `wget` |
 | [nginx](https://nginx.org/en/CHANGES-1.26) | 1.26.3 | same | nginx 1.26.3-3+deb13u12 | 107 | `teapot` |
 | [Certbot](https://eff-certbot.readthedocs.io/) | 4.0.0 | same | certbot 4.0.0-2+deb13u1 | 87 | `waxseal` |
-| [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-client 1:10.0p1-7+deb13u4, openssh-server 1:10.0p1-7+deb13u4, openssh-sftp-server 1:10.0p1-7+deb13u4 | 117 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan sshd` |
+| [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-client 1:10.0p1-7+deb13u4, openssh-server 1:10.0p1-7+deb13u4, openssh-sftp-server 1:10.0p1-7+deb13u4 | 118 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan sshd` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 246 | `ip ss` |
 | [net-tools](https://sourceforge.net/projects/net-tools/files/) | 2.10 | same | net-tools 2.10-1.3 | 230 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
 | [iputils](https://github.com/iputils/iputils/releases) | 20240905 | same | iputils-arping 3:20240905-3, iputils-clockdiff 3:20240905-3, iputils-ping 3:20240905-3, iputils-tracepath 3:20240905-3 | 75 | `arping clockdiff ping ping6 tracepath` |
@@ -210,10 +213,13 @@ runs.
 
 | Program | System | Cases | Version | Where the output came from |
 |---|---|---|---|---|
+| `accton` | FreeBSD | 1 | unknown | No record says. |
 | `bash` | FreeBSD | 2 | unknown | No record says. |
 | `chcon` | FreeBSD | 3 | unknown | GNU's output with the system's own error for a file without a security context. |
 | `chcon` | macOS | 3 | unknown | GNU's output with the system's own error for a file without a security context. |
 | `chfn` | Breenix | 1 | unknown | No record says. |
+| `chroot` | FreeBSD | 1 | unknown | No record says. |
+| `cronnext` | FreeBSD | 7 | unknown | No record says. |
 | `df` | FreeBSD | 2 | FreeBSD 15.2 | GNU's output with the system's own root device name, which widens a column. |
 | `du` | FreeBSD | 1 | unknown | GNU's output with the system's own disk use. |
 | `env` | Breenix | 1 | Breenix 0.1 | The original's output with the number that a real-time signal has there. |
@@ -239,6 +245,7 @@ runs.
 | `install` | macOS | 2 | unknown | No record says. |
 | `kill` | FreeBSD | 2 | FreeBSD 15.2 | The system's own signal list. |
 | `kill` | macOS | 2 | unknown | The system's own signal list. |
+| `less` | FreeBSD | 1 | unknown | No record says. |
 | `locale` | Breenix | 2 | glibc 2.41-12+deb13u6 | The original where `en_US.utf8` is installed, as it is in the system's image. |
 | `login` | macOS | 1 | unknown | No record says. |
 | `lscpu` | x86-64 | 7 | unknown | No record says. |
@@ -251,6 +258,7 @@ runs.
 | `mkfs-ext4` | x86-64 | 6 | e2fsprogs 1.47.2-3+b12 | The original on x86-64, where a char has a sign and the superblock says so. |
 | `namei` | FreeBSD | 2 | unknown | The original's output with the system's own group names. |
 | `namei` | macOS | 2 | unknown | The original's output with the system's own group names. |
+| `ping` | FreeBSD | 1 | unknown | No record says. |
 | `ping` | macOS | 1 | unknown | No record says. |
 | `rsync` | FreeBSD | 1 | unknown | The original's output with the system's own number of an error. |
 | `rsync` | macOS | 1 | unknown | The original's output with the system's own number of an error. |
@@ -260,9 +268,11 @@ runs.
 | `skill` | macOS | 2 | unknown | No record says. |
 | `snice` | FreeBSD | 2 | unknown | No record says. |
 | `snice` | macOS | 2 | unknown | No record says. |
+| `sshd` | FreeBSD | 6 | unknown | No record says. |
 | `strace` | Breenix | 2 | Breenix 0.1 | The original's output, with the calls that a program makes as it starts there, which the case traces. |
 | `stty` | FreeBSD | 30 | FreeBSD 15.2 | Terminal settings measured with the system's own `stty`: see the [observations](portable/freebsd-vm.md#core-replay). |
 | `stty` | macOS | 25 | macOS 27.0.1 | Terminal settings measured with the system's own `stty`: see the [observations](../userland/stty/suite/hosts/macos/README.md). |
+| `su` | FreeBSD | 1 | unknown | No record says. |
 | `su` | macOS | 1 | unknown | No record says. |
 | `sudo` | macOS | 1 | unknown | No record says. |
 | `sulogin` | macOS | 1 | unknown | No record says. |
@@ -328,7 +338,7 @@ written by hand.
 | `setfont` | kbd 2.7.1 | 1 | `save-only map-only save-load raw default reset byte-map double bad-map` |
 | `setkeycodes` | kbd 2.7.1 | 1 | `extended fixed overflow` |
 | `showkey` | kbd 2.7.1 | 4 | `keys scan` |
-| `sshd` | OpenSSH 10.0p1 | 43 | `unsupported-keyword` |
+| `sshd` | OpenSSH 10.0p1 | 44 | `unsupported-keyword` |
 | `su` | util-linux 2.41.5 | 19 | `no-set-id` |
 | `sudo` | sudo 1.9.16p2 | 19 | `no-set-id` |
 | `sysctl` | procps 4.0.4 | 24 | `roundtrip quiet config help` |
@@ -367,7 +377,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 56 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
-own manuals' options, and `psh` has no original manual. For the other 569 names the
+own manuals' options, and `psh` has no original manual. For the other 576 names the
 version is unknown.
 
 | Project | Manual | Commands |

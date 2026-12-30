@@ -1,0 +1,47 @@
+.TH LOCALECTL 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+localectl \- show and set the locale that sessions begin with
+.SH SYNOPSIS
+.B localectl [OPTION]... [COMMAND]
+.SH DESCRIPTION
+Show or set the locale in /etc/default/locale, which login programs give to each new session, with the words of systemd's command.
+.TP
+.B status
+The variables of the file. This is the command if there is none.
+.TP
+.B list\-locales
+The locales that are installed.
+.TP
+.B set\-locale LOCALE
+Set LANG, and no other variable.
+.TP
+.B set\-locale NAME=LOCALE...
+Set these variables, and no others: LANG, LANGUAGE, and those that begin with LC_. An empty value leaves one out. Only root can set them, and only a locale that is installed is taken. Sessions that run already keep theirs.
+.SH OPTIONS
+.TP
+.B \-l, \-\-full
+Nothing here is cut.
+.TP
+.B \-\-no\-pager
+Do not use a pager.
+.TP
+.B \-\-no\-ask\-password
+Nothing here asks for a password.
+.TP
+.B \-h, \-\-help, \-\-version
+Show the options, or the version.
+.SH EXIT STATUS
+0, or 1 for an error.
+.SH LIMITS
+Breenix has no setting for a keyboard map and no X11, so status has no lines for them, and the commands for them are refused. loadkeys(1) loads a map into the consoles.
+.SH HOSTS
+On a system without the init of Breenix the command says so and ends with status 1.
+.SH FILES
+/etc/default/locale, /usr/lib/locale
+.SH EXAMPLES
+.EX
+localectl
+sudo localectl set\-locale LANG=en_US.UTF\-8 LC_TIME=C.UTF\-8
+.EE
+.SH SEE ALSO
+locale(1), loadkeys(1)

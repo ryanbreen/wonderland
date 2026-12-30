@@ -1,0 +1,7 @@
+Dec 28 23:20:02 here syslogd: restart
+Dec 28 23:21:00 here sshd[41]: Accepted publickey for ann
+Dec 28 23:21:01 here backup[77]: cannot write: No space left on device
+-- Boot 22222222222222222222222222222222 --
+Dec 30 00:20:05 here sshd[52]: Accepted publickey for bob
+Dec 30 00:20:06 here backup[78]: disk is full
+Dec 30 00:20:07 here app: café €
