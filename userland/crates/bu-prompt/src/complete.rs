@@ -6,6 +6,7 @@ use crate::{
     keys,
     paint::{Paint, Shown},
     settings::{Settings, Switch},
+    words::{is_directory, quoted},
 };
 
 /// What a key asks to complete.
@@ -49,11 +50,83 @@ pub struct Matches {
     pub pattern: bool,
     /// They need no quotes.
     pub ready: bool,
+    /// They are values of a command. No `=`, `:`, or `@` in them gets a backslash, and one that
+    /// ends with `/`, `=`, or `:` goes on, so nothing follows it.
+    pub values: bool,
     /// What follows the only match, which is a blank for most of them.
     pub suffix: Vec<u8>,
+    /// What the file system says about each name, if that is known already. Without it, a list
+    /// asks.
+    pub looks: Vec<Look>,
+}
+
+/// What a list or a menu shows of a name besides its text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    /// The character for the kind of file.
+    pub mark: Option<u8>,
+    /// Its keys in `LS_COLORS`.
+    pub kinds: Vec<Vec<u8>>,
+    /// What follows it, if it is a directory.
+    pub slash: Option<Vec<u8>>,
 }
 
 impl Matches {
+    /// Ask about all names now, which can be files of this system, so that the editor does not
+    /// touch one for them.
+    pub fn look(&mut self, settings: &Settings, host: &mut dyn Host) {
+        let looks = (0..self.names.len()).map(|at| {
+            let path = [&self.directory[..], &self.names[at]].concat();
+            let folder = self.files && is_directory(&path);
+            Look {
+                mark: match settings.is(Switch::VisibleStats) {
+                    true => self.mark(at, host),
+                    false => folder.then_some(b'/'),
+                },
+                kinds: self.kinds(at, settings, host),
+                slash: folder.then(|| self.slash(at, settings, host)).flatten(),
+            }
+        });
+        self.looks = looks.collect();
+    }
+
+    fn mark(&self, at: usize, host: &mut dyn Host) -> Option<u8> {
+        if !self.files {
+            return None;
+        }
+        if let Some(look) = self.looks.get(at) {
+            return look.mark;
+        }
+        let path = [&self.directory[..], &self.names[at]].concat();
+        host.kind_of(&path)
+    }
+
+    fn kinds(&self, at: usize, settings: &Settings, host: &mut dyn Host) -> Vec<Vec<u8>> {
+        if let Some(look) = self.looks.get(at) {
+            return look.kinds.clone();
+        }
+        let paint = Paint::new(&host.colors(), false, settings.is(Switch::ColoredStats));
+        let kinds = paint.and_then(|paint| paint.asks()).map(|follows| {
+            let path = path_of(&self.names[at], self, host);
+            host.kinds(&path, follows)
+        });
+        let kinds = kinds.unwrap_or_default().into_iter();
+        kinds.map(|kind| kind.as_bytes().to_vec()).collect()
+    }
+
+    fn slash(&self, at: usize, settings: &Settings, host: &mut dyn Host) -> Option<Vec<u8>> {
+        let name = &self.names[at];
+        if !self.files || self.names.len() < 2 || name.ends_with(b"/") {
+            return None;
+        }
+        if let Some(look) = self.looks.get(at) {
+            return look.slash.clone();
+        }
+        let path = [&self.directory[..], name].concat();
+        let slash = host.slash(&path, name.len() == self.typed, settings);
+        slash.map(<[u8]>::to_vec)
+    }
+
     pub fn is_variable(&self) -> bool {
         self.names.iter().any(|name| name.starts_with(b"$"))
     }
@@ -67,6 +140,21 @@ impl Matches {
             ..Self::default()
         }
     }
+}
+
+/// The file whose color a name in a list has.
+fn path_of(name: &[u8], matches: &Matches, host: &mut dyn Host) -> Vec<u8> {
+    if matches.files {
+        return [&matches.directory[..], name].concat();
+    }
+    if let Some(rest) = name.strip_prefix(b"~") {
+        let user = rest.strip_suffix(b"/").unwrap_or(rest);
+        return host.home(user).unwrap_or_default();
+    }
+    if matches.commands && host.kinds(name, false).is_empty() {
+        return host.program(name).unwrap_or_default();
+    }
+    name.to_vec()
 }
 
 /// The matches that `menu-complete` goes through.
@@ -161,6 +249,8 @@ impl Editor {
         text.extend(matches.quote.filter(|_| matches.opens));
         if matches.ready {
             text.extend(name);
+        } else if matches.values {
+            text.extend(quoted(name, matches.quote, matches.head.is_empty(), b""));
         } else {
             text.extend(host.quote(name, matches.quote, matches.head.is_empty()));
         }
@@ -193,10 +283,12 @@ impl Editor {
         rest: &[u8],
     ) -> (Vec<u8>, bool) {
         let path = [&matches.directory[..], name].concat();
-        let mut suffix = &matches.suffix[..];
-        if matches.files && matches.names.len() > 1 && !name.ends_with(b"/") {
-            let typed = name.len() == matches.typed;
-            suffix = host.slash(&path, typed, &self.settings).unwrap_or(suffix);
+        let mut suffix = matches.suffix.clone();
+        if matches.values && matches!(name.last(), Some(b'/' | b'=' | b':')) {
+            return (Vec::new(), false);
+        }
+        if let Some(at) = matches.names.iter().position(|own| own == name) {
+            suffix = matches.slash(at, &self.settings, host).unwrap_or(suffix);
         }
         if suffix == b"/" {
             // The quote ends before the slash where the name needs it.
@@ -439,7 +531,7 @@ impl Editor {
             self.settings.is(Switch::ColoredCompletionPrefix),
             self.settings.is(Switch::ColoredStats),
         );
-        let shown = matches.names.iter().map(|name| {
+        let shown = matches.names.iter().enumerate().map(|(at, name)| {
             let mut text = name.clone();
             let mut shared = start;
             // The name of a user has its slash already.
@@ -451,7 +543,7 @@ impl Editor {
                 let slash = slash.map_or(0, |i| i + 1);
                 text.drain(..slash);
                 shared = shared.saturating_sub(slash);
-                let kind = host.kind_of(&[&matches.directory[..], name].concat());
+                let kind = matches.mark(at, host);
                 let kind = kind.filter(|kind| marks || *kind == b'/');
                 mark = kind.filter(|_| !name.ends_with(b"/"));
             }
@@ -465,11 +557,11 @@ impl Editor {
             let width = width_of(&plain) - usize::from(slashed);
             let mut text = match &paint {
                 Some(paint) => {
-                    let kinds = paint.asks().map(|follows| {
-                        let path = self.path_of(name, matches, host);
-                        host.kinds(&path, follows)
-                    });
-                    paint.name(&text, shared, &kinds.unwrap_or_default(), name)
+                    let kinds = matches.kinds(at, &self.settings, host);
+                    let kinds = kinds
+                        .iter()
+                        .filter_map(|kind| std::str::from_utf8(kind).ok());
+                    paint.name(&text, shared, &kinds.collect::<Vec<_>>(), name)
                 }
                 None => plain,
             };
@@ -502,21 +594,6 @@ impl Editor {
             asks,
             rings: false,
         })
-    }
-
-    /// The file whose color a name in a list has.
-    fn path_of(&self, name: &[u8], matches: &Matches, host: &mut dyn Host) -> Vec<u8> {
-        if matches.files {
-            return [&matches.directory[..], name].concat();
-        }
-        if let Some(rest) = name.strip_prefix(b"~") {
-            let user = rest.strip_suffix(b"/").unwrap_or(rest);
-            return host.home(user).unwrap_or_default();
-        }
-        if matches.commands && host.kinds(name, false).is_empty() {
-            return host.program(name).unwrap_or_default();
-        }
-        name.to_vec()
     }
 
     /// Write as much of a list as the screen has room for.

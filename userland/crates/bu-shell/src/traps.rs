@@ -440,6 +440,16 @@ impl Traps {
         self.ends = caught(SIGCHLD);
     }
 
+    /// Whether the action for SIGCHLD has yet to run.
+    pub fn child_waits(&self) -> bool {
+        self.pending().any(|number| number == SIGCHLD)
+    }
+
+    /// Forget the SIGCHLD of a child that is none of the user's, up to a number of `caught`.
+    pub fn drop_child(&mut self, seen: u32) {
+        self.states[SIGCHLD as usize].seen = seen;
+    }
+
     /// Whether a child ended, stopped, or went on since then.
     pub fn child_changed(&self) -> bool {
         self.children && caught(SIGCHLD) != self.ends
