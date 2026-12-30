@@ -4,7 +4,7 @@
 
 Control a service with the older words.
 
-Compared with **init-system-helpers 1.69~deb13u1**, the version in Debian 13, in all of its [4 test cases](../../userland/service/suite).
+Compared with **init-system-helpers 1.69~deb13u1**, the version in Debian 13, in 4 of its [7 test cases](../../userland/service/suite).
 
 **[Where it works](#where-it-works):** Linux: no · macOS: no · FreeBSD: no · Breenix: yes
 
@@ -42,6 +42,8 @@ Control a service of Breenix's init. NAME is as in [systemctl(1)](systemctl.md),
 
 - **`-h`**, **`--help`**, **`--version`**\
   Show the commands, or the version.
+
+NAME takes one command and nothing after it. Debian passes more words on to a script in `/etc/init.d`, and Breenix has none, so they are an error.
 
 ## Exit status
 

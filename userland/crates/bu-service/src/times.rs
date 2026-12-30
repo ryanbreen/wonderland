@@ -73,7 +73,7 @@ pub fn span(ms: u64) -> String {
             rest %= unit;
         }
     }
-    let fraction = |ms: u64| format!(".{:03}", ms).trim_end_matches('0').to_owned();
+    let fraction = |ms: u64| format!(".{ms:03}").trim_end_matches('0').to_owned();
     if rest >= SECOND || (rest > 0 && !parts.is_empty()) {
         let part = if rest % SECOND == 0 {
             String::new()

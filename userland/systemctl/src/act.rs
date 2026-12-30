@@ -16,7 +16,7 @@ fn refused(verb: &str, service: &Service, why: &str) -> u8 {
     }
     if why.starts_with("no service ") {
         bu_sys::eprintln!(
-            "Failed to {verb} {unit}: init runs without it ('svc reload' reads the table again)."
+            "Failed to {verb} {unit}: init runs without it ('systemctl daemon-reload' has it read the table again)."
         );
         return 5;
     }
@@ -30,6 +30,10 @@ fn refused(verb: &str, service: &Service, why: &str) -> u8 {
         bu_sys::eprintln!(
             "Failed to {verb} {unit}: this init is older than that request; update Breenix."
         );
+        return 1;
+    }
+    if why.ends_with(bu_service::OVERTAKEN) {
+        bu_sys::eprintln!("Job for {unit} canceled.");
         return 1;
     }
     let why = why
@@ -46,6 +50,11 @@ fn request(options: &Options, verb: &str, word: &str, service: &Service) -> u8 {
     match ask(&format!("{word} {}", service.name), limit) {
         Ok(Some(done)) if done.contains(" waits for ") && !options.quiet => {
             bu_sys::eprintln!("{NAME}: {done}, and starts then");
+            0
+        }
+        // It is done, and the state in the other commands is an old one.
+        Ok(Some(done)) if done.contains(bu_service::UNRECORDED) => {
+            bu_sys::eprintln!("{NAME}: {done}");
             0
         }
         Ok(_) => 0,
@@ -85,6 +94,22 @@ pub fn act(options: &Options, system: &System, verb: &str, names: &[&str]) -> io
         status = if result == 0 { status } else { result };
     }
     Ok(status)
+}
+
+/// Have init read its tables again, and give its answer.
+pub fn reload(options: &Options) -> u8 {
+    match ask("reload", None) {
+        Ok(done) => {
+            if let Some(done) = done.filter(|_| !options.quiet) {
+                bu_sys::eprintln!("{NAME}: {done}");
+            }
+            0
+        }
+        Err(e) => {
+            bu_sys::eprintln!("Failed to reload daemon: {e}");
+            1
+        }
+    }
 }
 
 /// Whether services start with the system. Init writes it down, or this with --root.

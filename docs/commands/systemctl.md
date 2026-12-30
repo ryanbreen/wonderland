@@ -4,7 +4,7 @@
 
 Show and control the services of Breenix.
 
-Compared with **systemd 257.13**, the version in Debian 13, in all of its [41 test cases](../../userland/systemctl/suite).
+Compared with **systemd 257.13**, the version in Debian 13, in 41 of its [43 test cases](../../userland/systemctl/suite).
 
 **[Where it works](#where-it-works):** Linux: no · macOS: no · FreeBSD: no · Breenix: yes
 
@@ -145,7 +145,7 @@ With a Breenix that is older than this command, enable, disable, and reload say 
   Whether init starts it with the system. With `--now` also start or stop it. The names of disabled services are in `/etc/breenix/disabled`.
 
 - **`daemon-reload`**\
-  There is nothing to do, and the command says so and ends with status 0. After a change of the table, use 'svc reload'.
+  Init reads its table of services again, and the command says what changed. When the table cannot be read, all services stay as they are, and the status is 1. daemon-reexec is refused, because init runs until the next start of the system.
 
 - **`reboot`**, **`poweroff`**, **`halt`**, **`rescue`**\
   Stop the services, and then restart the machine, turn it off, stop it, or go to the maintenance level. [shutdown(8)](shutdown.md) can do so later, and tells the users.

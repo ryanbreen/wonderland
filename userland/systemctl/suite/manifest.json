@@ -44,6 +44,8 @@
     {"id": "start-unknown", "argv": ["start", "nosuch"], "source": "manual"},
     {"id": "stop-unknown", "argv": ["stop", "nosuch"], "source": "manual"},
     {"id": "reload-unknown", "argv": ["reload", "nosuch"], "source": "manual"},
-    {"id": "show-unknown", "argv": ["show", "-p", "LoadState", "--value", "nosuch"], "source": "manual"}
+    {"id": "show-unknown", "argv": ["show", "-p", "LoadState", "--value", "nosuch"], "source": "manual"},
+    {"id": "reexec", "argv": ["daemon-reexec"], "source": "manual"},
+    {"id": "daemon-reload-extra", "argv": ["daemon-reload", "web"], "source": "gnu"}
   ]
 }

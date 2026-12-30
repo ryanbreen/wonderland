@@ -31,10 +31,7 @@ fn the_table_and_the_state_make_the_services() {
     let sshd = system.exact("sshd").unwrap();
     let text = "[sshd]\ncommand = /usr/sbin/sshd -D\n\n# keep\nneeds = entropy, web\n";
     assert_eq!(sshd.definition.as_ref().unwrap().text, text);
-    assert_eq!(
-        (sshd.program(), sshd.active().sub, sshd.result()),
-        ("sshd", "running", "success")
-    );
+    assert_eq!((sshd.active().sub, sshd.result()), ("running", "success"));
     let run = sshd.run.as_ref().unwrap();
     assert_eq!(
         (run.main, run.ended, run.reload),

@@ -13,7 +13,7 @@ The time here and in UTC, the hardware clock, the time zone, whether the clock i
 The same as properties for scripts.
 .TP
 .B set\-time TIME
-Set the clock, and the hardware clock with it. TIME is a date and a time as in 2026\-12\-30 18:17:16, or another form that journalctl(1) lists. It is refused while the time client runs.
+Set the clock, and the hardware clock with it. TIME is a date and a time as in 2026\-12\-30 18:17:16, or another form that journalctl(1) lists. It is refused while network time is on.
 .TP
 .B set\-timezone ZONE
 Make this the time zone of the system: /etc/localtime becomes a link to its file. Programs that start later use it, and so do cron(8) and syslogd(8), which look again.

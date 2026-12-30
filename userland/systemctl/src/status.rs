@@ -1,6 +1,6 @@
 //! The state of a service, its processes, and the last lines of its log.
 use crate::{named, overall, Named, Options};
-use bu_journal::{Entry, Journal, Look};
+use bu_journal::{Ask, Entry, Journal, Look, INIT, STORE};
 use bu_service::{Exit, Service, System};
 use std::io::{self, Write};
 
@@ -114,7 +114,7 @@ pub fn status(options: &Options, system: &System, words: &[&str]) -> io::Result<
     if services.is_empty() {
         return Ok(result);
     }
-    let mut logs = Logs::open(options, system)?;
+    let mut logs = Logs::open(options)?;
     let paint = Paint(bu_page::colors());
     let clock = Clock::new(options);
     let mut text = Vec::new();
@@ -298,16 +298,14 @@ struct Logs {
 }
 
 impl Logs {
-    fn open(options: &Options, system: &System) -> io::Result<Self> {
+    fn open(options: &Options) -> io::Result<Self> {
         let mut look = Look::new(options.format, crate::zone());
         look.colors = bu_page::colors();
         look.terminal = crate::list::terminal();
         look.width = bu_page::columns().filter(|_| !options.full && look.terminal);
         let folder = bu_service::below(options.root(), bu_journal::LOGS);
         let journal = Some(folder).filter(|folder| folder.is_dir() && options.lines != Some(0));
-        let journal =
-            journal.map(|folder| Journal::open(&folder, crate::zone(), &system.programs()));
-        let journal = journal.transpose()?;
+        let journal = journal.map(|folder| Journal::open(&folder)).transpose()?;
         let denied = journal
             .as_ref()
             .is_some_and(|journal| !journal.denied.is_empty());
@@ -323,19 +321,19 @@ impl Logs {
         let Some(journal) = &mut self.journal else {
             return Ok(());
         };
-        let boot = journal.boots.len().checked_sub(1);
-        let since = boot.map(|boot| journal.boots[boot].start);
-        let wanted = |name: &str| name == service.name || name == bu_journal::INIT;
-        let mut entries = journal.read(&wanted, since)?;
-        entries.retain(|e: &Entry| e.boot == boot && e.concerns(&service.name));
-        let skip = entries.len().saturating_sub(options.lines.unwrap_or(10));
-        if skip < entries.len() {
+        let ask = Ask {
+            logs: &|name| [&service.name, INIT, STORE].contains(&name),
+            takes: &|entry: &Entry| entry.concerns(&|name| name == service.name.as_bytes()),
+            boot: journal.boots.last().map(|boot| boot.id.clone()),
+            back: true,
+            most: options.lines.unwrap_or(10),
+        };
+        let entries = journal.read(ask)?.collect::<io::Result<Vec<_>>>()?;
+        if !entries.is_empty() {
             out.push(b'\n');
         }
-        for entry in &entries[skip..] {
-            self.look.show(out, entry, &journal.boots)?;
-        }
-        Ok(())
+        let mut last_first = entries.iter().rev();
+        last_first.try_for_each(|entry| self.look.show(out, entry))
     }
 }
 

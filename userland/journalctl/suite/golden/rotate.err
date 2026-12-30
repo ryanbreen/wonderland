@@ -1,1 +1,1 @@
-{prog}: no --rotate: blogd and logrotate(8) begin new logs and remove old ones
+{prog}: no --rotate: syslogd and blogd begin new logs and remove old ones by themselves

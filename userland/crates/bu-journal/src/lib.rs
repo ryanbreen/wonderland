@@ -1,103 +1,134 @@
-//! The logs of Breenix as one journal: the output of each service and the kernel's messages, which
-//! blogd keeps in NAME.log with the time and the boot, and what syslogd wrote. Rotated logs belong
-//! to the log that they come from, and those that gzip packed are read as well.
+//! The logs of Breenix as one journal: the messages that syslogd numbers in /var/log/journal, and the output of each
+//! service and the kernel's messages, which blogd keeps in NAME.log with the time and the boot. Each log has an order of
+//! its own, which is never changed. Among the logs the time since the start of the system counts, which nobody can set.
 #![forbid(unsafe_code)]
-use bu_time::Zone;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     fs::{self, File},
-    io::{self, BufReader, Read, Seek, SeekFrom},
+    io::{self, Read, Seek, SeekFrom},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
     rc::Rc,
 };
 
 mod line;
+pub mod record;
 mod show;
+mod write;
+use record::Record;
+pub use record::{parts, FOLDER};
 pub use show::{plain, visible, Format, Look, FORMATS, REFUSED};
+pub use write::{Writer, ALL, FILE};
 
 pub const LOGS: &str = "/var/log";
-/// The families of the system log. The first has the whole time and the level of each message.
-const SYSTEM: [&str; 3] = ["messages", "syslog", "auth.log"];
 pub const KERNEL: &str = "kernel";
 pub const INIT: &str = "init";
 /// A service's log that blogd keeps begins with this.
 const HEADER: &[u8] = b"BREENIX-LOG 1 ";
-/// What a packed log may take in memory.
-const LARGEST: u64 = 256 << 20;
+/// The transport of what a service or init wrote to its standard output or error.
+const OUTPUT: &str = "stdout";
+/// The journal among the names of the logs. No service has this one.
+pub const STORE: &str = "";
 
 /// One message. What a log does not say is None.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Entry {
-    /// Microseconds from 1970.
+    /// Its number in the journal.
+    pub number: Option<u64>,
+    /// Microseconds from 1970, and from the start of the system.
     pub at: Option<i64>,
-    /// Which of the boots.
-    pub boot: Option<usize>,
+    pub since: Option<i64>,
+    /// The identifier of the start of the system.
+    pub boot: Option<Rc<str>>,
     pub host: Rc<[u8]>,
+    /// The name and the process that the message gives itself.
     pub tag: Rc<[u8]>,
+    pub tag_pid: Option<u32>,
+    /// The process and the user that sent it, as the kernel says.
     pub pid: Option<u32>,
+    pub uid: Option<u32>,
     pub level: Option<u8>,
     pub facility: Option<u8>,
     pub transport: &'static str,
-    /// The service whose output it is, or whose program or name it carries.
+    /// The service whose output it is, or whose process sent it.
     pub service: Option<Rc<str>>,
     pub text: Vec<u8>,
-    /// Where it goes among the others: its time, or that of the one before it.
-    order: i64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+/// A start of the system.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Boot {
-    /// The kernel's identifier, which the headers of its logs have.
-    pub id: Option<Rc<str>>,
-    pub start: i64,
+    pub id: Rc<str>,
+    /// Its first entry in the journal.
+    first: Option<u64>,
+    /// When it was by the clock, for logs that have no time since the start.
+    start: Option<i64>,
 }
+
+/// Where a message goes among those of other logs: the start of the system, and the time since then.
+type Key = (usize, i64);
 
 /// How far a log has been read.
 #[derive(Clone, Default)]
 struct End {
     inode: u64,
     offset: u64,
+    /// The first and the last number, in the journal.
+    first: u64,
+    last: u64,
     state: State,
 }
 
 /// What earlier lines of a log say about the next one.
 #[derive(Clone, Default)]
 struct State {
-    boot: Option<usize>,
+    boot: Option<Rc<str>>,
     at: Option<i64>,
-    order: i64,
+    since: Option<i64>,
+    key: Key,
 }
 
 pub struct Journal {
     folder: PathBuf,
-    zone: Zone,
+    /// The folder of the journal, if there is one.
+    store: Option<PathBuf>,
     host: Rc<[u8]>,
-    /// Programs that go by another name than their service: the program, and the service.
-    programs: Vec<(String, Rc<str>)>,
+    /// The oldest one first.
     pub boots: Vec<Boot>,
     /// Logs that this user may not read.
     pub denied: Vec<PathBuf>,
     /// Rotated logs that are packed in another way.
     pub packed: Vec<PathBuf>,
+    /// What is wrong with logs that were read.
+    pub wrong: Vec<String>,
     ends: BTreeMap<String, End>,
     /// The size of all of the logs, with what a disk has for them.
     pub size: u64,
     logs: usize,
 }
 
-/// A log, and those that were rotated from it: the oldest first, and the current one last if there
-/// is one.
+/// A log, and those that were rotated from it: the oldest first, and the current one last if there is one.
 struct Family {
     name: String,
     files: Vec<PathBuf>,
     live: bool,
 }
 
+/// Which messages to read.
+pub struct Ask<'a> {
+    /// The services whose logs can have them, and `KERNEL`, `INIT`, and `STORE`.
+    pub logs: &'a dyn Fn(&str) -> bool,
+    pub takes: &'a dyn Fn(&Entry) -> bool,
+    pub boot: Option<Rc<str>>,
+    /// The newest message comes first.
+    pub back: bool,
+    pub most: usize,
+}
+
 /// The log that a file belongs to, and its age: 0 for the current one, and more for older ones.
 fn place(name: &str) -> Option<(&str, u64)> {
     let base = name.strip_suffix(".gz").unwrap_or(name);
-    let known = |name: &str| SYSTEM.contains(&name) || name.ends_with(".log");
+    let known = |name: &str| name.ends_with(".log");
     if known(base) {
         return (base == name).then_some((base, 0));
     }
@@ -112,68 +143,107 @@ fn place(name: &str) -> Option<(&str, u64)> {
     Some((family, if dated { u64::MAX - number } else { number }))
 }
 
-impl Family {
-    /// The name of the service, if the file has a service's name.
-    fn service(&self) -> &str {
-        self.name.strip_suffix(".log").unwrap_or(&self.name)
-    }
-    fn system(&self) -> bool {
-        SYSTEM.contains(&&*self.name)
-    }
+/// The service whose log this is.
+fn service(log: &str) -> &str {
+    log.strip_suffix(".log").unwrap_or(log)
 }
 
-fn bytes(path: &Path) -> io::Result<Vec<u8>> {
-    let mut data = Vec::new();
+fn is_packed(path: &Path) -> bool {
+    path.extension().is_some_and(|end| end == "gz")
+}
+
+/// Give each line from an offset on to `take`, with whether its end is there, until that says no. The result is the
+/// offset after the last whole line. No more than a part of the file is in memory, whether it is packed or not.
+fn each_line(path: &Path, from: u64, take: &mut dyn FnMut(&[u8], bool) -> bool) -> io::Result<u64> {
+    const PART: usize = 1 << 16;
     let mut file = File::open(path)?;
-    if path.extension().is_some_and(|end| end == "gz") {
-        let mut work = bu_flate::Work::limited(LARGEST);
-        bu_flate::decode(
-            &mut BufReader::new(file),
-            &mut data,
-            bu_flate::Format::Gzip,
-            &mut work,
-        )?;
-    } else {
-        file.read_to_end(&mut data)?;
+    if from > 0 {
+        file.seek(SeekFrom::Start(from))?;
     }
-    Ok(data)
+    let packed = is_packed(path);
+    let mut unpacker = bu_flate::GzipUnpacker::new();
+    let (mut part, mut held, mut end) = (vec![0; PART], Vec::new(), from);
+    // Hands out the whole lines, and keeps the rest.
+    let mut lines = |held: &mut Vec<u8>| {
+        let mut used = 0;
+        let mut on = true;
+        for line in held.split_inclusive(|&b| b == b'\n') {
+            let Some(line) = line.strip_suffix(b"\n").filter(|_| on) else {
+                break;
+            };
+            on = take(line, true);
+            if on {
+                used += line.len() + 1;
+            }
+        }
+        held.drain(..used);
+        end += used as u64;
+        on
+    };
+    loop {
+        let count = match file.read(&mut part) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            count => count?,
+        };
+        if count == 0 {
+            break;
+        }
+        if !packed {
+            held.extend_from_slice(&part[..count]);
+            if !lines(&mut held) {
+                return Ok(end);
+            }
+            continue;
+        }
+        let mut more = unpacker.unpack(&part[..count], &mut held, PART)?;
+        loop {
+            if !lines(&mut held) {
+                return Ok(end);
+            }
+            if !more {
+                break;
+            }
+            more = unpacker.unpack(&[], &mut held, PART)?;
+        }
+    }
+    if packed && !unpacker.is_whole() {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    if !held.is_empty() {
+        take(&held, false);
+    }
+    Ok(end)
 }
 
-/// The lines, each with whether its end is there.
-fn lines(data: &[u8]) -> impl Iterator<Item = (&[u8], bool)> {
-    data.split_inclusive(|&b| b == b'\n')
-        .map(|line| match line.strip_suffix(b"\n") {
-            Some(line) => (line, true),
-            None => (line, false),
-        })
+/// Whether a log is damaged. The others can still be read.
+fn damaged(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidInput
+    )
 }
 
 impl Journal {
-    /// The logs of a folder. `programs` are the names that messages of services carry.
-    pub fn open(folder: &Path, zone: Zone, programs: &[(String, String)]) -> io::Result<Self> {
+    /// The logs of a folder, and the journal in it or in its folder `journal`.
+    pub fn open(folder: &Path) -> io::Result<Self> {
         // Only here do the logs belong to this system.
         let own = folder == Path::new(LOGS);
         let name = own.then(bu_sys::system_fields).and_then(Result::ok);
         let mut journal = Self {
             folder: folder.into(),
-            zone,
+            store: None,
             host: name.map_or(Rc::from(&b""[..]), |name| name[1].as_bytes().into()),
-            programs: programs
-                .iter()
-                .map(|(p, s)| (p.clone(), Rc::from(&**s)))
-                .collect(),
             boots: Vec::new(),
             denied: Vec::new(),
             packed: Vec::new(),
+            wrong: Vec::new(),
             ends: BTreeMap::new(),
             size: 0,
             logs: 0,
         };
         let families = journal.families()?;
-        journal.find_boots(&families)?;
-        if journal.host.is_empty() {
-            journal.find_host(&families);
-        }
+        let files = journal.stored()?;
+        journal.find_boots(&files, &families, own)?;
         Ok(journal)
     }
 
@@ -185,6 +255,34 @@ impl Journal {
     /// Whether there are no logs that this user may read.
     pub fn is_empty(&self) -> bool {
         self.logs == 0
+    }
+
+    /// Whether syslogd has begun a journal here. One that this user may not read counts.
+    pub fn is_begun(&self) -> bool {
+        self.store.is_some()
+    }
+
+    /// The files of the journal.
+    fn stored(&mut self) -> io::Result<Vec<(u64, PathBuf)>> {
+        let mut store = self.folder.clone();
+        let mut files = record::files(&store)?;
+        if files.is_empty() {
+            store.push("journal");
+            files = match record::files(&store) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(files),
+                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                    self.denied.push(store.clone());
+                    Vec::new()
+                }
+                files => files?,
+            };
+        }
+        self.store = Some(store);
+        for (_, path) in &files {
+            self.size += fs::metadata(path).map_or(0, |meta| meta.blocks() * 512);
+            self.logs += 1;
+        }
+        Ok(files)
     }
 
     fn families(&mut self) -> io::Result<Vec<Family>> {
@@ -199,14 +297,8 @@ impl Journal {
             let path = entry.path();
             let Some((family, age)) = place(&name) else {
                 let end = path.extension().and_then(|end| end.to_str()).unwrap_or("");
-                let packed = ["xz", "bz2", "zst"].contains(&end);
-                if packed
-                    && path
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .and_then(place)
-                        .is_some()
-                {
+                let stem = path.file_stem().and_then(|stem| stem.to_str());
+                if ["xz", "bz2", "zst"].contains(&end) && stem.and_then(place).is_some() {
                     self.packed.push(path);
                 }
                 continue;
@@ -224,8 +316,9 @@ impl Journal {
                 continue;
             }
             // Another program's NAME.log is not one of these.
-            if !SYSTEM.contains(&family)
-                && head(&path)?.is_none_or(|head| !head.starts_with(HEADER))
+            if !head(&path)
+                .first()
+                .is_some_and(|line| line.starts_with(HEADER))
             {
                 continue;
             }
@@ -234,11 +327,10 @@ impl Journal {
             found.entry(family.into()).or_default().push((age, path));
         }
         self.denied.sort();
-        let rank = |family: &Family| match family.service() {
+        let rank = |family: &Family| match service(&family.name) {
             KERNEL => 0,
             INIT => 1,
-            _ if family.system() => 2,
-            _ => 3,
+            _ => 2,
         };
         let families = found.into_iter().map(|(name, mut files)| {
             files.sort_by(|a, b| b.cmp(a));
@@ -253,391 +345,569 @@ impl Journal {
         Ok(families)
     }
 
-    /// The starts of the system, from the headers of the logs and from the records of logins.
-    fn find_boots(&mut self, families: &[Family]) -> io::Result<()> {
-        let mut oldest = i64::MAX;
-        let mut starts: BTreeMap<String, i64> = BTreeMap::new();
-        for family in families {
-            for (index, path) in family.files.iter().enumerate() {
-                let Some(head) = head(path)? else {
+    /// The starts of the system, in the order of the journal. One that only services' logs know goes before the next
+    /// one in the same log that is known.
+    fn find_boots(
+        &mut self,
+        files: &[(u64, PathBuf)],
+        families: &[Family],
+        own: bool,
+    ) -> io::Result<()> {
+        if let Some((_, newest)) = files.last() {
+            let mut boots: Vec<Boot> = Vec::new();
+            let mut host = None;
+            let mut top = true;
+            let read = each_line(newest, 0, &mut |line, _| {
+                let starts = if std::mem::take(&mut top) {
+                    record::starts(line)
+                } else {
+                    None
+                };
+                for (id, first) in starts.unwrap_or_default() {
+                    boots.push(Boot {
+                        id: id.into(),
+                        first: Some(first),
+                        start: None,
+                    });
+                }
+                let Some(record) = Record::decode(line) else {
+                    return true;
+                };
+                host = host.take().or_else(|| {
+                    Some(record.host)
+                        .filter(|host| !host.is_empty())
+                        .map(Rc::from)
+                });
+                let start = record.at.zip(record.since).map(|(at, since)| at - since);
+                match (record.boot, boots.last_mut()) {
+                    (Some(id), Some(last)) if *last.id == *id => last.start = last.start.or(start),
+                    (Some(id), _) => boots.push(Boot {
+                        id: id.into(),
+                        first: Some(record.number),
+                        start,
+                    }),
+                    _ => {}
+                }
+                true
+            });
+            self.damage(newest, read)?;
+            // The first entry that is still there.
+            let oldest = files
+                .iter()
+                .map(|(first, _)| *first)
+                .find(|&first| first > 0)
+                .unwrap_or(0);
+            let gone = boots
+                .iter()
+                .skip(1)
+                .take_while(|next| next.first.is_some_and(|first| first <= oldest));
+            self.boots = boots.split_off(gone.count());
+            if self.host.is_empty() {
+                self.host = host.unwrap_or_default();
+            }
+        }
+        for (index, family) in families.iter().enumerate() {
+            // The kernel's log is the first one, and has every start for as long as it reaches back. One that is
+            // still unknown after that was before all of those.
+            let mut at = if index == 0 { self.boots.len() } else { 0 };
+            for path in family.files.iter().rev() {
+                let head = head(path);
+                let Some(id) = head.first().and_then(|line| line::boot(line)) else {
                     continue;
                 };
-                let mut head = lines(&head);
-                let first = head.next().map_or(&b""[..], |(line, _)| line);
-                if family.system() {
-                    // Boots of before the first message are not in these logs.
-                    if index == 0 {
-                        let line = line::system(first, &self.zone, modified(path));
-                        oldest = oldest.min(line.at.unwrap_or(i64::MAX));
+                let (time, since) = head.get(1).and_then(|line| line::mark(line)).unzip();
+                let start = time.map(|time| time - since.flatten().unwrap_or(0));
+                match self.boots.iter().position(|boot| *boot.id == *id) {
+                    Some(known) => {
+                        at = known;
+                        let boot = &mut self.boots[known];
+                        boot.start = match boot.first {
+                            Some(_) => boot.start.or(start),
+                            None => boot.start.min(start).or(boot.start).or(start),
+                        };
                     }
-                    continue;
+                    None => self.boots.insert(
+                        at,
+                        Boot {
+                            id: id.into(),
+                            first: None,
+                            start,
+                        },
+                    ),
                 }
-                let Some(id) = line::boot(first) else {
-                    continue;
-                };
-                let at = head.next().and_then(|(line, _)| line::mark(line));
-                let at = at.unwrap_or_else(|| modified(path));
-                oldest = oldest.min(at);
-                let start = starts.entry(id.into()).or_insert(at);
-                *start = at.min(*start);
             }
         }
-        let mut boots: Vec<Boot> = Vec::new();
-        for start in self.records() {
-            boots.push(Boot { id: None, start });
+        // This start is the last one, also before its first message.
+        let now = own.then(|| record::boot(Path::new("/"))).flatten();
+        if let Some(id) = now.filter(|id| self.boots.iter().all(|boot| *boot.id != **id)) {
+            self.boots.push(Boot {
+                id: id.into(),
+                first: None,
+                start: None,
+            });
         }
-        for (id, at) in starts {
-            // The record is there before the first message, within the same second.
-            let record = boots.iter().rposition(|boot| boot.start <= at + 2_000_000);
-            let id = Some(Rc::from(&*id));
-            match record {
-                Some(index) if boots[index].id.is_none() => {
-                    boots[index].id = id;
-                    boots[index].start = at.min(boots[index].start);
-                }
-                _ => boots.push(Boot { id, start: at }),
-            }
-            boots.sort_by_key(|boot| boot.start);
-        }
-        // One that ended before the first message has nothing here.
-        let ended = |index: usize| {
-            boots[index].id.is_none()
-                && boots.get(index + 1).is_none_or(|next| next.start <= oldest)
-        };
-        let gone = (0..boots.len()).take_while(|&index| ended(index)).count();
-        self.boots = boots.split_off(gone);
         Ok(())
     }
 
-    fn records(&self) -> Vec<i64> {
-        let data = fs::read(self.folder.join("wtmp")).unwrap_or_default();
-        let records = bu_utmp::read(&data).unwrap_or_default();
-        let boots = records.iter().filter(|record| record.kind == bu_utmp::BOOT);
-        let mut starts: Vec<_> = boots.map(|r| r.seconds * 1_000_000 + r.micros).collect();
-        starts.sort_unstable();
-        starts.dedup();
-        starts
-    }
-
-    /// Logs from elsewhere: a service's log names no host, so take the one that messages name.
-    fn find_host(&mut self, families: &[Family]) {
-        let system = families.iter().filter(|family| family.system());
-        for path in system.flat_map(|family| family.files.iter().rev()) {
-            let head = head(path).ok().flatten().unwrap_or_default();
-            let found = lines(&head).find_map(|(line, _)| line::system(line, &self.zone, 0).host);
-            if let Some(host) = found {
-                self.host = host.into();
-                return;
+    /// Read all that is asked for, a file of each log at a time.
+    pub fn read<'a>(&'a mut self, ask: Ask<'a>) -> io::Result<Walk<'a>> {
+        let mut families = self.families()?;
+        families.retain(|family| (ask.logs)(service(&family.name)));
+        let files = self.stored()?;
+        // The numbers of the entries that one start has.
+        let boot = ask
+            .boot
+            .as_ref()
+            .and_then(|id| self.boots.iter().position(|boot| boot.id == *id));
+        let first = |boot: usize| self.boots.get(boot).and_then(|boot| boot.first);
+        let from = boot.and_then(first).unwrap_or(0);
+        let to = boot
+            .and_then(|boot| (boot + 1..self.boots.len()).find_map(first))
+            .unwrap_or(u64::MAX);
+        let next = |index: usize| files.get(index + 1).map_or(u64::MAX, |(first, _)| *first);
+        let paths = files.iter().enumerate();
+        let wanted = (ask.logs)(STORE);
+        let paths =
+            paths.filter(|(index, (first, _))| wanted && next(*index) > from && *first < to);
+        let store = Family {
+            name: STORE.into(),
+            files: paths.map(|(_, (_, path))| path.clone()).collect(),
+            live: true,
+        };
+        self.ends.clear();
+        // Where to go on for what comes later, if the newest entries are not among those that are read.
+        if let Some((_, path)) = files
+            .last()
+            .filter(|(_, path)| wanted && !store.files.contains(path))
+        {
+            let end = self.file(STORE, path, End::default(), &mut |_, _| true)?;
+            self.ends.insert(STORE.into(), end);
+        }
+        let first = families
+            .iter()
+            .take_while(|family| [KERNEL, INIT].contains(&service(&family.name)));
+        families.insert(first.count(), store);
+        let logs = families.into_iter().map(|family| {
+            let newest = if family.name == STORE {
+                files.last().map(|(_, path)| path)
+            } else {
+                family.files.last()
+            };
+            Log {
+                newest: newest.filter(|_| family.live).cloned(),
+                left: family.files.into(),
+                name: family.name,
+                held: VecDeque::new(),
             }
-        }
+        });
+        Ok(Walk {
+            left: ask.most,
+            logs: logs.collect(),
+            ask,
+            journal: self,
+        })
     }
 
-    fn boot_at(&self, at: i64) -> Option<usize> {
-        self.boots.iter().rposition(|boot| boot.start <= at)
+    /// Whether the system still writes to these logs.
+    fn is_live(&self) -> bool {
+        self.folder == Path::new(LOGS)
     }
 
-    /// Whether the logs of a service, or of the kernel, are here.
-    pub fn has(&self, name: &str) -> bool {
-        self.ends.contains_key(&format!("{name}.log"))
-    }
-
-    /// The messages of the logs that `wanted` takes by name, in the order of their times. Logs that
-    /// end before `since` are left out, and the others are whole.
-    pub fn read(
-        &mut self,
-        wanted: &dyn Fn(&str) -> bool,
-        since: Option<i64>,
-    ) -> io::Result<Vec<Entry>> {
-        let mut entries = Vec::new();
-        let families = self.families()?;
-        let mut first = None;
-        for family in &families {
-            let mut end = End::default();
-            let heads = family.files.iter().map(|path| self.starts(family, path));
-            let heads: Vec<_> = heads.collect::<io::Result<_>>()?;
-            let last = family.files.len() - 1;
-            let take = family.system() || wanted(family.service());
-            let before = entries.len();
-            for (index, path) in family.files.iter().enumerate() {
-                let next = heads.get(index + 1).copied().flatten();
-                let over = next.zip(since).is_some_and(|(next, since)| next < since);
-                let live = family.live && index == last;
-                if !take || over {
-                    // What comes later may still be wanted.
-                    if live {
-                        end = End {
-                            state: State::default(),
-                            ..position(path)?
-                        };
-                    }
-                    continue;
-                }
-                end = self.file(family, path, End::default(), &mut entries)?;
-            }
-            if family.name == SYSTEM[0] {
-                first = entries[before..].iter().find_map(|e: &Entry| e.at);
-            }
-            self.ends.insert(family.name.clone(), end);
-        }
-        // syslogd writes a message there and here. auth.log has other lines, in another form.
-        if let Some(first) = first {
-            let second = first - first.rem_euclid(1_000_000);
-            entries.retain(|e| e.transport != OLDER || e.at.is_none_or(|at| at < second));
-        }
-        settle(&mut entries);
-        Ok(entries)
-    }
-
-    /// The time of the first message of a log.
-    fn starts(&self, family: &Family, path: &Path) -> io::Result<Option<i64>> {
-        let head = head(path)?.unwrap_or_default();
-        let mut head = lines(&head).map(|(line, _)| line);
-        if family.system() {
-            let first = head.next().unwrap_or_default();
-            return Ok(line::system(first, &self.zone, modified(path)).at);
-        }
-        Ok(head.nth(1).and_then(line::mark))
-    }
-
-    /// The rest of a log from where it was read to.
+    /// The rest of a file from where it was read to.
     fn file(
-        &self,
-        family: &Family,
+        &mut self,
+        name: &str,
         path: &Path,
         from: End,
-        entries: &mut Vec<Entry>,
+        take: &mut dyn FnMut(Key, Entry) -> bool,
     ) -> io::Result<End> {
-        let mut end = position(path)?;
-        let data = if from.offset > 0 {
-            let mut file = File::open(path)?;
-            file.seek(SeekFrom::Start(from.offset))?;
-            let mut data = Vec::new();
-            file.read_to_end(&mut data)?;
-            data
-        } else {
-            bytes(path)?
-        };
-        end.offset = from.offset;
-        end.state = from.state;
-        let year = modified(path);
-        for (line, whole) in lines(&data) {
+        let mut end = from;
+        let store = name == STORE;
+        let live = self.is_live();
+        let mut state = std::mem::take(&mut end.state);
+        let mut last = end.last;
+        let mut line = |line: &[u8], whole: bool| {
             // Its writer is not done with it, unless nobody writes here anymore.
-            if !whole && family.live && self.folder == Path::new(LOGS) {
-                break;
+            if !whole && live {
+                return false;
             }
-            end.offset += line.len() as u64 + u64::from(whole);
-            if family.system() {
-                entries.push(self.message(family, line, year, &mut end.state));
+            let entry = if store {
+                self.stored_entry(line, &mut state)
             } else {
-                entries.extend(self.output(family, line, &mut end.state));
+                self.output(name, line, &mut state)
+            };
+            let Some(entry) = entry else { return true };
+            last = last.max(entry.number.unwrap_or(0));
+            take(state.key, entry)
+        };
+        let read = match each_line(path, end.offset, &mut line) {
+            // It was packed in between, which is another name for the same entries.
+            Err(e) if store && e.kind() == io::ErrorKind::NotFound => {
+                let mut packed = path.as_os_str().to_owned();
+                packed.push(".gz");
+                each_line(Path::new(&packed), 0, &mut line)
+            }
+            read => read,
+        };
+        if let Some(offset) = self.damage(path, read)? {
+            end.offset = offset;
+        }
+        if let Ok(meta) = fs::metadata(path) {
+            end.inode = meta.ino();
+            if is_packed(path) {
+                end.offset = meta.len();
             }
         }
+        end.first = path
+            .file_name()
+            .and_then(|name| record::first(name.to_str()?))
+            .unwrap_or(0);
+        (end.last, end.state) = (last, state);
         Ok(end)
     }
 
+    /// Note what is wrong with a file. One that is gone has nothing.
+    fn damage<T>(&mut self, path: &Path, read: io::Result<T>) -> io::Result<Option<T>> {
+        let says = |e: &io::Error| format!("{}: {}", path.display(), bu_sys::errno::reason(e));
+        match read {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) if damaged(&e) => {
+                let text = says(&e);
+                if !self.wrong.contains(&text) {
+                    self.wrong.push(text);
+                }
+                Ok(None)
+            }
+            Err(e) => Err(io::Error::new(e.kind(), says(&e))),
+            Ok(value) => Ok(Some(value)),
+        }
+    }
+
+    /// Where a message goes. The order within a log stays, whatever its times say.
+    fn place(&self, state: &mut State, since: Option<i64>, at: Option<i64>) {
+        let boot = state
+            .boot
+            .as_ref()
+            .map(|id| self.boots.iter().position(|boot| boot.id == *id));
+        // Those of no start came before the journal, and an unknown start is a later one.
+        let rank = boot.map_or(0, |boot| boot.unwrap_or(self.boots.len()) + 1);
+        let start = boot.flatten().and_then(|index| self.boots[index].start);
+        let since = since.or(at.zip(start).map(|(at, start)| at - start));
+        state.key = state.key.max((rank, since.unwrap_or(0)));
+    }
+
+    /// A line of the journal.
+    fn stored_entry(&self, line: &[u8], state: &mut State) -> Option<Entry> {
+        let record = Record::decode(line)?;
+        if record.boot != state.boot.as_deref() {
+            state.boot = record.boot.map(Into::into);
+        }
+        self.place(state, record.since, None);
+        Some(Entry {
+            number: Some(record.number).filter(|&number| number > 0),
+            at: record.at,
+            since: record.since,
+            boot: state.boot.clone(),
+            host: if *record.host == *self.host {
+                self.host.clone()
+            } else {
+                record.host.into()
+            },
+            tag: record.tag.into(),
+            tag_pid: record.tag_pid,
+            pid: record.pid,
+            uid: record.uid,
+            level: record.priority.map(|p| p & 7),
+            facility: record.priority.map(|p| p >> 3),
+            transport: "syslog",
+            service: record.service.map(Into::into),
+            text: record.text.into(),
+        })
+    }
+
     /// A line of a log that blogd keeps, if it is a message.
-    fn output(&self, family: &Family, line: &[u8], state: &mut State) -> Option<Entry> {
+    fn output(&self, name: &str, line: &[u8], state: &mut State) -> Option<Entry> {
         if line.starts_with(HEADER) {
-            let id = line::boot(line)?;
-            state.boot = self
-                .boots
-                .iter()
-                .position(|boot| boot.id.as_deref() == Some(id));
-            state.order = state
-                .boot
-                .map_or(state.order, |index| self.boots[index].start);
-            state.at = None;
+            state.boot = Some(line::boot(line)?.into());
+            (state.at, state.since) = (None, None);
             return None;
         }
-        if let Some(at) = line::mark(line) {
-            state.at = Some(at);
-            state.order = later(state.order, at);
+        if let Some((at, since)) = line::mark(line) {
+            (state.at, state.since) = (Some(at), since);
             return None;
         }
-        let name = family.service();
+        let name = service(name);
+        let mut since = state.since;
         let (level, facility, transport, text) = match name {
             KERNEL => {
                 let (level, text) = line::kernel(line);
                 (level, 0, "kernel", text)
             }
-            INIT => (6, 3, "stdout", line::init(line)),
-            _ => (6, 3, "stdout", line::service(line)),
+            INIT => {
+                let (own, text) = line::init(line);
+                since = own.or(since);
+                (6, 3, OUTPUT, text)
+            }
+            _ => (6, 3, OUTPUT, line::service(line)),
         };
-        // The times are whole seconds. What a service wrote in its last one comes before its end.
-        let ends = [" exited (", " stopped (", " killed by "];
-        let ends = ends.iter().any(|end| text.windows(end.len()).any(|part| part == end.as_bytes()));
-        if name == INIT && ends {
-            state.order = state.at.map_or(state.order, |at| later(state.order, at + 1));
-        }
+        self.place(state, since, state.at);
         let own = name != KERNEL && name != INIT;
         Some(Entry {
             at: state.at,
-            boot: state.boot,
+            since,
+            boot: state.boot.clone(),
             host: self.host.clone(),
             tag: name.as_bytes().into(),
-            pid: None,
             level: Some(level),
             facility: Some(facility),
             transport,
             service: own.then(|| name.into()),
             text: text.to_vec(),
-            order: state.order,
+            ..Entry::default()
         })
     }
 
-    /// A line of the system log.
-    fn message(&self, family: &Family, line: &[u8], year: i64, state: &mut State) -> Entry {
-        let found = line::system(line, &self.zone, year);
-        if let Some(at) = found.at {
-            state.order = later(state.order, at);
-            state.boot = self.boot_at(at);
+    /// What came to the logs since they were read, also in those that were rotated or packed in between.
+    pub fn more(&mut self, logs: &dyn Fn(&str) -> bool) -> io::Result<Vec<Entry>> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(&self.folder)? {
+            let name = entry?.file_name();
+            let Some((name, 0)) = name.to_str().and_then(place) else {
+                continue;
+            };
+            if logs(service(name)) {
+                self.more_output(name, &mut found)?;
+            }
         }
-        let named = |name: &str| name.as_bytes().eq_ignore_ascii_case(&found.tag);
-        let program = self.programs.iter().find(|(program, _)| named(program));
-        let twice = family.name != SYSTEM[0] && !found.signed;
-        Entry {
-            at: found.at,
-            boot: state.boot,
-            host: found.host.map_or(self.host.clone(), Rc::from),
-            tag: found.tag.as_slice().into(),
-            pid: found.pid,
-            level: found.priority.map(|p| p & 7),
-            facility: found.priority.map(|p| p >> 3),
-            transport: if twice { OLDER } else { "syslog" },
-            service: program.map(|(_, service)| service.clone()),
-            text: found.text,
-            order: state.order,
+        if logs(STORE) {
+            self.more_stored(&mut found)?;
         }
+        // The keys of each log only go up, so its order stays.
+        found.sort_by_key(|(key, _)| *key);
+        Ok(found.into_iter().map(|(_, entry)| entry).collect())
     }
 
-    /// What the logs that `wanted` takes have got since the last call, also in one that was rotated
-    /// in between.
-    pub fn more(&mut self, wanted: &dyn Fn(&str) -> bool) -> io::Result<Vec<Entry>> {
-        let mut entries = Vec::new();
-        for path in fs::read_dir(&self.folder)? {
-            let name = path?.file_name();
-            let Some((family, 0)) = name.to_str().and_then(place) else {
-                continue;
-            };
-            let family = Family {
-                name: family.into(),
-                files: Vec::new(),
-                live: true,
-            };
-            // The messages are in the first of these as soon as it is there.
-            let twice =
-                family.system() && family.name != SYSTEM[0] && self.ends.contains_key(SYSTEM[0]);
-            if !(family.system() || wanted(family.service()))
-                || (twice && family.name != "auth.log")
-            {
-                continue;
-            }
-            let path = self.folder.join(&family.name);
-            let Ok(now) = position(&path) else {
-                continue;
-            };
-            let mut from = self.ends.get(&family.name).cloned().unwrap_or_default();
-            if from.inode == now.inode && from.offset == now.offset {
-                continue;
-            }
-            if from.inode != 0 && from.inode != now.inode {
-                // The rest of the old one, and those that came and went.
-                let mut older = self.families()?;
-                older.retain(|other| other.name == family.name);
-                let files = older.pop().map_or(Vec::new(), |other| other.files);
-                let at = files
-                    .iter()
-                    .position(|p| position(p).is_ok_and(|e| e.inode == from.inode));
-                for file in files.iter().skip(at.unwrap_or(files.len())) {
-                    if *file != path {
-                        self.file(&family, file, std::mem::take(&mut from), &mut entries)?;
-                    }
+    fn more_output(&mut self, name: &str, found: &mut Vec<(Key, Entry)>) -> io::Result<()> {
+        let mut take = |key, entry| {
+            found.push((key, entry));
+            true
+        };
+        let path = self.folder.join(name);
+        let Ok(now) = fs::metadata(&path) else {
+            return Ok(());
+        };
+        let mut from = self.ends.get(name).cloned().unwrap_or_default();
+        if from.inode == now.ino() && from.offset == now.len() {
+            return Ok(());
+        }
+        if from.inode != 0 && from.inode != now.ino() {
+            // The rest of the old one, and those that came and went.
+            let mut older = self.families()?;
+            older.retain(|other| other.name == name);
+            let files = older.pop().map_or(Vec::new(), |other| other.files);
+            let inode = |path: &PathBuf| fs::metadata(path).map_or(0, |meta| meta.ino());
+            let at = files.iter().position(|path| inode(path) == from.inode);
+            for file in files.iter().skip(at.unwrap_or(files.len())) {
+                if *file != path {
+                    self.file(name, file, std::mem::take(&mut from), &mut take)?;
                 }
-                from = End::default();
-            } else if now.offset < from.offset {
-                from = End::default();
             }
-            if from.offset == 0
-                && !family.system()
-                && head(&path)?.is_none_or(|h| !h.starts_with(HEADER))
-            {
-                continue;
-            }
-            self.learn(&path)?;
-            let end = self.file(&family, &path, from, &mut entries)?;
-            self.ends.insert(family.name, end);
+            from = End::default();
+        } else if now.len() < from.offset {
+            from = End::default();
         }
-        entries.retain(|e| e.transport != OLDER || !self.ends.contains_key(SYSTEM[0]));
-        settle(&mut entries);
-        Ok(entries)
+        if from.offset == 0
+            && !head(&path)
+                .first()
+                .is_some_and(|line| line.starts_with(HEADER))
+        {
+            return Ok(());
+        }
+        let end = self.file(name, &path, from, &mut take)?;
+        self.ends.insert(name.into(), end);
+        Ok(())
     }
 
-    /// A header may name a boot that is new here.
-    fn learn(&mut self, path: &Path) -> io::Result<()> {
-        let head = head(path)?.unwrap_or_default();
-        let first = lines(&head).next().map_or(&b""[..], |(line, _)| line);
-        let known = |id: &str| self.boots.iter().any(|boot| boot.id.as_deref() == Some(id));
-        if let Some(id) = line::boot(first).filter(|id| !known(id)) {
-            let start = lines(&head).nth(1).and_then(|(line, _)| line::mark(line));
-            let start = start.unwrap_or_else(|| modified(path));
-            self.boots.push(Boot {
-                id: Some(id.into()),
-                start,
-            });
+    /// The entries of the journal after the last number, wherever they are now.
+    fn more_stored(&mut self, found: &mut Vec<(Key, Entry)>) -> io::Result<()> {
+        let store = self
+            .store
+            .clone()
+            .unwrap_or_else(|| self.folder.join("journal"));
+        let files = match record::files(&store) {
+            Err(e)
+                if [io::ErrorKind::NotFound, io::ErrorKind::PermissionDenied]
+                    .contains(&e.kind()) =>
+            {
+                return Ok(())
+            }
+            files => files?,
+        };
+        let mut end = self.ends.get(STORE).cloned().unwrap_or_default();
+        let begin = files
+            .iter()
+            .rposition(|(first, _)| *first <= end.last + 1)
+            .unwrap_or(0);
+        for (index, (first, path)) in files.iter().enumerate().skip(begin) {
+            let Ok(now) = fs::metadata(path) else {
+                continue;
+            };
+            let known = end.first == *first && end.inode == now.ino();
+            if known && now.len() == end.offset {
+                continue;
+            }
+            let same = known && now.len() > end.offset && !is_packed(path);
+            let last = end.last;
+            let from = if same {
+                end.clone()
+            } else {
+                End {
+                    state: end.state.clone(),
+                    ..End::default()
+                }
+            };
+            let seen = self.file(STORE, path, from, &mut |key, entry| {
+                if entry.number > Some(last) {
+                    found.push((key, entry));
+                }
+                true
+            })?;
+            if !same && index + 1 == files.len() && (1..last).contains(&seen.last) {
+                // Somebody removed the journal, and its numbers begin anew.
+                self.ends.insert(
+                    STORE.into(),
+                    End {
+                        state: end.state,
+                        ..End::default()
+                    },
+                );
+                return self.more_stored(found);
+            }
+            end = End {
+                last: seen.last.max(last),
+                ..seen
+            };
         }
+        self.ends.insert(STORE.into(), end);
         Ok(())
     }
 }
 
-/// The transport of a line that syslogd wrote without its level, until it is known to be the only
-/// copy.
-const OLDER: &str = "syslog ";
+/// A log while it is read, and what is left of it.
+struct Log {
+    name: String,
+    left: VecDeque<PathBuf>,
+    /// The file that more will come to.
+    newest: Option<PathBuf>,
+    held: VecDeque<(Key, Entry)>,
+}
 
-/// A clock that is set back does not change the order of what one program wrote. After a longer way
-/// back the times are all there is.
-fn later(order: i64, at: i64) -> i64 {
-    if order > at && order - at < 3_600_000_000 {
-        order
-    } else {
-        at
+/// The messages that were asked for, one after the other.
+pub struct Walk<'a> {
+    journal: &'a mut Journal,
+    ask: Ask<'a>,
+    logs: Vec<Log>,
+    left: usize,
+}
+
+impl Walk<'_> {
+    /// Read files until there is a message or no file.
+    fn fill(&mut self, index: usize) -> io::Result<()> {
+        let log = &mut self.logs[index];
+        while log.held.is_empty() {
+            let next = if self.ask.back {
+                log.left.pop_back()
+            } else {
+                log.left.pop_front()
+            };
+            let Some(path) = next else { break };
+            let newest = log.newest.as_ref() == Some(&path);
+            let (ask, held) = (&self.ask, &mut log.held);
+            let end = self
+                .journal
+                .file(&log.name, &path, End::default(), &mut |key, entry| {
+                    let other = ask.boot.is_some() && entry.boot != ask.boot;
+                    if other || !(ask.takes)(&entry) {
+                        return true;
+                    }
+                    if ask.back {
+                        held.push_back((key, entry));
+                        if held.len() > ask.most {
+                            held.pop_front();
+                        }
+                    } else if held.len() < ask.most {
+                        held.push_back((key, entry));
+                    } else {
+                        // Its end is where more will come.
+                        return newest;
+                    }
+                    true
+                })?;
+            if newest {
+                self.journal.ends.insert(log.name.clone(), end);
+            }
+        }
+        Ok(())
+    }
+
+    fn step(&mut self) -> io::Result<Option<Entry>> {
+        for index in 0..self.logs.len() {
+            self.fill(index)?;
+        }
+        if self.left == 0 {
+            return Ok(None);
+        }
+        let mut best: Option<(Key, usize)> = None;
+        for (index, log) in self.logs.iter().enumerate() {
+            let head = if self.ask.back {
+                log.held.back()
+            } else {
+                log.held.front()
+            };
+            let Some((key, _)) = head else { continue };
+            // Of two with the same time, the one of the later log is the newer one.
+            let better = |(other, _): (Key, usize)| {
+                if self.ask.back {
+                    *key >= other
+                } else {
+                    *key < other
+                }
+            };
+            if best.is_none_or(better) {
+                best = Some((*key, index));
+            }
+        }
+        let Some((_, index)) = best else {
+            return Ok(None);
+        };
+        self.left -= 1;
+        let held = &mut self.logs[index].held;
+        let next = if self.ask.back {
+            held.pop_back()
+        } else {
+            held.pop_front()
+        };
+        Ok(next.map(|(_, entry)| entry))
     }
 }
 
-fn settle(entries: &mut [Entry]) {
-    for entry in &mut *entries {
-        entry.transport = entry.transport.trim_end();
+impl Iterator for Walk<'_> {
+    type Item = io::Result<Entry>;
+    fn next(&mut self) -> Option<Self::Item> {
+        self.step().transpose()
     }
-    entries.sort_by_key(|entry| (entry.boot, entry.order));
 }
 
-fn modified(path: &Path) -> i64 {
-    fs::metadata(path).map_or(0, |meta| meta.mtime() * 1_000_000)
-}
-
-fn position(path: &Path) -> io::Result<End> {
-    let meta = fs::metadata(path)?;
-    Ok(End {
-        inode: meta.ino(),
-        offset: meta.len(),
-        state: State::default(),
-    })
-}
-
-/// The first lines of a log, or None if it is empty.
-fn head(path: &Path) -> io::Result<Option<Vec<u8>>> {
-    let mut data = vec![0; 4096];
-    if path.extension().is_some_and(|end| end == "gz") {
-        let mut unpacked = Vec::new();
-        let mut unpacker = bu_flate::GzipUnpacker::new();
-        let count = File::open(path)?.read(&mut data)?;
-        // A damaged one is told of when it is read.
-        let _ = unpacker.unpack(&data[..count], &mut unpacked, 4096);
-        data = unpacked;
-    } else {
-        let count = File::open(path)?.read(&mut data)?;
-        data.truncate(count);
-    }
-    Ok(Some(data).filter(|data| !data.is_empty()))
+/// The first two lines of a log. What is wrong with it is told when it is read.
+fn head(path: &Path) -> Vec<Vec<u8>> {
+    let mut found = Vec::new();
+    let _ = each_line(path, 0, &mut |line, whole| {
+        if whole {
+            found.push(line.to_vec());
+        }
+        whole && found.len() < 2
+    });
+    found
 }
 
 #[cfg(test)]

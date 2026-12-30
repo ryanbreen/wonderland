@@ -39,7 +39,7 @@ Change:
   try-restart NAME...      restart what runs
   reload-or-restart, try-reload-or-restart NAME...
   enable, disable, reenable NAME...  start it with the system, or not
-  daemon-reload            nothing to do: 'svc reload' reads the tables again
+  daemon-reload            have init read the tables of services again
   reboot, poweroff, halt, rescue
 
 Options:
@@ -230,6 +230,10 @@ const REFUSED: &[(&str, &str)] = &[
     ("kexec", "use 'systemctl reboot'"),
     ("soft-reboot", "use 'systemctl reboot'"),
     ("switch-root", "use 'systemctl reboot'"),
+    (
+        "daemon-reexec",
+        "init runs until the next start of the system; daemon-reload reads the tables again",
+    ),
     ("exit", "use 'systemctl poweroff'"),
     ("log-level", "init has no levels for its log"),
     ("log-target", "init writes to /var/log/init.log alone"),
@@ -242,7 +246,8 @@ const REFUSED: &[(&str, &str)] = &[
     ("bind", "services see the files of the system"),
     ("mount-image", "services see the files of the system"),
 ];
-const TABLE: &str = "edit /etc/breenix/services, and then use 'svc reload': services(5)";
+const TABLE: &str =
+    "edit /etc/breenix/services, and then use 'systemctl daemon-reload': services(5)";
 const LEVEL: &str = "use telinit(8) to change the level, and runlevel(8) to see it";
 const SLEEP: &str = "Breenix has no sleep states";
 
@@ -314,7 +319,7 @@ enum Wrong {
     Said(u8),
 }
 
-fn options<'a>(args: &'a [OsString]) -> Result<(Options, Vec<&'a OsStr>), Wrong> {
+fn options(args: &[OsString]) -> Result<(Options, Vec<&OsStr>), Wrong> {
     let table: Vec<_> = OPTIONS
         .iter()
         .copied()
@@ -393,16 +398,17 @@ fn options<'a>(args: &'a [OsString]) -> Result<(Options, Vec<&'a OsStr>), Wrong>
             },
             "no-legend" => o.legend = false,
             "timestamp" => {
-                o.stamp =
-                    match &*value {
-                        "pretty" => Stamp::Pretty,
-                        "utc" => Stamp::Utc,
-                        "unix" => Stamp::Unix,
-                        "us" | "\u{b5}s" | "us+utc" | "\u{b5}s+utc" => return says(format!(
+                o.stamp = match &*value {
+                    "pretty" => Stamp::Pretty,
+                    "utc" => Stamp::Utc,
+                    "unix" => Stamp::Unix,
+                    "us" | "\u{b5}s" | "us+utc" | "\u{b5}s+utc" => {
+                        return says(format!(
                             "{NAME}: init gives times in milliseconds; use pretty, utc, or unix"
-                        )),
-                        _ => return says(format!("Invalid value: {}.", safe(&value))),
+                        ))
                     }
+                    _ => return says(format!("Invalid value: {}.", safe(&value))),
+                }
             }
             "now" => o.now = true,
             "no-block" => o.no_block = true,
@@ -488,8 +494,7 @@ fn run(options: &Options, operands: &[&OsStr]) -> io::Result<u8> {
         | "is-enabled"
         | "cat" => SOME,
         "status" | "show" | "is-failed" | "list-units" | "list-unit-files" | "list-timers" => ANY,
-        "daemon-reload" | "daemon-reexec" | "is-system-running" | "reboot" | "poweroff"
-        | "halt" | "rescue" => NONE,
+        "daemon-reload" | "is-system-running" | "reboot" | "poweroff" | "halt" | "rescue" => NONE,
         _ => {
             bu_sys::eprintln!("Unknown command verb '{}'.", safe(verb));
             return Ok(1);
@@ -535,12 +540,7 @@ fn run(options: &Options, operands: &[&OsStr]) -> io::Result<u8> {
             );
             Ok(1)
         }
-        "daemon-reload" | "daemon-reexec" => {
-            if !options.quiet {
-                bu_sys::eprintln!("{NAME}: nothing to do: init has no units. 'svc reload' makes it read /etc/breenix/services again.");
-            }
-            Ok(0)
-        }
+        "daemon-reload" => Ok(act::reload(options)),
         "reboot" | "poweroff" | "halt" | "rescue" => act::down(options, verb),
         _ => act::act(options, &system, verb, names),
     }

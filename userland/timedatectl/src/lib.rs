@@ -77,8 +77,6 @@ const LOCALTIME: &str = "/etc/localtime";
 const RULE: &str = "/etc/desktop-zone";
 /// Whether the time client works: `off`, or anything else and no file for on.
 const NETWORK: &str = "/etc/breenix/network-time";
-/// Without it, the client steps the clock at its next answer rather than slewing it.
-const STEPPED: &str = "/run/breenix/ntp-stepped";
 const NTP: &str = "ntp";
 const SECOND: i64 = 1_000_000;
 
@@ -115,17 +113,20 @@ struct State {
     now: u64,
     hardware: Option<u64>,
     synchronized: bool,
-    /// Whether the system has the time client, starts it, and runs it.
-    client: Option<(bool, bool)>,
+    /// Whether network time is on, if the system has the time client.
+    network: Option<bool>,
 }
 
-fn network() -> bool {
+/// The setting for network time. Whether the client runs at the moment is another question: with network time off it
+/// ends by itself, and with it on it is between two runs now and then.
+fn network(system: &System) -> Option<bool> {
+    let client = system.exact(NTP)?;
     let text = fs::read_to_string(NETWORK).unwrap_or_default();
     let word = text
         .lines()
         .map(str::trim)
         .find(|line| !line.is_empty() && !line.starts_with('#'));
-    word != Some("off")
+    Some(client.enabled && word != Some("off"))
 }
 
 impl State {
@@ -142,9 +143,7 @@ impl State {
                 .and_then(|text| text.trim().parse::<u64>().ok())
                 .map(|seconds| seconds * 1000),
             synchronized: told && clock.status & Timex::UNSYNCHRONIZED == 0,
-            client: system
-                .exact(NTP)
-                .map(|s| (s.enabled && network(), s.active().active == "active")),
+            network: network(system),
         }
     }
 
@@ -158,9 +157,9 @@ impl State {
         let day = "%a %Y-%m-%d %H:%M:%S";
         let utc = Zone::utc();
         let named = self.name.as_deref().unwrap_or("n/a");
-        let service = match self.client {
-            Some((_, true)) => "active",
-            Some(_) => "inactive",
+        let service = match self.network {
+            Some(true) => "active",
+            Some(false) => "inactive",
             None => "n/a",
         };
         let rows = [
@@ -202,8 +201,8 @@ impl State {
                 self.name.as_deref().map(safe).unwrap_or_default(),
             ),
             ("LocalRTC", "no".into()),
-            ("CanNTP", yes(self.client.is_some()).into()),
-            ("NTP", yes(self.client.is_some_and(|(on, _)| on)).into()),
+            ("CanNTP", yes(self.network.is_some()).into()),
+            ("NTP", yes(self.network == Some(true)).into()),
             ("NTPSynchronized", yes(self.synchronized).into()),
             ("TimeUSec", time(self.now)),
             ("RTCTimeUSec", self.hardware.map(time).unwrap_or_default()),
@@ -311,6 +310,11 @@ fn set_network(system: &System, on: bool) -> io::Result<()> {
     } else {
         bu_service::ask("stop ntp", None)
     };
+    // Whoever came later starts or stops the client with the same setting.
+    let overtaken = |e: &io::Error| e.to_string().ends_with(bu_service::OVERTAKEN);
+    if told.as_ref().is_err_and(overtaken) {
+        return Ok(());
+    }
     told.map(drop).inspect_err(|_| {
         let _ = match &old {
             Some(text) => publish(Path::new(NETWORK), text),
@@ -336,10 +340,7 @@ fn set_time(at: i64) -> io::Result<()> {
         (Err(e), _) => return Err(e),
         (_, None) => return Err(ErrorKind::InvalidInput.into()),
     }
-    match fs::remove_file(STEPPED) {
-        Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
-    }
+    Ok(())
 }
 
 /// The message of a command that could not do its work.
@@ -431,10 +432,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         "set-local-rtc" if on == Some(false) => return ExitCode::SUCCESS,
         "set-local-rtc" => return wrong(format!("Failed to set local RTC: {HARDWARE}")),
         _ => {
-            if system
-                .exact(NTP)
-                .is_some_and(|s| s.active().active == "active")
-            {
+            if network(&system) == Some(true) {
                 return wrong(
                     "Failed to set time: Automatic time synchronization is enabled".into(),
                 );

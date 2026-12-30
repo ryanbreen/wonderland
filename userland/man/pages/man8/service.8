@@ -24,6 +24,8 @@ List the services that init has, with + for those that run and \- for the others
 .TP
 .B \-h, \-\-help, \-\-version
 Show the commands, or the version.
+.PP
+NAME takes one command and nothing after it. Debian passes more words on to a script in /etc/init.d, and Breenix has none, so they are an error.
 .SH EXIT STATUS
 That of systemctl(1), 2 for a wrong command, and 1 for a wrong command to a service that is not there.
 .SH HOSTS

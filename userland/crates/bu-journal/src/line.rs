@@ -7,15 +7,30 @@ pub fn boot(line: &[u8]) -> Option<&str> {
     let id = fields
         .into_iter()
         .find_map(|field| field.strip_prefix(b"boot="))?;
-    let id = std::str::from_utf8(id).ok()?;
-    let good = |b: u8| b.is_ascii_alphanumeric() || b == b'-';
-    (!id.is_empty() && id.len() <= 64 && id.bytes().all(good)).then_some(id)
+    std::str::from_utf8(id).ok().filter(|id| is_id(id))
 }
 
-/// The time of the lines that follow.
-pub fn mark(line: &[u8]) -> Option<i64> {
+/// Whether this can be the identifier of a start of the system.
+pub fn is_id(id: &str) -> bool {
+    let good = |b: u8| b.is_ascii_alphanumeric() || b == b'-';
+    (2..=64).contains(&id.len()) && id.bytes().all(good)
+}
+
+/// The time of the lines that follow, and the microseconds since the start of the system. An older blogd leaves the
+/// second out.
+pub fn mark(line: &[u8]) -> Option<(i64, Option<i64>)> {
     let (at, rest) = iso(line.strip_prefix(b"[time] ")?)?;
-    rest.is_empty().then_some(at)
+    if rest.is_empty() {
+        return Some((at, None));
+    }
+    let (seconds, micros) = std::str::from_utf8(rest.strip_prefix(b" ")?)
+        .ok()?
+        .split_once('.')?;
+    let micros = number(micros.as_bytes()).filter(|_| micros.len() == 6)?;
+    Some((
+        at,
+        Some(number(seconds.as_bytes())?.checked_mul(1_000_000)? + micros),
+    ))
 }
 
 /// Seconds since 1970 of a time in UTC.
@@ -96,10 +111,16 @@ pub fn kernel(line: &[u8]) -> (u8, &[u8]) {
     level.unwrap_or((4, text))
 }
 
-/// A line of init: milliseconds since the start, its name, and the text.
-pub fn init(line: &[u8]) -> &[u8] {
+/// A line of init: milliseconds since the start, its name, and the text. The result has microseconds.
+pub fn init(line: &[u8]) -> (Option<i64>, &[u8]) {
     let digits = line.iter().take_while(|b| b.is_ascii_digit()).count();
-    line[digits..].strip_prefix(b" [init] ").unwrap_or(line)
+    match line[digits..].strip_prefix(b" [init] ") {
+        Some(text) => (
+            number(&line[..digits]).and_then(|ms| ms.checked_mul(1000)),
+            text,
+        ),
+        None => (None, line),
+    }
 }
 
 /// What a service wrote to its standard output or error.
@@ -122,12 +143,10 @@ pub struct Found {
     pub tag: Vec<u8>,
     pub pid: Option<u32>,
     pub text: Vec<u8>,
-    /// A program wrote it there itself, and not syslogd.
-    pub signed: bool,
 }
 
 /// NAME[PID] at the front, up to `end`.
-fn sender<'a>(text: &'a [u8], end: &[u8]) -> Option<(&'a [u8], Option<u32>, &'a [u8])> {
+pub fn sender<'a>(text: &'a [u8], end: &[u8]) -> Option<(&'a [u8], Option<u32>, &'a [u8])> {
     let length = text.iter().position(|b| b"[: ".contains(b))?;
     let (tag, mut rest) = text.split_at(length);
     let mut pid = None;
@@ -140,42 +159,15 @@ fn sender<'a>(text: &'a [u8], end: &[u8]) -> Option<(&'a [u8], Option<u32>, &'a 
     (!tag.is_empty()).then_some((tag, pid, rest))
 }
 
-/// Take a line of syslogd apart, with the time when the file was last changed for the year that
-/// the older form leaves out. What has no known form is the text.
+/// Take a line of a log from before the journal apart, with the time when the file was last changed for the year that
+/// it leaves out. What has no known form is the text.
 pub fn system(line: &[u8], zone: &Zone, changed: i64) -> Found {
-    modern(line)
-        .or_else(|| older(line, zone, changed))
+    older(line, zone, changed)
         .or_else(|| signed(line))
         .unwrap_or_else(|| Found {
             text: line.into(),
             ..Found::default()
         })
-}
-
-/// RFC 5424, as the file /var/log/messages has it.
-fn modern(line: &[u8]) -> Option<Found> {
-    let rest = line.strip_prefix(b"<")?;
-    let close = rest.iter().position(|&b| b == b'>').filter(|&n| n <= 3)?;
-    let priority = number(&rest[..close]).filter(|&n| n < 192)? as u8;
-    let mut fields = rest[close + 1..]
-        .strip_prefix(b"1 ")?
-        .splitn(7, |&b| b == b' ');
-    let (at, after) = iso(fields.next()?)?;
-    let field = |field: &[u8]| Some(field.to_vec()).filter(|field| field != b"-");
-    let host = field(fields.next()?);
-    let tag = field(fields.next()?).unwrap_or_default();
-    let pid = number(fields.next()?).and_then(|pid| pid.try_into().ok());
-    let (_, data) = (fields.next()?, fields.next()?);
-    let text = fields.next().unwrap_or_default();
-    (after.is_empty() && data == b"-").then(|| Found {
-        at: Some(at),
-        priority: Some(priority),
-        host,
-        tag,
-        pid,
-        text: text.into(),
-        signed: false,
-    })
 }
 
 /// `Dec 29 19:21:53 host cron[28]: text`, in the time of this zone.
@@ -221,7 +213,6 @@ fn signed(line: &[u8]) -> Option<Found> {
         tag: tag.into(),
         pid,
         text: text.into(),
-        signed: true,
         ..Found::default()
     })
 }

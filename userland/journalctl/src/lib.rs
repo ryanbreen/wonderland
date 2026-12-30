@@ -18,12 +18,12 @@ mod output;
 const NAME: &str = "journalctl";
 const HELP: &str = "\
 Usage: journalctl [OPTION]... [FIELD=VALUE]...
-Show the logs in /var/log in the order of their times: the messages of the kernel,
-the output of the services, and what programs sent to syslogd.
+Show the logs of the system in the order in which they were written: the messages of
+the kernel, the output of the services, and what programs sent to syslogd.
 
 Which messages:
   -u, --unit=NAME          of a service, as sshd or sshd.service, or of a pattern
-  -t, --identifier=NAME    with this name before the text
+  -t, --identifier=NAME    with this name before the text, which its sender chose
   -T, --exclude-identifier=NAME  without this name
   -k, --dmesg              of the kernel, since the system started
   -b, --boot[=WHICH]       since the system started, or of the start -1, -2, or an ID
@@ -39,8 +39,8 @@ Which messages:
 
 How to show them:
   -o, --output=FORMAT      short, short-full, short-iso, short-iso-precise,
-                           short-precise, short-unix, verbose, json, json-pretty,
-                           json-sse, json-seq, cat, or with-unit
+                           short-precise, short-unix, short-monotonic, verbose, json,
+                           json-pretty, json-sse, json-seq, cat, or with-unit
       --output-fields=NAME,...  only these fields in verbose and json
   -r, --reverse            the newest first
   -f, --follow             wait for more, also when a log is rotated
@@ -185,7 +185,7 @@ const CATALOG: &str =
 const USER: &str = "programs of users write to the one system log; use -t NAME";
 const CURSOR: &str = "the logs have no cursors; use --since with a time of -o short-iso-precise";
 const RUNS: &str = "the logs do not number the runs of a service; use --since";
-const ROTATE: &str = "blogd and logrotate(8) begin new logs and remove old ones";
+const ROTATE: &str = "syslogd and blogd begin new logs and remove old ones by themselves";
 const SEAL: &str = "the logs are text without seals";
 
 const LEVELS: [&str; 8] = [
@@ -196,13 +196,17 @@ const FACILITIES: [&str; 24] = [
     "ftp", "12", "13", "14", "15", "local0", "local1", "local2", "local3", "local4", "local5",
     "local6", "local7",
 ];
-const FIELDS: [&str; 10] = [
+const FIELDS: [&str; 14] = [
     "__REALTIME_TIMESTAMP",
+    "__MONOTONIC_TIMESTAMP",
+    "__SEQNUM",
     "_BOOT_ID",
     "_TRANSPORT",
     "PRIORITY",
     "SYSLOG_FACILITY",
     "SYSLOG_PID",
+    "_PID",
+    "_UID",
     "_SYSTEMD_UNIT",
     "_HOSTNAME",
     "SYSLOG_IDENTIFIER",
@@ -606,7 +610,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 
 impl Options {
     /// Whether a message is one of those that are asked for, but for the start of the system.
-    fn takes(&self, entry: &Entry, journal: &Journal) -> bool {
+    fn takes(&self, entry: &Entry) -> bool {
         let named = |names: &[String]| names.iter().any(|name| name.as_bytes() == &*entry.tag);
         let (low, high) = self.levels;
         let level = (low, high) == (0, 7)
@@ -628,8 +632,8 @@ impl Options {
             && time(self.until, |at, until| at < until)
             && (self.tags.is_empty() || named(&self.tags))
             && !named(&self.not)
-            && (self.units.is_empty() || self.units.iter().any(|unit| concerns(entry, unit)))
-            && self.has(entry, journal)
+            && (self.units.is_empty() || entry.concerns(&|name| self.of_unit(name)))
+            && self.has(entry)
             && self
                 .pattern
                 .as_ref()
@@ -637,11 +641,11 @@ impl Options {
     }
 
     /// The matches: values of the same field are alternatives, and different fields all count.
-    fn has(&self, entry: &Entry, journal: &Journal) -> bool {
+    fn has(&self, entry: &Entry) -> bool {
         if self.matches.is_empty() {
             return true;
         }
-        let fields = entry.fields(&journal.boots);
+        let fields = entry.fields();
         let is = |(name, value): &(String, String)| {
             fields
                 .iter()
@@ -660,22 +664,20 @@ impl Options {
         if self.kernel {
             return name == bu_journal::KERNEL;
         }
-        let of = |unit: &String| unit.contains(['*', '?', '[']) || unit == name;
-        self.units.is_empty() || name == bu_journal::INIT || self.units.iter().any(of)
+        let all = [bu_journal::INIT, bu_journal::STORE].contains(&name);
+        all || self.units.is_empty() || self.of_unit(name.as_bytes())
     }
-}
 
-fn concerns(entry: &Entry, unit: &str) -> bool {
-    if !unit.contains(['*', '?', '[']) {
-        return entry.concerns(unit);
+    /// Whether -u has this service.
+    fn of_unit(&self, service: &[u8]) -> bool {
+        self.units.iter().any(|unit| {
+            if !unit.contains(['*', '?', '[']) {
+                return unit.as_bytes() == service;
+            }
+            let pattern = bu_glob::Pattern::plain(unit.as_bytes(), bu_glob::Charset::Utf8);
+            pattern.matches(&[service, b".service"].concat())
+        })
     }
-    let service = entry
-        .service
-        .as_deref()
-        .map(str::as_bytes)
-        .unwrap_or(&entry.tag);
-    let pattern = bu_glob::Pattern::plain(unit.as_bytes(), bu_glob::Charset::Utf8);
-    pattern.matches(&[service, b".service"].concat())
 }
 
 fn run(mut o: Options) -> io::Result<u8> {
@@ -691,10 +693,7 @@ fn run(mut o: Options) -> io::Result<u8> {
             Some(bu_service::System::read(root)?),
         ),
     };
-    let programs = system
-        .as_ref()
-        .map_or(Vec::new(), |system| system.programs());
-    let mut journal = match Journal::open(&folder, zone(false), &programs) {
+    let mut journal = match Journal::open(&folder) {
         Ok(journal) => journal,
         Err(e) => {
             bu_sys::eprintln!(
@@ -730,6 +729,10 @@ fn run(mut o: Options) -> io::Result<u8> {
         }
         if journal.is_empty() {
             bu_sys::eprintln!("No journal files were found.");
+        } else if system.is_some() && o.root.is_none() && !journal.is_begun() {
+            bu_sys::eprintln!(
+                "Hint: The messages to syslogd are not here yet: its next start begins the journal."
+            );
         }
     }
     for unit in &mut o.units {

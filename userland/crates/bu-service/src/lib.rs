@@ -10,10 +10,12 @@ use std::{
     time::Duration,
 };
 
+mod owner;
 mod release;
 mod times;
 pub mod when;
 mod words;
+pub use owner::Owners;
 pub use release::Release;
 pub use times::{ago, left, now, span, stamp};
 pub use words::{safe, Program, Words};
@@ -25,6 +27,10 @@ pub const RUNTIME: &str = "/run/breenix/services.d";
 pub const DISABLED: &str = "/etc/breenix/disabled";
 pub const STATE: &str = "/run/breenix/services";
 pub const SOCKET: &str = "/run/breenix/svc.sock";
+/// The end of init's answer to a request in whose place a later one came.
+pub const OVERTAKEN: &str = "a later request overtook this one";
+/// In init's answer after something that is done, when it could not publish its new state.
+pub const UNRECORDED: &str = "done, but not recorded: ";
 
 /// Names that other systems have for the same service. One that the table has goes before them.
 const SAME: &[&[&str]] = &[
@@ -131,11 +137,6 @@ impl Service {
     }
     pub fn command(&self) -> &str {
         self.definition.as_ref().map_or("", |d| &d.command)
-    }
-    /// The name of the program, which its messages in the system log begin with.
-    pub fn program(&self) -> &str {
-        let path = self.command().split_whitespace().next().unwrap_or("");
-        path.rsplit('/').next().unwrap_or("")
     }
     /// systemd's word for how the last run ended.
     pub fn result(&self) -> &'static str {
@@ -383,22 +384,6 @@ impl System {
             .or_else(|| group()?.iter().find_map(|other| self.exact(other)))
     }
 
-    /// The names that messages of the services carry, each with its service.
-    pub fn programs(&self) -> Vec<(String, String)> {
-        let names = self
-            .services
-            .iter()
-            .map(|s| (s.name.clone(), s.name.clone()));
-        // A shell that runs a service's command has no messages of its own.
-        let shells = ["sh", "bash", "psh", ""];
-        let programs = self
-            .services
-            .iter()
-            .filter(|s| !shells.contains(&s.program()));
-        let programs = programs.map(|s| (s.program().to_owned(), s.name.clone()));
-        names.chain(programs).collect()
-    }
-
     /// Whether the service that is needed runs or is done, or the condition holds.
     pub fn holds(&self, need: &str) -> bool {
         let up = |s: &Service| s.active().active == "active";
@@ -429,7 +414,11 @@ pub fn ask(line: &str, limit: Option<Duration>) -> io::Result<Option<String>> {
         let why = bu_sys::errno::reason(&e);
         io::Error::other(format!("cannot reach init at {SOCKET}: {why}"))
     })?;
-    stream.write_all(format!("{line}\n").as_bytes())?;
+    // Init can answer that it is busy, and close, before it has the request.
+    match stream.write_all(format!("{line}\n").as_bytes()) {
+        Err(e) if e.kind() != io::ErrorKind::BrokenPipe => return Err(e),
+        _ => {}
+    }
     stream.set_read_timeout(limit)?;
     let mut reply = String::new();
     match BufReader::new(stream.take(4096)).read_line(&mut reply) {

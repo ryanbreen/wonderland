@@ -52,8 +52,14 @@ fn two(held: &Control) -> Option<[i32; 2]> {
     (held[..2] == one[..2]).then(|| [number(0), number(4)])
 }
 
-/// Call sendmsg(2) or recvmsg(2) with this data and this much control data.
-fn message(data: (*mut u8, usize), control: &mut Control, room: usize, call: impl FnOnce(*mut Header) -> isize) -> io::Result<usize> {
+/// Call sendmsg(2) or recvmsg(2) with this data and this much control data. The result is how much there was of both.
+pub(crate) fn message(
+    data: (*mut u8, usize),
+    control: &mut [u64],
+    room: usize,
+    call: impl FnOnce(*mut Header) -> isize,
+) -> io::Result<(usize, usize)> {
+    assert!(room <= size_of_val(control));
     let mut vector = Vector { base: data.0, len: data.1 };
     let mut header = Header {
         name: null_mut(),
@@ -64,14 +70,15 @@ fn message(data: (*mut u8, usize), control: &mut Control, room: usize, call: imp
         control_len: room as _,
         flags: 0,
     };
-    usize::try_from(call(&mut header)).map_err(|_| io::Error::last_os_error())
+    let count = usize::try_from(call(&mut header)).map_err(|_| io::Error::last_os_error())?;
+    Ok((count, header.control_len as usize))
 }
 
 /// Send one byte, and an open file with it.
 pub fn send_file(socket: &UnixStream, byte: u8, file: BorrowedFd<'_>) -> io::Result<()> {
     let mut data = [byte];
     // SAFETY: the header and all that it points at live through the call, which only reads them. The file is open.
-    let sent = message((data.as_mut_ptr(), 1), &mut control(file.as_raw_fd()), LENGTH, |header| unsafe { sendmsg(socket.as_raw_fd(), header, 0) })?;
+    let (sent, _) = message((data.as_mut_ptr(), 1), &mut control(file.as_raw_fd()), LENGTH, |header| unsafe { sendmsg(socket.as_raw_fd(), header, 0) })?;
     if sent == 1 { Ok(()) } else { Err(io::ErrorKind::WriteZero.into()) }
 }
 
@@ -81,7 +88,7 @@ pub fn receive_file(socket: &UnixStream, buffer: &mut [u8]) -> io::Result<(usize
     let mut held: Control = [0; 3];
     // With room for no more than one, no other file comes in, except on FreeBSD.
     // SAFETY: the header and all that it points at live through the call. The kernel writes at most the lengths that it gives.
-    let count = message((buffer.as_mut_ptr(), buffer.len()), &mut held, ROOM, |header| unsafe { recvmsg(socket.as_raw_fd(), header, 0) })?;
+    let (count, _) = message((buffer.as_mut_ptr(), buffer.len()), &mut held, ROOM, |header| unsafe { recvmsg(socket.as_raw_fd(), header, 0) })?;
     // No document gives the padding a value.
     #[cfg(target_os = "freebsd")]
     {
@@ -143,7 +150,7 @@ mod tests {
         both[2] |= (fd as u64) << 32;
         // SAFETY: the header and all that it points at live through the call, and the file is open.
         let sent = message((&mut b'x', 1), &mut both, ROOM, |header| unsafe { sendmsg(ours.as_raw_fd(), header, 0) });
-        assert_eq!(sent.unwrap(), 1);
+        assert_eq!(sent.unwrap().0, 1);
         drop(near);
         let (count, file) = receive_file(&theirs, &mut [0; 8]).unwrap();
         assert!(count == 1 && file.is_none());

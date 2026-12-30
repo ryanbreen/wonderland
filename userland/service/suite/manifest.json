@@ -7,6 +7,9 @@
     {"id": "nothing", "argv": [], "source": "manual"},
     {"id": "help", "argv": ["--help"], "source": "manual"},
     {"id": "status-unknown", "argv": ["nosuch", "status"], "source": "manual"},
-    {"id": "verb-unknown", "argv": ["nosuch", "frob"], "source": "manual"}
+    {"id": "verb-unknown", "argv": ["nosuch", "frob"], "source": "manual"},
+    {"id": "extra-word", "argv": ["sshd", "stop", "typo"], "source": "manual"},
+    {"id": "extra-option", "argv": ["sshd", "status", "--full"], "source": "manual"},
+    {"id": "all-extra", "argv": ["--status-all", "typo"], "source": "manual"}
   ]
 }

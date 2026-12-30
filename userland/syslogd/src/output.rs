@@ -2,6 +2,7 @@
 //! come after it, and then writes how many there were.
 use crate::{bad, forward::Forward};
 use bu_sys::errno::ENXIO;
+use bu_sys::sender::Sender;
 use bu_syslog::Rule;
 use std::{
     ffi::OsStr,
@@ -28,45 +29,8 @@ pub struct Message {
     pub body: Vec<u8>,
     /// Another host sent it, or it is about this program's start. It goes to no other host.
     pub stays: bool,
-}
-
-impl Message {
-    /// The whole message as RFC 5424 has it, with the time of now, as the sender's has whole seconds.
-    fn modern(&self) -> Vec<u8> {
-        let stamp = bu_syslog::stamp(true).unwrap_or_default();
-        let end = |b: &u8| b"[: ".contains(b);
-        let word = self.body.split(end).next().unwrap_or_default();
-        let named = !word.is_empty() && word.len() <= 48 && word.iter().all(u8::is_ascii_graphic);
-        // NAME: TEXT or NAME[PID]: TEXT. Anything else is a text without a program.
-        let (tag, pid, text) = Some(&self.body[word.len()..])
-            .filter(|_| named)
-            .and_then(|rest| {
-                let (pid, rest) = match rest.strip_prefix(b"[") {
-                    None => (&b""[..], rest),
-                    Some(rest) => rest.split_at(rest.iter().position(|&b| b == b']')?),
-                };
-                let rest = rest.strip_prefix(b"]").unwrap_or(rest);
-                let digits = pid.iter().all(u8::is_ascii_digit);
-                let text = rest.strip_prefix(b":").filter(|_| digits)?;
-                Some((word, pid, text.strip_prefix(b" ").unwrap_or(text)))
-            })
-            .unwrap_or((b"", b"", &self.body));
-        let header = bu_syslog::Message {
-            pri: self.priority,
-            host: &self.host,
-            stamp: stamp.as_bytes(),
-            tag,
-            pid,
-            modern: true,
-        };
-        header.encode(text)
-    }
-}
-
-/// The file of an action, if its lines are to be as in RFC 5424. sysklogd has this option.
-fn modern(action: &[u8]) -> Option<&[u8]> {
-    let file = action.strip_suffix(b";RFC5424")?.trim_ascii_end();
-    (file.starts_with(b"/") || file.starts_with(b"-/")).then_some(file)
+    /// Who of this host sent it, if the kernel says so.
+    pub sender: Option<Sender>,
 }
 
 struct Output {
@@ -308,9 +272,6 @@ impl Output {
             } else {
                 out.write_all(&line)
             }
-        } else if let Some(file) = modern(action) {
-            let line = [&message.modern()[..], b"\n"].concat();
-            deliver(file, &line, options.sync)
         } else {
             let line = [&message.stamp, &message.host, &message.body].map(|part| &part[..]);
             let line = [&line.join(&b' ')[..], b"\n"].concat();
@@ -353,9 +314,8 @@ impl Output {
                 && last.host == message.host
                 && (!sent || last.priority == message.priority)
         };
-        // The preview has every line, and so has a file with the time and priority of each.
-        let each = self.rule.action == b"-" || modern(&self.rule.action).is_some();
-        if self.last.as_ref().is_some_and(same) && !each {
+        // The preview has every line.
+        if self.last.as_ref().is_some_and(same) && self.rule.action != b"-" {
             self.last = Some(message.clone());
             self.copies += 1;
             if self.since.elapsed() >= self.wait {
@@ -398,7 +358,6 @@ impl Outputs {
         for output in &mut self.all {
             // A log exists from the start, and a wrong place for one is told now.
             let action = &output.rule.action;
-            let action = modern(action).unwrap_or(action);
             if action.starts_with(b"/") || action.starts_with(b"-/") {
                 if let Err(e) = deliver(action, b"", false) {
                     output.failed = true;
@@ -519,6 +478,7 @@ mod tests {
             host: b"here".to_vec(),
             body: b"job: same".to_vec(),
             stays: false,
+            sender: None,
         }
     }
 
@@ -530,28 +490,6 @@ mod tests {
             visible(line).escape_ascii().to_string(),
             safe.escape_ascii().to_string()
         );
-    }
-
-    #[test]
-    fn a_file_in_the_new_format_has_the_parts_of_each_message() {
-        for (body, rest) in [
-            ("sshd[12]: a b", "here sshd 12 - - a b"),
-            ("job: same", "here job - - - same"),
-            ("no program", "here - - - - no program"),
-            ("a[b]: c", "here - - - - a[b]: c"),
-            ("a[1", "here - - - - a[1"),
-        ] {
-            let message = Message {
-                body: body.into(),
-                ..message(38)
-            };
-            let line = String::from_utf8(message.modern()).unwrap();
-            let (header, found) = line.split_once(" here").unwrap();
-            assert_eq!(format!("here{found}"), rest);
-            assert!(header.starts_with("<38>1 20") && header.len() == 38, "{header}");
-        }
-        assert_eq!(modern(b"-/var/log/a ;RFC5424"), Some(&b"-/var/log/a"[..]));
-        assert_eq!(modern(b"@a;RFC5424"), None);
     }
 
     #[test]

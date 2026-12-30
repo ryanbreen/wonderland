@@ -63,6 +63,15 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         }
         _ => {}
     }
+    // Only a script of System V's init would get more words, and there are none here.
+    let most = if args[0] == "--status-all" { 1 } else { 2 };
+    if let Some(word) = args.get(most) {
+        let word = safe(word);
+        bu_sys::eprintln!(
+            "{NAME}: no use for '{word}': a service takes one command and no options"
+        );
+        return ExitCode::from(2);
+    }
     if !bu_service::here() {
         bu_sys::eprintln!("{}", bu_service::stranger(NAME));
         return ExitCode::FAILURE;

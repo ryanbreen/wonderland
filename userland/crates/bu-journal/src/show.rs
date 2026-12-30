@@ -1,10 +1,11 @@
 //! Messages as journalctl(1) of systemd lays them out.
-use crate::{Boot, Entry};
+use crate::Entry;
 use bu_json::Json;
 use bu_time::{Timestamp, Zone};
 use std::{
     borrow::Cow,
     io::{self, Write},
+    rc::Rc,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -16,6 +17,7 @@ pub enum Format {
     IsoPrecise,
     Precise,
     Unix,
+    Monotonic,
     Verbose,
     Json,
     JsonPretty,
@@ -25,13 +27,14 @@ pub enum Format {
     WithUnit,
 }
 
-pub const FORMATS: [(&str, Format); 13] = [
+pub const FORMATS: [(&str, Format); 14] = [
     ("short", Format::Short),
     ("short-full", Format::Full),
     ("short-iso", Format::Iso),
     ("short-iso-precise", Format::IsoPrecise),
     ("short-precise", Format::Precise),
     ("short-unix", Format::Unix),
+    ("short-monotonic", Format::Monotonic),
     ("verbose", Format::Verbose),
     ("json", Format::Json),
     ("json-pretty", Format::JsonPretty),
@@ -40,15 +43,11 @@ pub const FORMATS: [(&str, Format); 13] = [
     ("cat", Format::Cat),
     ("with-unit", Format::WithUnit),
 ];
-/// Formats of facts that the logs of Breenix do not have, and what those are.
-pub const REFUSED: [(&str, &str); 3] = [
-    (
-        "short-monotonic",
-        "the logs have no time since the start of the system; use short-precise",
-    ),
+/// Formats of systemd's command that are not here, and what to use.
+pub const REFUSED: [(&str, &str); 2] = [
     (
         "short-delta",
-        "the logs have no time since the start of the system; use short-precise",
+        "use short-monotonic, which has the same times",
     ),
     (
         "export",
@@ -71,7 +70,7 @@ pub struct Look {
     pub host: bool,
     /// The only fields to show in the formats that have names for them.
     pub fields: Vec<String>,
-    boot: Option<usize>,
+    boot: Option<Rc<str>>,
     stamp: Option<(i64, String)>,
 }
 
@@ -97,15 +96,10 @@ impl Look {
         !matches!(self.format, Cat | Json | JsonPretty | JsonSse | JsonSeq)
     }
 
-    pub fn show(&mut self, out: &mut dyn Write, entry: &Entry, boots: &[Boot]) -> io::Result<()> {
-        let boot = entry.boot.or(self.boot);
+    pub fn show(&mut self, out: &mut dyn Write, entry: &Entry) -> io::Result<()> {
+        let boot = entry.boot.clone().or_else(|| self.boot.clone());
         if self.separates() && self.boot.is_some() && boot != self.boot {
-            let found = boot.and_then(|boot| boots.get(boot));
-            let id = found.map(|b| {
-                b.id.as_deref()
-                    .map_or_else(|| self.time(b.start), Into::into)
-            });
-            let line = format!("-- Boot {} --", id.unwrap_or_default());
+            let line = format!("-- Boot {} --", boot.as_deref().unwrap_or_default());
             let (on, off) = if self.colors {
                 ("\x1b[0;1;39m", "\x1b[0m")
             } else {
@@ -120,11 +114,11 @@ impl Look {
                 self.paint(out, entry, &text)?;
                 out.write_all(b"\n")
             }
-            Format::Verbose => self.verbose(out, entry, boots),
-            Format::Json => writeln!(out, "{}", self.json(entry, boots, "")),
-            Format::JsonPretty => writeln!(out, "{}", self.json(entry, boots, "\n\t")),
-            Format::JsonSse => writeln!(out, "data: {}\n", self.json(entry, boots, "")),
-            Format::JsonSeq => writeln!(out, "\x1e{}", self.json(entry, boots, "")),
+            Format::Verbose => self.verbose(out, entry),
+            Format::Json => writeln!(out, "{}", self.json(entry, "")),
+            Format::JsonPretty => writeln!(out, "{}", self.json(entry, "\n\t")),
+            Format::JsonSse => writeln!(out, "data: {}\n", self.json(entry, "")),
+            Format::JsonSeq => writeln!(out, "\x1e{}", self.json(entry, "")),
             _ => self.short(out, entry),
         }
     }
@@ -154,6 +148,10 @@ impl Look {
             Format::Short | Format::Full | Format::Iso | Format::WithUnit
         );
         let stamp = match (&self.stamp, second) {
+            _ if self.format == Format::Monotonic => entry.since.map_or_else(
+                || format!("[{:>12}]", "-"),
+                |since| format!("[{:>5}.{:06}]", since / 1_000_000, since % 1_000_000),
+            ),
             (Some((last, stamp)), Some(second)) if whole && *last == second => stamp.clone(),
             _ => {
                 let width = if self.format == Format::Short { 15 } else { 1 };
@@ -177,7 +175,8 @@ impl Look {
             _ if entry.tag.is_empty() => line.extend_from_slice(b"unknown"),
             _ => line.extend_from_slice(&bu_quote::shown(&entry.tag, true)),
         }
-        if let Some(pid) = entry.pid {
+        // The number that a message gives itself is only for one whose sender is not known.
+        if let Some(pid) = entry.pid.or(entry.tag_pid) {
             line.extend_from_slice(format!("[{pid}]").as_bytes());
         }
         line.extend_from_slice(b": ");
@@ -218,8 +217,8 @@ impl Look {
         out.write_all(b"\x1b[0m")
     }
 
-    fn chosen(&self, entry: &Entry, boots: &[Boot]) -> Vec<(&'static str, Vec<u8>)> {
-        let mut fields = entry.fields(boots);
+    fn chosen(&self, entry: &Entry) -> Vec<(&'static str, Vec<u8>)> {
+        let mut fields = entry.fields();
         // As in systemd, those that say when and where stay.
         let always = |name: &str| name.starts_with("__") || name == "_BOOT_ID";
         let asked = |name: &str| self.fields.is_empty() || self.fields.iter().any(|f| f == name);
@@ -227,13 +226,13 @@ impl Look {
         fields
     }
 
-    fn verbose(&self, out: &mut dyn Write, entry: &Entry, boots: &[Boot]) -> io::Result<()> {
+    fn verbose(&self, out: &mut dyn Write, entry: &Entry) -> io::Result<()> {
         writeln!(
             out,
             "{}",
             entry.at.map_or_else(|| "-".into(), |at| self.time(at))
         )?;
-        for (name, value) in self.chosen(entry, boots) {
+        for (name, value) in self.chosen(entry) {
             if name.starts_with("__") {
                 continue;
             }
@@ -248,9 +247,9 @@ impl Look {
         Ok(())
     }
 
-    fn json(&self, entry: &Entry, boots: &[Boot], line: &str) -> String {
+    fn json(&self, entry: &Entry, line: &str) -> String {
         let colon = if line.is_empty() { ":" } else { " : " };
-        let fields = self.chosen(entry, boots).into_iter().map(|(name, value)| {
+        let fields = self.chosen(entry).into_iter().map(|(name, value)| {
             let value = match std::str::from_utf8(&value) {
                 _ if value.len() > LONG && !self.all => "null".into(),
                 Ok(text) if text.chars().all(|c| printable(c) || c == '\n') => {
@@ -275,37 +274,41 @@ impl Look {
 }
 
 impl Entry {
-    /// Whether it is of a service, or init says it about that one.
-    pub fn concerns(&self, service: &str) -> bool {
-        let named = |word: &[u8]| word == service.as_bytes();
+    /// Whether it is of a service whose name `named` takes, or init says it about that one. What the message says of
+    /// itself does not count: anybody can send one that begins with the name of a service.
+    pub fn concerns(&self, named: &dyn Fn(&[u8]) -> bool) -> bool {
         match &self.service {
-            Some(own) => &**own == service,
-            None if &*self.tag == crate::INIT.as_bytes() => {
+            Some(own) => named(own.as_bytes()),
+            None if self.transport == crate::OUTPUT && &*self.tag == crate::INIT.as_bytes() => {
                 // `cron started (PID 28)`, and `enabled cron`.
-                self.text
-                    .split(|&b| b == b' ' || b == b':')
-                    .take(2)
-                    .any(named)
+                let mut words = self.text.split(|&b| b == b' ' || b == b':').take(2);
+                words.any(named)
             }
-            None => named(&self.tag),
+            None => false,
         }
     }
 
     /// What the logs say of the message, by the names that systemd's journal has for it.
-    pub fn fields(&self, boots: &[Boot]) -> Vec<(&'static str, Vec<u8>)> {
+    pub fn fields(&self) -> Vec<(&'static str, Vec<u8>)> {
         let mut fields = Vec::new();
         let mut add =
             |name, value: Option<String>| fields.extend(value.map(|v| (name, v.into_bytes())));
-        let boot = self.boot.and_then(|boot| boots.get(boot)?.id.as_deref());
         add("__REALTIME_TIMESTAMP", self.at.map(|at| at.to_string()));
-        add("_BOOT_ID", boot.map(Into::into));
+        add(
+            "__MONOTONIC_TIMESTAMP",
+            self.since.map(|since| since.to_string()),
+        );
+        add("__SEQNUM", self.number.map(|number| number.to_string()));
+        add("_BOOT_ID", self.boot.as_deref().map(Into::into));
         add("_TRANSPORT", Some(self.transport.into()));
         add("PRIORITY", self.level.map(|level| level.to_string()));
         add(
             "SYSLOG_FACILITY",
             self.facility.map(|facility| facility.to_string()),
         );
-        add("SYSLOG_PID", self.pid.map(|pid| pid.to_string()));
+        add("SYSLOG_PID", self.tag_pid.map(|pid| pid.to_string()));
+        add("_PID", self.pid.map(|pid| pid.to_string()));
+        add("_UID", self.uid.map(|uid| uid.to_string()));
         add(
             "_SYSTEMD_UNIT",
             self.service

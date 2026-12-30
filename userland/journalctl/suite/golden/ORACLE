@@ -70,3 +70,15 @@ rotate	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 j
 field	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs -F PRIORITY; the original gives the values in no fixed order	systemd 257.13-1~deb13u1
 json-pretty	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs -n 1 -t sshd -o json-pretty --output-fields=MESSAGE; the fields that our logs have; the original adds its cursor	systemd 257.13-1~deb13u1
 json	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs -n 1 -t sshd -o json; the fields that our logs have; the order of the fields is free in the original	systemd 257.13-1~deb13u1
+since-start	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+back-all	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+back-boot	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+back-last	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+back-reverse	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+back-first	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+sender-unit	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+sender-tag	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+sender-match	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+sender-user	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+sender-says	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+sender-unit-field	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1

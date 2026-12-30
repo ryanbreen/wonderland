@@ -39,3 +39,4 @@ start-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b48
 stop-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl stop nosuch; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
 reload-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl reload nosuch; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
 show-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl show -p LoadState --value nosuch; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
+daemon-reload-extra	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1

@@ -36,7 +36,7 @@ Show or change what Breenix knows about the time, with the words of systemd's co
   The same as properties for scripts.
 
 - **`set-time TIME`**\
-  Set the clock, and the hardware clock with it. TIME is a date and a time as in 2026-12-30 18:17:16, or another form that [journalctl(1)](journalctl.md) lists. It is refused while the time client runs.
+  Set the clock, and the hardware clock with it. TIME is a date and a time as in 2026-12-30 18:17:16, or another form that [journalctl(1)](journalctl.md) lists. It is refused while network time is on.
 
 - **`set-timezone ZONE`**\
   Make this the time zone of the system: `/etc/localtime` becomes a link to its file. Programs that start later use it, and so do [cron(8)](cron.md) and [syslogd(8)](syslogd.md), which look again.

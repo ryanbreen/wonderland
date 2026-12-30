@@ -1,1 +1,1 @@
-{prog}: no edit: edit /etc/breenix/services, and then use 'svc reload': services(5)
+{prog}: no edit: edit /etc/breenix/services, and then use 'systemctl daemon-reload': services(5)

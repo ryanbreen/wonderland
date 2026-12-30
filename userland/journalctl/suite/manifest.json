@@ -75,6 +75,19 @@
     {"id": "rotate", "argv": ["-D", "logs", "--rotate"], "source": "manual", "fixture": "logs"},
     {"id": "field", "argv": ["-D", "logs", "-F", "PRIORITY"], "source": "manual", "fixture": "logs"},
     {"id": "json-pretty", "argv": ["-D", "logs", "-n", "1", "-t", "sshd", "-o", "json-pretty", "--output-fields=MESSAGE"], "source": "manual", "fixture": "logs"},
-    {"id": "json", "argv": ["-D", "logs", "-n", "1", "-t", "sshd", "-o", "json"], "source": "manual", "fixture": "logs"}
+    {"id": "json", "argv": ["-D", "logs", "-n", "1", "-t", "sshd", "-o", "json"], "source": "manual", "fixture": "logs"},
+    {"id": "since-start", "argv": ["-D", "logs", "-o", "short-monotonic", "-T", "web", "-T", "kernel"], "source": "gnu", "fixture": "logs"},
+    {"id": "back-all", "argv": ["-D", "back"], "source": "gnu", "fixture": "back"},
+    {"id": "back-boot", "argv": ["-D", "back", "-b", "-o", "short-monotonic"], "source": "gnu", "fixture": "back"},
+    {"id": "back-last", "argv": ["-D", "back", "-n", "3"], "source": "gnu", "fixture": "back"},
+    {"id": "back-reverse", "argv": ["-D", "back", "-r", "-b"], "source": "gnu", "fixture": "back"},
+    {"id": "back-first", "argv": ["-D", "back", "-n", "+3", "-b"], "source": "gnu", "fixture": "back"},
+    {"id": "sender-unit", "argv": ["-D", "back", "-u", "sshd"], "source": "gnu", "fixture": "back"},
+    {"id": "sender-tag", "argv": ["-D", "back", "-t", "sshd"], "source": "gnu", "fixture": "back"},
+    {"id": "sender-match", "argv": ["-D", "back", "_PID=90"], "source": "gnu", "fixture": "back"},
+    {"id": "sender-user", "argv": ["-D", "back", "_UID=1000", "-o", "short-iso"], "source": "gnu", "fixture": "back"},
+    {"id": "sender-says", "argv": ["-D", "back", "SYSLOG_PID=1"], "source": "gnu", "fixture": "back"},
+    {"id": "sender-unit-field", "argv": ["-D", "back", "_SYSTEMD_UNIT=cron.service", "-o", "with-unit"], "source": "gnu", "fixture": "back"},
+    {"id": "sender-json", "argv": ["-D", "back", "-t", "CRON", "-o", "json"], "source": "manual", "fixture": "back"}
   ]
 }

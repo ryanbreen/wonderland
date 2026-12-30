@@ -9,7 +9,7 @@ Compared with **GNU Inetutils 2.6**, the version in Debian 13, in 7 of its [9 te
 > [!NOTE]
 > See [Differences](#differences) for what is missing or different.
 
-**On this page:** [Usage](#usage) · [Options](#options) · [Rules](#rules) · [The kernel](#the-kernel) · [Other hosts](#other-hosts) · [Signals](#signals) · [Exit status](#exit-status) · [Differences](#differences) · [Files](#files) · [Related](#related)
+**On this page:** [Usage](#usage) · [Options](#options) · [Rules](#rules) · [The journal](#the-journal) · [The kernel](#the-kernel) · [Other hosts](#other-hosts) · [Signals](#signals) · [Exit status](#exit-status) · [Differences](#differences) · [Files](#files) · [Related](#related)
 
 ## Usage
 
@@ -88,6 +88,9 @@ A name that a message needs, or an address that a rule names, is looked up apart
 - **`-S`**, **`--sync`**\
   Bring each line to the disk before the next one.
 
+- **`--journal=DIR`**\
+  Keep each message in the journal in DIR too, whatever the rules say. This is done in `/var/log/journal` by itself on Breenix when the program listens on the system's socket.
+
 - **`-P`**, **`--pidfile=FILE`**\
   Write the process ID to FILE, not to `/run/syslog.pid`. macOS has no default. The file goes when the program ends.
 
@@ -115,9 +118,6 @@ Without `/etc/syslog.conf` and with nothing in the directory, everything goes to
 - **`/FILE`**\
   Add the lines to a file. It is made, with the mode 0640, when the rules are read. With a dash in front, `-S` does not hold for it. In every destination, a control character of a message appears as `^X`, except for a tab and the byte 127, which reach the file unchanged, as in the original. A line end or a zero byte inside a message appears as a blank.
 
-- **`/FILE;RFC5424`**\
-  Write whole messages in the form of RFC 5424: the facility and the level as a number, the time with its zone and fractions of a second, the host, the program, and its process ID. [journalctl(1)](journalctl.md) reads this form. Repeated messages are all written. sysklogd has this option too.
-
 - **`|PIPE`**\
   Write the lines to a named pipe. A line for which there is no pipe, no reader, or no room is lost. Nothing is said about a pipe that is missing or that nobody reads, as with `/dev/xconsole` before xconsole starts.
 
@@ -133,6 +133,12 @@ Without `/etc/syslog.conf` and with nothing in the directory, everything goes to
 ### Repeated messages
 
 When a destination gets the same message again and again, only the first is written at once. The copies are counted for 30 seconds, and then for 60 seconds at a time, or until another message comes. Then the line is `last message repeated N times`, or the message itself if there was only one copy. For another host, a message with another priority is no copy, because the priority is sent too.
+
+## The journal
+
+[journalctl(1)](journalctl.md) reads the journal, and nothing else writes it. The folder has the mode 0750 and the group adm, and its files 0640. An entry has a number that only goes up, the start of the system that it belongs to, the time since that start, the time of the clock, the process and the user that the kernel names as the sender, the service that init says the process is of, and the message with the name and the process ID that it gives itself. On a kernel that names no sender those fields stay empty.
+
+The name of a file has the number of its first entry. A file ends at 4 MiB and is packed, and the oldest ones go when all together have more than 64 MiB. When an entry cannot be written, the next one that can says how many are missing. A journal that is new takes the messages of syslog and auth.log over once.
 
 ## The kernel
 
@@ -156,10 +162,10 @@ GNU Inetutils differs in these points. It sends to other hosts only with `-r`. I
 
 ## Files
 
-`/etc/syslog.conf`, `/etc/syslog.d`, `/run/syslog.pid`
+`/etc/syslog.conf`, `/etc/syslog.d`, `/run/syslog.pid`, `/var/log/journal`
 
 ## Related
 
-[klogd(8)](klogd.md), [logger(1)](logger.md), [logrotate(8)](logrotate.md)
+[klogd(8)](klogd.md), [journalctl(1)](journalctl.md), [logger(1)](logger.md), [logrotate(8)](logrotate.md)
 
 [Manual page](../../userland/man/pages/man8/syslogd.8) · [All commands](README.md)

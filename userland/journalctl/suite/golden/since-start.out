@@ -1,0 +1,7 @@
+[    7.100002] here syslogd: restart
+[   65.250004] here sshd[41]: Accepted publickey for ann
+[   66.500005] here backup[77]: cannot write: No space left on device
+-- Boot 22222222222222222222222222222222 --
+[   10.123465] here sshd[52]: Accepted publickey for bob
+[   11.000010] here backup[78]: disk is full
+[   12.000011] here app: café €
