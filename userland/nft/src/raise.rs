@@ -479,7 +479,7 @@ impl Raiser<'_> {
         let count = Ty::one(&types::HOST_INTEGER, 32);
         // What was turned around to move its bits is a plain number from then on.
         let is_plain = matches!(bits, Bits::Left(_) | Bits::Right(_)) && order == Order::Host
-            && len > 1 && e.ty.0.len() == 1 && order_of(e.part()) == Order::Big;
+            && len > 1 && e.ty.0.len() == 1 && (is_longer || order_of(e.part()) == Order::Big);
         let is_moved = matches!(&e.node, Node::Binary(Op::Left | Op::Right, ..));
         let masks = if is_moved { Ty::one(&types::HEXADECIMAL, len * 8) } else { ty.clone() };
         let out = match bits {
