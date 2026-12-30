@@ -9,8 +9,11 @@ use bu_sys::loopdev::{self, Setup};
 use std::{
     ffi::{OsStr, OsString},
     fs,
-    io::ErrorKind,
-    os::unix::ffi::OsStrExt,
+    io::{self, ErrorKind},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{FileTypeExt, MetadataExt},
+    },
     path::{Path, PathBuf},
 };
 
@@ -72,6 +75,75 @@ pub fn has_device(kind: &OsStr) -> bool {
     !WITHOUT_DEVICE.iter().any(|name| kind == *name)
         && !kind.as_bytes().starts_with(b"fuse.")
         && !known.lines().any(nodev)
+}
+
+/// What the superblock on a source says of writing there.
+pub enum Look {
+    /// Nothing that would keep Breenix from it.
+    Fine,
+    /// Why Breenix does not, and what to do about it, in lines to go below what is said of it.
+    Reason(String),
+    Unread(io::Error),
+}
+
+impl Look {
+    pub fn lines(&self) -> String {
+        match self {
+            Self::Fine => String::new(),
+            Self::Reason(why) => why.clone(),
+            Self::Unread(e) => {
+                let e = bu_diag::file_error(e);
+                format!("\n       What keeps it from being written could not be read: {e}.")
+            }
+        }
+    }
+}
+
+/// Read the superblock of an ext2, ext3, or ext4. `mounted` is the device that a mount has, for a
+/// name that can lead to another one by now.
+pub fn look(source: &OsStr, kind: &OsStr, mounted: Option<(u64, u64)>) -> Look {
+    if !["ext2", "ext3", "ext4"].iter().any(|name| kind == *name) {
+        return Look::Fine;
+    }
+    let read = || {
+        let file = fs::File::open(source)?;
+        let meta = file.metadata()?;
+        // A mount without a device of its own has the major number 0.
+        let other = |id: (u64, u64)| id.0 != 0 && id != bu_mount::device(meta.rdev());
+        if meta.file_type().is_block_device() && mounted.is_some_and(other) {
+            return Err(io::Error::other("its name leads to another device now"));
+        }
+        let file = match bu_ext2::writable(file) {
+            // A device that takes no writes needs no other reason.
+            Err(e) if e.kind() == ErrorKind::PermissionDenied => return Ok(Default::default()),
+            file => file?,
+        };
+        bu_ext2::beyond_ext2(&file)
+    };
+    let (features, journal_elsewhere) = match read() {
+        Ok(found) => found,
+        Err(e) => return Look::Unread(e),
+    };
+    let shown = source.to_string_lossy();
+    Look::Reason(if features.is_empty() {
+        return Look::Fine;
+    } else if features != ["needs_recovery"] {
+        format!(
+            "\n       This system reads {shown}, but does not write a file system with: {}.\
+             \n       To write there, make a new one with mkfs.ext2 or mkfs.breenfs, which erases what is on it.",
+            features.join(", ")
+        )
+    } else if journal_elsewhere {
+        format!(
+            "\n       {shown} has its journal on another device, with changes that are not in their \
+             place yet. This system does not read such a journal."
+        )
+    } else {
+        format!(
+            "\n       The journal on {shown} has changes that are not in their place yet. While it is \
+             not mounted, e2fsck(8) can write them there, and it says whether it did."
+        )
+    })
 }
 
 /// Types whose source in fstab counts only as it is written there, as Debian's mount showed for
@@ -205,4 +277,46 @@ pub fn listed(source: &OsStr) -> Option<OsString> {
         .file()
         .filter(|_| device.flag("loop/autoclear", loopdev::AUTOCLEAR))?;
     Some(OsStr::from_bytes(&file).to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_keeps_an_ext4_from_being_written_is_named() {
+        let path = std::env::temp_dir().join(format!("mount-unwritten-{}", std::process::id()));
+        let image = |needed: u32, written: u32, journal: u8| {
+            let mut image = vec![0; 2048];
+            image[1024 + 56..][..2].copy_from_slice(&[0x53, 0xef]);
+            image[1024 + 76] = 1;
+            image[1024 + 96..][..4].copy_from_slice(&needed.to_le_bytes());
+            image[1024 + 100..][..4].copy_from_slice(&written.to_le_bytes());
+            image[1024 + 0xd0] = journal;
+            fs::write(&path, image).unwrap();
+        };
+        let as_kind = |kind: &str| look(path.as_os_str(), OsStr::new(kind), None).lines();
+        let why = |needed: u32, written: u32| {
+            image(needed, written, 0);
+            as_kind("ext4")
+        };
+        assert_eq!(why(2, 3), "", "an ext2 or ext3 that was unmounted");
+        assert!(why(6, 3).contains("e2fsck(8)"), "an ext3 that was not");
+        // What mkfs.ext4 of e2fsprogs 1.47.2 makes.
+        let words = why(0x2c2, 0x46b);
+        let names = "extent, 64bit, flex_bg, huge_file, dir_nlink, extra_isize, metadata_csum.";
+        assert!(
+            words.contains(names) && words.contains("mkfs.breenfs"),
+            "{words}"
+        );
+        // The same bytes can be left over below a file system of another type.
+        assert_eq!(as_kind("vfat"), "");
+        assert!(why(0, 0).contains("^filetype"));
+        // The checker replays no journal that is elsewhere, so nothing says that it does.
+        image(6, 3, 7);
+        let words = as_kind("ext3");
+        assert!(words.contains("another device") && !words.contains("e2fsck"), "{words}");
+        fs::remove_file(&path).unwrap();
+        assert!(matches!(look(path.as_os_str(), OsStr::new("ext4"), None), Look::Unread(_)));
+    }
 }
