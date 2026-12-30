@@ -6,7 +6,8 @@ reference, because scripts read them.
 
 The disks are images of 256 KiB, or of 3 MiB where a partition has to be aligned. `blank` has no table, `gpt` and
 `msdos` have a few partitions, `gpt-no-main`, `gpt-no-backup`, and `gpt-no-both` have damaged copies, `gpt-grown` is
-larger than its table says, `fat` is a file system without a table, and `bsd` has a table that parted does not read here.
+larger than its table says, `gpt-early` also keeps partitions away from the end of its table, `fat` is a file system
+without a table, and `bsd` has a table that parted does not read here.
 
 These cases were written by hand, and `golden/ORACLE` says why for each:
 

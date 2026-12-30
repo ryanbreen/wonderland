@@ -141,8 +141,8 @@ at all. While a partition of the disk is in use, mklabel is refused in the same 
 .PP
 When one copy of a GPT is damaged, parted says so and uses the other, and the next change writes
 both. When both are, or a boot record of a logical partition is, nothing but mklabel changes the disk.
-When the disk has grown, parted offers to move the second copy to the new end (Fix) or to go on
-with the table as it is (Ignore). \-s goes on, and \-s \-f moves it. Then resizepart can use the
+When the disk has grown, or its table ends early, parted offers to use all of the disk (Fix) or to go on
+with the table as it is (Ignore). \-s goes on, and \-s \-f repairs it. Then resizepart can use the
 new space.
 .PP
 A disk with another kind of table is shown as unknown. mklabel asks before it replaces a table of any kind, or a file

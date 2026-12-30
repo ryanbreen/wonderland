@@ -4,7 +4,7 @@
 
 Partition a disk or an image file.
 
-Compared with **GNU Parted 3.6**, the version in Debian 13, in 109 of its [119 test cases](../../userland/parted/suite).
+Compared with **GNU Parted 3.6**, the version in Debian 13, in 111 of its [121 test cases](../../userland/parted/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -159,7 +159,7 @@ The second copy of a GPT is written first, and the first one once the disk has i
 
 A partition that is in use is not deleted, moved, or made shorter without a question, and with `-s` not at all. While a partition of the disk is in use, mklabel is refused in the same way.
 
-When one copy of a GPT is damaged, parted says so and uses the other, and the next change writes both. When both are, or a boot record of a logical partition is, nothing but mklabel changes the disk. When the disk has grown, parted offers to move the second copy to the new end (Fix) or to go on with the table as it is (Ignore). `-s` goes on, and `-s` `-f` moves it. Then resizepart can use the new space.
+When one copy of a GPT is damaged, parted says so and uses the other, and the next change writes both. When both are, or a boot record of a logical partition is, nothing but mklabel changes the disk. When the disk has grown, or its table ends early, parted offers to use all of the disk (Fix) or to go on with the table as it is (Ignore). `-s` goes on, and `-s` `-f` repairs it. Then resizepart can use the new space.
 
 A disk with another kind of table is shown as unknown. mklabel asks before it replaces a table of any kind, or a file system without one, but not with `-s`.
 

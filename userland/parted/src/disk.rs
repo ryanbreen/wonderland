@@ -209,16 +209,28 @@ impl Disk {
                 return Ok(Label::Unknown);
             }
         }
-        if table.displaced {
-            let more = self.shape.sectors - table.sectors as u64;
-            let text = format!("Warning: Not all of the space available to {shown} appears to be used, you can fix the GPT to use all of the space (an extra {more} blocks) or continue with the current setting? ");
-            if talk.ask(&text, &[Answer::Fix, Answer::Ignore])? == Answer::Fix {
-                let old = table.sectors - 1;
-                table.grow(self.shape.sectors as usize);
-                self.write(&mut table, talk)?;
-                // The old backup would only confuse who finds it.
+        // The second copy is not at the end, or the table lets no partition go up to it. It has
+        // room for 128 entries, also when there are fewer.
+        let room = (table.low() as u64).max(2 + (1 << 14) / self.shape.sector);
+        let end = self.shape.sectors.saturating_sub(room) as usize;
+        let [old, last] = [table.sectors, table.last];
+        let mut fix = |text: &str| -> Result<bool> {
+            Ok(talk.ask(text, &[Answer::Fix, Answer::Ignore])? == Answer::Fix)
+        };
+        // One who made the disk longer knows it. A table that also ends early is odd.
+        let is_odd = table.displaced && last as u64 + room != old as u64;
+        let moves = is_odd && fix("Error: The backup GPT table is not at the end of the disk, as it should be.  Fix, by moving the backup to the end (and removing the old backup)?")?;
+        let more = if table.gpt { end.saturating_sub(last) } else { 0 };
+        let text = format!("Warning: Not all of the space available to {shown} appears to be used, you can fix the GPT to use all of the space (an extra {more} blocks) or continue with the current setting? ");
+        let grows = more > 0 && fix(&text)?;
+        if moves || grows {
+            table.grow(self.shape.sectors as usize);
+            table.last = if grows { end } else { last };
+            self.write(&mut table, talk)?;
+            // The old backup would only confuse who finds it.
+            if table.sectors > old {
                 let blank = vec![0; self.shape.sector as usize];
-                self.put(&[(old as u64 * self.shape.sector, blank)], talk)?;
+                self.put(&[((old as u64 - 1) * self.shape.sector, blank)], talk)?;
             }
         }
         Ok(Label::Table(Box::new(table)))

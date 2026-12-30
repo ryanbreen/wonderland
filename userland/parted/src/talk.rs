@@ -111,7 +111,8 @@ impl Talk {
     /// The columns that a message can have.
     fn width() -> usize {
         let size = bu_sys::terminal::window_size(std::os::fd::AsFd::as_fd(&io::stderr()));
-        size.map_or(80, |size| usize::from(size.ws_col)).max(20)
+        let columns = size.ok().map(|size| usize::from(size.ws_col)).filter(|n| *n > 0);
+        columns.unwrap_or(80).max(20)
     }
 
     /// Show a message. A script gets it in one line.

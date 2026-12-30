@@ -112,6 +112,8 @@
     {"id": "no-main-change", "argv": ["disk", "name", "1", "new"], "source": "gnu", "fixture": "gpt-no-main", "tree": ["disk"]},
     {"id": "grown", "argv": ["-s", "disk", "print"], "source": "gnu", "fixture": "gpt-grown", "tree": ["disk"]},
     {"id": "grown-fix-option", "argv": ["-s", "-f", "disk", "unit", "s", "print", "free"], "source": "gnu", "fixture": "gpt-grown", "tree": ["disk"]},
+    {"id": "early", "argv": ["-s", "disk", "print"], "source": "gnu", "fixture": "gpt-early", "tree": ["disk"]},
+    {"id": "early-fix", "argv": ["-s", "-f", "disk", "unit", "s", "print", "free"], "source": "gnu", "fixture": "gpt-early", "tree": ["disk"]},
     {"id": "grown-resizepart", "argv": ["-s", "-f", "disk", "resizepart", "4", "100%", "unit", "s", "print"], "source": "gnu", "fixture": "gpt-grown", "tree": ["disk"]},
     {"id": "rescue", "argv": ["disk", "rm", "1", "rescue", "20s", "100s", "print"], "source": "manual", "fixture": "gpt"},
     {"id": "rescue-nothing", "argv": ["disk", "rescue", "400s", "478s"], "source": "manual", "fixture": "gpt", "tree": ["disk"]},
