@@ -124,6 +124,8 @@ pub(crate) struct Look {
 /// Characters defined for when a font has no glyph, and the fonts to look in.
 #[derive(Debug, Default)]
 pub(crate) struct Fallbacks {
+    /// What `.cs`, `.tkf`, `.bd`, and `.fzoom` say of a font, by its name.
+    pub tuning: HashMap<String, Tuning>,
     /// `.fchar`, `.schar`, and, by the font's name, `.fschar`.
     pub first: HashMap<String, Vec<Item>>,
     pub last: HashMap<String, Vec<Item>>,
@@ -133,7 +135,143 @@ pub(crate) struct Fallbacks {
     pub own: HashMap<String, Vec<String>>,
 }
 
+/// Changes to how a font is set.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Tuning {
+    /// `.cs`: the width in 36ths of an em, and the size to take the em of.
+    constant: Option<(i64, Option<i64>)>,
+    /// `.tkf`: two sizes, and what to add at each of them.
+    track: Option<[(i64, i64); 2]>,
+    /// `.bd S`: print special glyphs twice, so far apart, beside this font.
+    special_twice: i64,
+    zoom: i64,
+}
+
+impl Tuning {
+    /// What `.tkf` adds at a size.
+    fn tracked(&self, size: i64) -> i64 {
+        let Some([(small, less), (big, more)]) = self.track else {
+            return 0;
+        };
+        match size {
+            _ if size <= small => less,
+            _ if size >= big => more,
+            _ => less + (more - less) * (size - small) / (big - small),
+        }
+    }
+}
+
 impl Troff<'_> {
+    /// `.cs`, `.tkf`, `.bd`, and `.fzoom`.
+    pub(crate) fn tune(&mut self, request: &str) {
+        let name = self.word();
+        if name.is_empty() || self.dev.tty {
+            return;
+        }
+        let special = request == "bd" && name == "S";
+        let name = if special { self.word() } else { name };
+        let position = self.position_named(&name);
+        let Some(font) = position.and_then(|font| self.resolved(font)) else {
+            return self.warn("font", &format!("cannot select font '{name}'"));
+        };
+        let mut numbers = Vec::new();
+        let scales: &[char] = match request {
+            "cs" => &['u', 'z'],
+            "tkf" => &['z', 'p', 'z', 'p'],
+            _ => &['u'],
+        };
+        for &scale in scales {
+            self.skip_spaces();
+            if self.ended() {
+                break;
+            }
+            match self.number(scale) {
+                Some(n) => numbers.push(n),
+                None => return,
+            }
+        }
+        let name = self.face_at(font).name.to_owned();
+        let tuning = self.fallbacks.tuning.entry(name).or_default();
+        match request {
+            "cs" => {
+                tuning.constant = numbers.first().map(|&n| (n, numbers.get(1).copied()));
+            }
+            "tkf" => {
+                tuning.track = match numbers[..] {
+                    [small, less, big, more] => {
+                        Some([(small, less), (big.max(small), more)])
+                    }
+                    _ => None,
+                }
+            }
+            "fzoom" => tuning.zoom = numbers.first().copied().unwrap_or(0).max(0),
+            _ if special => tuning.special_twice = numbers.first().copied().unwrap_or(0),
+            _ => (),
+        }
+        self.settle();
+    }
+
+    /// The position of a font or style by its name or number.
+    fn position_named(&mut self, name: &str) -> Option<Font> {
+        if name.bytes().all(|b| b.is_ascii_digit()) {
+            let at: usize = name.parse().ok()?;
+            return matches!(self.mounts.get(at), Some(Some(_))).then_some(Font(at as u16));
+        }
+        let style = self
+            .mounts
+            .iter()
+            .position(|m| matches!(m, Some(Mount::Style(n)) if **n == *name));
+        match style {
+            Some(at) => Some(Font(at as u16)),
+            None => self.mounted(name),
+        }
+    }
+
+    fn tuning(&self, font: Font) -> Option<&Tuning> {
+        if self.fallbacks.tuning.is_empty() {
+            return None;
+        }
+        self.fallbacks.tuning.get(self.face_at(font).name)
+    }
+
+    /// The width of an em of the font as it is drawn.
+    fn drawn_em(&self) -> i64 {
+        self.units(self.env.drawn)
+    }
+
+    /// Set a glyph as the requests for its font say.
+    fn tuned(&self, node: Node, here: Font) -> Node {
+        let (Node::Glyph(mut glyph), Some(tuning)) = (node.clone(), self.tuning(here)) else {
+            return node;
+        };
+        let own = glyph.style.font == here;
+        if let Some((width, size)) = tuning.constant.filter(|_| own) {
+            let em = size.map_or(self.drawn_em(), |size| self.units(size));
+            let half = (em * width / 36 - glyph.width).div_euclid(2);
+            glyph.width += half;
+            glyph.track = half as i32;
+            return Node::Group(vec![Node::Motion(half), Node::Glyph(glyph)]);
+        }
+        if own {
+            let track = tuning.tracked(self.env.size);
+            glyph.width += track;
+            glyph.track = track as i32;
+        } else if tuning.special_twice > 0 {
+            let apart = tuning.special_twice - 1;
+            let first = Node::Zero(vec![Node::Glyph(glyph.clone())]);
+            glyph.width -= apart;
+            return Node::Group(vec![first, Node::Motion(apart), Node::Glyph(glyph)]);
+        }
+        Node::Glyph(glyph)
+    }
+
+    /// The width of a digit.
+    pub(crate) fn digit_width(&self) -> i64 {
+        let digit = faces::glyph_named("0").filter(|_| !self.dev.tty);
+        let digit = digit.and_then(|id| self.face_at(self.env.face).metric(id));
+        digit.map_or(self.en(), |m| scaled(m.width, self.drawn_em()))
+    }
+
     /// The font that a name stands for after `.ftr`.
     fn translated_font<'n>(&'n self, name: &'n str) -> &'n str {
         self.font_names.get(name).map_or(name, String::as_str)
@@ -208,8 +346,14 @@ impl Troff<'_> {
         if let Some(face) = self.resolved(font) {
             self.env.face = face;
         }
+        let zoom = self.tuning(self.env.face).map_or(0, |t| t.zoom);
+        self.env.drawn = if zoom == 0 {
+            self.env.size
+        } else {
+            (self.env.size * zoom / 1000).max(1)
+        };
         let space = self.face_at(self.env.face).space * 10;
-        let space = scaled(space, self.em());
+        let space = scaled(space, self.drawn_em());
         self.env.space = space * self.env.word_space / 12;
         self.env.sentence = space * self.env.sentence_space / 12;
     }
@@ -441,11 +585,15 @@ impl Troff<'_> {
             Node::Glyph(Glyph {
                 text: word.as_str().into(),
                 id,
-                width: scaled(metric.width, troff.em()),
+                width: scaled(metric.width, troff.drawn_em()),
                 style,
                 code,
                 linked: false,
+                track: 0,
             })
+        };
+        let glyph = |troff: &Self, font: Font, id: u16, metric: Metric| {
+            troff.tuned(glyph(troff, font, id, metric), troff.env.face)
         };
         let here = self.env.face;
         if let Some((id, metric)) = id.and_then(|id| Some((id, self.face_at(here).metric(id)?))) {
@@ -506,10 +654,11 @@ impl Troff<'_> {
         Some(Node::Glyph(Glyph {
             text: format!("\0{code}").into(),
             id: NAMELESS,
-            width: scaled(metric.width, self.em()),
+            width: scaled(metric.width, self.drawn_em()),
             style: self.env.style(),
             code: ' ',
             linked: false,
+            track: 0,
         }))
     }
 
@@ -555,11 +704,25 @@ impl Troff<'_> {
                 glyph.id = id;
                 glyph.text = name.into();
                 glyph.code = if glyph.code == 'i' { 'ﬁ' } else { 'ﬂ' };
-                self.env.partial.width -= last.width;
-                self.env.partial.nodes.pop();
+                let before = last.width;
+                let partial = &mut self.env.partial;
+                partial.width -= before;
+                partial.nodes.pop();
                 return 0;
             }
         }
+        self.kern_before(glyph)
+    }
+
+    /// How much closer or further a glyph stands to the one before it.
+    fn kern_before(&self, glyph: &Glyph) -> i64 {
+        let Some(Node::Glyph(last)) = self.env.partial.nodes.last() else {
+            return 0;
+        };
+        if last.style != glyph.style || last.id == NAMELESS || glyph.id == NAMELESS {
+            return 0;
+        }
+        let face = self.face_at(glyph.style.font);
         if !self.kerning {
             return 0;
         }

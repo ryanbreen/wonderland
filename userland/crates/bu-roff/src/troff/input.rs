@@ -505,7 +505,7 @@ impl Troff<'_> {
                     super::faces::glyph_named("0")
                         .and_then(|id| self.face_at(self.env.face).metric(id))
                 };
-                let width = digit.map_or(self.en(), |m| super::faces::scaled(m.width, self.em()));
+                let width = digit.map_or(self.en(), |_| self.digit_width());
                 Tok::Node(Rc::new(Node::Motion(width)))
             }
             // On a terminal too thin to see, but unlike the corrections a separate thing.
@@ -679,9 +679,15 @@ impl Troff<'_> {
                 let command = self.delimited_text();
                 return self.device_command(&command).map(|n| Tok::Node(Rc::new(n)));
             }
-            'O' | 'Y' => {
+            'O' => {
                 self.name();
                 return None;
+            }
+            'Y' => {
+                let name = self.name();
+                let body = self.object(&name)?;
+                let command = super::request::device_text(&super::request::plain(&body));
+                return self.device_command(&command).map(|n| Tok::Node(Rc::new(n)));
             }
             '!' => {
                 let line = self.copy_line();

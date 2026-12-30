@@ -1171,6 +1171,7 @@ impl Troff<'_> {
             style: Style::default(),
             code: ' ',
             linked: false,
+            track: 0,
         })
     }
 }

@@ -24,6 +24,9 @@ pub(crate) struct Top {
     /// Positions as `.wh` was given them, which count from the bottom when
     /// negative, and macro names.
     pub traps: Vec<(i64, String)>,
+    /// How far the last trap cut a space short, and what `.ne` needed there.
+    pub truncated: i64,
+    pub needed: i64,
     pub cells: Vec<Cell>,
     /// The arms of the lines that `\D` drew, by row and column.
     pub lines: BTreeMap<(i64, i64), u8>,
@@ -75,6 +78,9 @@ impl Troff<'_> {
 
     /// The first trap below the current position.
     pub(crate) fn next_trap(&self) -> Option<(i64, String)> {
+        if self.trapless {
+            return None;
+        }
         self.top
             .traps
             .iter()
@@ -97,6 +103,10 @@ impl Troff<'_> {
 
     /// Run a macro now, in the middle of whatever caused it.
     pub(crate) fn spring(&mut self, name: &str) {
+        if let Some(later) = &mut self.deferred {
+            later.push(name.to_owned());
+            return;
+        }
         if self.nested == NESTED {
             self.say("fatal error: input stack limit exceeded (probable infinite loop)");
             self.fault = Some(Fault::Failed);
@@ -122,7 +132,7 @@ impl Troff<'_> {
         }
         self.top.started = true;
         self.top.position = 0;
-        if self.settings.intermediate {
+        if self.for_driver() {
             self.begin_output();
         }
         self.top_of_page();
@@ -146,7 +156,7 @@ impl Troff<'_> {
             self.top.started = false;
             return;
         }
-        if self.settings.intermediate {
+        if self.for_driver() {
             self.begin_output();
         }
         self.top_of_page();
@@ -189,6 +199,7 @@ impl Troff<'_> {
         match self.next_trap().filter(|(at, _)| *at <= target) {
             Some((at, name)) => {
                 self.top.position = at;
+                self.top.truncated = target - at;
                 self.spring(&name);
             }
             None => {
@@ -248,7 +259,9 @@ impl Troff<'_> {
         self.top.position += above + spacing;
         self.top.high = self.top.high.max(self.top.position);
         let (h, v) = (self.top.offset, self.top.position);
-        if self.settings.intermediate {
+        if self.settings.approximate {
+            self.approximate_line(&nodes);
+        } else if self.settings.intermediate {
             self.write_line(&nodes, h, v, above + spacing, extra);
         } else {
             self.place(&nodes, h, v);
@@ -370,8 +383,8 @@ impl Troff<'_> {
 
     /// Print the page so far.
     pub(crate) fn flush_page(&mut self) {
-        if self.settings.intermediate {
-            if !self.done {
+        if self.for_driver() {
+            if !self.done && !self.settings.approximate {
                 self.finish_output();
             }
             return;

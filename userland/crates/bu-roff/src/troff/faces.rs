@@ -155,6 +155,26 @@ pub(crate) fn glyph_named(name: &str) -> Option<u16> {
     library().names.get(name).copied()
 }
 
+/// The glyphs of the fonts for text by their places.
+pub(crate) fn codes() -> Vec<(u32, &'static str)> {
+    let library = library();
+    let mut names: HashMap<u16, &str> = HashMap::new();
+    for (name, id) in &library.names {
+        names.insert(*id, name);
+    }
+    let codes = library.codes.iter();
+    codes.filter_map(|(code, id)| Some((*code, *names.get(id)?))).collect()
+}
+
+pub(crate) fn code_of(name: &str) -> Option<u8> {
+    static PLACES: OnceLock<HashMap<u16, u8>> = OnceLock::new();
+    let places = PLACES.get_or_init(|| {
+        let codes = library().codes.iter();
+        codes.map(|(code, id)| (*id, *code as u8)).collect()
+    });
+    places.get(&glyph_named(name)?).copied()
+}
+
 /// The number of a font.
 pub(crate) fn find(name: &str) -> Option<u16> {
     let faces = &library().faces;

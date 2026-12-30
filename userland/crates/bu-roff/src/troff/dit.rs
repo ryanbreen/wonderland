@@ -23,6 +23,7 @@ pub(crate) struct Page {
     /// Characters not printed yet, and how they look.
     word: String,
     word_style: Style,
+    word_track: i32,
     /// In the text of a defined character.
     inside: bool,
 }
@@ -58,6 +59,12 @@ impl Troff<'_> {
                 .any(|(from, to)| (*from..=*to).contains(&self.page_number))
     }
 
+    /// Text of the document's own for the driver.
+    pub(crate) fn out_line(&mut self, text: &str) {
+        self.flush_word();
+        self.command(text);
+    }
+
     /// A command on a line of its own.
     fn command(&mut self, text: &str) {
         if self.wanted() {
@@ -85,7 +92,47 @@ impl Troff<'_> {
         }
     }
 
+    /// The output is for a driver to read, or the approximation of -a.
+    pub(crate) fn for_driver(&self) -> bool {
+        self.settings.intermediate || self.settings.approximate
+    }
+
+    /// A line as text, with the names of special characters in angle brackets.
+    pub(crate) fn approximate_line(&mut self, nodes: &[Node]) {
+        fn show(nodes: &[Node], text: &mut String) {
+            for node in nodes {
+                match node {
+                    Node::Glyph(glyph) => {
+                        let mut chars = glyph.text.chars();
+                        match (chars.next(), chars.next()) {
+                            (Some('\0'), _) => *text += "<--->",
+                            (Some(c), None) => text.push(c),
+                            _ if matches!(&*glyph.text, "fi" | "fl") => *text += &glyph.text,
+                            _ => *text += &format!("<{}>", glyph.text.trim_start_matches('\\')),
+                        }
+                    }
+                    Node::Zero(parts) | Node::Group(parts) | Node::Over(parts, _) => {
+                        show(parts, text);
+                    }
+                    Node::Pile(parts) => show(parts, text),
+                    Node::Space { width, .. } | Node::Motion(width)
+                        if *width > 0 && !text.ends_with(' ') =>
+                    {
+                        text.push(' ');
+                    }
+                    _ => (),
+                }
+            }
+        }
+        let mut text = String::new();
+        show(nodes, &mut text);
+        self.command(&text);
+    }
+
     pub(crate) fn begin_output(&mut self) {
+        if self.settings.approximate {
+            return self.command("<beginning of page>");
+        }
         let Page { color, fill, .. } = self.page;
         self.page = Page {
             color,
@@ -104,7 +151,10 @@ impl Troff<'_> {
     fn flush_word(&mut self) {
         if !self.page.word.is_empty() {
             let word = std::mem::take(&mut self.page.word);
-            self.command(&format!("t{word}"));
+            match self.page.word_track {
+                0 => self.command(&format!("t{word}")),
+                track => self.command(&format!("u{track} {word}")),
+            }
         }
     }
 
@@ -199,6 +249,7 @@ impl Troff<'_> {
             if !self.page.word.is_empty()
                 && self.page.at == Some((h, v))
                 && self.page.word_style == glyph.style
+                && self.page.word_track == glyph.track
             {
                 self.page.word.push(c);
                 self.page.at = Some((h + glyph.width, v));
@@ -220,6 +271,7 @@ impl Troff<'_> {
             Some(c) => {
                 self.page.word.push(c);
                 self.page.word_style = glyph.style;
+                self.page.word_track = glyph.track;
                 self.page.at = Some((h + glyph.width, v));
             }
             None => match glyph.text.strip_prefix('\0') {

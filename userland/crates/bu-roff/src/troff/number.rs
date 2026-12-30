@@ -353,8 +353,9 @@ impl Troff<'_> {
                 .call()
                 .and_then(|f| f.args.as_ref())
                 .map_or(0, |a| a.len() as i64),
-            ".A" => yes(self.settings.device == super::Device::Ascii),
-            ".C" | ".O" | ".U" | ".R" | ".P" | ".ne" => {
+            ".A" => yes(self.settings.approximate),
+            ".U" => yes(self.settings.unsafer),
+            ".C" | ".O" | ".R" | ".P" => {
                 return Some(
                     match name {
                         ".R" => "10000",
@@ -365,12 +366,22 @@ impl Troff<'_> {
             }
             ".kern" => yes(self.kerning),
             ".lg" => yes(self.ligatures),
-            ".g" | ".x" | ".color" | ".vpt" | ".warn" => 1,
+            ".g" | ".x" => 1,
+            ".color" => yes(self.colors),
+            ".vpt" => yes(!self.trapless),
+            ".linetabs" => yes(self.line_tabs),
+            ".nm" => yes(env.numbering.is_some()),
+            ".trunc" => self.top.truncated,
+            ".ne" => self.top.needed,
+            ".warn" => self.warnings.number(),
+            ".cp" => -1,
             ".y" => 23,
             ".H" => self.dev.hor,
             ".V" => self.dev.vert,
             ".pvs" => env.after,
             ".fp" if !self.dev.tty => self.free_position() as i64,
+            ".fp" => 5,
+            ".psr" if self.dev.tty => 10,
             ".m" => return Some(self.color_name(env.color)),
             ".M" => return Some(self.color_name(env.fill_color)),
             ".height" if !self.dev.tty => i64::from(env.height),

@@ -2,5 +2,9 @@
 //! preprocessors that turn other languages into roff, and the drivers that turn
 //! the formatter's output into documents.
 #![forbid(unsafe_code)]
+pub mod grops;
+pub mod names;
+pub mod output;
+pub mod paper;
 pub mod source;
 pub mod troff;

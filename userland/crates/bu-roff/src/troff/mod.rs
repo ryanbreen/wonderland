@@ -2,8 +2,9 @@
 //! macros of man(7). The behavior was settled by giving the reference small
 //! documents and reading its output.
 mod dit;
-mod faces;
+pub(crate) mod faces;
 mod fallback;
+mod files;
 mod input;
 mod layout;
 mod look;
@@ -325,6 +326,16 @@ struct Troff<'a> {
     ligatures: bool,
     page: dit::Page,
     www: www::Links,
+    streams: files::Streams,
+    /// Traps that wait for the end of the request that sprang them.
+    deferred: Option<Vec<String>>,
+    warnings: Warnings,
+    /// `.vpt 0`: no trap is sprung.
+    trapless: bool,
+    /// `.linetabs`: tabs count from the start of the output line.
+    line_tabs: bool,
+    /// `.hcode`
+    hyphen_codes: HashMap<char, char>,
 }
 
 /// Format documents one after another. The result is the output and whether
@@ -461,6 +472,12 @@ impl<'a> Troff<'a> {
             ligatures: true,
             page: dit::Page::default(),
             www: www::Links::default(),
+            streams: files::Streams::default(),
+            deferred: None,
+            warnings: settings.warnings.clone(),
+            trapless: false,
+            line_tabs: false,
+            hyphen_codes: HashMap::new(),
         };
         troff.settle();
         if troff.man_ready() && dev.tty {
@@ -477,14 +494,14 @@ impl<'a> Troff<'a> {
 
     /// Report one of the kinds of warnings that -w and -W choose from.
     fn warn(&mut self, kind: &str, message: &str) {
-        if self.settings.warnings.has(kind) {
+        if self.warnings.has(kind) {
             self.say(&format!("warning: {message}"));
         }
     }
 
     /// The same for something without a definition, which is named once.
     fn warn_undefined(&mut self, kind: &str, what: &str, name: &str) {
-        if self.settings.warnings.has(kind) && self.unknown.insert(format!("{kind} {name}")) {
+        if self.warnings.has(kind) && self.unknown.insert(format!("{kind} {name}")) {
             self.warn(kind, &format!("{what} '{name}' not defined"));
         }
     }
@@ -561,6 +578,7 @@ impl<'a> Troff<'a> {
             self.flush_page();
         }
         self.close_output();
+        self.piped();
         (self.out, !failed)
     }
 
@@ -698,6 +716,7 @@ impl<'a> Troff<'a> {
             style: self.env.style(),
             code,
             linked: false,
+            track: 0,
         })
     }
 
@@ -773,8 +792,10 @@ impl<'a> Troff<'a> {
     fn character(&mut self, c: char) -> Option<Node> {
         if self.in_title && Some(c) == self.page_char {
             let number = self.register_text("%");
-            let nodes = number.chars().map(|c| self.glyph(&c.to_string(), c));
-            return Some(Node::Group(nodes.collect()));
+            let page_char = self.page_char.take();
+            let nodes = number.chars().filter_map(|c| self.character(c)).collect();
+            self.page_char = page_char;
+            return Some(Node::Group(nodes));
         }
         if !self.translations.is_empty() {
             if let Some(to) = self.translations.get(&c.to_string()).cloned() {

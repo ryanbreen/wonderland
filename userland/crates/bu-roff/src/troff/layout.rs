@@ -31,6 +31,8 @@ pub(crate) struct Glyph {
     pub code: char,
     /// It is in the last word of a link, which is laid out already.
     pub linked: bool,
+    /// How much of the width `.tkf` or `.cs` added.
+    pub track: i32,
 }
 
 /// What `\D` draws, other than a terminal's lines.
@@ -132,6 +134,30 @@ pub(crate) fn repeated(glyph: &Node, distance: i64) -> Node {
     Node::Group(row)
 }
 
+/// A formatted piece as the text it came from (`.asciify`), or, when `whole` is
+/// false, with spaces that can be adjusted again (`.unformat`).
+pub(crate) fn unformatted(node: &Rc<Node>, whole: bool, items: &mut Vec<Item>) {
+    match &**node {
+        Node::Space { .. } => items.push(Item::Char(' ')),
+        Node::Glyph(glyph) if whole => {
+            let mut chars = glyph.text.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) if c != '\\' => items.push(Item::Char(c)),
+                (Some('\0'), _) | (None, _) => (),
+                _ => items.extend(format!("\\[{}]", glyph.text).chars().map(Item::Char)),
+            }
+        }
+        Node::Group(parts) if whole => {
+            for part in parts {
+                unformatted(&Rc::new(part.clone()), whole, items);
+            }
+        }
+        Node::Kern(_) => (),
+        _ if whole => (),
+        _ => items.push(Item::Node(node.clone())),
+    }
+}
+
 /// `n` rounded to a multiple of what the device can move by.
 pub(crate) fn quantum(n: i64, unit: i64) -> i64 {
     if unit == 1 {
@@ -189,16 +215,14 @@ impl fmt::Display for Tabs {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut words: Vec<String> = Vec::new();
         for (i, list) in [&self.stops, &self.repeat].into_iter().enumerate() {
-            if i == 1 && !list.is_empty() {
-                words.push("T".into());
-            }
-            for (at, kind) in list {
+            for (n, (at, kind)) in list.iter().enumerate() {
+                let start = if i == 1 && n == 0 { "T" } else { "" };
                 let kind = if *kind == 'L' {
                     String::new()
                 } else {
                     kind.to_string()
                 };
-                words.push(format!("{at}u{kind}"));
+                words.push(format!("{start}{at}u{kind}"));
             }
         }
         f.write_str(&words.join(" "))
@@ -241,6 +265,8 @@ pub(crate) struct Env {
     pub previous_family: Rc<str>,
     pub size: i64,
     pub previous_size: i64,
+    /// The size with the font's own factor (`.fzoom`).
+    pub drawn: i64,
     pub height: i32,
     pub slant: i32,
     pub color: Option<u16>,
@@ -274,6 +300,13 @@ pub(crate) struct Env {
     pub margin_shown: bool,
     /// The next line number, and lines left without one.
     pub numbering: Option<i64>,
+    /// The number to go on with after `.nm` ended.
+    pub next_number: i64,
+    /// Number only the multiples of this, with so much space after the number and
+    /// before it, in digits.
+    pub number_step: i64,
+    pub number_space: i64,
+    pub number_indent: i64,
     pub unnumbered: i64,
     /// Input lines before a trap, its macro, and whether a line that `\c`
     /// continues counts as one.
@@ -327,6 +360,7 @@ impl Env {
             previous_family: "T".into(),
             size,
             previous_size: size,
+            drawn: size,
             height: 0,
             slant: 0,
             color: None,
@@ -356,6 +390,10 @@ impl Env {
             margin_ends: false,
             margin_shown: false,
             numbering: None,
+            next_number: 0,
+            number_step: 1,
+            number_space: 1,
+            number_indent: 0,
             unnumbered: 0,
             input_trap: None,
             from_left: true,
@@ -375,7 +413,7 @@ impl Env {
             font,
             color: self.color,
             fill: self.fill_color,
-            size: self.size as i32,
+            size: self.drawn as i32,
             height: self.height,
             slant: self.slant,
         }
@@ -577,7 +615,11 @@ impl Troff<'_> {
     /// or the end of the line for a right or centered stop.
     fn tab(&mut self, leader: bool) {
         self.flush_spaces();
-        let from = self.position();
+        let from = if self.line_tabs {
+            self.env.partial.width
+        } else {
+            self.position()
+        };
         let Some((stop, kind)) = self.env.tabs.next(from) else {
             return;
         };
@@ -852,7 +894,10 @@ impl Troff<'_> {
     /// The places to break inside a word.
     fn inner_points(&self, word: &[Node]) -> Vec<Point> {
         let letter = |node: &Node| match node {
-            Node::Glyph(g) => hyphen::letter(&self.env.hyphen_language, g.code),
+            Node::Glyph(g) => {
+                let code = self.hyphen_codes.get(&g.code).copied().unwrap_or(g.code);
+                hyphen::letter(&self.env.hyphen_language, code)
+            }
             _ => None,
         };
         let mut points = Vec::new();
@@ -1138,13 +1183,32 @@ impl Troff<'_> {
                 self.env.unnumbered -= 1;
             } else {
                 self.env.numbering = Some(number + 1);
-                let label: Vec<Item> = format!("{number:3} ").chars().map(Item::Char).collect();
-                let mut label = self.nodes_of(&label);
+                self.env.next_number = number + 1;
+                self.set_register("ln", number + 1);
+                let mut label = self.line_number(number);
                 label.append(&mut nodes);
                 nodes = label;
             }
         }
         self.output(nodes);
+    }
+
+    /// What stands before a numbered line.
+    fn line_number(&mut self, number: i64) -> Vec<Node> {
+        let mut label = Vec::new();
+        if number % self.env.number_step.max(1) == 0 {
+            let digits: Vec<Item> = number.to_string().chars().map(Item::Char).collect();
+            label = self.nodes_of(&digits);
+        }
+        let digit = self.digit_width();
+        let ahead = (3 + self.env.number_indent) * digit - width(&label);
+        let after = self.env.number_space * digit;
+        if label.is_empty() {
+            return vec![Node::Motion(ahead.max(0) + after)];
+        }
+        label.insert(0, Node::Motion(ahead.max(0)));
+        label.push(Node::Motion(after));
+        label
     }
 
     /// Widen the spaces of a line by `room` in all, from the left and from
@@ -1198,7 +1262,7 @@ impl Troff<'_> {
         if let Some(inner) = self.diversions.last() {
             place += &format!(", div '{}', {}", inner.name, inches(inner.position));
         }
-        if self.settings.warnings.has("break") {
+        if self.warnings.has("break") {
             self.say(&format!("warning [{place}]: {what}"));
         }
     }
