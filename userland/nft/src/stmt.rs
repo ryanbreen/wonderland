@@ -445,8 +445,9 @@ impl Parser {
                         };
                         continue;
                     }
+                    let is_exact = self.token().is_exact;
                     let text = self.text()?;
-                    log.prefix = Some(self.filled(&text)?);
+                    log.prefix = Some(if is_exact { text.text } else { self.filled(&text)? });
                 }
                 "group" => {
                     self.take();

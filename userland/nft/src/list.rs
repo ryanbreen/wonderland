@@ -77,7 +77,7 @@ pub fn show(state: &State, how: Shown, verb: Verb, what: What, path: &Path) -> S
         let plain = |s: &&Set| s.flags & ANONYMOUS == 0 && (!is_named || s.name == path.name.text);
         let blocks: Vec<String> = match what {
             What::Table if path.table.text.is_empty() => {
-                let _ = writeln!(out, "table {} {}", family_word(t.family), t.name);
+                let _ = writeln!(out, "table {} {}", family_word(t.family), crate::lex::named(&t.name));
                 continue;
             }
             What::Table | What::Ruleset => {

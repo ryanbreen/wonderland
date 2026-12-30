@@ -1,6 +1,7 @@
 //! A ruleset as text, in the words that `nft -f` reads again.
 use crate::ast::*;
 use crate::kx::{self, Limit, Quota};
+use crate::lex::{exactly, named, quoted};
 use crate::names::Names;
 use crate::parse::timeout_states;
 use crate::proto::{self, family_word};
@@ -28,6 +29,11 @@ const PRIORITIES_BRIDGE: &[(&str, i32, &[&str])] = &[
     ("out", 100, &["output"]),
     ("srcnat", 300, &["postrouting"]),
 ];
+
+/// The names of devices, as a list has them.
+pub fn devices(all: &[String]) -> String {
+    all.iter().map(|d| named(d)).collect::<Vec<_>>().join(", ")
+}
 
 /// The names that priorities have for a family and a hook.
 pub fn priorities(family: u8, hook: &str) -> Vec<(&'static str, i32)> {
@@ -111,10 +117,10 @@ impl Printer<'_> {
                 Some(part) => self.number_with(*n, *part, between),
                 None => n.to_string(),
             },
-            Node::Text(text, true) => format!("\"{text}*\""),
+            Node::Text(text, true) => quoted(&format!("{text}*")),
             Node::Text(text, false) => match text.strip_suffix('*') {
-                Some(start) => format!("\"{start}\\*\""),
-                None => format!("\"{text}\""),
+                Some(start) => quoted(&format!("{start}\\*")),
+                None => quoted(text),
             },
             Node::Any => "*".into(),
             Node::Prefix(a, length) => format!("{}/{length}", self.expr(a)),
@@ -125,7 +131,8 @@ impl Printer<'_> {
                     (Some(n), part) => match part.ty.look {
                         Look::Day | Look::DeviceGroup | Look::Realm => n.to_string(),
                         Look::Mark => format!("0x{n:08x}"),
-                        Look::Span => format!("{}s", n / 1000),
+                        Look::Span if n % 1000 == 0 => format!("{}s", n / 1000),
+                        Look::Span => format!("{n}ms"),
                         _ => show(part.ty, n, part.bits, self.names, how),
                     },
                     _ => self.expr(e),
@@ -146,7 +153,7 @@ impl Printer<'_> {
                 let elems: Vec<_> = elems.iter().map(|e| self.elem(e, false)).collect();
                 format!("{{ {} }}", elems.join(", "))
             }
-            Node::Named(name) => format!("@{name}"),
+            Node::Named(name) => format!("@{}", named(name)),
             Node::Map(key, to) => {
                 let word = if to.ty.is_verdict() || e.ty.is_verdict() { "vmap" } else { "map" };
                 let mut to = to.clone();
@@ -216,7 +223,10 @@ impl Printer<'_> {
             }
             Node::Symhash { modulus, offset } => format!("symhash mod {modulus}{}", plus(*offset)),
             Node::Verdict(code, chain) => match chain {
-                Some(chain) => format!("{} {}", kx::verdict_word(*code), self.expr(chain)),
+                Some(chain) => {
+                    let goal = if let Node::Symbol(name) = &chain.node { named(name) } else { self.expr(chain) };
+                    format!("{} {goal}", kx::verdict_word(*code))
+                }
                 None => kx::verdict_word(*code).into(),
             },
             Node::Block(rules) => {
@@ -239,10 +249,10 @@ impl Printer<'_> {
             let _ = write!(out, " timeout {}", self.lasting(ms));
         }
         if let Some(ms) = elem.expires.filter(|_| !self.how.stateless) {
-            let _ = write!(out, " expires {}", self.lasting(ms));
+            let _ = write!(out, " expires {}", if ms == 0 { "never".into() } else { self.about(ms) });
         }
         if let Some(comment) = &elem.comment {
-            let _ = write!(out, " comment \"{comment}\"");
+            let _ = write!(out, " comment {}", quoted(comment));
         }
         if let Some(data) = &elem.data {
             let _ = write!(out, " : {}", self.expr(data));
@@ -256,11 +266,15 @@ impl Printer<'_> {
     fn span(&self, ms: u64) -> String {
         show_span(ms, self.how)
     }
+    /// A time that goes by, for which seconds are enough where they are asked for.
+    fn about(&self, ms: u64) -> String {
+        self.span(if self.how.numeric_time { ms - ms % 1000 } else { ms })
+    }
 
     pub fn rule(&self, rule: &Rule) -> String {
         let mut words: Vec<String> = rule.stmts.iter().map(|s| self.stmt(s)).collect();
         if let Some(comment) = &rule.comment {
-            words.push(format!("comment \"{comment}\""));
+            words.push(format!("comment {}", quoted(comment)));
         }
         words.join(" ")
     }
@@ -296,7 +310,7 @@ impl Printer<'_> {
             Act::Last(at) => match at {
                 _ if self.how.stateless => "last".into(),
                 None => "last used never".into(),
-                Some(ms) => format!("last used {}", self.span(*ms)),
+                Some(ms) => format!("last used {}", self.about(*ms)),
             },
             Act::Object(kind, name) => {
                 let word = match *kind {
@@ -315,7 +329,9 @@ impl Printer<'_> {
             Act::Log(log, _) => {
                 let mut out = String::from("log");
                 if let Some(prefix) = &log.prefix {
-                    let _ = write!(out, " prefix \"{prefix}\"");
+                    // A dollar sign would ask for a variable.
+                    let shown = if prefix.contains('$') { exactly(prefix) } else { quoted(prefix) };
+                    let _ = write!(out, " prefix {shown}");
                 }
                 if let Some(group) = log.group {
                     let _ = write!(out, " group {group}");
@@ -479,7 +495,7 @@ impl Printer<'_> {
 
     /// The lines of a table that hold only what `takes` wants.
     pub fn table(&self, table: &Table, blocks: Vec<String>) -> String {
-        let mut out = format!("table {} {} {{", family_word(table.family), table.name);
+        let mut out = format!("table {} {} {{", family_word(table.family), named(&table.name));
         if let (Some(owner), true) = (table.owner, table.flags & 2 != 0) {
             let _ = write!(out, " # progname nft pid {owner}");
         }
@@ -492,7 +508,7 @@ impl Printer<'_> {
             has_line = true;
         }
         if let Some(comment) = &table.comment {
-            let _ = writeln!(out, "\tcomment \"{comment}\"");
+            let _ = writeln!(out, "\tcomment {}", quoted(comment));
         }
         if has_line && !blocks.is_empty() {
             out.push('\n');
@@ -502,7 +518,7 @@ impl Printer<'_> {
     }
     /// Only these things of a table, without what the table says of itself.
     pub fn some(&self, table: &Table, blocks: Vec<String>) -> String {
-        format!("table {} {} {{\n{}}}\n", family_word(table.family), table.name, blocks.concat())
+        format!("table {} {} {{\n{}}}\n", family_word(table.family), named(&table.name), blocks.concat())
     }
     /// Everything of a table, in the order that a listing has.
     pub fn whole_table(&self, table: &Table) -> String {
@@ -528,7 +544,7 @@ impl Printer<'_> {
                 lines.push(format!("rate {}", text.strip_suffix(" burst 5 packets").unwrap_or(&text)));
             }
             Thing::Helper { kind, protocol, family } => {
-                lines.push(format!("type \"{kind}\" protocol {}", self.protocol(*protocol)));
+                lines.push(format!("type {} protocol {}", quoted(kind), self.protocol(*protocol)));
                 lines.push(format!("l3proto {}", layer(*family)));
             }
             Thing::Timeout { protocol, family, policy } => {
@@ -544,7 +560,7 @@ impl Printer<'_> {
                     .collect();
                 lines.push(format!("policy = {{ {} }}", policy.join(", ")));
             }
-            Thing::Secmark(text) => lines.push(format!("\"{text}\"")),
+            Thing::Secmark(text) => lines.push(quoted(text)),
             Thing::Expectation { protocol, family, port, timeout, size } => {
                 lines.push(format!("protocol {}", self.protocol(*protocol)));
                 lines.push(format!("dport {port}"));
@@ -564,9 +580,9 @@ impl Printer<'_> {
             Thing::Unknown(kind) => lines.push(format!("# unknown object of type {kind}")),
         }
         if let Some(comment) = &object.comment {
-            lines.insert(0, format!("comment \"{comment}\""));
+            lines.insert(0, format!("comment {}", quoted(comment)));
         }
-        self.block(&format!("{} {}", object_word(object.thing.kind()), object.name), object.handle, &lines)
+        self.block(&format!("{} {}", object_word(object.thing.kind()), named(&object.name)), object.handle, &lines)
     }
     fn protocol(&self, n: u8) -> String {
         self.names.protocol_name(n).unwrap_or_else(|| n.to_string())
@@ -585,7 +601,7 @@ impl Printer<'_> {
             let priority = self.priority(table.family, &hook.hook, hook.priority);
             lines.push(format!("hook {} priority {priority}", hook.hook));
             if !hook.devices.is_empty() {
-                lines.push(format!("devices = {{ {} }}", hook.devices.join(", ")));
+                lines.push(format!("devices = {{ {} }}", devices(&hook.devices)));
             }
         }
         for (flag, line) in [(1, "flags offload"), (2, "counter")] {
@@ -593,19 +609,19 @@ impl Printer<'_> {
                 lines.push(line.into());
             }
         }
-        self.block(&format!("flowtable {}", flowtable.name), flowtable.handle, &lines)
+        self.block(&format!("flowtable {}", named(&flowtable.name)), flowtable.handle, &lines)
     }
 
     pub fn chain(&self, table: &Table, chain: &Chain) -> String {
         let mut lines = Vec::new();
         if let Some(comment) = &chain.comment {
-            lines.push(format!("comment \"{comment}\""));
+            lines.push(format!("comment {}", quoted(comment)));
         }
         if let Some(hook) = &chain.hook {
             let device = match &hook.devices[..] {
                 [] => String::new(),
-                [one] => format!(" device \"{one}\""),
-                many => format!(" devices = {{ {} }}", many.join(", ")),
+                [one] => format!(" device {}", quoted(one)),
+                many => format!(" devices = {{ {} }}", devices(many)),
             };
             let priority = self.priority(table.family, &hook.hook, hook.priority);
             let policy = if chain.policy == Some(0) { "drop" } else { "accept" };
@@ -618,7 +634,7 @@ impl Printer<'_> {
             let rule = raise::rule(table, raw);
             lines.push(self.rule(&rule) + &self.handle(raw.handle));
         }
-        self.block(&format!("chain {}", chain.name), chain.handle, &lines)
+        self.block(&format!("chain {}", named(&chain.name)), chain.handle, &lines)
     }
 
     /// The type of the keys or the values, or the expression that has it.
@@ -670,7 +686,7 @@ impl Printer<'_> {
             lines.push(format!("gc-interval {}", self.span(ms)));
         }
         if let Some(comment) = &set.comment {
-            lines.push(format!("comment \"{comment}\""));
+            lines.push(format!("comment {}", quoted(comment)));
         }
         lines
     }
@@ -684,7 +700,7 @@ impl Printer<'_> {
             lines.push(self.elements(set, elems));
         }
         let word = if set.is_map { "map" } else { "set" };
-        self.block(&format!("{word} {}", set.name), set.handle, &lines)
+        self.block(&format!("{word} {}", named(&set.name)), set.handle, &lines)
     }
     /// The elements with as many on a line as their type has.
     fn elements(&self, set: &Set, elems: &[Elem]) -> String {

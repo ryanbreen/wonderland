@@ -160,7 +160,7 @@ impl<'a> Teller<'a> {
                 if kind == NEW_CHAIN {
                     self.tell(made, "chains", &t, |p| chain_line(p, &t, &chain), |s| s.chain(&t, &chain));
                 } else {
-                    let line = |_: &Printer| format!("chain {} {}", of(&t), chain.name);
+                    let line = |_: &Printer| format!("chain {} {}", of(&t), named(&chain.name));
                     self.tell(Did::Delete, "chains", &t, line, |s| s.chain(&t, &chain));
                 }
                 if let Some(known) = self.state.table_mut(family, &name) {
@@ -204,7 +204,7 @@ impl<'a> Teller<'a> {
                 if is_named && kind == NEW_SET {
                     self.tell(made, "sets", &t, |p| set_line(p, &t, &set), |s| s.set(&t, &set, None));
                 } else if is_named {
-                    let line = |_: &Printer| format!("set {} {}", of(&t), set.name);
+                    let line = |_: &Printer| format!("set {} {}", of(&t), named(&set.name));
                     self.tell(Did::Delete, "sets", &t, line, |s| s.set(&t, &set, None));
                 }
                 if kind != NEW_SET && !is_named {
@@ -227,7 +227,7 @@ impl<'a> Teller<'a> {
                     self.tell(made, "objects", &t, |p| object_line(p, &t, &object), |s| s.object(&t, &object));
                 } else {
                     let word = object_word(object.thing.kind());
-                    let line = |_: &Printer| format!("{word} {} {}", of(&t), object.name);
+                    let line = |_: &Printer| format!("{word} {} {}", of(&t), named(&object.name));
                     self.tell(Did::Delete, "objects", &t, line, |s| s.object(&t, &object));
                 }
             }
@@ -238,7 +238,7 @@ impl<'a> Teller<'a> {
                     let line = |p: &Printer| flowtable_line(p, &t, &flowtable);
                     self.tell(made, "flowtables", &t, line, |s| s.flowtable(&t, &flowtable));
                 } else {
-                    let line = |_: &Printer| format!("flowtable {} {}", of(&t), flowtable.name);
+                    let line = |_: &Printer| format!("flowtable {} {}", of(&t), named(&flowtable.name));
                     self.tell(Did::Delete, "flowtables", &t, line, |s| s.flowtable(&t, &flowtable));
                 }
             }
@@ -341,7 +341,7 @@ impl<'a> Teller<'a> {
 }
 
 fn of(t: &Table) -> String {
-    format!("{} {}", family_word(t.family), t.name)
+    format!("{} {}", family_word(t.family), named(&t.name))
 }
 fn handle(p: &Printer, n: u64) -> String {
     if p.how.handles { format!(" # handle {n}") } else { String::new() }
@@ -352,9 +352,9 @@ fn table_line(p: &Printer, t: &Table) -> String {
     format!("table {}{flags}{}", of(t), handle(p, t.handle))
 }
 fn chain_line(p: &Printer, t: &Table, c: &Chain) -> String {
-    let mut out = format!("chain {} {}", of(t), c.name);
+    let mut out = format!("chain {} {}", of(t), named(&c.name));
     if let Some(hook) = &c.hook {
-        let devices = if hook.devices.is_empty() { String::new() } else { format!(" devices = {{ {} }}", hook.devices.join(", ")) };
+        let devices = if hook.devices.is_empty() { String::new() } else { format!(" devices = {{ {} }}", crate::print::devices(&hook.devices)) };
         let priority = p.priority(t.family, &hook.hook, hook.priority);
         let policy = if c.policy == Some(0) { "drop" } else { "accept" };
         let _ = write!(out, " {{ type {} hook {}{devices} priority {priority}; policy {policy}; }}", hook.kind, hook.hook);
@@ -363,12 +363,12 @@ fn chain_line(p: &Printer, t: &Table, c: &Chain) -> String {
 }
 fn rule_line(p: &Printer, t: &Table, chain: &str, raw: &Raw, next: Option<u64>) -> String {
     let next = next.map(|n| format!("handle {n} ")).unwrap_or_default();
-    format!("rule {} {chain} {next}{}{}", of(t), p.rule(&raise::rule(t, raw)), handle(p, raw.handle))
+    format!("rule {} {} {next}{}{}", of(t), named(chain), p.rule(&raise::rule(t, raw)), handle(p, raw.handle))
 }
 fn set_line(p: &Printer, t: &Table, set: &Set) -> String {
     let word = if set.is_map { "map" } else { "set" };
     let lines = p.set_head(set);
-    format!("{word} {} {} {{{} {}; }} ", of(t), set.name, handle(p, set.handle), lines.join("; "))
+    format!("{word} {} {} {{{} {}; }} ", of(t), named(&set.name), handle(p, set.handle), lines.join("; "))
 }
 fn object_line(p: &Printer, t: &Table, object: &Object) -> String {
     let plain = Printer { names: p.names, how: Shown { handles: false, ..p.how } };
@@ -391,13 +391,13 @@ fn object_line(p: &Printer, t: &Table, object: &Object) -> String {
         let _ = write!(text, " {line}{}", if is_open { "" } else { ";" });
     }
     let word = object_word(object.thing.kind());
-    format!("{word} {} {} {{{}{text} }} ", of(t), object.name, handle(p, object.handle))
+    format!("{word} {} {} {{{}{text} }} ", of(t), named(&object.name), handle(p, object.handle))
 }
 fn flowtable_line(p: &Printer, t: &Table, f: &Flowtable) -> String {
     let plain = Printer { names: p.names, how: Shown { handles: false, ..p.how } };
     let block = plain.flowtable(t, f);
     let lines: Vec<&str> = block.lines().skip(1).map(str::trim).filter(|l| *l != "}").collect();
-    format!("flowtable {} {} {{{} {}; }}", of(t), f.name, handle(p, f.handle), lines.join("; "))
+    format!("flowtable {} {} {{{} {}; }}", of(t), named(&f.name), handle(p, f.handle), lines.join("; "))
 }
 
 // Packets that rules trace.

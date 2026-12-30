@@ -19,7 +19,7 @@ pub const HAS_RULES: bool = cfg!(any(target_os = "linux", target_os = "breenix")
 
 /// The part of nfnetlink that has the tables, and the one that has the hooks.
 pub const TABLES: u16 = 10 << 8;
-const HOOKS: u16 = 12 << 8;
+pub const HOOKS: u16 = 12 << 8;
 
 pub const NEW_TABLE: u16 = 0;
 pub const GET_TABLE: u16 = 1;
@@ -37,14 +37,14 @@ pub const NEW_ELEMENTS: u16 = 12;
 pub const GET_ELEMENTS: u16 = 13;
 pub const DELETE_ELEMENTS: u16 = 14;
 pub const NEW_GENERATION: u16 = 15;
-const GET_GENERATION: u16 = 16;
+pub const GET_GENERATION: u16 = 16;
 pub const TRACE: u16 = 17;
 pub const NEW_OBJECT: u16 = 18;
 pub const GET_OBJECT: u16 = 19;
 pub const DELETE_OBJECT: u16 = 20;
 pub const RESET_OBJECT: u16 = 21;
 pub const NEW_FLOWTABLE: u16 = 22;
-const GET_FLOWTABLE: u16 = 23;
+pub const GET_FLOWTABLE: u16 = 23;
 pub const DELETE_FLOWTABLE: u16 = 24;
 pub const RESET_RULE: u16 = 25;
 pub const DESTROY_TABLE: u16 = 26;
@@ -90,9 +90,11 @@ fn ask(channel: &mut Link, kind: u16, flags: u16, family: u8, body: &[u8], take:
 
 /// Every message that answers a request.
 fn all(channel: &mut Link, kind: u16, flags: u16, family: u8, body: &[u8]) -> Result<Vec<Vec<u8>>> {
+    // What was counted is told once, so a request that sets it back is never repeated.
+    let is_reset = matches!(kind & 0xff, RESET_RULE | RESET_OBJECT | RESET_ELEMENTS);
     loop {
         let mut out = Vec::new();
-        if !ask(channel, kind, flags, family, body, &mut |_, b| out.push(b.to_vec()))? {
+        if !ask(channel, kind, flags, family, body, &mut |_, b| out.push(b.to_vec()))? || is_reset {
             return Ok(out);
         }
     }
@@ -378,6 +380,8 @@ pub struct State {
     pub names: Names,
     pub tables: Vec<Table>,
     channel: Option<Link>,
+    /// The kernel is only asked, and nothing may change.
+    only_looks: bool,
     /// The numbers of the sets and the chains that a run has made.
     pub next: (u32, u32),
     /// The number that the kernel gives a ruleset, which changes with it.
@@ -386,12 +390,20 @@ pub struct State {
 
 impl State {
     pub fn new() -> Self {
-        Self { names: Names::default(), tables: Vec::new(), channel: None, next: (0, 0), generation: 0 }
+        Self { names: Names::default(), tables: Vec::new(), channel: None, only_looks: false, next: (0, 0), generation: 0 }
+    }
+    /// Whether nothing may be changed from now on.
+    pub fn only_look(&mut self, only: bool) {
+        self.only_looks = only;
+        if let Some(channel) = &mut self.channel {
+            channel.only_looks = only;
+        }
     }
 
     pub fn channel(&mut self) -> Result<&mut Link> {
         if self.channel.is_none() {
-            let channel = Link::open(Netlink::Netfilter)?;
+            let mut channel = Link::open(Netlink::Netfilter)?;
+            channel.only_looks = self.only_looks;
             channel.reserve(1 << 22);
             self.channel = Some(channel);
         }
@@ -417,16 +429,18 @@ impl State {
         self.tables.iter_mut().find(|t| t.family == family && t.name == name)
     }
 
-    /// Read the ruleset, and again where it changed meanwhile.
+    /// Read the ruleset, and again where it changed meanwhile. A mixture of two rulesets is never
+    /// given out.
     pub fn read(&mut self, want: &Want) -> Result<()> {
-        for _ in 0..16 {
+        for _ in 0..100 {
             let before = self.read_generation()?;
             self.read_once(want)?;
             if self.read_generation()? == before {
-                break;
+                return Ok(());
             }
         }
-        Ok(())
+        self.tables.clear();
+        Err(Error::other("the rules changed each time while they were read"))
     }
     fn read_generation(&mut self) -> Result<u32> {
         let found = all(self.channel()?, TABLES | GET_GENERATION, ONE, 0, &[])?;

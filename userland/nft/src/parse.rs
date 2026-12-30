@@ -1,7 +1,7 @@
 //! The grammar of a ruleset: commands, the blocks of tables, chains, and sets, and variables.
 //! A mistake ends its statement, and reading goes on with the next, so that one run finds them all.
 use crate::ast::*;
-use crate::lex::{is_keyword, tokens, Tok, Token};
+use crate::lex::{is_keyword, is_plain, tokens, Tok, Token};
 use crate::proto::family;
 use std::collections::HashMap;
 
@@ -18,6 +18,8 @@ pub struct Source {
 struct Reading {
     tokens: Vec<Token>,
     at: usize,
+    /// How many files are open around this one, each of which includes the next, and this one.
+    depth: usize,
 }
 
 pub struct Parser {
@@ -83,14 +85,14 @@ impl Parser {
             }
         }
         self.sources.push(source);
-        self.reading.push(Reading { tokens, at: 0 });
+        self.reading.push(Reading { tokens, at: 0, depth: 1 });
     }
 
     /// Read these tokens, which have no place in any text.
     pub fn give(&mut self, toks: Vec<Tok>) {
         let all = toks.into_iter().chain([Tok::End]);
-        let tokens = all.map(|tok| Token { tok, at: Span::default() }).collect();
-        self.reading.push(Reading { tokens, at: 0 });
+        let tokens = all.map(|tok| Token { tok, at: Span::default(), is_exact: false }).collect();
+        self.reading.push(Reading { tokens, at: 0, depth: 1 });
     }
 
     pub fn token(&self) -> &Token {
@@ -193,6 +195,11 @@ impl Parser {
     pub fn name(&mut self, expecting: &str) -> Result<Name> {
         match self.tok() {
             Tok::Word(w) if !is_keyword(w) => {
+                let text = w.clone();
+                Ok(Name { text, at: self.take().at })
+            }
+            // Quotes are for the names that can't be written without them.
+            Tok::Quoted(w) if !w.is_empty() && !is_plain(w) => {
                 let text = w.clone();
                 Ok(Name { text, at: self.take().at })
             }
@@ -437,8 +444,12 @@ impl Parser {
 
     fn include(&mut self, pattern: &str, at: Span) -> Result<()> {
         let at = at.to(self.here());
-        if self.reading.len() > DEEPEST {
+        // Files side by side, as a pattern finds them, are not inside each other.
+        if self.reading.last().is_some_and(|r| r.depth >= DEEPEST) {
             return Err(Trouble::new(at, "Include nested too deeply, max 16 levels"));
+        }
+        if self.sources.len() >= usize::from(u16::MAX) {
+            return Err(Trouble::new(at, "Too many files are included"));
         }
         let is_plain = pattern.starts_with(['/', '.']);
         let folders = if is_plain { vec![String::new()] } else { self.folders.clone() };
@@ -478,11 +489,13 @@ impl Parser {
     }
     /// Read these files before what follows, the first one first.
     fn after_line(&mut self, texts: Vec<(String, Vec<u8>)>, at: Span) {
+        let depth = self.reading.last().map_or(0, |r| r.depth) + 1;
         // An end of a line stands between the `include` and what it brings in.
         for (name, text) in texts.into_iter().rev() {
             self.add(Source { name, text, from: Some(at), is_command: false });
             let top = self.reading.len() - 1;
-            self.reading[top].tokens.insert(0, Token { tok: Tok::Newline, at });
+            self.reading[top].depth = depth;
+            self.reading[top].tokens.insert(0, Token { tok: Tok::Newline, at, is_exact: false });
         }
     }
 

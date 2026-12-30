@@ -459,10 +459,10 @@ pub fn span(text: &str) -> Option<u64> {
     Some(total)
 }
 
-/// Milliseconds as the listing writes them: with `-n` and `-T`, whole seconds.
+/// Milliseconds as the listing writes them: with `-n` and `-T`, seconds where they are whole.
 pub fn show_span(ms: u64, how: Shown) -> String {
     if how.numeric_time {
-        return format!("{}s", ms / 1000);
+        return if ms % 1000 == 0 { format!("{}s", ms / 1000) } else { format!("{ms}ms") };
     }
     let mut out = String::new();
     let mut rest = ms;

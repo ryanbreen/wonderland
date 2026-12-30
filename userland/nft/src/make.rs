@@ -853,7 +853,10 @@ impl<'a> Maker<'a> {
         if rel == Rel::Not {
             let is_one = !matches!(right.node, Node::Set(_) | Node::Named(_) | Node::Concat(_) | Node::Range(..) | Node::Prefix(..));
             if !is_one || left.ty.0.len() != 1 || !left.part().ty.is_mask() || matches!(left.node, Node::Binary(..)) {
-                let what = "negation can only be used with singleton bitmask values.  Did you mean \"!=\"?";
+                let what = match left.node {
+                    Node::Binary(..) => "cannot combine negation with binary expression",
+                    _ => "negation can only be used with singleton bitmask values.  Did you mean \"!=\"?",
+                };
                 return Err(Trouble::with(left.at, right.at, what));
             }
         }
@@ -937,10 +940,10 @@ impl<'a> Maker<'a> {
             .ok_or_else(|| Trouble::new(e.at, self.world.no_set(self.family, &self.table, name)))
     }
     fn same_type(&self, left: &Expr, wanted: &Ty, right: &Expr) -> Result<()> {
-        let one = |t: &Ty| t.0.len() == 1 && t.first().ty.is_integer();
+        // A plain number is as good as a value that the packet has in the same order.
+        let one = |t: &Ty, other: &Ty| t.0.len() == 1 && t.first().ty.is_integer() && other.0.iter().all(|p| p.ty.order != Order::Host);
         let bits = |t: &Ty| t.0.iter().map(|p| p.bits).sum::<u32>();
-        let same = left.ty.matches(wanted)
-            || (left.ty.len() == wanted.len() && bits(&left.ty) == bits(wanted) && (one(&left.ty) || one(wanted)));
+        let same = left.ty.matches(wanted) || bits(&left.ty) == bits(wanted) && (one(&left.ty, wanted) || one(wanted, &left.ty));
         if same {
             return Ok(());
         }

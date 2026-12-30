@@ -301,6 +301,11 @@ fn wanted(commands: &[Command]) -> Option<Want> {
     needs.then_some(want)
 }
 
+/// Whether a command sets counters back.
+fn is_reset(task: &Task) -> bool {
+    matches!(task, Task::All(Verb::Reset, ..) | Task::One(Verb::Reset, ..) | Task::Elements(Verb::Reset, ..))
+}
+
 impl Run {
     fn commands(&self, source: Source) -> ExitCode {
         let mut parser = Parser::new(self.folders.clone());
@@ -381,20 +386,39 @@ impl Run {
         if self.fail(sources, &troubles) || told != 0 {
             return ExitCode::FAILURE;
         }
+        // Everything is asked first with nothing changed, because a mistake in any command leaves
+        // all as it is.
+        let resets = !self.is_check && commands.iter().any(|c| is_reset(&c.task));
+        let mut text = String::new();
+        let mut troubles = Vec::new();
+        if !resets || commands.len() > 1 {
+            state.only_look(true);
+            (text, troubles) = self.show_all(state, commands);
+            // The kernel is asked too before something is set back.
+            if troubles.is_empty() && resets && !batch.is_empty() {
+                match batch.send(state, &mut |_| {}) {
+                    Ok(found) => troubles = found,
+                    Err(e) => troubles.push(Trouble::new(Span::default(), format!("Could not process rule: {}", file_error(&e)))),
+                }
+            }
+            state.only_look(self.is_check);
+        }
+        if resets && troubles.is_empty() {
+            (text, troubles) = self.show_all(state, commands);
+        }
         let mut status = ExitCode::SUCCESS;
-        for command in commands {
-            let done = self.show(state, command);
-            match done {
-                Ok(text) if text.is_empty() => {}
-                Ok(text) => {
-                    if let Err(e) = out(&text) {
-                        return bu_diag::Diagnostics("nft").finish(Err(e), 1);
-                    }
-                }
-                Err(trouble) => {
-                    self.fail(sources, &[trouble]);
-                    status = ExitCode::FAILURE;
-                }
+        if troubles.is_empty() || resets {
+            if let Err(e) = out(&text) {
+                return bu_diag::Diagnostics("nft").finish(Err(e), 1);
+            }
+        }
+        if self.fail(sources, &troubles) {
+            return ExitCode::FAILURE;
+        }
+        for command in commands.iter().filter(|c| matches!(c.task, Task::Monitor { .. })) {
+            if let Err(trouble) = self.show(state, command) {
+                self.fail(sources, &[trouble]);
+                return ExitCode::FAILURE;
             }
         }
         if batch.is_empty() {
@@ -403,8 +427,12 @@ impl Run {
         if self.shows_steps {
             let _ = out(&debug::text(batch.bytes()));
         }
+        // Without a kernel that has rules, a file is only read.
+        if self.is_check && !kernel::HAS_RULES && !link::is_replay() {
+            return status;
+        }
         let mut told = Vec::new();
-        match batch.send(state, self.is_check, &mut |m| told.push((m.kind, m.flags, m.body.to_vec()))) {
+        match batch.send(state, &mut |m| told.push((m.kind, m.flags, m.body.to_vec()))) {
             Ok(troubles) => {
                 let mut teller = Teller::new(state, self.how, true, self.json);
                 for (kind, flags, body) in &told {
@@ -425,6 +453,19 @@ impl Run {
             }
         }
         status
+    }
+
+    /// The text of all commands, and what went wrong with them.
+    fn show_all(&self, state: &mut State, commands: &[Command]) -> (String, Vec<Trouble>) {
+        let mut text = String::new();
+        let mut troubles = Vec::new();
+        for command in commands.iter().filter(|c| !matches!(c.task, Task::Monitor { .. })) {
+            match self.show(state, command) {
+                Ok(more) => text += &more,
+                Err(trouble) => troubles.push(trouble),
+            }
+        }
+        (text, troubles)
     }
 
     fn listing(&self, state: &State, verb: Verb, what: What, path: &Path) -> String {

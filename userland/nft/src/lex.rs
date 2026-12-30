@@ -20,6 +20,8 @@ pub enum Tok {
 pub struct Token {
     pub tok: Tok,
     pub at: Span,
+    /// The text has a part in single quotes, and no variable is replaced in it.
+    pub is_exact: bool,
 }
 
 /// Words that belong to the grammar everywhere, so that they name no table or chain.
@@ -41,6 +43,51 @@ const KEYWORDS: &[&str] = &[
 
 pub fn is_keyword(word: &str) -> bool {
     KEYWORDS.binary_search(&word).is_ok()
+}
+
+/// Whether a name can stand without quotes, as every name does that a file of rules gives. JSON and
+/// other programs may give any text.
+pub fn is_plain(name: &str) -> bool {
+    let all = tokens(0, name.as_bytes());
+    matches!(&all[..], [one, _] if matches!(&one.tok, Tok::Word(w) if w == name && !is_keyword(w)))
+}
+/// A name as a listing has it.
+pub fn named(name: &str) -> String {
+    if is_plain(name) { name.into() } else { quoted(name) }
+}
+/// Text in quotes. What has double quotes in it is in single quotes, and what has both is in
+/// pieces that touch each other.
+pub fn quoted(text: &str) -> String {
+    if text.contains('"') { exactly(text) } else { format!("\"{text}\"") }
+}
+/// Text in which nothing is replaced when it is read.
+pub fn exactly(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let is_single = rest.starts_with('\'');
+        let end = rest.find(|c| (c == '\'') != is_single).unwrap_or(rest.len());
+        let sign = if is_single { '"' } else { '\'' };
+        out.extend([&sign.to_string(), &rest[..end], &sign.to_string()]);
+        rest = &rest[end..];
+    }
+    out
+}
+/// Text in quotes: what it says, how long it is with them, and whether single quotes are in it.
+fn text_in_quotes(rest: &[u8]) -> Option<(Vec<u8>, usize, bool)> {
+    let (mut out, mut at, mut is_exact) = (Vec::new(), 0, false);
+    while let Some(sign @ (b'"' | b'\'')) = rest.get(at).copied() {
+        // Two texts in double quotes are two texts.
+        if at > 0 && sign == b'"' && rest[at - 1] == b'"' {
+            break;
+        }
+        let inside = &rest[at + 1..];
+        let Some(end) = inside.iter().position(|b| *b == sign) else { break };
+        out.extend(&inside[..end]);
+        is_exact |= sign == b'\'';
+        at += end + 2;
+    }
+    (at > 0).then_some((out, at, is_exact))
 }
 
 impl Tok {
@@ -171,6 +218,7 @@ pub fn tokens(source: u16, text: &[u8]) -> Vec<Token> {
     let (mut at, mut line, mut start) = (0, 1, 0);
     while at < text.len() {
         let rest = &text[at..];
+        let mut is_exact = false;
         let mut push = |tok: Tok, len: usize, line: u32, start: usize| {
             let span = Span {
                 source,
@@ -178,7 +226,7 @@ pub fn tokens(source: u16, text: &[u8]) -> Vec<Token> {
                 first: (at - start + 1) as u32,
                 last: (at - start + len.max(1)) as u32,
             };
-            out.push(Token { tok, at: span });
+            out.push(Token { tok, at: span, is_exact: false });
             len
         };
         let shown = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
@@ -208,8 +256,11 @@ pub fn tokens(source: u16, text: &[u8]) -> Vec<Token> {
                 (line, start) = (line + 1, at);
                 continue;
             }
-            b'"' => match rest[1..].iter().position(|b| matches!(b, b'"')) {
-                Some(end) => push(Tok::Quoted(shown(&rest[1..=end])), end + 2, line, start),
+            b'"' | b'\'' => match text_in_quotes(rest) {
+                Some((text, len, exact)) => {
+                    is_exact = exact;
+                    push(Tok::Quoted(shown(&text)), len, line, start)
+                }
                 None => push(Tok::Junk, 1, line, start),
             },
             _ => {
@@ -237,13 +288,16 @@ pub fn tokens(source: u16, text: &[u8]) -> Vec<Token> {
                 }
             }
         };
+        if let Some(last) = out.last_mut() {
+            last.is_exact = is_exact;
+        }
         for (i, _) in rest[..len].iter().enumerate().filter(|b| *b.1 == b'\n') {
             (line, start) = (line + 1, at + i + 1);
         }
         at += len;
     }
     let end = Span { source, line, first: 1, last: 1 };
-    out.push(Token { tok: Tok::End, at: end });
+    out.push(Token { tok: Tok::End, at: end, is_exact: false });
     out
 }
 
@@ -269,6 +323,18 @@ mod tests {
         assert_eq!(read("eth*"), [Tok::Wild("eth*".into())]);
         assert_eq!(read("::ffff:1.2.3.4"), [word("::ffff:1.2.3.4")]);
         assert_eq!(read("aa:bb:cc:dd:ee:ff"), [word("aa:bb:cc:dd:ee:ff")]);
+    }
+
+    #[test]
+    fn every_name_and_text_is_read_as_it_was_written() {
+        for text in ["drop", "a b", "5", "say \"no\"", "it's", "'\"'", "\"'\"\"", "a\nb", "a*", "$x \"", "é", "{", "a#b", "\\"] {
+            for shown in [named(text), quoted(text), exactly(text)] {
+                assert_eq!(read(&format!("{shown};")), [Tok::Quoted(text.into()), Tok::Sign(";")], "{shown}");
+            }
+        }
+        assert_eq!(named("eth0.5"), "eth0.5");
+        assert!(tokens(0, exactly("$x").as_bytes())[0].is_exact);
+        assert_eq!(read("\"a\"\"b\""), [Tok::Quoted("a".into()), Tok::Quoted("b".into())]);
     }
 
     #[test]

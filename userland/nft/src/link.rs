@@ -2,6 +2,7 @@
 //!
 //! BU_NETCFG_ROOT names the folder of a test. Its `kernel` file has what was asked and answered,
 //! in the form that bu-netcfg's README describes, and its `etc` folder stands for /etc.
+use crate::kernel::*;
 use crate::wire::Messages;
 use bu_sys::netcfg::{Channel, Netlink};
 use std::io::{Error, ErrorKind, Result, Write};
@@ -40,12 +41,19 @@ pub fn reason(code: i32) -> String {
     }
 }
 
-pub enum Link {
+/// Everything that goes to the kernel goes through `send`, and so does what -c allows.
+pub struct Link {
+    way: Way,
+    /// Nothing may be changed.
+    pub only_looks: bool,
+}
+
+enum Way {
     Live(Channel, Netlink),
     Replay { protocol: Netlink, told: Vec<Exchange>, waits: Option<Vec<u8>> },
 }
 
-pub struct Exchange {
+struct Exchange {
     protocol: u32,
     request: Vec<u8>,
     answer: Vec<u8>,
@@ -94,8 +102,70 @@ fn note(path: &Path, datagram: &[u8]) -> Result<()> {
     append(path, &text)
 }
 
+/// The first and the last message of a transaction.
+pub const BEGIN: u16 = 16;
+pub const FINISH: u16 = 17;
+
+/// The messages with nothing left in them that changes something. What reads counters and sets
+/// them back only reads them, and a transaction loses its end: the kernel looks at such a one and
+/// then forgets it.
+fn harmless(messages: &[u8]) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(messages.len());
+    let mut is_inside = false;
+    let mut rest = messages;
+    while let Some(message) = Messages(rest).next() {
+        let length = (message.body.len() + 16).next_multiple_of(4).min(rest.len());
+        let (one, after) = rest.split_at(length);
+        rest = after;
+        let kind = match message.kind {
+            BEGIN => {
+                is_inside = true;
+                BEGIN
+            }
+            FINISH => {
+                is_inside = false;
+                continue;
+            }
+            kind if is_inside => kind,
+            HOOKS => HOOKS,
+            kind if kind & 0xff00 == TABLES => match kind & 0xff {
+                RESET_RULE => TABLES | GET_RULE,
+                RESET_OBJECT => TABLES | GET_OBJECT,
+                RESET_ELEMENTS => TABLES | GET_ELEMENTS,
+                GET_TABLE | GET_CHAIN | GET_RULE | GET_SET | GET_ELEMENTS | GET_GENERATION | GET_OBJECT | GET_FLOWTABLE => kind,
+                _ => return Err(ErrorKind::PermissionDenied.into()),
+            },
+            _ => return Err(ErrorKind::PermissionDenied.into()),
+        };
+        let from = out.len();
+        out.extend(one);
+        out[from + 4..from + 6].copy_from_slice(&kind.to_ne_bytes());
+    }
+    Ok(out)
+}
+
 impl Link {
     pub fn open(protocol: Netlink) -> Result<Self> {
+        Ok(Self { way: Way::open(protocol)?, only_looks: false })
+    }
+    pub fn reserve(&self, bytes: usize) {
+        self.way.reserve(bytes);
+    }
+    pub fn send(&mut self, messages: &[u8]) -> Result<()> {
+        if self.only_looks { self.way.send(&harmless(messages)?) } else { self.way.send(messages) }
+    }
+    /// Wait for the next datagram of the answer.
+    pub fn next(&mut self) -> Result<Vec<u8>> {
+        self.way.next()
+    }
+    /// The next datagram of the answer, or None when nothing waits to be read.
+    pub fn waiting(&mut self) -> Result<Option<Vec<u8>>> {
+        self.way.waiting()
+    }
+}
+
+impl Way {
+    fn open(protocol: Netlink) -> Result<Self> {
         if let Some(root) = root() {
             let text = std::fs::read_to_string(root.join("kernel"))?;
             let told = read(&text).ok_or(ErrorKind::InvalidData)?;
@@ -106,12 +176,12 @@ impl Link {
         }
         Ok(Self::Live(Channel::open(protocol)?, protocol))
     }
-    pub fn reserve(&self, bytes: usize) {
+    fn reserve(&self, bytes: usize) {
         if let Self::Live(channel, _) = self {
             channel.reserve(bytes);
         }
     }
-    pub fn send(&mut self, messages: &[u8]) -> Result<()> {
+    fn send(&mut self, messages: &[u8]) -> Result<()> {
         match self {
             Self::Live(channel, protocol) => {
                 if let Some(path) = RECORD.get() {
@@ -133,8 +203,7 @@ impl Link {
             }
         }
     }
-    /// Wait for the next datagram of the answer.
-    pub fn next(&mut self) -> Result<Vec<u8>> {
+    fn next(&mut self) -> Result<Vec<u8>> {
         match self {
             Self::Live(channel, _) => {
                 let datagram = channel.next()?;
@@ -146,8 +215,7 @@ impl Link {
             Self::Replay { waits, .. } => waits.take().ok_or(ErrorKind::UnexpectedEof.into()),
         }
     }
-    /// The next datagram of the answer, or None when nothing waits to be read.
-    pub fn waiting(&mut self) -> Result<Option<Vec<u8>>> {
+    fn waiting(&mut self) -> Result<Option<Vec<u8>>> {
         match self {
             Self::Live(channel, _) => {
                 let datagram = channel.waiting()?;

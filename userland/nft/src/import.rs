@@ -202,6 +202,14 @@ impl<'a> Members<'a> {
     fn number(&self, name: &str) -> R<Option<u64>> {
         self.get(name).map(|v| v.number(name)).transpose()
     }
+    /// A length of time in milliseconds: a number of seconds, or text such as `1500ms`.
+    fn span(&self, name: &str) -> R<Option<u64>> {
+        if let Some(J::Text(text)) = self.get(name) {
+            let found = crate::types::span(text).filter(|_| text.ends_with(['d', 'h', 'm', 's']));
+            return found.map(Some).map_or_else(|| bad(format!("Value of {name} must be integer (got string instead).")), Ok);
+        }
+        Ok(self.number(name)?.map(|s| s.saturating_mul(1000)))
+    }
     /// A number that has to fit in fewer bits.
     fn small<T: TryFrom<u64>>(&self, name: &str) -> R<Option<T>> {
         let Some(n) = self.number(name)? else { return Ok(None) };
@@ -575,8 +583,8 @@ fn element(json: &J) -> R<Elem> {
     let Some(("elem", inner)) = json.single() else { return Ok(Elem::new(value(json)?)) };
     let m = Members::new("elem", inner)?;
     let mut elem = Elem::new(value(m.need("val")?)?);
-    elem.timeout = m.number("timeout")?.map(|s| s.saturating_mul(1000));
-    elem.expires = m.number("expires")?.map(|s| s.saturating_mul(1000));
+    elem.timeout = m.span("timeout")?;
+    elem.expires = m.span("expires")?;
     elem.comment = comment(&m)?;
     // What the element counts with stands beside its value, in the order of the set.
     for (name, inner) in m.all.iter().filter(|a| COUNTING.contains(&&a.0[..])) {
@@ -810,7 +818,7 @@ fn reference(json: &J, what: &str) -> R<Expr> {
 fn timed(json: &J) -> R<(Expr, Option<u64>)> {
     let Some(("elem", inner)) = json.single() else { return Ok((value(json)?, None)) };
     let m = Members::new("elem", inner)?;
-    let found = (value(m.need("val")?)?, m.number("timeout")?.map(|s| s.saturating_mul(1000)));
+    let found = (value(m.need("val")?)?, m.span("timeout")?);
     m.done()?;
     Ok(found)
 }
@@ -1100,11 +1108,11 @@ fn set(path: &Path, m: &Members, is_map: bool) -> R<Set> {
         set.data_ranges = elems.iter().any(|e| matches!(&e.data, Some(d) if matches!(d.node, Node::Range(..) | Node::Prefix(..))));
         set.elems = Some(elems);
     }
-    set.timeout = m.number("timeout")?.map(|s| s.saturating_mul(1000));
+    set.timeout = m.span("timeout")?;
     if set.timeout.is_some() {
         set.flags |= TIMEOUT;
     }
-    set.gc = m.number("gc-interval")?.map(|s| s.saturating_mul(1000));
+    set.gc = m.span("gc-interval")?;
     set.size = m.small("size")?;
     set.policy = match m.text("policy")? {
         None => None,

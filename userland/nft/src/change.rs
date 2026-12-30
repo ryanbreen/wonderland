@@ -4,7 +4,7 @@ use crate::ast::*;
 use crate::elems::{self, lay_out, ranges, remember, spans, split, Interval, Item, Ranges, Shape, CATCH_ALL, END};
 use crate::kernel::*;
 use crate::kx::{self, Data, Goal, Kx};
-use crate::link;
+use crate::link::{self, BEGIN, FINISH};
 use crate::make::{Made, Maker, Step};
 use crate::parse::timeout_states;
 use crate::print::priorities;
@@ -131,20 +131,14 @@ impl Batch {
 
     /// Hand the transaction to the kernel. What it refuses comes back as mistakes in the source.
     /// `takes` gets the messages that tell what was made.
-    pub fn send(mut self, state: &mut State, is_check: bool, takes: &mut dyn FnMut(&crate::wire::Message)) -> std::io::Result<Vec<Trouble>> {
-        // A transaction without an end is looked at, and then forgotten.
-        if !is_check {
-            let sequence = self.sent.len() as u32 + 1;
-            self.bytes.extend(message(FINISH, REQUEST, sequence, 0, 10, &[]));
-        }
-        if is_check && !crate::kernel::HAS_RULES && !crate::link::is_replay() {
-            return Ok(Vec::new());
-        }
+    pub fn send(&self, state: &mut State, takes: &mut dyn FnMut(&crate::wire::Message)) -> std::io::Result<Vec<Trouble>> {
+        let mut bytes = self.bytes.clone();
+        bytes.extend(message(FINISH, REQUEST, self.sent.len() as u32 + 1, 0, 10, &[]));
         let channel = state.channel()?;
-        if self.bytes.len() > 1 << 16 {
-            channel.reserve(self.bytes.len() * 2);
+        if bytes.len() > 1 << 16 {
+            channel.reserve(bytes.len() * 2);
         }
-        channel.send(&self.bytes)?;
+        channel.send(&bytes)?;
         let mut troubles = Vec::new();
         let mut answers = Vec::new();
         while let Some(datagram) = channel.waiting()? {
@@ -171,8 +165,6 @@ impl Batch {
     }
 }
 
-const BEGIN: u16 = 16;
-const FINISH: u16 = 17;
 
 fn failed(code: i32) -> String {
     format!("Could not process rule: {}", link::reason(code))

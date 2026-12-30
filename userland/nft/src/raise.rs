@@ -652,7 +652,7 @@ impl Raiser<'_> {
                     proto::TRANSPORT if layers.sure_transport() == Some(header.key) => {
                         let transport = pending.transport.take();
                         // Only with its own check does a field of ICMP bring that of the network.
-                        if transport.is_some() && matches!(header.id, 4 | 14) {
+                        if (transport.is_some() || p.tunnel.is_some()) && matches!(header.id, 4 | 14) {
                             let below = if header.id == 4 { &proto::IP } else { &IP6 };
                             gone.push(pending.brought(family, below, true, p.tunnel));
                         }

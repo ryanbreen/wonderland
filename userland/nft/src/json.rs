@@ -97,6 +97,11 @@ pub fn listing(things: Vec<Val>) -> String {
     one("nftables", Val::List(all)).line()
 }
 
+/// A length of time: seconds, or text such as `1500ms` where they are not whole.
+fn seconds(ms: u64) -> Val {
+    if ms % 1000 == 0 { n(ms / 1000) } else { text(format!("{ms}ms")) }
+}
+
 pub struct Shaper<'a> {
     pub p: &'a Printer<'a>,
     /// The family of the table that a rule is in.
@@ -108,7 +113,7 @@ impl Shaper<'_> {
     fn number(&self, value: u128, part: Part) -> Val {
         let ty = part.ty;
         match ty.look {
-            Look::Span => return n(value / 1000),
+            Look::Span => return seconds(value as u64),
             // An index that names nothing stays a word, as a name is.
             Look::Interface | Look::Realm => {
                 return text(show(ty, value, part.bits, self.p.names, self.p.how).trim_matches('"'));
@@ -282,7 +287,7 @@ impl Shaper<'_> {
     fn elem(&self, elem: &Elem) -> Val {
         let mut m = Vec::new();
         if let Some(ms) = elem.timeout {
-            m.push(("timeout", n(ms / 1000)));
+            m.push(("timeout", seconds(ms)));
         }
         if let Some(ms) = elem.expires {
             m.push(("expires", n(ms / 1000)));
@@ -432,7 +437,7 @@ impl Shaper<'_> {
             Act::Dynset { op, set, key, data, timeout, with } => {
                 let mut elem = self.expr(key);
                 if let Some(ms) = timeout {
-                    elem = one("elem", Val::Object(vec![("val", elem), ("timeout", n(ms / 1000))]));
+                    elem = one("elem", Val::Object(vec![("val", elem), ("timeout", seconds(*ms))]));
                 }
                 let mut m = vec![("op", text(kx::at(&["add", "update", "delete"], *op))), ("elem", elem)];
                 if let Some(data) = data {
@@ -447,7 +452,7 @@ impl Shaper<'_> {
             Act::Meter { name, size, key, timeout, with } => {
                 let mut m = vec![("key", self.expr(key))];
                 if let Some(ms) = timeout {
-                    m = vec![("key", one("elem", Val::Object(vec![("val", self.expr(key)), ("timeout", n(ms / 1000))])))];
+                    m = vec![("key", one("elem", Val::Object(vec![("val", self.expr(key)), ("timeout", seconds(*ms))])))];
                 }
                 if let Some(stmt) = with.first().and_then(|s| self.stmt(s)) {
                     m.push(("stmt", stmt));
@@ -628,8 +633,8 @@ impl Shaper<'_> {
         if !flags.is_empty() {
             m.push(("flags", Val::List(flags)));
         }
-        m.extend(set.timeout.map(|ms| ("timeout", n(ms / 1000))));
-        m.extend(set.gc.map(|ms| ("gc-interval", n(ms / 1000))));
+        m.extend(set.timeout.map(|ms| ("timeout", seconds(ms))));
+        m.extend(set.gc.map(|ms| ("gc-interval", seconds(ms))));
         if set.merge {
             m.push(("auto-merge", Val::Bool(true)));
         }
