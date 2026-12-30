@@ -38,7 +38,8 @@ fn capture() -> Result<(), Box<dyn std::error::Error>> {
         pipe.then_some(&bytes),
     )?;
     match status.code() {
-        Some(code @ 0..=123) => println!("status {code}"),
+        // dialog and whiptail answer the Escape key with 255.
+        Some(code @ (0..=123 | 255)) => println!("status {code}"),
         None if script.steps.iter().any(|s| match s {
             bu_case::Step::Signal(n)
             | bu_case::Step::Exit {

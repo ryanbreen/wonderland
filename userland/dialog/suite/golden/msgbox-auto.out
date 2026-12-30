@@ -1,0 +1,95 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 16 38 visible true
+style 1 1 blank Color { r: 79, g: 136, b: 222 }
+style 2 1 blank Color { r: 79, g: 136, b: 222 }
+style 3 1 blank Color { r: 79, g: 136, b: 222 }
+style 4 1 blank Color { r: 79, g: 136, b: 222 }
+style 5 1 blank Color { r: 79, g: 136, b: 222 }
+6|    ┌────────────────────────────────T───────────────────────────────────┐
+style 6 1 blank Color { r: 79, g: 136, b: 222 }
+style 6 5 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 6 38 (Color { r: 79, g: 136, b: 222 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 6 39 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 6 74 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 6 75 blank Color { r: 79, g: 136, b: 222 }
+7|    │ The quick brown fox jumps over the lazy dog and goes on for a      │
+style 7 1 blank Color { r: 79, g: 136, b: 222 }
+style 7 5 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 7 7 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 7 75 blank Color { r: 0, g: 0, b: 0 }
+style 7 77 blank Color { r: 79, g: 136, b: 222 }
+8|    │ while until the line is full. The quick brown fox jumps over the   │
+style 8 1 blank Color { r: 79, g: 136, b: 222 }
+style 8 5 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 8 7 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 8 75 blank Color { r: 0, g: 0, b: 0 }
+style 8 77 blank Color { r: 79, g: 136, b: 222 }
+9|    │ lazy dog and goes on for a while until the line is full. The quick │
+style 9 1 blank Color { r: 79, g: 136, b: 222 }
+style 9 5 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 9 7 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 9 75 blank Color { r: 0, g: 0, b: 0 }
+style 9 77 blank Color { r: 79, g: 136, b: 222 }
+10|    │ brown fox jumps over the lazy dog and goes on for a while until    │
+style 10 1 blank Color { r: 79, g: 136, b: 222 }
+style 10 5 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 10 7 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 10 75 blank Color { r: 0, g: 0, b: 0 }
+style 10 77 blank Color { r: 79, g: 136, b: 222 }
+11|    │ the line is full. The quick brown fox jumps over the lazy dog and  │
+style 11 1 blank Color { r: 79, g: 136, b: 222 }
+style 11 5 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 11 7 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 11 75 blank Color { r: 0, g: 0, b: 0 }
+style 11 77 blank Color { r: 79, g: 136, b: 222 }
+12|    │ goes on for a while until the line is full. The quick brown fox    │
+style 12 1 blank Color { r: 79, g: 136, b: 222 }
+style 12 5 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 12 7 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 12 75 blank Color { r: 0, g: 0, b: 0 }
+style 12 77 blank Color { r: 79, g: 136, b: 222 }
+13|    │ jumps over the lazy dog and goes on for a while until the line is  │
+style 13 1 blank Color { r: 79, g: 136, b: 222 }
+style 13 5 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 13 7 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 13 75 blank Color { r: 0, g: 0, b: 0 }
+style 13 77 blank Color { r: 79, g: 136, b: 222 }
+14|    │ full. The quick brown fox jumps over the lazy                      │
+style 14 1 blank Color { r: 79, g: 136, b: 222 }
+style 14 5 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 14 7 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 14 75 blank Color { r: 0, g: 0, b: 0 }
+style 14 77 blank Color { r: 79, g: 136, b: 222 }
+15|    ├────────────────────────────────────────────────────────────────────┤
+style 15 1 blank Color { r: 79, g: 136, b: 222 }
+style 15 5 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 15 74 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 15 75 blank Color { r: 0, g: 0, b: 0 }
+style 15 77 blank Color { r: 79, g: 136, b: 222 }
+16|    │                             <  OK  >                               │
+style 16 1 blank Color { r: 79, g: 136, b: 222 }
+style 16 5 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 16 35 (Color { r: 180, g: 180, b: 180 }, Color { r: 79, g: 136, b: 222 }, true, false, false)
+style 16 39 (Color { r: 255, g: 200, b: 60 }, Color { r: 79, g: 136, b: 222 }, true, false, false)
+style 16 42 (Color { r: 180, g: 180, b: 180 }, Color { r: 79, g: 136, b: 222 }, true, false, false)
+style 16 43 blank Color { r: 180, g: 180, b: 180 }
+style 16 74 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 16 75 blank Color { r: 0, g: 0, b: 0 }
+style 16 77 blank Color { r: 79, g: 136, b: 222 }
+17|    └────────────────────────────────────────────────────────────────────┘
+style 17 1 blank Color { r: 79, g: 136, b: 222 }
+style 17 5 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 17 6 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 17 75 blank Color { r: 0, g: 0, b: 0 }
+style 17 77 blank Color { r: 79, g: 136, b: 222 }
+style 18 1 blank Color { r: 79, g: 136, b: 222 }
+style 18 7 blank Color { r: 0, g: 0, b: 0 }
+style 18 77 blank Color { r: 79, g: 136, b: 222 }
+style 19 1 blank Color { r: 79, g: 136, b: 222 }
+style 20 1 blank Color { r: 79, g: 136, b: 222 }
+style 21 1 blank Color { r: 79, g: 136, b: 222 }
+style 22 1 blank Color { r: 79, g: 136, b: 222 }
+style 23 1 blank Color { r: 79, g: 136, b: 222 }
+style 24 1 blank Color { r: 79, g: 136, b: 222 }
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

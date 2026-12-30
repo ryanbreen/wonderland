@@ -203,3 +203,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends make=4.4.1-2 \
 RUN apt-get update && apt-get install -y --no-install-recommends ncdu \
     && dpkg-query -W -f='${Package}\t${Version}\n' ncdu >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# dialog and whiptail, each with the library that draws its boxes.
+RUN apt-get update && apt-get install -y --no-install-recommends dialog whiptail \
+    && dpkg-query -W -f='${Package}\t${Version}\n' dialog whiptail >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
