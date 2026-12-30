@@ -155,7 +155,7 @@ impl Link {
         if self.only_looks { self.way.send(&harmless(messages)?) } else { self.way.send(messages) }
     }
     /// Wait for the next datagram of the answer.
-    pub fn next(&mut self) -> Result<Vec<u8>> {
+    pub fn answer(&mut self) -> Result<Vec<u8>> {
         self.way.next()
     }
     /// The next datagram of the answer, or None when nothing waits to be read.

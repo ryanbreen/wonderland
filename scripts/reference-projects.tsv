@@ -189,7 +189,7 @@ own	lsipc	segment queue semaphore-set
 own	mail	control ranges exists exists-not only-headers greeting unknown-option help version
 own	ncdu	help version says-folder says-import help-window says-bad-export says-dumb
 own	mpstat	usage
-own	nft	help version version-build option-wrong optimize monitor-xml
+own	nft	help version version-build option-wrong optimize monitor-xml own-dscp own-protocols own-families own-messages own-bits own-kept own-times own-names own-listed-text own-listed-numbers own-listed-json own-reset-counters own-reset-rules own-get-mistake own-get-absent own-name
 own	ntpd	clock ignored options
 own	openvt	switch-wait first occupied force-exec user-root bad-byte
 own	parted	fat-mkpart rescue rescue-nothing rescue-logical help version help-command bad-command other-table option-wrong rescue-no-answer rescue-script rescue-start input-ends input-select input-unknown grown-torn differs hidden circle name-escaped name-escaped-machine name-escaped-json machine-input free-early

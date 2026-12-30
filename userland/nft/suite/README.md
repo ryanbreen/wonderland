@@ -12,8 +12,11 @@ by `{time}`, because it is another one each time.
 | `random-1` to `random-3`, and `-check` | 60 rulesets from a generator |
 | `objects` | Sets, maps, counters, quotas, limits, and the other things with a name, in every way of listing them |
 | `wrong`, `wrong-rules` | Mistakes, with their line, their column, and the marks below it |
+| `lines` | Mistakes over several lines, and those that are told only where there is no other |
+| `mistakes` | Comparisons that can't be |
 | `words` | `describe` |
 | `change-*` | Commands that change what is there, one transaction each, some of which the kernel refuses in the middle |
+| `own`, `own-*` | Sets, ranges, shifts, and names in quotes, and the lists of them after they were read again. These cases have the output of our program: what a match says for sure decides which checks a rule gets, a list has every check, `-c` changes nothing, and one mistake sends nothing |
 
 A replay asks no kernel. It answers nft with the messages that the kernel sent in the capture, which are in the file
 `kernel` of a fixture, and compares what nft sends with what it sent there.

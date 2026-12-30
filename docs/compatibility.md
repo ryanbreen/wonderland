@@ -29,7 +29,7 @@ see the [status](../README.md#status).
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 289 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 305 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -348,7 +348,7 @@ written by hand.
 | `mail` | bsd-mailx 8.1.2-0.20220412cvs | 39 | `control ranges exists exists-not only-headers greeting unknown-option help version` |
 | `mpstat` | sysstat 12.7.5 | 4 | `usage` |
 | `ncdu` | ncdu 1.22 | 51 | `help version says-folder says-import help-window says-bad-export says-dumb` |
-| `nft` | nftables 1.1.3 | 488 | `help monitor-xml optimize option-wrong version version-build` |
+| `nft` | nftables 1.1.3 | 488 | `help monitor-xml optimize option-wrong own-bits own-dscp own-families own-get-absent own-get-mistake own-kept own-listed-json own-listed-numbers own-listed-text own-messages own-name own-names own-protocols own-reset-counters own-reset-rules own-times version version-build` |
 | `ntpd` | NTPsec 1.2.3 | 3 | `clock ignored options` |
 | `openvt` | kbd 2.7.1 | 0 | `switch-wait first occupied force-exec user-root bad-byte` |
 | `parted` | GNU Parted 3.6 | 119 | `bad-command fat-mkpart rescue rescue-nothing rescue-logical help version help-command other-table option-wrong rescue-no-answer rescue-script rescue-start input-ends input-select input-unknown grown-torn differs hidden circle name-escaped name-escaped-machine name-escaped-json machine-input free-early` |

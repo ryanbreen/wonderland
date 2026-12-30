@@ -4,7 +4,7 @@
 
 Set, show, and change the rules of the firewall.
 
-Compared with **nftables 1.1.3**, the version in Debian 13, in 488 of its [494 test cases](../../userland/nft/suite).
+Compared with **nftables 1.1.3**, the version in Debian 13, in 488 of its [510 test cases](../../userland/nft/suite).
 
 **Where it works:** Linux: yes · macOS: only checks files (`-c`) · FreeBSD: only checks files (`-c`) · Breenix: yes, without objects and some statements
 
@@ -222,6 +222,9 @@ FAMILY is ip (the default), ip6, inet (ip and ip6 together), arp, bridge, or net
 - **`Values`**\
   A value, a range (1024-65535), a prefix (192.0.2.0/24), or a set in braces, "!=" in front for all others, and \<, >, \<=, and >=. A dot joins fields: "ip saddr . tcp dport { 192.0.2.1 . 22 }". `@NAME` is a set with a name. For flags, "tcp flags syn / syn,ack" looks only at those after the slash
 
+- **`Bits`**\
+  &, |, ^, \<\<, and >> work on a field before it is compared: "tcp dport & 0xff00 == 0x1f00". A value that no shift to the left can give, such as "meta mark \<\< 1 == 3", is a mistake
+
 ## Statements
 
 - **`Decisions`**\
@@ -262,7 +265,7 @@ Nothing that the kernel holds is left out of a list. A step that this program do
 
 Which matches and statements work depends on the kernel, and what it refuses is told with its reason. Breenix filters and translates addresses in the families ip, ip6, and inet, in every hook but ingress and egress. It refuses the other families, chains of type route, objects with a name, sets that rules fill, sets with counters, maps to anything but a verdict, intervals in joined fields, queue, notrack, fib, and changes to a packet or its marks.
 
-A field that is set from a field of another kind gets its number: "ip id set meta mark" is no mistake, though the two are different things. A number that is longer than the field is a mistake.
+A field that is set from a field of another kind gets its number: "ip id set meta mark" is no mistake, though the two are different things. A number that is longer than the field is a mistake. The kernel refuses a shift of a field of three bytes, such as "ip6 flowlabel \<\< 4".
 
 If other programs change the rules without a pause while they are read, a list ends with an error after 100 attempts.
 

@@ -71,7 +71,7 @@ fn ask(channel: &mut Link, kind: u16, flags: u16, family: u8, body: &[u8], take:
     channel.send(&message(kind, flags, 1, family, 0, body))?;
     let mut is_cut = false;
     loop {
-        let datagram = channel.next()?;
+        let datagram = channel.answer()?;
         for Message { kind, flags, body, .. } in Messages(&datagram) {
             is_cut |= flags & INTERRUPTED != 0;
             match kind {

@@ -300,7 +300,7 @@ fn interfaces() -> std::io::Result<Vec<(u32, String)>> {
     channel.send(&request)?;
     let mut all = Vec::new();
     loop {
-        let datagram = channel.next()?;
+        let datagram = channel.answer()?;
         for message in crate::wire::Messages(&datagram) {
             match message.kind {
                 2 | 3 => return Ok(all),

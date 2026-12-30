@@ -178,6 +178,10 @@ Values
 A value, a range (1024\-65535), a prefix (192.0.2.0/24), or a set in braces, "!=" in front for all others, and <, >, <=, and
 >=. A dot joins fields: "ip saddr . tcp dport { 192.0.2.1 . 22 }". @NAME is a set with a name. For flags, "tcp flags syn / syn,ack" looks only at
 those after the slash
+.TP
+Bits
+&, |, ^, <<, and >> work on a field before it is compared: "tcp dport & 0xff00 == 0x1f00". A value that
+no shift to the left can give, such as "meta mark << 1 == 3", is a mistake
 .SH STATEMENTS
 .TP
 Decisions
@@ -264,6 +268,7 @@ notrack, fib, and changes to a packet or its marks.
 .PP
 A field that is set from a field of another kind gets its number: "ip id set meta mark" is no mistake, though the two are different things.
 A number that is longer than the field is a mistake.
+The kernel refuses a shift of a field of three bytes, such as "ip6 flowlabel << 4".
 .PP
 If other programs change the rules without a pause while they are read, a list ends with an error after 100 attempts.
 .PP
