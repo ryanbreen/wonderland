@@ -389,6 +389,10 @@ def many_sessions_and_their_rights():
             assert len(parents) == 1 and [row[2] for row in rows if row[1] in parents] == [str(server.process.pid)]
             for n, run in enumerate(runs):
                 assert (run.communicate("\n", timeout=20)[0], run.returncode) == (f"{n}\n", n)
+            # Its output ends before it does, and then the client closes the session.
+            for end, status in (("exit 7", 7), ("kill -TERM $$", 255)):
+                done = ssh("una", f"echo out; exec >&- 2>&-; sleep 0.5; {end}", options=control)
+                assert (done.stdout, done.returncode) == ("out\n", status), done
         finally:
             master.terminate()
             master.wait()
