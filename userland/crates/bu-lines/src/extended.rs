@@ -116,10 +116,7 @@ impl Editor {
         // Measured: they go down the columns, one after the other.
         let cells = |name: &Vec<u8>| String::from_utf8_lossy(name).chars().count();
         let width = names.iter().map(cells).max().unwrap_or(0) + 1;
-        let columns = self
-            .cols
-            .or_else(|| Some(self.terminal.as_ref()?.window().1));
-        let count = ((columns.unwrap_or(80) + 1) / width).max(1);
+        let count = ((self.screen_columns() + 1) / width).max(1);
         let rows = names.len().div_ceil(count).max(1);
         for row in 0..rows {
             let mut line = Vec::new();

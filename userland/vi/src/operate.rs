@@ -131,7 +131,7 @@ impl Visual {
         } else {
             self.goal = None;
         }
-        let (from, mut to) = (self.pos.min(dest), self.pos.max(dest));
+        let (mut from, mut to) = (self.pos.min(dest), self.pos.max(dest));
         match force {
             // Measured: a motion that goes nowhere makes no block.
             Some(Shape::Block) if from == to && shape == Shape::Exclusive && op != b'y' => return Ok(()),
@@ -147,6 +147,26 @@ impl Visual {
                 }
             }
             None => (),
+        }
+        // Vim's help, fold-behavior: a closed fold at an end goes with all of its lines. This is
+        // the one place where an operator takes them, and what follows gets plain lines. Where
+        // the text ends in the first column it does not take the fold.
+        if shape == Shape::Lines {
+            if let Some((row, _)) = self.editor.closed_fold(from.row) {
+                from = Pos::new(row, 0);
+            }
+            to.row = self.editor.fold_end(to.row);
+        } else if self.editor.has_folds()
+            && (from < to || shape == Shape::Inclusive)
+        {
+            if let Some((row, _)) = self.editor.closed_fold(from.row) {
+                from = Pos::new(row, 0);
+            }
+            if to.col > 0 || shape == Shape::Inclusive {
+                if let Some((_, row)) = self.editor.closed_fold(to.row) {
+                    to = Pos::new(row, self.line(row).len());
+                }
+            }
         }
         if shape == Shape::Inclusive {
             to.col = next(self.line(to.row), to.col);
@@ -204,9 +224,16 @@ impl Visual {
         let rows = to.row - from.row + 1;
         match op {
             b'!' => {
-                let range = match rows {
-                    1 => ".!".to_owned(),
-                    _ => format!(".,.+{}!", rows - 1),
+                // An address that counts would count from the end of a closed fold.
+                let last = to.row;
+                let range = if self.editor.fold_end(from.row) >= last {
+                    ".!".to_owned()
+                } else if last == self.end() {
+                    ".,$!".to_owned()
+                } else if [from.row, last].iter().any(|&r| self.editor.closed_fold(r).is_some()) {
+                    format!(".,{last}!")
+                } else {
+                    format!(".,.+{}!", rows - 1)
                 };
                 self.pos = from;
                 self.ask_filter(&range);
@@ -221,6 +248,22 @@ impl Visual {
                 };
                 self.set_place(Pos::new(from.row, col));
                 return self.reindent(from.row, to.row);
+            }
+            b'f' => {
+                self.pos = from;
+                self.locate();
+                // Measured: dot repeats no fold command, also where that changes markers.
+                self.keys.clear();
+                return self.editor.make_fold((from.row, to.row));
+            }
+            b'q' if !self.editor.value("formatprg").is_empty() => {
+                let program = self.editor.value("formatprg").to_vec();
+                let rows = self.end() - to.row;
+                self.send_lines(&program, from.row, to.row)?;
+                // Measured: the cursor is at the last line of what came back.
+                self.pos.row = (self.end() - rows).max(1);
+                self.pos.col = first(self.line(self.pos.row));
+                return Ok(());
             }
             b'q' | b'w' => return self.format(from.row, to.row, op == b'w'),
             b'u' | b'U' | b'~' | b'?' => {
@@ -306,6 +349,7 @@ impl Visual {
             self.editor.buffer.edit(from.row - 1, rows, vec![])?;
             self.pos.row = from.row.min(self.end());
             self.pos.col = self.landing(self.pos.row);
+            self.landed = true;
         }
         if op == b'c' {
             self.begin(1, false);
@@ -424,6 +468,9 @@ impl Visual {
             self.editor.shift(from.row, last, right)?;
         }
         self.pos = Pos::new(from.row, self.landing(from.row));
+        // Measured: the text shows where the cursor is.
+        self.editor.update_folds();
+        self.editor.show_line(from.row);
         self.changed = Some(Pos::new(from.row, 0));
         let rows = last - from.row + 1;
         self.report_shift(rows, if right { '>' } else { '<' }, times);
@@ -500,6 +547,7 @@ impl Visual {
         let from = self.pos;
         self.erase(from, end)?;
         if entered {
+            self.editor.show_line(from.row);
             self.insert(&[b"\n", self.indent_of(from.row).as_slice()].concat())?;
         } else {
             self.insert(&character.repeat(n))?;
@@ -560,7 +608,8 @@ impl Visual {
         if given.is_some_and(|(data, _)| data.iter().all(|line| line.is_empty()) && data.len() < 2)
             && given.is_some_and(|(_, shape)| shape == RegisterShape::Chars)
         {
-            // Measured: a register whose text is empty is no mistake.
+            // Measured: a register whose text is empty is no mistake, and dot repeats it.
+            self.keep_keys();
             return Ok(());
         }
         let (data, shape) = self
@@ -608,7 +657,10 @@ impl Visual {
                     // A text without lines still shows one, and keeps it.
                     self.editor.buffer.edit(0, 0, vec![Text::from(&b""[..])])?;
                 }
-                let at = self.pos.row - usize::from(!after);
+                let at = match after {
+                    true => self.editor.fold_end(self.pos.row),
+                    false => self.editor.fold_start(self.pos.row) - 1,
+                };
                 let shifted = match self.aligned {
                     true => self.shifted_to(data, self.pos.row),
                     false => data.to_vec(),
@@ -1149,6 +1201,32 @@ impl Visual {
                 return Ok(true);
             }
             _ => (),
+        }
+        if keys.0 == b'z' && b"cCdDfFoO".contains(&k) {
+            let start = anchor.min(self.pos);
+            let end = anchor.row.max(self.pos.row);
+            let rows = (start.row, self.editor.fold_end(end));
+            self.unselect();
+            self.keys.clear();
+            if k | 0x20 == b'f' {
+                self.editor.start_folds()?;
+            }
+            // Measured: the cursor goes to the first line, or to the start of its fold.
+            let first = self.editor.fold_start(rows.0);
+            self.pos = match first < rows.0 || shape == Shape::Lines {
+                true => Pos::new(first, 0),
+                false => start,
+            };
+            self.locate();
+            match k {
+                b'f' | b'F' => {
+                    self.goal = Some(0);
+                    self.locate();
+                    self.editor.make_fold((first, rows.1))?;
+                }
+                _ => self.editor.fold_key(k, rows, count)?,
+            }
+            return Ok(true);
         }
         if keys == (0, b'!') {
             // Measured: dot repeats the command line, for the same lines.

@@ -2,6 +2,7 @@
 //! Commands and addresses follow POSIX.1-2024 ed/ex. GNU ed(1) and the
 //! Linux captures in the command suites specify the extra switches.
 #![forbid(unsafe_code)]
+mod access;
 mod address;
 mod arguments;
 mod buffer;
@@ -26,6 +27,7 @@ mod file;
 mod files;
 mod find;
 mod folders;
+mod folds;
 mod format;
 mod functions;
 mod here;
@@ -58,6 +60,8 @@ mod syntax;
 pub use syntax::Span;
 mod tabs;
 mod tags;
+#[cfg(test)]
+mod fold_tests;
 #[cfg(test)]
 mod tests;
 mod texts;
@@ -302,6 +306,14 @@ pub struct Editor {
     /// The colors of code and of the screen, and what :match marks in this window.
     pub colors: colors::Colors,
     pub matches: Vec<colors::Match>,
+    /// The row that an expression is asked about for its folds, and how wide the text of the
+    /// window is.
+    folding: Option<std::ops::Range<usize>>,
+    /// The lines of a range are those that it names, without the closed folds that they are in.
+    as_named: bool,
+    /// How many times folds could have changed.
+    folds_changed: usize,
+    pub text_width: Option<usize>,
     recovery: recovery::Recovery,
     maps: maps::Maps,
     events: events::Registry,
@@ -703,6 +715,8 @@ impl Editor {
             prompt: options.prompt.is_some(),
             number: 1,
             last_number: 1,
+            // The first window, as win_getid() numbers them.
+            window_id: 1000,
             options,
             ..Default::default()
         };

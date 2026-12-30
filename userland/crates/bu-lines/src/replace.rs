@@ -19,7 +19,8 @@ enum Piece {
     Case(Option<bool>),
     /// The case of the next character.
     Once(bool),
-    Break,
+    /// The end of a line, and the character that asked for it.
+    Break(char),
 }
 
 /// Bring a replacement to the form of the option magic, with the one before it for ~.
@@ -53,10 +54,10 @@ fn pieces(replacement: &[u8]) -> Vec<Piece> {
         };
         pieces.push(match c {
             '&' => Piece::Group(0),
-            '\r' | '\n' => Piece::Break,
+            '\r' | '\n' => Piece::Break(c),
             '\\' => match units.next().unwrap_or(unit) {
                 Unit::Scalar(n @ '0'..='9') => Piece::Group(n as usize - '0' as usize),
-                Unit::Scalar('r') => Piece::Break,
+                Unit::Scalar('r') => Piece::Break('\r'),
                 Unit::Scalar('n') => Piece::Unit(Unit::Scalar('\0')),
                 Unit::Scalar('t') => Piece::Unit(Unit::Scalar('\t')),
                 Unit::Scalar('b') => Piece::Unit(Unit::Scalar('\x08')),
@@ -96,7 +97,7 @@ fn expand(pieces: &[Piece], source: &dyn Source, found: &Found, out: &mut ByteSt
         match *piece {
             Piece::Case(to) => case = to,
             Piece::Once(to) => once = Some(to),
-            Piece::Break => out.push(b'\n'),
+            Piece::Break(_) => out.push(b'\n'),
             Piece::Unit(unit) if case.or(once).is_none() => out.push_unit(unit),
             Piece::Unit(unit) => {
                 let mut one = ByteString::default();
@@ -212,12 +213,14 @@ pub(super) struct Replaced {
 
 impl Made {
     /// The replacement of :s after a name, or of substitute(). Measured: ~ stands for itself,
-    /// and \r is the character.
+    /// and \r, \n, and a newline are the characters.
     pub(super) fn for_text(replacement: &[u8]) -> Self {
         let mut pieces = pieces(replacement);
         for piece in &mut pieces {
-            if let Piece::Break = piece {
-                *piece = Piece::Unit(Unit::Scalar('\r'));
+            match *piece {
+                Piece::Break(c) => *piece = Piece::Unit(Unit::Scalar(c)),
+                Piece::Unit(Unit::Scalar('\0')) => *piece = Piece::Unit(Unit::Scalar('\n')),
+                _ => {}
             }
         }
         Self(pieces)

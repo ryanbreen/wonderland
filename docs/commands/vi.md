@@ -4,12 +4,12 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 179 of its [189 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 214 of its [219 test cases](../../userland/vi/suite).
 
 > [!NOTE]
-> **What's missing:** Folds, plug-ins, and `:help`. [Limits](#limits) has more.
+> **What's missing:** Plug-ins, Select mode, and `:help`. [Limits](#limits) has more.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Moving](#moving) · [Changing text](#changing-text) · [Windows and buffers](#windows-and-buffers) · [The mouse](#the-mouse) · [Command line](#command-line) · [Commands of startup files](#commands-of-startup-files) · [Line ends](#line-ends) · [Encodings](#encodings) · [Settings](#settings) · [Status line](#status-line) · [Files](#files) · [Files that are open elsewhere](#files-that-are-open-elsewhere) · [Between sessions](#between-sessions) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Moving](#moving) · [Changing text](#changing-text) · [Folds](#folds) · [Windows and buffers](#windows-and-buffers) · [The mouse](#the-mouse) · [Command line](#command-line) · [Commands of startup files](#commands-of-startup-files) · [Line ends](#line-ends) · [Encodings](#encodings) · [Settings](#settings) · [Status line](#status-line) · [Files](#files) · [Files that are open elsewhere](#files-that-are-open-elsewhere) · [Between sessions](#between-sessions) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -49,6 +49,13 @@ set background=dark colorcolumn=80
 colorscheme habamax
 highlight Comment cterm=italic
 match ErrorMsg /\s\+$/
+```
+
+Fold a file by its indent with two levels open, show where folds are in three columns, and have the space bar open and close them.
+
+```
+set foldmethod=indent foldlevelstart=2 foldcolumn=3
+nnoremap <Space> za
 ```
 
 Take blanks away at the ends of lines whenever a Python file is saved, and start in the line where the last session ended.
@@ -228,7 +235,7 @@ An operator takes the text that a motion crosses: `dw` deletes to the next word,
   Indent lines as C code, by the lines before them: `==` does this line, and `gg=G` all of them. With the option `equalprg` the lines pass through that command instead.
 
 - **`gq`**, **`gw`**\
-  Fill lines up to the width of the option `textwidth`, or 79 characters without one. The marks of a comment, a quotation, or a list stay in front of the text. `gw` leaves the cursor where it is. In Debian's settings, `Q` is `gq`.
+  Fill lines up to the width of the option `textwidth`, or 79 characters without one. The marks of a comment, a quotation, or a list stay in front of the text. With the option `formatprg`, `gq` passes the lines through that command instead. `gw` leaves the cursor where it is. In Debian's settings, `Q` is `gq`.
 
 - **`gQ`**\
   Go on in line mode, as [ex(1)](ex.md) has it, until `:vi`. `Q` does so too where it is not `gq`.
@@ -252,7 +259,7 @@ An operator takes the text that a motion crosses: `dw` deletes to the next word,
   Repeat the last change. `g&` repeats the last substitution on all lines.
 
 - **`Ctrl-A`**, **`Ctrl-X`**\
-  Add the count to the number at or after the cursor, or subtract it. The option `nrformats` names the kinds of numbers besides decimal ones: `bin`, `octal`, and `hex`. In a selection they change the first number of each line's part of it, and `g Ctrl-A` and `g Ctrl-X` add or subtract the count once more on each line, which numbers a list.
+  Add the count to the number at or after the cursor, or subtract it. The option `nrformats` names the kinds of numbers besides decimal ones: `bin`, `octal`, and `hex`. With `alpha` a letter is one too, `unsigned` takes a minus sign for text, and `blank` does so where no blank is in front of it. In a selection they change the first number of each line's part of it, and `g Ctrl-A` and `g Ctrl-X` add or subtract the count once more on each line, which numbers a list.
 
 - **`ga`**, **`g8`**, **`Ctrl-G`**, **`g Ctrl-G`**\
   Show the number of the character at the cursor, its bytes, the file's name and size, or where the cursor is among the columns, lines, words, and bytes. In a selection, `g Ctrl-G` counts what is selected.
@@ -359,11 +366,54 @@ Where several fit, a list shows them. `Ctrl-N`, `Ctrl-P`, and the arrow keys go 
 
 `Ctrl-X Ctrl-E` and `Ctrl-X Ctrl-Y` scroll the text by a line.
 
+## Folds
+
+A fold is some lines that show as one while it is closed, with how many they are and the text of the first. Folds can be in other folds, and each window has its own. What makes them is the option `foldmethod` (fdm):
+
+- `manual` is you, with the commands below. These folds are gone when the file is closed.
+- `indent` is the indent of the lines, one level for each `shiftwidth`. A line that starts with a character of `foldignore` (fdi) and an empty one have the level of a line next to them.
+- `marker` is markers in the text, {{{ and }}} or the two of `foldmarker` (fmr). A number after a marker is its level.
+- `expr` is the value of `foldexpr` (fde) for each line, `v:lnum`: a level, `=`, `a1`, `s1`, `>1`, `<1`, or `-1`.
+- `syntax` is the blocks in braces of C, C++, Objective-C, Java, CSS, Go, Rust, TypeScript, and JSON, comments of several lines and what #if 0 takes away in the first five, lists in brackets in the last two, and the sections of an INI file. A block that has no end, as while it is typed, makes no fold, and those in it do.
+
+- **`zo`**, **`zc`**, **`za`**\
+  Open the fold at the cursor, close it, or do what it needs of the two. `zO`, `zC`, and `zA` do so with all folds at the cursor. A count is how many levels.
+
+- **`zv`**, **`zx`**, **`zX`**\
+  Open as many folds as it takes to see the cursor. `zx` first makes all folds what `foldlevel` says, and `zX` does only that.
+
+- **`zR`**, **`zM`**, **`zr`**, **`zm`**\
+  Open all folds, close all, and open or close one more level. They set the option `foldlevel` (fdl): folds that are deeper are closed.
+
+- **`zn`**, **`zN`**, **`zi`**\
+  Show all lines and no folds, show the folds again, and change between the two. This is the option `foldenable` (fen).
+
+- **`zj`**, **`zk`**, **`[z`**, **`]z`**\
+  Go to the start of the next fold, to the end of the one before, and to the start and the end of this one.
+
+- **`zf`**, **`zF`**\
+  Make a closed fold of the lines that a motion crosses or that are selected, as in `zfap`, or of as many as the count. With markers, they are written into the text as `commentstring` (cms) has comments.
+
+- **`zd`**, **`zD`**, **`zE`**\
+  Delete the fold at the cursor, that with those in it, or all in the window. The lines stay, and markers go.
+
+- **`:fold`**, **`:foldo`**, **`:foldc`**\
+  Make a fold of the lines, and open or close the folds in them, with ! at all levels.
+
+- **`:foldd COMMAND`**, **`:folddoc COMMAND`**\
+  Run a command for each line that is in no closed fold, or for each that is in one.
+
+A closed fold is one line for the other commands: `j` and `k` go over it, `dd`, `yy`, `>>`, and a selection of lines take all of it, `p` and `o` put text below it, and so do the commands of the command line, such as `:s` and `:d`. So do `h`, `b`, and the other motions within a line, forward and backward: a closed fold is deleted or changed as a whole. For a range of the command line this is settled once, before the command runs: its first line is the first of a closed fold, and its last line is the last of one. Within a fold that you open, or one line of it, they work as usual. A search, `u`, `%`, and moves in a line open the fold that they go into, as `foldopen` (fdo) says.
+
+`foldlevelstart` (fdls) is the `foldlevel` for a file that is opened, `foldclose=all` (fcl) closes a fold when the cursor leaves it, `foldminlines` (fml) is how many lines a fold can have and still not close, and `foldnestmax` (fdn) how deep the folds by indent and by syntax can be. `foldcolumn` (fdc) is how many columns at the left show where folds start and end. `fillchars` has `fold:`, `foldopen:`, `foldclose:`, and `foldsep:` for what is after the text of a closed fold and in these columns. `foldtext` (fdt) is an expression for that text, with `v:foldstart`, `v:foldend`, `v:folddashes`, and `v:foldlevel`. The functions `foldlevel()`, `foldclosed()`, and `foldclosedend()` ask about a line, and `foldtext()` and `foldtextresult()` give the text.
+
 ## Windows and buffers
 
 A buffer is a file that vi has read, with its marks and its undo. It has a number, and `:ls` lists them all. In that list `%` is the one in this window, `#` the one before it, which `Ctrl-^` goes to, `a` one that a window shows, `h` one that is hidden, `-` one that is read-only, and `+` one with changes. The option `hidden`, or `:hide` in front of a command, lets a text with changes wait without a window. Otherwise vi asks to save it first.
 
 A window shows one buffer, and several can show the same one. Each has its own cursor, and its own values of `list`, `number`, `wrap`, and the other options that say how text is shown. Options such as `shiftwidth` belong to a buffer. `:set` changes the value here and the one for files that are opened later, `:setlocal` only the first, and `:setglobal` only the second.
+
+Some options have a value for all files and can have another one for one file or one window: `autoread`, `backupcopy`, `completeopt`, `equalprg`, `fillchars`, `formatprg`, `keywordprg`, `listchars`, `path`, `scrolloff`, `showbreak`, `sidescrolloff`, `statusline`, `tagcase`, `tags`, `undolevels`, and `virtualedit`. `:setl` gives such a value of its own, `:set` takes it away and changes the one for all, and `:set OPTION<` takes it away too.
 
 A terminal that is too small for all windows shows the one with the cursor, until there is room again. After `Q` the windows stay, and `:q` closes them one by one. `:cd` changes no file: a buffer with a relative name still saves where it did. `:lcd` goes to a folder only in this window, and `:tcd` in the windows of this page. A window that divides this one starts there too.
 
@@ -603,7 +653,7 @@ A startup file, a file that `:so` reads, and the command line can have these com
   Find out the type of each file by its name, or by the first line of a script, and set the options `comments`, `formatoptions`, `textwidth`, and others that go with it, and with indent those of indentation. A file `~/.vim/ftplugin/TYPE.vim` comes after them. A file below `~/.vim` that another user owns or can write is not read, and vi says so. `:setf` says the type itself, if none is known yet.
 
 - **`:fini`**, **`:ru FILE`**\
-  Read no more of this file, and read a file below `~/.vim`. The files that come with Vim are not here, and `:ru` says so.
+  Read no more of this file, and read a file below `~/.vim`. The files that come with Vim are not here, and `:ru` for one of them does nothing.
 
 An expression has whole numbers, also as 0x1f, 0b11, and 017, those with a point or an exponent, such as 1.5 and 1.0e-3, texts in ' or ", and \$"text with {EXPRESSION}", lists such as \[1, "two"], dictionaries such as {"key": 1} and #{key: 1}, functions such as {a, b -> a + b}, `$NAME`, &OPTION, `@a`, variables, items as in list\[0], list\[1:2], and dict.key, the operators ? :, ??, ||, &&, ==, !=, \<, >, \<=, >=, =\~, !\~, is, isnot, `..`, +, `-`, \*, /, %, \<\<, >>, and !, with `#` or `?` after a comparison for the case, and `VALUE->FUNCTION()`. Of the variables with v:, count, count1, errmsg, exception, false, hlsearch, key, lang, maxcol, null, numbermax, numbermin, operator, progname, progpath, register, servername, `shell_error`, `t_list` and the other types, `this_session`, throwpoint, true, val, version, versionlong, and `vim_did_enter` are here. has("NAME") is 1 only for what is here.
 
@@ -643,7 +693,7 @@ Code of about 30 kinds is colored by what its words are, and so are messages, ma
 
 ### Modelines
 
-With the option `modeline`, a line such as `# vim: set ts=4 et:` among the first or the last lines of a file, as many as `modelines` says, sets options for that file. Only options that belong to one text or to how it is shown can be set there, and nothing in it runs a command.
+With the option `modeline`, a line such as `# vim: set ts=4 et:` among the first or the last lines of a file, as many as `modelines` says, sets options for that file. Only options that belong to one text or to how it is shown can be set there, and nothing in it runs a command. So one whose value is an expression, such as foldexpr, cannot be set there.
 
 ## Line ends
 
@@ -690,17 +740,17 @@ Short names are in parentheses.
 
 ### Screen
 
-`list`, `listchars` (lcs), `number` (nu), `numberwidth` (nuw), `relativenumber` (rnu), `report`, `ruler` (ru), `scroll` (scr), `scrolljump` (sj), `scrolloff` (so), `showcmd` (sc), `showmatch` (sm), `showmode` (smd), `signcolumn` (scl), `cursorline` (cul), `cursorcolumn` (cuc), `colorcolumn` (cc), `background` (bg), `termguicolors` (tgc), `t_Co`, `syntax` (syn), `synmaxcol` (smc), `fillchars` (fcs), `title`, `visualbell` (vb), `t_vb`, `more`, and `window`.
+`list`, `listchars` (lcs), `number` (nu), `numberwidth` (nuw), `relativenumber` (rnu), `report`, `ruler` (ru), `scroll` (scr), `scrolljump` (sj), `scrolloff` (so), `showcmd` (sc), `showmatch` (sm), `showmode` (smd), `signcolumn` (scl), `cursorline` (cul), `cursorlineopt` (culopt), `cursorcolumn` (cuc), `colorcolumn` (cc), `background` (bg), `termguicolors` (tgc), `t_Co`, `syntax` (syn), `synmaxcol` (smc), `fillchars` (fcs), `title`, `titlestring`, `visualbell` (vb), `t_vb`, `more`, and `window`.
 
-- `cursorline` underlines the line with the cursor, or gives it another background in most color schemes, and `cursorcolumn` does this for its column.
+- `cursorline` underlines the line with the cursor, or gives it another background in most color schemes, and `cursorcolumn` does this for its column. `cursorlineopt` has it do so only for the `line`, only for the `number` in front of it, or for `both`.
 - `colorcolumn=80,+1` colors columns, here the 80th and the one after `textwidth`.
 - `background` is dark or light. The terminal is asked for it at the start.
 - `termguicolors` shows the colors that guifg and guibg give, if the terminal has all of them. `t_Co` is how many others it has: 0, 8, or 256.
 - `synmaxcol` is up to which column a long line is colored, and 0 is all of it, up to 10,000 bytes.
-- `fillchars` has characters for the edges of windows and the rows below the text, as in `vert:|,eob:~`.
+- `fillchars` has characters for the edges of windows and the rows below the text, as in `vert:|,eob:~`, and for folds.
 - `matchpairs` (mps) has the characters that `%` and `showmatch` go between, as in `(:),<:>`, and `matchtime` (mat) is how many tenths of a second `showmatch` shows one.
 - `scrolljump` is the least number of rows to scroll, or below 0 a percentage of the window.
-- `title` puts the name of the file in the title of the terminal's window, if the terminal is one that can have a title.
+- `title` puts the name of the file in the title of the terminal's window, if the terminal is one that can have a title. `titlestring` is what it is then, with the items of `statusline`.
 - `signcolumn=yes` leaves two empty columns at the left.
 - `visualbell` flashes the screen for a beep, and not even that with an empty `t_vb`.
 - With `nomore`, long output does not stop.
@@ -732,7 +782,9 @@ The other letters of Vim change nothing.
 
 - `confirm` (cf) asks what to do about a text with changes where a command would fail, and whether to replace a file, as `:confirm` does for one command.
 - `autowrite` (aw) saves a text with changes when `:n`, `Ctrl-^`, a tag, or `:!` leaves it, and `autowriteall` (awa) when any command does, such as `:e` and `:q`.
-- `backup` (bk) keeps the file as it was before it is saved, with `backupext` (bex) after its name, in the first folder of `backupdir` (bdir) that takes it, where the dot is the folder of the file and two slashes at the end of a folder put the whole path in the copy's name. Without a copy nothing is saved. `backupskip` (bsk) has patterns of files that need none. The copy has the owner, the group, and the permissions of the file, but it is never setuid or setgid, and a group that is not the file's may do no more than all others.
+- `backup` (bk) keeps the file as it was before it is saved, with `backupext` (bex) after its name, in the first folder of `backupdir` (bdir) that takes it, where the dot is the folder of the file and two slashes at the end of a folder put the whole path in the copy's name. Without a copy nothing is saved, unless you say `:w!`. `backupskip` (bsk) has patterns of files that need none. The copy has the owner, the group, the permissions, and the access control list of the file, but it is never setuid or setgid. Where the copy cannot have the owner or the list, only who saves can read it, and a group that is not the file's may do no more than both the group and all others could.
+- `writebackup` (wb), which is on at first, keeps such a copy only while a file is written in place, as `backupcopy` says, so that one whole version is always on the disk. The copy is on the disk before the first byte of the file changes, and goes once the new text is there. After a crash or a kill, the old text is in the file, or beside it in *NAME*\~, or in *NAME*\~.*NUMBER* if you have a file with that name. If the copy cannot be made, as on a full disk, nothing is saved, and `:w!` saves without one. If the disk fills up while the text is written, the old text comes back, and if it cannot, the message names the copy. With `nowritebackup` and `nobackup` there is no copy, and a crash in the middle of the writing can lose both texts. That is also so for the files of `backupskip`, which are those below `/tmp` at first. A new file in the place of the old one needs no copy.
+- `backupcopy` (bkc) says how a file is saved. With `auto`, which it is at first, and with `no`, vi writes a new file with the owner, the group, the permissions, the access control list, and the extended attributes of the old one, and puts it in the old one's place, so that a file is never half written. `auto` writes into the old file where a new one could not be the same: when it is a link or has several names, when its owner, its list, or its attributes cannot be kept, or when the folder takes no new file. `yes` always writes into it, so that its links, attributes, and number in the file system stay. `breaksymlink` and `breakhardlink` put a file of its own in the place of a link.
 - `autochdir` (acd) makes the folder of the file the current one, once the files and the commands of the command line are done.
 
 ### Keys
@@ -752,12 +804,13 @@ The other letters of Vim change nothing.
 
 ### Windows
 
-`cmdheight` (ch), `cmdwinheight` (cwh), `equalalways` (ea), `hidden` (hid), `laststatus` (ls), `rulerformat` (ruf), `showtabline` (stal), `splitbelow` (sb), `splitright` (spr), `statusline` (stl), `switchbuf` (swb), `tabline` (tal), `tabpagemax` (tpm), `winheight` (wh), and `winwidth` (wiw).
+`cmdheight` (ch), `cmdwinheight` (cwh), `cursorbind` (crb), `equalalways` (ea), `hidden` (hid), `laststatus` (ls), `rulerformat` (ruf), `scrollbind` (scb), `scrollopt` (sbo), `showtabline` (stal), `splitbelow` (sb), `splitright` (spr), `statusline` (stl), `switchbuf` (swb), `tabline` (tal), `tabpagemax` (tpm), `winheight` (wh), and `winwidth` (wiw).
 
 - `laststatus=0` shows no status line for the last window, 1 one where there are several windows, and 2 always. `showtabline` does the same for the line with the names of the pages.
 - `winheight` and `winwidth` are the least size of the window with the cursor, `cmdwinheight` is the height of the window of command lines, and `tabpagemax` how many pages `-p` and `:tab al` open.
 - `cmdheight` is how many lines below the windows are for messages and the command line. Each page has its own.
 - `switchbuf` has `:sb` and its relatives go to a window that shows the file already, on this page with `useopen`, and on any with `usetab`. The other words of Vim are for its lists of errors.
+- The windows with `scrollbind` scroll together: up and down with `ver` in `scrollopt`, sideways with `hor`, and with `jump` they keep how far they are apart. In those with `cursorbind` the cursor moves together.
 - [Status line](#status-line) explains `statusline`, `rulerformat`, and `tabline`.
 
 ### Completing words
@@ -776,7 +829,7 @@ The other letters of Vim change nothing.
 
 ### Text
 
-`beautify` (bf), `digraph` (dg), `edcompatible` (ed), `joinspaces` (js), `nrformats` (nf), `paragraphs` (para), `paste`, `sections` (sect), `textwidth` (tw), and `wrapmargin` (wm)
+`beautify` (bf), `digraph` (dg), `edcompatible` (ed), `formatprg` (fp), `joinspaces` (js), `nrformats` (nf), `paragraphs` (para), `paste`, `sections` (sect), `textwidth` (tw), and `wrapmargin` (wm)
 
 - `iskeyword` (isk) has the characters of a word besides letters, as in `@,48-57,_,-`. `w`, `*`, `\<`, `Ctrl-N`, and abbreviations follow it.
 - `comments` (com) has what comments start with, each part after its flags and a colon, as in `b:#,://`.
@@ -796,7 +849,61 @@ The other letters of Vim change nothing.
 
 ### Settings that change nothing
 
-A setting that vi always has can be named and changes nothing: `backspace=2` or `indent,eol,start`, `nocompatible`, `encoding=utf-8`, `selection=inclusive`, `nospell`, `winminheight=1`, and `winminwidth=1`, and others of this kind, which `:set OPTION?` shows. Any other value for these is refused. `lazyredraw`, `ttyfast`, and `writebackup` can have any value, and it changes nothing that you see: a save never leaves half of a file. The options of Vim's windows on a desktop, such as `guifont`, `clipboard`, and `mousehide`, do nothing, as in a Vim for the terminal. `secure` changes nothing either, because an `.exrc` of another user is never read. `belloff` can be empty or `all`, and `nrformats` takes only the kinds above.
+A startup file that was written for Vim names options that vi does not have. An option that Vim knows and vi does not is taken by `:set` and `:let &OPTION` without an error, and it has no effect. The list below has them all. exists("&OPTION") and exists("+OPTION") are 0 for it, `:set OPTION?` answers with the error E519, and in an expression its value is 0 or empty, but for `&lines` and `&columns`, which are the size of the screen. An option that no Vim knows is the error E518. A modeline sets none of them. The names of colors and keys of the terminal, `t_xx`, are taken in the same way, and only `t_Co` and `t_vb` mean something here. `key`, for encryption, is refused, so that nobody takes a file for encrypted.
+
+- **Tags and files that are included**\
+  cscoperelative, cscopetag, cscopeverbose, cscopepathcomp, cscopetagorder, cscopeprg, cscopequickfix, define, include, includeexpr, showfulltag, tagfunc.
+
+- **Programs that list errors**\
+  errorfile, errorformat, grepformat, grepprg, makeef, makeencoding, makeprg, quickfixtextfunc.
+
+- **Running the shell**\
+  shellcmdflag, shellpipe, shellquote, shellredir, shellslash, shelltemp, shelltype, shellxescape, shellxquote.
+
+- **Completing words**\
+  completefunc, completefuzzycollect, completeitemalign, completepopup, completeslash, dictionary, infercase, omnifunc, thesaurus, thesaurusfunc.
+
+- **Checking the spelling**\
+  mkspellmem, spell, spellcapcheck, spellfile, spelllang, spelloptions, spellsuggest.
+
+- **Comparing texts and the preview**\
+  diff, diffexpr, diffopt, patchexpr, patchmode, previewheight, previewpopup, previewwindow.
+
+- **Editing text**\
+  delcombine, formatexpr, formatlistpat, indentkeys, insertmode, isfname, isident, jumpoptions, keymodel, lisp, lispoptions, lispwords, operatorfunc, quoteescape, selectmode, varsofttabstop, vartabstop.
+
+- **The screen**\
+  aleph, concealcursor, conceallevel, highlight, isprint, messagesopt, redrawtime, showcmdloc, smoothscroll, titlelen, titleold, wincolor.
+
+- **Windows, sessions, and help**\
+  autoshelldir, cdhome, cdpath, cedit, eadirection, helpfile, helpheight, helplang, sessionoptions, tabclose, viewdir, viewoptions, winfixbuf, winfixheight, winfixwidth.
+
+- **Reading and writing files**\
+  charconvert, cryptmethod, endoffile, fsync, osfiletype, shortname, textauto, textmode.
+
+- **Scripts and memory**\
+  debug, eventignore, eventignorewin, findfunc, loadplugins, maxfuncdepth, maxmapdepth, maxmem, maxmempattern, maxmemtot, modelineexpr, verbosefile.
+
+- **Other languages for scripts**\
+  luadll, mzquantum, mzschemedll, mzschemegcdll, perldll, pythondll, pythonhome, pythonthreedll, pythonthreehome, pyxversion, rubydll, tcldll.
+
+- **Letters of other languages**\
+  allowrevins, altkeymap, arabic, arabicshape, casemap, fkmap, hkmap, hkmapp, imactivatefunc, imactivatekey, imcmdline, imdisable, iminsert, imsearch, imstatusfunc, imstyle, keymap, langmap, langmenu, langnoremap, langremap, maxcombine, revins, rightleft, rightleftcmd, termbidi.
+
+- **The terminal**\
+  bioskey, columns, conskey, keyprotocol, lines, restorescreen, termwinkey, termwinscroll, termwinsize, termwintype, ttybuiltin, ttyscroll, ttytype, weirdinvert, winptydll, writedelay, xtermcodes.
+
+- **Printing on paper**\
+  printdevice, printencoding, printexpr, printfont, printheader, printmbcharset, printmbfont, printoptions.
+
+- **Windows of a desktop**\
+  antialias, ballooneval, balloonevalterm, balloondelay, balloonexpr, browsedir, clipboard, guicursor, guifont, guifontset, guifontwide, guiheadroom, guiligatures, guioptions, guipty, guitablabel, guitabtooltip, icon, iconstring, linespace, macatsui, menuitems, mousefocus, mousehide, mousemoveevent, mouseshape, opendevice, renderoptions, scrollfocus, toolbar, toolbariconsize, winaltkeys.
+
+These options have one value here, and another one is taken and changes nothing: `backspace` (indent,eol,start), `bufhidden` and `buftype` (empty), `cpoptions` (aABceFs), `selection` (inclusive), `splitkeep` (cursor), `ambiwidth` (single), `termencoding` (utf-8), `regexpengine` (0), `verbose` (0), `wildoptions` (empty), `winminheight` and `winminwidth` (1), `emoji`, `esckeys`, `tagbsearch`, `tagrelative`, and `tagstack` (on), and `fileignorecase` (off). `:set OPTION?` shows it. Only `nocompatible` and `encoding=utf-8` say so when they get another value.
+
+In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: `block`, `insert`, and `all` of `virtualedit`, `k`, `s`, `d`, `t`, and `]` of `complete`, `fuzzy`, `nosort`, `popup`, `popuphidden`, and `preinsert` of `completeopt`, `uhex` of `display`, `list` of `breakindentopt`, `screenline` of `cursorlineopt`, `number` of `signcolumn`, `diff` of `foldmethod`, `stl`, `stlnc`, and `diff` of `fillchars`, `conceal` of `listchars`, a folder with `;` of `path`, `lastused` of `wildmode`, the letters a, b, m, p, v, w, B, M, and ] of `formatoptions`, and the single bells of `belloff`, which can be empty or `all`.
+
+`lazyredraw` and `ttyfast` can have any value, and it changes nothing that you see. `secure` changes nothing either, because an `.exrc` of another user is never read. `nrformats` takes only the kinds above.
 
 ## Status line
 
@@ -861,7 +968,7 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
   The option `viminfo` says what to keep, at first `'100,<50,s10,h`: the marks of 100 files, the first 50 lines of each register of up to 10 KB, and no highlighting of the last search at the start. Registers in the file that this session did not change stay whole. `:` and `/` with a number are for the command lines and the searches, which are as many as history says without them, `f0` keeps no marks from file to file, `r/tmp` none for files in a folder, and `n` and a name at the end is the file. An empty value keeps nothing. With `-u` it is empty at first, and ex with `-s` keeps nothing.
 
 - **`.NAME.vi.un~`**\
-  With the option `undofile`, the changes of the file NAME, so that `u` goes on after it was closed and opened again. `undodir` names folders for it with commas between them, the first that there is counts, and the dot is the folder of the file. In another folder the name has the whole path with % in place of /. Everyone who can read the file can read this one, and nobody else, so it also has what was deleted from the text. If another program has changed the text since, or somebody else owns the file, it is not used.
+  With the option `undofile`, the changes of the file NAME, so that `u` goes on after it was closed and opened again. `undodir` names folders for it with commas between them, the first that there is counts, and the dot is the folder of the file. In another folder the name has the whole path with % in place of /. It is as open as the file, with its access control list, or only you can read it, so it also has what was deleted from the text. If another program has changed the text since, or somebody else owns the file, it is not used.
 
   Make the folder yourself, or in the startup file:
 
@@ -872,12 +979,12 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 
 ## Limits
 
-- Of the script language only what [Commands of startup files](#commands-of-startup-files) names is here. The functions that it does not name are missing, each with an error that has its name, among them byte2line, chdir, charcol, getcompletion, getwininfo, histget, iconv, inputlist, matchaddpos, searchcount, setbufline, synID, synIDattr, tempname, undotree, `win_execute`, `win_findbuf`, wordcount, and those about folds, jobs, timers, and pop-up windows. So are blobs such as 0z12, names with a part in braces such as `my_{x}`, `:def` and all else of Vim9 script, `:defer`, `:sandbox`, `:scriptnames`, `:profile`, `:debug`, and the languages behind `:python3`, `:lua`, and `:perl`. maxfuncdepth is 100, a function gives no list of more than 50 million items and no text of more than 1 GiB, and the items of a dictionary come in the order of their keys, where Vim has them in none. `Ctrl-C` ends a script, also in `:try`, where Vim's `:catch` can take it. In Vim an expression in the status line can also set an option, and write, rename, and remove files, and not here. A function that runs for each item of a list can make that list longer with a slice in Vim, which may never end, and here that is the error E741 or E742. `:let` with += and a slice is missing.
+- Of the script language only what [Commands of startup files](#commands-of-startup-files) names is here. The functions that it does not name are missing, each with an error that has its name, among them byte2line, chdir, charcol, getcompletion, getwininfo, histget, iconv, inputlist, matchaddpos, searchcount, setbufline, synID, synIDattr, tempname, undotree, `win_execute`, `win_findbuf`, wordcount, and those about jobs, timers, and pop-up windows. So are blobs such as 0z12, names with a part in braces such as `my_{x}`, `:def` and all else of Vim9 script, `:defer`, `:sandbox`, `:scriptnames`, `:profile`, `:debug`, and the languages behind `:python3`, `:lua`, and `:perl`. maxfuncdepth is 100, a function gives no list of more than 50 million items and no text of more than 1 GiB, and the items of a dictionary come in the order of their keys, where Vim has them in none. `Ctrl-C` ends a script, also in `:try`, where Vim's `:catch` can take it. In Vim an expression in the status line can also set an option, and write, rename, and remove files, and not here. A function that runs for each item of a list can make that list longer with a slice in Vim, which may never end, and here that is the error E741 or E742. `:let` with += and a slice is missing.
 - Plug-ins are not read: neither the files in `~/.vim/plugin` and `~/.vim/pack` nor those that come with Vim, and `:packadd` says so. The files that a startup file reads with `:so` or `:ru` run, and so do those in `~/.vim/autoload` when one of their functions is called. The reference manual, `:help`, is missing.
-- Of what Tab completes after an own command, only files are here: with other words after `-complete=` it offers nothing, and custom, customlist, and those that Vim has beside color, command, function, and the like are refused. `-addr`, `-keepscript`, and `-register` are refused too, and so are the events of `:au` that are not named above, such as CursorMoved, CursorHold, FocusGained, and TextChanged, each by its name.
+- Of what Tab completes after an own command, only files are here: with other words after `-complete=` it offers nothing, and custom, customlist, and those that Vim has beside color, command, function, and the like are refused. `-addr`, `-keepscript`, and `-register` are refused too. The events of Vim that never come here, such as CursorMoved, CursorHold, FocusGained, and TextChanged, are taken too: their commands wait, `:do` runs them, and exists("##EVENT") is 0. An event that no Vim knows is the error E216.
 - In an error that nobody catches, the number in `<SNR>12_Name` can be another one than in Vim, and the functions that led there are not all named.
 - About 200 types of files are known, and Vim knows more. A type sets only the options that are named above, and has no keys or commands of its own.
-- Rules of your own for the colors, `:syntax` match, keyword, region, cluster, include, and case, are refused, and Vim colors some hundred more kinds of files, among them configurations of nginx, systemd, and Git, XML, Lua, and assembler. The schemes of Vim that are not named above are missing. Of its groups, those of single languages, such as cComment and pythonString, are not here, so that a look for one of them shows nowhere, and `:syntax` names only the type. `:hi` refuses ctermul and ctermfont. `matchaddpos()`, `hlID()`, and `synID()` are missing, and Markdown shows the code in a block without the colors of its language, also with `g:markdown_fenced_languages`. An empty `:set` syntax= gives the colors of the type and not none.
+- Rules of your own for the colors, `:syntax` match, keyword, region, cluster, include, and case, are refused, and Vim colors some hundred more kinds of files, among them configurations of nginx, systemd, and Git, XML, Lua, and assembler. The schemes of Vim that are not named above are missing. Of its groups, those of single languages, such as cComment and pythonString, are not here, so that a look for one of them shows nowhere, and `:syntax` names only the type. `:hi` takes ctermul and ctermfont without an effect. `matchaddpos()`, `hlID()`, and `synID()` are missing, and Markdown shows the code in a block without the colors of its language, also with `g:markdown_fenced_languages`. An empty `:set` syntax= gives the colors of the type and not none.
 - On code as it is written, of 100 letters 98 to 100 have the color that they have in Vim. These differ. In shell scripts: options such as `-n` and variables in some commands that are in others, signs in (( )), the word after = in test, patterns after == in \[\[ ]], and the names after alias. In CSS: all after transition, functions of grid, and commas and points in the numbers of a color. In SQL: the names of rights after GRANT. In TypeScript: names after a colon that stand for values of an object. In a makefile: variables in the later lines of a recipe. In Perl: code in the text after \<\<. In PHP: names of classes with \\ in front. In Markdown: links to a name, and signs such as \* between blanks. In Rust, C++, YAML, TOML, Ruby, and a Dockerfile it is single words. A word that is not complete yet, or a text whose end is missing, can look different while it is typed.
 - No line has colors after its first 10,000 bytes, also with a synmaxcol of 0, and nothing after them starts or ends a comment or a text for the lines below. A word that ends a text in a later line, as after \<\< in a shell script, counts only if it has no more than 255 bytes. Code that is more than 100 deep in other code has no colors, and neither has the rest of its line. A modeline can make synmaxcol smaller, and not larger, which vi leaves out without a word, because a file could make the editor slow with it. Vim takes any number there.
 - Of other lists than `:hi`, only titles and texts of the file have colors, and the names of keys such as `^[` in them do not.
@@ -888,20 +995,22 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 - Vim drops what a command for BufWritePost or BufReadPost changed when it closes the file, and vi asks for `:q!` as for all changes. After a command for BufWritePre that goes to another folder, a name given to `:w` is still that of a file in the folder where it was typed, and in Vim it is in the new one. If such a command goes to another file, nothing is written, and if it sets readonly, `:w` needs a !.
 - These commands of Vim are missing too, and a line fails at one: `:arglocal` and `:argglobal`, `:undojoin`, `:mkexrc` and `:mkvimrc`, `:balt`, `:behave`, `:fixdel`, `:horizontal`, `:iput`, `:intro`, `:language`, `:syncbind`, `:winpos` and `:winsize`, `:*`, maps for the modes that are not here, such as `:smap`, `:tmap`, and `:lmap`, and the l of `:sort`.
 - Of the options of Vim, `-C`, `-d`, `-g`, `-l`, `-q`, `-T`, `-V`, `-x`, `-y`, `--log`, `--remote`, and `--startuptime` are refused.
-- These parts of Vim are not here: folds, the lists of errors of `:make`, `:grep`, and `:vimgrep`, which `:cdo`, `:ldo`, and `:ltag` use, the preview window of `:ptag`, `:diffthis` and all others that compare texts, `:mksession` and `:mkview`, `:goto`, `:terminal`, encryption, spelling, signs, and help with the names of tags.
+- These parts of Vim are not here: the lists of errors of `:make`, `:grep`, and `:vimgrep`, which `:cdo`, `:ldo`, and `:ltag` use, the preview window of `:ptag`, `:diffthis` and all others that compare texts, `:mksession` and `:mkview`, `:goto`, `:terminal`, encryption, spelling, signs, and help with the names of tags.
 - A file that you may not read ends vi at the start with a message, and `:e` and `:n` then keep the text that is shown. Vim opens an empty text with the name of the file.
 - The mouse opens no menu. Shift with the left button scrolls by a page, as Vim 9.1 does in a terminal, and not as Vim's manual says. vi knows no reports of the terminals of before xterm.
 - An operator does nothing where a click after it goes to another window or page, or where there is no text. Vim then works on the other text, or from where the last motion went. Shift with the wheel only stops the operator, where Vim takes a page.
 - Where `Ctrl-V` waits for a key, the mouse only stops the waiting, and Vim types the bytes of its report. A terminal that pauses for longer than ttimeoutlen right after Escape or `ESC [`, before the rest of a report, types that rest as commands, as in Vim. Later pauses do no harm.
 - Text that is typed after the middle button put a selection there in insert mode is undone apart from it, and in Vim with it. A macro that was recorded with clicks has other bytes for them in its register than Vim's.
-- The commands with z that fold are refused. So are the keys after `Ctrl-W` that are not named above. Ctrl-Page Up and Ctrl-Page Down do nothing while text is inserted.
+- Folds of `foldmethod=syntax` are only for the types of files that [Folds](#folds) names, and in C an #if 1 and the lines after the #else of an #if 0 make none. When lines change, folds by indent, expressions, and markers are always what `zx` would make them, where Vim can keep what they were until then, also after `u`, `:g`, and `:m`. Scrolling counts a closed fold of one line as one row, also where that line would take several. In foldtext, line(".") is the line of the cursor.
+- With a closed fold, `db`, `dh`, `X`, `d0`, and `d$` at the end of a line take the whole of it, as Vim's help says and as `dw` does, where Vim takes only the characters. `:foldd` and `:folddoc` with an address take the lines that it names, and Vim widens them to a closed fold. A number of a line that is too large for vi is the error "Number out of range". With `foldexpr`, a level of `-1` in the last lines is that of the line before them, where Vim drops their fold. After `:m`, `>>`, or `u` changed where folds by indent start and end, another one of them can be closed than in Vim. In syntax folds, Vim has a fold for a block of Objective-C in \[ ], for a JSX element, and for `var ( )` in one line, and lets some blocks go on to the end of the file, which vi never does. A buffer that comes back into a window has its folds as `foldlevel` says.
+- The keys after `Ctrl-W` that are not named above are refused. Ctrl-Page Up and Ctrl-Page Down do nothing while text is inserted.
 - winminheight and winminwidth are 1. In statusline, %h, %w, %q, and %k show nothing, because there are no help files, previews, lists of errors, or keymaps. The line of the pages follows the cursor, where Vim draws it again only now and then.
 - Text can be selected, and is not typed over at once as in Vim's Select mode, which `gh`, `gH`, and `Ctrl-G` in a selection start there. `g@` and its option operatorfunc are missing, and so is `Ctrl-\` `Ctrl-O`.
 - `u` after `p` over a selection brings back the selection of that time for `gv`. Vim does so for every change.
 - incsearch shows no match for the pattern of `:s` and `:g`. After `Ctrl-G` or `Ctrl-T` has gone around the end of the text, no note says so. Tab completes no mappings, and no commands that vi does not have. A line that is longer than the screen moves sideways, where Vim folds it. A list of names that is longer than the screen shows its end.
-- wildmode has no lastused, and wildignore no {A,B}: write a pattern for each. Where wildignore leaves no file, `:e` says so, and Vim says nothing. `:his` lists no expressions, answers, or commands of a debugger.
-- Completion does not take words from tags, a dictionary, a thesaurus, definitions, registers, spelling, or a function. Each of these keys after `Ctrl-X` says so, and complete refuses k, s, t, ], and d. infercase is refused. Files that are included are looked for in the folders of the option path.
-- The registers "+ and "\* are missing, and each says so. After the question of `:ts`, an error shows with the text and not below the list. path refuses ;, which looks in the folders above. gf opens no address of the web and no folder, and gd knows the comments of C and of common scripts, whatever the file is.
+- wildignore has no {A,B}: write a pattern for each. Where wildignore leaves no file, `:e` says so, and Vim says nothing. `:his` lists no expressions, answers, or commands of a debugger.
+- Completion does not take words from tags, a dictionary, a thesaurus, definitions, registers, spelling, or a function. Each of these keys after `Ctrl-X` says so. Files that are included are looked for in the folders of the option path.
+- The registers "+ and "\* are missing, and each says so. After the question of `:ts`, an error shows with the text and not below the list. gf opens no address of the web and no folder, and gd knows the comments of C and of common scripts, whatever the file is.
 - In the window of command lines, Tab completes nothing. ZZ closes it.
 - cinoptions refuses the letters i, J, N, E, P, \*, and #. = and cindent can give another indent than Vim to a line after a JavaScript object, in a macro of several lines that opens more than it closes, and after a case with a conditional expression.
 - With linebreak and showbreak both set, a row next to a tab can end a word earlier or later than in Vim.
@@ -910,8 +1019,8 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 - A number in front of `:clo`, `:hid`, `:on`, and `:q` can only be the one of the window with the cursor. After Q, `:sp` and the other commands that open a window are refused, and the lines that it writes stay on the terminal and not on the screen of vi.
 - A string that goes on after a \\ at the end of a line is one string for %, however many lines it has.
 - A mapping that maps to itself stops after 32 steps.
-- These options of Vim are not here, and each says so: commentstring, define, errorformat, formatlistpat, grepprg, helpheight, include, makeprg, previewheight, selection other than inclusive, sessionoptions, spell and what belongs to it, viewoptions, and others that are named less often. virtualedit takes only onemore, and not block, insert, or all, breakindentopt has no list, and formatoptions refuses a, b, m, p, v, w, B, M, and ]. So are those for folds, highlight and wincolor for colors, and those for plug-ins and for the script language, each with its reason. `t_8f`, `t_8b`, and `t_ut` can only be what they are, and `t_ut` empty.
-- backupcopy is refused, because a save always puts a new file in the place of the old one. `t_vb` can only be empty or what it is. signcolumn takes auto, no, and yes, and there are no signs. With ttimeoutlen below 0, Escape waits a tenth of a second, and not as long as timeoutlen.
+- The options of Vim that are not here are in the list of Settings that change nothing. In Vim, exists("&OPTION") is 1 also for one that a build only knows, and here 0. The backup of a file is always a copy of it, and in Vim it can be the old file itself or the link to it. On FreeBSD vi does not see access control lists, and a copy or a new file has none. `:set all&` is refused, and `:setl ul?` shows the value for all while the file has none of its own, where Vim shows `-123456`.
+- `t_vb` can only be empty or what it is. signcolumn takes auto, no, and yes, and there are no signs. With ttimeoutlen below 0, Escape waits a tenth of a second, and not as long as timeoutlen.
 - After the answer to a question of confirm, no key has to be pressed to go on. `:only` does not ask, and `:confirm` for a text without a name says that it has none, where Vim saves it in a file called Untitled. A message that is longer than the screen is cut in the middle, also without the letter T in shortmess.
 - Encodings other than those that [Encodings](#encodings) names are refused, and so is ++edit for `:r`. Where bytes are no characters, Vim shows ? and makes the file read-only, and where a character does not fit the encoding, it writes another one and says so. vi keeps the bytes, and it does not save such a character. A character that takes the place of a line's end in the format mac shows as `^M`.
 - A count is at most 100000, except before a command that goes to a line or a column or takes whole lines, such as G, j, and dd. A command that would make more than 1 GiB of text is refused.

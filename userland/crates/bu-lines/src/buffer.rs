@@ -9,6 +9,7 @@ use std::{
     rc::Rc,
 };
 
+pub(crate) mod folds;
 pub(crate) mod history;
 pub(crate) mod hunks;
 mod lines;
@@ -81,9 +82,11 @@ pub struct Buffer {
     pending: Change,
     /// What the command that runs changed, put in, or copied, for the marks [ and ].
     span: Option<[(usize, usize); 2]>,
-    /// While this is set every change is a part of one, whose edits up to a number are
-    /// known.
-    held: Option<usize>,
+    /// While this is set every change is a part of one, whose edits up to a number of all that
+    /// were made are known.
+    held: Option<u64>,
+    /// How many edits were made. Those of a line that is typed count too, which are kept as one.
+    altered: u64,
     /// Whether the next edit is a part of another change than the one that has started.
     apart: bool,
     /// The version of the text whose last change has set the marks [ and ].
@@ -406,8 +409,14 @@ impl Buffer {
         // The ends of the last selection go along, as all marks do.
         let ends = b"<>".map(|key| self.marks.get(&key).copied());
         let selection = self.pending.selection;
+        let gap = to + if to < at { 0 } else { count };
+        let folds = self.lines.folds.iter_mut();
+        let folds: Vec<_> = folds.map(|f| f.lift(&(at..at + count), gap)).collect();
         self.splice(at, count, vec![]);
         self.splice(to, 0, block);
+        for (window, folds) in self.lines.folds.iter_mut().zip(folds) {
+            window.put(to, folds);
+        }
         for (key, end) in b"<>".iter().zip(ends) {
             end.map(|id| self.marks.insert(*key, id));
         }
@@ -518,6 +527,7 @@ impl Buffer {
     /// The text is another than before. Each edit counts, also in one change, so that what
     /// compares revisions sees what every command of a line did.
     pub(crate) fn alter(&mut self) {
+        self.altered += 1;
         self.clock += 1;
         self.version = self.clock;
     }
@@ -760,8 +770,7 @@ impl Buffer {
             let _ = self.mark(b'.', (edit.at + 1).min(self.len()), 0);
         }
         if let Some(known) = &mut self.held {
-            let count = self.pending.edits.len();
-            return std::mem::replace(known, count) < count;
+            return std::mem::replace(known, self.altered) < self.altered;
         }
         self.close();
         true
@@ -781,7 +790,7 @@ impl Buffer {
         self.finish();
         if self.held.is_some() && !self.pending.edits.is_empty() {
             self.close();
-            self.held = Some(0);
+            self.held = Some(self.altered);
         }
     }
     /// How many edits the change that has started has.
@@ -821,7 +830,7 @@ impl Buffer {
     /// Make the changes that follow a part of the one that has started, or stop that.
     /// Returns whether they were before.
     pub fn hold(&mut self, on: bool) -> bool {
-        let edits = on.then_some(self.pending.edits.len());
+        let edits = on.then_some(self.altered);
         std::mem::replace(&mut self.held, edits).is_some()
     }
     pub fn is_held(&self) -> bool {

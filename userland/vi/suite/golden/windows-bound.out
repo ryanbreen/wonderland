@@ -1,0 +1,129 @@
+before 16x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 5 visible true
+1|    l1 (three                 |    l1 (three
+2|        l2 four)              |        l2 four)
+3|l3 {{{ five                   |l3 {{{ five
+4|    l4 }}}                    |    l4 }}}
+5|        l5 one two            |        l5 one two
+6|l6 (three                     |l6 (three
+7|    l7 four)                  |    l7 four)
+8|        l8 {{{ five           |        l8 {{{ five
+9|l9 }}}                        |l9 }}}
+10|    l10 one two               |    l10 one two
+11|        l11 (three            |        l11 (three
+12|l12 four)                     |l12 four)
+13|    l13 {{{ five              |    l13 {{{ five
+14|        l14 }}}               |        l14 }}}
+15|a.txt          1,5         Top a.txt          1,5        Top
+16|step 1
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 9 visible true
+1|        l8 {{{ five           |        l8 {{{ five
+2|l9 }}}                        |l9 }}}
+3|    l10 one two               |    l10 one two
+4|        l11 (three            |        l11 (three
+5|l12 four)                     |l12 four)
+6|    l13 {{{ five              |    l13 {{{ five
+7|        l14 }}}               |        l14 }}}
+8|l15 one two                   |l15 one two
+9|    l16 (three                |    l16 (three
+10|        l17 four)             |        l17 four)
+11|l18 {{{ five                  |l18 {{{ five
+12|    l19 }}}                   |    l19 }}}
+13|        l20 one two           |        l20 one two
+14|l21 (three                    |l21 (three
+15|a.txt          8,9         26% a.txt          8,5        26%
+16|step 2
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 32 visible true
+1|l15 one two                   |l15 one two
+2|    l16 (three                |    l16 (three
+3|        l17 four)             |        l17 four)
+4|l18 {{{ five                  |l18 {{{ five
+5|    l19 }}}                   |    l19 }}}
+6|        l20 one two           |        l20 one two
+7|l21 (three                    |l21 (three
+8|    l22 four)                 |    l22 four)
+9|        l23 {{{ five          |        l23 {{{ five
+10|l24 }}}                       |l24 }}}
+11|    l25 one two               |    l25 one two
+12|        l26 (three            |        l26 (three
+13|l27 four)                     |l27 four)
+14|    l28 {{{ five              |    l28 {{{ five
+15|a.txt          15,9        53% a.txt          15,1       53%
+16|step 3
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 14 36 visible true
+1|l27 four)                     |l27 four)
+2|    l28 {{{ five              |    l28 {{{ five
+3|        l29 }}}               |        l29 }}}
+4|l30 one two                   |l30 one two
+5|    l31 (three                |    l31 (three
+6|        l32 four)             |        l32 four)
+7|l33 {{{ five                  |l33 {{{ five
+8|    l34 }}}                   |    l34 }}}
+9|        l35 one two           |        l35 one two
+10|l36 (three                    |l36 (three
+11|    l37 four)                 |    l37 four)
+12|        l38 {{{ five          |        l38 {{{ five
+13|l39 }}}                       |l39 }}}
+14|    l40 one two               |    l40 one two
+15|a.txt          27,9        Bot a.txt          40,5       Bot
+16|step 4
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 36 visible true
+1|    l1 (three                 |    l1 (three
+2|        l2 four)              |        l2 four)
+3|l3 {{{ five                   |l3 {{{ five
+4|    l4 }}}                    |    l4 }}}
+5|        l5 one two            |        l5 one two
+6|l6 (three                     |l6 (three
+7|    l7 four)                  |    l7 four)
+8|        l8 {{{ five           |        l8 {{{ five
+9|l9 }}}                        |l9 }}}
+10|    l10 one two               |    l10 one two
+11|        l11 (three            |        l11 (three
+12|l12 four)                     |l12 four)
+13|    l13 {{{ five              |    l13 {{{ five
+14|        l14 }}}               |        l14 }}}
+15|a.txt          14,9        Top a.txt          1,5        Top
+16|step 5
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 1 36 visible true
+1|    l1 (three                 |    l1 (three
+2|        l2 four)              |        l2 four)
+3|l3 {{{ five                   |l3 {{{ five
+4|    l4 }}}                    |    l4 }}}
+5|        l5 one two            |        l5 one two
+6|l6 (three                     |l6 (three
+7|    l7 four)                  |    l7 four)
+8|        l8 {{{ five           |        l8 {{{ five
+9|l9 }}}                        |l9 }}}
+10|    l10 one two               |    l10 one two
+11|        l11 (three            |        l11 (three
+12|l12 four)                     |l12 four)
+13|    l13 {{{ five              |    l13 {{{ five
+14|        l14 }}}               |        l14 }}}
+15|a.txt          1,5         Top a.txt          1,5        Top
+16|step 6
+during 16x60 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 16x60 cursor 10 37 visible true
+1|    l1 (three                 |    l1 (three
+2|        l2 four)              |        l2 four)
+3|l3 {{{ five                   |l3 {{{ five
+4|    l4 }}}                    |    l4 }}}
+5|        l5 one two            |        l5 one two
+6|l6 (three                     |l6 (three
+7|    l7 four)                  |    l7 four)
+8|        l8 {{{ five           |        l8 {{{ five
+9|l9 }}}                        |l9 }}}
+10|    l10 one two               |    l10 one two
+11|        l11 (three            |        l11 (three
+12|l12 four)                     |l12 four)
+13|    l13 {{{ five              |    l13 {{{ five
+14|        l14 }}}               |        l14 }}}
+15|a.txt          10,6        Top a.txt          10,6       Top
+16|step 7
+after 16x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
