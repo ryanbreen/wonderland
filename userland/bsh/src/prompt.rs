@@ -685,7 +685,9 @@ fn wait_for_key(
     let after_key = |drawing: &mut Drawing, first: Option<u8>| {
         let mut seen = false;
         let pastes = drawing.editor.is_pasting();
-        let rest = after_signal(first, pastes, || std::mem::replace(&mut seen, true))?;
+        let rest = after_signal(&raw.modes, first, pastes, || {
+            std::mem::replace(&mut seen, true)
+        })?;
         drawing.editor.drop_paste();
         drawing.editor.queue_all(&rest);
         Ok(Waited::Signal)

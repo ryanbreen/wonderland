@@ -71,7 +71,7 @@ pub fn parse(shell: &mut Shell, words: &[Bytes], known: &[u8]) -> Result<Parsed,
                 };
                 parsed.used += 1;
                 toggles::set_named(shell, name, on)?;
-            } else if letter == b'D' && shell.bash && on && !known.is_empty() {
+            } else if letter == b'D' && shell.bash && !known.is_empty() {
                 list_strings(shell, Strings::Plain);
             } else if letter == b'r' && shell.bash && (on || !shell.restricted) {
                 // One that starts waits until its startup files have run.

@@ -130,7 +130,7 @@ fn log(
     tty: &str,
     refused: Option<&str>,
     cmd: &str,
-) -> accounts::Result<()> {
+) -> Result<(), accounts::Missed> {
     accounts::log(
         root(),
         &accounts::session::Record {

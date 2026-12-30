@@ -67,13 +67,16 @@ pub struct Shell<'a> {
     pub bash: Option<Bash<'a>>,
 }
 
-/// What only the built-in of bash has. It also has `%(format)T` and `%Q`.
+/// What only the built-in of bash has. It also has `%(format)T`, `%Q`, and `%n`.
 pub struct Bash<'a> {
     /// A time in seconds, in a format of strftime(3). The time -1 is now, and
     /// -2 is when the shell started.
     pub time: &'a dyn Fn(i64, &str) -> Vec<u8>,
     /// Write a message.
     pub report: &'a dyn Fn(&str),
+    /// Remember how many bytes there are since the call without a name, for the variable of this
+    /// name. False says that no variable can have it.
+    pub count: &'a dyn Fn(Option<&[u8]>) -> bool,
 }
 
 // Separate counters allow an explicit index and a sequential conversion
@@ -381,6 +384,13 @@ impl<'a> Arguments<'a> {
                 let value = &value[..precision.unwrap_or(value.len()).min(value.len())];
                 pad(out, &backslashes(value, self.charset), width, left)?;
             }
+            'n' if bash => {
+                let name = self.get(index).filter(|name| !name.is_empty());
+                if name.is_some() && !self.bash.is_some_and(|bash| (bash.count)(name)) {
+                    self.failed = true;
+                    return Ok(false);
+                }
+            }
             'c' | 's' => {
                 let value = self.get(index).unwrap_or_default();
                 let data = if kind == 'c' {
@@ -670,6 +680,9 @@ fn render(
     let double = own.is_some_and(|own| own.double);
     let bash = own.and_then(|own| own.bash.as_ref());
     loop {
+        if let Some(bash) = bash {
+            (bash.count)(None);
+        }
         let mut args = Arguments {
             values,
             next: 0,
