@@ -241,7 +241,7 @@ fn apart(own: &Args) -> Result<()> {
     if own.has("info") || found.mac.is_none() {
         tell_mac(found.mac.as_ref());
     }
-    let mut out = Out::open("pkcs12", own.value("out"), !own.has("nokeys"))?;
+    let mut out = Out::open("pkcs12", own.value("out"), true)?;
     let plain = own.has("nodes") || own.has("noenc");
     let mut save = Save {
         cipher: (!plain).then_some(cipher),

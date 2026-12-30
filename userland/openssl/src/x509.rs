@@ -275,14 +275,15 @@ fn show(
     let name = |out: &mut Out, title: &str, raw: &[u8]| {
         out.line(look.titled(title, raw, 0));
     };
+    let named = options.text("ext");
     let mut seen: Vec<&str> = Vec::new();
-    for (option, given) in &options.given {
+    for (option, _) in &options.given {
         if seen.contains(option) {
             continue;
         }
         seen.push(option);
         match *option {
-            "text" => out.add(text::certificate(view, parts)),
+            "text" => out.add(text::certificate(view, parts, named.as_deref())),
             "subject" => name(out, "subject=", view.subject),
             "issuer" => name(out, "issuer=", view.issuer),
             "serial" => out.line(format!("serial={}", text::serial(view.serial))),
@@ -306,9 +307,9 @@ fn show(
             }
             "pubkey" => keys::put(out, false, "PUBLIC KEY", view.info),
             "modulus" => out.line(keys::modulus(view.info)),
-            "ext" => match text::chosen(view, &given.to_string_lossy()) {
+            "ext" => match text::chosen(view, named.as_deref().unwrap_or_default()) {
                 Some(own) => out.add(own),
-                None => out.line("No extensions in certificate"),
+                None => bu_sys::eprintln!("No extensions in certificate"),
             },
             "email" => {
                 for own in view.mails() {

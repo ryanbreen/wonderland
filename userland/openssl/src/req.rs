@@ -757,7 +757,7 @@ impl<'a> Req<'a> {
             if let Some(request) = &request {
                 match request.signed.made_by(request.info) {
                     Some(true) => {
-                        bu_sys::eprintln!("Certificate request self-signature verify OK");
+                        bu_sys::println!("Certificate request self-signature verify OK");
                     }
                     own => {
                         if own.is_some() {
@@ -783,7 +783,7 @@ impl<'a> Req<'a> {
         if own.has("text") {
             match (&request, &view) {
                 (Some(own), _) => out.add(text::request(own, parts)),
-                (None, Some(own)) => out.add(text::certificate(own, parts)),
+                (None, Some(own)) => out.add(text::certificate(own, parts, None)),
                 _ => {}
             }
         }

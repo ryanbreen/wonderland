@@ -294,14 +294,18 @@ fn is_known(kind: &str) -> bool {
         )
         || kind.starts_with("2.16.840.1.113730.1.")
 }
-/// The extensions that -ext names, or None if there are none of them.
-pub fn chosen(own: &View, names: &str) -> Option<Vec<u8>> {
+/// The extensions that -ext names.
+fn named<'a>(own: &View<'a>, names: &str) -> Vec<Extension<'a>> {
     let wanted: Vec<&str> = names.split(',').map(str::trim).collect();
     let fits = |own: &&Extension| {
         let (short, long) = (x509::short(own.oid), long(own.oid));
         wanted.iter().any(|name| *name == short || *name == long)
     };
-    let own: Vec<Extension> = own.extensions.iter().filter(fits).copied().collect();
+    own.extensions.iter().filter(fits).copied().collect()
+}
+/// These alone, or None if the certificate has none of them.
+pub fn chosen(own: &View, names: &str) -> Option<Vec<u8>> {
+    let own = named(own, names);
     if own.is_empty() {
         return None;
     }
@@ -310,7 +314,8 @@ pub fn chosen(own: &View, names: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-pub fn certificate(own: &View, parts: Parts) -> Vec<u8> {
+/// The whole certificate, with the extensions that -ext names if it is there.
+pub fn certificate(own: &View, parts: Parts, names: Option<&str>) -> Vec<u8> {
     let mut out = Vec::new();
     if parts.has(HEADER) {
         out.extend(b"Certificate:\n    Data:\n");
@@ -347,9 +352,10 @@ pub fn certificate(own: &View, parts: Parts) -> Vec<u8> {
     if parts.has(KEY) {
         key(&mut out, own.info);
     }
-    if parts.has(EXTENSIONS) && !own.extensions.is_empty() {
+    let shown = names.map_or_else(|| own.extensions.clone(), |names| named(own, names));
+    if parts.has(EXTENSIONS) && !shown.is_empty() {
         out.extend(b"        X509v3 extensions:\n");
-        extensions(&mut out, &own.extensions, 12, parts.without & EXT);
+        extensions(&mut out, &shown, 12, parts.without & EXT);
     }
     if parts.has(SIGNATURE) {
         signature(&mut out, &own.signed);

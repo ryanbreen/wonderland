@@ -345,10 +345,6 @@ fn secrets(
     if let Some(text) = own.text("iv") {
         iv = hex(&text, suite.iv(), "iv")?;
     } else if password.is_none() && suite.iv() > 0 {
-        // The original looks at the key later than at this, and tells of the vector alone.
-        if let Some(text) = own.text("K") {
-            hex(&text, suite.key(), "key")?;
-        }
         return fail("iv undefined");
     }
     if let Some(text) = own.text("K") {

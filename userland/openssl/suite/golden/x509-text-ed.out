@@ -1,0 +1,26 @@
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 8 (0x8)
+        Signature Algorithm: ED25519
+        Issuer: O=Café ☃, CN=tab\09here
+        Validity
+            Not Before: Jan  1 00:00:00 2020 GMT
+            Not After : Jan  1 00:00:00 2099 GMT
+        Subject: O=Café ☃, CN=tab\09here
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    85:ff:ae:d1:a9:e2:81:30:f8:9f:03:c5:54:d2:4f:
+                    7a:b2:aa:9e:a0:af:96:65:73:64:9c:31:17:78:42:
+                    53:13
+        X509v3 extensions:
+            X509v3 Subject Key Identifier: 
+                34:D4:65:02:78:C2:58:31:7B:EC:D6:BA:3C:50:E8:14:8E:DC:B0:8A
+    Signature Algorithm: ED25519
+    Signature Value:
+        ee:f2:46:8f:b3:c0:97:e8:25:c7:54:37:ab:6f:ba:b1:30:1c:
+        10:a2:59:0d:5e:28:f7:f5:d4:c1:e2:d7:d5:f7:fa:46:86:39:
+        bf:07:2e:12:0a:5b:10:c5:d4:8e:57:fc:f3:f9:d3:44:82:cb:
+        1e:eb:ca:bd:89:f6:52:84:15:0f

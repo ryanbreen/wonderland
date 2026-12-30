@@ -97,8 +97,7 @@ impl View<'_> {
         let named = kinds.is_empty() || extended(self, kinds);
         if ca {
             // Whoever answers for the status of others does so by other rules.
-            let free = matches!(purpose, Purpose::Any | Purpose::SignStatus);
-            return free || authority(self).0 && named;
+            return purpose == Purpose::Any || authority(self).0 && named;
         }
         named
             && match purpose {

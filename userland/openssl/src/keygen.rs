@@ -288,9 +288,10 @@ pub fn genpkey(args: &[OsString]) -> Result<()> {
     let key = plan.make()?;
     let mut save = Save {
         der,
+        // Bytes without a password have the form of the kind.
+        older: der && cipher.is_none() && keys::has_older(&key),
         cipher,
         password,
-        ..Save::default()
     };
     out.add(&save.bytes(&key)?.0);
     if own.has("text") {

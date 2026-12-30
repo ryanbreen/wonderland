@@ -724,7 +724,7 @@ impl Visit<'_> {
                     tls::verdict(caller.verdict)
                 );
                 if let Some(view) = View::read(&caller.certificate) {
-                    let shown = text::certificate(&view, text::Parts::default());
+                    let shown = text::certificate(&view, text::Parts::default(), None);
                     own += &String::from_utf8_lossy(&shown);
                 }
             }

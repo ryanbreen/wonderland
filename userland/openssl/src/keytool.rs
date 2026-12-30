@@ -398,7 +398,16 @@ pub fn pkey(args: &[OsString]) -> Result<()> {
     };
     let gives_public = own.has("pubout") || own.has("pubin");
     let shows = own.has("text") && !own.has("text_pub");
-    let mut out = Out::open("", own.value("out"), !gives_public)?;
+    let info = key.info();
+    let der = der_out(&own)?;
+    if der && cipher.is_some() {
+        return fail("Error: Cipher options are supported only for PEM output");
+    }
+    if der && own.has("traditional") {
+        bu_sys::eprintln!("Warning: The -traditional is ignored since there is no PEM output");
+    }
+    let is_secret = !own.has("noout") && !gives_public || shows && !gives_public;
+    let mut out = Out::open("", own.value("out"), is_secret)?;
     let sound = match &key {
         _ if !own.has("check") => true,
         Key::Private(key) => is_sound(key),
@@ -412,14 +421,16 @@ pub fn pkey(args: &[OsString]) -> Result<()> {
         }
         out.line("Key is valid");
     }
-    let info = key.info();
-    let der = der_out(&own)?;
     if !own.has("noout") {
         match &key {
             Key::Private(key) if !gives_public => {
                 let mut save = Save {
                     der,
-                    older: own.has("traditional"),
+                    older: if der {
+                        keys::has_older(key)
+                    } else {
+                        own.has("traditional")
+                    },
                     cipher,
                     password: second,
                 };

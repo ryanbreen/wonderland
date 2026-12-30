@@ -254,7 +254,9 @@ pub fn ask(prompt: &str, twice: bool) -> Result<Secret> {
     if twice {
         let second = one(&format!("Verifying - {prompt}"));
         if second.is_none_or(|own| own.0 != first.0) {
-            return fail("Verify failure");
+            // Where the question stood is where the answer goes.
+            let said = tty.is_ok_and(|mut own| own.write_all(b"Verify failure\n").is_ok());
+            return fail(if said { "" } else { "Verify failure" });
         }
     }
     Ok(first)

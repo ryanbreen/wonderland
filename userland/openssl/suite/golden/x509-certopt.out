@@ -1,0 +1,29 @@
+        Version: 3 (0x2)
+        Serial Number:
+            12:34:56:78:90:ab:cd:ef:12:34:56:78:90
+        Signature Algorithm: ecdsa-with-SHA256
+        Issuer: C=US, O=Example Trust, CN=Example Issuing CA
+        Validity
+            Not Before: Jan  1 00:00:00 2020 GMT
+            Not After : Jan  1 00:00:00 2099 GMT
+        Subject: C=US, ST=Vermont, L=Stowe, O=Example, Inc., CN=www.example.com
+        X509v3 extensions:
+            X509v3 Basic Constraints: 
+                CA:FALSE
+            X509v3 Key Usage: critical
+                Digital Signature, Key Encipherment
+            X509v3 Extended Key Usage: 
+                TLS Web Server Authentication, TLS Web Client Authentication
+            X509v3 Subject Alternative Name: 
+                DNS:www.example.com, DNS:*.example.org, IP Address:192.0.2.7, IP Address:2001:DB8:0:0:0:0:0:7, email:post@example.com, URI:https://example.com/
+            X509v3 Subject Key Identifier: 
+                B8:E5:5B:FE:88:76:2B:7E:C7:8B:08:1B:7F:11:B8:27:73:BD:BA:F5
+            X509v3 Authority Key Identifier: 
+                60:6D:82:61:A2:AF:2F:FB:5B:AE:6F:25:B4:61:25:48:F4:DD:C8:08
+            X509v3 CRL Distribution Points: 
+                Full Name:
+                  URI:http://crl.example/root.crl
+
+            Authority Information Access: 
+                OCSP - URI:http://ocsp.example/
+                CA Issuers - URI:http://ca.example/int.crt

@@ -278,6 +278,11 @@ pub fn main(args: &[std::ffi::OsString]) -> Result<()> {
             return fail(format!("Can't parse {} type", tag_name(own.first)));
         }
         let length = own.length.unwrap_or(rest.len() - own.head);
+        // What holds others, and what only its place gives a type, is read as it stands.
+        if own.first >= 0x20 {
+            part = &rest[..own.head + length];
+            continue;
+        }
         part = &rest[own.head..own.head + length];
         // A string of bits tells first how many of them do not count.
         if own.first == 3 {
@@ -309,9 +314,9 @@ pub fn main(args: &[std::ffi::OsString]) -> Result<()> {
     let found = elements(&mut text, part, 0, 0, false, &show);
     let mut out = files::Out::standard();
     out.add(text);
-    out.close()?;
-    match found {
-        Some(_) => Ok(()),
-        None => fail("Error in encoding"),
+    if found.is_none() {
+        out.line("Error in encoding");
     }
+    out.close()?;
+    found.map_or_else(|| fail(""), |_| Ok(()))
 }

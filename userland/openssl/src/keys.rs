@@ -544,6 +544,10 @@ impl Save {
         })
     }
 }
+/// Whether its kind has a form of its own.
+pub fn has_older(key: &Private) -> bool {
+    matches!(key, Private::Curve(..) | Private::Rsa(_))
+}
 /// Write a block of PEM, or the bytes alone.
 pub fn put(out: &mut Out, der: bool, label: &str, raw: &[u8]) {
     match der {

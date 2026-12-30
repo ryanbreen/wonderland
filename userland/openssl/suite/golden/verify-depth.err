@@ -1,0 +1,3 @@
+C=US, O=Example Trust, CN=Example Issuing CA
+error 22 at 1 depth lookup: certificate chain too long
+error server.pem: verification failed
