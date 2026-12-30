@@ -1,5 +1,6 @@
 //! inputbox, passwordbox, the forms, and editbox.
 use crate::{
+    answer::Said,
     config::Part,
     lists::draw_item_help,
     options::{Code, Common, Flag, Kind, Wanted},
@@ -74,19 +75,23 @@ pub struct Input {
 
 impl Input {
     pub fn new(wanted: &Wanted, height: i64, columns: i64) -> Self {
+        let common = &wanted.common;
+        let pane = Pane::new(common, wanted.text(0), height, columns, Set::OkCancel);
         Self {
-            pane: Pane::new(
-                &wanted.common,
-                wanted.text(0),
-                height,
-                columns,
-                Set::OkCancel,
-            ),
+            has_keys: pane.buttons.visits_field(common),
+            pane,
             field: Field::new(wanted.text(3)),
             given: width(&visible(wanted.text(3))),
             first: 0,
             hidden: wanted.kind == Kind::Password,
-            has_keys: true,
+        }
+    }
+
+    /// Nothing but its own acceptance brings out a password.
+    pub fn said(&self) -> Said {
+        Said {
+            is_secret: self.hidden,
+            ..Said::text(self.field.bytes())
         }
     }
 
@@ -143,8 +148,7 @@ impl Widget for Input {
             }
             Key::Up => self.has_keys = step(&mut self.pane, self.has_keys, true),
             key if is_back(key) => self.has_keys = step(&mut self.pane, self.has_keys, true),
-            Key::Enter if view.is(Flag::NoOk) => return Some(End::Button(Code::Ok)),
-            Key::Enter | Key::Byte(4) => return self.pane.buttons.end(),
+            Key::Enter => return self.pane.buttons.pressed(key),
             key if self.has_keys => {
                 edit(&mut self.field, key, view.common.max_input);
             }
@@ -158,6 +162,7 @@ impl Widget for Input {
     fn click(&mut self, _: &View, row: usize, column: usize) -> Option<End> {
         if row == self.row() && column > self.pane.area.left + 2 {
             self.has_keys = true;
+            self.pane.buttons.at = 0;
         }
         click_button(&mut self.pane, row, column)
     }
@@ -173,10 +178,10 @@ pub struct Entry {
     /// The most bytes of it.
     most: usize,
     hidden: bool,
-    pub fixed: bool,
-    /// Whether its text is part of the answer though it is fixed.
-    pub told: bool,
-    pub help: Vec<u8>,
+    fixed: bool,
+    /// Whether its text is part of the answer. One that is shown without a length is not.
+    told: bool,
+    help: Vec<u8>,
     first: usize,
 }
 
@@ -241,10 +246,11 @@ impl Form {
             .iter()
             .position(|e| is_open(e) && !default.is_empty() && e.label == *default)
             .or_else(|| entries.iter().position(is_open));
+        let pane = Pane::new(common, wanted.text(0), sizes[0], sizes[1], Set::OkCancel);
         Ok(Self {
-            pane: Pane::new(common, wanted.text(0), sizes[0], sizes[1], Set::OkCancel),
+            has_keys: at.is_some() && pane.buttons.visits_field(common),
+            pane,
             form_height: sizes[2],
-            has_keys: at.is_some(),
             at: at.unwrap_or(0),
             entries,
             top: 0,
@@ -252,12 +258,23 @@ impl Form {
         })
     }
 
-    pub fn current(&self) -> Option<&Entry> {
-        self.entries.get(self.at)
-    }
-
-    pub fn label(entry: &Entry) -> &[u8] {
-        &entry.label
+    /// What is in the fields. Unless the form was accepted, one that is hidden says nothing.
+    pub fn said(&self, end: End) -> Said {
+        let accepted = matches!(end, End::Button(Code::Ok | Code::Extra));
+        let told = self.entries.iter().filter(|e| e.told);
+        let word = |e: &Entry| match e.hidden && !accepted {
+            true => Vec::new(),
+            false => e.field.bytes(),
+        };
+        Said {
+            item: self
+                .entries
+                .get(self.at)
+                .map(|e| (e.label.clone(), e.help.clone())),
+            words: told.map(word).collect(),
+            renamed: None,
+            is_secret: self.entries.iter().any(|e| e.hidden),
+        }
     }
 
     /// The rows that the form has.
@@ -406,9 +423,7 @@ impl Widget for Form {
             Key::PageDown => self.step(page, false),
             Key::Byte(b'\t') => self.has_keys = step(&mut self.pane, self.has_keys, false),
             key if is_back(key) => self.has_keys = step(&mut self.pane, self.has_keys, true),
-            Key::Enter if self.has_keys || view.is(Flag::NoOk) => {
-                return Some(End::Button(Code::Ok));
-            }
+            Key::Enter => return self.pane.buttons.pressed(key),
             key if self.has_keys => {
                 let entry = self.entries.get_mut(self.at)?;
                 edit(&mut entry.field, key, entry.most.min(view.common.max_input));
@@ -430,6 +445,7 @@ impl Widget for Form {
             });
             if let Some(hit) = hit {
                 (self.at, self.has_keys) = (hit, true);
+                self.pane.buttons.at = 0;
             }
             return None;
         }
@@ -452,12 +468,21 @@ impl Edit {
         let field = |line| Field::with_tabs(line, 8);
         let mut lines: Vec<_> = text.split(|&b| b == b'\n').map(field).collect();
         lines.iter_mut().for_each(Field::home);
+        let pane = Pane::new(common, b"", height, width, Set::OkCancel);
         Self {
-            pane: Pane::new(common, b"", height, width, Set::OkCancel),
+            has_keys: pane.buttons.visits_field(common),
+            pane,
             lines,
             at: 0,
             top: 0,
-            has_keys: true,
+        }
+    }
+
+    /// Its lines. The last one ends too.
+    pub fn said(&self) -> Said {
+        Said {
+            words: self.lines.iter().map(Field::bytes).collect(),
+            ..Said::default()
         }
     }
 
@@ -597,11 +622,14 @@ impl Widget for Edit {
                 self.has_keys = step(&mut self.pane, self.has_keys, true);
                 return None;
             }
+            // A blank presses the button that it is on, also where Enter means OK.
+            Key::Byte(b' ') if !self.has_keys => return Some(self.pane.buttons.end()),
             key if !self.has_keys => return press_button(&mut self.pane, key),
             _ => {}
         }
         let (at, page) = (self.at, self.inside().rows.max(1));
-        // The answer has a limit, as any other.
+        // The answer has a limit, as any other, and so has a line that is typed. What was longer
+        // before stays whole.
         let room = view
             .common
             .max_input
@@ -635,7 +663,7 @@ impl Widget for Edit {
             }
             key => {
                 let most = field.bytes().len() + room;
-                edit(field, key, most);
+                edit(field, key, most.min(view.common.max_input));
             }
         }
         self.reveal();
@@ -646,6 +674,7 @@ impl Widget for Edit {
         let inside = self.inside();
         if inside.contains(row, column) {
             self.has_keys = true;
+            self.pane.buttons.at = 0;
             let line = (self.top + row - inside.top).min(self.lines.len() - 1);
             self.at = line;
             self.reveal();

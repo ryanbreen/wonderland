@@ -78,7 +78,7 @@ Options for the next box:
                           what happens to the blanks of a text
   --tab-correct, --tab-len N
                           the columns of a tab in a text box
-  --max-input N           the most characters of an answer (default: 2048)
+  --max-input N           the most bytes of a line that is typed (default: 2048)
   --insecure              show a star for each character of a password
   --quoted, --single-quoted
                           quote an answer for a shell

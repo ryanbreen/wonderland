@@ -62,3 +62,6 @@ border2_color = dialog_color
 inputbox_border2_color = dialog_color
 searchbox_border2_color = dialog_color
 menubox_border2_color = dialog_color
+
+# What a key does in a box, or in all of them, which '*' stands for:
+# bindkey BOX KEY ACTION

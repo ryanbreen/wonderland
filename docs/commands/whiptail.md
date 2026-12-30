@@ -4,7 +4,7 @@
 
 Ask questions in boxes on the terminal, from a shell script.
 
-Compared with **newt 0.52.25**, the version in Debian 13, in 48 of its [57 test cases](../../userland/whiptail/suite).
+Compared with **newt 0.52.25**, the version in Debian 13, in 51 of its [60 test cases](../../userland/whiptail/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -82,7 +82,7 @@ A HEIGHT or WIDTH of 0 is chosen so that the text fits. A box that is larger tha
   Write each tag of a checklist on its own line, without quotes.
 
 - **`--output-fd FD`**\
-  Write the answer to this file descriptor.
+  Write the answer to this file descriptor. With 1, it comes behind the box in the same output.
 
 - **`--scrolltext`**\
   Let the text scroll, with a bar at its right.
@@ -106,7 +106,7 @@ After `--`, a word that starts with a dash is no option but the text, a tag, or 
 
 ## Limits
 
-The mouse does nothing. A few boxes look different from those of the original, whose version is in the first row. A scroll bar leaves the frame whole, a box that is too large for the terminal is cut to it, long labels of buttons make the box wider, and an infobox of its own size shows its whole text. An unknown TERM is taken for a simple terminal.
+The mouse does nothing. A few boxes look different from those of the original, whose version is in the first row. A scroll bar leaves the frame whole, a box that is too large for the terminal is cut to it, long labels of buttons make the box wider, and an infobox of its own size shows its whole text. An unknown TERM is taken for a simple terminal. A file for a `--textbox` or for colors has at most 64 MiB.
 
 ## Boxes
 
@@ -132,10 +132,10 @@ The mouse does nothing. A few boxes look different from those of the original, w
   One of several items. The answer is its TAG. A letter goes to the next item that starts with it.
 
 - **`--checklist TEXT HEIGHT WIDTH LIST-HEIGHT [TAG ITEM STATUS]...`**\
-  Any of several items. STATUS is on or off. The answer is the tags of all that have a star, each in double quotes.
+  Any of several items. STATUS is on or off. The answer is the tags of all that have a star, each in double quotes. A quote inside a tag stays as it is, so `--separate-output` is better for tags that can have one.
 
 - **`--radiolist TEXT HEIGHT WIDTH LIST-HEIGHT [TAG ITEM STATUS]...`**\
-  One of several items. Space puts the star on another one, and the answer is the TAG of the one that has it.
+  One of several items. Space puts the star on another one, and the answer is the TAG of the one that has it. If several are on at the start, Space takes the last of these stars, and the answer is the last one with a star.
 
 - **`--gauge TEXT HEIGHT WIDTH PERCENT`**\
   How far a job is. Each line of standard input is a new number, and the box ends with the input. After a line that is XXX come a number, a new text of one or more lines, and another XXX.
@@ -163,7 +163,7 @@ The mouse does nothing. A few boxes look different from those of the original, w
 - **`Ctrl-A`**, **`Ctrl-E`**, **`Ctrl-K`**, **`Ctrl-U`**\
   In a line of text, go to its start or its end, delete to its end, or delete all of it.
 
-`Ctrl-C` is no signal here, and does nothing.
+`Ctrl-C` and `Ctrl-Z` are no signals here, and do nothing.
 
 ## Environment
 

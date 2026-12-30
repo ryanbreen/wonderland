@@ -1,7 +1,8 @@
 //! menu, inputmenu, checklist, radiolist, and treeview.
 use crate::{
+    answer::Said,
     config::Part,
-    options::{Code, Flag, Kind, Wanted},
+    options::{Code, Common, Flag, Kind, Wanted},
     text::Line,
     texts::{click_button, edit, first_seen},
     view::{End, Needs, Pane, Scroll, Set, View, Widget},
@@ -73,7 +74,9 @@ pub fn rows(wanted: &Wanted) -> Result<Vec<Row>, String> {
             help,
         });
     }
-    align(&mut rows, &common.column_separator);
+    if !common.column_separator.is_empty() {
+        align(&mut rows, common);
+    }
     if matches!(wanted.kind, Kind::Radiolist | Kind::TreeView) {
         // One row at most is on.
         let first = rows.iter().position(|r| r.on);
@@ -85,37 +88,19 @@ pub fn rows(wanted: &Wanted) -> Result<Vec<Row>, String> {
 }
 
 /// Put what stands between separators into columns.
-fn align(rows: &mut [Row], separator: &[u8]) {
-    if separator.is_empty() {
-        return;
-    }
-    let parts: Vec<Vec<String>> = rows
-        .iter()
-        .map(|row| {
-            let text = String::from_utf8_lossy(&row.item).into_owned();
-            let separator = String::from_utf8_lossy(separator);
-            text.split(&*separator)
-                .map(|p| visible(p.as_bytes()))
-                .collect()
-        })
-        .collect();
+fn align(rows: &mut [Row], common: &Common) {
+    let split = |row: &Row| Line::split(&row.item, &common.column_separator, common);
+    let parts: Vec<Vec<Line>> = rows.iter().map(split).collect();
     let count = parts.iter().map(Vec::len).max().unwrap_or(0);
-    let wide = |i: usize| {
-        parts
-            .iter()
-            .filter_map(|p| p.get(i))
-            .map(|p| width(p))
-            .max()
-    };
+    let wide = |i: usize| parts.iter().filter_map(|p| p.get(i)).map(Line::width).max();
     let widths: Vec<_> = (0..count).map(|i| wide(i).unwrap_or(0)).collect();
     for (row, parts) in rows.iter_mut().zip(&parts) {
-        row.shown.clear();
-        for (part, &wide) in parts.iter().zip(&widths) {
-            let gap = " ".repeat(wide - width(part) + 1);
-            row.shown.extend([part, &*gap]);
-        }
-        row.shown.truncate(row.shown.trim_end().len());
         row.look = Line::default();
+        for (part, &wide) in parts.iter().zip(&widths) {
+            row.look.append(part, wide + 1);
+        }
+        row.look.trim_end();
+        row.look.text().clone_into(&mut row.shown);
     }
 }
 
@@ -162,18 +147,33 @@ impl List {
         let at = rows
             .iter()
             .position(|r| !default.is_empty() && r.tag == *default);
+        let mut pane = Pane::new(common, wanted.text(0), sizes[0], sizes[1], set);
         Ok(Self {
-            pane: Pane::new(common, wanted.text(0), sizes[0], sizes[1], set),
+            has_keys: pane.buttons.visits_list(common),
+            pane,
             kind: wanted.kind,
             list_height: sizes[2],
             rows,
             at: at.unwrap_or(0),
             top: 0,
             frame: Area::new(0, 0, 0, 0),
-            has_keys: common.is(Flag::VisitItems),
             renamed: None,
             was_renamed: false,
         })
+    }
+
+    pub fn said(&self) -> Said {
+        let row = self.rows.get(self.at);
+        let words = match self.has_checks() {
+            true => self.rows.iter().filter(|r| r.on).collect(),
+            false => Vec::from_iter(row),
+        };
+        Said {
+            item: row.map(|row| (row.tag.clone(), row.help.clone())),
+            renamed: row.filter(|_| self.was_renamed).map(|row| row.item.clone()),
+            words: words.into_iter().map(|row| row.tag.clone()).collect(),
+            is_secret: false,
+        }
     }
 
     fn has_checks(&self) -> bool {
@@ -340,15 +340,16 @@ impl List {
         }
     }
 
-    fn push(&mut self) -> Option<End> {
-        if self.kind == Kind::InputMenu && self.pane.buttons.code() == Code::Extra {
+    /// Rename does not end the box yet.
+    fn finish(&mut self, end: End) -> Option<End> {
+        if self.kind == Kind::InputMenu && end == End::Button(Code::Extra) {
             let item = &self.rows.get(self.at)?.item;
             let mut field = Field::new(item);
             field.home();
             self.renamed = Some((field, 0));
             return None;
         }
-        self.pane.buttons.end()
+        Some(end)
     }
 
     /// Keys that choose a row. False for the others.
@@ -505,8 +506,8 @@ impl Widget for List {
         let on_buttons = view.is(Flag::VisitItems) && !self.has_keys;
         if on_buttons {
             if let Some(button) = self.pane.buttons.of_letter(key) {
-                self.pane.buttons.at = button;
-                return self.push();
+                let end = self.pane.buttons.choose(button);
+                return self.finish(end);
             }
         }
         if self.choose(view, key) {
@@ -536,10 +537,10 @@ impl Widget for List {
             Key::Modified(..) if is_back => self.pane.buttons.step(false),
             Key::Left => self.pane.buttons.step(false),
             Key::Byte(b' ') if self.has_checks() => self.mark(),
-            // Without its button, Enter still means OK.
-            Key::Enter if view.is(Flag::NoOk) => return Some(End::Button(Code::Ok)),
-            Key::Enter | Key::Byte(b' ' | 4) => return self.push(),
-            _ => {}
+            key => {
+                let end = self.pane.buttons.pressed(key)?;
+                return self.finish(end);
+            }
         }
         None
     }
@@ -560,8 +561,8 @@ impl Widget for List {
             }
             return None;
         }
-        click_button(&mut self.pane, row, column)?;
-        self.push()
+        let end = click_button(&mut self.pane, row, column)?;
+        self.finish(end)
     }
 }
 
@@ -588,8 +589,10 @@ impl Build {
         let default = &common.default_item;
         let find = |side: &Vec<usize>| side.iter().position(|&i| rows[i].tag == *default);
         let at = [&sides[0], &sides[1]].map(find);
+        let mut pane = Pane::new(common, wanted.text(0), sizes[0], sizes[1], Set::OkCancel);
         Ok(Self {
-            pane: Pane::new(common, wanted.text(0), sizes[0], sizes[1], Set::OkCancel),
+            has_keys: pane.buttons.visits_list(common),
+            pane,
             list_height: sizes[2],
             side: usize::from(at[0].is_none() && (at[1].is_some() || sides[0].is_empty())),
             at: at.map(|at| at.unwrap_or(0)),
@@ -597,7 +600,6 @@ impl Build {
             sides,
             top: [0; 2],
             frames: [Area::new(0, 0, 0, 0); 2],
-            has_keys: common.is(Flag::VisitItems),
         })
     }
 
@@ -607,11 +609,18 @@ impl Build {
     }
 
     /// What is chosen, in the order of the right list.
-    pub fn chosen(&self) -> impl Iterator<Item = &Row> {
-        self.sides[1].iter().map(|&i| &self.rows[i])
+    pub fn said(&self) -> Said {
+        let chosen = self.sides[1].iter().map(|&i| &self.rows[i]);
+        Said {
+            item: self
+                .current()
+                .map(|row| (row.tag.clone(), row.help.clone())),
+            words: chosen.map(|row| row.tag.clone()).collect(),
+            ..Said::default()
+        }
     }
 
-    pub fn current(&self) -> Option<&Row> {
+    fn current(&self) -> Option<&Row> {
         let row = self.sides[self.side].get(self.at[self.side])?;
         self.rows.get(*row)
     }
@@ -749,8 +758,7 @@ impl Widget for Build {
         let visits = view.is(Flag::VisitItems);
         if visits && !self.has_keys {
             if let Some(button) = self.pane.buttons.of_letter(key) {
-                self.pane.buttons.at = button;
-                return self.pane.buttons.end();
+                return Some(self.pane.buttons.choose(button));
             }
         }
         let is_back = matches!(key, Key::Modified(tab, 1) if **tab == Key::Byte(b'\t'));
@@ -779,8 +787,7 @@ impl Widget for Build {
             Key::Byte(b'\t') | Key::Right => self.pane.buttons.step(true),
             Key::Left => self.pane.buttons.step(false),
             Key::Modified(..) if is_back => self.pane.buttons.step(false),
-            Key::Enter if view.is(Flag::NoOk) => return Some(End::Button(Code::Ok)),
-            Key::Enter | Key::Byte(4) => return self.pane.buttons.end(),
+            Key::Enter | Key::Byte(4) => return self.pane.buttons.pressed(key),
             Key::Byte(letter) if letter.is_ascii_graphic() && !view.is(Flag::NoHotList) => {
                 let has = |i: &usize| {
                     let text = self.rows[self.sides[side][*i]].shown.as_bytes();

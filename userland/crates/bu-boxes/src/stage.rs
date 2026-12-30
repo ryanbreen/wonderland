@@ -1,8 +1,11 @@
 //! The terminal while boxes are on it, and how it is left.
 use crate::grid::{Grid, Lines};
-use bu_screen::{entry, template, Decoder, Input, InputMode, Key, Screen, Terminal};
+use bu_screen::{entry, template, Decoder, Event, Input, InputMode, Key, Screen, Terminal};
 use bu_sys::{
-    signal::{kill, SIGHUP, SIGINT, SIGPIPE, SIGQUIT, SIGTERM},
+    handlers::guard,
+    signal::{
+        kill, SIGABRT, SIGBUS, SIGFPE, SIGHUP, SIGILL, SIGINT, SIGPIPE, SIGQUIT, SIGSEGV, SIGTERM,
+    },
     terminal::window_size,
 };
 use std::{
@@ -32,6 +35,8 @@ pub struct Stage {
     /// The same terminal, for what stands beside the frames.
     out: File,
     tty: Option<Terminal>,
+    /// Whether the keys come from a file or a pipe, which has no size and no mouse.
+    is_stream: bool,
     keys: Decoder,
     alternate: bool,
     lines: Lines,
@@ -72,12 +77,23 @@ impl Stage {
                 tty.end_on(&[SIGTERM, SIGINT, SIGQUIT, SIGHUP, SIGPIPE]);
                 Some(tty)
             }
-            None => None,
+            None => {
+                // Nothing here waits for a signal, so each ends the program at once.
+                let ends = [
+                    SIGHUP, SIGINT, SIGQUIT, SIGPIPE, SIGTERM, SIGABRT, SIGBUS, SIGFPE, SIGILL,
+                    SIGSEGV,
+                ];
+                guard::leave_on(&ends, b"")?;
+                None
+            }
         };
+        let is_stream = matches!(wishes.keys, Some(InputMode::Stream));
         // What is in no list of ours is taken for a relative of xterm.
         let alternate =
             wishes.alternate && (entry(&term).is_none() || template(&term, "smcup", b"").is_some());
         let writer = BufWriter::with_capacity(1 << 14, out.try_clone()?);
+        // A panic ends the program without the end of this value.
+        guard::screen(Some(out.as_fd()), alternate);
         let mut screen = match alternate {
             true => Screen::new(writer, true)?,
             false => Screen::primary(writer, true),
@@ -90,11 +106,12 @@ impl Stage {
             &*term,
             "ansi" | "cygwin" | "dumb" | "pcansi" | "vt100" | "vt102" | "vt220"
         );
-        let mouse = wishes.mouse && reports && tty.is_some();
+        let mouse = wishes.mouse && reports && tty.is_some() && !is_stream;
         let mut stage = Self {
             screen: Some(screen),
             out,
             tty,
+            is_stream,
             keys: Decoder::whole_csi(),
             alternate,
             lines: Lines::of_terminal(&term),
@@ -114,8 +131,8 @@ impl Stage {
 
     fn measure(&mut self) {
         (self.rows, self.columns) = match &self.tty {
-            Some(tty) => tty.size(),
-            None => match window_size(self.out.as_fd()) {
+            Some(tty) if !self.is_stream => tty.size(),
+            _ => match window_size(self.out.as_fd()) {
                 Ok(size) if size.ws_row > 0 && size.ws_col > 0 => {
                     (size.ws_row.into(), size.ws_col.into())
                 }
@@ -161,7 +178,30 @@ impl Stage {
             std::thread::sleep(timeout);
             return Ok(Got::Timeout);
         };
-        Ok(match self.keys.read_distinct_lf(tty, timeout)? {
+        let input = self.keys.read_distinct_lf(tty, timeout)?;
+        self.take(input)
+    }
+
+    /// Wait without a look at the keys: what is typed stays for the next box.
+    pub fn rest(&mut self, time: Duration) -> io::Result<Got> {
+        let Some(tty) = &mut self.tty else {
+            std::thread::sleep(time);
+            return Ok(Got::Timeout);
+        };
+        let input = match tty.rest(time)? {
+            Event::Resize => Input::Resize,
+            Event::Suspend => Input::Suspend,
+            Event::Signal(signal) => Input::Signal(signal),
+            Event::Key(_) | Event::Eof | Event::Timeout => Input::Timeout,
+        };
+        self.take(input)
+    }
+
+    fn take(&mut self, input: Input) -> io::Result<Got> {
+        let Some(tty) = &mut self.tty else {
+            return Ok(Got::Timeout);
+        };
+        Ok(match input {
             Input::Key(Key::Unknown(report)) if self.mouse => match click(&report) {
                 Some((row, column)) => Got::Click(row, column),
                 None => Got::Key(Key::Unknown(report)),
@@ -203,6 +243,7 @@ impl Stage {
         }
         if self.alternate {
             drop(screen);
+            guard::screen(None, false);
             return;
         }
         // Its own end would scroll the boxes by a row.
@@ -210,11 +251,14 @@ impl Stage {
         let erase = if self.free_row { "\x1b[K" } else { "" };
         let text = format!("\x1b[r\x1b[{};1H\x1b(B\x1b[m{erase}\x1b[?25h", self.rows);
         let _ = self.out.write_all(text.as_bytes());
+        guard::screen(None, false);
     }
 
     /// Leave the terminal, and end by the signal that asked for it, if one did.
     pub fn close(mut self, signal: Option<i32>) {
         self.leave();
+        // One that came after the last key counts too.
+        let signal = signal.or_else(|| self.tty.as_ref()?.take_signal());
         // This gives the settings and the handlers back.
         drop(self.tty.take());
         if let Some(signal) = signal {

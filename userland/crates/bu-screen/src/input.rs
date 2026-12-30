@@ -311,6 +311,13 @@ impl Terminal {
         if self.eof && timeout == Duration::MAX {
             return Ok(Event::Eof);
         }
+        self.serve(timeout, !self.eof)
+    }
+    /// The same without a look at the keys: what is typed stays for the next `wait`.
+    pub fn rest(&mut self, time: Duration) -> io::Result<Event> {
+        self.serve(time, false)
+    }
+    fn serve(&mut self, timeout: Duration, keys: bool) -> io::Result<Event> {
         let start = Instant::now();
         loop {
             if let Some(sig) = self.take_signal() {
@@ -322,7 +329,7 @@ impl Terminal {
             if guard::take_resize() {
                 return Ok(Event::Resize);
             }
-            let active = (!self.eof).then(|| self.fd());
+            let active = keys.then(|| self.fd());
             // Bound signal latency if delivery races the transition into poll.
             let left = timeout
                 .saturating_sub(start.elapsed())

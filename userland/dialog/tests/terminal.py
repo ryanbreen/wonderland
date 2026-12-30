@@ -123,6 +123,55 @@ class Ends(Case):
         child = self.launch("--timeout", "1", "--msgbox", "a", "0", "0", env={"DIALOG_TIMEOUT": "9"})
         self.assertEqual(self.status(child), 9)
 
+    def test_an_unfinished_key_ends_nothing(self):
+        """The rest of a key can take its time, and neither the deadline nor a signal waits for it."""
+        child = self.launch("--timeout", "1", "--yesno", "a", "8", "40")
+        self.until(b"No")
+        self.keys(b"\x1b[1")
+        self.assertEqual(self.status(child), 255)
+        child = self.launch("--inputbox", "a", "8", "40", stderr=subprocess.DEVNULL)
+        self.until(b"Cancel")
+        self.keys(b"\x1b[1")
+        time.sleep(0.3)
+        self.assertIsNone(child.poll())
+        child.terminate()
+        self.assertEqual(self.status(child), -signal.SIGTERM)
+        self.is_restored()
+
+    def test_sleep_ends_by_a_signal(self):
+        child = self.launch("--sleep", "60", "--yesno", "Go on?", "8", "40")
+        self.until(b"No")
+        self.keys(b"\r")
+        time.sleep(0.3)
+        self.assertIsNone(child.poll())
+        child.terminate()
+        self.assertEqual(self.status(child), -signal.SIGTERM)
+        self.is_restored()
+
+    def test_sleep_stops_and_goes_on(self):
+        child = self.launch("--sleep", "3", "--yesno", "Go on?", "8", "40")
+        self.until(b"No")
+        # The key waits until the whole box is drawn, and that waits until this reads it.
+        while select.select([self.master], [], [], 0.2)[0]:
+            self.seen += os.read(self.master, 4096)
+        self.keys(b"\r")
+        time.sleep(0.3)
+        self.keys(b"\x1a")
+        self.until(b"\x1b[?1000l")
+        self.assertTrue(os.WIFSTOPPED(os.waitpid(child.pid, os.WUNTRACED)[1]))
+        child.send_signal(signal.SIGCONT)
+        self.until(b"No")
+        self.assertEqual(self.status(child), 0)
+        self.is_restored()
+
+    def test_an_abort_leaves_the_terminal_in_order(self):
+        for more in ([], ["--keep-tite"]):
+            child = self.launch(*more, "--yesno", "Well?", "8", "40")
+            self.until(b"No")
+            child.send_signal(signal.SIGABRT)
+            self.assertEqual(self.status(child), -signal.SIGABRT)
+            self.is_restored()
+
     def test_hangup_of_a_command(self):
         child = self.launch("--prgbox", "sleep 60", "10", "40")
         self.until(b"\x1b[?25")
@@ -168,6 +217,52 @@ class Answers(Case):
             self.assertEqual(file.read(), b"startXqXqstart\n")
         self.assertNotIn(b"start", self.seen)
         self.assertNotIn(b"Xq", self.seen)
+
+    def test_passwords_are_told_when_they_are_accepted(self):
+        """Neither Help, Cancel, Escape, nor the deadline tells one, and none of them its last key."""
+        cancel, help = b"\x1b[<0;34;14M", b"\t\t\t\r"
+        for keys, status, text in ((b"Q\r", 0, b"Q"), (b"Q" + help, 2, b""), (b"Q\t\t\r", 1, b""), (b"Q\x1b", 255, b""),
+                                   (b"Q", 255, b""), (b"Q" + cancel, 1, b"")):
+            with self.subTest(keys=keys), open(self.place / "answer", "w+b") as file:
+                child = self.launch("--last-key", "--help-button", "--help-status", "--timeout", "1", "--begin", "7", "10",
+                                    "--passwordbox", "Which?", "8", "50", stderr=file)
+                self.until(b"Help")
+                self.keys(keys)
+                self.assertEqual(self.status(child), status)
+                file.seek(0)
+                self.assertEqual(file.read(), text)
+        form = ("--mixedform", "Fill in", "12", "50", "2", "N:", "1", "1", "me", "1", "8", "20", "0", "0", "P:", "2", "1", "pass", "2", "8", "20", "0", "1")
+        for keys, text in ((b"\r", b"me\npass\n"), (b"\t\t\t\r", b"HELP N:\nme\n\n")):
+            with self.subTest(keys=keys), open(self.place / "answer", "w+b") as file:
+                child = self.launch("--last-key", "--help-button", "--help-status", *form, stderr=file)
+                self.until(b"Help")
+                self.keys(keys)
+                self.status(child)
+                file.seek(0)
+                self.assertEqual(file.read(), text)
+
+    def test_keys_from_a_file(self):
+        (self.place / "keys").write_bytes(b"yes\r")
+        with open(self.place / "keys", "rb") as keys, open(self.place / "answer", "w+b") as answer:
+            fd = keys.fileno()
+            child = self.launch("--input-fd", str(fd), "--inputbox", "What?", "8", "40", pass_fds=[fd], stderr=answer)
+            self.assertEqual(self.status(child), 0)
+            answer.seek(0)
+            self.assertEqual(answer.read(), b"yes")
+        self.is_restored()
+
+    def test_a_new_file_of_settings_keeps_the_keys(self):
+        file = self.place / "rc"
+        file.write_text("use_shadow = OFF\nbindkey * ^F HELPFILE\n")
+        for name in ("rc", "link"):
+            (self.place / "link").exists() or (self.place / "link").symlink_to("rc")
+            child = self.launch("--create-rc", name, env={"DIALOGRC": name})
+            self.assertEqual(self.status(child), 0)
+            text = file.read_text()
+            self.assertIn("\nbindkey * ^F HELPFILE\n", text)
+            self.assertIn("\nuse_shadow = OFF\n", text)
+        self.assertTrue((self.place / "link").is_symlink())
+        self.assertEqual(sorted(p.name for p in self.place.iterdir()), ["link", "rc"])
 
     def test_edited_file_stays(self):
         file = self.place / "text"
@@ -244,6 +339,41 @@ class Text(Case):
                 self.assertNotIn(b"panicked", child.stderr.read())
                 child.stderr.close()
 
+    def test_colors_move_with_their_text(self):
+        (self.place / "file").write_text("\u754c\u00e9\\Z1abcdefghijklmnopqrst\n")
+        child = self.launch("--color-mode", "2", "--textbox", "file", "8", "20")
+        self.until("\u754c\u00e9abc".encode())
+        self.keys(b"\x1b[C")
+        self.until("\u00e9abcd".encode())
+        self.keys(b"\r")
+        self.assertEqual(self.status(child), 0)
+        self.is_restored()
+
+    def test_narrow_gauges(self):
+        for columns in range(1, 13):
+            child = self.launch("--mixedgauge", "Work", "12", str(columns), "50", "Copy", "7", "Paste", "-30", stderr=subprocess.PIPE)
+            self.assertEqual(self.status(child), 0)
+            self.assertEqual(child.stderr.read(), b"")
+            child.stderr.close()
+
+    def test_files_without_an_end(self):
+        os.mkfifo(self.place / "pipe")
+        for box in ("--textbox", "--editbox"):
+            for signal_, status in ((None, 255), (signal.SIGTERM, -signal.SIGTERM)):
+                child = self.launch(box, "pipe", "10", "40", stderr=subprocess.DEVNULL)
+                self.until(b"\x1b[?25")
+                time.sleep(0.3)
+                child.send_signal(signal_) if signal_ else self.keys(b"\x1b")
+                self.assertEqual(self.status(child), status)
+                self.is_restored()
+            child = self.launch("--timeout", "1", box, "pipe", "10", "40", stderr=subprocess.DEVNULL)
+            self.assertEqual(self.status(child), 255)
+            # It is no more than so much.
+            child = self.launch(box, "/dev/zero", "10", "40", stderr=subprocess.PIPE)
+            self.assertEqual(self.status(child), 255)
+            self.assertIn(b"/dev/zero: ", child.stderr.read())
+            child.stderr.close()
+
     def test_small_windows(self):
         for size in ((1, 1), (2, 3), (3, 80), (24, 2), (5, 10)):
             self.size = size
@@ -280,6 +410,15 @@ class Time(Case):
         self.until(b"5%")
         child.terminate()
         self.assertNotEqual(self.status(child), 0)
+        self.is_restored()
+
+    def test_a_gauge_that_never_waits_ends_by_a_signal(self):
+        with subprocess.Popen(["yes", "50"], stdout=subprocess.PIPE) as flood:
+            child = self.launch("--gauge", "Start", "8", "40", "5", stdin=flood.stdout)
+            flood.stdout.close()
+            self.until(b"50%")
+            child.terminate()
+            self.assertEqual(self.status(child), -signal.SIGTERM)
         self.is_restored()
 
     def test_tail_box_follows_its_file(self):

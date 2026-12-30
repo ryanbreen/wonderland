@@ -8326,6 +8326,1173 @@
       ]
     },
     {
+      "id": "no-ok-password",
+      "argv": [
+        "--no-ok",
+        "--passwordbox",
+        "Password",
+        "8",
+        "40"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "<Cancel>",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 11,
+            "text": "                   │ │                                  │ │",
+            "cursor_col": 23
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "Q\t"
+        },
+        {
+          "wait": "<Cancel>",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 14,
+            "text": "                   │               <Cancel>               │",
+            "cursor_col": 37
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "no-ok-yesno",
+      "argv": [
+        "--no-ok",
+        "--yesno",
+        "Erase disk?",
+        "8",
+        "40"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Erase disk?",
+          "row": 9,
+          "any_col": true,
+          "prompt": {
+            "row": 14,
+            "text": "                   │         < Yes >     < No  >          │",
+            "cursor_col": 32
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\t"
+        },
+        {
+          "wait": "< Yes >     < No  >",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 14,
+            "text": "                   │         < Yes >     < No  >          │",
+            "cursor_col": 44
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "yesno-visit-items",
+      "argv": [
+        "--visit-items",
+        "--defaultno",
+        "--yesno",
+        "Erase disk?",
+        "8",
+        "40"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Erase disk?",
+          "row": 9,
+          "any_col": true,
+          "prompt": {
+            "row": 14,
+            "text": "                   │         < Yes >     < No  >          │",
+            "cursor_col": 44
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "menu-visit-default",
+      "argv": [
+        "--visit-items",
+        "--defaultno",
+        "--menu",
+        "a",
+        "12",
+        "40",
+        "3",
+        "one",
+        "First item",
+        "two",
+        "Second item",
+        "three",
+        "Third",
+        "four",
+        "Fourth",
+        "five",
+        "Fifth",
+        "six",
+        "Sixth"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "<  OK  >    <Cancel>",
+          "row": 16,
+          "any_col": true,
+          "prompt": {
+            "row": 9,
+            "text": "                   │ │        one    First item         │ │",
+            "cursor_col": 31
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\t"
+        },
+        {
+          "wait": "<  OK  >    <Cancel>",
+          "row": 16,
+          "any_col": true,
+          "prompt": {
+            "row": 16,
+            "text": "                   │       <  OK  >    <Cancel>           │",
+            "cursor_col": 31
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "menu-defaultno",
+      "argv": [
+        "--defaultno",
+        "--menu",
+        "a",
+        "12",
+        "40",
+        "3",
+        "one",
+        "First item",
+        "two",
+        "Second item",
+        "three",
+        "Third",
+        "four",
+        "Fourth",
+        "five",
+        "Fifth",
+        "six",
+        "Sixth"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "└────↓(+)──────────────────83%─────┘",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 16,
+            "text": "                   │       <  OK  >    <Cancel>           │",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "inputbox-help",
+      "argv": [
+        "--help-button",
+        "--inputbox",
+        "a",
+        "8",
+        "50",
+        "x"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "<  OK  >    <Cancel>    < Help >",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 11,
+            "text": "              │ │x                                           │ │",
+            "cursor_col": 19
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\t"
+        },
+        {
+          "wait": "<  OK  >    <Cancel>    < Help >",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 14,
+            "text": "              │       <  OK  >    <Cancel>    < Help >         │",
+            "cursor_col": 26
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\t"
+        },
+        {
+          "wait": "<  OK  >    <Cancel>    < Help >",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 14,
+            "text": "              │       <  OK  >    <Cancel>    < Help >         │",
+            "cursor_col": 36
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\t"
+        },
+        {
+          "wait": "<  OK  >    <Cancel>    < Help >",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 14,
+            "text": "              │       <  OK  >    <Cancel>    < Help >         │",
+            "cursor_col": 49
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "inputbox-extra",
+      "argv": [
+        "--extra-button",
+        "--inputbox",
+        "a",
+        "8",
+        "50",
+        "x"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "<  OK  >    <Extra >    <Cancel>",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 11,
+            "text": "              │ │x                                           │ │",
+            "cursor_col": 19
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\t"
+        },
+        {
+          "wait": "<  OK  >    <Extra >    <Cancel>",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 14,
+            "text": "              │       <  OK  >    <Extra >    <Cancel>         │",
+            "cursor_col": 26
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\t"
+        },
+        {
+          "wait": "<  OK  >    <Extra >    <Cancel>",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 14,
+            "text": "              │       <  OK  >    <Extra >    <Cancel>         │",
+            "cursor_col": 36
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "last-key-cancel",
+      "argv": [
+        "--last-key",
+        "--inputbox",
+        "a",
+        "8",
+        "40",
+        "x"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "<  OK  >    <Cancel>",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 11,
+            "text": "                   │ │x                                 │ │",
+            "cursor_col": 24
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "Q"
+        },
+        {
+          "wait": "xQ",
+          "row": 11,
+          "any_col": true,
+          "prompt": {
+            "row": 11,
+            "text": "                   │ │xQ                                │ │",
+            "cursor_col": 25
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\t"
+        },
+        {
+          "wait": "<  OK  >    <Cancel>",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 14,
+            "text": "                   │       <  OK  >    <Cancel>           │",
+            "cursor_col": 31
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\t"
+        },
+        {
+          "wait": "<  OK  >    <Cancel>",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 14,
+            "text": "                   │       <  OK  >    <Cancel>           │",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "last-key-input",
+      "argv": [
+        "--last-key",
+        "--inputbox",
+        "a",
+        "8",
+        "40",
+        "x"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "<  OK  >    <Cancel>",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 11,
+            "text": "                   │ │x                                 │ │",
+            "cursor_col": 24
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "Q"
+        },
+        {
+          "wait": "xQ",
+          "row": 11,
+          "any_col": true,
+          "prompt": {
+            "row": 11,
+            "text": "                   │ │xQ                                │ │",
+            "cursor_col": 25
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "last-key-list",
+      "argv": [
+        "--last-key",
+        "--separate-output",
+        "--checklist",
+        "Choose",
+        "16",
+        "50",
+        "3",
+        "one",
+        "First item",
+        "on",
+        "two",
+        "Second item",
+        "off",
+        "three x",
+        "Third",
+        "on",
+        "four",
+        "Fourth",
+        "off"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "[ ] four     Fourth",
+          "row": 10,
+          "any_col": true,
+          "prompt": {
+            "row": 18,
+            "text": "              │           <  OK  >      <Cancel>               │",
+            "cursor_col": 30
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[B\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "last-key-form",
+      "argv": [
+        "--last-key",
+        "--form",
+        "a",
+        "10",
+        "40",
+        "1",
+        "One",
+        "1",
+        "1",
+        "x",
+        "1",
+        "8",
+        "10",
+        "10"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "<  OK  >    <Cancel>",
+          "row": 15,
+          "any_col": true,
+          "prompt": {
+            "row": 10,
+            "text": "                   │ │One    x                          │ │",
+            "cursor_col": 30
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "Q"
+        },
+        {
+          "wait": "One    Qx",
+          "row": 10,
+          "any_col": true,
+          "prompt": {
+            "row": 10,
+            "text": "                   │ │One    Qx                         │ │",
+            "cursor_col": 31
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "form-fixed",
+      "argv": [
+        "--form",
+        "Edit",
+        "12",
+        "50",
+        "2",
+        "ID",
+        "1",
+        "1",
+        "123",
+        "1",
+        "10",
+        "-8",
+        "0",
+        "Name",
+        "2",
+        "1",
+        "Alice",
+        "2",
+        "10",
+        "20",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "<  OK  >      <Cancel>",
+          "row": 16,
+          "any_col": true,
+          "prompt": {
+            "row": 10,
+            "text": "              │ │Name     Alice                              │ │",
+            "cursor_col": 27
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "quotes-apostrophe",
+      "argv": [
+        "--single-quoted",
+        "--checklist",
+        "a",
+        "0",
+        "0",
+        "0",
+        "O'Brien",
+        "1",
+        "on",
+        "a b",
+        "2",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "[*] a b      2",
+          "row": 11,
+          "any_col": true,
+          "prompt": {
+            "row": 16,
+            "text": "                        │   <  OK  >  <Cancel>       │",
+            "cursor_col": 32
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "boxes-cancel-first",
+      "argv": [
+        "--separate-widget",
+        "|",
+        "--inputbox",
+        "First",
+        "8",
+        "40",
+        "--and-widget",
+        "--inputbox",
+        "Second",
+        "8",
+        "40"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "First",
+          "row": 9,
+          "any_col": true
+        },
+        {
+          "wait": "<  OK  >    <Cancel>",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 11,
+            "text": "                   │ │                                  │ │",
+            "cursor_col": 23
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\t"
+        },
+        {
+          "wait": "<  OK  >    <Cancel>",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 14,
+            "text": "                   │       <  OK  >    <Cancel>           │",
+            "cursor_col": 31
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\t"
+        },
+        {
+          "wait": "<  OK  >    <Cancel>",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 14,
+            "text": "                   │       <  OK  >    <Cancel>           │",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "Second",
+          "row": 9,
+          "any_col": true,
+          "prompt": {
+            "row": 11,
+            "text": "                   │ │                                  │ │",
+            "cursor_col": 23
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "B"
+        },
+        {
+          "wait": "B",
+          "row": 11,
+          "any_col": true,
+          "prompt": {
+            "row": 11,
+            "text": "                   │ │B                                 │ │",
+            "cursor_col": 24
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "boxes-lines",
+      "argv": [
+        "--separate-output",
+        "--checklist",
+        "a",
+        "12",
+        "40",
+        "2",
+        "A",
+        "1",
+        "on",
+        "B",
+        "2",
+        "on",
+        "--and-widget",
+        "--menu",
+        "Second",
+        "10",
+        "40",
+        "2",
+        "y",
+        "Yellow",
+        "z",
+        "Zinc"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "a",
+          "row": 7,
+          "any_col": true
+        },
+        {
+          "wait": "[*] A  1",
+          "row": 9,
+          "any_col": true
+        },
+        {
+          "wait": "[*] B  2",
+          "row": 10,
+          "any_col": true,
+          "prompt": {
+            "row": 16,
+            "text": "                   │       <  OK  >    <Cancel>           │",
+            "cursor_col": 31
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "Second",
+          "row": 8,
+          "any_col": true
+        },
+        {
+          "wait": "y  Yellow",
+          "row": 10,
+          "any_col": true
+        },
+        {
+          "wait": "z  Zinc",
+          "row": 11,
+          "any_col": true,
+          "prompt": {
+            "row": 15,
+            "text": "                   │       <  OK  >    <Cancel>           │",
+            "cursor_col": 31
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "max-input-wide",
+      "argv": [
+        "--max-input",
+        "2",
+        "--inputbox",
+        "a",
+        "10",
+        "40"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "<  OK  >    <Cancel>",
+          "row": 15,
+          "any_col": true,
+          "prompt": {
+            "row": 10,
+            "text": "                   │ │                                  │ │",
+            "cursor_col": 23
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "éa"
+        },
+        {
+          "wait": "é",
+          "row": 10,
+          "any_col": true,
+          "prompt": {
+            "row": 10,
+            "text": "                   │ │é                                 │ │",
+            "cursor_col": 24
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "editbox-bare",
+      "argv": [
+        "--editbox",
+        "bare.txt",
+        "12",
+        "40"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "<  OK  >    <Cancel>",
+          "row": 16,
+          "any_col": true,
+          "prompt": {
+            "row": 8,
+            "text": "                   │ │abc                               │ │",
+            "cursor_col": 23
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\t"
+        },
+        {
+          "wait": "<  OK  >    <Cancel>",
+          "row": 16,
+          "any_col": true,
+          "prompt": {
+            "row": 16,
+            "text": "                   │       <  OK  >    <Cancel>           │",
+            "cursor_col": 31
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "rc-bindkey",
+      "argv": [
+        "--yesno",
+        "Erase disk?",
+        "8",
+        "40"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "xterm-256color",
+        "DIALOGRC": "keys.rc"
+      },
+      "steps": [
+        {
+          "wait": "Erase disk?",
+          "row": 9,
+          "any_col": true,
+          "prompt": {
+            "row": 14,
+            "text": "                   │         < Yes >     < No  >          │",
+            "cursor_col": 32
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u000e"
+        },
+        {
+          "wait": "< Yes >     < No  >",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 14,
+            "text": "                   │         < Yes >     < No  >          │",
+            "cursor_col": 44
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[15~"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
       "id": "help",
       "argv": [
         "--help"

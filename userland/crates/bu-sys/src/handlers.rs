@@ -342,6 +342,13 @@ pub mod guard {
     static MOUSE: AtomicBool = AtomicBool::new(false);
     // XTerm Control Sequences, Mouse Tracking: DECRST of each mode that `mouse` speaks of.
     const MOUSE_OFF: &[u8] = b"\x1b[?1006l\x1b[?1015l\x1b[?1002l\x1b[?1000l";
+    /// The terminal that `screen` was told of, and whether it shows its second screen.
+    static SCREEN: AtomicI32 = AtomicI32::new(-1);
+    static ALTERNATE: AtomicBool = AtomicBool::new(false);
+    // XTerm Control Sequences: DECSTBM, CUP to the last row, SGR 0 and ASCII, DECTCEM, and then
+    // DECRST 1049.
+    const SCREEN_OFF: &[u8] = b"\x1b[r\x1b[999;1H\x1b(B\x1b[m\x1b[?25h";
+    const ALTERNATE_OFF: &[u8] = b"\x1b[?1049l";
 
     /// Restore these modes from now on.
     pub fn publish(fd: BorrowedFd<'_>, t: Termios) {
@@ -398,6 +405,7 @@ pub mod guard {
                     if MOUSE.load(Relaxed) {
                         let _ = crate::shell::write(1, MOUSE_OFF);
                     }
+                    clear_screen();
                     // The signal is blocked until sigreturn, then takes its default action.
                     let _ = sigaction(sig, Some(&Sigaction::default_action()), None);
                     reraise(sig);
@@ -439,11 +447,30 @@ pub mod guard {
         MOUSE.store(reports, Relaxed);
     }
 
+    /// Say on which terminal the program draws now, and whether on its second screen. A signal
+    /// that ends the process at once then shows the cursor there, and turns off the colors, the
+    /// reports of the mouse, and the second screen. None once the terminal was left.
+    pub fn screen(out: Option<BorrowedFd<'_>>, alternate: bool) {
+        ALTERNATE.store(alternate, Relaxed);
+        SCREEN.store(out.map_or(-1, |fd| fd.as_raw_fd()), Ordering::Release);
+    }
+
+    fn clear_screen() {
+        let fd = SCREEN.swap(-1, Ordering::AcqRel);
+        if fd >= 0 {
+            let last = if ALTERNATE.load(Relaxed) { ALTERNATE_OFF } else { b"" };
+            for text in [MOUSE_OFF, SCREEN_OFF, last] {
+                let _ = crate::shell::write(fd, text);
+            }
+        }
+    }
+
     static LAST: OnceLock<&[u8]> = OnceLock::new();
 
     /// Restore, say the last word, and end as the signal says.
     extern "C" fn leave(sig: i32) {
         restore();
+        clear_screen();
         if FD.load(Ordering::Acquire) >= 0 {
             if let Some(last) = LAST.get() {
                 let _ = crate::shell::write(1, last);

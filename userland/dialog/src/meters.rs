@@ -193,6 +193,7 @@ impl Widget for Mixed {
         let style = view.style(Part::Dialog);
         let right = area.right().saturating_sub(2);
         let left = right.saturating_sub(STATE + 2).max(area.left + 2);
+        let room = right.saturating_sub(left + 1);
         let mut row = area.top + 2;
         for (tag, state) in &self.parts {
             if row >= frame.top {
@@ -213,7 +214,7 @@ impl Widget for Mixed {
                 let state = state.trim_start();
                 grid.put_within(row, left, right, style, "[");
                 grid.put_within(row, left + 1 + STATE, right, style, "]");
-                let place = Area::new(row, left + 1, 1, STATE.min(right - left));
+                let place = Area::new(row, left + 1, 1, STATE.min(room));
                 match percent {
                     Some(n) => {
                         let style = view.style(Part::Title);
@@ -228,7 +229,8 @@ impl Widget for Mixed {
         }
         row += 1;
         for line in self.pane.lines.iter().take(frame.top.saturating_sub(row)) {
-            line.draw(grid, row, area.left + 2, area.right() - 1, style);
+            let end = area.right().saturating_sub(1);
+            line.draw(grid, row, area.left + 2, end, style);
             row += 1;
         }
         draw_percent(view, grid, frame, self.percent, Part::Dialog);
@@ -300,7 +302,11 @@ impl Widget for Pause {
     }
 
     fn press(&mut self, _: &View, key: &Key) -> Option<End> {
-        press_button(&mut self.pane, key)
+        match key {
+            // Letters choose no button here.
+            Key::Byte(byte) if byte.is_ascii_graphic() => None,
+            key => press_button(&mut self.pane, key),
+        }
     }
 
     fn click(&mut self, _: &View, row: usize, column: usize) -> Option<End> {

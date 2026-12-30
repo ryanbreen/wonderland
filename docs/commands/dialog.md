@@ -4,7 +4,7 @@
 
 Ask questions in boxes on the terminal, from a shell script.
 
-Compared with **dialog 1.3-20250116**, the version in Debian 13, in 124 of its [134 test cases](../../userland/dialog/suite).
+Compared with **dialog 1.3-20250116**, the version in Debian 13, in 142 of its [152 test cases](../../userland/dialog/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -88,7 +88,7 @@ Each of these holds for one box. Most that are about yes or no also exist with n
   Wait after the box, or ring the bell.
 
 - **`--timeout SECONDS`**\
-  End a box that nobody answers.
+  End a box that nobody answers. Each key starts the time again.
 
 - **`--hfile FILE`**\
   Show FILE when someone presses F1.
@@ -105,10 +105,10 @@ Each of these holds for one box. Most that are about yes or no also exist with n
   Show one more button.
 
 - **`--no-ok`**, **`--no-cancel`**, **`--nook`**, **`--nocancel`**\
-  Leave a button out.
+  Leave a button out. Without OK, Enter means OK on every button, while a click, a letter, and `Ctrl-D` mean the button itself. A `--yesno` always has both of its buttons, and Enter means the one that it is on.
 
 - **`--defaultno`**, **`--default-button NAME`**\
-  Start on No, or on the button NAME, which is ok, yes, cancel, no, help, or extra.
+  Start on No or Cancel, or on the button NAME, which is ok, yes, cancel, no, help, or extra.
 
 - **`--cursor-off-label`**\
   Do not put the cursor on the button, for terminals that show both in the same way.
@@ -151,7 +151,7 @@ Each of these holds for one box. Most that are about yes or no also exist with n
   Write the tag with Help and not the text, or the state of the whole list too.
 
 - **`--visit-items`**\
-  Let Tab stop at the list too.
+  Let Tab stop at the list too, which then has the keys first.
 
 - **`--no-hot-list`**\
   Letters do not go to an item.
@@ -166,7 +166,7 @@ Each of these holds for one box. Most that are about yes or no also exist with n
   Let a build list have the order in which the items were moved.
 
 - **`--max-input N`**\
-  How many characters an answer has at most. It is 2048 otherwise.
+  How many bytes a line that is typed has at most, without half a character at its end. It is 2048 otherwise, and with 0. A longer line of an `--editbox` stays as it was.
 
 - **`--insecure`**\
   Show a star for each character of a password.
@@ -188,10 +188,10 @@ Each of these holds for one box. Most that are about yes or no also exist with n
   Write each tag on its own line, without quotes.
 
 - **`--output-separator TEXT`**, **`--separator TEXT`**, **`--separate-widget TEXT`**\
-  Write TEXT between the parts of an answer, or between the answers of two boxes, which is a tab otherwise.
+  Write TEXT between the parts of an answer, or between the answers of two boxes, which is a tab otherwise. The first two also stand before the first part of an answer, and the third one also where the box before had no answer.
 
 - **`--quoted`**, **`--single-quoted`**\
-  Quote every part of an answer, or use ' and not ".
+  Quote every part of an answer, or use ' and not ". These quotes are no safe input for eval: a ' alone brings none, and between " a \\ stands before more characters than a shell takes it away from. `--separate-output` needs no quotes.
 
 - **`--print-size`**, **`--last-key`**\
   Write the size of the box too, or the number of the last key.
@@ -202,13 +202,13 @@ Each of these holds for one box. Most that are about yes or no also exist with n
   Go on with the next box after any button. Escape still ends dialog.
 
 - **`--input-fd FD`**\
-  Read the keys from this file descriptor.
+  Read the keys from this file descriptor, which can be a terminal, a file, or a pipe.
 
 - **`--file FILE`**\
   Read more arguments from FILE, or from a file descriptor as &3. They are separated by blanks, and " and \\ protect them.
 
 - **`--create-rc FILE`**\
-  Write a FILE for DIALOGRC, with every setting.
+  Write a FILE for DIALOGRC, with every setting, and with the keys that the one in use has. If there is a FILE already, the new one is written beside it and takes its name when it is whole.
 
 - **`--print-maxsize`**\
   Write the size of the screen, as in "MaxSize: 24, 80".
@@ -237,7 +237,9 @@ After `--`, the next word is no option but a text, a tag, or an item, whatever i
 
 `--trace` is refused, because it would write passwords into a file, and so is `--no-kill`: nothing stays behind when dialog ends. An unknown option, or an argument too few, is an error with the exit status 255. `--week-start` locale is Sunday.
 
-Some boxes look different from those of the original, whose version is in the first row. When the terminal gets another size, the open box finds a new place, and the ones behind it are gone. A `--programbox`, a `--progressbox`, and a `--prgbox` of size 0 are as large as the screen. A click on an item only chooses it.
+Some boxes look different from those of the original, whose version is in the first row. When the terminal gets another size, the open box finds a new place, and the ones behind it are gone. A `--programbox`, a `--progressbox`, and a `--prgbox` of size 0 are as large as the screen. A click on an item only chooses it. In a box that is too small for its parts, they are cut.
+
+A file for a box, for `--hfile`, for `--file`, or for DIALOGRC has at most 64 MiB, except in a `--tailbox`.
 
 ## Boxes
 
@@ -261,19 +263,19 @@ Some boxes look different from those of the original, whose version is in the fi
   A line of text, which starts with INIT.
 
 - **`--passwordbox TEXT HEIGHT WIDTH [INIT]`**\
-  A line of text that is not shown.
+  A line of text that is not shown. It is the answer only when the box was accepted, with OK or the extra button: Help, Cancel, Escape, and a `--timeout` write nothing of it, and `--last-key` has no number for it.
 
 - **`--form TEXT HEIGHT WIDTH FORM-HEIGHT [LABEL Y X ITEM Y X FLEN ILEN]...`**\
-  Several lines of text, each with a LABEL. Y and X are places in the form, counted from 1. FLEN is how many columns a field has, and ILEN how many characters it takes. With an FLEN of 0 the text only stands there, and with a negative one it stands there and is in the answer. An ILEN of 0 is the same as FLEN. The answer has a line for each field.
+  Several lines of text, each with a LABEL. Y and X are places in the form, counted from 1. FLEN is how many columns a field has, and ILEN how many bytes it takes. An ILEN of 0 is the same as FLEN. The answer has a line for each field. With an FLEN of 0 or less the text only stands there and is not in the answer, and a negative one says how many columns of it are shown.
 
 - **`--passwordform TEXT HEIGHT WIDTH FORM-HEIGHT [LABEL Y X ITEM Y X FLEN ILEN]...`**\
-  The same, with fields that are not shown.
+  The same, with fields that are not shown. As long as the box is not accepted, they are empty in the answer.
 
 - **`--mixedform TEXT HEIGHT WIDTH FORM-HEIGHT [LABEL Y X ITEM Y X FLEN ILEN TYPE]...`**\
   The same, with a TYPE for each field: 1 is not shown, 2 cannot be changed, and 0 is neither.
 
 - **`--editbox FILE HEIGHT WIDTH`**\
-  A text of many lines, which starts as a copy of FILE. The new text is the answer, and FILE stays as it is.
+  A text of many lines, which starts as a copy of FILE. The new text is the answer, and FILE stays as it is. The last line of the answer has an end, also where that of FILE has none.
 
 ### Lists
 
@@ -362,7 +364,7 @@ Some boxes look different from those of the original, whose version is in the fi
   In a `--textbox`, look for a text forward or backward, and for the next one or the one before.
 
 - **`h`**, **`j`**, **`k`**, **`l`**, **`g`**, **`G`**, **`0`**\
-  In a `--textbox`, scroll left, down, up, and right, or go to the top, the end, or the first column.
+  In a `--textbox`, scroll left, down, up, and right, or go to the top, the end, or the first column. Space and b turn pages there.
 
 - **`F1`**\
   Show the file of `--hfile`.

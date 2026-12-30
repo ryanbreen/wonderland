@@ -100,6 +100,23 @@ class Ends(Case):
                 self.assertNotEqual(self.status(child), 0)
                 self.is_restored()
 
+    def test_an_abort_leaves_the_terminal_in_order(self):
+        child = self.launch("--yesno", "Well?", "8", "40")
+        self.until(b"<No>")
+        child.send_signal(signal.SIGABRT)
+        self.assertEqual(self.status(child), -signal.SIGABRT)
+        self.is_restored()
+
+    def test_an_unfinished_key_ends_nothing(self):
+        child = self.launch("--inputbox", "a", "8", "40", stderr=subprocess.DEVNULL)
+        self.until(b"Cancel")
+        self.keys(b"\x1b[1")
+        time.sleep(0.3)
+        self.assertIsNone(child.poll())
+        child.terminate()
+        self.assertEqual(self.status(child), -signal.SIGTERM)
+        self.is_restored()
+
     def test_each_button_and_escape(self):
         for keys, status in ((b"\r", 0), (b"\t\r", 1), (b"\x1b", 255)):
             with self.subTest(keys=keys):
@@ -123,6 +140,20 @@ class Answers(Case):
                 file.seek(0)
                 self.assertEqual(file.read(), b"answer")
                 self.is_restored()
+
+    def test_an_answer_behind_the_box(self):
+        """Both go to standard output if the options want that."""
+        with open(self.place / "answer", "w+b") as file:
+            child = self.launch("--output-fd", "1", "--menu", "Pick", "12", "40", "2", "a", "Alpha", "b", "Beta", stdout=file)
+            # The keys wait for the box.
+            while termios.tcgetattr(self.master)[3] & termios.ICANON:
+                time.sleep(0.001)
+            self.keys(b"\r")
+            self.assertEqual(self.status(child), 0)
+            file.seek(0)
+            text = file.read()
+        self.assertIn(b"Alpha", text)
+        self.assertTrue(text.endswith(b"a"), text[-20:])
 
     def test_passwords_are_not_shown(self):
         with open(self.place / "answer", "w+b") as file:
@@ -167,6 +198,21 @@ class Text(Case):
             self.assertEqual(self.status(child), 0)
         self.seen.decode("utf-8")
 
+    def test_files_without_an_end(self):
+        os.mkfifo(self.place / "pipe")
+        for signal_, status in ((None, 255), (signal.SIGTERM, -signal.SIGTERM)):
+            child = self.launch("--textbox", "pipe", "10", "40")
+            self.until(b"\x1b[?25")
+            time.sleep(0.3)
+            child.send_signal(signal_) if signal_ else self.keys(b"\x1b")
+            self.assertEqual(self.status(child), status)
+            self.is_restored()
+        # It is no more than so much.
+        child = self.launch("--textbox", "/dev/zero", "10", "40", stderr=subprocess.PIPE)
+        self.assertEqual(self.status(child), 255)
+        self.assertIn(b"/dev/zero: ", child.stderr.read())
+        child.stderr.close()
+
     def test_sizes(self):
         """No size makes it fail in an unplanned way."""
         for size in ((24, 80), (1, 1), (2, 3), (3, 80), (24, 2), (5, 10)):
@@ -208,6 +254,15 @@ class Time(Case):
         self.until(b"5%")
         child.terminate()
         self.assertNotEqual(self.status(child), 0)
+        self.is_restored()
+
+    def test_a_gauge_that_never_waits_ends_by_a_signal(self):
+        with subprocess.Popen(["yes", "50"], stdout=subprocess.PIPE) as flood:
+            child = self.launch("--gauge", "Start", "8", "40", "5", stdin=flood.stdout)
+            flood.stdout.close()
+            self.until(b"50%")
+            child.terminate()
+            self.assertEqual(self.status(child), -signal.SIGTERM)
         self.is_restored()
 
     def test_new_size(self):

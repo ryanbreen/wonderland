@@ -9,11 +9,13 @@ mod inputs;
 mod lists;
 mod meters;
 mod options;
+#[cfg(test)]
+mod random;
 mod text;
 mod texts;
 mod view;
 
-use answer::Answer;
+use answer::{Answer, Said};
 use bu_boxes::{feed::Feed, has_colors, Area, Grid, InputMode, Stage, Style, Wishes};
 use config::Config;
 use options::{Code, Common, Flag, Kind, Run, Wanted, Whole};
@@ -21,12 +23,14 @@ use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, IsTerminal, Write},
-    os::{fd::AsFd, unix::ffi::OsStrExt},
+    os::{
+        fd::AsFd,
+        unix::{ffi::OsStrExt, fs::FileTypeExt},
+    },
     process::{Child, Command, ExitCode, Stdio},
-    time::Duration,
 };
 use texts::{Message, Source, Tail};
-use view::{End, Set, View, Widget};
+use view::{End, Loaded, Set, View, Widget};
 
 const NAME: bu_diag::Diagnostics<'static> = bu_diag::Diagnostics("dialog");
 
@@ -156,9 +160,6 @@ fn run(whole: Whole, config: &Config) -> Result<u8, String> {
         return Ok(status);
     }
     stage.close(None);
-    if end == End::Timeout {
-        bu_sys::eprintln!("dialog: nobody answered in time");
-    }
     write(&mut answers, &answer.text)?;
     Ok(status)
 }
@@ -184,13 +185,18 @@ fn open(out: &File, whole: &Whole) -> io::Result<Stage> {
             .is_some_and(|b| b.common.is(Flag::KeepTite)),
         free_row: false,
     };
+    // `--input-fd` can name a file or a pipe with the keys. Else they come from the terminal.
+    let keys = match whole.input.is_some() && !io::stdin().is_terminal() {
+        true => InputMode::Stream,
+        false => InputMode::Cbreak,
+    };
     let needs_keys = |kind: Kind| {
         !matches!(
             kind,
             Kind::Info | Kind::Gauge | Kind::MixedGauge | Kind::Progress | Kind::TailBehind
         )
     };
-    match Stage::open(out.try_clone()?, &wishes(Some(InputMode::Cbreak))) {
+    match Stage::open(out.try_clone()?, &wishes(Some(keys))) {
         // What only shows something can do so without a keyboard.
         Err(_) if !whole.boxes.iter().any(|b| needs_keys(b.kind)) => {
             Stage::open(out.try_clone()?, &wishes(None))
@@ -227,7 +233,8 @@ fn boxes(
             is_help: false,
         };
         // The boxes before this one stay, unless the terminal has another size now.
-        if let Some(base) = base.take().filter(|b| b.rows == view.stage.rows) {
+        let size = (view.stage.rows, view.stage.columns);
+        if let Some(base) = base.take().filter(|b| (b.rows, b.columns) == size) {
             view.base = base;
         }
         let mut under = std::mem::replace(&mut view.base, Grid::new(0, 0, Style::PLAIN));
@@ -235,11 +242,9 @@ fn boxes(
         view.base = under;
         let before = view.base.clone();
         let is_last = i + 1 == whole.boxes.len();
-        let (end, area) = one(wanted, &mut view, answer, input, is_last)?;
+        let (end, area, said) = one(wanted, &mut view, answer, input, is_last)?;
         let status = status_of(end, common);
-        if view.last_key.is_some() && common.is(Flag::LastKey) {
-            answer.last_key(view.last_key.as_ref());
-        }
+        answer.give(wanted, end, said.as_ref(), view.last_key.as_ref());
         let now = std::mem::replace(&mut view.base, before);
         if common.is(Flag::KeepWindow) {
             kept.push((area, now.clone()));
@@ -252,9 +257,6 @@ fn boxes(
         last = (end, status);
         if common.is(Flag::BeepAfter) && matches!(end, End::Button(_)) {
             stage.bell();
-        }
-        if common.sleep > 0 && !matches!(end, End::Gone(_)) {
-            std::thread::sleep(Duration::from_secs(common.sleep));
         }
         let goes_on = match end {
             End::Button(Code::Ok) => true,
@@ -275,6 +277,9 @@ fn boxes(
     Ok(last)
 }
 
+/// How a box ended, where it was, and what it has for the script, if it is one that asks.
+type Shown = (End, Area, Option<Said>);
+
 /// Show one box, and leave it on the screen of the view.
 fn one(
     wanted: &Wanted,
@@ -282,7 +287,7 @@ fn one(
     answer: &mut Answer,
     input: &mut Option<io::Result<File>>,
     is_last: bool,
-) -> Result<(End, Area), String> {
+) -> Result<Shown, String> {
     let common = &wanted.common;
     let kind = wanted.kind;
     let size = |from: usize| -> Result<(i64, i64), String> {
@@ -294,8 +299,9 @@ fn one(
             answer.size(widget.area());
         }
         let end = view.run(widget).map_err(said("terminal"))?;
+        let end = view.sleep(widget, end).map_err(said("terminal"))?;
         view.base = view.over(widget);
-        Ok::<_, String>((end, widget.area()))
+        Ok::<Shown, String>((end, widget.area(), None))
     };
     let mut feed = || {
         let input = input.take().ok_or("standard input was read already")?;
@@ -330,7 +336,10 @@ fn one(
         }
         Kind::File => {
             let (height, width) = size(1)?;
-            let text = read(wanted.text(0))?;
+            let text = match read(view, wanted)? {
+                Ok(text) => text,
+                Err(end) => return Ok((end, Area::new(0, 0, 0, 0), None)),
+            };
             show(
                 view,
                 &mut texts::File::new(common, &text, height, width),
@@ -341,6 +350,10 @@ fn one(
             let (height, width) = size(1)?;
             let name = OsStr::from_bytes(wanted.text(0));
             let what = name.to_string_lossy();
+            // To open a pipe can take forever, and it has no end to look at.
+            if std::fs::metadata(name).is_ok_and(|m| m.file_type().is_fifo()) {
+                return Err(format!("{what}: Illegal seek"));
+            }
             let file = File::open(name).map_err(said(&what))?;
             let set = if kind == Kind::Tail {
                 Set::Exit
@@ -357,47 +370,41 @@ fn one(
             tail.arrange(view);
             let area = tail.area();
             view.behind.push(tail);
-            Ok((End::Button(Code::Ok), area))
+            Ok((End::Button(Code::Ok), area, None))
         }
         Kind::Input | Kind::Password => {
             let (height, width) = size(1)?;
             let mut widget = inputs::Input::new(wanted, height, width);
-            let end = show(view, &mut widget, answer)?;
-            answer.line(common, end.0, &widget.field.bytes());
-            Ok(end)
+            let (end, area, _) = show(view, &mut widget, answer)?;
+            Ok((end, area, Some(widget.said())))
         }
         Kind::Edit => {
             let (height, width) = size(1)?;
-            let text = read(wanted.text(0))?;
+            let text = match read(view, wanted)? {
+                Ok(text) => text,
+                Err(end) => return Ok((end, Area::new(0, 0, 0, 0), Some(Said::default()))),
+            };
             let mut widget = inputs::Edit::new(common, &text, height, width);
-            let end = show(view, &mut widget, answer)?;
-            let lines = widget
-                .lines
-                .iter()
-                .map(|line| [line.bytes(), b"\n".to_vec()].concat());
-            answer.line(common, end.0, &lines.collect::<Vec<_>>().concat());
-            Ok(end)
+            let (end, area, _) = show(view, &mut widget, answer)?;
+            Ok((end, area, Some(widget.said())))
         }
         Kind::Menu | Kind::InputMenu | Kind::Checklist | Kind::Radiolist | Kind::TreeView => {
             let (height, width) = size(1)?;
             let mut widget = lists::List::new(wanted, [height, width, wanted.number(3, 0)?])?;
-            let end = show(view, &mut widget, answer)?;
-            answer.list(common, kind, end.0, &widget);
-            Ok(end)
+            let (end, area, _) = show(view, &mut widget, answer)?;
+            Ok((end, area, Some(widget.said())))
         }
         Kind::BuildList => {
             let (height, width) = size(1)?;
             let mut widget = lists::Build::new(wanted, [height, width, wanted.number(3, 0)?])?;
-            let end = show(view, &mut widget, answer)?;
-            answer.build(common, end.0, &widget);
-            Ok(end)
+            let (end, area, _) = show(view, &mut widget, answer)?;
+            Ok((end, area, Some(widget.said())))
         }
         Kind::Form | Kind::PasswordForm | Kind::MixedForm => {
             let (height, width) = size(1)?;
             let mut widget = inputs::Form::new(wanted, [height, width, wanted.number(3, 0)?])?;
-            let end = show(view, &mut widget, answer)?;
-            answer.form(common, end.0, &widget);
-            Ok(end)
+            let (end, area, _) = show(view, &mut widget, answer)?;
+            Ok((end, area, Some(widget.said(end))))
         }
         Kind::Gauge => {
             let (height, width) = size(1)?;
@@ -418,9 +425,9 @@ fn one(
                 wanted.number(5, 0)?,
             ];
             let mut widget = meters::Range::new(wanted, [height, width], numbers);
-            let end = show(view, &mut widget, answer)?;
-            answer.line(common, end.0, widget.value.to_string().as_bytes());
-            Ok(end)
+            let (end, area, _) = show(view, &mut widget, answer)?;
+            let value = widget.value.to_string().into_bytes();
+            Ok((end, area, Some(Said::text(value))))
         }
         Kind::Calendar => {
             let (height, width) = size(1)?;
@@ -431,17 +438,13 @@ fn one(
             ];
             let clock = dates::Clock::new();
             let mut widget = dates::Calendar::new(wanted, [height, width], date, clock)?;
-            let end = show(view, &mut widget, answer)?;
+            let (end, area, _) = show(view, &mut widget, answer)?;
             let format = common
                 .date_format
                 .clone()
                 .unwrap_or_else(|| "%d/%m/%Y".into());
-            answer.line(
-                common,
-                end.0,
-                &dates::Clock::new().format(&widget.wall, &format),
-            );
-            Ok(end)
+            let date = dates::Clock::new().format(&widget.wall, &format);
+            Ok((end, area, Some(Said::text(date))))
         }
         Kind::Time => {
             let (height, width) = size(1)?;
@@ -452,20 +455,19 @@ fn one(
             ];
             let clock = dates::Clock::new();
             let mut widget = dates::Time::new(wanted, [height, width], time, clock.now());
-            let end = show(view, &mut widget, answer)?;
+            let (end, area, _) = show(view, &mut widget, answer)?;
             let format = common
                 .time_format
                 .clone()
                 .unwrap_or_else(|| "%H:%M:%S".into());
-            answer.line(common, end.0, &clock.format(&widget.wall, &format));
-            Ok(end)
+            let time = clock.format(&widget.wall, &format);
+            Ok((end, area, Some(Said::text(time))))
         }
         Kind::SelectFile | Kind::SelectDirectory => {
             let (height, width) = size(1)?;
             let mut widget = files::Files::new(wanted, height, width);
-            let end = show(view, &mut widget, answer)?;
-            answer.line(common, end.0, &widget.path.bytes());
-            Ok(end)
+            let (end, area, _) = show(view, &mut widget, answer)?;
+            Ok((end, area, Some(Said::text(widget.path.bytes()))))
         }
         Kind::Progress | Kind::Program => {
             let has_text = wanted.arguments.len() == 3;
@@ -495,18 +497,15 @@ fn one(
 }
 
 /// Show a box that waits for nothing.
-fn at_once(
-    view: &mut View,
-    widget: &mut dyn Widget,
-    answer: &mut Answer,
-) -> Result<(End, Area), String> {
+fn at_once(view: &mut View, widget: &mut dyn Widget, answer: &mut Answer) -> Result<Shown, String> {
     widget.arrange(view);
     if view.common.is(Flag::PrintSize) {
         answer.size(widget.area());
     }
+    view.show(widget).map_err(said("terminal"))?;
+    let end = view.sleep(widget, End::Button(Code::Ok));
     view.base = view.over(widget);
-    view.stage.show(&view.base).map_err(said("terminal"))?;
-    Ok((End::Button(Code::Ok), widget.area()))
+    Ok((end.map_err(said("terminal"))?, widget.area(), None))
 }
 
 /// Run a command, whose output and errors come out of one pipe.
@@ -522,7 +521,12 @@ fn start(command: &[u8]) -> io::Result<(Child, io::PipeReader)> {
     Ok((child, from))
 }
 
-fn read(name: &[u8]) -> Result<Vec<u8>, String> {
-    let name = OsStr::from_bytes(name);
-    std::fs::read(name).map_err(said(&name.to_string_lossy()))
+/// The file of a box, or how the box ended before it was read.
+fn read(view: &mut View, wanted: &Wanted) -> Result<Result<Vec<u8>, End>, String> {
+    let name = OsStr::from_bytes(wanted.text(0));
+    match view.load(name).map_err(said("terminal"))? {
+        Loaded::Text(text) => Ok(Ok(text)),
+        Loaded::Failed(e) => Err(said(&name.to_string_lossy())(e)),
+        Loaded::Ended(end) => Ok(Err(end)),
+    }
 }

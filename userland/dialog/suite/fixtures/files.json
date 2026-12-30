@@ -1,9 +1,19 @@
 {
   "entries": [
     {
+      "path": "bare.txt",
+      "kind": "file",
+      "text": "abc"
+    },
+    {
       "path": "colors.rc",
       "kind": "file",
       "text": "# Another color for each part.\nuse_shadow = ON\ninputbox_color = (RED,GREEN,OFF)\nmenubox_color = (RED,CYAN,OFF)\nmenubox_border_color = (BLUE,CYAN,OFF)\nmenubox_border2_color = (YELLOW,CYAN,OFF)\nborder_color = (MAGENTA,WHITE,OFF)\nborder2_color = (CYAN,WHITE,OFF)\ndialog_color = (BLACK,YELLOW,OFF)\nsearchbox_color = (RED,MAGENTA,OFF)\nsearchbox_border_color = (BLUE,MAGENTA,OFF)\nsearchbox_border2_color = (YELLOW,MAGENTA,OFF)\nsearchbox_title_color = (WHITE,MAGENTA,OFF)\ntag_color = (GREEN,BLACK,OFF)\ntag_key_color = (WHITE,BLACK,OFF)\nitem_color = (YELLOW,BLACK,OFF)\ncheck_color = (CYAN,BLACK,OFF)\nposition_indicator_color = (WHITE,RED,OFF)\nuarrow_color = (BLACK,RED,OFF)\ndarrow_color = (YELLOW,RED,OFF)\ngauge_color = (GREEN,RED,OFF)\nform_text_color = (GREEN,BLUE,OFF)\nform_item_readonly_color = (RED,BLUE,OFF)\nform_active_text_color = (WHITE,BLUE,OFF)\ntag_selected_color = (MAGENTA,BLACK,OFF)\ntag_key_selected_color = (RED,BLACK,OFF)\nitem_selected_color = (BLUE,BLACK,OFF)\ncheck_selected_color = (WHITE,BLACK,OFF)\nitemhelp_color = (GREEN,MAGENTA,OFF)\n"
+    },
+    {
+      "path": "keys.rc",
+      "kind": "file",
+      "text": "bindkey * F5 LEAVE\nbindkey yesno ^N FIELD_NEXT\n"
     },
     {
       "path": "lines.txt",

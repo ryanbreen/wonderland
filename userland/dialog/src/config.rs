@@ -1,6 +1,13 @@
 //! The file that DIALOGRC names: the colors of the parts of a box, and some defaults.
-use bu_boxes::{Key, Style};
-use std::{ffi::OsString, fmt::Write, path::PathBuf};
+use bu_boxes::{feed, Key, Style};
+use std::{
+    ffi::OsString,
+    fmt::Write as _,
+    fs,
+    io::{self, Write as _},
+    os::unix::fs::{fchown, MetadataExt},
+    path::{Path, PathBuf},
+};
 
 /// The parts of a box that have a color. Their order is that of `PARTS`. A file can set the
 /// border of an inputbox, but in Debian's dialog, too, its frame has the color of the window.
@@ -150,7 +157,7 @@ impl Config {
         let home = std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".dialogrc"));
         let mut paths = vec![named.map(PathBuf::from), home, Some("/etc/dialogrc".into())];
         for path in paths.drain(..).flatten() {
-            if let Ok(text) = std::fs::read(&path) {
+            if let Ok(text) = fs::File::open(&path).and_then(feed::whole) {
                 let text = String::from_utf8_lossy(&text);
                 return Self::parse(&text).map_err(|(line, message)| {
                     let name = bu_boxes::text::visible(path.as_os_str().as_encoded_bytes());
@@ -265,7 +272,7 @@ impl Config {
         self.parts[part as usize]
     }
 
-    /// What `--create-rc` writes.
+    /// What `--create-rc` writes: all that this was read from, but for its remarks.
     pub fn sample(&self) -> String {
         let switch = |on: bool| if on { "ON" } else { "OFF" };
         let mut text = format!(
@@ -314,6 +321,18 @@ impl Config {
                 switch(style.reverse)
             );
         }
+        text.push_str(
+            "\n# What a key does in a box, or in all of them, which '*' stands for:\n\
+             # bindkey BOX KEY ACTION\n",
+        );
+        for all in [false, true] {
+            for (widget, key, does) in self.bindings.iter().filter(|b| (b.0 == "*") == all) {
+                let does = ACTIONS.iter().find(|a| a.1() == *does);
+                if let (Some(key), Some((does, _))) = (name_of(key), does) {
+                    let _ = writeln!(text, "bindkey {widget} {key} {does}");
+                }
+            }
+        }
         text
     }
 
@@ -349,23 +368,52 @@ impl Config {
     }
 }
 
+fn back_tab() -> Key {
+    Key::Modified(Box::new(Key::Byte(b'\t')), 1)
+}
+
+/// The keys that have a name.
+fn named() -> [(&'static str, Key); 15] {
+    [
+        ("TAB", Key::Byte(b'\t')),
+        ("BTAB", back_tab()),
+        ("UP", Key::Up),
+        ("DOWN", Key::Down),
+        ("LEFT", Key::Left),
+        ("RIGHT", Key::Right),
+        ("HOME", Key::Home),
+        ("END", Key::End),
+        ("LL", Key::End),
+        ("PPAGE", Key::PageUp),
+        ("NPAGE", Key::PageDown),
+        ("DC", Key::Delete),
+        ("IC", Key::Insert),
+        ("ENTER", Key::Enter),
+        ("BACKSPACE", Key::Backspace),
+    ]
+}
+
+/// How the file writes a key. `key_of` reads it again.
+fn name_of(key: &Key) -> Option<String> {
+    if let Some((name, _)) = named().into_iter().find(|n| n.1 == *key) {
+        return Some(name.to_owned());
+    }
+    Some(match key {
+        Key::Escape => "^[".to_owned(),
+        Key::Function(n) => format!("F{n}"),
+        Key::Byte(byte @ 0..=0x1f) => format!("^{}", char::from(byte | 0x40)),
+        Key::Byte(byte) if byte.is_ascii_graphic() => char::from(*byte).to_string(),
+        Key::Byte(byte) => format!("\\{byte:03o}"),
+        _ => return None,
+    })
+}
+
 fn key_of(name: &str) -> Option<Key> {
+    if let Some((_, key)) = named().into_iter().find(|n| n.0 == name) {
+        return Some(key);
+    }
     let bytes = name.as_bytes();
     Some(match (name, bytes) {
-        ("TAB", _) => Key::Byte(b'\t'),
-        ("BTAB", _) => Key::Modified(Box::new(Key::Byte(b'\t')), 1),
-        ("UP", _) => Key::Up,
-        ("DOWN", _) => Key::Down,
-        ("LEFT", _) => Key::Left,
-        ("RIGHT", _) => Key::Right,
-        ("HOME", _) => Key::Home,
-        ("END" | "LL", _) => Key::End,
-        ("PPAGE", _) => Key::PageUp,
-        ("NPAGE", _) => Key::PageDown,
-        ("DC", _) => Key::Delete,
-        ("IC", _) => Key::Insert,
-        ("ENTER", _) => Key::Enter,
-        ("BACKSPACE", _) => Key::Backspace,
         // The C notation, whose control characters mean the keys that send them.
         (_, [b'\\', letter]) => of_byte(match letter {
             b'b' => 8,
@@ -401,22 +449,57 @@ fn of_byte(byte: u8) -> Key {
     }
 }
 
+type Action = (&'static str, fn() -> Does);
+
+/// What a key can do has a name too.
+const ACTIONS: [Action; 6] = [
+    ("LEAVE", || Does::Leave),
+    ("HELPFILE", || Does::HelpFile),
+    ("FIELD_NEXT", || Does::Like(Key::Byte(b'\t'))),
+    ("FIELD_PREV", || Does::Like(back_tab())),
+    ("FORM_NEXT", || Does::FormNext),
+    ("FORM_PREV", || Does::FormPrevious),
+];
+
 fn does_of(name: &str) -> Option<Does> {
-    let back = || Key::Modified(Box::new(Key::Byte(b'\t')), 1);
-    Some(match &*name.to_ascii_uppercase() {
-        "LEAVE" => Does::Leave,
-        "HELPFILE" => Does::HelpFile,
-        "FIELD_NEXT" => Does::Like(Key::Byte(b'\t')),
-        "FIELD_PREV" => Does::Like(back()),
-        "FORM_NEXT" => Does::FormNext,
-        "FORM_PREV" => Does::FormPrevious,
-        _ => return None,
-    })
+    let action = ACTIONS.iter().find(|a| name.eq_ignore_ascii_case(a.0));
+    action.map(|a| a.1())
 }
 
 pub fn write_sample(config: &Config, name: OsString) -> Result<(), String> {
-    std::fs::write(&name, config.sample())
+    replace(Path::new(&name), config.sample().as_bytes())
         .map_err(|e| format!("{}: {}", name.to_string_lossy(), bu_diag::file_error(&e)))
+}
+
+/// Write a file beside the one that is there, and give it the name when it is whole. Until then,
+/// and if something fails, the old one stays as it is. So does a link that leads to it.
+fn replace(path: &Path, text: &[u8]) -> io::Result<()> {
+    let is_link = fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink());
+    let before = fs::metadata(path).ok();
+    // A terminal or a pipe has nothing to lose, and neither has a link to a file that is not.
+    if before.as_ref().map_or(is_link, |m| !m.is_file()) {
+        return fs::write(path, text);
+    }
+    let path = match is_link {
+        true => fs::canonicalize(path)?,
+        false => path.to_owned(),
+    };
+    let mut name = OsString::from(".");
+    name.push(path.file_name().unwrap_or_default());
+    name.push(format!(".{}", std::process::id()));
+    let mode = if before.is_some() { 0o600 } else { 0o666 };
+    let (guard, mut file) = bu_sys::ScratchFile::create_with_mode(path.with_file_name(name), mode)?;
+    file.write_all(text)?;
+    if let Some(before) = before {
+        let now = file.metadata()?;
+        if (now.uid(), now.gid()) != (before.uid(), before.gid()) {
+            fchown(&file, Some(before.uid()), Some(before.gid()))?;
+        }
+        file.set_permissions(before.permissions())?;
+    }
+    file.sync_all()?;
+    drop(file);
+    fs::rename(guard.path(), &path)
 }
 
 #[cfg(test)]
@@ -440,6 +523,39 @@ mod tests {
         assert_eq!(first.bound("yesno", &Key::Byte(6)), Some(&Does::HelpFile));
         assert_eq!(first.bound("menu", &Key::Function(5)), Some(&Does::Leave));
         assert_eq!(first.bound("yesno", &Key::Function(5)), None);
+        assert_eq!(first.bindings[..1], second.bindings[1..]);
+    }
+
+    #[test]
+    fn a_key_has_the_name_that_it_is_read_by() {
+        let bytes = (0..=u8::MAX).map(of_byte);
+        let functions = (1..=63).map(Key::Function);
+        let names = named().into_iter().map(|n| n.1);
+        for key in bytes.chain(functions).chain(names) {
+            let name = name_of(&key).expect("a name");
+            assert!(!name.contains(char::is_whitespace), "{name:?}");
+            assert_eq!(key_of(&name), Some(key), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_new_file_takes_the_name_when_it_is_whole() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let top = std::env::temp_dir().join(format!("dialog-rc-{}", std::process::id()));
+        fs::create_dir(&top).expect("a folder");
+        let (file, link) = (top.join("rc"), top.join("link"));
+        fs::write(&file, "old").expect("a file");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).expect("its mode");
+        symlink("rc", &link).expect("a link");
+        let held = fs::File::open(&file).expect("the old file");
+        replace(&link, b"new").expect("the new file");
+        assert_eq!(feed::whole(held).ok(), Some(b"old".to_vec()));
+        assert_eq!(fs::read(&file).ok(), Some(b"new".to_vec()));
+        assert!(fs::symlink_metadata(&link).is_ok_and(|m| m.is_symlink()));
+        let mode = fs::metadata(&file).map(|m| m.mode() & 0o777);
+        assert_eq!(mode.ok(), Some(0o640));
+        assert_eq!(fs::read_dir(&top).map(Iterator::count).ok(), Some(2));
+        fs::remove_dir_all(&top).expect("the end");
     }
 
     #[test]

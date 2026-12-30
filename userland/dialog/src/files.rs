@@ -71,13 +71,17 @@ impl Files {
         } else {
             1
         };
+        let pane = Pane::new(&wanted.common, b"", height, width, Set::OkCancel);
         let mut files = Self {
-            pane: Pane::new(&wanted.common, b"", height, width, Set::OkCancel),
+            focus: match pane.buttons.visits_field(&wanted.common) {
+                true => Focus::Path,
+                false => Focus::Buttons,
+            },
+            pane,
             path: Field::new(wanted.text(0)),
             first: 0,
             lists: (0..count).map(|_| Names::default()).collect(),
             directory: None,
-            focus: Focus::Path,
         };
         files.follow();
         files
@@ -284,7 +288,7 @@ impl Widget for Files {
         match key {
             Key::Byte(b'\t') => self.step(false),
             key if is_back(key) => self.step(true),
-            Key::Enter | Key::Byte(4) => return self.pane.buttons.end(),
+            Key::Enter => return self.pane.buttons.pressed(key),
             key => match self.focus {
                 Focus::Path => match key {
                     Key::Down => self.step(false),
@@ -298,8 +302,6 @@ impl Widget for Files {
                 },
                 Focus::Buttons => match key {
                     Key::Byte(b' ') => {
-                        self.focus = Focus::Path;
-                        self.pane.buttons.at = 0;
                         self.complete();
                     }
                     Key::Down | Key::Right => self.step(false),
@@ -340,12 +342,14 @@ impl Widget for Files {
                 if at < self.lists[i].all.len() {
                     self.lists[i].at = at;
                     self.focus = Focus::List(i);
+                    self.pane.buttons.at = 0;
                 }
                 return None;
             }
         }
         if path.contains(row, column) {
             self.focus = Focus::Path;
+            self.pane.buttons.at = 0;
         }
         click_button(&mut self.pane, row, column)
     }

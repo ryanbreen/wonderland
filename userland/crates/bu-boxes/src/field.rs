@@ -76,9 +76,10 @@ impl Field {
             }
         }
     }
-    /// A byte from the keyboard. A character is inserted when its last byte comes.
-    pub fn type_byte(&mut self, byte: u8) {
-        if let Some(text) = whole(&mut self.begun, byte) {
+    /// A byte from the keyboard. A character is inserted when its last byte comes, and only if
+    /// there is room for all of its bytes.
+    pub fn type_byte(&mut self, byte: u8, room: usize) {
+        if let Some(text) = whole(&mut self.begun, byte).filter(|text| text.len() <= room) {
             self.insert(&text);
         }
     }
@@ -175,7 +176,8 @@ mod tests {
         let mut field = Field::new(b"a\xffb\t\x07");
         assert_eq!(field.shown(0, 99, None), "aM-^?b ^G".replace("M-^?", "~?"));
         field.left();
-        field.type_byte(b'x');
+        field.type_byte(b'x', 1);
+        field.type_byte(b'y', 0);
         assert_eq!(field.bytes(), b"a\xffb\tx\x07");
         assert_eq!(field.shown(0, 99, Some("*")), "******");
         field.home();

@@ -83,13 +83,49 @@ impl Line {
         Self::new(text, common.is(Flag::Colors), (8, 0), &mut Tint::default())
     }
 
+    /// The parts of a text between separators. A color reaches into the next part.
+    pub fn split(text: &[u8], separator: &[u8], common: &Common) -> Vec<Self> {
+        let (mut tint, mut rest) = (Tint::default(), Some(text));
+        let mut parts = Vec::new();
+        while let Some(text) = rest {
+            let end = match separator.is_empty() {
+                true => None,
+                false => text.windows(separator.len()).position(|w| w == separator),
+            };
+            rest = end.map(|end| &text[end + separator.len()..]);
+            let part = &text[..end.unwrap_or(text.len())];
+            let colors = common.is(Flag::Colors);
+            parts.push(Self::new(part, colors, (8, 0), &mut tint));
+        }
+        parts
+    }
+
+    /// Put another one behind this one, with blanks up to so many columns of its own.
+    pub fn append(&mut self, part: &Self, columns: usize) {
+        let start = self.text.len();
+        let blanks = columns.saturating_sub(part.width());
+        self.text.push_str(&part.text);
+        self.text.extend(std::iter::repeat_n(' ', blanks));
+        let tints = part.tints.iter().map(|t| (t.0 + start, t.1));
+        self.tints.extend(tints);
+    }
+
+    /// Take the blanks at the end away.
+    pub fn trim_end(&mut self) {
+        *self = self.part(0..self.text.trim_end().len());
+    }
+
     pub fn width(&self) -> usize {
         width(&self.text)
     }
 
+    fn tint_at(&self, at: usize) -> Tint {
+        let last = self.tints.iter().rfind(|t| t.0 <= at);
+        last.map(|t| t.1).unwrap_or_default()
+    }
+
     fn part(&self, range: Range<usize>) -> Self {
-        let first = self.tints.iter().rfind(|t| t.0 <= range.start);
-        let mut tints = vec![(0, first.map(|t| t.1).unwrap_or_default())];
+        let mut tints = vec![(0, self.tint_at(range.start))];
         let inside = self
             .tints
             .iter()
@@ -104,15 +140,16 @@ impl Line {
     /// What is left of it behind so many columns.
     pub fn behind_column(&self, columns: usize) -> Self {
         let (bytes, used) = bu_boxes::text::fitting(&self.text, columns);
-        let mut rest = self.part(bytes..self.text.len());
-        // Half of a wide character is a blank.
-        if used < columns && !rest.text.is_empty() {
-            let wide = bu_boxes::text::clusters(&rest.text)
-                .next()
-                .map_or(0, str::len);
-            rest = rest.part(wide..rest.text.len());
-            rest.text.insert(0, ' ');
-        }
+        let all = self.text.len();
+        let next = bu_boxes::text::clusters(&self.text[bytes..]).next();
+        let Some(wide) = next.filter(|_| used < columns) else {
+            return self.part(bytes..all);
+        };
+        // Half of a wide character is a blank, which has the color of the character.
+        let mut rest = self.part(bytes + wide.len()..all);
+        rest.text.insert(0, ' ');
+        rest.tints.iter_mut().for_each(|t| t.0 += 1);
+        rest.tints.insert(0, (0, self.tint_at(bytes)));
         rest
     }
 
@@ -241,6 +278,35 @@ mod tests {
         assert_eq!(turned(&[NoCollapse], "a  b\nc"), "a  b\nc");
         assert_eq!(turned(&[Trim], "  a  \n b"), "a b");
         assert_eq!(turned(&[Trim, CrWrap], "a  \n b"), "a \n b");
+    }
+
+    #[test]
+    fn half_a_character_moves_the_colors() {
+        let text = "\u{65e5}\\Z1\u{e9}\\Z2b";
+        let line = Line::new(text.as_bytes(), true, (8, 0), &mut Tint::default());
+        let color = |fore| Tint {
+            fore: Some(fore),
+            ..Tint::default()
+        };
+        let rest = line.behind_column(1);
+        assert_eq!(rest.text, " \u{e9}b");
+        let tints = [(0, Tint::default()), (1, color(1)), (3, color(2))];
+        assert_eq!(rest.tints, tints);
+        assert_eq!(line.behind_column(2).text, "\u{e9}b");
+        assert_eq!(line.behind_column(9).text, "");
+    }
+
+    #[test]
+    fn columns_keep_their_colors() {
+        let mut common = Common::new(&Config::default());
+        common.set(Flag::Colors, true);
+        let parts = Line::split(b"a\\Z1b||c||", b"||", &common);
+        let mut line = Line::default();
+        parts.iter().for_each(|part| line.append(part, 4));
+        assert_eq!(line.text, "ab  c       ");
+        line.trim_end();
+        assert_eq!((line.text(), line.width()), ("ab  c", 5));
+        assert_eq!(line.tint_at(4).fore, Some(1));
     }
 
     #[test]

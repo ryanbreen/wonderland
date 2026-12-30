@@ -287,11 +287,41 @@ impl Grid {
         if (self.rows, self.columns) != (from.rows, from.columns) {
             return;
         }
+        let right = area.right().min(self.columns);
+        if area.left >= right {
+            return;
+        }
         for row in area.top..area.bottom().min(self.rows) {
-            for column in area.left..area.right().min(self.columns) {
-                let at = row * self.columns + column;
-                self.cells[at].clone_from(&from.cells[at]);
+            let (first, end) = (row * self.columns + area.left, row * self.columns + right);
+            // Half of a wide character at an edge is a blank, on both sides of it.
+            let has_next = right < self.columns;
+            if area.left > 0 && self.cells[first].text.is_empty() {
+                " ".clone_into(&mut self.cells[first - 1].text);
             }
+            if has_next && self.cells[end].text.is_empty() {
+                " ".clone_into(&mut self.cells[end].text);
+            }
+            self.cells[first..end].clone_from_slice(&from.cells[first..end]);
+            if self.cells[first].text.is_empty() {
+                " ".clone_into(&mut self.cells[first].text);
+            }
+            if has_next && from.cells[end].text.is_empty() {
+                " ".clone_into(&mut self.cells[end - 1].text);
+            }
+        }
+    }
+
+    /// Take all from another screen that is not in this part of it, nor in so many last rows.
+    pub fn restore_around(&mut self, own: Area, last: usize, from: &Self) {
+        let end = self.rows.saturating_sub(last);
+        for (top, left, bottom, right) in [
+            (0, 0, own.top, self.columns),
+            (own.top, 0, own.bottom(), own.left),
+            (own.top, own.right(), own.bottom(), self.columns),
+            (own.bottom(), 0, end, self.columns),
+        ] {
+            let rows = bottom.min(end).saturating_sub(top);
+            self.take(Area::new(top, left, rows, right.saturating_sub(left)), from);
         }
     }
 
@@ -377,5 +407,15 @@ mod tests {
             line(&grid),
             "\x1b[0ma \x1b[0;1;31;47m\x1b(0x\x1b[0m\x1b(B\u{65e5} \x1b(B\x1b[m"
         );
+        // So does the edge of a part from another screen, on both sides.
+        let mut wide = Grid::new(1, 6, Style::PLAIN);
+        wide.put(0, 0, Style::PLAIN, "\u{65e5}\u{65e5}\u{65e5}");
+        let mut plain = Grid::new(1, 6, Style::PLAIN);
+        plain.put(0, 0, Style::PLAIN, "abcdef");
+        let mut both = plain.clone();
+        both.take(Area::new(0, 1, 1, 4), &wide);
+        assert_eq!(line(&both), "\x1b[0ma \u{65e5} f\x1b(B\x1b[m");
+        wide.take(Area::new(0, 1, 1, 4), &plain);
+        assert_eq!(line(&wide), "\x1b[0m bcde \x1b(B\x1b[m");
     }
 }

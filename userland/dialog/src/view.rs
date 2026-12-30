@@ -6,11 +6,13 @@ use crate::{
     texts::{File, Tail},
 };
 use bu_boxes::{
+    feed::Load,
     grid::{CORNERS, HORIZONTAL, TEE_LEFT, TEE_RIGHT, VERTICAL},
     text::{cut, visible, width},
     Area, Got, Grid, Key, Stage, Style,
 };
 use std::{
+    ffi::OsStr,
     io,
     time::{Duration, Instant},
 };
@@ -24,6 +26,17 @@ pub enum End {
     /// The terminal is gone, or a signal asks for the end.
     Gone(Option<i32>),
 }
+
+/// What became of a file for a box.
+pub enum Loaded {
+    Text(Vec<u8>),
+    Failed(io::Error),
+    /// Nobody waited for its end.
+    Ended(End),
+}
+
+/// How long a file can take before the box looks at the keys.
+const PATIENCE: Duration = Duration::from_millis(200);
 
 pub struct View<'a> {
     pub stage: &'a mut Stage,
@@ -138,51 +151,52 @@ impl View<'_> {
         );
     }
 
-    /// Show a box over the others until it ends.
+    /// Draw the box again.
+    pub fn show(&mut self, widget: &mut dyn Widget) -> io::Result<()> {
+        let grid = self.over(widget);
+        self.stage.show(&grid)
+    }
+
+    /// The screen has another size, or was not ours for a while.
+    fn fit(&mut self, widget: &mut dyn Widget) {
+        self.base = self.backdrop();
+        let mut behind = std::mem::take(self.behind);
+        behind.iter_mut().for_each(|tail| tail.arrange(self));
+        *self.behind = behind;
+        widget.arrange(self);
+    }
+
+    fn limit(&self) -> Option<Duration> {
+        let seconds = self.common.timeout;
+        (seconds > 0).then(|| Duration::from_secs(seconds))
+    }
+
+    /// Show a box over the others until it ends. Each time around, this looks at the keys, the
+    /// signals, and the size, at the deadline, and at what goes on in the boxes, so that none of
+    /// them keeps the others waiting.
     pub fn run(&mut self, widget: &mut dyn Widget) -> io::Result<End> {
         widget.arrange(self);
-        let limit = (self.common.timeout > 0 && widget.name() != "pause")
-            .then(|| Duration::from_secs(self.common.timeout));
-        let mut since = Instant::now();
-        let mut is_new = true;
+        let limit = self.limit().filter(|_| widget.name() != "pause");
+        let (mut since, mut ticked) = (Instant::now(), Instant::now());
+        // Whether the box looks different, and whether more of its job may wait already.
+        let (mut is_new, mut is_busy) = (true, false);
         loop {
             if is_new {
-                let grid = self.over(widget);
-                self.stage.show(&grid)?;
+                self.show(widget)?;
             }
             is_new = true;
             let left = limit.map(|limit| limit.saturating_sub(since.elapsed()));
-            let mut wait = left.unwrap_or(Duration::MAX);
-            for pace in widget
-                .pace()
-                .into_iter()
-                .chain(self.behind.iter().filter_map(Tail::pace))
-            {
-                wait = wait.min(pace);
+            if left == Some(Duration::ZERO) {
+                return Ok(End::Timeout);
             }
-            match self.stage.read(wait)? {
-                Got::Timeout if left.is_some_and(|left| left <= wait) => return Ok(End::Timeout),
-                Got::Timeout => {
-                    let mut behind = std::mem::take(self.behind);
-                    is_new = behind
-                        .iter_mut()
-                        .fold(false, |new, tail| new | tail.tick(self).0);
-                    *self.behind = behind;
-                    let (changed, end) = widget.tick(self);
-                    is_new |= changed;
-                    if end.is_some() {
-                        let grid = self.over(widget);
-                        self.stage.show(&grid)?;
-                        return Ok(end.unwrap_or(End::Escape));
-                    }
-                }
-                Got::Resize => {
-                    self.base = self.backdrop();
-                    let mut behind = std::mem::take(self.behind);
-                    behind.iter_mut().for_each(|tail| tail.arrange(self));
-                    *self.behind = behind;
-                    widget.arrange(self);
-                }
+            let paces = self.behind.iter().filter_map(Tail::pace);
+            let pace = paces.chain(widget.pace()).min();
+            let pace = pace.map(|pace| if is_busy { Duration::ZERO } else { pace });
+            let tick = pace.map(|pace| pace.saturating_sub(ticked.elapsed()));
+            let wait = tick.into_iter().chain(left).min();
+            match self.stage.read(wait.unwrap_or(Duration::MAX))? {
+                Got::Timeout => is_new = false,
+                Got::Resize => self.fit(widget),
                 Got::End(signal) => return Ok(End::Gone(signal)),
                 Got::Click(row, column) => {
                     since = Instant::now();
@@ -196,6 +210,68 @@ impl View<'_> {
                         return Ok(end);
                     }
                 }
+            }
+            if pace.is_some_and(|pace| ticked.elapsed() >= pace) {
+                ticked = Instant::now();
+                let mut behind = std::mem::take(self.behind);
+                is_busy = behind
+                    .iter_mut()
+                    .fold(false, |new, tail| new | tail.tick(self).0);
+                *self.behind = behind;
+                let (changed, end) = widget.tick(self);
+                is_busy |= changed;
+                is_new |= is_busy;
+                if let Some(end) = end {
+                    self.show(widget)?;
+                    return Ok(end);
+                }
+            }
+        }
+    }
+
+    /// Wait behind a box that ended, as `--sleep` wants it.
+    pub fn sleep(&mut self, widget: &mut dyn Widget, end: End) -> io::Result<End> {
+        let (start, time) = (Instant::now(), Duration::from_secs(self.common.sleep));
+        loop {
+            let left = time.saturating_sub(start.elapsed());
+            if left.is_zero() || matches!(end, End::Gone(_)) {
+                return Ok(end);
+            }
+            match self.stage.rest(left)? {
+                Got::End(signal) => return Ok(End::Gone(signal)),
+                Got::Resize => {
+                    self.fit(widget);
+                    self.show(widget)?;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Read a file for a box. While it goes on, Escape, a signal, and the deadline end this.
+    pub fn load(&mut self, name: &OsStr) -> io::Result<Loaded> {
+        let (start, limit) = (Instant::now(), self.limit());
+        let mut load = Load::new(name.into());
+        let mut wait = PATIENCE;
+        loop {
+            match load.text(wait) {
+                Ok(Some(text)) => return Ok(Loaded::Text(text)),
+                Ok(None) if wait == PATIENCE => self.stage.show(&self.base)?,
+                Ok(None) => {}
+                Err(e) => return Ok(Loaded::Failed(e)),
+            }
+            wait = Duration::from_millis(20);
+            if limit.is_some_and(|limit| start.elapsed() >= limit) {
+                return Ok(Loaded::Ended(End::Timeout));
+            }
+            match self.stage.read(Duration::ZERO)? {
+                Got::Key(Key::Escape) => return Ok(Loaded::Ended(End::Escape)),
+                Got::End(signal) => return Ok(Loaded::Ended(End::Gone(signal))),
+                Got::Resize => {
+                    self.base = self.backdrop();
+                    self.stage.show(&self.base)?;
+                }
+                _ => {}
             }
         }
     }
@@ -236,7 +312,17 @@ impl View<'_> {
             .iter_mut()
             .for_each(|tail| tail.draw(self, &mut grid));
         *self.behind = behind;
+        let under = grid.clone();
         widget.draw(self, &mut grid);
+        // The parts of a box that is too small for them never reach over it. Only the help of an
+        // item is elsewhere, in the last row.
+        let (area, shadow) = (widget.area(), usize::from(self.has_shadow()));
+        let own = Area {
+            rows: area.rows + shadow,
+            columns: area.columns + 2 * shadow,
+            ..area
+        };
+        grid.restore_around(own, usize::from(self.is(Flag::ItemHelp)), &under);
         grid
     }
 
@@ -244,14 +330,21 @@ impl View<'_> {
         let Some(name) = self.common.hfile.clone() else {
             return Ok(None);
         };
-        let text = std::fs::read(&name).unwrap_or_else(|e| {
-            let name = name.to_string_lossy();
-            format!("{name}: {}", bu_diag::file_error(&e)).into_bytes()
-        });
         let base = self.over(widget);
         let base = std::mem::replace(&mut self.base, base);
+        let text = match self.load(&name)? {
+            Loaded::Text(text) => Ok(text),
+            Loaded::Failed(e) => {
+                let name = name.to_string_lossy();
+                Ok(format!("{name}: {}", bu_diag::file_error(&e)).into_bytes())
+            }
+            Loaded::Ended(end) => Err(end),
+        };
         self.is_help = true;
-        let end = self.run(&mut File::for_help(&text, self.common))?;
+        let end = match text {
+            Ok(text) => self.run(&mut File::for_help(&text, self.common))?,
+            Err(end) => end,
+        };
         self.is_help = false;
         self.base = base;
         // A new size came to the help alone.
@@ -284,8 +377,11 @@ pub struct Buttons {
     pub at: usize,
     /// Where they were drawn.
     places: Vec<Area>,
+    /// `--no-ok`: Enter still means OK, whichever button is active.
+    means_ok: bool,
 }
 
+/// What a pressed button means is said here alone, for all boxes and all options.
 impl Buttons {
     pub fn new(common: &Common, set: Set) -> Self {
         let label = |own: &Option<Vec<u8>>, otherwise: &str| match own {
@@ -295,14 +391,17 @@ impl Buttons {
         let mut list = Vec::new();
         let (is_yes_no, is_rename) = (set == Set::YesNo, set == Set::OkRenameCancel);
         let has_two = matches!(set, Set::OkCancel | Set::OkRenameCancel);
-        // One button is always left.
         let cancels = is_yes_no || has_two && !common.is(Flag::NoCancel);
-        match set {
+        // A question always has both of its buttons.
+        let means_ok = common.is(Flag::NoOk) && !is_yes_no;
+        let ok = match set {
             Set::None => return Self::default(),
-            Set::YesNo => list.push((Code::Ok, label(&common.yes, "Yes"))),
-            Set::Exit => list.push((Code::Ok, label(&common.exit, "EXIT"))),
-            _ if cancels && common.is(Flag::NoOk) => {}
-            _ => list.push((Code::Ok, label(&common.ok, "OK"))),
+            Set::YesNo => label(&common.yes, "Yes"),
+            Set::Exit => label(&common.exit, "EXIT"),
+            _ => label(&common.ok, "OK"),
+        };
+        if !means_ok {
+            list.push((Code::Ok, ok.clone()));
         }
         if is_rename || common.is(Flag::ExtraButton) {
             let name = if is_rename { "Rename" } else { "Extra" };
@@ -320,17 +419,16 @@ impl Buttons {
         if common.is(Flag::HelpButton) {
             list.push((Code::Help, label(&common.help, "Help")));
         }
+        // One button is always left.
+        if list.is_empty() {
+            list.push((Code::Ok, ok));
+        }
         let mut letters: Vec<Option<char>> = Vec::new();
         for (_, label) in &list {
             let is_free = |c: &char| c.is_uppercase() && !letters.contains(&Some(*c));
             letters.push(label.chars().find(is_free));
         }
-        let first = match common.default_button {
-            None if common.is(Flag::DefaultNo) && !common.is(Flag::VisitItems) => {
-                Some(Code::Cancel)
-            }
-            code => code,
-        };
+        let first = common.default_button;
         let at = list.iter().position(|b| Some(b.0) == first).unwrap_or(0);
         Self {
             list,
@@ -338,19 +436,47 @@ impl Buttons {
             shows_letters: true,
             at,
             places: Vec::new(),
+            means_ok,
         }
+    }
+
+    /// Whether a list has the keys at first. Then Tab leads to the first button, and no other
+    /// one is the default.
+    pub fn visits_list(&mut self, common: &Common) -> bool {
+        let visits = common.is(Flag::VisitItems);
+        if visits {
+            self.at = 0;
+        }
+        visits
+    }
+
+    /// Whether a field has the keys at first. A default button takes them.
+    pub fn visits_field(&self, common: &Common) -> bool {
+        common.default_button.is_none()
     }
 
     pub fn len(&self) -> usize {
         self.list.len()
     }
 
-    pub fn code(&self) -> Code {
-        self.list.get(self.at).map_or(Code::Ok, |b| b.0)
+    /// The end by this button, with a click or its letter.
+    pub fn choose(&mut self, button: usize) -> End {
+        self.at = button;
+        self.end()
     }
 
-    pub fn end(&self) -> Option<End> {
-        Some(End::Button(self.code()))
+    /// The end by the button that is active.
+    pub fn end(&self) -> End {
+        End::Button(self.list.get(self.at).map_or(Code::Ok, |b| b.0))
+    }
+
+    /// The end by a key that presses a button.
+    pub fn pressed(&self, key: &Key) -> Option<End> {
+        match key {
+            Key::Enter | Key::Byte(b' ') if self.means_ok => Some(End::Button(Code::Ok)),
+            Key::Enter | Key::Byte(b' ' | 4) => Some(self.end()),
+            _ => None,
+        }
     }
 
     /// The columns inside each of them.

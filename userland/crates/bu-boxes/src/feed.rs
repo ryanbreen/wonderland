@@ -1,8 +1,10 @@
 //! What a job writes into a box: lines that come at their own time, and the messages of a gauge.
 use std::{
-    io::{BufRead, BufReader, Read},
+    fs::File,
+    io::{self, BufRead, BufReader, Read},
+    path::PathBuf,
     sync::mpsc::{sync_channel, Receiver, RecvTimeoutError},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// The lines of an input. They are read beside the box, so that it goes on listening to keys.
@@ -44,6 +46,78 @@ impl Feed {
             Ok(line) => Line::Is(line),
             Err(RecvTimeoutError::Timeout) => Line::NotYet,
             Err(RecvTimeoutError::Disconnected) => Line::Over,
+        }
+    }
+}
+
+/// The most bytes that a box takes from a file. One without an end does not fill the memory.
+pub const MOST: usize = 64 << 20;
+
+fn within(bytes: usize) -> io::Result<()> {
+    match bytes > MOST {
+        true => Err(io::Error::other("larger than 64 MiB")),
+        false => Ok(()),
+    }
+}
+
+/// All that an input says, up to `MOST`.
+pub fn whole(input: impl Read) -> io::Result<Vec<u8>> {
+    let mut text = Vec::new();
+    input.take(MOST as u64 + 1).read_to_end(&mut text)?;
+    within(text.len()).map(|()| text)
+}
+
+/// A file that is opened and read beside the box. A pipe that says nothing yet does not keep
+/// the keys waiting.
+pub struct Load {
+    parts: Receiver<io::Result<Vec<u8>>>,
+    text: Vec<u8>,
+}
+
+impl Load {
+    pub fn new(name: PathBuf) -> Self {
+        let (send, parts) = sync_channel(64);
+        std::thread::spawn(move || {
+            let read = || -> io::Result<()> {
+                let mut file = File::open(name)?;
+                let mut all = 0;
+                loop {
+                    let mut part = Vec::with_capacity(1 << 16);
+                    file.by_ref().take(1 << 16).read_to_end(&mut part)?;
+                    all += part.len();
+                    within(all)?;
+                    if part.is_empty() || send.send(Ok(part)).is_err() {
+                        return Ok(());
+                    }
+                }
+            };
+            if let Err(e) = read() {
+                let _ = send.send(Err(e));
+            }
+        });
+        Self {
+            parts,
+            text: Vec::new(),
+        }
+    }
+
+    /// What the file says, or None if it goes on for longer than this.
+    pub fn text(&mut self, wait: Duration) -> io::Result<Option<Vec<u8>>> {
+        let start = Instant::now();
+        loop {
+            match self
+                .parts
+                .recv_timeout(wait.saturating_sub(start.elapsed()))
+            {
+                Ok(part) => self.text.extend(part?),
+                Err(RecvTimeoutError::Timeout) => return Ok(None),
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Ok(Some(std::mem::take(&mut self.text)))
+                }
+            }
+            if start.elapsed() >= wait {
+                return Ok(None);
+            }
         }
     }
 }
@@ -99,6 +173,16 @@ mod tests {
         }
         assert_eq!(say("XXX\n"), (Some(40), Some(b"New\ntext".to_vec())));
         assert_eq!(say("50"), (Some(50), None));
+    }
+
+    #[test]
+    fn a_file_has_a_limit() {
+        let wait = Duration::from_secs(60);
+        assert!(Load::new("/dev/zero".into()).text(wait).is_err());
+        assert!(whole(io::repeat(0)).is_err());
+        assert_eq!(whole(&b"a\nb"[..]).ok(), Some(b"a\nb".to_vec()));
+        let none = Load::new("/dev/null".into()).text(wait);
+        assert_eq!(none.ok(), Some(Some(Vec::new())));
     }
 
     #[test]

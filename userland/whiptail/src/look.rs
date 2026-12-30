@@ -1,6 +1,6 @@
 //! The colors of the parts of a box, and how NEWT_COLORS changes them.
-use bu_boxes::{grid, Style};
-use std::{ffi::OsString, os::unix::ffi::OsStrExt};
+use bu_boxes::{feed, grid, Style};
+use std::{ffi::OsString, fs::File, os::unix::ffi::OsStrExt};
 
 /// The parts that a setting can name.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -153,10 +153,10 @@ impl Look {
         let read = |name| std::env::var_os(name).filter(|value: &OsString| !value.is_empty());
         if let Some(text) = read("NEWT_COLORS") {
             self.change(text.as_bytes());
-        } else if let Some(text) =
-            read("NEWT_COLORS_FILE").and_then(|path| std::fs::read(path).ok())
-        {
-            self.change(&text);
+        } else if let Some(path) = read("NEWT_COLORS_FILE") {
+            if let Ok(text) = File::open(path).and_then(feed::whole) {
+                self.change(&text);
+            }
         }
     }
 

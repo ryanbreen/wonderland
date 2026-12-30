@@ -3,14 +3,16 @@
 mod look;
 mod options;
 mod page;
+#[cfg(test)]
+mod random;
 
-use bu_boxes::feed::{Feed, Line, News, Report};
+use bu_boxes::feed::{Feed, Line, Load, News, Report, AT_ONCE};
 use bu_boxes::{has_colors, Got, Grid, InputMode, Key, Stage, Wishes};
 use look::{Look, Part};
 use options::{Kind, Run, Wanted};
 use page::{Focus, Page};
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fs::File,
     io::{self, IsTerminal, Write},
     os::{fd::AsFd, unix::ffi::OsStrExt},
@@ -65,15 +67,16 @@ fn run(mut wanted: Wanted) -> Result<u8, String> {
     let mut answers = bu_sys::shell::duplicate_number(wanted.output)
         .map(File::from)
         .map_err(|e| said(&format!("cannot write to descriptor {}", wanted.output), &e))?;
-    let text = match wanted.kind {
-        Kind::File => {
-            let name = std::ffi::OsStr::from_bytes(&wanted.text);
-            std::fs::read(name).map_err(|e| said(&name.to_string_lossy(), &e))?
-        }
-        _ => std::mem::take(&mut wanted.text),
-    };
     let (kind, separate, clear) = (wanted.kind, wanted.separate, wanted.clear);
-    let mut page = Page::new(wanted, &text);
+    let text = std::mem::take(&mut wanted.text);
+    let name = OsStr::from_bytes(&text);
+    let of_file = |e: io::Error| said(&name.to_string_lossy(), &e);
+    let mut load = (kind == Kind::File).then(|| Load::new(name.into()));
+    // Most files are there at once, and what is wrong with one is told without a box.
+    let mut contents = match &mut load {
+        Some(load) => load.text(Duration::from_millis(200)).map_err(of_file)?,
+        None => Some(text.clone()),
+    };
     let mut look = Look::new(has_colors() && std::env::var_os("NEWT_MONO").is_none());
     look.of_environment();
 
@@ -102,9 +105,18 @@ fn run(mut wanted: Wanted) -> Result<u8, String> {
         stage => stage,
     }
     .map_err(|e| said("cannot open the terminal", &e))?;
-    let end = match kind {
-        Kind::Info => show(&mut stage, &mut page, &look).map(|()| End::Done),
-        Kind::Gauge => gauge(&mut stage, &mut page, &look),
+    let mut end = None;
+    if let (Some(load), None) = (&mut load, &contents) {
+        match rest_of(load, &mut stage, &look).map_err(of_file)? {
+            Ok(rest) => contents = Some(rest),
+            Err(early) => end = Some(early),
+        }
+    }
+    let mut page = Page::new(wanted, &contents.unwrap_or_default());
+    let end = match (end, kind) {
+        (Some(end), _) => Ok(end),
+        (_, Kind::Info) => show(&mut stage, &mut page, &look).map(|()| End::Done),
+        (_, Kind::Gauge) => gauge(&mut stage, &mut page, &look),
         _ => ask(&mut stage, &mut page, &look),
     };
     let end = end.map_err(|e| said("terminal", &e))?;
@@ -140,6 +152,27 @@ fn show(stage: &mut Stage, page: &mut Page, look: &Look) -> io::Result<()> {
     stage.show(&grid)
 }
 
+/// Wait for the rest of a file, unless Escape or a signal ends that.
+fn rest_of(load: &mut Load, stage: &mut Stage, look: &Look) -> io::Result<Result<Vec<u8>, End>> {
+    let mut is_new = true;
+    loop {
+        if is_new {
+            let blank = Grid::new(stage.rows, stage.columns, look.style(Part::Root));
+            stage.show(&blank)?;
+        }
+        if let Some(text) = load.text(Duration::from_millis(20))? {
+            return Ok(Ok(text));
+        }
+        let got = stage.read(Duration::ZERO)?;
+        is_new = got == Got::Resize;
+        match got {
+            Got::End(Some(signal)) => return Ok(Err(End::Signal(signal))),
+            Got::End(None) | Got::Key(Key::Escape) => return Ok(Err(End::Left)),
+            _ => {}
+        }
+    }
+}
+
 fn answer(page: &Page, separate: bool) -> Vec<u8> {
     let mut text = Vec::new();
     match page.kind {
@@ -166,13 +199,17 @@ fn answer(page: &Page, separate: bool) -> Vec<u8> {
     text
 }
 
-/// Take keys until a button ends the box.
-fn ask(stage: &mut Stage, page: &mut Page, look: &Look) -> io::Result<End> {
-    page.arrange(stage.rows, stage.columns);
-    // A text that is too long for the screen scrolls, and has the keys first.
+/// A text that is too long for the screen scrolls, and has the keys first.
+fn ask_first(page: &mut Page) {
     if page.focus != Focus::Button(1) {
         page.focus = page.order()[0];
     }
+}
+
+/// Take keys until a button ends the box.
+fn ask(stage: &mut Stage, page: &mut Page, look: &Look) -> io::Result<End> {
+    page.arrange(stage.rows, stage.columns);
+    ask_first(page);
     let end = loop {
         show(stage, page, look)?;
         match stage.read(Duration::MAX)? {
@@ -303,7 +340,7 @@ fn edit(page: &mut Page, key: &Key) -> bool {
             let line: Vec<_> = text.iter().copied().filter(|b| *b >= 32).collect();
             field.insert(&line);
         }
-        Key::Byte(byte) if *byte >= 32 => field.type_byte(*byte),
+        Key::Byte(byte) if *byte >= 32 => field.type_byte(*byte, usize::MAX),
         _ => return false,
     }
     true
@@ -380,14 +417,21 @@ fn gauge(stage: &mut Stage, page: &mut Page, look: &Look) -> io::Result<End> {
     loop {
         let mut is_over = false;
         if let Some(lines) = &lines {
-            let mut next = lines.line(Duration::from_millis(50));
-            let has_news = matches!(next, Line::Is(_));
-            // Only the last of the numbers that wait is worth a frame.
-            while let Line::Is(line) = &next {
-                report(page, messages.take(line));
-                next = lines.line(Duration::ZERO);
+            let mut wait = Duration::from_millis(50);
+            let mut has_news = false;
+            // Only the last of the numbers that wait is worth a frame. A job that never waits
+            // leaves time for the signals.
+            for _ in 0..AT_ONCE {
+                match lines.line(wait) {
+                    Line::Is(line) => report(page, messages.take(&line)),
+                    Line::NotYet => break,
+                    Line::Over => {
+                        is_over = true;
+                        break;
+                    }
+                }
+                (has_news, wait) = (true, Duration::ZERO);
             }
-            is_over = next == Line::Over;
             if has_news {
                 show(stage, page, look)?;
             }

@@ -2826,6 +2826,176 @@
       ]
     },
     {
+      "id": "radiolist-two",
+      "argv": [
+        "--radiolist",
+        "Pick",
+        "12",
+        "40",
+        "3",
+        "a",
+        "Alpha",
+        "off",
+        "b",
+        "Beta",
+        "on",
+        "c",
+        "Gamma",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "<Ok>           <Cancel>",
+          "row": 16,
+          "any_col": true,
+          "prompt": {
+            "row": 10,
+            "text": "                    │  ( ) a  Alpha                        │",
+            "cursor_col": 28
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": " "
+        },
+        {
+          "wait": "( ) c  Gamma",
+          "row": 12,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "quotes-inside",
+      "argv": [
+        "--checklist",
+        "Pick",
+        "12",
+        "40",
+        "2",
+        "a\" \"b",
+        "x",
+        "on",
+        "c",
+        "y",
+        "off"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "<Ok>           <Cancel>",
+          "row": 16,
+          "any_col": true,
+          "prompt": {
+            "row": 10,
+            "text": "                    │  [*] a\" \"b  x                        │",
+            "cursor_col": 28
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "stop-key",
+      "argv": [
+        "--menu",
+        "a",
+        "14",
+        "40",
+        "3",
+        "one",
+        "First item",
+        "two",
+        "Second item",
+        "three",
+        "Third",
+        "four",
+        "Fourth",
+        "five",
+        "Fifth",
+        "six",
+        "Sixth"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "<Ok>           <Cancel>",
+          "row": 17,
+          "any_col": true,
+          "prompt": {
+            "row": 9,
+            "text": "                    │         one   First item   ↑         │",
+            "cursor_col": 31
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001a\u001b[B"
+        },
+        {
+          "wait": "two   Second item  ▮",
+          "row": 10,
+          "any_col": true,
+          "prompt": {
+            "row": 10,
+            "text": "                    │         two   Second item  ▮         │",
+            "cursor_col": 31
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
       "id": "help",
       "argv": [
         "--help"

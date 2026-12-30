@@ -350,7 +350,7 @@ impl Widget for Calendar {
         match (key, self.part) {
             (Key::Byte(b'\t'), part) => self.part = step(&mut self.pane, part, 3, false),
             (key, part) if is_back(key) => self.part = step(&mut self.pane, part, 3, true),
-            (Key::Enter | Key::Byte(4), _) => return self.pane.buttons.end(),
+            (Key::Enter | Key::Byte(b' ' | 4), _) => return self.pane.buttons.pressed(key),
             (Key::Byte(_), None) => return press_button(&mut self.pane, key),
             (_, None) if less || more => self.part = step(&mut self.pane, None, 3, less),
             (key, Some(part)) if less || more => {
@@ -471,7 +471,7 @@ impl Widget for Time {
             }
             (Key::Left, part) => self.part = step(&mut self.pane, part, 3, true),
             (key, part) if is_back(key) => self.part = step(&mut self.pane, part, 3, true),
-            (Key::Enter | Key::Byte(4), _) => return self.pane.buttons.end(),
+            (Key::Enter | Key::Byte(b' ' | 4), _) => return self.pane.buttons.pressed(key),
             (key, None) => return press_button(&mut self.pane, key),
             (key, Some(i)) => {
                 let (now, most) = (self.wall.time[i], MOST[i]);

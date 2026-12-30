@@ -130,6 +130,11 @@ impl Page {
         page
     }
 
+    #[cfg(test)]
+    pub fn area(&self) -> Option<Area> {
+        self.place.area
+    }
+
     pub fn set_text(&mut self, text: &[u8]) {
         self.paragraphs = lines(&unescape(text));
     }
@@ -309,6 +314,7 @@ impl Page {
         if !self.backtitle.is_empty() {
             grid.put(0, 0, look.style(Part::RootText), &self.backtitle);
         }
+        let before = grid.clone();
         let window = look.style(Part::Window);
         grid.fill(area, window);
         if look.shadows {
@@ -342,6 +348,14 @@ impl Page {
             _ => {}
         }
         self.draw_buttons(grid, area, look);
+        // The parts of a box that is too small for them never reach over it.
+        let shadow = usize::from(look.shadows);
+        let own = Area {
+            rows: area.rows + shadow,
+            columns: area.columns + shadow,
+            ..area
+        };
+        grid.restore_around(own, 0, &before);
     }
 
     fn draw_title(&self, grid: &mut Grid, area: Area, look: &Look) {

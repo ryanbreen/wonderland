@@ -1,9 +1,9 @@
 //! The command line of dialog(1): common options and boxes, one after the other.
 use crate::config::Config;
+use bu_boxes::feed;
 use std::{
     collections::VecDeque,
     ffi::{OsStr, OsString},
-    io::Read,
     os::unix::ffi::{OsStrExt, OsStringExt},
 };
 
@@ -88,7 +88,7 @@ Options for the next box:
                           what happens to the blanks of a text
   --tab-correct, --tab-len N
                           the columns of a tab in a text box
-  --max-input N           the most characters of an answer (default: 2048)
+  --max-input N           the most bytes of a line that is typed (default: 2048)
   --insecure              show a star for each character of a password
   --quoted, --single-quoted
                           quote an answer for a shell
@@ -390,6 +390,10 @@ impl Common {
     pub fn set(&mut self, flag: Flag, on: bool) {
         self.on &= !(1 << flag as u32);
         self.on |= u64::from(on) << flag as u32;
+        // This is `--default-button no`, and the later one of the two counts.
+        if flag == Flag::DefaultNo {
+            self.default_button = on.then_some(Code::Cancel);
+        }
     }
 
     /// `--NAME`, or the same with `no-` before it or without that.
@@ -541,13 +545,9 @@ fn contents(name: &[u8]) -> Result<Vec<u8>, String> {
         Some(fd) => {
             let fd = i32::try_from(number(fd, "'--file'")?)
                 .map_err(|_| "invalid descriptor for '--file'")?;
-            bu_sys::shell::duplicate_number(fd).and_then(|fd| {
-                let mut text = Vec::new();
-                std::fs::File::from(fd).read_to_end(&mut text)?;
-                Ok(text)
-            })
+            bu_sys::shell::duplicate_number(fd).and_then(|fd| feed::whole(std::fs::File::from(fd)))
         }
-        None => std::fs::read(OsStr::from_bytes(name)),
+        None => std::fs::File::open(OsStr::from_bytes(name)).and_then(feed::whole),
     };
     read.map_err(|e| format!("{shown}: {}", bu_diag::file_error(&e)))
 }
@@ -806,7 +806,11 @@ impl Reader<'_> {
             "default-item" => common.default_item = value.into_vec(),
             "hfile" => common.hfile = Some(value),
             "hline" => common.hline = value.into_vec(),
-            "max-input" => common.max_input = count(1)?,
+            // What is no size stands for the default.
+            "max-input" => {
+                let n = number(value.as_bytes(), "'--max-input'")?;
+                common.max_input = usize::try_from(n).ok().filter(|n| *n > 0).unwrap_or(2048);
+            }
             "output-separator" | "separator" => common.separator = Some(value.into_vec()),
             "sleep" => common.sleep = count(0)? as u64,
             "tab-len" => common.tab_len = count(1)?.min(1000),

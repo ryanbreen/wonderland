@@ -3,7 +3,7 @@ use crate::{
     config::Part,
     options::{Common, Flag},
     text::{Line, Text},
-    view::{End, Needs, Pane, Scroll, Set, View, Widget},
+    view::{Buttons, End, Needs, Pane, Scroll, Set, View, Widget},
 };
 use bu_boxes::{
     feed::{self, Feed},
@@ -38,18 +38,20 @@ pub fn press_button(pane: &mut Pane, key: &Key) -> Option<End> {
         Key::Byte(b'\t') | Key::Right => buttons.step(true),
         Key::Modified(tab, 1) if **tab == Key::Byte(b'\t') => buttons.step(false),
         Key::Left => buttons.step(false),
-        Key::Enter | Key::Byte(b' ' | 4) => return buttons.end(),
         key => {
-            buttons.at = buttons.of_letter(key)?;
-            return buttons.end();
+            let letter = |buttons: &mut Buttons| {
+                let button = buttons.of_letter(key)?;
+                Some(buttons.choose(button))
+            };
+            return buttons.pressed(key).or_else(|| letter(buttons));
         }
     }
     None
 }
 
 pub fn click_button(pane: &mut Pane, row: usize, column: usize) -> Option<End> {
-    pane.buttons.at = pane.buttons.of_place(row, column)?;
-    pane.buttons.end()
+    let button = pane.buttons.of_place(row, column)?;
+    Some(pane.buttons.choose(button))
 }
 
 impl Widget for Message {
@@ -267,11 +269,7 @@ pub fn edit(field: &mut Field, key: &Key, most: usize) -> bool {
                 field.insert(&line);
             }
         }
-        Key::Byte(byte) if *byte >= 32 => {
-            if room(field) > 0 {
-                field.type_byte(*byte);
-            }
-        }
+        Key::Byte(byte) if *byte >= 32 => field.type_byte(*byte, room(field)),
         _ => return false,
     }
     true
@@ -372,7 +370,7 @@ impl Widget for File {
             Key::Up | Key::Byte(b'k' | b'K' | 16) => self.top.saturating_sub(1),
             Key::Down | Key::Byte(b'j' | b'J' | 14) => self.top + 1,
             Key::PageUp | Key::Byte(b'b' | b'B') => self.top.saturating_sub(rows),
-            Key::PageDown => self.top + rows,
+            Key::PageDown | Key::Byte(b' ') => self.top + rows,
             Key::Home | Key::Byte(b'g') => 0,
             Key::End | Key::Byte(b'G') => usize::MAX,
             Key::Byte(b'/') | Key::Byte(b'?') => {
