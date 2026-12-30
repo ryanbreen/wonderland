@@ -238,44 +238,117 @@ fn found(raw: &[u8], form: Option<Format>, asked: &mut Asked) -> Result<Option<P
 /// over. None inside stands for one of a kind, or under a cipher, that is not built. That is the one
 /// that is meant, so it ends the search.
 fn written(raw: &[u8], asked: &mut Asked) -> Option<Result<Option<Private>>> {
-    let mut one = |label: &[u8], body: &[u8]| -> Result<Option<Option<Private>>> {
-        let own = match (label, pem::decode(body)) {
-            (b"ENCRYPTED PRIVATE KEY", Some(raw)) => {
-                let sealed = || {
-                    let mut own = Der::sequence(&raw)?;
-                    own.seq()?.oid()?;
-                    own.read(4)
-                };
-                if sealed().is_none() {
-                    return Ok(None);
-                }
-                let password = asked.get(None)?;
-                locked::Opener::new(&password.0).key(&raw)
-            }
-            (
-                b"PRIVATE KEY" | b"RSA PRIVATE KEY" | b"EC PRIVATE KEY" | b"DSA PRIVATE KEY",
-                Some(own),
-            ) => Ok(own),
-            (
-                b"PRIVATE KEY" | b"RSA PRIVATE KEY" | b"EC PRIVATE KEY" | b"DSA PRIVATE KEY",
-                None,
-            ) if body.windows(9).any(|own| own == b"DEK-Info:") => {
-                locked::older(body, &asked.get(None)?.0)
-            }
-            _ => return Ok(None),
-        };
-        let own = match own {
-            Ok(own) => Secret(own),
-            Err(locked::Shut::Unsupported) => return Ok(Some(None)),
-            Err(_) => return Ok(None),
-        };
-        Ok(match opened(&own.0)? {
-            None if is_foreign_private(&own.0) => Some(None),
-            own => own.map(Some),
-        })
-    };
     let mut blocks = pem::texts(raw).into_iter();
-    blocks.find_map(|(label, body)| one(label, body).transpose())
+    blocks.find_map(|(label, body)| written_block(label, body, asked).transpose())
+}
+/// What one block of those holds.
+fn written_block(label: &[u8], body: &[u8], asked: &mut Asked) -> Result<Option<Option<Private>>> {
+    let own = match (label, pem::decode(body)) {
+        (b"ENCRYPTED PRIVATE KEY", Some(raw)) => {
+            let sealed = || {
+                let mut own = Der::sequence(&raw)?;
+                own.seq()?.oid()?;
+                own.read(4)
+            };
+            if sealed().is_none() {
+                return Ok(None);
+            }
+            let password = asked.get(None)?;
+            locked::Opener::new(&password.0).key(&raw)
+        }
+        (
+            b"PRIVATE KEY" | b"RSA PRIVATE KEY" | b"EC PRIVATE KEY" | b"DSA PRIVATE KEY",
+            Some(own),
+        ) => Ok(own),
+        (b"PRIVATE KEY" | b"RSA PRIVATE KEY" | b"EC PRIVATE KEY" | b"DSA PRIVATE KEY", None)
+            if body.windows(9).any(|own| own == b"DEK-Info:") =>
+        {
+            locked::older(body, &asked.get(None)?.0)
+        }
+        _ => return Ok(None),
+    };
+    let own = match own {
+        Ok(own) => Secret(own),
+        Err(locked::Shut::Unsupported) => return Ok(Some(None)),
+        Err(_) => return Ok(None),
+    };
+    Ok(match opened(&own.0)? {
+        None if is_foreign_private(&own.0) => Some(None),
+        own => own.map(Some),
+    })
+}
+/// One thing of a file.
+pub enum Thing {
+    Certificate(Vec<u8>),
+    List(Vec<u8>),
+    Private(Private),
+    Public(Vec<u8>),
+    Parameters(super::params::Parameters),
+}
+/// All of a file that reads, in its order, and how many of its keys and packages do not open.
+pub fn things(raw: &[u8], path: &OsStr, password: Option<&Secret>) -> Result<(Vec<Thing>, usize)> {
+    let mut asked = Asked::new(password, Some(path));
+    let (mut all, mut shut) = (Vec::new(), 0);
+    let plain = |own: &[u8]| {
+        if x509::View::read(own).is_some() {
+            return Some(Thing::Certificate(own.to_vec()));
+        }
+        if x509::Listing::read(own).is_some() {
+            return Some(Thing::List(own.to_vec()));
+        }
+        Public::read(own).map(|_| Thing::Public(own.to_vec()))
+    };
+    if raw.first() == Some(&48) {
+        if let Some(own) = plain(raw) {
+            return Ok((vec![own], 0));
+        }
+        if !pkcs12::is(raw) {
+            return Ok(match found(raw, None, &mut asked)? {
+                Some(own) => (vec![Thing::Private(own)], 0),
+                None => (all, 1),
+            });
+        }
+        let Some(package) = package(raw, &mut asked)? else {
+            return Ok((all, 1));
+        };
+        for own in package.bags() {
+            match own.content {
+                Content::Key | Content::SealedKey => match opened(&own.raw)? {
+                    Some(own) => all.push(Thing::Private(own)),
+                    None => shut += 1,
+                },
+                _ => all.extend(plain(&own.raw)),
+            }
+        }
+        // The key comes first, whatever the order of the package is.
+        all.sort_by_key(|own| !matches!(own, Thing::Private(_)));
+        return Ok((all, shut));
+    }
+    for (label, body) in pem::texts(raw) {
+        if label.ends_with(b"PRIVATE KEY") {
+            match written_block(label, body, &mut asked)? {
+                Some(Some(own)) => all.push(Thing::Private(own)),
+                _ => shut += 1,
+            }
+            continue;
+        }
+        let Some(own) = pem::decode(body) else {
+            continue;
+        };
+        all.extend(match label {
+            b"RSA PUBLIC KEY" if Der::sequence(&own).is_some_and(is_numbers) => {
+                plain(&wrapped(&own))
+            }
+            b"PUBLIC KEY" | b"X509 CRL" => plain(&own),
+            b"TRUSTED CERTIFICATE" => super::trust::told(&own).and_then(|own| plain(own.0)),
+            label if CERTIFICATE.contains(&label) => plain(&own),
+            label => {
+                let own = super::params::Parameters::block(label, &own);
+                own.map(Thing::Parameters)
+            }
+        });
+    }
+    Ok((all, shut))
 }
 /// A public key as SubjectPublicKeyInfo, from a file with it or with the private one.
 pub fn public(

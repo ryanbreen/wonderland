@@ -25,17 +25,18 @@ impl Parameters {
     /// Those of the first block of PEM that has some and holds.
     pub fn pem(raw: &[u8]) -> Option<Self> {
         let mut blocks = pem::blocks(raw).into_iter();
-        blocks.find_map(|(label, raw)| {
-            let raw = raw?;
-            if label == b"EC PARAMETERS" {
-                let mut own = Der(&raw);
-                let name = ec::Name::of(own.oid()?)?;
-                return own.end().map(|()| Self::Curve(name));
-            }
-            let mut kinds = [Kind::Dsa, Kind::Exchange, Kind::Ordered].into_iter();
-            let kind = kinds.find(|own| own.label().as_bytes() == label)?;
-            Group::read(kind, &raw).map(Self::Field)
-        })
+        blocks.find_map(|(label, raw)| Self::block(label, &raw?))
+    }
+    /// Those of one block.
+    pub fn block(label: &[u8], raw: &[u8]) -> Option<Self> {
+        if label == b"EC PARAMETERS" {
+            let mut own = Der(raw);
+            let name = ec::Name::of(own.oid()?)?;
+            return own.end().map(|()| Self::Curve(name));
+        }
+        let mut kinds = [Kind::Dsa, Kind::Exchange, Kind::Ordered].into_iter();
+        let kind = kinds.find(|own| own.label().as_bytes() == label)?;
+        Group::read(kind, raw).map(Self::Field)
     }
     pub fn put(&self, out: &mut Out, der: bool) {
         match self {

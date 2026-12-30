@@ -172,6 +172,26 @@ fn damaged_keys() {
         let _ = bu_tls::pkcs12::read(raw, b"secret");
     });
 }
+/// The files of several kinds that storeutl takes apart.
+#[test]
+fn damaged_things() {
+    let own = include_str!("../suite/fixtures/folder.json");
+    let mut good = of(own, &["all.pem", "p.p12"]);
+    let [certificate, public, list, key] = [0, 1, 3, 4].map(|at| {
+        let mut own = pem::blocks(&good[0]);
+        own.swap_remove(at).1.unwrap()
+    });
+    good.extend([certificate, public, list, key]);
+    let password = Secret(b"abc".to_vec());
+    run("things", 250, MEMORY, &good, |raw| {
+        let own = keys::things(raw, "file".as_ref(), Some(&password));
+        for own in own.map_or(Vec::new(), |own| own.0) {
+            if let keys::Thing::Parameters(own) = own {
+                own.text();
+            }
+        }
+    });
+}
 /// Keys against quantum computers, their signatures, and what ML-KEM and a curve sealed.
 #[test]
 fn damaged_quantum_keys() {

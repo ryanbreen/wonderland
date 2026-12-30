@@ -106,6 +106,119 @@ const OPTIONS: &[Row] = &[
     ("asn1parse", Flag, "show the ASN.1 of the result"),
     ("config", Missing, ""),
 ];
+const OLDER: &[Row] = &[
+    ("sign", Flag, "sign the input with a private key"),
+    (
+        "verify",
+        Flag,
+        "take out what a signature signs, as it is done without any of these",
+    ),
+    ("encrypt", Flag, "encrypt the input with a public key"),
+    ("decrypt", Flag, "decrypt it with a private key"),
+    ("in", Any("FILE"), "read this file, and not standard input"),
+    (
+        "out",
+        Any("FILE"),
+        "write to this file, and not to standard output",
+    ),
+    ("inkey", Any("FILE"), "the key"),
+    (
+        "keyform",
+        Form,
+        "the format of that: PEM, DER, or P12; any of them without this",
+    ),
+    (
+        "passin",
+        Any("SOURCE"),
+        "where the password of the key comes from",
+    ),
+    ("pubin", Flag, "the key is a public one"),
+    ("certin", Flag, "the key is that of a certificate"),
+    ("pkcs", Flag, "pad as PKCS #1 v1.5 does, as without this"),
+    ("oaep", Flag, "pad as PKCS #1 OAEP does, to encrypt"),
+    ("raw", Flag, "do not pad: the input is as long as the key"),
+    ("x931", Missing, ""),
+    ("rev", Flag, "turn the input around"),
+    ("hexdump", Flag, "write the result as hexadecimal digits"),
+    ("asn1parse", Flag, "show the ASN.1 of the result"),
+];
+/// `openssl rsautl` (openssl-rsautl(1ssl)), which came before pkeyutl.
+pub fn rsautl(args: &[OsString]) -> Result<()> {
+    let tables = &[OLDER, SOURCES];
+    let own = match Args::read("rsautl", tables, Rest::None, 0, args)? {
+        Asked::Run(own) => {
+            bu_sys::eprintln!(
+                "The command rsautl was deprecated in version 3.0. Use 'pkeyutl' instead."
+            );
+            own
+        }
+        Asked::Help => {
+            let about = "Sign, check, encrypt, or decrypt a small file with an RSA key. pkeyutl \
+                         does the same, and\nmore.";
+            return super::help("rsautl [OPTION]...", about, tables);
+        }
+    };
+    let operation = own.last(&["sign", "verify", "encrypt", "decrypt"]);
+    let operation = operation.unwrap_or("verify");
+    let mode = match own.last(&["pkcs", "oaep", "raw"]) {
+        Some("oaep") => "oaep",
+        Some("raw") => "none",
+        _ => "pkcs1",
+    };
+    let Some(path) = own.value("inkey") else {
+        return fail("rsautl: The option -inkey has to name the key");
+    };
+    let [password, _] = files::passwords(own.text("passin").as_deref(), None)?;
+    let (form, path) = (own.told_form("keyform"), Some(path));
+    let mut private = None;
+    let info = if own.has("certin") {
+        let raw = keys::certificate(path, form, password.as_ref(), "certificate")?;
+        bu_tls::x509::View::read(&raw)
+            .map(|own| own.info.to_vec())
+            .unwrap_or_default()
+    } else if own.has("pubin") {
+        keys::public(path, form, password.as_ref(), "private key of public key")?
+    } else {
+        let key = keys::private(path, form, password.as_ref(), "private key")?;
+        private.insert(key).public()
+    };
+    if private.is_none() && ["sign", "decrypt"].contains(&operation) {
+        return fail("A private key is needed for this operation");
+    }
+    let wrong = || fault("RSA operation error");
+    let Some(kind @ Kind::Rsa(_)) = Kind::of(&info) else {
+        return Err(wrong());
+    };
+    let options = Options {
+        all: vec![format!("rsa_padding_mode:{mode}").into()],
+        hidden: Vec::new(),
+    };
+    if operation.ends_with("crypt") {
+        let opens = operation == "decrypt";
+        return crypt(&own, &options, &info, private.as_ref(), opens).map_err(|own| {
+            match own.text == failed().text {
+                true => wrong(),
+                false => own,
+            }
+        });
+    }
+    if mode == "oaep" {
+        return fail("RSA operation error\nrsautl: OAEP is there to encrypt, and signs nothing");
+    }
+    let how = How::read(&options.all, |text| options.bad(text), &kind, None)?;
+    let input = input(&own)?;
+    let result = match (&private, operation, mode) {
+        (Some(Private::Rsa(key)), "sign", "none") => {
+            let fits = input.len() == key.bits().div_ceil(8);
+            let own = fits.then(|| key.raw(&input)).flatten();
+            bu_cipher::clear_stack();
+            own
+        }
+        (Some(key), "sign", _) => sign(key, None, &how, &input, &kind)?,
+        _ => recovered(&info, &how, &input),
+    };
+    write(&own, &result.ok_or_else(wrong)?, false)
+}
 /// More bytes than any digest has are none.
 const LONGEST: usize = 64;
 

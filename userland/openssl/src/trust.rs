@@ -133,7 +133,7 @@ pub const LOOKS: &[Row] = &[
 ];
 
 /// A certificate, and what it is trusted for and not for, if anything behind it says so.
-fn told(raw: &[u8]) -> Option<(&[u8], [Vec<&[u8]>; 2])> {
+pub fn told(raw: &[u8]) -> Option<(&[u8], [Vec<&[u8]>; 2])> {
     let mut own = Der(raw);
     let (certificate, _) = own.element(48)?;
     let mut uses = [Vec::new(), Vec::new()];

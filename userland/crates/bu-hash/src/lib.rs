@@ -2,11 +2,13 @@
 //! MD5 and SHA-1 are for compatibility with existing checksums.
 #![forbid(unsafe_code)]
 mod blake2b;
+mod blake2s;
 mod crc;
 mod md5;
 mod ripemd;
 mod sha;
 mod sha3;
+mod sm3;
 mod sum;
 pub use md5::Md5;
 pub use sha::{hidden, After, Repeated};
@@ -19,7 +21,7 @@ pub trait Digest: Send {
     /// Consume the state and return raw digest bytes (big-endian for CRCs).
     fn finish(self: Box<Self>) -> Vec<u8>;
     /// Another one with the same bytes so far, for whoever needs the digests of several endings.
-    /// Only MD5, SHA-1, SHA-2, and RIPEMD-160 have one.
+    /// Only MD5, SHA-1, SHA-2, SM3, and RIPEMD-160 have one.
     fn twin(&self) -> Option<Box<dyn Digest>> {
         None
     }
@@ -42,7 +44,10 @@ pub fn new(name: &str, bits: Option<usize>) -> Option<Box<dyn Digest>> {
         ("sha256", None) => Box::new(sha::Sha::new(256)),
         ("sha384", None) => Box::new(sha::Sha::new(384)),
         ("sha512", None) => Box::new(sha::Sha::new(512)),
-        ("sha512-256", None) => Box::new(sha::Sha::truncated()),
+        ("sha512-224", None) => Box::new(sha::Sha::truncated(224)),
+        ("sha512-256", None) => Box::new(sha::Sha::truncated(256)),
+        ("sm3", None) => Box::new(sm3::Sm3::new()),
+        ("blake2s", None) => Box::new(blake2s::Blake::new()),
         ("sha2", Some(n @ (224 | 256 | 384 | 512))) => Box::new(sha::Sha::new(n)),
         ("sha3", Some(n @ (224 | 256 | 384 | 512))) => Box::new(sha3::Sha3::new(n / 8)),
         ("blake2b", None | Some(0)) => Box::new(blake2b::Blake::new(64)),

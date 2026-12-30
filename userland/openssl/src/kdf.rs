@@ -250,10 +250,8 @@ impl Told {
         if name == "digest" {
             let one = digests::named(text).filter(|own| !own.is_long());
             self.digest = Some(match one {
+                Some(own) if self.kind == Kind::Tls1 && own.name == "md5-sha1" => Hashes::Pair,
                 Some(own) => Hashes::One(own),
-                None if self.kind == Kind::Tls1 && text.eq_ignore_ascii_case("md5-sha1") => {
-                    Hashes::Pair
-                }
                 None => return Err(Bad::Value),
             });
             return Ok(());

@@ -32,11 +32,13 @@ mod params;
 mod passwd;
 mod pkcs12;
 mod pkeyutl;
+mod rehash;
 mod req;
 mod s_client;
 mod s_server;
 mod speed;
 mod spkac;
+mod store;
 mod text;
 mod tls;
 mod trust;
@@ -71,7 +73,7 @@ fn help(usage: &str, about: &str, tables: &[&[args::Row]]) -> Result<()> {
 
 type Run = fn(&[OsString]) -> Result<()>;
 /// The commands, in the order of a list.
-const COMMANDS: [(&str, Run); 42] = [
+const COMMANDS: [(&str, Run); 46] = [
     ("asn1parse", asn1parse::main),
     ("ca", ca::main),
     ("ciphers", info::ciphers),
@@ -89,6 +91,7 @@ const COMMANDS: [(&str, Run); 42] = [
     ("genpkey", keygen::genpkey),
     ("genrsa", keygen::genrsa),
     ("help", info::help),
+    ("info", info::info),
     ("kdf", kdf::main),
     ("list", info::list),
     ("mac", mac::main),
@@ -103,32 +106,31 @@ const COMMANDS: [(&str, Run); 42] = [
     ("pkeyutl", pkeyutl::main),
     ("prime", info::prime),
     ("rand", info::rand),
+    ("rehash", rehash::main),
     ("req", req::main),
     ("rsa", keytool::rsa),
+    ("rsautl", pkeyutl::rsautl),
     ("s_client", s_client::main),
     ("s_server", s_server::main),
     ("smime", cms::smime),
     ("speed", speed::main),
     ("spkac", spkac::main),
+    ("storeutl", store::main),
     ("ts", ts::main),
     ("verify", verify::main),
     ("version", info::version),
     ("x509", x509::main),
 ];
 /// Those of the original that are missing here.
-const MISSING: [&str; 12] = [
+const MISSING: [&str; 8] = [
     "cmp",
     "engine",
     "errstr",
     "fipsinstall",
-    "info",
-    "rehash",
-    "rsautl",
     "s_time",
     "sess_id",
     "skeyutl",
     "srp",
-    "storeutl",
 ];
 
 pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {

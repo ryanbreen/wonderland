@@ -252,6 +252,56 @@ pub fn version(args: &[OsString]) -> Result<()> {
     out.close()
 }
 
+const INFO: &[Row] = &[
+    (
+        "configdir",
+        Flag,
+        "the folder of the settings and the certificates",
+    ),
+    (
+        "dirnamesep",
+        Flag,
+        "what stands between a folder and a name",
+    ),
+    ("listsep", Flag, "what stands between the folders of a list"),
+    ("seeds", Flag, "where random numbers come from"),
+    ("dsoext", Flag, "how the name of a shared library ends"),
+    (
+        "windowscontext",
+        Flag,
+        "a setting of Windows, which nothing has here",
+    ),
+    ("enginesdir", Missing, ""),
+    ("modulesdir", Missing, ""),
+    ("cpusettings", Missing, ""),
+];
+pub fn info(args: &[OsString]) -> Result<()> {
+    let tables = &[INFO];
+    let own = match Args::read("info", tables, Rest::None, 0, args)? {
+        Asked::Run(own) => own,
+        Asked::Help => {
+            let about = "Show one thing that is built in, and nothing beside it.";
+            return super::help("info OPTION", about, tables);
+        }
+    };
+    let name = match own.given[..] {
+        [(name, _)] => name,
+        [] => return Err(own.wrong("No items chosen")),
+        _ => return Err(own.wrong("Only one item allowed")),
+    };
+    let mut out = Out::standard();
+    out.line(match name {
+        "configdir" => "/etc/ssl",
+        "dirnamesep" => "/",
+        "listsep" => ":",
+        "seeds" => "os-specific",
+        "dsoext" if cfg!(target_os = "macos") => ".dylib",
+        "dsoext" => ".so",
+        _ => "Undefined",
+    });
+    out.close()
+}
+
 /// Names in four columns, and an empty line behind them.
 fn columns(names: &[String]) -> String {
     let mut out = String::new();
@@ -267,6 +317,7 @@ fn commands() -> Vec<String> {
 fn digest_commands() -> Vec<String> {
     digests::ALL
         .iter()
+        .filter(|own| own.name != "md5-sha1")
         .map(|own| match own.name {
             // The command of the original has this one alone.
             "ripemd160" => "rmd160".into(),

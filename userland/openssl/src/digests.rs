@@ -31,9 +31,11 @@ const fn row(
     }
 }
 /// A function of any length has 0 bits here.
-pub const ALL: [Kind; 15] = [
+pub const ALL: [Kind; 19] = [
     row("blake2b512", "BLAKE2B-512", ("blake2b", None), 512, 128),
+    row("blake2s256", "BLAKE2S-256", ("blake2s", None), 256, 64),
     row("md5", "MD5", ("md5", None), 128, 64),
+    row("md5-sha1", "MD5-SHA1", ("", None), 288, 64),
     row("ripemd160", "RIPEMD-160", ("ripemd160", None), 160, 64),
     row("sha1", "SHA1", ("sha1", None), 160, 64),
     row("sha224", "SHA2-224", ("sha224", None), 224, 64),
@@ -44,10 +46,22 @@ pub const ALL: [Kind; 15] = [
     row("sha3-512", "SHA3-512", ("sha3", Some(512)), 512, 72),
     row("sha384", "SHA2-384", ("sha384", None), 384, 128),
     row("sha512", "SHA2-512", ("sha512", None), 512, 128),
+    row("sha512-224", "SHA2-512/224", ("sha512-224", None), 224, 128),
     row("sha512-256", "SHA2-512/256", ("sha512-256", None), 256, 128),
     row("shake128", "SHAKE-128", ("shake", None), 0, 0),
     row("shake256", "SHAKE-256", ("shake", None), 0, 0),
+    row("sm3", "SM3", ("sm3", None), 256, 64),
 ];
+/// The two digests that TLS signed before version 1.2, one behind the other.
+struct Pair([Box<dyn Digest>; 2]);
+impl Digest for Pair {
+    fn update(&mut self, data: &[u8]) {
+        self.0.iter_mut().for_each(|own| own.update(data));
+    }
+    fn finish(self: Box<Self>) -> Vec<u8> {
+        self.0.into_iter().flat_map(|own| own.finish()).collect()
+    }
+}
 /// What an extensible function makes its digest with.
 struct Long(Shake, usize);
 impl Digest for Long {
@@ -70,6 +84,9 @@ impl Kind {
             let own = if self.name == "shake128" { 128 } else { 256 };
             return Box::new(Long(Shake::new(own), size));
         }
+        if self.engine.is_empty() {
+            return Box::new(Pair([MD5, SHA1].map(|own| own.start(0))));
+        }
         bu_hash::new(self.engine, self.engine_bits).expect("each row names one")
     }
     pub fn of(self, parts: &[&[u8]]) -> Vec<u8> {
@@ -91,9 +108,9 @@ impl Kind {
         self.hash().is_some()
     }
 }
-pub const SHA256: Kind = ALL[5];
-pub const SHA1: Kind = ALL[3];
-pub const MD5: Kind = ALL[1];
+pub const SHA256: Kind = ALL[7];
+pub const SHA1: Kind = ALL[5];
+pub const MD5: Kind = ALL[2];
 
 /// The digest of a name in any case, such as sha256, SHA2-256, RSA-SHA256, or
 /// sha256WithRSAEncryption.
@@ -106,8 +123,10 @@ pub fn named(name: &str) -> Option<Kind> {
         "sha-1" | "ssl3-sha1" => "sha1",
         "ripemd" | "rmd160" | "ripemd-160" => "ripemd160",
         "blake2b-512" => "blake2b512",
+        "blake2s-256" => "blake2s256",
         "shake-128" => "shake128",
         "shake-256" => "shake256",
+        "sha2-512/224" | "sha-512/224" => "sha512-224",
         "sha2-512/256" | "sha512-256" | "sha-512/256" => "sha512-256",
         own => own
             .strip_prefix("sha2-")
@@ -120,18 +139,7 @@ pub fn named(name: &str) -> Option<Kind> {
     ALL.iter().find(plain).copied().filter(|_| !bare)
 }
 /// Those that the original knows and that are missing here.
-const MISSING: [&str; 10] = [
-    "blake2s256",
-    "md4",
-    "md5-sha1",
-    "sha512-224",
-    "sm3",
-    "whirlpool",
-    "mdc2",
-    "md2",
-    "keccak-256",
-    "rsa-sm3",
-];
+const MISSING: [&str; 5] = ["md4", "whirlpool", "mdc2", "md2", "keccak-256"];
 pub fn is_missing(name: &str) -> bool {
     MISSING.contains(&&name.to_ascii_lowercase()[..])
 }
@@ -234,5 +242,5 @@ fn names_of_digests() {
     ] {
         assert_eq!(named(name).map(|own| own.name), own, "{name}");
     }
-    assert!(is("sm3") && !is("foo"));
+    assert!(is("md4") && !is("foo"));
 }

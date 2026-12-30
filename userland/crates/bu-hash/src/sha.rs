@@ -5,6 +5,7 @@ mod sha2;
 mod sha256;
 mod sha512;
 
+pub(super) const IV256: [u32; 8] = sha256::H_INIT;
 pub(super) const IV512: [u64; 8] = sha512::H_INIT;
 
 #[derive(Clone, Copy)]
@@ -64,18 +65,18 @@ impl Sha {
         }
     }
 
-    /// SHA-512/256. Section 5.3.6 derives its initial state by hashing the
+    /// SHA-512/224 or SHA-512/256. Section 5.3.6 derives its initial state by hashing the
     /// name with SHA-512 from a modified state.
-    pub(super) fn truncated() -> Self {
+    pub(super) fn truncated(bits: usize) -> Self {
         let mut seed = Box::new(Self::new(512));
         seed.state = State::Wide(IV512.map(|word| word ^ 0xa5a5a5a5a5a5a5a5));
-        crate::Digest::update(&mut *seed, b"SHA-512/256");
+        crate::Digest::update(&mut *seed, format!("SHA-512/{bits}").as_bytes());
         let iv = crate::Digest::finish(seed);
         let mut sha = Self::new(512);
         sha.state = State::Wide(std::array::from_fn(|i| {
             u64::from_be_bytes(iv[8 * i..][..8].try_into().unwrap())
         }));
-        sha.output = 32;
+        sha.output = bits / 8;
         sha
     }
 
