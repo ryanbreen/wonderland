@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+-include a.mk b.mk
+a.mk: b.mk ; @echo make $@; false
+b.mk: in ; @echo make $@; echo 'B = 1' > $@
+app: a.mk ; @echo '$(A) $(B)'
+E
+touch in; make; echo $?; ls; touch a.mk; touch -d 2020-01-01 a.mk b.mk; make app; echo $?

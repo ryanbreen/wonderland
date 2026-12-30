@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+%.c %.h: %.y
+	@echo $@; kill -$(S) $$PPID; sleep 0.2
+%.p %.q: %.y
+	@echo new > $*.q; echo $@; kill -$(S) $$PPID; sleep 0.2
+E
+touch parser.y; echo keep > parser.h; echo keep > parser.q
+make --eval='x: ; @make parser.c S=TERM' x; ls; make --eval='x: ; @make parser.p S=TERM' x; ls; make parser.p S=INT; ls

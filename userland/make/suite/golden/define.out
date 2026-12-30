@@ -1,0 +1,20 @@
+[1] [2] [1] [x] [line1
+line2] [  indented
+	tab
+ cont
+] [a b] override
+line1
+line2
+[1] [2] [1] [x] [line1
+line2] [  indented
+	tab
+ cont
+] [a b] override
+line1
+line2
+[x # y]
+[z]
+[x # y] undefined
+define x
+make: define: No such file or directory
+make: *** [Makefile:12: all] Error 127

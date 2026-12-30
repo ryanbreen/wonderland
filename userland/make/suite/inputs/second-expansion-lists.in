@@ -1,0 +1,14 @@
+cat > Makefile <<'E'
+.SECONDEXPANSION:
+V = global
+one: V = own
+one two: $$(V).x $$@.y $$(info $$@ $$V) ; @echo $@ $^
+main.o: HEADERS = config.h
+main.o other.o: CFL = $@
+%.o: %.c $$(HEADERS) $$(info $$@ [$$(HEADERS)] [$$(CFL)] [$$*] [$$<] [$$^] [$$(PV)])
+	@echo $@ $^ new $?
+%r.o: PV = pattern
+%.x %.y %.c %.h: ;
+d/%.o: HEADERS = d.h
+E
+touch main.c other.c config.h d.h; mkdir d; touch d/a.c; touch -d 2020-01-01 main.c other.c; make one two main.o other.o d/a.o; touch -d 2021-01-01 main.o; make main.o

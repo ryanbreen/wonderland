@@ -1,0 +1,26 @@
+cat > Makefile <<'E'
+%.a: in ; @echo 1 $@
+%.a %.b: in ; @echo 2 $@
+%.c %.d: in ; @echo 1 $@
+%.c: in ; @echo 2 $@
+%.e %.f: in ; @echo 1 $@
+%.f: in ; @echo 2 $@
+%.g: in ; @echo 1 $@
+%.h %.g: in ; @echo 2 $@
+%.i %.j: in ; @echo 1 $@
+%.i %.k: in ; @echo 2 $@
+%.l %.m: in ; @echo 1 $@
+%.l %.m %.n: in ; @echo 2 $@
+%.o %.p: in in2 ; @echo 1 $@
+%.o: in in2 ; @echo 2 $@
+%.o %.p: in in2 ; @echo 3 $@
+%.q: in ; @echo 1 $@
+%.q %.r: in ; @echo 2 $@
+%.q %.r: in ; @echo 3 $@
+%.s: in ; @echo 1 $@
+%.s %.t: in
+%.u %.v: in ; @echo 1 $@
+%.u: in
+E
+touch in in2; for t in a b c d e f g h i j k l m n o p q r s t u v; do make -r q.$t; done
+make -rp | grep "^%"

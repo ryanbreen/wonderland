@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+all: ; @echo top; $(MAKE) -f sub.mk
+E
+cat > sub.mk <<'E'
+x: ; @echo sub $(MAKELEVEL) [$(MAKEFLAGS)]; false
+E
+make; make -s; make --no-print-directory; make -w; make -C . -f sub.mk; mkdir d; cp sub.mk d/Makefile; make -C d; make -kC d -s; make -n; make -j2

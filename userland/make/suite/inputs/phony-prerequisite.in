@@ -1,0 +1,10 @@
+cat > Makefile <<'E'
+.PHONY: p.z
+%.y: %.z ; @echo 1 $@
+%.y: %.s ; @echo 2 $@
+.PRECIOUS: q.z
+.INTERMEDIATE: r.z
+.SECONDARY: s.z
+.SILENT: t.z
+E
+touch p.s q.s r.s s.s t.s; for t in p q r s t; do make -r $t.y; done

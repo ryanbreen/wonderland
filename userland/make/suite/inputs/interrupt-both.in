@@ -1,0 +1,9 @@
+cat > Makefile <<'E'
+S = INT
+a b: ; @touch $@; echo $@; kill -$(S) $$PPID; sleep 0.1; kill -$(S) $$$$
+all: a b
+e: ; @kill -$(S) $$PPID; sleep 0.1; exit 3
+up up2: ; @$(MAKE) a
+E
+for s in INT QUIT; do make all S=$s; echo $?; make -j2 -O a S=$s; echo $?; make -ki a b S=$s; echo $?; make e S=$s; echo $?; done
+make up S=TERM; echo $?; make -k up up2 S=HUP; echo $?; ls

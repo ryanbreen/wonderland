@@ -1,0 +1,1 @@
+printf 'a:\n\t@echo $${a\\\n}\n\t@echo ${if a,x \\\\\n y}\n\t@echo $(if a,x \\\\\\\n\t y)\n\t@echo $$(echo \\\n\t  a)\n\t@echo "$(if a,$(if b,x \\\n  y)) \\\n  z"\n\t@echo "$(X \\\n\t  a)"\n\t$(info $$(\\\n\ta \\\n\tb))\n\t@echo "$X\\\n\tq$@\\\n\tr"\n' > Makefile; make; printf 'define F\n\t@echo "$(if a,b \\\\\\\n   c) \\\\\\\n   d"\nendef\na:\n\t$(F)\n' > Makefile; make

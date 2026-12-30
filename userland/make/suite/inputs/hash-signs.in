@@ -1,0 +1,16 @@
+cat > Makefile <<'E'
+\# = hash
+$(info [$(\#)] [$(#)])
+E
+make
+cat > Makefile <<'E'
+all: ; @echo 'a#b' \# c
+x = a#b
+y = a\#b
+z = a\\#b
+w = $(info in#side)
+$(info $x $y $z)
+$(info a#b)
+$(info a\#b)
+E
+make

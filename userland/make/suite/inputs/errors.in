@@ -1,0 +1,9 @@
+cat > Makefile <<'E'
+all: a b c
+a: ; false
+b: ; -false
+	@-exit 3
+	echo go
+c: ; @exit 5
+E
+make; echo $?; make -k; echo $?; make -i; echo $?; make -s -k; make b

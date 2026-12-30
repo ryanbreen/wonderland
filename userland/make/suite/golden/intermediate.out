@@ -1,0 +1,31 @@
+touch a.x
+cp a.x a.y
+cp a.y a.z
+touch all.x
+cp all.x all.y
+yacc  all.y 
+make: yacc: No such file or directory
+make: *** [<builtin>: all.c] Error 127
+rm a.y all.y
+Makefile
+a.x
+a.z
+all.x
+run
+steps
+cp all.x all.y
+yacc  all.y 
+make: yacc: No such file or directory
+make: *** [<builtin>: all.c] Error 127
+rm all.y
+touch Makefile.x
+cp Makefile.x Makefile.y
+yacc  Makefile.y 
+make: yacc: No such file or directory
+make: *** [<builtin>: Makefile.c] Error 127
+rm Makefile.x
+Makefile
+Makefile.y
+all.x
+run
+steps

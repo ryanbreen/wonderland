@@ -1,0 +1,18 @@
+touch a b c d; false
+make: *** [Makefile:2: c] Error 1
+make: *** Deleting file 'c'
+make: *** [c] Deleting file 'd'
+make: *** [c] Deleting file 'b'
+make: *** [c] Deleting file 'a'
+touch p.x p.y p.z p.w; false
+make: *** [Makefile:3: p.y] Error 1
+make: *** Deleting file 'p.y'
+make: *** [p.y] Deleting file 'p.w'
+make: *** [p.y] Deleting file 'p.z'
+make: *** [p.y] Deleting file 'p.x'
+touch a b c d; false
+make: *** [Makefile:2: a] Error 1
+make: *** Deleting file 'a'
+make: *** [a] Deleting file 'd'
+make: *** [a] Deleting file 'c'
+make: *** [a] Deleting file 'b'

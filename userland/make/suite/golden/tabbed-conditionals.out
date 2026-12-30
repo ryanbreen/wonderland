@@ -1,0 +1,18 @@
+a 2
+a 1
+a 2
+a 1
+a
+a
+ifdef X
+make: ifdef: No such file or directory
+make: *** [Makefile:2: a] Error 127
+a 3
+a 2
+a 1
+a 3
+a 1
+a 1
+a 3
+a
+a

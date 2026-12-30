@@ -1,0 +1,184 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|ncdu 1.22 ~ Use the arrow keys to navigate, press ? for help          [imported]
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+style 1 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 1 53 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+2|--- /home/alice/project --------------------------------------------------------
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|   49.9 MiB [ 97.7% ###########]      6  2024-03-17 11:54:56 +0000 /photos
+style 3 1 blank Color { r: 204, g: 204, b: 204 }
+style 3 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+4|H   2.3 MiB [  4.5%            ]         2024-03-15 11:54:56 +0000  best.jpg
+style 4 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|H   2.3 MiB [  4.5%            ]         2024-03-15 11:54:56 +0000  again.jpg
+style 5 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|    1.0 MiB [  2.0%            ]         2024-03-21 11:54:56 +0000  disk.img
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|  128.0 KiB [  0.2%            ]      5  2024-04-11 11:54:56 +0000 /source
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|.  12.0 KiB [  0.0%            ]      2  2024-03-06 11:54:56 +0000 /holds-a-gap
+style 8 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|    8.0 KiB [  0.0%            ]         2020-11-17 11:54:56 +0000  letter
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|!   4.0 KiB [  0.0%            ]         2024-03-04 11:54:56 +0000 /lost
+style 10 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|e   4.0 KiB [  0.0%            ]         2024-03-05 11:54:56 +0000 /empty
+style 11 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|    4.0 KiB [  0.0%            ]         2024-03-02 11:54:56 +0000  old~
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|    4.0 KiB [  0.0%            ]         2024-03-02 11:54:56 +0000  .settings
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|@   0.0   B [  0.0%            ]         2024-03-31 11:54:56 +0000  socket
+style 14 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|^   0.0   B [  0.0%            ]                          no mtime /proc
+style 15 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|>   0.0   B [  0.0%            ]                          no mtime /mnt
+style 16 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+24|*Total disk usage:  51.0 MiB   Apparent size:   8.0 GiB   Items: 27
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 24 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|ncdu 1.22 ~ Use the arrow keys to navigate, press ? for help          [imported]
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+style 1 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 1 53 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+2|--- /home/alice/project --------------------------------------------------------
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|   49.9 MiB [ 97.7% ###########]      6 /photos
+style 3 1 blank Color { r: 204, g: 204, b: 204 }
+style 3 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+4|H   2.3 MiB [  4.5%            ]         best.jpg
+style 4 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|H   2.3 MiB [  4.5%            ]         again.jpg
+style 5 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|    1.0 MiB [  2.0%            ]         disk.img
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|  128.0 KiB [  0.2%            ]      5 /source
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|.  12.0 KiB [  0.0%            ]      2 /holds-a-gap
+style 8 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|    8.0 KiB [  0.0%            ]         letter
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|!   4.0 KiB [  0.0%            ]        /lost
+style 10 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|e   4.0 KiB [  0.0%            ]        /empty
+style 11 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|    4.0 KiB [  0.0%            ]         old~
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|    4.0 KiB [  0.0%            ]         .settings
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|@   0.0   B [  0.0%            ]         socket
+style 14 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|^   0.0   B [  0.0%            ]        /proc
+style 15 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|>   0.0   B [  0.0%            ]        /mnt
+style 16 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+24|*Total disk usage:  51.0 MiB   Apparent size:   8.0 GiB   Items: 27
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 24 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|ncdu 1.22 ~ Use the arrow keys to navigate, press ? for help          [imported]
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+style 1 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 1 53 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+2|--- /home/alice/project --------------------------------------------------------
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|   49.9 MiB [ 97.7% ###########] /photos
+style 3 1 blank Color { r: 204, g: 204, b: 204 }
+style 3 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+4|H   2.3 MiB [  4.5%            ]  best.jpg
+style 4 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|H   2.3 MiB [  4.5%            ]  again.jpg
+style 5 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|    1.0 MiB [  2.0%            ]  disk.img
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|  128.0 KiB [  0.2%            ] /source
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|.  12.0 Ki┌───Item info──────────────────────────────────────────────┐
+style 8 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 15 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 8 24 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|    8.0 Ki│                                                          │
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|!   4.0 Ki│  Name: photos                                            │
+style 10 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 14 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 10 20 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|e   4.0 Ki│  Path: /home/alice/project                               │
+style 11 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 11 14 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 11 20 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|    4.0 Ki│  Mode: drwxr-xr-x  UID: 1000   GID: 1000                 │
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 14 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 12 20 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 32 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 12 37 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 44 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 12 49 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|    4.0 Ki│  Last modified: 2024-03-17 11:54:56 +0000                │
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 14 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 13 29 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|@   0.0   │     Disk usage:  49.9 MiB (52.285.440 B)                 │
+style 14 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 14 17 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 14 30 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|^   0.0   │  Apparent size:  49.9 MiB (52.283.656 B)                 │
+style 15 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 14 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 15 30 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|>   0.0   │                                                          │
+style 16 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|          │                              Press i to hide this window │
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 11 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 48 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 17 50 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|          └──────────────────────────────────────────────────────────┘
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 11 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+24|*Total disk usage:  51.0 MiB   Apparent size:   8.0 GiB   Items: 27
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 24 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

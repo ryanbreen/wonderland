@@ -1,0 +1,9 @@
+cat > Makefile <<'E'
+all: a .WAIT b .WAIT c ; @echo '$^ $+'
+a: ; @sleep 0.2; echo a
+b: ; @sleep 0.1; echo b
+c: ; @echo c
+n: a b c
+.NOTPARALLEL: n
+E
+make -j3; make -j3 n; echo '.NOTPARALLEL:' >> Makefile; make -j n; make -j4 a b c

@@ -1,0 +1,1 @@
+printf '\tX=1\na: ; @echo a $(X)\n' > Makefile; make; printf '\t$(info x)\na: ; @echo a $(X)\n' > Makefile; make; printf '\t#x\na: ; @echo a $(X)\n' > Makefile; make; printf '\t   \na: ; @echo a $(X)\n' > Makefile; make; printf '\tifdef Y\n\tX=2\n\telse\n\tX=3\n\tendif\na: ; @echo a $(X)\n' > Makefile; make; printf '\tdefine X\n\tq\n\tendef\na: ; @echo a $(X)\n' > Makefile; make

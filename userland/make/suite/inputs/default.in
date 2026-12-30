@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+all: a.q b.q
+	@echo all
+.DEFAULT: ; @echo default $@ '$<' '$^' '$*'
+b.q: c
+E
+make; make zork; echo '.DEFAULT:' >> Makefile; make

@@ -1,0 +1,12 @@
+make: *** [Makefile:1: a] Error 1
+make: *** [Makefile:1: a] Error 1
+make: Target 'b' not remade because of errors.
+c
+make: *** No rule to make target 'nope'.
+make: *** [Makefile:1: a] Error 1
+make: *** No rule to make target 'nope', needed by 'd'.
+make: Target 'd' not remade because of errors.
+1
+exit 1
+make: *** No rule to make target 'nope', needed by 'd'.
+2

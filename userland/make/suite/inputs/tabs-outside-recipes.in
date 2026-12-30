@@ -1,0 +1,43 @@
+cat > Makefile <<'E'
+	x = 1
+$(info $x)
+	$(info y)
+	
+	# c
+	ifeq (a,a)
+$(info in)
+	endif
+	include zz.mk
+	all: ; echo hi
+E
+echo '$(info zz)' > zz.mk; make
+cat > Makefile <<'E'
+a: ; @echo a
+$(info between)
+	@echo b
+E
+make
+cat > Makefile <<'E'
+a: ; @echo a
+include zz.mk
+	@echo b
+E
+make
+cat > Makefile <<'E'
+a: ; @echo a
+export X
+	@echo b
+E
+make
+cat > Makefile <<'E'
+a: ; @echo a
+a: x = 1
+	@echo b
+E
+make
+cat > Makefile <<'E'
+a: ; @echo a
+$(eval b: ; @echo b)
+	@echo c
+E
+make; make b

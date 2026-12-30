@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+a b &: x ; @echo ab $@ '$^' '$?'
+b: none
+x: ; @echo $@
+c: a b
+E
+make a; make -k a; make -k c; make b

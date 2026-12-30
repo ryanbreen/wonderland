@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+all: a b c d | e; @echo '$^' $(MAKEFLAGS)
+a b c d e: ; @echo $@
+x: a .WAIT b
+f: ; false
+E
+make --shuffle=reverse; make --shuffle=reverse a b c; make --shuffle=7 f; make --shuffle=reverse f; make --shuffle=reverse x; make --shuffle=12 | tail -1

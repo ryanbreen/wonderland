@@ -140,12 +140,17 @@ impl Call<'_> {
             file => file,
         };
         let text = wrap(&text, self.defaults.loglinelen);
+        let opened = file.is_ok();
         let written = file.and_then(|mut file| file.write_all(&text));
         if let Err(e) = written {
             self.unlogged.set(true);
             let why = bu_diag::file_error(&e);
             say(&[
-                b"unable to open log file ",
+                if opened {
+                    b"unable to write log file "
+                } else {
+                    b"unable to open log file "
+                },
                 path.as_bytes(),
                 b": ",
                 why.as_bytes(),

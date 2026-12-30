@@ -1,0 +1,9 @@
+d q.c [q.c] [q] []
+false
+make: *** [Makefile:4: q.c] Error 1
+d q.c [q.c] [q] []
+false
+make: *** [Makefile:4: q.c] Error 1
+make: Target 'a' not remade because of errors.
+echo d q.c [q.c] [q] []
+false

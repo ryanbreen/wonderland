@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+.DELETE_ON_ERROR:
+z:: a ; @echo 1 '$?'; touch $@
+z:: ; @echo 2 '$?'
+z:: b ; @echo 3 '$?'; false
+z:: c ; @echo 4 '$?'
+E
+touch a b c; touch -d 2020-01-01 z; make; ls; touch -d 2020-01-01 z; make -k; ls; touch -d 2020-01-01 z; make -t; make -q; echo $?; touch -d 2020-01-01 z; make -n; make -n -W c

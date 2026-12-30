@@ -1,0 +1,9 @@
+cat > Makefile <<'E'
+.IGNORE: a
+.SILENT: b
+all: a b c
+a: ; false
+b: ; echo quiet
+c: ; false
+E
+make; printf '.IGNORE:\n.SILENT:\n' >> Makefile; make

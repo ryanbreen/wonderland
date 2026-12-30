@@ -1,0 +1,29 @@
+cat > Makefile <<'E'
+.ONESHELL:
+x = 5
+all:
+	@y=$x
+	-echo $$y
+	@echo $$y; false
+	+echo z
+two:
+	-false
+	false
+E
+make; make two; make -n; make SHELL=/bin/sh;
+cat > Makefile <<'E'
+SHELL = /bin/sh
+.SHELLFLAGS = -ec
+all:
+	@false; echo no
+E
+make; echo '.POSIX:' >> Makefile; make; make SHELL=nosuch; make SHELL=/bin/sh .SHELLFLAGS='-e -c'
+cat > Makefile <<'E'
+.POSIX:
+all: ; false; echo go
+$(info $(.SHELLFLAGS))
+b: ; exit 3
+c:
+	-(echo a; false; echo b)
+E
+make; make b; make c

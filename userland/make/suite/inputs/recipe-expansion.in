@@ -1,0 +1,23 @@
+cat > Makefile <<'E'
+all: ; $(eval foo: bar)
+E
+make
+cat > Makefile <<'E'
+all: ; $(eval x := 5)@echo $x
+b: $(eval y := $@) c ; @echo '[$y]'
+c: ; $(error in recipe $@)
+E
+make; make b
+cat > Makefile <<'E'
+define cmds
+@echo 1 $1
+@echo 2 $1
+endef
+all: ; $(call cmds,z)
+	@echo $(foreach i,1 2,$i)
+	$(foreach i,1 2,echo $i;)
+b: ; $(if 1,@echo yes)
+	$(warning hi)
+	$(shell echo echo from shell)
+E
+make; make b

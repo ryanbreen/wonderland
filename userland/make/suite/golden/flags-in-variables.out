@@ -1,0 +1,42 @@
+[] [] [] [0] [make] [make] [DIR] [Makefile] [] []
+[] [] [1]  []
+MAKEFLAGS=
+MAKELEVEL=1
+MFLAGS=
+[ks -j3 -- f:=$$x c=d\ e a=b] [-ks -j3] [f:=$$x c=d\ e a=b] [0] [make] [make] [DIR] [Makefile] [] [f:=$$x c=d\ e a=b]
+[ks -j3 --jobserver-auth=fifo:NAME -- f:=$$x c=d\ e a=b] [-ks -j3 --jobserver-auth=fifo:NAME] [1]  [ks -j3 --jobserver-auth=fifo:NAME -- f:=$$x c=d\ e a=b]
+MAKEFLAGS=ks -j3 --jobserver-auth=fifo:NAME -- f:=$$x c=d\ e a=b
+MAKELEVEL=1
+MFLAGS=-ks -j3 --jobserver-auth=fifo:NAME
+[ -Ifoo -j2 -l2.5 -Oline --trace --no-print-directory] [-Ifoo -j2 -l2.5 -Oline --trace --no-print-directory] [] [0] [make] [make] [DIR] [Makefile] [all] []
+Makefile:2: update target 'all' due to: target does not exist
+echo "[$MAKEFLAGS] [$MFLAGS] [$MAKELEVEL] " '[ -Ifoo -j2 -l2.5 -Oline --jobserver-auth=fifo:NAME --trace --no-print-directory --sync-mutex=fnm:NAME]'; env | grep -e MAKE -e MFLAGS | sort
+[ -Ifoo -j2 -l2.5 -Oline --jobserver-auth=fifo:NAME --trace --no-print-directory --sync-mutex=fnm:NAME] [-Ifoo -j2 -l2.5 -Oline --jobserver-auth=fifo:NAME --trace --no-print-directory --sync-mutex=fnm:NAME] [1]  [ -Ifoo -j2 -l2.5 -Oline --jobserver-auth=fifo:NAME --trace --no-print-directory --sync-mutex=fnm:NAME]
+MAKEFLAGS= -Ifoo -j2 -l2.5 -Oline --jobserver-auth=fifo:NAME --trace --no-print-directory --sync-mutex=fnm:NAME
+MAKELEVEL=1
+MFLAGS=-Ifoo -j2 -l2.5 -Oline --jobserver-auth=fifo:NAME --trace --no-print-directory --sync-mutex=fnm:NAME
+make: Entering directory 'DIR'
+[nw] [-nw] [] [0] [make] [make] [DIR] [Makefile] [] []
+echo "[$MAKEFLAGS] [$MFLAGS] [$MAKELEVEL] " '[nw]'; env | grep -e MAKE -e MFLAGS | sort
+make: Leaving directory 'DIR'
+[s --warn-undefined-variables] [-s --warn-undefined-variables] [] [0] [make] [make] [DIR] [Makefile] [] []
+[s --warn-undefined-variables] [-s --warn-undefined-variables] [1]  [s --warn-undefined-variables]
+MAKEFLAGS=s --warn-undefined-variables
+MAKELEVEL=1
+MFLAGS=-s --warn-undefined-variables
+[r] [-r] [] [0] [make] [make] [DIR] [Makefile] [] []
+[r] [-r] [1]  [r]
+MAKEFLAGS=r
+MAKELEVEL=1
+MFLAGS=-r
+[rR] [-rR] [] [0] [make] [make] [DIR] [Makefile] [] []
+[rR] [-rR] [1]  [rR]
+MAKEFLAGS=rR
+MAKELEVEL=1
+MFLAGS=-rR
+[e] [-e] [] [0] [make] [make] [DIR] [Makefile] [] []
+[e] [-e] [1]  [e]
+MAKEFLAGS=e
+MAKELEVEL=1
+MFLAGS=-e
+[Bdq] [-Bdq] [] [0] [make] [make] [DIR] [Makefile] [] []

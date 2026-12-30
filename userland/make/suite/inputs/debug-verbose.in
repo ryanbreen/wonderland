@@ -1,0 +1,11 @@
+cat > Makefile <<'E'
+all: a b | c
+a: ; false
+b: a ; echo b
+c: ; @:
+p: ; @echo p
+.PHONY: p
+q:: ; @:
+q:: c ; @:
+E
+make -r --debug=v all; make -r --debug=v -k all; touch -d 2020-01-01 all; touch -d 2020-01-02 a b c; make -r --debug=v all; make -r --debug=v p q; touch -d 2020-01-01 q; make -r --debug=v q; make --debug=b all

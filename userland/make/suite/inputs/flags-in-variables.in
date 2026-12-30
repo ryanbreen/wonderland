@@ -1,0 +1,5 @@
+cat > Makefile <<'E'
+$(info [$(MAKEFLAGS)] [$(MFLAGS)] [$(MAKEOVERRIDES)] [$(MAKELEVEL)] [$(MAKE)] [$(MAKE_COMMAND)] [$(CURDIR)] [$(MAKEFILE_LIST)] [$(MAKECMDGOALS)] [$(-*-command-variables-*-)])
+all: ; @echo "[$$MAKEFLAGS] [$$MFLAGS] [$$MAKELEVEL] " '[$(MAKEFLAGS)]'; env | grep -e MAKE -e MFLAGS | sort
+E
+make; make -ks a=b 'c=d e' 'f:=$$x' -j3; make -j2 --no-print-directory -l 2.5 -I foo -Oline --trace  all; make -w -n; make --warn-undefined-variables -s ; make -r; make -R; make -e; make -B -d -q| grep '\['

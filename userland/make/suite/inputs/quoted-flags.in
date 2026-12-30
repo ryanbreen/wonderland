@@ -1,0 +1,18 @@
+cat > Makefile <<'E'
+SHELL := env
+.SHELLFLAGS := 'PROJECT=release build' /bin/sh -c
+$(info $(shell echo $$PROJECT) status=$(.SHELLSTATUS))
+all: ; @echo "$$PROJECT; $$0"
+b: .SHELLFLAGS = "A=1 2" B=x\ y /bin/sh -c
+b: ; @echo "$$A; $$B"
+c: .SHELLFLAGS = "A=$(D) \$$HOME 'x' \\ \"q\"" "B=*" C=a\ \ b /bin/sh -c
+c: D = "in" quotes
+c: ; @echo "$$A;$$B;$$C"
+e: SHELL = "env"
+e: ; @echo "$$PROJECT"
+f: .SHELLFLAGS = A=$${HOME:+home} A2=`echo x` /bin/sh -c
+f: ; @echo "$$A $$A2"
+h: .SHELLFLAGS =
+h: ; echo
+E
+make; for t in b c e f h; do make $t; done

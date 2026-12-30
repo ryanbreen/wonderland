@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+a: x ; @echo a '$?'
+x: y ; @echo x; touch x
+g h &: x ; @echo g '$?'
+i: o1 | o2 ; @echo i '$?'
+i: x
+E
+touch y; touch -d 2030-01-01 o1 o2; touch -d 2020-01-01 a g h i; for t in 'a a' 'x a' 'g g' 'h g' 'i i' 'y x' 'o1 i' 'o2 i'; do set -- $t; echo "## $t"; touch -d 2020-01-01 x; make -W $1 $2 2>/dev/null; make -W $1 $2 2>/dev/null; make -W $1 -W x $2 2>/dev/null; make -o $1 $2 2>/dev/null; make -o x -W $1 $2 2>/dev/null; make -B -W $1 $2 2>/dev/null; done

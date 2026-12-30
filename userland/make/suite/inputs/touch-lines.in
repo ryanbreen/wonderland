@@ -1,0 +1,21 @@
+cat > Makefile <<'E'
+all:
+	@echo x
+	+@echo y
+
+b:
+	+@echo z
+c:
+	+@echo z
+
+d: ; @:
+e:
+
+f: ; $(Q)
+g:
+h: g ;
+i:
+	-+@echo i
+	 @echo no
+E
+make -t; make -t b; make -t c; make -t d; make -t e; make -t f; make -t g; make -t h; make -t i; ls

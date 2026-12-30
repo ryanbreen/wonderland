@@ -14,6 +14,7 @@ link	fsck.fat	fsck-fat
 link	fsck.minix	fsck-minix
 link	fsck.msdos	fsck-msdos
 link	fsck.vfat	fsck-vfat
+link	gmake	make
 link	i386	setarch
 link	linux32	setarch
 link	linux64	setarch

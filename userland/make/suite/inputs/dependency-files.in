@@ -1,0 +1,17 @@
+mkdir src
+printf '#include "a.h"\n#include "b.h"\n' > src/one.c; echo '#include "b.h"' > src/two.c; touch src/a.h src/b.h
+cat > Makefile <<'E'
+SRC := $(wildcard src/*.c)
+OBJ := $(SRC:src/%.c=out/%.o)
+DEP := $(OBJ:.o=.d)
+prog: $(OBJ) ; cat $^ > $@
+out/%.o: src/%.c | out
+	@{ printf '%s:' $@; sed -n 's/^#include "\(.*\)"/ src\/\1/p' $< | tr -d '\n'; echo; } > $(@:.o=.d)
+	@sed -n 's/^#include "\(.*\)"/src\/\1:/p' $< >> $(@:.o=.d)
+	cp $< $@
+out: ; mkdir -p $@
+clean: ; rm -rf out prog
+.PHONY: clean
+-include $(DEP)
+E
+make; cat out/*.d; make; sleep 0.05; touch src/a.h; make; sleep 0.05; touch src/b.h; make; rm src/a.h; sleep 0.05; echo '#include "b.h"' > src/one.c; make; make; make clean; ls

@@ -70,6 +70,7 @@
     {"id": "printf-times", "argv": [], "source": "gnu"},
     {"id": "printf-formats", "argv": [], "source": "gnu"},
     {"id": "printf-escapes", "argv": [], "source": "gnu"},
+    {"id": "printf-count", "argv": [], "source": "gnu"},
     {"id": "echo", "argv": [], "source": "gnu"},
     {"id": "test-errors", "argv": [], "source": "gnu"},
     {"id": "test-names", "argv": [], "source": "gnu"},

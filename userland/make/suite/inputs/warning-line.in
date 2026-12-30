@@ -1,0 +1,16 @@
+cat > Makefile <<'E'
+%.a %.b:
+	@echo 1
+	@echo 2; touch $@
+	@echo 3
+%.c %.d:
+	@echo 1; touch $@
+	@echo 2; false
+	@echo 3
+%.e %.f: ; @echo 1; touch $@
+	@echo 2; false
+%.g %.h: ; @echo 1; touch $@
+	-@echo 2; false
+	@echo 3
+E
+make q.a; make q.d; make q.f; make q.g

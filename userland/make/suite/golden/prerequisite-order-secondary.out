@@ -1,0 +1,12 @@
+x.o
+c.o
+r.o
+f.o
+g.o
+x_efi.so: x.o c.o r.o f.o g.o / x.o c.o r.o f.o f.o g.o / x.o
+c.o
+r.o
+x.o
+f.o
+g.o
+x_efi.so: x.o c.o r.o f.o / x.o c.o r.o f.o / x.o g.o

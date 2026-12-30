@@ -1,0 +1,42 @@
+2 q.a
+2 q.b
+1 q.c
+1 q.d
+1 q.e
+1 q.f
+2 q.g
+2 q.h
+1 q.i
+1 q.j
+2 q.k
+1 q.l
+1 q.m
+2 q.n
+1 q.o
+1 q.p
+2 q.q
+2 q.r
+make: *** No rule to make target 'q.s'.  Stop.
+make: *** No rule to make target 'q.t'.  Stop.
+1 q.u
+1 q.v
+make: *** No targets.  Stop.
+%D = $(patsubst %/,%,$(dir $%))
+%F = $(notdir $%)
+%.a %.b: in
+%.c %.d: in
+%.c: in
+%.e %.f: in
+%.f: in
+%.h %.g: in
+%.i %.j: in
+%.i %.k: in
+%.l %.m: in
+%.l %.m %.n: in
+%.o %.p: in in2
+%.o %.p: in in2
+%.q %.r: in
+%.q %.r: in
+%.s %.t: in
+%.u %.v: in
+%.u: in

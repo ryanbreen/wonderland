@@ -1,0 +1,14 @@
+m
+make: *** [Makefile:2: m.mk] Error 1
+Makefile:1: Failed to remake makefile 'm.mk'.
+make: 'm.mk' is up to date.
+m
+make: *** [Makefile:2: m.mk] Error 1
+Makefile:1: Failed to remake makefile 'm.mk'.
+all
+m
+make: *** [Makefile:2: m.mk] Error 1
+m
+make: *** No rule to make target 'm.mk'.  Stop.
+m
+make: *** No rule to make target 'm.mk'.

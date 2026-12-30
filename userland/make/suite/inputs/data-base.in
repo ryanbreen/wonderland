@@ -1,0 +1,22 @@
+cat > Makefile <<'E'
+x = 1
+define two
+a
+b
+endef
+two += c
+override o := $$5
+all: a.o b | c ; echo x
+	@echo y
+a.o: v = 5
+a.o: a.c
+b:: ; echo b1
+b:: a.c ; echo b2
+.PHONY: c
+c: ;
+E
+touch -d 2020-01-01 a.c; make -rRnp 2>&1 | sed -e '/^# Make data base/d' -e '/^# variable set hash/d' -e '/^# Load=/d' > all
+show() { sed -n "/$1/,/^\$/p" all; }
+grep -B1 '^x = ' all; grep -B1 '^o := ' all; sed -n '/^define two/,/^endef/p' all; show '^all: '; show '^a.o: '; show '^b:: '; show '^c: ';
+make -p -f /dev/null | sed '/^#/d' | grep -e '^COMPILE' -e '^LINK' -e '^AR' -e '^[A-Z]* = ' | grep -v -e '^HOME' -e '^SHLVL' -e '^P[AW][TD]' -e '^T[MZ]' | sort
+make -p -f /dev/null | sed '/^#/d' | grep -A1 -e '^%.o: %.c$' -e '^\.c\.o:' -e '^(%): %' | sort

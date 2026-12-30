@@ -1,0 +1,17 @@
+restarts []
+echo 'V=1' > gen.mk
+restarts [1]
+1 1
+restarts []
+echo 'V=2' > gen.mk
+restarts [1]
+2 1
+restarts []
+echo 2 
+restarts []
+echo 'V=3' > gen.mk
+restarts [1]
+echo 3 1
+restarts []
+restarts []
+touch all

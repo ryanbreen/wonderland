@@ -1,0 +1,24 @@
+false
+make: *** [Makefile:2: a] Error 1
+make: *** Deleting file 'a'
+touch b; false
+make: *** [Makefile:3: b] Error 1
+make: *** Deleting file 'b'
+make: 'c' is up to date.
+Makefile
+c
+run
+steps
+make: 'a' is up to date.
+make: 'b' is up to date.
+Makefile
+c
+run
+steps
+false
+make: *** [Makefile:2: a] Error 1
+Makefile
+b
+c
+run
+steps

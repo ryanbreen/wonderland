@@ -1,0 +1,10 @@
+touch x.c
+touch x.a
+Makefile:1: warning: pattern recipe did not update peer target 'x.b'.
+all
+touch x.a
+all
+touch y1
+z y1 y2
+touch y1
+z y1 y2

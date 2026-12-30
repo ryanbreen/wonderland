@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+a: x y z | o
+	touch a '$?'
+z: ; touch z
+E
+touch -d '2020-01-01' x y z o; touch -d '2021-01-01' a; make -B --trace; make a --trace; touch -d '2020-01-01' x y z; make -B -n; make -W y --trace -n

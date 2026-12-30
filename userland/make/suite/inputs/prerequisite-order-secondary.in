@@ -1,0 +1,1 @@
+printf '.SECONDEXPANSION:\nall: x_efi.so\nx_efi.so: f.o g.o\n%%_efi.so: %%.o $$(X) c.o r.o f.o ; @echo $@: $^ / $+ / $<\nx.o c.o r.o f.o g.o: ; @echo $@\n' > Makefile; make -r; printf '.SECONDARY:\nall: x_efi.so\nx_efi.so: f.o | g.o\n%%_efi.so: %%.o c.o r.o | f.o ; @echo $@: $^ / $+ / $< $|\n%%.o: ; @echo $@\n' > Makefile; make -r

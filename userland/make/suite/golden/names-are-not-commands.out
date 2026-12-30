@@ -1,0 +1,19 @@
+ 8
+$(shell echo bad) `echo bad` $(error bad)
+make: *** No rule to make target '$(shell)', needed by 'all'.  Stop.
+$(shell echo bad); $(error bad) 8
+$(shell echo bad) `echo bad` $(error bad)
+[$(shell echo bad); $(error bad)]
+[$(shell echo bad); $(error bad)]
+ 8
+$(shell echo bad) `echo bad` $(error bad)
+$(shell echo bad) `echo bad` $(error bad)
+ 8
+$(shell echo bad) `echo bad` $(error bad)
+make: '$(shell echo bad)' is up to date.
+ 8
+$(shell echo bad) `echo bad` $(error bad)
+make: *** No rule to make target '$(shell echo bad) x'.  Stop.
+ 8
+$(shell echo bad) `echo bad` $(error bad)
+$(shell echo bad) `echo bad` $(error bad)

@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+VPATH = vendor/generated:keep
+GPATH = $(G)
+config.h other.h: config.in
+	cp $< $@
+E
+mkdir -p vendor/generated keep/x; echo old > vendor/generated/config.h; echo old > keep/other.h; touch -d 2020-01-01 vendor/generated/config.h keep/other.h; echo new > config.in
+for g in vendor vendor/generated vendor/generated/ vendor/gen keep keep/ ./keep; do make config.h other.h G=$g; done; rm -f *.h; ls keep vendor/generated

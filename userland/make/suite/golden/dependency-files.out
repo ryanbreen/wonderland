@@ -1,0 +1,23 @@
+mkdir -p out
+cp src/one.c out/one.o
+cp src/two.c out/two.o
+cat out/one.o out/two.o > prog
+out/one.o: src/a.h src/b.h
+src/a.h:
+src/b.h:
+out/two.o: src/b.h
+src/b.h:
+make: 'prog' is up to date.
+cp src/one.c out/one.o
+cat out/one.o out/two.o > prog
+cp src/one.c out/one.o
+cp src/two.c out/two.o
+cat out/one.o out/two.o > prog
+cp src/one.c out/one.o
+cat out/one.o out/two.o > prog
+make: 'prog' is up to date.
+rm -rf out prog
+Makefile
+run
+src
+steps

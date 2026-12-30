@@ -1,0 +1,6 @@
+h.y 1
+ah.y 1 2
+h 
+any h.q
+close ah.q
+make: *** No rule to make target '.q'.  Stop.

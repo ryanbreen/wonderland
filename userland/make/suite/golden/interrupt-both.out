@@ -1,0 +1,48 @@
+a
+make: *** Deleting file 'a'
+make: *** [Makefile:2: a] Interrupt
+130
+make: *** Deleting file 'a'
+a
+make: *** [Makefile:2: a] Interrupt
+130
+a
+make: *** Deleting file 'a'
+make: [Makefile:2: a] Interrupt (ignored)
+130
+make: *** [Makefile:4: e] Error 3
+130
+a
+make: *** Deleting file 'a'
+make: *** [Makefile:2: a] Quit
+1
+make: *** Deleting file 'a'
+a
+make: *** [Makefile:2: a] Quit
+1
+a
+make: *** Deleting file 'a'
+make: [Makefile:2: a] Quit (ignored)
+1
+make: *** [Makefile:4: e] Error 3
+1
+make[1]: Entering directory 'DIR'
+a
+make[1]: *** Deleting file 'a'
+make[1]: *** [Makefile:2: a] Terminated
+make: *** [Makefile:5: up] Terminated
+2
+make[1]: Entering directory 'DIR'
+a
+make[1]: *** Deleting file 'a'
+make[1]: *** [Makefile:2: a] Hangup
+make: *** [Makefile:5: up] Hangup
+make[1]: Entering directory 'DIR'
+a
+make[1]: *** Deleting file 'a'
+make[1]: *** [Makefile:2: a] Hangup
+make: *** [Makefile:5: up2] Hangup
+2
+Makefile
+run
+steps

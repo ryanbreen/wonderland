@@ -1,0 +1,70 @@
+== a %.o: x
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+ok
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+make: Nothing to be done for 'y.o'.
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+a
+== %.o a: x
+Makefile:1: *** mixed implicit and normal rules.  Stop.
+Makefile:1: *** mixed implicit and normal rules.  Stop.
+Makefile:1: *** mixed implicit and normal rules.  Stop.
+== a b %.o: x
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+Makefile:4: warning: overriding recipe for target 'b'
+Makefile:2: warning: ignoring old recipe for target 'b'
+ok
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+Makefile:4: warning: overriding recipe for target 'b'
+Makefile:2: warning: ignoring old recipe for target 'b'
+make: Nothing to be done for 'y.o'.
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+Makefile:4: warning: overriding recipe for target 'b'
+Makefile:2: warning: ignoring old recipe for target 'b'
+a
+== %.o %.d a b: x
+Makefile:1: *** mixed implicit and normal rules.  Stop.
+Makefile:1: *** mixed implicit and normal rules.  Stop.
+Makefile:1: *** mixed implicit and normal rules.  Stop.
+== a %: x
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+ok
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+make: Nothing to be done for 'y.o'.
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+a
+== a %.o b %.c: x
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+Makefile:4: warning: overriding recipe for target 'b'
+Makefile:2: warning: ignoring old recipe for target 'b'
+ok
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+Makefile:4: warning: overriding recipe for target 'b'
+Makefile:2: warning: ignoring old recipe for target 'b'
+make: Nothing to be done for 'y.o'.
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+Makefile:4: warning: overriding recipe for target 'b'
+Makefile:2: warning: ignoring old recipe for target 'b'
+a
+== a %:: x
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+ok
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+make: Nothing to be done for 'y.o'.
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+a
+== %.o a: V = 1
+Makefile:2: *** recipe commences before first target.  Stop.
+Makefile:2: *** recipe commences before first target.  Stop.
+Makefile:2: *** recipe commences before first target.  Stop.
+== a %.o: V = 1
+Makefile:2: *** recipe commences before first target.  Stop.
+Makefile:2: *** recipe commences before first target.  Stop.
+Makefile:2: *** recipe commences before first target.  Stop.
+== %.o a &: x
+Makefile:1: *** mixed implicit and normal rules.  Stop.
+Makefile:1: *** mixed implicit and normal rules.  Stop.
+Makefile:1: *** mixed implicit and normal rules.  Stop.

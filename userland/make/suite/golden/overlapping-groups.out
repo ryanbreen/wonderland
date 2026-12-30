@@ -1,0 +1,8 @@
+Makefile:3: warning: overriding recipe for target 'b'
+Makefile:2: warning: ignoring old recipe for target 'b'
+Makefile:3: warning: overriding group membership for target 'b'
+1
+Makefile:3: warning: overriding recipe for target 'b'
+Makefile:2: warning: ignoring old recipe for target 'b'
+Makefile:3: warning: overriding group membership for target 'b'
+2

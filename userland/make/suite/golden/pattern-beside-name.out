@@ -1,0 +1,21 @@
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+Makefile:4: *** mixed implicit and normal rules.  Stop.
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+Makefile:4: *** mixed implicit and normal rules.  Stop.
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+Makefile:4: *** mixed implicit and normal rules.  Stop.
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+a x
+make: *** No rule to make target 'q.o'.  Stop.
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+make: *** No rule to make target '%.x', needed by 'a'.  Stop.
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+make: *** No rule to make target 'q.o'.  Stop.
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+make: Nothing to be done for 'a'.
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+make: *** No rule to make target 'q.o'.  Stop.
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+a x
+Makefile:1: *** mixed implicit and normal rules: deprecated syntax
+make: *** No rule to make target 'q.o'.  Stop.

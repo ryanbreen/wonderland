@@ -1,0 +1,4 @@
+cat > Makefile <<'E'
+%.1 %.2: ; @echo $@; touch $@
+E
+make k.1; ls; echo 'j: k.2' >> Makefile; make k.1; make j; rm -f k*; make j k.1; rm -f k*; echo 'k.2:' >> Makefile; make k.1; make k.2; make -B k.1; printf '%s\n' '%.1 %.2: ; @echo $@' > Makefile; make k.1; make k.1 k.2; echo '$(info $(wildcard k.2))' >> Makefile; make k.1; echo 'all: k.1 k.2' >>Makefile; make all; make k.1; make -j3

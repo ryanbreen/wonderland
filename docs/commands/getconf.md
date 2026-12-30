@@ -16,7 +16,7 @@ getconf PATH_MAX .
 
 Build with one job for each processor.
 
-```
+```sh
 make -j "$(getconf _NPROCESSORS_ONLN)"
 ```
 

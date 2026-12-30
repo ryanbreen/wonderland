@@ -1,0 +1,43 @@
+cat > Makefile <<'E'
+define two
+a: b
+b: ; @echo b
+endef
+$(two)
+E
+make
+cat > Makefile <<'E'
+define two
+x = 1
+y = 2
+endef
+$(eval $(two))
+$(info $x $y)
+r = a: ; @echo a;echo b
+$(r)
+$(info a)$(info b)
+s = all: b # comment
+$(s)
+b: ; @echo b
+$(if ,x)
+  $(info indented)
+E
+make; make all
+cat > Makefile <<'E'
+define rule
+$1:
+	@echo '$1 $$@'
+	@echo two \
+	  more
+endef
+$(eval $(call rule,x))
+$(eval y: ; @echo y)
+$(eval z:
+	@echo z)
+$(eval include sub.mk)
+$(eval define q
+line
+endef)
+$(info $(q))
+E
+echo '$(info sub $(MAKEFILE_LIST))' > sub.mk; make x y; make z

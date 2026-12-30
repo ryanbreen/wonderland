@@ -1,0 +1,1 @@
+printf '.ONESHELL:\nall:\n\techo a \\\n\t  b \\\n  c \\\n\t\td\n\techo x\n\t  @echo y\n\t\t echo z\n\t -echo w\n' > Makefile; make; sed 1d Makefile > m; make -f m

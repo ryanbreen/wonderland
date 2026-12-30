@@ -1,0 +1,11 @@
+cat > Makefile <<'E'
+x = $(y) $(call foo) $(call bar,1) $1
+a := $x
+$(info $(nothere) $(MAKECMDGOALS) $(MAKE_RESTARTS) $(origin zip) $(value zip) ${zip:a=b})
+all: $(zz) ; @echo $(LDFLAGS) $@ $< $(qq)
+ifdef nn
+endif
+ifeq ($(mm),)
+endif
+E
+make --warn-undefined-variables

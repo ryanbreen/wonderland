@@ -1,0 +1,18 @@
+cat > Makefile <<'E'
+all: none empty colon phony phonyrec phonyempty phonydeps depless | onone oempty ocolon ophony ; @echo all '$?'
+none:
+empty: ;
+colon: ; @:
+phony:
+phonyrec: ; @:
+phonyempty: ;
+phonydeps: colon
+depless: old
+old: ;
+onone:
+oempty: ;
+ocolon: ; @:
+ophony:
+.PHONY: phony phonyrec phonyempty phonydeps ophony
+E
+touch -d 2020-01-01 all old; make -r --debug=v | grep "^ Prere"; make -n -r --debug=v | grep "^ Prere"; make -t -r --debug=v | grep "^ Prere"

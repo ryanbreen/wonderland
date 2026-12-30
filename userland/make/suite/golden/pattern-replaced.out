@@ -1,0 +1,19 @@
+2 q.a
+1 q.b
+2 q.c
+1 q.d
+3 q.e
+2 q.f
+make: *** No targets.  Stop.
+%D = $(patsubst %/,%,$(dir $%))
+%F = $(notdir $%)
+%.b: in
+%.a: in2
+%.b: in2
+%.a %.b: in
+%.c: in2
+%.c: in
+%.d: in
+%.d %.e: in2
+%.f: in2
+%.f: in

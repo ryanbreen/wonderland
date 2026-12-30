@@ -29,6 +29,7 @@ project	GNU Diffutils	https://ftp.gnu.org/gnu/diffutils/	diffutils gdiff
 project	GNU patch	https://ftp.gnu.org/gnu/patch/	patch gpatch
 project	GNU bc	https://ftp.gnu.org/gnu/bc/	bc dc
 project	GNU M4	https://ftp.gnu.org/gnu/m4/	m4
+project	GNU Make	https://ftp.gnu.org/gnu/make/	make
 project	GNU which	https://ftp.gnu.org/gnu/which/	gwhich gnu-which
 project	GNU Time	https://ftp.gnu.org/gnu/time/	time
 project	file	https://astron.com/pub/file/	file
@@ -118,6 +119,7 @@ project	vlock	https://tracker.debian.org/pkg/vlock	vlock
 project	fbset	https://tracker.debian.org/pkg/fbset	fbset
 project	beep	https://github.com/spkr-beep/beep/releases	beep
 project	htop	https://github.com/htop-dev/htop/releases	htop
+project	ncdu	https://dev.yorhel.nl/ncdu	ncdu
 project	jq	https://github.com/jqlang/jq/releases	jq
 project	GNU screen	https://ftp.gnu.org/gnu/screen/	screen
 project	strace	https://github.com/strace/strace/releases	strace
@@ -178,6 +180,7 @@ own	loadkeys	us uk de fr dvorak default overlay bad-map
 own	lscpu	extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches
 own	lsipc	segment queue semaphore-set
 own	mail	control ranges exists exists-not only-headers greeting unknown-option help version
+own	ncdu	help version says-folder says-import help-window says-bad-export says-dumb
 own	mpstat	usage
 own	ntpd	clock ignored options
 own	openvt	switch-wait first occupied force-exec user-root bad-byte

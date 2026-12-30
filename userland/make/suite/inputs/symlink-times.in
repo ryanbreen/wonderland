@@ -1,0 +1,4 @@
+cat > Makefile <<'E'
+a: l ; touch a
+E
+touch -d 2020-01-01 t; ln -s t l; touch -h -d 2021-01-01 l; touch -d 2020-06-01 a; make; make -L -n; make -n -L | cat

@@ -1,0 +1,9 @@
+cat > Makefile <<'E'
+export V := set
+-include g.mk
+all: ; @echo $V
+g.mk: ; echo 'W = 1' > $@
+$(info [$V] [$(origin V)] [$(origin X)])
+V := new
+E
+make; rm g.mk; V=env make X=1; rm g.mk; V=env make -e; rm g.mk; make V=c

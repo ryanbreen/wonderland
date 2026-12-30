@@ -12,6 +12,8 @@ Compared with **sudo 1.9.16p2**, the version in Debian 13, in 19 of its [34 test
 > **What's missing:** PAM. The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian).
 >
 > **Limits:** A caller whose account has no password is asked for one, and refused. Debian's sudo runs the command.
+>
+> A command of which there is no record at all does not run. The original runs it when the log file cannot be written and there is no syslogd.
 
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
@@ -194,6 +196,8 @@ sudo adds `SUDO_COMMAND`, `SUDO_GID`, `SUDO_HOME`, `SUDO_TTY`, `SUDO_UID`, and `
 
 sudo writes a record of each command and each refusal to the authentication log, with the path of the file that runs. [syslogd(8)](syslogd.md) gets one too, as do the log file and the mail of the settings in [sudoers(5)](sudoers.5.md), except in two cases. If `-n` forbids the question for the password, they get one only if a rule allows the command, and none for `-l` and `-v`. If a rule allows it, but there is no terminal for the question, or no answer, only the mail has that.
 
+If the authentication log cannot be written, as on a full disk, sudo says so in one line, and the command runs, as in the original. The record then goes to syslogd, with the facility authpriv, also with !syslog and `!log_allowed`, and to the messages of the kernel, which are in memory. [dmesg(1)](dmesg.md) shows those. A command whose record none of the three takes does not run. The settings `ignore_logfile_errors` and `ignore_iolog_errors` in [sudoers(5)](sudoers.5.md) decide about the other log files.
+
 These other records have the command as the caller named it, or with the directory as the rule names it: `/bin/ls` for `/usr/bin/ls`, if the rule has `/bin/ls` or `/bin/l*`. If the command runs in another directory than the caller's, a relative path becomes the whole one, where the original keeps it.
 
 If the policy logs the session, with `log_output` for example, the record has the ID of that log as TSID, which [sudoreplay(8)](sudoreplay.md) takes. When a refusal has been mailed, sudo says that the incident has been reported to the administrator.
@@ -216,7 +220,7 @@ If the policy logs the session, with `log_output` for example, the record has th
   One empty file for each user who has had the lecture, named by the user ID.
 
 - **`/var/log/auth.log`**\
-  One record for each command and each refusal. A missing file is created with mode 0640. A command whose record cannot be written does not run.
+  One record for each command and each refusal. A missing file is created with mode 0640. [Records](#records) says what happens when it cannot be written.
 
 - **`/var/log/sudo-io`**\
   The logs of sessions, for [sudoreplay(8)](sudoreplay.md).

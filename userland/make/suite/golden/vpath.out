@@ -1,0 +1,13 @@
+make: *** No rule to make target 'h', needed by 'all'.  Stop.
+make: *** No rule to make target 'h', needed by 'h2'.  Stop.
+v/a.c a.o
+a.o
+make: 'out' is up to date.
+v/a.c v/a.o
+v/a.o
+a.c
+a.o
+d
+h
+make: *** No rule to make target '-lnope', needed by 'all'.  Stop.
+make: Nothing to be done for 'all'.

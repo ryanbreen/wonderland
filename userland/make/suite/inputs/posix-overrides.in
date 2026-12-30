@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+.POSIX:
+MAKEOVERRIDES =
+all: ; @echo '$(MAKEFLAGS)' '[$(MAKEOVERRIDES)]'; env | grep '^M.*FLAGS'
+E
+make -r MODE=release; make -n MODE=release; make; sed 1d Makefile > m2; make -rf m2 MODE=release; { sed 1d Makefile; echo .POSIX:; } > m3; make -rf m3 MODE=release
+printf '.POSIX:\nMAKEOVERRIDES = X=1\nall: ; @echo "$(MAKEFLAGS)"\n' > m4; make -f m4 MODE=release;  make -f m4

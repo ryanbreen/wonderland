@@ -1,0 +1,1 @@
+touch f.y; printf 'all: f.o\nf.o: %%.o: %%.x k.x ; @echo $@ $^\n%%.x: %%.y ; touch $@\n' > Makefile; touch k.y; make -r; ls; printf 'all: f.o\nf.o: %%.o: %%.x ; @echo $@ $^; touch $@\n%%.x: %%.y ; touch $@\n' > Makefile; make -r; make -r; rm -f f.o; make -rd | grep "f\.x"

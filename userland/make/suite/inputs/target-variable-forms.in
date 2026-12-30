@@ -1,0 +1,51 @@
+cat > Makefile <<'E'
+v = g
+a: v := 1
+a: v += 2
+a: override v += 3
+a: ; @echo '$v $(origin v) $(flavor v)'
+b: v += t
+b: ; @echo '$v'
+c: private v = priv
+c: d ; @echo '$v'
+d: ; @echo '$v'
+%.x: v += px
+%.xx: v += no
+a%: v += pa
+e.x: v += ex
+e.x: ; @echo '$v'
+ab.x: ; @echo '$v'
+u = $(x1)
+x1 = one
+f: x1 = two
+f: ; @echo '$u'
+h: define v
+h: ; @echo '$v'
+i: export v2 := q
+i: unexport v
+i: ; @echo "$$v2 $$v"
+j: undefine v
+j: ; @echo '[$v]'
+export v
+k: v = $$HOME
+k: ; @echo "$$v"
+l: v = $@.$(MAKELEVEL)
+l: ; @echo "$$v $v"
+m: export := 3
+m: ; @echo '$(export)'
+n: v = 5 ; echo bad
+n: ; @echo '$v'
+o: a =b
+o: ; @echo '$a'
+q: private x = 1
+q: ; @echo '$x'
+r: A:=1
+r: B?=$A
+r: ; @echo '$A$B'
+t: v = tt
+t: t1
+t1: ; @echo t1 $v
+t2: v = t2
+t2: t1 ; @echo t2 $v
+E
+for t in a b c e.x ab.x f h i j k l m n o q r t t2 't t2' 't2 t'; do echo "== $t"; make $t; done; make a b c e.x v=cmd; v=env make -e a b

@@ -16,14 +16,13 @@ use bu_prompt::{
     init::{self, Surroundings, Target},
     screen::Screen,
     settings::Switch,
-    terminal::{after_signal, ready, told_window, window, Drawing, Output, Raw},
+    terminal::{after_signal, read_key, ready, told_window, window, Drawing, Output, Raw},
 };
 use bu_sys::{
     screen::DISABLED,
-    shell as sys,
     signal::SIGINT,
     terminal::{cc, lflag},
-    terminal_attributes,
+    terminal_attributes, Termios,
 };
 use std::{
     collections::VecDeque,
@@ -592,8 +591,8 @@ impl Shell {
                 drawing.draw();
                 drawing.write(self);
             }
-            let waited = self.wait_for_key(&mut drawing, asked, notify)?;
-            typed |= matches!(waited, Waited::Key(_));
+            let waited = self.wait_for_key(&mut drawing, &raw.modes, asked, notify)?;
+            typed |= matches!(waited, Waited::Key(_) | Waited::Size(Some(_)));
             // A byte of a paste or of a sequence is not a key of its own.
             let own_end = own_end && drawing.editor.is_at_rest();
             match waited {
@@ -608,7 +607,7 @@ impl Shell {
                 Waited::Key(byte @ (b'\r' | b'\n')) if own_end => drawing.editor.put_byte(byte),
                 Waited::Key(byte) => drawing.editor.push(byte),
                 Waited::Again => {}
-                Waited::Size => {
+                Waited::Size(key) => {
                     // What the action writes comes at the cursor, and the line
                     // stays as it was. So does the terminal, as for a match.
                     self.specs.complained = false;
@@ -626,6 +625,9 @@ impl Shell {
                     raw.set()?;
                     if std::mem::take(&mut self.specs.complained) {
                         drawing.start();
+                    }
+                    if let Some(byte) = key {
+                        drawing.editor.push(byte);
                     }
                 }
                 Waited::End => {
@@ -689,6 +691,7 @@ impl Shell {
     fn wait_for_key(
         &mut self,
         drawing: &mut Drawing,
+        modes: &Termios,
         asked: &Asked,
         notify: bool,
     ) -> io::Result<Waited> {
@@ -704,7 +707,7 @@ impl Shell {
         };
         let seen = self.traps.arrivals();
         if self.traps.key_signaled() {
-            self.follow_signal(drawing.editor, None)?;
+            self.follow_signal(drawing.editor, modes, None)?;
         }
         let news = self.collect(notify);
         if !news.is_empty() {
@@ -721,7 +724,7 @@ impl Shell {
             drawing.editor.size = window();
             self.follow_size(false);
             if asked.command && self.traps.follows_window() {
-                return Ok(Waited::Size);
+                return Ok(Waited::Size(None));
             }
             drawing.erase();
             return Ok(Waited::Again);
@@ -748,22 +751,34 @@ impl Shell {
                 return Ok(if over { Waited::Time } else { Waited::Again });
             }
         }
-        let mut byte = [0];
         let key = self.traps.wait_input(seen);
-        match key.and_then(|()| sys::read(0, &mut byte)) {
-            Ok(0) => Ok(Waited::End),
-            Ok(_) if self.traps.key_signaled() => {
-                self.follow_signal(drawing.editor, Some(byte[0]))?;
+        match key.and_then(|()| read_key(modes)) {
+            Ok(None) => Ok(Waited::End),
+            Ok(Some(byte)) if self.traps.key_signaled() => {
+                self.follow_signal(drawing.editor, modes, Some(byte))?;
                 Ok(if interrupted(self) {
                     Waited::Signal
                 } else {
                     Waited::Again
                 })
             }
-            // In psh a carriage return still becomes a newline, because a line
-            // that is typed ahead can be for a command. Both are Enter.
-            Ok(_) if byte[0] == b'\n' && !self.bash && !pastes => Ok(Waited::Key(b'\r')),
-            Ok(_) => Ok(Waited::Key(byte[0])),
+            Ok(Some(byte)) => {
+                // In psh a carriage return still becomes a newline, because a line
+                // that is typed ahead can be for a command. Both are Enter.
+                let enter = byte == b'\n' && !self.bash && !pastes;
+                let byte = if enter { b'\r' } else { byte };
+                // The window can change while the key comes, and then its rows are not where
+                // the line was drawn.
+                if !pastes && window() != drawing.editor.size {
+                    drawing.editor.size = window();
+                    self.follow_size(false);
+                    if asked.command && self.traps.follows_window() {
+                        return Ok(Waited::Size(Some(byte)));
+                    }
+                    drawing.erase();
+                }
+                Ok(Waited::Key(byte))
+            }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(Waited::Again),
             Err(error) => Err(error),
         }
@@ -771,8 +786,15 @@ impl Shell {
 
     /// Go on after a key sent a signal. What was typed after it waits in the
     /// editor, and what was pasted with it is gone.
-    fn follow_signal(&mut self, editor: &mut Editor, first: Option<u8>) -> io::Result<()> {
-        let rest = after_signal(first, editor.is_pasting(), || self.traps.key_signaled())?;
+    fn follow_signal(
+        &mut self,
+        editor: &mut Editor,
+        modes: &Termios,
+        first: Option<u8>,
+    ) -> io::Result<()> {
+        let rest = after_signal(modes, first, editor.is_pasting(), || {
+            self.traps.key_signaled()
+        })?;
         editor.drop_paste();
         editor.queue_all(&rest);
         Ok(())
@@ -851,8 +873,8 @@ enum Waited {
     End,
     Time,
     Signal,
-    /// The window has a new size, for which there is an action.
-    Size,
+    /// The window has a new size, for which there is an action, and a key can have come too.
+    Size(Option<u8>),
 }
 
 // The built-in.

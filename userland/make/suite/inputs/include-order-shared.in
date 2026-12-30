@@ -1,0 +1,10 @@
+cat > Makefile <<'E'
+include flags.mk deps.mk
+flags.mk: | deps.mk
+deps.mk: deps.in
+	cp $< $@
+app: ; @echo '$(OBJECTS)' $(MAKE_RESTARTS)
+E
+touch flags.mk; echo 'OBJECTS = old.o' > deps.mk; touch -d 2020-01-01 deps.mk flags.mk; echo 'OBJECTS = old.o new.o' > deps.in
+make app; make app; touch deps.mk -d 2020-01-01; make app -j3
+sed 's/ flags.mk deps.mk/ flags.mk\ninclude other.mk/; s/| deps.mk/| other.mk/; s/^deps.mk/other.mk/' Makefile > m2; echo O = 1 > other.mk; touch -d 2020-01-01 other.mk; make -f m2 app; make -f m2 app

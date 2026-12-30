@@ -1,0 +1,12 @@
+cat > Makefile <<'E'
+all:
+	@echo $(MAKE) no
+	@echo $${MAKE} ${MAKE} yes
+	+@echo plus
+	@echo $(M)
+M = $(MAKE)
+F = echo $(1) $(MAKE)
+b: ; $(call F,x)
+c: ; $(F)
+E
+make -n; make -n b; make -n c; make -t; make -q; echo $?

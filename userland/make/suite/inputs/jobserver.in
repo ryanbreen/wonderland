@@ -1,0 +1,22 @@
+cat > child <<'E'
+all: ; @echo "$(MAKEFLAGS)" | sed 's/fifo:[^ ]*/fifo:NAME/; s/auth=[0-9]*,[0-9]*/auth=R,W/'
+E
+cat > Makefile <<'E'
+all: ; @make -f child
+	@$(MAKE) -f child
+	@$(MAKE) -f child -j2
+	@+make -f child
+	@+make -f child -j
+E
+for style in pipe fifo; do echo "== $style"; make -j3 --jobserver-style=$style; done; echo == one; make
+cat > Makefile <<'E'
+all: 1 2
+1 2: ; @$(MAKE) -f steady N=$@
+E
+cat > steady <<'E'
+all: a b c
+a b c: ; @echo begin >> log; sleep 0.1; echo end >> log
+E
+most() { n=0; m=0; while read -r w; do case $w in begin) n=$((n+1));; *) n=$((n-1));; esac; [ $n -gt $m ] && m=$n; done < log; echo "$m at once"; rm log; }
+for j in 1 2 3; do for style in pipe fifo; do make -j$j --jobserver-style=$style; most; done; done
+MAKEFLAGS=' -j3 --jobserver-auth=fifo:/nope' make -f child; MAKEFLAGS=' -j3 --jobserver-auth=bad' make -f child; MAKEFLAGS=' -j3 --jobserver-auth=-2,-2' make -f child

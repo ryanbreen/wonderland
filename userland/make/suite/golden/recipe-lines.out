@@ -1,0 +1,17 @@
+Makefile:13: *** recipe commences before first target.  Stop.
+Makefile:13: *** recipe commences before first target.  Stop.
+1
+x = 2
+make: x: No such file or directory
+make: *** [Makefile:5: y] Error 127
+b c d more end
+x
+q\
+z ab
+b c
+a
+a
+0000000   [   5   ]  \n   h   i  \n
+0000007
+bom
+Makefile:4: *** missing separator.  Stop.

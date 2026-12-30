@@ -1,0 +1,29 @@
+Reading makefiles...
+Reading makefile 'Makefile'...
+Updating makefiles....
+ Considering target file 'Makefile'.
+  Looking for an implicit rule for 'Makefile'.
+  No implicit rule found for 'Makefile'.
+ Finished prerequisites of target file 'Makefile'.
+ No need to remake target 'Makefile'.
+Updating goal targets....
+Considering target file 'all'.
+ File 'all' does not exist.
+ Looking for an implicit rule for 'all'.
+ No implicit rule found for 'all'.
+ Considering target file 'a.o'.
+  File 'a.o' does not exist.
+  Looking for an implicit rule for 'a.o'.
+  No implicit rule found for 'a.o'.
+  Considering target file 'a.h'.
+   Looking for an implicit rule for 'a.h'.
+   No implicit rule found for 'a.h'.
+  Finished prerequisites of target file 'a.h'.
+  No need to remake target 'a.h'.
+ Finished prerequisites of target file 'a.o'.
+ Must remake target 'a.o'.
+ Successfully remade target file 'a.o'.
+Finished prerequisites of target file 'all'.
+Must remake target 'all'.
+Successfully remade target file 'all'.
+make: Nothing to be done for 'all'.

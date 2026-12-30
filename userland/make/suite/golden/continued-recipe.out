@@ -1,0 +1,16 @@
+a
+b
+c\
+d
+e
+echo f;\
+echo g
+f
+g
+echo a \
+  && echo b
+echo 'c\
+d'
+echo e
+echo f;\
+echo g

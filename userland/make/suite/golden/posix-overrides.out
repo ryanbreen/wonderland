@@ -1,0 +1,15 @@
+r -- MODE=release []
+MAKEFLAGS=r -- MODE=release
+MFLAGS=-r
+echo 'n -- MODE=release' '[]'; env | grep '^M.*FLAGS'
+ []
+MAKEFLAGS=
+MFLAGS=
+r []
+MAKEFLAGS=r
+MFLAGS=-r
+r -- MODE=release []
+MAKEFLAGS=r -- MODE=release
+MFLAGS=-r
+ -- MODE=release
+

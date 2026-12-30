@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+a: b | c ; @touch a
+b: ; @touch b
+c: ;
+E
+touch b; make a --debug=b; sleep 0.01; touch b; make a --debug=b; make a --debug=b

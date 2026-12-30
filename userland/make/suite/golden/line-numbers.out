@@ -1,0 +1,7 @@
+Makefile:7: *** missing separator.  Stop.
+x
+false
+make: *** [Makefile:7: a] Error 1
+sub:1: *** in sub.  Stop.
+Makefile:7: *** deep.  Stop.
+Makefile:10: *** far.  Stop.

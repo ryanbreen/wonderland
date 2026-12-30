@@ -1,0 +1,23 @@
+cat > Makefile <<'E'
+all: a b c
+a b&: ; @echo grp $@; touch a b
+c d &: x
+	@echo cd $@ $?; touch c d
+x: ;
+e f&:
+g h&:: ; @echo gh1
+g&::x ; @echo g2
+E
+make
+cat > Makefile <<'E'
+all: a b c
+a b&: ; @echo grp $@; touch a b
+c d &: x
+	@echo cd $@ $?; touch c d
+x: ;
+g h&:: ; @echo gh1
+g&::x ; @echo g2
+p%q p%r: ; @echo pat $@
+b2 b1&: ; touch b1
+E
+make; make; rm b; make; make b;  make g h; make pxr pxq; make b1 b2; make b2; make b2

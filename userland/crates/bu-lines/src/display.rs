@@ -253,7 +253,9 @@ impl Display {
             self.cursor = (self.rewrapped(columns), 0);
         }
         self.move_to((0, 0), out);
-        out.extend(b"\x1b[J");
+        // tmux takes ESC [ J in the first place of the screen for a new screen, and keeps the
+        // old rows in its history. So the first column goes before that.
+        out.extend(b"\r\x1b[K\x1b[C\x1b[J\r");
     }
 }
 
@@ -294,7 +296,10 @@ mod tests {
                         }
                         b'C' => self.column += count,
                         b'D' => self.column -= count,
+                        b'K' => self.rows[self.row][self.column..].fill(' '),
                         b'J' => {
+                            // From the first place on, tmux keeps the rows in its history.
+                            assert!(self.column > 0);
                             self.rows.truncate(self.row + 1);
                             self.rows[self.row][self.column..].fill(' ');
                         }

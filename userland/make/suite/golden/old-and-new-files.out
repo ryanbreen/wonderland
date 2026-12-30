@@ -1,0 +1,11 @@
+b
+a
+make: 'a' is up to date.
+make: 'a' is up to date.
+a
+b
+a
+b
+echo b; sleep 0.02; touch b
+echo a; sleep 0.02; touch a
+a

@@ -1,0 +1,69 @@
+make: Circular in.y <- in dependency dropped.
+touch a.y
+touch a.c
+touch a.mk
+rm a.y a.c
+make: Circular in.y <- in dependency dropped.
+echo all
+Makefile
+a.c
+a.mk
+a.y
+in
+run
+steps
+make: Circular in.y <- in dependency dropped.
+touch a.mk
+make: Circular in.y <- in dependency dropped.
+touch all
+Makefile
+a.c
+a.mk
+a.y
+all
+in
+run
+steps
+make: Circular in.y <- in dependency dropped.
+touch a.mk
+make: Circular in.y <- in dependency dropped.
+Makefile
+a.c
+a.mk
+a.y
+all
+in
+run
+steps
+make: Circular in.y <- in dependency dropped.
+touch a.mk
+make: Circular in.y <- in dependency dropped.
+make: 'all' is up to date.
+Makefile
+a.c
+a.mk
+a.y
+all
+in
+run
+steps
+make: Circular in.y <- in dependency dropped.
+make: 'all' is up to date.
+Makefile
+a.c
+a.mk
+a.y
+all
+in
+run
+steps
+make: Circular in.y <- in dependency dropped.
+make: 'all' is up to date.
+Makefile
+a.c
+a.mk
+a.y
+all
+in
+run
+steps

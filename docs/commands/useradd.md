@@ -134,7 +134,7 @@ While a group still has LOGIN in its list, or gshadow has it as a member or an a
   The subordinate IDs.
 
 - **`/var/log/auth.log`**\
-  One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the record cannot be written, useradd warns, and its exit status is still that of the change.
+  One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the file cannot be written, as on a full disk, [syslogd(8)](syslogd.md) gets the record, and useradd warns. Its exit status is still that of the change.
 
 ## Where it works
 

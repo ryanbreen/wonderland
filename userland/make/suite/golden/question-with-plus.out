@@ -1,0 +1,21 @@
+test -n ""
+test -n "1"
+1
+test -n ""
+1
+test -n "1"
+0
+test -n ""
+make: *** [Makefile:2: e] Error 1
+test -n ""
+make: *** [Makefile:2: e] Error 1
+test -n ""
+exit 3
+make: *** [Makefile:4: f] Error 3
+2
+exit 3
+make: *** [Makefile:4: f] Error 3
+2
+exit 3
+make: *** [Makefile:4: f] Error 3
+2

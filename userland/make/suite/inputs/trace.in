@@ -1,0 +1,14 @@
+cat > Makefile <<'E'
+all: a b
+a: x y
+	@echo mk a
+	@echo two
+	touch a
+b: a ; touch b
+x y: ; touch $@
+.PHONY: all
+%.o: %.c
+	touch $@
+E
+touch q.c
+make --trace; make --trace; sleep 0.02; touch x y; make --trace; make --trace q.o; make --debug=b; sleep 0.02; touch x; make --debug=v; make -B --debug=w; make --debug=n; make --debug=zz; echo $?; make --trace -n -B

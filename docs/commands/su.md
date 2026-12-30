@@ -114,7 +114,7 @@ The status of the shell or command, 128 plus the signal number if a signal ended
 ## Files
 
 - **`/var/log/auth.log`**\
-  One record for each session and each refusal. A missing file is created with mode 0640. A session whose record cannot be written does not start.
+  One record for each session and each refusal. A missing file is created with mode 0640. If the file cannot be written, as on a full disk, [syslogd(8)](syslogd.md) and the messages of the kernel, which [dmesg(1)](dmesg.md) shows, get the record, and su says so when it starts a session. A session whose record none of them takes does not start.
 
 - **`/etc/environment`**, **`/etc/default/locale`**\
   Variables that su gives the shell or command, such as `LANG=en_US.UTF-8`, a line for each. The second file counts for more than the first, and both for more than the caller and than what su itself sets, PATH and HOME too, but not MAIL. A # starts a comment, and a backslash at the end of a line joins it with the next. Blanks at the end of a line do not count, which the original keeps. runuser does not read these files.

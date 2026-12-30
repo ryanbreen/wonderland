@@ -1,0 +1,1 @@
+printf 'a:\n\t\\\n\t@echo a\n\t\\\n    @echo b\n\t@\\\n\techo c\n\t \\\n\t \\\n  -@false\n' > Makefile; make; make -n; printf 'a:\n\t$(X)\\\n\t@echo a\n\t$(if a,\\\n    @echo b)\n\t$(if a,\\\n\t@echo b)\n' > Makefile; make; make -n

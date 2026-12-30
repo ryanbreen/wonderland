@@ -1,0 +1,7 @@
+my -O1 -g fort77 -s
+c d fort77 -s
+my e -g fort77 -s
+my e fort77 -s
+c99 -O1 fort77 -rvU
+c99 fort77
+c99

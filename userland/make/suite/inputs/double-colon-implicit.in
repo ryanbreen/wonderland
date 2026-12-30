@@ -1,0 +1,1 @@
+touch z.c s.c; printf 'all: z s.o\nz:: z.o\nz:: ; @echo two\ns.o:: s.c\n%%: %%.o ; @echo $@ from $^\n%%.o: %%.c ; @echo $@ from $^\n' > Makefile; make; printf 'z:: a b\nz:: c\na b c: ; @echo $@\nz.c: ;\n' > Makefile; make CC=:; make -r; printf '.PHONY: z\nz:: a b\na b c: ; @echo $@\n' > Makefile; make CC=:; touch z; printf 'z:: a b\na b c: ; @echo $@\n' > Makefile; make CC=:

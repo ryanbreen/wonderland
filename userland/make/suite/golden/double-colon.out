@@ -1,0 +1,9 @@
+Makefile:2: warning: overriding recipe for target 'a'
+Makefile:1: warning: ignoring old recipe for target 'a'
+Makefile:4: *** target file 'b' has both : and :: entries.  Stop.
+Makefile:4: *** target file 'a' has both : and :: entries.  Stop.
+echo 1
+1
+x
+echo 2
+2

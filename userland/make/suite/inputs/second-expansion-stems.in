@@ -1,0 +1,15 @@
+cat > Makefile <<'E'
+.SECONDEXPANSION:
+p.x q.x: %.x: $$(info [%] [%.a %.b] $$@ $$*) $$(subst k,%,k.a) ; @echo $@ from $^
+r.x: %.x: $$(patsubst %.x,%.b,$$@ z.x) ; @echo $@ from $^
+s.x: %.x: $$(patsubst %.x, %.b, $$@ z.x) ; @echo $@ from $^
+t.x: %.x: $$(patsubst %.x,k.%.b,$$@ z.x)-% ; @echo $@ from $^
+u.x: %.x: $$(@:%=%.s) ; @echo $@ from $^
+v.x: %.x: \% $$(info \% \\% %%) %% ; @echo $@ from $^
+d/w.x: %.x: $$(info % $$*) %.c ; @echo $@ from $^
+d/y.x: d/%.x: $$(info % $$*) %.c ; @echo $@ from $^
+%.a %.b %.s %.c: ; @:
+\% %.b-t %%:: ; @:
+E
+sed -i 's/^\\%.*//' Makefile
+for t in p q r s t u v; do make -r $t.x; done; make -r d/w.x d/y.x

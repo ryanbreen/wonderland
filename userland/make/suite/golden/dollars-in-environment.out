@@ -1,0 +1,3 @@
+[a$bcc]
+a$$b$(CC) a
+Makefile:1: *** unterminated variable reference.  Stop.

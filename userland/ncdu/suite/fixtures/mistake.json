@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {"path": ".config", "kind": "directory"},
+    {"path": ".config/ncdu", "kind": "directory"},
+    {"path": ".config/ncdu/config", "kind": "file", "text": "@--no-confirm-delete=false\n"},
+    {"path": "place", "kind": "directory"},
+    {"path": "place/keep", "kind": "file", "text": "k"}
+  ]
+}

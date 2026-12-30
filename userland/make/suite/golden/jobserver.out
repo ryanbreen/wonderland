@@ -1,0 +1,91 @@
+== pipe
+make[1]: Entering directory 'DIR'
+make[1]: warning: jobserver unavailable: using -j1.  Add '+' to parent make rule.
+ -j1
+make[1]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+ -j3 --jobserver-auth=R,W
+make[1]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+make[1]: warning: -j2 forced in submake: resetting jobserver mode.
+ -j2 --jobserver-auth=fifo:NAME
+make[1]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+ -j3 --jobserver-auth=R,W
+make[1]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+make[1]: warning: -j0 forced in submake: resetting jobserver mode.
+ -j
+make[1]: Leaving directory 'DIR'
+== fifo
+make[1]: Entering directory 'DIR'
+ -j3 --jobserver-auth=fifo:NAME
+make[1]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+ -j3 --jobserver-auth=fifo:NAME
+make[1]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+make[1]: warning: -j2 forced in submake: resetting jobserver mode.
+ -j2 --jobserver-auth=fifo:NAME
+make[1]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+ -j3 --jobserver-auth=fifo:NAME
+make[1]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+make[1]: warning: -j0 forced in submake: resetting jobserver mode.
+ -j
+make[1]: Leaving directory 'DIR'
+== one
+make[1]: Entering directory 'DIR'
+
+make[1]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+
+make[1]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+ -j2 --jobserver-auth=fifo:NAME
+make[1]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+
+make[1]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+ -j
+make[1]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+make[1]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+make[1]: Leaving directory 'DIR'
+1 at once
+make[1]: Entering directory 'DIR'
+make[1]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+make[1]: Leaving directory 'DIR'
+1 at once
+make[1]: Entering directory 'DIR'
+make[1]: Entering directory 'DIR'
+make[1]: Leaving directory 'DIR'
+make[1]: Leaving directory 'DIR'
+2 at once
+make[1]: Entering directory 'DIR'
+make[1]: Entering directory 'DIR'
+make[1]: Leaving directory 'DIR'
+make[1]: Leaving directory 'DIR'
+2 at once
+make[1]: Entering directory 'DIR'
+make[1]: Entering directory 'DIR'
+make[1]: Leaving directory 'DIR'
+make[1]: Leaving directory 'DIR'
+3 at once
+make[1]: Entering directory 'DIR'
+make[1]: Entering directory 'DIR'
+make[1]: Leaving directory 'DIR'
+make[1]: Leaving directory 'DIR'
+3 at once
+make: cannot open jobserver /nope: No such file or directory
+make: warning: jobserver unavailable: using -j1.  Add '+' to parent make rule.
+ -j1
+make: invalid --jobserver-auth string 'bad'
+make: warning: jobserver unavailable: using -j1.  Add '+' to parent make rule.
+ -j1
+make: warning: jobserver unavailable: using -j1.  Add '+' to parent make rule.
+ -j1

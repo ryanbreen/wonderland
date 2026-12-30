@@ -1,0 +1,29 @@
+cat > Makefile <<'E'
+a = $(foo
+all: ; echo $(a
+E
+make; 
+cat > Makefile <<'E'
+a := $(foo
+E
+make; 
+cat > Makefile <<'E'
+a := $(subst a,b
+E
+make; 
+cat > Makefile <<'E'
+a := $(subst a,b)
+E
+make; 
+cat > Makefile <<'E'
+a = $(a)
+b := $(a)
+E
+make; 
+cat > Makefile <<'E'
+a = $(a)
+all:
+	@echo one
+	@echo $(a)
+E
+make; 

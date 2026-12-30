@@ -1,0 +1,8 @@
+cp deps.in deps.mk
+old.o new.o 1
+old.o new.o
+cp deps.in deps.mk
+old.o new.o 1
+cp deps.in other.mk
+old.o new.o 1
+old.o new.o

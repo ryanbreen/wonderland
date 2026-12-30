@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+a b &: x ; @echo run $@ '$^' '$?'; touch a b
+b: y | z
+x y z: ; touch $@
+E
+make a; sleep 0.03; touch y; make a; make a; sleep 0.03; touch z; make a; sleep .03; touch y; make b; sleep .03; rm b; make a; sleep .03; touch a; touch b -d 2001-01-01; make a; make b; make -B a; make -W y a; make -t -W y a; make -q -W y a; echo $?

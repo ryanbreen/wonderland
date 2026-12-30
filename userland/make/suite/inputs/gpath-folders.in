@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+all: one sub/two sub/three four five six
+%: %.in ; @echo $@ from $<
+E
+mkdir -p keep/sub other in/sub keep/deep; touch one.in sub_; mkdir -p sub; touch sub/two.in sub/three.in four.in five.in six.in
+touch -d 2020-01-01 keep/one keep/sub/two keep/sub/three other/four keep/deep/five keep/six
+make -k VPATH='keep other keep/deep' GPATH='keep'; echo; make -k VPATH='keep other keep/deep' GPATH='./keep other/ keep/sub'; echo
+make -k VPATH='./keep/ other keep/deep/' GPATH='keep/:keep/deep'; echo; make -k VPATH="$PWD/keep" GPATH='keep' | sed "s,$PWD,DIR,"

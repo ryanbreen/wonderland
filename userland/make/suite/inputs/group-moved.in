@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+all: b d
+b e &: x ; @echo $@ from $^; touch b e
+d e &: y ; @echo $@ from $^; touch d e
+x y: ; @echo $@; touch $@
+E
+make; make; mv b old; make; mv e old; make e; mv d old; make e b; mv x old; make d e b

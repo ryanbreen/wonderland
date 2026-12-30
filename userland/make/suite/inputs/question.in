@@ -1,0 +1,1 @@
+printf 'a: ; @echo a\nb: c\nc: ; @echo c\nd:\n' > Makefile; make -q a none; echo $?; make -q none a; echo $?; make -q a b; make -q d a none; make -qk a none; make -q -j4 a none; printf 'a: b c\nb: ; false\nc: none\n' > Makefile; make -q; echo $?; make -qk; echo $?

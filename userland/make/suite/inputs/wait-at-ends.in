@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+a: .WAIT b c .WAIT ; @echo $^
+b: ; @echo b
+c: ; @sleep 0.2; echo c
+E
+make -j2

@@ -1,0 +1,26 @@
+k.1
+Makefile:1: warning: pattern recipe did not update peer target 'k.2'.
+Makefile
+k.1
+run
+steps
+make: 'k.1' is up to date.
+k.2
+k.2
+Makefile:1: warning: pattern recipe did not update peer target 'k.1'.
+make: Nothing to be done for 'k.1'.
+k.1
+Makefile:1: warning: pattern recipe did not update peer target 'k.2'.
+k.2
+k.1
+make: 'k.1' is up to date.
+make: 'k.1' is up to date.
+make: 'k.2' is up to date.
+k.2
+make: 'k.1' is up to date.
+k.2
+make: Nothing to be done for 'all'.
+k.2
+make: 'k.1' is up to date.
+k.2
+make: Nothing to be done for 'all'.

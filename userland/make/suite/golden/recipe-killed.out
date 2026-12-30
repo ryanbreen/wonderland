@@ -1,0 +1,5 @@
+kill -9 $$
+make: *** [Makefile:2: all] Killed
+2
+kill -15 $$
+make: [Makefile:4: b] Terminated (ignored)

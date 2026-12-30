@@ -1,0 +1,17 @@
+cat > Makefile <<'E'
+all: a.z
+%.z: %.y ; cp $< $@
+%.y: %.x ; cp $< $@
+.INTERMEDIATE: a.y
+.PRECIOUS: %.x
+%.x: ; touch $@
+E
+make; ls; make
+cat > Makefile <<'E'
+all: a.z
+%.z: %.y ; cp $< $@
+%.y: %.x ; cp $< $@
+.NOTINTERMEDIATE: %.y
+%.x: ; touch $@
+E
+rm a.*; make; ls

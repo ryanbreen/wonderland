@@ -1,0 +1,48 @@
+touch a b c
+cat a b c > package
+make: 'package' is up to date.
+touch a b c
+cat a b c > package
+Makefile
+a
+b
+c
+package
+run
+steps
+q.a
+d
+package from q.a q.b q.c q.d d c b a
+q.b
+make: Nothing to be done for 'q.a'.
+d
+make: 'b' is up to date.
+make: 'a' is up to date.
+make: 'c' is up to date.
+q.a
+make: *** [fails:3: q.a] Error 1
+2
+a
+make: *** [fails:4: a] Error 1
+2
+q.a
+make: *** [fails:3: q.a] Error 1
+2
+a
+make: *** [fails:4: a] Error 1
+2
+q.a
+make: *** [fails:3: q.a] Error 1
+make: Target 'package' not remade because of errors.
+2
+a
+make: *** [fails:4: a] Error 1
+make: Target 'other' not remade because of errors.
+2
+Makefile
+b
+e
+fails
+four
+run
+steps

@@ -1,0 +1,11 @@
+cat > Makefile <<'E'
+all: ; @echo a \
+  && echo b
+	@echo 'c\
+	d'
+	
+	  @echo e
+	echo f;\
+	echo g
+E
+make; make -n

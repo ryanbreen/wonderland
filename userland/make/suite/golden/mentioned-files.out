@@ -1,0 +1,77 @@
+make: *** No rule to make target 'g.w', needed by 'g.c'.  Stop.
+make: *** No rule to make target 'g.w', needed by 'g.c'.  Stop.
+   Trying implicit prerequisite 'g.w'.
+   Prerequisite 'g.w' of rule '%.c: %.w' does not qualify as ought to exist.
+   Not found 'g.w'.
+   Trying implicit prerequisite 'g.w'.
+   Prerequisite 'g.w' of rule '%.c: %.w %.ch' does not qualify as ought to exist.
+   Not found 'g.w'.
+   Trying implicit prerequisite 'g.w'.
+   Prerequisite 'g.w' of rule '%.c: %.w' does not qualify as ought to exist.
+   Looking for a rule with explicit file 'g.w'.
+    Trying pattern rule '%:: %,v' with stem 'g.w'.
+    Trying implicit prerequisite 'g.w,v'.
+    Not found 'g.w,v'.
+    Trying pattern rule '%:: RCS/%,v' with stem 'g.w'.
+    Trying implicit prerequisite 'RCS/g.w,v'.
+    Not found 'RCS/g.w,v'.
+    Trying pattern rule '%:: RCS/%' with stem 'g.w'.
+    Trying implicit prerequisite 'RCS/g.w'.
+    Not found 'RCS/g.w'.
+    Trying pattern rule '%:: s.%' with stem 'g.w'.
+    Trying implicit prerequisite 's.g.w'.
+    Not found 's.g.w'.
+    Trying pattern rule '%:: SCCS/s.%' with stem 'g.w'.
+    Trying implicit prerequisite 'SCCS/s.g.w'.
+    Not found 'SCCS/s.g.w'.
+   No implicit rule found for 'g.w'.
+   Rejecting rule '%.c: %.w' due to impossible prerequisite 'g.w'.
+   Trying implicit prerequisite 'g.w'.
+   Prerequisite 'g.w' of rule '%.c: %.w %.ch' does not qualify as ought to exist.
+   Looking for a rule with explicit file 'g.w'.
+    Trying pattern rule '%:: %,v' with stem 'g.w'.
+    Trying implicit prerequisite 'g.w,v'.
+    Not found 'g.w,v'.
+    Trying pattern rule '%:: RCS/%,v' with stem 'g.w'.
+    Trying implicit prerequisite 'RCS/g.w,v'.
+    Not found 'RCS/g.w,v'.
+    Trying pattern rule '%:: RCS/%' with stem 'g.w'.
+    Trying implicit prerequisite 'RCS/g.w'.
+    Not found 'RCS/g.w'.
+    Trying pattern rule '%:: s.%' with stem 'g.w'.
+    Trying implicit prerequisite 's.g.w'.
+    Not found 's.g.w'.
+    Trying pattern rule '%:: SCCS/s.%' with stem 'g.w'.
+    Trying implicit prerequisite 'SCCS/s.g.w'.
+    Not found 'SCCS/s.g.w'.
+   No implicit rule found for 'g.w'.
+   Rejecting rule '%.c: %.w %.ch' due to impossible prerequisite 'g.w'.
+  Searching for a compatibility rule for 'g.c'.
+   Trying implicit prerequisite 'g.w'.
+   Using compatibility rule '%.c: %.w' due to 'g.w'.
+  Considering target file 'g.w'.
+   File 'g.w' does not exist.
+   Looking for an implicit rule for 'g.w'.
+    Trying pattern rule '%:: %,v' with stem 'g.w'.
+    Trying implicit prerequisite 'g.w,v'.
+    Not found 'g.w,v'.
+    Trying pattern rule '%:: RCS/%,v' with stem 'g.w'.
+    Trying implicit prerequisite 'RCS/g.w,v'.
+    Not found 'RCS/g.w,v'.
+    Trying pattern rule '%:: RCS/%' with stem 'g.w'.
+    Trying implicit prerequisite 'RCS/g.w'.
+    Not found 'RCS/g.w'.
+    Trying pattern rule '%:: s.%' with stem 'g.w'.
+    Trying implicit prerequisite 's.g.w'.
+    Not found 's.g.w'.
+    Trying pattern rule '%:: SCCS/s.%' with stem 'g.w'.
+    Trying implicit prerequisite 'SCCS/s.g.w'.
+    Not found 'SCCS/s.g.w'.
+   No implicit rule found for 'g.w'.
+  Finished prerequisites of target file 'g.w'.
+  Must remake target 'g.w'.
+make: *** No rule to make target 'g.w', needed by 'g.c'.  Stop.
+make: *** No rule to make target 'g.w', needed by 'g.c'.  Stop.
+make: *** No rule to make target 'g.w', needed by 'g.c'.  Stop.
+make: *** No rule to make target 'g.w', needed by 'g.k'.  Stop.
+make: *** No rule to make target 'g.w', needed by 'g.k'.  Stop.

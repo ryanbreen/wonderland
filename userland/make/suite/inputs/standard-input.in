@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+all: a b
+a: ; @cat; echo a
+b: ; @cat; echo b
+E
+printf 'one\ntwo\n' | make; printf 'one\ntwo\n' | make -j2 | sort; printf 'x: ; @cat; echo x' | make -f -

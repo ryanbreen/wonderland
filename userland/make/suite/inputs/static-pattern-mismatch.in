@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+x y: %z: q ; @echo $@ $* $<
+xz: %z: q ; @echo $@ [$*] $<
+q:
+E
+make; make x; make xz

@@ -1,0 +1,44 @@
+= names
+abc def
+a=3 b=7 0
+xxyzdeclare -A k
+abcd
+declare -a l=([0]="4" [1]="2")
+abc
+3
+abc
+declare -i i="3"
+ab
+2
+[]
+= bytes
+é
+2
+q
+1 1
+A
+2
+a
+[]
+1970
+4
+ab 2
+|||
+0 1 2
+= again
+ab-ab-ab-
+2 2 2
+xyzT
+xyz
+3 3
+= none
+
+0
+0
+= wrong
+1
+ab 1
+a5
+1 1
+abc
+1 0

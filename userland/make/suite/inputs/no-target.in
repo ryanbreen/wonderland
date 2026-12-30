@@ -1,0 +1,1 @@
+make; echo $?; make foo; echo $?; make -f no.mk; echo $?; make -C nodir; echo $?; touch Makefile; make

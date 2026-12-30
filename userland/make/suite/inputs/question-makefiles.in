@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+-include a.mk
+include b.mk
+a.mk: ; @echo a; false
+b.mk: s ; @echo b; touch b.mk
+c: ; @false
+E
+touch s; echo > b.mk; touch -d 2020-01-01 b.mk; make -k c; touch -d 2020-01-01 b.mk; sed -i 's/^-//' Makefile; make -k c; make -k c

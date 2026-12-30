@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+V = v
+$(info 1 $(foo (bar)) 2 ${foo (b}ar) 3 $(foo {b}ar) 4 $(foo ($(V))) 5 $(foo $(V) (a)) 6 ${foo {$V}} 8 $(foo (a)$(V)) 9 $(foo:(a)=$(V)))
+all: ; @:
+E
+make --warn-undefined-variables

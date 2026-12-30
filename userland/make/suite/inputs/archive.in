@@ -1,0 +1,14 @@
+cat > Makefile <<'E'
+all: l.a(a.o b.o) l.a(c.o)
+	@echo '$^ | $+ | $?'
+a.o b.o c.o: ; echo $@ > $@
+l.a(*.o): ; @echo glob $@ $%
+E
+make; make; touch a.o; rm -f a.o; echo zz > b.o; make -n ; make 'l.a(b.o)' -n; ar t l.a
+cat > Makefile <<'E'
+lib.a(x.o): ; @echo '[$@] [$%] [$*] [$(%D)] [$(%F)]'
+lib.a: lib.a(d/m.o) ; @echo '[$^] [$?] [$<]'
+(%): ; @echo '[$@] [$%] [$*]'
+.c.a: ; @echo sfx '$@ $% $< $*'
+E
+make; make lib.a; touch q.c; make 'k.a(q.o)'; make q.a

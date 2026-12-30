@@ -1,0 +1,19 @@
+touch a; false
+make: *** [Makefile:2: a] Error 1
+make: *** Deleting file 'a'
+false
+make: *** [Makefile:3: b] Error 1
+touch x
+echo x > c; false
+make: *** [Makefile:4: c] Error 1
+make: *** Deleting file 'c'
+touch d; false
+make: *** [Makefile:7: d] Error 1
+touch e; false
+make: *** [Makefile:9: e] Error 1
+Makefile
+d
+e
+run
+steps
+x

@@ -7,6 +7,11 @@ use std::ops::Range;
 pub const HIDE: u8 = 1;
 pub const SHOW: u8 = 2;
 
+/// Clear the screen from the start of this row on. tmux takes ESC [ J in the first place of the
+/// screen for a new screen, and keeps the old rows in its history. So the first column goes
+/// before that.
+const CLEAR: &[u8] = b"\r\x1b[K\x1b[C\x1b[J\r";
+
 /// The text of a cell. A key makes every cell of the line again, and most of
 /// them have one short character.
 #[derive(Clone, Debug)]
@@ -634,7 +639,7 @@ impl Screen {
                 self.cursor.0 = self.rewrapped(columns);
             }
             self.move_to((0, 0), out);
-            out.extend(b"\r\x1b[J");
+            out.extend(CLEAR);
         }
         self.begin(self.shape);
     }

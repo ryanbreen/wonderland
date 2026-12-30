@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+all: a b
+a: c ; echo a > a
+b: c ; +echo rec
+c: ;
+.PHONY: all
+E
+make -t; ls; make -t; make -tn; make -q; echo $?; make -qt; make -W c -n; make -o c; make -B -n; make -t -s -B

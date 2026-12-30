@@ -1,0 +1,17 @@
+A-r[a1 a3]
+A a2 a1 a3
+B-r[]
+B1[b2]
+B3[b2 b1]
+B b2 b1 b3
+C1[c3]
+C2[c3 c1]
+C c3 c1 c2
+D2[d1 d3]
+D d1 d2 d3
+E2[e1 e3]
+E4[e1 e2 e3]
+F1[][][]
+F2[f1][f1][f1][]
+F3[f1 f2][f1 f1 f2 f2][f1][f3]
+F f1 f2 f4

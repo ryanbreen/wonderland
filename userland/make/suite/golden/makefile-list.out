@@ -1,0 +1,14 @@
+Makefile a.mk b.mk c.mk a.mk
+Makefile a.mk b.mk c.mk a.mk
+Makefile a.mk b.mk c.mk a.mk
+Makefile a.mk b.mk c.mk a.mk
+a.mk Makefile a.mk b.mk c.mk a.mk
+a.mk Makefile a.mk b.mk c.mk a.mk
+GNUmakefile Makefile a.mk 1
+echo GNUmakefile Makefile a.mk 1
+GNUmakefile b.mk a.mk 1
+GNUmakefile d/a.mk d/a.mk 1
+GNUmakefile d/a.mk d/a.mk 1
+GNUmakefile d/a.mk d/a.mk 1
+GNUmakefile:3: */a.mk: No such file or directory
+make: *** No rule to make target '*/a.mk'.  Stop.

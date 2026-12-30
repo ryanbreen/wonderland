@@ -1,0 +1,28 @@
+x
+Makefile:19: *** missing separator.  Stop.
+x
+Makefile:19: *** missing separator.  Stop.
+x
+Makefile:19: *** missing separator.  Stop.
+x
+true
+false
+make: *** [Makefile:13: a] Error 1
+x
+false
+make: *** [Makefile:12: ba] Error 1
+x
+true
+false
+make: *** [Makefile:13: ca] Error 1
+x
+true
+false
+make: *** [Makefile:19: k] Error 1
+x
+false
+make: *** [Makefile:18: bk] Error 1
+x
+true
+false
+make: *** [Makefile:19: ck] Error 1

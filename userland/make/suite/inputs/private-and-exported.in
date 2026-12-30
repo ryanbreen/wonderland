@@ -1,0 +1,24 @@
+cat > Makefile <<'E'
+export A = 1
+export private B = 2
+private export C = 3
+private D = 4
+export D
+all: private E = 5
+all: export private F = 6
+all: b; @echo "$A $B $C $D $E $F $$A $$B $$C $$D $$E $$F $(origin B) $(flavor B) $(value B) $(if $(filter B,$(.VARIABLES)),listed)"
+b: ; @echo "$A $B $C $D $E $F $$A $$B $$C $$D $$E $$F"
+.SECONDEXPANSION:
+c: $$B x ; @echo $(call B)
+x:
+B2 = $B
+d: G = $B
+d: G += $B
+d: ; @echo $(B2) $G
+%.p: B = 7
+e.p: B += 8
+e.p: ; @echo $B
+f: B += 9
+f: ; @echo $B
+E
+make; make c d e.p f; make B=x f all

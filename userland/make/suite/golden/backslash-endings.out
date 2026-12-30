@@ -1,0 +1,2 @@
+Makefile:5: *** missing separator.  Stop.
+b \ c \ d

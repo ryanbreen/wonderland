@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+-include a.mk b.mk
+a.mk: ; @echo try $@; false
+b.mk: c ; @echo b
+c: ; @echo try c; exit 3
+all: a.mk ; @echo all
+E
+make; make all; make b.mk; make c; make -k all b.mk c; make -i all; make -n all; sed 's/^-//' Makefile > m2; make -f m2; make -kf m2

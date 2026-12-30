@@ -19,6 +19,8 @@ fn numbers(program: &str, id: &str) -> Fields {
         ("ss", "summary") => &[(0, &[0])],
         // The seconds left to a route.
         ("ip", "route6-change") => &[(0, &[2])],
+        // The time of the export.
+        ("ncdu", "export" | "export-extended" | "export-names" | "says-import") => &[(0, &[4])],
         _ => &[],
     }
 }

@@ -1,0 +1,24 @@
+x.c 
+1x.o
+x.o [config.h] [p] [] [file]
+x.c x.w
+x.o x.c config.h
+top
+make: *** No rule to make target 'y.z'.  Stop.
+q.c 
+1q.o
+q.o [] [] [] [undefined]
+q.z [config.z]
+q.c q.w
+q.o q.c
+q.z q.o config.z
+x.c 
+1x.o
+x.o [] [] [] [undefined]
+x.c x.w
+x.o x.c
+q.c 
+1q.o
+q.o [] [] [] [undefined]
+q.c q.w
+q.o q.c
