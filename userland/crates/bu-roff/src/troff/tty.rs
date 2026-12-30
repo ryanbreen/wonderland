@@ -1,20 +1,230 @@
 //! Terminal output: rows of characters, with bold, underlining, and color as
 //! ECMA-48 sequences or as overstrikes.
-use super::{layout::Style, Device, Font, Settings};
+use super::{layout::Style, Device, Font, HORIZONTAL, VERTICAL};
 use std::{collections::BTreeMap, rc::Rc};
+
+/// How to print on a terminal, as grotty(1)'s options say.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Terminal {
+    /// Overstrike instead of using ECMA-48 sequences.
+    pub overstrike: bool,
+    /// Use tabs for wide gaps.
+    pub tabs: bool,
+    /// Slant instead of underlining, or show in reverse.
+    pub slanted: bool,
+    pub reversed: bool,
+    /// Leave out the lines that are drawn.
+    pub undrawn: bool,
+    /// Let the last character in a place replace those before it.
+    pub single: bool,
+    /// End a page with a form feed when its last line is empty.
+    pub feeds: bool,
+    /// When overstriking, print bold text once, do not underline, or use only the one
+    /// or the other for text that is both.
+    pub once: bool,
+    pub bare: bool,
+    pub only_bold: bool,
+    pub only_underlined: bool,
+}
+
+impl Terminal {
+    /// Set what an option such as `-c` says. False means that there is no such option.
+    pub fn set(&mut self, option: char) -> bool {
+        let field = match option {
+            'b' => &mut self.once,
+            'B' => &mut self.only_bold,
+            'c' => &mut self.overstrike,
+            'd' => &mut self.undrawn,
+            'f' => &mut self.feeds,
+            'h' => &mut self.tabs,
+            'i' => &mut self.slanted,
+            'o' => &mut self.single,
+            'r' => &mut self.reversed,
+            'u' => &mut self.bare,
+            'U' => &mut self.only_underlined,
+            _ => return false,
+        };
+        *field = true;
+        true
+    }
+}
+
+/// Why something does not print.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outside {
+    Above,
+    Right,
+}
+
+impl std::fmt::Display for Outside {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Above => "output above first line discarded",
+            Self::Right => "character with ridiculous horizontal position discarded",
+        })
+    }
+}
+
+/// How a character looks to those outside this crate, with colors from 0 for black to 7
+/// for white.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Attributes {
+    pub bold: bool,
+    pub italic: bool,
+    pub color: Option<u16>,
+    pub fill: Option<u16>,
+}
+
+/// A page of a terminal's output.
+#[derive(Debug, Default)]
+pub struct Sheet {
+    cells: Vec<Cell>,
+    /// The arms of the lines through each row and column.
+    lines: BTreeMap<(i64, i64), u8>,
+}
+
+fn row_of(v: i64) -> i64 {
+    (v + VERTICAL / 2).div_euclid(VERTICAL)
+}
+
+fn column_of(h: i64) -> i64 {
+    (h + HORIZONTAL / 2).div_euclid(HORIZONTAL).max(0)
+}
+
+impl Sheet {
+    pub fn print(&mut self, h: i64, v: i64, text: &str, look: Attributes) -> Result<(), Outside> {
+        let style = Style {
+            font: Font::terminal(look.bold, look.italic),
+            color: look.color,
+            fill: look.fill,
+            ..Style::default()
+        };
+        self.cell(h, v, text.into(), style, false)
+    }
+
+    pub(crate) fn cell(
+        &mut self,
+        h: i64,
+        v: i64,
+        text: Rc<str>,
+        style: Style,
+        link: bool,
+    ) -> Result<(), Outside> {
+        let (row, column) = (row_of(v), column_of(h));
+        if row < 1 {
+            return Err(Outside::Above);
+        }
+        if column >= COLUMNS {
+            return Err(Outside::Right);
+        }
+        self.cells.push(Cell {
+            row,
+            column,
+            text,
+            style,
+            link,
+        });
+        Ok(())
+    }
+
+    /// Begin the link to an address, or end it when there is none.
+    pub fn link(&mut self, h: i64, v: i64, target: &str) -> Result<(), Outside> {
+        // A control character would end the address early.
+        let target = target.replace(char::is_control, "");
+        let mut words = target.split_whitespace();
+        let address = words.next().unwrap_or("").to_owned();
+        let more: String = words.map(|word| format!(":{word}")).collect();
+        let text = format!("\x1b]8;{more};{address}\x1b\\");
+        self.cell(h, v, text.into(), Style::default(), true)
+    }
+
+    /// Draw a line across or down, both ends included. A terminal has no others.
+    pub fn line(&mut self, from: (i64, i64), to: (i64, i64)) -> Result<(), Outside> {
+        if from.0 != to.0 && from.1 != to.1 {
+            return Ok(());
+        }
+        let place = |(h, v): (i64, i64)| (row_of(v), column_of(h));
+        let ((top, left), (bottom, right)) = (
+            place((from.0.min(to.0), from.1.min(to.1))),
+            place((from.0.max(to.0), from.1.max(to.1))),
+        );
+        // What is above the page does not print. A line is no longer than the text that a
+        // page can hold.
+        let last = top.max(1).saturating_add(COLUMNS);
+        for row in top.max(1)..=bottom.min(last) {
+            for column in left..=right.min(COLUMNS - 1) {
+                let mut arms = 0;
+                for (there, arm) in [
+                    (row > top, UP),
+                    (row < bottom, DOWN),
+                    (column > left, LEFT),
+                    (column < right, RIGHT),
+                ] {
+                    arms |= if there { arm } else { 0 };
+                }
+                *self.lines.entry((row, column)).or_default() |= arms;
+            }
+        }
+        if top < 1 {
+            Err(Outside::Above)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// The page as text, with at least the rows that `length` has, and leave it empty.
+    pub fn render(
+        &mut self,
+        length: i64,
+        device: Device,
+        terminal: Terminal,
+        plain: bool,
+        out: &mut Vec<u8>,
+    ) {
+        // Lines come before the text over them.
+        let lines = std::mem::take(&mut self.lines);
+        let lines = lines.into_iter().filter(|_| !terminal.undrawn);
+        let mut cells: Vec<Cell> = lines
+            .map(|((row, column), arms)| Cell {
+                row,
+                column,
+                text: joined(arms, device).to_string().into(),
+                style: Style::default(),
+                link: false,
+            })
+            .collect();
+        cells.append(&mut self.cells);
+        cells.sort_by_key(|c| (c.row, c.column));
+        if terminal.single {
+            cells.reverse();
+            cells.dedup_by_key(|c| (c.row, c.column, c.link));
+            cells.reverse();
+        }
+        // A page keeps the text below its end, as when `.pl` made it shorter.
+        let last = cells.last().map_or(0, |c| c.row);
+        let rows = last.max(length / VERTICAL);
+        let rows = rows.min(i64::from(i32::MAX) / VERTICAL);
+        if terminal.feeds && last < rows {
+            render(&cells, last, device, terminal, plain, out);
+            out.push(b'\x0c');
+        } else {
+            render(&cells, rows, device, terminal, plain, out);
+        }
+    }
+}
 
 /// The columns of the longest row. Text past them is left out, as grotty(1)
 /// does.
 pub(crate) const COLUMNS: i64 = 32767;
 
 #[derive(Clone, Debug)]
-pub(crate) struct Cell {
-    pub row: i64,
-    pub column: i64,
-    pub text: Rc<str>,
-    pub style: Style,
+struct Cell {
+    row: i64,
+    column: i64,
+    text: Rc<str>,
+    style: Style,
     /// The text is a hyperlink's control sequence, which takes no room.
-    pub link: bool,
+    link: bool,
 }
 
 /// The arms of a line in one character's place.
@@ -47,17 +257,17 @@ pub(crate) fn joined(arms: u8, device: Device) -> char {
     }
 }
 
-struct Line<'a> {
+struct Line {
     out: String,
     column: i64,
     style: Style,
-    settings: &'a Settings,
+    terminal: Terminal,
 }
 
-impl Line<'_> {
+impl Line {
     /// Change to a cell's style, underlining first and bold last.
     fn restyle(&mut self, style: Style) {
-        if self.settings.overstrike || style == self.style {
+        if self.terminal.overstrike || style == self.style {
             return;
         }
         for (new, old, base) in [
@@ -85,11 +295,14 @@ impl Line<'_> {
             }
         }
         if style.font.italic() != self.style.font.italic() {
-            self.out += match (style.font.italic(), self.settings.slanted) {
-                (true, false) => "\x1b[4m",
-                (false, false) => "\x1b[24m",
-                (true, true) => "\x1b[3m",
-                (false, true) => "\x1b[23m",
+            let which = match self.terminal {
+                Terminal { slanted: true, .. } => 3,
+                Terminal { reversed: true, .. } => 7,
+                _ => 4,
+            };
+            self.out += &match style.font.italic() {
+                true => format!("\x1b[{which}m"),
+                false => format!("\x1b[2{which}m"),
             };
         }
         if style.font.bold() != self.style.font.bold() {
@@ -114,7 +327,7 @@ impl Line<'_> {
                 style.fill = None;
                 self.restyle(style);
             }
-            if self.settings.tabs {
+            if self.terminal.tabs {
                 while self.column < column {
                     let stop = self.column / 8 * 8 + 8;
                     if stop > column {
@@ -134,10 +347,15 @@ impl Line<'_> {
         self.go(cell.column);
         self.restyle(cell.style);
         if cell.link {
-            self.out += &cell.text;
+            if !self.terminal.overstrike {
+                self.out += &cell.text;
+            }
             return;
         }
         let (bold, italic) = (cell.style.font.bold(), cell.style.font.italic());
+        let both = bold && italic;
+        let bold = bold && !self.terminal.once && !(both && self.terminal.only_underlined);
+        let italic = italic && !self.terminal.bare && !(both && self.terminal.only_bold);
         // The layout counts a mark on its own as a column.
         let alone = is_mark(&cell.text);
         for c in cell.text.chars() {
@@ -147,7 +365,7 @@ impl Line<'_> {
                 continue;
             }
             let columns = i64::from(bu_locale::wcwidth(c).max(0));
-            if self.settings.overstrike && columns > 0 {
+            if self.terminal.overstrike && columns > 0 {
                 let back = std::iter::repeat_n('\x08', columns as usize);
                 if italic {
                     self.out.extend(std::iter::repeat_n('_', columns as usize));
@@ -215,16 +433,23 @@ fn plain(cells: &[Cell]) -> String {
 }
 
 /// Print a page of `rows` rows. The cells are in order.
-pub(crate) fn render(cells: &[Cell], rows: i64, settings: &Settings, out: &mut Vec<u8>) {
+fn render(
+    cells: &[Cell],
+    rows: i64,
+    device: Device,
+    terminal: Terminal,
+    without_fonts: bool,
+    out: &mut Vec<u8>,
+) {
     let mut cells = cells.iter().peekable();
     for row in 1..=rows {
         let mut line = Line {
             out: String::new(),
             column: 0,
             style: Style::default(),
-            settings,
+            terminal,
         };
-        if settings.plain {
+        if without_fonts {
             let row: Vec<Cell> =
                 std::iter::from_fn(|| cells.next_if(|c| c.row == row).cloned()).collect();
             line.out = plain(&row);
@@ -236,7 +461,7 @@ pub(crate) fn render(cells: &[Cell], rows: i64, settings: &Settings, out: &mut V
             line.out += "\x1b[0m";
         }
         line.out.push('\n');
-        if settings.device == Device::Latin1 {
+        if device == Device::Latin1 {
             out.extend(line.out.chars().map(|c| u8::try_from(c).unwrap_or(b'?')));
         } else {
             out.extend_from_slice(line.out.as_bytes());

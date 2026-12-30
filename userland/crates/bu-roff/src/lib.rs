@@ -5,10 +5,15 @@
 pub mod fonts;
 mod glyphs;
 mod hyphen;
+pub mod paper;
 mod troff;
 
 use bu_bytes::ByteSlice;
-pub use troff::{has_locale, nroff, Device, Settings, Warnings};
+pub use troff::{
+    has_locale, nroff,
+    tty::{Attributes, Outside, Sheet, Terminal},
+    Device, Settings, Warnings,
+};
 
 /// The text that a special character stands for, by its groff_char(7) name.
 pub fn character(name: &str) -> Option<String> {

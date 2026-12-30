@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 use bu_diag::{Diagnostics, FAILURE, TROUBLE};
 use bu_opt::{Arg::*, Parsed, Spec};
-use bu_roff::{Device, Settings};
+use bu_roff::{Device, Settings, Terminal};
 use std::{
     env,
     ffi::{OsStr, OsString},
@@ -254,8 +254,11 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
     let mut settings = Settings {
         device,
-        overstrike: has("c") || env::var_os("GROFF_NO_SGR").is_some(),
-        tabs: has("h"),
+        terminal: Terminal {
+            overstrike: has("c") || env::var_os("GROFF_NO_SGR").is_some(),
+            tabs: has("h"),
+            ..Terminal::default()
+        },
         tables: has("t"),
         ..Settings::default()
     };
@@ -286,12 +289,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 Some(list) => settings.pages.extend(list),
                 None => return usage(&format!("invalid page list '{value}'")),
             },
-            "P" => match &*value {
-                "-c" => settings.overstrike = true,
-                "-h" => settings.tabs = true,
-                "-i" => settings.slanted = true,
-                _ => (),
-            },
+            "P" => {
+                let letters = value.strip_prefix('-').unwrap_or("").chars();
+                letters.for_each(|c| _ = settings.terminal.set(c));
+            }
             "w" | "W" => {
                 if !settings.warnings.choose(&value, option.name == "w") {
                     bu_sys::eprintln!("troff: error: unrecognized warning category '{value}'");

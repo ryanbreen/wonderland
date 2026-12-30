@@ -1,15 +1,21 @@
 //! The measures of a typesetter's fonts, for the drivers that print with them.
 use crate::troff::faces;
 
-/// The width of a glyph in ten thousandths of an em, when the font has it.
-pub fn width(font: &str, glyph: &str) -> Option<i64> {
-    let face = faces::face(faces::find(font)?);
-    let id = faces::glyph_named(match glyph {
+/// The name that the fonts have for a character.
+fn known(glyph: &str) -> &str {
+    match glyph {
         "'" => "cq",
         "\"" => "dq",
         "\\" => "rs",
+        "-" => "hy",
         name => name,
-    })?;
+    }
+}
+
+/// The width of a glyph in ten thousandths of an em, when the font has it.
+pub fn width(font: &str, glyph: &str) -> Option<i64> {
+    let face = faces::face(faces::find(font)?);
+    let id = faces::glyph_named(known(glyph))?;
     Some(face.metric(id)?.width)
 }
 
@@ -38,13 +44,7 @@ pub fn codes() -> Vec<(u32, &'static str)> {
 
 /// The place of a glyph in the fonts for text.
 pub fn code_of(glyph: &str) -> Option<u8> {
-    let glyph = match glyph {
-        "'" => "cq",
-        "\"" => "dq",
-        "\\" => "rs",
-        name => name,
-    };
-    faces::code_of(glyph)
+    faces::code_of(known(glyph))
 }
 
 /// A measure of ten thousandths of an em at a size in basic units.

@@ -1,0 +1,206 @@
+//! grotty(1): the formatter's output on a terminal.
+use crate::output::{self, Color, Converted, Driver, Figure, Fonts, Input, State};
+use bu_opt::{Arg::*, Spec};
+use bu_roff::{Attributes, Device, Sheet, Terminal};
+use std::{ffi::OsString, process::ExitCode};
+
+const NAME: &str = "grotty";
+pub(crate) const SYNOPSIS: &str = "\
+usage: grotty [-dfho] [-i | -r] [FILE...]
+usage: grotty -c [-bBdfhouU] [FILE...]
+usage: grotty {-v | --version}
+usage: grotty --help
+";
+const HELP: &str = "
+Print the output of troff -T utf8, -T latin1, or -T ascii in each FILE, or standard input,
+on a terminal.
+
+  -b                  with -c, print bold characters once
+  -B                  with -c, do not underline bold and italic characters
+  -c                  overstrike instead of using terminal control sequences
+  -d                  leave out the lines that a document draws
+  -f                  end a page whose last line is empty with a form feed
+  -h                  use tabs for wide spaces
+  -i                  slant italic text instead of underlining it
+  -o                  print only the last of the characters in one place
+  -r                  print italic text in reverse instead of underlining it
+  -u                  with -c, do not underline
+  -U                  with -c, only underline bold and italic characters
+  -v, --version       show the version and exit
+      --help          show this help and exit
+";
+pub(crate) const OPTIONS: &[Spec] = &[
+    Spec::short_only("b", 'b'),
+    Spec::short_only("B", 'B'),
+    Spec::short_only("c", 'c'),
+    Spec::short_only("d", 'd'),
+    Spec::short_only("f", 'f'),
+    Spec::short_value("F", 'F'),
+    Spec::short_only("h", 'h'),
+    Spec::short_only("i", 'i'),
+    Spec::short_only("o", 'o'),
+    Spec::short_only("r", 'r'),
+    Spec::short_only("u", 'u'),
+    Spec::short_only("U", 'U'),
+    Spec::new("version", Some('v'), Flag),
+    Spec::new("help", None, Flag),
+];
+
+pub(crate) fn plan(options: &[bu_opt::OptionValue<'_>]) -> Terminal {
+    let mut terminal = Terminal {
+        overstrike: std::env::var_os("GROFF_NO_SGR").is_some(),
+        ..Terminal::default()
+    };
+    for option in options.iter().filter(|o| o.name.len() == 1) {
+        option.name.chars().for_each(|c| _ = terminal.set(c));
+    }
+    terminal
+}
+
+struct Grotty {
+    terminal: Terminal,
+    device: Device,
+    sheet: Sheet,
+    /// How much a device's basic unit is in the 240 to an inch of a terminal's.
+    inch: i64,
+    out: Vec<u8>,
+    errors: Vec<String>,
+}
+
+/// The number of one of a terminal's colors.
+fn paint(color: Color) -> Option<u16> {
+    if color == Color::Usual {
+        return None;
+    }
+    let parts = color.rgb().map(|part| match part {
+        0 => Some(0),
+        u16::MAX => Some(1),
+        _ => None,
+    });
+    match parts {
+        [Some(r), Some(g), Some(b)] => Some(r + 2 * g + 4 * b),
+        _ => None,
+    }
+}
+
+impl Grotty {
+    fn note(&mut self, done: Result<(), bu_roff::Outside>) {
+        if let Err(why) = done {
+            self.errors.push(format!("error: {why}"));
+        }
+    }
+
+    fn put(&mut self, state: &State, fonts: &Fonts, text: &str) {
+        let font = fonts.name(state.font);
+        let look = Attributes {
+            bold: font.starts_with('B'),
+            italic: font.ends_with('I'),
+            color: paint(state.stroke),
+            fill: paint(state.fill),
+        };
+        let done = self.sheet.print(state.h, state.v, text, look);
+        self.note(done);
+    }
+}
+
+impl Driver for Grotty {
+    fn errors(&mut self) -> &mut Vec<String> {
+        &mut self.errors
+    }
+
+    fn device(&mut self, name: &str) -> Result<(), String> {
+        match Device::named(name) {
+            Some(device) if !device.typesets() => {
+                self.device = device;
+                Ok(())
+            }
+            _ => Err(format!("cannot load description of '{name}' device")),
+        }
+    }
+
+    fn begin(&mut self, [inch, ..]: [i64; 3]) {
+        self.inch = inch;
+    }
+
+    fn end_page(&mut self, length: i64) {
+        self.sheet.render(length, self.device, self.terminal, false, &mut self.out);
+    }
+
+    fn glyph(&mut self, state: &State, fonts: &Fonts, name: &str) -> i64 {
+        match bu_roff::character(name) {
+            Some(text) => self.put(state, fonts, &text),
+            None => self.errors.push(format!("error: the device has no '{name}'")),
+        }
+        // Every character is as wide.
+        self.inch / 10
+    }
+
+    fn numbered(&mut self, state: &State, fonts: &Fonts, code: i64) -> i64 {
+        let c = u32::try_from(code).ok().and_then(char::from_u32);
+        if let Some(c) = c {
+            self.put(state, fonts, c.encode_utf8(&mut [0; 4]));
+        }
+        self.inch / 10
+    }
+
+    fn figure(&mut self, state: &State, _fonts: &Fonts, figure: &Figure) {
+        let mut at = (state.h, state.v);
+        let corners = match figure {
+            Figure::Line(line) => vec![*line],
+            Figure::Polygon(points, _)
+                if points.iter().all(|[across, down]| *across == 0 || *down == 0) =>
+            {
+                let [h, v] = points.iter().fold([0, 0], |[h, v], [a, d]| [h - a, v - d]);
+                [points.clone(), vec![[h, v]]].concat()
+            }
+            _ => return,
+        };
+        for [across, down] in corners {
+            let to = (at.0 + across, at.1 + down);
+            let done = self.sheet.line(at, to);
+            self.note(done);
+            at = to;
+        }
+    }
+
+    fn special(&mut self, state: &State, _fonts: &Fonts, command: &str) {
+        let Some(command) = command.strip_prefix("tty:") else {
+            let what = "X command without 'tty:' tag ignored";
+            return self.errors.push(format!("error: {what}"));
+        };
+        let command = command.trim_start();
+        match command.strip_prefix("link") {
+            Some(target) if target.is_empty() || target.starts_with(' ') => {
+                let done = self.sheet.link(state.h, state.v, target);
+                self.note(done);
+            }
+            _ => {
+                let word = command.split(' ').next().unwrap_or("");
+                self.errors.push(format!("warning: unrecognized X command '{word}' ignored"));
+            }
+        }
+    }
+}
+
+/// The documents as a terminal's text, and what is wrong with them.
+pub fn convert(terminal: Terminal, inputs: &[Input]) -> Result<Converted, String> {
+    let mut driver = Grotty {
+        terminal,
+        device: Device::Utf8,
+        sheet: Sheet::default(),
+        inch: 240,
+        out: Vec::new(),
+
+        errors: Vec::new(),
+    };
+    for input in inputs {
+        output::drive(input, &mut driver)?;
+    }
+    Ok((driver.out, driver.errors))
+}
+
+pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
+    output::main(NAME, SYNOPSIS, HELP, OPTIONS, argv, version, |parsed, inputs| {
+        convert(plan(&parsed.options), inputs)
+    })
+}

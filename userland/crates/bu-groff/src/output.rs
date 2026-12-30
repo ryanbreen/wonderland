@@ -1,5 +1,11 @@
 //! The formatter's output, groff_out(5), as the drivers of the devices read it.
-use std::io::{self, BufRead, Write};
+use bu_diag::{Diagnostics, FAILURE};
+use bu_opt::{Parsed, Spec};
+use std::{
+    ffi::{OsStr, OsString},
+    io::{self, BufRead, Write},
+    process::ExitCode,
+};
 
 /// A color as `m` and `DF` give it, from 0 to 65535.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -62,10 +68,15 @@ pub enum Figure {
 
 /// What a driver does with the output's parts.
 pub trait Driver {
+    /// What is wrong with the output, with `error: ` or `warning: ` first.
+    fn errors(&mut self) -> &mut Vec<String>;
+    /// The name of the device. The error says that it is not the driver's.
+    fn device(&mut self, name: &str) -> Result<(), String>;
     /// The resolution and the least motions are known.
     fn begin(&mut self, _resolution: [i64; 3]) {}
     fn page(&mut self, _number: i64) {}
-    fn end_page(&mut self) {}
+    /// A page of this length ended.
+    fn end_page(&mut self, _length: i64) {}
     /// Print a glyph by its name, and give its width.
     fn glyph(&mut self, state: &State, fonts: &Fonts, name: &str) -> i64;
     /// Print the glyph at a place in the font.
@@ -156,9 +167,28 @@ fn pairs(list: &[i64]) -> Vec<[i64; 2]> {
     list.chunks(2).map(|c| [c[0], c.get(1).copied().unwrap_or(0)]).collect()
 }
 
+/// Output of the formatter, and the name of its file.
+pub type Input = (String, Vec<u8>);
+
+/// A converted document, and what is wrong with it.
+pub type Converted = (Vec<u8>, Vec<String>);
+
 /// Read the output of the formatter from `input` and give its parts to `driver`.
 /// The error says what is wrong with it, and at which line.
-pub fn drive(input: &[u8], driver: &mut dyn Driver) -> Result<(), String> {
+pub fn drive((name, input): &Input, driver: &mut dyn Driver) -> Result<(), String> {
+    let mut at = 0;
+    let result = read(input, driver, &mut |line, driver, before| {
+        at = line;
+        for error in &mut driver.errors()[before..] {
+            *error = format!("{name}:{line}: {error}");
+        }
+    });
+    result.map_err(|what| format!("{name}:{}: fatal error: {what}", at + 1))
+}
+
+type EndOfLine<'a> = dyn FnMut(usize, &mut dyn Driver, usize) + 'a;
+
+fn read(input: &[u8], driver: &mut dyn Driver, ended: &mut EndOfLine<'_>) -> Result<(), String> {
     let mut state = State {
         thickness: -1,
         ..State::default()
@@ -166,17 +196,18 @@ pub fn drive(input: &[u8], driver: &mut dyn Driver) -> Result<(), String> {
     let mut fonts = Fonts::default();
     let mut lines = input.split(|b| *b == b'\n').enumerate().peekable();
     let mut open = false;
-    let mut known = false;
+    let (mut known, mut resolved) = (false, false);
     while let Some((at, line)) = lines.next() {
-        let bad = |what: &str| Err(format!("{}: {what}", at + 1));
+        let bad = |what: &str| Err(what.to_owned());
+        let before = driver.errors().len();
         let mut rest = line;
         while let Some((&command, after)) = rest.split_first() {
             rest = after;
             if !open && !matches!(command, b'x' | b'p' | b'#' | b' ' | b'\t' | b'\r' | b'm' | b'V') {
-                return bad(if known {
-                    "a command stands before the first page"
-                } else {
-                    "the input does not begin with 'x T'"
+                return bad(match (known, resolved) {
+                    (false, _) => "the first command must be 'x T'",
+                    (_, false) => "the second command must be 'x res'",
+                    _ => "a command stands before the first page",
                 });
             }
             match command {
@@ -201,7 +232,7 @@ pub fn drive(input: &[u8], driver: &mut dyn Driver) -> Result<(), String> {
                         b'f' => state.font = value.clamp(0, POSITIONS as i64) as usize,
                         b'p' => {
                             if open {
-                                driver.end_page();
+                                driver.end_page(state.v);
                             }
                             open = true;
                             state.v = 0;
@@ -262,7 +293,10 @@ pub fn drive(input: &[u8], driver: &mut dyn Driver) -> Result<(), String> {
                 b'x' => {
                     let (name, arguments) = word(rest);
                     match name.first() {
-                        Some(b'T') => known = true,
+                        Some(b'T') => {
+                            driver.device(&String::from_utf8_lossy(word(arguments).0))?;
+                            known = true;
+                        }
                         Some(b'r') => {
                             let list = numbers(arguments);
                             let [Some(&inch), hor, vert] = [0, 1, 2].map(|i| list.get(i)) else {
@@ -271,6 +305,7 @@ pub fn drive(input: &[u8], driver: &mut dyn Driver) -> Result<(), String> {
                             if inch <= 0 {
                                 return bad("the resolution is no positive number");
                             }
+                            resolved = true;
                             let least = |n: Option<&i64>| n.copied().unwrap_or(1).max(1);
                             driver.begin([inch, least(hor), least(vert)]);
                         }
@@ -294,8 +329,9 @@ pub fn drive(input: &[u8], driver: &mut dyn Driver) -> Result<(), String> {
                         Some(b'u') => driver.underline(number(arguments).0 == Some(1)),
                         Some(b's') => {
                             if open {
-                                driver.end_page();
+                                driver.end_page(state.v);
                             }
+                            ended(at + 1, driver, before);
                             return Ok(());
                         }
                         Some(b'X') => {
@@ -311,18 +347,24 @@ pub fn drive(input: &[u8], driver: &mut dyn Driver) -> Result<(), String> {
                     }
                     rest = &[];
                 }
-                _ => return bad("this is no command"),
+                _ => {
+                    let name = char::from(command);
+                    driver.errors().push(format!("warning: unrecognized command '{name}'"));
+                    rest = &[];
+                }
             }
         }
+        ended(at + 1, driver, before);
     }
     if open {
-        driver.end_page();
+        driver.end_page(state.v);
     }
-    if known || input.is_empty() {
-        Ok(())
-    } else {
-        Err("1: the input does not begin with 'x T'".into())
+    let before = driver.errors().len();
+    if !input.is_empty() {
+        driver.errors().push("warning: no final 'x stop' command".into());
+        ended(lines_of(input).count(), driver, before);
     }
+    Ok(())
 }
 
 fn draw(text: &[u8], state: &mut State, fonts: &Fonts, driver: &mut dyn Driver) {
@@ -427,14 +469,79 @@ pub fn decimal(n: f64) -> String {
     }
 }
 
-/// Read the files that a driver is given, or standard input.
-pub fn gather(files: &[&std::ffi::OsStr]) -> Result<Vec<Vec<u8>>, (String, io::Error)> {
-    let input = [std::ffi::OsStr::new("-")];
+/// Read the files that a driver is given, or standard input. The files that cannot be
+/// read are left out, with a message.
+fn gather(program: &str, files: &[&OsStr]) -> (Vec<Input>, bool) {
+    let input = [OsStr::new("-")];
     let files = if files.is_empty() { &input } else { files };
-    let read = |file: &&std::ffi::OsStr| {
-        crate::source::read(file, &[]).map_err(|e| (crate::source::name_of(file), e))
-    };
-    files.iter().map(read).collect()
+    let mut inputs = Vec::new();
+    for file in files {
+        match crate::source::read(file, &[]) {
+            Ok(text) => inputs.push((crate::source::name_of(file), text)),
+            Err(e) => {
+                let (name, reason) = (file.to_string_lossy(), bu_diag::file_error(&e));
+                let _ = writeln!(io::stderr(), "{program}: error: can't open file '{name}': {reason}");
+            }
+        }
+    }
+    let complete = inputs.len() == files.len();
+    (inputs, complete)
+}
+
+/// The status of a driver that had to give up.
+pub const FATAL: u8 = 3;
+
+/// Run a driver as a command. `convert` gets the options and the files that are read.
+#[allow(clippy::too_many_arguments)]
+pub fn main(
+    name: &'static str,
+    synopsis: &str,
+    help: &str,
+    options: &[Spec],
+    argv: impl Iterator<Item = OsString>,
+    version: &str,
+    convert: impl FnOnce(&Parsed<'_>, &[Input]) -> Result<Converted, String>,
+) -> ExitCode {
+    bu_sys::quiet_sigpipe();
+    let diag = Diagnostics(name);
+    let args: Vec<_> = argv.skip(1).collect();
+    let (parsed, result) = bu_opt::getopt_partial(options, &args);
+    for option in &parsed.options {
+        match option.name {
+            "help" => return diag.help(&format!("{synopsis}{help}"), 0),
+            "version" => return diag.version(version, 0),
+            _ => (),
+        }
+    }
+    if let Err(error) = result {
+        crate::source::option_error(name, synopsis, &error);
+        return FAILURE.into();
+    }
+    let (inputs, complete) = gather(name, &parsed.operands);
+    let status = if complete { 0 } else { FAILURE };
+    finish(name, convert(&parsed, &inputs), |document| {
+        diag.finish(send(document), status)
+    })
+}
+
+/// Say what is wrong with a converted document, and pass it on.
+pub fn finish(
+    name: &str,
+    converted: Result<Converted, String>,
+    send: impl FnOnce(&[u8]) -> ExitCode,
+) -> ExitCode {
+    match converted {
+        Ok((document, errors)) => {
+            for error in errors {
+                let _ = writeln!(io::stderr(), "{name}:{error}");
+            }
+            send(&document)
+        }
+        Err(reason) => {
+            let _ = writeln!(io::stderr(), "{name}:{reason}");
+            FATAL.into()
+        }
+    }
 }
 
 /// Write to standard output, of which a reader may have had enough.

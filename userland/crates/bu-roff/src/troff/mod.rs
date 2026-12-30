@@ -16,7 +16,7 @@ mod number;
 mod page;
 mod request;
 mod table;
-mod tty;
+pub(crate) mod tty;
 mod www;
 mod warning;
 
@@ -136,12 +136,7 @@ pub struct Settings {
     pub folders: Vec<std::path::PathBuf>,
     /// Macro files to read before the documents, with their names.
     pub macros: Vec<(String, String)>,
-    /// Overstrike instead of using ECMA-48 sequences.
-    pub overstrike: bool,
-    /// Use tabs for wide gaps.
-    pub tabs: bool,
-    /// Slant instead of underlining.
-    pub slanted: bool,
+    pub terminal: tty::Terminal,
     /// Leave out fonts, colors, and links.
     pub plain: bool,
     /// Load the man macros.
@@ -171,7 +166,7 @@ pub struct Settings {
 /// A font by its mounting position. The first four are a terminal's only ones, and
 /// a typesetter's four styles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Font(u16);
+pub(crate) struct Font(u16);
 
 impl Default for Font {
     fn default() -> Self {
@@ -357,6 +352,9 @@ pub fn nroff(
             troff.set_register(name, value);
         }
     }
+    if matches!(settings.device, Device::Ps | Device::Pdf) {
+        troff.choose_paper();
+    }
     if settings.man || settings.mandoc {
         troff.load_man();
     }
@@ -386,6 +384,26 @@ pub fn nroff(
 }
 
 impl<'a> Troff<'a> {
+    /// Set the page for the paper that the string `paper` names, on its side with an
+    /// `l` after the name.
+    fn choose_paper(&mut self) {
+        let mut strings = self.settings.strings.iter().rev();
+        let Some((_, name)) = strings.find(|(name, _)| name == "paper") else {
+            return;
+        };
+        let size = crate::paper::standard(name).or_else(|| {
+            let [high, wide] = crate::paper::standard(name.strip_suffix('l')?)?;
+            Some([wide, high])
+        });
+        let Some([high, wide]) = size else {
+            self.say(&format!("warning: there is no paper named '{name}'"));
+            return;
+        };
+        self.top.length = (high * POINT as f64) as i64;
+        self.env.length = (wide * POINT as f64) as i64 - 2 * self.dev.inch;
+        self.env.previous_length = self.env.length;
+    }
+
     fn new(settings: &'a Settings, err: &'a mut dyn Write) -> Self {
         let requests = request::REQUESTS.iter().map(|&r| (r, Name::Request(r)));
         let ignored = request::IGNORED.iter().map(|&r| (r, Name::Request("")));

@@ -1136,7 +1136,7 @@ impl Troff<'_> {
             return Some(Node::Special(command.to_owned(), self.env.style()));
         }
         let link = command.strip_prefix("tty: link")?;
-        (!self.settings.overstrike).then(|| Node::Link(link.trim().to_owned()))
+        (!self.settings.terminal.overstrike).then(|| Node::Link(link.trim().to_owned()))
     }
 
     fn typeset_shape(&mut self, shape: &str, mut numbers: Vec<i64>) -> Option<Node> {

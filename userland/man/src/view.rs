@@ -1,7 +1,7 @@
 //! Turning a page's source into text for a terminal, a file, or a pager.
 use crate::find::Page;
 use bu_man::{encoding, soelim::Expander};
-use bu_roff::{Device, Settings, Warnings};
+use bu_roff::{Device, Settings, Terminal, Warnings};
 use std::{
     fs,
     io::{self, Write},
@@ -167,7 +167,10 @@ pub fn format(
         device: how.encoding.device,
         plain: how.plain,
         // As nroff(1) has it, for pagers that color overstruck text.
-        overstrike: std::env::var_os("GROFF_NO_SGR").is_some(),
+        terminal: Terminal {
+            overstrike: std::env::var_os("GROFF_NO_SGR").is_some(),
+            ..Terminal::default()
+        },
         man: true,
         mandoc: true,
         tables: true,

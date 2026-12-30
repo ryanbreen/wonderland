@@ -572,7 +572,7 @@ impl Troff<'_> {
     }
 
     fn start_link(&mut self, target: &str) {
-        if !self.settings.overstrike {
+        if !self.settings.terminal.overstrike {
             self.append(Node::Link(target.to_owned()));
         }
     }

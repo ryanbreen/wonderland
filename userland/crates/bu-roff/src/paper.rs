@@ -32,7 +32,7 @@ pub fn usual() -> [f64; 2] {
     standard(name).unwrap_or([792.0, 612.0])
 }
 
-fn standard(name: &str) -> Option<[f64; 2]> {
+pub fn standard(name: &str) -> Option<[f64; 2]> {
     let name = name.to_lowercase();
     if let Some((_, high, wide)) = AMERICAN.iter().find(|(n, ..)| *n == name) {
         return Some([high * 72.0, wide * 72.0]);

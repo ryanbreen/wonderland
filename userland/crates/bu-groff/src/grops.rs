@@ -2,22 +2,24 @@
 //! Structuring Conventions 3.0.
 use crate::{
     names,
-    output::{self, angles, curves, decimal, Color, Driver, Figure, Fonts, State},
-    paper, source,
+    output::{
+        self, angles, curves, decimal, Color, Converted, Driver, Figure, Fonts, Input, State,
+    },
+    source,
 };
-use bu_diag::{Diagnostics, FAILURE};
+
 use bu_opt::{Arg::*, Spec};
-use bu_roff::fonts;
+use bu_roff::{fonts, paper};
 use std::{
     ffi::{OsStr, OsString},
     fmt::Write as _,
-    io::{self, Write as _},
+
     path::PathBuf,
     process::ExitCode,
 };
 
 const NAME: &str = "grops";
-const SYNOPSIS: &str = "\
+pub(crate) const SYNOPSIS: &str = "\
 usage: grops [-glm] [-b FLAGS] [-c COPIES] [-I FOLDER] [-p PAPER] [-P PROLOGUE] [-w THICKNESS]
              [FILE...]
 usage: grops {-v | --version}
@@ -41,7 +43,7 @@ Turn the output of troff -T ps in each FILE, or standard input, into PostScript.
   -v, --version       show the version and exit
       --help          show this help and exit
 ";
-const OPTIONS: &[Spec] = &[
+pub(crate) const OPTIONS: &[Spec] = &[
     Spec::short_value("b", 'b'),
     Spec::short_value("c", 'c'),
     Spec::short_value("F", 'F'),
@@ -395,7 +397,7 @@ impl Grops {
             Ok(data) => Some(data),
             Err(e) => {
                 let reason = bu_diag::file_error(&e);
-                self.errors.push(format!("can't open '{name}': {reason}"));
+                self.errors.push(format!("error: can't open '{name}': {reason}"));
                 None
             }
         }
@@ -440,13 +442,13 @@ impl Grops {
             [a, b, c, d, width] => ([a, b, c, d], width, None),
             [a, b, c, d, width, height] => ([a, b, c, d], width, Some(height)),
             _ => {
-                self.errors.push(format!("wrong arguments of 'ps: import': '{arguments}'"));
+                self.errors.push(format!("error: wrong arguments of 'ps: import': '{arguments}'"));
                 return;
             }
         };
         let [left, low, right, high] = corners;
         if right <= left || high <= low {
-            self.errors.push(format!("the picture '{name}' has no size"));
+            self.errors.push(format!("error: the picture '{name}' has no size"));
             return;
         }
         let Some(data) = self.included(name) else {
@@ -600,6 +602,17 @@ fn wide_em(size: i64, unit: f64) -> f64 {
 }
 
 impl Driver for Grops {
+    fn errors(&mut self) -> &mut Vec<String> {
+        &mut self.errors
+    }
+
+    fn device(&mut self, name: &str) -> Result<(), String> {
+        match name {
+            "ps" => Ok(()),
+            _ => Err(format!("cannot load description of '{name}' device")),
+        }
+    }
+
     fn begin(&mut self, [inch, ..]: [i64; 3]) {
         self.unit = inch as f64 / 72.0;
     }
@@ -608,11 +621,9 @@ impl Driver for Grops {
         self.count += 1;
         let _ = writeln!(self.pages, "%%Page: {number} {}", self.count);
         self.pages += "%%BeginPageSetup\nWroff begin BP\n";
-        let [height, width] = self.plan.paper;
+        let [height, _] = self.plan.paper;
         if self.plan.landscape {
-            let place = format!("90 rotate 1 -1 scale\n%% {}\n", decimal(width));
-            self.pages += place.split_once('\n').map_or("", |(first, _)| first);
-            self.pages.push('\n');
+            self.pages += "90 rotate 1 -1 scale\n";
         } else if self.plan.guess {
             self.pages += "0 clippath pathbbox 4 1 roll pop exch pop add translate 1 -1 scale\n";
         } else {
@@ -622,7 +633,7 @@ impl Driver for Grops {
         self.forget();
     }
 
-    fn end_page(&mut self) {
+    fn end_page(&mut self, _length: i64) {
         self.flush();
         self.pages += "EP end\n";
         self.invisible = false;
@@ -769,20 +780,20 @@ impl Driver for Grops {
                         self.definitions += body[end..].get(1..).unwrap_or("");
                         self.definitions.push('\n');
                     }
-                    _ => self.errors.push("'ps: mdef' needs a number first".into()),
+                    _ => self.errors.push("error: 'ps: mdef' needs a number first".into()),
                 }
             }
             "import" => {
                 self.flush();
                 self.import(state, body);
             }
-            _ => self.errors.push(format!("unknown device control command 'ps: {name}'")),
+            _ => self.errors.push(format!("error: X command '{name}' not recognized")),
         }
     }
 }
 
 /// Turn the formatter's output into a document.
-pub fn convert(plan: Plan, inputs: &[Vec<u8>]) -> Result<(Vec<u8>, Vec<String>), String> {
+pub fn convert(plan: Plan, inputs: &[Input]) -> Result<Converted, String> {
     let mut driver = Grops::new(plan);
     for input in inputs {
         output::drive(input, &mut driver)?;
@@ -797,7 +808,7 @@ pub fn plan(options: &[bu_opt::OptionValue<'_>]) -> Result<Plan, String> {
         let text = option.value.unwrap_or_default().to_string_lossy();
         let number = |what: &str, least: i64| match text.parse() {
             Ok(n) if n >= least => Ok(n),
-            _ => Err(format!("invalid {what} '{text}'")),
+            _ => Err(format!(" fatal error: invalid {what} '{text}'")),
         };
         match option.name {
             "b" => plan.flags = number("flags for old readers", 0)?,
@@ -808,11 +819,15 @@ pub fn plan(options: &[bu_opt::OptionValue<'_>]) -> Result<Plan, String> {
             "m" => plan.manual = true,
             "p" => {
                 plan.paper =
-                    paper::named(&text).ok_or_else(|| format!("unknown paper format '{text}'"))?;
+                    paper::named(&text)
+                    .ok_or_else(|| format!(" fatal error: unknown paper format '{text}'"))?;
             }
             "P" => {
                 let text = source::read(option.value.unwrap_or_default(), &[])
-                    .map_err(|e| format!("can't open '{text}': {}", bu_diag::file_error(&e)))?;
+                    .map_err(|e| {
+                        let reason = bu_diag::file_error(&e);
+                        format!(" fatal error: can't open '{text}': {reason}")
+                    })?;
                 plan.prologue = Some(source::latin1(&text));
             }
             "w" => plan.rule = number("thickness of lines", 0)?,
@@ -823,36 +838,7 @@ pub fn plan(options: &[bu_opt::OptionValue<'_>]) -> Result<Plan, String> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
-    bu_sys::quiet_sigpipe();
-    let diag = Diagnostics(NAME);
-    let args: Vec<_> = argv.skip(1).collect();
-    let (parsed, result) = bu_opt::getopt_partial(OPTIONS, &args);
-    for option in &parsed.options {
-        match option.name {
-            "help" => return diag.help(&format!("{SYNOPSIS}{HELP}"), 0),
-            "version" => return diag.version(version, 0),
-            _ => (),
-        }
-    }
-    if let Err(error) = result {
-        source::option_error(NAME, SYNOPSIS, &error);
-        return FAILURE.into();
-    }
-    let run = || -> Result<Vec<u8>, String> {
-        let plan = plan(&parsed.options)?;
-        let inputs = output::gather(&parsed.operands)
-            .map_err(|(name, e)| format!("can't open '{name}': {}", bu_diag::file_error(&e)))?;
-        let (document, errors) = convert(plan, &inputs)?;
-        for error in errors {
-            let _ = writeln!(io::stderr(), "{NAME}: error: {error}");
-        }
-        Ok(document)
-    };
-    match run() {
-        Ok(document) => diag.finish(output::send(&document), 0),
-        Err(reason) => {
-            let _ = writeln!(io::stderr(), "{NAME}: fatal error: {reason}");
-            FAILURE.into()
-        }
-    }
+    output::main(NAME, SYNOPSIS, HELP, OPTIONS, argv, version, |parsed, inputs| {
+        convert(plan(&parsed.options)?, inputs)
+    })
 }

@@ -3,10 +3,10 @@
 use super::{
     input::{Item, Kind, Text},
     layout::{width, Partial, Style},
-    tty::{joined, Cell, DOWN, LEFT, RIGHT, UP},
+    tty::Sheet,
     Fault, Node, Troff, HORIZONTAL, VERTICAL,
 };
-use std::{collections::BTreeMap, rc::Rc};
+use std::rc::Rc;
 
 /// The page itself, below every diversion.
 #[derive(Debug, Default)]
@@ -27,9 +27,7 @@ pub(crate) struct Top {
     /// How far the last trap cut a space short, and what `.ne` needed there.
     pub truncated: i64,
     pub needed: i64,
-    pub cells: Vec<Cell>,
-    /// The arms of the lines that `\D` drew, by row and column.
-    pub lines: BTreeMap<(i64, i64), u8>,
+    pub sheet: Sheet,
 }
 
 #[derive(Debug)]
@@ -48,13 +46,7 @@ pub(crate) struct Diversion {
 }
 
 /// The row of a position. One halfway between two rows belongs to the lower one.
-fn row_of(v: i64) -> i64 {
-    (v + VERTICAL / 2).div_euclid(VERTICAL)
-}
 
-fn column_of(h: i64) -> i64 {
-    (h + HORIZONTAL / 2).div_euclid(HORIZONTAL).max(0)
-}
 
 /// How many traps may run inside one another.
 const NESTED: usize = 100;
@@ -278,14 +270,14 @@ impl Troff<'_> {
     fn place(&mut self, nodes: &[Node], mut h: i64, mut v: i64) -> (i64, i64) {
         for node in nodes {
             match node {
-                Node::Glyph(g) => self.cell(h, v, g.text.clone(), g.style, false),
+                Node::Glyph(g) => self.cell(h, v, g.text.clone(), g.style),
                 Node::Space {
                     width,
                     style: Some(style),
                     ..
                 } => {
                     for i in 0..width / HORIZONTAL {
-                        self.cell(h + i * HORIZONTAL, v, " ".into(), *style, false);
+                        self.cell(h + i * HORIZONTAL, v, " ".into(), *style);
                     }
                 }
                 Node::Raise(n) => v -= n,
@@ -313,10 +305,9 @@ impl Troff<'_> {
                     (_, v) = self.place(parts, h, v);
                 }
                 Node::Link(target) => {
-                    // A control character would end the address early.
-                    let target = target.replace(char::is_control, "");
-                    let text = format!("\x1b]8;;{target}\x1b\\");
-                    self.cell(h, v, text.into(), Style::default(), true);
+                    if let Err(why) = self.top.sheet.link(h, v, target) {
+                        self.say(&format!("error: {why}"));
+                    }
                 }
                 _ => (),
             }
@@ -327,58 +318,20 @@ impl Troff<'_> {
 
     /// Draw a line across or down, both ends included. A terminal has no others.
     fn draw_line(&mut self, from: (i64, i64), to: (i64, i64)) {
-        if from.0 != to.0 && from.1 != to.1 {
-            return;
-        }
-        let place = |(h, v): (i64, i64)| (row_of(v), column_of(h));
-        let ((top, left), (bottom, right)) = (
-            place((from.0.min(to.0), from.1.min(to.1))),
-            place((from.0.max(to.0), from.1.max(to.1))),
-        );
-        if top < 1 {
-            self.say("error: output above first line discarded");
-        }
-        // What is above the page does not print. A line is no longer than the text that a
-        // page can hold.
-        let last = top.max(1).saturating_add(super::tty::COLUMNS);
-        for row in top.max(1)..=bottom.min(last) {
-            for column in left..=right.min(super::tty::COLUMNS - 1) {
-                let mut arms = 0;
-                for (there, arm) in [
-                    (row > top, UP),
-                    (row < bottom, DOWN),
-                    (column > left, LEFT),
-                    (column < right, RIGHT),
-                ] {
-                    arms |= if there { arm } else { 0 };
-                }
-                *self.top.lines.entry((row, column)).or_default() |= arms;
-            }
+
+        if let Err(why) = self.top.sheet.line(from, to) {
+            self.say(&format!("error: {why}"));
         }
     }
 
-    fn cell(&mut self, h: i64, v: i64, text: Rc<str>, mut style: Style, link: bool) {
+    fn cell(&mut self, h: i64, v: i64, text: Rc<str>, mut style: Style) {
         if !self.colors {
             style.color = None;
             style.fill = None;
         }
-        let row = row_of(v);
-        if row < 1 {
-            self.say("error: output above first line discarded");
-            return;
+        if let Err(why) = self.top.sheet.cell(h, v, text, style, false) {
+            self.say(&format!("error: {why}"));
         }
-        let column = column_of(h);
-        if column >= super::tty::COLUMNS {
-            self.say("error: character with ridiculous horizontal position discarded");
-            return;
-        }
-        self.top.cells.push(Cell {
-            row,
-            column,
-            text,
-            style,
-            link,
-        });
     }
 
     /// Print the page so far.
@@ -389,19 +342,7 @@ impl Troff<'_> {
             }
             return;
         }
-        // Lines come before the text over them.
-        let device = self.settings.device;
-        let mut cells: Vec<Cell> = std::mem::take(&mut self.top.lines)
-            .into_iter()
-            .map(|((row, column), arms)| Cell {
-                row,
-                column,
-                text: joined(arms, device).to_string().into(),
-                style: Style::default(),
-                link: false,
-            })
-            .collect();
-        cells.append(&mut self.top.cells);
+        let mut sheet = std::mem::take(&mut self.top.sheet);
         let wanted = self.settings.pages.is_empty()
             || self
                 .settings
@@ -409,12 +350,9 @@ impl Troff<'_> {
                 .iter()
                 .any(|(from, to)| (*from..=*to).contains(&self.page_number));
         if wanted {
-            cells.sort_by_key(|c| (c.row, c.column));
-            // A page keeps the text below its end, as when `.pl` made it shorter.
-            let last = cells.last().map_or(0, |c| c.row);
-            let rows = last.max(self.top.length / VERTICAL);
-            let rows = rows.min(i64::from(i32::MAX) / VERTICAL);
-            super::tty::render(&cells, rows, self.settings, &mut self.out);
+            let (length, settings) = (self.top.length, self.settings);
+            let (device, plain) = (settings.device, settings.plain);
+            sheet.render(length, device, settings.terminal, plain, &mut self.out);
         }
     }
 
