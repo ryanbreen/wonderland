@@ -120,35 +120,43 @@ pub fn look(source: &OsStr, kind: &OsStr, mounted: Option<(u64, u64)>) -> Look {
         };
         bu_ext2::unwritten(&file)
     };
-    let (features, journal_elsewhere) = match read() {
+    let (features, elsewhere, unfinished) = match read() {
         Ok(found) => found,
         Err(e) => return Look::Unread(e),
     };
     let shown = source.to_string_lossy();
-    Look::Reason(if features.is_empty() {
-        return Look::Fine;
-    } else if features == ["has_journal"] {
-        format!(
-            "\n       This system reads {shown}, but does not write a file system with: has_journal.\
-             \n       To write there, take the journal away while it is not mounted: tune2fs -O ^has_journal {shown}"
-        )
-    } else if features != ["needs_recovery"] {
+    // What tune2fs(8) takes away from a disk that has files.
+    let goes = |name: &String| ["fast_commit", "quota", "read-only", "project"].contains(&&**name);
+    Look::Reason(if !features.is_empty() && features.iter().all(goes) {
         format!(
             "\n       This system reads {shown}, but does not write a file system with: {}.\
-             \n       To write there, make a new one with mkfs.ext2, mkfs.breenfs, or \
-             mkfs.ext4 -O ^has_journal,^extent,^64bit, which erases what is on it.",
+             \n       To write there, take that away while it is not mounted: tune2fs -O ^{} {shown}",
+            features.join(", "),
+            features.join(",^")
+        )
+    } else if !features.is_empty() {
+        format!(
+            "\n       This system reads {shown}, but does not write a file system with: {}.\
+             \n       To write there, make a new one with mkfs.ext4 or mkfs.breenfs, which erases what is on it.",
             features.join(", ")
         )
-    } else if journal_elsewhere {
+    } else if elsewhere && unfinished {
         format!(
             "\n       {shown} has its journal on another device, with changes that are not in their \
              place yet. This system does not read such a journal."
         )
-    } else {
+    } else if elsewhere {
+        format!(
+            "\n       {shown} has its journal on another device, which this system does not use.\
+             \n       To write there, take the journal away while it is not mounted: tune2fs -O ^has_journal {shown}"
+        )
+    } else if unfinished {
         format!(
             "\n       The journal on {shown} has changes that are not in their place yet. While it is \
              not mounted, e2fsck(8) can write them there, and it says whether it did."
         )
+    } else {
+        return Look::Fine;
     })
 }
 
@@ -299,31 +307,40 @@ mod tests {
             image[1024 + 92..][..4].copy_from_slice(&old.to_le_bytes());
             image[1024 + 96..][..4].copy_from_slice(&needed.to_le_bytes());
             image[1024 + 100..][..4].copy_from_slice(&written.to_le_bytes());
-            image[1024 + 0xd0] = journal;
+            image[1024 + 0xe0] = journal;
             fs::write(&path, image).unwrap();
         };
         let as_kind = |kind: &str| look(path.as_os_str(), OsStr::new(kind), None).lines();
         let why = |old: u32, needed: u32, written: u32| {
-            image(old, needed, written, 0);
+            image(old, needed, written, 8);
             as_kind("ext4")
         };
         assert_eq!(why(0x3c, 2, 3), "", "an ext3 that was unmounted");
         assert!(why(0x3c, 6, 3).contains("e2fsck(8)"), "an ext3 that was not");
-        // What mkfs.ext4 of e2fsprogs 1.47.2 makes, without options and with those of the hint.
-        let words = why(0x103c, 0x2c2, 0x46b);
+        // What mkfs.ext4 of e2fsprogs 1.47.2 makes, without options, and while orphans wait.
+        assert_eq!(why(0x103c, 0x22c2, 0x46b), "");
+        assert_eq!(why(0x103c, 0x22c2, 0x1046b), "");
+        // uninit_bg, meta_bg, and sparse_super2.
+        assert_eq!(why(0x22c, 0x52, 0x7b), "");
+        let words = why(0x143c, 0x22c2, 0x256b);
+        assert!(words.contains("with: fast_commit, quota, project."), "{words}");
+        assert!(words.contains("tune2fs -O ^fast_commit,^quota,^project /"), "{words}");
+        // mmp, ea_inode, large_dir, inline_data, verity, and shared_blocks.
+        let words = why(0x103c, 0xe7c2, 0xc46b);
         assert!(
-            words.contains("with: has_journal, extent.") && words.contains("mkfs.breenfs"),
+            words.contains("with: mmp, ea_inode, large_dir, inline_data, shared_blocks, verity.")
+                && words.contains("mkfs.breenfs"),
             "{words}"
         );
-        assert_eq!(why(0x38, 0x202, 0x46b), "");
-        assert!(why(0x103c, 0x202, 0x46b).contains("tune2fs -O ^has_journal"));
         // The same bytes can be left over below a file system of another type.
         assert_eq!(as_kind("vfat"), "");
         assert!(why(0, 0, 0).contains("^filetype"));
         // The checker replays no journal that is elsewhere, so nothing says that it does.
-        image(0x3c, 6, 3, 7);
+        image(0x3c, 6, 3, 0);
         let words = as_kind("ext3");
         assert!(words.contains("another device") && !words.contains("e2fsck"), "{words}");
+        image(0x3c, 0x2c2, 3, 0);
+        assert!(as_kind("ext4").contains("tune2fs -O ^has_journal"));
         fs::remove_file(&path).unwrap();
         assert!(matches!(look(path.as_os_str(), OsStr::new("ext4"), None), Look::Unread(_)));
     }
