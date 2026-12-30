@@ -65,7 +65,7 @@ pub fn warn(call: &mut Call) -> Code {
 }
 
 /// Yes for the caller root.
-pub fn rootok(_: &mut Call) -> Code {
+pub fn rootok(call: &mut Call) -> Code {
     if call.pam.caller() == 0 { Code::Success } else { Code::AuthErr }
 }
 
