@@ -478,11 +478,25 @@ impl Gpg {
         }
         let name = shown(&block.name(&self.state(block)));
         let word = self.word_for(&format!("the key \"{name}\""))?;
-        for (kept, own) in all.iter().filter(|_| !self.set.dry_run) {
-            let raw = store::guarded(own, &word)?;
-            self.store.put(&own.key, &raw, Some(kept), true)?;
+        if self.set.dry_run {
+            return Ok(());
         }
-        Ok(())
+        let raw = all.iter().map(|(_, own)| store::guarded(own, &word));
+        let raw: Vec<_> = raw.collect::<Result<_>>()?;
+        let new = all.iter().zip(&raw);
+        let new: Vec<_> = new
+            .map(|((kept, own), raw)| (&own.key, &raw[..], kept))
+            .collect();
+        self.store.change(&new).map_err(|(e, changed)| {
+            // Only where the way back failed as well.
+            for (at, (_, own)) in all.iter().enumerate().filter(|_| !changed.is_empty()) {
+                let word = if changed.contains(&at) { "new" } else { "old" };
+                let id = own.key.long_id();
+                self.con
+                    .error(format_args!("key {id} has the {word} passphrase"));
+            }
+            e
+        })
     }
 
     pub fn revocation_of(&mut self, operands: &[OsString]) -> Result<()> {

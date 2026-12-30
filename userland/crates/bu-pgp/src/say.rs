@@ -332,12 +332,21 @@ impl Console {
     pub fn is_lost(&self) -> bool {
         self.lost.get()
     }
-    /// A status line, whose words are safe already.
+    /// A status line, whose words are safe already. No command tells a script of an error and ends
+    /// well: this is where that is seen to. Only a passphrase may be missing or wrong without harm,
+    /// as something else can open the message.
     pub fn status(&self, text: impl AsRef<[u8]>) {
         self.flush();
         let Some(Held::Status(text)) = self.kept(Held::Status(text.as_ref().to_vec())) else {
             return;
         };
+        let harmless = [
+            &b"ERROR get_passphrase "[..],
+            b"ERROR symkey_decrypt.maybe_error ",
+        ];
+        if text.starts_with(b"ERROR ") && !harmless.iter().any(|own| text.starts_with(own)) {
+            self.set_failed();
+        }
         if let Some(to) = &mut *self.status.borrow_mut() {
             let mut line = b"[GNUPG:] ".to_vec();
             line.extend(text);

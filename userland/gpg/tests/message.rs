@@ -123,6 +123,26 @@ fn what_is_not_whole_is_no_file() {
         }
     }
 }
+#[test]
+fn a_full_disk_leaves_no_part_of_a_text() {
+    let home = Home::new("full-text");
+    let sealed = home.raw(&quietly("-c"), &noise(300_000)).1;
+    fs::write(home.0.join("sealed"), sealed).unwrap();
+    fs::write(home.0.join("old"), "old").unwrap();
+    for name in ["old", "new"] {
+        // No file may have more than 100 blocks, and the program hears of it.
+        let args = quietly(&format!("--yes -o {name} -d sealed"));
+        let line = format!("trap '' XFSZ; ulimit -f 100; exec \"$0\" {args}");
+        let mut run = std::process::Command::new("sh");
+        run.args(["-c", &line, env!("CARGO_BIN_EXE_gpg")]);
+        run.env("HOME", &home.0).env_remove("GNUPGHOME");
+        let run = run.current_dir(&home.0).output().unwrap();
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(2), "{err}");
+        assert_eq!(names(&home), ["old", "sealed"], "{err}");
+        assert_eq!(fs::read(home.0.join("old")).unwrap(), b"old");
+    }
+}
 /// No message, no file, and no line of a log has the passphrase in it.
 #[test]
 fn a_passphrase_stays_where_it_is() {

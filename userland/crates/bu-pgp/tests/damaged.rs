@@ -106,6 +106,7 @@ impl Desk {
             shows: Shows::default(),
             signers: Vec::new(),
             kinds: Vec::new(),
+            most: None,
             secrets: Some(&self.word),
         };
         work(&checker).is_ok() && con.code() == 0

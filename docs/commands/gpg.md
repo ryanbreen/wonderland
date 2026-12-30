@@ -4,7 +4,7 @@
 
 Encrypt, sign, and check files with OpenPGP keys.
 
-Compared with **GnuPG 2.4.7**, the version in Debian 13, in 411 of its [468 test cases](../../userland/gpg/suite).
+Compared with **GnuPG 2.4.7**, the version in Debian 13, in 422 of its [507 test cases](../../userland/gpg/suite).
 
 > [!NOTE]
 > **What's missing:** An agent that remembers passphrases, smartcards, and keyservers. [Limits](#limits) has more.
@@ -91,6 +91,8 @@ A file without a command is opened and checked if it is a message or a signature
 Every byte of a file counts. A signature that is made for text, whose lines may end in two ways, is bad if more than one carriage return stands in front of the end of a line, if the file ends with one, or if a line has more than 19,993 bytes. Text in front of a message or behind it is no part of what was signed. A warning tells of it, and it is never written out.
 
 An encrypted message has a check at its end as well. If it was changed or cut, `gpg` says so and ends with 2, and a file that `--output` names is not made. What went into a pipe before that is there already, so use it only after an exit status of 0.
+
+A message says in front of its text who signed it, and the signatures stand behind it. If one of them is not there, because the message was cut or changed, `gpg` names the key, makes no file, and ends with 2, with `--decrypt`, with `--verify`, and without a command. The same goes for a signature by another key than the message names, for more signatures than it names, for packets behind a message that is compressed, and for a clear-signed text without its signature. The exit status is 0 only if every signature was checked and is good. A message that names no signature has none, and with `--decrypt` that is no error, so look at the status lines if a text has to be signed.
 
 ### Keys and their names
 
@@ -254,6 +256,9 @@ A kind is `ed25519` or a curve of NIST or brainpool, such as `nistp256`, to sign
 
 - **`--force-ocb`**\
   Protect the message with OCB. It is faster, and fewer programs can read it. `--chunk-size` sets how much is checked at once, as a power of two.
+
+- **`--max-output n`**\
+  Stop with an error, and make no file, if the text of a message is longer than this many bytes. A small message can hold a very long text, so use this for messages of strangers. Without it, or with 0, there is no limit. It applies to the text of a message, and not to messages, signatures, and keys that are made.
 
 - **`--compliance name`**\
   Keep to an older standard: `rfc4880`, `rfc2440`, `pgp7`, or `pgp8`. `gnupg` is the default. Each name is an option as well.
@@ -508,7 +513,7 @@ Options that only matter for agents, smartcards, and servers are accepted and do
   Write into the key what this program can read, or what `--default-preference-list` has.
 
 - **`--change-passphrase`**, **`--passwd key`**\
-  Lock the private parts of a key with another passphrase.
+  Lock the private parts of a key with another passphrase. All parts get it or none: the new files are complete before the first of them takes its place, and if one cannot, the old ones come back. A wrong passphrase or a key that is not there is an error, and nothing is changed.
 
 - **`--generate-revocation`**, **`--gen-revoke key`**\
   Make a certificate that takes the key back when somebody imports it.

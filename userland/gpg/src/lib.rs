@@ -258,6 +258,7 @@ impl Gpg {
             shows: self.set.verify,
             signers: self.set.signers.clone(),
             kinds: self.set.kinds.clone(),
+            most: self.set.most,
             secrets: Some(self),
         }
     }

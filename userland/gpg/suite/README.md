@@ -18,11 +18,13 @@ these cases alone, by Debian's program: they are no secrets, and the passphrase 
 | `verify*`, `signer*` | Signatures in files of their own, by every kind of key, with what a person and a script is told |
 | `decrypt*`, `message-*`, `guess-*` | Messages that are signed, cut, compressed, or not signed at all |
 | `text-around`, `text-message-around`, `text-two-clear`, `part-*`, `dearmor-cut*` | Text around a message, and input that is cut or damaged, with the file that is there afterwards |
+| `said-*` | Signatures that a message names and does not have, has too many of, or in another order, bad ones beside good ones, and what stands behind it: plain, compressed, encrypted, and clear-signed |
+| `most-*` | A text that is as long as `--max-output` allows, and one that is longer |
 | `dry-run-*` | Files that stay as they are |
 | `digest*`, `config-*`, `bogus`, `two-commands`, `no-value` | Digests, settings, and mistakes |
 | `word-*` | Messages with a passphrase: opened, made, cut, damaged, and with a wrong word |
 | `own-*`, `import-private`, `list-secret` | Private keys listed, given out, taken in, and deleted |
-| `quick-*` | Keys that are changed and signed by a script |
+| `quick-*`, `change-word-*` | Keys that are changed and signed by a script, and a passphrase that is not changed |
 | `seal*` | What a script is told when a message is encrypted, and for whom it is refused |
 | `open-*`, `decrypt-sealed` | Messages to a key, to several, to one that is not named, damaged, and for somebody else |
 | `sign-*` | Signatures at a time that stands still, byte for byte, and keys that may not sign |
@@ -37,7 +39,9 @@ A case has one command. What stays in a keyring from one command to the next, wi
 `golden/ORACLE` gives the reason for each case that is written by hand. Besides the refusals, the help, and the version,
 these are names, which are escaped as in every command here, listings of keys with revocations by others,
 messages on the way of which there are fewer here, and what is stricter here: a key that was revoked is no success, text outside
-of a message is told, an input that is cut is no success and leaves no file, and no other keyring is written in place of
+of a message is told, an input that is cut is no success and leaves no file, a signature
+that a message names and does not have is no success, packets behind a compressed message are none either, a passphrase
+of a key that is not there cannot be changed, and no other keyring is written in place of
 the one that was asked for. A question that nobody can answer is an error before anything is touched, and notes for a
 person go to standard error. Listings of forged keys leave the messages out
 with `--log-file /dev/null` for the same reason.

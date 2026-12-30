@@ -164,21 +164,31 @@ impl Input {
 struct Inside {
     input: Input,
     rest: Rest,
-    /// Tells of anything behind the packet, where that has no good reason to be there.
+    /// Tells of what is behind the packet, which has no good reason to be there.
     alone: Option<Notes>,
+    /// The packet is encrypted, and not only compressed.
+    sealed: bool,
 }
 impl Inside {
     /// Read what is behind the packet, which is of no use, but may tell that the input is damaged.
     fn pass(&mut self) -> io::Result<()> {
         loop {
-            let size = self.input.below.reader().fill_buf()?.len();
-            if size == 0 {
+            let next = self.input.below.reader().fill_buf()?;
+            let Some(first) = next.first() else {
                 return Ok(());
-            }
-            if let Some(notes) = self.alone.take() {
-                notes.add(Note::Error(
-                    "WARNING: what is behind the encrypted data is left out".into(),
-                ));
+            };
+            let size = next.len();
+            // Behind compressed data, an empty line or some zeros do not count, but packets do.
+            let counts = self.sealed || *first > 127;
+            if let Some(notes) = self.alone.take().filter(|_| counts) {
+                let kind = if self.sealed {
+                    "encrypted"
+                } else {
+                    "compressed"
+                };
+                notes.add(Note::Error(format!(
+                    "WARNING: what is behind the {kind} data is left out"
+                )));
             }
             self.input.consume(size);
         }
@@ -601,7 +611,8 @@ impl Packets {
         let inside = Inside {
             input,
             rest,
-            alone: None,
+            alone: Some(self.notes.clone()),
+            sealed: false,
         };
         let below: Box<dyn BufRead + Send> = match algorithm {
             0 => Box::new(inside),
@@ -627,6 +638,7 @@ impl Packets {
             input,
             rest,
             alone: Some(self.notes.clone()),
+            sealed: true,
         };
         let (own, gone) = opens(Box::new(inside))?;
         self.input = Some(Input {

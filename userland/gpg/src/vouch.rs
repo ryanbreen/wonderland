@@ -80,7 +80,7 @@ impl Gpg {
         let wanted = self.names_of(&block, &state);
         let mut goes_on = true;
         if state.primary.revoked.is_some() {
-            self.con.log("Key is revoked.  Unable to sign.");
+            self.con.error("Key is revoked.  Unable to sign.");
             goes_on = false;
         } else if wanted.len() > 1 && !self.set.yes {
             wanted.iter().for_each(|at| {

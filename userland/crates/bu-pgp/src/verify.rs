@@ -65,6 +65,8 @@ pub struct Checker<'a> {
     /// Who must have signed, and with what kind of key.
     pub signers: Vec<Vec<u8>>,
     pub kinds: Vec<String>,
+    /// How many bytes the text of a message may have.
+    pub most: Option<u64>,
     /// None for the program that has no private keys and asks nobody.
     pub secrets: Option<&'a dyn Secrets>,
 }
@@ -199,6 +201,27 @@ impl Signed {
     }
 }
 
+/// The way of a text to where it goes, which ends after so many bytes.
+struct Limited<'a> {
+    to: &'a mut dyn Write,
+    left: u64,
+}
+impl Write for Limited<'_> {
+    fn write(&mut self, raw: &[u8]) -> io::Result<usize> {
+        let left = self.left.checked_sub(raw.len() as u64);
+        self.left = left.ok_or_else(|| {
+            Failure::new(
+                "the text is longer than --max-output allows",
+                (2 << 24) + 67,
+            )
+        })?;
+        self.to.write_all(raw)?;
+        Ok(raw.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.to.flush()
+    }
+}
 /// Where the text of a message goes.
 pub type Out<'a> = &'a mut dyn FnMut(&Literal) -> Result<Option<Box<dyn Target>>>;
 /// What a program does with an input.
@@ -218,8 +241,13 @@ struct Message {
     signed: Option<Signed>,
     /// Whether the text came right behind such packets, or behind signatures.
     fits: bool,
-    /// Signatures came before anything else.
+    /// Signatures came before anything else, and how many there were before the text.
     detached: bool,
+    before: usize,
+    /// It is a clear-signed text.
+    clear: bool,
+    /// The text could not be written, which was told, so nobody asks who signed it.
+    lost: bool,
     any: bool,
     /// Where its text went, unless this went wrong.
     to: Option<Box<dyn Target>>,
@@ -453,7 +481,7 @@ impl Checker<'_> {
                 if !own.sigs.is_empty() {
                     match own.signed {
                         None if own.announced.is_empty() => self.beside(&own.sigs, data),
-                        _ => self.judge(&own),
+                        _ => drop(self.judge(&own)),
                     }
                     checked = true;
                     own.sigs.clear();
@@ -493,6 +521,7 @@ impl Checker<'_> {
         }
         // The end of the input can show that nothing in it counts.
         broken |= packets.notes.is_wrong();
+        let mut signs = true;
         if !own.any {
             self.con.status("NODATA 2");
             return match verifies && nothing {
@@ -509,15 +538,24 @@ impl Checker<'_> {
         if !own.sigs.is_empty() {
             match own.signed {
                 None if own.announced.is_empty() => self.beside(&own.sigs, data),
-                _ => self.judge(&own),
+                _ => signs = self.judge(&own),
             }
-        } else if verifies && !checked {
+        } else if !checked && (verifies || !broken && (own.clear || !own.announced.is_empty())) {
+            signs = !own.clear && own.announced.is_empty();
+            if !verifies && !packets.is_whole() && !self.con.is_failed() {
+                self.con.error("the input ends before its data does");
+            }
             self.con.status("NODATA 4");
             self.con.error("no signature found");
-            if deep && !broken {
-                self.con.log("uncompressing failed: No data");
+            if !broken {
+                self.missing(&own);
             }
-            self.unsigned();
+            if verifies {
+                if deep && !broken {
+                    self.con.log("uncompressing failed: No data");
+                }
+                self.unsigned();
+            }
         }
         if packets.notes.has_text_around() && own.signed.is_some() {
             self.con
@@ -528,7 +566,7 @@ impl Checker<'_> {
             if !self.con.is_failed() {
                 self.con.error("the input ends before its data does");
             }
-        } else if let Some(to) = &mut own.to {
+        } else if let Some(to) = own.to.as_mut().filter(|_| signs) {
             to.finish()?;
         }
         end
@@ -560,9 +598,12 @@ impl Checker<'_> {
                     _ => Err("packet(4) too short".into()),
                 };
                 match one {
-                    // Many of them only take time.
                     Ok(one) if own.announced.len() < 1000 => own.announced.push(one),
-                    Ok(_) => {}
+                    // Many of them only take time.
+                    Ok(_) => {
+                        self.con.error("a message with more than 1000 signatures");
+                        return Ok(true);
+                    }
                     Err(why) => {
                         self.con.error(why);
                         self.con.status("NODATA 3");
@@ -583,6 +624,7 @@ impl Checker<'_> {
                     return Ok(false);
                 }
                 own.fits = !own.announced.is_empty() || own.detached;
+                own.before = own.sigs.len();
                 if own.detached && own.announced.is_empty() {
                     self.con.log("old style (PGP 2.x) signature");
                 }
@@ -612,6 +654,7 @@ impl Checker<'_> {
                     if e != Failure::general() || own.announced.is_empty() {
                         self.con.set_failed();
                     }
+                    own.lost = e != Failure::general();
                     if let Some(signed) = &mut own.signed {
                         signed.spoiled = true;
                     }
@@ -692,19 +735,22 @@ impl Checker<'_> {
         let text = matches!(about.mode, b't' | b'u');
         let mut held = false;
         let mut total = 0;
+        let mut left = self.most.unwrap_or(u64::MAX);
         while packets.pass(|raw| {
             total += raw.len() as u64;
             signed.update(raw);
             let Some(to) = &mut to else { return Ok(()) };
+            let mut to = Limited { to, left };
             match text {
-                true => plain_lines(raw, &mut held, &mut **to)?,
+                true => plain_lines(raw, &mut held, &mut to)?,
                 false => to.write_all(raw)?,
             }
+            left = to.left;
             Ok(())
         })? {}
         if held {
             if let Some(to) = &mut to {
-                to.write_all(b"\r")?;
+                Limited { to, left }.write_all(b"\r")?;
             }
         }
         if let Some(to) = &mut to {
@@ -739,6 +785,7 @@ impl Checker<'_> {
         let (Task::Verify(out) | Task::Read(out)) = task;
         let mut to: Option<Option<Box<dyn Target>>> = None;
         let mut first = true;
+        let mut left = self.most.unwrap_or(u64::MAX);
         // The end of a line is not signed until there is another line.
         let mut done = Ok(());
         loop {
@@ -794,39 +841,83 @@ impl Checker<'_> {
             if clear.plain {
                 signed.update(end);
             }
-            if let Some(Some(to)) = &mut to {
+            if let (Some(Some(to)), true) = (&mut to, done.is_ok()) {
+                let mut to = Limited { to, left };
                 let gone = to.write_all(text).and_then(|()| to.write_all(end));
-                if let (Err(e), true) = (gone, done.is_ok()) {
-                    done = Err(e.into());
-                }
+                left = to.left;
+                done = gone.map_err(Failure::from);
             }
         }
-        if let Some(Some(to)) = &mut to {
-            to.flush()?;
+        if let (Some(Some(to)), true) = (&mut to, done.is_ok()) {
+            done = to.flush().map_err(Failure::from);
         }
         match done {
             Ok(()) => own.to = to.flatten(),
             Err(e) => {
                 self.con
                     .error(format_args!("handle plaintext failed: {}", e.text));
+                own.lost = e != Failure::general();
                 signed.spoiled = true;
             }
         }
         own.fits = true;
+        own.clear = true;
         signed.settle();
         own.signed = Some(signed);
         Ok(true)
     }
-    /// The signatures of a message, whose text is gone.
-    fn judge(&self, own: &Message) {
+    /// Tell of the signatures that a message announces and does not have. False if there are none.
+    fn missing(&self, own: &Message) -> bool {
+        let mut here: Vec<_> = own.sigs.iter().map(Signature::issuer_id).collect();
+        let mut told = Vec::new();
+        for one in &own.announced {
+            if let Some(at) = here.iter().position(|id| *id == one.issuer) {
+                here.swap_remove(at);
+            } else if !told.contains(&one.issuer) {
+                told.push(one.issuer);
+                self.con.error(format_args!(
+                    "the message announces a signature by {} key {}, which is not there",
+                    algorithm::name(one.algorithm),
+                    hex(&one.issuer)
+                ));
+            }
+        }
+        !told.is_empty()
+    }
+    /// The signatures of a message, whose text is gone. False where one is missing.
+    fn judge(&self, own: &Message) -> bool {
+        // Of each signature there is word before the text, or it stands there itself. A clear text
+        // has no such word.
+        let wanted = match own.announced.len() {
+            0 if own.clear || !own.fits => own.sigs.len(),
+            0 => own.before,
+            _ if own.clear => 0,
+            own => own,
+        };
+        let missing = self.missing(own);
+        if missing || wanted != own.sigs.len() {
+            if missing {
+                self.con.status("NODATA 4");
+            }
+            if wanted != own.sigs.len() {
+                let text = "number of one-pass packets does not match number of signature packets";
+                self.con.log(text);
+            }
+            self.con.error("can't handle this ambiguous signature data");
+            return !missing;
+        }
+        if own.lost {
+            return true;
+        }
         if own.fits {
             self.all(&own.sigs, own.signed.as_ref());
-            return;
+            return true;
         }
         if own.announced.is_empty() && !own.signed.as_ref().is_some_and(|own| own.spoiled) {
             self.con.log("old style (PGP 2.x) signature");
         }
         self.con.error("can't handle this ambiguous signature data");
+        true
     }
     fn all(&self, sigs: &[Signature], signed: Option<&Signed>) {
         for sig in sigs {

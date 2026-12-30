@@ -36,6 +36,19 @@ An encrypted message has a check at its end as well. If it was changed or cut,
 says so and ends with 2, and a file that
 .B \-\-output
 names is not made. What went into a pipe before that is there already, so use it only after an exit status of 0.
+.PP
+A message says in front of its text who signed it, and the signatures stand behind it. If one of them is not there, because the
+message was cut or changed,
+.B gpg
+names the key, makes no file, and ends with 2, with
+.BR \-\-decrypt ,
+with
+.BR \-\-verify ,
+and without a command. The same goes for a signature by another key than the message names, for more signatures than
+it names, for packets behind a message that is compressed, and for a clear-signed text without its signature. The exit
+status is 0 only if every signature was checked and is good. A message that names no signature has none, and with
+.B \-\-decrypt
+that is no error, so look at the status lines if a text has to be signed.
 .SS Keys and their names
 Most commands take the name of a key as a fingerprint, a key ID of 16 or 8 digits, an address
 in angle brackets
@@ -230,7 +243,9 @@ Write into the key what this program can read, or what
 has.
 .TP
 .BI "\-\-change\-passphrase, \-\-passwd" " " key
-Lock the private parts of a key with another passphrase.
+Lock the private parts of a key with another passphrase. All parts get it or none: the new files are complete before the
+first of them takes its place, and if one cannot, the old ones come back. A wrong passphrase or a key that is not there is an
+error, and nothing is changed.
 .TP
 .BI "\-\-generate\-revocation, \-\-gen\-revoke" " " key
 Make a certificate that takes the key back when somebody imports it.
@@ -532,6 +547,11 @@ Write another name of the file into the message, or a mark that asks a reader no
 Protect the message with OCB. It is faster, and fewer programs can read it.
 .B \-\-chunk\-size
 sets how much is checked at once, as a power of two.
+.TP
+.BI "\-\-max\-output " n
+Stop with an error, and make no file, if the text of a message is longer than this many bytes. A small message can hold a
+very long text, so use this for messages of strangers. Without it, or with 0, there is no limit. It applies
+to the text of a message, and not to messages, signatures, and keys that are made.
 .TP
 .BI "\-\-compliance " name
 Keep to an older standard:

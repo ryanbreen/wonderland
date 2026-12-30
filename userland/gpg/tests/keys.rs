@@ -124,9 +124,9 @@ fn a_key_is_made_changed_and_moved() {
         code == 2 && out.is_empty() && err.contains("Bad passphrase"),
         "{err}"
     );
-    let (_, _, err) = other.run(&with("wrong", "--change-passphrase ada"), b"");
+    let (code, _, err) = other.run(&with("wrong", "--change-passphrase ada"), b"");
     assert!(
-        err.contains("Bad passphrase") && !err.contains("SUCCESS"),
+        code == 2 && err.contains("Bad passphrase") && !err.contains("SUCCESS"),
         "{err}"
     );
     assert_eq!(before, private(&other));
@@ -224,6 +224,39 @@ fn a_full_disk_costs_no_key() {
         assert!(err.contains("ERROR"), "{own}: {err}");
         assert!(before == state(&home), "{own}: {err}");
     }
+}
+/// A key has several private parts. Where one of them cannot change, none does.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_passphrase_changes_for_all_parts_or_none() {
+    let home = Home::new("parts");
+    home.good(&quietly("--quick-gen-key ada@example.org"), b"");
+    let answers = format!("{WORD}\nanother\n");
+    let asks =
+        "--pinentry-mode loopback --no-tty --status-fd 2 --command-fd 0 --change-passphrase ada";
+    let before = private(&home);
+    for grip in field(&home, "grp", 9) {
+        let own = home.path(&format!("private-keys-v1.d/{grip}.key"));
+        // Nothing takes the place of such a file, not even for its owner.
+        let flag = |flag: &str| {
+            let done = Command::new("/usr/bin/chflags")
+                .arg(flag)
+                .arg(&own)
+                .status();
+            assert!(done.unwrap().success());
+        };
+        flag("uchg");
+        let (code, _, err) = home.run(asks, answers.as_bytes());
+        flag("nouchg");
+        assert!(code == 2 && !err.contains("SUCCESS"), "{err}");
+        // The same names as well: no copy of a part is left.
+        assert!(before == private(&home), "{err}");
+    }
+    let (code, _, err) = home.run(asks, answers.as_bytes());
+    assert!(code == 0 && err.contains("SUCCESS keyedit.passwd"), "{err}");
+    let after = private(&home);
+    assert!(before.iter().zip(&after).all(|(old, new)| old != new));
+    assert_eq!(after.len(), 2);
 }
 #[test]
 fn programs_at_the_same_time_lose_no_key() {

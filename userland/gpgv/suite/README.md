@@ -16,12 +16,14 @@ made the ones that no program makes. Nobody uses the keys anywhere else.
 | `text-*` | Text whose lines end in every way or are very long, and text in front of a message or behind it |
 | `part-*` | Messages without their end, with a wrong or missing checksum, or with more behind them, and whether the file with the text is there afterwards |
 | `packets-*` | Messages with a second text, a wrong digest or key ID in front, packets that are cut, and deep compression |
+| `said-*` | Signatures that a message names and does not have, has too many of, or in another order, a bad one beside a good one, and what stands behind it |
 | `about-*`, `weak-*`, `kind-*`, `ignore-time` | Remarks, expiry, times in the future, rejected hashes, and the kinds of keys that are asked for |
 | `no-*`, `bogus`, `empty`, `sealed`, `a-key` | Mistakes, and files that are something else |
 
 Every signature that must not count is judged as the reference does, by its exit status, its messages, and its
-status lines.
+status lines, or more strictly.
 
 `golden/ORACLE` gives the reason for each case that is written by hand. Besides the help and the version, these are
 names, which are escaped as in every command here, and what is stricter here: a key that was revoked is no success, every
-byte of a text counts, text outside of a message is told, and an input that is cut leaves no file.
+byte of a text counts, text outside of a message is told, an input that is cut leaves no file, a signature that a message names has to be there, and
+packets behind a compressed message are no success. In a few cases the lines about what is wrong differ.

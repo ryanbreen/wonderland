@@ -27,6 +27,10 @@ Every byte of a file counts. A signature that is made for text, whose lines may 
 than one carriage return stands in front of the end of a line, if the file ends with one, or if a line has more than
 19,993 bytes. Text in front of a message or behind it is no part of what was signed. A warning tells
 of it, and it is never written out.
+.PP
+A message says in front of its text who signed it, and the signatures stand behind it. One that is not there, one by
+another key than the message names, more of them than it names, and packets behind a message that is compressed end with an
+error.
 .SH OPTIONS
 .TP
 .BI "\-\-keyring " file

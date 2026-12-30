@@ -193,6 +193,7 @@ const OWN: &[Known] = &[
     flag("no-textmode"),
     value("bzip2-compress-level"),
     value("chunk-size"),
+    value("max-output"),
     value("cipher-algo"),
     value("compliance"),
     value("compress-algo"),
@@ -595,6 +596,8 @@ pub struct Settings {
     /// Data in parts with a tag each, and how large these are.
     pub parts: bool,
     pub part_size: u8,
+    /// How many bytes the text of a message may have.
+    pub most: Option<u64>,
     pub text: bool,
     pub set_name: Option<OsString>,
     pub eyes_only: bool,
@@ -1221,6 +1224,16 @@ impl Settings {
                     con.log(format_args!("chunk size invalid - using {own}"));
                 }
                 self.part_size = own as u8 - 6;
+            }
+            "max-output" => {
+                let own = text().trim().parse().ok();
+                let bad = || {
+                    format!(
+                        "'{}' is not a number of bytes",
+                        shown(value.as_encoded_bytes())
+                    )
+                };
+                self.most = Some(own.ok_or_else(bad)?).filter(|own| *own > 0);
             }
             "textmode" => self.text = true,
             "no-textmode" => self.text = false,

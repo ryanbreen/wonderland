@@ -423,6 +423,68 @@ impl Store {
         if path.exists() && !over {
             return Ok(false);
         }
+        let scratch = self.ready(&path, key, raw, old)?;
+        if over {
+            std::fs::rename(scratch.path(), &path)?;
+            scratch.keep()?;
+        } else {
+            // Another program may have been faster, and its file is as good.
+            match std::fs::hard_link(scratch.path(), &path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
+                Err(_) => {
+                    std::fs::rename(scratch.path(), &path)?;
+                    scratch.keep()?;
+                }
+            }
+        }
+        self.settled();
+        Ok(true)
+    }
+    /// Give several keys, each with its old file, new ones, and all of them or none. An error has
+    /// with it which of them have their new files nevertheless.
+    pub fn change(
+        &self,
+        all: &[(&PublicKey, &[u8], &Kept)],
+    ) -> std::result::Result<(), (Failure, Vec<usize>)> {
+        let ready = |(key, raw, old): &(&PublicKey, &[u8], &Kept)| {
+            let grip = key.keygrip().ok_or_else(|| not("Unsupported algorithm"))?;
+            let path = self.path(&grip);
+            // The old one stays at hand under another name, so that the way back needs no room.
+            let mut back = beside(&path).into_os_string();
+            back.push(".old");
+            let _ = std::fs::remove_file(&back);
+            let (back, mut file) = bu_sys::ScratchFile::create(back.into())?;
+            file.write_all(&Secret(std::fs::read(&path)?))?;
+            file.sync_all()?;
+            Ok((back, self.ready(&path, key, raw, Some(old))?, path))
+        };
+        let ready: Result<Vec<_>> = all.iter().map(ready).collect();
+        let ready = ready.map_err(|e| (e, Vec::new()))?;
+        for (at, (_, new, path)) in ready.iter().enumerate() {
+            let Err(e) = std::fs::rename(new.path(), path) else {
+                continue;
+            };
+            let stays = |own: &(usize, &(_, _, PathBuf))| {
+                let (back, _, path): &(bu_sys::ScratchFile, _, _) = own.1;
+                std::fs::rename(back.path(), path).is_err()
+            };
+            let left = ready[..at].iter().enumerate().filter(stays);
+            let left = left.map(|own| own.0).collect();
+            self.settled();
+            return Err((e.into(), left));
+        }
+        self.settled();
+        Ok(())
+    }
+    /// The new file for a key under another name, whole and on the disk.
+    fn ready(
+        &self,
+        path: &Path,
+        key: &PublicKey,
+        raw: &[u8],
+        old: Option<&Kept>,
+    ) -> Result<bu_sys::ScratchFile> {
         if !self.folder.exists() {
             let made = DirBuilder::new().mode(0o700).create(&self.folder);
             made.or_else(|e| match e.kind() {
@@ -441,29 +503,13 @@ impl Store {
         out.0.extend(b"Key: ");
         out.0.extend(raw);
         out.0.push(b'\n');
-        let place = beside(&path);
+        let place = beside(path);
         // One that a stopped program with the same number left behind.
         let _ = std::fs::remove_file(&place);
-        let (scratch, mut file) = bu_sys::ScratchFile::create(place.clone())?;
+        let (scratch, mut file) = bu_sys::ScratchFile::create(place)?;
         file.write_all(&out)?;
         file.sync_all()?;
-        drop(file);
-        if over {
-            std::fs::rename(&place, &path)?;
-            scratch.keep()?;
-        } else {
-            // Another program may have been faster, and its file is as good.
-            match std::fs::hard_link(&place, &path) {
-                Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
-                Err(_) => {
-                    std::fs::rename(&place, &path)?;
-                    scratch.keep()?;
-                }
-            }
-        }
-        self.settled();
-        Ok(true)
+        Ok(scratch)
     }
     /// Delete the file of a key. False where there is none.
     pub fn remove(&self, key: &PublicKey) -> Result<bool> {

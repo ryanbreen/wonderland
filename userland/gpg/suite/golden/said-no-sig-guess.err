@@ -1,0 +1,3 @@
+{prog}: WARNING: no command supplied.  Trying to guess what you mean ...
+{prog}: no signature found
+{prog}: the message announces a signature by EDDSA key CBD19273CD038447, which is not there
