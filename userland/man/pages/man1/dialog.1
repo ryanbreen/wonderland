@@ -12,8 +12,9 @@ dialog \- ask questions in boxes on the terminal, from a shell script
 \-\-print\-maxsize | \-\-print\-version | \-\-clear
 .SH DESCRIPTION
 Show boxes, one after the other, and wait for their answers. The exit status says which button it was, and what was
-written or chosen goes to standard error when the last box is over. Any button other than OK ends dialog, unless
-\-\-and\-widget stands before the next box.
+written or chosen goes to standard error. An answer is written when its box is over, so that nothing that happens to a
+later one takes it back. Where answers go to a terminal, they wait for the last box. Any button other than OK ends
+dialog, unless \-\-and\-widget stands before the next box.
 .PP
 The arrow keys and Tab go from one part of a box to the next, Space marks an item, Enter answers, and Escape leaves.
 The mouse can press buttons and choose items too.
@@ -40,8 +41,8 @@ A question with the buttons Yes and No.
 A line of text, which starts with INIT.
 .TP
 .B \-\-passwordbox TEXT HEIGHT WIDTH [INIT]
-A line of text that is not shown. It is the answer only when the box was accepted, with OK or the extra button: Help,
-Cancel, Escape, and a \-\-timeout write nothing of it, and \-\-last\-key has no number for it.
+A line of text that is not shown. It is the answer only with OK: the other buttons, Escape, and a \-\-timeout write
+nothing of it, and \-\-last\-key has no number for it.
 .TP
 .B \-\-form TEXT HEIGHT WIDTH FORM\-HEIGHT [LABEL Y X ITEM Y X FLEN ILEN]...
 Several lines of text, each with a LABEL. Y and X are places in the form, counted from 1. FLEN is how many columns
@@ -50,7 +51,7 @@ With an FLEN of 0 or less the text only stands there and is not in the answer, a
 of it are shown.
 .TP
 .B \-\-passwordform TEXT HEIGHT WIDTH FORM\-HEIGHT [LABEL Y X ITEM Y X FLEN ILEN]...
-The same, with fields that are not shown. As long as the box is not accepted, they are empty in the answer.
+The same, with fields that are not shown. Without OK, they are empty in the answer.
 .TP
 .B \-\-mixedform TEXT HEIGHT WIDTH FORM\-HEIGHT [LABEL Y X ITEM Y X FLEN ILEN TYPE]...
 The same, with a TYPE for each field: 1 is not shown, 2 cannot be changed, and 0 is neither.
@@ -161,8 +162,8 @@ The text of a button.
 Show one more button.
 .TP
 .B \-\-no\-ok, \-\-no\-cancel, \-\-nook, \-\-nocancel
-Leave a button out. Without OK, Enter means OK on every button, while a click, a letter, and Ctrl\-D mean the button
-itself. A \-\-yesno always has both of its buttons, and Enter means the one that it is on.
+Leave a button out. Without OK, Enter means OK on every button, while Space, a click, a letter, and Ctrl\-D mean the
+button itself. A \-\-yesno always has both of its buttons, and Enter means the one that it is on.
 .TP
 .B \-\-defaultno, \-\-default\-button NAME
 Start on No or Cancel, or on the button NAME, which is ok, yes, cancel, no, help, or extra.
@@ -241,7 +242,7 @@ start on Monday.
 Where it goes. The boxes are always on the terminal, also when standard output is a file.
 .TP
 .B \-\-separate\-output
-Write each tag on its own line, without quotes.
+Write each tag on its own line, without quotes. Behind the answer of another box, nothing stands between the two.
 .TP
 .B \-\-output\-separator TEXT, \-\-separator TEXT, \-\-separate\-widget TEXT
 Write TEXT between the parts of an answer, or between the answers of two boxes, which is a tab otherwise. The first two
@@ -259,14 +260,15 @@ Write the size of the box too, or the number of the last key.
 Go on with the next box after any button. Escape still ends dialog.
 .TP
 .B \-\-input\-fd FD
-Read the keys from this file descriptor, which can be a terminal, a file, or a pipe.
+Read the keys from this file descriptor, which can be a terminal, a file, or a pipe. When they are over, a box that needs
+one ends dialog with the status 255, and a gauge, a pause, and the output of a program go on.
 .TP
 .B \-\-file FILE
 Read more arguments from FILE, or from a file descriptor as &3. They are separated by blanks, and " and \e protect them.
 .TP
 .B \-\-create\-rc FILE
 Write a FILE for DIALOGRC, with every setting, and with the keys that the one in use has. If there is a FILE already,
-the new one is written beside it and takes its name when it is whole.
+the new one is written beside it and takes its name when it is whole. A FILE that you may not write stays as it is.
 .TP
 .B \-\-print\-maxsize
 Write the size of the screen, as in "MaxSize: 24, 80".

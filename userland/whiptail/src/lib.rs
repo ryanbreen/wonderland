@@ -122,7 +122,7 @@ fn run(mut wanted: Wanted) -> Result<u8, String> {
     let end = end.map_err(|e| said("terminal", &e))?;
     match end {
         End::Signal(signal) => {
-            stage.close(Some(signal));
+            stage.close(Some(signal), || ());
             return Ok(ERROR);
         }
         _ => {
@@ -130,7 +130,7 @@ fn run(mut wanted: Wanted) -> Result<u8, String> {
                 let blank = Grid::new(stage.rows, stage.columns, look.style(Part::Root));
                 stage.show(&blank).map_err(|e| said("terminal", &e))?;
             }
-            stage.close(None);
+            stage.close(None, || ());
         }
     }
     match end {
@@ -163,7 +163,7 @@ fn rest_of(load: &mut Load, stage: &mut Stage, look: &Look) -> io::Result<Result
         if let Some(text) = load.text(Duration::from_millis(20))? {
             return Ok(Ok(text));
         }
-        let got = stage.read(Duration::ZERO)?;
+        let got = stage.glance()?;
         is_new = got == Got::Resize;
         match got {
             Got::End(Some(signal)) => return Ok(Err(End::Signal(signal))),

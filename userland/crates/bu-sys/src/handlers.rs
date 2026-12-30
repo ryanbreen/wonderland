@@ -315,7 +315,7 @@ pub mod guard {
         screen::{reraise, restore_foreground},
         signal::*,
         terminal::cc,
-        Termios,
+        flag_word, FlagWord, OpenFlags, Termios,
     };
     use std::{
         os::fd::{AsRawFd, BorrowedFd},
@@ -403,7 +403,7 @@ pub mod guard {
                     // A synchronous fault cannot safely return to the event loop.
                     // Reports of the mouse would be text for the shell. A panic comes here too.
                     if MOUSE.load(Relaxed) {
-                        let _ = crate::shell::write(1, MOUSE_OFF);
+                        write_at_once(1, MOUSE_OFF);
                     }
                     clear_screen();
                     // The signal is blocked until sigreturn, then takes its default action.
@@ -460,8 +460,22 @@ pub mod guard {
         if fd >= 0 {
             let last = if ALTERNATE.load(Relaxed) { ALTERNATE_OFF } else { b"" };
             for text in [MOUSE_OFF, SCREEN_OFF, last] {
-                let _ = crate::shell::write(fd, text);
+                write_at_once(fd, text);
             }
+        }
+    }
+
+    /// Write from a handler, which must not wait: what a full pipe or a terminal that was stopped
+    /// with Control-S does not take now is left out, and the signal goes on.
+    fn write_at_once(fd: i32, text: &[u8]) {
+        let Ok(flags) = flag_word(fd, FlagWord::GetStatus, 0) else {
+            return;
+        };
+        let flags_now = flags | OpenFlags::NONBLOCK as i32;
+        if flag_word(fd, FlagWord::SetStatus, flags_now).is_ok() {
+            let _ = crate::shell::write(fd, text);
+            // Others that have the same terminal find it as it was.
+            let _ = flag_word(fd, FlagWord::SetStatus, flags);
         }
     }
 
@@ -473,7 +487,7 @@ pub mod guard {
         clear_screen();
         if FD.load(Ordering::Acquire) >= 0 {
             if let Some(last) = LAST.get() {
-                let _ = crate::shell::write(1, last);
+                write_at_once(1, last);
             }
         }
         // The signal is blocked until sigreturn, then takes its default action.
@@ -482,7 +496,8 @@ pub mod guard {
     }
 
     /// When one of these signals ends the process, restore the published modes, and write
-    /// these last bytes to standard output. A signal that is ignored stays that way.
+    /// these last bytes to standard output, if it takes them at once. A signal that is ignored
+    /// stays that way.
     pub fn leave_on(signals: &[i32], last: &'static [u8]) -> io::Result<()> {
         let _ = LAST.set(last);
         for &sig in signals {

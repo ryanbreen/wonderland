@@ -4,7 +4,7 @@
 
 Ask questions in boxes on the terminal, from a shell script.
 
-Compared with **dialog 1.3-20250116**, the version in Debian 13, in 142 of its [152 test cases](../../userland/dialog/suite).
+Compared with **dialog 1.3-20250116**, the version in Debian 13, in 142 of its [154 test cases](../../userland/dialog/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -57,7 +57,7 @@ dialog --create-rc FILE
 dialog --print-maxsize | --print-version | --clear
 ```
 
-Show boxes, one after the other, and wait for their answers. The exit status says which button it was, and what was written or chosen goes to standard error when the last box is over. Any button other than OK ends dialog, unless `--and-widget` stands before the next box.
+Show boxes, one after the other, and wait for their answers. The exit status says which button it was, and what was written or chosen goes to standard error. An answer is written when its box is over, so that nothing that happens to a later one takes it back. Where answers go to a terminal, they wait for the last box. Any button other than OK ends dialog, unless `--and-widget` stands before the next box.
 
 The arrow keys and Tab go from one part of a box to the next, Space marks an item, Enter answers, and Escape leaves. The mouse can press buttons and choose items too.
 
@@ -105,7 +105,7 @@ Each of these holds for one box. Most that are about yes or no also exist with n
   Show one more button.
 
 - **`--no-ok`**, **`--no-cancel`**, **`--nook`**, **`--nocancel`**\
-  Leave a button out. Without OK, Enter means OK on every button, while a click, a letter, and `Ctrl-D` mean the button itself. A `--yesno` always has both of its buttons, and Enter means the one that it is on.
+  Leave a button out. Without OK, Enter means OK on every button, while Space, a click, a letter, and `Ctrl-D` mean the button itself. A `--yesno` always has both of its buttons, and Enter means the one that it is on.
 
 - **`--defaultno`**, **`--default-button NAME`**\
   Start on No or Cancel, or on the button NAME, which is ok, yes, cancel, no, help, or extra.
@@ -185,7 +185,7 @@ Each of these holds for one box. Most that are about yes or no also exist with n
   Where it goes. The boxes are always on the terminal, also when standard output is a file.
 
 - **`--separate-output`**\
-  Write each tag on its own line, without quotes.
+  Write each tag on its own line, without quotes. Behind the answer of another box, nothing stands between the two.
 
 - **`--output-separator TEXT`**, **`--separator TEXT`**, **`--separate-widget TEXT`**\
   Write TEXT between the parts of an answer, or between the answers of two boxes, which is a tab otherwise. The first two also stand before the first part of an answer, and the third one also where the box before had no answer.
@@ -202,13 +202,13 @@ Each of these holds for one box. Most that are about yes or no also exist with n
   Go on with the next box after any button. Escape still ends dialog.
 
 - **`--input-fd FD`**\
-  Read the keys from this file descriptor, which can be a terminal, a file, or a pipe.
+  Read the keys from this file descriptor, which can be a terminal, a file, or a pipe. When they are over, a box that needs one ends dialog with the status 255, and a gauge, a pause, and the output of a program go on.
 
 - **`--file FILE`**\
   Read more arguments from FILE, or from a file descriptor as &3. They are separated by blanks, and " and \\ protect them.
 
 - **`--create-rc FILE`**\
-  Write a FILE for DIALOGRC, with every setting, and with the keys that the one in use has. If there is a FILE already, the new one is written beside it and takes its name when it is whole.
+  Write a FILE for DIALOGRC, with every setting, and with the keys that the one in use has. If there is a FILE already, the new one is written beside it and takes its name when it is whole. A FILE that you may not write stays as it is.
 
 - **`--print-maxsize`**\
   Write the size of the screen, as in "MaxSize: 24, 80".
@@ -263,13 +263,13 @@ A file for a box, for `--hfile`, for `--file`, or for DIALOGRC has at most 64 Mi
   A line of text, which starts with INIT.
 
 - **`--passwordbox TEXT HEIGHT WIDTH [INIT]`**\
-  A line of text that is not shown. It is the answer only when the box was accepted, with OK or the extra button: Help, Cancel, Escape, and a `--timeout` write nothing of it, and `--last-key` has no number for it.
+  A line of text that is not shown. It is the answer only with OK: the other buttons, Escape, and a `--timeout` write nothing of it, and `--last-key` has no number for it.
 
 - **`--form TEXT HEIGHT WIDTH FORM-HEIGHT [LABEL Y X ITEM Y X FLEN ILEN]...`**\
   Several lines of text, each with a LABEL. Y and X are places in the form, counted from 1. FLEN is how many columns a field has, and ILEN how many bytes it takes. An ILEN of 0 is the same as FLEN. The answer has a line for each field. With an FLEN of 0 or less the text only stands there and is not in the answer, and a negative one says how many columns of it are shown.
 
 - **`--passwordform TEXT HEIGHT WIDTH FORM-HEIGHT [LABEL Y X ITEM Y X FLEN ILEN]...`**\
-  The same, with fields that are not shown. As long as the box is not accepted, they are empty in the answer.
+  The same, with fields that are not shown. Without OK, they are empty in the answer.
 
 - **`--mixedform TEXT HEIGHT WIDTH FORM-HEIGHT [LABEL Y X ITEM Y X FLEN ILEN TYPE]...`**\
   The same, with a TYPE for each field: 1 is not shown, 2 cannot be changed, and 0 is neither.

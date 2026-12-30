@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import pty
 import re
+import resource
 import select
 import signal
 import subprocess
@@ -30,12 +31,15 @@ class Case(unittest.TestCase):
         self.size = 24, 80
         self.seen = b""
 
-    def launch(self, *args, env={}, **more):
+    def launch(self, *args, env={}, is_stopped=False, **more):
         # A terminal of its own, because macOS takes one back when its first program ends.
         self.master, slave = pty.openpty()
         self.addCleanup(os.close, self.master)
         termios.tcsetwinsize(slave, self.size)
         self.before = termios.tcgetattr(self.master)
+        if is_stopped:
+            # As with Control-S.
+            termios.tcflow(slave, termios.TCOOFF)
 
         def session():
             os.setsid()
@@ -172,6 +176,13 @@ class Ends(Case):
             self.assertEqual(self.status(child), -signal.SIGABRT)
             self.is_restored()
 
+    @unittest.skipIf(sys.platform == "darwin", "macOS keeps a program until its output is read, also after SIGKILL")
+    def test_an_abort_waits_for_no_output(self):
+        child = self.launch("--yesno", "Well?", "8", "40", is_stopped=True)
+        time.sleep(0.5)
+        child.send_signal(signal.SIGABRT)
+        self.assertEqual(self.status(child), -signal.SIGABRT)
+
     def test_hangup_of_a_command(self):
         child = self.launch("--prgbox", "sleep 60", "10", "40")
         self.until(b"\x1b[?25")
@@ -218,6 +229,59 @@ class Answers(Case):
         self.assertNotIn(b"start", self.seen)
         self.assertNotIn(b"Xq", self.seen)
 
+    def test_a_blank_presses_the_marked_button(self):
+        """Without OK, Enter alone still means it. No other button tells a password."""
+        for more, keys, status, text in (([], b"Q\t ", 1, b""), ([], b"Q\t\r", 0, b"Q"), (["--extra-button"], b"Q\t ", 3, b""),
+                                         (["--help-button"], b"Q\t\t ", 2, b"")):
+            with self.subTest(more=more, keys=keys), open(self.place / "answer", "w+b") as file:
+                child = self.launch("--no-ok", *more, "--passwordbox", "Which?", "8", "50", stderr=file)
+                self.until(b"Cancel")
+                self.keys(keys)
+                self.assertEqual(self.status(child), status)
+                file.seek(0)
+                self.assertEqual(file.read(), text)
+
+    def test_an_answer_stays_whatever_comes_later(self):
+        """A box that was accepted has written its answer when a later one ends in any way."""
+        first = ("--inputbox", "Name", "8", "40", "--and-widget")
+        yesno = ("--yesno", "Well?", "8", "40")
+        for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGABRT, signal.SIGKILL):
+            with self.subTest(number=number), open(self.place / "answer", "w+b") as file:
+                child = self.launch("--stdout", *first, *yesno, stdout=file)
+                self.until(b"Cancel")
+                self.keys(b"Alice\r")
+                self.until(b"Well?")
+                child.send_signal(number)
+                self.assertEqual(self.status(child), -number)
+                file.seek(0)
+                self.assertEqual(file.read(), b"Alice")
+        with open(self.place / "answer", "w+b") as file:
+            child = self.launch(*first, "--textbox", "missing", "8", "40", stderr=file)
+            self.until(b"Cancel")
+            self.keys(b"Alice\r")
+            self.assertEqual(self.status(child), 255)
+            file.seek(0)
+            self.assertTrue(file.read().startswith(b"Alice\ndialog: missing: "))
+        self.is_restored()
+        # The keys end before the job of a gauge does, and that needs none.
+        (self.place / "keys").write_bytes(b"Alice\r")
+        for box, status in ((yesno, 255), (("--gauge", "Work", "8", "40", "5"), 0)):
+            with self.subTest(box=box), open(self.place / "keys", "rb") as keys, open(self.place / "answer", "w+b") as file:
+                ours, theirs = os.pipe()
+                fd = keys.fileno()
+                child = self.launch("--input-fd", str(fd), *first, *box, pass_fds=[fd], stdin=ours, stderr=file)
+                os.close(ours)
+                if status == 0:
+                    self.until(b"5%")
+                    time.sleep(0.3)
+                    os.write(theirs, b"70\n")
+                    self.until(b"70%")
+                os.close(theirs)
+                self.assertEqual(self.status(child), status)
+                file.seek(0)
+                self.assertEqual(file.read(), b"Alice")
+                self.is_restored()
+
     def test_passwords_are_told_when_they_are_accepted(self):
         """Neither Help, Cancel, Escape, nor the deadline tells one, and none of them its last key."""
         cancel, help = b"\x1b[<0;34;14M", b"\t\t\t\r"
@@ -263,6 +327,20 @@ class Answers(Case):
             self.assertIn("\nuse_shadow = OFF\n", text)
         self.assertTrue((self.place / "link").is_symlink())
         self.assertEqual(sorted(p.name for p in self.place.iterdir()), ["link", "rc"])
+
+    @unittest.skipIf(os.geteuid() == 0, "root may write each file")
+    def test_a_file_that_one_may_not_write_is_not_replaced(self):
+        file = self.place / "old"
+        (self.place / "rc").symlink_to("old")
+        for mode in (0o000, 0o400):
+            file.write_text("aspect = 3\n")
+            file.chmod(mode)
+            child = self.launch("--create-rc", "rc", env={"DIALOGRC": "rc"}, stderr=subprocess.PIPE)
+            self.assertEqual(self.status(child), 255)
+            self.assertIn(b"dialog: rc: ", child.stderr.read())
+            child.stderr.close()
+            file.chmod(0o600)
+            self.assertEqual(file.read_text(), "aspect = 3\n")
 
     def test_edited_file_stays(self):
         file = self.place / "text"
@@ -374,6 +452,19 @@ class Text(Case):
             self.assertIn(b"/dev/zero: ", child.stderr.read())
             child.stderr.close()
 
+    def test_what_is_typed_before_a_file_is_there_counts(self):
+        os.mkfifo(self.place / "pipe")
+        for keys, status in ((b"\t", 1), (b"\t\x1b[Z", 0)):
+            with self.subTest(keys=keys):
+                child = self.launch("--default-button", "ok", "--editbox", "pipe", "10", "40", stderr=subprocess.DEVNULL)
+                self.until(b"\x1b[?25")
+                self.keys(keys)
+                time.sleep(0.4)
+                (self.place / "pipe").write_text("text\n")
+                self.until(b"Cancel")
+                self.keys(b"\x04")
+                self.assertEqual(self.status(child), status)
+
     def test_small_windows(self):
         for size in ((1, 1), (2, 3), (3, 80), (24, 2), (5, 10)):
             self.size = size
@@ -441,6 +532,18 @@ class Time(Case):
             self.until(b"second")
             self.keys(b"\t\r")
             self.assertEqual(self.status(child), 1)
+
+    def test_a_finished_command_rests(self):
+        """Its box does not keep the processor busy, also where another one behind it goes on."""
+        (self.place / "log").write_text("first\n")
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        child = self.launch("--tailboxbg", "log", "8", "40", "--and-widget", "--prgbox", "printf done", "10", "40")
+        self.until(b"OK")
+        time.sleep(1.5)
+        self.keys(b"\r")
+        self.assertEqual(self.status(child), 0)
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        self.assertLess(after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime, 0.3)
 
     def test_pause_counts(self):
         child = self.launch("--pause", "Wait", "10", "40", "2")

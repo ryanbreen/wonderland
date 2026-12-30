@@ -61,6 +61,10 @@ pub trait Widget {
     fn click(&mut self, _view: &View, _row: usize, _column: usize) -> Option<End> {
         None
     }
+    /// Whether only a key ends the box. Else it goes on when the keys of `--input-fd` are over.
+    fn needs_keys(&self) -> bool {
+        true
+    }
     /// How long to wait for a key until `tick`.
     fn pace(&self) -> Option<Duration> {
         None
@@ -194,8 +198,15 @@ impl View<'_> {
             let pace = pace.map(|pace| if is_busy { Duration::ZERO } else { pace });
             let tick = pace.map(|pace| pace.saturating_sub(ticked.elapsed()));
             let wait = tick.into_iter().chain(left).min();
-            match self.stage.read(wait.unwrap_or(Duration::MAX))? {
+            let wait = wait.unwrap_or(Duration::MAX);
+            let goes_on = self.stage.is_over && !widget.needs_keys();
+            let got = match goes_on {
+                true => self.stage.rest(wait)?,
+                false => self.stage.read(wait)?,
+            };
+            match got {
                 Got::Timeout => is_new = false,
+                Got::End(None) if self.stage.is_over && !widget.needs_keys() => is_new = false,
                 Got::Resize => self.fit(widget),
                 Got::End(signal) => return Ok(End::Gone(signal)),
                 Got::Click(row, column) => {
@@ -248,7 +259,8 @@ impl View<'_> {
         }
     }
 
-    /// Read a file for a box. While it goes on, Escape, a signal, and the deadline end this.
+    /// Read a file for a box. While it goes on, Escape, a signal, and the deadline end this, and
+    /// what is typed waits for the box.
     pub fn load(&mut self, name: &OsStr) -> io::Result<Loaded> {
         let (start, limit) = (Instant::now(), self.limit());
         let mut load = Load::new(name.into());
@@ -264,7 +276,7 @@ impl View<'_> {
             if limit.is_some_and(|limit| start.elapsed() >= limit) {
                 return Ok(Loaded::Ended(End::Timeout));
             }
-            match self.stage.read(Duration::ZERO)? {
+            match self.stage.glance()? {
                 Got::Key(Key::Escape) => return Ok(Loaded::Ended(End::Escape)),
                 Got::End(signal) => return Ok(Loaded::Ended(End::Gone(signal))),
                 Got::Resize => {
@@ -377,7 +389,7 @@ pub struct Buttons {
     pub at: usize,
     /// Where they were drawn.
     places: Vec<Area>,
-    /// `--no-ok`: Enter still means OK, whichever button is active.
+    /// `--no-ok`: Enter, and no other key, still means OK, whichever button is active.
     means_ok: bool,
 }
 
@@ -473,7 +485,7 @@ impl Buttons {
     /// The end by a key that presses a button.
     pub fn pressed(&self, key: &Key) -> Option<End> {
         match key {
-            Key::Enter | Key::Byte(b' ') if self.means_ok => Some(End::Button(Code::Ok)),
+            Key::Enter if self.means_ok => Some(End::Button(Code::Ok)),
             Key::Enter | Key::Byte(b' ' | 4) => Some(self.end()),
             _ => None,
         }

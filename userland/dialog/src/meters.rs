@@ -103,6 +103,10 @@ impl Widget for Gauge {
         None
     }
 
+    fn needs_keys(&self) -> bool {
+        self.source.is_typed()
+    }
+
     fn pace(&self) -> Option<Duration> {
         Some(Duration::from_millis(20))
     }
@@ -311,6 +315,10 @@ impl Widget for Pause {
 
     fn click(&mut self, _: &View, row: usize, column: usize) -> Option<End> {
         click_button(&mut self.pane, row, column)
+    }
+
+    fn needs_keys(&self) -> bool {
+        false
     }
 
     fn pace(&self) -> Option<Duration> {

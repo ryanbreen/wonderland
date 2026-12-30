@@ -9,6 +9,7 @@ use bu_sys::{
     terminal::window_size,
 };
 use std::{
+    collections::VecDeque,
     fs::File,
     io::{self, BufWriter, Write},
     os::fd::AsFd,
@@ -37,7 +38,11 @@ pub struct Stage {
     tty: Option<Terminal>,
     /// Whether the keys come from a file or a pipe, which has no size and no mouse.
     is_stream: bool,
+    /// Whether they are over. Then a box that needs one has no terminal any more.
+    pub is_over: bool,
     keys: Decoder,
+    /// What was typed before there was a box for it.
+    kept: VecDeque<Key>,
     alternate: bool,
     lines: Lines,
     colors: u16,
@@ -112,7 +117,9 @@ impl Stage {
             out,
             tty,
             is_stream,
+            is_over: false,
             keys: Decoder::whole_csi(),
+            kept: VecDeque::new(),
             alternate,
             lines: Lines::of_terminal(&term),
             colors: entry(&term).map_or(8, |e| e.colors),
@@ -169,11 +176,37 @@ impl Stage {
 
     /// Whether a key was typed that nobody has read yet.
     pub fn has_input(&self) -> bool {
-        self.keys.is_waiting() || self.tty.as_ref().is_some_and(Terminal::has_input)
+        !self.kept.is_empty()
+            || self.keys.is_waiting()
+            || self.tty.as_ref().is_some_and(Terminal::has_input)
     }
 
     /// Wait for a key, at most so long.
     pub fn read(&mut self, timeout: Duration) -> io::Result<Got> {
+        match self.kept.pop_front() {
+            Some(key) => Ok(Got::Key(key)),
+            None if self.is_over => Ok(Got::End(None)),
+            None => self.read_new(timeout),
+        }
+    }
+
+    /// Look for what cannot wait until there is a box: a signal, another size, the end of the
+    /// terminal, and an Escape that nothing was typed before. The other keys are kept for the box.
+    pub fn glance(&mut self) -> io::Result<Got> {
+        if self.is_over {
+            return self.rest(Duration::ZERO);
+        }
+        match self.read_new(Duration::ZERO)? {
+            Got::Key(key) if key != Key::Escape || !self.kept.is_empty() => {
+                self.kept.push_back(key);
+                Ok(Got::Timeout)
+            }
+            Got::End(None) if self.is_over => Ok(Got::Timeout),
+            got => Ok(got),
+        }
+    }
+
+    fn read_new(&mut self, timeout: Duration) -> io::Result<Got> {
         let Some(tty) = &mut self.tty else {
             std::thread::sleep(timeout);
             return Ok(Got::Timeout);
@@ -227,7 +260,10 @@ impl Stage {
                 Got::Resize
             }
             Input::Signal(signal) => Got::End(Some(signal)),
-            Input::Eof => Got::End(None),
+            Input::Eof => {
+                self.is_over = self.is_stream;
+                Got::End(None)
+            }
             Input::Timeout => Got::Timeout,
         })
     }
@@ -254,13 +290,14 @@ impl Stage {
         guard::screen(None, false);
     }
 
-    /// Leave the terminal, and end by the signal that asked for it, if one did.
-    pub fn close(mut self, signal: Option<i32>) {
+    /// Leave the terminal, do the last thing, and end by the signal that asked for it, if one did.
+    pub fn close(mut self, signal: Option<i32>, last: impl FnOnce()) {
         self.leave();
         // One that came after the last key counts too.
         let signal = signal.or_else(|| self.tty.as_ref()?.take_signal());
         // This gives the settings and the handlers back.
         drop(self.tty.take());
+        last();
         if let Some(signal) = signal {
             let _ = kill(std::process::id() as i32, signal);
         }

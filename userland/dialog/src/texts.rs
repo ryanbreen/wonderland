@@ -611,6 +611,11 @@ impl Source {
         }
     }
 
+    /// Whether the lines are typed.
+    pub fn is_typed(&self) -> bool {
+        self.feed.is_none()
+    }
+
     pub fn press(&mut self, key: &Key) {
         if self.feed.is_some() {
             return;
@@ -717,11 +722,19 @@ impl Widget for Output {
         }
     }
 
+    fn needs_keys(&self) -> bool {
+        self.is_over || self.source.is_typed()
+    }
+
     fn pace(&self) -> Option<Duration> {
         (!self.is_over).then_some(Duration::from_millis(20))
     }
 
     fn tick(&mut self, _: &View) -> (bool, Option<End>) {
+        // The boxes behind this one go on. Its own job is over once.
+        if self.is_over {
+            return (false, None);
+        }
         let mut is_new = false;
         // A program that never stops leaves time for the keys.
         for _ in 0..feed::AT_ONCE {

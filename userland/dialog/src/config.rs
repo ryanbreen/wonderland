@@ -480,6 +480,10 @@ fn replace(path: &Path, text: &[u8]) -> io::Result<()> {
     if before.as_ref().map_or(is_link, |m| !m.is_file()) {
         return fs::write(path, text);
     }
+    // Who may not write the old one may not replace it either, also in a folder of their own.
+    if before.is_some() {
+        fs::File::options().write(true).open(path)?;
+    }
     let path = match is_link {
         true => fs::canonicalize(path)?,
         false => path.to_owned(),

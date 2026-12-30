@@ -8381,6 +8381,61 @@
       ]
     },
     {
+      "id": "no-cancel-password",
+      "argv": [
+        "--no-cancel",
+        "--passwordbox",
+        "Password",
+        "8",
+        "40"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "<  OK  >",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 11,
+            "text": "                   │ │                                  │ │",
+            "cursor_col": 23
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "Q\t"
+        },
+        {
+          "wait": "<  OK  >",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 14,
+            "text": "                   │               <  OK  >               │",
+            "cursor_col": 39
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": " "
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
       "id": "no-ok-yesno",
       "argv": [
         "--no-ok",
@@ -9310,6 +9365,99 @@
           "any_col": true,
           "prompt": {
             "row": 15,
+            "text": "                   │       <  OK  >    <Cancel>           │",
+            "cursor_col": 31
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "boxes-lines-behind",
+      "argv": [
+        "--separate-widget",
+        "|",
+        "--inputbox",
+        "Name",
+        "8",
+        "40",
+        "--and-widget",
+        "--separate-output",
+        "--checklist",
+        "Pick",
+        "12",
+        "40",
+        "1",
+        "A",
+        "Alpha",
+        "on"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Name",
+          "row": 9,
+          "any_col": true
+        },
+        {
+          "wait": "<  OK  >    <Cancel>",
+          "row": 14,
+          "any_col": true,
+          "prompt": {
+            "row": 11,
+            "text": "                   │ │                                  │ │",
+            "cursor_col": 23
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "Bob"
+        },
+        {
+          "wait": "Bob",
+          "row": 11,
+          "any_col": true,
+          "prompt": {
+            "row": 11,
+            "text": "                   │ │Bob                               │ │",
+            "cursor_col": 26
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "Pick",
+          "row": 7,
+          "any_col": true
+        },
+        {
+          "wait": "[*] A  Alpha",
+          "row": 9,
+          "any_col": true,
+          "prompt": {
+            "row": 16,
             "text": "                   │       <  OK  >    <Cancel>           │",
             "cursor_col": 31
           }

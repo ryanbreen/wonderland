@@ -15,14 +15,14 @@ mod text;
 mod texts;
 mod view;
 
-use answer::{Answer, Said};
+use answer::{Answer, Place, Said};
 use bu_boxes::{feed::Feed, has_colors, Area, Grid, InputMode, Stage, Style, Wishes};
 use config::Config;
 use options::{Code, Common, Flag, Kind, Run, Wanted, Whole};
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
-    io::{self, IsTerminal, Write},
+    io::{self, IsTerminal},
     os::{
         fd::AsFd,
         unix::{ffi::OsStrExt, fs::FileTypeExt},
@@ -33,6 +33,7 @@ use texts::{Message, Source, Tail};
 use view::{End, Loaded, Set, View, Widget};
 
 const NAME: bu_diag::Diagnostics<'static> = bu_diag::Diagnostics("dialog");
+const ANSWER: &str = "cannot write the answer";
 
 /// Runs dialog with argv, whose first item is the program name.
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
@@ -107,33 +108,27 @@ fn said(what: &str) -> impl Fn(io::Error) -> String + '_ {
 
 fn run(whole: Whole, config: &Config) -> Result<u8, String> {
     let output = whole.output.unwrap_or(2);
-    let mut answers = bu_sys::shell::duplicate_number(output)
-        .map(File::from)
+    let mut place = bu_sys::shell::duplicate_number(output)
+        .map(|fd| Place::new(File::from(fd)))
         .map_err(said(&format!("cannot write to descriptor {output}")))?;
     // What a job says comes from standard input, also when the keys come from elsewhere.
     let input = io::stdin().as_fd().try_clone_to_owned().map(File::from);
     if let Some(fd) = whole.input {
         bu_sys::shell::replace(fd, 0).map_err(said(&format!("cannot read descriptor {fd}")))?;
     }
-    let write = |answers: &mut File, text: &[u8]| {
-        answers
-            .write_all(text)
-            .map_err(said("cannot write the answer"))
-    };
-    let mut printed = Vec::new();
-    for print in &whole.prints {
-        printed.extend(answer::print(print, screen_size()));
-    }
-    if whole.boxes.is_empty() && !whole.erase {
-        write(&mut answers, &printed)?;
-        return Ok(0);
-    }
     let separator = whole.separate_widget.clone().or_else(|| {
         let own = &config.separate_widget;
         (!own.is_empty()).then(|| own.clone())
     });
     let mut answer = Answer::new(separator.unwrap_or_else(|| b"\t".to_vec()));
-    answer.text = printed;
+    for print in &whole.prints {
+        let text = answer::print(print, screen_size());
+        answer.text.extend(text);
+    }
+    if whole.boxes.is_empty() && !whole.erase {
+        place.take(&mut answer, true).map_err(said(ANSWER))?;
+        return Ok(0);
+    }
     // The boxes never go where the answer does.
     let screen = io::stdout();
     let out = match screen.is_terminal() && output != 1 {
@@ -143,25 +138,31 @@ fn run(whole: Whole, config: &Config) -> Result<u8, String> {
     .map_err(said("cannot open the terminal"))?;
     let mut stage = open(&out, &whole).map_err(said("cannot open the terminal"))?;
     let mut input = Some(input);
-    let end = boxes(&whole, config, &mut stage, &mut answer, &mut input);
+    let mut end = boxes(
+        &whole,
+        config,
+        &mut stage,
+        (&mut answer, &mut place),
+        &mut input,
+    );
     if whole.erase && end.is_ok() {
         let blank = Grid::new(stage.rows, stage.columns, Style::PLAIN);
-        stage.show(&blank).map_err(said("terminal"))?;
+        let shown = stage.show(&blank).map_err(said("terminal"));
+        end = shown.and(end);
     }
-    let (end, status) = match end {
-        Ok(end) => end,
-        Err(message) => {
-            stage.close(None);
-            return Err(message);
-        }
+    let signal = match end {
+        Ok((End::Gone(signal), _)) => signal,
+        _ => None,
     };
-    if let End::Gone(signal) = end {
-        stage.close(signal);
-        return Ok(status);
+    // The message has a line of its own.
+    if end.is_err() && output == 2 && (place.has_text || !answer.text.is_empty()) {
+        answer.text.push(b'\n');
     }
-    stage.close(None);
-    write(&mut answers, &answer.text)?;
-    Ok(status)
+    // Whatever ended the last box, the answers before it count.
+    let mut written = Ok(());
+    stage.close(signal, || written = place.take(&mut answer, true));
+    let (_, status) = end?;
+    written.map_err(said(ANSWER)).map(|()| status)
 }
 
 /// The rows and columns of the terminal, without a box on it.
@@ -210,7 +211,7 @@ fn boxes(
     whole: &Whole,
     config: &Config,
     stage: &mut Stage,
-    answer: &mut Answer,
+    (answer, place): (&mut Answer, &mut Place),
     input: &mut Option<io::Result<File>>,
 ) -> Result<(End, u8), String> {
     let mut last = (End::Button(Code::Ok), status("DIALOG_OK", 0));
@@ -245,6 +246,7 @@ fn boxes(
         let (end, area, said) = one(wanted, &mut view, answer, input, is_last)?;
         let status = status_of(end, common);
         answer.give(wanted, end, said.as_ref(), view.last_key.as_ref());
+        place.take(answer, false).map_err(self::said(ANSWER))?;
         let now = std::mem::replace(&mut view.base, before);
         if common.is(Flag::KeepWindow) {
             kept.push((area, now.clone()));

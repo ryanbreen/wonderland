@@ -6,6 +6,10 @@ use crate::{
     view::End,
 };
 use bu_boxes::{Area, Key};
+use std::{
+    fs::File,
+    io::{self, IsTerminal, Write},
+};
 
 /// What a box has for the script when it ends.
 #[derive(Default)]
@@ -158,9 +162,8 @@ impl<'a> Writer<'a> {
         let is_help = code == Code::Help;
         match self.kind {
             _ if code == Code::Cancel => None,
-            // Only a text that was accepted is one, and nothing else tells a password.
-            Kind::Edit if code != Code::Ok => None,
-            Kind::Password if is_help => None,
+            // A text is one only with OK, and a password is told by nothing else.
+            Kind::Edit | Kind::Password if code != Code::Ok => None,
             Kind::Edit => {
                 let lines = said.words.iter();
                 let ended = lines.flat_map(|line| [line, self.separator].concat());
@@ -205,6 +208,33 @@ impl<'a> Writer<'a> {
             Code::Cancel => false,
         };
         self.common.is(Flag::LastKey) && is_known && !said.is_some_and(|said| said.is_secret)
+    }
+}
+
+/// Where the answers go. Each is written when its box is over, so that nothing that happens to a
+/// later box takes it back. On a terminal they wait until the boxes are gone.
+pub struct Place {
+    file: File,
+    waits: bool,
+    pub has_text: bool,
+}
+
+impl Place {
+    pub fn new(file: File) -> Self {
+        Self {
+            waits: file.is_terminal(),
+            file,
+            has_text: false,
+        }
+    }
+
+    pub fn take(&mut self, answer: &mut Answer, is_last: bool) -> io::Result<()> {
+        if self.waits && !is_last {
+            return Ok(());
+        }
+        let text = std::mem::take(&mut answer.text);
+        self.has_text |= !text.is_empty();
+        self.file.write_all(&text)
     }
 }
 
@@ -394,7 +424,7 @@ mod tests {
     }
 
     #[test]
-    fn a_password_is_told_only_when_it_was_accepted() {
+    fn a_password_is_told_only_with_ok() {
         let secret = || Said {
             is_secret: true,
             ..Said::text(b"secret".to_vec())
@@ -403,7 +433,7 @@ mod tests {
         let button = End::Button;
         for (end, text) in [
             (button(Code::Ok), &b"secret"[..]),
-            (button(Code::Extra), b"secret"),
+            (button(Code::Extra), b""),
             (button(Code::Help), b""),
             (button(Code::Cancel), b""),
             (End::Escape, b""),

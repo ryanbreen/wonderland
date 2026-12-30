@@ -3,6 +3,7 @@
 What the suite cannot hold: signals, answers that go to files, what must never reach the terminal,
 input that comes while a box is open, new sizes, and numbers that are far out of range.
 """
+import contextlib
 import fcntl
 import os
 from pathlib import Path
@@ -30,12 +31,15 @@ class Case(unittest.TestCase):
         self.size = 24, 80
         self.seen = b""
 
-    def launch(self, *args, env={}, **more):
+    def launch(self, *args, env={}, is_stopped=False, **more):
         # A terminal of its own, because macOS takes one back when its first program ends.
         self.master, slave = pty.openpty()
         self.addCleanup(os.close, self.master)
         termios.tcsetwinsize(slave, self.size)
         self.before = termios.tcgetattr(self.master)
+        if is_stopped:
+            # As with Control-S.
+            termios.tcflow(slave, termios.TCOOFF)
 
         def session():
             os.setsid()
@@ -106,6 +110,28 @@ class Ends(Case):
         child.send_signal(signal.SIGABRT)
         self.assertEqual(self.status(child), -signal.SIGABRT)
         self.is_restored()
+
+    def test_a_signal_waits_for_no_output(self):
+        """Neither a full pipe nor a terminal that was stopped with Control-S keeps the program there."""
+        ours, theirs = os.pipe()
+        self.addCleanup(os.close, ours)
+        self.addCleanup(os.close, theirs)
+        os.set_blocking(theirs, False)
+        with contextlib.suppress(BlockingIOError):
+            while os.write(theirs, b"x"):
+                pass
+        os.set_blocking(theirs, True)
+        for more in ({"stdout": theirs}, {"is_stopped": True}):
+            if "is_stopped" in more and sys.platform == "darwin":
+                # macOS keeps a program until its output is read, also after SIGKILL.
+                continue
+            with self.subTest(more=more):
+                child = self.launch("--infobox", "Working", "8", "40", **more)
+                time.sleep(0.5)
+                self.assertIsNone(child.poll())
+                child.terminate()
+                self.assertEqual(self.status(child), -signal.SIGTERM)
+                self.assertTrue(os.get_blocking(theirs))
 
     def test_an_unfinished_key_ends_nothing(self):
         child = self.launch("--inputbox", "a", "8", "40", stderr=subprocess.DEVNULL)
@@ -207,6 +233,13 @@ class Text(Case):
             child.send_signal(signal_) if signal_ else self.keys(b"\x1b")
             self.assertEqual(self.status(child), status)
             self.is_restored()
+        # What is typed before it is there counts.
+        child = self.launch("--textbox", "pipe", "10", "40")
+        self.until(b"\x1b[?25")
+        self.keys(b"\t\r")
+        time.sleep(0.3)
+        (self.place / "pipe").write_text("text\n")
+        self.assertEqual(self.status(child), 0)
         # It is no more than so much.
         child = self.launch("--textbox", "/dev/zero", "10", "40", stderr=subprocess.PIPE)
         self.assertEqual(self.status(child), 255)

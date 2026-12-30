@@ -87,7 +87,7 @@ impl Input {
         }
     }
 
-    /// Nothing but its own acceptance brings out a password.
+    /// Nothing but OK brings out a password.
     pub fn said(&self) -> Said {
         Said {
             is_secret: self.hidden,
@@ -258,9 +258,9 @@ impl Form {
         })
     }
 
-    /// What is in the fields. Unless the form was accepted, one that is hidden says nothing.
+    /// What is in the fields. Without OK, one that is hidden says nothing.
     pub fn said(&self, end: End) -> Said {
-        let accepted = matches!(end, End::Button(Code::Ok | Code::Extra));
+        let accepted = end == End::Button(Code::Ok);
         let told = self.entries.iter().filter(|e| e.told);
         let word = |e: &Entry| match e.hidden && !accepted {
             true => Vec::new(),
@@ -622,8 +622,6 @@ impl Widget for Edit {
                 self.has_keys = step(&mut self.pane, self.has_keys, true);
                 return None;
             }
-            // A blank presses the button that it is on, also where Enter means OK.
-            Key::Byte(b' ') if !self.has_keys => return Some(self.pane.buttons.end()),
             key if !self.has_keys => return press_button(&mut self.pane, key),
             _ => {}
         }
