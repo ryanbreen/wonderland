@@ -20,11 +20,11 @@ pub struct Head {
     /// The account that the output goes to.
     pub to: Vec<u8>,
     pub mail: Mail,
+    /// The name of the owner's account. A number alone can belong to somebody else later.
+    pub account: Vec<u8>,
 }
 /// The variables that belong to the caller's terminal or shell, and are not kept (at(1)).
-const LEFT_OUT: [&[u8]; 8] = [
-    b"BASH_VERSINFO", b"DISPLAY", b"EUID", b"GROUPS", b"SHELLOPTS", b"TERM", b"UID", b"_",
-];
+const LEFT_OUT: [&[u8]; 8] = [b"BASH_VERSINFO", b"DISPLAY", b"EUID", b"GROUPS", b"SHELLOPTS", b"TERM", b"UID", b"_"];
 fn is_kept(name: &[u8]) -> bool {
     let is_name = name.first().is_some_and(|c| !c.is_ascii_digit())
         && name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_');
@@ -56,7 +56,9 @@ impl Head {
         };
         let mut out = format!("#!/bin/sh\n# atrun uid={} gid={}\n# mail ", self.uid, self.gid).into_bytes();
         out.extend_from_slice(&self.to);
-        out.extend_from_slice(format!(" {mail}\numask {umask:o}\n").as_bytes());
+        out.extend_from_slice(format!(" {mail}\n# account ").as_bytes());
+        out.extend_from_slice(&self.account);
+        out.extend_from_slice(format!("\numask {umask:o}\n").as_bytes());
         for (name, value) in variables {
             let name = name.as_bytes();
             if is_kept(name) {
@@ -89,7 +91,8 @@ impl Head {
             "-1" => Mail::Never,
             _ => return None,
         };
-        Some(Self { uid: uid.parse().ok()?, gid: gid.parse().ok()?, to: to.into(), mail })
+        let account = line().and_then(|line| line.strip_prefix("# account ")).unwrap_or_default();
+        Some(Self { uid: uid.parse().ok()?, gid: gid.parse().ok()?, to: to.into(), mail, account: account.into() })
     }
 }
 /// Whether an account's name can go on sendmail's command line and into a line of the message.
@@ -103,7 +106,7 @@ mod tests {
     use super::*;
     #[test]
     fn a_job_as_debian_writes_it() {
-        let head = Head { uid: 1000, gid: 1000, to: b"ann".into(), mail: Mail::Output };
+        let head = Head { uid: 1000, gid: 1000, to: b"ann".into(), mail: Mail::Output, account: b"ann".into() };
         let variables = [
             ("HOME", "/home/ann"),
             ("PATH", "/usr/bin:/bin"),
@@ -118,8 +121,8 @@ mod tests {
         ];
         let variables = variables.map(|(name, value)| (name.into(), value.into()));
         let text = head.text(0o22, variables.into_iter(), Path::new("/home/ann"), b"echo body\n");
-        // at -c at 3.2.5 printed this, but for the last variable.
-        let expected = "#!/bin/sh\n# atrun uid=1000 gid=1000\n# mail ann 0\numask 22\n\
+        // at -c at 3.2.5 printed this, but for the account and the last variable.
+        let expected = "#!/bin/sh\n# atrun uid=1000 gid=1000\n# mail ann 0\n# account ann\numask 22\n\
             HOME=/home/ann; export HOME\nPATH=/usr/bin:/bin; export PATH\nLC_ALL=C.UTF-8; export LC_ALL\n\
             ODD=a\\ b\\\"c\\$d\\`e\\'f; export ODD\nNL=one\"\n\"two; export NL\nH=\\~; export H\n\
             cd /home/ann || {\n\t echo 'Execution directory inaccessible' >&2\n\t exit 1\n}\necho body\n\n";

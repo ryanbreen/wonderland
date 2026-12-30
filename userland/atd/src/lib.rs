@@ -1,29 +1,35 @@
 //! atd, which runs the jobs of at(1) and batch(1) when they are due.
 //!
-//! The daemon is root's and never reads what a job says. For each job it starts itself again as
-//! a worker, which takes the job's owner from the kernel, becomes that user for good, and only
-//! then starts the shell and sends the output.
+//! The daemon is root's and never does what a job says. For each job it starts itself again as a
+//! runner, which takes the job's owner from the kernel, becomes that user for good, and turns into the
+//! shell. When the shell has ended, a sender does the same and gives the output to sendmail.
+//!
+//! The mode of the job's file says how far it is (`State`), and changes at three moments: right before
+//! the runner turns into the shell, after the shell's end, and, by the file's removal, once sendmail
+//! has the output. Whatever ends in between, the next daemon goes on from there: it runs what has not
+//! started, and never a job that has. The runner and the shell hold the lock on the file, so a daemon
+//! also knows a job that outlived the one before it.
 #![forbid(unsafe_code)]
 use bu_at::{
     job::{is_address, Head, Mail},
-    spool::{self, Entry, Spool, RUNNING},
+    spool::{self, gone, Entry, Spool, State},
 };
 use bu_opt::{Arg, Spec};
 use bu_sys::signal::{self, Sigaction};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     ffi::{OsStr, OsString},
     fs::{self, File},
-    io::{self, Read, Seek, Write},
+    io::{self, Read, Write},
     os::{
         fd::AsFd,
         unix::{
-            fs::{FileExt, OpenOptionsExt},
-            process::CommandExt,
+            fs::{fchown, FileExt, MetadataExt, OpenOptionsExt},
+            process::{CommandExt, ExitStatusExt},
         },
     },
     path::Path,
-    process::{Command, ExitCode, Stdio},
+    process::{Child, Command, ExitCode, Stdio},
     sync::{Arc, Mutex},
     thread::JoinHandle,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -37,8 +43,10 @@ const OPTIONS: &[Spec] = &[
     Spec::short_only("foreground", 'f'),
     Spec::short_only("once", 's'),
     Spec::new("spool", None, Arg::Required),
-    // What the daemon starts for each job, which is the worker's standard input.
+    // What the daemon starts for each job, whose file is the standard input. The standard output
+    // is the file for its output.
     Spec::new("run", None, Arg::Required),
+    Spec::new("send", None, Arg::Required),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
@@ -60,9 +68,27 @@ const HAS_RUN: bool = cfg!(any(target_os = "linux", target_os = "breenix"));
 const MAILER: &str = "/usr/sbin/sendmail";
 /// The longest sleep while a job waits, because somebody can set the clock.
 const LONGEST: Duration = Duration::from_secs(60);
+/// The wait before the second try of what did not work. Each later one is twice as long, up to an hour.
+const AGAIN: Duration = Duration::from_secs(60);
+const RARELY: Duration = Duration::from_secs(3600);
+/// How often to look whether a job that outlived its daemon has ended.
+const FOLLOW: Duration = Duration::from_secs(5);
+/// The exit status of a runner or a sender that will not do better the next time.
+const REFUSED: u8 = 3;
+/// The file with the time of the last start of a batch job. Where there is no /run, and in a
+/// folder of one's own, it is also the lock that keeps a second atd away.
+const BATCH: &str = ".batch";
 
 fn bad(text: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, text.into())
+}
+/// Why a job does not run until somebody changes something.
+fn refusal(text: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::PermissionDenied, text.into())
+}
+/// Whether an error is one of ours, and not the system's.
+fn is_refusal(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::PermissionDenied && e.raw_os_error().is_none()
 }
 #[derive(Clone, Copy)]
 struct Log {
@@ -74,7 +100,7 @@ impl Log {
         // LOG_CRON | LOG_INFO. macOS forgets messages below LOG_NOTICE soon.
         let priority = if cfg!(target_os = "macos") { 77 } else { 78 };
         if self.to_error || bu_syslog::local(priority, tag.as_bytes(), text.as_bytes()).is_err() {
-            // One write, because the workers have the same standard error.
+            // One write, because the runners have the same standard error.
             let line = format!("{NAME}: {text}\n");
             bu_sys::eprint!("{line}");
         }
@@ -83,6 +109,9 @@ impl Log {
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
+    // Whoever started this may have left files open, and no job may get at them. Nothing here has
+    // opened one yet.
+    let closed = bu_sys::accounts::session::close_from(3);
     let args: Vec<_> = argv.skip(1).collect();
     let diagnostics = bu_diag::Diagnostics(NAME);
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
@@ -100,15 +129,19 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if !parsed.operands.is_empty() {
         return diagnostics.usage("it takes no operands", 1);
     }
-    if let Some(name) = value("run") {
+    if let Err(e) = closed {
+        return diagnostics.error(bu_diag::labeled("cannot close the files of the caller", e), 1);
+    }
+    let part = value("run").map(|name| (name, true)).or(value("send").map(|name| (name, false)));
+    if let Some((name, runs)) = part {
         let log = Log { to_error: has("debug") };
-        return match work(name, value("spool").is_some()) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => {
-                log.say(&format!("job {}: {}", name.display(), bu_diag::file_error(&e)));
-                ExitCode::FAILURE
-            }
+        let done = if runs { run(name, value("spool").is_some()) } else { send(name) };
+        let Err(e) = done else {
+            return ExitCode::SUCCESS;
         };
+        let what = if is_refusal(&e) { " does not run" } else { "" };
+        log.say(&format!("{}{what}: {}", name.display(), bu_diag::file_error(&e)));
+        return if is_refusal(&e) { REFUSED.into() } else { ExitCode::FAILURE };
     }
     let result = settings(value("load"), value("interval")).and_then(|(load, interval)| {
         if value("spool").is_none() && bu_sys::user_ids() != (0, 0) {
@@ -117,20 +150,23 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         bu_sys::ignore_sigpipe()?;
         let log = Log { to_error: has("debug") || value("spool").is_some() };
         let spool = Spool::prepare(value("spool"))?;
-        let once = has("once");
-        if once {
-            return Daemon { spool, log, load, interval, ..Daemon::new() }.once();
-        }
-        let lock = if spool.is_private { None } else { only()? };
-        if !has("foreground") && !has("debug") {
+        let lock = only(&spool)?;
+        if !has("once") && !has("foreground") && !has("debug") {
             // The daemon takes the lock again for itself.
             drop(lock);
-            return detach(&args);
+            return detach(&args).map(|()| true);
         }
-        Daemon { spool, log, load, interval, ..Daemon::new() }.serve()
+        let daemon = Daemon::new(spool, log, load, interval, lock)?;
+        if has("once") {
+            daemon.once()
+        } else {
+            daemon.serve()
+        }
     });
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        // The log has what was wrong with a job.
+        Ok(false) => ExitCode::FAILURE,
+        Ok(true) => ExitCode::SUCCESS,
         Err(e) => diagnostics.error(e, 1),
     }
 }
@@ -149,31 +185,35 @@ fn settings(load: Option<&OsStr>, interval: Option<&OsStr>) -> io::Result<(f64, 
     };
     Ok((load, Duration::from_secs(interval.into())))
 }
-/// Hold the lock that keeps a second daemon away.
-fn only() -> io::Result<Option<File>> {
-    if !HAS_RUN {
-        return Ok(None);
-    }
-    let mut file = File::options()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o644)
-        .custom_flags(bu_sys::OpenFlags::NOFOLLOW as i32)
-        .open(PID_FILE)
-        .map_err(|e| bu_diag::labeled(PID_FILE, e))?;
+/// Hold the lock that keeps a second atd away, also one that runs only once: they would start
+/// batch jobs side by side.
+fn only(spool: &Spool) -> io::Result<File> {
+    let has_pid = HAS_RUN && !spool.is_private;
+    let path = if has_pid { PID_FILE.into() } else { spool.dir.join(BATCH) };
+    let mut file = kept(&path, if has_pid { 0o644 } else { 0o600 })?;
     if let Err(e) = bu_sys::lock_exclusive(file.as_fd()) {
         if e.kind() != io::ErrorKind::WouldBlock {
-            return Err(bu_diag::labeled(PID_FILE, e));
+            return Err(bu_diag::labeled(path.display(), e));
+        }
+        if !has_pid {
+            return Err(bad("another one runs already for this folder"));
         }
         let mut other = String::new();
         let _ = file.read_to_string(&mut other);
         return Err(bad(format!("another one runs already, with process ID {}", other.trim())));
     }
-    file.set_len(0)?;
-    writeln!(file, "{}", std::process::id())?;
-    Ok(Some(file))
+    if has_pid {
+        file.set_len(0)?;
+        writeln!(file, "{}", std::process::id())?;
+    }
+    Ok(file)
+}
+/// Open a file of the daemon's own, and make it if it is not there.
+fn kept(path: &Path, mode: u32) -> io::Result<File> {
+    let mut options = File::options();
+    options.read(true).write(true).create(true).truncate(false).mode(mode);
+    let opened = options.custom_flags(bu_sys::OpenFlags::NOFOLLOW as i32).open(path);
+    opened.map_err(|e| bu_diag::labeled(path.display(), e))
 }
 fn detach(args: &[OsString]) -> io::Result<()> {
     let mut daemon = bu_sys::again(NAME)?;
@@ -184,8 +224,27 @@ fn detach(args: &[OsString]) -> io::Result<()> {
     bu_sys::launch::new_session(&mut daemon, false);
     daemon.spawn().map(drop)
 }
-fn now() -> io::Result<u64> {
-    Ok(SystemTime::now().duration_since(UNIX_EPOCH).map_err(io::Error::other)?.as_secs())
+fn now() -> io::Result<Duration> {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_err(io::Error::other)
+}
+/// The load of the last minute.
+fn load() -> io::Result<f64> {
+    bu_proc::Proc::new("/").loadavg().map(|load| load.averages[0])
+}
+
+/// What the daemon and the threads that wait for its jobs know together, by the names of the files.
+#[derive(Default)]
+struct Known {
+    /// The jobs that a thread has.
+    active: BTreeSet<String>,
+    /// What did not work: how often it was tried, and when it is again.
+    later: BTreeMap<String, (u32, Instant)>,
+    /// The files that were refused, each of which the log tells of once.
+    refused: BTreeSet<String>,
+    /// The jobs that outlived the atd before this one, and that this one has seen running.
+    followed: BTreeSet<String>,
+    has_failed: bool,
+    is_once: bool,
 }
 
 struct Daemon {
@@ -193,50 +252,71 @@ struct Daemon {
     log: Log,
     load: f64,
     interval: Duration,
-    /// When the last batch job started.
-    batch: Option<Instant>,
-    /// The files of the jobs that this daemon runs.
-    active: Arc<Mutex<BTreeSet<String>>>,
-    /// The files that were refused, each of which the log tells of once.
-    refused: BTreeSet<String>,
+    /// The file with the time of the last batch job, and that time.
+    batch: (File, Option<Duration>),
+    known: Arc<Mutex<Known>>,
+    says_load: bool,
     workers: Vec<JoinHandle<()>>,
+    _lock: File,
 }
 impl Daemon {
-    fn new() -> Self {
-        Self {
-            spool: Spool { dir: Default::default(), is_private: true },
-            log: Log { to_error: true },
-            load: 0.0,
-            interval: LONGEST,
-            batch: None,
-            active: Default::default(),
-            refused: Default::default(),
+    fn new(spool: Spool, log: Log, load: f64, interval: Duration, lock: File) -> io::Result<Self> {
+        let mut file = kept(&spool.dir.join(BATCH), 0o600)?;
+        let mut text = String::new();
+        // Whatever else is in it is no time.
+        let _ = file.read_to_string(&mut text);
+        let last = text.trim().parse().ok().map(Duration::from_millis);
+        Ok(Self {
+            spool,
+            log,
+            load,
+            interval,
+            batch: (file, last),
+            known: Default::default(),
+            says_load: true,
             workers: Vec::new(),
-        }
+            _lock: lock,
+        })
     }
-    fn once(mut self) -> io::Result<()> {
+    /// Start what is due, and wait for its end. The answer says whether all went well.
+    fn once(mut self) -> io::Result<bool> {
+        if let Ok(mut known) = self.known.lock() {
+            known.is_once = true;
+        }
+        self.spool.sweep()?;
         self.round()?;
         for worker in self.workers {
             let _ = worker.join();
         }
-        Ok(())
+        let has_failed = self.known.lock().map_or(true, |known| known.has_failed);
+        Ok(!has_failed)
     }
-    fn serve(mut self) -> io::Result<()> {
+    fn serve(mut self) -> io::Result<bool> {
         // A hangup asks for a look at the spool, as with the original.
         signal::sigaction(signal::SIGHUP, Some(&Sigaction::counted()), None)?;
         let mut pipe = self.spool.listen()?;
         let mut swept = None;
+        let mut hangups = 0;
         loop {
-            if swept.is_none_or(|t: Instant| t.elapsed() > Duration::from_secs(3600)) {
-                self.spool.sweep()?;
-                swept = Some(Instant::now());
+            let asked = bu_sys::handlers::caught(signal::SIGHUP);
+            if std::mem::replace(&mut hangups, asked) != asked {
+                // Somebody has changed something, so each job gets another chance.
+                if let Ok(mut known) = self.known.lock() {
+                    known.later.clear();
+                    known.refused.clear();
+                }
             }
-            let wait = self.round().unwrap_or_else(|e| {
+            let looked = match swept.is_none_or(|t: Instant| t.elapsed() > Duration::from_secs(3600)) {
+                true => self.spool.sweep().map(|()| swept = Some(Instant::now())),
+                false => Ok(()),
+            };
+            let wait = looked.and_then(|()| self.round()).unwrap_or_else(|e| {
                 self.log.say(&format!("{}: {}", self.spool.dir.display(), bu_diag::file_error(&e)));
                 Some(LONGEST)
             });
             self.workers.retain(|worker| !worker.is_finished());
-            let wait = wait.map_or(-1, |wait| wait.min(LONGEST).as_millis() as i32);
+            // A little later than asked for is not a round too early.
+            let wait = wait.map_or(-1, |wait| wait.min(LONGEST).as_millis() as i32 + 1);
             match bu_sys::terminal::poll_inputs(&[pipe.as_fd()], wait) {
                 Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
                 _ => (),
@@ -249,182 +329,340 @@ impl Daemon {
     fn round(&mut self) -> io::Result<Option<Duration>> {
         let mut wait: Option<Duration> = None;
         let mut sooner = |time: Duration| wait = Some(wait.map_or(time, |wait| wait.min(time)));
-        let now = now()?;
-        let mut load = None;
-        for job in self.spool.jobs()? {
-            if job.queue == RUNNING {
-                self.clear(&job);
-                continue;
+        let mut load_now = None;
+        let jobs = self.spool.jobs()?;
+        if let Ok(mut known) = self.known.lock() {
+            let names: BTreeSet<_> = jobs.iter().map(Entry::name).collect();
+            known.later.retain(|name, _| names.contains(name));
+            known.refused.retain(|name| names.contains(name));
+            known.followed.retain(|name| names.contains(name));
+        }
+        for job in jobs {
+            let name = job.name();
+            let now = now()?;
+            if job.state == State::Waiting {
+                let due = Duration::from_secs(job.minute * 60);
+                if due > now {
+                    sooner(due - now);
+                    continue;
+                }
             }
-            if let Some(left @ 1..) = (job.minute * 60).checked_sub(now) {
-                sooner(Duration::from_secs(left));
-                continue;
+            if let Ok(known) = self.known.lock() {
+                if known.active.contains(&name) || known.refused.contains(&name) {
+                    continue;
+                }
+                if let Some((_, at)) = known.later.get(&name) {
+                    let left = at.saturating_duration_since(Instant::now());
+                    if !left.is_zero() {
+                        sooner(left);
+                        continue;
+                    }
+                }
             }
-            if job.is_batch() {
-                let left = self.batch.map_or(Duration::ZERO, |last| self.interval.saturating_sub(last.elapsed()));
+            if job.state == State::Waiting && job.is_batch() {
+                // A clock that was set back does not hold them up.
+                let since = self.batch.1.and_then(|last| now.checked_sub(last));
+                let left = since.map_or(Duration::ZERO, |since| self.interval.saturating_sub(since));
                 if !left.is_zero() {
                     sooner(left);
                     continue;
                 }
-                let load = *load.get_or_insert_with(|| {
-                    bu_proc::Proc::new("/proc").loadavg().map_or(0.0, |load| load.averages[0])
-                });
-                if load >= self.load {
+                if !self.is_quiet(load_now.get_or_insert_with(load), &job) {
                     sooner(self.interval);
                     continue;
                 }
             }
-            let name = job.name();
-            match self.start(&job) {
-                Ok(true) => {
-                    if job.is_batch() {
-                        self.batch = Some(Instant::now());
-                    }
+            match self.take(&job) {
+                Ok(true) if job.state == State::Waiting && job.is_batch() => {
+                    self.batch.1 = Some(now);
+                    // Without the file the next atd would not know, and that delays nothing.
+                    let text = format!("{:<20}\n", now.as_millis());
+                    let _ = self.batch.0.write_all_at(text.as_bytes(), 0);
                 }
-                Ok(false) => (),
-                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                    if self.refused.insert(name.clone()) {
-                        self.log.say(&format!("{name} does not run: {}", bu_diag::file_error(&e)));
+                Ok(true) => (),
+                // Another program has it, such as the shell of a job that outlived its daemon.
+                Ok(false) => {
+                    if let Ok(mut known) = self.known.lock() {
+                        known.followed.insert(name);
                     }
+                    sooner(FOLLOW);
                 }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
                 Err(e) => {
-                    self.log.say(&format!("{name} cannot run now: {}", bu_diag::file_error(&e)));
-                    sooner(LONGEST);
+                    let work = self.work(&job);
+                    if e.kind() == io::ErrorKind::PermissionDenied {
+                        self.log.say(&format!("{name} does not run: {}", bu_diag::file_error(&e)));
+                        work.refuse();
+                    } else {
+                        work.again(&bu_diag::file_error(&e));
+                        sooner(AGAIN);
+                    }
                 }
             }
         }
         Ok(wait)
     }
-    /// Remove a job that ran when its worker was ended, as by a power cut. It does not run twice.
-    fn clear(&self, job: &Entry) {
-        let name = job.name();
-        if self.active.lock().is_ok_and(|active| active.contains(&name)) {
-            return;
-        }
-        let path = self.spool.path(job);
-        // The worker holds the lock, and one can have outlived the daemon that started it.
-        let ended = spool::open(&path).is_ok_and(|(file, _)| bu_sys::lock_exclusive(file.as_fd()).is_ok());
-        if ended && fs::remove_file(path).is_ok() {
-            self.log.say(&format!("job {} did not get to its end, and does not run again", job.number));
+    /// Whether the system has little to do. A load that nobody knows is none that is low.
+    fn is_quiet(&mut self, load: &io::Result<f64>, job: &Entry) -> bool {
+        match load {
+            Ok(load) => *load < self.load,
+            Err(e) => {
+                if std::mem::take(&mut self.says_load) {
+                    let why = bu_diag::file_error(e);
+                    self.log.say(&format!("job {} waits, because the load of the system is unknown: {why}", job.number));
+                }
+                false
+            }
         }
     }
-    /// Start a job. False says that another program was quicker.
-    fn start(&mut self, job: &Entry) -> io::Result<bool> {
-        let path = self.spool.path(job);
-        let (file, uid) = match spool::open(&path) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
-            opened => opened?,
-        };
+    fn work(&self, job: &Entry) -> Work {
+        Work { spool: self.spool.clone(), log: self.log, job: job.clone(), known: Arc::clone(&self.known) }
+    }
+    /// Start a job, or go on with one that has started. False says that another program has it.
+    fn take(&mut self, job: &Entry) -> io::Result<bool> {
+        let (file, uid) = spool::open(&self.spool.path(job))?;
         match bu_sys::lock_exclusive(file.as_fd()) {
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(false),
             locked => locked?,
         }
-        let running = Entry { queue: RUNNING, ..job.clone() };
-        let (name, held) = (running.name(), self.spool.path(&running));
-        if let Ok(mut active) = self.active.lock() {
-            active.insert(name.clone());
-        }
-        let done = |active: &Mutex<BTreeSet<String>>| {
-            if let Ok(mut active) = active.lock() {
-                active.remove(&name);
-            }
+        // Another atd may have had it until now.
+        let state = State::read(&file)?;
+        let work = self.work(job);
+        let started = match state {
+            State::Waiting => Some(work.start(&file, uid)?),
+            _ => None,
         };
-        match fs::rename(&path, &held) {
-            Err(e) => {
-                done(&self.active);
-                return if e.kind() == io::ErrorKind::NotFound { Ok(false) } else { Err(e) };
-            }
-            Ok(()) => (),
+        if let Ok(mut known) = self.known.lock() {
+            known.active.insert(job.name());
         }
-        let whose = if self.spool.is_private { String::new() } else { format!(" of user ID {uid}") };
-        self.log.say(&format!("job {}{whose} starts", job.number));
-        let started = self.worker(job, file).and_then(|mut worker| worker.spawn());
-        let mut child = match started {
-            Ok(child) => child,
-            Err(e) => {
-                let _ = fs::rename(&held, &path);
-                done(&self.active);
-                return Err(e);
-            }
-        };
-        let (active, name) = (Arc::clone(&self.active), name.clone());
         self.workers.push(std::thread::spawn(move || {
-            let _ = child.wait();
-            // Its owner may have removed it with atrm.
-            let _ = fs::remove_file(held);
-            if let Ok(mut active) = active.lock() {
-                active.remove(&name);
+            let done = match started {
+                Some((child, output)) => work.wait(child, &file, output),
+                None => work.resume(state, &file),
+            };
+            // Until then nobody else may have the job.
+            drop(file);
+            if let Err(e) = done {
+                work.again(&bu_diag::file_error(&e));
             }
+            if let Ok(mut known) = work.known.lock() {
+                known.active.remove(&work.job.name());
+            }
+            // The daemon looks when the next thing is to do.
+            work.spool.wake();
         }));
         Ok(true)
     }
-    fn worker(&self, job: &Entry, file: File) -> io::Result<Command> {
-        let mut worker = bu_sys::again(NAME)?;
-        worker.env_clear().stdin(file);
+}
+
+/// One job, for the thread that brings it to its end.
+struct Work {
+    spool: Spool,
+    log: Log,
+    job: Entry,
+    known: Arc<Mutex<Known>>,
+}
+impl Work {
+    fn refuse(&self) {
+        if let Ok(mut known) = self.known.lock() {
+            known.refused.insert(self.job.name());
+            known.has_failed = true;
+        }
+    }
+    /// Nothing of the job is lost, and what did not work is tried later.
+    fn again(&self, why: &str) {
+        let Ok(mut known) = self.known.lock() else {
+            return;
+        };
+        known.has_failed = true;
+        if known.is_once {
+            return self.log.say(&format!("job {}: {why}. It stays for the next atd", self.job.number));
+        }
+        let (tries, at) = known.later.entry(self.job.name()).or_insert((0, Instant::now()));
+        let wait = AGAIN.saturating_mul(1 << (*tries).min(6)).min(RARELY);
+        *tries += 1;
+        *at = Instant::now() + wait;
+        self.log.say(&format!("job {}: {why}. The next try is in {} seconds", self.job.number, wait.as_secs()));
+    }
+    /// The program again, for one part of the work with this job.
+    fn part(&self, option: &str, file: &File) -> io::Result<Command> {
+        let mut part = bu_sys::again(NAME)?;
+        part.env_clear().stdin(file.try_clone()?);
         if self.log.to_error {
-            worker.arg("-d");
+            part.arg("-d");
+        } else {
+            part.stderr(Stdio::null());
         }
         if self.spool.is_private {
             // Its folder is here already.
-            worker.arg("--spool=.");
+            part.arg("--spool=.");
         } else {
-            worker.stdout(Stdio::null());
-            if !self.log.to_error {
-                worker.stderr(Stdio::null());
-            }
-            worker.current_dir("/");
-            bu_sys::launch::new_session(&mut worker, false);
+            part.current_dir("/");
+            bu_sys::launch::new_session(&mut part, false);
         }
-        worker.arg("--run").arg(job.name());
-        Ok(worker)
+        part.arg(option).arg(self.job.name());
+        Ok(part)
+    }
+    /// Start the runner. In a folder of one's own the output goes where atd's own goes, and
+    /// otherwise into a file.
+    fn start(&self, file: &File, uid: u32) -> io::Result<(Child, Option<File>)> {
+        let mut runner = self.part("--run", file)?;
+        let output = match self.spool.is_private {
+            true => None,
+            false => {
+                let path = self.spool.output(&self.job);
+                // A try before this one can have left it.
+                gone(fs::remove_file(&path))?;
+                let output = File::options().read(true).append(true).create_new(true).mode(0o600).open(&path)?;
+                // /dev/stdout is this file for the job.
+                fchown(&output, Some(uid), None)?;
+                runner.stdout(output.try_clone()?);
+                Some(output)
+            }
+        };
+        let whose = if self.spool.is_private { String::new() } else { format!(" of user ID {uid}") };
+        self.log.say(&format!("job {}{whose} starts", self.job.number));
+        Ok((runner.spawn()?, output))
+    }
+    /// Wait for the runner, which is the shell by then.
+    fn wait(&self, mut child: Child, file: &File, output: Option<File>) -> io::Result<()> {
+        let status = child.wait()?;
+        if State::read(file)? == State::Waiting {
+            if output.is_some() {
+                gone(fs::remove_file(self.spool.output(&self.job)))?;
+            }
+            if status.code() == Some(REFUSED.into()) {
+                self.refuse();
+                return Ok(());
+            }
+            return Err(io::Error::other("it did not start"));
+        }
+        if let Some(signal) = status.signal() {
+            self.tell(output.as_ref(), &format!("signal {signal} ended the job"))?;
+        }
+        self.end(file, output)
+    }
+    /// Go on with a job that had started before this atd did, and whose shell is gone.
+    fn resume(&self, state: State, file: &File) -> io::Result<()> {
+        let path = self.spool.output(&self.job);
+        let output = match self.spool.is_private {
+            true => None,
+            false => {
+                let mut options = File::options();
+                options.read(true).append(true).mode(0o600).custom_flags(bu_sys::OpenFlags::NOFOLLOW as i32);
+                // Linux lets not even root open another user's file in such a folder when the call
+                // could also make it (protected_regular), so these are two.
+                let output = options.open(&path).or_else(|e| match e.kind() {
+                    io::ErrorKind::NotFound => options.create_new(true).open(&path),
+                    _ => Err(e),
+                })?;
+                fchown(&output, Some(file.metadata()?.uid()), None)?;
+                Some(output)
+            }
+        };
+        if state == State::Ended {
+            return self.finish(file, output);
+        }
+        // One that this atd saw running has ended on its own.
+        if !self.known.lock().is_ok_and(|known| known.followed.contains(&self.job.name())) {
+            self.tell(output.as_ref(), "atd or the system stopped while the job ran")?;
+        }
+        self.end(file, output)
+    }
+    /// Tell the log and the job's owner that it may have ended too early.
+    fn tell(&self, output: Option<&File>, what: &str) -> io::Result<()> {
+        let what = format!("{what}, so it may not have done all of its work. It does not run again.");
+        self.log.say(&format!("job {}: {what}", self.job.number));
+        output.map_or(Ok(()), |mut output| output.write_all(format!("\natd: {what}\n").as_bytes()))
+    }
+    fn end(&self, file: &File, output: Option<File>) -> io::Result<()> {
+        if let Some(output) = &output {
+            output.sync_all()?;
+            self.spool.sync()?;
+        }
+        State::Ended.write(file)?;
+        self.finish(file, output)
+    }
+    /// Give the output to sendmail, and then remove the job.
+    fn finish(&self, file: &File, output: Option<File>) -> io::Result<()> {
+        if let Some(output) = &output {
+            let status = self.part("--send", file)?.stdout(output.try_clone()?).spawn()?.wait()?;
+            if status.code() == Some(REFUSED.into()) {
+                self.refuse();
+                return Ok(());
+            }
+            if !status.success() {
+                return Err(io::Error::other("its output was not sent"));
+            }
+        }
+        // Its owner may have removed it with atrm.
+        gone(fs::remove_file(self.spool.path(&self.job)))?;
+        if output.is_some() {
+            gone(fs::remove_file(self.spool.output(&self.job)))?;
+        }
+        self.spool.sync()
     }
 }
 
-/// The worker: run the job that is the standard input, and send its output.
-fn work(name: &OsStr, is_private: bool) -> io::Result<()> {
+/// The job whose file is the standard input, and what its first lines say.
+fn given(name: &OsStr) -> io::Result<(Entry, File, Head)> {
     let job = Entry::parse(name).ok_or_else(|| bad("this is no job"))?;
-    let mut file = bu_sys::stdin_file()?;
-    let uid = spool::verify(&file)?;
+    let file = bu_sys::stdin_file()?;
+    let uid = match spool::verify(&file) {
+        // Its owner took it back while it ran, and the daemon has it open since before.
+        Err(e) if e.kind() == io::ErrorKind::NotFound && State::read(&file)? != State::Waiting => {
+            file.metadata()?.uid()
+        }
+        uid => uid?,
+    };
     // The shell shares the place in the file, which has to stay at its start.
     let mut start = [0; 1024];
     let length = file.read_at(&mut start, 0)?;
-    file.rewind()?;
-    let head = Head::parse(&start[..length]).filter(|head| head.uid == uid);
-    let head = head.ok_or_else(|| bad("its head is damaged"))?;
-    let (own, effective) = bu_sys::user_ids();
+    let head = Head::parse(&start[..length]).filter(|head| head.uid == uid && is_address(bu_sys::os_str(&head.to)));
+    Ok((job, file, head.ok_or_else(|| refusal("its head is damaged"))?))
+}
+/// The runner: become the job's owner, and then the shell that reads the job.
+///
+/// The shell gets nothing from the daemon but the standard streams. The job's own text brings the
+/// environment, the mask, and the folder.
+fn run(name: &OsStr, is_private: bool) -> io::Result<()> {
+    let (job, file, head) = given(name)?;
     let nice = job.nice();
     if nice > 0 {
         use bu_sys::process::{getpriority, setpriority, Scope};
         let before = getpriority(Scope::Process, 0)?;
         setpriority(Scope::Process, 0, (before + nice).min(19))?;
     }
+    let mut shell = Command::new("/bin/sh");
+    shell.arg0("sh").env_clear();
     if is_private {
-        if (own, effective) != (uid, uid) {
-            return Err(bad("this is somebody else's"));
+        if bu_sys::user_ids() != (head.uid, head.uid) {
+            return Err(refusal("this is somebody else's"));
         }
-        shell(file, None)?;
-        return Ok(());
+    } else {
+        become_owner(&head)?;
+        shell.current_dir("/").stderr(io::stdout().as_fd().try_clone_to_owned()?);
     }
-    become_owner(uid, head.gid)?;
-    let mut output = anonymous()?;
-    shell(file, Some(&output))?;
-    let length = output.metadata()?.len();
-    if head.mail == Mail::Never || length == 0 && head.mail == Mail::Output {
-        return Ok(());
-    }
-    output.rewind()?;
-    send(&head.to, job.number, output)
+    // From here on the job counts as started. The next call is the one that makes it so.
+    State::Started.write(&file)?;
+    let error = shell.exec();
+    State::Waiting.write(&file)?;
+    Err(bu_diag::labeled("/bin/sh", error))
 }
 /// Take the user ID and the groups of a job's owner, and give up root for good. The groups are
 /// those that the account has now. The one that the job was made with is its first if the account
-/// still has it.
-fn become_owner(uid: u32, gid: u32) -> io::Result<()> {
+/// still has it. An account that is not the one of then gets nothing of the job.
+fn become_owner(head: &Head) -> io::Result<()> {
+    let (uid, gid) = (head.uid, head.gid);
     use bu_sys::process::{setresgid, setresuid, take_account_groups};
     if bu_sys::user_ids() != (0, 0) {
         return Err(bad("only root can run another account's job"));
     }
+    let shown = bu_diag::option_value(bu_sys::os_str(&head.account));
+    let fits = bu_sys::accounts::user(&head.account).is_some_and(|user| user.uid == uid);
     let account = bu_sys::identity::session::account_by_uid(Path::new("/"), uid)
-        .ok_or_else(|| bad(format!("user ID {uid} has no account")))?;
+        .filter(|account| fits && account.name.as_encoded_bytes() == head.account)
+        .ok_or_else(|| refusal(format!("user ID {uid} is not the account {shown} any more")))?;
     let first = if account.groups.contains(&gid) { gid } else { account.gid };
     let name: &OsStr = account.name.as_ref();
     take_account_groups(name.as_encoded_bytes(), first, &account.groups)?;
@@ -438,50 +676,39 @@ fn become_owner(uid: u32, gid: u32) -> io::Result<()> {
     }
     Ok(())
 }
-/// Run the job with nothing from the daemon. Its own text brings the environment, the mask, and
-/// the folder.
-fn shell(job: File, output: Option<&File>) -> io::Result<()> {
-    let mut shell = Command::new("/bin/sh");
-    shell.arg0("sh").env_clear().stdin(job);
-    if let Some(output) = output {
-        shell.current_dir("/").stdout(output.try_clone()?).stderr(output.try_clone()?);
-    }
-    shell.status().map(drop).map_err(|e| bu_diag::labeled("/bin/sh", e))
-}
-/// A file without a name for the output.
-fn anonymous() -> io::Result<File> {
-    let mut bytes = [0u8; 16];
-    if bu_sys::random_bytes(&mut bytes)? != bytes.len() {
-        return Err(io::ErrorKind::UnexpectedEof.into());
-    }
-    let path = Path::new("/tmp").join(format!(".atd-{:032x}", u128::from_ne_bytes(bytes)));
-    let file = File::options().read(true).append(true).create_new(true).mode(0o600).open(&path)?;
-    fs::remove_file(path)?;
-    Ok(file)
-}
-/// Send the output as the job's owner. sendmail then writes to nothing that the owner cannot.
-fn send(to: &[u8], number: u32, mut output: File) -> io::Result<()> {
-    let name = bu_sys::os_str(to);
-    if !is_address(name) {
-        return Err(bad("no mail can go to such a name"));
-    }
-    if !Path::new(MAILER).exists() {
-        return Err(bad(format!("its output is lost, because there is no {MAILER}")));
+/// The sender: give the output, which is the file on the standard output, to sendmail as the job's
+/// owner. sendmail then writes to nothing that the owner cannot.
+fn send(name: &OsStr) -> io::Result<()> {
+    let (job, _, head) = given(name)?;
+    become_owner(&head)?;
+    let output = File::from(io::stdout().as_fd().try_clone_to_owned()?);
+    if head.mail == Mail::Never || output.metadata()?.len() == 0 && head.mail == Mail::Output {
+        return Ok(());
     }
     let mut sender = Command::new(MAILER)
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .arg("-i")
-        .arg(name)
+        .arg(bu_sys::os_str(&head.to))
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn()?;
-    let written = sender.stdin.take().map_or(Ok(()), |mut input| {
-        write!(input, "Subject: Output from your job {number:8}\nTo: ")?;
-        input.write_all(to)?;
+        .spawn()
+        .map_err(|e| bu_diag::labeled(MAILER, e))?;
+    let written = sender.stdin.take().map_or(Ok(()), |mut input| -> io::Result<()> {
+        write!(input, "Subject: Output from your job {:8}\nTo: ", job.number)?;
+        input.write_all(&head.to)?;
         input.write_all(b"\n\n")?;
-        io::copy(&mut output, &mut input).map(drop)
+        // The place in the file is the job's, so this counts its own.
+        let (mut part, mut at) = (vec![0; 1 << 16], 0);
+        loop {
+            let length = output.read_at(&mut part, at)?;
+            if length == 0 {
+                return Ok(());
+            }
+            input.write_all(&part[..length])?;
+            at += length as u64;
+        }
     });
     let status = sender.wait()?;
     written?;

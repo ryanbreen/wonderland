@@ -1,0 +1,34 @@
+{
+ "entries": [
+  {
+   "path": "box",
+   "kind": "file",
+   "mode": "0600",
+   "text": "From ben@example.org Mon Dec 28 09:15:00 2026\nDate: Mon, 28 Dec 2026 09:15:00 -0500\nFrom: Ben Blue <ben@example.org>\nTo: ann@example.org\nSubject: The first message\nMessage-Id: <1@example.org>\n\nHello Ann,\n\nthis is the first message.\n>From here on it goes on.\nBen\n\nFrom eve Mon Dec 28 10:20:30 2026\nDate: Mon, 28 Dec 2026 10:20:30 -0500\nFrom: eve\nTo: ann, ben@example.org\nCc: Carl <carl@example.org>, ann@example.org\nSubject: A second one, with a subject that is much longer than the line of a list of messages can hold\nMessage-Id: <2@example.org>\nStatus: RO\n\nSecond text.\n\nFrom dan@example.net Tue Dec 29 11:00:00 2026\nDate: Tue, 29 Dec 2026 11:00:00 -0500\nFrom: \"Dan D. Dell\" <dan@example.net>\nReply-To: office@example.net\nTo: ann\nMessage-Id: <3@example.net>\nStatus: O\n\nNo subject here.\ntwo\nthree\nfour\nfive\nsix\nseven\n\nFrom MAILER-DAEMON Tue Dec 29 12:00:00 2026\nDate: Tue, 29 Dec 2026 12:00:00 -0500\nFrom: Mail Delivery System <MAILER-DAEMON@example.org>\nTo: ann\nSubject: Returned\nMessage-Id: <4@example.org>\n\nIt came back: é.\n"
+  },
+  {
+   "path": "rc",
+   "kind": "file",
+   "mode": "0600",
+   "text": "set quiet sendmail=./send SHELL=/bin/sh\nset EDITOR=\"echo added >>\" VISUAL=false\n"
+  },
+  {
+   "path": "send",
+   "kind": "file",
+   "mode": "0755",
+   "text": "#!/bin/sh\necho \"sendmail $*\"\nexec cat\n"
+  },
+  {
+   "path": "out",
+   "kind": "file",
+   "mode": "0600",
+   "text": "From old Mon Dec 28 08:00:00 2026\nSubject: old\n\nend\n"
+  },
+  {
+   "path": "odd",
+   "kind": "file",
+   "mode": "0600",
+   "text": "From somebody some time ago\nSubject: odd\n\nIt stays.\n\n"
+  }
+ ]
+}

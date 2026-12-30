@@ -24,9 +24,9 @@
    "text": "#!/bin/sh\n# atrun uid=1000 gid=1000\n# mail ann 0\numask 22\necho three\n"
   },
   {
-   "path": "spool/=000040209a180",
+   "path": "spool/a000040209a180",
    "kind": "file",
-   "mode": "0700",
+   "mode": "0500",
    "text": "#!/bin/sh\n# atrun uid=1000 gid=1000\n# mail ann 0\numask 22\necho four\n"
   }
  ]

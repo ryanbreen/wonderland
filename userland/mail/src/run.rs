@@ -69,21 +69,37 @@ impl Drop for Scratch {
         let _ = fs::remove_file(&self.0);
     }
 }
-/// Let the user change a text, and return it if something changed.
-pub fn edit(settings: &Settings, text: &[u8], is_visual: bool) -> io::Result<Option<Vec<u8>>> {
+pub fn editor(settings: &Settings, is_visual: bool) -> Vec<u8> {
     let (name, usual) = if is_visual { ("VISUAL", "vi") } else { ("EDITOR", "ex") };
-    let editor = settings.either(name).unwrap_or_else(|| usual.into());
+    settings.either(name).unwrap_or_else(|| usual.into())
+}
+/// What is wrong with a text that an editor left.
+pub type Check<'a> = &'a dyn Fn(&[u8]) -> Result<(), &'static str>;
+/// Let the user change a text, and return it if something changed. What was written and cannot be
+/// used stays in its file.
+pub fn edit(editor: &[u8], text: &[u8], check: Check) -> io::Result<Option<Vec<u8>>> {
     let scratch = Scratch::new(text)?;
     // The value can have arguments, so the shell reads it. The name comes as an argument.
-    let command = [&editor[..], b" \"$@\""].concat();
+    let command = [editor, b" \"$@\""].concat();
     let status = Command::new("/bin/sh").args([OsStr::new("-c"), bu_sys::os_str(&command), OsStr::new("mail")]).arg(&scratch.0).status()?;
-    if !status.success() {
-        return Err(io::Error::other(end(status)));
-    }
     let mut now = Vec::new();
     // An editor can put a new file there.
-    File::open(&scratch.0)?.read_to_end(&mut now)?;
-    Ok((now != text).then_some(now))
+    let read = File::open(&scratch.0).and_then(|mut file| file.read_to_end(&mut now));
+    let trouble = match (status.success(), read) {
+        (false, _) => end(status),
+        (_, Err(e)) => return Err(e),
+        _ if now == text => return Ok(None),
+        _ => match check(&now) {
+            Ok(()) => return Ok(Some(now)),
+            Err(what) => format!("{what}."),
+        },
+    };
+    if now.is_empty() || now == text {
+        return Err(io::Error::other(trouble));
+    }
+    let kept = scratch.0.clone();
+    std::mem::forget(scratch);
+    Err(io::Error::other(format!("{trouble} What you wrote is in {}", kept.display())))
 }
 /// Show a long text page by page.
 pub fn page(settings: &Settings, text: &[u8]) -> io::Result<()> {

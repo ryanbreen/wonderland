@@ -1,6 +1,7 @@
 //! A message to send: its header, its text, and the way to sendmail(8).
 use crate::{
-    mailbox, run,
+    mailbox::{self, Place},
+    run,
     settings::{Me, Settings},
     text::{self, is_named, shown, unfolded},
 };
@@ -109,7 +110,8 @@ impl Letter {
         let mut seen: Vec<Vec<u8>> = Vec::new();
         for list in [&mut self.to, &mut self.cc, &mut self.bcc] {
             let mut all = Vec::new();
-            for name in list.drain(..).filter(|name| !name.text.is_empty()) {
+            let names = list.drain(..).flat_map(|name| cut(name, settings));
+            for name in names.filter(|name| !name.text.is_empty()) {
                 for text in settings.expand(&name.text) {
                     let key = text.to_ascii_lowercase();
                     if !seen.contains(&key) {
@@ -124,10 +126,10 @@ impl Letter {
     }
 
     /// Hand it to sendmail, to the commands, and to the folders among the recipients, and keep
-    /// the user's own copy. The answer is what went wrong.
+    /// the user's own copy. The answer is what went wrong. With `debug` this only tells what it would do.
     pub fn send(&self, settings: &Settings, me: &Me) -> Result<(), String> {
         if let Some(name) = settings.get("record").filter(|name| !name.is_empty()) {
-            self.keep(settings.file(me, name), 0o600, me)
+            self.keep(settings, settings.file(me, name), 0o600, me)
                 .map_err(|e| format!("cannot keep a copy in {}: {}", shown(name), bu_diag::file_error(&e)))?;
         }
         let text = self.text();
@@ -140,7 +142,7 @@ impl Letter {
                         Kind::Address => return true,
                         Kind::Command => pipe(settings, &name.text[1..], &text),
                         Kind::Folder => self
-                            .keep(settings.file(me, &name.text), 0o666, me)
+                            .keep(settings, settings.file(me, &name.text), 0o666, me)
                             .map_err(|e| format!("{}: {}", shown(&name.text), bu_diag::file_error(&e))),
                     };
                     if let Err(e) = done {
@@ -185,24 +187,53 @@ impl Letter {
         }
     }
     /// Add the message to a file of messages.
-    fn keep(&self, path: PathBuf, mode: u32, me: &Me) -> io::Result<()> {
+    fn keep(&self, settings: &Settings, path: PathBuf, mode: u32, me: &Me) -> io::Result<()> {
+        if is_only_told(settings, "add the message to", path.as_os_str().as_encoded_bytes()) {
+            return Ok(());
+        }
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(io::Error::other)?.as_secs() as i64;
         let zone = std::env::var_os("TZ").map(|name| name.to_string_lossy().into_owned());
         let zone = Zone::load(zone.as_deref()).unwrap_or_else(|_| Zone::utc());
         let date = Timestamp::new(now, 0).and_then(|now| zone.format(now, "%a %b %e %H:%M:%S %Y"));
         let date = date.map_err(|_| io::Error::other("the time cannot be shown"))?;
         let text = [b"From ", &me.name[..], b" ", date.as_bytes(), b"\n", &self.text()].concat();
-        mailbox::add(&path, mode, false, &separate(&text))
+        mailbox::add(&path, mode, Place::End, &separate(&text), &me.home)
     }
     /// Keep what cannot or shall not be sent.
     pub fn bury(&self, settings: &Settings, me: &Me, whole: bool) -> io::Result<()> {
         if settings.has("nosave") || self.body.is_empty() {
             return Ok(());
         }
+        let path = dead(settings, me);
+        if is_only_told(settings, "add the message to", path.as_os_str().as_encoded_bytes()) {
+            return Ok(());
+        }
         let text = if whole { self.text() } else { self.body.clone() };
-        let mut options = OpenOptions::new();
-        options.append(true).create(true).mode(0o600).open(dead(settings, me))?.write_all(&text)
+        let mut file = OpenOptions::new().append(true).create(true).mode(0o600).open(path)?;
+        file.write_all(&text)?;
+        // Now this is the only copy. A device or a pipe has no such call.
+        file.sync_all().or_else(|e| if e.kind() == io::ErrorKind::InvalidInput { Ok(()) } else { Err(e) })
     }
+}
+/// With `debug` nothing is sent, written, or run, and the user hears what would have been.
+pub fn is_only_told(settings: &Settings, what: &str, whom: &[u8]) -> bool {
+    let is_debug = settings.has("debug");
+    if is_debug {
+        bu_sys::println!("Would {what} \"{}\"", shown(whom));
+    }
+    is_debug
+}
+/// The names in one word of a command line, which are cut at commas for the sake of aliases, and at
+/// blanks where nobody has a name beside the address. Commands and folders stay as they are.
+fn cut(name: Name, settings: &Settings) -> Vec<Name> {
+    let is_plain = !name.text.iter().any(|c| b"<(\"".contains(c));
+    let parts = text::addresses(&name.text, is_plain);
+    let has_blanks = || text::addresses(&name.text, false).len() < parts.len();
+    let is_list = || parts.iter().any(|part| settings.aliases.contains_key(part)) || has_blanks();
+    if name.is_typed && matches!(kind(&name), Kind::Address) && is_list() {
+        return parts.iter().map(|part| Name::typed(part)).collect();
+    }
+    vec![name]
 }
 pub fn dead(settings: &Settings, me: &Me) -> PathBuf {
     match settings.either("DEAD") {
@@ -252,6 +283,9 @@ fn kind(name: &Name) -> Kind {
     }
 }
 fn pipe(settings: &Settings, command: &[u8], text: &[u8]) -> Result<(), String> {
+    if is_only_told(settings, "give the message to", command) {
+        return Ok(());
+    }
     let trouble = |why: String| format!("{}: {why}", shown(command));
     match run::filter(settings, command, text, Stdio::inherit()) {
         Ok((status, _)) if status.success() => Ok(()),
@@ -308,6 +342,24 @@ mod tests {
         let mut letter = Letter { to: names("team Zoe"), cc: names("BEN carl"), ..Letter::default() };
         letter.settle(&settings);
         assert_eq!((line(&letter.to), line(&letter.cc)), (b"ben dan Zoe".to_vec(), b"carl".to_vec()));
+    }
+
+    #[test]
+    fn a_word_with_several_names_is_cut_for_aliases() {
+        let mut settings = Settings::default();
+        settings.aliases.insert(b"team".to_vec(), vec![b"dan".to_vec(), b"ben".to_vec()]);
+        for (given, wanted) in [
+            ("team,carl", "ben, carl, dan"),
+            ("ann ben", "ann, ben"),
+            // What sendmail understands as it is stays.
+            ("ann,ben", "ann,ben"),
+            ("Eve Adams <e@x>, team", "ben, dan, Eve Adams <e@x>"),
+            ("|cat a, team", "|cat a, team"),
+        ] {
+            let mut letter = Letter { cc: vec![Name::typed(given.as_bytes())], ..Letter::default() };
+            letter.settle(&settings);
+            assert_eq!(join(&letter.cc, b", "), wanted.as_bytes());
+        }
     }
 
     /// A stranger's address in a reply runs nothing and writes nothing.

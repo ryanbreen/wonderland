@@ -21,7 +21,8 @@ message, so mail for an account of this system arrives without any mail server.
 On a terminal, mail asks for the subject if
 .B \-s
 does not give it. Ctrl\-D on an empty line ends the message and sends it. The first Ctrl\-C is a
-question, and the second gives the message up and adds it to ~/dead.letter.
+question, and the second gives the message up and adds it to ~/dead.letter. So does every other way in which a message that you
+began is not sent, except ~x: an error, the end of the terminal, or a signal that ends mail.
 .PP
 A line that begins with ~ is an escape. Outside a terminal there are none, unless
 .B \-I
@@ -56,7 +57,7 @@ Run a command of the shell, or give it the message and take what it prints.
 Give a command of mail that needs no mailbox.
 .TP
 .B ~q, ~x, ~.
-Give the message up and keep it in dead.letter, give it up, or end it.
+Give the message up and keep it in dead.letter, give it up, or end it and send it. The end asks for copies when askcc or askbcc is on.
 .TP
 .B ~~
 Begin a line with ~.
@@ -95,7 +96,8 @@ Write a new message.
 Keep messages in the mailbox, move them to your mbox at the end, or count them as unread.
 .TP
 .B e LIST, v LIST
-Change messages with EDITOR, or with VISUAL.
+Change messages with EDITOR, or with VISUAL. When the editor fails, or what you wrote is no message any more, it is
+kept in a file, which mail names.
 .TP
 .B | LIST COMMAND
 Give messages to a command of the shell. pipe is the same.
@@ -105,7 +107,8 @@ Go to another file. % is your incoming mail, %USER that of a user, # the last fi
 in your folder of folders, which folders lists. Without FILE, tell which file this is.
 .TP
 .B inc
-Look for new messages. They also stay safe without it.
+Look for new messages. They also stay safe without it. New text at the end of the file that is no message stays where it is, and
+mail says how much there is.
 .TP
 .B ! COMMAND, cd FOLDER, shell, echo WORD...
 Run a command of the shell, change the folder, start a shell, or print words.
@@ -210,7 +213,7 @@ Do not read /etc/mail.rc.
 Show how the message is delivered.
 .TP
 .B \-d
-Show what would be sent, and send nothing.
+Show what would be sent, written, or run, and do none of it.
 .TP
 .B \-\-help, \-\-version
 Show the usage, or the version.
@@ -218,7 +221,21 @@ Show the usage, or the version.
 MAIL names your mailbox in place of /var/mail/USER, and DEAD the file in place of dead.letter. HOME, MAILRC, and the
 programs above count too.
 .SH EXIT STATUS
-0 when all went well, and 1 for an error, or without mail.
+0 when all went well, and 1 for an error, a command that failed, or no mail. A command that failed marks no message as saved or read.
+.SH FILES
+.TP
+.I /var/mail/USER
+Your incoming mail.
+.TP
+.I ~/mbox, ~/dead.letter
+The messages that you read, and what was not sent.
+.TP
+.I ~/.mail\-saved\-...
+What your mailbox is about to hold, while mail writes it. If mail or the system ends in the middle, the next mail finishes the work
+from this file and says so.
+.TP
+.I ~/mail\-saved\-NAME\-N
+The same, when the mailbox has changed in the meantime so that it does not fit any more. mail names the file and leaves it to you.
 .SH LIMITS
 A message is shown as it came. The parts of a MIME message, quoted\-printable, and base64 are not decoded, and
 attachments cannot be added.
@@ -233,6 +250,12 @@ stands in a message is always an address.
 mail does not go on without an account: the user ID needs a line in /etc/passwd.
 .PP
 Debian has the name Mail for it too. It is missing here, because a folder of macOS cannot hold both mail and Mail.
+.PP
+These differ from the original on purpose. An empty line comes before a message that is added to a file, so that it does not become a
+part of the last one there. A failed command changes no message and counts for the exit status. Names after \-c and \-b are split at commas before
+aliases are looked up. With \-d, no file is written and no command runs, and ~. asks for copies as a period does.
+.PP
+If mail ends while it moves messages to your mbox, they can be in both files afterward, but never in none.
 .SH SECURITY
 mail has no right of its own and needs none. Do not install it set\-user\-ID or set\-group\-ID. The system lets it read
 only the mailbox of the caller.
@@ -241,7 +264,8 @@ On a terminal, the control characters of a message are shown as text, such as ^[
 move the cursor, change the title, or answer for you. In a file or a pipe they stay as they are.
 .PP
 While mail writes the mailbox, it holds the lock file and the lock that sendmail(8) takes. A message that comes while you read
-stays. Where the folder allows no lock file, only the second lock is held.
+stays. Where the folder allows no lock file, only the second lock is held. The files that mail makes for this work are yours, and
+nobody else can read them.
 .SH HOSTS
 On macOS and FreeBSD, mail sends through the system's own /usr/sbin/sendmail, and reads /var/mail/USER, where that delivers.
 .SH EXAMPLES

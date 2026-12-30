@@ -208,7 +208,7 @@ mod tests {
             text += &format!("From {from} Mon Dec 28 09:15:00 2026\nTo: me-{from}\nSubject: {subject}\n{status}\nx\n\n");
         }
         std::fs::write(&path, text).unwrap();
-        let mut mailbox = Mailbox::open(&path, Vec::new(), Vec::new(), false).unwrap();
+        let mut mailbox = Mailbox::open(&path, Vec::new(), Vec::new(), false, &std::env::temp_dir()).unwrap();
         std::fs::remove_file(&path).unwrap();
         mailbox.messages[3].is_deleted = true;
         let view = View { mailbox: &mailbox, dot: 1, searches_fields: true };

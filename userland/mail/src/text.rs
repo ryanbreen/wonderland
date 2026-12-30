@@ -9,28 +9,36 @@ const MONTHS: [&[u8]; 12] =
 /// `From SENDER Mon Dec 28 09:15:00 2026`. Any other line that starts with `From ` is text.
 pub fn envelope(line: &[u8]) -> Option<(&[u8], &[u8])> {
     let rest = line.strip_prefix(b"From ")?.trim_ascii_end();
-    // The date is at the end, so what looks like one in the sender's name is not taken.
-    let mut at = rest.len();
-    loop {
-        at = rest[..at].iter().rposition(|c| *c == b' ')?;
-        let (sender, date) = (&rest[..at], &rest[at + 1..]);
-        if is_date(date) {
-            return Some((sender.trim_ascii(), date));
+    // The date is at the end, so what looks like one in the sender's name is not taken. It has no
+    // more than seven words, however many the line has.
+    let (mut at, mut words) = (rest.len(), Vec::new());
+    while words.len() < 7 {
+        let end = rest[..at].trim_ascii_end().len();
+        at = rest[..end].iter().rposition(|c| *c == b' ')?;
+        words.insert(0, &rest[at + 1..end]);
+        if is_date(&words) {
+            return Some((rest[..at].trim_ascii(), &rest[at + 1..]));
         }
     }
+    None
 }
-fn is_date(text: &[u8]) -> bool {
-    let words: Vec<_> = text.split(|c| *c == b' ').filter(|word| !word.is_empty()).collect();
-    let [day, month, number, time, .., year] = words[..] else { return false };
+/// `Mon Dec 28 09:15:00 2026`, where a time zone can be before the year or after it.
+fn is_date(words: &[&[u8]]) -> bool {
+    let [day, month, number, time, rest @ ..] = words else { return false };
     let digits = |word: &[u8], most| (1..=most).contains(&word.len()) && word.iter().all(u8::is_ascii_digit);
+    let is_year = |word: &&[u8]| word.len() == 4 && digits(word, 4);
+    let is_zone = |word: &&[u8]| match word {
+        [b'+' | b'-', number @ ..] => number.len() == 4 && digits(number, 4),
+        name => (1..=5).contains(&name.len()) && name.iter().all(u8::is_ascii_uppercase),
+    };
     let parts: Vec<_> = time.split(|c| *c == b':').collect();
-    WEEKDAYS.contains(&day)
-        && MONTHS.contains(&month)
+    WEEKDAYS.contains(day)
+        && MONTHS.contains(month)
         && digits(number, 2)
         && (2..=3).contains(&parts.len())
         && parts.iter().all(|part| digits(part, 2))
-        && digits(year, 4)
-        && words.len() <= 7
+        && rest.iter().filter(|word| is_year(word)).count() == 1
+        && rest.iter().all(|word| is_year(word) || is_zone(word))
 }
 
 /// Where the lines are, each with its line end.
@@ -124,11 +132,8 @@ pub fn unfolded(value: &[u8]) -> Vec<u8> {
 pub fn addresses(text: &[u8], at_blanks: bool) -> Vec<Vec<u8>> {
     let (mut all, mut one) = (Vec::new(), Vec::new());
     let (mut quoted, mut depth, mut angle, mut skip) = (false, 0u32, false, false);
-    let has_angle = |rest: &[u8]| {
-        // A name before an angle bracket is a part of the address.
-        let end = rest.iter().position(|c| *c == b',').unwrap_or(rest.len());
-        rest[..end].trim_ascii_start().first() == Some(&b'<')
-    };
+    // A name before an angle bracket is a part of the address.
+    let has_angle = |rest: &[u8]| rest.trim_ascii_start().starts_with(b"<");
     for (i, &c) in text.iter().enumerate() {
         let is_free = !quoted && depth == 0 && !angle && !skip;
         let ends = c == b',' || (at_blanks && c.is_ascii_whitespace() && !has_angle(&text[i..]));
@@ -248,6 +253,20 @@ mod tests {
         assert_eq!(starts, [b"From a ", b"From b ", b"From d "]);
         assert_eq!(envelope(b"From d e Tue Jan  5 09:15:00 EST 2027\n").unwrap().0, b"d e");
         assert_eq!(envelope(b"From Mon Dec 28 2026\n"), None);
+        for date in ["Mon Dec 28 09:15:00 2026 +0000", "Mon Dec 28 09:15:00 +0000 2026", "Mon Dec 28 09:15 EST 2026"] {
+            assert_eq!(envelope(format!("From a {date}\n").as_bytes()), Some((&b"a"[..], date.as_bytes())));
+        }
+        assert_eq!(envelope(b"From a Mon Dec 28 09:15:00 2026 and more\n"), None);
+    }
+
+    /// The length of a line takes no more time than reading it does.
+    #[test]
+    fn a_long_line_is_read_once() {
+        let start = std::time::Instant::now();
+        for word in ["x ", " ", "Mon ", "x"] {
+            assert_eq!(split(format!("From {}\n", word.repeat(1 << 20)).as_bytes()).len(), 0);
+        }
+        assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
     }
 
     #[test]

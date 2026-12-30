@@ -31,6 +31,9 @@ const NUMBERS: u32 = 0xf_ffff;
 const STALE: Duration = Duration::from_secs(86_400);
 /// The largest job.
 pub const LIMIT: u64 = 16 * 1024 * 1024;
+/// How many jobs a user can have in the system's folder, and how large they can be together.
+/// Everybody shares the folder, so without a bound one user could fill it.
+const MOST: (usize, u64) = (1000, 64 * 1024 * 1024);
 
 pub fn denied() -> io::Error {
     io::ErrorKind::PermissionDenied.into()
@@ -99,6 +102,40 @@ fn listed(name: &[u8], allow: &Path, deny: &Path) -> bool {
     false
 }
 
+/// How far a job is. The mode of its file tells, because one call changes that and nothing in
+/// between can be left behind. A process with the open file can do it without a right to the folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Its shell has not started.
+    Waiting,
+    /// The shell has its first command, or gets it now. The job never starts again.
+    Started,
+    /// The shell has ended, and the output still has to go to sendmail.
+    Ended,
+}
+impl State {
+    fn of(mode: u32) -> Self {
+        match (mode & 0o200, mode & 0o100) {
+            (0, 0) => Self::Ended,
+            (0, _) => Self::Started,
+            _ => Self::Waiting,
+        }
+    }
+    pub fn read(job: &File) -> io::Result<Self> {
+        job.metadata().map(|status| Self::of(status.mode()))
+    }
+    /// Note the state, also for the time after a power cut.
+    pub fn write(self, job: &File) -> io::Result<()> {
+        let mode = match self {
+            Self::Waiting => 0o700,
+            Self::Started => 0o500,
+            Self::Ended => 0o400,
+        };
+        job.set_permissions(fs::Permissions::from_mode(mode))?;
+        job.sync_all()
+    }
+}
+
 /// A job, as its file's name tells: the queue, the number, and the minute since 1970.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -106,10 +143,18 @@ pub struct Entry {
     pub number: u32,
     pub minute: u64,
     pub uid: u32,
+    pub state: State,
 }
-/// The first letter of a job that runs, in the place of its queue's.
+/// The queue that atq(1) shows for a job that has started.
 pub const RUNNING: u8 = b'=';
 impl Entry {
+    pub fn shown_queue(&self) -> u8 {
+        if self.state == State::Waiting {
+            self.queue
+        } else {
+            RUNNING
+        }
+    }
     pub fn name(&self) -> String {
         format!("{}{:05x}{:08x}", char::from(self.queue), self.number, self.minute)
     }
@@ -119,11 +164,11 @@ impl Entry {
             let lower = part.iter().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'));
             u32::from_str_radix(std::str::from_utf8(part).ok().filter(|_| lower)?, 16).ok()
         };
-        let queue = *name.first().filter(|c| c.is_ascii_alphabetic() || **c == RUNNING)?;
+        let queue = *name.first().filter(|c| c.is_ascii_alphabetic())?;
         if name.len() != 14 {
             return None;
         }
-        Some(Self { queue, number: hex(&name[1..6])?, minute: hex(&name[6..])?.into(), uid: 0 })
+        Some(Self { queue, number: hex(&name[1..6])?, minute: hex(&name[6..])?.into(), uid: 0, state: State::Waiting })
     }
     /// Queue b and those with capital letters wait until the system has little to do.
     pub fn is_batch(&self) -> bool {
@@ -135,6 +180,14 @@ impl Entry {
     }
 }
 
+/// The name of a number that at has claimed for a job that it still writes.
+fn is_claim(name: &OsStr) -> bool {
+    name.as_bytes()
+        .strip_prefix(b".")
+        .is_some_and(|digits| digits.len() == 5 && digits.iter().all(u8::is_ascii_hexdigit))
+}
+
+#[derive(Clone)]
 pub struct Spool {
     pub dir: PathBuf,
     /// A folder of the caller's own, for which nobody needs any right.
@@ -199,7 +252,7 @@ impl Spool {
             let entry = entry?;
             // One that ends meanwhile is no longer there.
             if let (Some(job), Ok(status)) = (Entry::parse(&entry.file_name()), entry.metadata()) {
-                found.push(Entry { uid: status.uid(), ..job });
+                found.push(Entry { uid: status.uid(), state: State::of(status.mode()), ..job });
             }
         }
         found.sort_by_key(|job| (job.minute, job.number));
@@ -207,6 +260,14 @@ impl Spool {
     }
     pub fn path(&self, job: &Entry) -> PathBuf {
         self.dir.join(job.name())
+    }
+    /// Where the output of a job is until sendmail has it.
+    pub fn output(&self, job: &Entry) -> PathBuf {
+        self.dir.join(format!(".{:05x}{:08x}.out", job.number, job.minute))
+    }
+    /// Make what was done to the names in the folder last through a power cut.
+    pub fn sync(&self) -> io::Result<()> {
+        File::open(&self.dir)?.sync_all()
     }
     fn last(&self) -> u32 {
         let text = fs::read_to_string(self.dir.join(LAST)).unwrap_or_default();
@@ -218,6 +279,38 @@ impl Spool {
     /// is made first, and only one program can make it. It gets the job's name when all of the
     /// job is in it.
     pub fn add(&self, queue: u8, minute: u64, text: &[u8]) -> io::Result<u32> {
+        let uid = bu_sys::user_ids().0;
+        self.add_within((!self.is_private && uid != 0).then_some(MOST), queue, minute, text)
+    }
+    /// Refuse a job, whose claim has its size already, if its owner then has too much here. Each
+    /// program shows its claim before it looks, so of two at once the later one sees both.
+    fn check(&self, most: Option<(usize, u64)>) -> io::Result<()> {
+        let Some((count, size)) = most else {
+            return Ok(());
+        };
+        let uid = bu_sys::user_ids().0;
+        let (mut jobs, mut bytes) = (0, 0);
+        for entry in fs::read_dir(&self.dir)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            if !is_claim(&name) && Entry::parse(&name).is_none() {
+                continue;
+            }
+            if let Some(status) = entry.metadata().ok().filter(|status| status.uid() == uid) {
+                jobs += 1;
+                bytes += status.len();
+            }
+        }
+        let trouble = |text: String| Err(io::Error::new(io::ErrorKind::QuotaExceeded, text));
+        if jobs > count {
+            return trouble(format!("you have {count} jobs, and no more are taken"));
+        }
+        if bytes > size {
+            return trouble(format!("your jobs would have more than {} MiB together", size >> 20));
+        }
+        Ok(())
+    }
+    fn add_within(&self, most: Option<(usize, u64)>, queue: u8, minute: u64, text: &[u8]) -> io::Result<u32> {
         let mut number = self.last();
         for _ in 0..NUMBERS {
             number = number % NUMBERS + 1;
@@ -234,11 +327,14 @@ impl Spool {
                 }
                 // The umask has no say in who may run a job.
                 file.set_permissions(fs::Permissions::from_mode(0o700))?;
+                file.set_len(text.len() as u64)?;
+                self.check(most)?;
                 file.write_all(text)?;
                 file.sync_all()?;
                 self.note(number)?;
-                let job = Entry { queue, number, minute, uid: 0 };
-                fs::rename(&claim, self.path(&job)).map(|()| true)
+                let job = Entry { queue, number, minute, uid: 0, state: State::Waiting };
+                fs::rename(&claim, self.path(&job))?;
+                self.sync().map(|()| true)
             };
             let mut put = put;
             match put() {
@@ -268,7 +364,8 @@ impl Spool {
             match made {
                 // Another program makes it right now.
                 Err(e)
-                    if matches!(e.kind(), io::ErrorKind::AlreadyExists | io::ErrorKind::PermissionDenied) && tries < 20 =>
+                    if matches!(e.kind(), io::ErrorKind::AlreadyExists | io::ErrorKind::PermissionDenied)
+                        && tries < 20 =>
                 {
                     tries += 1;
                     std::thread::sleep(Duration::from_millis(5));
@@ -295,21 +392,33 @@ impl Spool {
             .custom_flags((bu_sys::OpenFlags::NONBLOCK | bu_sys::OpenFlags::NOFOLLOW) as i32)
             .open(self.dir.join(WAKE))
     }
-    /// Remove the numbers that were claimed and never used.
+    /// Remove the numbers that were claimed and never used, and the output of jobs that their
+    /// owners removed.
     pub fn sweep(&self) -> io::Result<()> {
-        for entry in fs::read_dir(&self.dir)? {
-            let entry = entry?;
-            let name = entry.file_name();
-            let is_claim = name.len() == 6 && name.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit);
-            if is_claim && name.as_bytes()[0] == b'.' {
-                let made = entry.metadata().and_then(|status| status.modified());
+        // The folder is read first: a job is there before its output is.
+        let names = fs::read_dir(&self.dir)?
+            .map(|entry| entry.map(|entry| entry.file_name()))
+            .collect::<io::Result<Vec<_>>>()?;
+        let outputs: std::collections::BTreeSet<_> = self.jobs()?.iter().map(|job| self.output(job)).collect();
+        for name in names {
+            let path = self.dir.join(&name);
+            if name.as_bytes().ends_with(b".out") && name.as_bytes()[0] == b'.' && !outputs.contains(&path) {
+                gone(fs::remove_file(&path))?;
+            }
+            if is_claim(&name) {
+                let made = fs::symlink_metadata(&path).and_then(|status| status.modified());
                 if made.is_ok_and(|t| SystemTime::now().duration_since(t).is_ok_and(|age| age > STALE)) {
-                    fs::remove_file(entry.path())?;
+                    gone(fs::remove_file(&path))?;
                 }
             }
         }
         Ok(())
     }
+}
+
+/// To remove what is not there any more is no error.
+pub fn gone(done: io::Result<()>) -> io::Result<()> {
+    done.or_else(|e| if e.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
 }
 
 /// Open a job's file, and make sure that only its owner can have written it.
@@ -324,11 +433,15 @@ pub fn open(path: &Path) -> io::Result<(File, u32)> {
 /// The owner of a job's file, if nobody else can have written it.
 pub fn verify(file: &File) -> io::Result<u32> {
     let status = file.metadata()?;
+    if status.nlink() == 0 {
+        // Its owner took it back meanwhile.
+        return Err(io::ErrorKind::NotFound.into());
+    }
     let wrong = if !status.is_file() {
         "it is no regular file"
     } else if status.mode() & 0o022 != 0 {
         "others than its owner can write to it"
-    } else if status.nlink() != 1 {
+    } else if status.nlink() > 1 {
         "it has more than one name"
     } else {
         return Ok(status.uid());
@@ -373,6 +486,49 @@ mod tests {
         File::open(dir.join(".00004")).unwrap().set_modified(SystemTime::now() - 2 * STALE).unwrap();
         spool.sweep().unwrap();
         assert!(!dir.join(".00004").exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn a_user_has_a_bound() {
+        let dir = folder("bound");
+        let spool = Spool::open(Some(dir.as_os_str())).unwrap();
+        let add = |most, size| spool.add_within(Some(most), b'a', 5, &vec![b'x'; size]);
+        assert_eq!([(); 3].map(|()| add((3, 100), 10).is_ok()), [true; 3]);
+        assert_eq!(add((3, 100), 10).unwrap_err().to_string(), "you have 3 jobs, and no more are taken");
+        assert_eq!(add((9, 100), 70).unwrap(), 4);
+        assert!(add((9, 100), 1).unwrap_err().to_string().starts_with("your jobs would have more than"));
+        // What was refused leaves nothing, and what a stopped at left counts too.
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 5);
+        File::create(dir.join(".00009")).unwrap().set_len(50).unwrap();
+        assert!(add((9, 200), 60).is_err() && add((9, 200), 50).is_ok());
+        // However many run at once, together they do not go over it.
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| (0..5).for_each(|_| drop(add((12, 1000), 1))));
+            }
+        });
+        assert!(spool.jobs().unwrap().len() < 12);
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn the_file_of_a_job_tells_how_far_it_is() {
+        let dir = folder("state");
+        let spool = Spool::open(Some(dir.as_os_str())).unwrap();
+        spool.add(b'c', 5, b"x").unwrap();
+        let job = spool.jobs().unwrap().remove(0);
+        assert_eq!((job.state, job.shown_queue()), (State::Waiting, b'c'));
+        let (file, _) = open(&spool.path(&job)).unwrap();
+        for state in [State::Started, State::Ended, State::Waiting] {
+            state.write(&file).unwrap();
+            assert_eq!((State::read(&file).unwrap(), spool.jobs().unwrap()[0].state), (state, state));
+        }
+        // Its output goes once the job is gone, and not before.
+        fs::write(spool.output(&job), "out").unwrap();
+        spool.sweep().unwrap();
+        assert!(spool.output(&job).exists());
+        fs::remove_file(spool.path(&job)).unwrap();
+        spool.sweep().unwrap();
+        assert!(!spool.output(&job).exists());
         fs::remove_dir_all(dir).unwrap();
     }
     #[test]

@@ -42,7 +42,7 @@ today is one of tomorrow, unless a day is given.
 .TP
 .B Day
 today, tomorrow, a day of the week (friday, fri), Jul 31, July 31, 2027, 31 Jul 2027,
-2027\-07\-31, 07/31/27, 31.07.27, or 073127.
+2027\-07\-31, 07/31/27, 31.07.27, 073127, or 07312027.
 .TP
 .B Step
 + 3 days, or \- 1 hour. Next week, next month, and next friday can stand in the place of the day. The units are minutes, hours, days, weeks, months, and years. A step
@@ -52,9 +52,10 @@ keep the time of day.
 With
 .BR \-t ,
 the time is only digits: month, day, hour, and minute, with the year before them and the
-seconds after a period where they are wanted.
+seconds after a period where they are wanted. The job starts with the minute, whatever the seconds say. Such a
+time in the past runs at once.
 .PP
-A time in the past runs at once.
+Every other time in the past is refused.
 .SH OPTIONS
 .TP
 .B \-f FILE
@@ -115,13 +116,17 @@ The jobs. The folder belongs to root and the group daemon, with mode 1770.
 A step with \- that leads to an earlier day than today is refused. The original prints the version on standard error,
 and here it goes to standard output. A time with \-b is an error.
 .PP
-The original's manual names \-o for at \-l, and its at refuses it. This one takes it.
+Where the original's program and its manual differ, this command does what the program does: a time in the past is
+refused, except with \-t. The manual also names \-o for at \-l, which the program refuses, and this one takes it.
 .PP
 The mail goes to the owner of the job, whatever LOGNAME says. \-u chooses another account.
 .PP
-A time that the clock skips when summer time begins counts as the same time an hour later.
+A time that the clock skips when summer time begins counts as the same time an hour later. When it ends, one hour
+comes twice. In the second one, a time that is still to come is one of that hour, which the original does not do.
 .PP
-A job has at most 16 MiB.
+A job has at most 16 MiB. All jobs of one user that wait or run are at most 1000, with 64 MiB together. Root has no such bound.
+.PP
+Limits of resources that a login sets do not follow the job. It has those of atd(8).
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or
 set\-group\-ID, and do not put it in place of the system's own.

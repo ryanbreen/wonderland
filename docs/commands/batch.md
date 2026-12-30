@@ -30,7 +30,7 @@ echo 'xz big.log' | batch
 batch
 ```
 
-Read commands from standard input until its end, and keep them as a job. [atd(8)](atd.md) runs the job with `/bin/sh` as soon as the load of the system is below 1.5, or below the number that [atd(8)](atd.md) was given. It starts such jobs one after another, at least a minute apart.
+Read commands from standard input until its end, and keep them as a job. [atd(8)](atd.md) runs the job with `/bin/sh` as soon as the load of the system is below 1.5, or below the number that [atd(8)](atd.md) was given. It starts such jobs one after another, at least a minute apart. While the load cannot be read, they wait.
 
 The job is in the queue b, and gives up some of the processor to other programs. In all else it is as a job of [at(1)](at.md): it has the caller's environment, folder, and umask, and what it prints is mailed to its owner. [atq(1)](atq.md) lists it, and [atrm(1)](atrm.md) removes it.
 

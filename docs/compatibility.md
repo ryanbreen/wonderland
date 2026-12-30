@@ -69,7 +69,7 @@ the one that these cases were run from.
 | [GNU cpio](https://ftp.gnu.org/gnu/cpio/) | 2.15 | same | cpio 2.15+dfsg-2 | 140 | `cpio` |
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 99 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
-| [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 292 | `bash rbash` |
+| [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 297 | `bash rbash` |
 | [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 344 | `ex vi view xxd` |
 | [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 130 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 82 | `ed red` |
@@ -151,8 +151,8 @@ the one that these cases were run from.
 | [tcpdump](https://www.tcpdump.org/release/) | 4.99.5 | same | tcpdump 4.99.5-2 | 58 | `tcpdump` |
 | [rsync](https://rsync.samba.org/ftp/rsync/) | 3.5.0 | same | rsync 3.5.0+ds1-0+deb13u2 | 168 | `rsync` |
 | [tmux](https://github.com/tmux/tmux/releases) | 3.5a | same | tmux 3.5a-3 | 106 | `tmux` |
-| [at](https://tracker.debian.org/pkg/at) | 3.2.5 | same | at 3.2.5-2.2 | 38 | `at atd atq atrm batch` |
-| [bsd-mailx](https://tracker.debian.org/pkg/bsd-mailx) | 8.1.2-0.20220412cvs | same | bsd-mailx 8.1.2-0.20220412cvs-1.1 | 31 | `mail mailx` |
+| [at](https://tracker.debian.org/pkg/at) | 3.2.5 | same | at 3.2.5-2.2 | 39 | `at atd atq atrm batch` |
+| [bsd-mailx](https://tracker.debian.org/pkg/bsd-mailx) | 8.1.2-0.20220412cvs | same | bsd-mailx 8.1.2-0.20220412cvs-1.1 | 39 | `mail mailx` |
 | [xterm](https://invisible-island.net/xterm/xterm.log.html) | 398 | same | xterm 398-1 | 6 | `resize` |
 
 `zip`: Zip gave the expected output. UnZip read back archives that our `zip` made.
@@ -306,7 +306,7 @@ written by hand.
 | Program | Original that the record names | Its other cases | Our own cases |
 |---|---|---|---|
 | `at` | at 3.2.5 | 21 | `open-folder batch-time unknown-option help version` |
-| `atd` | at 3.2.5 | 3 | `run-left-over refuse-writable refuse-damaged open-folder unknown-option help version` |
+| `atd` | at 3.2.5 | 4 | `run-left-over refuse-writable refuse-damaged open-folder unknown-option help version` |
 | `atq` | at 3.2.5 | 8 | `unknown-option help version` |
 | `atrm` | at 3.2.5 | 5 | `unknown-option help version` |
 | `batch` | at 3.2.5 | 1 | `unknown-option help version` |
@@ -331,7 +331,7 @@ written by hand.
 | `loadkeys` | kbd 2.7.1 | 2 | `us uk de fr dvorak default overlay bad-map` |
 | `lscpu` | util-linux 2.41.5 | 38 | `extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches` |
 | `lsipc` | util-linux 2.41.5 | 10 | `segment queue semaphore-set` |
-| `mail` | bsd-mailx 8.1.2-0.20220412cvs | 31 | `control ranges exists exists-not only-headers greeting unknown-option help version` |
+| `mail` | bsd-mailx 8.1.2-0.20220412cvs | 39 | `control ranges exists exists-not only-headers greeting unknown-option help version` |
 | `mpstat` | sysstat 12.7.5 | 4 | `usage` |
 | `ntpd` | NTPsec 1.2.3 | 3 | `clock ignored options` |
 | `openvt` | kbd 2.7.1 | 0 | `switch-wait first occupied force-exec user-root bad-byte` |
@@ -362,7 +362,7 @@ written by hand.
 
 `bsh` is Wonderland's own and stands in for no program.
 
-`psh` is Wonderland's own and stands in for no program. 172 of its cases are compared with
+`psh` is Wonderland's own and stands in for no program. 173 of its cases are compared with
 GNU Bash 5.2.37 (bash 5.2.37-2+b10), 1 of its cases are compared with util-linux 2.41.5
 (util-linux 2.41.5-0+deb13u1).
 

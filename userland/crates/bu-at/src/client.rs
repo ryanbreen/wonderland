@@ -2,7 +2,7 @@
 //! a job back.
 use crate::{
     job::{is_address, Head, Mail},
-    spool::{self, Rights, Spool},
+    spool::{self, Rights, Spool, State},
     time::{self, Fault},
 };
 use bu_opt::{Arg, Spec};
@@ -232,9 +232,7 @@ impl<'a> Order<'a> {
             Program::Atq => self.list(rights, operands),
             Program::Atrm => self.each(rights, operands),
             Program::At if self.shows => self.each(rights, operands),
-            Program::Batch if !operands.is_empty() || self.time.is_some() => {
-                Err(plain("batch accepts no parameters"))
-            }
+            Program::Batch if !operands.is_empty() || self.time.is_some() => Err(plain("batch accepts no parameters")),
             _ => self.add(rights, operands),
         }
     }
@@ -252,14 +250,15 @@ impl<'a> Order<'a> {
         let zone = local_zone();
         let mut out = io::BufWriter::new(bu_sys::stdout());
         for job in jobs {
+            let queue = job.shown_queue();
             if rights.uid != 0 && job.uid != rights.uid
-                || self.queue.is_some_and(|queue| queue != job.queue)
+                || self.queue.is_some_and(|wanted| wanted != queue)
                 || !wanted.is_empty() && !wanted.contains(&job.number)
             {
                 continue;
             }
             let when = shown(&zone, job.minute as i64 * 60, format)?;
-            write!(out, "{}\t{when} {} ", job.number, char::from(job.queue))?;
+            write!(out, "{}\t{when} {} ", job.number, char::from(queue))?;
             match accounts::user_by_id(job.uid) {
                 Some(user) => out.write_all(&user.name)?,
                 None => write!(out, "{}", job.uid)?,
@@ -297,10 +296,10 @@ impl<'a> Order<'a> {
             let done = if self.shows {
                 spool::open(&path).and_then(|(file, _)| show(&spool::bounded(file)?))
             } else {
-                if job.queue == spool::RUNNING {
+                if job.state == State::Started {
                     bu_sys::eprintln!("Warning: deleting running job");
                 }
-                std::fs::remove_file(&path)
+                std::fs::remove_file(&path).and_then(|()| spool.sync())
             };
             if let Err(e) = done {
                 if bu_diag::is_write_error(&e) {
@@ -331,12 +330,15 @@ impl<'a> Order<'a> {
         if self.is_verbose {
             bu_sys::eprintln!("{date}\n");
         }
-        let account = accounts::user_by_id(rights.uid).ok_or_else(|| bad(format!("user ID {} has no account", rights.uid)))?;
+        let account =
+            accounts::user_by_id(rights.uid).ok_or_else(|| bad(format!("user ID {} has no account", rights.uid)))?;
         let to = match self.user {
-            Some(name) => accounts::user(name.as_encoded_bytes())
-                .ok_or_else(|| bad(format!("Cannot find username {}", bu_diag::option_value(name))))?
-                .name,
-            None => account.name,
+            Some(name) => {
+                accounts::user(name.as_encoded_bytes())
+                    .ok_or_else(|| bad(format!("Cannot find username {}", bu_diag::option_value(name))))?
+                    .name
+            }
+            None => account.name.clone(),
         };
         if !is_address(bu_sys::os_str(&to)) {
             return Err(bad("no mail can go to an account with such a name"));
@@ -347,14 +349,15 @@ impl<'a> Order<'a> {
         bu_sys::eprintln!("warning: commands will be executed using /bin/sh");
         let commands = match self.file {
             Some(name) => {
-                let trouble = |e| plain(format!("Cannot open input file {}: {}", name.display(), bu_diag::file_error(&e)));
+                let trouble =
+                    |e| plain(format!("Cannot open input file {}: {}", name.display(), bu_diag::file_error(&e)));
                 let file = File::open(name).map_err(trouble)?;
                 spool::bounded(file).map_err(|e| bu_diag::labeled("Input error", e))?
             }
             None if io::stdin().is_terminal() => typed(&date)?,
             None => spool::bounded(bu_sys::stdin()?).map_err(|e| bu_diag::labeled("Input error", e))?,
         };
-        let head = Head { uid: rights.uid, gid: bu_sys::real_gid(), to, mail: self.mail };
+        let head = Head { uid: rights.uid, gid: bu_sys::real_gid(), to, mail: self.mail, account: account.name };
         let text = head.text(umask, std::env::vars_os(), &folder, &commands);
         if text.len() as u64 > spool::LIMIT {
             return Err(bad("the job is too large"));

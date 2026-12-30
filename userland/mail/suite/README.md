@@ -16,7 +16,20 @@ These differ from the reference on purpose:
   NAME off (`ranges`).
 - `-e` and `-H` are the options of POSIX, which the reference lacks (`exists`, `exists-not`, and
   `only-headers`).
+- An empty line comes before a message that is added to a file (`save-short`).
+- An editor can have arguments (`shell-edit`).
+- A command that failed marks no message, and the exit status is 1 (`shell-failures`).
+- `inc` leaves text that is no message in the file and tells of it (`shell-unknown-mail`).
+- Names after `-c` and `-b` are split at commas before the aliases are looked up (`send-cut`).
+- With `-d` nothing is written and no command runs (`send-debug`).
+- A letter that is given up at the fields of `~h` is kept in dead.letter (`fields-given-up`).
+- `~.` asks for copies as a period does (`end-asks`).
 - `--help`, `--version`, the usage, and the first line for a reader are our own.
 
 `cargo test -p mail` covers what a case cannot show: a message that arrives while mail reads, the
-locks, a mailbox that is a link, and names that would be commands.
+locks, a mailbox that is a link, names that would be commands, and a change of the mailbox that is cut off at
+every step.
+
+`userland/mail/tests/steps.sh` ends mail at every system call from the first write of the mailbox to the last, and
+lets calls fail as on a full disk. No message may be lost. It changes the system that it runs on, so it asks for
+a container of its own, and it needs strace(1).

@@ -649,6 +649,8 @@ pub fn command(
         ("setarch", _) => Some((c"/proc/self/personality", READ_FILE)),
         // runcon reads its own security context, proc_pid_attr(5).
         ("runcon", _) => Some((c"/proc/self/attr/current", READ_FILE)),
+        // A batch job waits for the load, proc_loadavg(5).
+        ("atd", _) => Some((c"/proc/loadavg", READ_FILE)),
         ("ls", "proc-self-fd" | "fd-color" | "fd-classify" | "fd-recursive") => {
             Some((c"/proc/self/fd", READ_DIR))
         }

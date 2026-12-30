@@ -747,6 +747,195 @@
    }
   },
   {
+   "id": "save-short",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "manual",
+   "fixture": "kept",
+   "env": {
+    "MAILRC": "rc"
+   },
+   "tree": [
+    "out"
+   ]
+  },
+  {
+   "id": "shell-edit",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "manual",
+   "fixture": "kept",
+   "env": {
+    "MAILRC": "rc"
+   },
+   "tree": [
+    "box"
+   ]
+  },
+  {
+   "id": "shell-failures",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "manual",
+   "fixture": "kept",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "shell-unknown-mail",
+   "argv": [
+    "-n"
+   ],
+   "source": "manual",
+   "fixture": "kept",
+   "env": {
+    "MAILRC": "rc",
+    "MAIL": "box"
+   },
+   "tree": [
+    "box"
+   ]
+  },
+  {
+   "id": "send-cut",
+   "argv": [
+    "-n",
+    "-s",
+    "x",
+    "-c",
+    "team,dan",
+    "-b",
+    "ann eve",
+    "gus"
+   ],
+   "source": "manual",
+   "fixture": "settings",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "send-debug",
+   "argv": [
+    "-n",
+    "-I",
+    "-s",
+    "x",
+    "|cat > ran",
+    "./folder",
+    "ben"
+   ],
+   "source": "manual",
+   "fixture": "debug",
+   "env": {
+    "MAILRC": "rc"
+   },
+   "tree": [
+    "ran",
+    "kept",
+    "folder"
+   ]
+  },
+  {
+   "id": "fields-given-up",
+   "argv": [
+    "-n",
+    "-s",
+    "x",
+    "ben"
+   ],
+   "source": "manual",
+   "fixture": "ask",
+   "env": {
+    "MAILRC": "rc",
+    "TERM": "xterm",
+    "DEAD": "dead"
+   },
+   "tree": [
+    "dead"
+   ],
+   "steps": [
+    {
+     "send": "one\r~h\r"
+    },
+    {
+     "wait": "To: ben",
+     "row": 3,
+     "any_col": true
+    },
+    {
+     "send": "\u0003"
+    },
+    {
+     "wait": "To: ben",
+     "row": 5,
+     "any_col": true
+    },
+    {
+     "send": "\u0003"
+    },
+    {
+     "exit": true
+    }
+   ]
+  },
+  {
+   "id": "end-asks",
+   "argv": [
+    "-n",
+    "-s",
+    "x",
+    "ben"
+   ],
+   "source": "manual",
+   "fixture": "ask",
+   "env": {
+    "MAILRC": "rc",
+    "TERM": "xterm",
+    "DEAD": "dead"
+   },
+   "steps": [
+    {
+     "send": "one\r~.\r"
+    },
+    {
+     "wait": "Cc:",
+     "row": 3,
+     "any_col": true
+    },
+    {
+     "send": "\u0003"
+    },
+    {
+     "wait": "Cc:",
+     "row": 5,
+     "any_col": true
+    },
+    {
+     "send": "\u0003"
+    },
+    {
+     "exit": true
+    }
+   ],
+   "tree": [
+    "dead"
+   ]
+  },
+  {
    "id": "unknown-option",
    "argv": [
     "-z"

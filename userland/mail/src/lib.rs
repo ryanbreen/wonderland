@@ -10,6 +10,7 @@ mod mailbox;
 mod run;
 mod session;
 mod settings;
+mod store;
 mod text;
 
 use bu_opt::{Arg, Spec};
@@ -59,7 +60,7 @@ Send a message to NAMEs, or read the messages that came.
   -I           work as with a terminal, also without one
   -i           ignore interrupts from the terminal
   -n           do not read /etc/mail.rc
-  -d           show what would be sent, and send nothing
+  -d           show what would be sent, written, or run, and do none of it
   --help       show this help
   --version    show the version
 ";
@@ -119,7 +120,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 extra,
                 ..Letter::default()
             };
-            return session.write(letter, false).map(|()| ExitCode::SUCCESS);
+            return session.write(letter, false).map(|()| end(&session));
         }
         let file = has("file").then(|| operands.first().copied().unwrap_or(b"&"));
         read(&mut session, file, values("user").last(), has("exists"), has("headers"))
@@ -134,6 +135,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn end(session: &Session) -> ExitCode {
+    if session.has_failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
 /// Read the settings of the system and of the user, and then those of the options.
@@ -182,12 +187,12 @@ fn read(
     }
     let mailbox = opened?;
     let is_empty = mailbox.messages.is_empty();
-    session.open(mailbox);
+    session.open(mailbox)?;
     if is_list {
         if !is_empty {
             session.list_all()?;
         }
-        return Ok(ExitCode::SUCCESS);
+        return Ok(end(session));
     }
     if !session.settings.has("quiet") {
         let line = format!("{}.  Type ? for help.", bu_diag::version_line(NAME, env!("CARGO_PKG_VERSION")));
@@ -200,5 +205,5 @@ fn read(
     if session.talk()? == Then::Quit {
         session.close()?;
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(end(session))
 }

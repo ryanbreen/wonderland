@@ -1,2 +1,2 @@
 {prog}: job 1 starts
-{prog}: job a0000100000005: its head is damaged
+{prog}: a0000100000005 does not run: its head is damaged

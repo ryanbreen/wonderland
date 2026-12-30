@@ -18,6 +18,6 @@ Send a message to NAMEs, or read the messages that came.
   -I           work as with a terminal, also without one
   -i           ignore interrupts from the terminal
   -n           do not read /etc/mail.rc
-  -d           show what would be sent, and send nothing
+  -d           show what would be sent, written, or run, and do none of it
   --help       show this help
   --version    show the version

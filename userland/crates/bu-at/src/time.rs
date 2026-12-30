@@ -8,7 +8,10 @@ use bu_time::{Timestamp, Zone};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fault {
     /// What is wrong, and the part of the text where that shows.
-    Text { why: &'static str, last: String },
+    Text {
+        why: &'static str,
+        last: String,
+    },
     /// Nothing says when.
     Nothing,
     Past,
@@ -22,7 +25,17 @@ type Result<T> = std::result::Result<T, Fault>;
 const DAY: i64 = 86_400;
 const SYNTAX: &str = "syntax error";
 const MONTHS: [&str; 12] = [
-    "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
     "december",
 ];
 const DAYS: [&str; 7] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -86,7 +99,8 @@ const WORDS: [(&str, Token); 21] = [
 /// The longest word that the text starts with. A name of a month or of a day has three
 /// letters or all of them.
 fn word(text: &str) -> Option<(usize, Token)> {
-    let starts = |name: &str| text.len() >= name.len() && text.as_bytes()[..name.len()].eq_ignore_ascii_case(name.as_bytes());
+    let starts =
+        |name: &str| text.len() >= name.len() && text.as_bytes()[..name.len()].eq_ignore_ascii_case(name.as_bytes());
     let years = [("year", Token::Unit(Unit::Year)), ("years", Token::Unit(Unit::Year))];
     let plain = WORDS.iter().chain(&years).map(|(name, token)| (*name, token.clone()));
     let months = MONTHS.iter().zip(0..).map(|(name, n)| (*name, Token::Month(n)));
@@ -247,14 +261,7 @@ impl Wall {
         let text = zone.format(Timestamp::new(now, 0).ok()?, "%Y %m %d %H %M %w").ok()?;
         let mut parts = text.split(' ').map(|n| n.parse::<i64>().ok());
         let mut part = || parts.next().flatten();
-        Some(Self {
-            year: part()?,
-            month: part()? - 1,
-            day: part()?,
-            hour: part()?,
-            minute: part()?,
-            weekday: part()?,
-        })
+        Some(Self { year: part()?, month: part()? - 1, day: part()?, hour: part()?, minute: part()?, weekday: part()? })
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -264,7 +271,11 @@ enum Day {
     Today,
     Tomorrow,
     Weekday(i64),
-    Named { year: Option<i64>, month: i64, day: i64 },
+    Named {
+        year: Option<i64>,
+        month: i64,
+        day: i64,
+    },
 }
 /// The last minute that the name of a job's file can hold.
 pub const LAST: i64 = u32::MAX as i64;
@@ -320,8 +331,10 @@ pub fn parse(text: &str, now: i64, zone: &Zone) -> Result<i64> {
     let mut day = Day::Any;
     let mut utc = false;
     let mut dated = present;
-    if let (Token::Digits(_), None, false) = (&r.token, time, present) {
-        // A number alone is an hour with a half of the day, or a day with a month.
+    let is_date = matches!(&r.token, Token::Digits(text) if matches!(text.len(), 6 | 8));
+    if let (Token::Digits(_), None, false, false) = (&r.token, time, present, is_date) {
+        // A number alone is an hour with a half of the day, or a day with a month. A date in one
+        // piece is left for later.
         let n = r.short()?;
         match r.token {
             Token::Am | Token::Pm => time = Some(half(&mut r, n)? * 60),
@@ -408,7 +421,7 @@ pub fn parse(text: &str, now: i64, zone: &Zone) -> Result<i64> {
         }
         // Times that the clock skips are taken as if it had not gone on yet.
         let wall = days(year, month, date) * DAY + time * 60;
-        zone.told(wall, None, &mut 0).map(|t| t + seconds).map_err(|_| Fault::Far)
+        coming(zone, wall, minute).map(|t| t + seconds).ok_or(Fault::Far)
     };
     let mut found = moment(date)?;
     let back = step.is_some_and(|(count, unit)| count < 0 && !matches!(unit, Unit::Minute | Unit::Hour));
@@ -422,6 +435,20 @@ pub fn parse(text: &str, now: i64, zone: &Zone) -> Result<i64> {
         return Err(Fault::Far);
     }
     Ok(found)
+}
+/// The time of a clock on the wall, counted as if it were UTC. When summer time ends, the clock
+/// shows an hour twice: the first one counts until it has passed, and then the second one.
+fn coming(zone: &Zone, wall: i64, now: i64) -> Option<i64> {
+    let first = zone.told(wall, None, &mut 0).ok()?;
+    if first >= now {
+        return Some(first);
+    }
+    // With standard time's offset, the same clock is in the second hour, if there is one.
+    let second = zone.told(wall, Some(false), &mut 0).ok().filter(|second| *second > first);
+    let shows = |t: i64| {
+        Wall::new(zone, t).map(|w| (days(w.year, w.month, w.day) * DAY + w.hour * 3600 + w.minute * 60).div_euclid(60))
+    };
+    Some(second.filter(|second| *second >= now && shows(*second) == Some(wall.div_euclid(60))).unwrap_or(first))
 }
 /// The hour with am or pm after it.
 fn half(r: &mut Reader, hour: i64) -> Result<i64> {
@@ -524,7 +551,7 @@ pub fn digits_only(text: &str, now: i64, zone: &Zone) -> Result<i64> {
         return Err(bad());
     }
     let wall = (start + day - 1) * DAY + hour * 3600 + minute * 60 + seconds;
-    let found = zone.told(wall, None, &mut 0).map_err(|_| bad())?;
+    let found = coming(zone, wall, now - now.rem_euclid(60)).ok_or_else(bad)?;
     if found / 60 > LAST {
         return Err(Fault::Far);
     }
@@ -587,6 +614,23 @@ mod tests {
             assert_eq!(parse("now", now, &zone), Ok(now));
             assert_eq!(parse("now + 90 minutes", now, &zone), Ok(now + 5400));
         }
+        // 01:10 of that night for the first time and for the second. The time that comes next
+        // counts, and at 3.2.5 refuses those of the second hour.
+        let (first, second) = (1_793_509_800, 1_793_513_400);
+        for (now, words, expected) in [
+            (first, "01:45", first + 2100),
+            (first, "01:05", second - 300),
+            (second, "01:45", second + 2100),
+            (second, "1:45 today", second + 2100),
+            (second, "1:45 Nov 1", second + 2100),
+            (second, "01:05", second - 300 + DAY),
+            (second, "2:30", second + 4800),
+        ] {
+            assert_eq!(parse(words, now, &zone), Ok(expected), "{words}");
+        }
+        assert_eq!(digits_only("11010145", second, &zone), Ok(second + 2100));
+        assert_eq!(digits_only("11010105", second, &zone), Ok(first - 300));
+        assert_eq!(parse("1:05 today", second, &zone), Err(Fault::Past));
     }
     #[test]
     fn days_that_have_passed() {

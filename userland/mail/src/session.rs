@@ -3,7 +3,7 @@ use crate::{
     input::{Input, Typed},
     letter::{self, Letter, Name},
     list::{self, sender, View, Which},
-    mailbox::{self, Mailbox},
+    mailbox::{self, Mailbox, Place},
     run,
     settings::{mailbox_of, words, Me, Settings},
     text::{self, addresses, bare, cut, harmless, shown, Parts},
@@ -206,6 +206,20 @@ impl Do {
         use Do::*;
         matches!(self, Edit | Visual | Delete | DeleteAndPrint | Undelete | Touch | Hold | Mbox | Unread)
     }
+    /// It marks messages for something that can fail, and then the marks are as they were.
+    fn takes_back(self) -> bool {
+        use Do::*;
+        matches!(self, Print | PrintAll | More | MoreAll | Save | Copy | Write | Pipe | Reply | ReplySender)
+    }
+    /// Whether the exit status has to tell of this failure. A word that is wrong is only an answer
+    /// at the prompt, as with the original, and work that was not done is more.
+    fn counts(self, fail: &Fail) -> bool {
+        use Do::*;
+        match self {
+            Save | Copy | Write | Pipe | Reply | ReplySender | Edit | Visual | Inc | Mail => true,
+            _ => self.takes_back() && matches!(fail, Fail::Tell(_)),
+        }
+    }
 }
 const HELP: &str = "Commands for messages. Without a LIST they are for the current message:
   p LIST        print, with P also the header fields that are ignored (t, T)
@@ -250,6 +264,8 @@ pub struct Session {
     pub mailbox: Option<Mailbox>,
     pub input: Input,
     pub to_terminal: bool,
+    /// Something was not done, which the exit status tells.
+    pub has_failed: bool,
     /// The current message.
     dot: usize,
     /// Whether the current message was shown or named, so that `next` goes on from it.
@@ -271,6 +287,7 @@ impl Session {
             mailbox: None,
             input,
             to_terminal: io::stdout().is_terminal(),
+            has_failed: false,
             dot: 0,
             has_begun: false,
             before: None,
@@ -317,7 +334,7 @@ impl Session {
     }
     /// Write a text, page by page if a terminal is too short for it.
     fn show(&mut self, text: &[u8], is_paged: bool) -> Done {
-        if self.to_terminal {
+        if self.to_terminal && !self.settings.has("debug") {
             let rows = self.rows();
             let limit = self.settings.has("crt").then(|| self.settings.number("crt").unwrap_or(rows));
             if is_paged || limit.is_some_and(|limit| text::lines(text).count() > limit) {
@@ -339,11 +356,20 @@ impl Session {
 
     // The mailbox.
 
-    pub fn open(&mut self, mailbox: Mailbox) {
+    pub fn open(&mut self, mailbox: Mailbox) -> Done {
+        if let Some(note) = &mailbox.note {
+            self.has_failed |= mailbox.is_read_only;
+            self.report(Fail::Tell(format!("mail: {}: {note}", shown(mailbox.path.as_os_str().as_encoded_bytes()))))?;
+        }
         let first = |fits: &dyn Fn(&mailbox::Message) -> bool| mailbox.messages.iter().position(fits);
         self.dot = first(&|message| message.is_new).or_else(|| first(&|message| !message.is_read)).unwrap_or(0);
         self.has_begun = false;
         self.mailbox = Some(mailbox);
+        Ok(())
+    }
+    /// With `debug` nothing is written or run, and the user hears what would have been.
+    fn is_only_told(&self, what: &str, whom: &[u8]) -> bool {
+        letter::is_only_told(&self.settings, what, whom)
     }
     fn here(&self) -> Result<&Mailbox, Fail> {
         self.mailbox.as_ref().ok_or_else(|| "No appropriate messages".into())
@@ -449,6 +475,11 @@ impl Session {
 
     /// Write what this session did, and say what went where.
     pub fn close(&mut self) -> Done {
+        let done = self.settle_mailbox();
+        self.has_failed |= done.is_err();
+        done
+    }
+    fn settle_mailbox(&mut self) -> Done {
         let Some(mailbox) = &self.mailbox else { return Ok(()) };
         if mailbox.is_read_only || mailbox.messages.is_empty() {
             return Ok(());
@@ -460,15 +491,18 @@ impl Session {
             let is_moved = message.goes_to_mbox || message.is_touched && !has_hold && !message.is_held;
             if message.is_deleted || mailbox.is_incoming && message.is_saved && !keeps_saved {
                 is_changed = true;
+                kept.push(None);
             } else if mailbox.is_incoming && is_moved {
                 let text = mailbox.stored(index, true, &|name| self.settings.saved.keeps(name));
                 moved.push(letter::separate(&text));
+                kept.push(None);
             } else {
                 let text = mailbox.stored(index, true, &|_| true);
-                is_changed |= text != mailbox.text(index);
-                kept.push(text);
+                is_changed |= mailbox.is_changed(index, &text);
+                kept.push(Some(text));
             }
         }
+        let left = kept.iter().flatten().count();
         let mbox = self.settings.mbox(&self.me);
         let is_same = |a: &Path, b: &Path| {
             use std::os::unix::fs::MetadataExt;
@@ -481,19 +515,18 @@ impl Session {
         let mut lines = Vec::new();
         let (count, is_grown) = (moved.len(), mailbox.has_grown());
         if is_changed || count > 0 {
+            if self.is_only_told("write", mailbox.path.as_os_str().as_encoded_bytes()) {
+                return Ok(());
+            }
             let mut failed = None;
             let first = || {
-                let done = if count == 0 {
-                    Ok(())
-                } else {
-                    mailbox::add(&mbox, 0o600, !self.settings.has("append"), &moved.concat())
-                };
-                done.map_err(|e| {
+                let place = if self.settings.has("append") { Place::End } else { Place::Start };
+                mailbox::add(&mbox, 0o600, place, &moved.concat(), &self.me.home).map_err(|e| {
                     failed = Some(trouble_at(&mbox, &e));
                     io::ErrorKind::Other.into()
                 })
             };
-            let done = mailbox.replace(&kept, first);
+            let done = mailbox.replace(&kept, if count > 0 { Some(Box::new(first)) } else { None });
             if let Some(failed) = failed {
                 return Err(failed);
             }
@@ -506,12 +539,12 @@ impl Session {
             if count > 0 {
                 lines.push(format!("Saved {} in {}", number(count, "message"), shown(mbox.as_os_str().as_encoded_bytes())));
             }
-            if !kept.is_empty() {
+            if left > 0 {
                 let path = shown(&mailbox.name);
-                lines.push(format!("Held {} in {path}", number(kept.len(), "message")));
+                lines.push(format!("Held {} in {path}", number(left, "message")));
             }
         } else if is_changed {
-            let what = if kept.is_empty() { "truncated" } else { "complete" };
+            let what = if left == 0 { "truncated" } else { "complete" };
             lines.push(format!("\"{}\" {what}", shown(&mailbox.name)));
         }
         for line in lines {
@@ -621,7 +654,15 @@ impl Session {
         if what.changes() && self.mailbox.as_ref().is_some_and(|mailbox| mailbox.is_read_only) {
             return Err(format!("May not execute \"{name}\" -- message file is read only").into());
         }
-        self.execute(name, *what, rest, from)
+        let mailbox = self.mailbox.as_ref().filter(|_| what.takes_back());
+        let before = mailbox.map(|mailbox| mailbox.messages.iter().map(mailbox::Message::marks).collect::<Vec<_>>());
+        self.execute(name, *what, rest, from).inspect_err(|fail| {
+            self.has_failed |= what.counts(fail);
+            let messages = self.mailbox.iter_mut().flat_map(|mailbox| &mut mailbox.messages);
+            for (message, marks) in messages.zip(before.into_iter().flatten()) {
+                message.set_marks(marks);
+            }
+        })
     }
     fn execute(&mut self, name: &str, what: Do, rest: &[u8], from: Source) -> Result<Then, Fail> {
         match what {
@@ -695,7 +736,10 @@ impl Session {
                 let mailbox = self.mailbox.as_mut().ok_or("No appropriate messages")?;
                 let before = mailbox.messages.len();
                 match mailbox.take_new().map_err(|e| trouble_at(&mailbox.path, &e))? {
-                    0 => self.say("No new mail.")?,
+                    (0, 0) => self.say("No new mail.")?,
+                    (0, odd) => {
+                        self.say(&format!("No new mail. The last {odd} bytes of the file are no message, and stay in it."))?;
+                    }
                     _ => {
                         self.dot = before;
                         self.has_begun = false;
@@ -758,6 +802,9 @@ impl Session {
             Do::SaveRetain => self.fields(rest, |settings| &mut settings.saved.retained, "retained")?,
             Do::Shell => {
                 let shell = self.settings.either("SHELL").unwrap_or_else(|| b"/bin/sh".to_vec());
+                if self.is_only_told("run", &shell) {
+                    return Ok(Then::Go);
+                }
                 let done = std::process::Command::new(bu_sys::os_str(&shell)).status();
                 self.input.is_interrupted();
                 done.map_err(|e| trouble(&shell, &e))?;
@@ -778,6 +825,9 @@ impl Session {
             Do::Folders => {
                 let folder = self.settings.folder(&self.me).unwrap_or_else(|| ".".into());
                 let lister = self.settings.either("LISTER").unwrap_or_else(|| b"ls".to_vec());
+                if self.is_only_told("run", &lister) {
+                    return Ok(Then::Go);
+                }
                 let mut command = std::process::Command::new(bu_sys::os_str(&lister));
                 command.current_dir(&folder).status().map_err(|e| trouble_at(&folder, &e))?;
             }
@@ -890,25 +940,38 @@ impl Session {
     }
     fn edit(&mut self, rest: &[u8], is_visual: bool) -> Done {
         for index in self.select(rest, Which::Present)? {
+            let is_message = |new: &[u8]| match text::envelope(text::lines(new).next().unwrap_or_default()) {
+                Some(_) => Ok(()),
+                None => Err("The first line of a message has to stay, so nothing is changed"),
+            };
+            let marks = self.here()?.messages[index].marks();
             self.mark_read(index);
             let text = self.here()?.stored(index, false, &|_| true);
-            let done = run::edit(&self.settings, &text, is_visual);
-            self.input.is_interrupted();
-            match done {
+            match self.change(&text, is_visual, &is_message) {
                 Ok(None) => (),
-                Ok(Some(new)) if text::envelope(text::lines(&new).next().unwrap_or_default()).is_none() => {
-                    return Err("The first line of a message has to stay, so nothing is changed".into());
-                }
                 // An editor can leave what looks like the start of another message.
                 Ok(Some(new)) => {
                     if let Some(mailbox) = &mut self.mailbox {
                         mailbox.edit(index, letter::separate(&new));
                     }
                 }
-                Err(e) => return Err(Fail::Tell(format!("mail: {}", bu_diag::file_error(&e)))),
+                Err(e) => {
+                    self.mark(index, |message| message.set_marks(marks));
+                    return Err(e);
+                }
             }
         }
         Ok(())
+    }
+    /// Let the user change a text with an editor.
+    fn change(&mut self, text: &[u8], is_visual: bool, check: run::Check) -> Result<Option<Vec<u8>>, Fail> {
+        let editor = run::editor(&self.settings, is_visual);
+        if self.is_only_told("run", &editor) {
+            return Ok(None);
+        }
+        let done = run::edit(&editor, text, check);
+        self.input.is_interrupted();
+        done.map_err(|e| Fail::Tell(format!("mail: {}", bu_diag::file_error(&e))))
     }
     fn save(&mut self, what: Do, rest: &[u8]) -> Done {
         let all = words(rest)?;
@@ -933,9 +996,12 @@ impl Session {
                 out.extend(letter::separate(&text));
             }
         }
-        let is_old = path.exists();
-        mailbox::add(&path, 0o666, false, &out).map_err(|e| trouble_at(&path, &e))?;
-        let name = path.as_os_str().as_encoded_bytes();
+        let (is_old, name) = (path.exists(), path.as_os_str().as_encoded_bytes());
+        if self.is_only_told("add messages to", name) {
+            return Ok(());
+        }
+        let place = if what == Do::Write { Place::Text } else { Place::End };
+        mailbox::add(&path, 0o666, place, &out, &self.me.home).map_err(|e| trouble_at(&path, &e))?;
         self.say(&format!("\"{}\" [{}]", shown(name), if is_old { "Appended" } else { "New file" }))?;
         for index in list {
             if what != Do::Copy {
@@ -966,6 +1032,9 @@ impl Session {
             self.mark_read(index);
             text.extend(self.text_of(index, true)?);
         }
+        if self.is_only_told("run", command) {
+            return Ok(());
+        }
         let done = run::filter(&self.settings, command, &text, Stdio::inherit());
         self.input.is_interrupted();
         match done {
@@ -981,6 +1050,9 @@ impl Session {
             self.put(&[b"!", &command[..], b"\n"].concat())?;
         }
         self.escaped.clone_from(&command);
+        if self.is_only_told("run", &command) {
+            return Ok(());
+        }
         let status = run::shell(&self.settings, &command).status();
         self.input.is_interrupted();
         let status = status.map_err(|e| trouble(&command, &e))?;
@@ -1038,9 +1110,12 @@ impl Session {
         let next = self.find(name)?;
         self.close()?;
         // The file can be the same one, so it is read again after that.
-        let next = Mailbox::open(&next.path, next.shown, next.name, next.is_incoming).map_err(|e| trouble(name, &e))?;
+        let note = next.note;
+        let mut next = Mailbox::open(&next.path, next.shown, next.name, next.is_incoming, &self.me.home)
+            .map_err(|e| trouble(name, &e))?;
+        next.note = note.or(next.note);
         self.before = self.mailbox.take().map(|mailbox| mailbox.path);
-        self.open(next);
+        self.open(next)?;
         self.banner()?;
         if self.settings.has("noheader") || self.here()?.messages.is_empty() {
             return Ok(());
@@ -1060,7 +1135,7 @@ impl Session {
         let is_incoming = is_incoming || path == self.me.mailbox();
         let is_special = matches!(word, b"%" | b"#" | b"&");
         let shown = if is_special { name.clone() } else { word.to_vec() };
-        Mailbox::open(&path, shown, name, is_incoming).map_err(|e| trouble_at(&path, &e))
+        Mailbox::open(&path, shown, name, is_incoming, &self.me.home).map_err(|e| trouble_at(&path, &e))
     }
     /// Open the incoming mail of a user, or say that there is none.
     pub fn incoming(&self, user: &[u8]) -> Result<Mailbox, Fail> {
@@ -1070,8 +1145,8 @@ impl Session {
         }
         let path = if is_mine { self.me.mailbox() } else { mailbox_of(user) };
         let name = path.as_os_str().as_encoded_bytes().to_vec();
-        match Mailbox::open(&path, name.clone(), name, true) {
-            Ok(mailbox) if !mailbox.messages.is_empty() => Ok(mailbox),
+        match Mailbox::open(&path, name.clone(), name, true, &self.me.home) {
+            Ok(mailbox) if !mailbox.messages.is_empty() || mailbox.note.is_some() => Ok(mailbox),
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(trouble_at(&path, &e)),
             _ => Err(Fail::Tell(format!("No mail for {}", shown(user)))),
         }
@@ -1121,7 +1196,20 @@ impl Session {
         self.write(letter, true)
     }
     /// Let the user write a letter, and send it.
-    pub fn write(&mut self, mut letter: Letter, is_shown: bool) -> Done {
+    pub fn write(&mut self, letter: Letter, is_shown: bool) -> Done {
+        // From here on no signal ends the program before the letter is somewhere.
+        let old = self.input.catch().map_err(|e| Fail::Tell(format!("mail: {}", bu_diag::file_error(&e))))?;
+        let done = self.compose(letter, is_shown);
+        self.input.release(old);
+        self.has_failed |= done.is_err();
+        done
+    }
+    /// Keep what the user wrote.
+    fn bury(&self, letter: &Letter, is_whole: bool) -> Done {
+        let path = letter::dead(&self.settings, &self.me);
+        letter.bury(&self.settings, &self.me, is_whole).map_err(|e| trouble_at(&path, &e))
+    }
+    fn compose(&mut self, mut letter: Letter, is_shown: bool) -> Done {
         if letter.from.is_none() {
             letter.from = self.settings.get("from").filter(|from| !from.is_empty()).map(<[u8]>::to_vec);
         }
@@ -1131,21 +1219,25 @@ impl Session {
         if is_shown {
             self.put(&[&letter.header(false)[..], b"\n"].concat())?;
         }
-        if !self.input.is_interactive {
-            letter.body = self.input.rest().map_err(|e| Fail::Tell(format!("mail: standard input: {}", bu_diag::file_error(&e))))?;
-        } else if !self.type_in(&mut letter)? {
-            return Ok(());
+        let typed = if self.input.is_interactive { self.type_in(&mut letter) } else { self.read_in(&mut letter) };
+        match typed {
+            Ok(Escaped::Go | Escaped::Done) => (),
+            Ok(Escaped::Dropped) => return Ok(()),
+            // Whatever the reason, what was written so far is kept.
+            Ok(Escaped::GivenUp) => return self.bury(&letter, false),
+            Err(e) => {
+                if let Err(Fail::Tell(line) | Fail::Say(line)) = self.bury(&letter, false) {
+                    bu_sys::eprintln!("{line}");
+                }
+                return Err(e);
+            }
         }
         if !letter.body.is_empty() && !letter.body.ends_with(b"\n") {
             letter.body.push(b'\n');
         }
         letter.settle(&self.settings);
-        let whole = |session: &Self, letter: &Letter| {
-            let path = letter::dead(&session.settings, &session.me);
-            letter.bury(&session.settings, &session.me, true).map_err(|e| trouble_at(&path, &e))
-        };
         if letter.to.is_empty() && letter.cc.is_empty() && letter.bcc.is_empty() {
-            whole(self, &letter)?;
+            self.bury(&letter, true)?;
             return Err("No recipients specified".into());
         }
         if letter.body.is_empty() {
@@ -1158,10 +1250,27 @@ impl Session {
             })?;
         }
         if let Err(e) = letter.send(&self.settings, &self.me) {
-            let kept = whole(self, &letter);
-            return kept.and(Err(Fail::Tell(e)));
+            if let Err(kept) = self.bury(&letter, true) {
+                self.report(kept)?;
+            }
+            return Err(Fail::Tell(e));
         }
         Ok(())
+    }
+    /// Read a letter from a file or a program, where every line is text.
+    fn read_in(&mut self, letter: &mut Letter) -> Result<Escaped, Fail> {
+        let end = loop {
+            match self.input.rest() {
+                Ok(Typed::Interrupt) if self.settings.has("ignore") => (),
+                end => break end,
+            }
+        };
+        letter.body = self.input.taken();
+        match end {
+            Ok(Typed::End) => Ok(Escaped::Done),
+            Ok(_) => Err(Fail::Tell("mail: interrupted, and the message is not sent".into())),
+            Err(e) => Err(Fail::Tell(format!("mail: standard input: {}", bu_diag::file_error(&e)))),
+        }
     }
     /// Ask for a field. The answer is no if the letter is given up.
     fn ask(&mut self, name: &str, value: &[u8], interrupts: &mut u32) -> Result<Option<Vec<u8>>, Fail> {
@@ -1191,14 +1300,14 @@ impl Session {
     fn go_on(&mut self) -> Done {
         if self.input.is_terminal { self.say("(continue)") } else { Ok(()) }
     }
-    /// Read a letter with its escapes from a user. The answer is no if it is given up.
-    fn type_in(&mut self, letter: &mut Letter) -> Result<bool, Fail> {
+    /// Read a letter with its escapes from a user.
+    fn type_in(&mut self, letter: &mut Letter) -> Result<Escaped, Fail> {
         let (mut interrupts, mut ends) = (0, 0);
         let is_terminal = self.input.is_terminal;
         if letter.subject.is_none() && is_terminal && (self.settings.has("ask") || self.settings.has("asksub")) {
             match self.ask("Subject: ", b"", &mut interrupts)? {
                 Some(line) => letter.subject = Some(line).filter(|line| !line.is_empty()),
-                None => return Ok(false),
+                None => return Ok(Escaped::GivenUp),
             }
         }
         let escape = match self.settings.get("escape") {
@@ -1216,11 +1325,7 @@ impl Session {
                 }
                 Ok(Typed::End) => break,
                 Ok(Typed::Interrupt) if self.goes_on(&mut interrupts)? => continue,
-                Ok(Typed::Interrupt | Typed::Hangup) => {
-                    let path = letter::dead(&self.settings, &self.me);
-                    letter.bury(&self.settings, &self.me, false).map_err(|e| trouble_at(&path, &e))?;
-                    return Ok(false);
-                }
+                Ok(Typed::Interrupt | Typed::Hangup) => return Ok(Escaped::GivenUp),
                 Err(e) => return Err(Fail::Tell(format!("mail: standard input: {}", bu_diag::file_error(&e)))),
             };
             (interrupts, ends) = (0, 0);
@@ -1230,8 +1335,8 @@ impl Session {
             match (line.first(), escape) {
                 (Some(first), Some(escape)) if *first == escape => match self.escaped_line(letter, &line, escape) {
                     Ok(Escaped::Go) => (),
-                    Ok(Escaped::Done) => return Ok(true),
-                    Ok(Escaped::GivenUp) => return Ok(false),
+                    Ok(Escaped::Done) => break,
+                    Ok(end) => return Ok(end),
                     Err(e) => self.report(e)?,
                 },
                 _ => letter.body.extend([&line[..], b"\n"].concat()),
@@ -1243,16 +1348,12 @@ impl Session {
             }
             let list = if is_blind { &letter.bcc } else { &letter.cc };
             let before = letter::line(list);
-            let Some(line) = self.ask(name, &before, &mut interrupts)? else {
-                let path = letter::dead(&self.settings, &self.me);
-                letter.bury(&self.settings, &self.me, false).map_err(|e| trouble_at(&path, &e))?;
-                return Ok(false);
-            };
+            let Some(line) = self.ask(name, &before, &mut interrupts)? else { return Ok(Escaped::GivenUp) };
             if line != before {
                 *(if is_blind { &mut letter.bcc } else { &mut letter.cc }) = typed(&line);
             }
         }
-        Ok(true)
+        Ok(Escaped::Done)
     }
     fn escaped_line(&mut self, letter: &mut Letter, line: &[u8], escape: u8) -> Result<Escaped, Fail> {
         let Some(&letter_of) = line.get(1) else { return Err("Unknown tilde escape.".into()) };
@@ -1264,11 +1365,9 @@ impl Session {
         match letter_of {
             c if c == escape => letter.body.extend([&line[1..], b"\n"].concat()),
             b'.' => return Ok(Escaped::Done),
-            b'x' => return Ok(Escaped::GivenUp),
+            b'x' => return Ok(Escaped::Dropped),
             b'q' => {
                 bu_sys::eprintln!("Interrupt");
-                let path = letter::dead(&self.settings, &self.me);
-                letter.bury(&self.settings, &self.me, false).map_err(|e| trouble_at(&path, &e))?;
                 return Ok(Escaped::GivenUp);
             }
             b't' | b'c' | b'b' => {
@@ -1314,17 +1413,18 @@ impl Session {
                 self.go_on()?;
             }
             b'e' | b'v' => {
-                let done = run::edit(&self.settings, &letter.body, letter_of == b'v');
-                self.input.is_interrupted();
-                match done {
+                match self.change(&letter.body, letter_of == b'v', &|_| Ok(())) {
                     Ok(Some(text)) => letter.body = text,
                     Ok(None) => (),
-                    Err(e) => self.report(Fail::Tell(format!("mail: {}", bu_diag::file_error(&e))))?,
+                    Err(e) => self.report(e)?,
                 }
                 self.go_on()?;
             }
             b'd' => self.insert(letter, &letter::dead(&self.settings, &self.me))?,
             b'r' | b'<' if rest.starts_with(b"!") => {
+                if self.is_only_told("run", &rest[1..]) {
+                    return Ok(Escaped::Go);
+                }
                 let done = run::filter(&self.settings, &rest[1..], b"", Stdio::piped());
                 self.input.is_interrupted();
                 let (status, text) = done.map_err(|e| trouble(rest, &e))?;
@@ -1339,6 +1439,9 @@ impl Session {
                     return Err(Fail::Tell("Write what file!?".into()));
                 }
                 let path = self.settings.file(&self.me, rest);
+                if self.is_only_told("write", path.as_os_str().as_encoded_bytes()) {
+                    return Ok(Escaped::Go);
+                }
                 let made = fs::OpenOptions::new().write(true).create_new(true).open(&path);
                 let done = made.and_then(|mut file| file.write_all(&letter.body));
                 done.map_err(|e| trouble_at(&path, &e))?;
@@ -1347,6 +1450,9 @@ impl Session {
             b'f' | b'F' | b'm' | b'M' => self.quote(letter, letter_of, rest)?,
             b'!' => self.escape(rest)?,
             b'|' => {
+                if self.is_only_told("run", rest) {
+                    return Ok(Escaped::Go);
+                }
                 let done = run::filter(&self.settings, rest, &letter.body, Stdio::piped());
                 self.input.is_interrupted();
                 let (status, text) = done.map_err(|e| trouble(rest, &e))?;
@@ -1414,11 +1520,14 @@ impl Session {
         self.go_on()
     }
 }
-/// What an escape leaves to do.
+/// What an escape leaves to do, and how a letter ended.
 enum Escaped {
     Go,
     Done,
+    /// It is not sent, and kept.
     GivenUp,
+    /// The user wants nothing of it.
+    Dropped,
 }
 fn typed(line: &[u8]) -> Vec<Name> {
     addresses(line, true).iter().map(|name| Name::typed(name)).collect()

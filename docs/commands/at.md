@@ -16,7 +16,7 @@ Compared with **at 3.2.5**, the version in Debian 13, in 21 of its [26 test case
 >
 > On Breenix it is set-group-ID for the group daemon, which serves only to put a file into the folder of jobs. The file belongs to the caller, so the kernel says whose job it is. The files that the caller names are opened with the caller's own rights. A job runs as its owner, and never with more.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Times](#times) · [Files](#files) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Times](#times) · [Files](#files) · [Exit status](#exit-status) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -102,18 +102,6 @@ A time that passes while the system is off is not lost: the job runs when [atd(8
 - **`-V`**, **`--version`**\
   Show the version.
 
-## Limits
-
-A step with `-` that leads to an earlier day than today is refused. The original prints the version on standard error, and here it goes to standard output. A time with `-b` is an error.
-
-The original's manual names `-o` for at `-l`, and its at refuses it. This one takes it.
-
-The mail goes to the owner of the job, whatever LOGNAME says. `-u` chooses another account.
-
-A time that the clock skips when summer time begins counts as the same time an hour later.
-
-A job has at most 16 MiB.
-
 ## Times
 
 A TIME has a time of day, a day, or both, in this order. A step can follow. The words can stand in one argument or in several, in capitals or not.
@@ -122,14 +110,14 @@ A TIME has a time of day, a day, or both, in this order. A step can follow. The 
   16:00, 1600, 4pm, 4:30 pm, noon, midnight, teatime (4 pm), or now. A time that has passed today is one of tomorrow, unless a day is given.
 
 - **`Day`**\
-  today, tomorrow, a day of the week (friday, fri), Jul 31, July 31, 2027, 31 Jul 2027, 2027-07-31, 07/31/27, 31.07.27, or 073127.
+  today, tomorrow, a day of the week (friday, fri), Jul 31, July 31, 2027, 31 Jul 2027, 2027-07-31, 07/31/27, 31.07.27, 073127, or 07312027.
 
 - **`Step`**\
   \+ 3 days, or `-` 1 hour. Next week, next month, and next friday can stand in the place of the day. The units are minutes, hours, days, weeks, months, and years. A step of minutes or hours counts time that goes by, also over a change of the clock. The others keep the time of day.
 
-With `-t`, the time is only digits: month, day, hour, and minute, with the year before them and the seconds after a period where they are wanted.
+With `-t`, the time is only digits: month, day, hour, and minute, with the year before them and the seconds after a period where they are wanted. The job starts with the minute, whatever the seconds say. Such a time in the past runs at once.
 
-A time in the past runs at once.
+Every other time in the past is refused.
 
 ## Files
 
@@ -142,6 +130,20 @@ A time in the past runs at once.
 ## Exit status
 
 0 when the work is done, and 1 for an error, such as a time that is not understood.
+
+## Limits
+
+A step with `-` that leads to an earlier day than today is refused. The original prints the version on standard error, and here it goes to standard output. A time with `-b` is an error.
+
+Where the original's program and its manual differ, this command does what the program does: a time in the past is refused, except with `-t`. The manual also names `-o` for at `-l`, which the program refuses, and this one takes it.
+
+The mail goes to the owner of the job, whatever LOGNAME says. `-u` chooses another account.
+
+A time that the clock skips when summer time begins counts as the same time an hour later. When it ends, one hour comes twice. In the second one, a time that is still to come is one of that hour, which the original does not do.
+
+A job has at most 16 MiB. All jobs of one user that wait or run are at most 1000, with 64 MiB together. Root has no such bound.
+
+Limits of resources that a login sets do not follow the job. It has those of [atd(8)](atd.md).
 
 ## Where it works
 

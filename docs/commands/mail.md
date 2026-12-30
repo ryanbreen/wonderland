@@ -4,7 +4,7 @@
 
 Send messages, and read the ones that came.
 
-Compared with **bsd-mailx 8.1.2-0.20220412cvs**, the version in Debian 13, in 31 of its [40 test cases](../../userland/mail/suite).
+Compared with **bsd-mailx 8.1.2-0.20220412cvs**, the version in Debian 13, in 39 of its [48 test cases](../../userland/mail/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -16,9 +16,9 @@ Compared with **bsd-mailx 8.1.2-0.20220412cvs**, the version in Debian 13, in 31
 >
 > On a terminal, the control characters of a message are shown as text, such as `^[` for Escape, so a message cannot move the cursor, change the title, or answer for you. In a file or a pipe they stay as they are.
 >
-> While mail writes the mailbox, it holds the lock file and the lock that [sendmail(8)](sendmail.md) takes. A message that comes while you read stays. Where the folder allows no lock file, only the second lock is held.
+> While mail writes the mailbox, it holds the lock file and the lock that [sendmail(8)](sendmail.md) takes. A message that comes while you read stays. Where the folder allows no lock file, only the second lock is held. The files that mail makes for this work are yours, and nobody else can read them.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Sending](#sending) · [Reading](#reading) · [Settings](#settings) · [Environment](#environment) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Sending](#sending) · [Reading](#reading) · [Settings](#settings) · [Environment](#environment) · [Exit status](#exit-status) · [Files](#files) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -106,28 +106,14 @@ A name is an account of this system, an address, or an alias of yours. [sendmail
   Show how the message is delivered.
 
 - **`-d`**\
-  Show what would be sent, and send nothing.
+  Show what would be sent, written, or run, and do none of it.
 
 - **`--help`**, **`--version`**\
   Show the usage, or the version.
 
-## Limits
-
-A message is shown as it came. The parts of a MIME message, quoted-printable, and base64 are not decoded, and attachments cannot be added.
-
-A file name can have \~, `$NAME`, and + for the folder of folders. Patterns such as `*.txt` are not expanded.
-
-The setting prompt has no effect, as in the original. metoo is accepted, and you stay in your aliases without it. keep is always on: an empty mailbox is not removed.
-
-A name with a / or | is a file or a command only with the setting expandaddr, and only when you typed it. One that stands in a message is always an address.
-
-mail does not go on without an account: the user ID needs a line in `/etc/passwd`.
-
-Debian has the name Mail for it too. It is missing here, because a folder of macOS cannot hold both mail and Mail.
-
 ## Sending
 
-On a terminal, mail asks for the subject if `-s` does not give it. `Ctrl-D` on an empty line ends the message and sends it. The first `Ctrl-C` is a question, and the second gives the message up and adds it to `~/dead.letter`.
+On a terminal, mail asks for the subject if `-s` does not give it. `Ctrl-D` on an empty line ends the message and sends it. The first `Ctrl-C` is a question, and the second gives the message up and adds it to `~/dead.letter`. So does every other way in which a message that you began is not sent, except \~x: an error, the end of the terminal, or a signal that ends mail.
 
 A line that begins with \~ is an escape. Outside a terminal there are none, unless `-I` asks for them.
 
@@ -159,7 +145,7 @@ A line that begins with \~ is an escape. Outside a terminal there are none, unle
   Give a command of mail that needs no mailbox.
 
 - **`~q`**, **`~x`**, **`~.`**\
-  Give the message up and keep it in dead.letter, give it up, or end it.
+  Give the message up and keep it in dead.letter, give it up, or end it and send it. The end asks for copies when askcc or askbcc is on.
 
 - **`~~`**\
   Begin a line with \~.
@@ -198,7 +184,7 @@ A command can be cut short: p is print. An empty line prints the next message. L
   Keep messages in the mailbox, move them to your mbox at the end, or count them as unread.
 
 - **`e LIST`**, **`v LIST`**\
-  Change messages with EDITOR, or with VISUAL.
+  Change messages with EDITOR, or with VISUAL. When the editor fails, or what you wrote is no message any more, it is kept in a file, which mail names.
 
 - **`| LIST COMMAND`**\
   Give messages to a command of the shell. pipe is the same.
@@ -207,7 +193,7 @@ A command can be cut short: p is print. An empty line prints the next message. L
   Go to another file. % is your incoming mail, %USER that of a user, # the last file, & your mbox, and +NAME a file in your folder of folders, which folders lists. Without FILE, tell which file this is.
 
 - **`inc`**\
-  Look for new messages. They also stay safe without it.
+  Look for new messages. They also stay safe without it. New text at the end of the file that is no message stays where it is, and mail says how much there is.
 
 - **`! COMMAND`**, **`cd FOLDER`**, **`shell`**, **`echo WORD...`**\
   Run a command of the shell, change the folder, start a shell, or print words.
@@ -270,7 +256,39 @@ MAIL names your mailbox in place of `/var/mail/USER`, and DEAD the file in place
 
 ## Exit status
 
-0 when all went well, and 1 for an error, or without mail.
+0 when all went well, and 1 for an error, a command that failed, or no mail. A command that failed marks no message as saved or read.
+
+## Files
+
+- **`/var/mail/USER`**\
+  Your incoming mail.
+
+- **`~/mbox`**, **`~/dead.letter`**\
+  The messages that you read, and what was not sent.
+
+- **`~/.mail-saved-...`**\
+  What your mailbox is about to hold, while mail writes it. If mail or the system ends in the middle, the next mail finishes the work from this file and says so.
+
+- **`~/mail-saved-NAME-N`**\
+  The same, when the mailbox has changed in the meantime so that it does not fit any more. mail names the file and leaves it to you.
+
+## Limits
+
+A message is shown as it came. The parts of a MIME message, quoted-printable, and base64 are not decoded, and attachments cannot be added.
+
+A file name can have \~, `$NAME`, and + for the folder of folders. Patterns such as `*.txt` are not expanded.
+
+The setting prompt has no effect, as in the original. metoo is accepted, and you stay in your aliases without it. keep is always on: an empty mailbox is not removed.
+
+A name with a / or | is a file or a command only with the setting expandaddr, and only when you typed it. One that stands in a message is always an address.
+
+mail does not go on without an account: the user ID needs a line in `/etc/passwd`.
+
+Debian has the name Mail for it too. It is missing here, because a folder of macOS cannot hold both mail and Mail.
+
+These differ from the original on purpose. An empty line comes before a message that is added to a file, so that it does not become a part of the last one there. A failed command changes no message and counts for the exit status. Names after `-c` and `-b` are split at commas before aliases are looked up. With `-d`, no file is written and no command runs, and \~. asks for copies as a period does.
+
+If mail ends while it moves messages to your mbox, they can be in both files afterward, but never in none.
 
 ## Where it works
 

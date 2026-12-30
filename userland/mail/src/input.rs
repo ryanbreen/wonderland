@@ -2,7 +2,7 @@
 use crate::text::harmless;
 use bu_sys::{
     handlers::caught,
-    signal::{sigaction, Sigaction, SIGHUP, SIGINT},
+    signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGTERM},
     terminal::{cc, lflag, TCSADRAIN},
     Termios,
 };
@@ -15,39 +15,61 @@ pub enum Typed {
     Line(Vec<u8>),
     End,
     Interrupt,
-    /// The terminal is gone.
+    /// The terminal is gone, or somebody ends the program.
     Hangup,
 }
+/// What signals did before.
+pub type Signals = Vec<(i32, Sigaction)>;
 
 pub struct Input {
     pub is_terminal: bool,
     /// Someone types, or `-I` says so: there are prompts, and escapes in a letter.
     pub is_interactive: bool,
     buffer: Vec<u8>,
-    seen: (u32, u32),
+    /// The interrupts that were answered.
+    seen: u32,
 }
 impl Input {
     pub fn new(is_interactive: bool) -> io::Result<Self> {
         let is_terminal = io::stdin().is_terminal();
         let is_interactive = is_interactive || is_terminal;
-        // Without SA_RESTART each of these ends a read. When nobody types, they end the program.
-        for number in [SIGINT, SIGHUP].into_iter().filter(|_| is_interactive) {
+        let mut input = Self { is_terminal, is_interactive, buffer: Vec::new(), seen: 0 };
+        // When nobody types, signals end the program until it has a letter.
+        if is_interactive {
+            input.catch()?;
+        }
+        Ok(input)
+    }
+    /// From now on a signal ends a read, and not the program.
+    pub fn catch(&mut self) -> io::Result<Signals> {
+        let mut before = Signals::new();
+        for number in [SIGINT, SIGHUP, SIGTERM] {
             let mut old = Sigaction::default();
+            // Without SA_RESTART a read ends.
             sigaction(number, Some(&Sigaction::counted()), Some(&mut old))?;
             // nohup and a shell's background jobs come with these ignored, and stay so.
             if old.handler == bu_sys::signal::SIG_IGN {
                 sigaction(number, Some(&old), None)?;
             }
+            before.push((number, old));
         }
-        Ok(Self { is_terminal, is_interactive, buffer: Vec::new(), seen: (0, 0) })
+        Ok(before)
+    }
+    pub fn release(&mut self, before: Signals) {
+        for (number, old) in before {
+            let _ = sigaction(number, Some(&old), None);
+        }
     }
     /// Whether an interrupt came since the last question.
     pub fn is_interrupted(&mut self) -> bool {
         let now = caught(SIGINT);
-        std::mem::replace(&mut self.seen.0, now) != now
+        std::mem::replace(&mut self.seen, now) != now
+    }
+    fn is_over() -> bool {
+        caught(SIGHUP) + caught(SIGTERM) > 0
     }
     fn signal(&mut self) -> Option<Typed> {
-        if caught(SIGHUP) != self.seen.1 {
+        if Self::is_over() {
             return Some(Typed::Hangup);
         }
         self.is_interrupted().then_some(Typed::Interrupt)
@@ -56,6 +78,10 @@ impl Input {
     fn fill(&mut self) -> io::Result<Option<Typed>> {
         let mut bytes = [0; 4096];
         loop {
+            // It can come while something else than a read goes on.
+            if Self::is_over() {
+                return Ok(Some(Typed::Hangup));
+            }
             return match bu_sys::shell::read(0, &mut bytes) {
                 Ok(0) => Ok(Some(Typed::End)),
                 Ok(count) => {
@@ -97,15 +123,21 @@ impl Input {
             }
         }
     }
-    /// All that is left.
-    pub fn rest(&mut self) -> io::Result<Vec<u8>> {
+    /// Read all that is left, and tell what ended it. `taken` has the text.
+    pub fn rest(&mut self) -> io::Result<Typed> {
         loop {
-            match self.fill()? {
-                None => (),
-                Some(Typed::End) => return Ok(std::mem::take(&mut self.buffer)),
-                Some(_) => return Err(io::ErrorKind::Interrupted.into()),
+            let end = self.fill()?;
+            // One that came outside of a read counts as well.
+            if let Some(signal) = self.signal() {
+                return Ok(signal);
+            }
+            if let Some(end) = end {
+                return Ok(end);
             }
         }
+    }
+    pub fn taken(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.buffer)
     }
     /// Ask for a field of the header, whose value can be changed.
     pub fn field(&mut self, name: &str, value: &[u8]) -> io::Result<Typed> {

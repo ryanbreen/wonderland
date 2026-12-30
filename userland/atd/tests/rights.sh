@@ -26,11 +26,19 @@ mode() { [ "$(stat -c '%a %U %G' "$2")" = "$1" ]; }
 due() { /usr/sbin/atd -s 2>/tmp/rights/log; }
 number() { printf '%s\n' "$out" | sed -n 's/^job \([0-9]*\) at .*/\1/p'; }
 plant() { # plant NAME OWNER MODE UID: a job that writes to /tmp/rights/ran
-    printf '#!/bin/sh\n# atrun uid=%s gid=%s\n# mail ann 0\numask 22\necho %s >> /tmp/rights/ran\n' "$4" "$4" "$1" > "$jobs/$1"
+    printf '#!/bin/sh\n# atrun uid=%s gid=%s\n# mail ann 0\n# account %s\numask 22\necho %s >> /tmp/rights/ran\n' \
+        "$4" "$4" "$(id -un "$4")" "$1" > "$jobs/$1"
     chown "$2:$2" "$jobs/$1"
     chmod "$3" "$jobs/$1"
 }
 never_ran() { [ ! -s /tmp/rights/ran ]; }
+log_says() { grep -q "$1" /tmp/rights/log || { cat /tmp/rights/log; false; }; }
+mailbox() { out=$(cat "/var/mail/$1" 2>/dev/null); }
+until_true() { # until_true COMMAND...: within 20 seconds
+    tries=0
+    until "$@"; do tries=$((tries + 1)); [ $tries -lt 100 ] || return 1; sleep 0.2; done
+}
+no_jobs() { [ -z "$(atq)" ]; }
 
 grep -q '^daemon:' /etc/group || echo 'daemon:x:1:' >> /etc/group
 for user in ann ben; do id "$user" >/dev/null 2>&1 || useradd -m "$user"; done
@@ -125,7 +133,69 @@ rm -f "$jobs/a00f06$now" /var/spool/cron/planted
 plant "a00f07$now" ann 700 "$(id -u ann)"
 due
 check "the same job in a file of its owner runs" test -s /tmp/rights/ran
-rm -f "$jobs"/a00f0*
+rm -f "$jobs"/a00f0* /tmp/rights/ran /var/mail/ann /var/mail/ben
+
+for job in $(atq | cut -f 1); do atrm "$job"; done
+as ben "echo 'echo ran >> /tmp/rights/ran' | at now"
+cp -p /etc/passwd /tmp/rights/passwd
+sed 's/^ben:/bob:/' /tmp/rights/passwd > /etc/passwd
+check "a job does not run for an account that got its owner's number" sh -c "! /usr/sbin/atd -d -s 2>/tmp/rights/log"
+check "  and stays" sh -c "never=\$(cat /tmp/rights/ran 2>/dev/null); [ -z \"\$never\" ] && [ -n \"\$(atq)\" ]"
+check "  and the log says why" log_says "is not the account ben any more"
+cat /tmp/rights/passwd > /etc/passwd
+due
+check "  and it runs once the account is the one of before" test -s /tmp/rights/ran
+
+as ann "echo 'cat <&7; echo end' | at now"
+/usr/sbin/atd -s 7< /etc/shadow 2>/tmp/rights/log
+mailbox ann
+check "a job gets no file that atd's caller had open" silent "root:"
+check "  and has its output" says "end"
+
+as ann "yes '# a comment' | head -c 15000000 > /tmp/rights/large; for i in 1 2 3 4; do at -f /tmp/rights/large now + 1 day || exit 1; done"
+check "a user cannot fill the folder of the jobs" refused ann "at -f /tmp/rights/large now + 1 day"
+check "  and hears why" says "more than 64 MiB together"
+check "  and nobody else is kept from it" as ben "echo true | at now + 1 day"
+for job in $(atq | cut -f 1); do atrm "$job"; done
+
+rm -f /var/mail/ann
+as ann "echo 'echo first words' | at now"
+name=$(ls "$jobs" | grep '^a')
+mkdir "$jobs/.${name#a}.out"
+check "a job that cannot start stays, and atd -s says so" sh -c "! /usr/sbin/atd -d -s 2>/tmp/rights/log && [ -n \"\$(atq)\" ]"
+rmdir "$jobs/.${name#a}.out"
+mv /usr/sbin/sendmail /tmp/rights/sendmail
+check "output that sendmail does not take stays" sh -c "! /usr/sbin/atd -d -s 2>/tmp/rights/log && [ -n \"\$(atq)\" ]"
+mv /tmp/rights/sendmail /usr/sbin/sendmail
+check "  and is sent once sendmail takes it" due
+mailbox ann
+check "  whole" says "first words"
+check "  and the job is gone" no_jobs
+
+rm -f /var/mail/ann
+/usr/sbin/atd -d 2>/tmp/rights/daemon &
+daemon=$!
+sleep 1
+check "a second atd is refused, also for one round" sh -c "! /usr/sbin/atd -s 2>/tmp/rights/log"
+as ann "echo 'echo began; sleep 4; echo ended' | at now"
+until_true sh -c "atq | grep -q ' = '"
+kill -9 "$daemon"
+wait "$daemon" 2>/dev/null
+/usr/sbin/atd -d 2>/tmp/rights/daemon &
+daemon=$!
+check "a new atd shows a job that still runs" sh -c "atq | grep -q ' = '"
+check "  and follows it to its end" until_true no_jobs
+mailbox ann
+check "  and sends its output whole" says "began
+ended"
+check "  as that of a job that ended well" silent "may not have done"
+kill "$daemon"
+wait "$daemon" 2>/dev/null
+as ann "echo 'echo one' | batch; echo 'echo two' | batch"
+/usr/sbin/atd -s -l 100000 2>/tmp/rights/log
+/usr/sbin/atd -s -l 100000 2>/tmp/rights/log
+check "atd -s keeps the interval between two batch jobs" test "$(atq | wc -l)" -eq 1
+for job in $(atq | cut -f 1); do atrm "$job"; done
 
 check "mail has no right of its own" mode "755 root root" /usr/bin/mail
 check "a user cannot read another one's mail" refused ben "mail -u ann </dev/null"
