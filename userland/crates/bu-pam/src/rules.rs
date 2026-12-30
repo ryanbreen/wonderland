@@ -363,6 +363,10 @@ impl<'a> Reader<'a> {
                 missing => {
                     let why = missing.err().map_or("there is no such file".into(), |e| bu_diag::file_error(&e));
                     self.said.push(format!("{at}: cannot include {}: {why}", name.escape_ascii()));
+                    // For a jump, the original counts two rules in place of a substack.
+                    if nested {
+                        steps.push(Step::Stack(Vec::new()));
+                    }
                     steps.push(Step::Rule(Rule::damaged()));
                     return Ok(());
                 }

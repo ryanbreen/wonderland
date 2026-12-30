@@ -318,7 +318,8 @@ impl Run<'_> {
             match action {
                 Action::Ignore => {}
                 Action::Ok | Action::Done => {
-                    if state.good.is_none() || state.good == Some(true) && state.code == Code::Success {
+                    let counts = !(self.again && code == Code::Ignore);
+                    if counts && (state.good.is_none() || state.good == Some(true) && state.code == Code::Success) {
                         *state = State { good: Some(true), code };
                     }
                     if action == Action::Done && state.good == Some(true) {
