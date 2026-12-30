@@ -183,10 +183,11 @@ fn one(
     } else {
         format!(" (Result: {result})")
     };
-    let state = paint.state(
-        active.active,
-        &format!("{} ({})", active.active, active.sub),
-    );
+    let word = match active.active {
+        "failed" => "failed".into(),
+        word => format!("{word} ({})", active.sub),
+    };
+    let state = paint.state(active.active, &word);
     if service.run.is_some() {
         add(
             "Active",

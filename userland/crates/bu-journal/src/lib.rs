@@ -463,6 +463,12 @@ impl Journal {
             INIT => (6, 3, "stdout", line::init(line)),
             _ => (6, 3, "stdout", line::service(line)),
         };
+        // The times are whole seconds. What a service wrote in its last one comes before its end.
+        let ends = [" exited (", " stopped (", " killed by "];
+        let ends = ends.iter().any(|end| text.windows(end.len()).any(|part| part == end.as_bytes()));
+        if name == INIT && ends {
+            state.order = state.at.map_or(state.order, |at| later(state.order, at + 1));
+        }
         let own = name != KERNEL && name != INIT;
         Some(Entry {
             at: state.at,

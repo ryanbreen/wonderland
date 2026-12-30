@@ -208,3 +208,22 @@ fn bytes_that_steer_a_terminal_are_shown() {
         );
     }
 }
+
+#[test]
+fn the_last_words_of_a_service_come_before_its_end() {
+    let folder = Folder::new("ends");
+    let time = "[time] 2026-12-30T00:20:01Z\n";
+    let init = "10 [init] web started (PID 7)\n12 [init] web exited (code 3)\n14 [init] web started (PID 8)\n";
+    folder.put("init.log", &format!("{B2}{init}"));
+    folder.put("web.log", &format!("{B2}[stderr] no database\n{time}"));
+    let entries = folder.journal().read(&|_| true, None).unwrap();
+    assert_eq!(
+        texts(&entries),
+        [
+            "web started (PID 7)",
+            "no database",
+            "web exited (code 3)",
+            "web started (PID 8)"
+        ]
+    );
+}
