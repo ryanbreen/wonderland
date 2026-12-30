@@ -1,6 +1,6 @@
 t() { echo "--- $*"; eval "$*"; echo "[$?]"; }
 exec 2>&1
-enable -f sleep sleep; enable -f accept accept
+enable -f sleep sleep
 t '(sleep 0.4; kill -WINCH $$) & SECONDS=0; sleep 1; echo $? $((SECONDS >= 1)); wait'
 trap 'echo winch' WINCH
 t '(sleep 0.4; kill -WINCH $$) & SECONDS=0; sleep 5; echo $? $((SECONDS < 4)); wait'
@@ -8,5 +8,3 @@ trap 'echo usr1' USR1
 t '(sleep 0.4; kill -USR1 $$) & SECONDS=0; sleep 5; echo $? $((SECONDS < 4)); wait'
 trap 'echo child' CHLD
 t '(sleep 0.4) & SECONDS=0; sleep 1; echo $? $((SECONDS >= 1)); wait'
-ACCEPT_FD=old
-t '(sleep 0.4) & SECONDS=0; accept -b 127.0.0.1 -t 5 0; echo $? $((SECONDS < 4)) ${ACCEPT_FD-none}; wait'

@@ -13,8 +13,3 @@ usr1
 child
 0 1
 [0]
---- (sleep 0.4) & SECONDS=0; accept -b 127.0.0.1 -t 5 0; echo $? $((SECONDS < 4)) ${ACCEPT_FD-none}; wait
-main: line 1: accept: select failure: Interrupted system call
-child
-1 1 none
-[0]

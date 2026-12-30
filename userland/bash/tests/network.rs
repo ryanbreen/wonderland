@@ -72,3 +72,23 @@ fn accept_takes_a_connection() {
     assert_eq!(answer, "pong\n");
     assert_eq!(output.stdout, b"0 127.0.0.1\ngot ping\n1 none\n");
 }
+
+/// As in the reference, the end of a child ends the wait of `accept` if it has a trap, whose action
+/// runs after that.
+#[test]
+fn a_trapped_signal_ends_accept() {
+    let output = Command::new(env!("CARGO_BIN_EXE_bash"))
+        .args([
+            "-c",
+            "enable -f accept accept; trap 'echo child' CHLD; ACCEPT_FD=old; sleep 0.4 & \
+             accept -b 127.0.0.1 -t 60 0; echo $? ${ACCEPT_FD-none}",
+            "bash",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        output.stderr.escape_ascii().to_string(),
+        "bash: line 1: accept: select failure: Interrupted system call\\n"
+    );
+    assert_eq!(output.stdout, b"child\n1 none\n");
+}
