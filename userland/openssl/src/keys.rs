@@ -1,0 +1,596 @@
+//! Keys: reading them from files, writing them, and showing them.
+use super::{
+    args::Format,
+    ciphers, digests, fail,
+    files::{self, Out},
+    Result,
+};
+use bu_cipher::{
+    der::{self, Der},
+    ec, edwards, fresh,
+    locked::{self, Cipher, Shut},
+    pem,
+    private::{self, Private},
+    signature::Algorithm,
+};
+pub use bu_sys::accounts::session::Secret;
+use bu_tls::{
+    pkcs12::{self, Content, Package},
+    x509,
+};
+use std::{ffi::OsStr, fmt::Write as _};
+
+/// The rounds of hashing for the password of a new key (openssl-pkcs8(1ssl)).
+pub const ROUNDS: u32 = 2048;
+/// A key that can do nothing but RSASSA-PSS (RFC 4055 section 1.2).
+const PSS: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0a";
+
+/// The name of a file in a message.
+pub fn shown(path: Option<&OsStr>) -> String {
+    path.map_or("<stdin>".into(), |own| own.to_string_lossy().into_owned())
+}
+/// All of a file, or why there is none.
+pub fn load(path: Option<&OsStr>, what: &str) -> Result<Secret> {
+    let raw = files::read(path).or_else(|e| {
+        let (name, why) = (shown(path), bu_diag::file_error(&e));
+        fail(format!(
+            "Could not open file or uri for loading {what} from {name}: {why}"
+        ))
+    });
+    raw.map(Secret)
+}
+fn missing<T>(path: Option<&OsStr>, what: &str) -> Result<T> {
+    fail(format!("Could not find {what} from {}", shown(path)))
+}
+
+/// What is asked when a key or a package has a password.
+struct Asked<'a> {
+    given: Option<&'a Secret>,
+    /// The one that was typed.
+    typed: Option<Secret>,
+    name: String,
+}
+impl<'a> Asked<'a> {
+    fn new(given: Option<&'a Secret>, path: Option<&OsStr>) -> Self {
+        Self {
+            given,
+            typed: None,
+            name: shown(path),
+        }
+    }
+    fn get(&mut self, name: Option<&str>) -> Result<&Secret> {
+        if let Some(own) = self.given {
+            return Ok(own);
+        }
+        if self.typed.is_none() {
+            let name = name.unwrap_or(&self.name);
+            self.typed = Some(files::ask(
+                &format!("Enter pass phrase for {name}:"),
+                false,
+            )?);
+        }
+        self.typed.as_ref().map_or_else(|| fail(""), Ok)
+    }
+}
+/// Open a package with a password, or with none where it takes that.
+fn package(raw: &[u8], asked: &mut Asked) -> Result<Option<Package>> {
+    if asked.given.is_none() {
+        if let Ok(own) = pkcs12::read(raw, b"") {
+            return Ok(Some(own));
+        }
+    }
+    if matches!(pkcs12::read(raw, b""), Err(Shut::Broken)) {
+        return Ok(None);
+    }
+    let password = asked.get(Some("PKCS12 import pass phrase"))?;
+    Ok(pkcs12::read(raw, &password.0).ok())
+}
+fn is_pss(raw: &[u8]) -> bool {
+    let read = || {
+        let mut own = Der::sequence(raw)?;
+        own.read(2)?;
+        own.seq()?.oid()
+    };
+    read() == Some(PSS)
+}
+/// A key from its bytes, once they are open.
+pub fn opened(raw: &[u8]) -> Result<Option<Private>> {
+    if is_pss(raw) {
+        return fail("A key that is for RSA-PSS alone is not built");
+    }
+    Ok(Private::der(raw))
+}
+/// The first private key of a file, whatever its form is. `what` is the name for it in messages.
+pub fn private(
+    path: Option<&OsStr>,
+    form: Option<Format>,
+    password: Option<&Secret>,
+    what: &str,
+) -> Result<Private> {
+    from(&load(path, what)?.0, path, form, password, what)
+}
+/// The same from the bytes of the file.
+pub fn from(
+    raw: &[u8],
+    path: Option<&OsStr>,
+    form: Option<Format>,
+    password: Option<&Secret>,
+    what: &str,
+) -> Result<Private> {
+    match found(raw, form, &mut Asked::new(password, path))? {
+        Some(own) => Ok(own),
+        None => missing(path, what),
+    }
+}
+fn found(raw: &[u8], form: Option<Format>, asked: &mut Asked) -> Result<Option<Private>> {
+    let unlock = |raw: &[u8], password: &Secret| {
+        let mut wide = locked::wide(&password.0);
+        let own = locked::key(raw, &password.0, &wide).ok().map(Secret);
+        bu_sys::wipe(&mut wide);
+        own
+    };
+    if raw.first() == Some(&48) {
+        if form == Some(Format::Pem) {
+            return Ok(None);
+        }
+        if let Some(own) = opened(raw)? {
+            return Ok(Some(own));
+        }
+        // EncryptedPrivateKeyInfo begins with what tells how, and a package with a number.
+        if Der::sequence(raw).and_then(Der::peek) == Some(48) {
+            let own = unlock(raw, asked.get(None)?);
+            return own.map_or(Ok(None), |own| opened(&own.0));
+        }
+        let own = package(raw, asked)?;
+        let keys = |own: &Content| matches!(own, Content::Key | Content::SealedKey);
+        let bags = own.iter().flat_map(|own| own.bags());
+        let first = bags.filter(|own| keys(&own.content)).take(1).next();
+        return first.map_or(Ok(None), |own| opened(&own.raw));
+    }
+    if form == Some(Format::Der) {
+        return Ok(None);
+    }
+    for (label, body) in pem::texts(raw) {
+        let own = match label {
+            b"PRIVATE KEY" | b"RSA PRIVATE KEY" | b"EC PRIVATE KEY" => match pem::decode(body) {
+                Some(own) => Some(Secret(own)),
+                None => {
+                    let password = asked.get(None)?;
+                    locked::older(body, &password.0).ok().map(Secret)
+                }
+            },
+            b"ENCRYPTED PRIVATE KEY" => {
+                let Some(raw) = pem::decode(body) else {
+                    continue;
+                };
+                unlock(&raw, asked.get(None)?)
+            }
+            _ => continue,
+        };
+        return own.map_or(Ok(None), |own| opened(&own.0));
+    }
+    Ok(None)
+}
+/// A public key as SubjectPublicKeyInfo, from a file with it or with the private one.
+pub fn public(
+    path: Option<&OsStr>,
+    form: Option<Format>,
+    password: Option<&Secret>,
+    what: &str,
+) -> Result<Vec<u8>> {
+    let raw = load(path, what)?;
+    let is_info = |raw: &[u8]| Der::sequence(raw).and_then(Der::peek) == Some(48);
+    let mut infos = Vec::new();
+    if raw.0.first() == Some(&48) {
+        infos.push((raw.0.clone(), !is_info(&raw.0)));
+    } else {
+        for (label, own) in pem::blocks(&raw.0) {
+            match (label, own) {
+                (b"PUBLIC KEY", Some(own)) => infos.push((own, false)),
+                (b"RSA PUBLIC KEY", Some(own)) => infos.push((own, true)),
+                _ => {}
+            }
+        }
+    }
+    for (own, bare) in infos {
+        let own = match bare {
+            true if Der::sequence(&own).is_some_and(|own| is_numbers(own)) => wrapped(&own),
+            _ => own,
+        };
+        if Public::read(&own).is_some() {
+            return Ok(own);
+        }
+    }
+    match found(&raw.0, form, &mut Asked::new(password, path))? {
+        Some(own) => Ok(own.public()),
+        None => missing(path, what),
+    }
+}
+/// RSAPublicKey (RFC 8017 appendix A.1.1) has two numbers and nothing else.
+fn is_numbers(mut own: Der) -> bool {
+    own.integer().is_some() && own.integer().is_some() && own.0.is_empty()
+}
+/// An RSAPublicKey inside of a SubjectPublicKeyInfo.
+fn wrapped(raw: &[u8]) -> Vec<u8> {
+    let kind = der::sequence(&[&der::value(6, private::RSA), &[5, 0]]);
+    der::sequence(&[&kind, &der::value(3, &[&[0], raw].concat())])
+}
+/// The certificates of a file, in PEM, DER, or a package.
+pub fn certificates(
+    path: Option<&OsStr>,
+    form: Option<Format>,
+    password: Option<&Secret>,
+    what: &str,
+) -> Result<Vec<Vec<u8>>> {
+    let raw = load(path, what)?;
+    let own = blocks(&raw.0, form, &[b"CERTIFICATE", b"X509 CERTIFICATE"]);
+    let mut own: Vec<Vec<u8>> = own;
+    if raw.0.first() == Some(&48) && x509::View::read(&raw.0).is_none() {
+        own.clear();
+        if let Some(found) = package(&raw.0, &mut Asked::new(password, path))? {
+            let bags = found
+                .bags()
+                .filter(|own| own.content == Content::Certificate);
+            own.extend(bags.map(|own| own.raw.clone()));
+        }
+    }
+    own.retain(|own| x509::View::read(own).is_some());
+    match own.is_empty() {
+        true => missing(path, what),
+        false => Ok(own),
+    }
+}
+/// The blocks of a file with these labels, or the whole of it when it is DER.
+pub fn blocks(raw: &[u8], form: Option<Format>, labels: &[&[u8]]) -> Vec<Vec<u8>> {
+    if raw.first() == Some(&48) {
+        return match form {
+            Some(Format::Pem) => Vec::new(),
+            _ => vec![raw.to_vec()],
+        };
+    }
+    if form == Some(Format::Der) {
+        return Vec::new();
+    }
+    let own = pem::blocks(raw).into_iter();
+    let own = own.filter(|(label, _)| labels.contains(label));
+    own.filter_map(|(_, own)| own).collect()
+}
+
+/// A public key, taken apart.
+pub enum Public<'a> {
+    /// The modulus, the exponent, and whether it is for RSASSA-PSS alone.
+    Rsa(&'a [u8], &'a [u8], bool),
+    Curve(ec::Name, &'a [u8]),
+    Edwards(edwards::Name, &'a [u8]),
+    Exchange(&'a [u8]),
+}
+impl<'a> Public<'a> {
+    pub fn read(info: &'a [u8]) -> Option<Self> {
+        let mut own = Der::sequence(info)?;
+        let mut kind = own.seq()?;
+        let key = own.aligned_bits()?;
+        own.end()?;
+        Some(match kind.oid()? {
+            oid @ (private::RSA | PSS) => {
+                let mut own = Der::sequence(key)?;
+                let (n, e) = (own.integer()?, own.integer()?);
+                own.end()?;
+                Self::Rsa(n, e, oid == PSS)
+            }
+            private::EC => {
+                let name = ec::Name::of(kind.oid()?)?;
+                let whole = key.first() == Some(&4) && key.len() == 1 + 2 * name.size();
+                let half = matches!(key.first(), Some(2 | 3)) && key.len() == 1 + name.size();
+                (whole || half).then_some(Self::Curve(name, key))?
+            }
+            private::X25519 if key.len() == 32 => Self::Exchange(key),
+            oid => {
+                let name = edwards::Name::of(oid)?;
+                (key.len() == name.size()).then_some(Self::Edwards(name, key))?
+            }
+        })
+    }
+    /// The key as `Private` shows it, without what is private.
+    pub fn text(&self) -> String {
+        let mut out = String::new();
+        match self {
+            Self::Rsa(n, e, alone) => {
+                let _ = writeln!(out, "Public-Key: ({} bit)", bits(n));
+                number(&mut out, "Modulus", n);
+                number(&mut out, "Exponent", e);
+                if *alone {
+                    out += "No PSS parameter restrictions\n";
+                }
+            }
+            Self::Curve(name, point) => {
+                let _ = writeln!(out, "Public-Key: ({} bit)", curve(*name).2);
+                out += "pub:\n";
+                rows(&mut out, point);
+                named_curve(&mut out, *name);
+            }
+            Self::Edwards(name, key) => plain(&mut out, edwards_name(*name), "Public", None, key),
+            Self::Exchange(key) => plain(&mut out, "X25519", "Public", None, key),
+        }
+        out
+    }
+}
+pub fn secret(raw: Vec<u8>) -> Secret {
+    Secret(raw)
+}
+/// The modulus of an RSA key in a line of capitals.
+pub fn modulus(info: &[u8]) -> String {
+    match Public::read(info) {
+        Some(Public::Rsa(own, ..)) => {
+            let zeros = own.iter().take_while(|b| **b == 0).count();
+            format!("Modulus={}", super::text::capitals(&own[zeros..], ""))
+        }
+        _ => "Modulus=No modulus for this public key type".into(),
+    }
+}
+/// The names of a curve: that of its object identifier, and that of NIST. Then its bits.
+pub fn curve(name: ec::Name) -> (&'static str, Option<&'static str>, usize) {
+    match name {
+        ec::Name::P256 => ("prime256v1", Some("P-256"), 256),
+        ec::Name::P384 => ("secp384r1", Some("P-384"), 384),
+        ec::Name::P521 => ("secp521r1", Some("P-521"), 521),
+        ec::Name::Brainpool256 => ("brainpoolP256r1", None, 256),
+        ec::Name::Brainpool384 => ("brainpoolP384r1", None, 384),
+        ec::Name::Brainpool512 => ("brainpoolP512r1", None, 512),
+    }
+}
+/// The curves that keys can be on.
+pub const CURVES: [ec::Name; 6] = [
+    ec::Name::P384,
+    ec::Name::P521,
+    ec::Name::P256,
+    ec::Name::Brainpool256,
+    ec::Name::Brainpool384,
+    ec::Name::Brainpool512,
+];
+/// A curve by any of its names.
+pub fn curve_named(text: &str) -> Option<ec::Name> {
+    let other = match text {
+        "secp256r1" => "prime256v1",
+        own => own,
+    };
+    let own = CURVES.iter().find(|name| {
+        let (name, nist, _) = curve(**name);
+        name == other || nist.is_some_and(|own| own.eq_ignore_ascii_case(other))
+    });
+    own.copied()
+}
+fn edwards_name(name: edwards::Name) -> &'static str {
+    match name {
+        edwards::Name::Ed25519 => "ED25519",
+        edwards::Name::Ed448 => "ED448",
+    }
+}
+pub fn named_curve(out: &mut String, name: ec::Name) {
+    let (name, nist, _) = curve(name);
+    let _ = writeln!(out, "ASN1 OID: {name}");
+    if let Some(nist) = nist {
+        let _ = writeln!(out, "NIST CURVE: {nist}");
+    }
+}
+pub fn bits(n: &[u8]) -> usize {
+    let zeros = n.iter().take_while(|b| **b == 0).count();
+    let first = n.get(zeros).map_or(0, |b| b.leading_zeros() as usize);
+    8 * (n.len() - zeros) - first
+}
+/// Bytes with colons, 15 in a row.
+fn rows(out: &mut String, raw: &[u8]) {
+    let mut left = raw.len();
+    for row in raw.chunks(15) {
+        out.push_str("    ");
+        for byte in row {
+            left -= 1;
+            let _ = write!(out, "{byte:02x}{}", if left == 0 { "" } else { ":" });
+        }
+        out.push('\n');
+    }
+}
+/// A number, which stands in one line when it is small.
+fn number(out: &mut String, title: &str, raw: &[u8]) {
+    let zeros = raw.iter().take_while(|b| **b == 0).count();
+    let raw = &raw[zeros..];
+    if raw.len() <= 8 {
+        let own = raw.iter().fold(0u64, |n, b| n << 8 | u64::from(*b));
+        let _ = writeln!(out, "{title}: {own} (0x{own:x})");
+        return;
+    }
+    let _ = writeln!(out, "{title}:");
+    let sign: &[u8] = if raw[0] > 127 { &[0] } else { &[] };
+    let mut own = Secret([sign, raw].concat());
+    rows(out, &own.0);
+    bu_sys::wipe(&mut own.0);
+}
+fn plain(out: &mut String, name: &str, kind: &str, secret: Option<&[u8]>, public: &[u8]) {
+    let _ = writeln!(out, "{name} {kind}-Key:");
+    if let Some(own) = secret {
+        out.push_str("priv:\n");
+        rows(out, own);
+    }
+    out.push_str("pub:\n");
+    rows(out, public);
+}
+/// Text that shows a private key, and that is wiped after use.
+pub struct Shown(pub String);
+impl Drop for Shown {
+    fn drop(&mut self) {
+        bu_sys::wipe(&mut std::mem::take(&mut self.0).into_bytes());
+    }
+}
+/// All of a private key as text.
+pub fn text(key: &Private) -> Result<Shown> {
+    // It holds the text of the largest key without growing, so no part of it stays behind.
+    let mut own = Shown(String::with_capacity(1 << 15));
+    let out = &mut own.0;
+    match key {
+        Private::Rsa(own) => {
+            let Some(own) = fresh::Rsa::of(own) else {
+                return fail("This RSA key has no primes to show");
+            };
+            let _ = writeln!(out, "Private-Key: ({} bit, 2 primes)", bits(&own.n));
+            for (title, raw) in [
+                ("modulus", &own.n),
+                ("publicExponent", &own.e),
+                ("privateExponent", &own.d),
+                ("prime1", &own.p),
+                ("prime2", &own.q),
+                ("exponent1", &own.dp),
+                ("exponent2", &own.dq),
+                ("coefficient", &own.qi),
+            ] {
+                number(out, title, raw);
+            }
+        }
+        Private::Curve(name, own) => {
+            let _ = writeln!(out, "Private-Key: ({} bit)\npriv:", curve(*name).2);
+            rows(out, &Secret(own.secret()).0);
+            out.push_str("pub:\n");
+            rows(out, &own.public());
+            named_curve(out, *name);
+        }
+        Private::Edwards(name, seed) => {
+            plain(
+                out,
+                edwards_name(*name),
+                "Private",
+                Some(seed),
+                &name.public(seed),
+            );
+        }
+        Private::Exchange(own) => {
+            let public = bu_cipher::x25519::x25519_basepoint(own);
+            plain(out, "X25519", "Private", Some(own), &public);
+        }
+    }
+    Ok(own)
+}
+/// What is hashed for the identifier of a key (RFC 5280 section 4.2.1.2), and its hash.
+pub fn identifier(info: &[u8]) -> Vec<u8> {
+    let mut own = Der::sequence(info).unwrap_or(Der(&[]));
+    own.seq();
+    digests::SHA1.of(&[own.aligned_bits().unwrap_or_default()])
+}
+/// The public point of a curve with one coordinate (SEC 1 section 2.3.3).
+pub fn compressed(info: &[u8]) -> Vec<u8> {
+    let Some(Public::Curve(name, point)) = Public::read(info) else {
+        return info.to_vec();
+    };
+    if point[0] != 4 {
+        return info.to_vec();
+    }
+    let (x, y) = point[1..].split_at(name.size());
+    let sign = 2 | y[y.len() - 1] & 1;
+    let kind = der::sequence(&[&der::value(6, private::EC), &der::value(6, name.oid())]);
+    der::sequence(&[&kind, &der::value(3, &[&[0, sign], x].concat())])
+}
+
+/// How a private key is written.
+#[derive(Default)]
+pub struct Save {
+    pub der: bool,
+    /// In the form of its own kind, and not as PKCS #8.
+    pub older: bool,
+    pub cipher: Option<Cipher>,
+    pub password: Option<Secret>,
+}
+impl Save {
+    /// The bytes of the file. A password that is missing is asked for.
+    pub fn bytes(&mut self, key: &Private) -> Result<Secret> {
+        self.with_prompt(key, None)
+    }
+    pub fn with_prompt(&mut self, key: &Private, prompt: Option<&str>) -> Result<Secret> {
+        let failed = |_| super::fault("The system gives no random numbers");
+        let text = |own: String| Secret(own.into_bytes());
+        let stuck = || super::fault("unable to write key");
+        if self.cipher.is_some() && self.password.is_none() {
+            self.password = Some(match prompt {
+                Some(prompt) => match files::ask(prompt, true)? {
+                    own if own.0.len() < files::FEWEST => return fail("unable to write key"),
+                    own => own,
+                },
+                None => files::new_password(None)?,
+            });
+        }
+        let password = self.password.as_ref().map_or(&[][..], |own| &own.0);
+        if self.older {
+            let (label, raw) = key.older().ok_or_else(stuck)?;
+            let raw = Secret(raw);
+            // DER has no place for a password in this form.
+            return Ok(match (self.der, self.cipher) {
+                (true, _) => raw,
+                (false, None) => text(pem::encode(label, &raw.0)),
+                (false, Some(cipher)) => {
+                    let own = locked::seal_older_with(label, &raw.0, password, cipher);
+                    text(own.map_err(failed)?)
+                }
+            });
+        }
+        let raw = Secret(key.info().ok_or_else(stuck)?);
+        let (label, raw) = match self.cipher {
+            None => ("PRIVATE KEY", raw),
+            Some(cipher) => {
+                let own = locked::seal_with(&raw.0, password, ROUNDS, cipher);
+                let (how, data) = own.map_err(failed)?;
+                let own = der::sequence(&[&how, &der::value(4, &data)]);
+                ("ENCRYPTED PRIVATE KEY", Secret(own))
+            }
+        };
+        Ok(match self.der {
+            true => raw,
+            false => text(pem::encode(label, &raw.0)),
+        })
+    }
+}
+/// Write a block of PEM, or the bytes alone.
+pub fn put(out: &mut Out, der: bool, label: &str, raw: &[u8]) {
+    match der {
+        true => out.add(raw),
+        false => out.add(pem::encode(label, raw)),
+    }
+}
+/// What `-out` and the like name for a private key.
+pub fn cipher(names: &[String]) -> Result<Option<Cipher>> {
+    ciphers::for_key(names)
+}
+
+/// How a key signs with a digest. Without one it is what the key wants, or SHA-256.
+pub fn algorithm(key: &Private, digest: Option<digests::Kind>, pss: bool) -> Result<Algorithm> {
+    let bits = |own: Option<digests::Kind>| {
+        let own = own.unwrap_or(digests::SHA256);
+        match own.is_signed() {
+            true => Ok(own.bits),
+            false => fail(format!("A signature with {} is not built", own.shown)),
+        }
+    };
+    match key {
+        Private::Rsa(_) if pss => Ok(Algorithm::Pss(bits(digest)?)),
+        Private::Rsa(_) => Ok(Algorithm::Pkcs1(bits(digest)?)),
+        Private::Curve(..) => Ok(Algorithm::Ec(bits(digest)?)),
+        Private::Edwards(name, _) => Ok(Algorithm::Edwards(*name)),
+        Private::Exchange(_) => fail("A key of X25519 signs nothing"),
+    }
+}
+/// Sign with it.
+pub fn sign(key: &Private, algorithm: Algorithm, message: &[u8]) -> Result<Vec<u8>> {
+    match key.sign(algorithm, message) {
+        Ok(Some(own)) => Ok(own),
+        Ok(None) => fail("This key is too small for such a signature"),
+        Err(_) => fail("The system gives no random numbers"),
+    }
+}
+
+#[test]
+fn numbers_show_their_size() {
+    assert_eq!(
+        [bits(&[]), bits(&[0, 0]), bits(&[0, 1, 0]), bits(&[128])],
+        [0, 0, 9, 8]
+    );
+    let mut out = String::new();
+    number(&mut out, "a", &[0, 1, 0, 1]);
+    number(&mut out, "b", &[&[0x80][..], &[1; 16]].concat());
+    let long = "    00:80:01:01:01:01:01:01:01:01:01:01:01:01:01:\n    01:01:01\n";
+    assert_eq!(out, format!("a: 65537 (0x10001)\nb:\n{long}"));
+}

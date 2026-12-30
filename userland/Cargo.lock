@@ -4474,6 +4474,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "openssl"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-crypt",
+ "bu-damage",
+ "bu-diag",
+ "bu-hash",
+ "bu-inet",
+ "bu-num",
+ "bu-sys",
+ "bu-time",
+ "bu-tls",
+ "libbreenix",
+]
+
+[[package]]
 name = "openvt"
 version = "0.1.5"
 dependencies = [

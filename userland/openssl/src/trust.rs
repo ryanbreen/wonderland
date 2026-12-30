@@ -1,0 +1,367 @@
+//! Whom to trust, and what to look at in a certificate: the options that `openssl verify`,
+//! `s_client`, and `s_server` have in common (openssl-verification-options(1ssl)).
+use super::{
+    args::{Any, Args, Flag, Missing, Number, Row},
+    fail, fault, files, keys, make,
+    names::Look,
+    Fault, Result,
+};
+use bu_tls::{
+    x509::{self, Lists, Purpose, Question, View},
+    Revocations,
+};
+use std::{ffi::OsStr, net::IpAddr, path::Path};
+
+/// Whose word counts.
+pub const STORES: &[Row] = &[
+    ("CAfile", Any("FILE"), "trust the certificates of this file"),
+    (
+        "no-CAfile",
+        Flag,
+        "do not trust the certificates of the system's file",
+    ),
+    (
+        "CApath",
+        Any("DIR"),
+        "trust those of this directory, whose names are hashes",
+    ),
+    (
+        "no-CApath",
+        Flag,
+        "do not trust the certificates of the system's directory",
+    ),
+    (
+        "CAstore",
+        Any("FILE"),
+        "trust the certificates of this file or directory",
+    ),
+    (
+        "no-CAstore",
+        Flag,
+        "do not trust the certificates of the system's store",
+    ),
+];
+/// What is looked at.
+pub const LOOKS: &[Row] = &[
+    (
+        "attime",
+        Number,
+        "judge the dates at this time, in seconds since 1970",
+    ),
+    ("no_check_time", Flag, "do not look at the dates"),
+    (
+        "purpose",
+        Any("WORD"),
+        "what the certificate has to be for, such as sslserver",
+    ),
+    (
+        "verify_hostname",
+        Any("HOST"),
+        "the host that the certificate has to name",
+    ),
+    (
+        "verify_ip",
+        Any("ADDRESS"),
+        "the address that the certificate has to name",
+    ),
+    (
+        "verify_email",
+        Any("ADDRESS"),
+        "the address for mail that it has to name",
+    ),
+    (
+        "verify_depth",
+        Number,
+        "how many authorities may stand between the two ends",
+    ),
+    (
+        "auth_level",
+        Number,
+        "how strong keys and signatures have to be, from 0 to 5",
+    ),
+    (
+        "partial_chain",
+        Flag,
+        "any trusted certificate ends the chain",
+    ),
+    (
+        "trusted_first",
+        Flag,
+        "look for issuers among the trusted ones first, as always",
+    ),
+    (
+        "no_alt_chains",
+        Flag,
+        "nothing, since no other chain is tried",
+    ),
+    (
+        "ignore_critical",
+        Flag,
+        "pass over critical extensions that are not known",
+    ),
+    (
+        "crl_check",
+        Flag,
+        "look for the certificate in a list of revoked ones",
+    ),
+    (
+        "crl_check_all",
+        Flag,
+        "do so for each certificate of the chain",
+    ),
+    (
+        "issuer_checks",
+        Flag,
+        "nothing, since issuers are always checked",
+    ),
+    ("x509_strict", Missing, ""),
+    ("check_ss_sig", Missing, ""),
+    ("allow_proxy_certs", Missing, ""),
+    ("explicit_policy", Missing, ""),
+    ("extended_crl", Missing, ""),
+    ("inhibit_any", Missing, ""),
+    ("inhibit_map", Missing, ""),
+    ("policy", Missing, ""),
+    ("policy_check", Missing, ""),
+    ("policy_print", Missing, ""),
+    ("suiteB_128", Missing, ""),
+    ("suiteB_128_only", Missing, ""),
+    ("suiteB_192", Missing, ""),
+    ("use_deltas", Missing, ""),
+    ("verify_name", Missing, ""),
+];
+
+/// The certificates of a file, for messages that name no more than the file.
+fn anchors(path: &OsStr) -> Result<Vec<Vec<u8>>> {
+    let raw = files::read(Some(path)).unwrap_or_default();
+    let own = keys::blocks(
+        &raw,
+        None,
+        &[b"CERTIFICATE", b"X509 CERTIFICATE", b"TRUSTED CERTIFICATE"],
+    );
+    let own: Vec<_> = own
+        .into_iter()
+        .filter(|raw| View::read(raw).is_some())
+        .collect();
+    match own.is_empty() {
+        true => fail(format!("Error loading file {}", path.to_string_lossy())),
+        false => Ok(own),
+    }
+}
+/// The files of a directory whose names are hashes with these letters behind the period, which
+/// is how c_rehash(1ssl) names them: none for certificates, and r for lists of revoked ones.
+fn hashed(path: &Path, letters: &str) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let fits = name
+            .to_str()
+            .and_then(|own| own.split_once('.'))
+            .is_some_and(|(hash, own)| {
+                let own = own.strip_prefix(letters);
+                hash.len() == 8
+                    && hash.bytes().all(|b| b.is_ascii_hexdigit())
+                    && own.is_some_and(|own| {
+                        !own.is_empty() && own.bytes().all(|b| b.is_ascii_digit())
+                    })
+            });
+        if !fits {
+            continue;
+        }
+        let raw = files::read(Some(entry.path().as_os_str())).unwrap_or_default();
+        out.extend(keys::blocks(&raw, None, &[b"CERTIFICATE", b"X509 CRL"]));
+    }
+    out
+}
+
+/// What the options add up to.
+pub struct Trust {
+    pub trusted: Vec<Vec<u8>>,
+    pub others: Vec<Vec<u8>>,
+    revoked: Option<Revocations>,
+    lists: Lists,
+    now: Option<i64>,
+    pub partial: bool,
+    pub depth: Option<usize>,
+    pub level: usize,
+    pub purpose: Option<Purpose>,
+    lenient: bool,
+    hosts: Vec<Vec<u8>>,
+    mail: Option<Vec<u8>>,
+    address: Option<IpAddr>,
+}
+/// The files that the values of an option name.
+type Paths<'a> = [std::borrow::Cow<'a, str>];
+impl Trust {
+    /// `trusted` are files that count alone, `others` those with certificates that may stand
+    /// between, and `lists` those with lists of revoked ones.
+    pub fn read(own: &Args, trusted: &Paths, others: &Paths, lists: &Paths) -> Result<Self> {
+        let wrong = |what: &str, value: &str| -> Fault {
+            fault(format!("{}: Invalid {what} {value}", own.name))
+        };
+        let purpose = match own.text("purpose") {
+            None => None,
+            Some(word) => {
+                let found = Purpose::ALL.iter().find(|own| own.1 == word);
+                Some(found.ok_or_else(|| wrong("purpose", &word))?.0)
+            }
+        };
+        let address = match own.text("verify_ip") {
+            None => None,
+            Some(text) => Some(text.parse().map_err(|_| wrong("IP address", &text))?),
+        };
+        let mut more = Vec::new();
+        for path in others {
+            let path = Some(OsStr::new(&path[..]));
+            more.extend(keys::certificates(
+                path,
+                None,
+                None,
+                "untrusted certificates",
+            )?);
+        }
+        let mut raws = Vec::new();
+        for path in lists {
+            let own = super::crl::lists(Some(OsStr::new(&path[..])), None, "CRLs")?;
+            raws.extend(own);
+        }
+        let mut all = Vec::new();
+        for path in trusted {
+            let path = Some(OsStr::new(&path[..]));
+            all.extend(keys::certificates(
+                path,
+                None,
+                None,
+                "trusted certificates",
+            )?);
+        }
+        if trusted.is_empty() {
+            all = stores(own)?;
+        }
+        let looks = own.has("crl_check") || own.has("crl_check_all");
+        if let Some(path) = own.value("CApath").filter(|_| looks) {
+            raws.extend(hashed(path.as_ref(), "r"));
+        }
+        let number = |option| own.number(option).and_then(|own| usize::try_from(own).ok());
+        Ok(Self {
+            trusted: all,
+            others: more,
+            revoked: Revocations::of(raws),
+            lists: match own.has("crl_check_all") {
+                true => Lists::All,
+                false if own.has("crl_check") => Lists::First,
+                false => Lists::None,
+            },
+            now: match own.has("no_check_time") {
+                true => None,
+                false => Some(own.number("attime").unwrap_or_else(make::now)),
+            },
+            partial: own.has("partial_chain"),
+            depth: number("verify_depth"),
+            level: number("auth_level").unwrap_or_default(),
+            purpose,
+            lenient: own.has("ignore_critical"),
+            hosts: own
+                .text("verify_hostname")
+                .iter()
+                .map(|own| own.as_bytes().to_vec())
+                .collect(),
+            mail: own.text("verify_email").map(|own| own.as_bytes().to_vec()),
+            address,
+        })
+    }
+    /// What it takes to find the way to an authority, and no more.
+    pub fn simple(own: &Args, others: Option<&OsStr>) -> Result<Self> {
+        let what = "untrusted certificates";
+        let others = others.map(|path| keys::certificates(Some(path), None, None, what));
+        Ok(Self {
+            trusted: stores(own)?,
+            others: others.transpose()?.unwrap_or_default(),
+            revoked: None,
+            lists: Lists::None,
+            now: Some(make::now()),
+            partial: false,
+            depth: None,
+            level: 0,
+            purpose: None,
+            lenient: false,
+            hosts: Vec::new(),
+            mail: None,
+            address: None,
+        })
+    }
+    pub fn examine(&self, raw: &[u8]) -> Option<x509::Answer> {
+        let question = Question {
+            trusted: &self.trusted,
+            others: &self.others,
+            revoked: self.revoked.as_ref(),
+            lists: self.lists,
+            now: self.now,
+            partial: self.partial,
+            depth: self.depth,
+            level: self.level,
+            purpose: self.purpose,
+            lenient: self.lenient,
+            hosts: &self.hosts,
+            mail: self.mail.as_deref(),
+            address: self.address,
+        };
+        x509::examine(raw, &question)
+    }
+}
+/// Those of the options, or the system's when no option names any.
+pub fn stores(own: &Args) -> Result<Vec<Vec<u8>>> {
+    let mut all = Vec::new();
+    let mut told = false;
+    if let Some(path) = own.value("CAfile") {
+        all.extend(anchors(path)?);
+        told = true;
+    }
+    if let Some(path) = own.value("CApath") {
+        all.extend(hashed(path.as_ref(), ""));
+        told = true;
+    }
+    if let Some(path) = own.value("CAstore") {
+        match Path::new(path).is_dir() {
+            true => all.extend(hashed(path.as_ref(), "")),
+            false => all.extend(anchors(path)?),
+        }
+        told = true;
+    }
+    if !told && !(own.has("no-CAfile") && own.has("no-CApath")) {
+        all = usual();
+    }
+    Ok(all)
+}
+/// Those that the system trusts, or the ones that the environment names in their place
+/// (openssl-env(7ssl)).
+fn usual() -> Vec<Vec<u8>> {
+    let named = |name| std::env::var_os(name).filter(|own| !own.is_empty());
+    let (file, directory) = (named("SSL_CERT_FILE"), named("SSL_CERT_DIR"));
+    if file.is_none() && directory.is_none() {
+        return x509::anchors().unwrap_or_default();
+    }
+    let mut all = file
+        .and_then(|path| anchors(&path).ok())
+        .unwrap_or_default();
+    if let Some(path) = directory {
+        all.extend(std::env::split_paths(&path).flat_map(|path| hashed(&path, "")));
+    }
+    all
+}
+/// The holder of a certificate, for messages about it.
+pub fn holder(raw: &[u8], look: Look) -> Vec<u8> {
+    View::read(raw)
+        .map(|own| look.show(own.subject, 0))
+        .unwrap_or_default()
+}
+/// The option for the way that names are shown.
+pub fn look(own: &Args) -> Result<Look> {
+    match own.text("nameopt") {
+        None => Ok(super::names::USUAL),
+        Some(text) => match Look::read(&text) {
+            Some(own) => Ok(own),
+            None => Err(own.wrong(&format!("Invalid value \"{text}\" for option -nameopt"))),
+        },
+    }
+}
