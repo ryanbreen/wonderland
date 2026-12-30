@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 292 of its [294 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 292 of its [299 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > **What's missing:** `enable -f`, which loads a built-in from a file. [Limits](#limits) has more.
@@ -489,7 +489,13 @@ The shell shows the new line before it runs it. After `shopt -s histverify`, the
 
 ## Completion
 
-TAB completes the word before the cursor: a variable after \$, a user after \~, a host after @, a command at the start, and otherwise a file. A second TAB shows the possible words. `FIGNORE` has the ends of file names to leave out, `HOSTFILE` the file with the hosts, which is `/etc/hosts` without it, and `COMP_WORDBREAKS` the characters that divide words. A pattern such as \*.c shows the files that it matches, and the only one takes its place.
+TAB completes the word before the cursor: a variable after \$, a user after \~, a host after @, a command at the start, and otherwise what the command takes there. A second TAB shows the possible words.
+
+The shell knows the commands of this system from their manual pages. After a dash come the options, and after an option or in the place of an operand the names that fit: folders for `cd`, signals and processes for `kill`, pages for `man`, users and groups for `chown`, targets of the Makefile for `make`, services for `svc`, and the members of an archive for `tar`. `ssh`, `scp`, and `rsync` take the hosts of `.ssh/config` and `.ssh/known_hosts`. After HOST: the last two take the files of that host, if ssh gets there without a password and with your own settings: with an option such as `-F` or `-e`, which names a file of settings or a program, there are none. After `sudo`, `env`, `xargs`, and others like them, the words are those of the command that they run. Where nothing fits, a file does.
+
+None of this runs text that comes from a file, a host, or a program, and a Makefile is only read. A program that finds words, such as `tar`, comes only from the folders of PATH that start with a slash. If a disk, a host, or a program has not answered after half a second, there are no words. The rules of `complete` come first, and `shopt -u progcomp` turns all of it off.
+
+`FIGNORE` has the ends of file names to leave out, `HOSTFILE` the file with the hosts, which is `/etc/hosts` without it, and `COMP_WORDBREAKS` the characters that divide words. A pattern such as \*.c shows the files that it matches, and the only one takes its place.
 
 With these variables of the editor, set as in [Keys and inputrc](#keys-and-inputrc), a list has the colors of `LS_COLORS`: `colored-stats` for the kinds of files, and `colored-completion-prefix` for the part that all names share, in the color for sockets or for `.readline-colored-completion-prefix` as an ending. `blink-matching-paren` shows the other parenthesis, bracket, or brace for half a second when one is closed.
 
@@ -585,6 +591,7 @@ Different from bash:
 - Tab completes the names of commands after do, if, then, and ! too.
 - In vi mode, = also lists the names that begin with a period. After u, the cursor can be in another place than in the original.
 - What a count such as (arg: 5) leaves on the line when it goes can differ. If the window changes its size during a long list, `--More--` stays on the screen until the next key.
+- The original has no words for the options and operands of a command until a file of rules adds them, such as those of a Linux system. Here the shell has its own, without such a file. One that `~/.bashrc` reads counts before them.
 - A completion keeps the quotes that were typed: '/srv/a becomes '/srv/a b'/. The original can write /srv/a\\ b/ instead.
 - `printf %n` is an error. In the original, it sets the variable that the argument names to the number of characters so far.
 - The original shortens the history file as soon as a startup file sets `HISTFILESIZE` or turns the history on, so `HISTFILESIZE=0` before `HISTFILE=/dev/null` empties the default one. This shell deliberately shortens nothing until the startup is over, and leaves a file whole that `HISTFILE` no longer names, so that no old commands are lost.

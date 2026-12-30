@@ -246,15 +246,7 @@ impl Known<'_> {
     }
 
     fn files(&self, shell: &mut Shell) -> Option<Matches> {
-        let (head, directory) = directory_of(self, shell);
-        let mut names = file_names(&directory, &self.typed, self.settings);
-        shell.drop_ignored(&mut names);
-        let mut found = self.matches(names, b" ");
-        found.head = head;
-        found.directory = directory;
-        found.files = true;
-        self.finish(&mut found);
-        Some(found)
+        Some(files_at(shell, self))
     }
 
     /// The files that the word matches as a pattern.
@@ -277,6 +269,19 @@ impl Known<'_> {
         }
         Some(found)
     }
+}
+
+/// The files that can take the place of a word.
+pub fn files_at(shell: &mut Shell, word: &Word) -> Matches {
+    let (head, directory) = directory_of(word, shell);
+    let mut names = file_names(&directory, &word.typed, word.settings);
+    shell.drop_ignored(&mut names);
+    let mut found = word.matches(names, b" ");
+    found.head = head;
+    found.directory = directory;
+    found.files = true;
+    word.finish(&mut found);
+    found
 }
 
 /// The part of the word before the names of files, and the directory
