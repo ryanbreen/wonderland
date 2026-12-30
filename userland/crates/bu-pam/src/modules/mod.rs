@@ -1,5 +1,31 @@
-//! The modules, each after its own manual page in Linux-PAM.
-use crate::{code::Code, engine::Call};
+//! The modules, each after its own manual page in Linux-PAM. Where a page leaves something
+//! open, the module answers as Debian 13's did for the same call in `tests/modules.py`.
+//!
+//! What a module cannot find out counts against whoever wants in.
+mod access;
+mod exec;
+mod faillock;
+mod home;
+mod small;
+mod tell;
+mod unix;
+mod variables;
+mod when;
+
+pub use faillock::{Attempt, Settings, Tally};
+pub use unix::decoy;
+
+use crate::{
+    code::Code,
+    engine::{Call, Item, Phase, ERROR},
+    rules, Secret,
+};
+use bu_sys::accounts::database::{self, User};
+use std::{
+    io,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    path::Path,
+};
 
 /// How a module answers a call.
 pub type Answer = fn(&mut Call) -> Code;
@@ -31,22 +57,173 @@ impl Module {
     pub const fn password(self, password: Answer) -> Self {
         Self { password: Some(password), ..self }
     }
-    const fn all(self, answer: Answer) -> Self {
-        self.auth(answer, answer).account(answer).session(answer, answer).password(answer)
+    /// One answer for everything but the credentials.
+    const fn all(self, answer: Answer, credentials: Answer) -> Self {
+        self.auth(answer, credentials).account(answer).session(answer, answer).password(answer)
     }
 }
 
+fn success(_: &mut Call) -> Code {
+    Code::Success
+}
+fn ignore(_: &mut Call) -> Code {
+    Code::Ignore
+}
+
 static MODULES: &[Module] = &[
-    Module::new("pam_deny.so").auth(deny, |_| Code::CredErr).account(deny).session(|_| Code::SessionErr, |_| Code::SessionErr)
-        .password(|_| Code::AuthtokErr),
-    Module::new("pam_permit.so").all(|_| Code::Success),
+    Module::new("pam_access.so").all(access::check, ignore),
+    Module::new("pam_debug.so").all(small::debug, small::debug),
+    Module::new("pam_deny.so").all(small::deny, small::deny),
+    Module::new("pam_echo.so").auth(tell::echo, ignore).account(tell::echo).session(tell::echo, ignore).password(tell::echo),
+    Module::new("pam_env.so").auth(ignore, variables::set).session(variables::set, success),
+    Module::new("pam_exec.so").all(exec::run, ignore),
+    Module::new("pam_faildelay.so").auth(small::faildelay, ignore),
+    Module::new("pam_faillock.so").auth(faillock::authenticate, success).account(faillock::account),
+    Module::new("pam_group.so").auth(ignore, when::groups),
+    Module::new("pam_keyinit.so").auth(ignore, home::keyring).session(home::keyring, home::end_keyring),
+    Module::new("pam_lastlog2.so").auth(ignore, ignore).account(ignore).session(tell::last_login, success),
+    Module::new("pam_limits.so").session(home::limits, success),
+    Module::new("pam_listfile.so").all(small::listfile, success),
+    Module::new("pam_localuser.so").all(small::localuser, success),
+    Module::new("pam_loginuid.so").account(home::loginuid).session(home::loginuid, success),
+    Module::new("pam_mail.so").auth(ignore, tell::mail).session(tell::mail, tell::mail),
+    Module::new("pam_mkhomedir.so").session(home::make, success),
+    Module::new("pam_motd.so").session(tell::motd, ignore),
+    Module::new("pam_nologin.so").auth(small::nologin, ignore).account(small::nologin),
+    Module::new("pam_permit.so").auth(small::permit, success).account(success).session(success, success).password(success),
+    Module::new("pam_pwhistory.so").password(unix::history),
+    Module::new("pam_rootok.so").auth(small::rootok, success).account(small::rootok).password(small::rootok),
+    Module::new("pam_securetty.so").auth(small::securetty, success).account(small::securetty),
+    Module::new("pam_shells.so").auth(small::shells, success).account(small::shells),
+    Module::new("pam_succeed_if.so").all(small::succeed_if, ignore),
+    Module::new("pam_time.so").account(when::time),
+    Module::new("pam_umask.so").session(home::umask, success),
+    Module::new("pam_unix.so").auth(unix::authenticate, success).account(unix::account)
+        .session(unix::session, unix::session).password(unix::password),
+    Module::new("pam_usertype.so").all(small::usertype, ignore),
+    Module::new("pam_warn.so").all(small::warn, small::warn),
+    Module::new("pam_wheel.so").auth(small::wheel, success).account(small::wheel),
 ];
 
 /// The module of this name, if there is one.
 pub fn find(name: &str) -> Option<&'static Module> {
     MODULES.iter().find(|module| module.name == name)
 }
+/// The names of them all.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    MODULES.iter().map(|module| module.name)
+}
 
-fn deny(_: &mut Call) -> Code {
-    Code::AuthErr
+/// The account of a name. A database that cannot be asked knows nobody.
+fn account(call: &Call, name: &[u8]) -> Option<User> {
+    database::find_user(name).unwrap_or_else(|error| {
+        call.log(ERROR, &format!("cannot look up {}: {}", name.escape_ascii(), bu_diag::file_error(&error)));
+        None
+    })
+}
+/// The account of the user of the call, or the answer without one.
+fn user(call: &mut Call) -> Result<User, Code> {
+    let name = call.user()?;
+    account(call, &name).ok_or(Code::UserUnknown)
+}
+/// The account of the process that runs the program.
+fn caller() -> Option<User> {
+    database::user_by_id(bu_sys::user_ids().0)
+}
+fn in_group(user: &User, gid: u32) -> bool {
+    user.gid == gid || user.group_ids().contains(&gid)
+}
+fn in_named_group(user: &User, name: &[u8]) -> bool {
+    database::group(name).is_some_and(|group| in_group(user, group.gid) || group.members.contains(&user.name))
+}
+
+/// The bytes of a file of the administrator, or nothing if it is not there.
+fn text(path: &str) -> io::Result<Option<Vec<u8>>> {
+    rules::bytes(Path::new(path))
+}
+/// The same for a list that says who gets in, which not everybody may be able to change.
+fn list(path: &str) -> io::Result<Vec<u8>> {
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(rules::NONBLOCK).open(path)?;
+    let about = file.metadata()?;
+    if !about.is_file() || about.mode() & 0o002 != 0 {
+        return Err(io::Error::other("either everybody can write to it, or it is not a regular file"));
+    }
+    rules::whole(file)
+}
+fn why(path: &str, error: &io::Error) -> String {
+    format!("{path}: {}", bu_diag::file_error(error))
+}
+/// The value of a word of login.defs(5), or of another file of the kind.
+fn defined(path: &str, wanted: &str) -> Option<String> {
+    let text = text(path).ok()??;
+    let text = String::from_utf8_lossy(&text).into_owned();
+    let mut lines = text.lines().map(|line| line.split('#').next().unwrap_or_default().trim());
+    lines.find_map(|line| {
+        let (key, value) = line.split_once(|c: char| c == '=' || c.is_whitespace())?;
+        let value = value.trim_matches(|c: char| c == '=' || c == '"' || c.is_whitespace());
+        key.eq_ignore_ascii_case(wanted).then(|| value.to_owned())
+    })
+}
+const LOGIN_DEFS: &str = "/etc/login.defs";
+
+/// Words and numbers of a program's own time zone could move the hours of a rule, so the
+/// clock is always the system's. The day counts from Monday as 0.
+fn clock() -> (usize, u32) {
+    let zone = bu_time::Zone::load(None).unwrap_or_else(|_| bu_time::Zone::utc());
+    let shown = bu_utmp::date(&zone, bu_utmp::now(), "%u %H %M");
+    let mut words = shown.split(' ').map(|word| word.parse().unwrap_or(0));
+    let [day, hour, minute] = [(); 3].map(|()| words.next().unwrap_or(0));
+    (day.saturating_sub(1) as usize % 7, hour * 60 + minute)
+}
+
+/// Ask for a new password, twice. `TYPE` stands before the word password.
+fn new_password(call: &mut Call, kind: &str) -> Result<Secret, Code> {
+    let kind = match kind {
+        "" => String::new(),
+        kind => format!("{kind} "),
+    };
+    let mut answers = Vec::new();
+    for prompt in [format!("New {kind}password: "), format!("Retype new {kind}password: ")] {
+        let Ok(answer) = call.talk.ask(true, prompt.as_bytes()) else {
+            call.complain(b"Password change has been aborted.");
+            return Err(Code::AuthtokErr);
+        };
+        answers.push(answer);
+    }
+    let (second, first) = (answers.pop(), answers.pop());
+    match (first, second) {
+        (Some(first), Some(second)) if first.0 == second.0 => Ok(first),
+        _ => {
+            call.complain(b"Sorry, passwords do not match.");
+            Err(Code::TryAgain)
+        }
+    }
+}
+fn is_first_round(call: &Call) -> bool {
+    call.phase == Phase::Check
+}
+/// The terminal, without the folder.
+fn terminal<'a>(call: &'a Call) -> &'a [u8] {
+    let name = call.item(Item::Terminal).unwrap_or_default();
+    name.strip_prefix(b"/dev/").unwrap_or(name)
+}
+
+/// Do something with the rights of the user, and then have the own ones back.
+fn as_user<T>(user: &User, what: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+    use bu_sys::process::{setgroups, setresgid, setresuid};
+    const SAME: u32 = u32::MAX;
+    if bu_sys::user_ids().1 != 0 {
+        return what();
+    }
+    let (groups, gid) = (bu_sys::accounts::session::groups(), bu_sys::effective_gid());
+    let taken = setgroups(&user.group_ids())
+        .and_then(|()| setresgid(SAME, user.gid, SAME))
+        .and_then(|()| setresuid(SAME, user.uid, SAME));
+    let result = taken.and_then(|()| what());
+    let back = setresuid(SAME, 0, SAME).and_then(|()| setresgid(SAME, gid, SAME)).and_then(|()| setgroups(&groups));
+    // What would go on with half of the rights is nobody's session.
+    if back.is_err() {
+        std::process::abort();
+    }
+    result
 }

@@ -72,6 +72,14 @@ pub enum Phase {
     Update,
 }
 impl Phase {
+    /// The word for a line in the log.
+    fn word(self) -> &'static str {
+        match self {
+            Phase::Establish | Phase::Delete => "setcred",
+            Phase::Check | Phase::Update => "chauthtok",
+            _ => self.kind().word(),
+        }
+    }
     fn kind(self) -> Kind {
         match self {
             Phase::Authenticate | Phase::Establish | Phase::Delete => Kind::Auth,
@@ -155,6 +163,9 @@ impl Handle {
         Ok(handle)
     }
 
+    pub(crate) fn program(&self) -> &str {
+        &self.program
+    }
     pub fn service(&self) -> &str {
         &self.service
     }
@@ -205,7 +216,11 @@ impl Handle {
     pub fn authenticate(&mut self, talk: &mut dyn Talk, flags: Flags) -> Code {
         self.delay = Duration::ZERO;
         let code = self.run(Phase::Authenticate, talk, flags);
-        self.forget();
+        self.finish(code, talk)
+    }
+    /// Passwords do not outlive the call that they were typed for, and a refusal waits.
+    fn finish(&mut self, code: Code, talk: &mut dyn Talk) -> Code {
+        (self.token, self.old_token) = (None, None);
         let time = std::mem::take(&mut self.delay);
         if !code.is_success() && !time.is_zero() {
             talk.wait(about(time));
@@ -228,16 +243,12 @@ impl Handle {
     }
     /// Have the user choose a new password.
     pub fn password(&mut self, talk: &mut dyn Talk, flags: Flags) -> Code {
+        self.delay = Duration::ZERO;
         let mut code = self.run(Phase::Check, talk, flags);
         if code.is_success() {
             code = self.run(Phase::Update, talk, flags);
         }
-        self.forget();
-        code
-    }
-    /// Passwords do not outlive the call that they were typed for.
-    fn forget(&mut self) {
-        (self.token, self.old_token) = (None, None);
+        self.finish(code, talk)
     }
 
     fn run(&mut self, phase: Phase, talk: &mut dyn Talk, flags: Flags) -> Code {
@@ -345,7 +356,7 @@ impl Run<'_> {
     }
 
     fn call(&mut self, rule: &Rule) -> Code {
-        let what = format!("{}({}:{})", rule.name.escape_debug(), self.pam.service.escape_debug(), self.phase.kind().word());
+        let what = format!("{}({}:{})", rule.name.escape_debug(), self.pam.service.escape_debug(), self.phase.word());
         let module = match rule.target {
             Target::Module(module) => module,
             Target::Nothing => return Code::PermDenied,
@@ -400,10 +411,22 @@ impl<'a> Call<'a> {
     pub(crate) fn number(&self, start: &str) -> Option<u64> {
         std::str::from_utf8(self.value(start)?).ok()?.parse().ok()
     }
-    /// A line in the log, with the module, the service, and the kind of the rule.
+    /// A line in the log, with the module, the service, and the call.
     pub(crate) fn log(&self, priority: u8, text: &str) {
-        let (service, kind) = (self.pam.service.escape_debug(), self.phase.kind().word());
-        self.pam.log(priority, &format!("{}({service}:{kind}): {text}", self.module));
+        let (service, word) = (self.pam.service.escape_debug(), self.phase.word());
+        self.pam.log(priority, &format!("{}({service}:{word}): {text}", self.module));
+    }
+    /// The flags as the number that a module gets there.
+    pub(crate) fn bits(&self) -> u32 {
+        let phase = match self.phase {
+            Phase::Establish => 2,
+            Phase::Delete => 4,
+            Phase::Check => 0x4000,
+            Phase::Update => 0x2000,
+            _ => 0,
+        };
+        let Flags { silent, no_empty, expired_only } = self.flags;
+        phase | u32::from(no_empty) | u32::from(expired_only) << 5 | u32::from(silent) << 15
     }
     pub(crate) fn say(&mut self, text: &[u8]) {
         if !self.flags.silent {
@@ -427,7 +450,7 @@ impl<'a> Call<'a> {
         if let Some(user) = self.item(Item::User) {
             return Ok(user.to_vec());
         }
-        let prompt = self.item(Item::UserPrompt).unwrap_or(b"login: ").to_vec();
+        let prompt = self.item(Item::UserPrompt).unwrap_or(b"login:").to_vec();
         let name = self.talk.ask(false, &prompt).map_err(|Ended| Code::ConvErr)?;
         self.pam.set(Item::User, Some(&name.0));
         Ok(name.0.clone())

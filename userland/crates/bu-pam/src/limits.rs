@@ -241,6 +241,17 @@ impl Rules {
     /// What the files of this system say about an account, before a program changes
     /// the account's groups. Mistakes go to the system's log.
     pub fn read(program: &str, account: &Account) -> Self {
+        Self::gather(program, account, None).0
+    }
+    /// The same for who refuses the session if a file cannot be read. With `conf`, that is
+    /// the only file, and it has to be there.
+    pub fn strict(program: &str, account: &Account, conf: Option<&Path>) -> Result<Self, String> {
+        match Self::gather(program, account, conf) {
+            (rules, None) => Ok(rules),
+            (_, Some(wrong)) => Err(wrong),
+        }
+    }
+    fn gather(program: &str, account: &Account, conf: Option<&Path>) -> (Self, Option<String>) {
         let mut rules = Self {
             program: program.into(),
             user: account.name.clone(),
@@ -252,7 +263,7 @@ impl Rules {
             rules.class = Some(if whole { Depth::Session } else { Depth::Limits });
         }
         if !cfg!(any(target_os = "linux", target_os = "breenix")) {
-            return rules;
+            return (rules, None);
         }
         let text = fs::read("/etc/group").unwrap_or_default();
         let groups = text.split(|&b| b == b'\n').filter_map(parse::Group::parse);
@@ -265,12 +276,19 @@ impl Rules {
             name.ends_with(b".conf") && !name.starts_with(b".")
         });
         more.sort();
-        for path in [PathBuf::from(FILE)].into_iter().chain(more) {
+        more.insert(0, FILE.into());
+        if let Some(conf) = conf {
+            more = vec![conf.into()];
+        }
+        let mut unread = None;
+        for path in more {
             let text = match fs::read(&path) {
                 Ok(text) => text,
                 Err(error) => {
-                    if error.kind() != io::ErrorKind::NotFound {
-                        rules.log(WRONG, &format!("{}: {}", path.display(), bu_diag::file_error(&error)));
+                    if error.kind() != io::ErrorKind::NotFound || conf.is_some() {
+                        let why = format!("{}: {}", path.display(), bu_diag::file_error(&error));
+                        rules.log(WRONG, &why);
+                        unread.get_or_insert(why);
                     }
                     continue;
                 }
@@ -287,7 +305,7 @@ impl Rules {
         if account.uid == 0 {
             rules.logins = None;
         }
-        rules
+        (rules, unread)
     }
 
     /// Take in the lines of a file. The answer is whether anything after them can still

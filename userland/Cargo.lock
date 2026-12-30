@@ -1124,10 +1124,12 @@ dependencies = [
  "bu-crypt",
  "bu-diag",
  "bu-shadow",
+ "bu-sqlite",
  "bu-sys",
  "bu-syslog",
  "bu-time",
  "bu-utmp",
+ "bu-walk",
 ]
 
 [[package]]

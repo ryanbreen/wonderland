@@ -6,7 +6,7 @@ use std::{
     ffi::OsStr,
     fs, io,
     io::Read,
-    os::unix::ffi::OsStrExt,
+    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     path::{Path, PathBuf},
 };
 
@@ -242,20 +242,27 @@ pub fn governs(root: &Path) -> bool {
 
 /// The bytes of a file, or nothing if it is not there. One that is there and cannot be read
 /// is an error, where the original goes on as if it were not.
-fn bytes(path: &Path) -> io::Result<Option<Vec<u8>>> {
-    let file = match fs::File::open(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        file => file?,
-    };
+pub(crate) fn bytes(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    // A FIFO in the place of a file must not hold up a login.
+    match fs::OpenOptions::new().read(true).custom_flags(NONBLOCK).open(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        file => whole(file?).map(Some),
+    }
+}
+/// For the open files of modules.
+pub(crate) const NONBLOCK: i32 = bu_sys::OpenFlags::NONBLOCK as i32;
+pub(crate) const NOFOLLOW: i32 = bu_sys::OpenFlags::NOFOLLOW as i32;
+/// All the bytes of a regular file, which are not too many.
+pub(crate) fn whole(file: fs::File) -> io::Result<Vec<u8>> {
     if !file.metadata()?.is_file() {
         return Err(io::Error::other("not a regular file"));
     }
     let mut text = Vec::new();
     file.take(LARGEST + 1).read_to_end(&mut text)?;
     if text.len() as u64 > LARGEST {
-        return Err(io::Error::other("too large for rules"));
+        return Err(io::Error::other("too large"));
     }
-    Ok(Some(text))
+    Ok(text)
 }
 
 impl<'a> Reader<'a> {

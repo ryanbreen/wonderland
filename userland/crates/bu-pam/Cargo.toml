@@ -10,10 +10,12 @@ bu-accounts = { path = "../bu-accounts" }
 bu-crypt = { path = "../bu-crypt" }
 bu-diag = { path = "../bu-diag" }
 bu-shadow = { path = "../bu-shadow" }
+bu-sqlite = { path = "../bu-sqlite" }
 bu-sys = { path = "../bu-sys" }
 bu-syslog = { path = "../bu-syslog" }
 bu-time = { path = "../bu-time" }
 bu-utmp = { path = "../bu-utmp" }
+bu-walk = { path = "../bu-walk" }
 
 [lints]
 workspace = true
