@@ -1,0 +1,43 @@
+make: the '-j' option requires a positive integer argument
+make: the '-j' option requires a positive integer argument
+make: *** No rule to make target 'x'.  Stop.
+ -l0
+make: invalid option -- 'Z'
+make: unrecognized option '--bad'
+make: option '--no' is ambiguous; possibilities: '--no-builtin-rules' '--no-builtin-variables' '--no-keep-going' '--no-print-directory' '--no-silent'
+make: *** unknown output-sync type 'bad'.  Stop.
+2
+make: *** invalid shuffle mode: Invalid value: 'bad'.  Stop.
+2
+make: option requires an argument -- 'f'
+make: option '--silent' doesn't allow an argument
+make: *** unknown jobserver auth style 'foo'.  Stop.
+2
+make: *** unknown debug level specification 'zz'.  Stop.
+2
+S
+k
+k
+
+s
+make: Entering directory 'DIR'
+w
+make: Leaving directory 'DIR'
+ --no-silent
+ --no-silent
+ -Ia -Ib
+make: *** No rule to make target '-x'.  Stop.
+ --no-print-directory
+Bik
+Bik
+Successfully remade target file 'all'.
+eLr
+s --eval=x=1
+ --eval=y=2\ 3 -- a=b
+
+ -l4.5
+ -l0.5
+ -Otarget
+ -Oline
+ --trace
+ -- c=$$d b=x\ y a=1

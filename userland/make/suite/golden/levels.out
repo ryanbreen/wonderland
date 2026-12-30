@@ -1,0 +1,43 @@
+top
+make[1]: Entering directory 'DIR'
+sub 1 []
+make[1]: *** [sub.mk:1: x] Error 1
+make[1]: Leaving directory 'DIR'
+make: *** [Makefile:1: all] Error 2
+top
+sub 1 [s]
+make[1]: *** [sub.mk:1: x] Error 1
+make: *** [Makefile:1: all] Error 2
+top
+sub 1 [ --no-print-directory]
+make[1]: *** [sub.mk:1: x] Error 1
+make: *** [Makefile:1: all] Error 2
+make: Entering directory 'DIR'
+top
+make[1]: Entering directory 'DIR'
+sub 1 [w]
+make[1]: *** [sub.mk:1: x] Error 1
+make[1]: Leaving directory 'DIR'
+make: *** [Makefile:1: all] Error 2
+make: Leaving directory 'DIR'
+make: Entering directory 'DIR'
+sub 0 []
+make: *** [sub.mk:1: x] Error 1
+make: Leaving directory 'DIR'
+make: Entering directory 'DIR/d'
+sub 0 []
+make: *** [Makefile:1: x] Error 1
+make: Leaving directory 'DIR/d'
+sub 0 [ks]
+make: *** [Makefile:1: x] Error 1
+echo top; make -f sub.mk
+top
+make[1]: Entering directory 'DIR'
+echo sub 1 [n]; false
+make[1]: Leaving directory 'DIR'
+top
+make[1]: Entering directory 'DIR'
+sub 1 [ -j2 --jobserver-auth=fifo:NAME]
+make[1]: *** [sub.mk:1: x] Error 1
+make[1]: Leaving directory 'DIR'
+make: *** [Makefile:1: all] Error 2

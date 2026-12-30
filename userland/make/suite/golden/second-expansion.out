@@ -1,0 +1,14 @@
+D=.
+m.o
+t.o
+p foo.3
+p bar.3
+foo.3 bar.3 foo.1 bar.1 foo.3 foo.3 bar.3 foo.3 bar.3 foo.2 bar.2 foo.3 foo.3 bar.3 foo.1 bar.1 foo.3 bar.3 foo.1 bar.1 foo.3 foo.3 bar.3 foo.3 bar.3
+foo/sub/x.c [foo/sub/x]
+bar/sub/x.c [bar/sub/x]
+sub/x.h [sub/x]
+foo/sub/x.c bar/sub/x.c sub/x.h
+sub/y.k [sub/y]
+sub/foo/y.c [foo/y]
+sub/bar/y.c [bar/y]
+sub/foo/y.c sub/bar/y.c foo.h sub/y.k

@@ -1,0 +1,9 @@
+cat > Makefile <<'E'
+a b &: common ; @echo $@: '$^' new '$?'; touch a b
+b: preparation .WAIT extra
+c d &: common ; @echo $@: '$^'; touch c d
+d: | preparation .WAIT extra
+%: ; @echo make $@
+E
+touch -d 2020-01-01 common preparation; touch -d 2021-01-01 a b c d; touch -d 2022-01-01 extra
+make a; touch -d 2021-01-01 a b c d; make b; make c; rm extra; make a c

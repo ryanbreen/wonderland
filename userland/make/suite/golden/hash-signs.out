@@ -1,0 +1,5 @@
+Makefile:1: *** missing separator.  Stop.
+a a#b a\
+a#b
+a\#b
+a#b # c

@@ -1,0 +1,12 @@
+touch p.x; false
+make: *** [Makefile:1: p.x] Error 1
+Makefile:1: warning: pattern recipe did not update peer target 'p.y'.
+make: 'p.x' is up to date.
+make: 'p.x' is up to date.
+make: 'p.x' is up to date.
+make: 'p.x' is up to date.
+make: 'p.x' is up to date.
+touch one; false
+make: *** [Makefile:2: one] Error 1
+touch one
+touch two

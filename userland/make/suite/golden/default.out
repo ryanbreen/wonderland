@@ -1,0 +1,5 @@
+default a.q a.q  
+default c c  
+all
+default zork zork  
+make: *** No rule to make target 'a.q', needed by 'all'.  Stop.

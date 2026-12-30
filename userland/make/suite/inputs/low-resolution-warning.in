@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+.LOW_RESOLUTION_TIME: a b
+a: s ; touch a
+b: s ; @echo b
+c: a ; @echo c
+E
+touch s; make a; touch -d '2020-01-01 00:00:00' b; make b; make a c; make -t b

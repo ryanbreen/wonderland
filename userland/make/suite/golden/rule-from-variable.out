@@ -1,0 +1,9 @@
+[foo$f.c q<ag.c %.o:b c> ../z  -3]
+Makefile:5: *** mixed implicit and normal rules: deprecated syntax
+make: *** No rule to make target 'b', needed by 'foo$f.c'.  Stop.
+[<bar.o.o a1.o aa.o aB.o aB.o:x>]
+[a.o b.o]
+Makefile:4: *** target pattern contains no '%'.  Stop.
+Makefile:1: *** target pattern contains no '%'.  Stop.
+make: *** No rule to make target 'lt>', needed by '<bar.o.o'.  Stop.
+make: *** No rule to make target 'lt>', needed by '<bar.o.o'.  Stop.

@@ -1,0 +1,5 @@
+hi
+1 2
+Makefile:1: *** missing 'endef', unterminated 'define'.  Stop.
+a\\ b\ z
+make: 'all' is up to date.

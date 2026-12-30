@@ -1,0 +1,28 @@
+cp source cache
+cp cache other
+all
+Makefile
+cache
+final
+other
+run
+source
+steps
+cp source cache
+cp cache final
+cp cache other
+all
+all
+cp source cache
+make: 'final' is up to date.
+cp source cache
+cp cache other
+1
+make: 'final' is up to date.
+touch cache
+Makefile
+cache
+final
+run
+source
+steps

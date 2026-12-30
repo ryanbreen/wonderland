@@ -1,0 +1,37 @@
+{
+  "entries": [
+    {
+      "path": "sub",
+      "kind": "directory"
+    },
+    {
+      "path": "sub/inc",
+      "kind": "directory"
+    },
+    {
+      "path": "Makefile",
+      "kind": "file",
+      "text": "x = 1\nall: a.o b.o\n\t@echo $@: $^ $(x)\na.o b.o: %.o: %.c\n\techo $< > $@\nclean: ; rm -f a.o b.o\nfail: ; @false\nboth: fail all\n"
+    },
+    {
+      "path": "sub/Makefile",
+      "kind": "file",
+      "text": "include more.mk\nall: ; @echo in sub $(y) $(MAKEFLAGS)\n"
+    },
+    {
+      "path": "sub/inc/more.mk",
+      "kind": "file",
+      "text": "y = from more\n"
+    },
+    {
+      "path": "a.c",
+      "kind": "file",
+      "text": ""
+    },
+    {
+      "path": "b.c",
+      "kind": "file",
+      "text": ""
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+cat > Makefile <<'E'
+.SECONDEXPANSION:
+a:: | x ; @echo a1 $@
+a:: ; @echo a2 $@
+b:: $$(filter none,$$@) ; @echo b $@
+c:: | ; @echo c $@
+d:: $(NONE) ; @echo d $@
+e:: ; @echo e $@
+f:: x ; @echo f $@
+g:: | $$(filter none,$$@) ; @echo g $@
+x: ; touch x
+E
+touch a b c d e f g; for t in a b c d e f g; do make $t; done; for t in a b c d e f g; do make $t; done

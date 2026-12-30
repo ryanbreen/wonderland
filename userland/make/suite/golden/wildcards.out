@@ -1,0 +1,4 @@
+a.c b.c x y.c sub sub/ sub/ a.c b.c x y.c sub/. a.c sub/../a.c a.c b.c
+a.c b.c x y.c sub/z.c nomatch*.q
+a.c b.c x y.c sub sub/ sub/ a.c b.c x y.c sub/. a.c sub/../a.c a.c b.c
+rule a.c

@@ -1,0 +1,5 @@
+touch a
+mkdir d
+a | d
+a | d
+a | d

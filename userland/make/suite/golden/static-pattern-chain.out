@@ -1,0 +1,20 @@
+touch f.x
+touch k.x
+f.o f.x k.x
+Makefile
+f.x
+f.y
+k.x
+k.y
+run
+steps
+f.o f.x
+make: Nothing to be done for 'all'.
+  Considering target file 'f.x'.
+   Looking for an implicit rule for 'f.x'.
+   Found implicit rule '%.x: %.y' for 'f.x'.
+  Finished prerequisites of target file 'f.x'.
+   Prerequisite 'f.y' is older than target 'f.x'.
+  No need to remake target 'f.x'.
+echo f.o f.x; touch f.o
+f.o f.x

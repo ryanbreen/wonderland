@@ -1,0 +1,36 @@
+ Prerequisite 'none' of target 'all' does not exist.
+ Prerequisite 'empty' of target 'all' does not exist.
+ Prerequisite 'colon' of target 'all' does not exist.
+ Prerequisite 'phony' of target 'all' does not exist.
+ Prerequisite 'phonyrec' of target 'all' does not exist.
+ Prerequisite 'phonyempty' of target 'all' does not exist.
+ Prerequisite 'phonydeps' of target 'all' does not exist.
+ Prerequisite 'depless' of target 'all' does not exist.
+ Prerequisite 'onone' is order-only for target 'all'.
+ Prerequisite 'oempty' is order-only for target 'all'.
+ Prerequisite 'ocolon' is order-only for target 'all'.
+ Prerequisite 'ophony' is order-only for target 'all'.
+ Prerequisite 'none' of target 'all' does not exist.
+ Prerequisite 'empty' is newer than target 'all'.
+ Prerequisite 'colon' is newer than target 'all'.
+ Prerequisite 'phony' of target 'all' does not exist.
+ Prerequisite 'phonyrec' of target 'all' does not exist.
+ Prerequisite 'phonyempty' of target 'all' does not exist.
+ Prerequisite 'phonydeps' of target 'all' does not exist.
+ Prerequisite 'depless' of target 'all' does not exist.
+ Prerequisite 'onone' is order-only for target 'all'.
+ Prerequisite 'oempty' is order-only for target 'all'.
+ Prerequisite 'ocolon' is order-only for target 'all'.
+ Prerequisite 'ophony' is order-only for target 'all'.
+ Prerequisite 'none' of target 'all' does not exist.
+ Prerequisite 'empty' is newer than target 'all'.
+ Prerequisite 'colon' is newer than target 'all'.
+ Prerequisite 'phony' of target 'all' does not exist.
+ Prerequisite 'phonyrec' of target 'all' does not exist.
+ Prerequisite 'phonyempty' of target 'all' does not exist.
+ Prerequisite 'phonydeps' of target 'all' does not exist.
+ Prerequisite 'depless' of target 'all' does not exist.
+ Prerequisite 'onone' is order-only for target 'all'.
+ Prerequisite 'oempty' is order-only for target 'all'.
+ Prerequisite 'ocolon' is order-only for target 'all'.
+ Prerequisite 'ophony' is order-only for target 'all'.

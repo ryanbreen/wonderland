@@ -1,0 +1,24 @@
+== a: x: b: d
+Makefile:1: *** target pattern contains no '%'.  Stop.
+== a: x y: %: d
+Makefile:1: *** multiple target patterns.  Stop.
+== a: x: %: d
+Makefile:1: *** target pattern contains no '%'.  Stop.
+== a: %: x: d
+ok
+== a: : %: d
+Makefile:1: *** missing target pattern.  Stop.
+== a: b c
+ok
+== a: b\: c: d
+Makefile:1: *** multiple target patterns.  Stop.
+== a::b:c
+Makefile:1: *** target pattern contains no '%'.  Stop.
+== a: b: c d: e
+Makefile:1: *** target pattern contains no '%'.  Stop.
+== a &: %: x
+Makefile:1: *** grouped targets must provide a recipe.  Stop.
+== a: /r/s: V = 1
+Makefile:1: *** target pattern contains no '%'.  Stop.
+== a: b % c: d
+Makefile:1: *** multiple target patterns.  Stop.

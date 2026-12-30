@@ -1,0 +1,29 @@
+list Makefile
+echo x=made > a.mk
+Makefile:1: b*.mk: No such file or directory
+make: *** No rule to make target 'b*.mk'.  Stop.
+list Makefile a.mk
+Makefile:1: b*.mk: No such file or directory
+make: *** No rule to make target 'b*.mk'.  Stop.
+list Makefile a.mk
+Makefile:1: b*.mk: No such file or directory
+make: *** No rule to make target 'b*.mk'.  Stop.
+list Makefile a.mk
+Makefile:1: b*.mk: No such file or directory
+make: *** No rule to make target 'b*.mk'.  Stop.
+list Makefile a.mk
+Makefile:1: b*.mk: No such file or directory
+make: *** No rule to make target 'b*.mk'.  Stop.
+list Makefile a.mk
+Makefile:1: b*.mk: No such file or directory
+make: *** No rule to make target 'b*.mk'.  Stop.
+inc
+inc
+make: 'all' is up to date.
+.
+Makefile:1: i.mk: No such file or directory
+make: *** No rule to make target 'i.mk'.  Stop.
+inc
+inc
+make: 'all' is up to date.
+make: *** No targets.  Stop.

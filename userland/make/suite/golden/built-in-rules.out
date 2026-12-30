@@ -1,0 +1,72 @@
+== p
+cc -O2   -m64 p.c  -lm -o p
+== p.o
+cc -O2  -m64 -c -o p.o p.c
+== q
+yacc  q.y 
+mv -f y.tab.c q.c
+cc -O2  -m64 -c -o q.o q.c
+cc  -m64 q.o  -lm -o q
+rm q.c q.o
+== q.c
+yacc  q.y 
+mv -f y.tab.c q.c
+== l.o
+rm -f l.c 
+lex  -t l.l > l.c
+cc -O2  -m64 -c -o l.o l.c
+rm l.c
+== l.c
+rm -f l.c 
+lex  -t l.l > l.c
+== x.c
+ctangle x.w - x.c
+== x.tex
+cweave x.w - x.tex
+== x.dvi
+cweave x.w - x.tex
+tex x.tex
+rm x.tex
+== a.o
+g++ -W  -m64 -c -o a.o a.cc
+== a
+g++ -W   -m64 a.cc  -lm -o a
+== b.o
+g++ -W  -m64 -c -o b.o b.cpp
+== b
+g++ -W   -m64 b.cpp  -lm -o b
+== f.o
+f77  -m64 -c -o f.o f.f
+== f
+f77   -m64 f.f  -lm -o f
+== g.o
+f77   -m64 -c -o g.o g.F
+== h.o
+as   -o h.o h.s
+== h
+cc    h.s  -lm -o h
+== i.o
+cc    -c -o i.o i.S
+== t.dvi
+tex t.tex
+== j.o
+pc   -m64 -c -o j.o j.p
+== k.p
+tangle k.web
+== k.tex
+weave k.web
+== m.o
+g++ -W  -m64 -c -o m.o m.C
+== lib.a(p.o)
+cc -O2  -m64 -c -o p.o p.c
+ar -rv lib.a p.o
+rm p.o
+== none.o
+make: *** No rule to make target 'none.o'.  Stop.
+cat s.sh >s 
+chmod a+x s
+-rwxr-xr-x
+make: *** No rule to make target 'p'.  Stop.
+make: *** No rule to make target 'p.o'.  Stop.
+tcc     p.c   -o p
+c -o p.o p.c

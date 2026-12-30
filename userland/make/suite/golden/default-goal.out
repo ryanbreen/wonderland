@@ -1,0 +1,13 @@
+b
+[]
+[a]
+[b]
+b
+[]
+[a]
+[b]
+make: *** .DEFAULT_GOAL contains more than one target.  Stop.
+[]
+[a]
+[b]
+make: *** No rule to make target 'zip'.  Stop.

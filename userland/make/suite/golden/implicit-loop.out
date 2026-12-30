@@ -1,0 +1,13 @@
+touch z.c
+touch z.y
+rm z.c
+touch z.c
+make: Circular z.c <- z.y dependency dropped.
+echo cy; touch z.c
+cy
+touch z.y
+rm z.c
+make: Circular z.y <- z.c dependency dropped.
+touch z.y
+echo cy; touch z.c
+cy

@@ -1,0 +1,10 @@
+cat > Makefile <<'E'
+.DELETE_ON_ERROR:
+.PRECIOUS: %.h
+%.c %.h: %.y
+	touch $*.c $*.h; false
+%.p: %.y
+	touch $@; false
+.PRECIOUS: %.p
+E
+touch x.y; make x.c; ls; rm -f x.h; make x.h; ls; make x.p; ls

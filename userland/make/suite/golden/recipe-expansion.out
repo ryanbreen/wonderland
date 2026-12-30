@@ -1,0 +1,13 @@
+Makefile:1: *** prerequisites cannot be defined in recipes.  Stop.
+5
+Makefile:3: *** in recipe c.  Stop.
+1 z
+2 z
+1 2
+echo 1; echo 2;
+1
+2
+Makefile:9: hi
+yes
+echo from shell
+from shell

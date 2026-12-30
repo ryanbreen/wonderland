@@ -1,0 +1,21 @@
+false
+make: *** [Makefile:3: a1] Error 1
+a2
+make: *** No rule to make target 'nob', needed by 'b'.
+make: Target 'all' not remade because of errors.
+false
+make: *** [Makefile:3: a1] Error 1
+a2
+make: Target 'a' not remade because of errors.
+make: Target 'c' not remade because of errors.
+false
+make: *** [Makefile:3: a1] Error 1
+make: *** [Makefile:3: a1] Error 1
+a2
+make: *** No rule to make target 'nob', needed by 'b'.
+make: Target 'all' not remade because of errors.
+false
+make: [Makefile:3: a1] Error 1 (ignored)
+a2
+a
+make: *** No rule to make target 'nob', needed by 'b'.  Stop.

@@ -1,0 +1,17 @@
+a
+b
+a
+make: *** [Makefile:5: c] Error 1
+a
+Makefile:1: a.mk: No such file or directory
+make: *** [Makefile:3: a.mk] Error 1
+b
+Makefile:1: Failed to remake makefile 'a.mk'.
+a
+Makefile:1: a.mk: No such file or directory
+make: *** [Makefile:3: a.mk] Error 1
+Makefile:1: Failed to remake makefile 'a.mk'.
+a
+Makefile:1: a.mk: No such file or directory
+make: *** [Makefile:3: a.mk] Error 1
+Makefile:1: Failed to remake makefile 'a.mk'.

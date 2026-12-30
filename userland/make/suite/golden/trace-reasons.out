@@ -1,0 +1,37 @@
+Makefile:3: update target 'p' due to: target is .PHONY
+:
+Makefile:4: update target 'd' due to: unknown reasons
+:
+Makefile:5: update target 'd' due to: p
+:
+Makefile:6: update target 'o' due to: target does not exist
+touch o
+<builtin>: update target 'e.o' due to: target does not exist
+:    -c -o e.o e.c
+Makefile:7: update target 'f' due to: target does not exist
+touch f
+Makefile:3: update target 'p' due to: target is .PHONY
+:
+Makefile:4: update target 'd' due to: unknown reasons
+:
+Makefile:5: update target 'd' due to: p
+:
+<builtin>: update target 'e.o' due to: target does not exist
+:    -c -o e.o e.c
+Makefile:7: update target 'f' due to: n
+touch f
+touch d
+touch d
+touch e.o
+touch n
+touch f
+Makefile:3: update target 'p' due to: target is .PHONY
+Makefile:4: update target 'd' due to: unknown reasons
+Makefile:3: update target 'p' due to: target is .PHONY
+:
+Makefile:4: update target 'd' due to: unknown reasons
+:
+Makefile:5: update target 'd' due to: p
+:
+<builtin>: update target 'e.o' due to: e.c
+:    -c -o e.o e.c

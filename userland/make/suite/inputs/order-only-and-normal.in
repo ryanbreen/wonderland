@@ -1,0 +1,11 @@
+cat > Makefile <<'E'
+a: | q w
+a: x q y | z
+a: x w ; @echo '$@ from $^ new $? | $| < $< + $+'
+b: | q ; @echo '$@ from $^ new $? | $| < $< + $+'
+b: x q
+c: | q x
+c: q ; @echo '$@ from $^ new $? | $| < $< + $+'
+q w x y z: ; touch $@
+E
+make a b c; touch a b c; sleep .01; touch q; make a b c

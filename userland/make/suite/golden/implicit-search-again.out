@@ -1,0 +1,33 @@
+1 x.a x
+3 x.a x
+4
+1 x.a x
+3 x.a x
+4
+10 ok.d
+11 ok.d
+12
+5 x.a
+okx
+ok.d
+2 x.a okx
+
+6 x.b
+6 x.b
+9 x.c
+9 x.c
+7 x.b
+10 x.d
+11 x.d
+12
+10 x.d
+11 x.d
+12
+10 ok.d
+8
+okx
+c x.c okx
+ok.WAIT
+ok.d
+d x.d okx ok.WAIT ok.d
+b x.c x.d

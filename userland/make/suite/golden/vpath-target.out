@@ -1,0 +1,7 @@
+s/x.c s/x.c s/x.c
+x.o x.o
+s/x.o s/x.o
+s/x.c s/x.c s/x.c
+x.o x.o
+x.c
+x.o

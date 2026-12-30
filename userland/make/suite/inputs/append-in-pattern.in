@@ -1,0 +1,10 @@
+cat > Makefile <<'E'
+D = s2
+all: q.y ; @echo '[$(D)]'
+%: D +=
+%: D += q.s
+%.y: D += z
+%.y: ; @echo '[$(D)]'
+q.y: D += w
+E
+make; make q.y; make x.y

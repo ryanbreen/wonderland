@@ -1,0 +1,6 @@
+Makefile:2: *** unterminated variable reference.  Stop.
+Makefile:1: *** unterminated variable reference.  Stop.
+Makefile:1: *** unterminated call to function 'subst': missing ')'.  Stop.
+Makefile:1: *** insufficient number of arguments (2) to function 'subst'.  Stop.
+Makefile:1: *** Recursive variable 'a' references itself (eventually).  Stop.
+Makefile:1: *** Recursive variable 'a' references itself (eventually).  Stop.

@@ -1,0 +1,4 @@
+cat > Makefile <<'E'
+all: ;
+E
+for l in 'a: b c: d' 'a: b: d' 'a: %.a %.b: d' 'a: x %.b: d' 'a: %.b x: d' 'a: : d' 'a.x: %.b: d' 'a:: %: b: c' '%.a: %.b: c' ': %: x' 'a: b c d: e' 'a: %x% y%: d'; do printf '%s\nall: ; @echo ok\n' "$l" > Makefile; echo "== $l"; make; done

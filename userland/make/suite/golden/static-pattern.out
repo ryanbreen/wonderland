@@ -1,0 +1,2 @@
+Makefile:2: target 'c' doesn't match the target pattern
+Makefile:3: *** mixed implicit and normal rules.  Stop.

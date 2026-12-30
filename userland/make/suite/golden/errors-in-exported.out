@@ -1,0 +1,13 @@
+Makefile:5: warning: undefined variable 'NONE3'
+Makefile:5: warning: undefined variable 'NONE1'
+Makefile:5: warning: undefined variable '2'
+Makefile:5: warning: undefined variable 'NONE2'
+Makefile:2: warning: undefined variable '1'
+Makefile:2: warning: undefined variable '2'
+Makefile:2: warning: undefined variable 'NONE2'
+Makefile:1: warning: undefined variable 'NONE1'
+Makefile:1: warning: undefined variable '2'
+Makefile:1: warning: undefined variable 'NONE2'
+x 2
+Makefile:6: *** stop.  Stop.
+Makefile:1: *** first argument to 'word' function must be greater than 0.  Stop.

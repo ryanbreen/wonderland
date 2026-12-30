@@ -1,0 +1,15 @@
+cat > Makefile <<'E'
+all:
+	-nosuchprog a b
+	-./nox
+	-./dir
+	echo "a b" 'c d' e\ f
+	-:
+	: x
+	-test -f nope
+	-printf 'a\n'
+	echo a=b
+	echo * ?
+	
+E
+touch nox; mkdir dir; make; make -s 2>&1 | head -3

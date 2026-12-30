@@ -1,0 +1,24 @@
+cat > Makefile <<'E'
+unexport A
+ifdef A
+$(info A def)
+endif
+A += x
+$(info [$A] $(flavor A))
+export B
+B += $(Z)
+Z = z
+$(info [$B] $(flavor B))
+unexport HOME
+$(info $(origin HOME))
+define C
+endef
+unexport C
+C += q
+$(info $(flavor C))
+t: export T
+t: U = 1
+t: unexport T
+t: ; @echo [$(origin T)] [$${T-unset}]
+E
+make --warn-undefined-variables

@@ -1,0 +1,23 @@
+touch p.x p.y p.z; false
+make: *** [Makefile:2: p.y] Error 1
+make: *** Deleting file 'p.y'
+make: *** [p.y] Deleting file 'p.z'
+make: *** [p.y] Deleting file 'p.x'
+make: *** Deleting file 'p.z'
+make: *** [p.z] Deleting file 'p.y'
+make: *** [p.z] Deleting file 'p.x'
+touch p.x p.y p.z; false
+make: *** [Makefile:2: p.z] Error 1
+touch one two; false
+make: *** [Makefile:3: two] Error 1
+make: *** Deleting file 'two'
+make: *** [two] Deleting file 'one'
+touch three; false
+make: *** [Makefile:4: three] Error 1
+make: *** Deleting file 'three'
+echo more
+more
+Makefile
+p.a
+run
+steps

@@ -1,0 +1,13 @@
+cat > Makefile <<'E'
+a: ; +@echo plus $@
+b: ; @echo plain $@
+c:
+	@echo plain $@
+	+@echo plus $@
+d:
+	+@echo plus $@
+	@echo plain $@
+	+@echo more $@
+all: a b c d
+E
+for t in a b c d all; do for f in '-q' '-q -t' '-t -q' '-q -n' '-n -t' '-q -n -t'; do echo "== $t $f"; make $f $t; echo "[$?]"; ls; rm -f a b c d; done; done

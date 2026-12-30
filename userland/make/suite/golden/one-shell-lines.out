@@ -1,0 +1,25 @@
+echo a \
+  b \
+  c \
+	d
+echo x
+echo y
+echo z
+echo w
+a b c d
+x
+y
+z
+w
+echo a \
+  b \
+  c \
+	d
+a b c d
+echo x
+x
+y
+echo z
+z
+echo w
+w

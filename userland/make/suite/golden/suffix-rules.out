@@ -1,0 +1,11 @@
+Makefile:4: warning: ignoring prerequisites on suffix rule definition
+cp a.in a.out2
+single b b.in b
+Makefile:4: warning: ignoring prerequisites on suffix rule definition
+mine
+Makefile:4: warning: ignoring prerequisites on suffix rule definition
+make: *** No rule to make target 'a.bar'.  Stop.
+make: Nothing to be done for 'a.out2'.
+make: *** No rule to make target 'z.o'.  Stop.
+make: *** No rule to make target 'z.o'.  Stop.
+make: *** No targets.  Stop.

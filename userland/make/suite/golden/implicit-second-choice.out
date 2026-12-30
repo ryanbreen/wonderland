@@ -1,0 +1,7 @@
+make: *** No rule to make target 'q.x', needed by 'all'.  Stop.
+r.o r.c c
+r.o r.c c
+make: *** No rule to make target 'p.x', needed by 'p.o'.
+make: Target 'p.o' not remade because of errors.
+p.x p.w w
+p.o p.x x

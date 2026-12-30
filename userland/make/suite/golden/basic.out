@@ -1,0 +1,10 @@
+made a
+made b
+echo all: a b
+all: a b
+made a
+make: *** No rule to make target 'nothere'.  Stop.
+2
+make: *** No rule to make target 'nothere'.
+made a
+2

@@ -1,0 +1,6 @@
+echo '' 'debug' '-iknrR'
+echo 's' 'debug' '-ikns'
+echo 'n' '' '-ikns'
+  -k
+e  -ek
+s  -ks

@@ -1,0 +1,84 @@
+Makefile:7: update target 'x' due to: target does not exist
+touch x
+Makefile:7: update target 'y' due to: target does not exist
+touch y
+Makefile:3: update target 'a' due to: target does not exist
+echo mk a
+mk a
+echo two
+two
+touch a
+Makefile:6: update target 'b' due to: target does not exist
+touch b
+make: Nothing to be done for 'all'.
+Makefile:3: update target 'a' due to: x y
+echo mk a
+mk a
+echo two
+two
+touch a
+Makefile:6: update target 'b' due to: a
+touch b
+Makefile:10: update target 'q.o' due to: target does not exist
+touch q.o
+Reading makefiles...
+Updating makefiles....
+Updating goal targets....
+ File 'all' does not exist.
+Must remake target 'all'.
+Successfully remade target file 'all'.
+make: Nothing to be done for 'all'.
+Reading makefiles...
+Reading makefile 'Makefile'...
+Updating makefiles....
+Updating goal targets....
+Considering target file 'all'.
+ File 'all' does not exist.
+ Considering target file 'a'.
+  Considering target file 'x'.
+  Finished prerequisites of target file 'x'.
+  No need to remake target 'x'.
+  Considering target file 'y'.
+  Finished prerequisites of target file 'y'.
+  No need to remake target 'y'.
+ Finished prerequisites of target file 'a'.
+  Prerequisite 'x' is newer than target 'a'.
+  Prerequisite 'y' is older than target 'a'.
+ Must remake target 'a'.
+mk a
+two
+touch a
+ Successfully remade target file 'a'.
+ Considering target file 'b'.
+  Pruning file 'a'.
+ Finished prerequisites of target file 'b'.
+  Prerequisite 'a' is newer than target 'b'.
+ Must remake target 'b'.
+touch b
+ Successfully remade target file 'b'.
+Finished prerequisites of target file 'all'.
+Must remake target 'all'.
+Successfully remade target file 'all'.
+Makefile:7: update target 'x' due to: unknown reasons
+touch x
+Makefile:7: update target 'y' due to: unknown reasons
+touch y
+Makefile:3: update target 'a' due to: x y
+mk a
+two
+touch a
+Makefile:6: update target 'b' due to: a
+touch b
+make: Nothing to be done for 'all'.
+make: *** unknown debug level specification 'zz'.  Stop.
+2
+Makefile:7: update target 'x' due to: unknown reasons
+touch x
+Makefile:7: update target 'y' due to: unknown reasons
+touch y
+Makefile:3: update target 'a' due to: x y
+echo mk a
+echo two
+touch a
+Makefile:6: update target 'b' due to: a
+touch b

@@ -1,0 +1,24 @@
+1 q.x
+all
+rm q.y
+Makefile
+q.s
+run
+steps
+1 q.x
+all
+rm q.y
+1 q.x
+rm q.y
+2 q.z
+Makefile:4: warning: pattern recipe did not update peer target 'q.w'.
+Makefile:4: warning: pattern recipe did not update peer target 'q.x'.
+1 q.y
+Makefile:3: warning: pattern recipe did not update peer target 'q.w'.
+Makefile:3: warning: pattern recipe did not update peer target 'q.x'.
+Makefile
+q.s
+q.y
+q.z
+run
+steps

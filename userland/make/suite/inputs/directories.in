@@ -1,0 +1,9 @@
+cat > Makefile <<'E'
+all: d/f d/ ./x y/../x x
+d: ; mkdir d
+d/f: | d ; touch $@
+x: ; @echo '$@'
+d/: ; @echo dslash
+./z: ; @echo '$@'
+E
+make; make z ./z .//z

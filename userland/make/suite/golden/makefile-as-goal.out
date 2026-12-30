@@ -1,0 +1,43 @@
+cp Makefile.in Makefile
+echo done
+-n all 0
+# new
+cp Makefile.in Makefile
+make: 'Makefile' is up to date.
+echo done
+-n both 0
+all: ; @echo done
+cp Makefile.in Makefile
+make: 'Makefile' is up to date.
+-n it 0
+all: ; @echo done
+cp Makefile.in Makefile
+make: 'Makefile' is up to date.
+-n it 0
+all: ; @echo done
+cp Makefile.in Makefile
+-q all 1
+# new
+-q both 1
+all: ; @echo done
+-q it 1
+all: ; @echo done
+-q it 1
+all: ; @echo done
+cp Makefile.in Makefile
+touch all
+-t all 0
+# new
+touch Makefile
+make: 'Makefile' is up to date.
+make: 'all' is up to date.
+-t both 0
+all: ; @echo done
+touch Makefile
+make: 'Makefile' is up to date.
+-t it 0
+all: ; @echo done
+touch Makefile
+make: 'Makefile' is up to date.
+-t it 0
+all: ; @echo done

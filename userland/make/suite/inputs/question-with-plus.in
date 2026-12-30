@@ -1,0 +1,1 @@
+printf 'e:\n\t+test -n "$(V)"\n\t@echo b\n' > Makefile; make -q; make -q V=1; echo $?; printf 'e:\n\t+test -n "$(V)"\n' > Makefile; make -q; echo $?; make -q V=1; echo $?; make -n; make -t; make -qk; printf 'e: f\n\t@echo e\nf:\n\t+exit 3\n' > Makefile; make -q; echo $?; make -qk; echo $?; make -t; echo $?

@@ -1,0 +1,11 @@
+cat > Makefile <<'E'
+all: SHELL = echo
+all: .SHELLFLAGS = -euc
+all: sub ; @echo $$0 $(shell echo $$0); echo $$nothing; echo after
+sub: ; @echo sub $$0
+other: private SHELL = echo
+other: sub ; @echo $$0
+%.x: SHELL = echo
+%.x: ; : ; echo $$0
+E
+make all; make other; make a.x

@@ -1,0 +1,13 @@
+cat > Makefile <<'E'
+all: l.a(q) l.a(a-name-that-is-longer-than-sixteen.o)
+l.a(q): z ; ar rc l.a q
+l.a(a-name-that-is-longer-than-sixteen.o): z ; ar rc l.a $%
+no.a(x): z ; false
+bad(x): z ; false
+l.a(none): z ; false
+E
+echo q > q; echo long > a-name-that-is-longer-than-sixteen.o; echo bad > bad
+touch -d 2020-01-01 z
+ar rc l.a q a-name-that-is-longer-than-sixteen.o
+make -t 'no.a(x)'; make -tk 'bad(x)' z; make -t 'l.a(none)'
+touch -d 2021-01-01 z; make -t; make -q; echo $?; ar p l.a; ls

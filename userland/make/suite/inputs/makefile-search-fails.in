@@ -1,0 +1,1 @@
+printf 'all: ; @echo all\n%%.y: in ; touch $@\n%%.c: %%.y ; false\nMAKEFLAGS += s\n' > Makefile; sleep .02; touch in; make; ls; printf 'all: ; @echo all\n%%.y: in ; touch $@\n%%.c: %%.y ; false\n' > Makefile; sleep .02; touch in; make; ls; make -k; ls; make Makefile; ls

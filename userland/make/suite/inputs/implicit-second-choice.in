@@ -1,0 +1,8 @@
+touch r.c; cat > Makefile <<'E'
+all: q.x r.o p.o
+%.o: %.x ; @echo $@ $^ x
+%.o: %.c ; @echo $@ $^ c
+u: r.x p.x
+%.x: %.w ; @echo $@ $^ w
+E
+make -r all; make r.o; make -r r.o; make -k p.o; touch p.w; make p.o

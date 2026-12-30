@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+%.a %.b: %.c ; touch $*.a
+x.c: ; touch $@
+all: x.a x.b ; @echo all
+y1 y2&: ; touch y1
+z: y1 y2 ; @echo z '$?'
+E
+make all; make all; make z; make z

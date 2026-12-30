@@ -1,0 +1,4 @@
+touch p.c q.y l.l x.w s.sh a.cc b.cpp f.f g.F h.s i.S t.tex j.p k.web m.C n.info
+touch -d 2020-01-01 RCS v; mkdir SCCS
+for t in p p.o q q.c l.o l.c x.c x.tex x.dvi a.o a b.o b f.o f g.o h.o h i.o t.dvi j.o k.p k.tex m.o 'lib.a(p.o)' none.o; do echo "== $t"; make -n $t CFLAGS=-O2 LDLIBS=-lm CXXFLAGS=-W TARGET_ARCH=-m64; done
+make s; ls -l s | cut -c1-10; make -r p; make -R p.o; make -n CC=tcc p; make -n -e CC= p.o

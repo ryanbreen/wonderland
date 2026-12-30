@@ -1,0 +1,23 @@
+make: Circular a <- a dependency dropped.
+make: Circular c <- a dependency dropped.
+make: Circular b <- a dependency dropped.
+b
+z
+a
+make: Circular a <- a dependency dropped.
+make: Circular a <- z dependency dropped.
+a
+b
+z
+make: Circular a <- a dependency dropped.
+make: Circular c <- a dependency dropped.
+make: Circular b <- a dependency dropped.
+b
+z
+a
+make: Circular a <- a dependency dropped.
+make: Circular c <- a dependency dropped.
+make: Circular c <- b dependency dropped.
+z
+a
+b

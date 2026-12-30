@@ -1,0 +1,20 @@
+cp config.in config.h
+cp config.in other.h
+make: 'config.h' is up to date.
+make: 'other.h' is up to date.
+make: 'config.h' is up to date.
+make: 'other.h' is up to date.
+make: 'config.h' is up to date.
+make: 'other.h' is up to date.
+make: 'config.h' is up to date.
+make: 'other.h' is up to date.
+make: 'config.h' is up to date.
+make: 'other.h' is up to date.
+make: 'config.h' is up to date.
+make: 'other.h' is up to date.
+keep:
+other.h
+x
+
+vendor/generated:
+config.h

@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+a: ; @exit 1
+b: a
+c: ; @echo c
+d: b nope
+E
+make -k a; make -k b c; make -k nope; make -k d; make -kq a; echo $?; make -k -n d; echo $?

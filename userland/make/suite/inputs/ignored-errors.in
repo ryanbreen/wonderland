@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+a: ; -false
+b: ; @-false
+.SILENT: a
+E
+make a b; make -s a b; make -n a b
+echo '.SILENT:' >> Makefile;  make a b

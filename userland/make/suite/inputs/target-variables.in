@@ -1,0 +1,29 @@
+cat > Makefile <<'E'
+v = g
+all: v = a
+all: b c d.o ; @echo all $v $w
+b: v += b
+b: ; @echo b $v
+c: private v := c
+c: e ; @echo c $v
+e: ; @echo e $v
+%.o: v = pat
+d%: v = pat2
+d.o: w := $(v)x
+d.o: ; @echo d $v $w
+all: export w = $@
+all: v += more
+f: override v = f
+f: export CC := x
+f: ; @echo $v $(origin v) $$CC
+g h: v ?= g
+g: ; @echo $v; echo $$v
+i: v = 1 # c
+i: v2 = a;b:c
+i: ; @echo '$v' '$(v2)'
+k: v != echo sh
+k: ; @echo $v
+l: v:=2
+l: ; @echo $v
+E
+make; make f v=cmd; make g i k l

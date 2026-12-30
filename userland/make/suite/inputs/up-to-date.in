@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+foo: bar
+	touch foo
+p: foo
+.PHONY: q
+q: foo
+E
+touch bar; make; make; make p; make q; make bar; make foo p q; make -s

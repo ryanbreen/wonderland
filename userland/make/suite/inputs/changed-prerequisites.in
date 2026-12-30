@@ -1,0 +1,9 @@
+cat > Makefile <<'E'
+all: p
+p: t FORCE ; echo p '$?'
+t: FORCE ; @echo t; cmp -s s t || cp s t
+FORCE: ;
+q: t u ; echo q '$?'; touch q
+u: | t ; touch u
+E
+echo 1 > s; make q; make q; echo 2 > s; make q; make q; make

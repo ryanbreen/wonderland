@@ -1,0 +1,31 @@
+cp a.x a.y
+cp a.y a.z
+rm a.y
+Makefile
+a.x
+a.z
+run
+steps
+make: Nothing to be done for 'all'.
+cp a.y a.z
+Makefile
+a.x
+a.y
+a.z
+run
+steps
+make: Nothing to be done for 'all'.
+Makefile
+a.x
+a.y
+a.z
+run
+steps
+cp a.x a.y
+cp a.y a.z
+Makefile
+a.x
+a.y
+a.z
+run
+steps

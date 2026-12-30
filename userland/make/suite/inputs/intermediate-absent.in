@@ -1,0 +1,11 @@
+cat > Makefile <<'E'
+.SECONDARY: w
+.INTERMEDIATE: v
+all: a b c d
+a: w s ; @echo $@ from $^ new $?; touch $@
+b: v s ; @echo $@ from $^ new $?; touch $@
+c: x s ; @echo $@ from $^ new $?; touch $@
+d: w v x; @echo $@ from $^ new $?; touch $@
+w v x: n ; @echo $@
+E
+touch -d 2020-01-01 s n; make; touch n; make; make

@@ -1,0 +1,28 @@
+all
+0
+Makefile:1: a.mk: No such file or directory
+make: *** No rule to make target 'a.mk'.  Stop.
+2
+Makefile:1: a.mk: No such file or directory
+make: *** No rule to make target 'a.mk'.
+false
+Makefile:1: b.mk: No such file or directory
+make: *** [Makefile:3: b.mk] Error 1
+Makefile:1: c.mk: No such file or directory
+make: *** No rule to make target 'c.mk'.
+Makefile:1: Failed to remake makefile 'a.mk'.
+Makefile:1: Failed to remake makefile 'b.mk'.
+Makefile:1: Failed to remake makefile 'c.mk'.
+2
+make: no1: No such file or directory
+make: no2: No such file or directory
+make: *** No rule to make target 'no1'.  Stop.
+make: no1: No such file or directory
+make: no2: No such file or directory
+make: *** No rule to make target 'no1'.
+make: *** No rule to make target 'no2'.
+make: Failed to remake makefile 'no1'.
+make: Failed to remake makefile 'no2'.
+make: *** di: Is a directory.  Stop.
+make: *** di: Is a directory.  Stop.
+make: *** di: Is a directory.  Stop.

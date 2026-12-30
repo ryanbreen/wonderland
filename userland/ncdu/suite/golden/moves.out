@@ -1,0 +1,367 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|ncdu 1.22 ~ Use the arrow keys to navigate, press ? for help          [imported]
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+style 1 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 1 53 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+2|--- /srv/many ------------------------------------------------------------------
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|  532.0 KiB [###########] /room-090
+style 3 1 blank Color { r: 204, g: 204, b: 204 }
+style 3 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+4|  436.0 KiB [#########  ]  thing-89
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|  432.0 KiB [########   ]  thing-88
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|  420.0 KiB [########   ]  thing-86
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|  416.0 KiB [########   ]  thing-85
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|  412.0 KiB [########   ] /room-069
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|  408.0 KiB [########   ]  thing-83
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|  404.0 KiB [########   ]  thing-82
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|  392.0 KiB [########   ]  thing-80
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|  388.0 KiB [########   ]  thing-79
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|  384.0 KiB [#######    ] /room-075
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|  376.0 KiB [#######    ]  thing-77
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|  372.0 KiB [#######    ]  thing-76
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|  364.0 KiB [#######    ]  thing-74
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|  360.0 KiB [#######    ]  thing-73
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|  348.0 KiB [#######    ]  thing-71
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|  344.0 KiB [#######    ]  thing-70
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|  336.0 KiB [######     ]  thing-68
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+21|  328.0 KiB [######     ]  thing-67
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+22|  324.0 KiB [######     ] /room-081
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+23|  320.0 KiB [######     ]  thing-65
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+24|*Total disk usage:  17.4 MiB   Apparent size:  17.1 MiB   Items: 183
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 24 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|ncdu 1.22 ~ Use the arrow keys to navigate, press ? for help          [imported]
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+style 1 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 1 53 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+2|--- /srv/many ------------------------------------------------------------------
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|  420.0 KiB [########   ]  thing-86
+style 3 1 blank Color { r: 30, g: 30, b: 40 }
+style 3 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|  416.0 KiB [########   ]  thing-85
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|  412.0 KiB [########   ] /room-069
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|  408.0 KiB [########   ]  thing-83
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|  404.0 KiB [########   ]  thing-82
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|  392.0 KiB [########   ]  thing-80
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|  388.0 KiB [########   ]  thing-79
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|  384.0 KiB [#######    ] /room-075
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|  376.0 KiB [#######    ]  thing-77
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|  372.0 KiB [#######    ]  thing-76
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|  364.0 KiB [#######    ]  thing-74
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|  360.0 KiB [#######    ]  thing-73
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|  348.0 KiB [#######    ]  thing-71
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|  344.0 KiB [#######    ]  thing-70
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|  336.0 KiB [######     ]  thing-68
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|  328.0 KiB [######     ]  thing-67
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|  324.0 KiB [######     ] /room-081
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|  320.0 KiB [######     ]  thing-65
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+21|  316.0 KiB [######     ]  thing-64
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+22|  304.0 KiB [######     ]  thing-62
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+23|  300.0 KiB [######     ]  thing-61
+style 23 1 blank Color { r: 204, g: 204, b: 204 }
+style 23 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+24|*Total disk usage:  17.4 MiB   Apparent size:  17.1 MiB   Items: 183
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 24 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|ncdu 1.22 ~ Use the arrow keys to navigate, press ? for help          [imported]
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+style 1 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 1 53 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+2|--- /srv/many ------------------------------------------------------------------
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|   68.0 KiB [#          ] /room-030
+style 3 1 blank Color { r: 30, g: 30, b: 40 }
+style 3 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|   64.0 KiB [#          ]  thing-13
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|   64.0 KiB [#          ] /room-012
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|   60.0 KiB [#          ] /room-057
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|   56.0 KiB [#          ]  thing-11
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|   52.0 KiB [#          ]  thing-10
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|   52.0 KiB [#          ] /room-006
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|   40.0 KiB [           ] /room-036
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|   40.0 KiB [           ]  thing-8
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|   36.0 KiB [           ]  thing-7
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|   28.0 KiB [           ]  thing-5
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|   28.0 KiB [           ] /room-009
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|   20.0 KiB [           ]  thing-4
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|   20.0 KiB [           ] /room-015
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|   16.0 KiB [           ] /room-003
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|   12.0 KiB [           ]  thing-2
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|    8.0 KiB [           ]  thing-1
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|e   4.0 KiB [           ] /room-084
+style 20 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+21|e   4.0 KiB [           ] /room-063
+style 21 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+22|e   4.0 KiB [           ] /room-042
+style 22 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+23|e   4.0 KiB [           ] /room-021
+style 23 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+24|*Total disk usage:  17.4 MiB   Apparent size:  17.1 MiB   Items: 183
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 24 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|ncdu 1.22 ~ Use the arrow keys to navigate, press ? for help          [imported]
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+style 1 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 1 53 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+2|--- /srv/many ------------------------------------------------------------------
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|   80.0 KiB [#          ]  thing-16
+style 3 1 blank Color { r: 204, g: 204, b: 204 }
+style 3 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+4|   76.0 KiB [#          ] /room-024
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|   72.0 KiB [#          ]  thing-14
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|   68.0 KiB [#          ] /room-030
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|   64.0 KiB [#          ]  thing-13
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|   64.0 KiB [#          ] /room-012
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|   60.0 KiB [#          ] /room-057
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|   56.0 KiB [#          ]  thing-11
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|   52.0 KiB [#          ]  thing-10
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|   52.0 KiB [#          ] /room-006
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|   40.0 KiB [           ] /room-036
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|   40.0 KiB [           ]  thing-8
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|   36.0 KiB [           ]  thing-7
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|   28.0 KiB [           ]  thing-5
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|   28.0 KiB [           ] /room-009
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|   20.0 KiB [           ]  thing-4
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|   20.0 KiB [           ] /room-015
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|   16.0 KiB [           ] /room-003
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+21|   12.0 KiB [           ]  thing-2
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+22|    8.0 KiB [           ]  thing-1
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+23|e   4.0 KiB [           ] /room-084
+style 23 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+24|*Total disk usage:  17.4 MiB   Apparent size:  17.1 MiB   Items: 183
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 24 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|ncdu 1.22 ~ Use the arrow keys to navigate, press ? for help          [imported]
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+style 1 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 1 53 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+2|--- /srv/many ------------------------------------------------------------------
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|  532.0 KiB [###########] /room-090
+style 3 1 blank Color { r: 204, g: 204, b: 204 }
+style 3 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+4|  436.0 KiB [#########  ]  thing-89
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|  432.0 KiB [########   ]  thing-88
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|  420.0 KiB [########   ]  thing-86
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|  416.0 KiB [########   ]  thing-85
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|  412.0 KiB [########   ] /room-069
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|  408.0 KiB [########   ]  thing-83
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|  404.0 KiB [########   ]  thing-82
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|  392.0 KiB [########   ]  thing-80
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|  388.0 KiB [########   ]  thing-79
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|  384.0 KiB [#######    ] /room-075
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|  376.0 KiB [#######    ]  thing-77
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|  372.0 KiB [#######    ]  thing-76
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|  364.0 KiB [#######    ]  thing-74
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|  360.0 KiB [#######    ]  thing-73
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|  348.0 KiB [#######    ]  thing-71
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|  344.0 KiB [#######    ]  thing-70
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|  336.0 KiB [######     ]  thing-68
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+21|  328.0 KiB [######     ]  thing-67
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+22|  324.0 KiB [######     ] /room-081
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+23|  320.0 KiB [######     ]  thing-65
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+24|*Total disk usage:  17.4 MiB   Apparent size:  17.1 MiB   Items: 183
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 24 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

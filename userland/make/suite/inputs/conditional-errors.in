@@ -1,0 +1,83 @@
+cat > Makefile <<'E'
+ifeq (a,b)
+endif
+endif
+E
+make
+cat > Makefile <<'E'
+ifeq (a,b)
+E
+make
+cat > Makefile <<'E'
+ifeq (a,b)
+else
+else
+endif
+E
+make
+cat > Makefile <<'E'
+ifeq a b
+endif
+all: ;
+E
+make
+cat > Makefile <<'E'
+ifdef a b
+endif
+all: ;
+E
+make
+cat > Makefile <<'E'
+ifeq (a,a) foo
+endif foo
+all: ;
+E
+make
+cat > Makefile <<'E'
+else
+E
+make
+cat > Makefile <<'E'
+ifeq (a,b)
+else foo
+endif
+all: ;
+E
+make
+cat > Makefile <<'E'
+ifeq (a,b)
+else ifeq (a,a)
+$(info ok)
+else ifeq (a,a)
+$(info bad)
+else
+$(info bad2)
+endif
+ifneq 'a' "b"
+$(info ok2)
+endif
+ifeq "a" "a" junk
+$(info ok3)
+endif
+define x
+foo
+E
+make
+cat > Makefile <<'E'
+endef
+E
+make
+cat > Makefile <<'E'
+define
+endef
+E
+make
+cat > Makefile <<'E'
+define foo
+bar
+endef junk
+$(info $(foo))
+define foo junk
+endef
+E
+make

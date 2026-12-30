@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+all: a b
+a b &: ; @echo 1; touch a b
+b c &: ; @echo 2; touch b c
+E
+make; make c

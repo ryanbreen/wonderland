@@ -1,0 +1,41 @@
+p.w
+Makefile:6: warning: pattern recipe did not update peer target 'p.v'.
+p.o from p.w
+q.v
+Makefile:6: warning: pattern recipe did not update peer target 'q.w'.
+q.o from q.v
+all
+rm q.v
+Makefile
+p.o
+p.s
+p.w
+q.o
+q.s
+run
+steps
+all
+all
+Makefile
+p.o
+p.s
+q.o
+q.s
+run
+steps
+p.w
+Makefile:6: warning: pattern recipe did not update peer target 'p.v'.
+p.o from p.w
+q.v
+Makefile:6: warning: pattern recipe did not update peer target 'q.w'.
+q.o from q.v
+all
+rm q.v
+Makefile
+p.o
+p.s
+p.w
+q.o
+q.s
+run
+steps

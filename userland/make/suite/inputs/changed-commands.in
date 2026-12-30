@@ -1,0 +1,31 @@
+cat > Makefile <<'E'
+squote := '
+empty :=
+space := $(empty) $(empty)
+escsq = $(subst $(squote),'\$(squote)',$1)
+dot = $(dir $@).$(notdir $@)
+strip2 = $(subst $(space),_,$(strip $1))
+arg-check = $(filter-out $(call strip2,$(cmd_$(1))),$(call strip2,$(cmd_$@)))$(if $(cmd_$@),,first)
+if_changed = $(if $(strip $(any-prereq) $(arg-check)),$(cmd); printf '%s\n' 'cmd_$@ := $(call escsq,$(cmd_$(1)))' > $(dot).cmd,@:)
+any-prereq = $(filter-out FORCE,$?)$(filter-out FORCE $(wildcard $^),$^)
+quiet = quiet_
+cmd = @$(if $($(quiet)cmd_$(1)),echo '  $($(quiet)cmd_$(1))';) $(cmd_$(1))
+quiet_cmd_gen = GEN     $@
+cmd_gen = { echo "$(WORD)"; cat $(filter-out FORCE,$^); } > $@
+WORD = it's
+MAKEFLAGS += -rR
+obj-y := one.o two.o
+obj-$(CONFIG_X) += three.o
+targets := all.o $(obj-y)
+all.o: $(obj-y) FORCE
+	$(call if_changed,gen)
+%.o: %.s FORCE
+	$(call if_changed,gen)
+%.s: ; @echo $* > $@
+FORCE:
+Makefile: ;
+.PHONY: FORCE
+.SECONDARY:
+-include $(wildcard $(foreach t,$(targets),.$(t).cmd))
+E
+make; make; cat .one.o.cmd; make CONFIG_X=y; make WORD=other; make WORD=other; sleep 0.05; touch two.s; make WORD=other; make WORD=other quiet=

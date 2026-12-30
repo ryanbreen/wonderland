@@ -1,0 +1,18 @@
+make[1]: Entering directory 'DIR'
+make[1]: *** [Makefile:3: journal] Terminated
+make: *** [<builtin>: x] Terminated
+first
+entry
+make[1]: Entering directory 'DIR'
+make[1]: *** Deleting file 'other'
+make[1]: *** [Makefile:3: other] Terminated
+make: *** [<builtin>: x] Terminated
+Makefile
+journal
+run
+steps
+make: *** Deleting file 'other'
+Makefile
+journal
+run
+steps

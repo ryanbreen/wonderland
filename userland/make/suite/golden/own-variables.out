@@ -1,0 +1,13 @@
+undefined
+
+Makefile:2: warning: undefined variable 'V'
+Makefile:2: warning: undefined variable '@'
+undefined
+Makefile:6: warning: undefined variable 'V'
+Makefile:6: warning: undefined variable 'V'
+
+z
+
+Makefile:1: warning: undefined variable '@'
+Makefile:1: warning: undefined variable 'Z'
+z

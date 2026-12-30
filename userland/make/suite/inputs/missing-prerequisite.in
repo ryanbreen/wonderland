@@ -1,0 +1,5 @@
+cat > Makefile <<'E'
+foo: bar baz
+	touch foo
+E
+make; echo $?; make -k; echo $?; make -s; make -q; echo $?; make -n; echo $?

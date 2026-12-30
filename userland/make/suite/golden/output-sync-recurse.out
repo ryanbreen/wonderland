@@ -1,0 +1,24 @@
+make[1]: Entering directory 'DIR'
+1x
+1y
+make[1]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+2x
+2y
+make[1]: Leaving directory 'DIR'
+==
+make: Entering directory 'DIR'
+make[1]: Entering directory 'DIR'
+1x
+1y
+make[1]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+2x
+2y
+make[1]: Leaving directory 'DIR'
+make: Leaving directory 'DIR'
+==
+1x
+2x
+1y
+2y

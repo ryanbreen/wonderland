@@ -1,0 +1,21 @@
+a
+a: a.1 a.2
+b
+b: b.1 b.2
+d/x ey
+at s1 1
+mk 1.p
+1.p 1.q
+at s2 2
+mk 2.p
+2.p 2.q
+mk q/k.p
+mk q/z.p
+q/k.p q/z.p | q/k.i.oo
+v2 v1
+h2 h1
+dd1
+dd2
+*.zz Makefile $
+dollar
+Makefile:2: *** mixed implicit and normal rules.  Stop.

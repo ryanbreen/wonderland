@@ -1,0 +1,12 @@
+cat > Makefile <<'E'
+.DELETE_ON_ERROR:
+a: ; touch a; false
+b: ; false
+c: x ; echo x > c; false
+x: ; touch x
+.PHONY: d
+d: ; touch d; false
+.PRECIOUS: e
+e: ; touch e; false
+E
+make a; make b; touch c; make c; make d; make e; ls

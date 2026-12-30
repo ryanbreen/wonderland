@@ -1,0 +1,1 @@
+printf 'a %%.o b: x\n\t@echo $@ $<\nx: ;\n%%.o c: ; @echo\n' > Makefile; make a; make q.o; make b; printf 'a %%.o &: x\n\t@echo $@ $<\nx: ;\n' > Makefile; make a q.o; printf 'a %%.o: %%.x\n\t@echo $@ $<\n' > Makefile; make a; touch q.x; make q.o; printf 'a %%.o:\n' > Makefile; make a; make q.o; printf 'a %%.o: x ; @echo $@ $<\nx:\n' > Makefile; make a; make q.o

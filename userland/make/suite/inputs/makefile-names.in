@@ -1,0 +1,2 @@
+echo '$(info one $(MAKEFILE_LIST))
+zork: ; @echo zork' > one; echo '$(info env $(MAKEFILES)) all: ;' > m; echo 'all: ; @echo $(.DEFAULT_GOAL)' > Makefile; MAKEFILES='one nope' make; printf 'a:;@echo stdin\n' | make -f - ; printf 'a:;@echo stdin\n' | make -f - -f Makefile all; printf 'x' | make -f - -f -; echo 'gnu:;@echo gnu' > GNUmakefile; make

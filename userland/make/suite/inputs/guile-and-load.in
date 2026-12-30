@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+$(info [$(guile 1)] [$(origin .LOADED)] [$(.LOADED)])
+$(guile (display "x"))
+all: ; @echo '$(guile (* 2 $(words a b)))'
+E
+make; make --warn-undefined-variables
+echo 'all: ; @echo $(sort $(filter guile oneshell undefine else-if shortest-stem grouped-target jobserver output-sync check-symlink order-only second-expansion target-specific archives notintermediate extra-prereqs jobserver-fifo,$(.FEATURES))) $(MAKE_VERSION)' > Makefile; make

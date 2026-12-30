@@ -1,0 +1,9 @@
+cat > Makefile <<'E'
+.PHONY: p q
+.SECONDARY: p
+.INTERMEDIATE: q
+a: p s ; @echo a from $?; touch a
+b: q s ; @echo b from $?; touch b
+q: ; @echo q
+E
+touch -d 2020-01-01 s; make a b; make a b

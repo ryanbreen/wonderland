@@ -1,0 +1,22 @@
+make: *** [Makefile:1: a] Terminated
+make: *** Deleting file 'a'
+Makefile
+run
+steps
+make: *** [Makefile:2: b] Interrupt
+make: *** Deleting file 'b'
+Makefile
+run
+steps
+make: *** [Makefile:3: c] Killed
+make: *** Deleting file 'c'
+Makefile
+run
+steps
+make: *** [Makefile:4: d] Interrupt
+make: *** Deleting file 'd'
+make: *** [Makefile:3: c] Killed
+make: *** Deleting file 'c'
+Makefile
+run
+steps

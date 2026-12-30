@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+all: one.o ; @echo $^
+one.o: one.c ; @echo making $@ from $<; touch $@
+%.c: %.y ; @echo making $@ from $<; touch $@
+E
+mkdir -p keep; touch -d 2020-01-01 keep/one.o keep/one.c; touch one.y; make VPATH=keep GPATH=keep; ls . keep; touch keep/one.y; make VPATH=keep GPATH=keep; ls . keep

@@ -1,0 +1,75 @@
+== $(word 0,a)
+Makefile:1: *** first argument to 'word' function must be greater than 0.  Stop.
+== $(word x,a)
+Makefile:1: *** invalid first argument to 'word' function: 'x'.  Stop.
+== $(word ,a)
+Makefile:1: *** invalid first argument to 'word' function: empty value.  Stop.
+== $(wordlist 0,1,a)
+Makefile:1: *** invalid first argument to 'wordlist' function: '0'.  Stop.
+== $(wordlist 1,-1,a)
+Makefile:1: *** invalid second argument to 'wordlist' function: '-1'.  Stop.
+== $(wordlist x,1,a)
+Makefile:1: *** invalid first argument to 'wordlist' function: 'x'.  Stop.
+== $(intcmp a,1)
+Makefile:1: *** non-numeric first argument to 'intcmp' function: 'a'.  Stop.
+== $(intcmp 1,)
+Makefile:1: *** non-numeric second argument to 'intcmp' function: empty value.  Stop.
+== $(word -1,a)
+Makefile:1: *** first argument to 'word' function must be greater than 0.  Stop.
+== $(file foo)
+Makefile:1: *** file: invalid file operation: foo.  Stop.
+== $(file <a,b)
+Makefile:1: *** file: too many arguments.  Stop.
+== $(file >/nope/x,a)
+Makefile:1: *** open: /nope/x: No such file or directory.  Stop.
+== $(file )
+Makefile:1: *** file: invalid file operation: .  Stop.
+== $(foreach a,b)
+Makefile:1: *** insufficient number of arguments (2) to function 'foreach'.  Stop.
+== $(call )
+[]
+== $(eval endif)
+Makefile:1: *** extraneous 'endif'.  Stop.
+== $(eval foo bar)
+Makefile:1: *** missing separator.  Stop.
+== $(filter a)
+Makefile:1: *** insufficient number of arguments (1) to function 'filter'.  Stop.
+== $(info )
+
+[]
+== $(word 99999999999999999999,a)
+Makefile:1: *** invalid first argument to 'word' function: '99999999999999999999' out of range.  Stop.
+== $(foo bar)
+[]
+== $(subst)
+[]
+== $(guile a)
+[]
+== $(let a)
+Makefile:1: *** insufficient number of arguments (1) to function 'let'.  Stop.
+== $(wordlist 99999999999999999999,2,a)
+Makefile:1: *** invalid first argument to 'wordlist' function: '99999999999999999999' out of range.  Stop.
+== $(error)
+[]
+== $(foreach ,a b,x)
+[x x]
+== $(if a)
+Makefile:1: *** insufficient number of arguments (1) to function 'if'.  Stop.
+== $(patsubst a)
+Makefile:1: *** insufficient number of arguments (1) to function 'patsubst'.  Stop.
+== $(origin)x
+[x]
+== ${subst a,b,c
+Makefile:1: *** unterminated call to function 'subst': missing '}'.  Stop.
+== $(word 1 2,a b)
+Makefile:1: *** invalid first argument to 'word' function: '1 2'.  Stop.
+== $(word  2 ,a b)
+[b]
+== $(shell )z
+[z]
+== $(file > f)
+[]
+== $(file >)
+Makefile:1: *** file: missing filename.  Stop.
+== $(intcmp 1)
+Makefile:1: *** insufficient number of arguments (1) to function 'intcmp'.  Stop.

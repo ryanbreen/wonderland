@@ -1,0 +1,5 @@
+echo "all: ; @echo '\$(MAKEFLAGS)'" > Makefile
+make -j0 2>&1 | head -1; make -jx 2>&1 | head -1; make -j x 2>&1 | head -1; make -lx 2>&1 | head -1; make -Z 2>&1 | head -1; make --bad 2>&1 | head -1; make --no 2>&1 | head -1
+make -Obad; echo $?; make --shuffle=bad; echo $?; make -f 2>&1 | head -1; make --silent=3 2>&1 | head -1; make --jobserver-style=foo -j2; echo $?; make --debug=zz; echo $?
+make -kS; make -Sk; make -k -S -k; make -bm; make -ssss; make --print-dir; make --no-silent; make -s --no-silent; make -I a -I b -W x -o y; make -- -x; make -w --no-print-directory
+make -kBi; make -iBk; make --debug=b,v -s | tail -1; make -L -e -r; make --eval='x=1' -s; make -E 'y=2 3' a=b; make -l; make -l4.50; make -l 0.5; make -O; make -Oline; make --trace | tail -1; make a=1 'b=x y' 'c=$d'

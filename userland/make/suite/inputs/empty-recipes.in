@@ -1,0 +1,14 @@
+cat > Makefile <<'E'
+all: p1 p2 p3 p4 p5
+p1: t1 ; echo p1
+t1: d
+p2: t2 ; echo p2
+t2: d ;
+p3: t3 ; echo p3
+t3: d ; @:
+p4: t4 ; echo p4
+t4: d ; $(nothing)
+p5: t5 ; echo p5
+t5: d ; $(info x)@
+E
+touch -d 2020-01-01 t1 t2 t3 t4 t5; touch -d 2020-02-02 d; touch -d 2020-03-03 p1 p2 p3 p4 p5; make; make -n; make -t; touch -d 2020-03-03 p1 p2 p3 p4 p5; touch -d 2020-01-01 t1 t2 t3 t4 t5; make -q; echo $?

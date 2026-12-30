@@ -1,0 +1,9 @@
+cat > Makefile <<'E'
+all: q.x
+%.a: %.x ; @echo $@ $^
+q.a:
+b.a: b.x
+c.a: d.x
+e.a: | e.x
+E
+make -r q.a; make -r b.a; make -r c.a; make -r e.a; make -rd q.a | sed -n -e '/child/d' -e '/Updating goal/,$p'; make -rd b.a | sed -n -e '/child/d' -e '/Updating goal/,$p'

@@ -1,0 +1,16 @@
+cat > Makefile <<'E'
+A = 1
+B = $(A)2
+export A B C
+D = 4
+export D = 5
+unexport E
+unexport HOME
+export TT := $(A)
+.x-y = 3
+export .x-y
+all: ; @env | grep -E '^(A|B|C|D|E|TT|SHELL)=' | sort
+$(info $(shell echo $$A $$B $$E))
+SHELL = /bin/sh
+E
+E=1 SHELL=/bin/zz make; echo 'export' >>Makefile; make; echo 'unexport' >> Makefile; echo 'export SHELL' >> Makefile;make

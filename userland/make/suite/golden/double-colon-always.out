@@ -1,0 +1,36 @@
+1 a
+2 
+3 b
+make: *** [Makefile:4: z] Error 1
+make: *** Deleting file 'z'
+Makefile
+a
+b
+c
+run
+steps
+1 a
+2 
+3 b
+make: *** [Makefile:4: z] Error 1
+make: *** Deleting file 'z'
+4 c
+Makefile
+a
+b
+c
+run
+steps
+touch z
+touch z
+touch z
+touch z
+1
+echo 1 'a'; touch z
+echo 2 ''
+echo 3 'b'; false
+echo 4 'c'
+echo 1 'a'; touch z
+echo 2 ''
+echo 3 'b'; false
+echo 4 'c'

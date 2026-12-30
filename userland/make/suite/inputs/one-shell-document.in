@@ -1,0 +1,1 @@
+printf '.ONESHELL:\nall:\n\techo "a \\\n\t  b \\\n  c"\n\t\\\n\techo q\n\tcat <<X\n\tone \\\\\n\t two\n\tX\n' > Makefile; make

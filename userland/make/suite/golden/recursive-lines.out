@@ -1,0 +1,15 @@
+echo make no
+make no
+echo ${MAKE} make yes
+make yes
+echo plus
+plus
+echo make
+echo x make
+echo  make
+make no
+make yes
+plus
+touch all
+touch all
+0

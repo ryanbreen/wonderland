@@ -1,0 +1,468 @@
+.TH MAKE 1 "December 2026" "Wonderland"
+.SH NAME
+make \- bring files up to date by the rules of a makefile
+.SH SYNOPSIS
+.B make
+.RI [ option ]...
+.RI [ target ...]
+.RI [ name = value ]...
+.SH DESCRIPTION
+make reads a makefile, which says what each file is made from, and how. It
+compares the times of the files, and runs the recipes of those that are missing,
+or older than something that they are made from.
+.PP
+The makefile is the first of GNUmakefile, makefile, and Makefile that is in the
+folder. Without a target, make takes the first one of the makefile whose name does
+not begin with a point. A value on the command line wins over the makefile's.
+.PP
+make reads the makefiles of GNU Make 4.4.1, and says what that says. This page
+has what is needed every day. The published manual of GNU Make describes the
+language as a whole, and is right for this program too, but for what LIMITS says.
+.PP
+A makefile is a program: it can run any command, even with \-n. Look at one that
+comes from somebody else before you run make on it.
+.SH OPTIONS
+.SS What to do
+.TP
+.BR \-B ", " \-\-always\-make
+Make every target, whether it is old or not.
+.TP
+.BR \-n ", " \-\-just\-print ", " \-\-dry\-run ", " \-\-recon
+Print the recipes, and do not run them. Lines that begin with + or name $(MAKE)
+run nevertheless.
+.TP
+.BR \-q ", " \-\-question
+Run nothing and say nothing. The exit status tells whether there is something to
+do.
+.TP
+.BR \-t ", " \-\-touch
+Set the time of the targets, as if they had been made.
+.TP
+.BR \-k ", " \-\-keep\-going
+After an error, go on with all that does not need the target that failed.
+.TP
+.BR \-S ", " \-\-no\-keep\-going ", " \-\-stop
+Stop at the first error, also below a make with \-k.
+.TP
+.BR \-i ", " \-\-ignore\-errors
+Pass over every error of a recipe.
+.TP
+.BI \-o " file\fR, \fP" \-\-old\-file= file\fR,\fP " " \-\-assume\-old= file
+Take this file as very old: do not make it, and make nothing because of it.
+.TP
+.BI \-W " file\fR, \fP" \-\-what\-if= file\fR,\fP " " \-\-new\-file= file\fR,\fP " " \-\-assume\-new= file
+Take this file as changed just now. With \-n this shows what a change would bring
+about.
+.TP
+.BR \-L ", " \-\-check\-symlink\-times
+Use the time of a symbolic link too, if it is newer than that of its target.
+.SS What to read
+.TP
+.BI \-f " file\fR, \fP" \-\-file= file\fR,\fP " " \-\-makefile= file
+Read this makefile. \- is standard input. Several are read one after the other.
+.TP
+.BI \-C " folder\fR, \fP" \-\-directory= folder
+Go to this folder first. A second one is seen from the first.
+.TP
+.BI \-I " folder\fR, \fP" \-\-include\-dir= folder
+Look there for included makefiles. With the folder \- the ones before it, and the
+usual ones, are forgotten.
+.TP
+.BI \-E " text\fR, \fP" \-\-eval= text
+Read this text as part of the makefile, ahead of it.
+.TP
+.BR \-e ", " \-\-environment\-overrides
+The environment wins over the makefile.
+.TP
+.BR \-r ", " \-\-no\-builtin\-rules
+Do without the built\-in rules, such as the one that makes x.o from x.c.
+.TP
+.BR \-R ", " \-\-no\-builtin\-variables
+Do without the built\-in variables, such as CC, and without the rules.
+.SS Several jobs
+.TP
+.BR \-j " [\fIn\fP], " \-\-jobs [=\fIn\fP]
+Run up to n recipes at once, or as many as there are without a number. Each make
+below shares them.
+.TP
+.BR \-l " [\fIn\fP], " \-\-load\-average [=\fIn\fP], " \-\-max\-load" [=\fIn\fP]
+Start no further recipe beside another one while the load of the system is n or
+more. Without a number there is no such limit.
+.TP
+.BR \-O "[\fItype\fP], " \-\-output\-sync [=\fItype\fP]
+Keep the output of each recipe together. The type is
+.B line
+for each line of a recipe,
+.B target
+for a whole recipe, as without a type,
+.B recurse
+for all that a make below prints, or
+.BR none .
+.TP
+.BI \-\-jobserver\-style= style
+How the makes share their jobs:
+.B fifo
+for a named pipe, which is the usual one, or
+.B pipe
+for the way of make before 4.4, which some older programs need.
+.TP
+.BR \-\-shuffle [=\fIhow\fP]
+Go through goals and prerequisites in another order, which finds rules that
+forgot to name a prerequisite. It is
+.B random
+as without a word,
+.BR reverse ,
+.BR none ,
+or the number of a random order that make printed after an error.
+.SS What to say
+.TP
+.BR \-s ", " \-\-silent ", " \-\-quiet
+Do not print the recipes.
+.TP
+.B \-\-no\-silent
+Print them, also below a make with \-s.
+.TP
+.BR \-w ", " \-\-print\-directory
+Say which folder make works in, at the start and at the end. It does so without the
+option with \-C, and below another make.
+.TP
+.B \-\-no\-print\-directory
+Never say it.
+.TP
+.BR \-p ", " \-\-print\-data\-base
+Print all variables and rules, after the work. With \-n and \-q it only prints, as in
+make \-qp.
+.TP
+.B \-d
+Print why each file is made or not, with all details: \-\-debug=a.
+.TP
+.BR \-\-debug [=\fIwhat\fP]
+Print a part of that. The words are
+.B basic
+(as without one),
+.BR verbose ,
+.B implicit
+for the search for rules,
+.BR jobs ,
+.B makefile
+for makefiles that are made again,
+.B print
+for the recipes in spite of \-s,
+.B why
+for the reason of each recipe,
+.BR all ,
+and
+.BR none .
+A comma stands between two, and the first letter is enough.
+.TP
+.B \-\-trace
+Print each recipe with its file, its line, and its reason: \-\-debug=print,why.
+.TP
+.B \-\-warn\-undefined\-variables
+Say so when a variable has no value.
+.TP
+.BR \-h ", " \-\-help
+Print a summary, and exit.
+.TP
+.BR \-v ", " \-\-version
+Print the version, and exit.
+.TP
+.BR \-b ", " \-m
+These do nothing. Other makes have them.
+.SH RULES
+.EX
+target ... : prerequisite ... | order\-only ...
+	recipe
+.EE
+.PP
+Each line of a recipe begins with a tab, or with the first character of
+.BR .RECIPEPREFIX .
+A recipe can also follow the prerequisites after a semicolon. Files behind the bar
+have to be there, but it does not matter how old they are.
+.TP
+.B %.o: %.c
+A pattern rule. The part that % stands for is the stem, and is the same on both
+sides. Of several rules that fit and whose prerequisites can be had, the one with
+the shortest stem is taken.
+.TP
+.B a.o b.o: %.o: %.c
+A static pattern rule: the pattern, for these targets only.
+.TP
+.B all:: x
+A double\-colon rule. A target can have several, each with a recipe of its own.
+.TP
+.B a b &: x
+Grouped targets: one run of the recipe makes all of them.
+.TP
+.BR .c.o:
+A suffix rule, the old form of %.o: %.c. .SUFFIXES lists the suffixes that count.
+.TP
+.B lib.a(x.o)
+A member of an archive, as a target or a prerequisite.
+.PP
+A target that no rule has a recipe for is looked for in the built\-in rules, which
+know C, C++, Fortran, Pascal, Modula\-2, assembler, Lex, Yacc, TeX, Texinfo, RCS, SCCS,
+and archives. make \-p shows them.
+.SS Special targets
+.TP
+.B .PHONY
+Its prerequisites are names of tasks, not files. They are always made.
+.TP
+.B .DEFAULT_GOAL
+A variable: the target that is made when none is named.
+.TP
+.B .DEFAULT
+Its recipe is used for a target that no rule makes.
+.TP
+.B .DELETE_ON_ERROR
+Delete a target whose recipe failed after it had changed the file.
+.TP
+.BR .PRECIOUS ", " .INTERMEDIATE ", " .NOTINTERMEDIATE ", and " .SECONDARY
+Which files are kept that a chain of rules made in between.
+.TP
+.B .SECONDEXPANSION
+Expand the prerequisites that follow a second time, when $$@ and $$* are known.
+.TP
+.B .ONESHELL
+Give the whole recipe to one shell, not each line to its own.
+.TP
+.BR .SILENT ", " .IGNORE
+As \-s and \-i, for their prerequisites, or for all without any.
+.TP
+.BR .NOTPARALLEL ", " .WAIT
+Make the prerequisites one after the other, or finish those on the left of .WAIT
+first.
+.TP
+.B .EXPORT_ALL_VARIABLES
+Give all variables to the recipes.
+.TP
+.BR .SUFFIXES ", " .LOW_RESOLUTION_TIME ", and " .POSIX
+As in the manual.
+.SS Recipes
+.TP
+.B @
+At the start of a line: do not print it.
+.TP
+.B \-
+Pass over an error of this line.
+.TP
+.B +
+Run the line also with \-n, \-q, and \-t.
+.PP
+The shell is /bin/sh, or the variable SHELL of the makefile, and never that of the
+environment. A line that needs no shell runs as a program without one. When make is
+interrupted, it deletes the target that a recipe had changed, unless it is precious
+or phony.
+.SH VARIABLES
+$(name) or ${name} is the value, and $$ is a dollar.
+.TP
+.B name = value
+Expanded when it is used.
+.TP
+.BR "name := value" ", " "name ::= value"
+Expanded now.
+.TP
+.B name :::= value
+Expanded now, and again when it is used, with the dollars of the value kept.
+.TP
+.B name ?= value
+Only if it has none.
+.TP
+.B name += value
+Add to it, with a blank between.
+.TP
+.B name != command
+The output of the command.
+.TP
+.B define name ... endef
+A value of several lines.
+.TP
+.BI target: " name = value"
+For this target and all that it needs.
+.PP
+.B override
+ahead of an assignment wins over the command line,
+.B export
+gives the variable to the recipes,
+.B unexport
+does not,
+.B private
+keeps it from the prerequisites, and
+.B undefine
+removes it.
+.BR ifeq ", " ifneq ", " ifdef ", and " ifndef ,
+with
+.B else
+and
+.BR endif ,
+leave out lines.
+.B include
+reads another makefile, and
+.B \-include
+does not mind if it is missing. An included file that a rule makes is made first, and
+then make starts again.
+.B vpath
+with a pattern, and the variable VPATH, name folders in which prerequisites are
+looked for.
+.SS Automatic variables
+.TP
+.B $@
+The target.
+.TP
+.B $<
+The first prerequisite.
+.TP
+.B $^
+All prerequisites, each once.
+.TP
+.B $+
+All prerequisites, with those that are named twice.
+.TP
+.B $?
+The prerequisites that are newer than the target.
+.TP
+.B $|
+The order\-only ones.
+.TP
+.B $*
+The stem.
+.TP
+.B $%
+The member, for a target in an archive.
+.PP
+$(@D) is the folder of $@, and $(@F) its name in the folder, and so for the others.
+.SH FUNCTIONS
+.TP
+.B Text
+subst, patsubst, strip, findstring, filter, filter\-out, sort, word, wordlist, words,
+firstword, and lastword. $(name:.c=.o) is short for patsubst.
+.TP
+.B Names of files
+dir, notdir, suffix, basename, addsuffix, addprefix, join, wildcard, realpath, and
+abspath.
+.TP
+.B Conditions
+if, or, and, and intcmp.
+.TP
+.B Programs of functions
+foreach, let, call, eval, value, origin, and flavor.
+.TP
+.B The world outside
+shell runs a command, and file reads or writes a file.
+.TP
+.B Messages
+info, warning, and error.
+.SH EXAMPLES
+A makefile for a program in C, which notes what headers each file includes.
+.EX
+CFLAGS = \-O2 \-MMD
+objects = $(patsubst %.c,%.o,$(wildcard *.c))
+
+prog: $(objects)
+	$(CC) \-o $@ $^
+
+clean: ; rm \-f prog $(objects) $(objects:.o=.d)
+
+\&.PHONY: clean
+\-include $(objects:.o=.d)
+.EE
+.PP
+Build with eight jobs, and do not mix their output.
+.EX
+make \-j8 \-O
+.EE
+.PP
+See what would be done if a file had changed.
+.EX
+make \-n \-W parse.h
+.EE
+.PP
+Find out why something is made again.
+.EX
+make \-\-trace
+.EE
+.PP
+Print the value of a variable.
+.EX
+make \-\-eval=\(aqshow: ; @echo $(CFLAGS)\(aq show
+.EE
+.PP
+Build and install below another folder, with other flags.
+.EX
+make CFLAGS=\-g
+make install prefix=/usr DESTDIR=/tmp/root
+.EE
+.SH EXIT STATUS
+.TP
+0
+Everything is up to date now.
+.TP
+1
+With \-q: something is not.
+.TP
+2
+An error, in the makefile, in a recipe, or of make itself.
+.PP
+make ends with the signal that interrupted it, but with 1 after SIGQUIT (Ctrl-\e).
+.SH ENVIRONMENT
+Each variable of the environment is a variable of the makefile, which can change it.
+.TP
+.B MAKEFLAGS
+Further options, as in MAKEFLAGS=\-j8. make also gives its own options to the makes
+below in it, and the place of the shared jobs.
+.TP
+.B GNUMAKEFLAGS
+The same, for GNU Make and this one alone.
+.TP
+.B MAKEFILES
+Makefiles to read ahead of the others.
+.TP
+.B MAKELEVEL
+How many makes are above this one.
+.TP
+.B TMPDIR
+Where the pipe of the jobs and kept output go. MAKE_TMPDIR comes first. Otherwise it is /tmp.
+.SH FILES
+.TP
+.BR GNUmakefile ", " makefile ", " Makefile
+The first of them is read.
+.TP
+.BR /usr/local/include ", " /usr/include
+Where included makefiles are looked for last.
+.SH LIMITS
+.IP \(bu 2
+There is no
+.BR load ,
+which adds a compiled module to make, and no Guile: $(guile ...) does nothing, and
+\&.FEATURES names neither. A makefile that asks .FEATURES first goes on.
+.IP \(bu 2
+\-\-version says that this is Wonderland's make. A script that looks for the words "GNU
+Make" at the start of the first line does not find them. MAKE_VERSION is 4.4.1.
+.IP \(bu 2
+A random order of \-\-shuffle with a number is another one than that of GNU Make with the
+same number.
+.IP \(bu 2
+\-p lists variables and rules in another order, and has no figures about its own tables.
+With \-d and more than one job, a line can come once where GNU Make has it twice.
+.IP \(bu 2
+Files that a chain of rules made in between are deleted at the end in the order of their
+making. That of GNU Make can differ.
+.IP \(bu 2
+The rules of an archive member do not count for a goal with a wildcard, as in
+make \(aqlib.a(*.o)\(aq. A target or prerequisite of the makefile can have one.
+.IP \(bu 2
+A file that was there before make began, and that no recipe changed, is not deleted as one
+in between. GNU Make deletes some of them, such as a second target of a pattern rule.
+.IP \(bu 2
+Makefiles that have to be made are made one after the other. \-j counts for what each of
+them needs.
+.IP \(bu 2
+Where rules need each other in a circle, another one of the prerequisites can be dropped.
+The same holds for a file that groups of targets, patterns, and rules of its own make at once.
+.IP \(bu 2
+What stands in MAKEFLAGS in the environment is taken as it is: a $(...) in it is not expanded.
+.IP \(bu 2
+Some rules that need themselves without end, such as sub/%: sub/%, end with a message
+here, where GNU Make runs out of memory.
+.SH SEE ALSO
+cc(1), ar(1), m4(1), sh(1), touch(1)

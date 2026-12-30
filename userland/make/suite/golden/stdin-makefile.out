@@ -1,0 +1,5 @@
+read it 1
+
+newer
+echo read it 1; test -f DIR/tmp/GmX && head -1 DIR/tmp/GmX; echo n
+0
