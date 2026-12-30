@@ -1,0 +1,3 @@
+Error: level and group are mutually exclusive
+add rule inet t c log level warn group 5
+                  ^^^

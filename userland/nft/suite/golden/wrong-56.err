@@ -1,0 +1,3 @@
+Error: syntax error, unexpected number, expecting name or rate
+add rule inet t c limit 5/second
+                        ^

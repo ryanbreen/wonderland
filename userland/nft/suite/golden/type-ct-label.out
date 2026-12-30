@@ -1,0 +1,1 @@
+datatype ct_label (conntrack label) (basetype bitmask, integer), 128 bits

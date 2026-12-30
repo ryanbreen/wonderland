@@ -1,0 +1,3 @@
+Error: Could not parse integer
+add rule inet t c igmp group 224.0.0.1
+                             ^^^^^^^^^

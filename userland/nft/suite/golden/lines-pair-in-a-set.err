@@ -1,0 +1,3 @@
+pair-in-a-set.nft:1:34-34: Error: mapping outside of map context
+add rule inet t c meta mark { 1, 2 : accept }
+                                 ^

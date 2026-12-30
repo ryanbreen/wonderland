@@ -445,6 +445,7 @@ newgidmap		--help --version
 newgrp	group	-c:- --command:- -h --help -V --version
 newuidmap		--help --version
 newusers		-b --badname -h --help -R:dir -r --root:dir --system --version
+nft	add,create,insert,replace,delete,destroy,list,flush,reset,rename,get,describe,monitor table,chain,rule,set,map,element,counter,quota,limit,flowtable,ruleset,tables,chains,sets,maps,counters,quotas,limits,flowtables,hooks,rules,ct ip,ip6,inet,arp,bridge,netdev -	-a -c --check -D: -d:netlink, --debug=netlink, --define: -e --echo -f:file --file:file --guid -h --handle --help -I:dir -i --includepath:dir --interactive -j --json -N -n --numeric --numeric-priority --numeric-protocol --numeric-time -o --optimize -p --reversedns -S -s --service --stateless -T -t --terse -u -V -v --version -y
 ngettext		-c: --context= -d: --domain= -E -e -h --help -V --version
 nginx	-	-? -c:file -e:file -g:- -h --help -p:dir -q -s:stop,quit,reopen,reload -T -t -V -v --version
 nice	command	--adjustment=- --help -n:- --version

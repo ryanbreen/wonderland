@@ -1,0 +1,3 @@
+Error: User does not exist
+add rule inet t c skuid nosuch
+                        ^^^^^^

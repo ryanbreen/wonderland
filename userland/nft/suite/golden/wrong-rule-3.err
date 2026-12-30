@@ -1,0 +1,3 @@
+Error: no transport protocol specified
+add rule inet t c vxlan vni 5
+                  ^^^^^^^^^

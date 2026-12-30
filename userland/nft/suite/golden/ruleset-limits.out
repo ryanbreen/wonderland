@@ -1,0 +1,59 @@
+inet slow input use 0
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+table (null) name (null) use 0 [ counter pkts 12 bytes 3456 ]
+table (null) name (null) use 0 [ limit rate 40 unit 60 burst 7 type 0 flags 0 ]
+table (null) name (null) use 0 [ limit rate 2097152 unit 1 burst 524288 type 1 flags 1 ]
+callers slow 30 timeout 90000ms size 4096
+pairs slow 20 size 1000
+kinds slow 40
+kinds slow 0
+	element 00005000  : 0 [end]	element 0000bb01  : 0 [end]	element 00001900  : 0 [end]
+inet slow input
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ objref sreg 1 set kinds ]
+inet slow input
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00001600 ]
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000008 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ dynset add reg_key 1 set callers expr [ limit rate 6/minute burst 3 type packets flags 0x1 ] ]
+  [ immediate reg 0 drop ]
+inet slow input
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ payload load 2b @ transport header + 2 => reg 9 ]
+  [ dynset add reg_key 1 set pairs expr [ connlimit count 20 flags 1 ] ]
+  [ reject type 0 code 3 ]
+inet slow input
+  [ objref type 4 name wide ]
+  [ immediate reg 0 drop ]
+inet slow input
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ objref type 4 name gentle ]
+  [ immediate reg 0 accept ]
+inet slow input
+  [ connlimit count 500 flags 1 ]
+  [ counter pkts 0 bytes 0 ]
+  [ immediate reg 0 drop ]
+inet slow input
+  [ fib saddr . iif oif present => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ immediate reg 0 drop ]

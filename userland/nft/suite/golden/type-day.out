@@ -1,0 +1,10 @@
+meta expression, datatype day (Day of week of packet reception) (basetype integer), 8 bits
+
+pre-defined symbolic constants (in decimal):
+	Sunday                        	                   0
+	Monday                        	                   1
+	Tuesday                       	                   2
+	Wednesday                     	                   3
+	Thursday                      	                   4
+	Friday                        	                   5
+	Saturday                      	                   6

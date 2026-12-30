@@ -1,0 +1,13 @@
+table inet t {
+	chain side {
+		counter packets 3 bytes 4
+	}
+}
+table inet t {
+	chain c {
+		type filter hook input priority filter; policy accept;
+		tcp dport 22 accept comment "first"
+		ip saddr @s counter packets 7 bytes 70 drop
+		tcp dport vmap @m
+	}
+}

@@ -1,0 +1,6 @@
+table inet t
+table ip other
+table ip q
+table inet t
+table ip other
+table ip q

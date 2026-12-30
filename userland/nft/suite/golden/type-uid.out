@@ -1,0 +1,1 @@
+datatype uid (user ID) (basetype integer), 32 bits

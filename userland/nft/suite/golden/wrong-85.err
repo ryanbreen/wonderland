@@ -1,0 +1,3 @@
+Error: set definition does not specify key
+add set inet t n { }
+                 ^

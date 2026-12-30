@@ -1,0 +1,8 @@
+datatype pkt_type (packet type) (basetype integer), 8 bits
+
+pre-defined symbolic constants (in decimal):
+	host                          	                   0
+	unicast                       	                   0
+	broadcast                     	                   1
+	multicast                     	                   2
+	other                         	                   3

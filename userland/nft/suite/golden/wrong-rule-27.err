@@ -1,0 +1,3 @@
+Error: conflicting protocols specified: inet vs. arp
+add rule inet t c arp operation request
+                  ^^^^^^^^^^^^^

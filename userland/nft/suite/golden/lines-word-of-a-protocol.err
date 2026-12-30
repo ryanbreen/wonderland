@@ -1,0 +1,6 @@
+word-of-a-protocol.nft:1:28-30: Error: datatype mismatch, expected IPv4 address, expression has type Internet protocol
+add rule inet t c ip saddr tcp accept
+                  ~~~~~~~~ ^^^
+word-of-a-protocol.nft:2:27-29: Error: datatype mismatch, expected network interface name, expression has type Internet protocol
+add rule inet t c iifname udp drop
+                  ~~~~~~~ ^^^

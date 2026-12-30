@@ -1,0 +1,5 @@
+table inet t {
+	limit li {
+		rate 5/second
+	}
+}

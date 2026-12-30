@@ -1,0 +1,298 @@
+table inet guard { # handle 1
+	set blocked4 { # handle 3
+		type ipv4_addr
+		flags interval,timeout
+		auto-merge
+		comment "added by hand"
+	}
+
+	chain input { # handle 1
+		type filter hook input priority 0; policy drop;
+		iif "lo" accept comment "this machine" # handle 4
+		ct state vmap { 0x1 : drop, 0x2 : accept, 0x4 : accept } # handle 6
+		ip saddr @blocked4 counter packets 0 bytes 0 drop # handle 7
+		ip protocol 1 icmp type { 3, 8, 11 } limit rate 10/second burst 5 packets accept # handle 9
+		icmpv6 type { 128, 134, 135, 136 } accept # handle 11
+		tcp dport { 22, 80, 443 } ct state 0x8 accept # handle 13
+		ip saddr 192.0.2.0/27 udp dport 161 accept # handle 14
+		log prefix "guard: " level info limit rate 2/minute burst 10 packets # handle 15
+		counter packets 0 bytes 0 # handle 16
+	}
+
+	chain forward { # handle 2
+		type filter hook forward priority 0; policy drop;
+	}
+}
+table ip share { # handle 2
+	chain turns { # handle 1
+		type nat hook prerouting priority -100; policy accept;
+		tcp dport 80 dnat to numgen inc mod 3 map { 0 : 10.1.0.1, 1 : 10.1.0.2, 2 : 10.1.0.3 } # handle 4
+		tcp dport 443 dnat to jhash ip saddr . tcp sport mod 2 seed 0xfeed map { 0 : 10.1.0.1, 1 : 10.1.0.2 }:8443 # handle 6
+		udp dport 53 redirect to :5300-5303 # handle 7
+	}
+
+	chain marks { # handle 2
+		type filter hook prerouting priority -150; policy accept;
+		ct mark != 0x00000000 meta mark set ct mark accept # handle 8
+		meta mark set numgen random mod 10 map { 0-6 : 0x00000001, 7-9 : 0x00000002 } # handle 10
+		ct mark set meta mark # handle 11
+	}
+}
+table inet classes { # handle 3
+	map by_port { # handle 4
+		type inet_proto . inet_service : mark
+		flags interval
+		elements = { 6 . 22 : 0x00000001,
+			     17 . 10000-20000 : 0x00000002,
+			     6 . 0-1023 : 0x00000003 }
+	}
+
+	map by_user { # handle 5
+		typeof meta skuid : meta priority
+		flags interval
+		elements = { 0 : 1:10,
+			     1000-1999 : 1:20 }
+	}
+
+	chain output { # handle 1
+		type route hook output priority -150; policy accept;
+		meta mark set meta l4proto . th dport map @by_port # handle 6
+		meta priority set meta skuid map @by_user # handle 7
+		meta mark 0x00000002 ip dscp set 0x2e # handle 8
+		meta mark 0x00000002 ip6 dscp set 0x2e # handle 9
+		meta mark & 0x0000ff00 == 0x00001200 meta mark set meta mark & 0x000034ff | 0x00003400 # handle 10
+		ip dscp { 0x08, 0x0a, 0x0c } goto bulk # handle 12
+	}
+
+	chain bulk { # handle 2
+		meta priority set 1:30 # handle 13
+		ct mark set meta mark | 0x80000000 # handle 14
+		ip ttl < 5 ip ttl set 5 # handle 15
+		return # handle 16
+	}
+
+	chain clock { # handle 3
+		meta day { 0, 6 } accept # handle 18
+		meta hour "08:00"-"17:30" meta mark set 0x00000009 # handle 19
+		meta time > "2026-12-24 18:00:00" accept # handle 20
+	}
+}
+table inet home { # handle 4
+	map forwarded { # handle 6
+		type inet_service : ipv4_addr . inet_service
+		elements = { 8022 : 10.20.0.5 . 22,
+			     8443 : 10.20.0.6 . 443 }
+	}
+
+	chain input { # handle 1
+		type filter hook input priority 0; policy drop;
+		ct state 0x2,0x4 accept # handle 7
+		iifname { "eth1", "wlan*" } jump from_inside # handle 9
+		iifname "lo" accept # handle 10
+		iifname "eth0" meta l4proto { 6, 17 } reject with icmpx 3 # handle 12
+	}
+
+	chain from_inside { # handle 2
+		udp dport { 53, 67, 123 } accept # handle 14
+		tcp dport { 22, 53 } accept # handle 16
+		icmp type 8 accept # handle 17
+	}
+
+	chain forward { # handle 3
+		type filter hook forward priority 0; policy drop;
+		tcp flags 0x2 tcp option maxseg size set rt mtu # handle 18
+		ct state 0x2,0x4 accept # handle 19
+		iifname { "eth1", "wlan*" } oifname "eth0" accept # handle 21
+		iifname "eth0" ct status 0x20 accept # handle 22
+	}
+
+	chain in { # handle 4
+		type nat hook prerouting priority -100; policy accept;
+		iifname "eth0" dnat ip to tcp dport map @forwarded # handle 23
+	}
+
+	chain out { # handle 5
+		type nat hook postrouting priority 100; policy accept;
+		oifname "eth0" masquerade random # handle 24
+	}
+}
+table ip knock { # handle 5
+	set first { # handle 2
+		type ipv4_addr
+		size 65535
+		flags dynamic,timeout
+		timeout 5s
+	}
+
+	set second { # handle 3
+		type ipv4_addr
+		size 65535
+		flags dynamic,timeout
+		timeout 5s
+	}
+
+	set open { # handle 4
+		type ipv4_addr
+		size 512
+		flags dynamic,timeout
+		timeout 120s
+	}
+
+	chain input { # handle 1
+		type filter hook input priority -10; policy accept;
+		tcp dport 22 ip saddr @open accept # handle 5
+		tcp dport 22 ct state 0x2 accept # handle 6
+		tcp dport 7001 add @first { ip saddr } drop # handle 7
+		tcp dport 7002 ip saddr @first add @second { ip saddr timeout 10s } drop # handle 8
+		tcp dport 7003 ip saddr @second update @open { ip saddr counter } log prefix "opened: " drop # handle 9
+		tcp dport { 22, 7001-7003 } reject with tcp reset # handle 11
+	}
+}
+table bridge floor { # handle 6
+	set known { # handle 2
+		type ether_addr . ipv4_addr
+		elements = { 02:00:00:00:00:01 . 10.0.0.1,
+			     02:00:00:00:00:02 . 10.0.0.2 }
+	}
+
+	chain forward { # handle 1
+		type filter hook forward priority -200; policy drop;
+		ether type 0x0806 accept # handle 3
+		vlan id 20-29 ip saddr 10.20.0.0/16 accept # handle 4
+		ether saddr . ip saddr @known accept # handle 5
+		ether daddr ff:ff:ff:ff:ff:ff meta pkttype 1 limit rate 100/second burst 5 packets accept # handle 6
+		meta ibrname "br*" log prefix "bridge " # handle 7
+	}
+}
+table netdev early { # handle 7
+	chain first { # handle 1
+		type filter hook ingress device "eth0" priority -500; policy accept;
+		ip saddr { 127.0.0.0/8, 224.0.0.0/3 } counter packets 0 bytes 0 drop # handle 3
+		ip frag-off & 0x1fff != 0x0 drop # handle 4
+		tcp flags & (0x1 | 0x2) == 0x1 | 0x2 drop # handle 5
+		tcp flags ! 0x1,0x2,0x4,0x8,0x10,0x20 drop # handle 6
+	}
+}
+table arp near { # handle 8
+	chain input { # handle 1
+		type filter hook input priority 0; policy accept;
+		arp operation 1 arp saddr ip 10.0.0.0/8 accept # handle 2
+		arp htype 1 arp ptype 0x0800 arp operation 2 arp saddr ether 02:00:00:00:00:01 accept # handle 3
+		drop # handle 4
+	}
+}
+table inet slow { # handle 9
+	counter web { # handle 2
+		comment "seen on ports 80 and 443"
+		packets 0 bytes 0
+	}
+
+	counter other { # handle 3
+		packets 12 bytes 3456
+	}
+
+	limit gentle { # handle 4
+		rate 40/minute burst 7 packets
+	}
+
+	limit wide { # handle 5
+		rate over 2 mbytes/second burst 512 kbytes
+	}
+
+	set callers { # handle 6
+		type ipv4_addr
+		size 4096
+		flags dynamic,timeout
+		timeout 90s
+	}
+
+	set pairs { # handle 7
+		type ipv4_addr . inet_service
+		size 1000
+		flags dynamic
+	}
+
+	map kinds { # handle 8
+		type inet_service : counter
+		elements = { 25 : "other",
+			     80 : "web",
+			     443 : "web" }
+	}
+
+	chain input { # handle 1
+		type filter hook input priority 0; policy accept;
+		counter name tcp dport map @kinds # handle 9
+		tcp dport 22 ct state 0x8 add @callers { ip saddr limit rate over 6/minute burst 3 packets } drop # handle 10
+		tcp dport 80 add @pairs { ip saddr . tcp dport ct count over 20 } reject with icmp 3 # handle 11
+		limit name "wide" drop # handle 12
+		icmp type 8 limit name "gentle" accept # handle 13
+		ct count over 500 counter packets 0 bytes 0 drop # handle 14
+	}
+}
+table ip side { # handle 10
+	ct timeout quick { # handle 3
+		protocol tcp
+		l3proto ip
+		policy = { established : 3600s, close_wait : 20s }
+	}
+
+	ct expectation later { # handle 4
+		protocol tcp
+		dport 6100
+		timeout 600s
+		size 4
+		l3proto ip
+	}
+
+	chain prerouting { # handle 1
+		type filter hook prerouting priority -300; policy accept;
+		udp dport { 5060, 5061 } notrack # handle 6
+		ip daddr 198.51.100.7 dup to 10.9.9.9 device "eth1" # handle 7
+		tcp dport 8080 ct timeout set "quick" # handle 8
+		meta nftrace set 1 # handle 9
+	}
+
+	chain input { # handle 2
+		type filter hook input priority 0; policy accept;
+		tcp dport 5100 ct expectation set "later" # handle 10
+		tcp dport 25 queue flags bypass,fanout to 3-6 # handle 11
+		udp dport 514 log prefix "sys" group 5 snaplen 128 queue-threshold 10 # handle 12
+		udp sport 53 @th,64,16 0x1234 accept # handle 13
+		ct zone 5 ct bytes > 1000000 ct avgpkt > 900 ct direction 1 drop # handle 14
+		ct original ip saddr 10.0.0.0/8 ct reply proto-src 80 accept # handle 15
+	}
+}
+table ip6 lists { # handle 11
+	set hosts { # handle 1
+		type ipv6_addr
+		elements = { 2001:db8::2 comment "printer" }
+	}
+
+	set nets { # handle 2
+		type ipv6_addr
+		flags interval
+		auto-merge
+		elements = { 2001:db8:1::-2001:db8:2:ffff:ffff:ffff:ffff:ffff,
+			     fd00::/8,
+			     ff02::1-ff02::ff }
+	}
+
+	map doors { # handle 3
+		type inet_service : verdict
+		elements = { 22 : jump a,
+			     80 : goto b,
+			     * : drop }
+	}
+
+	chain a { # handle 4
+		ip6 saddr @hosts ip6 daddr != @nets accept # handle 6
+		ip6 saddr . tcp dport { 2001:db8::1 . 22, 2001:db8:9::/64 . 1-1023 } accept # handle 8
+	}
+
+	chain b { # handle 5
+		ip6 nexthdr { 6, 17, 58 } counter packets 0 bytes 0 # handle 11
+		tcp dport vmap @doors # handle 9
+		exthdr frag 1 drop # handle 12
+		ip6 hoplimit 255 icmpv6 type 134 accept # handle 13
+	}
+}

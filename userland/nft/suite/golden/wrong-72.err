@@ -1,0 +1,3 @@
+Error: syntax error, unexpected newline, expecting number or '$'
+add rule inet t c queue num
+                           ^

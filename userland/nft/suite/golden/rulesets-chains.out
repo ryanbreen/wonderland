@@ -1,0 +1,80 @@
+table inet guard {
+	chain input {
+		type filter hook input priority filter; policy drop;
+	}
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+	}
+}
+table ip share {
+	chain turns {
+		type nat hook prerouting priority dstnat; policy accept;
+	}
+	chain marks {
+		type filter hook prerouting priority mangle; policy accept;
+	}
+}
+table inet classes {
+	chain output {
+		type route hook output priority mangle; policy accept;
+	}
+	chain bulk {
+	}
+	chain clock {
+	}
+}
+table inet home {
+	chain input {
+		type filter hook input priority filter; policy drop;
+	}
+	chain from_inside {
+	}
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+	}
+	chain in {
+		type nat hook prerouting priority dstnat; policy accept;
+	}
+	chain out {
+		type nat hook postrouting priority srcnat; policy accept;
+	}
+}
+table ip knock {
+	chain input {
+		type filter hook input priority filter - 10; policy accept;
+	}
+}
+table bridge floor {
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+	}
+}
+table netdev early {
+	chain first {
+		type filter hook ingress device "eth0" priority -500; policy accept;
+	}
+}
+table arp near {
+	chain input {
+		type filter hook input priority filter; policy accept;
+	}
+}
+table inet slow {
+	chain input {
+		type filter hook input priority filter; policy accept;
+	}
+}
+table ip side {
+	chain prerouting {
+		type filter hook prerouting priority raw; policy accept;
+	}
+	chain input {
+		type filter hook input priority filter; policy accept;
+	}
+}
+table ip6 lists {
+	chain a {
+	}
+	chain b {
+	}
+}

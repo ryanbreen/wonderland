@@ -1,0 +1,3 @@
+other-protocol.nft:2:46-54: Error: conflicting protocols specified: udp vs. tcp
+add rule inet t c meta l4proto { udp, icmp } tcp dport 22 accept
+                                             ^^^^^^^^^

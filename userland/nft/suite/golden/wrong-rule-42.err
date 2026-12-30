@@ -1,0 +1,3 @@
+Error: Could not parse conntrack state expression; did you you mean `established`?
+add rule inet t c ct state establishd
+                           ^^^^^^^^^^

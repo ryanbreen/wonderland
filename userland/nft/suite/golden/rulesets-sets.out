@@ -1,0 +1,74 @@
+table inet guard {
+	set blocked4 {
+		type ipv4_addr
+		flags interval,timeout
+		auto-merge
+		comment "added by hand"
+	}
+}
+table ip share {
+}
+table inet classes {
+}
+table inet home {
+}
+table ip knock {
+	set first {
+		type ipv4_addr
+		size 65535
+		flags dynamic,timeout
+		timeout 5s
+	}
+	set second {
+		type ipv4_addr
+		size 65535
+		flags dynamic,timeout
+		timeout 5s
+	}
+	set open {
+		type ipv4_addr
+		size 512
+		flags dynamic,timeout
+		timeout 2m
+	}
+}
+table bridge floor {
+	set known {
+		type ether_addr . ipv4_addr
+		elements = { 02:00:00:00:00:01 . 10.0.0.1,
+			     02:00:00:00:00:02 . 10.0.0.2 }
+	}
+}
+table netdev early {
+}
+table arp near {
+}
+table inet slow {
+	set callers {
+		type ipv4_addr
+		size 4096
+		flags dynamic,timeout
+		timeout 1m30s
+	}
+	set pairs {
+		type ipv4_addr . inet_service
+		size 1000
+		flags dynamic
+	}
+}
+table ip side {
+}
+table ip6 lists {
+	set hosts {
+		type ipv6_addr
+		elements = { 2001:db8::2 comment "printer" }
+	}
+	set nets {
+		type ipv6_addr
+		flags interval
+		auto-merge
+		elements = { 2001:db8:1::-2001:db8:2:ffff:ffff:ffff:ffff:ffff,
+			     fd00::/8,
+			     ff02::1-ff02::ff }
+	}
+}
