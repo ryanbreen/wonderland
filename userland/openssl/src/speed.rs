@@ -18,6 +18,7 @@ use bu_cipher::{
     mlkem,
     modes::{Run, Suite},
     private::Private,
+    quantum::Set,
     random, rsa,
     signature::{Algorithm, Key, Salt},
 };
@@ -385,7 +386,7 @@ enum Sort {
     X448,
     Edwards(edwards::Name),
     Ffdh(usize),
-    MlKem(usize),
+    Quantum(Set),
 }
 #[derive(Clone, Debug)]
 struct Keyed {
@@ -452,7 +453,8 @@ fn keyed() -> Vec<Keyed> {
     }
     for (place, rank) in [(12, 2), (13, 3), (14, 4)] {
         let word = format!("ML-KEM-{}", rank * 256);
-        add(Kem, place, word, rank * 256, "", Sort::MlKem(rank));
+        let sort = Sort::Quantum(Set::Kem(rank));
+        add(Kem, place, word, rank * 256, "", sort);
     }
     for (place, bits) in RSA {
         let word = format!("rsa{bits}");
@@ -461,6 +463,10 @@ fn keyed() -> Vec<Keyed> {
     for (place, bits) in [(7, 1024), (8, 2048)] {
         let word = format!("dsa{bits}");
         add(Signature, place, word, bits, "", Sort::Dsa(bits));
+    }
+    for (place, set) in (9..).zip(Set::all().filter(|own| own.signs())) {
+        let (word, bits) = (set.name().to_string(), 8 * set.public());
+        add(Signature, place, word, bits, "", Sort::Quantum(set));
     }
     own
 }
@@ -482,12 +488,12 @@ impl Keyed {
                 let own = own.ok_or_else(|| fault("There is no such group"))?;
                 Plan::of(Parameters::Field(own))
             }
-            Sort::MlKem(_) => return fail("Such a key has no plan"),
+            Sort::Quantum(set) => Plan::Quantum(set, None),
         })
     }
     /// What each turn of the table does with one key.
     fn turns(&self) -> Result<Vec<Turn>> {
-        if let Sort::MlKem(rank) = self.sort {
+        if let Sort::Quantum(Set::Kem(rank)) = self.sort {
             let stuck = |_| fault("The system gives no random numbers");
             let seed = random::<64>().map_err(stuck)?;
             let own = mlkem::Private::new(rank, &seed);
@@ -517,6 +523,7 @@ impl Keyed {
         }
         let digest = [9; 32];
         let algorithm = match self.sort {
+            Sort::Quantum(set) => Algorithm::Quantum(set),
             Sort::Rsa(_) => Algorithm::Pkcs1(256),
             Sort::Dsa(_) => Algorithm::Dsa(256),
             Sort::Edwards(name) => Algorithm::Edwards(name),
@@ -553,7 +560,7 @@ impl Keyed {
             }
             _ => {
                 let sign = move |own: &Private| match algorithm {
-                    Algorithm::Edwards(_) => own.sign(algorithm, &digest),
+                    Algorithm::Edwards(_) | Algorithm::Quantum(_) => own.sign(algorithm, &digest),
                     _ => own.sign_digest(algorithm, &digest, None),
                 };
                 let made = sign(&own).ok().flatten();
@@ -565,7 +572,9 @@ impl Keyed {
                         return false;
                     };
                     match algorithm {
-                        Algorithm::Edwards(_) => key.verifies(algorithm, &digest, &made),
+                        Algorithm::Edwards(_) | Algorithm::Quantum(_) => {
+                            key.verifies(algorithm, &digest, &made)
+                        }
                         _ => key.made_digest(algorithm, &digest, &made, Salt::Any),
                     }
                 }));

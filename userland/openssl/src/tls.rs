@@ -462,6 +462,10 @@ pub fn key(info: &[u8]) -> (String, usize) {
         Some(Public::Edwards(..)) => ("ED448, 456 (bit)".into(), 456),
         Some(Public::Exchange(_)) => ("X25519, 253 (bit)".into(), 253),
         Some(Public::Longer(_)) => ("X448, 448 (bit)".into(), 448),
+        Some(Public::Quantum(set, raw)) => {
+            let bits = 8 * raw.len();
+            (format!("{}, {bits} (bit)", set.name()), bits)
+        }
         Some(Public::Field(group, _)) => {
             let (name, bits) = (super::params::kind_name(group.kind), group.bits());
             (format!("{name}, {bits} (bit)"), bits)

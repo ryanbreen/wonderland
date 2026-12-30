@@ -1,7 +1,7 @@
 //! Public-key verification only. All scalars, points, and exponents in this
 //! module are public. The variable-time arithmetic must never handle secrets.
 use super::der::Der;
-use crate::{ct_eq, dh, dsa, ec, edwards};
+use crate::{ct_eq, dh, dsa, ec, edwards, quantum};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Algorithm {
@@ -11,6 +11,7 @@ pub enum Algorithm {
     Pkcs1(usize),
     Dsa(usize),
     Edwards(edwards::Name),
+    Quantum(quantum::Set),
 }
 
 #[derive(Clone, Copy)]
@@ -23,6 +24,8 @@ pub enum Key<'a> {
     Pss(&'a [u8], &'a [u8], Option<usize>),
     Edwards(edwards::Name, &'a [u8]),
     Dsa(dsa::Key<'a>),
+    /// One of the keys against quantum computers.
+    Quantum(quantum::Set, &'a [u8]),
 }
 
 /// The salt that a signature of RSASSA-PSS has to have.
@@ -65,6 +68,9 @@ impl Key<'_> {
             }
             (Self::Edwards(curve, key), Algorithm::Edwards(other)) if *curve == other => {
                 curve.verify(key, message, signature)
+            }
+            (Self::Quantum(set, key), Algorithm::Quantum(other)) if *set == other => {
+                quantum::verify(*set, key, message, signature, &quantum::How::default())
             }
             _ => false,
         }

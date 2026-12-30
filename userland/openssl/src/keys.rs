@@ -11,6 +11,7 @@ use bu_cipher::{
     locked::{self, Cipher},
     pem,
     private::{self, Private},
+    quantum::Set,
     signature::Algorithm,
     x25519, x448,
 };
@@ -406,6 +407,8 @@ pub enum Public<'a> {
     Longer(&'a [u8]),
     /// One for DSA or Diffie-Hellman, with its number.
     Field(field::Group, Vec<u8>),
+    /// One against quantum computers.
+    Quantum(Set, &'a [u8]),
 }
 impl<'a> Public<'a> {
     pub fn read(info: &'a [u8]) -> Option<Self> {
@@ -431,6 +434,10 @@ impl<'a> Public<'a> {
             oid if field::Kind::of(oid).is_some() => {
                 let own = field::Group::public(field::Kind::of(oid)?, kind.0, key)?;
                 Self::Field(own.0, own.1)
+            }
+            oid if Set::of(oid).is_some() => {
+                let set = Set::of(oid).filter(|own| own.holds(key))?;
+                Self::Quantum(set, key)
             }
             oid => {
                 let name = edwards::Name::of(oid)?;
@@ -459,6 +466,11 @@ impl<'a> Public<'a> {
             Self::Edwards(name, key) => plain(&mut out, edwards_name(*name), "Public", None, key),
             Self::Exchange(key) => plain(&mut out, "X25519", "Public", None, key),
             Self::Longer(key) => plain(&mut out, "X448", "Public", None, key),
+            Self::Quantum(set, key) => {
+                let _ = writeln!(out, "{} Public-Key:", set.name());
+                out += titles(*set)[1];
+                rows(&mut out, key);
+            }
             Self::Field(own, y) => {
                 let size = own.bits();
                 let (title, name) = match own.kind {
@@ -473,6 +485,13 @@ impl<'a> Public<'a> {
         out
     }
 }
+/// What stands ahead of the parts of a private and of a public key.
+fn titles(set: Set) -> [&'static str; 2] {
+    match set {
+        Set::Kem(_) => ["dk:\n", "ek:\n"],
+        _ => ["priv:\n", "pub:\n"],
+    }
+}
 /// How messages call the kind of a public key.
 pub fn kind_name(info: &[u8]) -> &'static str {
     match Public::read(info) {
@@ -483,6 +502,7 @@ pub fn kind_name(info: &[u8]) -> &'static str {
         Some(Public::Exchange(_)) => "X25519",
         Some(Public::Longer(_)) => "X448",
         Some(Public::Field(own, _)) => super::params::kind_name(own.kind),
+        Some(Public::Quantum(set, _)) => set.name(),
         None => "unknown",
     }
 }
@@ -691,6 +711,18 @@ pub fn text(key: &Private, short: bool) -> Result<Shown> {
             labeled(out, second, &own.public());
             *out += &group(&own.group);
         }
+        Private::Quantum(own) => {
+            let _ = writeln!(out, "{} Private-Key:", own.set().name());
+            if let Some(seed) = own.seed() {
+                out.push_str("seed:\n");
+                rows(out, seed);
+            }
+            let [first, second] = titles(own.set());
+            out.push_str(first);
+            rows(out, own.bytes());
+            out.push_str(second);
+            rows(out, own.public());
+        }
     }
     Ok(own)
 }
@@ -823,7 +855,8 @@ pub fn algorithm(key: &Private, digest: Option<digests::Kind>, pss: bool) -> Res
                 bits => Ok(Algorithm::Dsa(bits)),
             }
         }
-        Private::Exchange(_) | Private::Longer(_) | Private::Field(_) => {
+        Private::Quantum(own) if own.set().signs() => Ok(Algorithm::Quantum(own.set())),
+        Private::Exchange(_) | Private::Longer(_) | Private::Field(_) | Private::Quantum(_) => {
             fail("A key of this kind signs nothing")
         }
     }

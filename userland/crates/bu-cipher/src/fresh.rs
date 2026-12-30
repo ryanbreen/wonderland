@@ -481,7 +481,7 @@ mod tests {
             (8193, false), (65537, true), (3_215_031_751, false), (u64::MAX - 58, true)] {
             assert_eq!(is_prime(&own.to_be_bytes()), Some(good), "{own}");
         }
-        assert_eq!(is_prime(&[255; 513]), None);
+        assert_eq!(is_prime(&[255; 1281]), None);
         for bits in [2, 3, 13, 17, 64, 65, 200] {
             let made = number(&new_prime(bits, false).unwrap());
             assert!(made.bits() == bits && made.bit(bits - 2), "{bits}");

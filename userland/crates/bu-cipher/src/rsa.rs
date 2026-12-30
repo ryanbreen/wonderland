@@ -3,7 +3,7 @@
 use super::{
     ct_eq,
     dh::{power, public_power},
-    hash,
+    hash, hmac,
     num::{product, Field, Num},
     random,
     signature::{mask, sound},
@@ -126,6 +126,116 @@ impl Private {
         let own = right.then(|| whole[end + 1..].to_vec());
         bu_sys::wipe(&mut whole);
         own
+    }
+}
+impl Private {
+    /// The same as `decrypt`, but a wrong padding gives a text that no one without the key can
+    /// tell from a right one: the same text for the same message, made of that and the key
+    /// (draft-irtf-cfrg-rsa-guidance-06 section 7.2). None for a message that is longer than the
+    /// modulus, or not below it.
+    pub fn decrypt_quietly(&self, message: &[u8]) -> Option<Vec<u8>> {
+        let size = self.n.len();
+        let mut whole = self.raw(message)?;
+        let mut sealed = vec![0; size - message.len()];
+        sealed.extend(message);
+        let mut secret = hash(256, &self.d);
+        let mut key = hmac(256, &secret, &sealed);
+        let sizes = stream(&key, b"length", 256);
+        let mut other = stream(&key, b"message", size);
+        let most = size - 11;
+        let bits = (1 << (usize::BITS - most.leading_zeros())) - 1;
+        // Everything from here on is found without a branch: the length of the other text, where
+        // the first zero behind the first two bytes is, and which text it is.
+        let above =
+            |a: usize, b: usize| std::hint::black_box(b.wrapping_sub(a) >> (usize::BITS - 1));
+        let choose = |one: usize, a: usize, b: usize| {
+            let mask = one.wrapping_neg();
+            (a & mask) | (b & !mask)
+        };
+        let length = sizes.chunks_exact(2).fold(0, |length, own| {
+            let own = usize::from(u16::from_be_bytes([own[0], own[1]])) & bits;
+            choose(above(own, most), length, own)
+        });
+        let (mut end, mut found) = (0, 0);
+        for (i, b) in whole.iter().enumerate().skip(2) {
+            let zero = usize::from(std::hint::black_box(*b) == 0) & (1 - found);
+            end |= i * zero;
+            found |= zero;
+        }
+        let right = usize::from(whole[0] == 0)
+            & usize::from(whole[1] == 2)
+            & found
+            & (1 - above(10, end));
+        let start = choose(right, end + 1, size - length);
+        let mask = (right as u8).wrapping_neg();
+        let both = whole.iter().zip(&other).map(|(a, b)| a & mask | b & !mask);
+        let mut both: Vec<u8> = both.collect();
+        let own = both[start..].to_vec();
+        [&mut whole, &mut secret, &mut key, &mut other, &mut both]
+            .into_iter()
+            .for_each(|own| bu_sys::wipe(own));
+        Some(own)
+    }
+    /// The power itself, in as many bytes as the modulus has. None for a message that is longer
+    /// than that, or not below it.
+    pub fn raw(&self, message: &[u8]) -> Option<Vec<u8>> {
+        let mut whole = vec![0; self.n.len().checked_sub(message.len())?];
+        whole.extend(message);
+        (whole < self.n).then(|| self.sign(&whole))
+    }
+}
+/// The bytes that a key and a label give (section 7.1 of that draft).
+fn stream(key: &[u8], label: &[u8], size: usize) -> Vec<u8> {
+    let bits = (8 * size as u32).to_be_bytes();
+    let mut out = Vec::with_capacity(size + 32);
+    for count in 0u16.. {
+        if out.len() >= size {
+            break;
+        }
+        out.extend(hmac(256, key, &[&count.to_be_bytes(), label, &bits[2..]].concat()));
+    }
+    out.truncate(size);
+    out
+}
+/// The power that `Private::raw` takes back, of a number that is as long as the modulus and below
+/// it.
+pub fn seal_raw(n: &[u8], e: &[u8], message: &[u8]) -> Option<Vec<u8>> {
+    let fits = sound(n, e) && message.len() == n.len() && message < n;
+    fits.then(|| public_power(n, message, e))
+}
+/// RSASVE of SP 800-56B section 7.2.1: a random number for the owner of the key, sealed and as it
+/// is. None if the numbers are not those of a key.
+pub fn encap(n: &[u8], e: &[u8]) -> io::Result<Option<[Vec<u8>; 2]>> {
+    if !sound(n, e) {
+        return Ok(None);
+    }
+    let mut own = vec![0; n.len()];
+    let spare = n[0].leading_zeros();
+    loop {
+        for part in own.chunks_mut(256) {
+            part.copy_from_slice(&random::<256>()?[..part.len()]);
+        }
+        own[0] &= 0xff >> spare;
+        // Zero, one, and the modulus less one say nothing of the key, and no one draws them.
+        let (last, front) = own.split_last().expect("a modulus is that long");
+        let small = *last < 2 && front.iter().all(|b| *b == 0);
+        if own[..] < *n && !small {
+            break;
+        }
+    }
+    let sealed = public_power(n, &own, e);
+    Ok(Some([sealed, own]))
+}
+impl Private {
+    /// The number that `encap` sealed (section 7.2.1.3).
+    pub fn decap(&self, sealed: &[u8]) -> Option<Vec<u8>> {
+        let (last, front) = sealed.split_last()?;
+        let small = *last < 2 && front.iter().all(|b| *b == 0);
+        // The modulus is odd, so that the number below it is the same but for the last bit.
+        let (end, start) = self.n.split_last()?;
+        let large = front == start && *last == end - 1;
+        let fits = sealed.len() == self.n.len() && !small && !large;
+        fits.then(|| self.raw(sealed))?
     }
 }
 /// How RSAES-OAEP pads (RFC 8017 section 7.1): the bits of its hash, and of the one that makes its
@@ -305,5 +415,33 @@ fn primes_change_no_signature() {
             let long = vec![0; n.len() - 2 * hash / 8 - 1];
             assert!(seal_oaep(n, &[1, 0, 1], &long, how).unwrap().is_none());
         }
+        let [sealed, secret] = encap(n, &[1, 0, 1]).unwrap().unwrap();
+        assert_eq!(own.decap(&sealed), Some(secret));
+        let (mut one, mut last) = (vec![0; n.len()], n.to_vec());
+        one[n.len() - 1] = 1;
+        last[n.len() - 1] -= 1;
+        assert!([&one[..], &last, n].iter().all(|sealed| own.decap(sealed).is_none()));
+        assert!(own.raw(n).is_none() && own.raw(&[&[0], n].concat()).is_none());
+        assert_eq!(seal_raw(n, &[1, 0, 1], n), None);
     }
+}
+
+/// The cases of draft-irtf-cfrg-rsa-guidance-06 appendix B.1.
+#[test]
+fn wrong_padding_gives_a_text() {
+    let text = include_str!("../tests/data/rsa-guidance.txt");
+    let (key, cases) = text.split_at(text.rfind("-----\n").unwrap() + 6);
+    let key = crate::private::Private::read(key.as_bytes(), &mut || None);
+    let Ok(crate::private::Private::Rsa(key)) = &key else {
+        panic!("no key");
+    };
+    for (i, case) in cases.lines().enumerate() {
+        let (sealed, want) = case.split_once(' ').unwrap();
+        let sealed = crate::bytes(sealed);
+        assert_eq!(key.decrypt_quietly(&sealed), Some(crate::bytes(want)), "{i}");
+        assert_eq!(key.decrypt(&sealed).is_some(), i < 3, "{i}");
+    }
+    assert!(key.decrypt_quietly(&[255; 256]).is_none());
+    assert!(key.decrypt_quietly(&[0; 257]).is_none());
+    assert_eq!(key.decrypt_quietly(&[5]), key.decrypt_quietly(&[0, 5]));
 }

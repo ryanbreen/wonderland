@@ -20,6 +20,7 @@ mod ext;
 mod files;
 mod generate;
 mod info;
+mod kdf;
 mod keygen;
 mod keys;
 mod keytool;
@@ -69,7 +70,7 @@ fn help(usage: &str, about: &str, tables: &[&[args::Row]]) -> Result<()> {
 
 type Run = fn(&[OsString]) -> Result<()>;
 /// The commands, in the order of a list.
-const COMMANDS: [(&str, Run); 40] = [
+const COMMANDS: [(&str, Run); 41] = [
     ("asn1parse", asn1parse::main),
     ("ca", ca::main),
     ("ciphers", info::ciphers),
@@ -87,6 +88,7 @@ const COMMANDS: [(&str, Run); 40] = [
     ("genpkey", keygen::genpkey),
     ("genrsa", keygen::genrsa),
     ("help", info::help),
+    ("kdf", kdf::main),
     ("list", info::list),
     ("mac", mac::main),
     ("nseq", cms::nseq),
@@ -112,13 +114,12 @@ const COMMANDS: [(&str, Run); 40] = [
     ("x509", x509::main),
 ];
 /// Those of the original that are missing here.
-const MISSING: [&str; 13] = [
+const MISSING: [&str; 12] = [
     "cmp",
     "engine",
     "errstr",
     "fipsinstall",
     "info",
-    "kdf",
     "rehash",
     "rsautl",
     "s_time",

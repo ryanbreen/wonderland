@@ -36,13 +36,20 @@ impl crate::Digest for Sha3 {
                     continue;
                 }
             }
-            self.xor(self.used, byte);
-            self.used += 1;
+            // Whole words where one starts, and single bytes elsewhere.
+            if let (0, Some((word, rest))) = (self.used % 8, data.split_first_chunk()) {
+                self.lanes[self.used / 8] ^= u64::from_le_bytes(*word);
+                self.used += 8;
+                data = rest;
+            } else {
+                self.xor(self.used, byte);
+                self.used += 1;
+                data = rest;
+            }
             if self.used == self.rate {
                 permute(&mut self.lanes);
                 self.used = 0;
             }
-            data = rest;
         }
     }
     fn finish(mut self: Box<Self>) -> Vec<u8> {

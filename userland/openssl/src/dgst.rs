@@ -47,7 +47,7 @@ const OPTIONS: &[Row] = &[
     (
         "sigopt",
         Any("NAME:VALUE"),
-        "rsa_padding_mode or rsa_pss_saltlen",
+        "rsa_padding_mode, rsa_pss_saltlen, or one of ML-DSA and SLH-DSA",
     ),
     (
         "keyform",
@@ -209,10 +209,19 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
     } else {
         kind.shown
     };
+    let whole = match &task {
+        Task::Sign(_, kind, _) | Task::Check(_, kind, ..) => kind.is_whole(),
+        Task::Show => false,
+    };
     let prefix = match &task {
-        Task::Sign(_, Kind::Rsa(_), _) => format!("RSA-{shown}"),
-        Task::Sign(_, Kind::Curve, _) => format!("EC-{shown}"),
-        Task::Sign(..) => "ED25519".into(),
+        Task::Sign(key, ..) => {
+            let name = keys::kind_name(&key.public());
+            if whole {
+                name.to_string()
+            } else {
+                format!("{name}-{shown}")
+            }
+        }
         _ => match &mac {
             Some((mac::Kind::Hmac, _)) => format!("HMAC-{shown}"),
             Some((sort, _)) => {
@@ -233,10 +242,6 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
             .map(|own| Some(&own[..]).filter(|own| *own != "-"))
             .collect(),
     };
-    let whole = matches!(
-        &task,
-        Task::Sign(_, Kind::Edwards(_), _) | Task::Check(_, Kind::Edwards(_), ..)
-    );
     let (mut missed, mut wrong) = (false, false);
     for path in paths {
         let result = match whole {
@@ -296,10 +301,9 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
             out.add(format!("{digits} *"));
             out.line(name);
         } else {
-            let edwards = matches!(task, Task::Sign(_, Kind::Edwards(_), _));
             out.add(match path {
                 Some(_) => &prefix[..],
-                None if edwards => "",
+                None if whole => "",
                 None => shown,
             });
             out.add("(");
@@ -391,17 +395,12 @@ fn task(own: &Args, chosen: Option<digests::Kind>) -> Result<Task> {
     };
     let digest = match kind {
         Kind::Exchange => return fail("Error setting context"),
-        Kind::Edwards(_) if chosen.is_some() => return fail("Error setting context"),
-        Kind::Edwards(_) => None,
+        _ if kind.is_whole() && chosen.is_some() => return fail("Error setting context"),
+        _ if kind.is_whole() => None,
         _ => chosen.or(Some(digests::SHA256)),
     };
     let bad = |text: &str| fault(format!("Signature parameter error \"{text}\""));
-    let how = How::read(
-        &own.all("sigopt"),
-        bad,
-        matches!(kind, Kind::Rsa(_)),
-        digest,
-    )?;
+    let how = How::read(&own.all("sigopt"), bad, &kind, digest)?;
     if let (Some(key), true) = (key, own.has("sign")) {
         return Ok(Task::Sign(key, kind, how));
     }

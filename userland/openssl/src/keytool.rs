@@ -198,6 +198,7 @@ fn is_sound(key: &Private) -> bool {
     match key {
         Private::Rsa(own) => Rsa::of(own).is_some_and(|own| own.is_sound()),
         Private::Field(own) => own.group.flaw().is_none(),
+        Private::Quantum(own) => own.is_good(),
         // The public half of the others comes from the private one here, so it fits.
         _ => true,
     }

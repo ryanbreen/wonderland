@@ -12,6 +12,7 @@ use bu_cipher::{
     field::{self, Group},
     fresh,
     private::Private,
+    quantum::{self, Set},
     random,
 };
 use bu_sys::accounts::session::Secret;
@@ -33,6 +34,8 @@ pub enum Plan {
     Longer,
     /// For DSA or Diffie-Hellman.
     Field(Box<Wanted>),
+    /// One against quantum computers, and what it is made from, if that is told.
+    Quantum(Set, Option<Vec<u8>>),
 }
 /// The group of a key, or what is told about one.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -169,7 +172,10 @@ impl Plan {
             "dhx" | "x9.42 dh" => Self::field(field::Kind::Ordered),
             "dsa" | "dsaencryption" => Self::field(field::Kind::Dsa),
             "rsa-pss" | "sm2" => return fail(format!("Keys of the kind {name} are not built")),
-            _ => return Ok(None),
+            _ => match Set::named(name) {
+                Some(own) => Self::Quantum(own, None),
+                None => return Ok(None),
+            },
         }))
     }
     fn field(kind: field::Kind) -> Self {
@@ -227,6 +233,14 @@ impl Plan {
             }
             (Self::Curve(_), "ec_param_enc") => return value == "named_curve",
             (Self::Field(own), _) => return own.take(name, value).is_some(),
+            (Self::Quantum(set, seed), "hexseed" | "seed") => {
+                let own = match name {
+                    "seed" => Some(value.as_bytes().to_vec()),
+                    _ => super::generate::hex(value),
+                };
+                *seed = own.filter(|own| own.len() == set.seed());
+                return seed.is_some();
+            }
             _ => return false,
         }
         true
@@ -241,6 +255,7 @@ impl Plan {
             Self::Exchange => "X25519",
             Self::Longer => "X448",
             Self::Field(own) => params::kind_name(own.kind),
+            Self::Quantum(set, _) => set.name(),
         }
     }
     /// Make the key for a command.
@@ -283,6 +298,11 @@ impl Plan {
                 let group = own.known().ok_or_else(failed)?;
                 let key = field::Own::new(group, own.length).map_err(stuck)?;
                 Private::Field(key.ok_or_else(failed)?)
+            }
+            Self::Quantum(set, None) => Private::Quantum(quantum::Own::new(set).map_err(stuck)?),
+            Self::Quantum(set, Some(seed)) => {
+                let own = quantum::Own::seeded(set, &Secret(seed).0);
+                Private::Quantum(own.ok_or_else(|| fault("The seed has another size"))?)
             }
         })
     }
@@ -369,12 +389,12 @@ const GENPKEY: &[Row] = &[
     (
         "algorithm",
         Any("NAME"),
-        "make a key of this kind: RSA, EC, ED25519, ED448, X25519, X448, DSA, DH, or DHX",
+        "make a key of this kind: RSA, EC, ED25519, ED448, X25519, X448, DSA, DH, DHX, ML-DSA-65, ML-KEM-768, SLH-DSA-SHA2-128s, or another size of the last three",
     ),
     (
         "pkeyopt",
         Any("NAME:VALUE"),
-        "set rsa_keygen_bits, ec_paramgen_curve, group, or one of the others in openssl(1)",
+        "set rsa_keygen_bits, ec_paramgen_curve, group, hexseed, or one of the others in openssl(1)",
     ),
     (
         "paramfile",
@@ -431,7 +451,13 @@ pub fn genpkey(args: &[OsString]) -> Result<()> {
             if text.starts_with("ec_paramgen_curve:") && matches!(plan, Plan::Curve(_)) {
                 return fail("genpkey: Error generating EC key");
             }
-            return fail(format!("genpkey: Error setting {text} parameter:"));
+            // The seed of a key is the key, so a message does not show it.
+            let shown = if text.starts_with("hexseed:") {
+                "hexseed"
+            } else {
+                &text
+            };
+            return fail(format!("genpkey: Error setting {shown} parameter:"));
         }
     }
     let [password, _] = files::passwords(own.text("pass").as_deref(), None)?;
@@ -473,6 +499,8 @@ pub fn genpkey(args: &[OsString]) -> Result<()> {
     let raw = save.bytes(&key)?;
     if let Some(at) = public {
         keys::put(&mut outs[at], der, "PUBLIC KEY", &key.public());
+        // The original makes both files for their owner alone.
+        outs[at].secret([]);
     }
     outs[first].secret(&raw.0);
     if own.has("text") {

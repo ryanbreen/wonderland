@@ -147,7 +147,7 @@ impl<'a> Signer<'a> {
                 | Algorithm::Pss(bits)
                 | Algorithm::Pkcs1(bits)
                 | Algorithm::Dsa(bits) => bits,
-                Algorithm::Edwards(_) => {
+                Algorithm::Edwards(_) | Algorithm::Quantum(_) => {
                     let set = value(49, self.signed?);
                     return Some(key.made(algorithm, &set, self.signature));
                 }
@@ -354,7 +354,9 @@ impl Hand {
         let algorithm = keys::algorithm(&self.key, Some(self.digest), self.pss)?;
         let scheme = match algorithm {
             Algorithm::Pkcs1(_) => Some(sequence(&[&value(6, RSA), &[5, 0]])),
-            Algorithm::Edwards(_) => return fail("A key of this kind signs no message here"),
+            Algorithm::Edwards(_) | Algorithm::Quantum(_) => {
+                return fail("A key of this kind signs no message here")
+            }
             own => digests::scheme(own),
         };
         let scheme = scheme.ok_or_else(|| fault("A signature with this digest is not built"))?;

@@ -1,14 +1,18 @@
-//! `openssl pkeyutl` (openssl-pkeyutl(1ssl)): signatures of digests and of whole files.
+//! `openssl pkeyutl` (openssl-pkeyutl(1ssl)): signatures of digests and of whole files, encryption
+//! with RSA, and secrets that two keys share.
 use super::{
-    args::{Any, Args, Asked, Flag, Form, Missing, Rest, Row, SOURCES},
+    args::{Any, Args, Asked, Count, Flag, Form, Missing, Rest, Row, SOURCES},
     asn1parse, digests, fail, fault,
-    files::{self, Out},
-    keys::{self, Public},
+    files::{self, Out, Outs},
+    generate, kdf,
+    keys::{self, Public, Secret},
     text, Result,
 };
 use bu_cipher::{
-    field,
+    field, kem, mlkem,
     private::Private,
+    quantum::{self, Set},
+    rsa::{self, Oaep},
     signature::{filled, Algorithm, Salt},
 };
 use bu_tls::x509::key;
@@ -59,8 +63,19 @@ const OPTIONS: &[Row] = &[
     (
         "pkeyopt",
         Any("NAME:VALUE"),
-        "digest, rsa_padding_mode, or rsa_pss_saltlen",
+        "what the operation takes: openssl(1) has the names",
     ),
+    (
+        "pkeyopt_passin",
+        Any("NAME[:SOURCE]"),
+        "the same with a value from where a password comes from",
+    ),
+    (
+        "encrypt",
+        Flag,
+        "encrypt the input with the public part of an RSA key",
+    ),
+    ("decrypt", Flag, "decrypt it with an RSA key"),
     (
         "derive",
         Flag,
@@ -68,18 +83,27 @@ const OPTIONS: &[Row] = &[
     ),
     ("peerkey", Any("FILE"), "the public key of the other one"),
     ("peerform", Form, "the format of that"),
+    (
+        "encap",
+        Flag,
+        "make a secret for the owner of the key, and write what only that key opens",
+    ),
+    ("decap", Flag, "find that secret with the private key"),
+    ("secret", Any("FILE"), "write the secret to this file"),
+    (
+        "kemop",
+        Any("NAME"),
+        "RSASVE for an RSA key and DHKEM for one of a curve, as without this",
+    ),
+    (
+        "kdf",
+        Any("NAME"),
+        "make a key without -inkey: HKDF, TLS1-PRF, or scrypt",
+    ),
+    ("kdflen", Count, "how many bytes that has"),
     ("rev", Flag, "turn the input around"),
     ("hexdump", Flag, "write the result as hexadecimal digits"),
     ("asn1parse", Flag, "show the ASN.1 of the result"),
-    ("encrypt", Missing, ""),
-    ("decrypt", Missing, ""),
-    ("encap", Missing, ""),
-    ("decap", Missing, ""),
-    ("kdf", Missing, ""),
-    ("kdflen", Missing, ""),
-    ("kemop", Missing, ""),
-    ("secret", Missing, ""),
-    ("pkeyopt_passin", Missing, ""),
     ("config", Missing, ""),
 ];
 /// More bytes than any digest has are none.
@@ -90,11 +114,13 @@ const LONGEST: usize = 64;
 enum Padding {
     Usual,
     Pss,
+    None,
 }
 pub struct How {
     padding: Padding,
     salt: Length,
     digest: Option<digests::Kind>,
+    quantum: quantum::How,
 }
 /// The salt of RSASSA-PSS.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -111,19 +137,27 @@ impl How {
     pub fn read(
         options: &[Cow<str>],
         bad: impl Fn(&str) -> super::Fault,
-        is_rsa: bool,
+        kind: &Kind,
         digest: Option<digests::Kind>,
     ) -> Result<Self> {
         let mut how = Self {
             padding: Padding::Usual,
             salt: Length::Unsaid,
             digest,
+            quantum: quantum::How::default(),
         };
+        let is_rsa = matches!(kind, Kind::Rsa(_));
         for text in options {
             let bad = || Err(bad(text));
             let Some((name, value)) = text.split_once(':') else {
                 return bad();
             };
+            if let Kind::Quantum(set) = kind {
+                if how.against(*set, name, value).is_none() {
+                    return bad();
+                }
+                continue;
+            }
             match (name, value) {
                 ("digest", _) if digest.is_none() => match digests::named(value) {
                     Some(own) => how.digest = Some(own),
@@ -131,7 +165,8 @@ impl How {
                 },
                 ("rsa_padding_mode", "pkcs1") if is_rsa => how.padding = Padding::Usual,
                 ("rsa_padding_mode", "pss") if is_rsa => how.padding = Padding::Pss,
-                ("rsa_padding_mode", "none" | "oaep" | "x931") if is_rsa => {
+                ("rsa_padding_mode", "none") if is_rsa => how.padding = Padding::None,
+                ("rsa_padding_mode", "oaep" | "x931") if is_rsa => {
                     return fail(format!("The padding {value} is not built"));
                 }
                 ("rsa_pss_saltlen", _) if how.padding == Padding::Pss => {
@@ -160,14 +195,41 @@ impl How {
         }
         Ok(how)
     }
+    /// Take an option for a key against quantum computers.
+    fn against(&mut self, set: Set, name: &str, value: &str) -> Option<()> {
+        let raw = match name.starts_with("hex") {
+            true => generate::hex(value)?,
+            false => value.as_bytes().to_vec(),
+        };
+        let flag = || match value {
+            "0" => Some(false),
+            "1" => Some(true),
+            _ => None,
+        };
+        match name {
+            "context-string" | "hexcontext-string" if raw.len() < 256 => {
+                self.quantum.context = raw;
+            }
+            "message-encoding" => self.quantum.plain = !flag()?,
+            "deterministic" => self.quantum.settled = flag()?,
+            "mu" if matches!(set, Set::Lattice(_)) => self.quantum.short = flag()?,
+            "test-entropy" | "hextest-entropy" if raw.len() == set.noise() => {
+                self.quantum.chosen = Some(raw);
+            }
+            _ => return None,
+        }
+        Some(())
+    }
     /// Without a digest RSASSA-PSS takes SHA-1.
     pub fn algorithm(&self, own: &Kind) -> Option<Algorithm> {
         match (own, self.padding) {
             (Kind::Edwards(name), _) => Some(Algorithm::Edwards(*name)),
+            (Kind::Quantum(set), _) => Some(Algorithm::Quantum(*set)),
             (Kind::Curve, _) => Some(Algorithm::Ec(self.digest.map_or(256, |own| own.bits))),
             (Kind::Rsa(_), Padding::Pss) => {
                 Some(Algorithm::Pss(self.digest.unwrap_or(digests::SHA1).bits))
             }
+            (Kind::Rsa(_), Padding::None) => None,
             (Kind::Rsa(_), _) => self.digest.map(|own| Algorithm::Pkcs1(own.bits)),
             (Kind::Dsa, _) => Some(Algorithm::Dsa(self.digest.map_or(256, |own| own.bits))),
             (Kind::Exchange, _) => None,
@@ -185,6 +247,8 @@ pub enum Kind {
     Curve,
     Edwards(bu_cipher::edwards::Name),
     Dsa,
+    /// One against quantum computers that signs.
+    Quantum(Set),
     /// One that signs nothing.
     Exchange,
 }
@@ -195,8 +259,15 @@ impl Kind {
             Public::Curve(..) => Self::Curve,
             Public::Edwards(name, _) => Self::Edwards(name),
             Public::Field(own, _) if own.kind == field::Kind::Dsa => Self::Dsa,
-            Public::Exchange(_) | Public::Longer(_) | Public::Field(..) => Self::Exchange,
+            Public::Quantum(set, _) if set.signs() => Self::Quantum(set),
+            Public::Exchange(_) | Public::Longer(_) | Public::Field(..) | Public::Quantum(..) => {
+                Self::Exchange
+            }
         })
+    }
+    /// Whether it signs whole messages, and hashes them by itself.
+    pub fn is_whole(&self) -> bool {
+        matches!(self, Self::Edwards(_) | Self::Quantum(_))
     }
 }
 
@@ -210,12 +281,29 @@ pub fn main(args: &[OsString]) -> Result<()> {
             return super::help("pkeyutl [OPTION]...", about, tables);
         }
     };
-    let (checks, takes_out) = (own.has("verify"), own.has("verifyrecover"));
-    let derives = own.has("derive");
-    let signs = !checks && !takes_out;
+    let operations = [
+        "sign",
+        "verify",
+        "verifyrecover",
+        "encrypt",
+        "decrypt",
+        "derive",
+        "encap",
+        "decap",
+    ];
+    let operation = own.last(&operations).unwrap_or("sign");
+    let options = Options::read(&own)?;
+    if own.has("kdf") {
+        return made(&own, &options);
+    }
+    let (checks, takes_out) = (operation == "verify", operation == "verifyrecover");
+    let signs = operation == "sign";
     let Some(path) = own.value("inkey") else {
         return Err(own.wrong("no private key given (-inkey parameter)."));
     };
+    if (own.has("rawin") || own.has("digest")) && !signs && !checks {
+        return Err(own.wrong("-digest and -rawin can only be used with -sign or -verify"));
+    }
     let stuck = |own: super::Fault| fault(format!("{}\npkeyutl: Error loading key", own.text));
     let password = files::passwords(own.text("passin").as_deref(), None).map_err(|own| {
         stuck(fault(
@@ -225,7 +313,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
     let [password, _] = password?;
     let (form, path) = (own.told_form("keyform"), Some(path));
     let is_public = own.has("pubin") || own.has("certin");
-    if is_public && signs {
+    if is_public && ["sign", "decrypt", "derive", "decap"].contains(&operation) {
         return Err(stuck(fault("A private key is needed for this operation")));
     }
     let (mut private, info) = (
@@ -254,36 +342,49 @@ pub fn main(args: &[OsString]) -> Result<()> {
     let Some(kind) = Kind::of(&info) else {
         return fail("pkeyutl: Error loading key");
     };
-    if let (Some(key), true) = (&private, derives) {
-        return derive(&own, key, &kind);
+    match (operation, &private) {
+        ("derive", Some(key)) => return derive(&own, &options, key, &kind),
+        ("encap", _) => return encap(&own, &options, &info),
+        ("decap", Some(key)) => return decap(&own, &options, key),
+        _ => {}
+    }
+    if operation.ends_with("crypt") {
+        return crypt(
+            &own,
+            &options,
+            &info,
+            private.as_ref(),
+            operation == "decrypt",
+        );
     }
     let is_rsa = matches!(kind, Kind::Rsa(_));
     if takes_out && !is_rsa {
         return fail("pkeyutl: -verifyrecover can be used only with RSA");
     }
     if matches!(kind, Kind::Exchange) {
-        return fail("pkeyutl: Error initializing context");
+        return fail(UNFIT);
     }
-    // The curves of RFC 8032 hash the whole text by themselves.
-    let whole = matches!(kind, Kind::Edwards(_));
+    let whole = kind.is_whole();
     if whole && own.has("digest") {
-        return fail("pkeyutl: -digest (prehash) is not supported with ED25519");
+        let name = keys::kind_name(&info);
+        return fail(format!(
+            "pkeyutl: -digest (prehash) is not supported with {name}"
+        ));
     }
-    let raw_in = (own.has("rawin") || own.has("digest")) && !takes_out;
+    let raw_in = whole || own.has("rawin") || own.has("digest");
     if raw_in && own.has("rev") {
         return Err(own.wrong("-rev cannot be used with raw input"));
     }
     let digest = match own.text("digest").map(|own| digests::named(&own)) {
         _ if !raw_in || whole => None,
         None => Some(digests::SHA256),
-        Some(None) => return fail("pkeyutl: Error initializing context"),
+        Some(None) => return fail(UNFIT),
         Some(own) => own,
     };
-    let bad = |text: &str| fault(format!("pkeyutl: Can't set parameter \"{text}\":"));
-    let how = How::read(&own.all("pkeyopt"), bad, is_rsa, digest)?;
+    let how = How::read(&options.all, |text| options.bad(text), &kind, digest)?;
     let signature = match (checks, own.value("sigfile")) {
         (true, None) => return fail("pkeyutl: No signature file specified for verify"),
-        (false, Some(_)) => return fail("pkeyutl: Signature file specified for non verify"),
+        (false, Some(_)) => return fail(NO_SIGNATURE),
         (_, None) => Vec::new(),
         (_, Some(path)) => files::read(Some(path)).or_else(|_| {
             fail(format!(
@@ -292,14 +393,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
             ))
         })?,
     };
-    let path = own.value("in");
-    let mut input = files::read(path).or_else(|e| {
-        let (name, why) = (keys::shown(path), bu_diag::file_error(&e));
-        fail(format!("Can't open \"{name}\" for reading, {why}"))
-    })?;
-    if own.has("rev") {
-        input.reverse();
-    }
+    let mut input = input(&own)?;
     if let (true, Some(digest)) = (raw_in && !whole, how.digest) {
         input = digest.of(&[&input]);
     }
@@ -310,7 +404,6 @@ pub fn main(args: &[OsString]) -> Result<()> {
             "{text} {size} is too long - max supported hashed size is {LONGEST}"
         ));
     }
-    let failed = || fault("Public Key operation error");
     let algorithm = how.algorithm(&kind);
     if checks {
         let good = check(&info, algorithm, &how, &input, &signature);
@@ -324,23 +417,350 @@ pub fn main(args: &[OsString]) -> Result<()> {
     }
     let result = match (&private, takes_out) {
         (Some(key), false) => sign(key, algorithm, &how, &input, &kind)?.ok_or_else(failed)?,
-        _ => recovered(&info, how.digest, &input).ok_or_else(failed)?,
+        _ => recovered(&info, &how, &input).ok_or_else(failed)?,
     };
     write(&own, &result, false)
 }
+const UNFIT: &str = "pkeyutl: Error initializing context";
+const NO_SIGNATURE: &str = "pkeyutl: Signature file specified for non verify";
+fn failed() -> super::Fault {
+    fault("Public Key operation error")
+}
+/// The values of -pkeyopt and -pkeyopt_passin, in their order.
+struct Options<'a> {
+    all: Vec<Cow<'a, str>>,
+    /// Those that no message shows whole.
+    hidden: Vec<String>,
+}
+impl Drop for Options<'_> {
+    fn drop(&mut self) {
+        for own in std::mem::take(&mut self.hidden) {
+            drop(Secret(own.into_bytes()));
+        }
+    }
+}
+impl<'a> Options<'a> {
+    fn read(own: &'a Args) -> Result<Self> {
+        let (mut all, mut hidden) = (Vec::new(), Vec::new());
+        for (name, value) in &own.given {
+            let value = value.to_string_lossy();
+            match *name {
+                "pkeyopt" => all.push(value),
+                "pkeyopt_passin" => {
+                    let secret = match value.split_once(':') {
+                        Some((_, source)) => {
+                            files::passwords(Some(source), None).map_err(|own| {
+                                let word = value.split(':').next().unwrap_or_default();
+                                fault(format!("{}\nfailed to get '{word}'", own.text))
+                            })?[0]
+                                .take()
+                        }
+                        None => Some(files::ask(&format!("Enter {value}: "), false)?),
+                    };
+                    let word = value.split(':').next().unwrap_or_default();
+                    let secret = secret.unwrap_or(Secret(Vec::new()));
+                    let whole = format!("{word}:{}", String::from_utf8_lossy(&secret.0));
+                    hidden.push(whole.clone());
+                    all.push(whole.into());
+                }
+                _ => {}
+            }
+        }
+        Ok(Self { all, hidden })
+    }
+    fn bad(&self, text: &str) -> super::Fault {
+        let (name, _) = text.split_once(':').unwrap_or((text, ""));
+        let secret = ["key", "secret", "pass", "ikme"].iter();
+        let is_hidden = self.hidden.iter().any(|own| own == text);
+        let shown = match is_hidden || secret.into_iter().any(|own| name.ends_with(own)) {
+            true => name,
+            false => text,
+        };
+        fault(format!("pkeyutl: Can't set parameter \"{shown}\":"))
+    }
+    /// The first one, which an operation without options does not take.
+    fn none(&self) -> Result<()> {
+        match self.all.first() {
+            Some(text) => Err(self.bad(text)),
+            None => Ok(()),
+        }
+    }
+}
+fn input(own: &Args) -> Result<Vec<u8>> {
+    let path = own.value("in");
+    let mut input = files::read(path).or_else(|e| {
+        let (name, why) = (keys::shown(path), bu_diag::file_error(&e));
+        fail(format!("Can't open \"{name}\" for reading, {why}"))
+    })?;
+    if own.has("rev") {
+        input.reverse();
+    }
+    Ok(input)
+}
+/// A key from a secret or a password, without a key of two parts.
+fn made(own: &Args, options: &Options) -> Result<()> {
+    let name = own.text("kdf").unwrap_or_default();
+    let Some(size) = own.number("kdflen") else {
+        return Err(own.wrong("no KDF length given (-kdflen parameter)."));
+    };
+    let known = ["hkdf", "tls1-prf", "scrypt", "id-scrypt"];
+    let kind = match known.contains(&&name.to_ascii_lowercase()[..]) {
+        true => kdf::Kind::named(&name)?,
+        false => None,
+    };
+    let Some(kind) = kind else {
+        return fail(format!("The given KDF \"{name}\" is unknown.\n{UNFIT}"));
+    };
+    let mut told = kdf::Told::new(kind);
+    for text in &options.all {
+        let Some((word, value)) = text.split_once(':') else {
+            return Err(options.bad(text));
+        };
+        let word = match word {
+            "md" => "digest",
+            "N" => "n",
+            "max_mem_bytes" => "maxmem_bytes",
+            own => own,
+        };
+        let whole = Secret(format!("{word}:{value}").into_bytes());
+        let taken = told.take(std::str::from_utf8(&whole.0).unwrap_or_default());
+        taken.map_err(|_| options.bad(text))?;
+    }
+    let size = usize::try_from(size).ok().filter(|own| *own > 0);
+    let size = size.filter(|own| *own as i64 <= kdf::MOST);
+    match size.and_then(|size| told.make(size)) {
+        Some(key) => write(own, &key.0, true),
+        None => fail("Key derivation failed"),
+    }
+}
+
+/// How RSA encrypts.
+struct Sealing {
+    padding: Option<Hashes>,
+    /// Without any padding.
+    bare: bool,
+    /// One for signatures, which nothing is encrypted with.
+    unfit: bool,
+    label: Vec<u8>,
+    /// Whether a wrong padding gives a text that means nothing, and no error.
+    quiet: bool,
+}
+/// The digest of RSAES-OAEP, and the one for its mask.
+type Hashes = [usize; 2];
+impl Sealing {
+    fn read(options: &Options) -> Result<Self> {
+        let mut own = Self {
+            padding: None,
+            bare: false,
+            unfit: false,
+            label: Vec::new(),
+            quiet: true,
+        };
+        let (mut digest, mut mask) = (None, None);
+        for text in &options.all {
+            let bad = || Err(options.bad(text));
+            let Some((name, value)) = text.split_once(':') else {
+                return bad();
+            };
+            let known = || match digests::named(value) {
+                None => Err(options.bad(text)),
+                Some(own) if !own.is_signed() => {
+                    fail(format!("Encryption with the digest {value} is not built"))
+                }
+                Some(own) => Ok(Some(own.bits)),
+            };
+            match (name, value) {
+                ("rsa_padding_mode", "pkcs1" | "oaep" | "none" | "pss" | "x931") => {
+                    own.padding = (value == "oaep").then_some([160; 2]);
+                    own.bare = value == "none";
+                    own.unfit = ["pss", "x931"].contains(&value);
+                }
+                ("rsa_oaep_md", _) => digest = known()?,
+                ("rsa_mgf1_md", _) => mask = known()?,
+                ("digest", _) if digests::named(value).is_some() => {}
+                ("rsa_oaep_label", _) => match generate::hex(value) {
+                    Some(label) => own.label = label,
+                    None => return bad(),
+                },
+                ("rsa_pkcs1_implicit_rejection", "0" | "1") => own.quiet = value == "1",
+                _ => return bad(),
+            }
+        }
+        if let Some(own) = &mut own.padding {
+            let first = digest.unwrap_or(own[0]);
+            *own = [first, mask.unwrap_or(first)];
+        }
+        Ok(own)
+    }
+}
+fn crypt(
+    own: &Args,
+    options: &Options,
+    info: &[u8],
+    private: Option<&Private>,
+    opens: bool,
+) -> Result<()> {
+    let Some(Public::Rsa(n, e, false)) = Public::read(info) else {
+        return fail(UNFIT);
+    };
+    let how = Sealing::read(options)?;
+    if own.has("sigfile") {
+        return fail(NO_SIGNATURE);
+    }
+    let input = Secret(input(own)?);
+    if how.unfit {
+        return Err(failed());
+    }
+    let oaep = |[hash, mask]: Hashes| Oaep {
+        hash,
+        mask,
+        label: &how.label,
+    };
+    let result = if let (true, Some(Private::Rsa(key))) = (opens, private) {
+        let own = match how.padding {
+            Some(own) => key.open_oaep(&input.0, oaep(own)),
+            None if how.bare => key.raw(&input.0),
+            None if how.quiet => key.decrypt_quietly(&input.0),
+            None => key.decrypt(&input.0),
+        };
+        bu_cipher::clear_stack();
+        own
+    } else {
+        let [n, e] = [n, e].map(|own| {
+            let zeros = own.iter().take_while(|b| **b == 0).count();
+            &own[zeros..]
+        });
+        let own = match how.padding {
+            Some(own) => rsa::seal_oaep(n, e, &input.0, oaep(own)),
+            None if how.bare => Ok(rsa::seal_raw(n, e, &input.0)),
+            None => rsa::seal(n, e, &input.0),
+        };
+        own.map_err(|_| super::make::no_random())?
+    };
+    let result = Secret(result.ok_or_else(failed)?);
+    write(own, &result.0, false)
+}
+/// The way that -kemop names, if the key has it.
+fn fits_key(own: &Args, info: &[u8]) -> bool {
+    let name = own.text("kemop");
+    let is = |usual: &str| {
+        name.as_deref()
+            .is_none_or(|own| own.eq_ignore_ascii_case(usual))
+    };
+    match Public::read(info) {
+        Some(Public::Rsa(_, _, false)) => is("RSASVE"),
+        Some(Public::Quantum(Set::Kem(_), _)) => true,
+        Some(Public::Curve(curve, _)) => kem::Group::Curve(curve).is_known() && is("DHKEM"),
+        Some(Public::Exchange(_) | Public::Longer(_)) => is("DHKEM"),
+        _ => false,
+    }
+}
+/// Make a secret for the owner of a public key.
+fn encap(own: &Args, options: &Options, info: &[u8]) -> Result<()> {
+    let Some(path) = own.value("secret") else {
+        return fail("KEM-based shared-secret derivation requires the '-secret <file>' option");
+    };
+    let Some(key) = Public::read(info).filter(|_| fits_key(own, info)) else {
+        return fail(UNFIT);
+    };
+    let mut chosen = None;
+    for text in &options.all {
+        let value = match (&key, text.split_once(':')) {
+            (Public::Rsa(..), _) => None,
+            (_, Some(("ikme", own))) => Some(own.as_bytes().to_vec()),
+            (_, Some(("hexikme", own))) => generate::hex(own),
+            _ => None,
+        };
+        let is_kem = matches!(key, Public::Quantum(..));
+        let value = value.filter(|own| !is_kem || own.len() == 32);
+        chosen = Some(value.ok_or_else(|| options.bad(text))?);
+    }
+    let pair = |group: kem::Group, public: &[u8]| {
+        // With too few bytes the secret would be no secret.
+        if chosen.as_ref().is_some_and(|own| own.len() < group.size()) {
+            return Ok(None);
+        }
+        group.encap(public, chosen.as_deref())
+    };
+    let result = match key {
+        Public::Rsa(n, e, _) => {
+            let [n, e] = [n, e].map(|own| {
+                let zeros = own.iter().take_while(|b| **b == 0).count();
+                &own[zeros..]
+            });
+            rsa::encap(n, e)
+        }
+        Public::Quantum(Set::Kem(rank), public) => {
+            let seed = match &chosen {
+                None => bu_cipher::random::<32>().map(Some),
+                Some(own) => Ok(own[..].try_into().ok()),
+            };
+            seed.map(|seed| {
+                let mut seed = seed?;
+                let own = mlkem::seal(rank, public, &seed);
+                bu_sys::wipe(&mut seed);
+                bu_cipher::clear_stack();
+                own.map(|own| [own.1, own.0.to_vec()])
+            })
+        }
+        Public::Curve(curve, point) => {
+            let whole = curve.whole(point);
+            pair(kem::Group::Curve(curve), whole.as_deref().unwrap_or(point))
+        }
+        Public::Exchange(point) => pair(kem::Group::X25519, point),
+        Public::Longer(point) => pair(kem::Group::X448, point),
+        _ => return fail(UNFIT),
+    };
+    let result = result.map_err(|_| super::make::no_random())?;
+    let [sealed, secret] = result.ok_or_else(failed)?;
+    let secret = Secret(secret);
+    let mut outs = Outs::default();
+    let first = outs.open("pkeyutl", own.value("out"))?;
+    let second = outs.open("pkeyutl", Some(path))?;
+    outs[first].add(shown(own, &sealed)?.0.as_slice());
+    outs[second].secret(&secret.0);
+    outs.close()
+}
+/// Find it again.
+fn decap(own: &Args, options: &Options, key: &Private) -> Result<()> {
+    if own.has("out") && own.has("secret") {
+        return fail(
+            "pkeyutl: Decapsulation produces only a shared secret and no output. The '-out' \
+             option is not applicable.",
+        );
+    }
+    if !fits_key(own, &key.public()) {
+        return fail(UNFIT);
+    }
+    options.none()?;
+    let input = input(own)?;
+    let secret = match key {
+        Private::Rsa(key) => key.decap(&input),
+        Private::Quantum(quantum::Own::Kem(key)) => key.open(&input).map(|own| own.to_vec()),
+        _ => kem::decap(key, &input),
+    };
+    bu_cipher::clear_stack();
+    let secret = Secret(secret.ok_or_else(failed)?);
+    let mut out = Out::open("pkeyutl", own.value("secret").or(own.value("out")))?;
+    out.secret(&shown(own, &secret.0)?.0);
+    out.close()
+}
+/// The result as the options want it.
+fn shown(own: &Args, result: &[u8]) -> Result<Secret> {
+    if own.has("asn1parse") {
+        return match asn1parse::listed(result, true) {
+            Some(own) => Ok(Secret(own.into())),
+            None => fail("The result is no ASN.1"),
+        };
+    }
+    Ok(Secret(match own.has("hexdump") {
+        true => text::dump(result, 16, 0).into_bytes(),
+        false => result.to_vec(),
+    }))
+}
 fn write(own: &Args, result: &[u8], is_secret: bool) -> Result<()> {
     let mut out = Out::open("pkeyutl", own.value("out"))?;
-    if own.has("asn1parse") {
-        match asn1parse::listed(result, true) {
-            Some(own) => out.add(own),
-            None => return fail("The result is no ASN.1"),
-        }
-        return out.close();
-    }
-    let result = match own.has("hexdump") {
-        true => keys::secret(text::dump(result, 16, 0).into_bytes()),
-        false => keys::secret(result.to_vec()),
-    };
+    let result = shown(own, result)?;
     match is_secret {
         true => out.secret(&result.0),
         false => out.add(&result.0),
@@ -348,14 +768,15 @@ fn write(own: &Args, result: &[u8], is_secret: bool) -> Result<()> {
     out.close()
 }
 /// Write what a key and the public one of someone else have in common.
-fn derive(own: &Args, key: &Private, kind: &Kind) -> Result<()> {
-    if !matches!(kind, Kind::Curve | Kind::Exchange) {
-        return fail("pkeyutl: Error initializing context");
-    }
+fn derive(own: &Args, options: &Options, key: &Private, kind: &Kind) -> Result<()> {
     let path = own.value("peerkey");
     let Some(name) = path.map(|own| own.to_string_lossy()) else {
         return Err(own.wrong("missing -peerkey option for -derive operation."));
     };
+    let is_kem = matches!(key, Private::Quantum(_));
+    if is_kem || !matches!(kind, Kind::Curve | Kind::Exchange) {
+        return fail(UNFIT);
+    }
     let bad = "pkeyutl: Error setting up peer key";
     let form = own.told_form("peerform");
     let peer = keys::public(path, form, None, "private key of peer key");
@@ -363,9 +784,7 @@ fn derive(own: &Args, key: &Private, kind: &Kind) -> Result<()> {
         let text = own.text;
         fail(format!("{text}\nError reading peer key {name}\n{bad}"))
     })?;
-    if let Some(text) = own.all("pkeyopt").first() {
-        return fail(format!("pkeyutl: Can't set parameter \"{text}\":"));
-    }
+    options.none()?;
     let [mine, other] = [&key.public(), &peer].map(|own| keys::kind_name(own));
     if mine != other {
         return fail(format!(
@@ -387,7 +806,12 @@ pub fn sign(
     if let Some(algorithm @ Algorithm::Edwards(_)) = algorithm {
         return keys::sign(key, algorithm, input).map(Some);
     }
-    if how.size().is_some_and(|own| own != input.len()) {
+    if let Private::Quantum(own) = key {
+        let own = own.sign(input, &how.quantum);
+        return own.map_err(|_| super::make::no_random());
+    }
+    if how.padding == Padding::None || how.size().is_some_and(|own| own != input.len()) {
+        // The bytes of a digest are never as many as those of an RSA key.
         return Ok(None);
     }
     let Some(algorithm) = algorithm else {
@@ -418,11 +842,14 @@ pub fn check(
     input: &[u8],
     signature: &[u8],
 ) -> bool {
+    if let Some(Public::Quantum(set, public)) = Public::read(info) {
+        return quantum::verify(set, public, input, signature, &how.quantum);
+    }
     let Some(key) = key(info) else {
         return false;
     };
     let Some(algorithm) = algorithm else {
-        return recovered(info, None, signature).is_some_and(|own| own == input);
+        return recovered(info, how, signature).is_some_and(|own| own == input);
     };
     if matches!(algorithm, Algorithm::Edwards(_)) {
         return key.made(algorithm, input, signature);
@@ -447,12 +874,15 @@ pub fn check(
 }
 /// What an RSA signature signs, without its padding, and without the name of the digest when that
 /// is told.
-fn recovered(info: &[u8], digest: Option<digests::Kind>, signature: &[u8]) -> Option<Vec<u8>> {
+fn recovered(info: &[u8], how: &How, signature: &[u8]) -> Option<Vec<u8>> {
     let whole = key(info)?.recovered(signature)?;
+    if how.padding == Padding::None {
+        return Some(whole);
+    }
     let rest = whole.strip_prefix(&[0, 1])?;
     let fill = rest.iter().take_while(|b| **b == 255).count();
     let own = rest[fill..].strip_prefix(&[0]).filter(|_| fill >= 8)?;
-    let Some(kind) = digest else {
+    let Some(kind) = how.digest else {
         return Some(own.to_vec());
     };
     let value = own.get(own.len().checked_sub(kind.bits / 8)?..)?;

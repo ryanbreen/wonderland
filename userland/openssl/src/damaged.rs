@@ -172,6 +172,74 @@ fn damaged_keys() {
         let _ = bu_tls::pkcs12::read(raw, b"secret");
     });
 }
+/// Keys against quantum computers, their signatures, and what ML-KEM and a curve sealed.
+#[test]
+fn damaged_quantum_keys() {
+    use bu_cipher::{
+        kem,
+        quantum::{self, How, Own, Set},
+    };
+    let mut good = of(
+        include_str!("../suite/fixtures/quantum.json"),
+        &[
+            "dsa-seed.pem",
+            "dsa-long.pem",
+            "slh.pem",
+            "slh.pub",
+            "dsa.crt",
+            "dsa.sig",
+            "slh.sig",
+        ],
+    );
+    good.extend(of(
+        include_str!("../suite/fixtures/kem.json"),
+        &[
+            "kem-both.pem",
+            "kem.pub",
+            "kem.enc",
+            "x.enc",
+            "e.enc",
+            "x.pem",
+            "e.pem",
+        ],
+    ));
+    let good = with_der(good);
+    let sets = ["ML-DSA-44", "SLH-DSA-SHA2-128s"].map(|name| Set::named(name).unwrap());
+    let own = sets.map(|set| Own::seeded(set, &vec![7; set.seed()]).unwrap());
+    let kem = Own::seeded(Set::Kem(2), &[7; 64]).unwrap();
+    let doors = [&good[good.len() - 2], &good[good.len() - 1]];
+    let doors = doors.map(|der| Private::der(der).unwrap());
+    let how = How::default();
+    run("quantum keys", 40, MEMORY, &good, |raw| {
+        for form in [None, Some(Format::Der)] {
+            if let Ok(own) = keys::from(raw, None, form, None, "key") {
+                let _ = keys::text(&own, true);
+                keys::Public::read(&own.public()).unwrap().text();
+            }
+        }
+        for own in keys::blocks(raw, None, &[b"PUBLIC KEY"]) {
+            if let Some(own) = keys::Public::read(&own) {
+                own.text();
+            }
+        }
+        for key in &own {
+            assert!(!quantum::verify(
+                key.set(),
+                key.public(),
+                b"text",
+                raw,
+                &how
+            ));
+            assert!(!quantum::verify(key.set(), raw, b"text", raw, &how));
+        }
+        if let Own::Kem(own) = &kem {
+            let _ = own.open(raw);
+        }
+        for key in &doors {
+            let _ = kem::decap(key, raw);
+        }
+    });
+}
 #[test]
 fn damaged_groups() {
     use super::params::{text, Parameters};

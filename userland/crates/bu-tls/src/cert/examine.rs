@@ -225,6 +225,7 @@ fn strength(info: &[u8]) -> Option<usize> {
         Key::Ec(curve, _) => 4 * curve.size(),
         Key::Dsa(own) => field::strength(field::bits(own.p)).min(field::bits(own.q) / 2),
         Key::Edwards(curve, _) => if curve.size() == 32 { 128 } else { 224 },
+        Key::Quantum(set, _) => set.strength(),
     })
 }
 
@@ -439,6 +440,7 @@ fn levels(chain: &Chain, question: &Question, events: &mut Vec<(u8, usize)>) {
                     }
                 }
                 Some(Algorithm::Edwards(_)) => 128,
+                Some(Algorithm::Quantum(set)) => set.strength(),
                 None => 0,
             };
             if own < need {

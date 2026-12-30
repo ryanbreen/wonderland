@@ -719,7 +719,7 @@ impl Office<'_> {
                 Some(own) => Some(own),
                 None => return fail(format!("ca: Unknown option or message digest: {name}")),
             },
-            None if matches!(key, Private::Edwards(..)) => None,
+            None if matches!(key, Private::Edwards(..) | Private::Quantum(_)) => None,
             None => {
                 return fail(format!(
                     "variable lookup failed for {}::default_md",

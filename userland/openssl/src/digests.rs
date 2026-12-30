@@ -211,6 +211,7 @@ pub fn scheme(algorithm: Algorithm) -> Option<Vec<u8>> {
             ])
         }
         Algorithm::Edwards(name) => sequence(&[&value(6, name.oid())]),
+        Algorithm::Quantum(set) => sequence(&[&value(6, set.oid())]),
     })
 }
 

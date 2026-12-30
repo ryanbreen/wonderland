@@ -4,7 +4,7 @@ use super::{
     der::{self, Der},
     ec, edwards, field, fresh, hash, hmac, locked,
     pem::{decode, texts},
-    random, rsa,
+    quantum, random, rsa,
     signature::{pkcs1, pss, Algorithm, Key},
     x25519::x25519_basepoint,
     x448,
@@ -22,6 +22,8 @@ pub enum Private {
     Rsa(rsa::Private),
     /// A key for DSA or Diffie-Hellman.
     Field(field::Own),
+    /// A key against quantum computers.
+    Quantum(quantum::Own),
 }
 impl Drop for Private {
     /// The others do it by themselves.
@@ -113,6 +115,9 @@ impl Private {
                 key.end()?;
                 Some(Self::Field(own))
             }
+            oid if quantum::Set::of(oid).is_some() => {
+                Some(Self::Quantum(quantum::Own::read(quantum::Set::of(oid)?, key)?))
+            }
             oid => {
                 // RFC 8410 section 7.
                 let mut key = Der(key);
@@ -173,7 +178,11 @@ impl Private {
             Self::Field(key) if key.group.kind == field::Kind::Dsa => {
                 Some(("DSA PRIVATE KEY", key.older()))
             }
-            Self::Edwards(..) | Self::Exchange(_) | Self::Longer(_) | Self::Field(_) => None,
+            Self::Edwards(..)
+            | Self::Exchange(_)
+            | Self::Longer(_)
+            | Self::Field(_)
+            | Self::Quantum(_) => None,
         }
     }
     /// The key as PrivateKeyInfo (RFC 5958 section 2).
@@ -190,6 +199,7 @@ impl Private {
                 let [oid, group] = own.group.identifier();
                 fresh::info(&[&oid, &group], der::integer(own.secret()))
             }
+            Self::Quantum(own) => fresh::info(&[&der::value(6, own.set().oid())], own.der()),
         })
     }
     /// The public key as SubjectPublicKeyInfo (RFC 5280 section 4.1).
@@ -203,6 +213,7 @@ impl Private {
                 let group = &own.group;
                 (group.kind.oid(), group.der(), der::integer(&own.public()))
             }
+            Self::Quantum(own) => (own.set().oid(), Vec::new(), own.public().to_vec()),
             Self::Rsa(key) => {
                 let (n, e) = key.public();
                 let e = der::integer(&e.to_be_bytes());
@@ -230,6 +241,7 @@ impl Private {
                 let numbers = [&group.p, &group.q, &group.g].map(|own| &own[..]);
                 numbers == [other.p, other.q, other.g] && own.public() == other.y
             }
+            (Self::Quantum(own), Key::Quantum(set, key)) => own.set() == set && own.public() == key,
             _ => false,
         }
     }
@@ -242,6 +254,7 @@ impl Private {
                 super::clear_stack();
                 Ok(Some(signature))
             }
+            (Self::Quantum(own), _) => own.sign(message, &quantum::How::default()),
             (
                 _,
                 Algorithm::Ec(bits)

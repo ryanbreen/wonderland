@@ -191,6 +191,50 @@ impl Repeated {
         }
     }
 }
+/// SHA-2 of many texts that all begin with the same block, which it takes only once.
+pub struct After(Sha);
+impl After {
+    pub fn new(bits: usize, block: &[u8]) -> Self {
+        let mut own = Sha::new(bits);
+        assert_eq!(block.len(), own.width(), "the text is one block");
+        Sha::compress(&mut own.state, block);
+        Self(own)
+    }
+    /// The hash of the block and then these parts, as far as there is room for it.
+    pub fn of(&self, parts: &[&[u8]], out: &mut [u8]) {
+        let width = self.0.width();
+        let mut state = self.0.state;
+        let mut block = [0; 128];
+        let (mut used, mut bytes) = (0, width);
+        for mut part in parts.iter().copied() {
+            bytes += part.len();
+            while !part.is_empty() {
+                let (now, rest) = part.split_at(part.len().min(width - used));
+                block[used..used + now.len()].copy_from_slice(now);
+                used += now.len();
+                part = rest;
+                if used == width {
+                    Sha::compress(&mut state, &block[..width]);
+                    used = 0;
+                }
+            }
+        }
+        block[used] = 0x80;
+        block[used + 1..].fill(0);
+        if used >= width - width / 8 {
+            Sha::compress(&mut state, &block[..width]);
+            block.fill(0);
+        }
+        block[width - 8..width].copy_from_slice(&(8 * bytes as u64).to_be_bytes());
+        Sha::compress(&mut state, &block[..width]);
+        match &mut state {
+            State::One(h) => write(out, h, u32::to_be_bytes),
+            State::Narrow(h) => write(out, h, u32::to_be_bytes),
+            State::Wide(h) => write(out, h, u64::to_be_bytes),
+        }
+        bu_sys::wipe(block.as_chunks_mut::<16>().0);
+    }
+}
 /// The words as bytes, as far as there is room, and nothing left of them.
 fn write<T: Copy + Default, const N: usize>(to: &mut [u8], words: &mut [T], bytes: fn(T) -> [u8; N]) {
     for (to, word) in to.chunks_mut(N).zip(&*words) {
@@ -221,6 +265,23 @@ fn one_hmac_after_the_other() {
                 own.next(&mut last);
                 assert_eq!(last, want, "{bits}");
             }
+        }
+    }
+}
+
+#[test]
+fn texts_with_one_beginning() {
+    let text = [7; 300];
+    for (bits, width) in [(256, 64), (512, 128)] {
+        let own = After::new(bits, &text[..width]);
+        for size in 0..300 {
+            let mut out = vec![0; bits / 8 - 5];
+            let (first, rest) = text[..size].split_at(size / 3);
+            own.of(&[first, rest], &mut out);
+            let mut plain = crate::new("sha2", Some(bits)).unwrap();
+            plain.update(&text[..width]);
+            plain.update(&text[..size]);
+            assert_eq!(out, plain.finish()[..bits / 8 - 5], "{size}");
         }
     }
 }

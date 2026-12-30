@@ -6,12 +6,13 @@ asn1parse         ca                ciphers           cms
 crl               crl2pkcs7         dgst              dhparam           
 dsa               dsaparam          ec                ecparam           
 enc               gendsa            genpkey           genrsa            
-help              list              mac               nseq              
-ocsp              passwd            pkcs12            pkcs7             
-pkcs8             pkey              pkeyparam         pkeyutl           
-prime             rand              req               rsa               
-s_client          s_server          smime             speed             
-spkac             verify            version           x509              
+help              kdf               list              mac               
+nseq              ocsp              passwd            pkcs12            
+pkcs7             pkcs8             pkey              pkeyparam         
+pkeyutl           prime             rand              req               
+rsa               s_client          s_server          smime             
+speed             spkac             verify            version           
+x509              
 
 Digests, which are commands too (dgst has their options)
 blake2b512        md5               rmd160            sha1              
