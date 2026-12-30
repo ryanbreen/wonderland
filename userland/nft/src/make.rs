@@ -784,7 +784,7 @@ impl<'a> Maker<'a> {
             return;
         }
         // Two masks in a row are one.
-        if let Some((base, change)) = self.masks(e) {
+        if let Some((base, change)) = Self::masks(e) {
             let part = base.part();
             if self.is_one_mask(base) {
                 self.load(base, slot);
@@ -820,19 +820,19 @@ impl<'a> Maker<'a> {
         for part in parts {
             self.load_value(part, slot);
             if big {
-                self.to_net(part.part(), slot);
+                self.network_order(part.part(), slot);
             }
             slot += (part.part().room() / 4) as u32;
         }
     }
     /// The bits that are kept and flipped by the constants of an expression, and what is under it.
-    fn masks<'e>(&self, e: &'e Expr) -> Option<(&'e Expr, Change)> {
+    fn masks(e: &Expr) -> Option<(&Expr, Change)> {
         let Node::Binary(op, a, b) = &e.node else { return None };
         if matches!(op, Op::Left | Op::Right) {
             return None;
         }
         let n = b.number()?;
-        let (base, change) = self.masks(a).unwrap_or((a, Change::none(a.part().bits)));
+        let (base, change) = Self::masks(a).unwrap_or((a, Change::none(a.part().bits)));
         Some((base, change.then(*op, n)))
     }
 
@@ -846,10 +846,9 @@ impl<'a> Maker<'a> {
             _ => None,
         };
         let left = if wanted.is_some() { self.key_for(&left, wanted.as_ref())? } else { self.field(&left)? };
-        if matches!(left.node, Node::Meta(k) if k.number == 14) || matches!(left.node, Node::Ct(k, _) if k.number == 4) {
-            if right.is_constant() {
-                return Err(Trouble::with(right.at, left.at, "Cannot be used with right hand side constant value"));
-            }
+        let is_whole = matches!(left.node, Node::Meta(k) if k.number == 14) || matches!(left.node, Node::Ct(k, _) if k.number == 4);
+        if is_whole && right.is_constant() {
+            return Err(Trouble::with(right.at, left.at, "Cannot be used with right hand side constant value"));
         }
         match &right.node {
             Node::Named(name) => self.look_in(rel, &left, name, right),
@@ -889,7 +888,7 @@ impl<'a> Maker<'a> {
     /// where the packet has them, so the distance from the right end is returned.
     fn load_key(&mut self, left: &Expr, elems: &[Elem], slot: Slot) -> u32 {
         let big = elems.iter().any(|e| is_wide(&e.key));
-        if left.ty.0.len() > 1 || self.masks(left).is_some() {
+        if left.ty.0.len() > 1 || Self::masks(left).is_some() {
             self.load_ordered(left, slot, big);
             return 0;
         }
@@ -900,12 +899,12 @@ impl<'a> Maker<'a> {
                 self.put(Kx::Bitwise { sreg: reg, dreg: reg, len, bits: Bits::Right(shift) });
                 return 0;
             }
-            self.to_net(left.part(), slot);
+            self.network_order(left.part(), slot);
         }
         shift
     }
     /// Turn a number of this machine around, so that the kernel can say which is larger.
-    fn to_net(&mut self, part: Part, slot: Slot) {
+    fn network_order(&mut self, part: Part, slot: Slot) {
         if part.ty.order == Order::Host && part.len() > 1 && !part.ty.is_text() {
             let reg = register(slot);
             let len = part.len() as u32;
@@ -1053,7 +1052,7 @@ impl<'a> Maker<'a> {
                     return Err(Trouble::new(right.at, what));
                 }
                 let shift = self.load_masked(left);
-                self.to_net(part, 0);
+                self.network_order(part, 0);
                 let end = |e: &Expr| bytes(e.number().unwrap_or(0) << shift, room(left), Order::Big);
                 self.put(Kx::Range { reg: 1, not: op == 1, from: end(from), to: end(to) });
                 return Ok(());
@@ -1071,7 +1070,7 @@ impl<'a> Maker<'a> {
         if is_equal {
             while let Node::Binary(op @ (Op::Xor | Op::Left), a, b) = &left.node {
                 let Some(by) = b.number() else { break };
-                if self.masks(a).is_some() {
+                if Self::masks(a).is_some() {
                     break;
                 }
                 n = if *op == Op::Xor { n ^ by } else { n >> by };
@@ -1082,7 +1081,7 @@ impl<'a> Maker<'a> {
         let order = order_of(part);
         let shift = self.load_masked(left);
         if !is_equal {
-            self.to_net(part, 0);
+            self.network_order(part, 0);
         }
         let order = if is_equal { order } else { Order::Big };
         self.put(Kx::Cmp { reg: 1, op, value: bytes(n << shift, room(left), order) });
@@ -1097,7 +1096,7 @@ impl<'a> Maker<'a> {
     }
     /// Load a field and mask it where it is, and say how far it is from the right end.
     fn load_masked(&mut self, left: &Expr) -> u32 {
-        let Some((base, change)) = self.masks(left) else { return self.load(left, 0).shift };
+        let Some((base, change)) = Self::masks(left) else { return self.load(left, 0).shift };
         let part = base.part();
         if let Node::Payload(Payload { at, bits, .. }) | Node::Exthdr(Exthdr { at, bits, .. }) = base.node {
             if (at + bits) % 8 != 0 && place(at, bits).1 == 1 {
@@ -1521,7 +1520,7 @@ impl<'a> Maker<'a> {
             if let Some(n) = b.number().filter(|_| is_short) {
                 let wide = Part { ty: &types::HOST_INTEGER, bits: 32 };
                 let reg = register(slot);
-                if let Some((base, _)) = self.masks(e) {
+                if let Some((base, _)) = Self::masks(e) {
                     self.load_as(base, to, slot);
                     let mut change = Change::none(32);
                     for (op, n) in constants(e) {
@@ -1573,10 +1572,7 @@ impl<'a> Maker<'a> {
         let word_at = self.at_word(word.len() as u32);
         let gives_port = |e: &Expr| matches!(&e.node, Node::Map(_, t) if matches!(&t.node, Node::Set(es)
             if es.iter().any(|e| e.data.as_ref().is_some_and(|d| matches!(d.node, Node::Concat(_))))));
-        let port_known = |m: &Self| match m.layers.transport {
-            Transport::Unknown => false,
-            _ => true,
-        };
+        let port_known = |m: &Self| !matches!(m.layers.transport, Transport::Unknown);
         if let Some(port) = &target.port {
             let is_map = matches!(port.node, Node::Map(..));
             if !port_known(self) && !is_map {
@@ -1857,7 +1853,7 @@ impl<'a> Maker<'a> {
     /// What constants do to a field that a statement writes back to its place.
     fn changes(&mut self, p: &Payload, value: &Expr) -> Result<Option<Change>> {
         let value = self.field(value)?;
-        let found = self.masks(&value).filter(|(base, _)| matches!(&base.node, Node::Payload(q) if q == p));
+        let found = Self::masks(&value).filter(|(base, _)| matches!(&base.node, Node::Payload(q) if q == p));
         Ok(found.map(|(_, change)| change))
     }
     /// Write a field that shares its bytes with others. The checksum counts by twos, so an even

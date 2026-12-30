@@ -617,9 +617,7 @@ impl Parser {
         let mut to = None;
         if self.eat_word("flags") {
             flags = self.queue_flags()?;
-            if self.eat_word("to") {
-                to = Some(self.value()?);
-            } else if self.eat_word("num") {
+            if self.eat_word("to") || self.eat_word("num") {
                 to = Some(self.value()?);
             } else {
                 return self.fail("comma or to or num");
@@ -1213,7 +1211,7 @@ impl Parser {
     /// A field of a header, or something inside a tunnel.
     fn header(&mut self, header: &'static Header, at: Span, tunnel: Option<&'static Header>) -> Result<Expr> {
         let word = self.word().to_string();
-        let next_is_option = matches!((&header.name[..], &word[..]), ("tcp" | "ip" | "dccp", "option"));
+        let next_is_option = matches!((header.name, &word[..]), ("tcp" | "ip" | "dccp", "option"));
         if next_is_option {
             let start = self.take().at;
             return match header.name {

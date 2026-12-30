@@ -651,7 +651,7 @@ impl Printer<'_> {
         }
         let words = [(CONSTANT, "constant"), (DYNAMIC, "dynamic"), (INTERVAL, "interval"), (TIMEOUT, "timeout")];
         let words: Vec<_> = words.iter().filter(|w| set.flags & w.0 != 0).map(|w| w.1).collect();
-        if !words.is_empty() && !(words == ["timeout"] && set.timeout.is_some()) {
+        if !(words.is_empty() || words == ["timeout"] && set.timeout.is_some()) {
             lines.push(format!("flags {}", words.join(",")));
         }
         if !set.with.is_empty() {

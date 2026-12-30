@@ -200,11 +200,8 @@ impl Sent {
         let Some(place) = self.places.iter().filter(holds).min_by_key(|p| p.to - p.from) else {
             return Trouble::new(self.whole, failed(code));
         };
-        if let (Some(chain), Like::Hook) = (&self.chain, place.like) {
-            match (place.like, code) {
-                (Like::Hook, EEXIST) => return Trouble::new(place.at, other(chain)),
-                _ => {}
-            }
+        if let (Some(chain), Like::Hook, EEXIST) = (&self.chain, place.like, code) {
+            return Trouble::new(place.at, other(chain));
         }
         let like = match place.like {
             _ if code != ENOENT => None,
@@ -929,7 +926,7 @@ impl<'a> Changer<'a> {
                 body.w.u32(4, id);
             }
             let start = body.w.open(3);
-            while let Some(item) = items.next() {
+            for item in items.by_ref() {
                 body.placed(item.at, Like::Nothing, "", |w| item.write(w));
                 if body.w.0.len() > MOST {
                     break;
@@ -1306,7 +1303,7 @@ impl<'a> Changer<'a> {
             _ => {
                 let set = self.find_set(path)?;
                 let is_wrong = match what {
-                    What::Set => set.is_map || set.flags & DYNAMIC != 0 && false,
+                    What::Set => set.is_map,
                     What::Map => !set.is_map,
                     _ => set.flags & DYNAMIC == 0,
                 };
@@ -1391,7 +1388,7 @@ impl Held {
         let Some((high, item)) = self.ranges.get(&low).cloned() else { return Err(missing()) };
         let is_same = low == next.low && high == next.high;
         let is_inside = low <= next.low && high >= next.high;
-        if !is_same && !(set.merge && is_inside) {
+        if !(is_same || set.merge && is_inside) {
             return Err(missing());
         }
         self.ranges.remove(&low);

@@ -504,7 +504,7 @@ fn packet(p: &Printer, family: u8, r: crate::wire::Reader) -> String {
         let Some(six) = header("icmpv6") else { return out };
         let more: &[&str] = match transport.first() {
             Some(128 | 129) => &["type", "code", "id", "sequence"],
-            Some(135 | 136 | 137) => &["type", "code", "taddr"],
+            Some(135..=137) => &["type", "code", "taddr"],
             Some(2) => &["type", "code", "mtu"],
             _ => &["type", "code"],
         };
