@@ -1,0 +1,18 @@
+datatype icmp_type (ICMP type) (basetype integer), 8 bits
+
+pre-defined symbolic constants (in decimal):
+	echo-reply                    	                   0
+	destination-unreachable       	                   3
+	source-quench                 	                   4
+	redirect                      	                   5
+	echo-request                  	                   8
+	router-advertisement          	                   9
+	router-solicitation           	                  10
+	time-exceeded                 	                  11
+	parameter-problem             	                  12
+	timestamp-request             	                  13
+	timestamp-reply               	                  14
+	info-request                  	                  15
+	info-reply                    	                  16
+	address-mask-request          	                  17
+	address-mask-reply            	                  18

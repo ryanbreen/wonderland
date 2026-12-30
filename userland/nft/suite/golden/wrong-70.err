@@ -1,0 +1,3 @@
+Error: syntax error, unexpected newline, expecting string or bytes
+add rule inet t c quota 5
+                         ^

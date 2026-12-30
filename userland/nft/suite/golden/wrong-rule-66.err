@@ -1,0 +1,3 @@
+Error: conflicting protocols specified: ip vs. ip6
+add rule ip t c ct original ip6 saddr ::1
+                ^^^^^^^^^^^^^^^^^^^^^

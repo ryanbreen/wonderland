@@ -1,0 +1,3 @@
+Error: Could not process rule: Protocol error
+add rule bridge t c ct state new
+                    ^^^^^^^^

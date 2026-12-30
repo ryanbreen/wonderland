@@ -1,0 +1,3 @@
+Error: Value 256 exceeds valid range 0-255
+add rule inet t c ip ttl 256
+                         ^^^

@@ -1,0 +1,6 @@
+Error: unknown datatype foo
+add set inet t n { type foo; }
+                        ^^^
+Error: set definition does not specify key
+add set inet t n { type foo; }
+                 ^^^^^^^^^^^

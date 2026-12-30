@@ -1,0 +1,3 @@
+Error: syntax error, unexpected newline, expecting comma
+add rule inet t c ip saddr 1.2.3.4/a
+                                    ^

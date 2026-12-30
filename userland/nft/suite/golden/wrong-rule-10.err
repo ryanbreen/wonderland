@@ -1,0 +1,3 @@
+Error: /etc/connlabel.conf: could not parse conntrack label "foo"
+add rule inet t c ct label foo
+                           ^^^

@@ -1,0 +1,5 @@
+datatype nf_proto (netfilter protocol) (basetype integer), 8 bits
+
+pre-defined symbolic constants (in decimal):
+	ipv4                          	                   2
+	ipv6                          	                  10

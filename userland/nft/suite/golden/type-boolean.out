@@ -1,0 +1,5 @@
+datatype boolean (boolean type) (basetype integer), 1 bits
+
+pre-defined symbolic constants (in decimal):
+	exists                        	                   1
+	missing                       	                   0

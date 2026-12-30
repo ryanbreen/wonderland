@@ -1,0 +1,6 @@
+Error: syntax error, unexpected semicolon, expecting colon or .
+add map inet t n { type ipv4_addr; }
+                                 ^
+Error: set definition does not specify key
+add map inet t n { type ipv4_addr; }
+                 ^^^^^^^^^^^^^^^^^

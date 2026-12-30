@@ -1,0 +1,16 @@
+table bridge floor {
+	set known {
+		type ether_addr . ipv4_addr
+		elements = { 02:00:00:00:00:01 . 10.0.0.1,
+			     02:00:00:00:00:02 . 10.0.0.2 }
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		ether type arp accept
+		vlan id 20-29 ip saddr 10.20.0.0/16 accept
+		ether saddr . ip saddr @known accept
+		ether daddr ff:ff:ff:ff:ff:ff meta pkttype broadcast limit rate 100/second burst 5 packets accept
+		meta ibrname "br*" log prefix "bridge "
+	}
+}

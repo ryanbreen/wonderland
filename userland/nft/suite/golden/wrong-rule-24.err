@@ -1,0 +1,3 @@
+Error: Use concatenations with sets and maps, not singleton values
+add rule inet t c ip saddr . tcp dport 1.2.3.4 . 22
+                  ^^^^^^^^^^^^^^^^^^^^ ~~~~~~~~~~~~

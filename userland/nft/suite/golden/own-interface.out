@@ -1,0 +1,6 @@
+table inet t {
+	chain c {
+		type filter hook input priority filter; policy drop;
+		iif 'lo";a;#' drop
+	}
+}

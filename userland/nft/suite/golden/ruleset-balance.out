@@ -1,0 +1,52 @@
+ip share turns use 0
+ip share marks use 0
+__map%d share b
+__map%d share 0
+	element 00000000  : 0100010a 0 [end]	element 00000001  : 0200010a 0 [end]	element 00000002  : 0300010a 0 [end]
+ip share turns
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ numgen reg 1 = inc mod 3 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat dnat ip addr_min reg 1 ]
+__map%d share b
+__map%d share 0
+	element 00000000  : 0100010a 0 [end]	element 00000001  : 0200010a 0 [end]
+ip share turns
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x0000bb01 ]
+  [ payload load 4b @ network header + 12 => reg 2 ]
+  [ payload load 2b @ transport header + 0 => reg 13 ]
+  [ hash reg 1 = jhash(reg 2, 8, 0xfeed) % mod 2 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ immediate reg 2 0x0000fb20 ]
+  [ nat dnat ip addr_min reg 1 proto_min reg 2 flags 0x2 ]
+ip share turns
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00003500 ]
+  [ immediate reg 1 0x0000b414 ]
+  [ immediate reg 2 0x0000b714 ]
+  [ redir proto_min reg 1 proto_max reg 2 flags 0x2 ]
+ip share marks
+  [ ct load mark => reg 1 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ ct load mark => reg 1 ]
+  [ meta set mark with reg 1 ]
+  [ immediate reg 0 accept ]
+__map%d share f
+__map%d share 0
+	element 00000000  : 00000001 0 [end]	element 07000000  : 00000002 0 [end]	element 0a000000  : 1 [end]
+ip share marks
+  [ numgen reg 1 = random mod 10 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ meta set mark with reg 1 ]
+ip share marks
+  [ meta load mark => reg 1 ]
+  [ ct set mark with reg 1 ]

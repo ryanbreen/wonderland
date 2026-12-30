@@ -1,0 +1,11 @@
+table inet t {
+	chain o { # handle 1
+	}
+	chain u { # handle 2
+	}
+	chain c { # handle 3
+		type filter hook input priority filter; policy accept;
+	}
+}
+table ip t {
+}

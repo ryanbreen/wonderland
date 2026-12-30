@@ -107,9 +107,10 @@ times in a trace as tokens, because they are others in each run.
 
 ## Private networks
 
-ip and ss show and change the kernel's network, so their cases run in a network of
-their own, in a container of their own. It has no network but the one its fixture sets up, and
-NET_ADMIN and NET_RAW reach only that. Nothing touches the host's interfaces.
+ip and ss show and change the kernel's network, and nft the rules of its firewall, so their
+cases run in a network of their own, in a container of their own. It has no network but the
+one its fixture sets up, and NET_ADMIN and NET_RAW reach only that. Nothing touches the
+host's interfaces.
 
 - A fixture with a `network.sh` sets up a network that all of its cases look at.
 - A fixture with a `change.sh` has one case, which changes the network. The

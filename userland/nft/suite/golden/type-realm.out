@@ -1,0 +1,4 @@
+datatype realm (routing realm) (basetype integer), 32 bits
+
+pre-defined symbolic constants from /usr/share/iproute2/rt_realms (in decimal):
+	cosmos                        	                   0

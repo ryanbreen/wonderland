@@ -1,0 +1,10 @@
+datatype ct_status (conntrack status) (basetype bitmask, integer), 32 bits
+
+pre-defined symbolic constants (in hexadecimal):
+	expected                      	0x00000001
+	seen-reply                    	0x00000002
+	assured                       	0x00000004
+	confirmed                     	0x00000008
+	snat                          	0x00000010
+	dnat                          	0x00000020
+	dying                         	0x00000200

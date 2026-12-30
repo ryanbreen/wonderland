@@ -1,0 +1,3 @@
+Error: meta nfproto is only useful in the inet family
+add rule ip t c meta nfproto ipv4
+                ^^^^^^^^^^^^

@@ -1,0 +1,3 @@
+Error: conflicting network layer protocols specified: ip vs. arp
+add rule ip t c arp operation request
+                ^^^^^^^^^^^^^

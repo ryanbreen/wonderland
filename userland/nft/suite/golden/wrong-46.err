@@ -1,0 +1,3 @@
+Error: Empty string is not allowed
+add rule inet t c iifname ""
+                          ^^

@@ -1,0 +1,6 @@
+table inet t {
+	map m {
+		type inet_service : ipv4_addr
+		elements = { 80 : 1.2.3.4 }
+	}
+}

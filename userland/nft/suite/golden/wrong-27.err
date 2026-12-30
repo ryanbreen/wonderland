@@ -1,0 +1,3 @@
+Error: syntax error, unexpected drop, expecting string or last
+add chain inet t drop
+                 ^^^^

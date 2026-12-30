@@ -1,0 +1,3 @@
+Error: Cannot be used with right hand side constant value
+add rule inet t c meta secmark 5
+                  ~~~~~~~~~~~~ ^

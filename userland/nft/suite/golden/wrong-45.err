@@ -1,0 +1,3 @@
+Error: String exceeds maximum length of 16
+add rule inet t c iifname averyveryverylongname
+                          ^^^^^^^^^^^^^^^^^^^^^

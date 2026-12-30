@@ -1,0 +1,23 @@
+[package]
+name = "nft"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+
+bu-diag = { path = "../crates/bu-diag" }
+bu-glob = { path = "../crates/bu-glob" }
+bu-inet = { path = "../crates/bu-inet" }
+bu-json = { path = "../crates/bu-json" }
+bu-opt = { path = "../crates/bu-opt" }
+bu-prompt = { path = "../crates/bu-prompt" }
+bu-sys = { path = "../crates/bu-sys" }
+bu-time = { path = "../crates/bu-time" }
+
+[target.'cfg(target_os = "breenix")'.dependencies]
+libbreenix.workspace = true
+
+[lints]
+workspace = true

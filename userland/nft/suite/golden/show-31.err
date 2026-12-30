@@ -1,0 +1,3 @@
+Error: syntax error, unexpected inet, expecting table
+list ct helpers inet
+                ^^^^

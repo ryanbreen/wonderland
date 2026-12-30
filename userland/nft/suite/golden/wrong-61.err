@@ -1,0 +1,3 @@
+Error: Could not parse reject icmp code
+add rule inet t c reject with icmp foo
+                                   ^^^

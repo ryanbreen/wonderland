@@ -1,0 +1,3 @@
+rules.nft:2:24-28: Error: Service out of range
+get element inet t m { 70000 }
+                       ^^^^^
