@@ -1,3 +1,3 @@
-Error: syntax error, unexpected flags, expecting length or checksum or sport or dport
-add rule inet t c udp flags 5
-                      ^^^^^
+Error: syntax error, unexpected newline, expecting string or bytes
+add rule inet t c quota 5
+                         ^

@@ -1,6 +1,6 @@
-Error: syntax error, unexpected '}', expecting newline or semicolon
-add chain inet t n { type filter hook input priority 0 }
-                                                       ^
-Error: syntax error, unexpected end of file
-add chain inet t n { type filter hook input priority 0 }
-^
+Error: unknown datatype foo
+add set inet t n { type foo; }
+                        ^^^
+Error: set definition does not specify key
+add set inet t n { type foo; }
+                 ^^^^^^^^^^^

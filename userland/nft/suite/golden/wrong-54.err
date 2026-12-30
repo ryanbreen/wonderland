@@ -1,3 +1,3 @@
-Error: Could not resolve protocol name
-add rule inet t c ip protocol foo
-                              ^^^
+Error: Could not parse TCP flag
+add rule inet t c tcp flags foo
+                            ^^^

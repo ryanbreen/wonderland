@@ -1,3 +1,3 @@
-Error: invalid log level
-add rule inet t c log level foo
-                            ^^^
+Error: Could not process rule: Operation not supported
+add rule inet t c jump c
+                       ^

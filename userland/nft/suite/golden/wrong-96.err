@@ -1,3 +1,6 @@
-Error: conflicting intervals specified
-add element inet t si { 1.2.4.0-1.2.4.5, 1.2.4.3-1.2.4.8 }
-                        ~~~~~~~~~~~~~~~  ^^^^^^^^^^^^^^^
+wrong-96.nft:1:20-20: Error: No such file or directory; did you mean set 'si' in table inet 't'?
+add element inet t e { 1.1.1.1 }
+                   ^
+wrong-96.nft:2:23-23: Error: No such file or directory; did you mean set 'si' in table inet 't'?
+delete element inet t e { 1.1.1.1 }
+                      ^

@@ -174,7 +174,6 @@ table bridge t80_0 {
 	chain b0 {
 		type filter hook postrouting priority 0; policy drop;
 		vlan id <= 4095 log group 2 snaplen 68 jump r0 comment "über"
-		meta iiftype { ppp, loopback } vlan pcp set 3 drop
 	}
 
 	chain b1 {

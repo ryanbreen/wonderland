@@ -1,3 +1,3 @@
-Error: unqualified type string specified in set definition. Try "typeof expression" instead of "type datatype".
-add set inet t n { type string; }
-                 ^^^^^^^^^^^^^^
+wrong-110.nft:1:18-22: Error: syntax error, unexpected table, expecting end of file or newline or semicolon
+table inet x { } table inet y { }
+                 ^^^^^

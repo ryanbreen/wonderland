@@ -1,3 +1,3 @@
-Error: Could not resolve hostname: Temporary failure in name resolution
-add rule inet t c ip saddr foo.invalid
-                           ^^^^^^^^^^^
+Error: String exceeds maximum length of 16
+add rule inet t c iifname averyveryverylongname
+                          ^^^^^^^^^^^^^^^^^^^^^

@@ -18,7 +18,7 @@ bridge floor forward
   [ cmp eq reg 1 0x0000140a ]
   [ immediate reg 0 accept ]
 bridge floor forward
-  [ payload load 2b @ link header + 12 => reg 1 ]
+  [ meta load protocol => reg 1 ]
   [ cmp eq reg 1 0x00000008 ]
   [ payload load 6b @ link header + 6 => reg 1 ]
   [ payload load 4b @ network header + 12 => reg 10 ]

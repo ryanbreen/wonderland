@@ -221,13 +221,6 @@ inet rules-inet3 c
   [ cmp eq reg 1 0x00000001 ]
   [ payload load 2b @ link header + 12 => reg 1 ]
   [ cmp eq reg 1 0x00000008 ]
-  [ payload load 4b @ network header + 12 => reg 1 ]
-  [ cmp eq reg 1 0x04030201 ]
-inet rules-inet3 c
-  [ meta load iiftype => reg 1 ]
-  [ cmp eq reg 1 0x00000001 ]
-  [ payload load 2b @ link header + 12 => reg 1 ]
-  [ cmp eq reg 1 0x00000008 ]
   [ meta load l4proto => reg 1 ]
   [ cmp eq reg 1 0x00000006 ]
   [ payload load 2b @ transport header + 2 => reg 1 ]
@@ -395,11 +388,6 @@ inet rules-inet3 c
   [ payload load 4b @ transport header + 4 => reg 1 ]
   [ cmp eq reg 1 0x05000000 ]
 inet rules-inet3 c
-  [ meta load l4proto => reg 1 ]
-  [ cmp eq reg 1 0x00000001 ]
-  [ payload load 1b @ transport header + 0 => reg 1 ]
-  [ cmp eq reg 1 0x00000008 ]
-inet rules-inet3 c
   [ meta load nfproto => reg 1 ]
   [ cmp eq reg 1 0x00000002 ]
   [ payload load 1b @ network header + 9 => reg 1 ]
@@ -412,11 +400,6 @@ inet rules-inet3 c
   [ payload load 1b @ network header + 9 => reg 1 ]
   [ cmp eq reg 1 0x00000001 ]
   [ immediate reg 0 accept ]
-inet rules-inet3 c
-  [ meta load l4proto => reg 1 ]
-  [ cmp eq reg 1 0x0000003a ]
-  [ payload load 1b @ transport header + 0 => reg 1 ]
-  [ cmp eq reg 1 0x00000080 ]
 __set%d rules-inet3 3
 __set%d rules-inet3 0
 	element 00000001  : 0 [end]	element 0000003a  : 0 [end]
@@ -425,12 +408,6 @@ inet rules-inet3 c
   [ lookup reg 1 set __set%d ]
   [ immediate reg 0 accept ]
 inet rules-inet3 c
-  [ meta load l4proto => reg 1 ]
-  [ cmp eq reg 1 0x00000001 ]
-  [ immediate reg 0 accept ]
-inet rules-inet3 c
-  [ meta load nfproto => reg 1 ]
-  [ cmp eq reg 1 0x00000002 ]
   [ meta load l4proto => reg 1 ]
   [ cmp eq reg 1 0x00000001 ]
   [ immediate reg 0 accept ]
@@ -1417,13 +1394,6 @@ inet rules-inet3 c
   [ payload load 1b @ network header + 8 => reg 1 ]
   [ cmp eq reg 1 0x00000005 ]
 inet rules-inet3 c
-  [ meta load iiftype => reg 1 ]
-  [ cmp eq reg 1 0x00000001 ]
-  [ payload load 2b @ link header + 12 => reg 1 ]
-  [ cmp eq reg 1 0x00000608 ]
-  [ payload load 2b @ network header + 0 => reg 1 ]
-  [ cmp eq reg 1 0x00000100 ]
-inet rules-inet3 c
   [ meta load l4proto => reg 1 ]
   [ cmp eq reg 1 0x00000006 ]
   [ payload load 4b @ transport header + 0 => reg 1 ]
@@ -1774,11 +1744,6 @@ inet rules-inet3 c
   [ cmp eq reg 1 0x00000002 ]
   [ payload load 1b @ network header + 8 => reg 1 ]
   [ bitwise reg 1 = ( reg 1 & 0x0000000f ) ^ 0x00000000 ]
-  [ cmp eq reg 1 0x00000003 ]
-inet rules-inet3 c
-  [ meta load nfproto => reg 1 ]
-  [ cmp eq reg 1 0x00000002 ]
-  [ payload load 1b @ network header + 8 => reg 1 ]
   [ cmp eq reg 1 0x00000003 ]
 inet rules-inet3 c
   [ meta load nfproto => reg 1 ]

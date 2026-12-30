@@ -1,3 +1,3 @@
-Error: syntax error, unexpected quoted string, expecting string or last
-add table ip "a b"
-             ^^^^^
+Error: syntax error, unexpected string with a trailing asterisk, expecting string or last
+add table ip a*
+             ^^

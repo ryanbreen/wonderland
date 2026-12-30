@@ -1,3 +1,3 @@
-Error: The ip family does not support this hook
-add chain ip t n { type filter hook ingress priority 0; }
-                                    ^^^^^^^
+Error: unqualified type verdict specified in set definition. Try "typeof expression" instead of "type datatype".
+add set inet t n { type verdict; }
+                 ^^^^^^^^^^^^^^^

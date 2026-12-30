@@ -1,3 +1,3 @@
-Error: Concatenation of size 544 exceeds maximum size of 512
-add set inet t n { typeof ip saddr . ip6 saddr . ip6 daddr . ip6 saddr . ip6 daddr; }
-                                                                       ^^^^^^^^^^^
+Error: Could not process rule: Address family not supported by protocol
+add ct expectation inet t n { protocol tcp; dport 5; timeout 5s; size 8; }
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

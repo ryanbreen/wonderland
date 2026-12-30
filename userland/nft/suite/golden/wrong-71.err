@@ -1,3 +1,3 @@
-Error: Could not parse symbolic invalid expression
-add rule inet t c ip saddr 1.2.3.4 . 5
-                           ^^^^^^^
+Error: specify `dnat ip' or 'dnat ip6' in inet table to disambiguate
+add rule inet t c dnat 1.2.3.4
+                  ^^^^

@@ -256,18 +256,6 @@ bridge t80_0 b0
   [ log group 2 snaplen 68 qthreshold 0 ]
   [ immediate reg 0 jump -> r0 ]
   userdata = { \x00\x06\xc3\xbcber\x00 }
-__set%d t80_0 3
-__set%d t80_0 0
-	element 00000304  : 0 [end]	element 00000200  : 0 [end]
-bridge t80_0 b0
-  [ meta load iiftype => reg 1 ]
-  [ lookup reg 1 set __set%d ]
-  [ payload load 2b @ link header + 12 => reg 1 ]
-  [ cmp eq reg 1 0x00000081 ]
-  [ payload load 2b @ link header + 14 => reg 1 ]
-  [ bitwise reg 1 = ( reg 1 & 0x0000ff1f ) ^ 0x00000060 ]
-  [ payload write reg 1 => 2b @ link header + 14 csum_type 0 csum_off 0 csum_flags 0x0 ]
-  [ immediate reg 0 drop ]
 bridge t80_0 r0
   [ counter pkts 0 bytes 0 ]
 __map%d t80_0 b

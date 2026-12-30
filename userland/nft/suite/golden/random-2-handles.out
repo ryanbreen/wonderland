@@ -152,12 +152,12 @@ table bridge t80_0 { # handle 5
 	}
 
 	chain r0 { # handle 1
-		counter # handle 12
-		ip6 dscp vmap { cs0 : drop, lephb : drop, cs1 : continue, af42 : accept } tcp option sack-perm exists accept # handle 14
+		counter # handle 10
+		ip6 dscp vmap { cs0 : drop, lephb : drop, cs1 : continue, af42 : accept } tcp option sack-perm exists accept # handle 12
 	}
 
 	chain r1 { # handle 2
-		icmpv6 code vmap { 0 : continue, 7 : continue } ether saddr set 69:ad:2c:cd:e8:8b drop comment "a b" # handle 16
+		icmpv6 code vmap { 0 : continue, 7 : continue } ether saddr set 69:ad:2c:cd:e8:8b drop comment "a b" # handle 14
 	}
 
 	chain r2 { # handle 3
@@ -166,7 +166,6 @@ table bridge t80_0 { # handle 5
 	chain b0 { # handle 4
 		type filter hook postrouting priority 0; policy drop;
 		vlan id <= 4095 log group 2 snaplen 68 jump r0 comment "über" # handle 9
-		meta iiftype { ppp, loopback } vlan pcp set 3 drop # handle 11
 	}
 
 	chain b1 { # handle 5

@@ -1,0 +1,82 @@
+table inet t {
+	chain c {
+		type filter hook input priority filter; policy drop;
+		ip6 dscp vmap { 0x08-0x0f : accept }
+		ip6 dscp vmap { 0x08-0x0f : accept, 0x30-0x3f : drop }
+		ip dscp vmap { 0x08-0x0f : accept, 0x30-0x3f : drop }
+		ip6 dscp { af11, 0x20-0x3f } accept
+		ip dscp != { 0x00-0x07, cs7 } accept
+		ip6 dscp . tcp dport { 0x08-0x0f . 22 } accept
+		meta l4proto { tcp, 17-18 } tcp dport 443 accept
+		meta l4proto { tcp, udp } tcp dport 443 accept
+		meta l4proto { tcp, udp } tcp dport 443 accept
+		meta l4proto 6-17 tcp dport 443 accept
+		meta l4proto != udp tcp dport 443 accept
+		tcp dport 443 accept
+		meta l4proto { tcp, udp } th dport 53 accept
+		meta l4proto { tcp, udp } meta l4proto tcp reject with tcp reset
+		meta l4proto vmap { tcp : continue, udp : continue } tcp dport 443 accept
+		ip protocol { tcp, udp } udp dport 53 accept
+		ip6 nexthdr { tcp, udp } udp dport 53 accept
+		meta nfproto { ipv4, ipv6 } ip saddr != 192.0.2.1 accept
+		meta nfproto { ipv4, ipv6 } ip6 saddr != 2001:db8::1 accept
+		meta nfproto { ipv4, ipv6 } reject
+		ct original ip saddr 192.0.2.1 accept
+		icmp type { echo-reply, echo-request } icmp id 5 accept
+		icmp type { destination-unreachable, echo-request } icmp type { echo-reply, echo-request } icmp id 5 accept
+		icmp type 0-8 icmp type { echo-reply, echo-request } icmp id 5 accept
+		icmpv6 type { packet-too-big, echo-request } icmpv6 type packet-too-big icmpv6 mtu 1280 accept
+		meta mark << 1 == 0x00000002 accept
+		meta mark >> 4 == 0x00000001 accept
+		ip ttl << 1 == 6 accept
+		ip6 dscp << 1 == 6 accept
+		ip6 dscp >> 1 == 1 accept
+		ip6 dscp 0x02 accept
+		ip6 dscp & cs7 == { cs1, cs2 } accept
+		tcp dport & 65280 == 7936 accept
+		frag frag-off & 16 == { 0, 16 } accept
+		frag frag-off . tcp dport { 0 . 22 } accept
+		@nh,8,8 & 0xfc == 0x1 accept
+		ip6 nexthdr tcp tcp dport 443 accept
+		ip6 nexthdr ipv6-icmp icmpv6 type echo-request accept
+		meta nfproto ipv4 meta l4proto icmp accept
+		ip saddr 192.0.2.1 accept
+		ip protocol tcp tcp dport 443 accept
+		ct expiration 500ms-1500ms drop
+		ct expiration { 1ms, 1s1ms, 2d3ms } drop
+	}
+}
+table bridge t {
+	chain c {
+		type filter hook prerouting priority 0; policy drop;
+		ether type { ip, ip6 } ip saddr 192.0.2.1 accept
+		ether type { ip, 8021q } vlan id 5 accept
+		ether type 8021q vlan type { ip, ip6 } ip6 saddr 2001:db8::1 accept
+		meta protocol { ip, arp } arp operation request accept
+		ether type ip ip saddr 192.0.2.1 accept
+		arp operation request accept
+		ip saddr 192.0.2.1 accept
+	}
+}
+table ip s {
+	set x {
+		type ipv4_addr
+		timeout 1s500ms
+		gc-interval 2s500ms
+	}
+}
+table inet "drop" {
+	set "a b" {
+		type ipv4_addr
+		comment 'say "no"'
+	}
+
+	chain "accept" {
+		ip saddr @"a b" drop comment '"'
+		log prefix "it's: "
+		jump "5"
+	}
+
+	chain "5" {
+	}
+}

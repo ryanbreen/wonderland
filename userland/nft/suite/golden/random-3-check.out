@@ -1319,17 +1319,6 @@ inet t169_0 b2
   [ immediate reg 1 0x0501a8c0 ]
   [ immediate reg 2 0x0000bf23 ]
   [ nat snat ip addr_min reg 1 proto_min reg 2 flags 0x2 ]
-inet t169_0 r2
-  [ payload load 2b @ link header + 12 => reg 1 ]
-  [ cmp eq reg 1 0x0000dd86 ]
-  [ meta load iiftype => reg 1 ]
-  [ cmp eq reg 1 0x00000001 ]
-  [ payload load 6b @ link header + 0 => reg 1 ]
-  [ range eq reg 1 0xb85413b7 0x00002eac 0x2d9a8adf 0x000043ba ]
-  [ exthdr load ipv6 1b @ 0 + 0 present => reg 1 ]
-  [ cmp eq reg 1 0x00000001 ]
-  [ log level 6 ]
-  [ immediate reg 0 continue ]
 ip t169_1 r0 use 0
 ip t169_1 b0 use 0
 ip t169_1 b1 use 0

@@ -1,3 +1,6 @@
-Error: specify `dnat ip' or 'dnat ip6' in inet table to disambiguate
-add rule inet t c dnat 1.2.3.4
-                  ^^^^
+Error: syntax error, unexpected newline, expecting string
+add chain inet t n { type
+                         ^
+Error: syntax error, unexpected end of file
+add chain inet t n { type
+^

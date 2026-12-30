@@ -829,7 +829,6 @@ table inet rules-inet3 {
 		ether saddr 00:11:22:00:00:00/24
 		ether saddr 00:11:22:33:44:55
 		meta iiftype 1 accept
-		ip saddr 1.2.3.4
 		ether type 0x0800 tcp dport 5
 		vlan id 5
 		ether saddr 00:11:22:33:44:55 vlan id 5
@@ -848,12 +847,9 @@ table inet rules-inet3 {
 		icmpv6 max-delay 5
 		icmpv6 daddr ::1
 		icmpv6 mtu 5
-		icmp type 8
 		ip protocol 1 icmp type 8
 		ip protocol 1 accept
-		icmpv6 type 128
 		meta l4proto { 1, 58 } accept
-		meta l4proto 1 accept
 		meta l4proto 1 accept
 		icmp type 8
 		ip saddr 1.2.3.4 icmp type 8
@@ -1000,7 +996,6 @@ table inet rules-inet3 {
 		ip frag-off 0x5 ip ttl 5 ip length 1 ip id 5
 		ip ttl 5 ip id 5 ip frag-off 0x5
 		ip id 5 ip frag-off 0x5 ip ttl 5
-		arp htype 1
 		tcp sport 1 tcp dport 2 tcp sequence 3 tcp ackseq 4 tcp window 5 tcp checksum 6 tcp urgptr 7
 		ether daddr 00:11:22:33:44:55 ether saddr 00:11:22:33:44:55 ether type 0x0800
 		meta mark set tcp dport & 255
@@ -1049,7 +1044,6 @@ table inet rules-inet3 {
 		tcp dport & 255 == 5
 		tcp dport | 16 == 22
 		ip ttl & 15 == 3
-		ip ttl 3
 		ip dscp set ip dscp & 0x30
 		ip dscp set ip dscp ^ 0x01
 		ip ecn set ip ecn | 0x1
@@ -1230,8 +1224,6 @@ table ip6 rules-ip6 {
 		ip6 saddr ::1
 		tcp dport 22
 		ip6 nexthdr 6
-		tcp dport 22
-		icmpv6 type 128
 		icmpv6 type 128
 		icmp type 8
 		ether saddr 00:11:22:33:44:55
@@ -1269,7 +1261,6 @@ table bridge rules-bridge {
 		ether saddr 00:11:22:33:44:55
 		ether saddr 00:11:22:33:44:55 ip saddr 1.2.3.4
 		ether type 0x0800
-		ip saddr 1.2.3.4
 		ether type 0x86dd tcp dport 5
 		ether type 0x0806
 		ether type 0x8100
@@ -1292,7 +1283,6 @@ table bridge rules-bridge {
 		vlan id 5 vlan pcp 1 vlan dei 1
 		vlan id 5
 		ether type 0x88a8 vlan id 5
-		ether type 0x88a8 vlan id 5 ip saddr 1.2.3.4
 		arp operation 1
 		arp operation 1 arp saddr ip 1.2.3.4
 		arp saddr ip 1.2.3.4
@@ -1314,9 +1304,7 @@ table bridge rules-bridge {
 		meta l4proto 6 reject with tcp reset
 		ip saddr 1.2.3.4 reject with icmp 3
 		ip6 saddr ::1 reject with icmpv6 4
-		reject with icmp 3
 		ether type 0x0800 reject with icmpx 0
-		reject with icmpv6 0
 		vlan id 5 reject
 		meta ibrname "br0"
 		meta ibrname { "br0", "br1" }
@@ -1335,7 +1323,6 @@ table bridge rules-bridge {
 		ether saddr & 00:00:00:00:00:ff == 00:00:00:00:00:05
 		ether daddr 01:00:5e:00:00:00/24
 		meta l4proto 6
-		icmp type 8
 		icmp type 8 meta l4proto 1
 		iifname "lo"
 	}

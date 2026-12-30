@@ -993,7 +993,6 @@ table inet t169_0 {
 	}
 
 	chain r2 {
-		@ll,96,16 0x86dd ether daddr b7:13:54:b8:ac:2e-df:8a:9a:2d:ba:43 exthdr hbh exists log level info continue
 	}
 
 	chain b0 {

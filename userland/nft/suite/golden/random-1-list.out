@@ -988,7 +988,6 @@ table inet t50_0 {
 
 	map dm {
 		type ipv4_addr . inet_service : mark
-		size 65535
 		flags dynamic
 	}
 
@@ -1005,7 +1004,6 @@ table inet t50_0 {
 		meta hour { "02:46", "08:12", "09:39"-"19:05" } ct state new limit rate 119/minute burst 5 packets meta priority set 7:46 reject
 		ct state vmap { invalid : drop, established : accept } meta mark set 0x00000036 drop
 		exthdr frag missing last used never reject with icmpv6 port-unreachable
-		@th,0,8 > 0xc0 icmp mtu != 6 add @dm { ip saddr . 540 : meta mark } meta mark set meta mark & 0x0000143c | 0x00000038 queue flags bypass to numgen inc mod 4
 	}
 
 	chain b1 {

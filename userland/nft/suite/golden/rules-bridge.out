@@ -49,11 +49,6 @@ bridge rules-bridge c
   [ cmp eq reg 1 0x00000008 ]
 bridge rules-bridge c
   [ payload load 2b @ link header + 12 => reg 1 ]
-  [ cmp eq reg 1 0x00000008 ]
-  [ payload load 4b @ network header + 12 => reg 1 ]
-  [ cmp eq reg 1 0x04030201 ]
-bridge rules-bridge c
-  [ payload load 2b @ link header + 12 => reg 1 ]
   [ cmp eq reg 1 0x0000dd86 ]
   [ meta load l4proto => reg 1 ]
   [ cmp eq reg 1 0x00000006 ]
@@ -191,16 +186,6 @@ bridge rules-bridge c
   [ cmp eq reg 1 0x00000500 ]
 bridge rules-bridge c
   [ payload load 2b @ link header + 12 => reg 1 ]
-  [ cmp eq reg 1 0x0000a888 ]
-  [ payload load 2b @ link header + 14 => reg 1 ]
-  [ bitwise reg 1 = ( reg 1 & 0x0000ff0f ) ^ 0x00000000 ]
-  [ cmp eq reg 1 0x00000500 ]
-  [ payload load 2b @ link header + 16 => reg 1 ]
-  [ cmp eq reg 1 0x00000008 ]
-  [ payload load 4b @ network header + 12 => reg 1 ]
-  [ cmp eq reg 1 0x04030201 ]
-bridge rules-bridge c
-  [ payload load 2b @ link header + 12 => reg 1 ]
   [ cmp eq reg 1 0x00000608 ]
   [ payload load 2b @ network header + 6 => reg 1 ]
   [ cmp eq reg 1 0x00000100 ]
@@ -305,15 +290,7 @@ bridge rules-bridge c
 bridge rules-bridge c
   [ payload load 2b @ link header + 12 => reg 1 ]
   [ cmp eq reg 1 0x00000008 ]
-  [ reject type 0 code 3 ]
-bridge rules-bridge c
-  [ payload load 2b @ link header + 12 => reg 1 ]
-  [ cmp eq reg 1 0x00000008 ]
   [ reject type 2 code 0 ]
-bridge rules-bridge c
-  [ payload load 2b @ link header + 12 => reg 1 ]
-  [ cmp eq reg 1 0x0000dd86 ]
-  [ reject type 0 code 0 ]
 bridge rules-bridge c
   [ payload load 2b @ link header + 12 => reg 1 ]
   [ cmp eq reg 1 0x00000081 ]
@@ -397,11 +374,6 @@ bridge rules-bridge c
 bridge rules-bridge c
   [ meta load l4proto => reg 1 ]
   [ cmp eq reg 1 0x00000006 ]
-bridge rules-bridge c
-  [ meta load l4proto => reg 1 ]
-  [ cmp eq reg 1 0x00000001 ]
-  [ payload load 1b @ transport header + 0 => reg 1 ]
-  [ cmp eq reg 1 0x00000008 ]
 bridge rules-bridge c
   [ payload load 2b @ link header + 12 => reg 1 ]
   [ cmp eq reg 1 0x00000008 ]

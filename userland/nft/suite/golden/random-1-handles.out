@@ -968,13 +968,12 @@ table inet t50_0 { # handle 22
 
 	map dm { # handle 8
 		type ipv4_addr . inet_service : mark
-		size 65535
 		flags dynamic
 	}
 
 	chain r0 { # handle 1
-		tcp flags != syn queue flags bypass to numgen inc mod 4 # handle 26
-		meta priority 0:2d update @dc { ip saddr . 22 limit rate 8/hour burst 5 packets } return # handle 27
+		tcp flags != syn queue flags bypass to numgen inc mod 4 # handle 25
+		meta priority 0:2d update @dc { ip saddr . 22 limit rate 8/hour burst 5 packets } return # handle 26
 	}
 
 	chain r1 { # handle 2
@@ -985,23 +984,22 @@ table inet t50_0 { # handle 22
 		meta hour { "02:46", "08:12", "09:39"-"19:05" } ct state new limit rate 119/minute burst 5 packets meta priority set 7:46 reject # handle 10
 		ct state vmap { invalid : drop, established : accept } meta mark set 0x00000036 drop # handle 12
 		exthdr frag missing last reject with icmpv6 port-unreachable # handle 13
-		@th,0,8 > 0xc0 icmp mtu != 6 add @dm { ip saddr . 540 : meta mark } meta mark set meta mark & 0x0000143c | 0x00000038 queue flags bypass to numgen inc mod 4 # handle 14
 	}
 
 	chain b1 { # handle 4
 		type route hook output priority filter + 10; policy accept;
-		ct state related,new ip frag-off != { 0x9-0xac7, 0x1fff } queue flags bypass to numgen inc mod 4 # handle 16
-		iif "lo" queue flags bypass,fanout to 1-5 # handle 17
-		ct mark 0xf508844e meta nftrace set 1 queue flags bypass to numgen inc mod 4 comment "über" # handle 18
-		tcp flags & psh == rst | ecn | cwr meta time "2012-07-05 07:27:57" numgen inc mod 5 0 counter drop # handle 19
+		ct state related,new ip frag-off != { 0x9-0xac7, 0x1fff } queue flags bypass to numgen inc mod 4 # handle 15
+		iif "lo" queue flags bypass,fanout to 1-5 # handle 16
+		ct mark 0xf508844e meta nftrace set 1 queue flags bypass to numgen inc mod 4 comment "über" # handle 17
+		tcp flags & psh == rst | ecn | cwr meta time "2012-07-05 07:27:57" numgen inc mod 5 0 counter drop # handle 18
 	}
 
 	chain b2 { # handle 5
 		type nat hook input priority filter + 10; policy accept;
-		ip hdrlength 12 accept comment "x-1" # handle 20
-		ether saddr 9a:8c:5f:a2:6d:24-d5:15:a3:a2:0d:48 reset tcp option sack-perm accept # handle 21
-		ct helper != "sip" ip length 40011 snat ip to tcp dport map { 80 : 0.0.0.0, 443 : 130.95.4.93 } # handle 23
-		ct mark != 0x00000051 meta mark set 0x00000028 snat ip to numgen inc mod 2 map { 0 : 0.0.0.0, 1 : 255.255.255.255 } # handle 25
+		ip hdrlength 12 accept comment "x-1" # handle 19
+		ether saddr 9a:8c:5f:a2:6d:24-d5:15:a3:a2:0d:48 reset tcp option sack-perm accept # handle 20
+		ct helper != "sip" ip length 40011 snat ip to tcp dport map { 80 : 0.0.0.0, 443 : 130.95.4.93 } # handle 22
+		ct mark != 0x00000051 meta mark set 0x00000028 snat ip to numgen inc mod 2 map { 0 : 0.0.0.0, 1 : 255.255.255.255 } # handle 24
 	}
 }
 table arp t50_1 { # handle 23

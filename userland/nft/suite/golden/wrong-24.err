@@ -1,3 +1,3 @@
-Error: syntax error, unexpected tcp, expecting string or last
-add table ip tcp
-             ^^^
+Error: syntax error, unexpected ip, expecting string or last
+add table ip ip
+             ^^

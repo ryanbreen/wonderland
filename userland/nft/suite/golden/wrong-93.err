@@ -1,3 +1,3 @@
-Error: datatype mismatch, expected IPv4 address, expression has type internet network service
-add rule inet t c ip saddr @m
-                  ~~~~~~~~ ^^
+Error: Could not parse netfilter verdict; did you mean `jump 5'?
+add element inet t v { 82 : 5 }
+                            ^

@@ -1,3 +1,3 @@
-Error: syntax error, unexpected policy, expecting string or last
-add chain inet t policy
-                 ^^^^^^
+Error: syntax error, unexpected priority, expecting string or last
+add chain inet t priority
+                 ^^^^^^^^

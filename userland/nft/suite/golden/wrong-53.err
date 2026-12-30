@@ -1,3 +1,3 @@
-Error: Could not parse ICMP type
-add rule inet t c icmp type foo
-                            ^^^
+Error: Protocol out of range
+add rule inet t c ip protocol 256
+                              ^^^

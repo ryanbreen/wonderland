@@ -1,3 +1,3 @@
-Error: Expression is not a map
-add rule inet t c tcp dport vmap @s
-                                 ^^
+Error: No such file or directory; did you mean map 'mo' in table inet 't'?
+add element inet t to { 1.2.3.0/25 }
+                   ^^

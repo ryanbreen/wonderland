@@ -1,3 +1,3 @@
-Error: The inet family does not support this hook
-add chain inet t n { type filter hook egress priority 0; }
-                                      ^^^^^^
+Error: Concatenation of size 544 exceeds maximum size of 512
+add set inet t n { typeof ip saddr . ip6 saddr . ip6 daddr . ip6 saddr . ip6 daddr; }
+                                                                       ^^^^^^^^^^^
