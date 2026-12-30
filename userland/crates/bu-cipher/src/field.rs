@@ -301,7 +301,12 @@ impl Group {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let p = safe_prime(bits, step, rest, tell)?;
-        let mut own = Self::new(Kind::Exchange, p, Vec::new(), bytes(&u64::from(generator).into()));
+        let mut own = Self::new(
+            Kind::Exchange,
+            p,
+            Vec::new(),
+            bytes(&u64::from(generator).into()),
+        );
         own.length = Some(private_bits(bits) as u32);
         Ok(own)
     }
