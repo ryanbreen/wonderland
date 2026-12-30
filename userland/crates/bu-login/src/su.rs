@@ -272,7 +272,7 @@ impl Caller {
             umask,
             limits: &limits,
             rules: rules.as_ref(),
-            opened: opened.as_ref(),
+            opened: opened.as_ref().map(|opened| opened as _),
             ceilings: &[],
             enter_home: request.login,
             env,

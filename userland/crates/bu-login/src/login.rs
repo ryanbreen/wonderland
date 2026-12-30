@@ -519,7 +519,7 @@ impl Login<'_> {
             umask,
             limits: opened.map_or(&[], |(_, _, limits)| limits),
             rules: rules.as_ref(),
-            opened: opened.map(|(opened, ..)| opened),
+            opened: opened.map(|(opened, ..)| opened as _),
             ceilings: &[],
             enter_home: true,
             env,

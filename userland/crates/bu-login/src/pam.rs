@@ -141,7 +141,7 @@ impl<'a> Opened<'a> {
             }
             bu_sys::process::setgroups(&account.groups).map_err(broken)?;
             bu_sys::replace_umask(*umask);
-            let mut give = |pam: &mut Handle, talk: &mut Speaker<'a>| match pam.credentials(talk, true, flags) {
+            let give = |pam: &mut Handle, talk: &mut Speaker<'a>| match pam.credentials(talk, true, flags) {
                 Code::Success => Ok(()),
                 code => Err(Refused::Credentials(code)),
             };
@@ -178,16 +178,23 @@ impl<'a> Opened<'a> {
             }
         }
     }
+}
+/// What the parent of the program in a session needs of it.
+pub trait Behind {
     /// The signals that wait for the program in the session.
-    pub fn mask(&self) -> SignalSet {
-        self.mask
-    }
+    fn mask(&self) -> SignalSet;
+    /// Close the session, once, and take the credentials away.
+    fn close(&self);
     /// Have every signal wait again.
-    pub fn hold(&self) {
+    fn hold(&self) {
         let _ = input::all_signals().block();
     }
-    /// Close the session, once, and take the credentials away.
-    pub fn close(&self) {
+}
+impl Behind for Opened<'_> {
+    fn mask(&self) -> SignalSet {
+        self.mask
+    }
+    fn close(&self) {
         if self.owner.get() != Some(std::process::id()) {
             return;
         }

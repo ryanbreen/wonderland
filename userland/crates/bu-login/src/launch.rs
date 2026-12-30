@@ -6,7 +6,7 @@ use super::{
     config::Config,
     job,
     limits::{self, Rules},
-    pam::Opened,
+    pam::Behind,
     proxy, session,
     taps::Theirs,
 };
@@ -127,7 +127,7 @@ pub struct Start<'a> {
     pub ended: Option<&'a dyn Fn(Result<u8, i32>)>,
     /// The session that ends with the program, if modules have opened one. `account`,
     /// `umask`, and `limits` are as it made them, and there are no `rules`.
-    pub opened: Option<&'a Opened<'a>>,
+    pub opened: Option<&'a dyn Behind>,
 }
 
 /// Refuse the session of a user who has too many, or say why not.
