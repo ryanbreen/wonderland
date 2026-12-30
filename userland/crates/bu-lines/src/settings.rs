@@ -126,6 +126,8 @@ const OPTIONS: &[Entry] = &[
     ("magic", "", Flag(true)),
     ("matchpairs", "mps", Text(b"(:),{:},[:]")),
     ("matchtime", "mat", Number(5)),
+    ("maxfuncdepth", "mfd", Number(100)),
+    ("maxmempattern", "mmp", Number(1000)),
     ("mesg", "", Flag(true)),
     ("modeline", "ml", Flag(false)),
     ("modelines", "mls", Number(5)),
@@ -302,8 +304,8 @@ const HIDDEN: &[(&str, DefaultValue)] = &[
         "\
     aleph al balloondelay bdlay columns co conceallevel cole cscopepathcomp cspc \
     cscopetagorder csto guiheadroom ghr helpheight hh iminsert imi imsearch ims imstyle imst \
-    lines linespace lsp maxcombine mco maxfuncdepth mfd maxmapdepth mmd maxmem mm \
-    maxmempattern mmp maxmemtot mmt menuitems mis mzquantum mzq previewheight pvh pyxversion \
+    lines linespace lsp maxcombine mco maxmapdepth mmd maxmem mm \
+    maxmemtot mmt menuitems mis mzquantum mzq previewheight pvh pyxversion \
     pyx redrawtime rdt shelltype st termwinscroll twsl titlelen ttyscroll tsl writedelay wd",
         Number(0),
     ),
@@ -438,6 +440,19 @@ static SLOTS: [u16; 1024] = {
     slots
 };
 
+/// Those whose value is code, or has some in it.
+const CODE: [&str; 7] = [
+    "foldexpr",
+    "foldtext",
+    "indentexpr",
+    "rulerformat",
+    "statusline",
+    "tabline",
+    "titlestring",
+];
+/// So many pieces of code the sandbox can give them.
+const MOST_BOXED: usize = 10_000;
+
 fn lookup(key: &[u8]) -> Option<Entry> {
     let slots = SLOTS[slot(key)..].iter().chain(&SLOTS);
     let mut named = slots.map_while(|&at| OPTIONS.get(usize::from(at)).copied());
@@ -525,10 +540,7 @@ pub(crate) fn is_of_window(setting: &[u8]) -> bool {
 /// but no expression, which would run what the file says. One that is not here says so itself.
 pub(crate) fn refused_here(setting: &[u8]) -> Option<&'static str> {
     match option_of(setting) {
-        Some(("foldexpr" | "foldtext" | "indentexpr" | "statusline" | "rulerformat" | "tabline"
-            | "titlestring", ..)) => {
-            Some(super::modelines::NOT_RUN)
-        }
+        Some((name, ..)) if CODE.contains(&name) => Some(super::modelines::NOT_RUN),
         Some((name, ..)) if LOCAL.contains(&name) => None,
         Some(("fileformat" | "bomb", ..)) | None => None,
         _ => Some(super::modelines::NOT_HERE),
@@ -606,12 +618,26 @@ fn is_both(name: &str) -> bool {
     OF_FILE_TOO.contains(&name) || OF_WINDOW_TOO.contains(&name)
 }
 
+/// The text that an option has in one place, such as a window, and whether it is code that came
+/// from the sandbox. A copy of it for another place takes both along.
+#[derive(Clone, Default)]
+struct Held {
+    text: Vec<u8>,
+    boxed: bool,
+}
+impl Held {
+    fn plain(text: &[u8]) -> Self {
+        let text = text.to_vec();
+        Self { text, boxed: false }
+    }
+}
+
 /// The values that a file and a window have in the place of those for all.
 #[derive(Clone, Default)]
 struct Own {
     flags: BTreeMap<&'static str, bool>,
     numbers: BTreeMap<&'static str, usize>,
-    strings: BTreeMap<&'static str, Vec<u8>>,
+    strings: BTreeMap<&'static str, Held>,
 }
 impl Own {
     /// Take the values that some options have in another one.
@@ -634,7 +660,7 @@ pub struct Local {
     own: Own,
     pub(crate) flags: BTreeMap<&'static str, bool>,
     numbers: BTreeMap<&'static str, usize>,
-    strings: BTreeMap<&'static str, Vec<u8>>,
+    strings: BTreeMap<&'static str, Held>,
 }
 
 impl Local {
@@ -670,7 +696,7 @@ pub(crate) struct Settings {
     origins: BTreeMap<&'static str, Vec<u8>>,
     flags: BTreeMap<&'static str, bool>,
     numbers: BTreeMap<&'static str, usize>,
-    strings: BTreeMap<&'static str, Vec<u8>>,
+    strings: BTreeMap<&'static str, Held>,
     /// How often a value was set.
     version: u64,
     shell: Vec<u8>,
@@ -711,13 +737,13 @@ impl Settings {
         self.version += 1;
         &mut self.numbers
     }
-    fn strings_mut(&mut self) -> &mut BTreeMap<&'static str, Vec<u8>> {
+    fn strings_mut(&mut self) -> &mut BTreeMap<&'static str, Held> {
         self.version += 1;
         &mut self.strings
     }
     /// The options of a file that is new.
     pub(crate) fn fresh_form(&self) -> Form {
-        let text = |name| self.fresh.strings.get(name);
+        let text = |name| Some(&self.fresh.strings.get(name)?.text[..]);
         let ends = text("fileformat").and_then(|name| Format::from_name(name));
         let encoding = text("fileencoding").and_then(|name| Encoding::from_name(name));
         Form {
@@ -794,7 +820,7 @@ impl Editor {
                     local.numbers.insert(name, self.stored_number(name));
                 }
                 Some((_, _, Text(_))) => {
-                    local.strings.insert(name, self.value(name).to_vec());
+                    local.strings.insert(name, self.text_held(name));
                 }
                 None => {}
             }
@@ -829,8 +855,8 @@ impl Editor {
                     self.store_number(name, value);
                 }
                 Some((_, _, Text(default))) => {
-                    let value = local.strings.get(name).map_or(default, Vec::as_slice);
-                    self.set_text(name, value.to_vec());
+                    let held = local.strings.get(name).cloned();
+                    self.set_held(name, held.unwrap_or_else(|| Held::plain(default)));
                 }
                 None => {}
             }
@@ -863,7 +889,7 @@ impl Editor {
         if scope != Scope::Local {
             let mut new = self.local();
             for name in ["fileformat", "fileencoding"] {
-                new.strings.insert(name, self.value(name).to_vec());
+                new.strings.insert(name, self.text_held(name));
             }
             new.flags.insert("bomb", self.buffer.form.mark);
             for name in std::mem::take(&mut self.settings.touched) {
@@ -1051,10 +1077,13 @@ impl Editor {
     }
 
     pub(crate) fn set_text(&mut self, key: &'static str, value: Vec<u8>) {
+        self.set_held(key, Held { text: value, boxed: false });
+    }
+    fn set_held(&mut self, key: &'static str, held: Held) {
         if !self.is_for_all(key) {
             // An empty one stands for the one for all.
-            self.settings.own.strings.insert(key, value);
-            self.settings.own.strings.retain(|_, value| !value.is_empty());
+            self.settings.own.strings.insert(key, held);
+            self.settings.own.strings.retain(|_, held| !held.text.is_empty());
             return;
         }
         if self.settings.scope == Scope::Both {
@@ -1063,17 +1092,17 @@ impl Editor {
         // These belong to the text.
         let form = &mut self.buffer.form;
         match key {
-            "fileformat" => form.ends = Format::from_name(&value).unwrap_or_default(),
-            "fileencoding" => form.encoding = Encoding::from_name(&value).unwrap_or_default(),
+            "fileformat" => form.ends = Format::from_name(&held.text).unwrap_or_default(),
+            "fileencoding" => form.encoding = Encoding::from_name(&held.text).unwrap_or_default(),
             "background" => {
-                self.settings.strings_mut().insert(key, value);
+                self.settings.strings_mut().insert(key, held);
                 self.background_changed();
             }
             "iskeyword" => {
-                super::classes::set_words(&value);
-                self.settings.strings_mut().insert(key, value);
+                super::classes::set_words(&held.text);
+                self.settings.strings_mut().insert(key, held);
             }
-            _ => drop(self.settings.strings_mut().insert(key, value)),
+            _ => drop(self.settings.strings_mut().insert(key, held)),
         }
     }
 
@@ -1090,14 +1119,24 @@ impl Editor {
             "fileencoding" => return self.buffer.form.encoding.name().as_bytes(),
             _ => {}
         }
-        let own = self.settings.own.strings.get(key);
-        if let Some(own) = own.filter(|_| self.settings.scope != Scope::Global) {
-            return own;
+        match self.stored_text(key) {
+            Some(held) => &held.text,
+            None => self.default_text(key, default),
         }
-        self.settings
-            .strings
-            .get(key)
-            .map_or_else(|| self.default_text(key, default), Vec::as_slice)
+    }
+    /// What this file or this window has of an option, or the one for all, if something set it.
+    fn stored_text(&self, key: &str) -> Option<&Held> {
+        let own = self.settings.own.strings.get(key);
+        let own = own.filter(|_| self.settings.scope != Scope::Global);
+        own.or_else(|| self.settings.strings.get(key))
+    }
+    /// Whether the value that an option has here now is code of the sandbox.
+    pub(crate) fn has_boxed(&self, key: &str) -> bool {
+        self.stored_text(key).is_some_and(|held| held.boxed)
+    }
+    fn text_held(&self, key: &str) -> Held {
+        let text = self.value(key).to_vec();
+        Held { text, boxed: self.has_boxed(key) }
     }
 
     /// What an option can be set to: its names for a file's format, and what it is now for
@@ -1219,6 +1258,7 @@ impl Editor {
     /// Fail if the option modifiable keeps the text as it is.
     pub fn modifiable(&self) -> Result<()> {
         self.unlocked()?;
+        self.trusted()?;
         match self.flag("modifiable") {
             true => Ok(()),
             false => Err(UNMODIFIABLE),
@@ -1315,6 +1355,9 @@ impl Editor {
                 Some(entry) => self.show_option(entry, false, out),
                 None => show_fixed(name, out),
             };
+        }
+        if rest.first().is_some_and(|b| !blank(b)) || name == b"exrc" || name == b"secure" {
+            self.trusts_option(name)?;
         }
         if name == b"all" && rest.first().is_none_or(blank) {
             self.table = true;
@@ -1477,6 +1520,7 @@ impl Editor {
             self.settings.scope = Scope::Global;
         }
         let mut value = changed(self.value(key), &new, change, LISTS.contains(&key));
+        let had = change != b'=' && self.has_boxed(key);
         self.settings.scope = scope;
         if let Some(kept) = without_lacking(key, &value) {
             if kept.is_empty() && !is_valid(key, b"") {
@@ -1547,8 +1591,32 @@ impl Editor {
         if matches!(key, "paragraphs" | "sections") && !value.units().count().is_multiple_of(2) {
             return Err("Expected character pairs");
         }
-        self.set_text(key, value);
+        let boxed = self.boxes(key, &value, had)?;
+        self.set_held(key, Held { text: value, boxed });
         Ok(())
+    }
+    /// Whether a text that a script has is one that the sandbox gave to an option. A script can
+    /// keep the value of an option and give it back, and a text of its own has no mark.
+    pub(crate) fn is_code_of_sandbox(&self, name: &[u8], value: &Value) -> bool {
+        match (lookup(name), value) {
+            (Some((key, ..)), Value::Text(code)) => {
+                let mut known = self.boxed_options.iter();
+                known.any(|(name, known)| *name == key && known == code)
+            }
+            _ => false,
+        }
+    }
+    /// Whether the code that an option gets needs the mark of the sandbox: it comes from there,
+    /// or it has a part that was there before and had the mark.
+    fn boxes(&mut self, key: &'static str, code: &[u8], had: bool) -> Result<bool> {
+        if !CODE.contains(&key) || self.sandboxes == 0 && !had {
+            return Ok(false);
+        }
+        if self.boxed_options.len() >= MOST_BOXED {
+            return Err(super::locks::SANDBOX);
+        }
+        self.boxed_options.insert((key, code.to_vec()));
+        Ok(true)
     }
 
     /// The value of an option in a script, with the letter of a scope before its name: for
@@ -1569,7 +1637,7 @@ impl Editor {
                     Some(Value::Number(n as isize as i64))
                 }
                 (b"g:", Text(usual)) => {
-                    let text = settings.strings.get(key).map_or(usual, Vec::as_slice);
+                    let text = settings.strings.get(key).map_or(usual, |held| &held.text);
                     Some(self.text_value(key, text))
                 }
                 _ => self.option_for(name),
@@ -1588,7 +1656,7 @@ impl Editor {
                 Value::Number(n as i64)
             }
             Text(usual) if own.strings.contains_key(name) => {
-                let text = fresh.strings.get(name).map_or(usual, Vec::as_slice);
+                let text = fresh.strings.get(name).map_or(usual, |held| &held.text);
                 Value::Text(text.to_vec())
             }
             _ => return self.option_for(name.as_bytes()),
@@ -1704,7 +1772,11 @@ impl Editor {
                 line
             }
         };
-        self.set_options(scope, &line, &mut std::io::sink())
+        // Code that came from the sandbox stays there, also when a script puts it back.
+        let boxed = self.is_code_of_sandbox(name, value);
+        self.run_stored(boxed, |editor| {
+            editor.set_options(scope, &line, &mut std::io::sink())
+        })
     }
 
     pub(crate) fn set_number(&mut self, key: &'static str, n: usize) -> Result<()> {
@@ -1743,7 +1815,7 @@ impl Editor {
     fn take_global(&mut self, (key, _, kind): Entry) {
         let before = std::mem::replace(&mut self.settings.scope, Scope::Global);
         let (flag, number) = (self.stored_flag(key), self.stored_number(key));
-        let text = self.value(key).to_vec();
+        let held = self.text_held(key);
         self.settings.scope = before;
         let own = &mut self.settings.own;
         if is_both(key) {
@@ -1756,7 +1828,7 @@ impl Editor {
                 Number(_) if local => drop(own.numbers.remove(key)),
                 Number(_) => drop(own.numbers.insert(key, number)),
                 // And here it is the other way around.
-                Text(_) if local && !text.is_empty() => drop(own.strings.insert(key, text)),
+                Text(_) if local && !held.text.is_empty() => drop(own.strings.insert(key, held)),
                 Text(_) => drop(own.strings.remove(key)),
             }
         } else if LOCAL.contains(&key) {
@@ -1771,8 +1843,8 @@ impl Editor {
                     self.store_number(key, n);
                 }
                 Text(usual) => {
-                    let text = fresh.strings.get(key).map_or(usual, Vec::as_slice).to_vec();
-                    self.set_text(key, text);
+                    let held = fresh.strings.get(key).cloned();
+                    self.set_held(key, held.unwrap_or_else(|| Held::plain(usual)));
                 }
             }
         }

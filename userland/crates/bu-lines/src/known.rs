@@ -1,0 +1,463 @@
+//! Which functions the script language has, what they take, and what they change: Vim's reference
+//! manual, builtin.txt.
+use super::{
+    locks::Changes,
+    script::{PATCH, VERSION},
+    texts::about,
+    value::Value,
+    Result,
+};
+use Value::{Float, Number, Text};
+
+/// A function: its name, how many arguments it takes at least and at most, what each one has to
+/// be, and what it changes. Measured, each letter in turn for an argument of each kind:
+/// - s is a text, a number, or anything else but a list and the like, and n is what has a number
+/// - f is a number or a floating-point number, S only a text, N only a number, B a truth value,
+///   L a list, D a dictionary, Z a blob, P a text or a list, O a text or a function, X a list or
+///   a blob, M a floating-point number or a number, and I a text, a list, or a dictionary
+/// - y is an n that is 0 or 1, and l and d are L and D with messages of their own
+/// - . is anything, as are those without a letter: the function looks at them itself
+type Known = (&'static str, usize, usize, &'static str, Changes);
+#[rustfmt::skip]
+const FUNCTIONS: &[Known] = &{
+    use Changes::*;
+    [
+        ("abs", 1, 1, "", Nothing),
+        ("acos", 1, 1, "f", Nothing),
+        ("add", 2, 2, "", Script),
+        ("and", 2, 2, "nn", Nothing),
+        ("append", 2, 2, "n", Text),
+        ("argc", 0, 1, "n", Nothing),
+        ("argidx", 0, 0, "", Nothing),
+        ("argv", 0, 2, "nn", Nothing),
+        ("asin", 1, 1, "f", Nothing),
+        ("assert_equal", 2, 3, "", Script),
+        ("assert_equalfile", 2, 3, "ss", Script),
+        ("assert_exception", 1, 2, "s", Script),
+        ("assert_fails", 1, 5, "T", Parts),
+        ("assert_false", 1, 2, "", Script),
+        ("assert_inrange", 3, 4, "MMMS", Script),
+        ("assert_match", 2, 3, "ss", Script),
+        ("assert_notequal", 2, 3, "", Script),
+        ("assert_notmatch", 2, 3, "ss", Script),
+        ("assert_report", 1, 1, "s", Script),
+        ("assert_true", 1, 2, "", Script),
+        ("atan", 1, 1, "f", Nothing),
+        ("atan2", 2, 2, "ff", Nothing),
+        ("base64_decode", 1, 1, "S", Nothing),
+        ("base64_encode", 1, 1, "Z", Nothing),
+        ("blob2list", 1, 1, "Z", Nothing),
+        ("blob2str", 1, 2, "ZD", Nothing),
+        ("bufexists", 1, 1, "", Nothing),
+        ("buflisted", 1, 1, "", Nothing),
+        ("bufloaded", 1, 1, "", Nothing),
+        ("bufname", 0, 1, "n", Nothing),
+        ("bufnr", 0, 2, "n", Parts),
+        ("bufwinid", 1, 1, "n", Nothing),
+        ("bufwinnr", 1, 1, "n", Nothing),
+        ("byteidx", 2, 3, "sny", Nothing),
+        ("byteidxcomp", 2, 3, "sny", Nothing),
+        ("call", 2, 3, ".LD", Parts),
+        ("ceil", 1, 1, "f", Nothing),
+        ("char2nr", 1, 2, "sn", Nothing),
+        ("charclass", 1, 1, "S", Nothing),
+        ("charidx", 2, 4, "SNBB", Nothing),
+        ("chdir", 1, 1, "", Outside),
+        ("clearmatches", 0, 1, "n", Script),
+        ("col", 1, 2, "PN", Nothing),
+        ("confirm", 1, 4, "", Keyboard),
+        ("copy", 1, 1, "", Nothing),
+        ("cos", 1, 1, "f", Nothing),
+        ("cosh", 1, 1, "f", Nothing),
+        ("count", 2, 4, "..nn", Nothing),
+        ("cursor", 1, 3, "..n", Cursor),
+        ("deepcopy", 1, 2, ".B", Nothing),
+        ("delete", 1, 2, "ss", Files),
+        ("deletebufline", 2, 3, ".nn", Text),
+        ("did_filetype", 0, 0, "", Nothing),
+        ("digraph_get", 1, 1, "s", Nothing),
+        ("digraph_getlist", 0, 1, "B", Nothing),
+        ("digraph_set", 2, 2, "ss", Script),
+        ("digraph_setlist", 1, 1, "", Script),
+        ("empty", 1, 1, "", Nothing),
+        ("environ", 0, 0, "", Nothing),
+        ("err_teapot", 0, 1, "", Nothing),
+        ("escape", 2, 2, "ss", Nothing),
+        ("eval", 1, 1, "s", Parts),
+        ("eventhandler", 0, 0, "", Nothing),
+        ("executable", 1, 1, "s", Nothing),
+        ("execute", 1, 2, ".s", Parts),
+        ("exepath", 1, 1, "s", Nothing),
+        ("exists", 1, 1, "s", Nothing),
+        ("exp", 1, 1, "f", Nothing),
+        ("expand", 1, 3, "s.n", Nothing),
+        ("expandcmd", 1, 2, "s", Nothing),
+        ("extend", 2, 3, "", Script),
+        ("extendnew", 2, 3, "", Nothing),
+        ("feedkeys", 1, 2, "", Keyboard),
+        ("filecopy", 2, 2, "SS", Files),
+        ("filereadable", 1, 1, "s", Nothing),
+        ("filewritable", 1, 1, "s", Nothing),
+        ("filter", 2, 2, "", Parts),
+        ("finddir", 1, 3, "ssn", Nothing),
+        ("findfile", 1, 3, "ssn", Nothing),
+        ("flatten", 1, 2, "ln", Script),
+        ("flattennew", 1, 2, "ln", Nothing),
+        ("float2nr", 1, 1, "f", Nothing),
+        ("floor", 1, 1, "f", Nothing),
+        ("fmod", 2, 2, "ff", Nothing),
+        ("fnameescape", 1, 1, "s", Nothing),
+        ("fnamemodify", 2, 2, "ss", Nothing),
+        ("foldclosed", 1, 1, "n", Nothing),
+        ("foldclosedend", 1, 1, "n", Nothing),
+        ("foldlevel", 1, 1, "n", Nothing),
+        ("foldtext", 0, 0, "", Nothing),
+        ("foldtextresult", 1, 1, "n", Nothing),
+        ("foreach", 2, 2, "", Parts),
+        ("fullcommand", 1, 2, "sn", Nothing),
+        ("funcref", 1, 3, "..D", Nothing),
+        ("function", 1, 3, "..D", Nothing),
+        ("garbagecollect", 0, 1, "n", Nothing),
+        ("get", 2, 3, "", Nothing),
+        ("getbufinfo", 0, 1, "", Nothing),
+        ("getbufline", 2, 3, "nnn", Nothing),
+        ("getbufvar", 2, 3, "ns", Nothing),
+        ("getchar", 0, 2, "", Keyboard),
+        ("getcharstr", 0, 2, "", Keyboard),
+        ("getcmdline", 0, 0, "", Nothing),
+        ("getcmdpos", 0, 0, "", Nothing),
+        ("getcmdtype", 0, 0, "", Nothing),
+        ("getcurpos", 0, 1, "n", Nothing),
+        ("getcwd", 0, 2, "nn", Nothing),
+        ("getenv", 1, 1, "s", Nothing),
+        ("getfperm", 1, 1, "s", Nothing),
+        ("getfsize", 1, 1, "s", Nothing),
+        ("getftime", 1, 1, "s", Nothing),
+        ("getftype", 1, 1, "s", Nothing),
+        ("getline", 1, 2, "nn", Nothing),
+        ("getmatches", 0, 1, "n", Nothing),
+        ("getpid", 0, 0, "", Nothing),
+        ("getpos", 1, 1, "", Nothing),
+        ("getreg", 0, 3, "snn", Nothing),
+        ("getregtype", 0, 1, "s", Nothing),
+        ("getscriptinfo", 0, 1, "D", Nothing),
+        ("gettabvar", 2, 3, "ns", Nothing),
+        ("gettext", 1, 2, "S", Nothing),
+        ("getwinvar", 2, 3, "ns", Nothing),
+        ("glob", 1, 4, "snnn", Nothing),
+        ("glob2regpat", 1, 1, "s", Nothing),
+        ("globpath", 2, 5, "ssnnn", Nothing),
+        ("has", 1, 2, "sn", Nothing),
+        ("has_key", 2, 2, "Ds", Nothing),
+        ("haslocaldir", 0, 2, "nn", Nothing),
+        ("hasmapto", 1, 3, "ssn", Nothing),
+        ("hlexists", 1, 1, "s", Nothing),
+        ("hostname", 0, 0, "", Nothing),
+        ("iconv", 3, 3, "sss", Nothing),
+        ("id", 1, 1, "", Nothing),
+        ("indent", 1, 1, "n", Nothing),
+        ("index", 2, 4, "..nn", Nothing),
+        ("indexof", 2, 3, "XOD", Parts),
+        ("input", 1, 3, "", Keyboard),
+        ("inputrestore", 0, 0, "", Nothing),
+        ("inputsave", 0, 0, "", Nothing),
+        ("insert", 2, 3, "..n", Script),
+        ("invert", 1, 1, "n", Nothing),
+        ("isabsolutepath", 1, 1, "s", Nothing),
+        ("isdirectory", 1, 1, "s", Nothing),
+        ("isinf", 1, 1, "", Nothing),
+        ("islocked", 1, 1, "s", Nothing),
+        ("isnan", 1, 1, "", Nothing),
+        ("items", 1, 1, "I", Nothing),
+        ("join", 1, 2, "Ls", Nothing),
+        ("js_decode", 1, 1, "s", Nothing),
+        ("js_encode", 1, 1, "", Nothing),
+        ("json_decode", 1, 1, "s", Nothing),
+        ("json_encode", 1, 1, "", Nothing),
+        ("keys", 1, 1, "D", Nothing),
+        ("keytrans", 1, 1, "S", Nothing),
+        ("len", 1, 1, "", Nothing),
+        ("line", 1, 2, ".n", Nothing),
+        ("line2byte", 1, 1, "n", Nothing),
+        ("list2blob", 1, 1, "L", Nothing),
+        ("list2str", 1, 2, "Ln", Nothing),
+        ("localtime", 0, 0, "", Nothing),
+        ("log", 1, 1, "f", Nothing),
+        ("log10", 1, 1, "f", Nothing),
+        ("map", 2, 2, "", Parts),
+        ("maparg", 1, 4, "ssnn", Nothing),
+        ("mapcheck", 1, 3, "ssn", Nothing),
+        ("mapnew", 2, 2, "", Parts),
+        ("match", 2, 4, ".snn", Nothing),
+        ("matchadd", 2, 5, "ssnnd", Script),
+        ("matchbufline", 4, 5, ".STTD", Nothing),
+        ("matchdelete", 1, 2, "nn", Script),
+        ("matchend", 2, 4, ".snn", Nothing),
+        ("matchlist", 2, 4, ".snn", Nothing),
+        ("matchstr", 2, 4, ".snn", Nothing),
+        ("matchstrlist", 2, 3, "LSD", Nothing),
+        ("matchstrpos", 2, 4, ".snn", Nothing),
+        ("max", 1, 1, "", Nothing),
+        ("min", 1, 1, "", Nothing),
+        ("mkdir", 1, 3, "ssn", Files),
+        ("mode", 0, 1, "", Nothing),
+        ("nextnonblank", 1, 1, "n", Nothing),
+        ("ngettext", 3, 4, "SSN", Nothing),
+        ("nr2char", 1, 2, "nn", Nothing),
+        ("or", 2, 2, "nn", Nothing),
+        ("pathshorten", 1, 2, "sn", Nothing),
+        ("pow", 2, 2, "ff", Nothing),
+        ("prevnonblank", 1, 1, "n", Nothing),
+        ("printf", 1, 19, "s", Nothing),
+        ("pumvisible", 0, 0, "", Nothing),
+        ("rand", 0, 1, "", Nothing),
+        ("range", 1, 3, "nnn", Nothing),
+        ("readblob", 1, 3, "snn", Nothing),
+        ("readdir", 1, 3, "s.D", Nothing),
+        ("readdirex", 1, 3, "s.D", Nothing),
+        ("readfile", 1, 3, "ssn", Nothing),
+        ("reduce", 2, 3, "", Parts),
+        ("reg_executing", 0, 0, "", Nothing),
+        ("reg_recording", 0, 0, "", Nothing),
+        ("reltime", 0, 2, "", Nothing),
+        ("reltimefloat", 1, 1, "", Nothing),
+        ("reltimestr", 1, 1, "", Nothing),
+        ("remove", 2, 3, "", Script),
+        ("rename", 2, 2, "ss", Files),
+        ("repeat", 2, 2, ".n", Nothing),
+        ("resolve", 1, 1, "s", Nothing),
+        ("reverse", 1, 1, "", Script),
+        ("round", 1, 1, "f", Nothing),
+        ("search", 1, 5, "ssnn", Cursor),
+        ("searchpair", 3, 7, "ssss.nn", Cursor),
+        ("searchpairpos", 3, 7, "ssss.nn", Cursor),
+        ("searchpos", 1, 5, "ssnn", Cursor),
+        ("setbufvar", 3, 3, "ns", Parts),
+        ("setenv", 2, 2, "ss", Script),
+        ("setfperm", 2, 2, "ss", Files),
+        ("setline", 2, 2, "n", Text),
+        ("setpos", 2, 2, "s", Cursor),
+        ("setreg", 2, 3, "s.s", Script),
+        ("settabvar", 3, 3, "ns", Parts),
+        ("setwinvar", 3, 3, "ns", Parts),
+        ("sha256", 1, 1, "s", Nothing),
+        ("shellescape", 1, 2, "s", Nothing),
+        ("shiftwidth", 0, 1, "n", Nothing),
+        ("simplify", 1, 1, "s", Nothing),
+        ("sin", 1, 1, "f", Nothing),
+        ("sinh", 1, 1, "f", Nothing),
+        ("slice", 2, 3, ".nn", Nothing),
+        ("sort", 1, 3, "l.D", Parts),
+        ("split", 1, 3, "ssn", Nothing),
+        ("sqrt", 1, 1, "f", Nothing),
+        ("srand", 0, 1, "n", Nothing),
+        ("str2blob", 1, 2, "LD", Nothing),
+        ("str2float", 1, 2, "sn", Nothing),
+        ("str2list", 1, 2, "sn", Nothing),
+        ("str2nr", 1, 3, "snn", Nothing),
+        ("strcharlen", 1, 1, "s", Nothing),
+        ("strcharpart", 2, 4, "snny", Nothing),
+        ("strchars", 1, 2, "sy", Nothing),
+        ("strdisplaywidth", 1, 2, "sn", Nothing),
+        ("strftime", 1, 2, "sn", Nothing),
+        ("strgetchar", 2, 2, "sn", Nothing),
+        ("stridx", 2, 3, "ssn", Nothing),
+        ("string", 1, 1, "", Nothing),
+        ("strlen", 1, 1, "s", Nothing),
+        ("strpart", 2, 4, "snn", Nothing),
+        ("strptime", 2, 2, "ss", Nothing),
+        ("strridx", 2, 3, "ssn", Nothing),
+        ("strtrans", 1, 1, "s", Nothing),
+        ("strutf16len", 1, 2, "SB", Nothing),
+        ("strwidth", 1, 1, "s", Nothing),
+        ("submatch", 1, 2, "nn", Nothing),
+        ("substitute", 4, 4, "ss.s", Parts),
+        ("system", 1, 2, "s", Programs),
+        ("systemlist", 1, 2, "s", Programs),
+        ("tabpagebuflist", 0, 1, "n", Nothing),
+        ("tabpagenr", 0, 1, "s", Nothing),
+        ("tabpagewinnr", 1, 2, "ns", Nothing),
+        ("tan", 1, 1, "f", Nothing),
+        ("tanh", 1, 1, "f", Nothing),
+        ("tempname", 0, 0, "", Files),
+        ("tolower", 1, 1, "s", Nothing),
+        ("toupper", 1, 1, "s", Nothing),
+        ("tr", 3, 3, "sss", Nothing),
+        ("trim", 1, 3, "sSn", Nothing),
+        ("trunc", 1, 1, "f", Nothing),
+        ("type", 1, 1, "", Nothing),
+        ("typename", 1, 1, "", Nothing),
+        ("uniq", 1, 3, "l.D", Parts),
+        ("utf16idx", 2, 4, "SNBB", Nothing),
+        ("values", 1, 1, "D", Nothing),
+        ("virtcol", 1, 3, ".nn", Nothing),
+        ("visualmode", 0, 1, "", Nothing),
+        ("wildmenumode", 0, 0, "", Nothing),
+        ("win_getid", 0, 2, "nn", Nothing),
+        ("win_gotoid", 1, 1, "n", Parts),
+        ("win_id2win", 1, 1, "n", Nothing),
+        ("winbufnr", 1, 1, "n", Nothing),
+        ("wincol", 0, 0, "", Nothing),
+        ("winheight", 1, 1, "n", Nothing),
+        ("winline", 0, 0, "", Nothing),
+        ("winnr", 0, 1, "s", Nothing),
+        ("winrestcmd", 0, 0, "", Nothing),
+        ("winrestview", 1, 1, "D", Cursor),
+        ("winsaveview", 0, 0, "", Nothing),
+        ("winwidth", 1, 1, "n", Nothing),
+        ("writefile", 2, 3, ".ss", Files),
+        ("xor", 2, 2, "nn", Nothing),
+    ]
+};
+
+/// What a function is known to take and to change.
+pub(crate) fn known(name: &[u8]) -> Option<&'static Known> {
+    let at = FUNCTIONS.binary_search_by(|(known, ..)| known.as_bytes().cmp(name));
+    at.ok().map(|at| &FUNCTIONS[at])
+}
+/// Whether the editor has a function of its own with a name.
+pub(crate) fn is_known(name: &[u8]) -> bool {
+    known(name).is_some()
+}
+/// All functions, for a test that calls each one.
+#[cfg(test)]
+pub(crate) fn table() -> &'static [Known] {
+    FUNCTIONS
+}
+
+/// Fail for the first argument that is not what a function takes.
+pub(crate) fn check(name: &[u8], kinds: &str, given: &[Value]) -> Result<()> {
+    for (at, (letter, value)) in kinds.bytes().zip(given).enumerate() {
+        if let Some(error) = refused(letter, value)? {
+            return Err(match letter {
+                b'l' => about(
+                    [name.strip_suffix(b"new").unwrap_or(name), b"()"].concat(),
+                    error,
+                ),
+                b'd' => error,
+                _ => about((at + 1).to_string(), error),
+            });
+        }
+    }
+    Ok(())
+}
+/// The message for an argument that is of the wrong kind, if it is.
+fn refused(letter: u8, value: &Value) -> Result<Option<&'static str>> {
+    use Value::{Blob, Dict, Function, List, Special};
+    let (fits, error) = match letter {
+        b's' => match value {
+            List(_) | Dict(_) | Function(_) | Blob(_) => return value.text().map(|_| None),
+            _ => return Ok(None),
+        },
+        b'n' | b'y' => {
+            let n = match value {
+                Text(_) if letter == b'n' => 0,
+                value => value.number()?,
+            };
+            if letter == b'y' && !(0..=1).contains(&n) {
+                return Err(about(n.to_string(), "E1023: Using a Number as a Bool:"));
+            }
+            return Ok(None);
+        }
+        b'f' => match value {
+            Number(_) | Float(_) => return Ok(None),
+            _ => return Err("E808: Number or Float required"),
+        },
+        b'S' => (
+            matches!(value, Text(_)),
+            "E1174: String required for argument %s",
+        ),
+        b'N' => (
+            matches!(value, Number(_)),
+            "E1210: Number required for argument %s",
+        ),
+        b'B' => (
+            matches!(value, Number(0 | 1))
+                || matches!(value, Special(special) if special.is_truth()),
+            "E1212: Bool required for argument %s",
+        ),
+        b'L' => (
+            matches!(value, List(_)),
+            "E1211: List required for argument %s",
+        ),
+        b'D' => (
+            matches!(value, Dict(_)),
+            "E1206: Dictionary required for argument %s",
+        ),
+        b'Z' => (
+            matches!(value, Blob(_)),
+            "E1238: Blob required for argument %s",
+        ),
+        b'P' => (
+            matches!(value, Text(_) | List(_)),
+            "E1222: String or List required for argument %s",
+        ),
+        b'O' => (
+            matches!(value, Text(_) | Function(_)),
+            "E1256: String or function required for argument %s",
+        ),
+        b'X' => (
+            matches!(value, List(_) | Blob(_)),
+            "E1226: List or Blob required for argument %s",
+        ),
+        b'T' => (
+            matches!(value, Text(_) | Number(_)),
+            "E1220: String or Number required for argument %s",
+        ),
+        b'M' => (
+            matches!(value, Float(_) | Number(_)),
+            "E1219: Float or Number required for argument %s",
+        ),
+        b'I' => (
+            matches!(value, Text(_) | List(_) | Dict(_)),
+            "E1225: String, List or Dictionary required for argument %s",
+        ),
+        b'l' => (
+            matches!(value, List(_)),
+            "E686: Argument of %s must be a List",
+        ),
+        b'd' => (matches!(value, Dict(_)), super::texts::DICT),
+        _ => return Ok(None),
+    };
+    Ok((!fits).then_some(error))
+}
+
+/// Whether the editor has a feature: Vim's reference manual, feature-list. Only what is here
+/// counts.
+pub(crate) fn has(feature: &[u8]) -> bool {
+    let feature = feature.to_ascii_lowercase();
+    if let Some(patch) = feature.strip_prefix(b"patch") {
+        let parts = |text: &[u8]| -> Vec<i64> {
+            let parts = text.split(|b| matches!(b, b'.' | b'-'));
+            parts.map(super::value::number_of).collect()
+        };
+        return match parts(patch.strip_prefix(b"-").unwrap_or(patch))[..] {
+            // Measured: a number alone is a patch of this version.
+            [patch] => patch <= PATCH,
+            [major, minor, patch] => (major * 100 + minor, patch) <= (VERSION, PATCH),
+            _ => false,
+        };
+    }
+    const KNOWN: &str = "autocmd autochdir cindent cmdline_compl cmdline_hist cmdline_info \
+        comments digraphs eval ex_extra extra_search file_in_path float folding insert_expand jumplist \
+        lambda linebreak listcmds localmap modify_fname multi_byte multi_byte_encoding num64 \
+        path_extra persistent_undo reltime smartindent statusline syntax system termguicolors \
+        textobjects title unix user_commands vertsplit virtualedit visual visualextra vreplace \
+        wildignore wildmenu windows writebackup";
+    if feature == b"linux" {
+        return cfg!(target_os = "linux");
+    }
+    if matches!(&feature[..], b"mac" | b"macunix" | b"osx" | b"osxdarwin") {
+        return cfg!(target_os = "macos");
+    }
+    let mut known = KNOWN.split_ascii_whitespace();
+    known.any(|name| name.as_bytes() == feature)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_functions_are_in_order() {
+        assert!(super::FUNCTIONS.is_sorted_by(|a, b| a.0 < b.0));
+    }
+}

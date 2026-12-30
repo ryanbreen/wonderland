@@ -42,6 +42,8 @@ pub(crate) enum Modifier {
     /// and a filter always leaves the marks in their rows.
     Plain,
     Browse,
+    /// Nothing that reaches outside of the text.
+    Sandbox,
 }
 
 /// The lines that a listing shows: those that a pattern matches, or the others.
@@ -115,6 +117,15 @@ impl Editor {
         })
     }
 
+    /// What comes after a command runs, whatever was wrong with that.
+    fn after_error<'a>(&mut self, line: &'a [u8], next: &mut Option<&'a [u8]>) {
+        if next.is_none() {
+            let detail = std::mem::take(&mut self.detail);
+            *next = self.rest_of(line);
+            self.detail = detail;
+        }
+    }
+
     /// Run the command that comes after a modifier. A bar ends both.
     pub(crate) fn modified<'a>(
         &mut self,
@@ -127,6 +138,9 @@ impl Editor {
     ) -> Result<()> {
         match how {
             Modifier::Plain => self.single_with(rest, next, input, out),
+            Modifier::Sandbox => {
+                self.sandboxed(rest, |editor| editor.single_with(rest, next, input, out))
+            }
             Modifier::NoEvents => {
                 let before = std::mem::replace(&mut self.events.none, true);
                 let result = self.single_with(rest, next, input, out);
@@ -142,6 +156,7 @@ impl Editor {
                 self.muted = muted;
                 match result {
                     Err(error) if bang && (error != THROWN || self.trying == 0) => {
+                        self.after_error(rest, next);
                         self.pass_over(error, out)
                     }
                     result => result,
@@ -182,6 +197,7 @@ impl Editor {
                     Err(error)
                         if bang && !self.waits() && (error != THROWN || self.trying == 0) =>
                     {
+                        self.after_error(rest, next);
                         self.pass_over(error, out)
                     }
                     result => result,
