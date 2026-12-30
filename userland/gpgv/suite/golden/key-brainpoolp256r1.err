@@ -1,0 +1,4 @@
+{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
+{prog}:                using ECDSA key AE3506E1BDAA0221074EBFCEC933785ACD56BB0C
+{prog}:                issuer "brainpoolp256r1@example.org"
+{prog}: Good signature from "Curve brainpoolP256r1 <brainpoolP256r1@example.org>"

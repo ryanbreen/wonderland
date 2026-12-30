@@ -1,0 +1,18 @@
+# off=0 ctb=a3 tag=8 hlen=1 plen=0 indeterminate
+:compressed packet: algo=1
+# off=2 ctb=90 tag=4 hlen=2 plen=13
+:onepass_sig packet: keyid 8708C95D1069F331
+	version 3, sigclass 0x00, digest 10, pubkey 1, last=1
+# off=17 ctb=ac tag=11 hlen=2 plen=78
+:literal data packet:
+	mode b (62), created 1707566400, name="m.txt",
+	raw data: 67 bytes
+# off=97 ctb=89 tag=2 hlen=3 plen=325
+:signature packet: algo 1, keyid 8708C95D1069F331
+	version 4, created 1707566400, md5len 0, sigclass 0x00
+	digest algo 10, begin of digest 63 32
+	hashed subpkt 33 len 21 (issuer fpr v4 12B8B959A0BF51311A5859978708C95D1069F331)
+	hashed subpkt 2 len 4 (sig created 2024-02-10)
+	hashed subpkt 28 len 16 (signer's user ID)
+	subpkt 16 len 8 (issuer key ID 8708C95D1069F331)
+	data: [2044 bits]

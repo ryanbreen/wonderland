@@ -263,6 +263,20 @@ impl<const N: usize> Curve<N> {
         acc
     }
 
+    /// The numbers that make the curve: the field, both coefficients, the generator as a point,
+    /// and the order.
+    pub fn numbers(&self) -> [Vec<u8>; 5] {
+        let f = &self.field;
+        let bytes = |x: Num<N>| {
+            let mut out = vec![0; 8 * N];
+            x.write(&mut out);
+            out.split_off(8 * N - self.size)
+        };
+        let a = self.a.unwrap_or(f.negative(f.triple(f.one())));
+        let generator = [vec![4], bytes(f.decode(self.gx)), bytes(f.decode(self.gy))].concat();
+        [bytes(f.m), bytes(f.decode(a)), bytes(f.decode(self.b)), generator, bytes(self.order.m)]
+    }
+
     // FIPS 186-5 §6.4.2. All of its inputs are public.
     pub fn verify(&self, key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> Option<()> {
         let q = self.point(key)?;
@@ -369,6 +383,18 @@ impl Name {
             Self::Brainpool512 => BRAINPOOL_P512.verify(key, digest, r, s),
         };
         found.is_some()
+    }
+    /// The numbers that make the curve, each in as many bytes as a coordinate has: the field, both
+    /// coefficients, the generator as an uncompressed point, and the order.
+    pub fn numbers(self) -> [Vec<u8>; 5] {
+        match self {
+            Self::P256 => P256.numbers(),
+            Self::P384 => P384.numbers(),
+            Self::P521 => P521.numbers(),
+            Self::Brainpool256 => BRAINPOOL_P256.numbers(),
+            Self::Brainpool384 => BRAINPOOL_P384.numbers(),
+            Self::Brainpool512 => BRAINPOOL_P512.numbers(),
+        }
     }
     /// The public point with both coordinates of one with the first alone. None if the curve has
     /// no such point.
@@ -676,6 +702,24 @@ pub static P384: Curve<6> = Curve {
 }
 .ready();
 
+// SEC 2 section 2.4.1. OpenPGP has it, but no certificate here, so `Name` does not.
+pub static SECP256K1: Curve<4> = Curve {
+    size: 32,
+    field: Field::new(Num::hex(
+        "fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f",
+    )),
+    order: Field::new(Num::hex(
+        "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141",
+    )),
+    a: Some(Num::ZERO),
+    b: Num::hex("0000000000000000000000000000000000000000000000000000000000000007"),
+    gx: Num::hex("79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"),
+    gy: Num::hex("483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"),
+    is_used: AtomicBool::new(false),
+    multiples: OnceLock::new(),
+}
+.ready();
+
 // RFC 5639 §3.
 pub static BRAINPOOL_P256: Curve<4> = Curve {
     size: 32,
@@ -893,6 +937,7 @@ fn sums_of_two_points() {
     check(&P256);
     check(&P384);
     check(&P521);
+    check(&SECP256K1);
     check(&BRAINPOOL_P256);
     check(&BRAINPOOL_P384);
     check(&BRAINPOOL_P512);

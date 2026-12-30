@@ -1,0 +1,8 @@
+{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
+{prog}:                using EDDSA key 8EECA2EAB2D851FC8D05818C4877E55B7E0E494A
+{prog}:                issuer "sub@example.org"
+{prog}: Good signature from "Sub Marlow <sub@example.org>" [unknown]
+{prog}: WARNING: The key's User ID is not certified with a trusted signature!
+{prog}:          There is no indication that the signature belongs to the owner.
+Primary key fingerprint: 3226 2FD8 D1A8 F13C F9A5  9084 EBED 99D8 B136 1D48
+     Subkey fingerprint: 8EEC A2EA B2D8 51FC 8D05  818C 4877 E55B 7E0E 494A

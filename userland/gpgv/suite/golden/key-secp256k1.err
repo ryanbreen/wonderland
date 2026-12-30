@@ -1,0 +1,4 @@
+{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
+{prog}:                using ECDSA key 7660E2E351F13956597D4821991C608B8F9D5A45
+{prog}:                issuer "secp256k1@example.org"
+{prog}: Good signature from "Curve secp256k1 <secp256k1@example.org>"

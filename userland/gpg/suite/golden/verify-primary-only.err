@@ -1,0 +1,7 @@
+{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
+{prog}:                using RSA key B3A1272EBD6C8C1BCB77794472A73B9A9EDEAE38
+{prog}:                issuer "two@example.org"
+{prog}: Good signature from "Ünï Çode <uni@example.org>" [unknown]
+{prog}: WARNING: The key's User ID is not certified with a trusted signature!
+{prog}:          There is no indication that the signature belongs to the owner.
+Primary key fingerprint: B3A1 272E BD6C 8C1B CB77  7944 72A7 3B9A 9EDE AE38

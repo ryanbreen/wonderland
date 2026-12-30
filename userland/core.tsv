@@ -180,6 +180,8 @@ getsubids
 gettext
 getty
 gpasswd
+gpg
+gpgv
 grep
 groupadd
 groupdel
@@ -686,6 +688,7 @@ crates/bu-opt
 crates/bu-pager
 crates/bu-part
 crates/bu-pcre
+crates/bu-pgp
 crates/bu-privilege
 crates/bu-probe
 crates/bu-proc

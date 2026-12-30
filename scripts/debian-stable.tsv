@@ -42,6 +42,8 @@ package	GNU Findutils	findutils	4.10.0-3	find xargs
 package	GNU Awk	gawk	1:5.2.1-2+b2	gawk
 package	GNU gettext	gettext-base	0.23.1-2	envsubst gettext ngettext
 package	GNU which	gnu-which	2.21+dfsg-5+b1	which
+package	GnuPG	gpg	2.4.7-21+deb13u1+b5	gpg
+package	GnuPG	gpgv	2.4.7-21+deb13u1+b5	gpgv
 package	GNU Grep	grep	3.11-4+b1	egrep fgrep grep
 package	GNU groff	groff-base	1.23.0-9	nroff
 package	GNU Gzip	gzip	1.13-1+deb13u1	gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew

@@ -13,6 +13,7 @@ pub mod chacha;
 pub mod der;
 pub mod des;
 pub mod dh;
+pub mod dsa;
 pub mod ec;
 pub mod edwards;
 pub mod fresh;

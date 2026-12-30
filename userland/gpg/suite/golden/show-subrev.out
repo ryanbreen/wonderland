@@ -1,0 +1,5 @@
+pub   rsa2048 2024-01-05 [C]
+      4FC6F8DE107F2403BD61990D7E4B9B64D8FF367D
+uid                      Subrev Oked <subrev@example.org>
+sub   rsa2048 2024-01-05 [S] [revoked: 2024-04-15]
+

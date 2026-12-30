@@ -1,0 +1,3 @@
+[GNUPG:] PLAINTEXT 62 1707566400 m.txt
+[GNUPG:] PLAINTEXT_LENGTH 20
+The cat sat on the m[GNUPG:] ERROR proc_pkt.plaintext 89_BAD_DATA

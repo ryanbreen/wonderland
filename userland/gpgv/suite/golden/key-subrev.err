@@ -1,0 +1,4 @@
+{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
+{prog}:                using RSA key 55BFBC444F19134694EBA64F573FF2B516554009
+{prog}:                issuer "subrev@example.org"
+{prog}: Good signature from "Subrev Oked <subrev@example.org>"
