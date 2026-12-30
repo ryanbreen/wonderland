@@ -11,13 +11,7 @@ use crate::{
 use bu_screen::Key;
 use bu_sys::Entry;
 use std::{
-    ffi::OsStr,
-    fs::File,
-    io,
-    os::unix::ffi::OsStrExt,
-    path::Path,
-    process::Command,
-    time::Duration,
+    ffi::OsStr, fs::File, io, os::unix::ffi::OsStrExt, path::Path, process::Command, time::Duration,
 };
 
 pub struct Browser {
@@ -152,7 +146,12 @@ impl Browser {
             Press::Back if !others.is_empty() => (false, 0),
             Press::Up if links => (true, link.saturating_sub(1)),
             Press::Down if links => (true, (link + 1).min(last)),
-            Press::Up | Press::Down | Press::PageUp | Press::PageDown | Press::Home | Press::End => {
+            Press::Up
+            | Press::Down
+            | Press::PageUp
+            | Press::PageDown
+            | Press::Home
+            | Press::End => {
                 self.command(press)?;
                 (links && !self.page.links(&self.tree).is_empty(), 0)
             }
@@ -215,7 +214,10 @@ impl Browser {
             b'q' => return Err(Stop::Quit),
             b'?' => page.window = Some(Window::Help { tab: 0, from: 0 }),
             b'i' if item.is_some() => {
-                page.window = Some(Window::Item { links: false, link: 0 });
+                page.window = Some(Window::Item {
+                    links: false,
+                    link: 0,
+                });
             }
             b'b' => return self.shell(),
             b'd' => return self.ask_delete(),
@@ -261,22 +263,35 @@ impl Browser {
         }
         let folder = self.tree.path(self.page.folder);
         let named = |name| std::env::var_os(name).filter(|value| !value.is_empty());
-        let shell = named("NCDU_SHELL").or_else(|| named("SHELL")).unwrap_or("/bin/sh".into());
-        let level = std::env::var("NCDU_LEVEL").ok().and_then(|level| level.parse::<u32>().ok());
+        let shell = named("NCDU_SHELL")
+            .or_else(|| named("SHELL"))
+            .unwrap_or("/bin/sh".into());
+        let level = std::env::var("NCDU_LEVEL")
+            .ok()
+            .and_then(|level| level.parse::<u32>().ok());
         self.ui.lend(|| {
             let folder = Path::new(OsStr::from_bytes(&folder));
             let there = std::fs::metadata(folder);
-            if let Some(e) = there.map(|there| !there.is_dir()).map_or_else(Some, |file| {
-                file.then(|| io::ErrorKind::NotADirectory.into())
-            }) {
+            if let Some(e) = there
+                .map(|there| !there.is_dir())
+                .map_or_else(Some, |file| {
+                    file.then(|| io::ErrorKind::NotADirectory.into())
+                })
+            {
                 let reason = bu_diag::file_error(&e);
-                return Some(format!("ERROR: Can't change directory: {} ({reason})", folder.display()));
+                return Some(format!(
+                    "ERROR: Can't change directory: {} ({reason})",
+                    folder.display()
+                ));
             }
             let status = Command::new("/bin/sh")
                 .arg("-c")
                 .arg(&shell)
                 .current_dir(folder)
-                .env("NCDU_LEVEL", level.unwrap_or(0).saturating_add(1).to_string())
+                .env(
+                    "NCDU_LEVEL",
+                    level.unwrap_or(0).saturating_add(1).to_string(),
+                )
                 .status();
             let shell = shell.display();
             match status {
@@ -285,7 +300,10 @@ impl Browser {
                     Some(format!("ERROR: Can't execute shell interpreter: {shell}"))
                 }
                 Ok(_) => None,
-                Err(e) => Some(format!("ERROR: Can't execute /bin/sh: {}", bu_diag::file_error(&e))),
+                Err(e) => Some(format!(
+                    "ERROR: Can't execute /bin/sh: {}",
+                    bu_diag::file_error(&e)
+                )),
             }
         })
     }
@@ -321,8 +339,12 @@ impl Browser {
         let result = remove::remove(&mut self.tree, &top.folder, id, &mut work);
         self.page.window = None;
         self.tree.count();
-        let is_gone = !self.tree.children(self.page.folder).any(|child| child == id);
-        self.page.load(&self.tree, if is_gone { next } else { Some(id) });
+        let is_gone = !self
+            .tree
+            .children(self.page.folder)
+            .any(|child| child == id);
+        self.page
+            .load(&self.tree, if is_gone { next } else { Some(id) });
         if is_gone && next.is_none() {
             self.page.select(line);
         }
@@ -334,7 +356,11 @@ impl Browser {
 
     /// Read the folder that is open again.
     fn refresh(&mut self) -> Result<(), Stop> {
-        let Some(top) = self.top.as_mut().filter(|_| self.page.view.refresh != Some(false)) else {
+        let Some(top) = self
+            .top
+            .as_mut()
+            .filter(|_| self.page.view.refresh != Some(false))
+        else {
             self.page.window = Some(Window::Message("Directory refresh feature disabled."));
             return Ok(());
         };
@@ -344,7 +370,9 @@ impl Browser {
             // The path can stand for another folder now.
             None => Top::open(Path::new(OsStr::from_bytes(&path))).and_then(|new| {
                 *top = new;
-                top.folder.try_clone().map_err(|e| bu_diag::file_error(&e).to_string())
+                top.folder
+                    .try_clone()
+                    .map_err(|e| bu_diag::file_error(&e).to_string())
             }),
             Some(parent) => match open_again(&self.tree, &top.folder, parent, folder) {
                 Err(e) if is_missing(&e) => {
@@ -354,14 +382,15 @@ impl Browser {
                     self.page.load(&self.tree, None);
                     return Ok(());
                 }
-                opened => {
-                    opened.map_err(|e| format!("Error changing directory: {}", bu_diag::file_error(&e)))
-                }
+                opened => opened
+                    .map_err(|e| format!("Error changing directory: {}", bu_diag::file_error(&e))),
             },
         };
-        let device = self.tree.root.filter(|&root| root != folder).and_then(|root| {
-            Some(self.tree.folder(root)?.device)
-        });
+        let device = self
+            .tree
+            .root
+            .filter(|&root| root != folder)
+            .and_then(|root| Some(self.tree.folder(root)?.device));
         let view = self.page.view.clone();
         let opened = match opened {
             Ok(opened) => opened,
@@ -372,7 +401,14 @@ impl Browser {
         };
         let mut progress = Progress::new(&mut self.ui, &view, false, true, self.slow);
         let mut sink = Builder::new(&mut self.tree);
-        let result = scan(opened, &path, device, &self.options, &mut sink, &mut progress);
+        let result = scan(
+            opened,
+            &path,
+            device,
+            &self.options,
+            &mut sink,
+            &mut progress,
+        );
         let new = sink.top;
         match (result, new) {
             (Ok(()), Some(new)) => {
@@ -443,7 +479,9 @@ impl Keeper for Work<'_> {
             }
         }
         tree.count();
-        self.page.window = Some(Window::Deleting { path: tree.path(id) });
+        self.page.window = Some(Window::Deleting {
+            path: tree.path(id),
+        });
         self.draw(tree)
     }
 

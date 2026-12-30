@@ -1,7 +1,9 @@
 //! Reads an export, one item after the other, so that a file of any length takes no memory of its
 //! own. The format is on <https://dev.yorhel.nl/ncdu/jsonfmt>, and JSON itself is RFC 8259.
 use crate::{
-    item::{Extended, Item, Sink, DIRECTORY, ERROR, EXCLUDED, KERNEL_SYSTEM, OTHER_SYSTEM, SPECIAL},
+    item::{
+        Extended, Item, Sink, DIRECTORY, ERROR, EXCLUDED, KERNEL_SYSTEM, OTHER_SYSTEM, SPECIAL,
+    },
     watch::{Stop, Watch},
 };
 use std::io::Read;
@@ -164,7 +166,10 @@ impl<R: Read> Reader<R> {
                 break;
             }
             self.skip();
-            let next = value.unwrap_or(0).checked_mul(10).and_then(|v| v.checked_add(digit));
+            let next = value
+                .unwrap_or(0)
+                .checked_mul(10)
+                .and_then(|v| v.checked_add(digit));
             match next.filter(|&v| v <= most) {
                 Some(next) => value = Some(next),
                 None => return self.fail("Integer out of range"),
@@ -438,20 +443,48 @@ mod tests {
     fn mistakes_have_a_place() {
         for (text, says) in [
             ("", "Line 1 byte 0: Expected JSON array."),
-            ("[2,0,{},[]]", "Line 1 byte 2: Incompatible major format version."),
-            ("[1,2,{},{\"name\":\"/a\"}]", "Line 1 byte 8: Top-level item must be a directory."),
-            ("[1,2,{},\n[{\"name\":\"/a\"},\n 5]]", "Line 3 byte 1: Expected JSON object."),
-            ("[1,2,{},[{\"asize\":1}]]", "Line 1 byte 20: No name field present in item information object."),
-            ("[1,2,{},[{\"name\":\"/a\",\"asize\":9223372036854775808}]]", "Line 1 byte 49: Integer out of range."),
-            ("[1,2,{},[{\"name\":\"/a\"", "Line 1 byte 21: Expected ',' or '}'."),
+            (
+                "[2,0,{},[]]",
+                "Line 1 byte 2: Incompatible major format version.",
+            ),
+            (
+                "[1,2,{},{\"name\":\"/a\"}]",
+                "Line 1 byte 8: Top-level item must be a directory.",
+            ),
+            (
+                "[1,2,{},\n[{\"name\":\"/a\"},\n 5]]",
+                "Line 3 byte 1: Expected JSON object.",
+            ),
+            (
+                "[1,2,{},[{\"asize\":1}]]",
+                "Line 1 byte 20: No name field present in item information object.",
+            ),
+            (
+                "[1,2,{},[{\"name\":\"/a\",\"asize\":9223372036854775808}]]",
+                "Line 1 byte 49: Integer out of range.",
+            ),
+            (
+                "[1,2,{},[{\"name\":\"/a\"",
+                "Line 1 byte 21: Expected ',' or '}'.",
+            ),
             ("[1,2,{},[{\"name\":\"/a", "Line 1 byte 20: Unexpected EOF."),
-            ("[1,2,{},[{\"name\":\"\\ud83d\"}]]", "Line 1 byte 25: Invalid surrogate pair."),
-            ("[1,2,{},[{\"name\":\"/a\"}]] x", "Line 1 byte 25: Trailing garbage."),
+            (
+                "[1,2,{},[{\"name\":\"\\ud83d\"}]]",
+                "Line 1 byte 25: Invalid surrogate pair.",
+            ),
+            (
+                "[1,2,{},[{\"name\":\"/a\"}]] x",
+                "Line 1 byte 25: Trailing garbage.",
+            ),
         ] {
             assert_eq!(again(text.as_bytes()).1, Err(says.to_owned()), "{text}");
         }
         // Depth takes memory, and no stack.
-        let deep = format!("[1,2,{{\"a\":{}{}}},[{{\"name\":\"/a\"}}]]", "[".repeat(200_000), "]".repeat(200_000));
+        let deep = format!(
+            "[1,2,{{\"a\":{}{}}},[{{\"name\":\"/a\"}}]]",
+            "[".repeat(200_000),
+            "]".repeat(200_000)
+        );
         assert_eq!(again(deep.as_bytes()).1, Ok(()));
     }
 }

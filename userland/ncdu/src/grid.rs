@@ -132,7 +132,11 @@ impl Grid {
             let wide = wcwidth(c);
             if wide <= 0 {
                 // A mark belongs to the letter before it.
-                if let Some(at) = (0..column.min(self.columns)).rev().map(|c| row * self.columns + c).find(|&at| self.cells[at].c.is_some()) {
+                if let Some(at) = (0..column.min(self.columns))
+                    .rev()
+                    .map(|c| row * self.columns + c)
+                    .find(|&at| self.cells[at].c.is_some())
+                {
                     self.cells[at].marks.push(c);
                 }
                 continue;
@@ -179,7 +183,9 @@ impl Grid {
         let top = (self.rows / 2).saturating_sub(rows / 2);
         let left = (self.columns / 2).saturating_sub(columns / 2);
         let [side, line, corners @ ..] = match self.lines {
-            true => ["\u{2502}", "\u{2500}", "\u{250c}", "\u{2510}", "\u{2514}", "\u{2518}"],
+            true => [
+                "\u{2502}", "\u{2500}", "\u{250c}", "\u{2510}", "\u{2514}", "\u{2518}",
+            ],
             false => ["|", "-", "+", "+", "+", "+"],
         };
         let inner = columns.saturating_sub(2);

@@ -16,7 +16,7 @@ Each command has a page with its options, and with examples and what it lacks wh
 
 ## Files, text, and everyday commands
 
-[GNU Coreutils](#gnu-coreutils) · [GNU Grep](#gnu-grep) · [GNU sed](#gnu-sed) · [GNU Awk](#gnu-awk) · [GNU Findutils](#gnu-findutils) · [GNU Diffutils](#gnu-diffutils) · [GNU patch](#gnu-patch) · [GNU bc](#gnu-bc) · [GNU M4](#gnu-m4) · [GNU which](#gnu-which) · [GNU Time](#gnu-time) · [file](#file) · [tree](#tree) · [pv](#pv) · [moreutils](#moreutils) · [dos2unix](#dos2unix)
+[GNU Coreutils](#gnu-coreutils) · [GNU Grep](#gnu-grep) · [GNU sed](#gnu-sed) · [GNU Awk](#gnu-awk) · [GNU Findutils](#gnu-findutils) · [GNU Diffutils](#gnu-diffutils) · [GNU patch](#gnu-patch) · [GNU bc](#gnu-bc) · [GNU M4](#gnu-m4) · [GNU which](#gnu-which) · [GNU Time](#gnu-time) · [file](#file) · [tree](#tree) · [ncdu](#ncdu) · [pv](#pv) · [moreutils](#moreutils) · [dos2unix](#dos2unix)
 
 ### GNU Coreutils
 
@@ -189,6 +189,12 @@ Macro processor.
 ### tree
 
 - [`tree`](tree.md): Draw a directory hierarchy with entry counts
+
+### ncdu
+
+What fills the disk.
+
+- [`ncdu`](ncdu.md): See what fills the disk, and delete it
 
 ### pv
 

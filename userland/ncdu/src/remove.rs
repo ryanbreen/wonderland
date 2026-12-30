@@ -9,13 +9,7 @@ use crate::{
     watch::Stop,
 };
 use bu_sys::Entry;
-use std::{
-    ffi::OsStr,
-    fs::File,
-    io,
-    os::unix::ffi::OsStrExt,
-    path::Path,
-};
+use std::{ffi::OsStr, fs::File, io, os::unix::ffi::OsStrExt, path::Path};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Answer {
@@ -76,12 +70,7 @@ pub fn open_folder(tree: &Tree, top: &File, id: Id) -> io::Result<File> {
 
 /// Delete an item with all that the scan found in it. `top` is the folder that was scanned, which
 /// itself is never deleted. The totals of the tree are the caller's to count.
-pub fn remove(
-    tree: &mut Tree,
-    top: &File,
-    id: Id,
-    keeper: &mut dyn Keeper,
-) -> Result<(), Stop> {
+pub fn remove(tree: &mut Tree, top: &File, id: Id, keeper: &mut dyn Keeper) -> Result<(), Stop> {
     let mut remover = Remover {
         tree,
         keeper,
@@ -231,7 +220,8 @@ mod tests {
             Ok(())
         }
         fn failed(&mut self, tree: &mut Tree, id: Id, _: &io::Error) -> Result<Answer, Stop> {
-            self.failed.push(String::from_utf8(tree.name(id).to_vec()).unwrap());
+            self.failed
+                .push(String::from_utf8(tree.name(id).to_vec()).unwrap());
             Ok(self.answer)
         }
     }
@@ -243,7 +233,13 @@ mod tests {
             let root = std::env::temp_dir().join(format!("ncdu-{name}-{}", std::process::id()));
             fs::create_dir_all(root.join("top/a/two")).unwrap();
             fs::create_dir(root.join("outside")).unwrap();
-            for file in ["outside/three", "top/a/one", "top/a/two/three", "top/a/two/zoo", "top/b"] {
+            for file in [
+                "outside/three",
+                "top/a/one",
+                "top/a/two/three",
+                "top/a/two/zoo",
+                "top/b",
+            ] {
                 fs::write(root.join(file), file).unwrap();
             }
             Self(root)
@@ -256,7 +252,15 @@ mod tests {
             let top = Top::open(&self.0.join("top")).unwrap();
             let mut sink = Builder::new(&mut tree);
             let folder = top.folder.try_clone().unwrap();
-            scan(folder, b"/top", None, &Options::default(), &mut sink, &mut Quiet).unwrap();
+            scan(
+                folder,
+                b"/top",
+                None,
+                &Options::default(),
+                &mut sink,
+                &mut Quiet,
+            )
+            .unwrap();
             tree.root = sink.top;
             tree.count();
             (tree, top)
@@ -351,7 +355,11 @@ mod tests {
 
     #[test]
     fn the_end_comes_at_the_first_error_or_after_all_of_them() {
-        for (answer, count) in [(Answer::Abort, 1), (Answer::Ignore, 1), (Answer::IgnoreAll, 1)] {
+        for (answer, count) in [
+            (Answer::Abort, 1),
+            (Answer::Ignore, 1),
+            (Answer::IgnoreAll, 1),
+        ] {
             let place = Place::new(&format!("errors-{answer:?}"));
             let gone = place.0.join("top/a/two/three");
             let (_, failed) = place.delete("a", answer, |name| {

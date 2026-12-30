@@ -12,16 +12,33 @@ use std::cell::Cell;
 
 pub enum Window {
     /// The item that is selected; `link` is the first line of the second tab.
-    Item { links: bool, link: usize },
-    Help { tab: usize, from: usize },
+    Item {
+        links: bool,
+        link: usize,
+    },
+    Help {
+        tab: usize,
+        from: usize,
+    },
     Message(&'static str),
     /// A folder could not be read again.
-    Lost { path: Vec<u8>, reason: String },
+    Lost {
+        path: Vec<u8>,
+        reason: String,
+    },
     Quit,
-    Delete { choice: usize },
-    Deleting { path: Vec<u8> },
+    Delete {
+        choice: usize,
+    },
+    Deleting {
+        path: Vec<u8>,
+    },
     /// Something could not be deleted.
-    Failed { path: Vec<u8>, reason: String, choice: usize },
+    Failed {
+        path: Vec<u8>,
+        reason: String,
+        choice: usize,
+    },
 }
 
 pub struct Page {
@@ -129,7 +146,11 @@ impl Page {
         };
         let mut items: Vec<Id> = tree.children(self.folder).filter(is_shown).collect();
         tree.sort(&mut items, self.view.sort);
-        self.largest = items.iter().map(|&id| self.amount(tree, id)).max().unwrap_or(0);
+        self.largest = items
+            .iter()
+            .map(|&id| self.amount(tree, id))
+            .max()
+            .unwrap_or(0);
         self.list.clear();
         if tree.parent(self.folder).is_some() {
             self.list.push(None);
@@ -168,7 +189,10 @@ impl Page {
             _ => "",
         };
         ui::header(&mut grid, scheme, mark);
-        let path = crop(&visible(&tree.path(self.folder), 0), columns.saturating_sub(8));
+        let path = crop(
+            &visible(&tree.path(self.folder), 0),
+            columns.saturating_sub(8),
+        );
         let at = grid.put(1, 3, Role::Text, " ");
         let at = grid.put(1, at, Role::Folder, &path);
         grid.put(1, at, Role::Text, " ");
@@ -176,28 +200,49 @@ impl Page {
         self.scroll(height);
         let total = self.amount(tree, self.folder);
         for (i, &line) in self.list.iter().enumerate().skip(self.first).take(height) {
-            self.line(&mut grid, tree, 2 + i - self.first, line, i == self.selected, total);
+            self.line(
+                &mut grid,
+                tree,
+                2 + i - self.first,
+                line,
+                i == self.selected,
+                total,
+            );
         }
         self.footer(&mut grid, tree);
         grid.cursor = (3 + self.selected - self.first, 1);
-        match &self.window {
-            Some(window) => self.over(&mut grid, tree, window),
-            None => (),
+        if let Some(window) = &self.window {
+            self.over(&mut grid, tree, window);
         }
         grid
     }
 
     fn footer(&self, grid: &mut Grid, tree: &Tree) {
-        let Some(row) = grid.rows.checked_sub(1) else { return };
-        grid.fill(row, 0, grid.columns, style(self.view.scheme, Role::Bar, false));
+        let Some(row) = grid.rows.checked_sub(1) else {
+            return;
+        };
+        grid.fill(
+            row,
+            0,
+            grid.columns,
+            style(self.view.scheme, Role::Bar, false),
+        );
         if self.list.is_empty() {
             grid.put(row, 0, Role::Bar, " No items to display.");
             return;
         }
         let mut at = 0;
         let parts = [
-            (" Total disk usage: ", tree.disk(self.folder), !self.view.apparent),
-            (" Apparent size: ", tree.size(self.folder), self.view.apparent),
+            (
+                " Total disk usage: ",
+                tree.disk(self.folder),
+                !self.view.apparent,
+            ),
+            (
+                " Apparent size: ",
+                tree.size(self.folder),
+                self.view.apparent,
+            ),
         ];
         for (i, (label, bytes, is_used)) in parts.into_iter().enumerate() {
             if i > 0 {
@@ -212,7 +257,12 @@ impl Page {
             at = grid.put(row, at, Role::Bar, &unit);
         }
         at = grid.put(row, at, Role::Bar, "   Items: ");
-        grid.put(row, at, Role::BarNumber, &tree.items(self.folder).to_string());
+        grid.put(
+            row,
+            at,
+            Role::BarNumber,
+            &tree.items(self.folder).to_string(),
+        );
     }
 
     fn flag(tree: &Tree, id: Id) -> &'static str {
@@ -231,7 +281,11 @@ impl Page {
                 return mark;
             }
         }
-        if is_empty { "e" } else { " " }
+        if is_empty {
+            "e"
+        } else {
+            " "
+        }
     }
 
     fn line(
@@ -250,7 +304,11 @@ impl Page {
         };
         let blank = |columns| " ".repeat(columns);
         let amount = line.map(|id| self.amount(tree, id));
-        put(grid, Role::Flag, line.map_or(" ", |id| Self::flag(tree, id)));
+        put(
+            grid,
+            Role::Flag,
+            line.map_or(" ", |id| Self::flag(tree, id)),
+        );
         put(grid, Role::Text, " ");
         match amount.map(|bytes| size(bytes, self.view.si)) {
             Some((number, unit)) => {
@@ -268,7 +326,11 @@ impl Page {
             if self.view.percent {
                 match amount {
                     Some(bytes) => {
-                        let share = if total == 0 { 0. } else { bytes as f64 * 100. / total as f64 };
+                        let share = if total == 0 {
+                            0.
+                        } else {
+                            bytes as f64 * 100. / total as f64
+                        };
                         put(grid, Role::Number, &format!("{share:5.1}"));
                         put(grid, Role::Text, "%");
                     }
@@ -377,8 +439,17 @@ impl Page {
                 let (top, left) = grid.window(6, 60, "Confirm delete");
                 let text = "Are you sure you want to delete \"";
                 let at = grid.put(top + 1, left + 2, Role::Text, text);
-                let at = grid.put(top + 1, at, Role::Text, &crop(&visible(tree.name(id), at), 21));
-                let end = if tree.folder(id).is_some() { "\"" } else { "\"?" };
+                let at = grid.put(
+                    top + 1,
+                    at,
+                    Role::Text,
+                    &crop(&visible(tree.name(id), at), 21),
+                );
+                let end = if tree.folder(id).is_some() {
+                    "\""
+                } else {
+                    "\"?"
+                };
                 grid.put(top + 1, at, Role::Text, end);
                 if tree.folder(id).is_some() {
                     grid.put(top + 2, left + 18, Role::Text, "and all of its contents?");
@@ -394,7 +465,11 @@ impl Page {
                 let at = grid.put(top + 4, at, Role::Key, "q");
                 grid.put(top + 4, at, Role::Text, " to abort");
             }
-            Window::Failed { path, reason, choice } => {
+            Window::Failed {
+                path,
+                reason,
+                choice,
+            } => {
                 let (top, left) = grid.window(6, 60, "Error!");
                 let path = crop(&visible(path, 0), 42);
                 let at = grid.put(top + 1, left + 2, Role::Text, "Can't delete ");
@@ -451,7 +526,10 @@ impl Page {
                 label(4, 3, "Type:", kind);
             }
         }
-        let sizes = [(6, "   Disk usage:", tree.disk(id)), (7, "Apparent size:", tree.size(id))];
+        let sizes = [
+            (6, "   Disk usage:", tree.disk(id)),
+            (7, "Apparent size:", tree.size(id)),
+        ];
         for (row, name, bytes) in sizes {
             let at = grid.put(top + row, left + 3, Role::Bold, name);
             let (number, unit) = size(bytes, self.view.si);
@@ -479,7 +557,11 @@ fn tabs(grid: &mut Grid, top: usize, left: usize, names: &[&str], open: usize) {
 
 fn choose(grid: &mut Grid, row: usize, left: usize, choices: &[(usize, &str)], choice: usize) {
     for (i, &(column, text)) in choices.iter().enumerate() {
-        let role = if i == choice { Role::Chosen } else { Role::Text };
+        let role = if i == choice {
+            Role::Chosen
+        } else {
+            Role::Text
+        };
         grid.put(row, left + column, role, text);
     }
 }
@@ -524,7 +606,9 @@ fn help(grid: &mut Grid, tab: usize, from: usize) {
 impl Page {
     /// How many lines the second tab has for the item that is selected.
     pub fn links(&self, tree: &Tree) -> Vec<Id> {
-        self.item().map(|id| tree.other_links(id)).unwrap_or_default()
+        self.item()
+            .map(|id| tree.other_links(id))
+            .unwrap_or_default()
     }
     /// A key for a column: another one starts in its own order, and the same one turns it.
     pub fn sort_by(&mut self, column: Column, descending: bool) {

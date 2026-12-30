@@ -158,18 +158,30 @@ impl Tree {
         let of = |i: &u32| &self.links[*i as usize];
         let link = &self.links[node.more as usize];
         let key = (link.device, link.inode);
-        let start = self.order.partition_point(|i| (of(i).device, of(i).inode) < key);
-        let end = self.order.partition_point(|i| (of(i).device, of(i).inode) <= key);
+        let start = self
+            .order
+            .partition_point(|i| (of(i).device, of(i).inode) < key);
+        let end = self
+            .order
+            .partition_point(|i| (of(i).device, of(i).inode) <= key);
         let names: Vec<Id> = self.order[start..end].iter().map(|i| of(i).node).collect();
         let at = names.iter().position(|&n| n == id).unwrap_or(0);
         let (before, after) = names.split_at(at);
         let after = after.get(1..).unwrap_or_default();
-        before.iter().rev().chain(after.iter().rev()).copied().collect()
+        before
+            .iter()
+            .rev()
+            .chain(after.iter().rev())
+            .copied()
+            .collect()
     }
 
     /// Add an item that has no parent yet.
     fn add(&mut self, item: &Item) -> io::Result<Id> {
-        let id = Id::try_from(self.nodes.len()).ok().filter(|&id| id != NONE).ok_or_else(too_many)?;
+        let id = Id::try_from(self.nodes.len())
+            .ok()
+            .filter(|&id| id != NONE)
+            .ok_or_else(too_many)?;
         let name = u32::try_from(self.names.len()).map_err(|_| too_many())?;
         let mut len = item.name.len();
         while len >= 0x80 {
@@ -231,7 +243,13 @@ impl Tree {
     /// file with several names counts once in each folder that has at least one of them.
     pub fn count(&mut self) {
         for i in 0..self.nodes.len() {
-            let Node { flags, size, disk, more, .. } = self.nodes[i];
+            let Node {
+                flags,
+                size,
+                disk,
+                more,
+                ..
+            } = self.nodes[i];
             if flags & (DIRECTORY | GONE) == DIRECTORY {
                 let newest = self.extended(i as Id).map(|e| e.mtime);
                 let folder = &mut self.folders[more as usize];
@@ -268,11 +286,20 @@ impl Tree {
         });
         let (mut number, mut last) = (0, None);
         for &i in &order {
-            let Link { device, inode, node } = self.links[i as usize];
+            let Link {
+                device,
+                inode,
+                node,
+            } = self.links[i as usize];
             if last.replace((device, inode)) != Some((device, inode)) {
                 number = i;
             }
-            let Node { mut parent, size, disk, .. } = self.nodes[node as usize];
+            let Node {
+                mut parent,
+                size,
+                disk,
+                ..
+            } = self.nodes[node as usize];
             while parent != NONE {
                 let folder = self.folder_mut(parent);
                 if folder.counted == number {
@@ -329,7 +356,13 @@ impl Tree {
         for child in self.children(new).collect::<Vec<_>>() {
             self.nodes[child as usize].parent = old;
         }
-        let Node { size, disk, flags, more, .. } = self.nodes[new as usize];
+        let Node {
+            size,
+            disk,
+            flags,
+            more,
+            ..
+        } = self.nodes[new as usize];
         let node = &mut self.nodes[old as usize];
         (node.size, node.disk, node.flags) = (size, disk, flags);
         self.folders.swap(node.more as usize, more as usize);
@@ -453,14 +486,21 @@ impl Tree {
                 Column::Size => size(a).cmp(&size(b)).then_with(|| disk(a).cmp(&disk(b))),
                 Column::Items => {
                     let items = self.items(*a).cmp(&self.items(*b));
-                    items.then_with(|| disk(a).cmp(&disk(b))).then_with(|| size(a).cmp(&size(b)))
+                    items
+                        .then_with(|| disk(a).cmp(&disk(b)))
+                        .then_with(|| size(a).cmp(&size(b)))
                 }
-                Column::Changed => {
-                    self.newest(*a).cmp(&self.newest(*b)).then_with(|| disk(a).cmp(&disk(b)))
-                }
+                Column::Changed => self
+                    .newest(*a)
+                    .cmp(&self.newest(*b))
+                    .then_with(|| disk(a).cmp(&disk(b))),
             };
             let order = order.then_with(|| names(a, b));
-            let order = if sort.descending { order.reverse() } else { order };
+            let order = if sort.descending {
+                order.reverse()
+            } else {
+                order
+            };
             if !sort.folders_first {
                 return order;
             }
@@ -498,7 +538,10 @@ mod tests {
     fn find(tree: &Tree, path: &str) -> Id {
         let mut at = tree.root.unwrap();
         for part in path.split('/') {
-            at = tree.children(at).find(|&c| tree.name(c) == part.as_bytes()).unwrap();
+            at = tree
+                .children(at)
+                .find(|&c| tree.name(c) == part.as_bytes())
+                .unwrap();
         }
         at
     }
@@ -517,7 +560,11 @@ mod tests {
         b.leave().unwrap();
         b.item(&folder("b")).unwrap();
         b.item(&link("w", 7)).unwrap();
-        b.item(&Item { flags: ERROR, ..item("lost", 0) }).unwrap();
+        b.item(&Item {
+            flags: ERROR,
+            ..item("lost", 0)
+        })
+        .unwrap();
         tree.root = b.top;
         tree.count();
         tree
@@ -531,9 +578,18 @@ mod tests {
         assert_eq!(sizes("a"), (102, 4));
         assert_eq!(sizes("a/deep"), (101, 1));
         assert_eq!(sizes("b"), (101, 2));
-        assert_eq!((tree.size(root), tree.disk(root), tree.items(root)), (109, 1090, 9));
-        assert!(tree.flags(root) & ERROR_BELOW != 0 && tree.flags(find(&tree, "a")) & ERROR_BELOW == 0);
-        let names: Vec<_> = tree.other_links(find(&tree, "a/y")).into_iter().map(|n| tree.path(n)).collect();
+        assert_eq!(
+            (tree.size(root), tree.disk(root), tree.items(root)),
+            (109, 1090, 9)
+        );
+        assert!(
+            tree.flags(root) & ERROR_BELOW != 0 && tree.flags(find(&tree, "a")) & ERROR_BELOW == 0
+        );
+        let names: Vec<_> = tree
+            .other_links(find(&tree, "a/y"))
+            .into_iter()
+            .map(|n| tree.path(n))
+            .collect();
         assert_eq!(names, [&b"/top/a/x"[..], b"/top/b/w", b"/top/a/deep/z"]);
     }
 

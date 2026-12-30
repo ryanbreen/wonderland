@@ -106,7 +106,10 @@ pub fn crop(text: &str, columns: usize) -> String {
     let mut left_over = right;
     let from = text.char_indices().rev().take_while(|&(_, c)| {
         let columns = wcwidth(c).max(0) as usize;
-        left_over.checked_sub(columns).map(|rest| left_over = rest).is_some()
+        left_over
+            .checked_sub(columns)
+            .map(|rest| left_over = rest)
+            .is_some()
     });
     // A mark without its letter would join the dots.
     let from = from.map(|(i, _)| i).last().unwrap_or(text.len());
@@ -128,7 +131,11 @@ pub fn natural(a: &[u8], b: &[u8]) -> Ordering {
         } else {
             (1, 1)
         };
-        let by_length = if c == b'0' || d == b'0' { Ordering::Equal } else { m.cmp(&n) };
+        let by_length = if c == b'0' || d == b'0' {
+            Ordering::Equal
+        } else {
+            m.cmp(&n)
+        };
         let order = by_length.then_with(|| x[..m].cmp(&y[..n]));
         if order.is_ne() {
             return order;
@@ -167,7 +174,10 @@ mod tests {
             (1_022_999_999_999_999_999, "  0.9 EiB", "  1.0 EB"),
             (u64::MAX, " 16.0 EiB", " 18.4 EB"),
         ] {
-            assert_eq!((text(bytes, false), text(bytes, true)), (binary.into(), decimal.into()));
+            assert_eq!(
+                (text(bytes, false), text(bytes, true)),
+                (binary.into(), decimal.into())
+            );
         }
         let counts = [5, 1000, 99_999, 100_500, 3_200_000].map(count);
         assert_eq!(counts, ["     5", " 1.000", "99.999", "100.5k", "  3.2M"]);
@@ -180,7 +190,10 @@ mod tests {
         assert_eq!(crop(&name, 36), "000.001.002.003...5.056.057.058.059.");
         assert_eq!(crop("short", 5), "short");
         // Two columns each, so that one column stays free on the right.
-        assert_eq!(crop(&"\u{65e5}".repeat(20), 14), "\u{65e5}\u{65e5}...\u{65e5}\u{65e5}\u{65e5}");
+        assert_eq!(
+            crop(&"\u{65e5}".repeat(20), 14),
+            "\u{65e5}\u{65e5}...\u{65e5}\u{65e5}\u{65e5}"
+        );
         assert_eq!(crop("abcdef", 2), "...");
         // The mark of a letter that was left out goes too.
         assert_eq!(crop("0123456789e\u{301}xyz", 6), "...xyz");
@@ -190,13 +203,25 @@ mod tests {
     fn numbers_in_names() {
         // The order of the recordings.
         for sorted in [
-            &["0", "0b", "00", "00a", "001", "001c", "01", "01b", "1", "1.0", "1.00", "1.010"][..],
-            &["1.010", "1.050", "1.5", "1.9", "1.10", "1.25", "1a", "1b", "1e3", "9", "10"],
-            &["b0a", "b0c", "b00b", "b001a", "b01y", "b010", "b0100", "b09", "b099", "b1z", "b9"],
-            &["x.050", "x.5", "x.25", "x0", "x00", "x002", "x02", "x1 0", "x1  1", "x2", "x2a"],
+            &[
+                "0", "0b", "00", "00a", "001", "001c", "01", "01b", "1", "1.0", "1.00", "1.010",
+            ][..],
+            &[
+                "1.010", "1.050", "1.5", "1.9", "1.10", "1.25", "1a", "1b", "1e3", "9", "10",
+            ],
+            &[
+                "b0a", "b0c", "b00b", "b001a", "b01y", "b010", "b0100", "b09", "b099", "b1z", "b9",
+            ],
+            &[
+                "x.050", "x.5", "x.25", "x0", "x00", "x002", "x02", "x1 0", "x1  1", "x2", "x2a",
+            ],
             &["x2a", "x 2 b", "x2c", "x9", "x10", "x 11", "x12"],
-            &["a", "ab", "a  bb", "a\tbz", "a c", "ad", "b", "  bc", "c", "c\u{a0}b"],
-            &["A", "_", "a", "a010", "a1b2", "a1b10", "a9", "a10", "\u{e9}"],
+            &[
+                "a", "ab", "a  bb", "a\tbz", "a c", "ad", "b", "  bc", "c", "c\u{a0}b",
+            ],
+            &[
+                "A", "_", "a", "a010", "a1b2", "a1b10", "a9", "a10", "\u{e9}",
+            ],
         ] {
             for (i, a) in sorted.iter().enumerate() {
                 for (j, b) in sorted.iter().enumerate() {

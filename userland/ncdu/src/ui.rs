@@ -49,7 +49,8 @@ impl Ui {
             any_size: false,
             color: scheme != Scheme::Off,
         };
-        ui.enter().map_err(|e| format!("Output error: {}.", bu_diag::file_error(&e)))?;
+        ui.enter()
+            .map_err(|e| format!("Output error: {}.", bu_diag::file_error(&e)))?;
         Ok(ui)
     }
     fn enter(&mut self) -> io::Result<()> {
@@ -81,7 +82,9 @@ impl Ui {
             Some(screen) => {
                 let (row, column) = grid.cursor;
                 // It is not shown, but a screen reader or a magnifier follows it.
-                screen.draw_at(self.rows, self.columns, &lines, row, column).map_err(Stop::Terminal)
+                screen
+                    .draw_at(self.rows, self.columns, &lines, row, column)
+                    .map_err(Stop::Terminal)
             }
             None => Ok(()),
         }
@@ -89,7 +92,11 @@ impl Ui {
 
     /// Wait for a key, at most so long.
     pub fn read(&mut self, timeout: Duration) -> Result<Got, Stop> {
-        match self.keys.read(&mut self.tty, timeout).map_err(Stop::Terminal)? {
+        match self
+            .keys
+            .read(&mut self.tty, timeout)
+            .map_err(Stop::Terminal)?
+        {
             Input::Key(Key::Byte(12)) => Ok(self.start_again()),
             Input::Key(key) => Ok(Got::Key(key)),
             Input::Resize => Ok(self.start_again()),
@@ -119,7 +126,11 @@ impl Ui {
         self.tty.restore().map_err(Stop::Terminal)?;
         let said = run();
         // The interrupts were for the other one.
-        if self.tty.take_signal().is_some_and(|s| ![SIGINT, SIGQUIT].contains(&s)) {
+        if self
+            .tty
+            .take_signal()
+            .is_some_and(|s| ![SIGINT, SIGQUIT].contains(&s))
+        {
             return Err(Stop::Signal);
         }
         self.tty.raw().map_err(Stop::Terminal)?;
@@ -215,7 +226,12 @@ impl<'a> Progress<'a> {
         let columns = self.ui.columns.saturating_sub(5);
         let (top, left) = grid.window(10, columns, self.title);
         let at = grid.put(top + 2, left + 2, Role::Text, "Total items: ");
-        let at = grid.put(top + 2, at, Role::Number, &format!("{:<8}", self.pace.items));
+        let at = grid.put(
+            top + 2,
+            at,
+            Role::Number,
+            &format!("{:<8}", self.pace.items),
+        );
         if self.with_size {
             let (number, unit) = size(self.pace.disk, self.view.si);
             let at = grid.put(top + 2, at, Role::Text, " size: ");
@@ -229,12 +245,22 @@ impl<'a> Progress<'a> {
             let at = grid.put(top + 5, left + 2, Role::Bold, "Warning:");
             let at = grid.put(top + 5, at, Role::Text, " error scanning ");
             grid.put(top + 5, at, Role::Text, &text(path, 28));
-            grid.put(top + 6, left + 3, Role::Text, "some directory sizes may not be correct");
+            grid.put(
+                top + 6,
+                left + 3,
+                Role::Text,
+                "some directory sizes may not be correct",
+            );
         }
         // The title is written letter by letter, and then taken away in the same way.
         let (step, length) = (self.ticks % (2 * self.title.len()), self.title.len());
         let from = (step + 1).saturating_sub(length);
-        grid.put(top + 8, left + 3 + from, Role::Text, &self.title[from..(step + 1).min(length)]);
+        grid.put(
+            top + 8,
+            left + 3 + from,
+            Role::Text,
+            &self.title[from..(step + 1).min(length)],
+        );
         let (key, rest) = match self.asking {
             true => ("y", " to confirm abort"),
             false => ("q", " to abort"),

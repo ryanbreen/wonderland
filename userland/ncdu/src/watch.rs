@@ -57,7 +57,9 @@ impl Pace {
     }
     pub fn is_time(&mut self) -> bool {
         let now = Instant::now();
-        let is_time = self.last.is_none_or(|last| now.duration_since(last) >= self.every);
+        let is_time = self
+            .last
+            .is_none_or(|last| now.duration_since(last) >= self.every);
         if is_time {
             self.last = Some(now);
         }
@@ -100,13 +102,19 @@ impl<W: Write> Watch for Line<W> {
             Some(si) => {
                 let (number, unit) = size(disk, si);
                 // As long as a line of 80 columns, so that the next one can cover it.
-                format!("\r{:<53} {items:>8} files / {number}{unit}", crop(&path, 53))
+                format!(
+                    "\r{:<53} {items:>8} files / {number}{unit}",
+                    crop(&path, 53)
+                )
             }
             None => format!("\r{:<64} {items:>8} files", crop(&path, 64)),
         };
         self.written = true;
         // Nobody may be there to read it, which does not matter to the scan.
-        let _ = self.out.write_all(text.as_bytes()).and_then(|()| self.out.flush());
+        let _ = self
+            .out
+            .write_all(text.as_bytes())
+            .and_then(|()| self.out.flush());
         Ok(())
     }
 }

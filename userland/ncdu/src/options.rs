@@ -195,7 +195,9 @@ impl Words {
         }
         let end = word.iter().position(|&b| b == b'=');
         self.value = end.map(|end| word[end + 1..].to_vec());
-        Ok(Some(Word::Option(word[..end.unwrap_or(word.len())].to_vec())))
+        Ok(Some(Word::Option(
+            word[..end.unwrap_or(word.len())].to_vec(),
+        )))
     }
     fn value(&mut self, option: &[u8]) -> Result<Vec<u8>, String> {
         if !self.letters.is_empty() {
@@ -254,7 +256,11 @@ impl Settings {
                 let file = File::open(OsStr::from_bytes(&path)).map_err(failed)?;
                 for line in BufReader::new(file).split(b'\n') {
                     let line = line.map_err(|e| {
-                        format!("Error reading from {}: {}", text(&path), bu_diag::file_error(&e))
+                        format!(
+                            "Error reading from {}: {}",
+                            text(&path),
+                            bu_diag::file_error(&e)
+                        )
                     })?;
                     let line = line.strip_suffix(b"\r").unwrap_or(&line);
                     if !line.is_empty() {
@@ -374,16 +380,27 @@ impl Settings {
         let hint = "Run with --ignore-config to skip reading config files.";
         let file = match File::open(path) {
             Ok(file) => file,
-            Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => {
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                ) =>
+            {
                 return Ok(());
             }
             Err(e) => {
-                return Err(format!("Error opening {name}: {}.\n{hint}", bu_diag::file_error(&e)));
+                return Err(format!(
+                    "Error opening {name}: {}.\n{hint}",
+                    bu_diag::file_error(&e)
+                ));
             }
         };
         for line in BufReader::new(file).split(b'\n') {
             let line = line.map_err(|e| {
-                format!("Error reading from {name}: {}\n{hint}", bu_diag::file_error(&e))
+                format!(
+                    "Error reading from {name}: {}\n{hint}",
+                    bu_diag::file_error(&e)
+                )
             })?;
             let line = line.trim_ascii();
             let (line, quiet) = match line.strip_prefix(b"@") {
@@ -396,7 +413,9 @@ impl Settings {
             match self.line(line) {
                 Err(Bad::Unknown(option)) if !quiet => {
                     let option = text(&option);
-                    return Err(format!("Unknown option in config file '{name}': {option}.\n{hint}"));
+                    return Err(format!(
+                        "Unknown option in config file '{name}': {option}.\n{hint}"
+                    ));
                 }
                 Err(Bad::Said(text)) if !quiet => return Err(text),
                 _ => (),
@@ -408,7 +427,10 @@ impl Settings {
 
 fn no_value(name: &[u8], words: &mut Words) -> Result<(), String> {
     match words.value.take() {
-        Some(_) => Err(format!("Option '{}' does not expect an argument.", text(name))),
+        Some(_) => Err(format!(
+            "Option '{}' does not expect an argument.",
+            text(name)
+        )),
         None => Ok(()),
     }
 }
@@ -485,7 +507,12 @@ mod tests {
 
     #[test]
     fn lines_of_a_file() {
-        for text in ["--color dark", "--color=dark", "--color   dark", "--color\tdark"] {
+        for text in [
+            "--color dark",
+            "--color=dark",
+            "--color   dark",
+            "--color\tdark",
+        ] {
             assert_eq!(line(text).unwrap().view.scheme, Scheme::Dark, "{text}");
         }
         let both = line("-ex").unwrap();

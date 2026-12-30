@@ -1,7 +1,9 @@
 //! Reads a folder with all that is in it. Each name is looked up in the folder that is open, so
 //! that a path can be longer than the system takes, and no link is followed.
 use crate::{
-    item::{Extended, Item, Sink, DIRECTORY, ERROR, EXCLUDED, KERNEL_SYSTEM, OTHER_SYSTEM, SPECIAL},
+    item::{
+        Extended, Item, Sink, DIRECTORY, ERROR, EXCLUDED, KERNEL_SYSTEM, OTHER_SYSTEM, SPECIAL,
+    },
     watch::{Stop, Watch},
 };
 use bu_sys::{Entry, Status};
@@ -204,7 +206,10 @@ impl Scan<'_> {
             name: Path::new("."),
         };
         let status = here.status().map_err(|e| {
-            Stop::Said(format!("Error obtaining directory information: {}", bu_diag::file_error(&e)))
+            Stop::Said(format!(
+                "Error obtaining directory information: {}",
+                bu_diag::file_error(&e)
+            ))
         })?;
         self.device = device.unwrap_or(status.st_dev);
         let name = self.path.clone();
@@ -331,7 +336,13 @@ impl Scan<'_> {
         is
     }
 
-    fn enter(&mut self, name: &[u8], folder: File, status: &Status, below: bool) -> Result<(), Stop> {
+    fn enter(
+        &mut self,
+        name: &[u8],
+        folder: File,
+        status: &Status,
+        below: bool,
+    ) -> Result<(), Stop> {
         let mut item = item(name, status, self.options);
         if below && self.options.exclude_kernfs && self.is_kernel(&folder, status.st_dev) {
             let item = Item {
@@ -401,7 +412,9 @@ impl Scan<'_> {
         self.names.list.truncate(done.names);
         self.names.text.truncate(done.text);
         if let Some(above) = self.levels.last_mut().filter(|l| l.folder.is_none()) {
-            above.folder = done.folder.and_then(|folder| above_of(&folder, above.id).ok());
+            above.folder = done
+                .folder
+                .and_then(|folder| above_of(&folder, above.id).ok());
         }
         self.sink.leave().map_err(Stop::Output)
     }
@@ -430,7 +443,15 @@ mod tests {
     fn patterns_fit_the_end_of_a_path() {
         let path = b"/work/t/src/a.o";
         let fits = |text: &str| Pattern::new(text.as_bytes()).fits(path);
-        for text in ["a.o", "src/a.o", "/work/t/src/a.o", "*.o", "s*o", "/work/*", "[ab].?"] {
+        for text in [
+            "a.o",
+            "src/a.o",
+            "/work/t/src/a.o",
+            "*.o",
+            "s*o",
+            "/work/*",
+            "[ab].?",
+        ] {
             assert!(fits(text), "{text}");
         }
         for text in ["src", "/a.o", "/src/a.o", "rc/a.o", "src/", "A.O", ".o"] {

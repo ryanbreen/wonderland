@@ -55,6 +55,7 @@ the project's test tools and shared libraries.
 | **GNU Time** | 1 | [`time`](docs/commands/time.md) |
 | **file** | 1 | [`file`](docs/commands/file.md) |
 | **tree** | 1 | [`tree`](docs/commands/tree.md) |
+| **ncdu**<br>what fills the disk | 1 | [`ncdu`](docs/commands/ncdu.md) |
 | **pv**<br>pipe progress | 1 | [`pv`](docs/commands/pv.md) |
 | **moreutils** | 1 | [`ts`](docs/commands/ts.md) |
 | **dos2unix** | 4 | [`dos2unix`](docs/commands/dos2unix.md) [`mac2unix`](docs/commands/dos2unix.md) [`unix2dos`](docs/commands/unix2dos.md) [`unix2mac`](docs/commands/unix2dos.md) |
@@ -696,13 +697,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 17,299 cases. bcapture records the 15,762 marked
-`"source":"gnu"`, and the 1,537 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 16,605 rows, for 613 commands: 16,463 name a pinned reference
-program (758 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 17,352 cases. bcapture records the 15,808 marked
+`"source":"gnu"`, and the 1,544 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 16,658 rows, for 614 commands: 16,516 name a pinned reference
+program (765 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 730 of 17,299
-cases have no ORACLE row (730 of the 1,537 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 730 of 17,352
+cases have no ORACLE row (730 of the 1,544 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

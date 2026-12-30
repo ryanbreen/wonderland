@@ -149,7 +149,10 @@ fn run(settings: Settings) -> Result<(), Stop> {
         let term = std::env::var_os("TERM").filter(|term| !term.is_empty());
         let term = term.unwrap_or("unknown".into());
         if term.to_str().and_then(bu_screen::entry).is_none() {
-            return Err(Stop::Said(format!("Error opening terminal: {}.", term.display())));
+            return Err(Stop::Said(format!(
+                "Error opening terminal: {}.",
+                term.display()
+            )));
         }
     }
     let cannot_open = |path: &OsString| {

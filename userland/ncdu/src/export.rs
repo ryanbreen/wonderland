@@ -40,7 +40,10 @@ impl<W: Write> Exporter<W> {
     fn string(&mut self, text: &[u8]) -> io::Result<()> {
         self.out.write_all(b"\"")?;
         let mut rest = text;
-        while let Some(at) = rest.iter().position(|b| matches!(b, 0..=31 | b'"' | b'\\' | 127)) {
+        while let Some(at) = rest
+            .iter()
+            .position(|b| matches!(b, 0..=31 | b'"' | b'\\' | 127))
+        {
             self.out.write_all(&rest[..at])?;
             match rest[at] {
                 b'\n' => self.out.write_all(br"\n")?,

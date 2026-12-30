@@ -1,0 +1,290 @@
+.TH NCDU 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+ncdu \- see what fills the disk, and delete it
+.SH SYNOPSIS
+.B ncdu
+[\fIOPTION\fP]... [\fIFOLDER\fP]
+.br
+.B ncdu
+\-f \fIFILE\fP [\fIOPTION\fP]...
+.SH DESCRIPTION
+Read FOLDER, or the current one, with all that is in it, and list it with the largest first. The arrow keys go into a
+folder and back, d deletes, ? shows the keys, and q leaves.
+.PP
+A size is the space on the disk, as du(1) counts it, or with a the length of the files. A file with several names
+counts once in each folder that has it, however many of its names are there.
+.PP
+With \-o the result goes to a file, and with \-f it comes from one. So a server can be read at night, and looked at in
+the morning on another machine.
+.SH OPTIONS
+Most options have an opposite, which counts when it comes later.
+.SS What to do
+.TP
+.B \-h, \-\-help
+Print a summary of the options.
+.TP
+.B \-v, \-V, \-\-version
+Print the version.
+.TP
+.B \-f FILE
+Show the export in FILE, or from standard input with \-.
+.TP
+.B \-o FILE
+Write an export to FILE, or to standard output with \-, and show no list.
+.TP
+.B \-e, \-\-extended, \-\-no\-extended
+Keep the owner, the permissions, and the time of the last change of each item too. The list and an export can have
+them only then.
+.TP
+.B \-\-ignore\-config
+Read none of the files with options.
+.SS What to count
+.TP
+.B \-x, \-\-one\-file\-system, \-\-cross\-file\-system
+Leave out folders on other file systems.
+.TP
+.B \-\-exclude PATTERN
+Leave out files and folders that fit PATTERN, whose *, ?, and [...] are those of a shell. It can fit the whole path,
+or the end of it from any slash on. The option can be given more than once.
+.TP
+.B \-X FILE, \-\-exclude\-from FILE
+Leave out what fits a line of FILE.
+.TP
+.B \-\-exclude\-caches, \-\-include\-caches
+Leave out what is in a folder with a CACHEDIR.TAG, which marks a cache.
+.TP
+.B \-L, \-\-follow\-symlinks, \-\-no\-follow\-symlinks
+Count the file that a symbolic link leads to in place of the link. A link to a folder stays a link.
+.TP
+.B \-\-exclude\-kernfs, \-\-include\-kernfs
+Leave out file systems that the kernel makes up, such as /proc and /sys. This is for Linux and Breenix.
+.SS While it reads
+.TP
+.B \-0, \-1, \-2
+Show nothing, one line, or a window. Without one of them, the list has a window, an export to a file a line, and one
+to standard output nothing. With \-0 or \-1 the list takes the terminal only when all is read. That is good for a slow
+one.
+.TP
+.B \-q, \-\-slow\-ui\-updates, \-\-fast\-ui\-updates
+Show it every two seconds and not ten times a second.
+.SS What the list allows
+.TP
+.B \-r
+Turn off deleting. A second \-r turns off the shell too.
+.TP
+.B \-\-enable\-shell, \-\-disable\-shell
+Have the key b, or not. It is on, except for an export.
+.TP
+.B \-\-enable\-delete, \-\-disable\-delete
+Have the key d, or not. It is on, except for an export, where it is always off.
+.TP
+.B \-\-enable\-refresh, \-\-disable\-refresh
+Have the key r, or not. It is on, except for an export, where it is always off.
+.TP
+.B \-\-confirm\-quit, \-\-no\-confirm\-quit
+Ask before q leaves, or not, as it is without the option.
+.TP
+.B \-\-confirm\-delete, \-\-no\-confirm\-delete
+Ask before d deletes, as it is without the option, or not.
+.SS What the list shows
+Most of these are only the start: a key changes them.
+.TP
+.B \-\-si, \-\-no\-si
+Count in units of 1000 bytes, and not of 1024.
+.TP
+.B \-\-apparent\-size, \-\-disk\-usage
+Show the length of files, or the space on the disk, as it is without the option.
+.TP
+.B \-\-hide\-hidden, \-\-show\-hidden
+Hide what starts with a dot or ends with a tilde, and what a pattern leaves out.
+.TP
+.B \-\-show\-itemcount, \-\-hide\-itemcount
+Show how many items each folder has.
+.TP
+.B \-\-show\-mtime, \-\-hide\-mtime
+Show the time of the last change, for which \-e has to be there.
+.TP
+.B \-\-show\-graph, \-\-hide\-graph
+Show a bar for each size, as it is without the option, or none.
+.TP
+.B \-\-show\-percent, \-\-hide\-percent
+Show the share of the folder that is open.
+.TP
+.B \-\-graph\-style STYLE
+Draw bars with hash, which are # signs, or in finer steps with half\-block or eighth\-block.
+.TP
+.B \-\-sort COLUMN
+Sort by disk\-usage, name, apparent\-size, itemcount, or mtime. With \-asc or \-desc behind it, such as name\-desc, the
+smallest or the largest comes first.
+.TP
+.B \-\-enable\-natsort, \-\-disable\-natsort
+Compare numbers in names as numbers, so that file9 comes before file10, or not.
+.TP
+.B \-\-group\-directories\-first, \-\-no\-group\-directories\-first
+Have folders before files.
+.TP
+.B \-\-color SCHEME
+Use no colors with off, as it is without the option, or those of dark or dark\-bg. dark\-bg has a black background of
+its own.
+.SH KEYS
+.TP
+.B Up, Down, k, j, PgUp, PgDn, Home, End
+Choose a line.
+.TP
+.B Right, l, Enter
+Go into the folder. On the line with /.., go back.
+.TP
+.B Left, h, <
+Go back to the folder above. The one that was scanned is the top.
+.TP
+.B n, s, C, M
+Sort by name, size, items, or the last change. The same key again turns the order round.
+.TP
+.B t
+Have folders before files, or not.
+.TP
+.B a
+Change between the space on the disk and the length of files. The last row has a star before the one that is shown.
+.TP
+.B e
+Hide or show what \-\-hide\-hidden names.
+.TP
+.B g
+Change between a bar, a percentage, both, and none.
+.TP
+.B c, m
+Show the number of items, or the last change.
+.TP
+.B i
+Show all about the item, and with 2 the other names of a file that has several.
+.TP
+.B r
+Read the open folder again.
+.TP
+.B b
+Run a shell in the open folder. What it changes shows after r.
+.TP
+.B d
+Delete the item, after a question.
+.TP
+.B ?
+Show the keys, and what the signs before a size mean.
+.TP
+.B q
+Close a window, stop a scan, or leave.
+.SH SIGNS
+A sign before the size tells more about an item.
+.TP
+.B !, .
+The folder could not be read, or one below it could not. Its size is too small then.
+.TP
+.B <
+A pattern or a cache tag leaves it out.
+.TP
+.B >, ^
+It is on another file system, or on one that the kernel makes up, and was left out.
+.TP
+.B @
+It is neither a file nor a folder, but a link or a device, for instance.
+.TP
+.B H
+It is a file with several names, and another line has counted it before.
+.TP
+.B e
+It is an empty folder.
+.SH DELETING
+d asks first. Of its answers, "don't ask me again" says yes, and counts until ncdu ends. When something cannot be
+deleted, a window shows why, and asks whether to stop, go on, or go on without more questions. Then the list shows
+what is left, with its sizes.
+.PP
+ncdu deletes what the list shows, and nothing else:
+.TP
+.B Links
+A symbolic link is deleted, and never what it leads to.
+.TP
+.B Other folders
+Each folder has to be the very one that was read. If somebody has moved it, or put a link or another folder in its
+place, it stays, and all that is in it.
+.TP
+.B New files
+A file that came after the scan stays, and so does its folder.
+.TP
+.B What was left out
+A folder that was left out is deleted only if it is empty.
+.TP
+.B An export
+Nothing can be deleted from it, because the disk can be another one by now.
+.PP
+A file is known by its name. If another file has taken it since the scan, that one is deleted.
+.SH FILES
+.TP
+.B /etc/ncdu.conf, ~/.config/ncdu/config
+Options, one in a line, read in this order and before the command line. An argument follows a blank or a =, and ~/ at
+its start is the home folder. A line that starts with # is a comment. After an @ an option that does not exist is no
+error. \-f, \-o, and a folder cannot be there.
+.SH EXPORT
+An export is JSON: a list of the version of the form, 1 and 2, an object about the program that wrote it, and the
+folder. A folder is a list, with an object about itself first and then one for each file, or a list for each folder.
+.TP
+.B name, asize, dsize
+The name, for the top the whole path, the length in bytes, and the bytes on the disk. A size of 0 is left out.
+.TP
+.B dev
+The number of the file system, at the top, and where a folder has another one.
+.TP
+.B ino, hlnkc, nlink
+The number of a file with several names, true, and how many it has.
+.TP
+.B notreg, read_error, excluded
+True for what is neither a file nor a folder, true for what could not be read, and why it was left out: pattern,
+otherfs, or kernfs.
+.TP
+.B uid, gid, mode, mtime
+With \-e, the owner, the group, the kind and the permissions, and the last change, in seconds since 1970.
+.PP
+What ncdu does not know in an export is passed over. ncdu of Debian reads these files, and ncdu reads those of Debian.
+.SH ENVIRONMENT
+.TP
+.B NCDU_SHELL, SHELL
+What b runs, through /bin/sh. The first one that is set counts, and /bin/sh when there is none.
+.TP
+.B NCDU_LEVEL
+Set for that shell to how many ncdu there are above it.
+.TP
+.B HOME, TERM, LC_ALL, LC_CTYPE, LANG, TZ
+The home folder, the kind of terminal, whether it shows UTF\-8, and the zone for times.
+.SH EXIT STATUS
+1 for a wrong option, a folder or an export that cannot be read, or a terminal that ncdu cannot use, and 0 otherwise.
+A folder below the top that cannot be read is no failure: the list marks it.
+.SH NOTES
+Names are bytes. Control characters, and bytes that are no text, are shown as signs such as ^G and ~A, so they do
+nothing to the terminal.
+.PP
+A million files need about 60 MB of memory for the list, and an export needs only a few, however many files there
+are.
+.PP
+The original, whose version is in the first row, leaves with 0 after some failures. ncdu allows deleting from no
+export, also not with \-\-enable\-delete. When it cannot read a folder again, it says so and keeps the list.
+.SH LIMITS
+An export cannot be read again with r. The binary form of version 2 is refused, and so are its options, such as \-O and
+\-t. On macOS a scan of / counts what a firmlink shows twice, and \-\-exclude\-firmlinks is refused. Numbers are
+grouped with periods in every language. A terminal has to have 60 columns and 17 rows, or ncdu shows only how to go
+on, and TERM=dumb is refused.
+.SH EXAMPLES
+.TP
+.B ncdu \-x /
+See what fills the disk of the system.
+.TP
+.B ncdu \-\-exclude .git \-\-exclude '*.o' ~/src
+Leave out folders and files by name.
+.TP
+.B ssh server ncdu \-x \-o \- / | ncdu \-f \-
+Read the disk of another machine, and look at it here.
+.TP
+.B ncdu \-0xeo \- / | gzip > night.json.gz
+Keep an export, from cron(8) for instance.
+.TP
+.B zcat night.json.gz | ncdu \-f \-
+Look at it later.
+.SH SEE ALSO
+du(1), df(1), find(1), rm(1), tree(1), htop(1)
