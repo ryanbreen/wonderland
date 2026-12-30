@@ -1,7 +1,7 @@
 //! Questions, which a person answers on the terminal, and a script through a descriptor.
 use crate::{stop, Gpg};
 use bu_pgp::{
-    files,
+    files::{self, Target},
     say::{shown, Failure, Result},
 };
 use std::{
@@ -19,7 +19,13 @@ impl Gpg {
         con.flush();
         if let Some(from) = &self.set.commands {
             con.status(format!("{kind} {word}"));
-            let line = line(&mut *files::input(from, true)?)?;
+            // The next answer is the one behind this one.
+            let mut answers = self.answers.borrow_mut();
+            let from = match &mut *answers {
+                Some(own) => own,
+                None => answers.insert(files::input(from, true)?),
+            };
+            let line = line(&mut **from)?;
             if line.is_some() {
                 con.status("GOT_IT");
             }
@@ -61,7 +67,8 @@ impl Gpg {
             // What is no file, like a terminal or /dev/null, keeps nothing that could be lost.
             let special =
                 own == "-" || self.set.special && own.as_encoded_bytes().starts_with(b"-&");
-            if special || self.set.yes || !Path::new(&own).is_file() {
+            let asks = !(self.set.yes || self.set.dry_run);
+            if special || !asks || !Path::new(&own).is_file() {
                 return Ok(own);
             }
             let there = Failure::new("File exists", 33_587_235);
@@ -82,12 +89,21 @@ impl Gpg {
             }
         }
     }
-    pub fn output(&self, usual: Option<OsString>) -> Result<Box<dyn Write>> {
+    /// What takes a result, which is nothing where only a look was asked for.
+    pub fn target(&self, name: &OsStr) -> Result<Box<dyn Target>> {
+        let is_file =
+            name != "-" && !(self.set.special && name.as_encoded_bytes().starts_with(b"-&"));
+        match self.set.dry_run && is_file {
+            true => Ok(Box::new(files::Nowhere)),
+            false => files::output(name, self.set.special, &self.con),
+        }
+    }
+    pub fn output(&self, usual: Option<OsString>) -> Result<Box<dyn Target>> {
         let own = self.place(usual)?;
         if own == "-" {
             self.con.verbose("writing to stdout");
         }
-        files::output(OsStr::new(&own), self.set.special, &self.con)
+        self.target(&own)
     }
 }
 /// A line, byte by byte, so that whoever reads next finds the rest.

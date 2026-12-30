@@ -9,7 +9,10 @@ use crate::{
 };
 use std::{
     io::{self, BufRead, Read},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
 };
 
 /// The longest line that a signed text, or a header, may have.
@@ -33,12 +36,34 @@ impl Note {
         }
     }
 }
-/// The notes of all readers of one input.
+/// The notes of all readers of one input, and what they found out about all of it.
 #[derive(Clone, Default)]
-pub struct Notes(Arc<Mutex<Vec<Note>>>);
+pub struct Notes(Arc<Shared>);
+#[derive(Default)]
+struct Shared {
+    notes: Mutex<Vec<Note>>,
+    cut: AtomicBool,
+    wrong: AtomicBool,
+    around: AtomicBool,
+}
 impl Notes {
+    /// The input ended before its data did.
+    pub fn is_cut(&self) -> bool {
+        self.0.cut.load(Ordering::Acquire)
+    }
+    pub fn set_cut(&self) {
+        self.0.cut.store(true, Ordering::Release);
+    }
+    /// The data is not what its checksum is for.
+    pub fn is_wrong(&self) -> bool {
+        self.0.wrong.load(Ordering::Acquire)
+    }
+    /// There is text in front of the blocks, between them, or behind them.
+    pub fn has_text_around(&self) -> bool {
+        self.0.around.load(Ordering::Acquire)
+    }
     pub fn add(&self, note: Note) {
-        if let Ok(mut own) = self.0.lock() {
+        if let Ok(mut own) = self.0.notes.lock() {
             // A hostile file has nothing to say after so many of them.
             if own.len() < 100 {
                 own.push(note);
@@ -46,9 +71,8 @@ impl Notes {
         }
     }
     pub fn take(&self) -> Vec<Note> {
-        self.0
-            .lock()
-            .map_or(Vec::new(), |mut own| std::mem::take(&mut *own))
+        let own = self.0.notes.lock();
+        own.map_or(Vec::new(), |mut own| std::mem::take(&mut *own))
     }
 }
 
@@ -109,6 +133,8 @@ pub struct Armor {
     found: bool,
     /// Whether armor is looked for at all.
     looks: bool,
+    /// The last bytes in front of an error go out as well, for who only wants the bytes.
+    pub gives: bool,
 }
 const BEGIN: &[u8] = b"-----BEGIN PGP ";
 const KINDS: [&str; 7] = [
@@ -149,6 +175,13 @@ fn trimmed(line: &[u8]) -> &[u8] {
     let end = line.iter().rev().take_while(blank).count();
     &line[..line.len() - end]
 }
+/// Without the blanks around it.
+fn bare(mut own: &[u8]) -> &[u8] {
+    while let [b' ' | b'\t', rest @ ..] | [rest @ .., b' ' | b'\t'] = own {
+        own = rest;
+    }
+    own
+}
 fn quoted(line: &[u8]) -> String {
     let mut own = shown(trimmed(line));
     if line.ends_with(b"\n") {
@@ -176,6 +209,7 @@ impl Armor {
             notes,
             found: false,
             looks,
+            gives: false,
         }
     }
     /// Have something to read, unless the input is over.
@@ -233,15 +267,17 @@ impl Armor {
         let mut starts = true;
         while let Some(line) = self.line()? {
             let whole = line.ends_with(b"\n");
-            let own = trimmed(&line);
-            let own = own.strip_prefix(BEGIN).filter(|_| starts);
+            let text = trimmed(&line);
+            let own = text.strip_prefix(BEGIN).filter(|_| starts);
             starts = whole;
             let kind = own.and_then(|own| own.strip_suffix(b"-----"));
-            let Some(kind) = kind else { continue };
-            // Other names stand for blocks as well.
-            if kind.is_empty() || kind.iter().any(|b| *b == b'-' || b.is_ascii_control()) {
+            let kind = kind.filter(|own| KINDS.iter().any(|one| one.as_bytes() == *own));
+            let Some(kind) = kind else {
+                if !text.is_empty() {
+                    self.notes.0.around.store(true, Ordering::Release);
+                }
                 continue;
-            }
+            };
             self.found = true;
             return self.headers(kind == KINDS[3].as_bytes());
         }
@@ -272,21 +308,18 @@ impl Armor {
                 .filter(|at| at + 1 == own.len()));
             let Some(colon) = colon.filter(|at| *at > 0) else {
                 let text = format!("invalid armor header: {}", quoted(&line));
-                self.notes.add(match signed {
-                    true => Note::Error(text),
-                    false => Note::Log(text),
-                });
+                self.notes.add(Note::Error(text));
                 if !signed {
                     // It may be the first line of the data.
                     self.raw.splice(self.at..self.at, line);
                 }
                 break;
             };
-            let (name, value) = (&own[..colon], own[colon + 1..].trim_ascii());
+            let (name, value) = (&own[..colon], bare(&own[colon + 1..]));
             if signed {
                 let names = value
                     .split(|b| *b == b',')
-                    .map(|own| Hash::named(own.trim_ascii()));
+                    .map(|own| Hash::named(bare(own)));
                 match name {
                     b"Hash" if names.clone().all(|own| own.is_some()) => {
                         clear.hashes.extend(names.flatten())
@@ -328,6 +361,7 @@ impl Armor {
     pub fn text(&mut self) -> io::Result<Line> {
         let Some(line) = self.line()? else {
             self.mode = Mode::Over;
+            self.notes.set_cut();
             self.notes
                 .add(Note::Error("no valid OpenPGP data found.".into()));
             self.notes.add(Note::Status("NODATA 1"));
@@ -372,8 +406,10 @@ impl Armor {
         while self.out.is_empty() {
             if !self.more()? {
                 // The end of the data is missing.
+                self.notes.set_cut();
                 self.notes
                     .add(Note::Error("no valid OpenPGP data found.".into()));
+                self.notes.add(Note::Status("NODATA 1"));
                 self.mode = Mode::Over;
                 return Ok(());
             }
@@ -409,6 +445,10 @@ impl Armor {
                 let first = at.checked_sub(1).map_or(self.starts, |at| raw[at] == b'\n');
                 // A line with a dash in front ends the block, whatever it says.
                 if b == b'-' && first {
+                    // Neither a sign that fills up nor a checksum says that this is all.
+                    self.notes
+                        .add(Note::Error("no valid OpenPGP data found.".into()));
+                    self.notes.add(Note::Status("NODATA 1"));
                     over = true;
                     break;
                 }
@@ -420,7 +460,7 @@ impl Armor {
                     65 => {}
                     255 => {
                         let text = format!("invalid radix64 character {b:02X} skipped");
-                        self.notes.add(Note::Log(text));
+                        self.notes.add(Note::Error(text));
                     }
                     digit => {
                         self.digits = self.digits << 6 | u32::from(digit);
@@ -442,7 +482,14 @@ impl Armor {
             }
             self.crc = bu_crc::crc24(self.crc, &self.out);
             if over {
+                // A single digit is less than a byte, and nobody signed it.
+                let is_odd = self.count == 1;
                 self.tail()?;
+                if is_odd && self.failure.is_none() {
+                    let text = "invalid armor: there is a digit too many";
+                    self.notes.add(Note::Error(text.into()));
+                    self.fail();
+                }
                 return Ok(());
             }
         }
@@ -468,14 +515,14 @@ impl Armor {
                     if told != self.crc {
                         let text = format!("CRC error; {:06X} - {told:06X}", self.crc);
                         self.notes.add(Note::Error(text));
-                        self.failure = Some(Failure::armor());
+                        self.fail();
                     }
                     self.last()?;
                     break;
                 }
-                Some(sum) if !sum.is_empty() => {
+                sum if sum.map_or(own.iter().any(|b| *b != b'='), |own| !own.is_empty()) => {
                     self.notes.add(Note::Error("malformed CRC".into()));
-                    self.failure = Some(Failure::armor());
+                    self.fail();
                     self.last()?;
                     break;
                 }
@@ -485,6 +532,14 @@ impl Armor {
             self.count = 0;
         }
         Ok(())
+    }
+    /// Nothing of the data counts.
+    fn fail(&mut self) {
+        if !self.gives {
+            self.out.clear();
+        }
+        self.notes.0.wrong.store(true, Ordering::Release);
+        self.failure = Some(Failure::armor());
     }
     /// Pass the last line, unless it is another one.
     fn last(&mut self) -> io::Result<()> {

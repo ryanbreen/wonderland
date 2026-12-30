@@ -3,21 +3,22 @@
 //!
 //! A program that changes a file locks it, reads it again, writes a new one beside it, and puts
 //! this in its place. So two of them at once lose nothing, and nobody ever reads half a file.
+//! Whatever a change is not about stays byte for byte, whether it is understood here or not.
 use crate::{
-    algorithm::Hash,
     armor::{Note, Notes},
     key::PublicKey,
-    keyblock::{Keyblock, Subkey, User},
+    keyblock::{Keyblock, Part, Subkey, User},
     packet::{tag, Bytes, Content, Packet, Packets},
+    parts,
     say::{now, Console, Failure, Result},
     signature::{mailbox, Signature},
 };
 use std::{
-    fs::{File, OpenOptions},
+    fs::{File, Metadata, OpenOptions},
     io::{self, Cursor, Read, Write},
     os::{
         fd::AsFd,
-        unix::fs::{MetadataExt, OpenOptionsExt},
+        unix::fs::{fchown, MetadataExt, OpenOptionsExt},
     },
     path::{Path, PathBuf},
     time::Duration,
@@ -37,20 +38,35 @@ pub enum Entry {
 #[derive(Clone, Debug)]
 pub struct Stored {
     pub block: Keyblock,
-    /// Its bytes in the file. None for a key that is new or has changed.
-    raw: Option<Vec<u8>>,
-    /// When it came into the file.
-    made: u32,
+    /// Its bytes in the file: the packets, or a record of a keybox.
+    raw: Vec<u8>,
+    kind: Kind,
 }
 impl Stored {
-    pub fn new(block: Keyblock) -> Box<Self> {
-        let made = now() as u32;
-        let raw = None;
-        Box::new(Self { block, raw, made })
+    /// A new key. An error is one that has no place in such a file.
+    pub fn new(block: Keyblock, kind: Kind) -> Result<Box<Self>> {
+        let raw = match kind {
+            Kind::Box => parts::record(&block, now() as u32),
+            Kind::Packets => {
+                let mut raw = Vec::new();
+                block.write(&mut raw);
+                Some(raw)
+            }
+        };
+        let raw = raw.ok_or_else(|| Failure::new("Key too large", 0))?;
+        Ok(Box::new(Self { block, raw, kind }))
     }
-    pub fn change(&mut self, block: Keyblock) {
+    /// The key with other parts. What is not understood of it stays.
+    pub fn change(&mut self, block: Keyblock) -> Result<()> {
+        let raw = match self.kind {
+            Kind::Box => parts::changed_record(&self.raw, &self.block, &block),
+            Kind::Packets => parts::changed(&self.raw, &block),
+        };
+        self.raw = raw.ok_or_else(|| {
+            Failure::new("this key has a form in the file that cannot be changed", 0)
+        })?;
         self.block = block;
-        self.raw = None;
+        Ok(())
     }
 }
 
@@ -61,6 +77,8 @@ pub struct Blocks {
     /// Keys of a version that nobody can use any more.
     pub old: usize,
     failed: Option<Failure>,
+    /// The packets are those of a file that belongs to a program.
+    of_file: bool,
 }
 /// Something that stands on its own among the packets of a file with keys.
 pub enum Found {
@@ -76,6 +94,14 @@ impl Blocks {
             next: None,
             old: 0,
             failed: None,
+            of_file: false,
+        }
+    }
+    /// The same for a file with keys, where neither compressed packets nor private subkeys count.
+    pub fn of_file(packets: Packets) -> Self {
+        Self {
+            of_file: true,
+            ..Self::new(packets)
         }
     }
     pub fn notes(&self) -> &Notes {
@@ -97,6 +123,7 @@ impl Blocks {
             own.packets.notes.add(Note::Error(text));
         };
         let mut found: Option<(Keyblock, bool)> = None;
+        let mut part = Part::Primary;
         // What belongs to a part that is not understood is passed over with it.
         let mut skips = false;
         loop {
@@ -114,7 +141,7 @@ impl Blocks {
                 Content::Bytes(own) => own,
                 Content::Cut(_) => return Err(Failure::invalid_packet()),
                 Content::Stream => {
-                    if kind == tag::COMPRESSED {
+                    if kind == tag::COMPRESSED && !self.of_file {
                         let algorithm = self.packets.bytes(1)?.0;
                         let algorithm = algorithm.first().copied();
                         self.packets.enter(algorithm.unwrap_or(255))?;
@@ -143,7 +170,7 @@ impl Blocks {
                 }
                 tag::SIGNATURE => match (Signature::read(raw), &mut found) {
                     _ if skips => {}
-                    (Ok(own), Some((block, _))) => block.sigs().push(own),
+                    (Ok(own), Some((block, _))) => block.sigs(part).push(own),
                     (Ok(own), None) if own.class == 0x20 => {
                         return Ok(Some(Found::Revocation(own)))
                     }
@@ -153,6 +180,7 @@ impl Blocks {
                 tag::USER_ID | tag::ATTRIBUTE => {
                     if let Some((block, _)) = &mut found {
                         skips = false;
+                        part = Part::User(block.users.len());
                         block.users.push(User {
                             is_name: kind == tag::USER_ID,
                             name: raw.clone(),
@@ -161,15 +189,19 @@ impl Blocks {
                     }
                 }
                 tag::PUBLIC_SUBKEY | tag::SECRET_SUBKEY => {
-                    let Some((block, _)) = &mut found else {
+                    let Some((block, secret)) = &mut found else {
                         continue;
                     };
                     skips = false;
                     match PublicKey::read(raw) {
-                        Ok((key, _)) if key.version > 3 => block.subkeys.push(Subkey {
-                            key,
-                            sigs: Vec::new(),
-                        }),
+                        _ if self.of_file && kind == tag::SECRET_SUBKEY && !*secret => skips = true,
+                        Ok((key, _)) if key.version > 3 => {
+                            part = Part::Subkey(block.subkeys.len());
+                            block.subkeys.push(Subkey {
+                                key,
+                                sigs: Vec::new(),
+                            });
+                        }
                         own => {
                             if let Err(why) = own {
                                 error(self, kind, &why);
@@ -293,11 +325,22 @@ pub struct Ring {
     pub shown: String,
     pub kind: Kind,
     pub entries: Vec<Entry>,
-    /// When the keybox was made.
-    made: u32,
     /// What is wrong with the file.
     pub faults: Vec<Note>,
     pub failure: Option<Failure>,
+    /// Which file it was when it was read. None for one that is only in the memory.
+    stamp: Option<Stamp>,
+    lock: Option<Lock>,
+}
+/// Which file it is, and in which state.
+#[derive(Clone, Copy, PartialEq)]
+struct Stamp([i64; 5]);
+impl Stamp {
+    fn of(own: &Metadata) -> Self {
+        let place = [own.dev() as i64, own.ino() as i64];
+        let [dev, ino] = place;
+        Self([dev, ino, own.size() as i64, own.mtime(), own.mtime_nsec()])
+    }
 }
 /// The bytes that every keybox begins with.
 fn is_box(raw: &[u8]) -> bool {
@@ -306,25 +349,37 @@ fn is_box(raw: &[u8]) -> bool {
 }
 impl Ring {
     pub fn open(path: &Path) -> io::Result<Self> {
-        let mut file = File::open(path)?;
-        let mut own = Self {
-            path: path.to_owned(),
-            shown: crate::say::shown(path.as_os_str().as_encoded_bytes()),
-            kind: Kind::Packets,
-            entries: Vec::new(),
-            made: now() as u32,
-            faults: Vec::new(),
-            failure: None,
-        };
-        own.fill(&mut file)?;
+        let file = File::open(path)?;
+        let mut own = Self::nowhere(path, Kind::Packets);
+        own.fill(&file)?;
         Ok(own)
     }
-    fn fill(&mut self, file: &mut File) -> io::Result<()> {
-        if file.metadata()?.is_dir() {
+    /// One without a file, which nobody writes.
+    pub fn nowhere(path: &Path, kind: Kind) -> Self {
+        Self {
+            path: path.to_owned(),
+            shown: crate::say::shown(path.as_os_str().as_encoded_bytes()),
+            kind,
+            entries: Vec::new(),
+            faults: Vec::new(),
+            failure: None,
+            stamp: None,
+            lock: None,
+        }
+    }
+    /// Whether two of them are the same file.
+    pub fn is(&self, other: &Self) -> bool {
+        let file = |own: &Self| own.stamp.map(|own| [own.0[0], own.0[1]]);
+        self.path == other.path || file(self).is_some() && file(self) == file(other)
+    }
+    fn fill(&mut self, mut file: &File) -> io::Result<()> {
+        let about = file.metadata()?;
+        if about.is_dir() {
             return Err(io::ErrorKind::IsADirectory.into());
         }
         let mut raw = Vec::new();
         file.read_to_end(&mut raw)?;
+        self.stamp = Some(Stamp::of(&about));
         self.entries.clear();
         (self.failure, self.faults) = (None, Vec::new());
         let named = self.path.extension().is_some_and(|own| own == "kbx");
@@ -334,47 +389,67 @@ impl Ring {
         };
         let done = match self.kind {
             Kind::Box => self.records(&raw),
-            Kind::Packets => self.packets(raw),
+            Kind::Packets => self.packets(&raw),
         };
         self.failure = done.err();
         Ok(())
     }
-    fn packets(&mut self, raw: Vec<u8>) -> Result<()> {
-        if raw.is_empty() {
-            return Ok(());
+    /// Each key with all that is behind it up to the next one, understood or not.
+    fn packets(&mut self, raw: &[u8]) -> Result<()> {
+        let (all, _) = parts::pieces(raw);
+        let begins = |own: &&parts::Piece<'_>| {
+            own.at > 0 && matches!(own.tag, tag::PUBLIC_KEY | tag::SECRET_KEY)
+        };
+        let mut from = 0;
+        let ends = all.iter().filter(begins).map(|own| own.at);
+        for end in ends.chain([raw.len()]) {
+            let own = &raw[from..end];
+            from = end;
+            let packets = Packets::new(Box::new(Cursor::new(own.to_vec())), false);
+            let mut blocks = Blocks::of_file(packets);
+            let mut found = None;
+            let done = loop {
+                let next = blocks.next();
+                self.faults.extend(blocks.notes().take());
+                match next {
+                    Ok(Some(Found::Key(block, false))) => found = Some(block),
+                    Ok(Some(_)) => {}
+                    own => break own.map(drop),
+                }
+            };
+            let raw = own.to_vec();
+            self.entries.push(match found {
+                Some(block) => Entry::Key(Box::new(Stored {
+                    block,
+                    raw,
+                    kind: Kind::Packets,
+                })),
+                None => Entry::Other(raw),
+            });
+            done?;
         }
-        let mut blocks = Blocks::new(Packets::new(Box::new(Cursor::new(raw)), false));
-        loop {
-            let next = blocks.next();
-            self.faults.extend(blocks.notes().take());
-            match next? {
-                None => return Ok(()),
-                Some(Found::Key(block, false)) => self.entries.push(Entry::Key(Stored::new(block))),
-                Some(_) => {}
-            }
-        }
+        Ok(())
     }
     fn records(&mut self, raw: &[u8]) -> Result<()> {
         let mut rest = raw;
-        while let Some(size) = Bytes(rest).word() {
-            let size = size as usize;
+        while !rest.is_empty() {
+            let size = Bytes(rest).word().unwrap_or(0) as usize;
             if size < 5 || size > rest.len() {
                 return Err(Failure::new("Invalid keybox", 0));
             }
             let (own, next) = rest.split_at(size);
             rest = next;
-            match own[4] {
-                0 => {}
-                1 => self.made = own.get(16..).and_then(|own| Bytes(own).word()).unwrap_or(0),
-                2 => {
-                    let key = stored(own);
-                    self.entries.push(match key {
-                        Some(key) => Entry::Key(Box::new(key)),
-                        None => Entry::Other(own.to_vec()),
-                    });
-                }
-                _ => self.entries.push(Entry::Other(own.to_vec())),
-            }
+            let raw = own.to_vec();
+            let block = (own[4] == 2).then(|| parts::packets(own));
+            self.entries
+                .push(match block.flatten().and_then(parts::block) {
+                    Some(block) => Entry::Key(Box::new(Stored {
+                        block,
+                        raw,
+                        kind: Kind::Box,
+                    })),
+                    None => Entry::Other(raw),
+                });
         }
         Ok(())
     }
@@ -384,48 +459,55 @@ impl Ring {
             Entry::Other(_) => None,
         })
     }
-    /// The file for this program alone, with the keys that are in it now.
-    pub fn lock(&mut self) -> Result<Lock> {
+    /// The file for this program alone, with the keys that are in it now, until it is saved.
+    pub fn lock(&mut self) -> Result<()> {
+        if self.lock.is_some() {
+            return Ok(());
+        }
         let lock = Lock::new(&self.path)?;
-        self.fill(&mut File::open(&self.path)?)?;
-        match self.failure.take() {
-            None => Ok(lock),
+        self.fill(lock.file())?;
+        match &self.failure {
+            None => {
+                self.lock = Some(lock);
+                Ok(())
+            }
             // Nothing that is not understood is written over.
-            Some(own) => Err(own),
+            Some(own) => Err(own.clone()),
         }
     }
-    /// Put the keys into the file.
-    pub fn save(&mut self, _: &Lock) -> Result<()> {
+    pub fn is_locked(&self) -> bool {
+        self.lock.is_some()
+    }
+    /// Let others have the file, which stays as it was.
+    pub fn unlock(&mut self) {
+        self.lock = None;
+    }
+    /// Put the keys into the file that was locked, and let others have it.
+    pub fn save(&mut self) -> Result<()> {
+        let Some(_lock) = self.lock.take() else {
+            return Err(Failure::new("the file was not locked", 0));
+        };
         let mut out = Vec::new();
-        if self.kind == Kind::Box {
-            out = head(self.made, now() as u32);
+        if self.kind == Kind::Box && self.entries.is_empty() {
+            out = head();
         }
-        for own in &mut self.entries {
-            match own {
-                Entry::Other(raw) => out.extend(&raw[..]),
-                Entry::Key(own) => {
-                    let raw = match (own.raw.take(), self.kind) {
-                        (Some(raw), Kind::Box) => raw,
-                        (_, Kind::Box) => record(&own.block, own.made),
-                        _ => {
-                            let mut raw = Vec::new();
-                            own.block.write(&mut raw);
-                            raw
-                        }
-                    };
-                    out.extend(&raw);
-                    own.raw = Some(raw);
-                }
-            }
+        if let (Kind::Box, Some(Entry::Key(_))) = (self.kind, self.entries.first()) {
+            out = head();
         }
-        Ok(replace(&self.path, &out)?)
+        for own in &self.entries {
+            out.extend(match own {
+                Entry::Other(raw) => raw,
+                Entry::Key(own) => &own.raw,
+            });
+        }
+        self.stamp = Some(Stamp::of(&replace(&self.path, &out)?));
+        Ok(())
     }
 }
 /// Make a file for keys, unless there is one.
 pub fn make(path: &Path, kind: Kind) -> Result<()> {
-    let time = now() as u32;
     let raw = match kind {
-        Kind::Box => head(time, time),
+        Kind::Box => head(),
         Kind::Packets => Vec::new(),
     };
     let mut to = OpenOptions::new();
@@ -435,124 +517,23 @@ pub fn make(path: &Path, kind: Kind) -> Result<()> {
         Err(e) => Err(e.into()),
     }
 }
-/// The first record of a keybox.
-fn head(made: u32, kept: u32) -> Vec<u8> {
+/// The first record of a keybox that is made now.
+fn head() -> Vec<u8> {
+    let time = (now() as u32).to_be_bytes();
     let mut own = b"\0\0\0\x20\x01\x01\0\x02KBXf\0\0\0\0".to_vec();
-    own.extend(made.to_be_bytes());
-    own.extend(kept.to_be_bytes());
+    own.extend(time);
+    own.extend(time);
     own.resize(32, 0);
-    own
-}
-fn stored(raw: &[u8]) -> Option<Stored> {
-    let mut front = Bytes(raw.get(8..)?);
-    let (from, size) = (front.word()? as usize, front.word()? as usize);
-    let own = raw.get(from..from.checked_add(size)?)?;
-    let packets = Packets::new(Box::new(Cursor::new(own.to_vec())), false);
-    let Ok(Some(Found::Key(block, false))) = Blocks::new(packets).next() else {
-        return None;
-    };
-    // Behind the keys, the serial number, the names, and the signatures.
-    front.take(2)?;
-    let table = |front: &mut Bytes<'_>| {
-        let (count, size) = (front.short()?, front.short()?);
-        front.take(usize::from(count) * usize::from(size)).map(drop)
-    };
-    let mut made = || {
-        let count = usize::from(Bytes(raw.get(16..)?).short()?);
-        let size = usize::from(front.short()?);
-        front.take(count * size)?;
-        let serial = front.short()?;
-        front.take(serial.into())?;
-        table(&mut front)?;
-        table(&mut front)?;
-        front.take(12)?;
-        front.word()
-    };
-    Some(Stored {
-        block,
-        made: made().unwrap_or(0),
-        raw: Some(raw.to_vec()),
-    })
-}
-/// The record of a key in a keybox.
-fn record(block: &Keyblock, made: u32) -> Vec<u8> {
-    let mut packets = Vec::new();
-    block.write(&mut packets);
-    let long = block.keys().any(|own| own.fingerprint.len() == 32);
-    let key_size: usize = if long { 56 } else { 28 };
-    let keys: Vec<_> = block.keys().collect();
-    let sigs = block.all_sigs().count();
-    let from = 20 + keys.len() * key_size + 2 + 4 + 12 * block.users.len() + 4 + 4 * sigs + 20;
-    let short = |own: usize| (own as u16).to_be_bytes();
-    let word = |own: usize| (own as u32).to_be_bytes();
-    let mut own = vec![0; 4];
-    own.extend([2, if long { 2 } else { 1 }, 0, 0]);
-    own.extend(word(from));
-    own.extend(word(packets.len()));
-    own.extend(short(keys.len()));
-    own.extend(short(key_size));
-    for key in &keys {
-        let start = own.len();
-        if long {
-            own.extend(&key.fingerprint[..]);
-            own.resize(start + 32, 0);
-            // Whether the fingerprint takes all of its room.
-            own.extend(if key.fingerprint.len() == 32 {
-                [0, 0x80]
-            } else {
-                [0, 0]
-            });
-        } else {
-            own.extend(&key.fingerprint[..]);
-            own.extend(word(start + 12));
-        }
-        own.resize(start + key_size, 0);
-    }
-    own.extend([0, 0]);
-    own.extend(short(block.users.len()));
-    own.extend(short(12));
-    // Where each name is among the packets.
-    let mut at = Vec::new();
-    let mut front = Vec::new();
-    block.primary.write(true, &mut front);
-    let sigs_of = |sigs: &[Signature], out: &mut Vec<u8>| {
-        for sig in sigs {
-            crate::packet::written(tag::SIGNATURE, &sig.body, out);
-        }
-    };
-    sigs_of(&block.direct, &mut front);
-    for user in &block.users {
-        let kind = if user.is_name {
-            tag::USER_ID
-        } else {
-            tag::ATTRIBUTE
-        };
-        crate::packet::written(kind, &user.name, &mut front);
-        at.push(from + front.len() - user.name.len());
-        sigs_of(&user.sigs, &mut front);
-    }
-    for (user, at) in block.users.iter().zip(at) {
-        own.extend(word(at));
-        own.extend(word(user.name.len()));
-        own.extend([0; 4]);
-    }
-    own.extend(short(sigs));
-    own.extend(short(4));
-    own.resize(own.len() + 4 * sigs, 0);
-    own.extend([0; 12]);
-    own.extend(made.to_be_bytes());
-    own.extend([0; 4]);
-    own.extend(&packets);
-    let size = word(own.len() + 20);
-    own[..4].copy_from_slice(&size);
-    let sum = Hash::SHA1.of(&[&own]);
-    own.extend(sum);
     own
 }
 
 /// A file that nobody else changes for now.
-pub struct Lock(#[allow(dead_code)] File);
+pub struct Lock(File);
 impl Lock {
+    /// The file itself, open at its first byte.
+    pub fn file(&self) -> &File {
+        &self.0
+    }
     /// Wait for the lock of a file. The lock is on the file itself, so one that has taken its
     /// place in the meantime needs a new one.
     pub fn new(path: &Path) -> io::Result<Self> {
@@ -575,28 +556,44 @@ impl Lock {
         }
     }
 }
-/// Give a file a new content at once. What was there stays until all of the new one is on disk.
-pub fn replace(path: &Path, raw: &[u8]) -> io::Result<()> {
+/// Give a file a new content at once. What was there stays until all of the new one is on disk, and
+/// its owner, its group, and its mode stay in any case.
+pub fn replace(path: &Path, raw: &[u8]) -> io::Result<Metadata> {
     // The file that a link points to is the one to change.
     let path = std::fs::canonicalize(path)?;
-    let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(format!(".new-{}", std::process::id()));
-    let beside = path.with_file_name(name);
+    let old = std::fs::metadata(&path)?;
+    let beside = beside(&path);
     // One that a program left behind which had the same number and was stopped.
     let _ = std::fs::remove_file(&beside);
     let (scratch, mut file) = bu_sys::ScratchFile::create(beside.clone())?;
     file.write_all(raw)?;
-    if let Ok(old) = std::fs::metadata(&path) {
-        // An owner may have chosen other rights.
-        let _ = file.set_permissions(old.permissions());
-    }
+    belongs_as(&file, &old)?;
     file.sync_all()?;
+    let new = file.metadata()?;
     drop(file);
     std::fs::rename(&beside, &path)?;
     scratch.keep()?;
     if let Some(folder) = path.parent() {
         // Not every system can sync a folder.
         let _ = File::open(folder).and_then(|own| own.sync_all());
+    }
+    Ok(new)
+}
+/// The name of a new file until it takes the place of another one.
+pub fn beside(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(format!(".new-{}", std::process::id()));
+    path.with_file_name(name)
+}
+/// Give a file the owner, the group, and the mode of another one.
+pub fn belongs_as(file: &File, old: &Metadata) -> io::Result<()> {
+    let new = file.metadata()?;
+    if (new.uid(), new.gid()) != (old.uid(), old.gid()) {
+        let done = fchown(file, Some(old.uid()), Some(old.gid()));
+        done.map_err(|_| Failure::new("the owner of the file cannot be kept", 0))?;
+    }
+    if file.metadata()?.mode() != old.mode() {
+        file.set_permissions(old.permissions())?;
     }
     Ok(())
 }
@@ -605,6 +602,13 @@ pub fn replace(path: &Path, raw: &[u8]) -> io::Result<()> {
 #[derive(Default)]
 pub struct Rings(pub Vec<Ring>);
 impl Rings {
+    /// Whether the files are still those that were read.
+    pub fn are_current(&self) -> bool {
+        self.0.iter().all(|own| {
+            let now = std::fs::metadata(&own.path).ok();
+            now.map(|own| Stamp::of(&own)) == own.stamp
+        })
+    }
     pub fn keys(&self) -> impl Iterator<Item = &Keyblock> {
         self.0.iter().flat_map(Ring::keys)
     }

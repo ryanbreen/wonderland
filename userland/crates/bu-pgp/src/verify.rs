@@ -1,10 +1,11 @@
 //! What a signature proves, and how a person or a script learns of it. "Good" is only said of a
 //! signature that holds over the very bytes that were given out or named, by a key that is
-//! allowed to sign; everything else about that key is told in the same breath.
+//! allowed to sign; everything else about that key is told in the same breath. A text gets the
+//! name of its file when all of the message was there.
 use crate::{
     algorithm::{self, Hash},
     armor::{Clear, Line, Note},
-    files,
+    files::{self, Target},
     keyblock::{
         concluded, grouped, reason, reject, times_fit, Cross, KeyState, Keyblock, Rules, State,
         Verdict, SIGNS,
@@ -61,6 +62,8 @@ pub struct Checker<'a> {
     pub signers: Vec<Vec<u8>>,
     pub kinds: Vec<String>,
 }
+/// The longest line of a text, without its last byte, whose signature can be good.
+const LINE: usize = 19_993;
 
 /// A digest over the data, as the signatures want it.
 struct Hasher {
@@ -70,6 +73,13 @@ struct Hasher {
     digest: Box<dyn Digest>,
     /// The last byte was a carriage return.
     held: bool,
+    /// How much of a line there was so far, how many carriage returns are at the end of this, and
+    /// whether programs may differ on what the text is, so that no signature may be good.
+    line: usize,
+    returns: usize,
+    unsettled: bool,
+    /// There was a line that is longer than that.
+    long: bool,
 }
 impl Hasher {
     fn new(hash: Hash, text: Option<bool>) -> Option<Self> {
@@ -78,6 +88,10 @@ impl Hasher {
             text,
             digest: hash.start()?,
             held: false,
+            line: 0,
+            returns: 0,
+            unsettled: false,
+            long: false,
         })
     }
     fn update(&mut self, raw: &[u8]) {
@@ -88,6 +102,23 @@ impl Hasher {
         for line in raw.split_inclusive(|b| *b == b'\n') {
             if std::mem::take(&mut self.held) && line != b"\n" {
                 self.digest.update(b"\r");
+            }
+            let (own, ends) = match line {
+                [own @ .., b'\n'] => (own, true),
+                own => (own, false),
+            };
+            let returns = own.iter().rev().take_while(|b| **b == b'\r').count();
+            self.returns = returns
+                + if returns == own.len() {
+                    self.returns
+                } else {
+                    0
+                };
+            self.line += own.len();
+            self.long |= self.line > LINE;
+            if ends {
+                self.unsettled |= self.returns > 1;
+                (self.line, self.returns) = (0, 0);
             }
             match line {
                 [own @ .., b'\n'] => {
@@ -140,7 +171,10 @@ impl Signed {
             .find(|own| own.text.is_none_or(|own| own == sig.is_text()));
         let own = text.or(own.next())?;
         let mut digest = own.digest.twin()?;
-        let about = match text.is_some() && !self.spoiled {
+        // No byte is left out, whatever it is. A last one that waits for the end of its line has
+        // none.
+        let settled = !(own.held || own.unsettled || own.long);
+        let about = match text.is_some() && settled && !self.spoiled {
             true => &self.about[..],
             // The class of the signature is not the one that was announced, so nothing fits.
             false => {
@@ -154,7 +188,7 @@ impl Signed {
 }
 
 /// Where the text of a message goes.
-pub type Out<'a> = &'a mut dyn FnMut(&Literal) -> Result<Option<Box<dyn Write>>>;
+pub type Out<'a> = &'a mut dyn FnMut(&Literal) -> Result<Option<Box<dyn Target>>>;
 /// What a program does with an input.
 pub enum Task<'a> {
     /// Tell whether it is signed. Without anything that is, this fails.
@@ -175,6 +209,8 @@ struct Message {
     /// Signatures came before anything else.
     detached: bool,
     any: bool,
+    /// Where its text went, unless this went wrong.
+    to: Option<Box<dyn Target>>,
 }
 
 impl Checker<'_> {
@@ -348,6 +384,10 @@ impl Checker<'_> {
                 }
             }
         }
+        if signed.hashers.iter().any(|own| own.long) {
+            self.con
+                .log("can't handle text lines longer than 19995 characters");
+        }
         self.all(sigs, Some(&signed));
     }
     /// Read a message, with a signature or without.
@@ -364,6 +404,7 @@ impl Checker<'_> {
         let mut deep = false;
         let mut nothing = false;
         let mut broken = false;
+        let mut is_read = true;
         let mut end = Ok(());
         loop {
             let next = packets.next();
@@ -372,6 +413,7 @@ impl Checker<'_> {
                 Ok(next) => next,
                 Err(e) => {
                     self.con.set_failed();
+                    is_read = false;
                     own.any = true;
                     if e.code == Failure::invalid_packet().code {
                         self.con.status("NODATA 3");
@@ -416,6 +458,8 @@ impl Checker<'_> {
             }
         }
         self.told(packets);
+        // The end of the input can show that nothing in it counts.
+        broken |= packets.notes.is_wrong();
         if !own.any {
             self.con.status("NODATA 2");
             return match verifies && nothing {
@@ -437,10 +481,21 @@ impl Checker<'_> {
         } else if verifies && !checked {
             self.con.status("NODATA 4");
             self.con.error("no signature found");
-            if deep {
+            if deep && !broken {
                 self.con.log("uncompressing failed: No data");
             }
             self.unsigned();
+        }
+        if packets.notes.has_text_around() && own.signed.is_some() {
+            self.con
+                .log("WARNING: there is text outside of the message, which nobody signed");
+        }
+        if !(packets.is_whole() && is_read) {
+            if !self.con.is_failed() {
+                self.con.error("the input ends before its data does");
+            }
+        } else if let Some(to) = &mut own.to {
+            to.finish()?;
         }
         end
     }
@@ -511,7 +566,7 @@ impl Checker<'_> {
                 let mut signed = Signed::new(passes.chain(before), &about.head);
                 let gone = self.literal(&about, next.header.size, packets, &mut signed, task);
                 own.signed = Some(signed);
-                if let Err(e) = gone {
+                if let Err(e) = gone.map(|to| own.to = to) {
                     if e.text.is_empty() {
                         // Nobody answered where it should go, which was told already.
                         return Err(e);
@@ -562,7 +617,7 @@ impl Checker<'_> {
         packets: &mut Packets,
         signed: &mut Signed,
         task: &mut Task<'_>,
-    ) -> Result<()> {
+    ) -> Result<Option<Box<dyn Target>>> {
         if about.name == b"_CONSOLE" {
             self.con
                 .info("Note: sender requested \"for-your-eyes-only\"");
@@ -610,7 +665,7 @@ impl Checker<'_> {
             }
             return Err(Failure::new("Unknown system error", u32::MAX));
         }
-        Ok(())
+        Ok(to)
     }
     /// The lines of a text that is signed as it stands. False where they do not end as they should.
     fn clear(
@@ -628,7 +683,7 @@ impl Checker<'_> {
             head: Vec::new(),
         };
         let (Task::Verify(out) | Task::Read(out)) = task;
-        let mut to: Option<Option<Box<dyn Write>>> = None;
+        let mut to: Option<Option<Box<dyn Target>>> = None;
         let mut first = true;
         // The end of a line is not signed until there is another line.
         let mut done = Ok(());
@@ -695,10 +750,13 @@ impl Checker<'_> {
         if let Some(Some(to)) = &mut to {
             to.flush()?;
         }
-        if let Err(e) = done {
-            self.con
-                .error(format_args!("handle plaintext failed: {}", e.text));
-            signed.spoiled = true;
+        match done {
+            Ok(()) => own.to = to.flatten(),
+            Err(e) => {
+                self.con
+                    .error(format_args!("handle plaintext failed: {}", e.text));
+                signed.spoiled = true;
+            }
         }
         own.fits = true;
         own.signed = Some(signed);
@@ -952,6 +1010,7 @@ impl Checker<'_> {
             Verdict::Good => {}
             Verdict::Bad => {
                 let (name, state) = (block.name(&state), &state);
+                self.renew();
                 con.status_of(format!("BADSIG {id}"), &name);
                 let place = state.main.or((!block.users.is_empty()).then_some(0));
                 let trust = self.bracket(block, state, place);
@@ -990,9 +1049,16 @@ impl Checker<'_> {
             return;
         }
         self.con.info("checking the trustdb");
-        if let Err(e) = trust.borrow_mut().check(self.rings, self.rules, self.con) {
-            let shown = shown(trust.borrow().path.as_os_str().as_encoded_bytes());
-            self.con.log(format_args!("{shown}: {}", e.text));
+        self.find_out();
+    }
+    /// The same in any case. This run goes by what it finds out, whether the file has it or not.
+    pub fn find_out(&self) {
+        let Some(trust) = self.trust else { return };
+        let mut trust = trust.borrow_mut();
+        if let Err(e) = trust.check(self.rings, self.rules, self.con) {
+            let shown = shown(trust.path.as_os_str().as_encoded_bytes());
+            self.con
+                .error(format_args!("error writing '{shown}': {}", e.text));
         }
     }
     /// Tell of a good signature, and of everything that takes something away from it.
@@ -1075,7 +1141,8 @@ impl Checker<'_> {
                 key.kind()
             ));
         }
-        if old {
+        // The owner of a key that was taken back does not stand for what it signed.
+        if old || revoked.is_some() {
             con.set_bad();
         }
     }

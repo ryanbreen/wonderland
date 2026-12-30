@@ -2,6 +2,7 @@
 //! nothing that is not signed passes for it. The good input is that of gpgv's and gpg's suites.
 use bu_damage::run;
 use bu_pgp::{
+    files::Target,
     key::PublicKey,
     keyblock::Rules,
     packet::{tag, Content, Literal, OnePass, Packets},
@@ -106,7 +107,7 @@ impl Desk {
     fn text(&self, raw: &[u8]) -> Option<Vec<u8>> {
         let text = Rc::new(RefCell::new(Vec::new()));
         let to = text.clone();
-        let mut out = move |_: &Literal| -> Result<Option<Box<dyn Write>>> {
+        let mut out = move |_: &Literal| -> Result<Option<Box<dyn Target>>> {
             Ok(Some(Box::new(Sink(to.clone()))))
         };
         let none = || Err(Failure::general());
@@ -116,6 +117,7 @@ impl Desk {
     }
 }
 struct Sink(Rc<RefCell<Vec<u8>>>);
+impl Target for Sink {}
 impl Write for Sink {
     fn write(&mut self, own: &[u8]) -> std::io::Result<usize> {
         self.0.borrow_mut().extend(own);
@@ -224,7 +226,7 @@ fn damaged_files() {
     let good = [file(home, "h/trustdb.gpg"), file(home, "t/trustdb.gpg")];
     run("trust files", 20_000, 8 << 20, &good, |raw| {
         std::fs::write(&path, raw).unwrap();
-        if let Ok(own) = Trust::open(path.clone(), [None; 3]) {
+        if let Ok(own) = Trust::open(path.clone(), [None; 3], [None; 3]) {
             own.owners().count();
         }
     });

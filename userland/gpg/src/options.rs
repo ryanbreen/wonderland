@@ -518,6 +518,9 @@ pub struct Settings {
     pub model: Option<Model>,
     pub trust_file: Option<OsString>,
     pub trusted: Vec<OsString>,
+    /// How many of these stand in the file with options, and the next three as they are there.
+    pub always_trusted: usize,
+    pub usual: [Option<u8>; 3],
     pub marginals: Option<u8>,
     pub completes: Option<u8>,
     pub depth: Option<u8>,
@@ -631,6 +634,8 @@ pub fn read(
     {
         set.take(own, con)?;
     }
+    set.always_trusted = set.trusted.len();
+    set.usual = [set.marginals, set.completes, set.depth];
     for own in &given {
         if table
             .iter()

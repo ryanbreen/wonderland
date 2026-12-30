@@ -33,7 +33,11 @@ struct Gpg {
     set: Settings,
     rules: Rules,
     rings: Rings,
+    /// The keyring that takes new keys, by its place.
+    takes: Option<usize>,
     trust: RefCell<Trust>,
+    /// Where the answers to questions come from, once there was one.
+    answers: RefCell<Option<Box<dyn std::io::Read + Send>>>,
 }
 /// The code of a failure that was told already, and that ends the program at once.
 const STOPPED: u32 = u32::MAX - 1;
@@ -74,7 +78,7 @@ fn run(con: Console, set: Settings, operands: &[OsString]) -> u8 {
         rules.weak.clear();
     }
     rules.weak.extend(&set.weak);
-    let (rings, trust) = match home::open(&con, &set) {
+    let (rings, trust, takes) = match home::open(&con, &set) {
         Ok(own) => own,
         Err(_) => return 2,
     };
@@ -83,7 +87,9 @@ fn run(con: Console, set: Settings, operands: &[OsString]) -> u8 {
         set,
         rules,
         rings,
+        takes,
         trust: RefCell::new(trust),
+        answers: RefCell::new(None),
     };
     let done = gpg.command(operands);
     gpg.con.flush();

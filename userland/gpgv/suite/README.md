@@ -13,6 +13,8 @@ made the ones that no program makes. Nobody uses the keys anywhere else.
 | `binding-*` | Subkeys that the main key does not vouch for, or that do not vouch for it, in every way |
 | `usage-*`, `key-form-*` | Keys that say in several places what they are for and when they end, names that are forged, and revocations by others |
 | `clear-*` | Text before, between, and after the signed part, forged headers, escaped lines, and white space at the ends of lines |
+| `text-*` | Text whose lines end in every way or are very long, and text in front of a message or behind it |
+| `part-*` | Messages without their end, with a wrong or missing checksum, or with more behind them, and whether the file with the text is there afterwards |
 | `packets-*` | Messages with a second text, a wrong digest or key ID in front, packets that are cut, and deep compression |
 | `about-*`, `weak-*`, `kind-*`, `ignore-time` | Remarks, expiry, times in the future, rejected hashes, and the kinds of keys that are asked for |
 | `no-*`, `bogus`, `empty`, `sealed`, `a-key` | Mistakes, and files that are something else |
@@ -20,5 +22,6 @@ made the ones that no program makes. Nobody uses the keys anywhere else.
 Every signature that must not count is judged as the reference does, by its exit status, its messages, and its
 status lines.
 
-`help`, `version`, `key-form-evil`, `key-form-evil2`, and `packets-crc` are written by hand, and `golden/ORACLE` says why.
-Names are escaped as in every command here, and the text of a message goes out before its end is known.
+`golden/ORACLE` gives the reason for each case that is written by hand. Besides the help and the version, these are
+names, which are escaped as in every command here, and what is stricter here: a key that was revoked is no success, every
+byte of a text counts, text outside of a message is told, and an input that is cut leaves no file.

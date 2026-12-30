@@ -20,8 +20,13 @@ it is a message that has its signature in it. With none, that comes from standar
 .IR data ,
 the first file has the signature of what is in the others, where a hyphen is standard input.
 .PP
-A signature is good if it holds for exactly these bytes, by a key of the keyring that may sign and that was not
-revoked. Expired keys and signatures are told as such.
+A signature is good if it holds for exactly these bytes, by a key of the keyring that may sign. Keys that have
+expired or were revoked are told as such, and with a revoked key the exit status is 1.
+.PP
+Every byte of a file counts. A signature that is made for text, whose lines may end in two ways, is bad if more
+than one carriage return stands in front of the end of a line, if the file ends with one, or if a line has more than
+19,993 bytes. Text in front of a message or behind it is no part of what was signed. A warning tells
+of it, and it is never written out.
 .SH OPTIONS
 .TP
 .BI "\-\-keyring " file
@@ -31,7 +36,7 @@ the form of text, which begins with a line of hyphens, has to be turned into byt
 .TP
 .BI "\-o, \-\-output " file
 Write the text of a signed message to a file, or with a hyphen to standard output. Wait for the exit status
-before you use it.
+before you use it. The file gets its name when the message was read to its end.
 .TP
 .BI "\-\-status\-fd " n
 Write lines that begin with [GNUPG:] and that a program can read to descriptor
@@ -78,8 +83,8 @@ Show the license.
 .B \-\-dump\-options
 List every option, each on a line of its own.
 .SH EXIT STATUS
-0 when every signature is good, 1 when one is bad, and 2 when anything else is wrong, such as a key that is
-not in the keyring.
+0 when every signature is good, 1 when one is bad or its key was revoked, and 2 when anything else is wrong, such
+as a key that is not in the keyring or a message that ends too early.
 .SH ENVIRONMENT
 .TP
 .B GNUPGHOME
@@ -92,8 +97,8 @@ The keyring without the option
 .SH LIMITS
 The kinds of keys, and how names are shown, are those of gpg(1).
 .PP
-The text of a message is written as it is read, so some of it can be there before damage further on
-is found. The exit status tells.
+Text for standard output is written as it is read, so some of it can be there before damage further on is
+found. The exit status tells.
 .SH EXAMPLES
 Check a download against the key of its authors.
 .EX

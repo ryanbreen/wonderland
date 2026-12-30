@@ -2,11 +2,12 @@
 use crate::{options::Settings, stop, Gpg};
 use bu_pgp::{
     files,
-    ring::{make, Kind, Ring, Rings, Who},
-    say::{shown, Console, Result},
+    ring::{make, Entry, Kind, Ring, Rings, Who},
+    say::{shown, Console, Failure, Result},
     trust::{Model, Trust},
 };
 use std::{
+    ffi::OsStr,
     fs::DirBuilder,
     os::unix::fs::{DirBuilderExt, MetadataExt},
     path::{Path, PathBuf},
@@ -17,7 +18,7 @@ fn name(path: &Path) -> String {
 }
 /// Make the usual folder where it is missing. One that was named has to be there.
 fn folder(con: &Console, set: &Settings) {
-    if !set.usual_home || set.home.exists() {
+    if set.dry_run || !set.usual_home || set.home.exists() {
         return;
     }
     if DirBuilder::new().mode(0o700).create(&set.home).is_ok() {
@@ -38,8 +39,23 @@ fn warn(con: &Console, set: &Settings) {
     let own = name(&set.home);
     con.log(format_args!("WARNING: {what} on homedir '{own}'"));
 }
-/// The keyrings and the trust of the owner.
-pub fn open(con: &Console, set: &Settings) -> Result<(Rings, Trust)> {
+/// Where a keyring is. The kind of the file may stand in front of its name.
+fn ring(name: &OsStr, home: &Path) -> (PathBuf, Kind) {
+    let raw = name.as_encoded_bytes();
+    let (kind, raw) = match (
+        raw.strip_prefix(b"gnupg-ring:"),
+        raw.strip_prefix(b"gnupg-kbx:"),
+    ) {
+        (Some(own), _) => (Kind::Packets, own),
+        (_, Some(own)) => (Kind::Box, own),
+        _ => (Kind::Box, raw),
+    };
+    let own: std::ffi::OsString = std::os::unix::ffi::OsStringExt::from_vec(raw.to_vec());
+    (files::keyring(&own, home), kind)
+}
+/// The keyrings and the trust of the owner, and which keyring takes new keys. There is none where
+/// the one that should could not be opened: no other one gets them in its place.
+pub fn open(con: &Console, set: &Settings) -> Result<(Rings, Trust, Option<usize>)> {
     warn(con, set);
     let trust = match &set.trust_file {
         Some(own) => files::keyring(own, &set.home),
@@ -51,8 +67,8 @@ pub fn open(con: &Console, set: &Settings) -> Result<(Rings, Trust)> {
         set.command,
         "dearmor" | "enarmor" | "list-config" | "gen-random"
     ) {
-        let nowhere = Trust::open(PathBuf::from("/dev/null"), wanted)?;
-        return Ok((rings, nowhere));
+        let nowhere = Trust::open(PathBuf::from("/dev/null"), set.usual, wanted)?;
+        return Ok((rings, nowhere, None));
     }
     let mut paths = Vec::new();
     if !set.no_default && !set.no_rings {
@@ -65,23 +81,17 @@ pub fn open(con: &Console, set: &Settings) -> Result<(Rings, Trust)> {
             (new, Kind::Box)
         });
     }
-    for own in &set.rings {
-        // The kind of the file may stand in front of its name.
-        let raw = own.as_encoded_bytes();
-        let (kind, raw) = match (
-            raw.strip_prefix(b"gnupg-ring:"),
-            raw.strip_prefix(b"gnupg-kbx:"),
-        ) {
-            (Some(own), _) => (Kind::Packets, own),
-            (_, Some(own)) => (Kind::Box, own),
-            _ => (Kind::Box, raw),
-        };
-        let own: std::ffi::OsString = std::os::unix::ffi::OsStringExt::from_vec(raw.to_vec());
-        paths.push((files::keyring(&own, &set.home), kind));
-    }
+    paths.extend(set.rings.iter().map(|own| ring(own, &set.home)));
+    let first = match &set.primary {
+        Some(own) => Some(ring(own, &set.home)),
+        None => paths.first().cloned(),
+    };
+    let first = first.map(|own| own.0);
+    let mut takes = None;
     for (at, (path, kind)) in paths.iter().enumerate() {
         // Only the first one is made: another name may be a mistake.
-        if at == 0 && !path.exists() && make(path, *kind).is_ok() {
+        let is_new = at == 0 && !path.exists();
+        if is_new && !set.dry_run && make(path, *kind).is_ok() {
             let kind = if *kind == Kind::Box {
                 "keybox"
             } else {
@@ -89,27 +99,40 @@ pub fn open(con: &Console, set: &Settings) -> Result<(Rings, Trust)> {
             };
             con.info(format_args!("{kind} '{}' created", name(path)));
         }
-        if rings.0.iter().any(|own| own.path == *path) {
-            continue;
-        }
-        match Ring::open(path) {
-            Ok(own) => rings.0.push(own),
+        let ring = match is_new && set.dry_run {
+            true => Ok(Ring::nowhere(path, *kind)),
+            false => Ring::open(path),
+        };
+        match ring {
+            Ok(ring) => {
+                // Two names can stand for one file.
+                let same = rings.0.iter().position(|own| own.is(&ring));
+                let at = same.unwrap_or(rings.0.len());
+                if same.is_none() {
+                    rings.0.push(ring);
+                }
+                if first.as_ref() == Some(path) {
+                    takes = Some(at);
+                }
+            }
             Err(e) => {
                 let why = bu_diag::file_error(&e);
                 con.error(format_args!("keyblock resource '{}': {why}", name(path)));
             }
         }
     }
-    let mut trust = Trust::open(trust.clone(), wanted).map_err(|e| {
+    let mut trust = Trust::open(trust.clone(), set.usual, wanted).map_err(|e| {
         let text = format!("Fatal: can't open '{}': {}", name(&trust), e.text);
         stop(con, text)
     })?;
     trust.model = set.model.unwrap_or(Model::Pgp);
-    for own in &set.trusted {
+    trust.writes = !set.dry_run;
+    for (at, own) in set.trusted.iter().enumerate() {
+        let always = at < set.always_trusted;
         let who = Who::read(own.as_encoded_bytes());
         let found = who.ok().and_then(|own| rings.find(&own));
         match found {
-            Some((block, _)) if trust.add_mine(&block.primary.fingerprint) => {
+            Some((block, _)) if trust.add_mine(&block.primary.fingerprint, always) => {
                 let id = block.primary.long_id();
                 con.info(format_args!("key {id} marked as ultimately trusted"));
             }
@@ -122,7 +145,7 @@ pub fn open(con: &Console, set: &Settings) -> Result<(Rings, Trust)> {
             }
         }
     }
-    Ok((rings, trust))
+    Ok((rings, trust, takes))
 }
 
 impl Gpg {
@@ -134,7 +157,7 @@ impl Gpg {
         }
         if self.set.trust_file.is_none() {
             folder(&self.con, &self.set);
-            if !self.set.home.is_dir() {
+            if !(self.set.home.is_dir() || self.set.dry_run && self.set.usual_home) {
                 let own = name(&self.set.home);
                 let text = format!("Fatal: {own}: directory does not exist!");
                 return Err(stop(&self.con, text));
@@ -144,20 +167,39 @@ impl Gpg {
         trust.make(&self.con).map_err(|e| {
             let text = format!("Fatal: can't create '{}': {}", name(&path), e.text);
             stop(&self.con, text)
-        })?;
-        // A key of one's own is news to a file that was just made.
-        if !trust.mine.is_empty() {
-            trust.next = 1;
-        }
-        Ok(())
+        })
     }
-    /// The keyring that takes new keys, by its place.
-    pub fn new_keys_go(&self) -> Option<usize> {
-        let rings = &self.rings.0;
-        let named = self.set.primary.as_ref().and_then(|own| {
-            let path = files::keyring(own, &self.set.home);
-            rings.iter().position(|own| own.path == path)
-        });
-        named.or((!rings.is_empty()).then_some(0))
+    /// Whether a private key that another program put into the home folder belongs to a key.
+    pub fn has_private(&self, block: &bu_pgp::keyblock::Keyblock) -> bool {
+        let folder = self.set.home.join("private-keys-v1.d");
+        let mut grips = block.keys().filter_map(|own| own.keygrip());
+        grips.any(|own| {
+            let name = format!("{}.key", bu_pgp::say::hex(&own));
+            folder.join(name).exists()
+        })
+    }
+    /// All keyrings for this run alone, with the keys that are in them now. What stands in the way
+    /// of one is told by whoever has something to change in it.
+    pub fn lock_all(&mut self) -> Vec<Option<Failure>> {
+        let rings = &mut self.rings.0;
+        let path = |own: &Ring| std::fs::canonicalize(&own.path).ok();
+        // Two programs that take them in the same order never wait for each other.
+        let mut order: Vec<usize> = (0..rings.len()).collect();
+        order.sort_by_cached_key(|at| path(&rings[*at]));
+        let mut faults = vec![None; rings.len()];
+        for at in order {
+            faults[at] = rings[at].lock().err();
+        }
+        faults
+    }
+    pub fn unlock_all(&mut self) {
+        self.rings.0.iter_mut().for_each(Ring::unlock);
+    }
+    /// Where a key is, by its keyring and its place in it.
+    pub fn place_of(&self, print: &[u8]) -> Option<(usize, usize)> {
+        let is_it =
+            |own: &Entry| matches!(own, Entry::Key(own) if own.block.primary.fingerprint == print);
+        let mut rings = self.rings.0.iter().enumerate();
+        rings.find_map(|(at, own)| Some((at, own.entries.iter().position(is_it)?)))
     }
 }

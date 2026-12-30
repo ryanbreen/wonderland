@@ -272,9 +272,9 @@ verify-primary-only	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b1545
 verify-opaque-beside	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 verify-beside-found	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 verify-expired	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
-verify-revoked	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+verify-revoked	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: a key that was revoked is no success	gpg 2.4.7-21+deb13u1+b5
 verify-subexp	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
-verify-subrev	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+verify-subrev	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: a key that was revoked is no success	gpg 2.4.7-21+deb13u1+b5
 verify-goldi	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 verify-nistp384	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 verify-dora	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
@@ -296,11 +296,11 @@ decrypt-detached	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba
 message-comp0	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 message-comp1	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 message-console	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
-message-cut285	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
-message-cut300	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
-message-cut310	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
-message-cut330	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
-message-cut400	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+message-cut285	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: an input that is cut is no success and leaves no file	gpg 2.4.7-21+deb13u1+b5
+message-cut300	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: an input that is cut is no success and leaves no file	gpg 2.4.7-21+deb13u1+b5
+message-cut310	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: an input that is cut is no success and leaves no file	gpg 2.4.7-21+deb13u1+b5
+message-cut330	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: an input that is cut is no success and leaves no file	gpg 2.4.7-21+deb13u1+b5
+message-cut400	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: an input that is cut is no success and leaves no file	gpg 2.4.7-21+deb13u1+b5
 message-emptylit	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 message-indet	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 message-keylit	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
@@ -311,7 +311,7 @@ message-partial	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8
 message-textb	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 message-u	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 message-zalgo	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
-message-zcut	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+message-zcut	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: an input that is cut is no success and leaves no file	gpg 2.4.7-21+deb13u1+b5
 guess-key	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 guess-key-colons	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 guess-message	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
@@ -349,3 +349,27 @@ import-private	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b
 list-secret	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: there are no private keys	gpg 2.4.7-21+deb13u1+b5
 help	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: words of our own	gpg 2.4.7-21+deb13u1+b5
 version	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: the version is our own	gpg 2.4.7-21+deb13u1+b5
+text-around	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: text outside of the message is told	gpg 2.4.7-21+deb13u1+b5
+text-message-around	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: text outside of the message is told	gpg 2.4.7-21+deb13u1+b5
+text-two-clear	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: text outside of the message is told	gpg 2.4.7-21+deb13u1+b5
+part-g-cut-asc	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: an input that is cut is no success and leaves no file	gpg 2.4.7-21+deb13u1+b5
+part-z-cut-asc	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: an input that is cut is no success and leaves no file	gpg 2.4.7-21+deb13u1+b5
+part-g-crc-asc	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+part-g-junk-asc	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: the messages about a checksum with something in front are of our own	gpg 2.4.7-21+deb13u1+b5
+part-g-nocrc-asc	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what is missing is told before the text goes out	gpg 2.4.7-21+deb13u1+b5
+part-g-two-asc	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+part-cutsig-gpg	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: an input that is cut is no success and leaves no file	gpg 2.4.7-21+deb13u1+b5
+part-zcut-gpg	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: an input that is cut is no success and leaves no file	gpg 2.4.7-21+deb13u1+b5
+part-extra-gpg	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+dearmor-cut	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: an input that is cut is no success and leaves no file	gpg 2.4.7-21+deb13u1+b5
+dearmor-cut-stdin	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: an input that is cut is no success and leaves no file	gpg 2.4.7-21+deb13u1+b5
+dry-run-dearmor	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+dry-run-export	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+dry-run-decrypt	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+import-primary-missing	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: no other keyring is written in place of the one that is asked for	gpg 2.4.7-21+deb13u1+b5
+show-rosa-more	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+show-twor	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+show-subr	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+trust-names	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+check-trust-names	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+trust-names-once	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5

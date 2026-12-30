@@ -35,6 +35,14 @@ pub struct Keyblock {
     pub subkeys: Vec<Subkey>,
 }
 impl User {
+    /// Its packet, without the signatures.
+    pub fn write(&self, out: &mut Vec<u8>) {
+        let tag = match self.is_name {
+            true => tag::USER_ID,
+            false => tag::ATTRIBUTE,
+        };
+        written(tag, &self.name, out);
+    }
     /// What a signature covers of it.
     pub fn hashed(&self, version: u8) -> Vec<u8> {
         if version < 4 {
@@ -310,12 +318,12 @@ impl Keyblock {
             subkeys: Vec::new(),
         }
     }
-    /// The signatures of what came last.
-    pub fn sigs(&mut self) -> &mut Vec<Signature> {
-        match (self.subkeys.last_mut(), self.users.last_mut()) {
-            (Some(own), _) => &mut own.sigs,
-            (_, Some(own)) => &mut own.sigs,
-            _ => &mut self.direct,
+    /// The signatures of a part.
+    pub fn sigs(&mut self, part: Part) -> &mut Vec<Signature> {
+        match part {
+            Part::Primary => &mut self.direct,
+            Part::User(at) => &mut self.users[at].sigs,
+            Part::Subkey(at) => &mut self.subkeys[at].sigs,
         }
     }
     pub fn keys(&self) -> impl Iterator<Item = &PublicKey> {
@@ -594,11 +602,7 @@ impl Keyblock {
         self.primary.write(true, out);
         all(&self.direct, out);
         for own in &self.users {
-            let tag = match own.is_name {
-                true => tag::USER_ID,
-                false => tag::ATTRIBUTE,
-            };
-            written(tag, &own.name, out);
+            own.write(out);
             all(&own.sigs, out);
         }
         for own in &self.subkeys {
@@ -611,6 +615,54 @@ impl Keyblock {
         let own = state.main.or((!self.users.is_empty()).then_some(0));
         own.map_or(b"[?]".to_vec(), |at| self.users[at].told())
     }
+}
+/// What a key brings that was not there.
+#[derive(Default)]
+pub struct News {
+    pub names: usize,
+    pub subkeys: usize,
+    pub sigs: usize,
+    pub revocations: usize,
+}
+/// Put the signatures that are not there yet to the others.
+pub fn joined(old: &mut Vec<Signature>, new: Vec<Signature>, news: &mut News) {
+    for sig in new {
+        if !old.iter().any(|own| own.body == sig.body) {
+            match sig.class {
+                0x20 => news.revocations += 1,
+                _ => news.sigs += 1,
+            }
+            old.push(sig);
+        }
+    }
+}
+/// Put what a key has of its own to what is known of it.
+pub fn merged(old: &mut Keyblock, new: Keyblock) -> News {
+    let mut news = News::default();
+    joined(&mut old.direct, new.direct, &mut news);
+    for user in new.users {
+        let same = |own: &&mut User| own.is_name == user.is_name && own.name == user.name;
+        match old.users.iter_mut().find(same) {
+            Some(own) => joined(&mut own.sigs, user.sigs, &mut news),
+            None => {
+                news.names += 1;
+                news.sigs += user.sigs.len();
+                old.users.push(user);
+            }
+        }
+    }
+    for subkey in new.subkeys {
+        let same = |own: &&mut Subkey| own.key.fingerprint == subkey.key.fingerprint;
+        match old.subkeys.iter_mut().find(same) {
+            Some(own) => joined(&mut own.sigs, subkey.sigs, &mut news),
+            None => {
+                news.subkeys += 1;
+                news.sigs += subkey.sigs.len();
+                old.subkeys.push(subkey);
+            }
+        }
+    }
+    news
 }
 /// What a signature on a key is about.
 #[derive(Clone, Copy, Debug, PartialEq)]

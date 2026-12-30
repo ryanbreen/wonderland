@@ -2,7 +2,7 @@
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{chown, MetadataExt, PermissionsExt},
     path::PathBuf,
     process::{Command, Stdio},
 };
@@ -22,7 +22,7 @@ impl Home {
     /// The status, what it wrote, and what it said.
     fn run(&self, args: &str, input: &[u8]) -> (i32, String, String) {
         let mut own = Command::new(env!("CARGO_BIN_EXE_gpg"));
-        own.args(args.split(' ')).current_dir(&self.0);
+        own.args(args.split_ascii_whitespace()).current_dir(&self.0);
         own.env("HOME", &self.0)
             .env_remove("GNUPGHOME")
             .env("LC_ALL", "C");
@@ -45,6 +45,21 @@ impl Home {
         assert_eq!(code, 0, "{args}: {err}");
         out
     }
+    fn path(&self, name: &str) -> PathBuf {
+        self.0.join(".gnupg").join(name)
+    }
+    fn read(&self, name: &str) -> Vec<u8> {
+        fs::read(self.path(name)).unwrap()
+    }
+    /// Which of the names in the keyring have this letter for their validity.
+    fn valid(&self, args: &str, letter: &str) -> String {
+        let list = self.good(&format!("--with-colons {args} -k"), b"");
+        let rows = list.lines().filter_map(|own| {
+            let own: Vec<_> = own.split(':').collect();
+            (own[0] == "uid" && own[1] == letter).then(|| own[9].split(['<', '>']).nth(1).unwrap())
+        });
+        rows.collect::<Vec<_>>().join(" ")
+    }
     fn mode(&self, name: &str) -> u32 {
         fs::metadata(self.0.join(name))
             .unwrap()
@@ -60,10 +75,19 @@ impl Drop for Home {
 }
 /// A key of the suite.
 fn key(name: &str) -> Vec<u8> {
-    let all = include_str!("../suite/fixtures/show.json");
+    row(
+        include_str!("../suite/fixtures/show.json"),
+        &format!("{name}.key"),
+    )
+}
+/// What no case of the suite has: keys that vouch for each other, and what programs do not know.
+fn odd(name: &str) -> Vec<u8> {
+    row(include_str!("keys.json"), name)
+}
+fn row(all: &str, name: &str) -> Vec<u8> {
     let row = all
         .lines()
-        .find(|own| own.contains(&format!("\"path\": \"{name}.key\"")))
+        .find(|own| own.contains(&format!("\"path\": \"{name}\"")))
         .unwrap();
     let (_, own) = row.split_once("\"hex\": \"").unwrap();
     let digits = own.split('"').next().unwrap().as_bytes().chunks(2);
@@ -175,4 +199,220 @@ fn a_folder_that_others_can_open() {
         .run("--no-permission-warning -k", b"")
         .2
         .contains("unsafe"));
+}
+
+fn holds(all: &[u8], part: &[u8]) -> bool {
+    all.windows(part.len()).any(|own| own == part)
+}
+/// Old keys, private keys, and packets of new kinds stay as they are when other keys change.
+#[test]
+fn what_nobody_knows_stays_in_a_keyring() {
+    let old = odd("oldring");
+    let (more, other) = (odd("rosa-more.key"), odd("odd.key"));
+    // Both have the same key in front, and then the one a name and the other a subkey.
+    let size = more.iter().zip(&other).take_while(|(a, b)| a == b).count();
+    let at = old
+        .windows(size)
+        .position(|own| *own == more[..size])
+        .unwrap();
+    // A packet of the program itself stands behind the name, and the new name comes behind both.
+    let (front, behind) = old.split_at(at + size + 4);
+
+    let home = Home::new("unknown");
+    fs::create_dir(home.0.join(".gnupg")).unwrap();
+    fs::set_permissions(home.0.join(".gnupg"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(home.path("pubring.gpg"), &old).unwrap();
+    home.good("--import", &more);
+    let raw = home.read("pubring.gpg");
+    assert!(raw.starts_with(front) && holds(&raw, behind) && raw.len() > old.len());
+    assert!(home.good("-k", b"").contains("new@example.org"));
+    home.good("--import", &key("goldi"));
+    let raw = home.read("pubring.gpg");
+    assert!(raw.starts_with(front) && holds(&raw, behind));
+    home.good("--batch --yes --delete-keys goldi@", b"");
+    let raw = home.read("pubring.gpg");
+    assert!(raw.starts_with(front) && holds(&raw, behind));
+
+    // A keybox has records, and one of another kind stays too.
+    let home = Home::new("box");
+    home.good("--import", &key("two"));
+    let mut raw = home.read("pubring.kbx");
+    let mut strange = 40u32.to_be_bytes().to_vec();
+    strange.extend([77, 9]);
+    strange.resize(40, b'?');
+    raw.extend(&strange);
+    fs::write(home.path("pubring.kbx"), &raw).unwrap();
+    home.good("--import", &key("rosa"));
+    home.good("--import", &more);
+    home.good("--batch --yes --delete-keys two@", b"");
+    assert!(holds(&home.read("pubring.kbx"), &strange));
+    assert_eq!(prints(&home.good("--with-colons -k", b"")), 1);
+}
+#[test]
+fn what_nobody_knows_stays_in_a_trust_file() {
+    let home = Home::new("levels");
+    home.good("--import", &key("rosa"));
+    // More with the same first byte than one record has room for.
+    let lines = |from: u32, level: u32| -> String {
+        let all = (from..from + 30).map(|n| format!("AA{n:038X}:{level}:\n"));
+        all.collect()
+    };
+    home.good("--import-ownertrust", lines(0, 4).as_bytes());
+    let mut raw = home.read("trustdb.gpg");
+    let mut strange = [b'!'; 40];
+    strange[0] = 99;
+    let at = raw.len();
+    raw.extend(strange);
+    fs::write(home.path("trustdb.gpg"), &raw).unwrap();
+    home.good("--import-ownertrust", lines(20, 5).as_bytes());
+    assert_eq!(home.read("trustdb.gpg")[at..at + 40], strange);
+    let list = home.good("--export-ownertrust", b"");
+    for own in lines(0, 4).lines().take(20).chain(lines(20, 5).lines()) {
+        assert!(list.contains(own), "{own}");
+    }
+    assert_eq!(list.lines().filter(|own| own.starts_with("AA")).count(), 50);
+}
+/// A key that is in another keyring is changed there, under the lock of that file.
+#[test]
+fn several_at_once_in_another_keyring() {
+    let home = Home::new("others");
+    home.good("--import", &key("goldi"));
+    for round in 0..10 {
+        fs::write(home.0.join("extra.gpg"), key("rosa")).unwrap();
+        std::thread::scope(|scope| {
+            let home = &home;
+            scope.spawn(|| {
+                home.good(
+                    "--batch --keyring ./extra.gpg --import",
+                    &odd("rosa-more.key"),
+                )
+            });
+            for name in &NAMES[1..] {
+                scope.spawn(move || {
+                    let own = "--batch --no-default-keyring --keyring ./extra.gpg --import";
+                    home.good(own, &key(name))
+                });
+            }
+        });
+        let list = home.good(
+            "--no-default-keyring --keyring ./extra.gpg --with-colons -k",
+            b"",
+        );
+        assert_eq!(prints(&list), NAMES.len(), "round {round}: {list}");
+        assert!(list.contains("new@example.org"), "round {round}: {list}");
+    }
+    assert_eq!(prints(&home.good("--with-colons -k", b"")), 1);
+}
+/// Each question takes the next line of a file with answers.
+#[test]
+fn answers_one_after_another() {
+    let home = Home::new("answers");
+    home.good("--import", &[key("rosa"), key("two")].concat());
+    fs::write(home.0.join("answers"), "y\nn\n").unwrap();
+    home.run(
+        "--no-tty --command-file answers --delete-keys rosa@ two@",
+        b"",
+    );
+    let list = home.good("--with-colons -k", b"");
+    assert!(prints(&list) == 1 && list.contains("two@"), "{list}");
+}
+#[test]
+fn a_dry_run_changes_nothing() {
+    let home = Home::new("dry");
+    home.good("--dry-run --import", &key("rosa"));
+    assert!(!home.path("pubring.kbx").exists());
+    home.good("--import", &key("rosa"));
+    home.good("--check-trustdb", b"");
+    let was = (home.read("pubring.kbx"), home.read("trustdb.gpg"));
+    home.good("--dry-run --quick-set-ownertrust rosa@ ultimate", b"");
+    home.good(
+        "--dry-run --import-ownertrust",
+        format!("{ROSA}:5:\n").as_bytes(),
+    );
+    home.good("--dry-run --import", &key("two"));
+    home.good("--dry-run --batch --yes --delete-keys rosa@", b"");
+    assert!(was == (home.read("pubring.kbx"), home.read("trustdb.gpg")));
+}
+/// What is true for one command alone is not kept, and what is kept is looked at again in time.
+#[test]
+fn the_levels_of_one_command() {
+    let home = Home::new("once");
+    home.good("--import", &[key("rosa"), odd("twoR.key")].concat());
+    assert_eq!(
+        home.valid(&format!("--trusted-key {ROSA}"), "u"),
+        "rosa@example.org"
+    );
+    assert_eq!(home.valid("", "u"), "");
+    assert_eq!(home.valid("", "f"), "");
+    home.good("--quick-set-ownertrust rosa@ ultimate", b"");
+    assert_eq!(home.valid("", "f"), "two@example.org");
+    home.good("--quick-set-ownertrust rosa@ never", b"");
+    let list = home.good("--with-colons --show-keys", &key("rosa"));
+    assert!(!list.contains("\nuid:u:"), "{list}");
+}
+/// Each name is believed for itself, and an owner vouches once, in however many keyrings a key is.
+#[test]
+fn names_and_who_vouches_for_them() {
+    let home = Home::new("names");
+    let all = [key("rosa"), odd("twoR.key"), odd("subR.key")].concat();
+    home.good("--import", &all);
+    let two = "B3A1272EBD6C8C1BCB77794472A73B9A9EDEAE38";
+    let levels = |own: u32| format!("{ROSA}:6:\n{two}:{own}:\n");
+    home.good("--import-ownertrust", levels(5).as_bytes());
+    assert_eq!(
+        home.valid("", "f"),
+        "two@example.org sub2@example.org sub@example.org"
+    );
+    // One owner with marginal trust, whose key is there twice, is still one.
+    fs::write(home.0.join("extra.gpg"), odd("twoR.key")).unwrap();
+    home.good("--import-ownertrust", levels(4).as_bytes());
+    let args = "--marginals-needed 2 --keyring ./extra.gpg";
+    assert_eq!(home.valid(args, "m"), "sub2@example.org");
+}
+/// Nothing is told as done that is not, and an error while the trust is saved is told.
+#[test]
+fn a_folder_that_nobody_can_write() {
+    let home = Home::new("closed");
+    home.good("--import", &key("rosa"));
+    home.good("--quick-set-ownertrust rosa@ ultimate", b"");
+    let set = |mode| {
+        fs::set_permissions(home.0.join(".gnupg"), fs::Permissions::from_mode(mode)).unwrap()
+    };
+    set(0o500);
+    // Root can write everywhere.
+    if fs::write(home.path("probe"), "").is_err() {
+        let (code, out, _) = home.run("--status-fd 1 --import", &key("two"));
+        assert!(code == 2 && !out.contains("IMPORT_OK"), "{out}");
+        assert!(out.contains("IMPORT_RES 1 0 0 0"), "{out}");
+        let (code, out, err) = home.run("-k", b"");
+        assert!(code == 2 && out.contains("Rosa Quill"), "{code} {out}");
+        assert!(err.contains("trustdb.gpg': Permission denied"), "{err}");
+    }
+    set(0o700);
+}
+/// Root can change the keyring of somebody else, and it stays theirs.
+#[test]
+fn a_keyring_keeps_its_owner_and_mode() {
+    let home = Home::new("mode");
+    home.good("--import", &key("rosa"));
+    let ring = home.path("pubring.kbx");
+    fs::set_permissions(&ring, fs::Permissions::from_mode(0o640)).unwrap();
+    let _ = chown(&ring, Some(1234), Some(1235));
+    let is = || fs::metadata(&ring).map(|own| (own.uid(), own.gid(), own.mode()));
+    let was = is().unwrap();
+    home.good("--import", &key("two"));
+    assert_eq!(is().unwrap(), was);
+}
+/// The public key of a private one stays.
+#[test]
+fn a_key_of_ones_own_is_not_deleted() {
+    let home = Home::new("own");
+    home.good("--import", &key("rosa"));
+    let list = home.good("--with-colons --with-keygrip -k", b"");
+    let grip = list.lines().find(|own| own.starts_with("grp:")).unwrap();
+    let grip = grip.split(':').nth(9).unwrap();
+    fs::create_dir(home.path("private-keys-v1.d")).unwrap();
+    fs::write(home.path(&format!("private-keys-v1.d/{grip}.key")), "x").unwrap();
+    assert_eq!(home.run("--batch --yes --delete-keys rosa@", b"").0, 2);
+    assert_eq!(prints(&home.good("--with-colons -k", b"")), 1);
 }

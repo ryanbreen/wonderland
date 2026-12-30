@@ -3,12 +3,12 @@ use crate::{stop, Gpg};
 use bu_pgp::{
     algorithm::{Curve, Hash},
     armor::{Armor, Note, Notes, Writer},
-    files,
+    files::{self, Target},
     say::{hex, percent, shown, Failure, Result},
 };
 use std::{
     ffi::{OsStr, OsString},
-    io::{self, Read, Write},
+    io::{self, Read},
 };
 
 /// Take all pieces of an input.
@@ -64,11 +64,13 @@ impl Gpg {
         let place = self.place(usual)?;
         let notes = Notes::default();
         let mut armor = Armor::new(from, notes.clone(), true);
+        armor.gives = true;
         let mut nothing = false;
         let mut told = || {
             for note in notes.take() {
                 match note {
-                    Note::Log(own) | Note::Error(own) => self.con.log(own),
+                    Note::Log(own) => self.con.log(own),
+                    Note::Error(own) => self.con.error(own),
                     Note::Status(own) => {
                         nothing = true;
                         self.con.status(own);
@@ -76,17 +78,16 @@ impl Gpg {
                 }
             }
         };
-        let mut to: Option<Box<dyn Write>> = None;
+        let mut to: Option<Box<dyn Target>> = None;
         let done = pieces(&mut armor, |raw| {
             told();
             // A file that has no such data leaves nothing behind.
             if to.is_none() {
-                to = Some(files::output(&place, self.set.special, &self.con)?);
+                to = Some(self.target(&place)?);
             }
             Ok(to.iter_mut().try_for_each(|own| own.write_all(raw))?)
         });
         told();
-        let done = done.and_then(|()| Ok(to.iter_mut().try_for_each(|own| own.flush())?));
         done.inspect_err(|e| {
             self.con
                 .log(format_args!("error reading '{name}': {}", e.text))
@@ -103,7 +104,13 @@ impl Gpg {
             }
             self.con.set_failed();
         }
-        Ok(())
+        if notes.is_cut() {
+            let text = "the input ends before its data does";
+            self.con.log(format_args!("error reading '{name}': {text}"));
+            self.con.set_failed();
+            return Ok(());
+        }
+        Ok(to.iter_mut().try_for_each(|own| own.finish())?)
     }
     /// The lines between the beginning of an armor and its data.
     pub fn headers(&self) -> Vec<String> {
@@ -133,7 +140,7 @@ impl Gpg {
         })?;
         armor.finish(&mut out);
         to.write_all(&out)?;
-        Ok(to.flush()?)
+        Ok(to.finish()?)
     }
     pub fn print_digest(&self, operands: &[OsString]) -> Result<()> {
         let Some((name, names)) = operands.split_first() else {
@@ -229,7 +236,7 @@ impl Gpg {
                 .collect();
             to.write_all(&own)?;
             to.write_all(b"\n")?;
-            return Ok(to.flush()?);
+            return Ok(to.finish()?);
         }
         let endless = left == 0;
         let armor = self.set.armor == Some(true);
@@ -249,7 +256,7 @@ impl Gpg {
         if armor || level == 16 {
             to.write_all(b"\n")?;
         }
-        Ok(to.flush()?)
+        Ok(to.finish()?)
     }
     /// What the program can do, for another program.
     pub fn config(&self, operands: &[OsString]) -> Result<()> {

@@ -6,16 +6,16 @@ use crate::{
 };
 use bu_pgp::{
     algorithm, files,
-    keyblock::{Keyblock, Part, Subkey, User, Verdict, Why},
+    keyblock::{joined, merged, Keyblock, News, Part, User, Verdict, Why},
     packet::Packets,
-    ring::{Blocks, Entry, Found, Lock, Stored},
+    ring::{Blocks, Entry, Found, Stored},
     say::{quoted, shown, Console, Failure, Result},
     signature::Signature,
 };
 use std::{ffi::OsString, os::unix::ffi::OsStrExt};
 
 /// What became of all the keys.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct Count {
     all: usize,
     nameless: usize,
@@ -29,13 +29,20 @@ struct Count {
     skipped: usize,
     old: usize,
 }
-/// What a key brings that was not there.
-#[derive(Default)]
-struct News {
-    names: usize,
-    subkeys: usize,
-    sigs: usize,
-    revocations: usize,
+impl Count {
+    fn add(&mut self, own: &Self) {
+        self.all += own.all;
+        self.nameless += own.nameless;
+        self.new += own.new;
+        self.same += own.same;
+        self.names += own.names;
+        self.subkeys += own.subkeys;
+        self.sigs += own.sigs;
+        self.revocations += own.revocations;
+        self.private += own.private;
+        self.skipped += own.skipped;
+        self.old += own.old;
+    }
 }
 /// How often there is something, in words.
 fn times(count: usize, one: &str) -> String {
@@ -46,45 +53,25 @@ fn times(count: usize, one: &str) -> String {
     };
     format!("{count} {end}")
 }
-/// Put the signatures that are not there yet to the others.
-fn joined(old: &mut Vec<Signature>, new: Vec<Signature>, news: &mut News) {
-    for sig in new {
-        if !old.iter().any(|own| own.body == sig.body) {
-            match sig.class {
-                0x20 => news.revocations += 1,
-                _ => news.sigs += 1,
-            }
-            old.push(sig);
-        }
-    }
+/// What one file brings.
+struct Batch {
+    /// The keys of the file, and what became of those that no keyring got.
+    count: Count,
+    rings: Vec<Change>,
+    /// Keys that only pass through.
+    through: Vec<Keyblock>,
 }
-/// Put what a key has of its own to what is known of it.
-fn merged(old: &mut Keyblock, new: Keyblock) -> News {
-    let mut news = News::default();
-    joined(&mut old.direct, new.direct, &mut news);
-    for user in new.users {
-        let same = |own: &&mut User| own.is_name == user.is_name && own.name == user.name;
-        match old.users.iter_mut().find(same) {
-            Some(own) => joined(&mut own.sigs, user.sigs, &mut news),
-            None => {
-                news.names += 1;
-                news.sigs += user.sigs.len();
-                old.users.push(user);
-            }
-        }
-    }
-    for subkey in new.subkeys {
-        let same = |own: &&mut Subkey| own.key.fingerprint == subkey.key.fingerprint;
-        match old.subkeys.iter_mut().find(same) {
-            Some(own) => joined(&mut own.sigs, subkey.sigs, &mut news),
-            None => {
-                news.subkeys += 1;
-                news.sigs += subkey.sigs.len();
-                old.subkeys.push(subkey);
-            }
-        }
-    }
-    news
+/// What becomes of a keyring.
+#[derive(Default)]
+struct Change {
+    count: Count,
+    /// Why nothing can be changed in it.
+    fault: Option<Failure>,
+    is_new: bool,
+    /// Whether this can change what is known of other keys.
+    matters: bool,
+    /// Keys whose owners were trusted once, before the keys were deleted.
+    strangers: Vec<Vec<u8>>,
 }
 
 impl Gpg {
@@ -134,9 +121,11 @@ impl Gpg {
         }
         self.totals(&count);
         let renews = !self.set.imports.fast && self.set.checks_trust && !self.set.dry_run;
-        let mut trust = self.trust.borrow_mut();
-        if renews && trust.is_there && trust.is_stale(self.rules.now) {
-            trust.check(&self.rings, &self.rules, &self.con)?;
+        let trust = self.trust.borrow();
+        let stale = trust.is_there && trust.is_stale(self.rules.now);
+        drop(trust);
+        if renews && stale {
+            self.checker().find_out();
         }
         Ok(())
     }
@@ -180,6 +169,7 @@ impl Gpg {
             all.map(|own| own.to_string()).join(" ")
         ));
     }
+    /// All keys of one file. Nothing is said of a change before the keyring has it.
     fn file(
         &mut self,
         from: Box<dyn std::io::Read + Send>,
@@ -187,81 +177,119 @@ impl Gpg {
         count: &mut Count,
         through: &mut Vec<Keyblock>,
     ) -> Result<()> {
-        let set = &self.set.imports;
-        let writes = !(set.only_show || set.export || self.set.dry_run);
         let mut blocks = Blocks::new(Packets::new(from, true));
-        // The keyring stays locked from the first key to the last one.
-        let mut lock: Option<Lock> = None;
-        let mut changed = vec![false; self.rings.0.len()];
-        let done = loop {
-            let next = blocks.next();
-            blocks
-                .notes()
-                .take()
-                .into_iter()
-                .for_each(|own| own.tell(&self.con));
-            let next = match next {
-                Ok(Some(own)) => own,
-                Ok(None) => break Ok(()),
-                Err(e) if e.code == Failure::invalid_packet().code => {
-                    self.con
-                        .error(format_args!("read_block: read error: {}", e.text));
-                    break Err(Failure::new("Invalid keyring", 0));
-                }
-                own => break own.map(drop),
+        if self.set.imports.only_show {
+            return self.shown(&mut blocks);
+        }
+        let rings = &self.rings.0;
+        let mut batch = Batch {
+            count: Count::default(),
+            rings: rings.iter().map(|_| Change::default()).collect(),
+            through: std::mem::take(through),
+        };
+        self.con.hold();
+        let done = self.blocks(&mut blocks, filters, &mut batch);
+        batch.count.all += blocks.old;
+        batch.count.old += blocks.old;
+        count.add(&batch.count);
+        *through = batch.through;
+        let mut faults = Vec::new();
+        for (ring, own) in self.rings.0.iter_mut().zip(&batch.rings) {
+            let saved = match own.is_new {
+                true => ring.save(),
+                false => Ok(()),
             };
-            if self.set.imports.only_show {
-                self.need_trust()?;
-                match next {
-                    Found::Key(own, secret) => self.show_file(&own, secret),
-                    Found::Revocation(own) => self.show_revocation(&own),
-                }
+            faults.push(saved.err());
+        }
+        self.unlock_all();
+        self.con.release(|own| faults[own].is_none());
+        let (mut matters, mut strangers) = (false, Vec::new());
+        for ((own, fault), ring) in batch.rings.iter().zip(&faults).zip(&self.rings.0) {
+            if let Some(e) = fault {
+                self.con.error(format_args!(
+                    "error writing keyring '{}': {}",
+                    ring.shown, e.text
+                ));
                 continue;
             }
-            count.all += 1;
-            if writes && lock.is_none() {
-                let Some(at) = self.new_keys_go() else {
-                    count.all -= 1;
-                    self.con.error("no writable keyring found: Not found");
-                    break Err(Failure::general());
-                };
-                match self.locked(at) {
-                    Ok(own) => lock = Some(own),
-                    Err(e) => break Err(e),
-                }
-            }
-            let done = match next {
-                Found::Key(own, secret) => {
-                    self.add(own, secret, filters, count, &mut changed, through)
-                }
-                Found::Revocation(own) => self.revocation(own, count, &mut changed),
-            };
-            if let Err(e) = done {
-                break Err(e);
-            }
-        };
-        count.all += blocks.old;
-        count.old += blocks.old;
-        if let Some(lock) = lock {
-            for (at, _) in changed.iter().enumerate().filter(|own| *own.1) {
-                let ring = &mut self.rings.0[at];
-                if let Err(e) = ring.save(&lock) {
-                    let text = format!("error writing keyring '{}': {}", ring.shown, e.text);
-                    self.con.error(text);
-                }
-            }
+            count.add(&own.count);
+            matters |= own.matters;
+            strangers.extend(own.strangers.iter().map(|own| (own.clone(), 0)));
+        }
+        if !strangers.is_empty() {
+            self.trust_owners(&strangers)?;
+        } else if matters {
+            self.trust.borrow_mut().set_stale()?;
         }
         done
     }
-    /// All keyrings for this run alone, by the one that takes new keys.
-    fn locked(&mut self, at: usize) -> Result<Lock> {
-        let ring = &mut self.rings.0[at];
-        let done = ring.lock();
-        done.map_err(|e| {
-            let text = format!("error writing keyring '{}': {}", ring.shown, e.text);
-            self.con.error(text);
-            Failure::general()
+    /// The next one of a file, with everything told that is wrong with it.
+    fn next(&self, blocks: &mut Blocks) -> Result<Option<Found>> {
+        let next = blocks.next();
+        let notes = blocks.notes().take();
+        notes.into_iter().for_each(|own| own.tell(&self.con));
+        next.map_err(|e| {
+            if e.code != Failure::invalid_packet().code {
+                return e;
+            }
+            self.con
+                .error(format_args!("read_block: read error: {}", e.text));
+            Failure::new("Invalid keyring", 0)
         })
+    }
+    fn shown(&self, blocks: &mut Blocks) -> Result<()> {
+        let mut first = true;
+        while let Some(next) = self.next(blocks)? {
+            if std::mem::take(&mut first) {
+                self.need_trust()?;
+                self.checker().renew();
+            }
+            match next {
+                Found::Key(own, secret) => self.show_file(&own, secret),
+                Found::Revocation(own) => self.show_revocation(&own),
+            }
+        }
+        Ok(())
+    }
+    fn blocks(
+        &mut self,
+        blocks: &mut Blocks,
+        filters: &[Option<Filter>; 2],
+        batch: &mut Batch,
+    ) -> Result<()> {
+        let mut writes = !(self.set.imports.export || self.set.dry_run);
+        while let Some(next) = self.next(blocks)? {
+            // The keyrings stay locked from the first key to the last one.
+            if std::mem::take(&mut writes) {
+                let Some(at) = self.takes else {
+                    self.con.error("no writable keyring found: Not found");
+                    return Err(Failure::general());
+                };
+                let faults = self.lock_all();
+                if let Some(e) = &faults[at] {
+                    self.unwritable(at, e);
+                    return Err(Failure::general());
+                }
+                for (own, fault) in batch.rings.iter_mut().zip(faults) {
+                    own.fault = fault;
+                }
+            }
+            if self.set.imports.show && batch.count.all == 0 {
+                self.need_trust()?;
+                self.checker().renew();
+            }
+            batch.count.all += 1;
+            match next {
+                Found::Key(own, secret) => self.add(own, secret, filters, batch)?,
+                Found::Revocation(own) => self.revocation(own, batch)?,
+            }
+        }
+        Ok(())
+    }
+    fn unwritable(&self, at: usize, why: &Failure) {
+        let ring = &self.rings.0[at].shown;
+        let text = format!("error writing keyring '{ring}': {}", why.text);
+        self.con.error(text);
     }
     /// One key. An error ends the file.
     fn add(
@@ -269,21 +297,12 @@ impl Gpg {
         mut block: Keyblock,
         secret: bool,
         filters: &[Option<Filter>; 2],
-        count: &mut Count,
-        changed: &mut [bool],
-        through: &mut Vec<Keyblock>,
+        batch: &mut Batch,
     ) -> Result<()> {
         let id = block.primary.long_id();
         let print = block.primary.fingerprint.clone();
-        let same =
-            |own: &&Entry| matches!(own, Entry::Key(own) if own.block.primary.fingerprint == print);
-        let mut found = None;
-        for (at, ring) in self.rings.0.iter().enumerate() {
-            if let Some(own) = ring.entries.iter().position(|own| same(&own)) {
-                found = Some((at, own));
-                break;
-            }
-        }
+        let found = self.place_of(&print);
+        let count = &mut batch.count;
         if algorithm::usage(block.primary.algorithm) == 0 {
             self.con
                 .error(format_args!("key {id}: Unknown algorithm - skipped"));
@@ -323,7 +342,7 @@ impl Gpg {
             self.show_file(&block, secret);
         }
         if self.set.imports.export {
-            through.push(block);
+            batch.through.push(block);
             return Ok(());
         }
         if self.set.dry_run {
@@ -331,19 +350,29 @@ impl Gpg {
         }
         // Whom the owner trusts, and who vouches for whom, changes what follows from it.
         let foreign = block.all_sigs().any(|own| !block.is_own(own));
-        let matters = foreign || self.trust.borrow().owner(&print) != 0;
+        let owned = self.trust.borrow().given(&print).unwrap_or(0) != 0;
+        let matters = foreign || owned;
         if matters || !self.set.imports.keep_owner {
             self.need_trust()?;
         }
         let Some((ring, entry)) = found else {
-            if !self.set.imports.keep_owner && self.trust.borrow().owner(&print) != 0 {
-                self.trust_owner(&print, 0)?;
-            }
-            if matters {
-                self.trust.borrow_mut().set_stale()?;
-            }
+            let at = self.takes.ok_or_else(Failure::general)?;
             let state = self.checker().look(&block, 0);
             let name = block.name(&state);
+            let hex = block.primary.hex();
+            let new = match Stored::new(block, self.rings.0[at].kind) {
+                Ok(own) => own,
+                Err(e) => return self.refused(&id, &e),
+            };
+            let own = &mut batch.rings[at];
+            if owned && !self.set.imports.keep_owner {
+                own.strangers.push(print);
+            }
+            own.matters |= matters;
+            own.count.new += 1;
+            own.is_new = true;
+            self.rings.0[at].entries.push(Entry::Key(new));
+            self.con.claim(Some(at));
             if !self.set.imports.show {
                 self.con.info(format_args!(
                     "key {id}: public key \"{}\" imported",
@@ -351,14 +380,8 @@ impl Gpg {
                 ));
             }
             self.con.status(format!("IMPORTED {id} {}", shown(&name)));
-            self.con
-                .status(format!("IMPORT_OK 1 {}", block.primary.hex()));
-            count.new += 1;
-            let at = self.new_keys_go().unwrap_or(0);
-            self.rings.0[at]
-                .entries
-                .push(Entry::Key(Stored::new(block)));
-            changed[at] = true;
+            self.con.status(format!("IMPORT_OK 1 {hex}"));
+            self.con.claim(None);
             return self.public_only(&id, secret);
         };
         let Entry::Key(own) = &self.rings.0[ring].entries[entry] else {
@@ -377,12 +400,15 @@ impl Gpg {
             + 4 * usize::from(news.sigs + news.revocations > 0)
             + 8 * usize::from(news.subkeys > 0);
         if flags == 0 {
+            self.con.claim(Some(ring));
             self.con
                 .info(format_args!("key {id}: \"{name}\" not changed"));
             self.con.status(format!("IMPORT_OK 0 {hex}"));
+            self.con.claim(None);
             self.checker().look(&whole, 0);
-            count.same += 1;
-        } else {
+            batch.rings[ring].count.same += 1;
+        } else if self.changed(ring, entry, &whole, batch)? {
+            self.con.claim(Some(ring));
             let rows = [
                 (news.names, "new user ID"),
                 (news.sigs, "new signature"),
@@ -393,24 +419,48 @@ impl Gpg {
                 self.con
                     .info(format_args!("key {id}: \"{name}\" {}", times(*own, word)));
             }
-            count.names += news.names;
-            count.sigs += news.sigs;
-            count.subkeys += news.subkeys;
-            count.revocations += news.revocations;
+            self.con.claim(None);
+            let own = &mut batch.rings[ring];
+            own.matters |= matters;
+            own.count.names += news.names;
+            own.count.sigs += news.sigs;
+            own.count.subkeys += news.subkeys;
+            own.count.revocations += news.revocations;
             self.checker().look(&whole, 0);
+            self.con.claim(Some(ring));
             self.con.status(format!("IMPORT_OK {flags} {hex}"));
-            self.changed(ring, entry, whole, changed);
-            if matters {
-                self.trust.borrow_mut().set_stale()?;
-            }
+            self.con.claim(None);
         }
         self.public_only(&id, secret)
     }
-    fn changed(&mut self, ring: usize, entry: usize, block: Keyblock, changed: &mut [bool]) {
-        if let Entry::Key(own) = &mut self.rings.0[ring].entries[entry] {
-            own.change(block);
-            changed[ring] = true;
+    /// Put a key with new parts in the place of the old one. False where this cannot be, which is
+    /// told.
+    fn changed(
+        &mut self,
+        ring: usize,
+        entry: usize,
+        block: &Keyblock,
+        batch: &mut Batch,
+    ) -> Result<bool> {
+        if let Some(e) = &batch.rings[ring].fault {
+            self.unwritable(ring, e);
+            return Ok(false);
         }
+        let Entry::Key(own) = &mut self.rings.0[ring].entries[entry] else {
+            return Err(Failure::general());
+        };
+        if let Err(e) = own.change(block.clone()) {
+            self.refused(&block.primary.long_id(), &e)?;
+            return Ok(false);
+        }
+        batch.rings[ring].is_new = true;
+        Ok(true)
+    }
+    /// A key that stays as it is, because its file has no room for the change.
+    fn refused(&self, id: &str, why: &Failure) -> Result<()> {
+        self.con
+            .error(format_args!("key {id}: {} - skipped", why.text));
+        Ok(())
     }
     /// Nobody may believe that a private key was put away here.
     fn public_only(&self, id: &str, secret: bool) -> Result<()> {
@@ -543,12 +593,7 @@ impl Gpg {
         }
     }
     /// A revocation that came without its key.
-    fn revocation(
-        &mut self,
-        sig: Signature,
-        count: &mut Count,
-        changed: &mut [bool],
-    ) -> Result<()> {
+    fn revocation(&mut self, sig: Signature, batch: &mut Batch) -> Result<()> {
         let id = sig.long_id();
         let by = sig.issuer_id();
         // Where the key itself is: that of the issuer, or one that lets the issuer revoke it.
@@ -593,17 +638,22 @@ impl Gpg {
             self.checker().look(&block, 0);
             return Ok(());
         }
-        count.revocations += 1;
+        self.need_trust()?;
         block.direct.insert(0, sig);
+        if !self.changed(ring, entry, &block, batch)? {
+            return Ok(());
+        }
+        let own = &mut batch.rings[ring];
+        own.count.revocations += 1;
+        own.matters = true;
         let id = block.primary.long_id();
         let name = quoted(&block.name(&self.state(&block)));
+        self.con.claim(Some(ring));
         self.con.info(format_args!(
             "key {id}: \"{name}\" revocation certificate imported"
         ));
+        self.con.claim(None);
         self.checker().look(&block, 0);
-        self.changed(ring, entry, block, changed);
-        self.need_trust()?;
-        self.trust.borrow_mut().set_stale()?;
         Ok(())
     }
     /// A key without a word about what to do with it: show it, and nothing else.

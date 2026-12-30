@@ -1,0 +1,4 @@
+{prog}: keyblock resource './none.kbx': No such file or directory
+{prog}: no writable keyring found: Not found
+{prog}: import from 'two.key' failed: General error
+{prog}: Total number processed: 0

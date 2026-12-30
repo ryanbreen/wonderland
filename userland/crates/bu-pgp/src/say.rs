@@ -219,6 +219,14 @@ pub struct Console {
     zone: OnceCell<Zone>,
     /// The notes that are only made once.
     once: RefCell<Vec<String>>,
+    /// What waits until something is known to be so, and the number of what it claims.
+    held: RefCell<Option<Vec<(Option<usize>, Held)>>>,
+    claim: Cell<Option<usize>>,
+}
+enum Held {
+    Out(Vec<u8>),
+    Status(Vec<u8>),
+    Plain(String),
 }
 impl Console {
     pub fn new(name: &'static str) -> Self {
@@ -236,6 +244,8 @@ impl Console {
             bad: Cell::new(false),
             zone: OnceCell::new(),
             once: RefCell::new(Vec::new()),
+            held: RefCell::new(None),
+            claim: Cell::new(None),
         }
     }
     pub fn set_status(&self, to: File) {
@@ -253,6 +263,40 @@ impl Console {
     }
     pub fn has_status(&self) -> bool {
         self.status.borrow().is_some()
+    }
+    /// Say nothing from now on until it is released.
+    pub fn hold(&self) {
+        let mut held = self.held.borrow_mut();
+        held.get_or_insert_default();
+    }
+    /// What comes now claims that this is so.
+    pub fn claim(&self, what: Option<usize>) {
+        self.claim.set(what);
+    }
+    /// Keep something until later, or give it back where nothing has to wait.
+    fn kept(&self, own: Held) -> Option<Held> {
+        match &mut *self.held.borrow_mut() {
+            Some(held) => {
+                held.push((self.claim.get(), own));
+                None
+            }
+            None => Some(own),
+        }
+    }
+    /// Say all that waited, but nothing that claims what is not so.
+    pub fn release(&self, is_so: impl Fn(usize) -> bool) {
+        self.flush();
+        self.claim.set(None);
+        for (claim, own) in self.held.take().unwrap_or_default() {
+            if !claim.is_none_or(&is_so) {
+                continue;
+            }
+            match own {
+                Held::Out(own) => self.out(own),
+                Held::Status(own) => self.status(own),
+                Held::Plain(own) => self.plain(own),
+            }
+        }
     }
     /// Results, for standard output.
     pub fn out(&self, text: impl AsRef<[u8]>) {
@@ -272,6 +316,9 @@ impl Console {
         if out.is_empty() || self.lost.get() {
             return;
         }
+        let Some(Held::Out(out)) = self.kept(Held::Out(out)) else {
+            return;
+        };
         let mut to = bu_sys::Stdout;
         if let Err(e) = to.write_all(&out).and_then(|()| to.flush()) {
             self.lost.set(true);
@@ -288,9 +335,12 @@ impl Console {
     /// A status line, whose words are safe already.
     pub fn status(&self, text: impl AsRef<[u8]>) {
         self.flush();
+        let Some(Held::Status(text)) = self.kept(Held::Status(text.as_ref().to_vec())) else {
+            return;
+        };
         if let Some(to) = &mut *self.status.borrow_mut() {
             let mut line = b"[GNUPG:] ".to_vec();
-            line.extend(text.as_ref());
+            line.extend(text);
             line.push(b'\n');
             let _ = to.write_all(&line);
         }
@@ -306,6 +356,9 @@ impl Console {
             return;
         }
         self.flush();
+        let Some(Held::Plain(text)) = self.kept(Held::Plain(text.to_string())) else {
+            return;
+        };
         match &mut *self.log.borrow_mut() {
             Some((to, _)) => drop(writeln!(to, "{text}")),
             None => bu_sys::eprintln!("{text}"),

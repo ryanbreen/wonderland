@@ -1,7 +1,6 @@
 //! --delete-keys, one key after the other, each with a question.
 use crate::Gpg;
 use bu_pgp::{
-    keyblock::Keyblock,
     ring::{Entry, Who},
     say::{day, shown, Failure, Result},
 };
@@ -56,6 +55,16 @@ impl Gpg {
             (Who::Exactly(_), Some(at)) => at.checked_sub(1),
             _ => None,
         };
+        if self.has_private(&block) {
+            let name = shown(name.as_encoded_bytes());
+            self.con.error(format_args!(
+                "there is a secret key for public key \"{name}\"!"
+            ));
+            self.con
+                .log("this gpg cannot delete it, so the public one stays with it");
+            self.con.status("DELETE_PROBLEM 2");
+            return Err(Failure::new("", crate::STOPPED));
+        }
         let by_print = matches!(&who, Who::Id(own) | Who::Exactly(own) if own.len() >= 20);
         if self.con.batch.get() && !self.set.yes && !by_print {
             self.con
@@ -80,34 +89,36 @@ impl Gpg {
             return Ok(());
         }
         let print = &block.primary.fingerprint;
+        let gone = subkey.map(|at| &block.subkeys[at].key.fingerprint);
         let own = &mut self.rings.0[ring];
-        let lock = own.lock()?;
-        match subkey {
-            Some(at) => {
-                let gone = &block.subkeys[at].key.fingerprint;
-                for entry in &mut own.entries {
-                    if let Entry::Key(own) = entry {
-                        if own.block.primary.fingerprint == *print {
-                            let mut block: Keyblock = own.block.clone();
-                            block.subkeys.retain(|own| own.key.fingerprint != *gone);
-                            own.change(block);
-                        }
-                    }
-                }
+        own.lock()?;
+        let mut done = Ok(false);
+        own.entries.retain_mut(|own| {
+            let Entry::Key(own) = own else { return true };
+            if own.block.primary.fingerprint != *print {
+                return true;
             }
-            None => own.entries.retain(|own| match own {
-                Entry::Key(own) => own.block.primary.fingerprint != *print,
-                Entry::Other(_) => true,
-            }),
+            let Some(gone) = gone else {
+                done = Ok(true);
+                return false;
+            };
+            let mut block = own.block.clone();
+            block.subkeys.retain(|own| own.key.fingerprint != *gone);
+            if block.subkeys.len() < own.block.subkeys.len() && done.is_ok() {
+                done = own.change(block).map(|()| true);
+            }
+            true
+        });
+        // Somebody else may have been faster.
+        if !done.inspect_err(|_| own.unlock())? {
+            own.unlock();
+            return Err(Failure::new("Not found", 27));
         }
-        own.save(&lock)?;
-        drop(lock);
-        let mut trust = self.trust.borrow_mut();
-        if subkey.is_none() && trust.is_there {
-            // Others may have been trusted because of this key.
-            if trust.owner(print) != 0 {
-                trust.set_owner(print, 0)?;
-            }
+        own.save()?;
+        // Others may have been trusted because of this key.
+        let old = self.trust.borrow().given(print).unwrap_or(0);
+        if subkey.is_none() && old != 0 {
+            self.trust_owner(print, 0)?;
         }
         Ok(())
     }

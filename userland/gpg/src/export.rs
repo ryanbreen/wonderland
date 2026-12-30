@@ -10,7 +10,7 @@ use bu_pgp::{
     say::{shown, Console, Result},
     signature::{mailbox, sub, Signature},
 };
-use std::{ffi::OsString, io::Write};
+use std::ffi::OsString;
 
 /// Whether a signature is for one place only.
 pub fn is_local(sig: &Signature) -> bool {
@@ -151,11 +151,13 @@ impl Gpg {
             self.con.status("EXPORT_RES 0 0 0");
             return Ok(());
         }
-        if self.con.has_status() {
-            for (own, _) in &names {
-                self.con.status(format!("EXPORTED {}", own.primary.hex()));
+        let told = || {
+            if self.con.has_status() {
+                for (own, _) in &names {
+                    self.con.status(format!("EXPORTED {}", own.primary.hex()));
+                }
             }
-        }
+        };
         let mut out = Vec::new();
         if set.dane {
             for (block, at) in &names {
@@ -168,9 +170,16 @@ impl Gpg {
         } else {
             out = raw;
         }
-        let mut to = bu_pgp::files::output(&place, self.set.special, &self.con)?;
-        to.write_all(&out).and_then(|()| to.flush())?;
-
+        // Whoever reads both hears of the keys before they come, but of a file when it is there.
+        let is_file = place != "-";
+        if !is_file {
+            told();
+        }
+        let mut to = self.target(&place)?;
+        to.write_all(&out).and_then(|()| to.finish())?;
+        if is_file {
+            told();
+        }
         self.con.status(format!("EXPORT_RES {count} 0 {count}"));
         Ok(())
     }

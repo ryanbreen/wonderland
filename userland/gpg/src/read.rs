@@ -1,14 +1,14 @@
 //! Messages and signatures: --verify, --decrypt, and a file without any command.
 use crate::{stop, Gpg};
 use bu_pgp::{
-    files,
+    files::{self, Target},
     packet::{tag, Literal, Packets},
     say::{shown, Failure, Result},
     verify::Task,
 };
 use std::{
     ffi::{OsStr, OsString},
-    io::{Read, Write},
+    io::Read,
     os::unix::ffi::{OsStrExt, OsStringExt},
 };
 
@@ -116,7 +116,7 @@ impl Gpg {
         };
         // Whoever only wants to know whether a text is signed gets it into a file at the most.
         let named = self.set.command.is_empty() || self.set.many;
-        let mut out = |_: &Literal| -> Result<Option<Box<dyn Write>>> {
+        let mut out = |_: &Literal| -> Result<Option<Box<dyn Target>>> {
             let usual = match () {
                 () if verifies && self.set.output.is_none() => return Ok(None),
                 () if !named || name == "-" || self.set.output.is_some() => None,

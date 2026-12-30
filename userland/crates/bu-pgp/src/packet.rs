@@ -165,8 +165,24 @@ struct Inside {
     input: Input,
     rest: Rest,
 }
+impl Inside {
+    /// Read what is behind the packet, which is of no use, but may tell that the input is damaged.
+    fn pass(&mut self) -> io::Result<()> {
+        loop {
+            let size = self.input.below.reader().fill_buf()?.len();
+            if size == 0 {
+                return Ok(());
+            }
+            self.input.consume(size);
+        }
+    }
+}
 impl BufRead for Inside {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        if self.input.some(&mut self.rest)?.is_empty() {
+            self.pass()?;
+            return Ok(&[]);
+        }
         self.input.some(&mut self.rest)
     }
     fn consume(&mut self, size: usize) {
@@ -252,7 +268,10 @@ fn unpack(mut from: Inside, algorithm: u8, notes: Notes) -> io::Result<Unpacked>
                 let done = bu_flate::decode(&mut from, &mut out, format, &mut work);
                 match done {
                     // What was cut off is missed where it is needed.
-                    Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Ok(()),
+                    Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
+                        notes.set_cut();
+                        Ok(())
+                    }
                     done => done.map(drop).map_err(|e| ("zlib inflate", e.to_string())),
                 }
             }
@@ -262,6 +281,9 @@ fn unpack(mut from: Inside, algorithm: u8, notes: Notes) -> io::Result<Unpacked>
             notes.add(Note::Error(format!("{name} problem: {why}")));
             notes.add(Note::Status("ERROR zlib.inflate 33554521"));
             let _ = out.to.send(Err(Failure::bad_data().into()));
+        } else {
+            // The end of the thread tells the end of the packets, so this comes first.
+            let _ = io::copy(&mut from, &mut io::sink());
         }
     };
     thread::Builder::new().spawn(work)?;
@@ -462,6 +484,10 @@ impl Packets {
     /// Whether the input ended within a packet.
     pub fn is_cut(&self) -> bool {
         self.over
+    }
+    /// Whether all of the input was there, as far as it was read.
+    pub fn is_whole(&self) -> bool {
+        !(self.over || self.notes.is_cut() || self.notes.is_wrong())
     }
     /// Go on with the packets in a compressed one, whose algorithm is `algorithm`. What comes
     /// behind it is of no interest.

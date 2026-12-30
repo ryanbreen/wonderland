@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use bu_pgp::{
-    files,
+    files::{self, Target},
     keyblock::Rules,
     options::{flag, parse, value, Known},
     packet::Packets,
@@ -11,7 +11,7 @@ use bu_pgp::{
     say::{shown, Console, Result},
     verify::{Checker, Shows, Task},
 };
-use std::{ffi::OsString, io::Write, path::PathBuf, process::ExitCode};
+use std::{ffi::OsString, path::PathBuf, process::ExitCode};
 
 const OPTIONS: &[Known] = &[
     flag("verbose").or('v'),
@@ -175,7 +175,7 @@ fn check(
     if !data.is_empty() {
         return checker.detached(&mut packets, &mut open);
     }
-    let mut out = |_: &_| -> Result<Option<Box<dyn Write>>> {
+    let mut out = |_: &_| -> Result<Option<Box<dyn Target>>> {
         let open = |path: &OsString| files::output(path, special, con);
         output.map(open).transpose()
     };

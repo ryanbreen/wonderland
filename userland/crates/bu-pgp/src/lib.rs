@@ -9,6 +9,7 @@ pub mod key;
 pub mod keyblock;
 pub mod options;
 pub mod packet;
+mod parts;
 pub mod ring;
 pub mod say;
 pub mod signature;

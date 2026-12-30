@@ -1,0 +1,5 @@
+{prog}: no valid OpenPGP data found.
+{prog}: no signature found
+{prog}: the signature could not be verified.
+Please remember that the signature file (.sig or .asc)
+should be the first file given on the command line.

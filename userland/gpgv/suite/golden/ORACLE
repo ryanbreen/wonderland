@@ -13,9 +13,9 @@ key-secp256k1	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b9
 key-goldi	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 key-two	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 key-expired	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
-key-revoked	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+key-revoked	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: a key that was revoked is no success	gpgv 2.4.7-21+deb13u1+b5
 key-subexp	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
-key-subrev	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+key-subrev	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: a key that was revoked is no success	gpgv 2.4.7-21+deb13u1+b5
 hash-md5	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 hash-ripemd160	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 hash-sha1	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
@@ -206,7 +206,7 @@ key-form-future	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8
 key-form-late	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 key-form-md5	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 key-form-noflag	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
-key-form-revoked1	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+key-form-revoked1	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: a key that was revoked is no success	gpgv 2.4.7-21+deb13u1+b5
 key-form-sha1	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 key-form-signed	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 key-form-subback	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
@@ -215,9 +215,9 @@ key-form-two	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b94
 key-form-uidback	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 key-form-uidrev	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 key-form-v3self	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
-clear-after	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+clear-after	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: text outside of the message is told	gpgv 2.4.7-21+deb13u1+b5
 clear-badhash	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
-clear-before	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+clear-before	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: text outside of the message is told	gpgv 2.4.7-21+deb13u1+b5
 clear-comma	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 clear-cr	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 clear-crcr	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
@@ -254,7 +254,7 @@ packets-comp	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b94
 packets-compafter	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 packets-compbefore	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 packets-compjunk	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
-packets-crc	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: what was read goes out before the end is known to be damaged	gpgv 2.4.7-21+deb13u1+b5
+packets-crc	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 packets-deep	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 packets-good	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 packets-kind	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
@@ -269,3 +269,30 @@ packets-wronghash	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452b
 packets-wrongid	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
 help	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: words of our own	gpgv 2.4.7-21+deb13u1+b5
 version	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: the version is our own	gpgv 2.4.7-21+deb13u1+b5
+text-end	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+text-end-cr	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: every byte of the file counts	gpgv 2.4.7-21+deb13u1+b5
+text-end-crcr	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: every byte of the file counts	gpgv 2.4.7-21+deb13u1+b5
+text-end-lf	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+text-end-space	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+text-lines	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+text-lines-dos	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+text-lines-cr	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: every byte of the file counts	gpgv 2.4.7-21+deb13u1+b5
+text-lines-trim	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+text-lines-old	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+text-lines-after	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: every byte of the file counts	gpgv 2.4.7-21+deb13u1+b5
+text-long-19993	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+text-long-19994	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+text-around	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: text outside of the message is told	gpgv 2.4.7-21+deb13u1+b5
+text-message-around	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: text outside of the message is told	gpgv 2.4.7-21+deb13u1+b5
+text-two-clear	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: text outside of the message is told	gpgv 2.4.7-21+deb13u1+b5
+text-sig-around	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+text-blank	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+part-g-cut-asc	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: an input that is cut is no success and leaves no file	gpgv 2.4.7-21+deb13u1+b5
+part-z-cut-asc	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: an input that is cut is no success and leaves no file	gpgv 2.4.7-21+deb13u1+b5
+part-g-crc-asc	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+part-g-junk-asc	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: the messages about a checksum with something in front are of our own	gpgv 2.4.7-21+deb13u1+b5
+part-g-nocrc-asc	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: what is missing is told before the text goes out	gpgv 2.4.7-21+deb13u1+b5
+part-g-two-asc	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5
+part-cutsig-gpg	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: an input that is cut is no success and leaves no file	gpgv 2.4.7-21+deb13u1+b5
+part-zcut-gpg	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	manual: an input that is cut is no success and leaves no file	gpgv 2.4.7-21+deb13u1+b5
+part-extra-gpg	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpgv	gpgv 2.4.7-21+deb13u1+b5

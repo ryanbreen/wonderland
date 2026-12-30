@@ -4,7 +4,7 @@
 
 Check OpenPGP signatures, and keep the public keys for it.
 
-Compared with **GnuPG 2.4.7**, the version in Debian 13, in 317 of its [351 test cases](../../userland/gpg/suite).
+Compared with **GnuPG 2.4.7**, the version in Debian 13, in 321 of its [375 test cases](../../userland/gpg/suite).
 
 > [!NOTE]
 > **What's missing:** Private keys, and so making keys, signing, encrypting, and decrypting. Key servers. It checks signatures and keeps public keys. [Limits](#limits) has more.
@@ -63,7 +63,9 @@ A signature shows that a file is the one that the owner of a key has signed. `gp
 
 A file without a command is checked if it is a message or a signature, and shown if it is a key. A hyphen, or no file, is standard input. Options can stand in any order in front of the first file, name, or other word, and `--` ends them.
 
-`Good signature` means that the text or file is, byte for byte, what somebody signed with that key, that the key or subkey may sign, and that the main key vouches for the subkey and the subkey for its main key. It does not say whose key it is. Anyone can make a key with any name, so compare its fingerprint with one from a source that you trust. A signature by a key that has expired or was revoked is told as such.
+`Good signature` means that the text or file is, byte for byte, what somebody signed with that key, that the key or subkey may sign, and that the main key vouches for the subkey and the subkey for its main key. It does not say whose key it is. Anyone can make a key with any name, so compare its fingerprint with one from a source that you trust. A signature by a key that has expired or was revoked is told as such, and with a revoked key the exit status is 1.
+
+Every byte of a file counts. A signature that is made for text, whose lines may end in two ways, is bad if more than one carriage return stands in front of the end of a line, if the file ends with one, or if a line has more than 19,993 bytes. Text in front of a message or behind it is no part of what was signed. A warning tells of it, and it is never written out.
 
 ### Keys and their names
 
@@ -80,7 +82,7 @@ Most commands take the name of a key as a fingerprint, a key ID of 16 or 8 digit
   Take the input for bytes, even if it looks like text.
 
 - **`-o`**, **`--output file`**\
-  Write to a file. A hyphen is standard output. Before a file is written over, there is a question.
+  Write to a file. A hyphen is standard output. Before a file is written over, there is a question. The new content takes the name when the input was read to its end. If that is missing, the old file stays.
 
 - **`--yes`**\
   Answer yes to such questions.
@@ -142,7 +144,7 @@ Most commands take the name of a key as a fingerprint, a key ID of 16 or 8 digit
   Look into this keyring as well. Without a slash in its name, it is in the folder of the keys.
 
 - **`--primary-keyring file`**\
-  The same, and new keys go there.
+  The same, and new keys go there. The file has to be there, and without it nothing is imported.
 
 - **`--no-default-keyring`**\
   Do not look into the usual keyring.
@@ -174,7 +176,7 @@ Most commands take the name of a key as a fingerprint, a key ID of 16 or 8 digit
   The same as `--trust-model always`.
 
 - **`--trusted-key fingerprint`**\
-  Trust this key like one of your own.
+  Trust this key like one of your own, on the command line for this command alone.
 
 - **`--completes-needed n`**, **`--marginals-needed n`**, **`--max-cert-depth n`**\
   How many owners with full trust (1) or marginal trust (3) have to vouch for a key, and how long the chain to it can be (5).
@@ -245,7 +247,7 @@ Most commands take the name of a key as a fingerprint, a key ID of 16 or 8 digit
   Do not warn about a folder that others can open.
 
 - **`-n`**, **`--dry-run`**\
-  Change nothing.
+  Change nothing: no keyring, no trust, and no file that `--output` names.
 
 - **`-q`**, **`--quiet`**\
   Say less.
@@ -295,7 +297,7 @@ Options that only matter for signing, encrypting, agents, and servers are accept
 ### Keys
 
 - **`--import [file...]`**\
-  Put the keys of files into the keyring. What does not hold is left out: signatures that are wrong, and subkeys that the main key does not vouch for. A revocation is put to the key that it is about.
+  Put the keys of files into the keyring. What does not hold is left out: signatures that are wrong, and subkeys that the main key does not vouch for. A revocation is put to the key that it is about. Everything else in the keyring stays as it is, also what this program does not know. A key is told as imported when the keyring has it.
 
 - **`--show-keys`**, **`--show-key [file...]`**\
   Show the keys in files, and import nothing.
@@ -363,7 +365,7 @@ The properties are `uid`, `mbox`, `primary`, `expired`, and `revoked` for a name
 
 ## Exit status
 
-0 when all went well, 1 when a signature is bad, and 2 when anything else is wrong.
+0 when all went well, 1 when a signature is bad or its key was revoked, and 2 when anything else is wrong, such as an input that ends too early.
 
 ## Environment
 
@@ -390,11 +392,11 @@ The properties are `uid`, `mbox`, `primary`, `expired`, and `revoked` for a name
 - **`~/.gnupg/gpg.conf`**\
   Options without their two hyphens, one on each line. A number sign begins a comment.
 
-Several programs can change a keyring at the same time. Each waits for the others, and writes a new file that takes the place of the old one when it is complete.
+Several programs can change a keyring at the same time. Each waits for the others, and writes a new file that takes the place of the old one when it is complete, with the same owner, group, and mode.
 
 ## Limits
 
-- There are no private keys and no passphrases. Every command that makes a key, signs, encrypts, or opens an encrypted message says so, and ends with 2. From a file with a private key, `--import` takes the public part, and ends with 2 as well.
+- There are no private keys and no passphrases. Every command that makes a key, signs, encrypts, or opens an encrypted message says so, and ends with 2. From a file with a private key, `--import` takes the public part, and ends with 2 as well. A key whose private part another program has put into the folder is not deleted.
 - There are no keyservers: `--receive-keys`, `--search-keys`, `--refresh-keys`, `--locate-keys`, `--fetch-keys`, and `--send-keys` are refused. Fetch a key with [curl(1)](curl.md).
 - Keys are RSA (1024 to 16384 bits for a check), DSA, ECDSA on the NIST curves, brainpool, and secp256k1, Ed25519, and Ed448. Signatures of version 6, and by the algorithms that RFC 9580 has added, are not checked, as in Debian 13.
 - The `tofu` models of trust are missing. A trust signature, which lets its owner vouch for others, counts as an ordinary one. Also missing are `--list-trustdb`, `--export-ssh-key`, `--server`, photo IDs in a viewer, and commands in gpg.conf.
