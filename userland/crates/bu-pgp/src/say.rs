@@ -441,6 +441,10 @@ pub fn day(seconds: u64) -> String {
 pub fn moment(seconds: u64) -> String {
     universal(seconds, "%Y-%m-%d %H:%M:%S")
 }
+/// A time in the form of the files with private keys.
+pub fn stamp(seconds: u64) -> String {
+    universal(seconds, "%Y%m%dT%H%M%S")
+}
 fn universal(seconds: u64, format: &str) -> String {
     let told = i64::try_from(seconds).ok();
     let told = told.and_then(|own| Timestamp::new(own, 0).ok());

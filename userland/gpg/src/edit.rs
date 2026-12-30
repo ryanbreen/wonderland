@@ -34,7 +34,7 @@ before signing them?
 
 impl Gpg {
     /// Something for the person alone, whom a script does not have.
-    fn person(&self, text: impl std::fmt::Display) {
+    pub fn person(&self, text: impl std::fmt::Display) {
         if !(self.set.no_tty && self.set.commands.is_some()) {
             self.con.plain(text);
         }

@@ -80,7 +80,7 @@ fn piece(raw: &[u8]) -> Option<(u8, usize, Cow<'_, [u8]>)> {
 pub fn block(raw: &[u8]) -> Option<Keyblock> {
     let mut blocks = Blocks::of_file(Packets::new(Box::new(Cursor::new(raw.to_vec())), false));
     match (blocks.next(), blocks.next()) {
-        (Ok(Some(Found::Key(own, false))), Ok(None)) => Some(own),
+        (Ok(Some(Found::Key(own, None))), Ok(None)) => Some(own),
         _ => None,
     }
 }

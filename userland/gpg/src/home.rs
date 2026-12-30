@@ -169,14 +169,9 @@ impl Gpg {
             stop(&self.con, text)
         })
     }
-    /// Whether a private key that another program put into the home folder belongs to a key.
+    /// Whether there is a private key for any part of a key.
     pub fn has_private(&self, block: &bu_pgp::keyblock::Keyblock) -> bool {
-        let folder = self.set.home.join("private-keys-v1.d");
-        let mut grips = block.keys().filter_map(|own| own.keygrip());
-        grips.any(|own| {
-            let name = format!("{}.key", bu_pgp::say::hex(&own));
-            folder.join(name).exists()
-        })
+        block.keys().any(|own| self.store.has(own))
     }
     /// All keyrings for this run alone, with the keys that are in them now. What stands in the way
     /// of one is told by whoever has something to change in it.

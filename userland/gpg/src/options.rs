@@ -40,6 +40,27 @@ const OWN: &[Known] = &[
     command("symmetric").or('c'),
     command("fingerprint"),
     command("export"),
+    command("export-secret-keys"),
+    command("export-secret-subkeys"),
+    command("generate-key"),
+    command("gen-key"),
+    command("full-generate-key"),
+    command("full-gen-key"),
+    command("quick-generate-key"),
+    command("quick-gen-key"),
+    command("quick-add-key"),
+    command("quick-addkey"),
+    command("quick-add-uid"),
+    command("quick-adduid"),
+    command("quick-revoke-uid"),
+    command("quick-revuid"),
+    command("quick-set-expire"),
+    command("quick-set-primary-uid"),
+    command("quick-update-pref"),
+    command("generate-revocation"),
+    command("gen-revoke"),
+    command("change-passphrase"),
+    command("passwd"),
     command("delete-keys"),
     command("delete-secret-keys"),
     command("delete-secret-and-public-keys"),
@@ -177,6 +198,10 @@ const OWN: &[Known] = &[
     value("s2k-digest-algo"),
     value("s2k-mode"),
     value("set-filename"),
+    value("cert-digest-algo"),
+    value("default-keyserver-url"),
+    value("default-new-key-algo"),
+    value("default-preference-list"),
 ];
 /// What needs a private key, or a secret that a person knows.
 const SECRET: &[Known] = &[
@@ -187,35 +212,14 @@ const SECRET: &[Known] = &[
     command("encrypt").or('e'),
     command("encrypt-files"),
     command("store"),
-    command("generate-key"),
-    command("gen-key"),
-    command("full-generate-key"),
-    command("full-gen-key"),
-    command("quick-generate-key"),
-    command("quick-gen-key"),
-    command("quick-add-key"),
-    command("quick-addkey"),
     command("quick-add-adsk"),
-    command("quick-add-uid"),
-    command("quick-adduid"),
-    command("quick-revoke-uid"),
-    command("quick-revuid"),
     command("quick-revoke-sig"),
-    command("quick-set-expire"),
-    command("quick-set-primary-uid"),
-    command("quick-update-pref"),
     command("quick-sign-key"),
     command("quick-lsign-key"),
-    command("generate-revocation"),
-    command("gen-revoke"),
     command("generate-designated-revocation"),
     command("desig-revoke"),
     command("sign-key"),
     command("lsign-key"),
-    command("change-passphrase"),
-    command("passwd"),
-    command("export-secret-keys"),
-    command("export-secret-subkeys"),
     command("export-secret-ssh-key"),
     command("card-status"),
     command("card-edit"),
@@ -319,7 +323,6 @@ const IDLE_WITH: &[&str] = &[
     "aead-algo",
     "agent-program",
     "auto-key-locate",
-    "cert-digest-algo",
     "cert-notation",
     "cert-policy-url",
     "charset",
@@ -329,9 +332,6 @@ const IDLE_WITH: &[&str] = &[
     "default-cert-expire",
     "default-cert-level",
     "default-key",
-    "default-keyserver-url",
-    "default-new-key-algo",
-    "default-preference-list",
     "default-recipient",
     "default-sig-expire",
     "digest-algo",
@@ -415,6 +415,14 @@ fn plain(name: &'static str) -> &'static str {
         "fast-import" => "import",
         "verify-files" => "verify",
         "decrypt-files" => "decrypt",
+        "gen-key" => "generate-key",
+        "full-gen-key" => "full-generate-key",
+        "quick-gen-key" => "quick-generate-key",
+        "quick-addkey" => "quick-add-key",
+        "quick-adduid" => "quick-add-uid",
+        "quick-revuid" => "quick-revoke-uid",
+        "gen-revoke" => "generate-revocation",
+        "passwd" => "change-passphrase",
         "receive-keys" => "recv-keys",
         own => own,
     }
@@ -549,6 +557,8 @@ pub struct Settings {
     pub colons: bool,
     pub grips: bool,
     pub key_data: bool,
+    /// Whether a listing says which keys have a private part here.
+    pub with_secret: bool,
     pub sig_list: bool,
     pub sig_check: bool,
     pub lists: Lists,
@@ -579,13 +589,18 @@ pub struct Settings {
     pub set_name: Option<OsString>,
     pub eyes_only: bool,
     pub takes_unprotected: bool,
+    /// The hash for signatures over keys, and what a new key is like.
+    pub cert_hash: Option<Hash>,
+    pub server: Option<String>,
+    pub new_algorithm: Option<String>,
+    pub likes: Option<String>,
     /// Why the options cannot stand as they are.
     pub wrong: Option<&'static str>,
 }
 
 type Told<T> = Result<T, String>;
 /// How data are compressed, by its name or as `Z1`.
-fn packing(own: &str) -> Option<u8> {
+pub fn packing(own: &str) -> Option<u8> {
     let own = own.to_ascii_lowercase();
     let names = [["none", "uncompressed", "z0"], ["zip", "z1", "zip"], ["zlib", "z2", "zlib"], ["bzip2", "z3", "bzip2"]];
     names.iter().position(|all| all.contains(&&own[..])).map(|own| own as u8)
@@ -862,6 +877,7 @@ impl Settings {
             "with-subkey-fingerprint" | "with-subkey-fingerprints" => self.sub_prints = true,
             "with-keygrip" => self.grips = true,
             "with-key-data" => (self.key_data, self.grips) = (true, true),
+            "with-secret" => self.with_secret = true,
             "with-sig-list" => self.sig_list = true,
             "with-sig-check" => self.sig_check = true,
             "show-keyring" => self.lists.ring = true,
@@ -940,6 +956,14 @@ impl Settings {
                 self.takes_right(own, "selected digest algorithm is invalid");
                 self.s2k_hash = own;
             }
+            "cert-digest-algo" => {
+                let own = Hash::named(value.as_encoded_bytes()).filter(|own| own.0 != 3);
+                self.takes_right(own, "selected certification digest algorithm is invalid");
+                self.cert_hash = own;
+            }
+            "default-keyserver-url" => self.server = Some(text()),
+            "default-new-key-algo" => self.new_algorithm = Some(text()),
+            "default-preference-list" => self.likes = Some(text()),
             "s2k-mode" => {
                 self.s2k_mode = small();
                 match self.s2k_mode {

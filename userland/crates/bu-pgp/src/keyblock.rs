@@ -308,6 +308,18 @@ fn flags(sig: &Signature) -> Option<u8> {
 /// Something that finds the key of a fingerprint.
 pub type Finder<'a> = &'a dyn Fn(&[u8]) -> Option<PublicKey>;
 
+impl State {
+    /// Tell a script which key was looked at.
+    pub fn tell(&self, block: &Keyblock, rules: &Rules, answer: u8, con: &Console) {
+        for own in &self.subkeys {
+            if let Some(at) = own.expires.filter(|own| *own <= rules.now) {
+                con.status(format!("KEYEXPIRED {at}"));
+            }
+        }
+        let own = block.primary.hex();
+        con.status(format!("KEY_CONSIDERED {own} {answer}"));
+    }
+}
 impl Keyblock {
     /// A key from its packets. What belongs to no key is left out.
     pub fn new(primary: PublicKey) -> Self {
@@ -594,19 +606,23 @@ impl Keyblock {
     }
     /// All of it as packets.
     pub fn write(&self, out: &mut Vec<u8>) {
+        self.write_with(&|own, primary, out| own.write(primary, out), out);
+    }
+    /// The same where `key` writes the packets of the keys, of which the first one is the primary.
+    pub fn write_with(&self, key: &dyn Fn(&PublicKey, bool, &mut Vec<u8>), out: &mut Vec<u8>) {
         let all = |sigs: &[Signature], out: &mut Vec<u8>| {
             for sig in sigs {
                 written(tag::SIGNATURE, &sig.body, out);
             }
         };
-        self.primary.write(true, out);
+        key(&self.primary, true, out);
         all(&self.direct, out);
         for own in &self.users {
             own.write(out);
             all(&own.sigs, out);
         }
         for own in &self.subkeys {
-            own.key.write(false, out);
+            key(&own.key, false, out);
             all(&own.sigs, out);
         }
     }

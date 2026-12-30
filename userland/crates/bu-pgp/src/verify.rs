@@ -1045,13 +1045,7 @@ impl Checker<'_> {
     pub fn look(&self, block: &Keyblock, answer: u8) -> State {
         let find = |own: &[u8]| self.rings.key(own);
         let state = block.state(self.rules, &find, self.con);
-        for own in &state.subkeys {
-            if let Some(at) = own.expires.filter(|own| *own <= self.rules.now) {
-                self.con.status(format!("KEYEXPIRED {at}"));
-            }
-        }
-        let own = block.primary.hex();
-        self.con.status(format!("KEY_CONSIDERED {own} {answer}"));
+        state.tell(block, self.rules, answer, self.con);
         state
     }
     /// Check one signature. False for a bad one.

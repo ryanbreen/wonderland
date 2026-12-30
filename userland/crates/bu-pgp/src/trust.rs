@@ -616,6 +616,19 @@ impl Trust {
             con.info("no ultimately trusted keys found");
             return web;
         }
+        let owners: Vec<_> = self.owners().filter(|own| own.1 & 15 == level::ULTIMATE).collect();
+        for (print, _) in owners.iter().rev() {
+            let mut keys = rings.keys();
+            let Some(own) = keys.find(|own| cut(&own.primary.fingerprint) == **print) else {
+                continue;
+            };
+            let state = own.state(rules, &|own| rings.key(own), &quiet);
+            state.tell(own, rules, 0, con);
+            if state.primary.is_expired(rules.now) {
+                let id = own.primary.long_id();
+                con.info(format_args!("Note: ultimately trusted key {id} expired"));
+            }
+        }
         con.info(format_args!(
             "marginals needed: {}  completes needed: {}  trust model: {}",
             self.marginals,

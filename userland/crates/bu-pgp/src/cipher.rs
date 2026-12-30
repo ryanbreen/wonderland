@@ -27,6 +27,7 @@ const CIPHERS: [(u8, &str, Option<Block>); 11] = [
 impl Cipher {
     pub const DES3: Self = Self(2);
     pub const AES: Self = Self(7);
+    pub const AES192: Self = Self(8);
     pub const AES256: Self = Self(9);
 
     fn row(self) -> Option<&'static (u8, &'static str, Option<Block>)> {
@@ -97,8 +98,8 @@ pub struct Stretch {
     pub count: u8,
 }
 /// The number of bytes that a count stands for.
-pub fn bytes(count: u8) -> u32 {
-    (16 + u32::from(count & 15)) << (u32::from(count >> 4) + 6)
+pub const fn bytes(count: u8) -> u32 {
+    (16 + (count & 15) as u32) << ((count >> 4) as u32 + 6)
 }
 /// The smallest count for so many bytes.
 pub fn count(size: u32) -> u8 {

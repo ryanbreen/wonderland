@@ -4,11 +4,14 @@
 #![forbid(unsafe_code)]
 
 mod ask;
+mod certify;
+mod change;
 mod delete;
 mod edit;
 mod encrypt;
 mod export;
 mod filter;
+mod generate;
 mod home;
 mod import;
 mod list;
@@ -18,14 +21,17 @@ mod owner;
 mod packets;
 mod pass;
 mod read;
+mod unlock;
 
 use bu_pgp::{
     keyblock::Rules,
     ring::Rings,
     say::{shown, Console, Failure, Result},
+    store::Store,
     trust::Trust,
     verify::Checker,
 };
+use bu_secret::Secret;
 use bu_sys::shell::{set_limit, Limit};
 use options::Settings;
 use std::{cell::RefCell, ffi::OsString, process::ExitCode};
@@ -39,6 +45,9 @@ struct Gpg {
     /// The keyring that takes new keys, by its place.
     takes: Option<usize>,
     trust: RefCell<Trust>,
+    /// The private keys, and the passphrases that opened some of them in this run.
+    store: Store,
+    words: RefCell<Vec<Secret>>,
     /// Where the answers to questions come from, once there was one.
     answers: RefCell<Option<Box<dyn std::io::Read + Send>>>,
 }
@@ -93,6 +102,7 @@ fn run(con: Console, set: Settings, operands: &[OsString]) -> u8 {
         Ok(own) => own,
         Err(_) => return 2,
     };
+    let store = Store::new(&set.home);
     let mut gpg = Gpg {
         con,
         set,
@@ -100,6 +110,8 @@ fn run(con: Console, set: Settings, operands: &[OsString]) -> u8 {
         rings,
         takes,
         trust: RefCell::new(trust),
+        store,
+        words: RefCell::new(Vec::new()),
         answers: RefCell::new(None),
     };
     let done = gpg.command(operands);
@@ -149,7 +161,7 @@ impl Gpg {
             "list-packets" => ("", "processing message failed"),
             "dearmor" => ("", "dearmoring failed"),
             "enarmor" => ("", "enarmoring failed"),
-            "export" => ("", "key export failed"),
+            "export" | "export-secret-keys" | "export-secret-subkeys" => ("", "key export failed"),
             "symmetric" => ("symencrypt", "symmetric encryption"),
             _ => return None,
         };
@@ -167,7 +179,17 @@ impl Gpg {
             "enarmor" => self.enarmor(operands),
             "list-keys" | "list-sigs" | "check-sigs" | "list-secret-keys" => self.list(operands),
             "show-keys" | "import" => self.import(operands),
-            "export" => self.export(operands),
+            "export" | "export-secret-keys" | "export-secret-subkeys" => self.export(operands),
+            "generate-key" | "full-generate-key" => self.generate(operands),
+            "quick-generate-key" => self.quick_generate(operands),
+            "quick-add-key" => self.quick_add_key(operands),
+            "quick-add-uid" => self.quick_add_name(operands),
+            "quick-set-primary-uid" => self.quick_first_name(operands),
+            "quick-revoke-uid" => self.quick_end_name(operands),
+            "quick-set-expire" => self.quick_expire(operands),
+            "quick-update-pref" => self.quick_likes(operands),
+            "change-passphrase" => self.change_passphrase(operands),
+            "generate-revocation" => self.revocation_of(operands),
             "symmetric" => self.symmetric(operands),
             "delete-keys" | "delete-secret-keys" | "delete-secret-and-public-keys" => {
                 self.delete(operands)

@@ -29,8 +29,9 @@ impl Gpg {
         None
     }
     /// A passphrase for what the text says, asked for again where it is a `new` one. None where
-    /// nobody gave one, which is told here.
-    pub fn secret(&self, text: &str, new: bool) -> Result<Option<Secret>> {
+    /// nobody gave one, which is told here. A script hears so many `times` how long it may be, once
+    /// for each side that has a say in it.
+    pub fn secret(&self, text: &str, new: bool, times: usize) -> Result<Option<Secret>> {
         let con = &self.con;
         let mode = self.set.pinentry;
         let loopback = mode == Mode::Loopback;
@@ -53,9 +54,7 @@ impl Gpg {
         }
         con.flush();
         if loopback {
-            // How long it may be, once for each side that has a say in it.
-            con.status("INQUIRE_MAXLEN 100");
-            con.status("INQUIRE_MAXLEN 100");
+            (0..times).for_each(|_| con.status("INQUIRE_MAXLEN 100"));
         }
         if loopback && self.set.commands.is_some() {
             return Ok(self.hidden("passphrase.enter")?);
@@ -117,7 +116,7 @@ impl Gpg {
                 .error(format_args!("error creating passphrase: {}", own.text));
             Err(own)
         };
-        match self.secret("New passphrase for this message", true)? {
+        match self.secret("New passphrase for this message", true, 2)? {
             Some(own) if own.is_empty() => {
                 self.con.status("MISSING_PASSPHRASE");
                 fails("Invalid passphrase", 31)
@@ -129,7 +128,7 @@ impl Gpg {
 }
 impl Secrets for Gpg {
     fn passphrase(&self) -> Result<Option<Secret>> {
-        let own = self.secret("Passphrase for this message", false)?;
+        let own = self.secret("Passphrase for this message", false, 2)?;
         Ok(own.filter(|own| {
             if own.is_empty() {
                 self.con.status("MISSING_PASSPHRASE");
