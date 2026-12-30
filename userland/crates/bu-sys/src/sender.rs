@@ -9,14 +9,16 @@ pub struct Sender {
 }
 
 /// Have the kernel say who sends the messages that come from now on.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
 pub fn ask(socket: &UnixDatagram) -> io::Result<()> {
     use std::os::fd::AsFd;
-    if !cfg!(any(target_os = "linux", target_os = "breenix")) {
-        return Err(io::ErrorKind::Unsupported.into());
-    }
     const SOL_SOCKET: i32 = 1;
     const SO_PASSCRED: i32 = 16;
     crate::socket::set_bytes(socket.as_fd(), SOL_SOCKET, SO_PASSCRED, &1i32.to_ne_bytes())
+}
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+pub fn ask(_: &UnixDatagram) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// Take a message, and who sent it if that was asked for. Open files that come with it are closed.
