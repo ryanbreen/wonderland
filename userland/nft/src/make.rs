@@ -5,7 +5,7 @@ use crate::elems::{self, Item, Shape};
 use crate::layers::*;
 use crate::kx::{self, Bits, Data, Dynset, Goal, Kx, Nat, Verdict, Way};
 use crate::names::Names;
-use crate::proto::{self, family_word, Header, ARP, GENEVE, GRE, GRETAP, ICMP, IP, IP6, UDP, VLAN, VXLAN};
+use crate::proto::{self, family_word, Header, GENEVE, GRE, GRETAP, ICMP, IP, IP6, UDP, VLAN, VXLAN};
 use crate::types::{self, bytes, Order, Ref, Value};
 
 /// The fields of a tunnel's own header.

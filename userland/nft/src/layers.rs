@@ -1,7 +1,7 @@
 //! What the matches of a rule have said about the headers of its packets. A field means what its
 //! name says only behind these checks, when a rule is made and when one is read back.
 use crate::ast::*;
-use crate::proto::{self, Header, ARP, IP, IP6, VLAN};
+use crate::proto::{self, Header, ARP, GRE, IP, IP6, VLAN};
 
 pub const NFPROTO: u32 = 15;
 pub const L4PROTO: u32 = 16;
