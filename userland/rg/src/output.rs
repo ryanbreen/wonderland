@@ -144,7 +144,9 @@ impl<'a> Writer<'a> {
         }
     }
 
-    fn release(&mut self) {
+    /// Let others write. A thread that looks for its next file has to have done so, because one that waits for a
+    /// file holds the list of them while it writes what it has.
+    pub fn release(&mut self) {
         if std::mem::take(&mut self.held) {
             if let Ok(mut state) = self.to.state.lock() {
                 state.held = false;

@@ -954,12 +954,14 @@ impl Visit for Worker<'_> {
             }
             self.shared.look.title(&mut self.writer.text, found.path);
             self.writer.line();
+            self.writer.release();
             return Next::Go;
         }
         if self.shared.never {
             return Next::Go;
         }
         self.file(found);
+        self.writer.release();
         match o.quiet && !o.stats && self.shared.matched.load(Ordering::Relaxed) {
             true => Next::Stop,
             false => Next::Go,
