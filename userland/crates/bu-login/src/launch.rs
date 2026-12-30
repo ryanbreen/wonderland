@@ -356,7 +356,14 @@ impl Start<'_> {
     /// it when su itself is told to end. The program is in a session of its own, or
     /// else it shares the terminal, whose keys are for it alone.
     fn supervise(&self, apart: bool) -> io::Result<u8> {
-        let ending = if apart { &ENDING[..] } else { &[Signal::TERM] };
+        // login has no shell above it that could go on with a stopped job, or that reads a
+        // message or a status. Its line can hang up.
+        let is_login = self.name == "login";
+        let ending = match apart {
+            true => &ENDING[..],
+            false if is_login => &[Signal::TERM, Signal::HUP],
+            false => &[Signal::TERM],
+        };
         let mut watched = SignalSet::default();
         for &signal in ending {
             watched.insert(signal);
@@ -379,8 +386,7 @@ impl Start<'_> {
             }
             Fork::Parent(pid) => pid,
         };
-        // login has no shell above it that could go on with a stopped job, or read a message.
-        let tells = self.opened.is_some() && self.name != "login";
+        let tells = self.opened.is_some() && !is_login;
         let mut ended_by = None;
         let mut kill_at: Option<Instant> = None;
         let status = loop {
@@ -410,7 +416,8 @@ impl Start<'_> {
                         }
                         ended_by = Some(sig);
                         kill_at = Some(Instant::now() + GRACE);
-                        signal::kill(child, SIGTERM)?;
+                        // An interactive shell takes no notice of SIGTERM.
+                        signal::kill(child, if is_login { SIGHUP } else { SIGTERM })?;
                     }
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
@@ -420,10 +427,10 @@ impl Start<'_> {
         if ended_by.is_some() && tells {
             bu_sys::eprintln!(" ...killed.");
         }
-        let code = match (ended_by, status.signal()) {
-            (Some(sig), _) => Err(sig),
-            (None, Some(sig)) if self.name == "login" => Ok(128 + sig as u8),
-            (None, _) => Ok(code(status)),
+        let code = match ended_by {
+            _ if is_login => Ok(0),
+            Some(sig) => Err(sig),
+            None => Ok(code(status)),
         };
         self.close();
         code.or_else(|sig| super::input::die(sig))

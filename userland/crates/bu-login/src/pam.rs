@@ -36,12 +36,13 @@ pub struct Speaker<'a> {
     mask: Option<SignalSet>,
     /// How long a refusal has to wait yet.
     owed: Duration,
-    /// Whether only errors are shown.
+    /// Whether only errors are shown, and whether nothing is.
     quiet: bool,
+    mute: bool,
 }
 impl<'a> Speaker<'a> {
     pub fn new(ask: impl FnMut(bool, &[u8]) -> Result<Secret, Stop> + 'a) -> Self {
-        Self { ask: Box::new(ask), stop: None, mask: None, owed: Duration::ZERO, quiet: false }
+        Self { ask: Box::new(ask), stop: None, mask: None, owed: Duration::ZERO, quiet: false, mute: false }
     }
     /// Let the signals in again.
     pub fn release(&mut self) {
@@ -77,6 +78,9 @@ impl Talk for Speaker<'_> {
         })
     }
     fn tell(&mut self, is_error: bool, text: &[u8]) {
+        if self.mute {
+            return;
+        }
         let line = [text, b"\n"].concat();
         // Nobody has to read it.
         if is_error {
@@ -201,6 +205,8 @@ impl Behind for Opened<'_> {
         self.owner.set(None);
         self.hold();
         let (pam, talk) = &mut *self.parts.borrow_mut();
+        // The next user of the terminal has nothing to do with this one.
+        talk.mute = self.way == Way::Login;
         let silent = Flags { silent: true, ..Flags::default() };
         pam.close(talk, if self.way == Way::Sudo { silent } else { Flags::default() });
         pam.credentials(talk, false, silent);

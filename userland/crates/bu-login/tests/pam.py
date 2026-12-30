@@ -176,6 +176,7 @@ for name, argv, uid, steps in (
     ("login prompt", ["login", "-H"], 0, (("login: ", "ann\n"), ("$ ", "exit\n"))),
     ("login killed inside", ["login", "ann"], 0, (("$ ", "kill -9 $$\n"),)),
     ("login HUP", ["login", "ann"], 0, (("$ ", signal.SIGHUP),)),
+    ("login TERM", ["login", "ann"], 0, (("$ ", signal.SIGTERM),)),
     ("login unknown", ["login", "nobody-here"], 0, ()),
 ):
     case(name, argv, uid, steps, ALL)
@@ -232,6 +233,7 @@ case("no umask in the rules", ["su", "bob", "-c", "umask"], 0, (), EXTRA)
 def clean(text, folder):
     """What may differ: times, process IDs, terminals, and the folder of the program."""
     text = text.replace("\r", "").replace(folder, "/usr/bin/").replace("/usr/sbin/", "/usr/bin/").replace("/usr/bin/", "")
+    text = re.sub(r"sudo: unable to resolve host .*\n", "", text)
     text = re.sub(r"/dev/pts/\d+", "/dev/pts/N", text)
     text = re.sub(r"\bpts/\d+", "pts/N", text)
     text = re.sub(r"on \w+ \w+ +\d+ [\d:]+ (\w+ )?20\d\d|\w\w\w \w\w\w +\d+ [\d:]+ (\w+ )?20\d\d", "DATE", text)

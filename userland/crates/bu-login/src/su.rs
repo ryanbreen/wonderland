@@ -410,9 +410,6 @@ impl Caller {
         let why = match (talk.stopped(), code) {
             (Some(Stop::Signal(sig)), _) => input::die(sig),
             (Some(Stop::Failed(why)), _) => why,
-            (_, Code::AuthErr | Code::UserUnknown | Code::AuthinfoUnavail | Code::MaxTries) => {
-                Code::AuthErr.text().into()
-            }
             _ if absent => Code::AuthErr.text().into(),
             _ => code.text().into(),
         };
