@@ -15,6 +15,7 @@ use bu_diag::{file_error, NOT_FOUND};
 use bu_jobs::{by_key, death, open_terminal, Missing, Process, State};
 pub use bu_jobs::{Job, Jobs, Terminal};
 use bu_sys::{
+    handlers::caught,
     shell::{self as sys, Fork},
     signal::{
         self, kill as send, Signal, SignalSet, SIGCONT, SIGHUP, SIGINT, SIGKILL, SIGSTOP, SIGTERM,
@@ -165,6 +166,74 @@ impl Shell {
             let _ = old.restore();
         }
         result.map_err(|error| self.cannot_fork(&error))
+    }
+
+    /// Run something in a copy of the shell that the user never hears of: it is in no job, its end
+    /// starts no trap, and `$?` and `$!` stay. It has no terminal, and leads a group of its own,
+    /// whose number is the result.
+    ///
+    /// The child of the shell ends at once, and its own child does the work. So the shell has
+    /// nobody to wait for when a dead disk holds that one, which not even SIGKILL ends then.
+    pub fn start_apart(&mut self, run: impl FnOnce(&mut Self)) -> Option<i32> {
+        let mut waits = self.traps.handled();
+        for signal in [
+            Signal::HUP,
+            Signal::INT,
+            Signal::QUIT,
+            Signal::TERM,
+            Signal::TSTP,
+            Signal::CHLD,
+        ] {
+            waits.insert(signal);
+        }
+        let old = waits.block().ok()?;
+        if self.traps.interrupting().is_some() {
+            // Ctrl-C from before is for the line, which then shows it.
+            let _ = old.restore();
+            return None;
+        }
+        let waited = self.traps.child_waits();
+        let result = sys::fork();
+        if let Ok(Fork::Child) = result {
+            if bu_sys::process::setsid().is_ok() && matches!(sys::fork(), Ok(Fork::Child)) {
+                self.jobs.own.clear();
+                self.jobs.apart.clear();
+                self.jobs.early.clear();
+                let interactive = self.interactive;
+                self.enter_child(false);
+                // The words are still those of a session.
+                self.interactive = interactive;
+                let _ = old.restore();
+                run(self);
+            }
+            std::process::exit(0);
+        }
+        let pid = match result {
+            Ok(Fork::Parent(pid)) => Some(pid),
+            _ => None,
+        };
+        if let Some(pid) = pid {
+            let interrupted = |error: io::Error| error.kind() == io::ErrorKind::Interrupted;
+            while sys::wait(pid, true, false).is_err_and(interrupted) {}
+        }
+        let _ = old.restore();
+        // Its SIGCHLD has come now, and can stand for that of a job too. Then there is news of one.
+        let seen = caught(signal::SIGCHLD);
+        if !self.hear_others() && !waited {
+            self.traps.drop_child(seen);
+        }
+        pid
+    }
+
+    /// Note what is new about the children of the shell, and say whether there was anything.
+    fn hear_others(&mut self) -> bool {
+        let changes = self.control || self.jobs.list.iter().any(|job| job.group.is_some());
+        let mut any = false;
+        while let Ok(Some((pid, status))) = sys::wait(-1, false, changes) {
+            self.note(pid, State::new(status));
+            any = true;
+        }
+        any
     }
 
     /// Give the terminal to a job whose processes are all there, and let them begin. Until then

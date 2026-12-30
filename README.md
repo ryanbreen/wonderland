@@ -179,7 +179,7 @@ I wanted to see how far the rabbit hole goes. Some of these commands are big pro
 their own right:
 
 - **`psh`** is a POSIX shell with functions, arithmetic, here-documents, job control,
-  line editing with the keys of Emacs or vi, and completion of names with Tab. In the last
+  line editing with the keys of Emacs or vi, and completion with Tab, as in `bash`. In the last
   recorded run on Linux it passed 164 of the 186 cases
   in [Smoosh](https://github.com/mgree/smoosh)'s POSIX shell test suite. `bash --posix`
   passed 158, and `dash` passed 145.
@@ -189,7 +189,9 @@ their own right:
   mode, and the traps for `ERR`, `DEBUG`, and `RETURN`. It has the compatibility levels
   for scripts of older versions, back to 3.1. At a prompt it reads `~/.bashrc` and
   `~/.inputrc`, edits lines with the keys of Emacs or vi, keeps `~/.bash_history` and
-  expands `!`, and completes words by the rules of `complete`.
+  expands `!`, and completes words by the rules of `complete`. Without a rule, Tab knows
+  the options of every command here, and what its operands are: hosts, signals, manual
+  pages, services, or the targets of a Makefile.
 - **`bsh`** is a shell whose language is JavaScript, on
   [an engine written here](userland/crates/bu-js/README.md). A line at its
   prompt is a command, such as `ls -l | wc -l`, or an expression, such as
@@ -685,13 +687,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 16,923 cases. bcapture records the 15,526 marked
-`"source":"gnu"`, and the 1,397 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 16,229 rows, for 606 commands: 16,087 name a pinned reference
-program (618 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 16,929 cases. bcapture records the 15,526 marked
+`"source":"gnu"`, and the 1,403 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 16,235 rows, for 606 commands: 16,093 name a pinned reference
+program (624 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 730 of 16,923
-cases have no ORACLE row (730 of the 1,397 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 730 of 16,929
+cases have no ORACLE row (730 of the 1,403 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

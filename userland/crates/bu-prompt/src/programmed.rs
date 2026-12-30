@@ -238,6 +238,20 @@ pub trait Completes: Speaks {
     fn drop_ignored(&self, _names: &mut Vec<Bytes>) {}
     /// What the shell finds without a rule. `command` is whether the line is one.
     fn usual(&mut self, line: &[u8], point: usize, kind: Kind, command: bool) -> Option<Matches>;
+    /// Whether the shell has words of its own for a command without a rule.
+    fn has_own(&self, _line: &[u8], _point: usize) -> bool {
+        false
+    }
+    /// What can stand in the line where no rule counts.
+    fn own_words(
+        &mut self,
+        line: &[u8],
+        point: usize,
+        _key: u8,
+        _how: u8,
+    ) -> Result<Option<Matches>, Self::Stop> {
+        Ok(self.usual(line, point, Kind::Any, true))
+    }
     /// The last look at what a rule found.
     fn finish(&mut self, _line: &[u8], _point: usize, _found: &mut Matches) {}
 
@@ -475,9 +489,10 @@ pub trait Completes: Speaks {
         }
     }
 
-    /// Whether the completion of this word starts with `complete`.
+    /// Whether the completion of this word starts with `complete`, or the shell looks for words of
+    /// its own.
     fn is_programmed(&mut self, line: &[u8], point: usize) -> bool {
-        self.target(line, point).is_some()
+        self.target(line, point).is_some() || self.has_own(line, point)
     }
 
     /// Find what a word of the line can be, with the functions and commands of the user. The
@@ -503,7 +518,7 @@ pub trait Completes: Speaks {
         let mut last: Option<Rc<Spec>> = None;
         for _ in 0..=MOST_TRIES {
             let Some((target, spec)) = self.target(line, point) else {
-                return Ok(self.usual(line, point, Kind::Any, true));
+                return self.own_words(line, point, key, how);
             };
             if last.is_some_and(|last| Rc::ptr_eq(&last, &spec)) {
                 // The function found nothing new.

@@ -1113,8 +1113,52 @@ one that failed does.
 has the characters for !, ^, and the comment.
 .SH COMPLETION
 TAB completes the word before the cursor: a variable after $, a user after ~, a host
-after @, a command at the start, and otherwise a file. A second TAB shows the possible
-words.
+after @, a command at the start, and otherwise what the command takes there. A second TAB
+shows the possible words.
+.PP
+The shell knows the commands of this system from their manual pages. After a dash come the
+options, and after an option or in the place of an operand the names that fit: folders for
+.BR cd ,
+signals and processes for
+.BR kill ,
+pages for
+.BR man ,
+users and groups for
+.BR chown ,
+targets of the Makefile for
+.BR make ,
+services for
+.BR svc ,
+and the members of an archive for
+.BR tar .
+.BR ssh ,
+.BR scp ,
+and
+.B rsync
+take the hosts of .ssh/config and .ssh/known_hosts. After HOST: the last two take the files of
+that host, if ssh gets there without a password and with your own settings: with an option
+such as
+.B \-F
+or
+.BR \-e ,
+which names a file of settings or a program, there are none. After
+.BR sudo ,
+.BR env ,
+.BR xargs ,
+and others like them, the words are those of the command that they run. Where nothing fits,
+a file does.
+.PP
+None of this runs text that comes from a file, a host, or a program, and a Makefile is only
+read. A program that finds words, such as
+.BR tar ,
+comes only from the folders of PATH that start with a slash. If a disk, a host, or a program has
+not answered after half a second, there are no words.
+The rules of
+.B complete
+come first, and
+.B shopt \-u progcomp
+turns all of it off.
+.PP
 .B FIGNORE
 has the ends of file names to leave out,
 .B HOSTFILE
@@ -1431,6 +1475,11 @@ After u, the cursor can be in another place than in the original.
 .IP \(bu 2
 What a count such as (arg: 5) leaves on the line when it goes can differ. If the window changes
 its size during a long list, \-\-More\-\- stays on the screen until the next key.
+.IP \(bu 2
+The original has no words for the options and operands of a command until a file of rules adds
+them, such as those of a Linux system. Here the shell has its own, without such a file. One that
+.B ~/.bashrc
+reads counts before them.
 .IP \(bu 2
 A completion keeps the quotes that were typed: '/srv/a becomes '/srv/a b'/. The original can
 write /srv/a\e b/ instead.
