@@ -8,6 +8,8 @@
 dir=${1:?the folder of the programs}
 jobs=/var/spool/cron/atjobs
 bad=0 count=0
+# sudo names a mailbox of root here.
+unset MAIL
 check() { # check RULE COMMAND...
     rule=$1
     shift
