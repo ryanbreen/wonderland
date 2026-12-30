@@ -328,11 +328,20 @@ impl<'a> Reader<'a> {
         if kind.eq_ignore_ascii_case(b"@include") {
             let (name, _) = word(rest);
             let other = self.named(name);
-            let other_text = if name.is_empty() || depth >= DEEPEST { None } else { self.text(&other)? };
-            let Some(text) = other_text else {
-                return Err(Refused(format!("{at}: cannot include {}", name.escape_ascii())));
+            let text = if name.is_empty() || depth >= DEEPEST { Ok(None) } else { self.text(&other) };
+            let read = text.and_then(|text| match text {
+                Some(text) => self.file(&other, &text, only, into, depth + 1),
+                None => Err(Refused(format!("{at}: cannot include {}", name.escape_ascii()))),
+            });
+            return match (read, only) {
+                // In a file for one kind of rules, only that kind then says no.
+                (Err(why), Some(kind)) if self.count <= MOST_RULES => {
+                    self.said.push(why.0);
+                    into.0[kind as usize].push(Step::Rule(Rule::damaged()));
+                    Ok(())
+                }
+                (read, _) => read,
             };
-            return self.file(&other, &text, only, into, depth + 1);
         }
         self.count += 1;
         if self.count > MOST_RULES {
@@ -360,7 +369,7 @@ impl<'a> Reader<'a> {
             let mut inner = Stacks::default();
             match text {
                 Ok(Some(text)) => {
-                    // What cannot be read whole in there says no, and the other kinds go on.
+                    // A file that is cut says no, for this kind.
                     if let Err(why) = self.file(&other, &text, Some(kind), &mut inner, depth + 1) {
                         if self.count > MOST_RULES {
                             return Err(why);
