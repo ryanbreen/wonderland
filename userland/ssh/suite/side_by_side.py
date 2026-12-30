@@ -262,6 +262,8 @@ def terminals(lab):
     lab.type(*prompt, keys=[("> ", "\r"), ("> ", "~C"), ("> ", "exit\r")])
     lab.type("-o", "EnableEscapeCommandline=yes", *prompt, keys=[("> ", "\r"), ("> ", "~C"), ("ssh> ", "-h\r"), ("> ", "exit\r")])
     lab.type("-tt", *TO, "stty -a | tr ';' '\\n' | sort | grep -v speed")
+    # The far side has a terminal, and this side has none.
+    lab.run("-tt", *TO, "read x; echo got $x; stty -a", input=b"word\n")
 
 
 @scene
@@ -634,6 +636,7 @@ def shares(lab):
     lab.share(*use, "-n", *TO, "cat; echo end", input=b"lost")
     lab.share("-M", *use, *TO, "echo second")
     lab.type(*use, "-t", *TO, "stty size; echo $TERM; exit 6", size=(33, 101))
+    lab.run(*use, "-tt", *TO, "read x; echo got $x; stty -a", input=b"word\n")
     prompt = ("-t", *TO, "PS1='> ' exec bash --norc --noprofile")
     lab.type(*use, *prompt, keys=[("> ", "sleep 100\r"), ("100", "\x03"), ("> ", "exit 1\r")])
     lab.type(*use, *prompt, keys=[("> ", "\r"), ("> ", "~."), ])
