@@ -661,7 +661,8 @@ fn become_owner(head: &Head) -> io::Result<()> {
     let shown = bu_diag::option_value(bu_sys::os_str(&head.account));
     let fits = bu_sys::accounts::user(&head.account).is_some_and(|user| user.uid == uid);
     let account = bu_sys::identity::session::account_by_uid(Path::new("/"), uid)
-        .filter(|account| fits && account.name.as_encoded_bytes() == head.account)
+        // The name is an OsString, and on Breenix a String.
+        .filter(|account| fits && AsRef::<OsStr>::as_ref(&account.name).as_encoded_bytes() == head.account)
         .ok_or_else(|| refusal(format!("user ID {uid} is not the account {shown} any more")))?;
     let first = if account.groups.contains(&gid) { gid } else { account.gid };
     let name: &OsStr = account.name.as_ref();
