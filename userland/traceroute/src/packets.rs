@@ -1,5 +1,6 @@
 //! What goes out, and what the answers say.
 use bu_inet::echo::checksum;
+use crate::options::{Tcp, FLAGS};
 use bu_sys::icmp6::Trouble;
 use std::net::IpAddr;
 
@@ -44,27 +45,72 @@ pub fn echo(six: bool, id: u16, sequence: u16, size: usize) -> Vec<u8> {
     data
 }
 
-/// The size of the TCP segment that `opening` makes.
-pub const SEGMENT: usize = 40;
+/// The largest TCP segment that a packet of 1500 bytes holds.
+pub fn largest(six: bool) -> u16 {
+    if six { 1440 } else { 1460 }
+}
 
-/// The segment that opens a connection (RFC 9293), with the options that systems send: the
-/// largest segment, selective acknowledgment, a time stamp, and the scale of the window.
-pub fn opening(own: IpAddr, target: IpAddr, ports: (u16, u16), sequence: u32) -> Vec<u8> {
-    let largest: u16 = if own.is_ipv6() { 1440 } else { 1460 };
-    let mut data = Vec::with_capacity(SEGMENT);
+/// A segment without data (RFC 9293), with the options that `tcp` asks for: the largest segment,
+/// selective acknowledgment (RFC 2018), a time stamp and the scale of the window (RFC 7323), and
+/// the request for a cookie (RFC 7413).
+pub fn segment(own: IpAddr, target: IpAddr, ports: (u16, u16), sequence: u32, tcp: &Tcp) -> Vec<u8> {
+    let mut data = Vec::new();
     data.extend(ports.0.to_be_bytes());
     data.extend(ports.1.to_be_bytes());
     data.extend(sequence.to_be_bytes());
-    // No acknowledgment. The header has ten words, and the flag is SYN. No checksum yet.
-    data.extend([0, 0, 0, 0, 10 << 4, 2]);
+    // No acknowledgment, and no length and no checksum yet.
+    data.extend([0, 0, 0, 0, 0, tcp.flags]);
     data.extend(u16::to_be_bytes(64240));
     data.extend([0; 4]);
-    data.extend([2, 4]);
-    data.extend(largest.to_be_bytes());
-    data.extend([4, 2, 8, 10]);
+    if let Some(size) = tcp.largest {
+        let size = if size == 0 { largest(own.is_ipv6()) } else { size };
+        data.extend([2, 4]);
+        data.extend(size.to_be_bytes());
+    }
+    // A 1 does nothing. It fills up a word.
+    match (tcp.sack, tcp.times) {
+        (true, true) => data.extend([4, 2]),
+        (true, false) => data.extend([1, 1, 4, 2]),
+        (false, true) => data.extend([1, 1]),
+        (false, false) => {}
+    }
+    if tcp.times {
+        data.extend([8, 10]);
+        data.extend(sequence.to_be_bytes());
+        data.extend([0; 4]);
+    }
+    if tcp.scale {
+        data.extend([1, 3, 3, 7]);
+    }
+    if tcp.fast {
+        data.extend([34, 2, 1, 1]);
+    }
+    data[12] = (data.len() / 4 << 4) as u8;
+    let sum = sum(own, target, 6, &data);
+    data[16..18].copy_from_slice(&sum.to_be_bytes());
+    data
+}
+
+/// The size of the DCCP packet that `request` makes.
+pub const REQUEST: usize = 20;
+
+/// The packet that opens a DCCP connection (RFC 4340, sections 5.1 and 6.1): its type is 0, and the
+/// sequence number has 48 bits.
+pub fn request(own: IpAddr, target: IpAddr, ports: (u16, u16), sequence: u32, service: u32) -> Vec<u8> {
+    let mut data = Vec::with_capacity(REQUEST);
+    data.extend(ports.0.to_be_bytes());
+    data.extend(ports.1.to_be_bytes());
+    // The words of the header, and the bit for a long sequence number.
+    data.extend([(REQUEST / 4) as u8, 0, 0, 0, 1, 0, 0, 0]);
     data.extend(sequence.to_be_bytes());
-    data.extend([0, 0, 0, 0, 1, 3, 3, 7]);
-    // The checksum covers the addresses, the protocol, and the length too.
+    data.extend(service.to_be_bytes());
+    let sum = sum(own, target, 33, &data);
+    data[6..8].copy_from_slice(&sum.to_be_bytes());
+    data
+}
+
+/// The checksum of a packet, which covers the addresses, the protocol, and the length too.
+fn sum(own: IpAddr, target: IpAddr, protocol: u8, data: &[u8]) -> u16 {
     let mut covered = Vec::new();
     for address in [own, target] {
         match address {
@@ -72,20 +118,23 @@ pub fn opening(own: IpAddr, target: IpAddr, ports: (u16, u16), sequence: u32) ->
             IpAddr::V6(ip) => covered.extend(ip.octets()),
         }
     }
-    covered.extend([0, 6, 0, SEGMENT as u8]);
-    covered.extend(&data);
-    let sum = checksum(&covered);
-    data[16..18].copy_from_slice(&sum.to_be_bytes());
-    data
+    covered.extend([0, protocol]);
+    covered.extend((data.len() as u16).to_be_bytes());
+    covered.extend(data);
+    checksum(&covered)
 }
 
 fn word(data: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_be_bytes(*data.get(at..)?.first_chunk()?))
 }
 
-/// The sequence number of a TCP header.
-pub fn sequence(data: &[u8]) -> Option<u32> {
-    Some(u32::from_be_bytes(*data.get(4..)?.first_chunk()?))
+fn long(data: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_be_bytes(*data.get(at..)?.first_chunk()?))
+}
+
+/// The sequence number of a TCP or DCCP header.
+pub fn sequence(data: &[u8], dccp: bool) -> Option<u32> {
+    long(data, if dccp { 12 } else { 4 })
 }
 
 /// The first two numbers of a UDP or TCP header, which are its ports.
@@ -104,13 +153,69 @@ pub fn echoed(data: &[u8], six: bool, reply: bool) -> Option<(u16, u16)> {
     (data.first() == Some(&kind)).then_some((word(data, 4)?, word(data, 6)?))
 }
 
-/// The ports of a segment that answers one of ours, ours first, and the sequence number that it
-/// acknowledges.
-pub fn acknowledged(data: &[u8]) -> Option<((u16, u16), u32)> {
+/// The ports of a segment that answers one of ours, ours first, and the sequence number of ours,
+/// which had these flags. A reset of a segment with ACK has no number of ours to give.
+pub fn acknowledged(data: &[u8], flags: u8) -> Option<((u16, u16), Option<u32>)> {
+    const RST: u8 = 4;
+    const ACK: u8 = 16;
     let (from, to) = ports(data)?;
-    let number = u32::from_be_bytes(*data.get(8..)?.first_chunk()?);
-    // The flag ACK.
-    (data.get(13)? & 16 != 0).then_some(((to, from), number.wrapping_sub(1)))
+    let own = *data.get(13)?;
+    // SYN and FIN count as a byte each.
+    let taken = u32::from(flags & 1) + u32::from(flags >> 1 & 1);
+    let number = long(data, 8)?.wrapping_sub(taken);
+    (own & (RST | ACK) != 0).then_some(((to, from), (own & ACK != 0).then_some(number)))
+}
+
+/// The same for a DCCP packet: a response or a reset (RFC 4340, sections 5.1 and 5.3).
+pub fn accepted(data: &[u8]) -> Option<((u16, u16), Option<u32>)> {
+    let (from, to) = ports(data)?;
+    let kind = *data.get(8)?;
+    let known = kind & 1 != 0 && matches!(kind >> 1 & 15, 1 | 7);
+    known.then_some(((to, from), Some(long(data, 20)?)))
+}
+
+/// The options of a TCP header, with their kinds.
+fn options(data: &[u8]) -> Vec<(u8, &[u8])> {
+    let end = data.get(12).map_or(0, |b| usize::from(b >> 4) * 4).min(data.len());
+    let mut rest = data.get(20..end).unwrap_or_default();
+    let mut found = Vec::new();
+    while let [kind, tail @ ..] = rest {
+        match (kind, tail) {
+            (0, _) => break,
+            (1, _) => rest = tail,
+            (_, [length, ..]) if *length >= 2 && usize::from(*length) <= rest.len() => {
+                found.push((*kind, &rest[2..usize::from(*length)]));
+                rest = &rest[usize::from(*length)..];
+            }
+            _ => break,
+        }
+    }
+    found
+}
+
+/// The largest segment that a TCP header names.
+pub fn largest_of(data: &[u8]) -> Option<u16> {
+    options(data).iter().find(|(kind, _)| *kind == 2).and_then(|(_, value)| word(value, 0))
+}
+
+/// The flags and options of a segment, in words.
+pub fn described(data: &[u8]) -> String {
+    let flags = data.get(13).copied().unwrap_or(0);
+    let mut words: Vec<String> = (0..8)
+        .filter(|bit| flags >> bit & 1 != 0)
+        .map(|bit| FLAGS[bit].to_string())
+        .collect();
+    words.extend(options(data).iter().filter_map(|(kind, value)| {
+        Some(match kind {
+            2 => format!("mss={}", word(value, 0)?),
+            3 => "window_scaling".into(),
+            4 => "sack".into(),
+            8 => "timestamps".into(),
+            34 => "fastopen".into(),
+            _ => return None,
+        })
+    }));
+    format!(" <{}>", words.join(","))
 }
 
 /// The time to live that a system starts with is 64, 128, or 255, so what is left of it tells the

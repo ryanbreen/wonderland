@@ -11,6 +11,14 @@ one-port	freebsd-unsupported	privileged
 tcp	linux-unsupported	privileged
 tcp	macos-unsupported	host lacks the facility
 tcp	freebsd-unsupported	host lacks the facility
+answer	linux-unsupported	privileged
+answer	macos-unsupported	host lacks the facility
+answer	freebsd-unsupported	host lacks the facility
+protocol	linux-unsupported	privileged
+protocol	macos-unsupported	privileged
+protocol	freebsd-unsupported	privileged
+extensions	run	unprivileged
+extensions	freebsd-unsupported	privileged
 mtu	run	unprivileged
 mtu	macos-unsupported	host lacks the facility
 mtu	freebsd-unsupported	host lacks the facility

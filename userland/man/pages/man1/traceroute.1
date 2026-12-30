@@ -38,13 +38,73 @@ accepts, so no program on the host sees it. This needs privilege.
 .BR \-U ", " \-\-udp
 Send UDP to one port, which is 53.
 .TP
+.B \-UL
+The same with UDP\-Lite, whose checksum covers only the header.
+.TP
+.BR \-D ", " \-\-dccp
+Send the request that opens a DCCP connection, to port 33434. This needs
+privilege, but no DCCP in this system.
+.TP
+.BR \-P ", " \-\-protocol " \fIprotocol\fR"
+Send packets of this protocol, by its number or by its name in /etc/protocols,
+that hold only bytes to fill them. This needs privilege, and sends one packet at
+a time.
+.TP
 .BR \-M ", " \-\-module " \fIname\fR"
 Choose the kind by name:
 .BR default ,
 .BR icmp ,
 .BR tcp ,
+.BR udp ,
+.BR udplite ,
+.BR dccp ,
 or
-.BR udp .
+.BR raw ,
+which is \-P with protocol 253.
+.TP
+.BR \-O ", " \-\-options " \fIlist\fR"
+Details of the packets, with commas between them.
+.B \-O help
+lists those of the kind that the other options choose. The default kind and \-U
+have none, and ignore them. The others are:
+.RS
+.TP
+.BR raw ", " dgram
+With \-I, use only this kind of socket. Otherwise traceroute tries both.
+.TP
+.BR syn ", " ack ", " fin ", " rst ", " psh ", " urg ", " ece ", " cwr
+With \-T, set these flags, and not SYN alone.
+.TP
+.BI flags= number
+With \-T, set exactly these flags.
+.TP
+.BR ecn ", " sack ", " timestamps ", " window_scaling
+With \-T, ask for congestion notification, and send these options of TCP.
+.TP
+.B sysctl
+With \-T, send those of the last four that this system uses itself. This is the
+default if none of them and no flag is given.
+.TP
+.B fastopen
+With \-T, ask for a cookie of TCP Fast Open.
+.TP
+.BR mss [\fB=\fInumber\fR]
+With \-T, send this largest segment, and show M= and the new one where a router
+changes it.
+.TP
+.B info
+With \-T, show the flags and the options of the host's answer. A port where a
+program listens answers with syn,ack, and another one with rst,ack.
+.TP
+.BI coverage= number
+With \-UL, the bytes that the checksum covers. 0 stands for all.
+.TP
+.BI service= number
+With \-D, the service code.
+.TP
+.BI protocol= protocol
+With \-M raw, the protocol.
+.RE
 .TP
 .BR \-p ", " \-\-port " \fInumber\fR"
 The port of the host. For the default kind, it is the first one, and for \-I the
@@ -67,6 +127,14 @@ that needed it. This sends one packet at a time, whatever \-N says.
 .BR \-t ", " \-\-tos " \fInumber\fR"
 The type of service, or for IPv6 the traffic class, from 0 to 255.
 .TP
+.BR \-l ", " \-\-flowlabel " \fInumber\fR"
+The flow label of IPv6 packets, up to 1048575. Routers with several ways to a
+host choose one by it. IPv4 has none, and ignores this.
+.TP
+.BI \-\-fwmark " number"
+The firewall mark of the packets, for the rules of this system. This needs
+privilege, and Linux.
+.TP
 .BR \-4 ", " \-6
 Use IPv4 only, or IPv6 only.
 .SS Which way
@@ -80,6 +148,10 @@ Stop after this hop, at most 255.
 .BR \-g ", " \-\-gateway " \fIrouter\fR"
 Go by way of this router (loose source route). Give up to eight, with commas
 between them or with the option repeated. Most routers drop such packets.
+.IP
+With IPv6, a number may come first: the type of the routing header, which is 2
+by default. The system decides which types it sends. Linux takes one router with
+type 2, and refuses type 0, which RFC 5095 withdrew.
 .TP
 .BR \-i ", " \-\-interface " \fIname\fR"
 Send through this network interface.
@@ -124,6 +196,16 @@ Show after each address which autonomous systems announce its network. This asks
 the registry at whois.radb.net. [*] says that it knows none, and [!!] that it
 did not answer.
 .TP
+.BR \-e ", " \-\-extensions
+Show what routers add to their errors, after the address and between < and >.
+MPLS: has the labels that the packet came with: the label, its traffic class (E),
+whether it is the last one (S), and its time to live (T). INC:, SUB:, OUT:, and
+NXT: describe an interface: the one that the packet came in by, a part of it, the
+one that it would have left by, and the next hop. Each shows its number, its
+address, its name, and its MTU, as far as the router sends them. Anything else is
+.IB class / type :
+and its bytes in hexadecimal.
+.TP
 .B \-\-back
 Show how many hops an answer took, such as '\-5', if that is not as many as the
 packet took. This is a guess, because systems start at 64, 128, or 255.
@@ -159,8 +241,8 @@ The precedence is not allowed, or it is too low.
 Another code of the error "destination unreachable".
 .SH ACCESS
 On Linux anybody can use the default kind and \-U. \-I needs an ICMP socket, and
-the setting net.ipv4.ping_group_range says who may open one. \-T needs a raw
-socket, and so privilege.
+the setting net.ipv4.ping_group_range says who may open one. \-T, \-D, and \-P
+need a raw socket, and so privilege. \-UL needs a system with UDP\-Lite.
 .PP
 On macOS and FreeBSD every kind reads the answers from an ICMP socket. FreeBSD
 lets only root open one, so there traceroute needs root.
@@ -169,12 +251,12 @@ lets only root open one, so there traceroute needs root.
 trace needed, and 2 for a command line that does not work, or a name that is not
 known.
 .SH LIMITS
-These options of the reference are not built, and traceroute says so and exits
-with status 2: \-e (extensions of the errors, such as MPLS), \-l (flow label),
-\-D (DCCP), \-UL (UDP\-Lite), \-P (any protocol), \-O (options of a kind), \-\-fwmark,
-and \-g for IPv6.
+The kind tcpconn of the reference, which opens whole connections, is not there.
 .PP
-\-T, \-F, and \-\-mtu are not there on macOS and FreeBSD.
+\-T, \-UL, \-F, and \-\-mtu are not there on macOS and FreeBSD.
+.PP
+With \-e, the reference looks for extensions after 128 bytes of the packet. This
+traceroute also finds them further on by their checksum.
 .PP
 The reference stops waiting after a few times the round trip even if that is a
 few microseconds. This traceroute waits at least 10 milliseconds, so an answer on
@@ -193,6 +275,11 @@ traceroute \-n example.com
 Go through a firewall that lets only the web pass, as root.
 .EX
 traceroute \-T \-p 443 example.com
+.EE
+.PP
+See the MPLS labels on the way, and whether anything listens to a port.
+.EX
+traceroute \-e \-T \-p 443 \-O info example.com
 .EE
 .SH SEE ALSO
 ping(1), tracepath(1), whois(1)

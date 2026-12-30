@@ -247,6 +247,12 @@ impl Socket {
         Self::create(family, if tcp { 6 } else { 17 }, tcp)
     }
 
+    /// A socket for packets of any PROTOCOL: a raw one, or one of a protocol that has datagrams,
+    /// such as UDP-Lite.
+    pub fn of(six: bool, protocol: u8, raw: bool) -> io::Result<Self> {
+        Self::create(if six { IPV6.into() } else { 2 }, protocol.into(), raw)
+    }
+
     fn create(family: i32, protocol: i32, raw: bool) -> io::Result<Self> {
         let socket = UdpSocket::from(open_socket(family, if raw { 3 } else { 2 }, protocol)?);
         socket.set_nonblocking(true)?;
