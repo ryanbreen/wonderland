@@ -350,7 +350,7 @@ their own right:
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. They set French, German, Japanese, and some other pages by the
   rules of their language. `man` also reads compressed pages, and old pages in the character
-  set that their language had before UTF-8. 660 manual pages come with the commands.
+  set that their language had before UTF-8. 655 manual pages come with the commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here. `zstd` also trains dictionaries, and reads and writes lz4 files.
   **`unzip`** opens encrypted archives, AES included, and archives in several parts.
@@ -358,7 +358,8 @@ their own right:
   runs jobs side by side, also across the makes that it starts.
 - **`jq`** has the language of jq 1.7.1, modules included. We ran
   [30 scripts from 30 projects](userland/jq/real-world/README.md) that use it. On Debian, 27
-  matched the first time through, and none of the differences was the fault of a command.
+  matched the first time through. One of the other three read the version that `jq` prints,
+  which now has the form of the original's.
 - **`m4`** runs Autoconf, and saves and reloads frozen state. **`bc`** calculates to any
   number of digits.
 - **`sudo`** follows a sudoers policy that `visudo` checks before it installs it. The
