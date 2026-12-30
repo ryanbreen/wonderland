@@ -1,0 +1,7 @@
+mkdir d
+touch d/f
+x
+make: *** No rule to make target 'y/../x', needed by 'all'.  Stop.
+z
+make: 'z' is up to date.
+make: 'z' is up to date.

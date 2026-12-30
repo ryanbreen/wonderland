@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+s := a b c d e f g h i j
+l := $(foreach a,$(s),$(foreach b,$(s),$(foreach c,$(s),x)))
+f = $(if $(word $1,$l),$(call f,$(words y $(wordlist 1,$1,$l))),$1)
+$(info $(call f,1))
+all: ;
+E
+make

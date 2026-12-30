@@ -1,0 +1,34 @@
+c.o
+r.o
+x.o
+x.q: x.o c.o r.o
+c.o
+r.o
+x.o
+x.q: x.o c.o r.o
+x.o
+c.o
+r.o
+x.q: x.o c.o r.o x.s
+x.o
+c.o
+r.o
+x.q: x.o c.o r.o
+c
+d
+a
+b
+all: a c b d
+c
+d
+a
+b
+all: a c b d
+c.o
+r.o
+x.o
+x.q: x.o c.o r.o
+x.o
+c.o
+r.o
+x.q: x.o c.o r.o

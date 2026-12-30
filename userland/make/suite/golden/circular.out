@@ -1,0 +1,6 @@
+make: Circular b <- a dependency dropped.
+make: Circular c <- c dependency dropped.
+echo b c
+b c
+echo a b
+a b

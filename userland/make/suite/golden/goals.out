@@ -1,0 +1,16 @@
+a
+make: 'a' is up to date.
+b
+a
+b
+make: 'a' is up to date.
+make: 'c' is up to date.
+make: 'c' is up to date.
+a
+a
+a
+make: Nothing to be done for 'd'.
+a
+a
+make: 'a' is up to date.
+a

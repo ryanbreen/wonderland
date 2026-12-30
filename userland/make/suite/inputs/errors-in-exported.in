@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+A = $(NONE1)$(call fn,2)
+fn = $1$2$(NONE2)
+
+export
+all: ; @echo x $(NONE3) $(A)
+E
+make --warn-undefined-variables; printf 'export A = $(error stop)\n\nx = $(shell echo hi)\n\n\nall: ; echo $x\n' > Makefile; make; printf 'export A = $(word 0,a)\n\nx = $(shell echo hi)\n\n\nall: ; echo $x\n' > Makefile; make

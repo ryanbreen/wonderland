@@ -1,0 +1,27 @@
+cat > Makefile <<'E'
+.SECONDEXPANSION:
+all: A B C D E F
+%: ; @:
+A: a1
+A: a2 $$(info A-r[$$^]) ; @echo $@ $^
+A: a3
+B: b1 $$(info B1[$$^])
+B: b2 $$(info B-r[$$^]) ; @echo $@ $^
+B: b3 $$(info B3[$$^])
+C: c1 $$(info C1[$$^])
+C: c2 $$(info C2[$$^])
+C: c3 ; @echo $@ $^
+D: d1 ; @echo $@ $^
+D: d2 $$(info D2[$$^])
+D: d3
+E: e1
+E: e2 $$(info E2[$$^])
+E: e3
+E: e4 $$(info E4[$$^])
+F:
+	@echo $@ $^
+F: f1 $$(info F1[$$^][$$+][$$<])
+F: f1 f2 f2 | f3 $$(info F2[$$^][$$+][$$<][$$|])
+F: f4 $$(info F3[$$^][$$+][$$<][$$|])
+E
+make

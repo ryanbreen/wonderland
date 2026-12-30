@@ -217,6 +217,7 @@ getopt		-a --alternative --help -l: --longoptions= -n: --name= -o: --options= -Q
 getsubids		-g -h --help --version
 gettext		-c: --context= -d: --domain= -E -e -h --help -n -s --shell-script -V --version
 getty	=agetty
+gmake	=make
 gpasswd	group	-A: -a:user --add:user --administrators: -d:user --delete:user -h --help -M: --members: -Q:dir -R -r --remove-password --restrict --root:dir --version
 grep	=egrep
 groupadd	-	-f --force -g:- --gid:- --help -K: --key: --non-unique -o -P:dir -p: --password: --prefix:dir -R:dir -r --root:dir --system -U: --users: --version
@@ -393,7 +394,7 @@ m4		--arglength=- -B:- -D: -d? --debug? --debugfile?file --define= --diversions=
 mac2unix	=dos2unix
 mail		-a: -b: -c: -d -E -e -f -H --help -I -i -N -n -r: -s: -u:user -v --version
 mailx	=mail
-make	target|file	--always-make --assume-new=file --assume-old=file -B -C:dir --check-symlink-times -d --debug? --directory=dir --dry-run -e --environment-overrides -f:file --file=file -h --help -I:dir -i --ignore-errors --include-dir=dir -j? --jobs? --just-print -k --keep-going -L -l? --load-average? --makefile=file -n --new-file=file --no-builtin-rules --no-builtin-variables --no-keep-going --no-print-directory -O?none,line,target,recurse -o:file --old-file=file --output-sync?none,line,target,recurse -p --print-data-base --print-directory -q --question --quiet -R -r --recon -S -s --silent --stop -t --touch --trace -v --version -W:file -w --warn-undefined-variables --what-if=file
+make	target|file	--always-make --assume-new=file --assume-old=file -B -b -C:dir --check-symlink-times -d --debug? --directory=dir --dry-run -E:- -e --environment-overrides --eval=- -f:file --file=file -h --help -I:dir -i --ignore-errors --include-dir=dir -j? --jobs? --jobserver-style= --just-print -k --keep-going -L -l? --load-average? -m --makefile=file --max-load?- -n --new-file=file --no-builtin-rules --no-builtin-variables --no-keep-going --no-print-directory --no-silent -O?none,line,target,recurse -o:file --old-file=file --output-sync?none,line,target,recurse -p --print-data-base --print-directory -q --question --quiet -R -r --recon -S -s --shuffle? --silent --stop -t --touch --trace -v --version -W:file -w --warn-undefined-variables --what-if=file
 man	page|section page	-7 -? -a --all --apropos --ascii -C:file -c --catman --config-file=file -D -d --debug --default --ditroff -E: -e: --encoding= --extension= -f --global-apropos --gxditview? -H? -h --help --html? -I -i --ignore-case -K -k -L: -l --local-file --locale= --location --location-cat -M:dir -m: --manpath=dir --match-case --names-only --nh --nj --no-hyphenation --no-justification --no-subpages -P:command -p: --pager=command --path --preprocessor= --prompt=- -R: -r:- --recode= --regex -S:section -s:section --sections= --systems= -T? -t --troff --troff-device? -u --update --usage -V --version -W -w --warnings? --whatis --where --where-cat --wildcard -X? -Z	-l,--local-file>file
 man-recode		-? -d --debug -h --help --in-place -q --quiet --suffix=- -t:- --to-code=- --usage -V --version
 manconv		-? -d --debug -f:- --from-code=- -h --help -q --quiet -t:- --to-code=- --usage -V --version

@@ -1,0 +1,6 @@
+a 1
+Makefile:1: *** recipe commences before first target.  Stop.
+a
+a
+a 3
+Makefile:1: *** missing 'endef', unterminated 'define'.  Stop.

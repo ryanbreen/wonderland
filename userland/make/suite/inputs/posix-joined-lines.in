@@ -1,0 +1,1 @@
+printf '.POSIX:\nX = a  \\\n   b\\\nc  \\\n\n Y := $(X)  \\\n\t  z\ndefine Z\nq \\\n  r  \\\n s\nendef\na: b \\\n c ; @echo "$(X)|$(Y)|$(Z)|$^"\nb c: ;\n' > Makefile; make; printf 'X = a  \\\n   b\\\nc  \\\n\n Y := $(X)  \\\n\t  z\ndefine Z\nq \\\n  r  \\\n s\nendef\na: b \\\n c ; @echo "$(X)|$(Y)|$(Z)|$^"\nb c: ;\n' > Makefile; make

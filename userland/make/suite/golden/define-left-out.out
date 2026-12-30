@@ -1,0 +1,8 @@
+[] []
+Makefile:6: *** missing separator.  Stop.
+[] [1]
+[] [1]
+Makefile:7: *** missing 'endif'.  Stop.
+[] [1]
+Makefile:7: *** missing 'endif'.  Stop.
+make: *** No rule to make target 'define', needed by 'a'.  Stop.

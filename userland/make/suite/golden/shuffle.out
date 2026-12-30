@@ -1,0 +1,16 @@
+e
+d
+c
+b
+a
+a b c d --shuffle=reverse
+c
+b
+a
+false
+make: *** [Makefile:4: f] Error 1 shuffle=7
+false
+make: *** [Makefile:4: f] Error 1 shuffle=reverse
+a
+b
+a b c d --shuffle=12

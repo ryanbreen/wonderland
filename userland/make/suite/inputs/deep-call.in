@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+f = $(if $(filter $(words $1),$(N)),,$(call f,x $1))
+$(info $(call f,))ok
+all:;
+E
+make N=300; make N=700 | tail -c 100;

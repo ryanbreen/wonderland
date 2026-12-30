@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+.PRECIOUS: journal
+journal other::
+	@echo entry >> $@; kill -$(S) $$PPID; sleep 0.2
+E
+echo first > journal; echo first > other
+make --eval='x: ; @make journal S=TERM' x; cat journal; make --eval='x: ; @make other S=TERM' x; ls; make other S=INT; ls

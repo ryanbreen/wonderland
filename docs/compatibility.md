@@ -9,11 +9,11 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-29. The original's own version decides, so the revision of
-Debian's package can differ. The 646 installed names stand like this:
+Debian's package can differ. The 648 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 618 | Debian stable's version, in every recorded case |
+| 620 | Debian stable's version, in every recorded case |
 | 5 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 14 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,9 +21,9 @@ Debian's package can differ. The 646 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 646 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 637 of them have such records,
-from 107 projects, and 6 have none. Being listed does not mean that every option works:
+expected output, or that read ours back, and its version. 648 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 639 of them have such records,
+from 108 projects, and 6 have none. Being listed does not mean that every option works:
 see the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
@@ -52,6 +52,7 @@ the one that these cases were run from.
 | [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.8 | same | patch 2.8-2+deb13u1 | 179 | `patch` |
 | [GNU bc](https://ftp.gnu.org/gnu/bc/) | 1.07.1 | same | bc 1.07.1-4+b1, dc 1.07.1-4+b1 | 106 | `bc dc` |
 | [GNU M4](https://ftp.gnu.org/gnu/m4/) | 1.4.19 | same | m4 1.4.19-8 | 72 | `m4` |
+| [GNU Make](https://ftp.gnu.org/gnu/make/) | 4.4.1 | same | make 4.4.1-2 | 293 | `gmake make` |
 | [GNU which](https://ftp.gnu.org/gnu/which/) | 2.21 | same | gnu-which 2.21+dfsg-5+b1 | 12 | `which` |
 | [GNU Time](https://ftp.gnu.org/gnu/time/) | 1.9 | same | time 1.9-0.2+b1 | 4 | `time` |
 | [file](https://astron.com/pub/file/) | 5.46 | same | file 1:5.46-5 | 171 | `file` |
@@ -149,7 +150,7 @@ the one that these cases were run from.
 | [fbset](https://tracker.debian.org/pkg/fbset) | 2.1 | same | fbset 2.1-34 | 3 | `fbset` |
 | [beep](https://github.com/spkr-beep/beep/releases) | 1.4.9 | same | beep 1.4.9-1.1+b1 | 4 | `beep` |
 | [htop](https://github.com/htop-dev/htop/releases) | 3.4.1 | same | htop 3.4.1-5 | 66 | `htop` |
-| [ncdu](https://dev.yorhel.nl/ncdu) | 1.22 | same | ncdu 1.22-1 | 46 | `ncdu` |
+| [ncdu](https://dev.yorhel.nl/ncdu) | 1.22 | same | ncdu 1.22-1 | 51 | `ncdu` |
 | [jq](https://github.com/jqlang/jq/releases) | 1.7.1 | same | jq 1.7.1-6+deb13u4 | 89 | `jq` |
 | [GNU screen](https://ftp.gnu.org/gnu/screen/) | 4.9.1 | same | screen 4.9.1-3 | 51 | `screen` |
 | [strace](https://github.com/strace/strace/releases) | 6.13 | same | strace 6.13+ds-1 | 88 | `strace` |
@@ -339,7 +340,7 @@ written by hand.
 | `lsipc` | util-linux 2.41.5 | 10 | `segment queue semaphore-set` |
 | `mail` | bsd-mailx 8.1.2-0.20220412cvs | 39 | `control ranges exists exists-not only-headers greeting unknown-option help version` |
 | `mpstat` | sysstat 12.7.5 | 4 | `usage` |
-| `ncdu` | ncdu 1.22 | 46 | `help version says-folder says-import help-window says-bad-export says-dumb` |
+| `ncdu` | ncdu 1.22 | 51 | `help version says-folder says-import help-window says-bad-export says-dumb` |
 | `ntpd` | NTPsec 1.2.3 | 3 | `clock ignored options` |
 | `openvt` | kbd 2.7.1 | 0 | `switch-wait first occupied force-exec user-root bad-byte` |
 | `patch` | GNU patch 2.8 | 179 | `ed` |
@@ -392,7 +393,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 56 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
-own manuals' options, and `psh` has no original manual. For the other 585 names the
+own manuals' options, and `psh` has no original manual. For the other 587 names the
 version is unknown.
 
 | Project | Manual | Commands |

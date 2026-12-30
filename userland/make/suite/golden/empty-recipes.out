@@ -1,0 +1,16 @@
+x
+echo p2
+:
+echo p3
+echo p4
+x
+echo p5
+touch t2
+touch p2
+touch t3
+touch p3
+touch t4
+touch p4
+touch t5
+touch p5
+1

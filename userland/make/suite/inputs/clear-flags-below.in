@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+all: ; @echo '$(MAKEFLAGS)' '$(MODE)'; env | grep '^M.*FLAGS'; $(MAKE) -f sub MAKEFLAGS=
+E
+cat > sub <<'E'
+all: ; @echo sub '$(MAKEFLAGS)' '$(MODE)'; env | grep '^MAKEFLAGS'; false
+all2: ; @echo two
+E
+make -i MODE=2; make -ki MODE=2 --no-print-directory

@@ -1,0 +1,16 @@
+[l.a l.a l.a] [k.a(aa.o) l.a(aa.o)] [k.a l.a]
+member l.a aa.o
+member l.a mm.o
+member l.a zz.o
+member l.a *.q
+member n.a *.o
+member k.a x.c
+member l.a x.c
+aa.o mm.o zz.o *.q *.o x.c x.c | aa.o mm.o zz.o *.q *.o x.c x.c | l.a(aa.o)
+rule l.a aa.o
+make: *** No rule to make target 'l.a(q.o)', needed by 'all'.  Stop.
+none l.a *.zip
+rule l.a mm.o
+echo rule l.a zz.o
+aa.o mm.o zz.o
+aa.o mm.o zz.o

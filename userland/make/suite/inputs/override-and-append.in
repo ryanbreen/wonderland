@@ -1,0 +1,13 @@
+cat > Makefile <<'E'
+override v = o
+a: v = t
+a: ; @echo '$v'
+b: override v = t
+b: ; @echo '$v'
+w := simple
+c: w += more$$x
+c: ; @echo '$w'
+d: w += $(eval z := 1)more
+d: ; @echo '$w' $(flavor w)
+E
+make a b c d; make a b v=c; w=env make c

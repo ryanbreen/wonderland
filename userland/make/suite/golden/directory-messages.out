@@ -1,0 +1,48 @@
+make: Entering directory 'DIR'
+one
+all
+make: Leaving directory 'DIR'
+make: Entering directory 'DIR'
+one
+all
+make: Leaving directory 'DIR'
+make: Entering directory 'DIR'
+one
+all
+make: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+one
+all
+make[1]: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+one
+two
+all
+make[1]: Leaving directory 'DIR'
+make: Entering directory 'DIR'
+one
+all
+w
+make: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+one
+all
+w
+make[1]: Leaving directory 'DIR'
+make: Entering directory 'DIR'
+make: 'all' is up to date.
+make: Leaving directory 'DIR'
+make: Entering directory 'DIR'
+make: 'all' is up to date.
+make: Leaving directory 'DIR'
+make[1]: Entering directory 'DIR'
+make[1]: 'all' is up to date.
+make[1]: Leaving directory 'DIR'
+make: Entering directory 'DIR'
+all
+sw
+make: Leaving directory 'DIR'
+all
+s
+all
+s

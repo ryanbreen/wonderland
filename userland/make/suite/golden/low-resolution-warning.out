@@ -1,0 +1,6 @@
+touch a
+b
+make: *** Warning: .LOW_RESOLUTION_TIME file 'a' has a high resolution time stamp
+make: 'a' is up to date.
+c
+touch b

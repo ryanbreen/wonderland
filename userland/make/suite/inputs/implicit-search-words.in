@@ -1,0 +1,13 @@
+cat > Makefile <<'E'
+.SECONDEXPANSION:
+top: HEADERS = config.h
+top: PRIV = p
+top: private PRIV2 = q
+top: x.o ; @echo top
+%.o: %.c $$(info 1$$@) $$(HEADERS) $$(info $$@ [$$(HEADERS)] [$$(PRIV)] [$$(PRIV2)] [$$(origin HEADERS)]) ; @echo $@ $^
+%.z: HEADERS = config.z
+%.z: %.o $$(HEADERS) $$(info $$@ [$$(HEADERS)]) ; @echo $@ $^
+%.c: %.w $$(info $$@ $$(HEADERS)) ; @echo $@ $^
+config.h config.z x.w: ;
+E
+make top; make y.z; touch q.w; make q.z; make -r x.o; make -r q.o

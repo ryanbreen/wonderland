@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+.PHONY: .WAIT
+all: a .WAIT b ; @echo $^
+a b: ; @echo $@
+E
+make; printf '.WAIT: ; @echo w\nall: a .WAIT ; @echo $^\na: ; @echo a\n' > m2; make -f m2; make -f m2 all; printf '.WAIT: x\nall: a .WAIT ; @echo $^\na: ; @echo a\n' > m2; make -f m2; make -f m2 all

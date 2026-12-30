@@ -1,0 +1,40 @@
+cat > Makefile <<'E'
+define T
+a: ;
+b: ;
+foo bar
+endef
+
+$(eval $(T))
+E
+make
+cat > Makefile <<'E'
+define T
+a:
+	false
+	true
+endef
+$(info x)
+$(eval $(T))
+E
+make
+echo 'x := $(error in sub)' > sub
+cat > Makefile <<'E'
+
+include sub
+E
+make
+cat > Makefile <<'E'
+define T
+
+$(error deep)
+endef
+x = \
+ $(call T)
+a: ; @echo $(x)
+b: \
+  c
+c: ; @echo \
+ $(error far)
+E
+make; make b

@@ -1,0 +1,8 @@
+make: *** No rule to make target 'q.w', needed by 'q.x'.  Stop.
+q.x
+q.x
+make: *** No rule to make target 'r.w', needed by 'r.x'.  Stop.
+make: *** No rule to make target 's.w', needed by 's.x'.  Stop.
+make: *** No rule to make target 't.w', needed by 't.x'.  Stop.
+make: *** No rule to make target 'q.w', needed by 'q.x'.
+make: Target 'q.x' not remade because of errors.

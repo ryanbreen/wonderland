@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+.PHONY: p
+b: q ; @echo b; touch b
+q: p
+E
+touch q; sleep 0.05; make b; sleep 0.05; make b; sleep 0.05; touch q; sleep 0.05; make b; make b

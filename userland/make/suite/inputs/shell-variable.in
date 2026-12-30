@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+all: ; @env | grep -e SHELL -e ^GNUM | sort
+SHELL = /bin/sh
+export
+E
+SHELL=/bin/zz make; GNUMAKEFLAGS=-s make; echo 'unexport SHELL' >> Makefile; SHELL=/bin/zz make; make

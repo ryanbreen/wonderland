@@ -1,0 +1,1 @@
+printf 'private V = 5\nf: X := $(V)$@$(origin V)$(value V)\nf: X ?= $(V)\ng: X = $(V)\ng: X += $(V)\nf g: ; @echo $(X)\nX=0\n' > Makefile; make f g; make --warn-undefined-variables f g; printf 'f: X := $@ $(Z)\nf: Z = z\nf: Q := $(Z)\nf: ; @echo $(X) $(Q)\nf: Z=3\nf:R=$(Z)\nf:S:=$(R)\n\ng:;@echo $(X) $(Q)\ng: f\n' > Makefile; make f g; make --warn-undefined-variables f

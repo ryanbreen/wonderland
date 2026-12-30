@@ -1,0 +1,8 @@
+@=d/t.c <=a/b ^=a/b c b.a +=a/b c b.a c ?=a/b c b.a |=oo o2 *=d/t %= D=d F=t.c <D=a <F=b ^D=a . . ^F=b c b.a +D=a . . . +F=b c b.a c ?D=a . . ?F=b c b.a *D=d *F=t |D=
+[x] [] []
+@=d/t.c <=a/b ^=a/b c b.a +=a/b c b.a c ?=a/b c b.a |=oo o2 *=d/t %= D=d F=t.c <D=a <F=b ^D=a . . ^F=b c b.a +D=a . . . +F=b c b.a c ?D=a . . ?F=b c b.a *D=d *F=t |D=
+[x] [] []
+make: Nothing to be done for 'all'.
+make: Warning: File 'c' has modification time 3599 s in the future
+@=d/t.c <=a/b ^=a/b c b.a +=a/b c b.a c ?=c |=oo o2 *=d/t %= D=d F=t.c <D=a <F=b ^D=a . . ^F=b c b.a +D=a . . . +F=b c b.a c ?D=. ?F=c *D=d *F=t |D=
+make: warning:  Clock skew detected.  Your build may be incomplete.

@@ -1,0 +1,31 @@
+Makefile:3: warning: overriding recipe for target 'e'
+Makefile:2: warning: ignoring old recipe for target 'e'
+Makefile:3: warning: overriding group membership for target 'e'
+x
+y
+b from x
+d from y
+Makefile:3: warning: overriding recipe for target 'e'
+Makefile:2: warning: ignoring old recipe for target 'e'
+Makefile:3: warning: overriding group membership for target 'e'
+make: Nothing to be done for 'all'.
+Makefile:3: warning: overriding recipe for target 'e'
+Makefile:2: warning: ignoring old recipe for target 'e'
+Makefile:3: warning: overriding group membership for target 'e'
+b from x
+Makefile:3: warning: overriding recipe for target 'e'
+Makefile:2: warning: ignoring old recipe for target 'e'
+Makefile:3: warning: overriding group membership for target 'e'
+e from y x
+Makefile:3: warning: overriding recipe for target 'e'
+Makefile:2: warning: ignoring old recipe for target 'e'
+Makefile:3: warning: overriding group membership for target 'e'
+e from y x
+make: 'b' is up to date.
+Makefile:3: warning: overriding recipe for target 'e'
+Makefile:2: warning: ignoring old recipe for target 'e'
+Makefile:3: warning: overriding group membership for target 'e'
+x
+d from y
+make: 'e' is up to date.
+b from x

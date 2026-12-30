@@ -1,0 +1,8 @@
+touch a.c b.c 'x y.c'; mkdir sub; touch sub/z.c
+cat > Makefile <<'E'
+all: *.c */*.c [ab].c nomatch*.q; @echo '$^'
+*.c: ; @echo rule $@
+$(info $(wildcard *.c sub sub/ */ *.c */. a.c nope sub/../a.c ?.c))
+nomatch*.q: ;
+E
+make; make -B a.c

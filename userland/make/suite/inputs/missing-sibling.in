@@ -1,0 +1,11 @@
+cat > Makefile <<'E'
+.DELETE_ON_ERROR:
+%.c %.h: %.y
+	false
+%.p %.q: %.y
+	echo new > $*.q; false
+%.r %.s: %.y
+	echo new > $*.s; kill -9 $$$$
+E
+touch parser.y; echo keep > parser.h; echo keep > parser.q; echo keep > parser.s
+make parser.c; ls; make parser.p; ls; make parser.r; ls

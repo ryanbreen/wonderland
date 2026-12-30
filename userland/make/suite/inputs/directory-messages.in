@@ -1,0 +1,17 @@
+cat > Makefile <<'E'
+$(info one)
+all: ; @echo all
+E
+make -w; echo 'MAKEFLAGS += --no-print-directory' >> Makefile; make -w; make -C .; MAKELEVEL=1 make; echo '$(info two)' >> Makefile;  MAKELEVEL=1 make
+cat > Makefile <<'E'
+MAKEFLAGS += -w
+$(info one)
+all: ; @echo all; echo $(MAKEFLAGS)
+E
+make; MAKELEVEL=1 make
+echo 'all: ;' > Makefile; make -w; make -C .;  MAKELEVEL=1 make
+cat > Makefile <<'E'
+MAKEFLAGS += -s
+all: ; @echo all; echo $(MAKEFLAGS)
+E
+make -w; make -C .;  MAKELEVEL=1 make

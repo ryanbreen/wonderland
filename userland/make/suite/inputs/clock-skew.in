@@ -1,0 +1,4 @@
+cat > Makefile <<'E'
+all: a ; touch all
+E
+touch all; for d in '+2 seconds' '+5 seconds' '+30 seconds' '+100 seconds' '+1000 seconds' '+20000 seconds' '+200000 seconds' '+20000000 seconds'; do touch -d "$d" a; make 2>&1 | sed 's/\.[0-9]*s/.Ns/'; done

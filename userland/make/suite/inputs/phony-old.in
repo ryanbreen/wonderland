@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+.PHONY: p
+a: p ; @echo a from $?; touch a
+p: ; @echo p
+E
+make a; make -o p a; make a; make -o p p a; make -o a a; rm a; make -o p a

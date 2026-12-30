@@ -1,0 +1,1 @@
+printf '$(E): q ; @echo x\n\t@echo b\nifdef Z\n\t@echo c\nendif\n\tX=1\na: ; @echo a $(X)\n\t@echo b\n' > Makefile; make; printf '$(E):: ; @echo x\n\t@echo b\na: ; @echo a $(X)\n$(E): X=2\n\t@echo b\n' > Makefile; make; printf '$(E): %%.o: %%.c\n\t@echo b\na: ; @echo a $(X)\n$(E)&: ;\n\t@echo b\n$(E): q\n\n$(info x)\n\t@echo c\nY=1\n\t@echo d\n' > Makefile; make

@@ -1,0 +1,13 @@
+cat > Makefile <<'E'
+.SECONDEXPANSION:
+%.a: $$(info 1 $$@ $$*) none $$(info 2 $$@)
+	@echo 1 $@
+%.a: $$(info 3 $$@ $$*) $$(info 4) ok$$* | ok.d $$(info 5 $$@) ; @echo 2 $@ $^
+%.b: $$(info 6 $$@) $$*.c $$(info 7 $$@) $$*.d $$(info 8)
+	@echo b $^
+%.c %.e: $$(info 9 $$@) ok$$* ; @echo c $@ $^
+%.d: $$(info 10 $$@) no ; @echo d
+%.d: $$(info 11 $$@) $$(info 12)okx ok.WAIT .WAIT  ok.d ; @echo d $@ $^
+ok%: ; @echo $@
+E
+make -r x.a; echo; make -r x.b

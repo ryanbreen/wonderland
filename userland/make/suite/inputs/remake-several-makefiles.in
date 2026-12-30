@@ -1,0 +1,1 @@
+printf 'include a.mk b.mk\ninclude c.mk\nall: ;\n%%.mk: ; touch $@\n' > Makefile; make; touch c.mk b.mk a.mk; printf 'include a.mk b.mk\ninclude c.mk\nall: ;\n%%.mk: src ; @echo $@; touch $@\nMakefile: src ; @echo $@\n' > Makefile; sleep 0.05; touch src; make; echo 'include d.mk' >> a.mk; sleep 0.05; touch src;  make; make -k -f b.mk -f Makefile | head -20

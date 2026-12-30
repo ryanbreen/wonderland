@@ -1,0 +1,7 @@
+cat > in <<'E'
+include x.mk
+x.mk: ; echo 'X = 1' > $@
+all: $(lastword $(MAKEFILE_LIST)) $(firstword $(MAKEFILE_LIST)) ; @echo $(X) $(words $^) $(MAKE_RESTARTS)
+E
+mkdir tmp; TMPDIR=$PWD/tmp; export TMPDIR; make -f - < in; ls; ls tmp | grep -c Gm
+printf 'include x.mk\nx.mk: ; echo a\n' | make -f - 2>&1 | sed 's/Gm[A-Za-z0-9]*/GmX/g'; printf '$(info $(MAKEFILE_LIST))\n$(foo\n' | make -f - 2>&1 | sed 's/Gm[A-Za-z0-9]*/GmX/g';  printf 'all: ; false\nb: $(MAKEFILE_LIST)' | make -f - 2>&1 | sed 's/Gm[A-Za-z0-9]*/GmX/g'; ls tmp | grep -c Gm

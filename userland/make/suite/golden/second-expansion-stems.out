@@ -1,0 +1,15 @@
+[p] [p.a p.b] p.x p
+p.x from p.a
+[q] [q.a q.b] q.x q
+q.x from q.a
+make: *** No rule to make target 'z.x', needed by 'r.x'.  Stop.
+make: *** No rule to make target 'z.x', needed by 's.x'.  Stop.
+make: *** No rule to make target 'z.x-t', needed by 't.x'.  Stop.
+make: Circular u.x <- u.x dependency dropped.
+u.x from
+\v \\v v%
+make: *** No rule to make target '\v', needed by 'v.x'.  Stop.
+d/w d/w
+d/w.x from d/w.c
+y y
+d/y.x from y.c

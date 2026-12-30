@@ -1,0 +1,6 @@
+printf '.NOTINTERMEDIATE: a b\n.INTERMEDIATE: b\n.SECONDARY: a\nall: ; @echo all\n' > Makefile; make; make -n
+printf '.NOTINTERMEDIATE: %%.b\n.INTERMEDIATE: x.b\nall: ; @echo all\n' > Makefile; make
+printf '.NOTINTERMEDIATE:\n.INTERMEDIATE: x.b\nall: ; @echo all\n' > Makefile; make
+printf '.NOTINTERMEDIATE: x.b\n.SECONDARY:\nall: ; @echo all\n' > Makefile; make
+printf '.NOTINTERMEDIATE:\n.SECONDARY:\nall: ; @echo all\n' > Makefile; make
+printf '.NOTINTERMEDIATE: x.b\n.SECONDARY: x.b\ninclude q.mk\nq.mk: ; @echo q\nall: ; @echo all\n' > Makefile; make

@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+include x.mk
+all: ; @echo $x $(MAKE_RESTARTS) $(MAKELEVEL)
+x.mk: ; @echo making; echo x=1 > $@
+E
+make -w; rm x.mk; make -C . ; rm x.mk; make -j2 -w; rm x.mk; make -w -n; rm x.mk; (cat Makefile | make -f - ); rm x.mk; make x.mk; make -B; rm x.mk; make -B x.mk

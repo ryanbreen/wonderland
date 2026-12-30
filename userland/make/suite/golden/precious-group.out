@@ -1,0 +1,24 @@
+echo incomplete > data
+false
+make: *** [Makefile:5: data] Error 1
+make: *** Deleting file 'data'
+Makefile
+index
+run
+steps
+echo incomplete > data
+false
+make: *** [Makefile:5: data] Error 1
+make: *** Deleting file 'data'
+Makefile
+index
+run
+steps
+echo incomplete > data
+false
+make: *** [Makefile:5: index] Error 1
+make: *** [index] Deleting file 'data'
+Makefile
+index
+run
+steps

@@ -1,0 +1,14 @@
+-j2 --jobserver-auth=fifo:NAME
+make: MAKE_TMPDIR value t3: No such file or directory
+-j2 --jobserver-auth=fifo:NAME
+make: TMPDIR value t3: No such file or directory
+make: using default temporary directory '/tmp'
+y
+make: MAKE_TMPDIR value t3: No such file or directory
+make: TMPDIR value mf.txt: No such file or directory
+make: using default temporary directory '/tmp'
+y
+y
+t1:
+
+t2:

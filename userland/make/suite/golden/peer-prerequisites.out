@@ -1,0 +1,38 @@
+Makefile:6: warning: overriding recipe for target 'd'
+Makefile:5: warning: ignoring old recipe for target 'd'
+x
+y
+z
+ab a x x
+Makefile:6: warning: overriding recipe for target 'd'
+Makefile:5: warning: ignoring old recipe for target 'd'
+x
+y
+z
+ab b x y x y
+Makefile:6: warning: overriding recipe for target 'd'
+Makefile:5: warning: ignoring old recipe for target 'd'
+x
+w
+cd c x
+Makefile:6: warning: overriding recipe for target 'd'
+Makefile:5: warning: ignoring old recipe for target 'd'
+w
+x
+d d w x
+Makefile:6: warning: overriding recipe for target 'd'
+Makefile:5: warning: ignoring old recipe for target 'd'
+x
+q
+12 k.1 x
+Makefile:6: warning: overriding recipe for target 'd'
+Makefile:5: warning: ignoring old recipe for target 'd'
+x
+q
+12 k.2 x q
+Makefile:6: warning: overriding recipe for target 'd'
+Makefile:5: warning: ignoring old recipe for target 'd'
+x
+q
+12 k.1 x
+make: Nothing to be done for 'k.2'.

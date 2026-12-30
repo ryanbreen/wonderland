@@ -1,0 +1,1 @@
+printf 'private V = a $(warning x)\nW = $(V)\nf: X := [$(V)] $(W)\nf: Y = [$(V)] $(W)\nf: ; @echo $(X) $(Y)\n%%.o: X := [$(V)] $(W)\nx.o: ; @echo $(X)\nf: private Z = z\nf: X += $(Z)\n' > Makefile; make f; make x.o; printf 'private V = a\nf: X != echo $(V)\nf: X += $(V)\nf: Y ?= $(V)\nf: ; @echo $(X) $(Y)\nf: Q := $(V)\n$(V)f: Z := $(V)\naf: ; @echo $(Z)\n' > Makefile; make f af

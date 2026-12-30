@@ -1,0 +1,32 @@
+cat > Makefile <<'E'
+include x.mk
+all: ; @echo all
+x.mk: ; @echo making; false
+E
+make; echo $?; make -k; echo $?; touch x.mk; make; make -W x.mk; make -B; echo $?
+cat > Makefile <<'E'
+-include x.mk
+all: ; @echo all
+x.mk: y ; @echo making; false
+y: nope
+E
+rm x.mk; make; echo $?; echo 'nope: ;' >> Makefile; make; echo $?
+cat > Makefile <<'E'
+include x.mk w.mk
+all: ; @echo all
+x.mk: ;
+E
+make; echo $?
+cat > Makefile <<'E'
+include x.mk
+all: ; @echo all
+x.mk: | y ; @echo mk; echo 'v=1' > x.mk
+y: ; @echo y; exit 4
+E
+make; echo $?
+cat > Makefile <<'E'
+include x.mk
+all: ; @echo all
+x.mk:: ; @echo mk; echo 'v=1' > x.mk
+E
+make; echo $?; make

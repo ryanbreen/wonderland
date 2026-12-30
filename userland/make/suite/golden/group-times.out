@@ -1,0 +1,18 @@
+touch x
+touch y
+touch z
+run a x x
+run a x 
+make: 'a' is up to date.
+make: 'a' is up to date.
+run b x y y
+run a x x
+run a x x
+make: 'b' is up to date.
+touch x
+touch y
+touch z
+run a x x
+run a x 
+touch a
+1

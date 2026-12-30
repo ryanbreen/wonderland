@@ -1,0 +1,12 @@
+cat > Makefile <<'E'
+.SECONDARY: cache
+final: cache ; cp $< $@
+cache: source ; cp $< $@
+.INTERMEDIATE: inter
+fin2: inter ; cp $< $@
+inter: source ; cp $< $@
+fin3: q.o ; cp $< $@
+%.o: %.c ; cp $< $@
+E
+touch -d 2020-01-01 source q.c; touch final fin2 fin3
+make final cache; ls; rm cache; make cache final; ls; make fin2 inter; ls; rm -f inter; make inter fin2; ls; make fin3 q.o; ls; rm -f q.o cache inter; make -j3 final cache fin2 inter fin3 q.o | sort; ls

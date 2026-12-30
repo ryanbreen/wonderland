@@ -194,6 +194,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends at=3.2.5-2.2 bs
     && dpkg-query -W -f='${Package}\t${Version}\n' at bsd-mailx >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
 
+# make. Its cases write their makefiles and run them, and see no compiler.
+RUN apt-get update && apt-get install -y --no-install-recommends make=4.4.1-2 \
+    && dpkg-query -W -f='${Package}\t${Version}\n' make >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
+
 # ncdu, with the ncurses of its package.
 RUN apt-get update && apt-get install -y --no-install-recommends ncdu \
     && dpkg-query -W -f='${Package}\t${Version}\n' ncdu >> /usr/share/bcapture-versions \

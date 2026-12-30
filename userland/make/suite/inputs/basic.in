@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+all: a b
+	echo $@: $^
+a: ; @echo made $@
+b:
+	@echo made $@
+E
+make; make a; make nothere; echo $?; make -k nothere a; echo $?

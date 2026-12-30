@@ -1,0 +1,21 @@
+Makefile:2: x
+b.mk:1: y
+b.mk:2: *** missing separator.  Stop.
+Makefile:2: x
+b.mk:1: y
+b.mk:2: *** missing separator.  Stop.
+Makefile:2: x
+Makefile ../c.mk ../c.mk x/../../c.mk
+x/../Makefile:2: x
+x/../Makefile ../c.mk ../c.mk x/../../c.mk
+e.mk
+Makefile:2: e.mk: No such file or directory
+make: *** [Makefile:3: e.mk] Error 1
+e.mk
+Makefile:2: e.mk: No such file or directory
+make: *** [Makefile:3: e.mk] Error 1
+Makefile:2: Failed to remake makefile 'e.mk'.
+Makefile:2: e.mk: No such file or directory
+make: *** No rule to make target 'e.mk'.  Stop.
+make: nil: No such file or directory
+make: *** No rule to make target 'nil'.  Stop.

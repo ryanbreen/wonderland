@@ -1,0 +1,12 @@
+make: 'all' is up to date.
+ok
+Makefile:4: *** invalid syntax in conditional.  Stop.
+Makefile:2: *** invalid syntax in conditional.  Stop.
+make: 'all' is up to date.
+y
+make: 'all' is up to date.
+e
+make: 'all' is up to date.
+Makefile:1: *** invalid syntax in conditional.  Stop.
+Makefile:1: *** invalid syntax in conditional.  Stop.
+Makefile:1: *** invalid syntax in conditional.  Stop.

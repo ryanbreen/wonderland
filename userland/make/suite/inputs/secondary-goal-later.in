@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+.SECONDARY: cache
+all: final other ; @echo all
+final: cache ; cp $< $@
+other: cache ; cp $< $@
+cache: source ; cp $< $@
+E
+touch -d 2020-01-01 source; touch final; make; ls; rm -f cache; make cache all; rm -f cache; make all cache; rm -f cache other; make -n final other; make -q final cache; echo $?; make -t final cache; ls

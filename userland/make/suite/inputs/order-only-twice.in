@@ -1,0 +1,9 @@
+cat > Makefile <<'E'
+.INTERMEDIATE: p.w q.v
+.NOTINTERMEDIATE: %.w
+all: p.o q.o ; @echo all
+%.o: %.w ; @echo $@ from $?; touch $@
+q.o: q.v ; @echo $@ from $?; touch $@
+%.w %.v: %.s ; @echo $@; touch $@
+E
+touch p.s q.s; make -r; ls; make -r; rm -f p.w q.v; make -r; ls; rm *.o; make -r; ls

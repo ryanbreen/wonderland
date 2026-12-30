@@ -1,0 +1,18 @@
+Makefile:2: *** missing separator (did you mean TAB instead of 8 spaces?).  Stop.
+2
+Makefile:2: *** missing separator.  Stop.
+2
+Makefile:1: *** recipe commences before first target.  Stop.
+2
+Makefile:1: *** missing rule before recipe.  Stop.
+make: *** No targets.  Stop.
+Makefile:1: *** empty variable name.  Stop.
+Makefile:1: *** target pattern contains no '%'.  Stop.
+Makefile:1: *** target pattern contains no '%'.  Stop.
+Makefile:1: *** missing target pattern.  Stop.
+Makefile:1: target 'a' doesn't match the target pattern
+make: Nothing to be done for 'a'.
+Makefile:1: *** mixed implicit and normal rules.  Stop.
+Makefile:1: *** mixed implicit and static pattern rules.  Stop.
+Makefile:1: target 'b' doesn't match the target pattern
+make: *** No rule to make target 'c', needed by 'a'.  Stop.

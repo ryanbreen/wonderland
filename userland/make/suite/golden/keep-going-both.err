@@ -1,0 +1,2 @@
+{prog}: *** [Makefile:7: fail] Error 1
+{prog}: Target 'both' not remade because of errors.

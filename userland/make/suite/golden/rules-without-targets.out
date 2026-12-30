@@ -1,0 +1,5 @@
+a
+b
+a
+x
+Makefile:9: *** recipe commences before first target.  Stop.

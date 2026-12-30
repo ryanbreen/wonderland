@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+a: ; @echo a
+b: none ; @echo b
+c: a b
+d: b a
+E
+for g in 'a b' 'b a' 'c' 'd' 'x a' 'a x' 'a a'; do make -q $g; echo "[$?]"; make -k -q $g; echo "[$?]"; done

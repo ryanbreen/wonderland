@@ -1,0 +1,25 @@
+cat > Makefile <<'E'
+A = 1
+export
+unexport A
+B = 2
+export B = 3
+a-b = 4
+all: ; @env | grep -E '^(A|B|C|a-b|D|X|Y)=' | sort
+export X Y
+X = x$(Y)
+Y = y
+export C := $$z
+D = d
+E
+make; D=1 A=1 make; make D=7
+cat > Makefile <<'E'
+A = 1
+B = $(info hey)b
+all: ; @echo "[$$A] [$$B] [$$C]"
+export $(foreach v,A B,$v)
+$(eval export C=c)
+MAKEFLAGS += --no-print-directory
+sub: ; @unset MAKEFLAGS; $(MAKE) all
+E
+make; make sub

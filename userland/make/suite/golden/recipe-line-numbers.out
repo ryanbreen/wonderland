@@ -1,0 +1,21 @@
+echo a \
+  b \
+  c
+a b c
+# note
+make: *** [Makefile:4: all] Error 1
+Makefile:3: here
+Makefile:4: *** there.  Stop.
+Makefile:8: update target 'all' due to: target does not exist
+echo a \
+  b
+a b
+echo a b
+a b
+echo b
+b
+false
+make: *** [Makefile:9: all] Error 1
+a b
+make: *** [Makefile:2: all] Error 1
+make: *** [Makefile:5: all] Error 1

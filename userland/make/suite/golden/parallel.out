@@ -1,0 +1,22 @@
+make: *** [Makefile:3: b] Error 1
+make: *** Waiting for unfinished jobs....
+c
+make: *** [Makefile:4: c] Error 1
+a
+2
+d
+make: *** [Makefile:3: b] Error 1
+c
+make: *** [Makefile:4: c] Error 1
+a
+make: Target 'all' not remade because of errors.
+2
+d
+make: *** [Makefile:3: b] Error 1
+make: *** Waiting for unfinished jobs....
+c
+make: *** [Makefile:4: c] Error 1
+a
+make: *** [Makefile:3: b] Error 1
+make: *** Waiting for unfinished jobs....
+a

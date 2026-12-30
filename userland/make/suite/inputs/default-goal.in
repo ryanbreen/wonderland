@@ -1,0 +1,17 @@
+cat > Makefile <<'E'
+.PHONY: x
+.foo: ; @echo foo
+%.o: ; echo
+./b: ; @echo b
+c: ; @echo c
+E
+make
+cat > Makefile <<'E'
+$(info [$(.DEFAULT_GOAL)])
+a: ; @echo a
+$(info [$(.DEFAULT_GOAL)])
+.DEFAULT_GOAL :=
+b: ; @echo b
+$(info [$(.DEFAULT_GOAL)])
+E
+make; echo '.DEFAULT_GOAL = a b' >> Makefile; make; echo '.DEFAULT_GOAL = zip' >> Makefile; make

@@ -1,0 +1,2 @@
+echo 'all: ; @echo "$(MAKEFLAGS)" $x' > Makefile
+MAKEFLAGS=k make; MAKEFLAGS=-ks make; MAKEFLAGS='--no-print-directory -k x=1' make; MAKEFLAGS='x=1' make; MAKEFLAGS='k -- x=3 y=2' make; MAKEFLAGS=' -j4 -- x=a\ b' make; GNUMAKEFLAGS=-k make -s;  MAKEFLAGS='j3' make; MAKELEVEL=3 make nofile; MAKELEVEL=1 make -w

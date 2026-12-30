@@ -1,0 +1,1 @@
+touch g.c; printf 'all: g.c\nx: g.w\n' > Makefile; make; make -d | grep "g\.w\|compat"; rm g.c; make; touch g.c; printf 'all: g.c\nx: g.w\n%%.c: %%.w ; @echo $@\n' > Makefile; make; rm g.c; make; touch g.c; printf 'all: g.k\nx: g.w\n%%.k: %%.w ; @echo $@\n' > Makefile; make; touch g.k; make

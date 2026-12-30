@@ -1,0 +1,31 @@
+b
+all
+rm a
+b
+all
+rm a
+b
+make: 'a' is up to date.
+make: 'b' is up to date.
+Makefile
+a
+b
+c
+last
+run
+s
+steps
+q.x
+make: *** [old:3: q.x] Error 1
+Makefile
+a
+b
+c
+last
+old
+q.x
+q.y
+q.z
+run
+s
+steps

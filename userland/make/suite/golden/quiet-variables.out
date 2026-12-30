@@ -1,0 +1,21 @@
+Makefile:1: warning: undefined variable '@'
+Makefile:1: warning: undefined variable '<'
+Makefile:1: warning: undefined variable '^'
+Makefile:1: warning: undefined variable '+'
+Makefile:1: warning: undefined variable '?'
+Makefile:1: warning: undefined variable '*'
+Makefile:1: warning: undefined variable '%'
+Makefile:1: warning: undefined variable '|'
+Makefile:1: warning: undefined variable '@'
+Makefile:1: warning: undefined variable '<'
+Makefile:1: warning: undefined variable '^'
+Makefile:1: warning: undefined variable '?'
+Makefile:1: warning: undefined variable '*'
+Makefile:1: warning: undefined variable '|D'
+             
+Makefile:2: warning: undefined variable 'LIBPATTERNS'
+Makefile:2: warning: undefined variable 'CPATH'
+Makefile:2: warning: undefined variable '.EXTRA_PREREQS'
+       .out .a .ln .o .c .cc .C .cpp .p .f .F .m .r .y .l .ym .yl .s .S .mod .sym .def .h .info .dvi .tex .texinfo .texi .txinfo .w .ch .web .sh .elc .el  lib%.so lib%.a  makeinfo   
+Makefile:3: warning: undefined variable 'foo'
+

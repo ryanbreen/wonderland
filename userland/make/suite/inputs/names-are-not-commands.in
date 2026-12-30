@@ -1,0 +1,13 @@
+touch -- 'a;echo bad' '$(shell echo bad)' '`echo bad`' '-n'
+cat > Makefile <<'E'
+F := $(wildcard *a*)
+all: $(filter-out Makefile,$(F)) ; @printf '%s\n' '$^'
+$(info $(value V) $(words $(F)))
+*a*: ;
+print: ; @printf '[%s]\n' "$$V" '$(subst ','\'',$(value V))'
+out := $(shell cat text)
+$(info $(out))
+made: ; @echo '$(out)'
+E
+echo '$(shell echo bad) `echo bad` $(error bad)' > text
+make; V='$(shell echo bad); $(error bad)' make print; make made; make -- '$(shell echo bad)'; make '$(shell echo bad) x'; make -W '$(shell echo bad)' made

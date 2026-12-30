@@ -1,0 +1,1 @@
+printf 'a: ; @echo a $(X)\nY=1\n\tX=1\n' > Makefile; make; printf 'a: ; @echo a $(X)\nY=1\n\t$(info x)\n' > Makefile; make; printf 'a: ; @echo a $(X)\nY=1\nifdef Y\n\t# foo\n\n\t@echo two\nendif\n' > Makefile; make; printf 'a: ; @echo a $(X)\n.PHONY: a\n\t# foo\n\n\t@echo two\n' > Makefile; make

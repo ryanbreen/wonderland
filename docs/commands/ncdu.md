@@ -4,7 +4,7 @@
 
 See what fills the disk, and delete it.
 
-Compared with **ncdu 1.22**, the version in Debian 13, in 46 of its [58 test cases](../../userland/ncdu/suite).
+Compared with **ncdu 1.22**, the version in Debian 13, in 51 of its [58 test cases](../../userland/ncdu/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

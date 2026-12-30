@@ -1,0 +1,20 @@
+cat > Makefile <<'E'
+a: ; echo 1
+a: ; echo 2
+b: ; echo b1
+b::; echo b2
+E
+make
+cat > Makefile <<'E'
+a:: ; echo 1
+a:: x; echo 2
+x: ; @echo x
+a: ; echo 3
+E
+make
+cat > Makefile <<'E'
+a:: ; echo 1
+a:: x; echo 2
+x: ; @echo x
+E
+make

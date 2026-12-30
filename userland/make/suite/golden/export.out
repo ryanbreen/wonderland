@@ -1,0 +1,21 @@
+1 12
+A=1
+B=12
+C=
+D=5
+SHELL=/bin/zz
+TT=1
+1 12
+A=1
+B=12
+C=
+D=5
+SHELL=/bin/sh
+TT=1
+1 12
+A=1
+B=12
+C=
+D=5
+SHELL=/bin/sh
+TT=1

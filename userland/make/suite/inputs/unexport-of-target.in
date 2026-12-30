@@ -1,0 +1,17 @@
+cat > Makefile <<'E'
+export MODE = production
+export OTHER = o
+package: unexport MODE = development
+package: unexport OTHER
+package: ; @echo "$(MODE) [$$MODE] [$$OTHER]"
+p2: export unexport MODE = x
+p2: unexport export OTHER = y
+p2: ; @echo "$(MODE) [$$MODE] [$$OTHER]"
+p%: unexport MODE += more
+p3: override unexport private MODE := z
+p3: ; @echo "$(MODE) [$$MODE] [$$OTHER]"
+unexport = 5
+x: unexport := 6
+x: ; @echo $(unexport)
+E
+make package; make p2; make p3; make x

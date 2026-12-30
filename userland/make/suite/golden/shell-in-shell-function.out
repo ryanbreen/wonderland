@@ -1,0 +1,5 @@
+/bin/sh a  b
+-c echo $0; echo $BASH_VERSINFO
+-c echo [$0] echo a
+-c echo [] echo b
+make: 'all' is up to date.

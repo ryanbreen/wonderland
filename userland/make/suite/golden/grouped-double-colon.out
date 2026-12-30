@@ -1,0 +1,11 @@
+Makefile:3: *** target file 'c' has both : and :: entries.  Stop.
+touch d
+1 a d
+touch e
+2 a e
+make: 'a' is up to date.
+1 b d
+make: 'a' is up to date.
+2 a e
+make: 'b' is up to date.
+make: 'c' is up to date.

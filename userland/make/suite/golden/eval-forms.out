@@ -1,0 +1,14 @@
+Makefile:5: *** target pattern contains no '%'.  Stop.
+1 2
+a
+b
+indented
+a
+b
+1 2
+a
+b
+indented
+b
+Makefile:9: *** unterminated call to function 'eval': missing ')'.  Stop.
+Makefile:9: *** unterminated call to function 'eval': missing ')'.  Stop.

@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+all: ; @echo all $(X)
+%.mk: %.i ; cp $< $@
+%.i: %.in ; cp $< $@
+include deps.mk
+E
+echo 'X = 1' > deps.in; for f in -n -t -q; do echo "## $f"; make $f all; ls; touch -d 2020-01-01 deps.mk; done
+echo "## -n goal"; make -n deps.mk; ls; make -t deps.mk; ls; touch -d 2020-01-01 deps.mk; make -q deps.mk; echo $?; ls

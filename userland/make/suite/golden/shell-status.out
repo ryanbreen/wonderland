@@ -1,0 +1,5 @@
+Makefile:1: warning: undefined variable '.SHELLSTATUS'
+
+3
+4 override simple
+make: 'all' is up to date.

@@ -1,0 +1,11 @@
+cat > Makefile <<'E'
+all: a
+a b &: x ; @echo ab $@ '$^' '$?'; touch a b
+b: y | z
+x y z w q: ; @echo $@
+c d &: x ; @echo cd $@ '$^'
+d: w ; @echo d $@ '$^'
+%.1 %.2: x ; @echo 12 $@ '$^'
+k.2: q
+E
+make; make b; make c; make d; make k.1; make k.2; make k.1 k.2

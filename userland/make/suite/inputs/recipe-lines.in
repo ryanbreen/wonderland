@@ -1,0 +1,51 @@
+cat > Makefile <<'E'
+a : b;@echo one
+	@echo two # three
+b:# c
+c:;@echo c
+
+	@echo c2
+
+	@echo c3
+# comment
+	@echo c4
+	# tabbed comment
+x = 1
+	@echo after
+E
+make; make c
+cat > Makefile <<'E'
+a: ; @echo a
+	@echo b
+x = 1
+y: ;
+	x = 2
+all: ; @echo $x
+E
+make all; make y
+cat > Makefile <<'E'
+a: b \
+   c \
+ d ; @echo '$^' \
+	more \
+	    end
+b c d: ;
+e: b;@echo \
+x
+f: ; @echo 'q\
+	z' "a\
+b"
+g: ; @echo $(subst a,b,a \
+	c) $(foo \
+	 bar)
+E
+make a e f g
+printf 'a: ; @echo a' > Makefile; make; printf 'a: ; @echo a\\' > Makefile; make; printf 'a:\r\n\t@echo hi\r\nx = 5\r\n$(info [$x])\r\n' > Makefile; make | od -c | head
+printf '\357\273\277a: ; @echo bom\n' > Makefile; make
+cat > Makefile <<'E'
+.RECIPEPREFIX = >
+a:
+	@echo a
+	@echo b
+E
+sed -i 's/^\t@echo a/>@echo a/' Makefile; make

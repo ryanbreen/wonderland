@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+a: b c
+b: ; exit 1
+c: d
+d:
+	exit 1
+E
+make -k; make c -k; make nope a -k; printf 'a: nope\nb: a ; echo\nc: | nope2\n-include b\n' > x; make -f x b; make -k -f x b c

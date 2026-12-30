@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+include gen.mk
+$(info restarts [$(MAKE_RESTARTS)])
+all: ; @echo $(V) $(MAKE_RESTARTS)
+gen.mk: src ; echo 'V=$(shell cat src)' > gen.mk
+Makefile: ;
+E
+echo 1 > src; make; sleep 0.02; echo 2 > src; make; make -n; sleep 0.02; echo 3 > src; make -n; make -q; make -t

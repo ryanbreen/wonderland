@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+a: ; @touch a; kill -TERM $$$$
+b: ; @touch b; kill -INT $$$$
+c: ; @touch c; kill -KILL $$$$
+d: ; @touch d; kill -INT $$$$; echo no
+E
+make a; ls; make b; ls; make c; ls; make -k d c; ls
