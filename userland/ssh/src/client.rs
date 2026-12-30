@@ -6,7 +6,7 @@ use crate::{
     ahead::{Ahead, ENDS},
     ask::ask,
     channel::{Channel, Sink, Source, State, PIECE, ROOM},
-    config::shell,
+    config::{shell, Settings},
     escape::{self, Escape, Step},
     forward::{
         self, dial, listen, socks, wanted, Caller, Ear, Reached, Socks, Terms, FROM_TCP, FROM_UNIX,
@@ -15,6 +15,7 @@ use crate::{
     keywords::key_of,
     log::{self, Level},
     login,
+    mux::Guest,
     options::{Exit, Plan},
     place::{Forward, Place, Way},
     reach::Peer,
@@ -40,7 +41,7 @@ use bu_ssh::{
 use bu_sys::{
     accounts::session::{wait_ready, Ready},
     handlers::caught,
-    shell::Fork,
+    shell::{self, Fork},
     signal::{self, sigaction, Sigaction, SIGINT, SIGTERM, SIGTSTP, SIGWINCH, SIG_IGN},
 };
 use std::{
@@ -50,7 +51,7 @@ use std::{
     io::{self, ErrorKind, Write},
     os::{
         fd::{AsFd, OwnedFd},
-        unix::ffi::OsStrExt,
+        unix::ffi::OsStringExt,
     },
     path::PathBuf,
     rc::Rc,
@@ -86,6 +87,8 @@ enum Stop {
     Parent,
     /// The same, and it shares the connection with this one.
     Share(Pipe),
+    /// This process is one of its own for a client of OpenSSH, and has a way to the master.
+    Guest(Box<Guest>, Pipe),
     /// The server gives this process no session on the connection of another one.
     Alone,
     /// The connection is gone.
@@ -195,6 +198,10 @@ pub struct Client<'a> {
     /// The display that programs on the far side may reach, once somebody has asked for it. For
     /// those that are not trusted, it is there once for each session, whose time begins with it.
     displays: Vec<Display>,
+    /// The client of OpenSSH that this process stands in for.
+    guest: Option<Guest>,
+    /// The processes of the master that stand in for such clients.
+    kin: Vec<i32>,
     terminal: Terminal,
     /// The session has a terminal.
     typed: bool,
@@ -238,9 +245,32 @@ fn let_go() -> io::Result<()> {
 fn error_text(error: &io::Error) -> String {
     bu_diag::file_error(error).to_string()
 }
-fn count() -> [u32; 5] {
+/// How often each signal came that ends this program, and the one for a new size.
+pub fn count() -> [u32; 5] {
     let [a, b, c, d] = ENDS;
     [a, b, c, d, SIGWINCH].map(caught)
+}
+pub fn ends() -> [i32; 4] {
+    ENDS
+}
+/// The variables that the settings have for the session.
+pub fn variables(settings: &Settings) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let patterns = settings.all("sendenv");
+    let sent = env::vars_os().map(|(name, value)| (name.into_vec(), value.into_vec()));
+    let sent = sent.filter(|(name, _)| patterns.iter().any(|one| patterns::matches(one, name)));
+    let set = settings.all("setenv").iter().filter_map(|pair| {
+        let at = pair.iter().position(|b| *b == b'=')?;
+        Some((pair[..at].to_vec(), pair[at + 1..].to_vec()))
+    });
+    sent.chain(set).collect()
+}
+/// The kind of the terminal, for the far side.
+pub fn term(plan: &Plan) -> Vec<u8> {
+    let mut set = plan.settings.all("setenv").iter();
+    let set = set.find_map(|pair| pair.strip_prefix(b"TERM="));
+    let own = || env::var_os("TERM").unwrap_or_default().into_vec();
+    let set = plan.term.clone().or(set.map(<[u8]>::to_vec));
+    set.unwrap_or_else(own)
 }
 /// Whether a read failed because the terminal is gone. Nobody types there any more, so that this
 /// is the end of the input, and nothing of it is lost.
@@ -298,6 +328,8 @@ impl<'a> Client<'a> {
             // Without an agent there is nothing to reach.
             agent: agent.filter(|path| forward::local(path).is_ok()),
             displays: Vec::new(),
+            guest: None,
+            kin: Vec::new(),
             terminal: Terminal::new(),
             typed: plan.terminal,
             veil: Veil::new(settings.word("obscurekeystroketiming")),
@@ -343,6 +375,12 @@ impl<'a> Client<'a> {
                 let plan = self.plan;
                 drop(self);
                 return Self::shared(plan, pipe);
+            }
+            Err(Stop::Guest(guest, pipe)) => {
+                let plan = self.plan;
+                drop(self);
+                guest.serve(plan, pipe);
+                return Some(0);
             }
             Err(Stop::Alone) => {
                 // The user can end the login that follows.
@@ -465,6 +503,8 @@ impl<'a> Client<'a> {
         // New keys can bring messages with them, which must not lie there during the wait.
         self.messages()?;
         self.requests()?;
+        self.kin
+            .retain(|kin| matches!(shell::wait(*kin, false, false), Ok(None)));
         self.signals()?;
         self.settle()?;
         self.line.push()?;
@@ -515,7 +555,7 @@ impl<'a> Client<'a> {
         }
         match stop {
             // `run` goes on after these.
-            Stop::Share(_) | Stop::Alone => {}
+            Stop::Share(_) | Stop::Guest(..) | Stop::Alone => {}
             Stop::Parent => {
                 self.terminal.leave();
                 return 0;
@@ -784,39 +824,24 @@ impl<'a> Client<'a> {
             log::debug("Requesting authentication agent forwarding.");
             self.line.say(&ask("auth-agent-req@openssh.com", false))?;
         }
-        let mut own_term = settings.all("setenv").iter();
-        let own_term = own_term.find_map(|pair| pair.strip_prefix(b"TERM="));
         if plan.terminal {
-            let term = env::var_os("TERM").unwrap_or_default();
             let mut message = ask("pty-req", true);
-            message.string(own_term.unwrap_or(term.as_bytes()));
+            message.string(&term(plan));
             message.extend(self.terminal.size());
             message.string(&self.terminal.modes(self.line.is_shared()));
             self.line.say(&message)?;
             self.asked.push_back("PTY allocation");
         }
-        let mut send = |name: &[u8], value: &[u8]| {
+        for (name, value) in variables(settings) {
             log::debug(&format!(
                 "channel {own}: setting env {} = \"{}\"",
-                shown(name),
-                shown(value)
+                shown(&name),
+                shown(&value)
             ));
             let mut message = ask("env", false);
-            message.string(name);
-            message.string(value);
-            self.line.say(&message)
-        };
-        let patterns = settings.all("sendenv");
-        for (name, value) in env::vars_os() {
-            let name = name.as_bytes();
-            if patterns.iter().any(|one| patterns::matches(one, name)) {
-                send(name, value.as_bytes())?;
-            }
-        }
-        for pair in settings.all("setenv") {
-            if let Some(at) = pair.iter().position(|b| *b == b'=') {
-                send(&pair[..at], &pair[at + 1..])?;
-            }
+            message.string(&name);
+            message.string(&value);
+            self.line.say(&message)?;
         }
         let command = &plan.command;
         let kind = match settings.word("sessiontype") {
@@ -929,6 +954,10 @@ impl<'a> Client<'a> {
                 } else if is_main {
                     self.status = Some(0);
                 }
+                // By now the modes of its terminal are known, which it is free to change.
+                if let Some(guest) = self.guest.as_mut().filter(|_| is_main) {
+                    guest.opened();
+                }
             }
             OPEN_NO => {
                 if !matches!(channel.state, State::Asked) {
@@ -949,6 +978,10 @@ impl<'a> Client<'a> {
                     &format!("channel {own}: open failed: {reason}{end}{why}"),
                 );
                 self.channels.remove(&own);
+                if let Some(guest) = self.guest.as_mut().filter(|_| is_main) {
+                    guest.refused();
+                    return Err(Stop::Leave);
+                }
                 if is_main {
                     const REFUSED: &str = "request failed: Session open refused by peer";
                     if shared && self.plan.straight.is_none() {
@@ -1020,6 +1053,9 @@ impl<'a> Client<'a> {
                     let forced =
                         matches!(self.plan.settings.word("requesttty"), b"true" | b"force");
                     self.terminal.leave();
+                    if let Some(guest) = self.guest.as_mut().filter(|_| what == "PTY allocation") {
+                        guest.no_terminal();
+                    }
                     if what != "PTY allocation" || forced {
                         self.typed = false;
                         return Err(Stop::Exit(255));
@@ -1517,6 +1553,9 @@ impl<'a> Client<'a> {
         }
         if now[4] != before[4] {
             self.resize()?;
+            for kin in &self.kin {
+                let _ = signal::kill(*kin, SIGWINCH);
+            }
         }
         Ok(())
     }
@@ -1630,6 +1669,7 @@ impl<'a> Client<'a> {
             Dial(u32),
             Sink(u32, usize),
             Source(u32),
+            Guest,
         }
         if !self.ahead.is_empty() && self.line.waiting() < CROWDED {
             if let (Main::Open(own), Some(true)) = (self.main, self.typing().map(Channel::speaks)) {
@@ -1653,6 +1693,9 @@ impl<'a> Client<'a> {
         let room = self.line.waiting() < CROWDED;
         if let Some(door) = &self.door {
             add(Ready::new(door.as_fd(), true, false), Token::Door);
+        }
+        if let Some(guest) = &self.guest {
+            add(Ready::new(guest.as_fd(), true, false), Token::Guest);
         }
         for (id, share) in &self.shares {
             let pipe = &share.pipe;
@@ -1717,6 +1760,11 @@ impl<'a> Client<'a> {
                     }
                 }
                 Token::Source(own) => self.carry(own)?,
+                Token::Guest => {
+                    if self.guest.as_mut().is_some_and(|guest| !guest.is_there()) {
+                        return Err(Stop::Leave);
+                    }
+                }
             }
         }
         if beat == Some(true) && self.veil.over(Instant::now()) {

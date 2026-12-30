@@ -16,6 +16,7 @@ use std::{
 };
 
 /// Whoever runs this, and where.
+#[derive(Clone)]
 pub struct Who {
     pub user: Vec<u8>,
     /// The home of the account.

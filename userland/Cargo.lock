@@ -5999,6 +5999,7 @@ name = "ssh"
 version = "0.1.0"
 dependencies = [
  "bu-cipher",
+ "bu-damage",
  "bu-diag",
  "bu-dns",
  "bu-inet",

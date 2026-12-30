@@ -28,6 +28,7 @@ pub enum Request {
     Show(Box<Plan>),
     Run(Box<Plan>),
 }
+#[derive(Clone)]
 pub struct Plan {
     pub settings: Settings,
     pub facts: Facts,
@@ -45,6 +46,8 @@ pub struct Plan {
     pub led: bool,
     /// What -O asks of the master of a shared connection.
     pub order: Option<String>,
+    /// The kind of the terminal, if it is not in the environment.
+    pub term: Option<Vec<u8>>,
 }
 /// Why nothing runs: the status, after any text went to standard error.
 pub struct Exit(pub u8);
@@ -223,6 +226,7 @@ pub fn read(argv: impl Iterator<Item = OsString>) -> Result<Request, Exit> {
         handed,
         led,
         order,
+        term: None,
     });
     plan.settle()?;
     if let Some(what) = refused.filter(|_| !show) {

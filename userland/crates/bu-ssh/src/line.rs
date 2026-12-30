@@ -103,6 +103,11 @@ impl Line {
         }
     }
 }
+impl From<Line> for OwnedFd {
+    fn from(line: Line) -> Self {
+        line.socket.into()
+    }
+}
 impl AsFd for Line {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.socket.as_fd()

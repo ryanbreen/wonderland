@@ -1,15 +1,16 @@
 //! The master of a connection that other processes of ssh share: it takes their requests, and hands
 //! the messages of their channels on. And what is different for a process that shares one.
 use super::{
-    let_go, log, seconds, Client, Main, Pipe, Place, Relay, Result, Road, Share, Stop, Wanted, Way,
-    CROWDED, FULL, WRONG,
+    let_go, log, seconds, Client, Fork, Main, Pipe, Place, Relay, Result, Road, Share, Stop,
+    Wanted, Way, CROWDED, FULL, WRONG,
 };
 use crate::{
     ask::confirm,
     forward::{Terms, TO_TCP, TO_UNIX},
+    mux::{greeting, Guest},
     options::Plan,
     reach::Peer,
-    share::{self, greeted, question, unpacked, DENIED},
+    share::{self, question, unpacked, DENIED},
     trust::{Book, Trusted},
 };
 use bu_ssh::{
@@ -33,17 +34,28 @@ impl<'a> Client<'a> {
             // The master does all that is left to do.
             return Some(0);
         }
+        let mut peer = Peer::unknown();
+        Client::over(plan, pipe, &mut peer).run()
+    }
+    /// Do the same for a client of OpenSSH, which has given this process its files.
+    pub fn for_guest(plan: &'a Plan, pipe: Pipe, guest: Guest) {
+        let mut peer = Peer::unknown();
+        let mut this = Client::over(plan, pipe, &mut peer);
+        this.terminal.let_be();
+        this.guest = Some(guest);
+        this.run();
+    }
+    fn over(plan: &'a Plan, pipe: Pipe, peer: &'a mut Peer) -> Self {
         // The master has checked the host, and asks the server whether it is there.
         let trusted = Trusted {
             sure: true,
             updates: false,
         };
-        let mut peer = Peer::unknown();
         let road = Road::Shared(pipe);
-        let mut this = Client::new(plan, Book::default(), trusted, &mut peer, road);
+        let mut this = Client::new(plan, Book::default(), trusted, peer, road);
         (this.agent, this.renew) = (None, None);
         this.pulse = super::Pulse::new(0, 0, this.began);
-        this.run()
+        this
     }
     /// Say how it ended.
     pub(super) fn finish_shared(&mut self, stop: Stop, host: &str) -> u8 {
@@ -57,6 +69,11 @@ impl<'a> Client<'a> {
             _ => 255,
         };
         self.terminal.leave();
+        if let (Some(guest), Stop::Exit(_), Some(status)) = (&mut self.guest, &stop, self.status) {
+            if self.plan.straight.is_none() {
+                guest.ended(status);
+            }
+        }
         if self.typed && !matches!(stop, Stop::Parent) {
             log::info(&format!("Shared connection to {host} closed."));
         }
@@ -180,13 +197,15 @@ impl<'a> Client<'a> {
             };
             let message = match share.pipe.come() {
                 Ok(None) => return Ok(()),
-                Ok(Some(message)) if !share.greeted => {
-                    share.greeted = greeted(&message).is_some();
-                    match share.greeted {
-                        true => continue,
-                        false => return self.dismiss(id),
+                Ok(Some(message)) if !share.greeted => match greeting(&message) {
+                    Some(true) => {
+                        share.greeted = true;
+                        share.pipe.greet();
+                        continue;
                     }
-                }
+                    Some(false) => return self.welcome(id),
+                    None => return self.dismiss(id),
+                },
                 Ok(Some(message)) => message,
                 Err(_) => return self.dismiss(id),
             };
@@ -196,6 +215,44 @@ impl<'a> Client<'a> {
             }
         }
         Ok(())
+    }
+    /// Let a client of OpenSSH in: a process of its own stands between it and this one, and shares
+    /// the connection as any other does.
+    fn welcome(&mut self, id: u32) -> Result<()> {
+        let Some(share) = self.shares.remove(&id) else {
+            return Ok(());
+        };
+        let end = share.pipe.into_end()?;
+        let (own, other) = UnixStream::pair()?;
+        let master = std::process::id();
+        // Nothing here has more than one thread.
+        match bu_sys::shell::fork()? {
+            Fork::Parent(process) => {
+                self.kin.push(process);
+                let pipe = Pipe::new(own)?;
+                let (greeted, allowed) = (true, false);
+                let share = Share {
+                    pipe,
+                    greeted,
+                    allowed,
+                };
+                self.shares.insert(id, share);
+                Ok(())
+            }
+            Fork::Child => {
+                let guest = Guest::new(end, master);
+                // All of this belongs to the master.
+                self.peer.forget();
+                if let Some(door) = &mut self.door {
+                    door.forget();
+                }
+                self.terminal.let_be();
+                std::mem::take(&mut self.displays)
+                    .into_iter()
+                    .for_each(std::mem::forget);
+                Err(Stop::Guest(Box::new(guest), Pipe::new(other)?))
+            }
+        }
     }
     /// One message of a process. `Foreign` is for one that makes no sense.
     fn request(&mut self, id: u32, message: &[u8]) -> Result<()> {

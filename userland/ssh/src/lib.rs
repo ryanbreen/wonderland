@@ -12,6 +12,7 @@ mod forward;
 mod helper;
 mod keywords;
 mod login;
+mod mux;
 mod options;
 mod place;
 mod reach;
@@ -87,6 +88,11 @@ fn connect(plan: &Plan) -> Result<u8, Exit> {
         Joined::Alone => {}
         Joined::Road(pipe) => {
             if let Some(status) = Client::shared(plan, pipe) {
+                return Ok(status);
+            }
+        }
+        Joined::Other(master) => {
+            if let Some(status) = master.session(plan) {
                 return Ok(status);
             }
         }
