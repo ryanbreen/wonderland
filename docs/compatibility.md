@@ -29,7 +29,7 @@ see the [status](../README.md#status).
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 172 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 188 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -139,7 +139,7 @@ the one that these cases were run from.
 | [GNU Binutils](https://ftp.gnu.org/gnu/binutils/) | 2.44 | same | binutils 2.44-3 | 301 | `addr2line ar c++filt cxxfilt elfedit nm objcopy objdump ranlib readelf size strings strip` |
 | [e2fsprogs](https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/) | 1.47.2 | same | e2fsprogs 1.47.2-3+b12, logsave 1.47.2-3+b12 | 304 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck-ext2 fsck-ext3 fsck-ext4 fsck.ext2 fsck.ext3 fsck.ext4 logsave lsattr mke2fs mkfs-ext2 mkfs-ext3 mkfs-ext4 mkfs.ext2 mkfs.ext3 mkfs.ext4 mklost+found mklost-found resize2fs tune2fs` |
 | [dosfstools](https://github.com/dosfstools/dosfstools/releases) | 4.2 | same | dosfstools 4.2-1.2 | 121 | `dosfsck dosfslabel fatlabel fsck-fat fsck-msdos fsck-vfat fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs-fat mkfs-msdos mkfs-vfat mkfs.fat mkfs.msdos mkfs.vfat` |
-| [GNU Parted](https://ftp.gnu.org/gnu/parted/) | 3.6 | same | parted 3.6-5+deb13u1 | 117 | `parted partprobe` |
+| [GNU Parted](https://ftp.gnu.org/gnu/parted/) | 3.6 | same | parted 3.6-5+deb13u1 | 125 | `parted partprobe` |
 | [acl](https://download.savannah.nongnu.org/releases/acl/) | 2.3.2 | same | acl 2.3.2-2+b1 | 129 | `chacl getfacl setfacl` |
 | [attr](https://download.savannah.nongnu.org/releases/attr/) | 2.5.2 | same | attr 1:2.5.2-3 | 13 | `attr getfattr setfattr` |
 | [pciutils](https://www.kernel.org/pub/software/utils/pciutils/) | 3.13.0 | same | pciutils 1:3.13.0-2 | 75 | `lspci` |
@@ -343,7 +343,8 @@ written by hand.
 | `ncdu` | ncdu 1.22 | 51 | `help version says-folder says-import help-window says-bad-export says-dumb` |
 | `ntpd` | NTPsec 1.2.3 | 3 | `clock ignored options` |
 | `openvt` | kbd 2.7.1 | 0 | `switch-wait first occupied force-exec user-root bad-byte` |
-| `parted` | GNU Parted 3.6 | 111 | `bad-command fat-mkpart rescue rescue-nothing rescue-logical help version help-command other-table option-wrong` |
+| `parted` | GNU Parted 3.6 | 119 | `bad-command fat-mkpart rescue rescue-nothing rescue-logical help version help-command other-table option-wrong rescue-no-answer rescue-script rescue-start input-ends input-select input-unknown grown-torn differs hidden circle name-escaped name-escaped-machine name-escaped-json machine-input free-early` |
+| `partprobe` | GNU Parted 3.6 | 6 | `whole-disk` |
 | `patch` | GNU patch 2.8 | 179 | `ed` |
 | `pgrep` | procps 4.0.4 | 26 | `environment` |
 | `pidof` | sysvinit 3.14 | 10 | `separator` |

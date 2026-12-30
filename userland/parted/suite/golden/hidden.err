@@ -1,0 +1,1 @@
+Error: /work/disk: the disk has a GPT that its MBR does not show; the MBR can only be replaced by a new table, not changed

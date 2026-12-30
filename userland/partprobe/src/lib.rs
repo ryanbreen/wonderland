@@ -1,9 +1,10 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
+use bu_part::reader::{Damage, Reading};
 use bu_opt::{Arg, Parsed, Spec};
 use std::{
     ffi::{OsStr, OsString},
-    io::{self, Read, Seek, SeekFrom, Write},
+    io::{self, Seek, Write},
     os::unix::ffi::OsStrExt,
     path::Path,
     process::ExitCode,
@@ -54,26 +55,6 @@ use std::{
     fs::File,
     os::{fd::AsFd, unix::fs::FileTypeExt},
 };
-/// The kind of a table that is neither DOS nor GPT, by the bytes that mark it. All but those of
-/// atari, which parted writes itself, are the numbers that the formats have for that.
-pub fn other_kind(f: &mut File) -> io::Result<Option<&'static str>> {
-    let mut start = Vec::new();
-    f.rewind()?;
-    f.take(16 * 512).read_to_end(&mut start)?;
-    let has = |at: usize, bytes: &[u8]| start.get(at..at + bytes.len()) == Some(bytes);
-    let amiga = (0..16).any(|n| has(n * 512, b"RDSK"));
-    let marks = [
-        ("bsd", has(64, &[0x57, 0x45, 0x56, 0x82])),
-        ("mac", has(0, b"ER") && has(512, b"PM")),
-        ("amiga", amiga),
-        ("sun", has(508, &[0xda, 0xbe])),
-        ("dvh", has(0, &[0x0b, 0xe5, 0xa9, 0x41])),
-        ("atari", has(455, b"PARTEDATARI")),
-        ("pc98", has(4, b"IPL1") && has(510, &[85, 170])),
-    ];
-    Ok(marks.iter().find(|mark| mark.1).map(|mark| mark.0))
-}
-
 /// Whether the kernel took the table.
 fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::Result<bool> {
     let mut f = File::open(path)?;
@@ -89,14 +70,21 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
         // a loop device has changed. Without the right to drop it, it still serves.
         let _ = Block::Flush.apply(f.as_fd());
     }
-    let table = bu_part::Table::load(&mut f)?;
-    // That of a PC-98 ends as a DOS table does.
-    let other = other_kind(&mut f)?.filter(|kind| table.is_none() || *kind == "pc98");
+    let reading = Reading::read(&mut f)?;
+    if let (None, Some(damage)) = (&reading.table, &reading.damage) {
+        return Err(io::Error::other(match damage {
+            Damage::Because(why) => why,
+            _ => "invalid or unsupported partition table",
+        }));
+    }
+    let other = reading.other;
     let unread = |kind| {
         let text = format!("the disk has a partition table of the kind {kind}, which is not supported");
         io::Error::other(text)
     };
-    let table = table.filter(|_| other.is_none());
+    // A file system over the whole disk is one partition, whatever its kind.
+    let is_loop = reading.is_marked || reading.found.iter().any(|s| !s.partition);
+    let table = reading.table.filter(|_| other.is_none());
     if let Some(table) = &table {
         table.readable()?;
     }
@@ -158,7 +146,7 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
         let kind = match &table {
             Some(table) if table.gpt => "gpt",
             // Without a table, a file system is one partition over the whole disk.
-            None if is_loop(&mut f)? => "loop",
+            None if is_loop => "loop",
             _ => "msdos",
         };
         write!(out, ": {kind} partitions")?;
@@ -182,55 +170,6 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
     }
     Ok(true)
 }
-/// The file system in this part of a disk, from its first byte on.
-pub fn file_system(file: &File, start: u64, size: u64) -> io::Result<Option<&'static str>> {
-    let mut part = bu_probe::Window::new(file, start, size);
-    let found = bu_probe::identify(&mut part)?;
-    let known = found.iter().find_map(|s| match (s.kind, s.version.as_str()) {
-        ("vfat", "FAT12") => Some("fat12"),
-        ("vfat", "FAT16") => Some("fat16"),
-        ("vfat", _) => Some("fat32"),
-        ("swap", _) => Some("linux-swap(v1)"),
-        (kind @ ("xfs" | "ext4" | "ext3" | "ext2" | "ntfs" | "btrfs" | "f2fs" | "breenfs"), _) => Some(kind),
-        _ => None,
-    });
-    if known.is_some() || !found.is_empty() {
-        return Ok(known);
-    }
-    // The numbers that these formats have for that.
-    const MARKS: [(&str, u64, &[u8]); 7] = [
-        ("hfs+", 1024, b"H+\0\x04"),
-        ("hfsx", 1024, b"HX\0\x05"),
-        ("hfs", 1024, b"BD"),
-        ("jfs", 32768, b"JFS1"),
-        ("nilfs2", 1030, &[0x34, 0x34]),
-        ("reiserfs", 65588, b"ReIsEr"),
-        ("linux-swap(v0)", 4086, b"SWAP-SPACE"),
-    ];
-    for (name, at, mark) in MARKS {
-        let mut bytes = vec![0; mark.len()];
-        if at + mark.len() as u64 > size {
-            continue;
-        }
-        part.seek(SeekFrom::Start(at))?;
-        part.read_exact(&mut bytes)?;
-        if bytes == mark {
-            return Ok(Some(name));
-        }
-    }
-    Ok(None)
-}
-
-/// Whether this disk is one partition as a whole, by the file system on it, or by the text that
-/// parted leaves there.
-pub fn is_loop(f: &mut File) -> io::Result<bool> {
-    let mut start = Vec::new();
-    f.rewind()?;
-    f.take(22).read_to_end(&mut start)?;
-    let size = f.seek(SeekFrom::End(0))?;
-    Ok(start == b"GNU Parted Loopback 0\0" || file_system(f, 0, size)?.is_some())
-}
-
 fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     let summary = p.options.iter().any(|o| o.name == "summary");
     let dry = p.options.iter().any(|o| o.name == "dry-run");
@@ -280,34 +219,4 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
         }
     }
     Ok(u8::from(failed))
-}
-
-/// The marks in tables that parted 3.6 made.
-#[test]
-fn tables_of_other_kinds_have_their_names() {
-    let path = std::env::temp_dir().join(format!("partprobe-kinds-{}", std::process::id()));
-    let with = |marks: &[(usize, &[u8])]| {
-        let mut disk = vec![0; 16384];
-        for (at, bytes) in marks {
-            disk[*at..*at + bytes.len()].copy_from_slice(bytes);
-        }
-        std::fs::write(&path, disk).unwrap();
-        let mut f = File::open(&path).unwrap();
-        (other_kind(&mut f).unwrap(), is_loop(&mut f).unwrap())
-    };
-    let end: (usize, &[u8]) = (510, &[85, 170]);
-    let bsd: (usize, &[u8]) = (64, &[0x57, 0x45, 0x56, 0x82]);
-    assert_eq!(with(&[]), (None, false));
-    assert_eq!(with(&[end]), (None, false));
-    assert_eq!(with(&[(0, b"GNU Parted Loopback 0")]), (None, true));
-    assert_eq!(with(&[bsd]).0, Some("bsd"));
-    assert_eq!(with(&[(0, b"ER"), (512, b"PM")]).0, Some("mac"));
-    assert_eq!(with(&[(0, b"ER")]).0, None);
-    assert_eq!(with(&[(1024, b"RDSK")]).0, Some("amiga"));
-    assert_eq!(with(&[(16 * 512, b"RDSK")]).0, None);
-    assert_eq!(with(&[(508, &[0xda, 0xbe])]).0, Some("sun"));
-    assert_eq!(with(&[(0, &[0x0b, 0xe5, 0xa9, 0x41])]).0, Some("dvh"));
-    assert_eq!(with(&[(455, b"PARTEDATARI")]).0, Some("atari"));
-    assert_eq!(with(&[(4, b"IPL1"), end]).0, Some("pc98"));
-    std::fs::remove_file(&path).unwrap();
 }

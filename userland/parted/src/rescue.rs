@@ -18,6 +18,9 @@ pub struct Found {
 /// The bytes that are looked at in one step.
 const STEP: u64 = 1 << 20;
 
+/// The mark of a file system is in the blocks of 512 bytes that end this far behind its start.
+const REACH: u64 = (64 << 10) + 512;
+
 /// Where a file system can start, in bytes before these 512 bytes, by what they have.
 fn before(block: &[u8]) -> Vec<u64> {
     let has = |at: usize, mark: &[u8]| block[at..].starts_with(mark);
@@ -41,8 +44,8 @@ fn before(block: &[u8]) -> Vec<u64> {
     found
 }
 
-/// Look for a file system between two sectors that is in no partition, until the user wants one.
-/// A script takes the first.
+/// Look for a file system that starts in one of these sectors and is in no partition, until the
+/// user wants one.
 pub fn search(
     disk: &Disk,
     talk: &mut Talk,
@@ -62,14 +65,15 @@ pub fn search(
         .collect();
     let outer = table.extended().map(|(_, p)| [p.start as u64, p.last() as u64]);
     let mut at = from;
-    while at <= to {
+    let end = to + REACH.div_ceil(sector);
+    while at < end {
         if caught(SIGINT) != keys {
             return Ok(None);
         }
         let seconds = started.elapsed().as_secs();
         if seconds > shown {
             shown = seconds;
-            let done = (at - from) * 100 / (to - from + 1).max(1);
+            let done = (at - from) * 100 / (end - from).max(1);
             let left = seconds * (100 - done) / done.max(1);
             talk.show_progress(&format!(
                 "searching for file systems... {done}%\t(time left {:02}:{:02})",
@@ -77,8 +81,7 @@ pub fn search(
                 left % 60
             ))?;
         }
-        // One that starts here can have its mark 64 KiB later.
-        let bytes = disk.bytes(at, step)?;
+        let bytes = disk.bytes(at, step.min(end - at))?;
         for (i, block) in bytes.chunks_exact(512).enumerate() {
             if block.iter().all(|b| *b == 0) {
                 continue;
@@ -88,7 +91,7 @@ pub fn search(
                     continue;
                 };
                 let first = start / sector;
-                if start % sector != 0 || first < from || !is_free(&taken, [first, first]) {
+                if start % sector != 0 || !(from..=to).contains(&first) || !is_free(&taken, [first, first]) {
                     continue;
                 }
                 let Some((system, last)) = disk.system_at(first) else {

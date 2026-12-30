@@ -12,6 +12,8 @@ pub enum Stop {
     Failed,
     /// A word was missing, and nobody could be asked for it.
     Missing,
+    /// Another program has changed the table, and the user has the message.
+    Changed,
     /// The user wants to leave.
     Quit,
     Io(io::Error),
@@ -63,9 +65,11 @@ pub struct Talk {
     pub fix: bool,
     /// The commands come from the input, and not from the command line.
     pub interactive: bool,
+    /// Standard output is for a program, and what is said goes elsewhere.
+    is_apart: bool,
     /// The words that no command has taken yet.
     pub queue: VecDeque<String>,
-    terminal: bool,
+    pub terminal: bool,
     typing: Option<Typing>,
     /// The words that can come next, for the completion.
     pub next: Vec<&'static str>,
@@ -95,16 +99,25 @@ fn wrap(text: &str, width: usize) -> String {
 }
 
 impl Talk {
-    pub fn new(script: bool, fix: bool) -> Self {
+    pub fn new(script: bool, fix: bool, is_apart: bool) -> Self {
         Self {
             script,
             fix,
             interactive: false,
+            is_apart,
             queue: VecDeque::new(),
             terminal: io::stdin().is_terminal(),
             typing: None,
             next: Vec::new(),
             progress: false,
+        }
+    }
+
+    /// Where the prompts go, and whatever else is said and no message.
+    pub fn out(&self) -> Box<dyn Write> {
+        match self.is_apart {
+            true => Box::new(bu_sys::messages()),
+            false => Box::new(bu_sys::stdout()),
         }
     }
 
@@ -119,8 +132,8 @@ impl Talk {
     fn message(&mut self, text: &str) -> Result<()> {
         self.clear_line()?;
         let text = match self.script {
-            true => text.to_owned(),
-            false => wrap(text, Self::width()),
+            true => safe(text),
+            false => wrap(&safe(text), Self::width()),
         };
         writeln!(bu_sys::messages(), "{text}")?;
         Ok(())
@@ -134,13 +147,13 @@ impl Talk {
     }
 
     pub fn bad_word(&mut self, word: &str) -> Result<()> {
-        writeln!(bu_sys::messages(), "parted: invalid token: {word}")?;
+        writeln!(bu_sys::messages(), "parted: invalid token: {}", safe(word))?;
         Ok(())
     }
 
     /// How far something is, on a terminal.
     pub fn show_progress(&mut self, text: &str) -> Result<()> {
-        if self.script || !io::stdout().is_terminal() {
+        if self.script || self.is_apart || !io::stdout().is_terminal() {
             return Ok(());
         }
         self.end_progress()?;
@@ -153,7 +166,7 @@ impl Talk {
     /// Take the progress off the screen.
     pub fn end_progress(&mut self) -> io::Result<()> {
         if std::mem::take(&mut self.progress) {
-            write!(bu_sys::stdout(), "\r{:74}\r", "")?;
+            write!(self.out(), "\r{:74}\r", "")?;
         }
         bu_sys::stdout().flush()
     }
@@ -171,11 +184,10 @@ impl Talk {
         self.message(text)?;
         let fallback = match answers {
             [Fix, ..] if self.script && self.fix => {
-                writeln!(bu_sys::stdout(), "Fixing, due to --fix")?;
+                writeln!(self.out(), "Fixing, due to --fix")?;
                 return Result::Ok(Fix);
             }
             [Fix, ..] => Ignore,
-            [Yes, No, Cancel] => Yes,
             [Answer::Ok, ..] => Answer::Ok,
             [Ignore, ..] => Ignore,
             _ => answers.last().copied().unwrap_or(Cancel),
@@ -214,8 +226,8 @@ impl Talk {
     /// The next line that the user types, or that the input has.
     pub fn line(&mut self, prompt: &str) -> Result<Option<String>> {
         self.clear_line()?;
-        let mut out = bu_sys::stdout();
-        if self.terminal {
+        let mut out = self.out();
+        if self.terminal && !self.is_apart {
             out.flush()?;
             if self.typing.is_none() {
                 self.typing = Some(Typing::new()?);
@@ -238,7 +250,9 @@ impl Talk {
             return Ok(None);
         }
         let line = String::from_utf8_lossy(&line).into_owned();
-        writeln!(out, "{line}")?;
+        if !self.terminal {
+            writeln!(out, "{line}")?;
+        }
         Ok(Some(line))
     }
 
@@ -293,26 +307,44 @@ impl Talk {
         }
     }
 
-    /// Ask for a text. Enter alone means the usual one, if there is one.
-    pub fn text(&mut self, question: &str, usual: Option<&str>) -> Result<String> {
-        let prompt = match usual {
-            Some(usual) => format!("{question}  [{usual}]? "),
-            None => format!("{question} "),
-        };
+    /// Ask for a text.
+    pub fn text(&mut self, question: &str) -> Result<String> {
         loop {
-            match (self.word(&prompt)?, usual) {
-                (Word::Is(word), _) => return Ok(word),
-                (Word::Empty, Some(usual)) => return Ok(usual.to_owned()),
-                (Word::Empty, None) => {}
-                (Word::Missing, _) => return Err(Stop::Missing),
+            match self.word(&format!("{question} "))? {
+                Word::Is(word) => return Ok(word),
+                Word::Empty => {}
+                Word::Missing => return Err(Stop::Missing),
             }
+        }
+    }
+
+    /// Ask for a text to take the place of this one. Enter alone keeps that, and gives nothing.
+    pub fn text_for(&mut self, question: &str, usual: &str) -> Result<Option<String>> {
+        match self.word(&format!("{question}  [{usual}]? "))? {
+            Word::Is(word) => Ok(Some(word)),
+            Word::Empty => Ok(None),
+            Word::Missing => Err(Stop::Missing),
         }
     }
 }
 
+/// A message without what could move the cursor, whatever name is in it.
+fn safe(text: &str) -> String {
+    let one = |c: char| match c.is_control() && c != '\n' {
+        true => c.to_string().bytes().map(|b| format!("\\x{b:02x}")).collect(),
+        false => c.to_string(),
+    };
+    text.chars().map(one).collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::wrap;
+    use super::{safe, wrap};
+
+    #[test]
+    fn a_message_moves_no_cursor() {
+        assert_eq!(safe("a\u{1b}[2J\nb\r\u{9b}é\\"), "a\\x1b[2J\nb\\x0d\\xc2\\x9bé\\");
+    }
 
     #[test]
     fn a_message_is_wrapped_at_its_blanks() {

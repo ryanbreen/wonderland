@@ -184,7 +184,8 @@ own	ncdu	help version says-folder says-import help-window says-bad-export says-d
 own	mpstat	usage
 own	ntpd	clock ignored options
 own	openvt	switch-wait first occupied force-exec user-root bad-byte
-own	parted	fat-mkpart rescue rescue-nothing rescue-logical help version help-command bad-command other-table option-wrong
+own	parted	fat-mkpart rescue rescue-nothing rescue-logical help version help-command bad-command other-table option-wrong rescue-no-answer rescue-script rescue-start input-ends input-select input-unknown grown-torn differs hidden circle name-escaped name-escaped-machine name-escaped-json machine-input free-early
+own	partprobe	whole-disk
 own	patch	ed
 own	pgrep	environment
 own	pidof	separator

@@ -18,8 +18,7 @@ pub(super) fn is_cut(f: &mut File, sectors: usize, sector: usize) -> Result<bool
 }
 
 /// The sectors that a table of this many entries takes, each entry of 128 bytes.
-pub(super)
- fn width(entries: usize, sector: usize) -> usize {
+pub(super) fn width(entries: usize, sector: usize) -> usize {
     (entries * 128).div_ceil(sector)
 }
 
@@ -47,6 +46,50 @@ fn copy(f: &mut File, at: usize, sector: usize) -> Result<Option<(Vec<u8>, Vec<u
     let entries = read(f, pos * sector, count * 128)?;
     let good = crc32(0, &entries) as usize == long(&h, 88);
     Ok(good.then_some((h, entries)))
+}
+
+/// The sectors where a header can be, and is by its first bytes: behind the MBR, where that one
+/// names the second copy, and at the end of the disk.
+pub(super) fn headers(f: &mut File, sectors: usize, sector: usize) -> Result<Vec<usize>> {
+    let mut found = Vec::new();
+    let mut named = None;
+    for at in [Some(1), None, Some(sectors - 1)] {
+        let Some(at) = at.or(named).filter(|at| (1..sectors).contains(at) && !found.contains(at)) else {
+            continue;
+        };
+        let h = read(f, at * sector, 512)?;
+        if &h[..8] == b"EFI PART" {
+            named = named.or(Some(quad(&h, 32)));
+            found.push(at);
+        }
+    }
+    Ok(found)
+}
+
+/// Whether no copy is whole.
+pub(super) fn is_corrupt(f: &mut File, sectors: usize, sector: usize) -> Result<bool> {
+    for at in headers(f, sectors, sector)? {
+        match copy(f, at, sector) {
+            Ok(None) => {}
+            Err(e) if e.raw_os_error().is_some() => return Err(e),
+            _ => return Ok(false),
+        }
+    }
+    Ok(true)
+}
+
+/// The second copy, when the first is damaged, and the sector of its header. A disk that has
+/// grown has it where the first header says, even if the entries behind that one are torn.
+fn second(f: &mut File, sectors: usize, sector: usize) -> Result<Option<(usize, (Vec<u8>, Vec<u8>))>> {
+    let mut refused = None;
+    for at in headers(f, sectors, sector)?.into_iter().filter(|at| *at != 1) {
+        match copy(f, at, sector) {
+            Ok(Some(found)) if quad(&found.0, 32) == 1 => return Ok(Some((at, found))),
+            Err(e) => refused = Some(e),
+            Ok(_) => {}
+        }
+    }
+    refused.map_or(Ok(None), Err)
 }
 
 /// Read the table behind the protective MBR M.
@@ -86,10 +129,12 @@ pub(super) fn load(f: &mut File, m: &[u8], sectors: usize, sector: usize) -> Res
             (h, entries)
         }
         None => {
-            let end = sectors - 1;
-            let found = copy(f, end, sector)?.filter(|(h, _)| quad(h, 32) == 1);
+            let (end, found) = second(f, sectors, sector)?.ok_or_else(invalid)?;
+            t.sectors = end + 1;
+            t.displaced = t.sectors != sectors;
             t.notes.push("The primary GPT table is corrupt, but the backup appears OK, so that will be used.".into());
-            found.ok_or_else(invalid)?
+            t.notes.extend(t.displaced.then(|| DISPLACED.into()));
+            found
         }
     };
     t.slots = vec![None; entries.len() / 128];
@@ -131,7 +176,8 @@ pub(super) fn load(f: &mut File, m: &[u8], sectors: usize, sector: usize) -> Res
 /// Why a table cannot have as many entries as were asked for.
 pub const CROWDED: &str = "Not enough space for new partition table!";
 
-const DISPLACED: &str = "The backup GPT table is not on the end of the device.";
+/// What is told of a disk that has grown.
+pub const DISPLACED: &str = "The backup GPT table is not on the end of the device.";
 
 impl Table {
     /// Let the table have all SECTORS of a disk that has grown since the table

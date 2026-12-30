@@ -4,7 +4,8 @@ use crate::{
     help, kind,
     place::{place, Grain, Old, Refused, Room, Span},
     rescue,
-    show::{self, Form, Systems},
+    room::{resized, room},
+    show::{self, plain, Form, Systems},
     talk::{Answer, Result, Stop, Talk, Word},
     unit::{self, Place, Unit, Wrong},
     words,
@@ -81,6 +82,14 @@ pub fn partition(gpt: bool, [first, last]: Span, kind: String) -> io::Result<Par
     })
 }
 
+/// A script gets no message for a word that is missing, but it is an error.
+fn failed(stop: Stop) -> Stop {
+    match stop {
+        Stop::Missing => Stop::Failed,
+        stop => stop,
+    }
+}
+
 /// The first 36 characters of a name, which is what a GPT has room for.
 fn name_that_fits(talk: &mut Talk, name: &str) -> Result<String> {
     if name.contains(char::REPLACEMENT_CHARACTER) {
@@ -104,7 +113,7 @@ fn name_that_fits(talk: &mut Talk, name: &str) -> Result<String> {
 impl Session {
     pub fn new(script: bool, fix: bool, align: Align, form: Form) -> Self {
         Self {
-            talk: Talk::new(script, fix),
+            talk: Talk::new(script, fix, form != Form::Table),
             align,
             form,
             unit: Unit::Compact,
@@ -171,7 +180,7 @@ impl Session {
         let status = match result {
             Ok(()) | Err(Stop::Quit) => 0,
             Err(Stop::Missing) => u8::from(!self.talk.script),
-            Err(Stop::Failed) => 1,
+            Err(Stop::Failed | Stop::Changed) => 1,
             Err(Stop::Io(e)) => return Err(e),
         };
         if self.changed && !self.talk.script {
@@ -182,12 +191,13 @@ impl Session {
 
     fn interact(&mut self) -> io::Result<u8> {
         self.talk.interactive = true;
-        let mut out = bu_sys::stdout();
+        let mut out = self.talk.out();
         writeln!(out, "parted (Wonderland) {}", env!("CARGO_PKG_VERSION"))?;
         if let Some(disk) = &self.disk {
-            writeln!(out, "Using {}", disk.path.display())?;
+            writeln!(out, "Using {}", disk.name())?;
         }
         writeln!(out, "Each command writes its change at once. Type 'help' for a list of commands.")?;
+        drop(out);
         loop {
             self.talk.next = help::names().collect();
             let line = match self.talk.line("(parted) ") {
@@ -209,11 +219,15 @@ impl Session {
                         // The table that was changed in memory is not the one on the disk.
                         self.talk.queue.clear();
                         self.forget();
+                        // Whoever wrote the other commands counted on this one.
+                        if !self.talk.terminal {
+                            return self.end(Err(Stop::Failed), "");
+                        }
                     }
                 }
             }
         }
-        writeln!(out)?;
+        writeln!(self.talk.out())?;
         self.end(Ok(()), "")
     }
 
@@ -225,10 +239,17 @@ impl Session {
     /// Run a command, whose words are in the queue.
     fn command(&mut self, word: &str) -> Result<()> {
         let mut out = bu_sys::stdout();
+        if let Some(disk) = &mut self.disk {
+            disk.agreed.clear();
+        }
         let Some(name) = words::find(help::names(), word) else {
-            help::list(&mut out)?;
+            help::list(&mut self.talk.out())?;
             self.talk.queue.clear();
-            return Ok(());
+            // On the command line, that is no error for scripts, and nothing follows.
+            return match self.talk.interactive && !self.talk.terminal {
+                true => Err(Stop::Failed),
+                false => Ok(()),
+            };
         };
         let result = match name {
             "align-check" => self.align_check(),
@@ -264,11 +285,25 @@ impl Session {
             }
         };
         self.talk.end_progress()?;
+        if matches!(result, Err(Stop::Changed)) {
+            self.forget();
+            self.show(false)?;
+            return Err(Stop::Failed);
+        }
         result
+    }
+
+    /// The disk, which is gone after the user has chosen one that did not open.
+    fn disk(&mut self) -> Result<&mut Disk> {
+        match &mut self.disk {
+            Some(disk) => Ok(disk),
+            None => self.talk.error("No disk is chosen.  Choose one with select."),
+        }
     }
 
     /// The disk, and its label, which is read if that was not done since the last error.
     fn load(&mut self) -> Result<(&mut Disk, &mut Talk, &mut Label)> {
+        self.disk()?;
         let disk = self.disk.as_mut().ok_or(Stop::Failed)?;
         let label = match self.label.take() {
             Some(label) => label,
@@ -296,7 +331,7 @@ impl Session {
             Label::Table(table) => Ok((disk, talk, table)),
             Label::Unknown => Err(Stop::Failed),
             Label::Loop(_) => {
-                let text = format!("{} has a file system and no partition table.", disk.path.display());
+                let text = format!("{} has a file system and no partition table.", disk.name());
                 talk.error(text)
             }
         }
@@ -315,13 +350,13 @@ impl Session {
     fn write(&mut self) -> Result<()> {
         let (disk, talk, table) = self.table()?;
         let result = disk.write(table, talk);
-        self.changed |= disk.transport != "file";
+        self.changed |= disk.transport != "file" && disk.is_changed;
         result
     }
 
     /// Ask for the number of a partition, and find its slot.
     fn number(&mut self) -> Result<usize> {
-        let word = match self.talk.text(NUMBER, None) {
+        let word = match self.talk.text(NUMBER) {
             Err(Stop::Missing) => return self.talk.error("Expecting a partition number."),
             word => word?,
         };
@@ -346,7 +381,7 @@ impl Session {
             Err(Wrong::Number) => "Invalid number.".into(),
             Err(Wrong::Small) => "Use a smaller unit instead of a value < 1".into(),
             Err(Wrong::Outside) => {
-                format!("The location {word} is outside of the device {}.", disk.path.display())
+                format!("The location {word} is outside of the device {}.", disk.name())
             }
             Err(Wrong::Text(text)) => text,
         };
@@ -360,14 +395,7 @@ impl Session {
         if !disk.is_used([p.start as u64, p.last() as u64]) {
             return Ok(());
         }
-        let text = format!(
-            "Warning: Partition {} is being used. Are you sure you want to continue?",
-            disk.partition(slot + 1)
-        );
-        match talk.ask(&text, &[Answer::Yes, Answer::No])? {
-            Answer::Yes => Ok(()),
-            _ => Err(Stop::Failed),
-        }
+        disk.ask_for(slot as u32 + 1, talk)
     }
 
     fn mklabel(&mut self) -> Result<()> {
@@ -375,10 +403,18 @@ impl Session {
         let Some(kind) = kind else {
             return self.talk.error("Expecting a disk label type.");
         };
+        self.disk()?;
         let disk = self.disk.as_mut().ok_or(Stop::Failed)?;
         disk.need_write(&mut self.talk)?;
-        let shown = disk.path.display().to_string();
-        if disk.is_any_used() {
+        let shown = disk.name();
+        if disk.is_partition()? {
+            let text = format!("Warning: {shown} is a partition, and no disk.  A table in it destroys what it has.  Are you sure you want to continue?");
+            if self.talk.ask(&text, &[Answer::Yes, Answer::No])? != Answer::Yes {
+                return Err(Stop::Failed);
+            }
+        }
+        let is_used = disk.is_any_used();
+        if is_used {
             let text = format!("Partition(s) on {shown} are being used.");
             // Whoever reads the answers of a script cannot see what is lost.
             if self.talk.script {
@@ -389,7 +425,8 @@ impl Session {
                 return Err(Stop::Failed);
             }
         }
-        if !self.talk.script && disk.has_something()? {
+        let (is_something, remains) = disk.old(self.label.is_some(), &mut self.talk)?;
+        if !self.talk.script && is_something {
             let text = format!("Warning: The existing disk label on {shown} will be destroyed and all data on this disk will be lost. Do you want to continue?");
             if self.talk.ask(&text, &[Answer::Yes, Answer::No])? != Answer::Yes {
                 return Err(Stop::Failed);
@@ -403,8 +440,8 @@ impl Session {
             return self.talk.error(format!("{shown} is too small for a table of the type {kind}."));
         };
         table.first = table.low();
-        let result = disk.write_new(&mut table, &mut self.talk);
-        self.changed |= disk.transport != "file";
+        let result = disk.write_new(&mut table, &remains, is_used, &mut self.talk);
+        self.changed |= disk.transport != "file" && disk.is_changed;
         result?;
         self.label = Some(Label::Table(Box::new(table)));
         Ok(())
@@ -429,14 +466,9 @@ impl Session {
     fn mkpart(&mut self) -> Result<()> {
         let (_, _, table) = self.changing()?;
         let gpt = table.gpt;
-        let failed = |stop| match stop {
-            // A script gets no message for that, but it is an error.
-            Stop::Missing => Stop::Failed,
-            stop => stop,
-        };
         let (mut name, mut part) = (String::new(), "primary");
         if gpt {
-            name = self.talk.text("Partition name?", Some("")).map_err(failed)?;
+            name = self.talk.text_for("Partition name?", "").map_err(failed)?.unwrap_or_default();
         } else {
             let room = table.slots[..4].iter().any(Option::is_none);
             let outer = table.extended().is_some();
@@ -457,15 +489,15 @@ impl Session {
             };
         }
         let system = if part == "extended" { None } else { self.system()? };
-        let word = self.talk.text("Start?", None).map_err(failed)?;
+        let word = self.talk.text("Start?").map_err(failed)?;
         let start = self.place(&word)?;
-        let word = self.talk.text("End?", None).map_err(failed)?;
+        let word = self.talk.text("End?").map_err(failed)?;
         let end = self.place(&word)?.end_of(start.at);
         self.need_order(start.at, &end)?;
 
         let align = self.align;
         let (disk, _, table) = self.table()?;
-        let room = disk.room(table, part == "logical");
+        let room = room(&disk.shape, table, part == "logical");
         let grain = align.grain(disk, table, part == "logical");
         let span = self.settle(&room, &start, &end, grain)?;
         let (disk, talk, table) = self.table()?;
@@ -564,31 +596,19 @@ impl Session {
         let (disk, talk, table) = self.table()?;
         let own = Self::part(table, slot)?;
         let old = [own.start as u64, own.last() as u64];
-        let own_is_outer = !table.gpt && own.extended();
         let usual = disk.shape.show(old[1], unit);
-        let word = talk.text("End?", Some(&usual))?;
-        if word == usual {
+        let Some(word) = talk.text_for("End?", &usual)? else {
             return Ok(());
-        }
+        };
         let end = self.place(&word)?.end_of(old[0]);
         self.need_order(old[0], &end)?;
         let (disk, talk, table) = self.table()?;
-        let logical = table.is_logical(slot);
-        // The sectors up to the next partition are its own to take.
-        let mut room = disk.room(table, logical);
-        room.free.retain(|[from, _]| *from > old[1] && *from <= old[1] + 2);
-        let most = room.free.first().map_or(old[1], |[_, to]| *to);
-        // What is in an extended partition stays in it.
-        let inner = table.parts().filter(|(i, _)| own_is_outer && table.is_logical(i - 1));
-        let least = inner.map(|(_, p)| p.last() as u64).max().unwrap_or(old[0]);
-        let last = end.at.clamp(least, most.max(least));
-        if last < end.range[0] || last > end.range[1] {
-            let after = |part: &[u64; 2]| part[0] > most && part[0] <= end.range[0];
-            let taken = last < end.range[0] && (logical || room.used.iter().any(after));
-            return talk.error(match taken {
-                true => "Can't have overlapping partitions.",
-                false => "Unable to satisfy all constraints on the partition.",
-            });
+        let last = match resized(&disk.shape, table, slot, &end, word == usual) {
+            Ok(last) => last,
+            Err(why) => return talk.error(why),
+        };
+        if last == old[1] {
+            return Ok(());
         }
         if last < old[1] {
             let text = "Warning: Shrinking a partition can cause data loss, are you sure you want to continue?";
@@ -622,9 +642,12 @@ impl Session {
         let slot = self.number()?;
         let (_, talk, table) = self.table()?;
         let old = Self::part(table, slot)?.name.clone();
-        let name = talk.text("Partition name?", Some(&old))?;
+        let name = match talk.text_for("Partition name?", &plain(&old))? {
+            Some(name) => name_that_fits(talk, &name)?,
+            None => old,
+        };
         if let Some(Some(p)) = table.slots.get_mut(slot) {
-            p.name = name_that_fits(talk, &name)?;
+            p.name = name;
         }
         self.write()
     }
@@ -658,6 +681,9 @@ impl Session {
         let (_, talk, table) = self.table()?;
         let p = Self::part(table, slot)?;
         let flags: Vec<_> = kind::flags(table.gpt, p).collect();
+        if talk.script && talk.queue.is_empty() {
+            return Err(Stop::Failed);
+        }
         let (flag, on) = Self::flag_of(talk, asks, &flags, |flag| kind::is_set(table.gpt, p, flag))?;
         kind::set(table, slot, flag, on);
         self.write()
@@ -684,7 +710,7 @@ impl Session {
             true => ("Partition type-uuid?", old.to_ascii_lowercase()),
             false => ("Partition type-id?", format!("0x{old:0>2}")),
         };
-        let word = talk.text(question, Some(&usual))?;
+        let word = talk.text_for(question, &usual)?.unwrap_or(usual);
         let new = if table.gpt {
             let id = Uuid::parse(word.as_bytes()).filter(|id| id.0 != [0; 16]);
             id.map(|id| id.to_string().to_ascii_uppercase())
@@ -748,16 +774,20 @@ impl Session {
     }
 
     fn select(&mut self) -> Result<()> {
-        let old = self.disk.as_ref().map(|disk| disk.path.display().to_string());
+        let old = self.disk.as_ref().map(Disk::name);
         let prompt = format!("New device?  [{}]? ", old.unwrap_or_default());
-        if let Word::Is(name) = self.talk.word(&prompt)? {
-            let disk = Disk::open(&PathBuf::from(name), self.align == Align::Cylinder, false, &mut self.talk)?;
-            self.disk = Some(disk);
-            self.forget();
+        match self.talk.word(&prompt)? {
+            Word::Is(name) => {
+                // No later command works on the old disk when this one does not open.
+                self.disk = None;
+                self.forget();
+                self.disk = Some(Disk::open(&PathBuf::from(name), self.align == Align::Cylinder, false, &mut self.talk)?);
+            }
+            Word::Missing if !self.talk.script => return Err(Stop::Missing),
+            _ => {}
         }
-        if let Some(disk) = &self.disk {
-            writeln!(bu_sys::stdout(), "Using {}", disk.path.display())?;
-        }
+        let name = self.disk()?.name();
+        writeln!(self.talk.out(), "Using {name}")?;
         Ok(())
     }
 
@@ -809,7 +839,7 @@ impl Session {
 
     fn devices(&mut self) -> Result<()> {
         let mut out = bu_sys::stdout();
-        let line = |disk: &Disk| format!("{} ({})", disk.path.display(), disk.shape.show_size(Unit::Compact));
+        let line = |disk: &Disk| format!("{} ({})", disk.name(), disk.shape.show_size(Unit::Compact));
         if let Some(disk) = &self.disk {
             writeln!(out, "{}", line(disk))?;
         }
@@ -854,9 +884,9 @@ impl Session {
 
     fn rescue(&mut self) -> Result<()> {
         self.changing()?;
-        let word = self.talk.text("Start?", None)?;
+        let word = self.talk.text("Start?").map_err(failed)?;
         let start = self.place(&word)?;
-        let word = self.talk.text("End?", None)?;
+        let word = self.talk.text("End?").map_err(failed)?;
         let end = self.place(&word)?.end_of(start.at);
         self.need_order(start.at, &end)?;
         let unit = self.unit;

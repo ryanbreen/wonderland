@@ -1,0 +1,5 @@
+BYT;
+/work/disk:262kB:file:512:512:gpt::;
+1:20.5kB:86.0kB:65.5kB:ext2:root:;
+2:102kB:168kB:65.5kB:linux-swap(v1):swap space:swap;
+4:184kB:205kB:20.5kB::EFI:boot, legacy_boot, esp;

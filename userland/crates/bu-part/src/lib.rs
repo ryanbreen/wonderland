@@ -6,8 +6,9 @@
 mod dos;
 pub use dos::ANOTHER;
 mod gpt;
-pub use gpt::CROWDED;
+pub use gpt::{CROWDED, DISPLACED};
 pub mod list;
+pub mod reader;
 pub mod types;
 pub mod units;
 use bu_crc::crc32;
@@ -374,16 +375,7 @@ impl Table {
     /// Give the kernel these partitions one by one, for a disk that it does not read
     /// again. What it refused comes back.
     pub fn inform(&self, f: &File) -> Result<Vec<bu_probe::Refused>> {
-        let span = |(i, p): (usize, &Partition)| {
-            // Of an extended partition, the kernel only has the first 1024 bytes, or one
-            // larger sector.
-            let size = match !self.gpt && i <= 4 && p.extended() {
-                true => p.size.min(1024_usize.div_ceil(self.sector)),
-                false => p.size,
-            };
-            (i as u32, [p.start, size].map(|n| (n * self.sector) as u64))
-        };
-        bu_probe::update(f, &self.parts().map(span).collect::<Vec<_>>())
+        bu_probe::update(f, &self.spans())
     }
     pub fn save(&self, f: &mut File) -> Result<()> {
         self.check(f)?;

@@ -3,6 +3,7 @@ use crate::{
     disk::{Disk, Label},
     kind,
     place::Free,
+    room::shown,
     unit::{Shape, Unit},
 };
 use std::io::{self, Write};
@@ -74,12 +75,17 @@ fn rows(disk: &Disk, label: &Label, systems: &Systems, free: bool) -> Vec<Row> {
     };
     let mut rows: Vec<_> = table.parts().map(row).collect();
     if free {
-        let all = disk.shown(table, false).into_iter().chain(disk.shown(table, true));
+        let all = [false, true].into_iter().flat_map(|logical| shown(&disk.shape, table, logical));
         rows.extend(all.map(free_row));
     }
     // An extended partition stands before what is in it.
     rows.sort_by_key(|row| (row.span[0], std::cmp::Reverse(row.span[1])));
     rows
+}
+
+/// A text that a disk or a device brings along, without what could move the cursor.
+pub fn plain(text: &str) -> String {
+    String::from_utf8_lossy(&bu_table::escape(text.as_bytes(), b"")).into_owned()
 }
 
 fn label_name(label: &Label) -> &'static str {
@@ -130,8 +136,8 @@ fn for_user(
     out: &mut impl Write,
 ) -> io::Result<()> {
     let shape = &disk.shape;
-    writeln!(out, "Model: {} ({})", disk.model, disk.transport)?;
-    writeln!(out, "Disk {}: {}", disk.path.display(), shape.show_size(unit))?;
+    writeln!(out, "Model: {} ({})", plain(&disk.model), disk.transport)?;
+    writeln!(out, "Disk {}: {}", disk.name(), shape.show_size(unit))?;
     writeln!(out, "Sector size (logical/physical): {}B/{}B", shape.sector, disk.physical)?;
     if unit.is_old() {
         let text = geometry(shape, ".  Each cylinder is ");
@@ -162,7 +168,7 @@ fn for_user(
         let free = row.number.is_none();
         line.extend(types.then(|| if free { String::new() } else { row.part.into() }));
         line.push(if free { "Free Space" } else { row.system.unwrap_or("") }.into());
-        line.extend(names.then(|| row.name.clone()));
+        line.extend(names.then(|| plain(&row.name)));
         line.push(row.flags.join(", "));
         lines.push(line);
     }
@@ -184,7 +190,7 @@ fn for_user(
 /// A field, in which neither a colon nor a backslash stands for itself.
 fn field(text: &str) -> String {
     let escape = |c| [matches!(c, ':' | '\\').then_some('\\'), Some(c)];
-    text.chars().flat_map(escape).flatten().collect()
+    plain(text).chars().flat_map(escape).flatten().collect()
 }
 
 fn for_program(
@@ -246,7 +252,7 @@ fn quoted(text: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\t' => out.push_str("\\t"),
             '\r' => out.push_str("\\r"),
-            c if c < ' ' => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
             c => out.push(c),
         }
     }

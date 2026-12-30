@@ -4693,7 +4693,6 @@ dependencies = [
  "bu-sys",
  "bu-table",
  "bu-uuid",
- "partprobe",
 ]
 
 [[package]]

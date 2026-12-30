@@ -17,7 +17,6 @@ bu-quote = { path = "../crates/bu-quote" }
 bu-table = { path = "../crates/bu-table" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-uuid = { path = "../crates/bu-uuid" }
-partprobe = { path = "../partprobe" }
 
 [lints]
 workspace = true

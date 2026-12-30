@@ -5,6 +5,7 @@ mod help;
 mod kind;
 mod place;
 mod rescue;
+mod room;
 mod session;
 mod show;
 mod talk;

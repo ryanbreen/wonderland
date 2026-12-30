@@ -9,8 +9,10 @@ use std::{
 };
 
 const SECTORS: usize = 256;
-/// The disks of a run of the program.
-const RUN: usize = 250;
+/// What some of the disks have grown by.
+const MORE: usize = 64;
+/// The disks of a round.
+const ROUND: usize = 250;
 
 /// The next number of a simple series that looks random.
 fn next(seed: &mut u64) -> usize {
@@ -102,15 +104,19 @@ fn damaged_tables_never_stop_the_program_or_leave_it_writing_elsewhere() {
     let root = std::env::temp_dir().join(format!("parted-damage-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let mut seed = 0x5eed_cafe_f00d;
-    let (mut changed, mut readable) = (0, 0);
-    for run in 0..40 {
-        let gpt = run % 2 == 0;
+    let (mut changed, mut readable, mut grown) = (0, 0, 0);
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    for round in 0..40 {
+        let gpt = round % 2 == 0;
         let whole = image(&root.join("whole"), gpt);
         let mut disks = Vec::new();
-        let mut input = String::new();
-        for i in 0..RUN {
+        let mut inputs = Vec::new();
+        for i in 0..ROUND {
             let mut disk = whole.clone();
             damage(&mut disk, gpt, &mut seed);
+            if next(&mut seed) % 4 == 0 {
+                disk.resize((SECTORS + MORE) * 512, 0xa5);
+            }
             fs::write(root.join(i.to_string()), &disk).unwrap();
             disks.push(disk);
             let answer = ["fix", "ignore", "ok", "cancel", "yes"][next(&mut seed) % 5];
@@ -119,21 +125,32 @@ fn damaged_tables_never_stop_the_program_or_leave_it_writing_elsewhere() {
                 0 => CHANGES[next(&mut seed) % CHANGES.len()],
                 _ => "unit chs\nprint free",
             };
-            input += &format!("select {i}\n{answer}\nc\nprint free\n{answer}\n{change}\n{answer}\nc\nc\n");
+            // An error ends the commands.
+            inputs.push(format!("print free\n{change}\n{answer}\nc\nc\n"));
         }
-        input += "quit\n";
-        let mut child = Command::new(env!("CARGO_BIN_EXE_parted"))
-            .args(["-a", "none", "0"])
-            .current_dir(&root)
-            .stdin(Stdio::piped())
-            .stdout(File::create(root.join("out")).unwrap())
-            .stderr(File::create(root.join("err")).unwrap())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
-        let status = child.wait().unwrap();
-        let said = fs::read(root.join("err")).unwrap();
-        assert!(status.code().is_some_and(|code| code < 2), "{status}: {}", String::from_utf8_lossy(&said));
+        let run = &|i: usize| {
+            let mut child = Command::new(env!("CARGO_BIN_EXE_parted"))
+                // Some disks are repaired.
+                .args(if i % 8 == 4 { &["-sf"][..] } else { &[] })
+                .args(["-a", "none", &i.to_string()])
+                .args(if i % 8 == 4 { &["name", "1", "x"][..] } else { &[] })
+                .current_dir(&root)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            // The program can have ended by now.
+            let _ = child.stdin.take().unwrap().write_all(inputs[i].as_bytes());
+            let done = child.wait_with_output().unwrap();
+            let said = String::from_utf8_lossy(&done.stderr);
+            assert!(done.status.code().is_some_and(|code| code < 2), "{}: {said}", done.status);
+        };
+        std::thread::scope(|scope| {
+            for first in 0..threads {
+                scope.spawn(move || (first..ROUND).step_by(threads).for_each(run));
+            }
+        });
         for (i, old) in disks.iter().enumerate() {
             let path = root.join(i.to_string());
             let new = fs::read(&path).unwrap();
@@ -142,12 +159,14 @@ fn damaged_tables_never_stop_the_program_or_leave_it_writing_elsewhere() {
                 continue;
             }
             changed += 1;
-            for at in (0..SECTORS).filter(|at| new[at * 512..][..512] != old[at * 512..][..512]) {
+            let sectors = old.len() / 512;
+            grown += usize::from(sectors > SECTORS);
+            for at in (0..sectors).filter(|at| new[at * 512..][..512] != old[at * 512..][..512]) {
                 let table = match gpt {
-                    true => at < 34 || at >= SECTORS - 33,
+                    true => at < 34 || (SECTORS - 33..SECTORS).contains(&at) || at >= sectors - 33,
                     false => new[at * 512 + 510..][..2] == [85, 170],
                 };
-                assert!(table, "run {run}, disk {i}, sector {at}");
+                assert!(table, "round {round}, disk {i}, sector {at}");
             }
             let table = Table::load(&mut File::open(&path).unwrap());
             readable += usize::from(table.is_ok_and(|table| table.is_some()));
@@ -155,6 +174,6 @@ fn damaged_tables_never_stop_the_program_or_leave_it_writing_elsewhere() {
     }
     fs::remove_dir_all(&root).unwrap();
     // Many of the tables are good enough for a change, and what was written can be read.
-    assert!(changed > 300, "{changed}");
+    assert!(changed > 300 && grown > 50, "{changed}, {grown}");
     assert_eq!(changed, readable);
 }

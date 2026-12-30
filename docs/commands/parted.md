@@ -4,7 +4,7 @@
 
 Partition a disk or an image file.
 
-Compared with **GNU Parted 3.6**, the version in Debian 13, in 111 of its [121 test cases](../../userland/parted/suite).
+Compared with **GNU Parted 3.6**, the version in Debian 13, in 119 of its [144 test cases](../../userland/parted/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -52,6 +52,8 @@ Show the GPT or msdos (DOS) partition table of DISK, a block device or an image 
 
 Each command writes its change at once. There is no undo, and quit saves nothing. A command that ends with an error, or is answered with No or Cancel, has written nothing. parted asks before it does something that loses data, and with `-s` that is an error.
 
+A command that fails ends the command line, and so it does in a pipe or a file with commands: nothing after it runs, and the exit status is 1. At a terminal, parted asks for the next command. When select fails, no disk is chosen.
+
 A file system is not a part of its partition. Make one with [mkfs(1)](mkfs.md) after mkpart, and make it larger after resizepart, or smaller before it, for example with [resize2fs(8)](resize2fs.md).
 
 Commands, units, flags, and other names can be cut short, as long as they fit only one. In a word, quotes keep blanks together. The shell takes one pair of quotes away, so a name with a blank needs two: 'name 1 "My data"'.
@@ -71,10 +73,10 @@ Commands, units, flags, and other names can be cut short, as long as they fit on
   Show the tables of all disks
 
 - **`-m`**, **`--machine`**\
-  Show tables for a program: a line for the unit, one for the disk, and one for each partition, with colons between the fields and a semicolon at the end
+  Show tables for a program: a line for the unit, one for the disk, and one for each partition, with colons between the fields and a semicolon at the end. With `-m` and `-j`, standard output has only the tables, and prompts and everything else go to standard error
 
 - **`-s`**, **`--script`**\
-  Never ask. A question that a user would have to answer ends parted with status 1, but mklabel replaces an old table
+  Never ask. A question that a user would have to answer ends parted with status 1, but mklabel replaces an old table. Without a terminal, a question gets the answer by which no data is lost
 
 - **`-h`**, **`--help`**\
   Show this guide
@@ -109,7 +111,7 @@ Commands, units, flags, and other names can be cut short, as long as they fit on
   Leave
 
 - **`rescue START END`**\
-  Look for a file system that starts in this range and is in no partition, and offer to make a partition for each
+  Look for a file system that starts in this range and is in no partition, and offer to make a partition for it. Only a user at a terminal can take the offer. With `-s` or without an answer, nothing is written, and the status is 1
 
 - **`resizepart N END`**\
   Move the end of partition N. Its data and its file system stay as they are
@@ -157,11 +159,13 @@ A flag stands for the type of a partition or for a bit in its entry. "help set" 
 
 The second copy of a GPT is written first, and the first one once the disk has it, so that a disk always has a whole table, the old or the new one, also when the power fails. The kernel gets the new partitions afterward. If it can't take one because it is in use, parted says so.
 
-A partition that is in use is not deleted, moved, or made shorter without a question, and with `-s` not at all. While a partition of the disk is in use, mklabel is refused in the same way.
+Before it writes, parted reads the table again. When another program has changed it since you saw it, nothing is written, parted shows the new table, and the command is an error. For the time of the write, parted claims a disk and locks an image file, and waits up to 5 seconds for another program that has it. An image file that stays locked is an error.
 
-When one copy of a GPT is damaged, parted says so and uses the other, and the next change writes both. When both are, or a boot record of a logical partition is, nothing but mklabel changes the disk. When the disk has grown, or its table ends early, parted offers to use all of the disk (Fix) or to go on with the table as it is (Ignore). `-s` goes on, and `-s` `-f` repairs it. Then resizepart can use the new space.
+A partition that is in use is not deleted, moved, or made shorter without a question, and with `-s` not at all. The same holds for one that would get another number, as the logical partitions after a deleted one do. While a partition of the disk is in use, mklabel is refused in the same way.
 
-A disk with another kind of table is shown as unknown. mklabel asks before it replaces a table of any kind, or a file system without one, but not with `-s`.
+When one copy of a GPT is damaged, parted says so and uses the other, and the next change writes both. When both are, or a boot record of a logical partition is, nothing but mklabel changes the disk. When the disk has grown, or its table ends early, parted offers to use all of the disk (Fix) or to go on with the table as it is (Ignore). `-s` goes on, and `-s` `-f` repairs it. Then resizepart can use the new space. parted warns when the copies of a GPT differ, and when the boot records of logical partitions lead in a circle.
+
+A disk with another kind of table is shown as unknown, and so is one with a GPT that its MBR does not show. mklabel asks before it replaces a table of any kind, a file system, or anything else at the places where tables are, but not with `-s`. It clears only what the old table had for itself, and nothing in its partitions. For a table inside of a partition it always asks, and with `-s` that is an error.
 
 ## Exit status
 
@@ -171,13 +175,15 @@ A disk with another kind of table is shown as unknown. mklabel asks before it re
 
 Only gpt and msdos tables are supported. Those of the kinds aix, amiga, atari, bsd, dvh, mac, pc98, and sun are not shown, made, or changed. A disk that is one file system has the kind loop, with one partition, which is shown and can't be made or changed. A FAT volume whose first sector also holds a DOS table is shown as that table.
 
-A new msdos table has no boot code. The old code is cleared, so install a boot loader afterward. A disk has 255 heads and 63 sectors here, and an image file 4 and 32, unless the msdos table says otherwise. With `-a` cylinder, a logical partition can start up to a track beside where the reference has it. The flag `cylinder_alignment` is shown then and can't be changed.
+A new msdos table has no boot code. The old code is cleared, so install a boot loader afterward. A disk has 255 heads and 63 sectors here, a loop device 255 and 2, or more for larger sectors, and an image file 4 and 32, unless the msdos table says otherwise. With `-a` cylinder, rough numbers can put a partition up to a cylinder beside where other programs have it. The flag `cylinder_alignment` is shown then and can't be changed.
 
 When a neighbor goes, the boot record of a logical partition stays where it is. The type of an extended partition with logical ones can't be changed. An entry of type 0 is shown as a partition, and the first sector of an msdos disk is not shown as free.
 
+After mkpart, print shows the file system that you named, although the partition has none until [mkfs(1)](mkfs.md) makes it. The next run of parted shows what is there. Control characters in a name or a label are shown as \\x and two digits, and in JSON as \\u and four.
+
 rescue finds the file systems that [blkid(1)](blkid.md) knows, as far as they tell their size, and only where one starts in the range. A FAT12 volume is shown as fat12.
 
-The name of a gpt partition has at most 36 units of UTF-16. A longer one is cut, with a warning. After a write error, the answers are Retry and Cancel. At the end of its input, parted answers the open question with No.
+The name of a gpt partition has at most 36 units of UTF-16. A longer one is cut, with a warning. After a write error, the answers are Retry and Cancel.
 
 ## Where it works
 

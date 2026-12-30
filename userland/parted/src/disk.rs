@@ -1,10 +1,15 @@
 //! A disk or an image file: what it is, what its table says, and writing a new one.
 use crate::{
-    place::{Free, Grain, Room},
+    place::{Free, Grain},
+    show::plain,
     talk::{Answer, Result, Stop, Talk},
     unit::Shape,
 };
-use bu_part::Table;
+use bu_part::{
+    reader::{Damage, Reading, State},
+    Table,
+};
+use bu_probe::{Held, Lock};
 use bu_sys::disk::Block;
 use std::{
     fs::{self, File},
@@ -14,6 +19,7 @@ use std::{
         unix::fs::{FileTypeExt, MetadataExt},
     },
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 pub enum Label {
@@ -43,7 +49,26 @@ pub struct Disk {
     pub best: Grain,
     /// Whether new partitions of a DOS table are whole cylinders.
     pub cylinders: bool,
+    /// The sectors of the table that the user has seen, which is the one that a command changes.
+    seen: State,
+    /// The partitions of that table as the kernel would have them.
+    spans: Vec<Known>,
+    /// The partitions in use that the user has agreed to change, by their numbers.
+    pub agreed: Vec<u32>,
+    /// Whether a table was written.
+    pub is_changed: bool,
 }
+
+/// The number of a partition, with its first byte and its size.
+type Known = (u32, [u64; 2]);
+
+/// Bytes, and where they go.
+type Bytes = Vec<(u64, Vec<u8>)>;
+
+/// How long a change waits for another program to be done with the disk.
+const PATIENCE: Duration = Duration::from_secs(5);
+/// The same for one that only looks at a partition.
+const GLANCE: Duration = Duration::from_secs(1);
 
 /// The model of a device, and how it is connected.
 fn model(device: u64) -> (String, &'static str) {
@@ -113,10 +138,15 @@ impl Disk {
         }
         let read = |what: Block| what.send(file.as_fd(), 0).ok().filter(|n| *n > 0).map(|n| n as u64);
         let physical = read(Block::PhysicalSector).unwrap_or(sector);
-        let [heads, track] = if is_device { [255, 63] } else { [4, 32] };
         let (model, transport) = match is_device {
             true => model(meta.rdev()),
             false => (String::new(), "file"),
+        };
+        // Nobody tells those of an image or of a loop device, and scripts know these.
+        let [heads, track] = match transport {
+            "file" => [4, 32],
+            "loopback" => [255, sector / 512 + 1],
+            _ => [255, 63],
         };
         let offset = read(Block::Misalignment).unwrap_or(0) / sector;
         let usual = (1 << 20) / sector;
@@ -137,17 +167,28 @@ impl Disk {
             least: grain(least),
             best: grain(best),
             cylinders,
+            seen: State::new(),
+            spans: Vec::new(),
+            agreed: Vec::new(),
+            is_changed: false,
         })
     }
 
-    /// Read the table, and count as it does.
-    fn load(&mut self) -> io::Result<Option<Table>> {
-        let mut table = Table::load(&mut self.file)?;
-        if let Some(table) = &mut table {
+    /// The name of the disk as a message shows it.
+    pub fn name(&self) -> String {
+        plain(&self.path.to_string_lossy())
+    }
+
+    /// See what the disk has, and count as its table does. A change starts from this.
+    fn look(&mut self) -> io::Result<Reading> {
+        let mut reading = Reading::read(&mut self.file)?;
+        if let Some(table) = &mut reading.table {
             let told = table.told_geometry().filter(|_| !table.gpt);
             self.count(table, told.map(|told| told.map(|n| n as u64)));
         }
-        Ok(table)
+        self.seen = reading.state().clone();
+        self.spans = reading.table.as_ref().map(Table::spans).unwrap_or_default();
+        Ok(reading)
     }
     fn count(&mut self, table: &mut Table, geometry: Option<[u64; 2]>) {
         let geometry = geometry.unwrap_or(self.own);
@@ -158,7 +199,7 @@ impl Disk {
     /// Read the table, and tell what is wrong with it. The user can refuse one that is damaged,
     /// or have it repaired.
     pub fn read(&mut self, talk: &mut Talk) -> Result<Label> {
-        let shown = self.path.display().to_string();
+        let shown = self.name();
         let bad = |talk: &mut Talk, text: &str| {
             talk.next.clear();
             match talk.error::<()>(text) {
@@ -168,45 +209,34 @@ impl Disk {
             }
         };
         let none = format!("{shown}: unrecognised disk label");
-        let table = match self.load() {
-            Ok(table) => table,
-            Err(e) if e.raw_os_error().is_some() => {
-                return bad(talk, &format!("{} during read on {shown}", reason(&e)));
-            }
-            Err(_) if self.has_gpt()? => {
-                return bad(talk, "Both the primary and backup GPT tables are corrupt.  Try making a fresh table, and using Parted's rescue feature to recover partitions.");
-            }
-            Err(e) => return bad(talk, &format!("{shown}: {}", reason(&e))),
+        let reading = match self.look() {
+            Ok(reading) => reading,
+            Err(e) => return bad(talk, &format!("{} during read on {shown}", reason(&e))),
         };
-        let other = partprobe::other_kind(&mut self.file)?;
-        if let Some(kind) = other.filter(|kind| table.is_none() || *kind == "pc98") {
+        if let Some(kind) = reading.other {
             return bad(talk, &format!("{shown}: the disk label of the type {kind} is not supported"));
         }
-        let Some(mut table) = table else {
-            if partprobe::is_loop(&mut self.file)? {
-                let system = partprobe::file_system(&self.file, 0, self.shape.bytes())?;
-                return Ok(Label::Loop(system));
+        if reading.is_whole() {
+            return Ok(Label::Loop(reading.system));
+        }
+        let warnings = reading.warnings();
+        let mut table = match (reading.table, reading.damage) {
+            (Some(table), None) => table,
+            (_, None | Some(Damage::Missing)) => return bad(talk, &none),
+            (_, Some(Damage::Corrupt)) => {
+                return bad(talk, "Both the primary and backup GPT tables are corrupt.  Try making a fresh table, and using Parted's rescue feature to recover partitions.");
             }
-            return bad(talk, &none);
+            (_, Some(Damage::Because(why))) => return bad(talk, &format!("{shown}: {why}")),
         };
-        if let Err(e) = table.readable() {
-            return bad(talk, &format!("{shown}: {}", reason(&e)));
-        }
-        // The mark of a GPT that is not there. Who changes this table could still lose one.
-        if !table.gpt && self.has_gpt()? {
-            return bad(talk, &none);
-        }
-        // A file system that covers the whole disk has a boot sector that ends as a table does.
-        let whole = table.parts().all(|(_, p)| p.start == 0);
-        if !table.gpt && whole && partprobe::is_loop(&mut self.file)? {
-            let system = partprobe::file_system(&self.file, 0, self.shape.bytes())?;
-            if matches!(system, Some("fat12" | "fat16" | "fat32" | "ntfs")) {
-                return Ok(Label::Loop(system));
-            }
-        }
-        for note in table.notes.iter().filter(|note| note.contains("corrupt")) {
-            if talk.ask(&format!("Error: {note}"), &[Answer::Ok, Answer::Cancel])? == Answer::Cancel {
-                return Ok(Label::Unknown);
+        for warning in warnings {
+            // Of a disk that has grown, the questions below tell.
+            let grown = table.displaced && (warning == bu_part::DISPLACED || warning.contains("PMBR size"));
+            if warning.contains("corrupt") {
+                if talk.ask(&format!("Error: {warning}"), &[Answer::Ok, Answer::Cancel])? == Answer::Cancel {
+                    return Ok(Label::Unknown);
+                }
+            } else if !grown {
+                talk.warn(warning)?;
             }
         }
         // The second copy is not at the end, or the table lets no partition go up to it. It has
@@ -226,34 +256,36 @@ impl Disk {
         if moves || grows {
             table.grow(self.shape.sectors as usize);
             table.last = if grows { end } else { last };
-            self.write(&mut table, talk)?;
             // The old backup would only confuse who finds it.
+            let mut after = Bytes::new();
             if table.sectors > old {
-                let blank = vec![0; self.shape.sector as usize];
-                self.put(&[((old as u64 - 1) * self.shape.sector, blank)], talk)?;
+                after.push(((old as u64 - 1) * self.shape.sector, vec![0; self.shape.sector as usize]));
             }
+            self.commit(&mut table, [Bytes::new(), after], false, talk)?;
         }
         Ok(Label::Table(Box::new(table)))
     }
 
-    /// Whether the first sector says that a GPT follows.
-    fn has_gpt(&mut self) -> Result<bool> {
-        let mut start = [0; 512];
-        self.file.seek(SeekFrom::Start(0))?;
-        self.file.read_exact(&mut start)?;
-        let entries = start[446..510].chunks_exact(16);
-        Ok(start[510..] == [85, 170] && entries.map(|e| e[4]).any(|kind| kind == 0xee))
+    /// What the disk has now, for a new table that takes its place: whether anything would be
+    /// lost, and the sectors to be cleared. If the user has seen a table, it must be this one.
+    pub fn old(&mut self, is_seen: bool, talk: &mut Talk) -> Result<(bool, Vec<bu_part::reader::Run>)> {
+        let seen = std::mem::take(&mut self.seen);
+        let reading = self.look()?;
+        if is_seen && *reading.state() != seen {
+            return self.changed(talk);
+        }
+        Ok((!reading.is_blank(), reading.remains().to_vec()))
     }
 
-    /// Whether anything is on the disk that a new table would hide or destroy.
-    pub fn has_something(&mut self) -> Result<bool> {
-        let other = partprobe::other_kind(&mut self.file)?.is_some();
-        Ok(other || partprobe::is_loop(&mut self.file)? || !bu_probe::probe(&mut self.file)?.is_empty())
+    /// Whether this is only a partition of a disk.
+    pub fn is_partition(&self) -> Result<bool> {
+        let (major, minor) = bu_mount::device(self.file.metadata()?.rdev());
+        Ok(self.is_device && bu_probe::entry::is_partition(Path::new("/"), major, minor))
     }
 
     /// The name of the device of a partition.
     pub fn partition(&self, number: usize) -> String {
-        let disk = self.path.display().to_string();
+        let disk = self.name();
         let gap = if disk.ends_with(|c: char| c.is_ascii_digit()) { "p" } else { "" };
         format!("{disk}{gap}{number}")
     }
@@ -280,7 +312,7 @@ impl Disk {
         if !self.read_only {
             return Ok(());
         }
-        let shown = self.path.display();
+        let shown = self.name();
         talk.error(format!("Can't write to {shown}, because it is opened read-only."))
     }
 
@@ -292,7 +324,7 @@ impl Disk {
     ) -> Result<()> {
         self.need_write(talk)?;
         while let Err(e) = step(&mut self.file) {
-            let text = format!("Error: {} during write on {}", reason(&e), self.path.display());
+            let text = format!("Error: {} during write on {}", reason(&e), self.name());
             if talk.ask(&text, &[Answer::Retry, Answer::Cancel])? != Answer::Retry {
                 return Err(Stop::Failed);
             }
@@ -302,6 +334,9 @@ impl Disk {
 
     /// Write bytes at these places.
     fn put(&mut self, all: &[(u64, Vec<u8>)], talk: &mut Talk) -> Result<()> {
+        if all.is_empty() {
+            return Ok(());
+        }
         self.try_write(talk, |file| {
             for (at, bytes) in all {
                 file.seek(SeekFrom::Start(*at))?;
@@ -311,25 +346,131 @@ impl Disk {
         })
     }
 
+    /// The partitions in use that this table takes away, moves, or cuts, or whose number it gives
+    /// to another. The kernel would refuse that.
+    fn in_the_way(&self, table: &Table, held: Option<&Held>) -> io::Result<Vec<u32>> {
+        let (major, minor) = bu_mount::device(self.file.metadata()?.rdev());
+        let known = self.is_device.then(|| bu_probe::entry::partitions(Path::new("/"), major, minor)).flatten();
+        let new = table.spans();
+        let changes = |(number, [start, size]): &Known| {
+            let after = new.iter().find(|(n, _)| n == number);
+            after.is_none_or(|(_, after)| after[0] != *start || after[1] < *size)
+        };
+        // Where the system does not tell, a partition can be in use.
+        let is_used = |[start, size]: [u64; 2]| {
+            held.is_none_or(|held| held.parts.iter().any(|part| part[0] < start + size && start < part[1]))
+        };
+        let old = known.unwrap_or_else(|| self.spans.clone()).into_iter();
+        let mut found: Vec<_> = old.filter(changes).filter(|(_, span)| is_used(*span)).map(|(n, _)| n).collect();
+        found.sort_unstable();
+        Ok(found)
+    }
+
+    /// Ask before a partition in use changes. A script gets an error.
+    pub fn ask_for(&mut self, number: u32, talk: &mut Talk) -> Result<()> {
+        if self.agreed.contains(&number) {
+            return Ok(());
+        }
+        let text = format!(
+            "Warning: Partition {} is being used. Are you sure you want to continue?",
+            self.partition(number as usize)
+        );
+        if talk.ask(&text, &[Answer::Yes, Answer::No])? != Answer::Yes {
+            return Err(Stop::Failed);
+        }
+        self.agreed.push(number);
+        Ok(())
+    }
+
+    /// Have the disk alone for a change: claim a device, as far as nobody else uses a part of
+    /// it, and lock an image file. Another one who changes the disk now is waited for.
+    fn claim(&self, talk: &mut Talk) -> Result<(Option<Lock>, Option<Held>)> {
+        let started = Instant::now();
+        let mut held;
+        loop {
+            held = bu_probe::held(&self.path, &self.file, false);
+            let is_busy = held.as_ref().is_some_and(|held| held.parts.contains(&bu_probe::WHOLE));
+            if !self.is_device || !is_busy || started.elapsed() > PATIENCE {
+                break;
+            }
+            drop(held);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let lock = bu_probe::lock_briefly(&self.file, PATIENCE)?;
+        // Who has the lock of a device can be the one that runs this command.
+        if lock.is_none() && !self.is_device {
+            return talk.error(format!("{} is locked by another program.  Nothing was written.", self.name()));
+        }
+        Ok((lock, held))
+    }
+
+    /// End a command because the table is no longer the one that the user has seen.
+    fn changed<T>(&self, talk: &mut Talk) -> Result<T> {
+        let text = format!("Another program has changed the table of {} since it was read.  Nothing was written.", self.name());
+        let _: Result<()> = talk.error(text);
+        Err(Stop::Changed)
+    }
+
     /// Write the table, and give its partitions to the kernel.
     pub fn write(&mut self, table: &mut Table, talk: &mut Talk) -> Result<()> {
+        self.commit(table, [Bytes::new(), Bytes::new()], false, talk)
+    }
+
+    /// Write the table with these other bytes before and after it, if the disk still has what
+    /// the user has seen. IS_AGREED tells that every partition can change.
+    fn commit(&mut self, table: &mut Table, [before, after]: [Bytes; 2], is_agreed: bool, talk: &mut Talk) -> Result<()> {
         self.need_write(talk)?;
         // What is wrong with the table is no error of the disk, and nothing is written then.
         if let Err(e) = table.check(&mut self.file) {
             return talk.error(reason(&e));
         }
-        self.try_write(talk, |file| table.save(file))?;
-        // What counts from now on is what the disk has.
-        match self.load() {
-            Ok(Some(new)) => *table = new,
-            _ => return talk.error(format!("{} does not have the new table.", self.path.display())),
+        if !is_agreed {
+            let held = bu_probe::held(&self.path, &self.file, false);
+            for number in self.in_the_way(table, held.as_ref())? {
+                self.ask_for(number, talk)?;
+            }
         }
+        let (lock, held) = self.claim(talk)?;
+        let agreed = std::mem::take(&mut self.agreed);
+        let seen = std::mem::take(&mut self.seen);
+        let other = Reading::read(&mut self.file)?;
+        if *other.state() != seen {
+            return self.changed(talk);
+        }
+        let used = self.in_the_way(table, held.as_ref())?;
+        if let Some(number) = used.into_iter().find(|n| !is_agreed && !agreed.contains(n)) {
+            let name = self.partition(number as usize);
+            return talk.error(format!("Partition {name} has come into use.  Nothing was written."));
+        }
+        self.put(&before, talk)?;
+        self.try_write(talk, |file| table.save(file))?;
+        self.is_changed = true;
+        self.put(&after, talk)?;
+        // What counts from now on is what the disk has.
+        match self.look().map(|reading| reading.table) {
+            Ok(Some(new)) => *table = new,
+            _ => return talk.error(format!("{} does not have the new table.", self.name())),
+        }
+        // The kernel drops no partition that is open here. The claim on the disk stays.
+        let claim = held.map(Held::whole);
+        let done = self.inform(table, talk);
+        drop((claim, lock));
+        done
+    }
+
+    fn inform(&self, table: &Table, talk: &mut Talk) -> Result<()> {
         if !self.is_device {
             return Ok(());
         }
-        let refused = match table.inform(&self.file) {
-            Ok(refused) => refused,
-            Err(e) => return talk.error(format!("The kernel did not take the partitions of {}: {}", self.path.display(), reason(&e))),
+        // Whoever looks at each new partition can have one open for a moment.
+        let started = Instant::now();
+        let is_busy = |all: &[bu_probe::Refused]| all.iter().any(|r| r.2.kind() == io::ErrorKind::ResourceBusy);
+        let refused = loop {
+            match table.inform(&self.file) {
+                Ok(refused) if !is_busy(&refused) || started.elapsed() > GLANCE => break refused,
+                Ok(_) => std::thread::sleep(Duration::from_millis(50)),
+                Err(e) => return talk.error(format!("The kernel did not take the partitions of {}: {}", self.name(), reason(&e))),
+            }
         };
         if refused.is_empty() {
             return Ok(());
@@ -341,7 +482,7 @@ impl Disk {
         let text = format!(
             "Error: Partition(s) {} on {} have been written, but we have been unable to inform the kernel of the change, probably because it/they are in use.  As a result, the old partition(s) will remain in use.  You should reboot now before making further changes.",
             numbers.join(", "),
-            self.path.display()
+            self.name()
         );
         match talk.ask_user(&text, &[Answer::Ignore, Answer::Cancel])? {
             Answer::Ignore => Ok(()),
@@ -349,87 +490,24 @@ impl Disk {
         }
     }
 
-    /// Write a new table, and clear what stood at both ends of the disk, so that no one takes
-    /// the disk for what it was.
-    pub fn write_new(&mut self, table: &mut Table, talk: &mut Talk) -> Result<()> {
-        self.need_write(talk)?;
+    /// Write a new table, and clear what the old one leaves, so that no one takes the disk for
+    /// what it was. IS_AGREED tells that the user knows of partitions in use.
+    pub fn write_new(&mut self, table: &mut Table, remains: &[bu_part::reader::Run], is_agreed: bool, talk: &mut Talk) -> Result<()> {
         self.count(table, None);
-        if let Err(e) = table.check(&mut self.file) {
-            return talk.error(reason(&e));
-        }
-        const ENDS: u64 = 19;
-        let count = ENDS.min(self.shape.sectors / 2);
-        let blank = vec![0; (count * self.shape.sector) as usize];
-        let behind = (self.shape.sectors - count) * self.shape.sector;
-        self.put(&[(behind, blank.clone()), (0, blank)], talk)?;
-        self.write(table, talk)
-    }
-
-    /// The free parts of the disk that are worth showing: those in the extended partition, or
-    /// those outside.
-    pub fn shown(&self, table: &Table, logical: bool) -> Vec<Free> {
-        let [cylinder, track] = [self.shape.cylinder(), self.shape.track];
-        let low = table.low() as u64;
-        let (mut from, last) = match table.extended() {
-            _ if table.gpt && logical => return Vec::new(),
-            _ if table.gpt => (low, self.shape.sectors - low),
-            _ if !logical => (track, self.shape.sectors - 1),
-            Some((_, p)) => (p.start as u64 + track, p.last() as u64),
-            None => return Vec::new(),
-        };
-        let mut free = Vec::new();
-        for [start, end] in used(table, logical) {
-            // The rest of the cylinder before a logical partition is for its boot record. That
-            // of the first one is where the extended partition starts, and it only has the rest
-            // of a cylinder with a whole track.
-            let record = start.saturating_sub(1) / cylinder * cylinder;
-            let start = match logical && (!is_first(table, start) || start - record >= track) {
-                true => record,
-                false => start,
-            };
-            if from < start {
-                free.push([from, start - 1]);
-            }
-            from = from.max(end + 1);
-        }
-        if from <= last {
-            free.push([from, last]);
-        }
-        free
-    }
-
-    /// Where a new partition can be.
-    pub fn room(&self, table: &Table, logical: bool) -> Room {
-        let used = used(table, logical);
-        let shown = self.shown(table, logical);
-        let outer = table.extended().filter(|_| logical).map_or(0, |(_, p)| p.start as u64);
-        // A logical partition has a sector for its boot record before it. Only the first of them
-        // has it where the extended partition starts.
-        let record = u64::from(logical);
-        let (mut from, last) = match table.extended() {
-            _ if !logical => (table.first as u64, table.last as u64),
-            Some((_, p)) => (p.start as u64 + 1 + u64::from(!used.is_empty()), p.last() as u64),
-            None => return Room { free: Vec::new(), shown, used, sectors: self.shape.sectors, outer },
-        };
-        let mut free = Vec::new();
-        for &[start, end] in &used {
-            let before = if is_first(table, start) { 0 } else { record };
-            if from + before < start {
-                free.push([from, start - 1 - before]);
-            }
-            from = from.max(end + 1 + record);
-        }
-        if from <= last {
-            free.push([from, last]);
-        }
-        Room { free, shown, used, sectors: self.shape.sectors, outer }
+        // What is left of a GPT is among the remains, unless a partition has it.
+        table.spare = true;
+        let size = self.shape.sector;
+        let mut clear: Bytes = remains.iter().map(|[at, count]| (at * size, vec![0; (count * size) as usize])).collect();
+        // The start goes last: until then, the first copy of a GPT is whole.
+        clear.reverse();
+        self.commit(table, [clear, Bytes::new()], is_agreed, talk)
     }
 
     /// The file systems of the partitions, by their first sector.
     pub fn systems(&self, table: &Table) -> Vec<(usize, Option<&'static str>)> {
         let size = self.shape.sector;
         let one = |p: &bu_part::Partition| {
-            let found = partprobe::file_system(&self.file, p.start as u64 * size, p.size as u64 * size);
+            let found = bu_probe::system(&self.file, p.start as u64 * size, p.size as u64 * size);
             (p.start, found.unwrap_or(None))
         };
         table.parts().filter(|(_, p)| !p.extended()).map(|(_, p)| one(p)).collect()
@@ -439,10 +517,10 @@ impl Disk {
     pub fn system_at(&self, at: u64) -> Option<(&'static str, u64)> {
         let size = self.shape.sector;
         let left = (self.shape.sectors - at) * size;
-        let name = partprobe::file_system(&self.file, at * size, left).ok()??;
+        let name = bu_probe::system(&self.file, at * size, left).ok()??;
         let mut part = bu_probe::Window::new(&self.file, at * size, left);
         let found = bu_probe::identify(&mut part).ok()?;
-        let bytes = found.iter().map(|s| s.block * s.blocks).max()?;
+        let bytes = found.iter().filter_map(bu_probe::Signature::bytes).max()?;
         let last = at + bytes.div_ceil(size).checked_sub(1)?;
         (bytes > 0 && last < self.shape.sectors).then_some((name, last))
     }
@@ -455,20 +533,6 @@ impl Disk {
         file.take(count * self.shape.sector).read_to_end(&mut bytes)?;
         Ok(bytes)
     }
-}
-
-/// Whether the logical partition that starts here is the first one that was made.
-fn is_first(table: &Table, start: u64) -> bool {
-    let first = table.slots.get(4).filter(|_| !table.gpt).and_then(Option::as_ref);
-    first.is_some_and(|p| p.start as u64 == start)
-}
-
-/// The sectors of the partitions in the extended one, or of the others, in their order.
-fn used(table: &Table, logical: bool) -> Vec<Free> {
-    let parts = table.parts().filter(|(i, _)| table.gpt || (*i > 4) == logical);
-    let mut used: Vec<_> = parts.map(|(_, p)| [p.start as u64, p.last() as u64]).collect();
-    used.sort_unstable();
-    used
 }
 
 /// Whether a device is a disk of its own, for a list of them. Breenix names its disks disk0 and on.

@@ -158,8 +158,13 @@ pub fn read(text: &str, usual: Unit, shape: &Shape) -> Result<Place, Wrong> {
         Some(bytes) if fraction.bytes().all(|b| b == b'0') => i128::from(bytes / shape.sector),
         _ => (bytes / shape.sector as f64).min(1e18) as i128,
     };
-    let binary = suffix.len() >= 3 && suffix[suffix.len() - 2..].eq_ignore_ascii_case("ib");
-    let exact = matches!(unit, Unit::Sector | Unit::Byte) || matches!(unit, Unit::Bytes(n) if n % 1024 == 0);
+    let power = matches!(unit, Unit::Bytes(n) if n.is_power_of_two());
+    // The unit counts in the same way whether it stands with the number or was chosen before.
+    let binary = match named {
+        Some(_) => suffix.len() >= 3 && suffix[suffix.len() - 2..].eq_ignore_ascii_case("ib"),
+        None => power,
+    };
+    let exact = matches!(unit, Unit::Sector | Unit::Byte) || power;
     if whole.is_some() {
         at = total - at;
         // The end of the disk is its last sector, for a rough number.
@@ -167,7 +172,7 @@ pub fn read(text: &str, usual: Unit, shape: &Shape) -> Result<Place, Wrong> {
             at -= 1;
         }
     }
-    let radius = if exact { 0 } else { i128::from((size / 2).saturating_sub(1) / shape.sector) };
+    let radius = if exact { 0 } else { i128::from((size / shape.sector).saturating_sub(1) / 2) };
     let range = [at - radius, at + radius];
     if at < 0 && range[1] < 0 || at >= total && range[0] >= total {
         return Err(Wrong::Outside);
