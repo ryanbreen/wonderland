@@ -49,6 +49,9 @@ struct Raiser<'a> {
     front: (Option<Net>, Option<usize>),
     /// The last of IPv4 and IPv6 that a match has named.
     said: Option<&'static Header>,
+    /// A later part of the same key is a field of the header of Ethernet, whose check stands before
+    /// the key and comes only with that part.
+    is_link_ahead: bool,
     out: Vec<Option<Stmt>>,
 }
 
@@ -63,6 +66,7 @@ pub fn rule(table: &Table, raw: &Raw) -> Rule {
         pending_inner: Pending::default(),
         front: (None, None),
         said: None,
+        is_link_ahead: false,
         out: Vec::new(),
     };
     for step in &raw.steps {
@@ -433,6 +437,8 @@ impl Raiser<'_> {
         let len = if ty.0.len() == 1 { len.min(4) } else { len };
         let (mut at, mut parts) = (0, Vec::new());
         while at < len {
+            let mut later = self.held.iter().take(first + len.div_ceil(4)).skip(first + at / 4 + 1).flatten();
+            self.is_link_ahead = later.any(|h| matches!(h, Held::Value(e, _) if is_link(e)));
             let e = match self.held.get(first + at / 4)?.clone()? {
                 Held::Value(e, turned) => {
                     let e = self.named(e);
@@ -454,6 +460,7 @@ impl Raiser<'_> {
             at += e.ty.len().max(1).next_multiple_of(4);
             parts.push(e);
         }
+        self.is_link_ahead = false;
         if parts.len() == 1 {
             return parts.pop();
         }
@@ -699,20 +706,22 @@ impl Raiser<'_> {
                 let net = self.layers.sure_net();
                 let is_known = |below: &'static Header| net == Some(below);
                 let (next, family) = (self.out.len(), self.table.family);
+                let is_ahead = self.is_link_ahead;
                 let (layers, pending) = self.layers_of(p.tunnel);
+                let mut now = layers.clone();
+                now.link &= !(is_ahead && pending.link.is_some());
                 let mut gone = Vec::new();
                 match header.base {
                     proto::LINK => {
-                        if pending.link.is_some() {
-                            pending.link_by = Some(next);
-                        }
+                        // Another field of the header brings the check too, and then the type may go.
+                        pending.link_by = pending.link.is_some().then_some(next);
                         gone.push(pending.link.take());
                         if header == &proto::VLAN && header.fields[field].name != "type" {
                             gone.push(pending.vlan.take());
                         }
                     }
                     proto::NETWORK => {
-                        gone.push(pending.brought(layers, family, header, false, p.tunnel));
+                        gone.push(pending.brought(&now, family, header, false, p.tunnel));
                         // This field needs the check as it stands.
                         pending.net = None;
                     }
@@ -724,7 +733,7 @@ impl Raiser<'_> {
                             if p.tunnel.is_none() && !is_known(below) {
                                 return;
                             }
-                            gone.push(pending.brought(layers, family, below, true, p.tunnel));
+                            gone.push(pending.brought(&now, family, below, true, p.tunnel));
                         }
                         gone.push(transport);
                         if needs_one_type && layers.icmp.as_ref().is_some_and(|t| t.list.len() == 1) {
@@ -1132,6 +1141,11 @@ impl Raiser<'_> {
             ends.rev().find_map(|end| Some((self.field(whole, Some(types::most(size) << end))?, end)))
         })
     }
+}
+
+/// Whether a value is a field of the header of Ethernet or of a VLAN.
+fn is_link(e: &Expr) -> bool {
+    matches!(&bottom(e).node, Node::Payload(Payload { base: proto::LINK, tunnel: None, .. }))
 }
 
 /// The largest value of a field that is moved to the right and never to the left.
