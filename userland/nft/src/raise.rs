@@ -246,7 +246,7 @@ impl Raiser<'_> {
             Kx::Range { reg, not, from, to } => {
                 let (left, _) = self.one(*reg)?;
                 let is_moved = shift_of(&left) != 0;
-                let left = self.named(left);
+                let left = self.masked(left, [from, to].map(|b| value_of(b, Order::Big)));
                 let left = self.whole(left);
                 let shift = if is_moved { 0 } else { shift_of(&left) };
                 let ends = [from, to].map(|b| number(value_of(b, Order::Big) >> shift, &left.ty));
@@ -573,6 +573,25 @@ impl Raiser<'_> {
             _ => None,
         }
     }
+    /// A name for the bits that a mask leaves, where the values that they are compared with have
+    /// no others. If they do, the mask and its bytes stay as they are, or the rule would change.
+    fn masked(&self, e: Expr, values: impl IntoIterator<Item = u128>) -> Expr {
+        let bare = match &e.node {
+            Node::Binary(Op::And, a, mask) => match (&a.node, mask.number()) {
+                (Node::Payload(Payload { header: None, bits, .. }), Some(m)) => self.narrow(a, m).map(|f| (a, m, *bits, f)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some((a, mask, bits, field)) = bare else { return self.named(e) };
+        let (shift, most) = (shift_of(&field), types::most(field.part().bits));
+        if values.into_iter().all(|n| n & types::most(shift) == 0 && n >> shift <= most) {
+            return self.named(e);
+        }
+        let ty = Ty::one(&types::HEXADECIMAL, bits);
+        let a = Expr { ty: ty.clone(), ..(**a).clone() };
+        Expr::typed(Node::Binary(Op::And, Box::new(a), Box::new(number(mask, &ty))), ty)
+    }
     /// The field, or the bits of the packet, that a mask leaves of some bytes.
     fn narrow(&self, base: &Expr, mask: u128) -> Option<Expr> {
         if let Some(found) = self.field(base, Some(mask)) {
@@ -761,22 +780,24 @@ impl Raiser<'_> {
             self.inner.transport = Transport::Is(value_of(value, Order::Big) as u32);
             return Some(());
         }
-        let shift = match &left.node {
+        let mut shift = match &left.node {
             Node::Binary(Op::And, a, mask) => {
                 mask.number().and_then(|m| self.narrow(a, m)).map_or(0, |f| shift_of(&f))
             }
             node => shift_of(&Expr::typed(node.clone(), Ty::default())),
         };
-        let is_shared = matches!(&left.node, Node::Binary(..));
         let order = if op > 1 && !matches!(left.node, Node::Binary(..)) { Order::Big } else { order };
-        let left = self.named(left);
+        let n = value_of(value, if op > 1 { Order::Big } else { order });
+        let left = self.masked(left, [n]);
         let left = self.whole(left);
+        if matches!(left.node, Node::Binary(..)) {
+            shift = 0;
+        }
         let part = left.part();
-        let _ = is_shared;
         if part.ty.is_text() {
             return self.text(rel, left, value);
         }
-        let n = value_of(value, if op > 1 { Order::Big } else { order }) >> shift;
+        let n = n >> shift;
         // Any of some bits, none of them, or an address with a length.
         if let Node::Binary(Op::And, base, mask) = &left.node {
             let mask = mask.number().unwrap_or(0);
@@ -929,7 +950,7 @@ impl Raiser<'_> {
     }
     /// A key and the set that it is looked up in, as its name or as its elements.
     fn sides(&mut self, set: &Set, reg: u32) -> Option<(Expr, Expr)> {
-        let shift = match (&set.key.0[..], self.at(reg)?) {
+        let mut shift = match (&set.key.0[..], self.at(reg)?) {
             ([_], Held::Value(e, _)) => match &e.node {
                 Node::Binary(Op::And, a, mask) => {
                     mask.number().and_then(|m| self.narrow(a, m)).map_or(0, |f| shift_of(&f))
@@ -939,7 +960,23 @@ impl Raiser<'_> {
             },
             _ => 0,
         };
-        let left = self.gather(reg, set.key.len(), &set.key)?;
+        let is_nameless = set.flags & ANONYMOUS != 0;
+        let left = match self.at(reg)?.clone() {
+            Held::Value(e, turned) if shift > 0 && is_nameless => {
+                let order = if set.flags & INTERVAL != 0 { Order::Big } else { turned.unwrap_or_else(|| order_of(e.part())) };
+                // The end of a range is the first value behind it.
+                let values = set.items.iter().filter(|i| i.flags & CATCH_ALL == 0).map(|i| {
+                    let n = value_of(&i.key, order);
+                    if i.flags & END != 0 && n != 0 { n - 1 } else { n }
+                });
+                let e = self.masked(e, values);
+                self.whole(e)
+            }
+            _ => self.gather(reg, set.key.len(), &set.key)?,
+        };
+        if matches!(left.node, Node::Binary(..)) {
+            shift = 0;
+        }
         if set.flags & ANONYMOUS == 0 {
             return Some((left, Expr::typed(Node::Named(set.name.clone()), set.key.clone())));
         }
