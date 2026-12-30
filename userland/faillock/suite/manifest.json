@@ -29,7 +29,7 @@
     "--dir",
     "db",
     "--user",
-    "daemon"
+    "nobody"
    ],
    "fixture": "tallies",
    "source": "gnu"
