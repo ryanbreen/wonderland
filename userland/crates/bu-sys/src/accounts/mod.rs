@@ -18,6 +18,6 @@ pub use database::{
 };
 #[cfg(target_os = "linux")]
 pub(crate) use database::group_list;
-pub use lock::{lock_whole_file, try_lock_whole_file};
+pub use lock::{lock_whole_file, try_lock_byte, try_lock_whole_file};
 
 pub mod session;

@@ -87,6 +87,11 @@ pub fn next(text: &str, now: i64) -> Option<i64> {
         _ => None,
     }
 }
+/// The time in a line for the log of the system.
+pub fn system_stamp() -> String {
+    let time = Timestamp::new(now(), 0).ok().and_then(|t| zone().format(t, "%b %e %T").ok());
+    time.unwrap_or_default()
+}
 /// What stands ahead of each line of the log file.
 pub fn log_stamp() -> String {
     format!("{} [{}] ", local(now(), ' '), std::process::id())

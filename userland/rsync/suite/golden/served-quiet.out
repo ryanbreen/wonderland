@@ -1,0 +1,15 @@
+Using RSYNC_CONNECT_PROG instead of opening tcp connection to there port 873
+Running socket program: "sh ./serve main"
+sending daemon args: --server --sender -vvlogDtpre.iLsfxCIvu . quiet/sub/  (5 args)
+Welcome.
+Take what you like.
+
+receiving incremental file list
+created directory copy
+delta-transmission enabled
+./
+c
+note.o
+
+sent {time} bytes  received {time} bytes  {time} bytes/sec
+total size is 4  speedup is 0.02

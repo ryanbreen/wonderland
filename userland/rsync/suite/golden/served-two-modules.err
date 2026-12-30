@@ -1,0 +1,2 @@
+All source args must be of the same module.
+rsync error: syntax or usage error (code 1) at main.c(1575) [Receiver=3.5.0]

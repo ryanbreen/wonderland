@@ -156,10 +156,13 @@ impl Generator<'_> {
         let way = self.o.backup_dir.as_deref().and_then(|dir| self.place.tree.way_to(dir)).filter(|way| !way.is_empty());
         way.is_some_and(|way| below(name, way).is_some_and(|rest| below(rest, way).is_some()))
     }
-    /// What NAME is. What stays in any case has the kind 0: a backup of a backup, and, with --one-file-system,
-    /// what is on another one than the destination.
+    /// What NAME is. What stays in any case has the kind 0: a backup of a backup, what a daemon's
+    /// module hides, and, with --one-file-system, what is on another one than the destination.
     pub fn kind_of(&mut self, name: &[u8]) -> io::Result<u32> {
-        let look = Look::from(self.place.tree.status(name)?);
+        let look = match self.place.tree.status(name) {
+            Err(_) if self.place.tree.hides(name, false) || self.place.tree.hides(name, true) => return Ok(0),
+            look => Look::from(look?),
+        };
         if self.is_twice_kept(name) {
             return Ok(0);
         }
@@ -377,7 +380,7 @@ impl Generator<'_> {
     pub fn max_reached(&mut self) {
         if self.skipped > 0 {
             let skipped = self.skipped;
-            self.say.error(format!("Deletions stopped due to --max-delete limit ({skipped} skipped)\n").as_bytes());
+            self.say.warning(format!("Deletions stopped due to --max-delete limit ({skipped} skipped)\n").as_bytes());
             self.say.io_error.fetch_or(IO_DELETIONS, Relaxed);
         }
     }

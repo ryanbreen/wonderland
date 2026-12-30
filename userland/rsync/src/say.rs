@@ -6,7 +6,7 @@ use std::{
     fmt,
     fs::File,
     io::{self, IsTerminal, Write},
-    os::fd::{AsFd, AsRawFd, BorrowedFd},
+    os::{fd::{AsFd, AsRawFd, BorrowedFd}, unix::net::UnixDatagram},
     sync::{
         atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
         Mutex, OnceLock,
@@ -21,6 +21,31 @@ pub struct Shown<'a>(pub &'a [u8]);
 impl fmt::Display for Shown<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&String::from_utf8_lossy(&shown(self.0, false)))
+    }
+}
+/// A whole path in quotation marks. A client of a daemon knows it by its place in the module.
+pub struct Full<'a>(pub &'a [u8]);
+impl fmt::Display for Full<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (name, module) = in_module(self.0);
+        write!(f, "\"{}\"{module}", Shown(name))
+    }
+}
+/// Whether the paths of the files in a module are told with a slash ahead of them: always if the system holds this process
+/// in the module's folder, and otherwise once a copy is in a folder below it.
+static SLASH: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
+pub fn rooted(there: bool) {
+    SLASH[0].store(there, Relaxed);
+}
+/// The copy goes on in the folder PATH.
+pub fn in_folder(path: &[u8]) {
+    SLASH[1].store(path.len() > 1, Relaxed);
+}
+/// How a message to a daemon's client names a whole path, and what stands behind it.
+fn in_module(name: &[u8]) -> (&[u8], String) {
+    match (crate::guest::get(), name.strip_prefix(b"/")) {
+        (Some(guest), Some(rest)) => (if SLASH.iter().any(|slash| slash.load(Relaxed)) { name } else { rest }, format!(" (in {})", Shown(&guest.module))),
+        _ => (name, String::new()),
     }
 }
 /// Bytes that cannot be printed are written in octal, and so is `\#` ahead of three digits, to tell it from those.
@@ -132,10 +157,57 @@ pub fn meaning(code: u8) -> &'static str {
     }
 }
 
+/// The place of the error that a daemon does not do what its client asked for.
+pub const REFUSED: &str = "clientserver.c(1267)";
+
 /// The bits of the error number that the sender tells.
 pub const IO_ANY: u32 = 1;
 pub const IO_VANISHED: u32 = 2;
 pub const IO_DELETIONS: u32 = 4;
+
+/// Where the lines of the log go.
+pub enum Log {
+    File(File),
+    /// The log of the system: a socket that leads to it, a kind and importance, and the name of this program there.
+    System(Option<UnixDatagram>, u8, Vec<u8>),
+}
+impl Log {
+    pub fn system(facility: u8, tag: Vec<u8>) -> Self {
+        // Behind the root of a daemon there may be no way to it, and the first one is kept.
+        static FIRST: OnceLock<UnixDatagram> = OnceLock::new();
+        let socket = UnixDatagram::unbound().and_then(|socket| socket.connect(bu_syslog::SOCKET).map(|()| socket)).ok();
+        if let Some(Ok(socket)) = socket.as_ref().filter(|_| FIRST.get().is_none()).map(UnixDatagram::try_clone) {
+            let _ = FIRST.set(socket);
+        }
+        Self::System(socket.or_else(|| FIRST.get()?.try_clone().ok()), facility, tag)
+    }
+    /// Another way to the same place.
+    fn again(&self) -> Option<Self> {
+        Some(match self {
+            Self::File(file) => Self::File(file.try_clone().ok()?),
+            Self::System(socket, facility, tag) => Self::System(socket.as_ref().and_then(|socket| socket.try_clone().ok()), *facility, tag.clone()),
+        })
+    }
+    /// Write each line of TEXT, whose end can be missing.
+    pub fn line(&mut self, text: &[u8]) {
+        for line in text.strip_suffix(b"\n").unwrap_or(text).split(|b| *b == b'\n') {
+            match self {
+                Self::File(file) => {
+                    let _ = file.write_all(&[crate::time::log_stamp().as_bytes(), line, b"\n"].concat());
+                }
+                Self::System(socket, pri, tag) => {
+                    let (stamp, pid) = (crate::time::system_stamp(), std::process::id().to_string());
+                    if cfg!(target_os = "macos") {
+                        let _ = bu_syslog::local(*pri, tag, line);
+                        continue;
+                    }
+                    let message = bu_syslog::Message { pri: *pri, host: b"", stamp: stamp.as_bytes(), tag, pid: pid.as_bytes(), modern: false };
+                    let _ = socket.as_ref().map(|socket| socket.send(&message.encode(line)));
+                }
+            }
+        }
+    }
+}
 
 pub struct Say {
     server: bool,
@@ -149,12 +221,14 @@ pub struct Say {
     /// The other side, once there are frames.
     wire: OnceLock<Out>,
     convert: OnceLock<crate::convert::Convert>,
-    log: OnceLock<Mutex<File>>,
+    log: OnceLock<Mutex<Log>>,
     pub io_error: AtomicU32,
     /// The receiver has left out names that it could not convert.
     pub lost_names: AtomicBool,
     /// The last line that was shown has no end yet.
     open: AtomicBool,
+    /// Whether the other side knows protocol 30.
+    modern: AtomicBool,
     /// Something was not copied.
     pub failed: AtomicU32,
     /// Whether the files of a list are counted while it is made: no, not yet, or already.
@@ -178,6 +252,7 @@ impl Say {
             io_error: AtomicU32::new(0),
             lost_names: AtomicBool::new(false),
             open: AtomicBool::new(false),
+            modern: AtomicBool::new(false),
             failed: AtomicU32::new(0),
             counts: AtomicU32::new(0),
         }
@@ -185,7 +260,7 @@ impl Say {
     /// Open the log file of the user, or say why it cannot be.
     pub fn log_to(&self, name: &[u8]) {
         match crate::trust::open(name, crate::trust::Want::Log) {
-            Ok(file) => drop(self.log.set(Mutex::new(file))),
+            Ok(file) => self.log_into(Log::File(file)),
             Err(e) => {
                 let reason = bu_sys::errno::reason(&e);
                 let role = if self.server { "server" } else { "client" };
@@ -194,10 +269,18 @@ impl Say {
             }
         }
     }
+    pub fn log_into(&self, log: Log) {
+        let _ = self.log.set(Mutex::new(log));
+    }
+    /// Another way to the log of this one.
+    pub fn its_log(&self) -> Option<Log> {
+        self.log.get().and_then(|log| log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).again())
+    }
     pub fn has_log(&self) -> bool {
         self.log.get().is_some()
     }
-    pub fn connect(&self, wire: Out, convert: Option<crate::convert::Convert>) {
+    pub fn connect(&self, wire: Out, convert: Option<crate::convert::Convert>, protocol: i32) {
+        self.modern.store(protocol >= 30, Relaxed);
         let _ = self.wire.set(wire);
         convert.map(|convert| self.convert.set(convert));
     }
@@ -298,15 +381,30 @@ impl Say {
     }
     /// An error message. Its end of line is in it.
     pub fn error(&self, bytes: &[u8]) {
+        self.tell(kind::ERROR, bytes);
+    }
+    /// The same for what is wrong with the options, which by itself leaves nothing out. Up to protocol 29 there is no
+    /// difference.
+    pub fn refusal(&self, bytes: &[u8]) {
+        self.tell(if self.modern.load(Relaxed) { kind::REFUSED } else { kind::ERROR }, bytes);
+    }
+    /// The same for what the status of the run knows of, or does not have to.
+    pub fn warning(&self, bytes: &[u8]) {
+        self.tell(if self.modern.load(Relaxed) { kind::WARNING } else { kind::INFO }, bytes);
+    }
+    fn tell(&self, kind: u8, bytes: &[u8]) {
         self.log(bytes);
         if let (Errors::Client, true, Some(wire)) = (self.errors, self.server, self.wire.get()) {
-            return self.send(wire, kind::ERROR, bytes);
+            return self.send(wire, kind, bytes);
         }
         if !self.server {
             self.close();
             self.flush();
         }
-        direct(bytes);
+        // The client of a daemon does not understand it yet, and the log has it.
+        if crate::guest::get().is_none() {
+            direct(bytes);
+        }
     }
     /// An error that leaves something out: `rsync: [sender] WHAT "NAME" failed: REASON (N)`.
     pub fn lost(&self, role: &str, what: &str, name: Option<&[u8]>, error: &io::Error) {
@@ -322,9 +420,12 @@ impl Say {
         let call = what.ends_with('(');
         let mut text = format!("rsync: [{role}] {what}{}", if call { "" } else { " " }).into_bytes();
         if let Some(name) = name {
+            let (name, module) = in_module(name);
             text.push(b'"');
             text.extend_from_slice(&self.name(name));
-            text.extend_from_slice(if call { b"\") " } else { b"\" " });
+            text.push(b'"');
+            text.extend_from_slice(module.as_bytes());
+            text.extend_from_slice(if call { b") " } else { b" " });
         }
         let number = error.raw_os_error().map_or(String::new(), |n| format!(" ({n})"));
         text.extend_from_slice(format!("failed: {}{number}\n", bu_sys::errno::reason(error)).as_bytes());
@@ -333,11 +434,14 @@ impl Say {
     /// A line of the log file, with the time and the number of the process.
     pub fn log(&self, bytes: &[u8]) {
         let Some(log) = self.log.get() else { return };
-        let mut line = crate::time::log_stamp().into_bytes();
-        line.extend_from_slice(bytes.strip_suffix(b"\n").unwrap_or(bytes));
-        line.push(b'\n');
-        let mut log = log.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let _ = log.write_all(&line);
+        // On a server any text may be a stranger's, and none makes a line of its own.
+        let wild = |b: &u8| self.server && b.is_ascii_control();
+        let bytes = bytes.strip_suffix(b"\n").unwrap_or(bytes);
+        let mut text = std::borrow::Cow::from(bytes);
+        if bytes.iter().any(wild) {
+            text = bytes.iter().flat_map(|b| if wild(b) { format!("\\#{b:03o}").into_bytes() } else { vec![*b] }).collect::<Vec<_>>().into();
+        }
+        log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).line(&text);
     }
     /// The status when all else went well.
     pub fn status(&self) -> u8 {
@@ -355,13 +459,17 @@ impl Say {
             return self.flush();
         }
         if !quit.said.is_empty() {
-            self.error(format!("{}\n", quit.said.trim_end_matches('\n')).as_bytes());
+            let text = format!("{}\n", quit.said.trim_end_matches('\n'));
+            // It is the options that are wrong.
+            if quit.code == 1 || quit.place == REFUSED { self.refusal(text.as_bytes()) } else { self.error(text.as_bytes()) }
         }
         if quit.code != 0 && !quit.told {
             let (meaning, code, place) = (meaning(quit.code), quit.code, quit.place);
             let role = if quit.role.is_empty() { role } else { quit.role };
             let kind = if code == 24 { "warning" } else { "error" };
-            self.error(format!("rsync {kind}: {meaning} (code {code}) at {place} [{role}={LIKE}]\n").as_bytes());
+            let line = format!("rsync {kind}: {meaning} (code {code}) at {place} [{role}={LIKE}]\n");
+            // A client that asked for what it may not have has heard why.
+            if place == REFUSED && self.errors == Errors::Client { self.log(line.as_bytes()) } else { self.error(line.as_bytes()) }
         }
         self.flush();
     }

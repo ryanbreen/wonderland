@@ -5071,6 +5071,7 @@ dependencies = [
  "bu-ntlm",
  "bu-rsync",
  "bu-sys",
+ "bu-syslog",
  "bu-time",
  "bu-zstd",
 ]

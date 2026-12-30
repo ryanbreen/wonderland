@@ -4,7 +4,46 @@ use crate::{
     rules::matches,
     say::{Quit, Say, Shown},
 };
-use std::{collections::HashMap, os::unix::ffi::OsStringExt};
+use std::{
+    collections::HashMap,
+    fs::File,
+    io::{BufRead, BufReader, Read, Write},
+    os::unix::ffi::OsStringExt,
+    sync::{atomic::{AtomicBool, Ordering::Relaxed}, Mutex, OnceLock},
+};
+
+/// How a daemon's module looks up names, if not as the system does.
+pub enum Lookup {
+    /// Not at all: only the numbers count.
+    None,
+    /// By a program that answers each line with another one.
+    Program(Mutex<(File, BufReader<File>)>),
+}
+static LOOKUP: OnceLock<Lookup> = OnceLock::new();
+static BROKEN: AtomicBool = AtomicBool::new(false);
+
+pub fn look_up_by(way: Lookup) {
+    let _ = LOOKUP.set(way);
+}
+/// Whether the program has ended that had to answer.
+pub fn is_broken() -> bool {
+    BROKEN.load(Relaxed)
+}
+/// What the program says to KIND and TEXT.
+fn ask(program: &Mutex<(File, BufReader<File>)>, kind: &str, text: &[u8]) -> Option<Vec<u8>> {
+    if text.iter().any(|b| matches!(b, b'\n' | 0)) {
+        return None;
+    }
+    let mut program = crate::link::lock(program);
+    let mut answer = Vec::new();
+    let said = program.0.write_all(&[kind.as_bytes(), b" ", text, b"\n"].concat());
+    let heard = said.and_then(|()| Read::take(&mut program.1, 1024).read_until(b'\n', &mut answer));
+    if heard.is_err() || answer.pop() != Some(b'\n') {
+        BROKEN.store(true, Relaxed);
+        return None;
+    }
+    Some(answer).filter(|answer| !answer.is_empty())
+}
 
 /// The pairs of --usermap or --groupmap.
 pub fn split(spec: &[u8]) -> Vec<Vec<u8>> {
@@ -56,7 +95,7 @@ impl Map {
                 _ => From::Name(from.to_vec()),
             };
             let Some(to) = number(to).or_else(|| Self::here(users, to)) else {
-                say.error(format!("Unknown {option} name on receiver: {}\n", Shown(to)).as_bytes());
+                say.refusal(format!("Unknown {option} name on receiver: {}\n", Shown(to)).as_bytes());
                 continue;
             };
             wanted.push((from, to));
@@ -66,7 +105,12 @@ impl Map {
     }
     /// The number that a name has on this computer.
     fn here(users: bool, name: &[u8]) -> Option<u32> {
-        if users { bu_sys::acl::user_id(name) } else { bu_sys::acl::group_id(name) }
+        match LOOKUP.get() {
+            Some(Lookup::None) => None,
+            Some(Lookup::Program(program)) => number(&ask(program, if users { "usr" } else { "grp" }, name)?),
+            None if users => bu_sys::acl::user_id(name),
+            None => bu_sys::acl::group_id(name),
+        }
     }
     /// The number here of the sender's ID, which has a NAME there.
     pub fn learn(&mut self, id: u32, name: Option<&[u8]>) -> u32 {
@@ -95,8 +139,13 @@ impl Map {
 }
 /// The name of a number here.
 pub fn name(users: bool, id: u32) -> Option<Vec<u8>> {
-    let name = if users { bu_sys::owner_name(id) } else { bu_sys::group_name(id) };
-    name.map(OsStringExt::into_vec).filter(|name| !name.is_empty() && name.len() < 256)
+    let name = match LOOKUP.get() {
+        Some(Lookup::None) => None,
+        Some(Lookup::Program(program)) => ask(program, if users { "uid" } else { "gid" }, id.to_string().as_bytes()),
+        None if users => bu_sys::owner_name(id).map(OsStringExt::into_vec),
+        None => bu_sys::group_name(id).map(OsStringExt::into_vec),
+    };
+    name.filter(|name| !name.is_empty() && name.len() < 256)
 }
 /// The names that a sender tells, each once.
 #[derive(Default)]

@@ -1004,6 +1004,7 @@ Commands of our own, with no counterpart package.
 - [`magic`](magic.5.md): Pattern files for [file(1)](file.md)
 - [`manpath`](manpath.5.md): Configuration of the manual page path
 - [`passwd`](passwd.5.md): Account names and login settings
+- [`rsyncd.conf`](rsyncd.conf.5.md): What rsync serves to other computers, and to whom
 - [`ssh_config`](ssh_config.5.md): Settings of the SSH client
 - [`sshd_config`](sshd_config.5.md): Settings of the SSH server
 - [`sudoers`](sudoers.5.md): The sudo policy
