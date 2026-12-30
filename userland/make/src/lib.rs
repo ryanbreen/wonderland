@@ -81,6 +81,8 @@ pub struct Make {
     pattern_vars: Vec<(Pattern, Vec<Own>)>,
     tree: Tree,
     directory: Vec<u8>,
+    /// Where it was before `-C`. A new run starts there.
+    first_directory: Vec<u8>,
     files: Files,
     names: Map<Str, FileId>,
     rules: Vec<Rule>,
@@ -183,6 +185,7 @@ impl Make {
             pattern_vars: Vec::new(),
             tree: Tree::default(),
             directory: std::env::current_dir().map(|name| name.into_os_string().into_vec()).unwrap_or_default(),
+            first_directory: Vec::new(),
             files: Files::default(),
             names: Map::default(),
             rules: Vec::new(),
@@ -391,6 +394,7 @@ impl Make {
     }
 
     fn change_directory(&mut self) -> Res<()> {
+        self.first_directory = self.directory.clone();
         for directory in self.options.directories.clone() {
             if directory.is_empty() {
                 continue;
@@ -549,6 +553,7 @@ impl Make {
     }
 
     fn read_one(&mut self, name: &[u8], optional: bool, told: bool) -> Res<()> {
+        let name = text::without_dot(name);
         self.debug(0, 'v', || [b"Reading makefile '", name, b"'...".as_slice()].concat());
         let turn = self.makefiles.len();
         let trouble = match self.read_makefile(name) {
@@ -748,7 +753,7 @@ impl Make {
             }
         }
         for &goal in &goals {
-            self.files[goal].flags.goal = true;
+            self.files[goal].flags.goal = !given.is_empty();
         }
         Ok(goals)
     }

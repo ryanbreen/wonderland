@@ -466,7 +466,7 @@ impl Make {
                 }
                 let flags = &mut self.files[dep].flags;
                 flags.intermediate |= !flags.explicit && !flags.target && !flags.not_intermediate && !self.none_intermediate;
-                flags.secondary |= self.all_secondary;
+                flags.secondary |= self.all_secondary && !need.plain;
             } else if need.vague {
                 let flags = &mut self.files[dep].flags;
                 flags.intermediate |= !flags.explicit && !flags.target && !flags.not_intermediate && !self.none_intermediate;

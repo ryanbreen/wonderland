@@ -223,8 +223,8 @@ pub fn slashes_before(text: &[u8], at: usize) -> usize {
 }
 
 /// Join lines that end in a backslash: the white space around the end becomes one space. Pairs of
-/// backslashes there stand for one each.
-pub fn collapse(line: &[u8]) -> Vec<u8> {
+/// backslashes there stand for one each. For POSIX the white space before the end stays.
+pub fn collapse(line: &[u8], posix: bool) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::with_capacity(line.len());
     let mut rest = line;
     while let Some(end) = bu_bytes::find_byte(rest, b'\n') {
@@ -234,8 +234,10 @@ pub fn collapse(line: &[u8]) -> Vec<u8> {
         if slashes % 2 == 1 {
             out.extend_from_slice(&head[..head.len() - slashes]);
             out.resize(out.len() + slashes / 2, b'\\');
-            let kept = out.iter().rposition(|&byte| !is_blank(byte)).map_or(0, |last| last + 1);
-            out.truncate(kept);
+            if !posix {
+                let kept = out.iter().rposition(|&byte| !is_blank(byte)).map_or(0, |last| last + 1);
+                out.truncate(kept);
+            }
             out.push(b' ');
             let start = rest.iter().position(|&byte| !is_blank(byte)).unwrap_or(rest.len());
             rest = &rest[start..];
@@ -246,6 +248,23 @@ pub fn collapse(line: &[u8]) -> Vec<u8> {
     }
     out.extend_from_slice(rest);
     out
+}
+
+/// Join the lines of a recipe that part a reference. The others are the business of the shell.
+pub fn collapse_references(line: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    if bu_bytes::find_byte(line, b'\n').is_none() {
+        return line.into();
+    }
+    let mut out = Vec::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(at) = bu_bytes::find_byte(rest, b'$') {
+        let end = at + reference(&rest[at..]);
+        out.extend_from_slice(&rest[..at]);
+        out.extend_from_slice(&collapse(&rest[at..end], false));
+        rest = &rest[end..];
+    }
+    out.extend_from_slice(rest);
+    out.into()
 }
 
 /// Drop what a `#` begins outside of references. A backslash in front of it keeps it, and
@@ -316,7 +335,9 @@ mod tests {
 
     #[test]
     fn joined_lines_have_one_space() {
-        assert_eq!(collapse(b"x \\\n   y  \\\n\tz"), b"x y z");
-        assert_eq!(collapse(b"x\\\\\ny"), b"x\\\\\ny");
+        assert_eq!(collapse(b"x \\\n   y  \\\n\tz", false), b"x y z");
+        assert_eq!(collapse(b"x \\\n   y  \\\n\tz", true), b"x  y   z");
+        assert_eq!(collapse(b"x\\\\\ny", false), b"x\\\\\ny");
+        assert_eq!(&collapse_references(b"$$(a \\\n $(b \\\n c) \\\n d)")[..], b"$$(a \\\n $(b c) \\\n d)");
     }
 }

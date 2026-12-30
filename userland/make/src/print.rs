@@ -130,7 +130,8 @@ impl Make {
     }
 
     fn print_files(&self, out: &mut Vec<u8>, zone: &Zone) {
-        add(out, &[b"\n# Files"]);
+        // A script that reads this by paragraphs finds the files only where GNU make has them.
+        add(out, &[if self.rules.is_empty() { &b"\n# Files"[..] } else { b"# Files" }]);
         for (id, file) in self.files.iter().enumerate().filter(|(_, file)| !file.is_double) {
             if file.double.is_empty() {
                 self.print_file(out, id, id, zone);
@@ -208,9 +209,9 @@ impl Make {
         let changed = crate::tree::changed(file.path(), self.options.links).ok().flatten();
         match file.stamp {
             _ if flags.assumed_old => says(true, b"File is very old."),
-            Stamp::Unknown => says(true, b"Modification time never checked."),
+            Stamp::Unknown if !flags.phony => says(true, b"Modification time never checked."),
             Stamp::Old => says(true, b"File is very old."),
-            Stamp::At(_) | Stamp::New | Stamp::Missing => match changed.filter(|_| !flags.phony) {
+            _ => match changed.filter(|_| !flags.phony) {
                 Some(time) => {
                     let stamp = Timestamp::new(time.div_euclid(1_000_000_000), u32::try_from(time.rem_euclid(1_000_000_000)).unwrap_or(0));
                     let text = stamp.ok().and_then(|time| zone.format(time, "%Y-%m-%d %H:%M:%S.%N").ok()).unwrap_or_default();

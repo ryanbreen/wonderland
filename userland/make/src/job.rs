@@ -57,6 +57,8 @@ pub struct Job {
     reads: bool,
     /// Whether -t leaves out lines of it, and sets the time of the target instead.
     skips: bool,
+    /// Whether -n leaves out lines of it, which would have changed the target.
+    pretends: bool,
 }
 
 /// What a program gets as its environment.
@@ -224,6 +226,7 @@ impl Make {
             ran: false,
             reads: false,
             skips: touches && recipe_skips,
+            pretends: self.options.just_print && recipe_skips,
         };
         if touches && !job.commands.iter().any(|command| command.recursive) {
             job.commands.clear();
@@ -288,7 +291,7 @@ impl Make {
             self.place = Some(recipe.place(line.number));
             let recursive = is_recursive(&line.text);
             let (at, minus, plus, _) = prefixes(&line.text);
-            let expanded = self.expand(&line.text)?;
+            let expanded = self.expand(&crate::text::collapse_references(&line.text))?;
             let expanded = without_tabs(&expanded, recipe.prefix);
             if self.one_shell {
                 match &mut whole {
@@ -403,7 +406,6 @@ impl Make {
                 self.with_held(&job, |make| make.out.write(&line));
             }
             if !runs {
-                job.ran |= false;
                 continue;
             }
             if through {
@@ -682,7 +684,7 @@ impl Make {
             self.debug(0, 'j', || format!("Removing child 0x{:012x} PID {} from chain.", job.file, job.pid).into_bytes());
         }
         if status == Status::Good {
-            self.after_recipe(job.file, job.ran || !self.options.just_print);
+            self.after_recipe(job.file, !job.pretends);
         }
         self.done(job.file, status);
         if status == Status::Failed && !self.options.keep_going && !self.is_optional() {
@@ -1015,6 +1017,12 @@ impl Make {
         }
         // The new run makes a jobserver of its own.
         self.server = None;
+        if self.first_directory != self.directory {
+            if let Err(error) = std::env::set_current_dir(crate::tree::path(&self.first_directory)) {
+                let text = [&self.first_directory[..], b": ", bu_diag_reason(&error).as_bytes()].concat();
+                return Err(self.fail_bytes(text));
+            }
+        }
         let error = match find_program(&args[0], &environment.path) {
             Ok(program) => {
                 let args: Vec<CString> = args.iter().filter_map(|arg| CString::new(arg.clone()).ok()).collect();

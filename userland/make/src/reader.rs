@@ -89,6 +89,7 @@ fn is_word(line: &[u8], word: &[u8]) -> bool {
 impl Make {
     /// Read a makefile by its name. What says that it is not there.
     pub fn read_makefile(&mut self, name: &[u8]) -> Result<Res<()>, std::io::Error> {
+        let name = without_dot(name);
         let bytes = if name == b"-" {
             let mut text = Vec::new();
             std::io::Read::read_to_end(&mut std::io::stdin().lock(), &mut text)?;
@@ -147,7 +148,7 @@ impl Make {
             let ignoring = conditions.last().is_some_and(|condition| !condition.active);
             let mut tabbed = false;
             if raw.first() == Some(&self.prefix_byte) {
-                if ignoring {
+                if ignoring && open.is_some() {
                     continue;
                 }
                 if let Some(open) = &mut open {
@@ -163,7 +164,7 @@ impl Make {
             // What a function made has the line of the function in messages.
             self.place = Some(Place { file: name.clone(), line: if inner { first } else { number } });
             let body = if tabbed { &raw[1..] } else { raw };
-            let line: Cow<'_, [u8]> = if bu_bytes::find_byte(body, b'\n').is_some() { collapse(body).into() } else { body.into() };
+            let line: Cow<'_, [u8]> = if bu_bytes::find_byte(body, b'\n').is_some() { collapse(body, self.posix).into() } else { body.into() };
             let line = trim_start(&line);
             if line.is_empty() || line[0] == b'#' {
                 continue;
@@ -426,7 +427,7 @@ impl Make {
                 self.place = started;
                 return Err(self.fail("missing 'endef', unterminated 'define'"));
             };
-            let line: Cow<'_, [u8]> = if bu_bytes::find_byte(raw, b'\n').is_some() { collapse(raw).into() } else { raw.into() };
+            let line: Cow<'_, [u8]> = if bu_bytes::find_byte(raw, b'\n').is_some() { collapse(raw, self.posix).into() } else { raw.into() };
             if raw.first() != Some(&self.prefix_byte) {
                 let inner = trim_start(&line);
                 if is_word(inner, b"define") {
@@ -486,6 +487,7 @@ impl Make {
     }
 
     fn include_one(&mut self, name: &[u8], optional: bool) -> Res<()> {
+        let name = without_dot(name);
         self.debug(0, 'v', || {
             let how = if optional { " (search path) (don't care) (no ~ expansion)..." } else { " (search path) (no ~ expansion)..." };
             [b"Reading makefile '", name, b"'", how.as_bytes()].concat()
@@ -524,7 +526,7 @@ impl Make {
         };
         let file = self.file(without_dot(&read));
         (self.files[file].flags.mentioned, self.files[file].flags.explicit) = (true, true);
-        self.makefiles.insert(turn, Makefile { file, optional, place: self.place.clone(), trouble });
+        self.makefiles.insert(turn.min(self.makefiles.len()), Makefile { file, optional, place: self.place.clone(), trouble });
         Ok(())
     }
 
@@ -532,14 +534,15 @@ impl Make {
     fn rule_line(&mut self, raw: &[u8], number: u32) -> Res<Option<Open>> {
         let place = self.place.clone();
         let stop = find_outside(raw, |at, byte| (byte == b';' || byte == b'#') && slashes_before(raw, at) % 2 == 0);
-        let whole = collapse(raw);
+        let whole = collapse(raw, self.posix);
         let whole = without_comment(&whole);
         let colon = find_outside(&whole, |at, byte| (byte == b':' || byte == b';') && slashes_before(&whole, at) % 2 == 0);
         if let Some(colon) = colon.filter(|&colon| whole[colon] == b':') {
             let length = if whole[colon + 1..].starts_with(b":") { 2 } else { 1 };
             if let Some(assignment) = parse_assignment(&whole[colon + length..]) {
-                self.target_variable(&whole[..colon], &assignment)?;
-                return Ok(None);
+                let any = self.target_variable(&whole[..colon], &assignment)?;
+                let nothing = Open { targets: Vec::new(), kind: Kind::Single, grouped: false, fixed: None, deps: Vec::new(), lines: Vec::new(), place };
+                return Ok((!any).then_some(nothing));
             }
         }
         let mut lines = Vec::new();
@@ -548,9 +551,9 @@ impl Make {
                 if raw[at] == b';' {
                     lines.push(Line { text: raw[at + 1..].into(), number });
                 }
-                collapse(&raw[..at])
+                collapse(&raw[..at], self.posix)
             }
-            None => collapse(raw),
+            None => collapse(raw, self.posix),
         };
         let head = without_comment(&head);
         let mut text = self.expand(&head)?;
@@ -587,8 +590,10 @@ impl Make {
         for word in quoted_words(left) {
             self.names_of(&word, &mut targets);
         }
+        self.posix |= targets.iter().any(|target| target == b".POSIX");
         if targets.is_empty() {
-            return Ok(None);
+            // Its recipe is for nothing, too.
+            return Ok(Some(Open { targets, kind, grouped, fixed: None, deps: Vec::new(), lines, place }));
         }
         let mut fixed = None;
         if let Some(colon) = find_unquoted(right, b':') {
@@ -628,7 +633,8 @@ impl Make {
         out.push(without_dot(&word).to_vec());
     }
 
-    fn target_variable(&mut self, targets: &[u8], assignment: &Assignment<'_>) -> Res<()> {
+    /// Set a variable for targets. The answer is whether there are any.
+    fn target_variable(&mut self, targets: &[u8], assignment: &Assignment<'_>) -> Res<bool> {
         let name = self.expand(assignment.name)?;
         let name = trim(&name);
         if name.is_empty() {
@@ -640,6 +646,7 @@ impl Make {
         for word in quoted_words(&targets) {
             self.names_of(&word, &mut names);
         }
+        let any = !names.is_empty();
         for target in names {
             let pattern = Pattern::new(&target);
             if pattern.is_plain() {
@@ -654,12 +661,12 @@ impl Make {
                 self.pattern_vars.push((pattern, own));
             }
         }
-        Ok(())
+        Ok(any)
     }
 
     /// Enter the rule whose recipe has ended.
     fn close(&mut self, open: &mut Option<Open>) -> Res<()> {
-        let Some(open) = open.take() else { return Ok(()) };
+        let Some(open) = open.take().filter(|open| !open.targets.is_empty()) else { return Ok(()) };
         let place = std::mem::replace(&mut self.place, open.place.clone());
         self.enter_rule(open)?;
         self.place = place;
