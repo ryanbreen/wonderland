@@ -121,9 +121,7 @@ fn about(call: &Call, name: &[u8], row: &[Vec<u8>], groups: bool, unsure: bool) 
             call.log(ERROR, "netgroups are not known here");
             unsure
         }
-        Some(b'%') if groups => {
-            database::user(name).is_some_and(|user| member(call, &user, &users[1..]).unwrap_or(unsure))
-        }
+        Some(b'%') if groups => named_member(call, name, &users[1..]).unwrap_or(unsure),
         _ => is(users, name),
     };
     is(&row[0], service) && is(&row[1], terminal) && user()

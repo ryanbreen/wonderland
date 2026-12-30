@@ -132,7 +132,8 @@ pub fn run(call: &mut Call) -> Code {
     };
     match status {
         Ok(status) if status.success() => {
-            // A program that was given the secret has checked it.
+            // A program that was given the secret has checked it. What that is worth, the end of the
+            // authentication says.
             if exposes && call.phase == Phase::Authenticate {
                 call.pam.keep(SHOWN, Shown(user));
             }

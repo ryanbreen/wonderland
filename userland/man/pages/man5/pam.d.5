@@ -24,7 +24,7 @@ login              login, or remote with \-h
 sudo, sudoedit     sudo, or sudo\-i with \-i (sudoers(5) can change both)
 .fi
 .PP
-The rules of a service are in the file of its name in /etc/pam.d, or else in /usr/lib/pam.d. The file
+The rules of a service are in the file of its name in /etc/pam.d, or else in /usr/lib/pam.d. The name is always taken in small letters, for the file and for what the modules see. The file
 .I other
 has the rules for each service without a file, and for each type of which the service's own file has no rule. With neither, nobody gets in.
 .PP

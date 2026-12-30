@@ -46,7 +46,7 @@ A number sign starts a comment. The case of a type and of an item does not matte
   The user of this name.
 
 - **`@GROUP`**\
-  Each user in the group, whether it is the primary group or another one.
+  Each user in the group, whether it is the primary group or another one, and whichever source of nsswitch.conf(5) has it.
 
 - **`*`**\
   Everybody.
@@ -59,6 +59,8 @@ A number sign starts a comment. The case of a type and of an item does not matte
 
 - **`%`**, **`%GROUP`**, **`%:GID`**\
   Only for maxlogins: all users together, or all members of the group together.
+
+If a source of groups cannot be asked, a limit for a group holds for each user who may be in it, and a line with a dash alone, as below, only for known members. The same goes for whose logins count for %GROUP.
 
 For root, only its name and the forms with a colon count. A line of a group and a dash alone, as below, is the exception: it holds for a root in that group too.
 

@@ -73,16 +73,14 @@ impl Who<'_, '_> {
         }
         let id = |text: &[u8]| std::str::from_utf8(text).ok()?.parse::<u32>().ok();
         if let Some(group) = word.strip_prefix(b"(").and_then(|word| word.strip_suffix(b")")) {
-            if id(group).is_some_and(|gid| self.user.group_ids().contains(&gid)) {
-                return Some(true);
-            }
-            return member(self.call, &self.user, group);
+            let number = id(group).map(|gid| member(self.call, &self.user, &Wanted::Number(gid)));
+            return any(number.into_iter().chain([member(self.call, &self.user, &Wanted::Name(group.to_vec()))]));
         }
         // Ann is not ann: only the names of hosts have no case.
         if word.eq_ignore_ascii_case(b"ALL") || word == self.user.name || id(word) == Some(self.user.uid) {
             return Some(true);
         }
-        if self.groups { member(self.call, &self.user, word) } else { Some(false) }
+        if self.groups { member(self.call, &self.user, &Wanted::Name(word.to_vec())) } else { Some(false) }
     }
     fn is_origin(&self, word: &[u8]) -> Option<bool> {
         if word.starts_with(b"@") {

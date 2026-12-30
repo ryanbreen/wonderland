@@ -138,7 +138,8 @@ impl Handle {
         user: Option<&[u8]>,
         find: Find,
     ) -> Result<Self, Code> {
-        // Only the last part of a path counts, and no letter is a capital.
+        // Only the last part of a path counts, and no letter is a capital, neither in the name of
+        // the file nor in what the modules see. So it is with Debian 13's.
         let service = service.rsplit('/').next().unwrap_or_default().to_ascii_lowercase();
         let mut handle = Self {
             service,
@@ -209,6 +210,9 @@ impl Handle {
     pub(crate) fn keep(&mut self, name: &'static str, value: impl Any) {
         self.data.insert(name, Box::new(value));
     }
+    pub(crate) fn take_kept<T: Any>(&mut self, name: &str) -> Option<T> {
+        self.data.remove(name)?.downcast().ok().map(|kept| *kept)
+    }
     pub(crate) fn drop_kept(&mut self, name: &str) {
         self.data.remove(name);
     }
@@ -227,9 +231,7 @@ impl Handle {
         self.delay = Duration::ZERO;
         self.drop_kept(crate::modules::SHOWN);
         let code = self.run(Phase::Authenticate, talk, flags);
-        if !code.is_success() {
-            self.drop_kept(crate::modules::SHOWN);
-        }
+        crate::modules::settle(self, code.is_success());
         self.finish(code, talk)
     }
     /// Passwords do not outlive the call that they were typed for, and a refusal waits.

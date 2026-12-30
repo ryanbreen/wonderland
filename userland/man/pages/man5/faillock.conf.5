@@ -47,7 +47,8 @@ The module stands in the rules of
 in three ways. preauth, in front of the password, refuses an account that is locked. authfail, behind it, counts a
 failure. authsucc, for a password that was right, forgets the failures, unless the account is locked. As a rule of the type account the module forgets them too.
 .PP
-Both forget them only if pam_unix, or a program that pam_exec gave the password with expose_authtok, has just found the password of this user right. A command of sudo that needs no password, a su by root,
+Both forget them only if the whole authentication ended in success, and pam_unix, or a program that pam_exec gave the password with expose_authtok, found the password of this same user right in it.
+So authsucc takes nothing away before the last rule of auth has answered, and after a refusal all failures stay. A command of sudo that needs no password, a su by root,
 and a job of cron take no failures away, so they do not help somebody who guesses.
 .PP
 .nf

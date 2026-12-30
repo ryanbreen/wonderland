@@ -132,9 +132,9 @@ impl Settings {
         }
         true
     }
-    /// Whether the account counts as root. One whose groups cannot be looked up does not.
+    /// Whether the account counts as root. That keeps it open, so it has to be known.
     fn is_admin(&self, call: &Call, user: &User) -> bool {
-        let named = |group: &String| member(call, user, group.as_bytes()) == Some(true);
+        let named = |group: &String| member(call, user, &Wanted::Name(group.as_bytes().to_vec())) == Some(true);
         user.uid == 0 || self.admins.as_ref().is_some_and(named)
     }
     fn is_local(&self, user: &User) -> bool {
@@ -315,8 +315,8 @@ pub fn authenticate(call: &mut Call) -> Code {
         Ok(tally) => tally,
         Err(error) => return failed(call, &error),
     };
-    if tally.is_some() && place == b"authsucc" && has_shown(call, &name) {
-        // Only what is there is worth the right to write. The first lock has to go.
+    if tally.is_some() && place == b"authsucc" && has_shown(&*call.pam, &name) {
+        // What cannot be written cannot be cleared at the end. The first lock has to go.
         drop(tally.take());
         match Tally::open(&own.folder, &user, true) {
             Ok(found) => tally = found,
@@ -357,12 +357,42 @@ pub fn authenticate(call: &mut Call) -> Code {
         }
         return Code::AuthErr;
     }
-    if place == b"authsucc" && has_shown(call, &name) {
-        if let Some(Err(error)) = tally.as_mut().filter(|tally| !tally.attempts.is_empty()).map(Tally::clear) {
-            return failed(call, &error);
-        }
+    if place == b"authsucc" {
+        // The rules after this one can still say no.
+        let mut asked = call.pam.take_kept::<Asked>(ASKED).unwrap_or_default();
+        asked.0.push((own.folder, user));
+        call.pam.keep(ASKED, asked);
     }
     Code::Success
+}
+
+/// The failures that authsucc asks to have forgotten.
+#[derive(Default)]
+struct Asked(Vec<(PathBuf, User)>);
+const ASKED: &str = "failures to forget";
+/// The end of an authentication. Failures are forgotten only here, and as a rule of the type
+/// account after it: only if the whole of it ended in success, and the password of the same user was
+/// found right in it. Else a module that says yes to everybody would take away what a wrong password
+/// has just left.
+pub(crate) fn settle(pam: &mut Handle, is_success: bool) {
+    let asked = pam.take_kept::<Asked>(ASKED).unwrap_or_default();
+    if !is_success {
+        pam.drop_kept(SHOWN);
+    }
+    for (folder, user) in asked.0 {
+        if let Err(error) = forget(pam, &folder, &user) {
+            // They stay, and count.
+            pam.log(ERROR, &format!("pam_faillock: {}", why(&folder.to_string_lossy(), &error)));
+        }
+    }
+}
+/// Forget the failures of a user whose password was right. Only what is there is worth the right
+/// to write.
+fn forget(pam: &Handle, folder: &Path, user: &User) -> io::Result<()> {
+    if !has_shown(pam, &user.name) || Tally::open(folder, user, false)?.is_none_or(|tally| tally.attempts.is_empty()) {
+        return Ok(());
+    }
+    Tally::open(folder, user, true)?.map_or(Ok(()), |mut tally| tally.clear())
 }
 
 /// Earlier failures do not count any more for who has just shown their secret. The account rules
@@ -379,15 +409,10 @@ pub fn account(call: &mut Call) -> Code {
         Err(Code::UserUnknown) => return Code::Ignore,
         Err(code) => return code,
     };
-    if !own.is_local(&user) || !has_shown(call, &user.name) {
+    if !own.is_local(&user) {
         return Code::Success;
     }
-    let there = Tally::open(&own.folder, &user, false).map(|tally| tally.is_some_and(|tally| !tally.attempts.is_empty()));
-    let cleared = there.and_then(|there| match there {
-        true => Tally::open(&own.folder, &user, true)?.map_or(Ok(()), |mut tally| tally.clear()),
-        false => Ok(()),
-    });
-    match cleared {
+    match forget(&*call.pam, &own.folder, &user) {
         Ok(()) => Code::Success,
         Err(error) => {
             call.log(ERROR, &why(&own.folder.to_string_lossy(), &error));

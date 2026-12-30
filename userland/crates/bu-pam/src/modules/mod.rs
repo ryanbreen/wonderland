@@ -12,16 +12,18 @@ mod unix;
 mod variables;
 mod when;
 
+pub(crate) use faillock::settle;
 pub use faillock::{Attempt, Settings, Tally};
 pub use unix::decoy;
 
 use crate::{
     code::Code,
-    engine::{Call, Item, Phase, ERROR},
+    engine::{Call, Handle, Item, Phase, ERROR},
     rules, Secret,
 };
 use bu_sys::accounts::database::{self, Group, User};
 use std::{
+    cell::OnceCell,
     io,
     os::unix::{
         ffi::OsStrExt,
@@ -136,29 +138,77 @@ fn user(call: &mut Call) -> Result<User, Code> {
 fn caller(call: &Call) -> Option<User> {
     database::user_by_id(call.pam.caller())
 }
-/// Whether somebody with these groups, of which the first is their own one, is in a group. This
-/// is the one answer for every module: the own group counts like any other, and so does another
-/// name for the same number.
-pub(crate) fn belongs(name: &[u8], groups: &[u32], group: &Group) -> bool {
-    groups.contains(&group.gid) || group.members.iter().any(|member| member == name)
+/// A group of a rule.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Wanted {
+    Name(Vec<u8>),
+    Number(u32),
+    Found(Group),
 }
-/// The same for the name of a group, or nothing if a source of groups cannot be asked. Nobody
-/// is in a group that is not there.
-fn member(call: &Call, user: &User, name: &[u8]) -> Option<bool> {
-    match database::find_group(name) {
-        Ok(group) => Some(group.is_some_and(|group| belongs(&user.name, &user.group_ids(), &group))),
-        Err(error) => {
-            call.log(ERROR, &format!("cannot look up the group {}: {}", name.escape_ascii(), bu_diag::file_error(&error)));
-            None
+/// An account, of which rules ask whether it is in a group. Its groups are looked up once.
+pub(crate) struct Member<'a> {
+    user: &'a User,
+    groups: OnceCell<(Vec<u32>, Option<io::Error>)>,
+}
+impl<'a> Member<'a> {
+    pub(crate) fn new(user: &'a User) -> Self {
+        Self { user, groups: OnceCell::new() }
+    }
+    /// Whether the account is in a group. This is the one answer for every module and for the
+    /// limits: the own group counts like any other, so does another name for the same number, and
+    /// nobody is in a group that is not there.
+    ///
+    /// The error says that it is not known, because a source of groups that nsswitch.conf(5) names
+    /// could not be asked. What lets somebody in, or gives them something, takes only a yes. What
+    /// refuses, and a limit, holds for who may be a member too. For root the answer is always
+    /// yes or no, by what could be asked, so that a directory that is down does not lock root out.
+    pub(crate) fn is_in(&self, wanted: &Wanted) -> io::Result<bool> {
+        let found = match wanted {
+            Wanted::Name(name) => database::find_group(name),
+            Wanted::Number(gid) => Ok(Some(Group { name: Vec::new(), gid: *gid, members: Vec::new() })),
+            Wanted::Found(group) => Ok(Some(group.clone())),
+        };
+        let is_root = self.user.uid == 0;
+        let group = match found {
+            Ok(Some(group)) => group,
+            Err(why) if !is_root => return Err(why),
+            _ => return Ok(false),
+        };
+        let (ids, unasked) = self.groups.get_or_init(|| self.user.find_group_ids());
+        let is_in = ids.contains(&group.gid) || group.members.contains(&self.user.name);
+        match unasked {
+            Some(why) if !is_in && !is_root => Err(io::Error::other(why.to_string())),
+            _ => Ok(is_in),
         }
     }
 }
+/// The same for a module, with a line in the log and nothing for what is not known.
+fn member(call: &Call, user: &User, wanted: &Wanted) -> Option<bool> {
+    known(call, Member::new(user).is_in(wanted))
+}
+fn known(call: &Call, answer: io::Result<bool>) -> Option<bool> {
+    answer.map_err(|why| call.log(ERROR, &format!("cannot look up the groups: {}", bu_diag::file_error(&why)))).ok()
+}
+/// The same for the name of a user and that of a group. Nobody is an account that is not there.
+fn named_member(call: &Call, name: &[u8], group: &[u8]) -> Option<bool> {
+    let wanted = Wanted::Name(group.to_vec());
+    known(call, database::find_user(name).and_then(|user| user.map_or(Ok(false), |user| Member::new(&user).is_in(&wanted))))
+}
+/// Whether one of these is a yes. A no takes that all of them are known.
+fn any(answers: impl IntoIterator<Item = Option<bool>>) -> Option<bool> {
+    answers.into_iter().fold(Some(false), |so_far, one| match (so_far, one) {
+        (Some(true), _) | (_, Some(true)) => Some(true),
+        (Some(_), Some(_)) => Some(false),
+        _ => None,
+    })
+}
 
-/// Whose secret a module has checked, and found right, in this transaction.
+/// Whose secret a module has checked, and found right. After the authentication this stays only
+/// if the whole of it ended in success.
 struct Shown(Vec<u8>);
 pub(crate) const SHOWN: &str = "secret shown";
-fn has_shown(call: &Call, name: &[u8]) -> bool {
-    call.pam.kept::<Shown>(SHOWN).is_some_and(|shown| shown.0 == name)
+fn has_shown(pam: &Handle, name: &[u8]) -> bool {
+    pam.kept::<Shown>(SHOWN).is_some_and(|shown| shown.0 == name)
 }
 
 /// The files of a folder whose names end with `.conf`, in their order. A folder that is not

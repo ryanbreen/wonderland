@@ -58,6 +58,7 @@ def accounts(more=""):
 
 BASE = {**accounts(), "/etc/pam.d/other": "auth required pam_deny.so\n", "/etc/pam.conf": None, "/etc/environment": "", "/etc/default/locale": None, "/etc/nologin": None, "/run/nologin": None, "/etc/motd": None,
         "/run/motd": None, "/etc/security/limits.conf": "", "/etc/security/opasswd": None, "/etc/security/faillock.conf": "",
+        "/etc/nsswitch.conf": "passwd: files\ngroup: files\n", "/etc/sssd/sssd.conf": None, "/var/lib/extrausers/group": None, "/run/utmp": None,
         "/etc/security/pam_env.conf": "", "/etc/securetty": None, "/etc/security/access.conf": "", "/etc/security/time.conf": "",
         "/var/log/lastlog": "", "/var/lib/lastlog/lastlog2.db": None, "/etc/security/group.conf": "", "/etc/security/pwhistory.conf": "", "/etc/shells": "/bin/sh\n/bin/bash\n",
         "/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\nHOME_MODE 0700\nSYS_UID_MAX 999\nUID_MIN 1000\nFAIL_DELAY 3\n"}
@@ -279,6 +280,13 @@ for name, steps in {"calls of account alone": (bad + "call m;") * 3 + good, "vis
 case("faillock guesses, root in between", "auth sufficient pam_rootok.so\n" + PAGE, "call a;call m", "ann", look=FL, **FAILED)
 case("faillock guesses, authsucc without a secret", "auth required pam_permit.so\nauth required pam_faillock.so authsucc", "call a", "ann", look=FL, **FAILED)
 case("faillock guesses, a program that takes the secret", "auth required pam_exec.so expose_authtok /bin/true\nauth required pam_faillock.so authsucc", word("x") + "call a", "ann", look=FL, **FAILED)
+# What a module says in the middle takes nothing away: the whole has to end in success, with a password that was right.
+WRONG = "auth [success=2 default=ignore] pam_unix.so nodelay\nauth [default=ignore] pam_faillock.so authfail\nauth optional {}\nauth required pam_faillock.so authsucc\n"
+case("faillock guesses, a helper says yes to a wrong one", WRONG.format("pam_exec.so expose_authtok /bin/true") + "auth required pam_unix.so use_first_pass nodelay", bad * 2 + good, "ann", look=FL)
+case("faillock guesses, a helper says yes to a wrong one, and then", WRONG.format("pam_exec.so expose_authtok /bin/true") + "auth required pam_unix.so use_first_pass nodelay\naccount required pam_faillock.so", bad * 2 + "call m", "ann", look=FL)
+case("faillock guesses, a module says yes to all", WRONG.format("pam_permit.so"), bad * 2, "ann", look=FL)
+case("faillock guesses, a no after authsucc", "auth required pam_unix.so nodelay\nauth required pam_faillock.so authsucc\nauth required pam_deny.so\naccount required pam_faillock.so", good + "call m", "ann", look=FL, **FAILED)
+case("faillock guesses, authsucc in front of the password", "auth required pam_faillock.so authsucc\nauth required pam_unix.so nodelay", good, "ann", look=FL, **FAILED)
 case("faillock authfail alone", "auth required pam_permit.so\nauth required pam_faillock.so authfail", "call a", "ann", look=FL)
 case("faillock args", F.format(" deny=1 dir=/w0/f"), bad + good + "call m", "ann", look=["/run/faillock", "/w0/f"], log=True)
 case("faillock conf missing", F.format(" conf=/w0/none"), bad + good, "ann", look=FL, log=True)
@@ -481,6 +489,34 @@ case("access all networks", "account required pam_access.so nodns", "set rhost 1
 case("issue", "auth required pam_issue.so issue=/w0/i\nauth required pam_unix.so", "answer ann;answer good-secret;call a;call c", None, files={"/w0/i": "Hello \\l\n"})
 
 # The lines of the log that other programs look for. The rest is in words of our own.
+# A source of groups that is down: root is asked about by the others, and for the others it is not known.
+DOWN = {"/etc/nsswitch.conf": "passwd: files\ngroup: files sss\n", "/etc/sssd/sssd.conf": ""}
+def lines(rules):
+    return {**DOWN, "/etc/security/access.conf": rules, "/w0/groups": "ops\n", "/etc/security/limits.conf": "@ops - nofile 300\n", "/etc/security/group.conf": "t;*;%ops;Al0000-2400;floppy\n"}
+for user in ("root", "ann"):
+    for rules in ("-:(ops):ALL\n", "-:(902):ALL\n", "-:(wheel):ALL\n", "-:ALL EXCEPT ops:ALL\n", "+:(wheel):ALL\n-:ALL:ALL\n", "+:(ops):ALL\n-:ALL:ALL\n", "+:ALL EXCEPT ops:ALL\n-:ALL:ALL\n"):
+        case(f"unknown groups, {user} {rules!r}", "account required pam_access.so", "call m", user, files=lines(rules))
+    for name, rules in {"notingroup": "pam_succeed_if.so user notingroup ops", "ingroup": "pam_succeed_if.so user ingroup ops", "ingroup of two": "pam_succeed_if.so user ingroup ops:wheel",
+                        "a list that refuses": "pam_listfile.so item=group sense=deny file=/w0/groups", "a list that lets in": "pam_listfile.so item=group sense=allow file=/w0/groups",
+                        "a list for some": "pam_listfile.so item=user sense=deny file=/w0/groups apply=@ops"}.items():
+        case(f"unknown groups, {user} {name}", f"auth required {rules}\nauth required pam_permit.so", "call a", user, files=lines(""))
+    case(f"unknown groups, {user} limits and more groups", "session required pam_limits.so\nauth required pam_group.so", "call o;call c;state", user, files=lines(""))
+    case(f"unknown groups, {user} counts as root", F.format(" admin_group=ops deny=1"), bad + good, user, files=lines(""), look=FL)
+for args in ("deny group=ops", "group=ops", "group=wheel"):
+    for uid in (0, 1000):
+        case(f"unknown groups, {uid} wheel {args}", f"auth required pam_wheel.so {args}\nauth required pam_permit.so", "call a", "root", uid=uid, files=lines(""))
+# The sessions of all members count, whichever source has the group. The record is of old, and of the process 1.
+SEEN = "\7" + "\0" * 3 + "\1" + "\0" * 3 + "pts/7".ljust(36, "\0") + "old".ljust(32, "\0")
+MANY = {"/run/utmp": SEEN.ljust(400 if os.uname().machine == "aarch64" else 384, "\0"), "/etc/nsswitch.conf": "passwd: files\ngroup: files extrausers\n", "/var/lib/extrausers/group": "team:x:3000:ann,old\n"}
+for name, files in {"of another source": {}, "of a source that is down": DOWN}.items():
+    for user in ("ann", "bob"):
+        case(f"logins of a group {name}, {user}", "session required pam_limits.so", "call o", user, files={**MANY, "/etc/security/limits.conf": "%team - maxlogins 1\n", **files})
+case("logins of a group, own group", "session required pam_limits.so", "call o", "ann", files={**MANY, "/etc/security/limits.conf": "%dev - maxlogins 1\n"})
+# The modules see the name of a service in small letters, as the file has it.
+for name in ("t", "T"):
+    case(f"service {name}, time", "account required pam_time.so", "start T ann;call m", files={"/etc/security/time.conf": f"{name};*;*;!Al0000-2400\n"})
+    case(f"service {name}, succeed_if", f"auth required pam_succeed_if.so service = {name}", "start T ann;call a")
+
 LOGGED = "authentication failure|session (opened|closed) for|password changed|has expired|expired password|bad username|temporarily locked"
 # Where ours differs on purpose, with the reason. bu-pam's manual page has the same list.
 # What differs on purpose, and why. With two texts, the second has to be in what ours say.
@@ -495,6 +531,13 @@ MEANT = {
     "faillock guesses, account for another": ("only a secret takes the failures away", "t00000100"),
     "faillock guesses, root in between": ("only a secret takes the failures away", "tty1"),
     "faillock guesses, authsucc without a secret": ("only a secret takes the failures away", "tty1"),
+    "faillock guesses, a helper says yes to a wrong one, and then": ("only a success at the end takes the failures away", "t00000100 t00000100"),
+    "faillock guesses, a module says yes to all": ("only a secret takes the failures away", "t00000100 t00000100"),
+    "faillock guesses, a no after authsucc": ("only a success at the end takes the failures away", "tty1"),
+    **{f"unknown groups, {name}": ("what is not known counts against the user", said) for name, said in {
+        "ann '-:(ops)": "m=6 ", "ann '-:(902)": "m=6 ", "ann '+:ALL EXCEPT ops": "m=6 ", "ann notingroup": "a=7 ", "ann a list that refuses": "a=7 ",
+        "ann a list for some": "a=3 ", "ann limits": "files [300, 300]", "1000 wheel deny": "a=6 "}.items()},
+    "logins of a group": ("utmp(5) counts too, and so does who may be a member", "too many logins"),
     "faillock authfail alone": ("authfail says no by itself", "a=7 "),
     "faillock arguments root_unlock_time=5 deny=1 root": ("root_unlock_time implies even_deny_root", "4<The account is locked"),
     "faillock root time root": ("root_unlock_time implies even_deny_root", "4<The account is locked"),

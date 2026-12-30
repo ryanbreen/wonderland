@@ -181,13 +181,18 @@ pub fn groups() -> Vec<Group> {
 impl User {
     /// The account's own group, and then each other group that lists it.
     pub fn group_ids(&self) -> Vec<u32> {
-        first_of_each([vec![self.gid], imp::memberships(&self.name, self.gid)].concat())
+        self.find_group_ids().0
+    }
+    /// The same, and why there can be more, if a source of groups could not be asked.
+    pub fn find_group_ids(&self) -> (Vec<u32>, Option<io::Error>) {
+        let (more, unasked) = imp::memberships(&self.name, self.gid);
+        (first_of_each([vec![self.gid], more].concat()), unasked)
     }
 }
 /// The same for the name of an account and the ID of its own group.
 #[cfg(target_os = "linux")]
 pub(crate) fn group_list(name: &[u8], gid: u32) -> Vec<u32> {
-    first_of_each([vec![gid], imp::memberships(name, gid)].concat())
+    first_of_each([vec![gid], imp::memberships(name, gid).0].concat())
 }
 fn first_of_each(ids: Vec<u32>) -> Vec<u32> {
     once(ids, |id| *id)
@@ -301,9 +306,10 @@ mod files {
         all(GROUPS, Group::parse).0
     }
     #[cfg(target_os = "breenix")]
-    pub fn memberships(name: &[u8], _: u32) -> Vec<u32> {
+    pub fn memberships(name: &[u8], _: u32) -> (Vec<u32>, Option<io::Error>) {
         let is_in = |group: &&Group| group.members.iter().any(|member| member == name);
-        groups().iter().filter(is_in).map(|group| group.gid).collect()
+        let (groups, unread) = all(GROUPS, Group::parse);
+        (groups.iter().filter(is_in).map(|group| group.gid).collect(), unread)
     }
 }
 
@@ -333,7 +339,7 @@ mod library {
         list().0
     }
     /// The groups that a login of this system would get, whatever gives them.
-    pub fn memberships(name: &[u8], _: u32) -> Vec<u32> {
+    pub fn memberships(name: &[u8], _: u32) -> (Vec<u32>, Option<io::Error>) {
         listing(name)
     }
 }
@@ -347,9 +353,9 @@ mod library {
     };
 
     /// The groups that a login of this system would get, whatever gives them.
-    pub fn memberships(name: &[u8], gid: u32) -> Vec<u32> {
+    pub fn memberships(name: &[u8], gid: u32) -> (Vec<u32>, Option<std::io::Error>) {
         #[allow(unused_mut)]
-        let mut ids = group_list(name, gid).unwrap_or_default();
+        let (mut ids, unasked) = group_list(name, gid).map_or_else(|why| (Vec::new(), Some(why)), |ids| (ids, None));
         // macOS counts an account into its own group though that does not list
         // it. A caller that puts another group in its place gives that one up.
         #[cfg(target_os = "macos")]
@@ -358,7 +364,7 @@ mod library {
                 ids.retain(|&id| id != own);
             }
         }
-        ids
+        (ids, unasked)
     }
 }
 

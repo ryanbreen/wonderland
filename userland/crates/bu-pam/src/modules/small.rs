@@ -269,9 +269,11 @@ pub fn wheel(call: &mut Call) -> Code {
             return Code::AuthErr;
         }
     };
-    let member = belongs(&caller.name, &caller.group_ids(), &group);
+    // Who may be a member gets in neither as one nor as somebody else.
+    let deny = call.has("deny");
+    let is_in = member(call, &caller, &Wanted::Found(group)).unwrap_or(deny);
     let trust = if call.has("trust") { Code::Success } else { Code::Ignore };
-    if member != call.has("deny") {
+    if is_in != deny {
         return trust;
     }
     let shown = target.name.escape_ascii();
@@ -306,7 +308,7 @@ pub fn listfile(call: &mut Call) -> Code {
     };
     if let Some(apply) = call.value("apply=").filter(|_| matches!(kind, b"tty" | b"rhost" | b"shell")) {
         let applies = match apply.strip_prefix(b"@") {
-            Some(group) => account(call, &name).map_or(Some(false), |user| member(call, &user, group)),
+            Some(group) => named_member(call, &name, group),
             None => Some(apply == name),
         };
         match applies {
@@ -328,10 +330,9 @@ pub fn listfile(call: &mut Call) -> Code {
         }
         b"ruser" => Box::new(is(call.item(Item::RemoteUser).map(<[u8]>::to_vec))),
         b"group" => {
-            let user = user();
-            let call = &*call;
-            // A group that cannot be looked up counts against the user.
-            Box::new(move |line| user.as_ref().is_some_and(|user| member(call, user, line).unwrap_or(!allow)))
+            let (call, name) = (&*call, &name);
+            // What is not known counts against the user.
+            Box::new(move |line| named_member(call, name, line).unwrap_or(!allow))
         }
         b"shell" => Box::new(is(user().map(|user| user.shell))),
         _ => {
@@ -385,13 +386,13 @@ fn holds(call: &Call, user: &mut dyn FnMut() -> Option<User>, name: &[u8], [left
     let numbers = || number(&value).zip(number(right)).ok_or(Code::ServiceErr);
     let matches = || bu_walk::matches(OsStr::from_bytes(right), OsStr::from_bytes(&value));
     let among = || right.split(|&b| b == b':').any(|one| one == value);
-    // Nothing if a group cannot be looked up: neither being in it nor being out of it is sure.
+    // Nothing if it is not known: neither being in one of them nor being out of all is sure.
     let mut grouped = || {
-        let Some(user) = user() else {
-            return Some(false);
-        };
-        let each: Vec<_> = right.split(|&b| b == b':').map(|group| member(call, &user, group)).collect();
-        if each.contains(&Some(true)) { Some(true) } else { each.into_iter().collect::<Option<Vec<_>>>().map(|_| false) }
+        let user = user();
+        any(right.split(|&b| b == b':').map(|group| match &user {
+            Some(user) => member(call, user, &Wanted::Name(group.to_vec())),
+            None => named_member(call, name, group),
+        }))
     };
     Ok(match op {
         b"eq" => numbers().map(|(a, b)| a == b)?,

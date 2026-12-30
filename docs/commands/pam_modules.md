@@ -17,7 +17,9 @@ The types of rules for which there is an answer stand behind the name. For anoth
 
 What a module cannot find out counts against whoever wants in: a file that cannot be read, or a list that everybody can write to, lets nobody in.
 
-Wherever a rule names a group, its members are the users that the group lists and those whose primary group it is. The names of users, groups, terminals, and services are compared letter by letter, so Ann is not ann. In access.conf and for `item=rhost` of `pam_listfile` the case of a host's name does not matter.
+Wherever a rule names a group, its members are the users that the group lists and those whose primary group it is. The names of users, groups, terminals, and services are compared letter by letter, so Ann is not ann. In access.conf and for `item=rhost` of `pam_listfile` the case of a host's name does not matter. The modules see the name of a service in small letters, whatever the program gave, so a line of access.conf, time.conf, or group.conf names it in small letters too.
+
+If a source of groups that nsswitch.conf(5) names cannot be asked, it is not known whether a user is in a group in which no other source has them. A rule that lets in, or gives something, then takes them for no member. A rule that refuses, and a limit, takes them for one. For root only the sources that answer count, so root is not locked out.
 
 ## Limits
 
@@ -68,7 +70,7 @@ Netgroups are not known. A rule for one in access.conf, time.conf, or group.conf
   Who may come from where, by the lines of `/etc/security/access.conf` and of the `.conf` files in `/etc/security/access.d`. A line is *+ or -*:*USERS*:*ORIGINS*, and the first line that fits counts. Without one, the answer is yes. USERS are names, groups, groups in brackets, and ALL. ORIGINS are terminals, services, hosts, domains with a dot in front, addresses, networks as 192.0.2.0/24, LOCAL, and ALL. EXCEPT takes the ones behind it out. Arguments: `accessfile=FILE`, nodefgroup (only a name in brackets is a group), nodns, fieldsep=, listsep=, and `quiet_log`.
 
 - **`pam_time.so (account)`**\
-  When a service may be used, by the lines of `/etc/security/time.conf`: *SERVICES*;*TERMINALS*;*USERS*;*TIMES*. A time is days and hours, such as MoWe0800-1700, with Mo to Su, Wk for the five days of work, Wd for the weekend, and Al for all. & and | join words, and ! in front of one means all but it. If no line is about the user, the answer is yes. `conffile=FILE` names another file.
+  When a service may be used, by the lines of `/etc/security/time.conf`: *SERVICES*;*TERMINALS*;*USERS*;*TIMES*. A time is days and hours, such as MoWe0800-1700, with Mo to Su, Wk for the five days of work, Wd for the weekend, and Al for all. SERVICES are in small letters. & and | join words, and ! in front of one means all but it. If no line is about the user, the answer is yes. `conffile=FILE` names another file.
 
 - **`pam_nologin.so (auth, account)`**\
   While `/run/nologin` or `/etc/nologin` exists, everybody gets its text, and only root gets in. Arguments: `file=FILE`, and successok, which makes a yes of an answer that would not count.
@@ -114,7 +116,7 @@ Netgroups are not known. A rule for one in access.conf, time.conf, or group.conf
 ## Others
 
 - **`pam_exec.so (all)`**\
-  Runs a program, and says yes if its status is 0. The program gets `PAM_USER`, `PAM_RUSER`, `PAM_RHOST`, `PAM_TTY`, `PAM_SERVICE`, and `PAM_TYPE`, and nothing of the caller's environment. Arguments in front of its name: `expose_authtok` (the password goes to its input), seteuid, stdout (show what it writes), `log=FILE`, `type=TYPE`, quiet, and `quiet_log`.
+  Runs a program, and says yes if its status is 0. The program gets `PAM_USER`, `PAM_RUSER`, `PAM_RHOST`, `PAM_TTY`, `PAM_SERVICE`, and `PAM_TYPE`, and nothing of the caller's environment. Arguments in front of its name: `expose_authtok` (the password goes to its input, and a yes means that it is right), seteuid, stdout (show what it writes), `log=FILE`, `type=TYPE`, quiet, and `quiet_log`.
 
 - **`pam_echo.so (all)`**\
   Shows a text, in which %u is the user, %U the caller, %s the service, %t the terminal, %h this host, and %H the other one. `file=FILE` takes it from a file. sudo shows it only with the setting `!pam_silent`.
