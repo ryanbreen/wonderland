@@ -1,0 +1,6 @@
+issuer=C=US, O=Example Trust, CN=Example Issuing CA
+lastUpdate=Apr  1 00:00:00 2021 GMT
+nextUpdate=Jan  1 00:00:00 2099 GMT
+issuer name hash=b01d93a9
+crlNumber=0x05
+SHA1 Fingerprint=D8:4D:C2:62:53:6B:3B:F8:BC:E1:E6:25:EF:35:A0:31:62:BE:B9:0C

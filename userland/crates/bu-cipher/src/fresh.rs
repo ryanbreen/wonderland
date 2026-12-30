@@ -166,30 +166,82 @@ fn is_strong<const N: usize>(raw: &[u8]) -> bool {
         power == last || power == one && left == twos
     })
 }
-/// A prime of this many bits, whose two highest are set, so that the product of two has
-/// twice as many bits.
-fn prime(bits: usize) -> io::Result<Natural> {
-    let one = Natural::from(1u64);
-    let small = small_primes();
-    let strong = |raw: &[u8]| match bits {
+/// The same in the smallest numbers that have room for so many bits, up to 4096.
+fn strong(bits: usize, raw: &[u8]) -> bool {
+    match bits {
         ..=1024 => is_strong::<16>(raw),
         ..=1536 => is_strong::<24>(raw),
         ..=2048 => is_strong::<32>(raw),
         _ => is_strong::<64>(raw),
-    };
+    }
+}
+/// A prime of this many bits, whose two highest are set, so that the product of two has
+/// twice as many bits.
+fn prime(bits: usize, exponent: u64) -> io::Result<Natural> {
+    let one = Natural::from(1u64);
+    let small = small_primes();
     loop {
         let mut raw = random::<512>()?[..bits.div_ceil(8)].to_vec();
         raw[0] &= 255 >> (raw.len() * 8 - bits);
         let highest = Natural::from(3u64).shl(bits - 2);
         let found = number(&raw).combine(&highest, |a, b| a | b);
         let found = found.combine(&one, |a, b| a | b);
-        // The exponent is prime, so it has to have no part in what is one less.
+        // The exponent has no factor in common with what is one less.
+        let alone = |less: Natural| {
+            let (mut a, mut b) = (exponent, less.div_small(exponent).1);
+            while b != 0 {
+                (a, b) = (b, a % b);
+            }
+            a == 1
+        };
         if !has_factor(found.limbs(), &small)
-            && found.sub(&one).div_small(EXPONENT).1 != 0
-            && strong(&bytes(&found))
+            && alone(found.sub(&one))
+            && strong(bits, &bytes(&found))
             && found.passes_lucas()
         {
             return Ok(found);
+        }
+    }
+}
+
+/// Whether a number of up to 4096 bits is a prime. Up to 64 bits the answer is sure, and above
+/// that no number is known that gets the wrong one.
+pub fn is_prime(raw: &[u8]) -> Option<bool> {
+    let own = number(raw);
+    let bits = own.bits();
+    if bits > 4096 {
+        return None;
+    }
+    if let Some(small) = own.to_u64().filter(|own| *own < 1 << 13) {
+        let mut below = (2..).take_while(|d| d * d <= small);
+        return Some(small > 1 && below.all(|d| small % d != 0));
+    }
+    let is_strong = own.is_odd() && strong(bits, &bytes(&own));
+    Some(is_strong && (bits <= 64 || own.passes_lucas()))
+}
+/// A random prime of 2 to 4096 bits, whose two highest are set. A safe one, of at least 6 bits,
+/// is one more than twice another prime.
+pub fn new_prime(bits: usize, safe: bool) -> io::Result<Vec<u8>> {
+    if !(if safe { 6 } else { 2 }..=4096).contains(&bits) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let one = Natural::from(1u64);
+    // The other prime of a safe one has one bit less.
+    let bits = if safe { bits - 1 } else { bits };
+    let small = small_primes();
+    loop {
+        let mut raw = random::<512>()?[..bits.div_ceil(8)].to_vec();
+        raw[0] &= 255 >> (raw.len() * 8 - bits);
+        let highest = Natural::from(3u64).shl(bits - 2);
+        let half = number(&raw).combine(&highest, |a, b| a | b).combine(&one, |a, b| a | b);
+        let whole = half.shl(1).add(&one);
+        let bad = |own: &Natural| bits > 16 && has_factor(own.limbs(), &small);
+        if bad(&half) || safe && bad(&whole) {
+            continue;
+        }
+        let good = |own: &Natural| is_prime(&bytes(own)) == Some(true);
+        if good(&half) && (!safe || good(&whole)) {
+            return Ok(bytes(if safe { &whole } else { &half }));
         }
     }
 }
@@ -198,12 +250,20 @@ impl Rsa {
     /// A new key of 1024 to 8192 bits. Its primes are random, and making them takes a time that
     /// depends on them.
     pub fn new(bits: usize) -> io::Result<Self> {
-        if !(1024..=8192).contains(&bits) {
+        Self::with(bits, EXPONENT as u32)
+    }
+    /// The same with another public exponent, which is odd and at least 3.
+    pub fn with(bits: usize, exponent: u32) -> io::Result<Self> {
+        let exponent = u64::from(exponent);
+        if !(1024..=8192).contains(&bits) || exponent < 3 || exponent % 2 == 0 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let one = Natural::from(1u64);
         let (p, q) = loop {
-            let (p, q) = (prime(bits.div_ceil(2))?, prime(bits / 2)?);
+            let (p, q) = (
+                prime(bits.div_ceil(2), exponent)?,
+                prime(bits / 2, exponent)?,
+            );
             // Two primes near each other give the key away (FIPS 186-5 appendix A.1.3).
             let (high, low) = if p > q { (p, q) } else { (q, p) };
             if high.sub(&low).bits() > bits / 2 - 100 {
@@ -217,10 +277,10 @@ impl Rsa {
             (a, b) = (b.clone(), a.div_rem(&b).1);
         }
         let common = less_p.div_rem(&a).0.mul(&less_q);
-        let d = inverse(&Natural::from(EXPONENT), &common);
+        let d = inverse(&Natural::from(exponent), &common);
         Ok(Self {
             n: bytes(&p.mul(&q)),
-            e: bytes(&Natural::from(EXPONENT)),
+            e: bytes(&Natural::from(exponent)),
             dp: bytes(&d.div_rem(&less_p).1),
             dq: bytes(&d.div_rem(&less_q).1),
             qi: bytes(&inverse(&q, &p)),
@@ -230,7 +290,7 @@ impl Rsa {
         })
     }
     /// The numbers of a key that is there, if it has its primes.
-    pub(crate) fn of(key: &rsa::Private) -> Option<Self> {
+    pub fn of(key: &rsa::Private) -> Option<Self> {
         let one = Natural::from(1u64);
         let parts = key.parts()?;
         let d = number(parts.d);
@@ -248,6 +308,30 @@ impl Rsa {
             q: parts.q.to_vec(),
             qi: parts.inverse.to_vec(),
         })
+    }
+    /// Whether the numbers belong together: two primes, their product, and an exponent that undoes
+    /// the other one (RFC 8017 section 3.2).
+    pub fn is_sound(&self) -> bool {
+        let one = Natural::from(1u64);
+        let [n, e, d, p, q, qi] =
+            [&self.n, &self.e, &self.d, &self.p, &self.q, &self.qi].map(|own| number(own));
+        if p <= one || q <= one || e <= one || p.mul(&q) != n {
+            return false;
+        }
+        let undone = |prime: &Natural| {
+            let less = prime.sub(&one);
+            e.mul(&d).div_rem(&less).1 == one.div_rem(&less).1
+        };
+        let prime = |own: &Natural| {
+            let is_odd = own.limbs()[0] & 1 == 1;
+            let fits = (32..=4096).contains(&own.bits());
+            is_odd && fits && strong(own.bits(), &bytes(own)) && own.passes_lucas()
+        };
+        undone(&p)
+            && undone(&q)
+            && qi.mul(&q).div_rem(&p).1 == one
+            && prime(&p)
+            && prime(&q)
     }
     /// RSAPrivateKey (RFC 8017 appendix A.1.2).
     pub fn der(&self) -> Vec<u8> {
@@ -329,6 +413,20 @@ mod tests {
             signs(&made.info(), Algorithm::Pkcs1(256));
         }
         assert!(Rsa::new(512).is_err() && Rsa::new(16384).is_err());
+        let made = Rsa::with(1024, 3).unwrap();
+        assert_eq!(made.e, [3]);
+        signs(&made.der(), Algorithm::Pkcs1(256));
+        assert!(Rsa::with(1024, 1).is_err() && Rsa::with(1024, 4).is_err());
+        assert!(made.is_sound());
+        // One wrong number is enough.
+        let wrong = |change: fn(&mut Rsa)| {
+            let mut own = made.clone();
+            change(&mut own);
+            !own.is_sound()
+        };
+        assert!(wrong(|own| own.d[5] ^= 1) && wrong(|own| own.qi[5] ^= 1));
+        assert!(wrong(|own| own.n[5] ^= 1) && wrong(|own| own.p = vec![1]));
+        assert!(wrong(|own| own.e.clear()) && wrong(|own| own.q = own.p.clone()));
     }
 
     /// 2^127 - 1 and 2^255 - 19 are primes, as is 2^64 - 2^32 + 1, which is one after 32 twos.
@@ -349,5 +447,19 @@ mod tests {
         assert_eq!(small.iter().map(|(_, group)| group.len()).sum::<usize>(), 1027);
         assert!(!has_factor(other.limbs(), &small));
         assert!(has_factor(less(127, 1).mul_small(8191).limbs(), &small));
+        for (own, good) in [(0u64, false), (1, false), (2, true), (4, false), (8191, true),
+            (8193, false), (65537, true), (3_215_031_751, false), (u64::MAX - 58, true)] {
+            assert_eq!(is_prime(&own.to_be_bytes()), Some(good), "{own}");
+        }
+        assert_eq!(is_prime(&[255; 513]), None);
+        for bits in [2, 3, 13, 17, 64, 65, 200] {
+            let made = number(&new_prime(bits, false).unwrap());
+            assert!(made.bits() == bits && made.bit(bits - 2), "{bits}");
+        }
+        for bits in [6, 20, 130] {
+            let made = number(&new_prime(bits, true).unwrap());
+            assert!(made.bits() == bits && is_prime(&bytes(&made.shr(1))) == Some(true));
+        }
+        assert!(new_prime(1, false).is_err() && new_prime(5, true).is_err());
     }
 }

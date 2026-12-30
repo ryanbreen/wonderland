@@ -341,6 +341,7 @@ numfmt
 objcopy
 objdump
 od
+openssl
 openvt
 partprobe
 partx

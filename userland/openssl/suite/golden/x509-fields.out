@@ -1,0 +1,9 @@
+serial=1234567890ABCDEF1234567890
+subject=C=US, ST=Vermont, L=Stowe, O=Example, Inc., CN=www.example.com
+issuer=C=US, O=Example Trust, CN=Example Issuing CA
+notBefore=Jan  1 00:00:00 2020 GMT
+notAfter=Jan  1 00:00:00 2099 GMT
+2617f9fa
+b01d93a9
+post@example.com
+http://ocsp.example/

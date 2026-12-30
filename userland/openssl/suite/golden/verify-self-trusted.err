@@ -1,0 +1,3 @@
+C=US, O=Example Trust, CN=Example Root
+error 18 at 0 depth lookup: self-signed certificate
+error root.pem: verification failed

@@ -1,0 +1,5 @@
+server.pem: OK
+Chain:
+depth=0: C=US, ST=Vermont, L=Stowe, O=Example, Inc., CN=www.example.com (untrusted)
+depth=1: C=US, O=Example Trust, CN=Example Issuing CA (untrusted)
+depth=2: C=US, O=Example Trust, CN=Example Root

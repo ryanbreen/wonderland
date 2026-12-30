@@ -1,6 +1,7 @@
 //! What a certificate says, in the words and the layout of programs that print
 //! one (RFC 5280, with the names that x509(1ssl) prints). It judges nothing, and
 //! reads certificates that this client has no use for.
+use super::objects::{dotted, long as word, short};
 use super::Der;
 use std::io::Write;
 
@@ -20,183 +21,8 @@ pub struct Sheet {
     pub fields: Vec<(String, Vec<u8>)>,
 }
 
-/// The short names of what the names of people and companies have.
-const PARTS: [(&str, &str); 38] = [
-    ("2.5.4.3", "CN"),
-    ("2.5.4.4", "SN"),
-    ("2.5.4.5", "serialNumber"),
-    ("2.5.4.6", "C"),
-    ("2.5.4.7", "L"),
-    ("2.5.4.8", "ST"),
-    ("2.5.4.9", "street"),
-    ("2.5.4.10", "O"),
-    ("2.5.4.11", "OU"),
-    ("2.5.4.12", "title"),
-    ("2.5.4.13", "description"),
-    ("2.5.4.14", "searchGuide"),
-    ("2.5.4.15", "businessCategory"),
-    ("2.5.4.16", "postalAddress"),
-    ("2.5.4.17", "postalCode"),
-    ("2.5.4.18", "postOfficeBox"),
-    ("2.5.4.19", "physicalDeliveryOfficeName"),
-    ("2.5.4.20", "telephoneNumber"),
-    ("2.5.4.41", "name"),
-    ("2.5.4.42", "GN"),
-    ("2.5.4.43", "initials"),
-    ("2.5.4.44", "generationQualifier"),
-    ("2.5.4.45", "x500UniqueIdentifier"),
-    ("2.5.4.46", "dnQualifier"),
-    ("2.5.4.51", "houseIdentifier"),
-    ("2.5.4.65", "pseudonym"),
-    ("2.5.4.72", "role"),
-    ("2.5.4.97", "organizationIdentifier"),
-    ("0.9.2342.19200300.100.1.1", "UID"),
-    ("0.9.2342.19200300.100.1.3", "mail"),
-    ("0.9.2342.19200300.100.1.25", "DC"),
-    ("1.2.840.113549.1.9.1", "emailAddress"),
-    ("1.2.840.113549.1.9.2", "unstructuredName"),
-    ("1.2.840.113549.1.9.8", "unstructuredAddress"),
-    ("1.3.6.1.4.1.311.60.2.1.1", "jurisdictionL"),
-    ("1.3.6.1.4.1.311.60.2.1.2", "jurisdictionST"),
-    ("1.3.6.1.4.1.311.60.2.1.3", "jurisdictionC"),
-    ("1.2.643.100.1", "OGRN"),
-];
-
-/// The names of everything else.
-const WORDS: [(&str, &str); 92] = [
-    ("1.2.840.113549.1.1.1", "rsaEncryption"),
-    ("1.2.840.113549.1.1.2", "md2WithRSAEncryption"),
-    ("1.2.840.113549.1.1.4", "md5WithRSAEncryption"),
-    ("1.2.840.113549.1.1.5", "sha1WithRSAEncryption"),
-    ("1.2.840.113549.1.1.10", "rsassaPss"),
-    ("1.2.840.113549.1.1.11", "sha256WithRSAEncryption"),
-    ("1.2.840.113549.1.1.12", "sha384WithRSAEncryption"),
-    ("1.2.840.113549.1.1.13", "sha512WithRSAEncryption"),
-    ("1.2.840.113549.1.1.14", "sha224WithRSAEncryption"),
-    ("1.2.840.10040.4.1", "dsaEncryption"),
-    ("1.2.840.10040.4.3", "dsaWithSHA1"),
-    ("2.16.840.1.101.3.4.3.1", "dsa_with_SHA224"),
-    ("2.16.840.1.101.3.4.3.2", "dsa_with_SHA256"),
-    ("1.2.840.10045.2.1", "id-ecPublicKey"),
-    ("1.2.840.10045.4.1", "ecdsa-with-SHA1"),
-    ("1.2.840.10045.4.3.1", "ecdsa-with-SHA224"),
-    ("1.2.840.10045.4.3.2", "ecdsa-with-SHA256"),
-    ("1.2.840.10045.4.3.3", "ecdsa-with-SHA384"),
-    ("1.2.840.10045.4.3.4", "ecdsa-with-SHA512"),
-    ("1.3.101.112", "ED25519"),
-    ("1.3.101.113", "ED448"),
-    ("2.16.840.1.101.3.4.3.17", "ML-DSA-44"),
-    ("2.16.840.1.101.3.4.3.18", "ML-DSA-65"),
-    ("2.16.840.1.101.3.4.3.19", "ML-DSA-87"),
-    ("2.5.29.9", "X509v3 Subject Directory Attributes"),
-    ("2.5.29.14", "X509v3 Subject Key Identifier"),
-    ("2.5.29.15", "X509v3 Key Usage"),
-    ("2.5.29.16", "X509v3 Private Key Usage Period"),
-    ("2.5.29.17", "X509v3 Subject Alternative Name"),
-    ("2.5.29.18", "X509v3 Issuer Alternative Name"),
-    ("2.5.29.19", "X509v3 Basic Constraints"),
-    ("2.5.29.30", "X509v3 Name Constraints"),
-    ("2.5.29.31", "X509v3 CRL Distribution Points"),
-    ("2.5.29.32", "X509v3 Certificate Policies"),
-    ("2.5.29.32.0", "X509v3 Any Policy"),
-    ("2.5.29.33", "X509v3 Policy Mappings"),
-    ("2.5.29.35", "X509v3 Authority Key Identifier"),
-    ("2.5.29.36", "X509v3 Policy Constraints"),
-    ("2.5.29.37", "X509v3 Extended Key Usage"),
-    ("2.5.29.37.0", "Any Extended Key Usage"),
-    ("2.5.29.46", "X509v3 Freshest CRL"),
-    ("2.5.29.54", "X509v3 Inhibit Any Policy"),
-    ("2.5.29.56", "X509v3 No Revocation Available"),
-    ("1.3.6.1.5.5.7.1.1", "Authority Information Access"),
-    ("1.3.6.1.5.5.7.1.2", "Biometric Info"),
-    ("1.3.6.1.5.5.7.1.3", "qcStatements"),
-    ("1.3.6.1.5.5.7.1.11", "Subject Information Access"),
-    ("1.3.6.1.5.5.7.1.14", "Proxy Certificate Information"),
-    ("1.3.6.1.5.5.7.1.24", "TLS Feature"),
-    ("1.3.6.1.5.5.7.3.1", "TLS Web Server Authentication"),
-    ("1.3.6.1.5.5.7.3.2", "TLS Web Client Authentication"),
-    ("1.3.6.1.5.5.7.3.3", "Code Signing"),
-    ("1.3.6.1.5.5.7.3.4", "E-mail Protection"),
-    ("1.3.6.1.5.5.7.3.5", "IPSec End System"),
-    ("1.3.6.1.5.5.7.3.6", "IPSec Tunnel"),
-    ("1.3.6.1.5.5.7.3.7", "IPSec User"),
-    ("1.3.6.1.5.5.7.3.8", "Time Stamping"),
-    ("1.3.6.1.5.5.7.3.9", "OCSP Signing"),
-    ("1.3.6.1.5.5.7.3.17", "ipsec Internet Key Exchange"),
-    ("1.3.6.1.5.5.7.3.21", "SSH Client"),
-    ("1.3.6.1.5.5.7.3.22", "SSH Server"),
-    ("1.3.6.1.5.2.3.4", "PKINIT Client Auth"),
-    ("1.3.6.1.5.2.3.5", "Signing KDC Response"),
-    ("1.3.6.1.5.5.7.48.1", "OCSP"),
-    ("1.3.6.1.5.5.7.48.1.5", "OCSP No Check"),
-    ("1.3.6.1.5.5.7.48.2", "CA Issuers"),
-    ("1.3.6.1.5.5.7.48.3", "AD Time Stamping"),
-    ("1.3.6.1.5.5.7.48.5", "CA Repository"),
-    (
-        "1.3.6.1.4.1.311.2.1.21",
-        "Microsoft Individual Code Signing",
-    ),
-    (
-        "1.3.6.1.4.1.311.2.1.22",
-        "Microsoft Commercial Code Signing",
-    ),
-    ("1.3.6.1.4.1.311.10.3.1", "Microsoft Trust List Signing"),
-    ("1.3.6.1.4.1.311.10.3.3", "Microsoft Server Gated Crypto"),
-    ("1.3.6.1.4.1.311.10.3.4", "Microsoft Encrypted File System"),
-    ("1.3.6.1.4.1.311.20.2.2", "Microsoft Smartcard Login"),
-    ("1.3.6.1.4.1.311.21.7", "Microsoft certificate template"),
-    (
-        "1.3.6.1.4.1.311.21.10",
-        "Microsoft Application Policies Extension",
-    ),
-    ("1.3.6.1.4.1.311.25.2", "Microsoft NTDS CA Extension"),
-    ("1.3.6.1.4.1.11129.2.4.2", "CT Precertificate SCTs"),
-    ("1.3.6.1.4.1.11129.2.4.3", "CT Precertificate Poison"),
-    ("1.3.6.1.4.1.11129.2.4.4", "CT Precertificate Signer"),
-    ("2.16.840.1.113730.1.1", "Netscape Cert Type"),
-    ("2.16.840.1.113730.1.2", "Netscape Base Url"),
-    ("2.16.840.1.113730.1.3", "Netscape Revocation Url"),
-    ("2.16.840.1.113730.1.4", "Netscape CA Revocation Url"),
-    ("2.16.840.1.113730.1.7", "Netscape Renewal Url"),
-    ("2.16.840.1.113730.1.8", "Netscape CA Policy Url"),
-    ("2.16.840.1.113730.1.12", "Netscape SSL Server Name"),
-    ("2.16.840.1.113730.1.13", "Netscape Comment"),
-    ("2.16.840.1.113730.4.1", "Netscape Server Gated Crypto"),
-    ("1.2.840.113549.1.9.14", "Extension Request"),
-    ("1.2.840.113549.1.9.15", "S/MIME Capabilities"),
-    ("1.3.6.1.5.5.7.48.1.7", "OCSP Service Locator"),
-];
-
-/// An object identifier in numbers (X.690 section 8.19).
-fn dotted(oid: &[u8]) -> String {
-    let mut out = String::new();
-    let mut value = 0u128;
-    for byte in oid {
-        value = (value << 7) | u128::from(byte & 127);
-        if byte & 128 != 0 {
-            continue;
-        }
-        if out.is_empty() {
-            let first = (value / 40).min(2);
-            out = format!("{first}.{}", value - 40 * first);
-        } else {
-            out += &format!(".{value}");
-        }
-        value = 0;
-    }
-    out
-}
-fn find(table: &[(&str, &str)], oid: &[u8]) -> String {
-    let number = dotted(oid);
-    let own = table.iter().find(|(own, _)| *own == number);
-    own.map_or(number, |(_, name)| (*name).into())
-}
-fn word(oid: &[u8]) -> String {
-    find(&WORDS, oid)
-}
-
 /// The characters of a string, by its type.
-fn text(tag: u8, raw: &[u8]) -> String {
+pub fn text(tag: u8, raw: &[u8]) -> String {
     let wide = |unit: usize| {
         raw.chunks(unit)
             .map(move |part| part.iter().fold(0u32, |n, b| (n << 8) | u32::from(*b)))
@@ -294,7 +120,7 @@ fn attributes(mut set: Der, style: Style) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     while set.peek().is_some() {
         let mut pair = set.seq()?;
-        let name = find(&PARTS, pair.oid()?);
+        let name = short(pair.oid()?);
         let tag = pair.peek()?;
         if !out.is_empty() {
             out.extend(if style == Style::Slashes { "+" } else { " + " }.bytes());
@@ -329,7 +155,7 @@ fn backwards(mut sets: Der) -> Option<Vec<u8>> {
         let mut own = Vec::new();
         while set.peek().is_some() {
             let mut pair = set.seq()?;
-            let name = find(&PARTS, pair.oid()?);
+            let name = short(pair.oid()?);
             let tag = pair.peek()?;
             let (whole, raw) = pair.element(tag)?;
             // What has no name here, or is no text, is shown as it is encoded.
@@ -410,7 +236,7 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 /// A time, such as "Jan  5 10:20:30 2026 GMT".
-fn time(der: &mut Der) -> Option<String> {
+pub fn time(der: &mut Der) -> Option<String> {
     let tag = der.peek()?;
     let mut check = *der;
     let digits = String::from_utf8(der.read(tag)?.to_vec()).ok()?;
@@ -471,7 +297,7 @@ fn rows(raw: &[u8]) -> String {
     rows.join(":\n                ")
 }
 /// An integer as it is encoded, with its sign and its size.
-fn integer(raw: &[u8]) -> (bool, Vec<u8>) {
+pub fn integer(raw: &[u8]) -> (bool, Vec<u8>) {
     let negative = raw.first().is_some_and(|b| b & 128 != 0);
     let mut out = raw.to_vec();
     if negative {
@@ -577,19 +403,71 @@ fn generals(mut names: Der, listed: bool, before: &str, between: &str) -> Option
     Some(out)
 }
 
+const REASONS: [&str; 9] = [
+    "Unused",
+    "Key Compromise",
+    "CA Compromise",
+    "Affiliation Changed",
+    "Superseded",
+    "Cessation Of Operation",
+    "Certificate Hold",
+    "Privilege Withdrawn",
+    "AA Compromise",
+];
+/// The reasons of one entry of a list (section 5.3.1), which has them by other numbers.
+const ENTRIES: [(u8, &str); 10] = [
+    (0, "Unspecified"),
+    (1, "Key Compromise"),
+    (2, "CA Compromise"),
+    (3, "Affiliation Changed"),
+    (4, "Superseded"),
+    (5, "Cessation Of Operation"),
+    (6, "Certificate Hold"),
+    (8, "Remove From CRL"),
+    (9, "Privilege Withdrawn"),
+    (10, "AA Compromise"),
+];
+/// A DistributionPointName.
+fn place(mut place: Der) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    if place.peek() == Some(0xa0) {
+        out.extend(b"Full Name:\n");
+        out.extend(generals(Der(place.read(0xa0)?), false, "  ", "\n")?);
+    } else {
+        out.extend(b"Relative Name:\n  ");
+        out.extend(attributes(Der(place.read(0xa1)?), Style::Quoted)?);
+    }
+    out.push(b'\n');
+    Some(out)
+}
+/// What a list of revoked certificates covers (section 5.2.5).
+fn scope(mut own: Der) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    while let Some(tag) = own.peek() {
+        let raw = own.read(tag)?;
+        let title = match tag {
+            0xa0 => {
+                out.extend(place(Der(raw))?);
+                continue;
+            }
+            0x83 => {
+                let reasons = bits(raw, &REASONS);
+                writeln!(out, "Only Some Reasons:\n  {reasons}").ok()?;
+                continue;
+            }
+            0x81 => "Only User Certificates",
+            0x82 => "Only CA Certificates",
+            0x84 => "Indirect CRL",
+            _ => "Only Attribute Certificates",
+        };
+        if raw != [0] {
+            writeln!(out, "{title}").ok()?;
+        }
+    }
+    Some(out)
+}
 /// Where lists of revoked certificates are (section 4.2.1.13).
 fn points(mut list: Der) -> Option<Vec<u8>> {
-    const REASONS: [&str; 9] = [
-        "Unused",
-        "Key Compromise",
-        "CA Compromise",
-        "Affiliation Changed",
-        "Superseded",
-        "Cessation Of Operation",
-        "Certificate Hold",
-        "Privilege Withdrawn",
-        "AA Compromise",
-    ];
     let mut out = Vec::new();
     while list.peek().is_some() {
         if !out.is_empty() {
@@ -597,15 +475,7 @@ fn points(mut list: Der) -> Option<Vec<u8>> {
         }
         let mut point = list.seq()?;
         if point.peek() == Some(0xa0) {
-            let mut place = Der(point.read(0xa0)?);
-            if place.peek() == Some(0xa0) {
-                out.extend(b"Full Name:\n");
-                out.extend(generals(Der(place.read(0xa0)?), false, "  ", "\n")?);
-            } else {
-                out.extend(b"Relative Name:\n  ");
-                out.extend(attributes(Der(place.read(0xa1)?), Style::Quoted)?);
-            }
-            out.push(b'\n');
+            out.extend(place(Der(point.read(0xa0)?))?);
         }
         if point.peek() == Some(0x81) {
             let reasons = bits(point.read(0x81)?, &REASONS);
@@ -727,7 +597,7 @@ fn limits(mut own: Der) -> Option<Vec<u8>> {
 }
 
 /// The value of an extension. None for a kind or a form that is unknown here.
-fn extension(kind: &str, raw: &[u8]) -> Option<Vec<u8>> {
+pub fn extension(kind: &str, raw: &[u8]) -> Option<Vec<u8>> {
     const USES: [&str; 9] = [
         "Digital Signature",
         "Non Repudiation",
@@ -801,6 +671,14 @@ fn extension(kind: &str, raw: &[u8]) -> Option<Vec<u8>> {
             }
             out
         }
+        "20" | "27" => decimal(own.read(2)?)?.into(),
+        "21" => {
+            let reason = own.read(10)?.first()?;
+            let known = ENTRIES.iter().find(|own| own.0 == *reason);
+            known.map_or(reason.to_string(), |own| own.1.into()).into()
+        }
+        "24" => time(&mut own)?.into(),
+        "28" => scope(own.seq()?)?,
         "36" => {
             let (mut own, mut out) = (own.seq()?, Vec::new());
             for (tag, title) in [
@@ -857,7 +735,7 @@ fn extension(kind: &str, raw: &[u8]) -> Option<Vec<u8>> {
 
 /// How many bits of a symmetric key an RSA key is worth, by the formula and the
 /// table of the FIPS 140 implementation guidance.
-fn strength(size: usize) -> usize {
+pub(super) fn strength(size: usize) -> usize {
     match size {
         3072 => 128,
         7680 => 192,
@@ -985,11 +863,6 @@ impl Sheet {
 
 #[test]
 fn names_and_numbers() {
-    assert_eq!(
-        dotted(b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0b"),
-        "1.2.840.113549.1.1.11"
-    );
-    assert_eq!(dotted(b"\x88\x37"), "2.999");
     assert_eq!(word(b"\x55\x1d\x20\x00"), "X509v3 Any Policy");
     for (raw, shown) in [
         (&[0x80u8, 1][..], (true, vec![0x7f, 0xff])),

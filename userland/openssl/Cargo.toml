@@ -1,0 +1,27 @@
+[package]
+name = "openssl"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+bu-cipher = { path = "../crates/bu-cipher" }
+bu-crypt = { path = "../crates/bu-crypt" }
+bu-diag = { path = "../crates/bu-diag" }
+bu-hash = { path = "../crates/bu-hash" }
+bu-inet = { path = "../crates/bu-inet" }
+bu-num = { path = "../crates/bu-num" }
+bu-sys = { path = "../crates/bu-sys" }
+bu-time = { path = "../crates/bu-time" }
+bu-tls = { path = "../crates/bu-tls" }
+
+[dev-dependencies]
+bu-case = { path = "../crates/bu-case" }
+bu-damage = { path = "../crates/bu-damage" }
+
+[target.'cfg(target_os = "breenix")'.dependencies]
+libbreenix.workspace = true
+
+[lints]
+workspace = true

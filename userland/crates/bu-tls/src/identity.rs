@@ -2,6 +2,7 @@
 //! RFC 8017 appendix A.1.2), and the signature that proves they belong
 //! together.
 use super::cert::{fitting, leaf_key};
+use super::pkcs12::Content;
 use super::*;
 use bu_cipher::{
     pem::blocks,
@@ -54,9 +55,12 @@ impl Identity {
     /// each after the one that it signed (RFC 5246 section 7.4.2).
     pub fn package(raw: &[u8], password: &[u8]) -> std::result::Result<Self, Shut> {
         let found = pkcs12::read(raw, password)?;
-        let key = found.keys.first().and_then(|raw| Private::der(raw));
+        let is_key = |own| matches!(own, Content::Key | Content::SealedKey);
+        let mut keys = found.having(is_key);
+        let key = keys.first().and_then(|raw| Private::der(raw));
+        keys.iter_mut().for_each(|raw| bu_sys::wipe(raw));
         let key = key.ok_or(Shut::Missing)?;
-        let mut chain = found.certificates;
+        let mut chain = found.having(|own| own == Content::Certificate);
         let fits = |raw: &Vec<u8>| leaf_key(raw).is_some_and(|own| key.fits(own));
         let own = chain.iter().position(fits).ok_or(Shut::Missing)?;
         chain[..=own].rotate_right(1);
@@ -79,14 +83,27 @@ impl Identity {
                 .filter_map(|(_, raw)| raw)
                 .collect()
         };
+        let key = || {
+            Private::read(key, ask).map_err(|why| match why {
+                Unread::Form => IdentityError::Key,
+                Unread::Encrypted => IdentityError::Encrypted,
+            })
+        };
+        Self::of(chain, key)
+    }
+    /// One of a key and its certificates, that of the key first.
+    pub fn new(chain: Vec<Vec<u8>>, key: Private) -> std::result::Result<Self, IdentityError> {
+        Self::of(chain, || Ok(key))
+    }
+    fn of(
+        chain: Vec<Vec<u8>>,
+        key: impl FnOnce() -> std::result::Result<Private, IdentityError>,
+    ) -> std::result::Result<Self, IdentityError> {
         let size: usize = chain.iter().map(Vec::len).sum();
         let own = chain.first().and_then(|raw| leaf_key(raw));
         let own = own.filter(|_| chain.len() <= 12 && size <= 1 << 18);
         let own = own.ok_or(IdentityError::Certificate)?;
-        let key = Private::read(key, ask).map_err(|why| match why {
-            Unread::Form => IdentityError::Key,
-            Unread::Encrypted => IdentityError::Encrypted,
-        })?;
+        let key = key()?;
         if !key.fits(own) {
             return Err(IdentityError::Mismatch);
         }
