@@ -38,7 +38,7 @@ pub fn debug(call: &mut Call) -> Code {
     let word = call.args.iter().find_map(|arg| arg.strip_prefix(start.as_bytes()));
     let code = word.and_then(Code::named);
     if let Some(code) = code {
-        call.say(format!("{start}{}", code.word()).as_bytes());
+        call.talk.tell(false, format!("{start}{}", code.word()).as_bytes());
     }
     code.unwrap_or(Code::Success)
 }
@@ -66,7 +66,7 @@ pub fn warn(call: &mut Call) -> Code {
 
 /// Yes for the caller root.
 pub fn rootok(_: &mut Call) -> Code {
-    if bu_sys::user_ids().0 == 0 { Code::Success } else { Code::AuthErr }
+    if call.pam.caller() == 0 { Code::Success } else { Code::AuthErr }
 }
 
 /// nologin(5): its text for everybody, and a no for everybody but root.
@@ -226,7 +226,7 @@ pub fn usertype(call: &mut Call) -> Code {
         call.log(CRITICAL, "neither issystem nor isregular is given");
         return Code::ServiceErr;
     };
-    let user = if call.has("use_uid") { caller().ok_or(Code::UserUnknown) } else { user(call) };
+    let user = if call.has("use_uid") { caller(call).ok_or(Code::UserUnknown) } else { user(call) };
     let user = match user {
         Ok(user) => user,
         Err(code) => return code,
@@ -247,7 +247,7 @@ pub fn wheel(call: &mut Call) -> Code {
     if call.has("root_only") && target.uid != 0 {
         return Code::Ignore;
     }
-    let Some(caller) = caller() else {
+    let Some(caller) = caller(call) else {
         call.log(ERROR, "the caller has no account");
         return Code::ServiceErr;
     };
@@ -427,7 +427,7 @@ pub fn succeed_if(call: &mut Call) -> Code {
             word => words.push(word),
         }
     }
-    let own = if use_uid { caller() } else { None };
+    let own = if use_uid { caller(call) } else { None };
     let name = match (&own, use_uid) {
         (Some(user), _) => user.name.clone(),
         (None, true) => return Code::UserUnknown,

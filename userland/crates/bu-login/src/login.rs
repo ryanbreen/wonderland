@@ -9,12 +9,15 @@ use super::{
     issue::{self, files},
     launch::{self, Session, Start},
     limits::Rules,
-    log, parse, renew, root,
+    log,
+    pam::{self, Opened, Refused as NotOpened, Speaker, Way},
+    parse, renew, root,
     session::{self, LoginDefs, Status},
     su, value,
 };
 use bu_accounts::{parse::PasswordAge, Account};
 use bu_opt::{Arg, Spec};
+use bu_pam::{Code, Flags, Handle, Item};
 use bu_sys::signal::{Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP};
 use bu_utmp::{
     session::{Origin, Store},
@@ -159,6 +162,9 @@ impl Login<'_> {
             }
         };
         let retries = self.config.number("LOGIN_RETRIES", 3).max(1);
+        if pam::governs() {
+            return self.govern(name, force, &input, retries, (ignored, ending)).unwrap_or_else(stopped);
+        }
         for attempt in 1.. {
             let asked = match name.take() {
                 Some(name) => name,
@@ -175,7 +181,7 @@ impl Login<'_> {
             match answer {
                 Ok(status) => {
                     drop((ignored, ending));
-                    return Ok(self.start(&status.entry.account));
+                    return Ok(self.start(&status.entry.account, None));
                 }
                 Err(Refused::Closed) => {
                     input.print(b"\nAuthentication failure\n");
@@ -288,6 +294,108 @@ impl Login<'_> {
         Ok(Ok(status))
     }
 
+    /// The same attempts where modules say who gets in, and then the session.
+    fn govern(
+        &self,
+        name: Option<Vec<u8>>,
+        force: bool,
+        input: &Input<'_>,
+        retries: u64,
+        held: (Held, Held),
+    ) -> Result<Result<u8, String>, Stop> {
+        // As in the original, a user from another host has a service of their own.
+        let service = if self.origin.host.is_empty() { NAME } else { "remote" };
+        let mut handle = match Handle::start(NAME, service, None) {
+            Ok(handle) => handle,
+            Err(code) => return Ok(Err(format!("PAM failure, aborting: {}", code.text()))),
+        };
+        let plain = self.plain || self.config.yes("LOGIN_PLAIN_PROMPT", false);
+        handle.set(Item::UserPrompt, Some(&issue::prompt(!plain, false)));
+        handle.set(Item::Terminal, Some(format!("/dev/{}", self.tty).as_bytes()));
+        handle.set(Item::RemoteHost, Some(self.origin.host).filter(|host| !host.is_empty()));
+        let mut talk = Speaker::new(|hidden, prompt| {
+            if hidden {
+                return input.secret(prompt);
+            }
+            input.print(prompt);
+            input.line(su::MAX_ANSWER).map(session::Secret)
+        });
+        let flags = Flags::default();
+        let mut next = name;
+        let mut attempt = 0;
+        let (asked, shown) = loop {
+            attempt += 1;
+            let asked = match next.take() {
+                Some(name) => name,
+                None => self.ask(input)?,
+            };
+            // A user ID stands for the name of its account.
+            let (found, shown) = find(&asked);
+            let known = found.is_ok();
+            handle.set(Item::User, Some(if known { shown.as_bytes() } else { &asked }));
+            let code = if force { Code::Success } else { handle.authenticate(&mut talk, flags) };
+            if code.is_success() {
+                break (asked, shown);
+            }
+            self.refuse(&shown, known, code.word());
+            self.proof(1).map_err(Stop::Failed)?;
+            talk.wait_out();
+            // Without an answer there is nobody to try again.
+            if let Some(stop) = talk.stopped() {
+                return Err(stop);
+            }
+            let again = matches!(
+                code,
+                Code::AuthErr | Code::UserUnknown | Code::CredInsufficient | Code::AuthinfoUnavail
+            );
+            if !again || attempt >= retries {
+                input.print(b"\nLogin incorrect\n");
+                return Ok(Ok(0));
+            }
+            input.print(b"Login incorrect\n\n");
+            if known && self.config.yes("LOGIN_KEEP_USERNAME", false) {
+                next = Some(asked);
+            }
+        };
+        let end = |talk: &mut Speaker<'_>, code: Code| {
+            self.refuse(&shown, true, code.word());
+            talk.wait_out();
+            if let Some(stop) = talk.stopped() {
+                return Err(stop);
+            }
+            input.print(format!("\n{}\n", code.text()).as_bytes());
+            Ok(Ok(1))
+        };
+        let mut code = handle.account(&mut talk, flags);
+        if code == Code::NewAuthtokReqd {
+            code = handle.password(&mut talk, Flags { expired_only: true, ..flags });
+        }
+        if !code.is_success() {
+            return end(&mut talk, code);
+        }
+        let account = std::str::from_utf8(if shown.is_empty() { &asked } else { shown.as_bytes() });
+        let account = account.ok().and_then(|name| session::known(root(), name));
+        let Some((mut account, _)) = account else {
+            // The rules let in somebody who is nobody here.
+            self.refuse(&shown, false, "unknown-or-malformed-account");
+            talk.release();
+            input.print(b"\nSession setup problem, abort.\n");
+            return Ok(Ok(1));
+        };
+        // From here on every signal waits, so that none ends login in an open session.
+        let mut umask = bu_sys::replace_umask(0o077);
+        let mut limits = launch::Limits::new();
+        drop(held);
+        match Opened::begin(handle, talk, Way::Login, &mut account, &mut umask, &mut limits) {
+            Ok(opened) => Ok(Ok(self.start(&account, Some((&opened, umask, &limits))))),
+            Err(NotOpened::Credentials(code) | NotOpened::Session(code)) => {
+                self.refuse(&shown, true, code.word());
+                input.print(format!("\n{}\n", code.text()).as_bytes());
+                Ok(Ok(1))
+            }
+        }
+    }
+
     /// Records go out before the delay, so hanging up does not hide a guess.
     fn refuse(&self, name: &str, known: bool, why: &str) {
         if let Err(missed) = log(NAME, name, name, self.tty, Some(why), "") {
@@ -321,20 +429,24 @@ impl Login<'_> {
         Ok(())
     }
 
-    fn start(&self, account: &Account) -> u8 {
+    /// Start the shell, in the session that the modules have opened, if they have, with its
+    /// umask and the limits that it has in place of those of this process.
+    fn start(&self, account: &Account, opened: Option<(&Opened<'_>, u32, &launch::Limits)>) -> u8 {
         let fail = |why: String| {
             complain(NAME, &[why.as_bytes()]);
             1
         };
-        let rules = Rules::read(NAME, account);
-        let begun = launch::admit(NAME, &rules).map_err(|status| (status, "too-many-logins"));
-        let begun = begun.and_then(|()| {
-            launch::rehearse(NAME, &rules).map_err(|status| (status, "no-session"))
-        });
-        if let Err((status, why)) = begun {
-            let _ = log(NAME, &account.name, &account.name, self.tty, Some(why), "");
-            self.defs.fail_wait();
-            return status;
+        let rules = opened.is_none().then(|| Rules::read(NAME, account));
+        if let Some(rules) = &rules {
+            let begun = launch::admit(NAME, rules).map_err(|status| (status, "too-many-logins"));
+            let begun = begun.and_then(|()| {
+                launch::rehearse(NAME, rules).map_err(|status| (status, "no-session"))
+            });
+            if let Err((status, why)) = begun {
+                let _ = log(NAME, &account.name, &account.name, self.tty, Some(why), "");
+                self.defs.fail_wait();
+                return status;
+            }
         }
         // The console report, the records, and the terminal are root's.
         if let Err(why) = self.proof(2) {
@@ -373,14 +485,22 @@ impl Login<'_> {
         if let Some(home) = std::env::var_os("HOME").filter(|_| self.preserve) {
             env.insert("HOME".into(), home);
         }
-        if self.apart {
+        if let Some((opened, ..)) = opened {
+            opened.add_variables(&mut env, true);
+        } else if self.apart {
             let own = session::own_variables(&account.name).into_iter();
             env.extend(own.map(|(name, value)| (name.into(), value.into())));
         } else {
             launch::add_system_variables(&mut env, account);
         }
-        let before = bu_sys::replace_umask(0o077);
-        bu_sys::replace_umask(before);
+        let umask = opened.map_or_else(
+            || {
+                let before = bu_sys::replace_umask(0o077);
+                bu_sys::replace_umask(before);
+                self.defs.session_umask(root(), account, before)
+            },
+            |(_, umask, _)| umask,
+        );
         let file = self
             .shell
             .map_or_else(|| account.shell.clone().into(), OsStr::to_owned);
@@ -396,16 +516,18 @@ impl Login<'_> {
             timeout: None,
             name: NAME,
             account,
-            umask: self.defs.session_umask(root(), account, before),
-            limits: &[],
-            rules: Some(&rules),
+            umask,
+            limits: opened.map_or(&[], |(_, _, limits)| limits),
+            rules: rules.as_ref(),
+            opened: opened.map(|(opened, ..)| opened),
             ceilings: &[],
             enter_home: true,
             env,
             arg0: launch::arg0(&file, true),
             file,
             args: Vec::new(),
-            greet: Some(&greet),
+            // The modules have done it, if they are to.
+            greet: if opened.is_some() { None } else { Some(&greet) },
         }
         .run(Session::Same)
     }

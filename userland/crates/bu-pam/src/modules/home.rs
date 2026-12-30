@@ -39,7 +39,7 @@ pub fn limits(call: &mut Call) -> Code {
         }
     };
     if rules.admit().is_err() {
-        call.complain(format!("There were too many logins for '{}'.", account.name).as_bytes());
+        call.talk.tell(true, format!("There were too many logins for '{}'.", account.name).as_bytes());
         return Code::PermDenied;
     }
     // Both have told the log.

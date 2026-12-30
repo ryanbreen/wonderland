@@ -73,7 +73,7 @@ pub fn run(call: &mut Call) -> Code {
         };
     }
     command.env("PAM_USER", OsStr::from_bytes(&user)).env("PAM_SERVICE", call.pam.service()).env("PAM_TYPE", phase);
-    let (real, own) = bu_sys::user_ids();
+    let (real, own) = (call.pam.caller(), bu_sys::user_ids().1);
     if real != own {
         // The caller of a set-user-ID program must not reach the program half way.
         let group = if effective { bu_sys::effective_gid() } else { bu_sys::real_gid() };
@@ -120,7 +120,7 @@ pub fn run(call: &mut Call) -> Code {
         let mut output = BufReader::new(output);
         let mut line = Vec::new();
         while (&mut output).take(LINE).read_until(b'\n', &mut line).is_ok_and(|count| count > 0) {
-            call.say(line.strip_suffix(b"\n").unwrap_or(&line));
+            call.talk.tell(false, line.strip_suffix(b"\n").unwrap_or(&line));
             line.clear();
         }
     }
@@ -150,7 +150,7 @@ fn failed(call: &mut Call, text: &str, quiet: bool, quiet_log: bool) -> Code {
         call.log(ERROR, text);
     }
     if !quiet {
-        call.complain(text.as_bytes());
+        call.talk.tell(true, text.as_bytes());
     }
     Code::SystemErr
 }

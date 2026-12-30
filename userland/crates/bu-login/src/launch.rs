@@ -6,6 +6,7 @@ use super::{
     config::Config,
     job,
     limits::{self, Rules},
+    pam::Opened,
     proxy, session,
     taps::Theirs,
 };
@@ -71,7 +72,7 @@ pub fn raise_limits() -> Limits {
 
 /// How the program relates to the caller's session.
 pub enum Session {
-    /// Replace this process.
+    /// Replace this process, or stay behind if a session is to be closed.
     Same,
     /// The same, for a command whose streams go into a log.
     Taped(Theirs),
@@ -124,6 +125,9 @@ pub struct Start<'a> {
     /// status or the signal that killed it. After a signal this process ends
     /// the same way.
     pub ended: Option<&'a dyn Fn(Result<u8, i32>)>,
+    /// The session that ends with the program, if modules have opened one. `account`,
+    /// `umask`, and `limits` are as it made them, and there are no `rules`.
+    pub opened: Option<&'a Opened<'a>>,
 }
 
 /// Refuse the session of a user who has too many, or say why not.
@@ -317,15 +321,18 @@ impl Start<'_> {
     }
     pub fn run(&self, session: Session) -> u8 {
         let result = match session {
-            Session::Same => return self.replace(self.command()),
+            Session::Same if self.opened.is_none() => return self.replace(self.command()),
+            Session::Same => self.supervise(false),
             Session::Taped(taps) => {
+                // Here a parent stays behind already.
+                self.let_in();
                 let mut command = self.command();
                 if !taps.connect(&mut command) {
                     return 1;
                 }
                 return self.replace(command);
             }
-            Session::New => self.supervise(),
+            Session::New => self.supervise(true),
             Session::Pty => self.on_pty(),
             Session::Job(tty, keyboard) => job::run(self, tty, keyboard),
         };
@@ -334,31 +341,58 @@ impl Start<'_> {
             1
         })
     }
+    /// In a child: have only those signals wait that waited for the caller.
+    pub(super) fn let_in(&self) {
+        if let Some(opened) = self.opened {
+            let _ = opened.mask().restore();
+        }
+    }
+    pub(super) fn close(&self) {
+        if let Some(opened) = self.opened {
+            opened.close();
+        }
+    }
     /// su(1): stay behind as the parent, pass the program's status on, and end
-    /// it when su itself is told to end.
-    fn supervise(&self) -> io::Result<u8> {
+    /// it when su itself is told to end. The program is in a session of its own, or
+    /// else it shares the terminal, whose keys are for it alone.
+    fn supervise(&self, apart: bool) -> io::Result<u8> {
+        let ending = if apart { &ENDING[..] } else { &[Signal::TERM] };
         let mut watched = SignalSet::default();
-        for signal in ENDING {
+        for &signal in ending {
             watched.insert(signal);
         }
         watched.insert(Signal::CHLD);
+        let bits = ending.iter().fold(signal::sigmask(SIGCHLD), |bits, sig| bits | signal::sigmask(sig.number()));
         // An inherited SIG_IGN would reap the child before its status is read, and with the
         // default action FreeBSD discards the signal although it is blocked.
         signal::sigaction(SIGCHLD, Some(&Sigaction::counted()), None)?;
         let saved = watched.block()?;
         let mut command = self.command();
-        launch::new_session(&mut command, false);
+        if apart {
+            launch::new_session(&mut command, false);
+        }
         let child = match shell::fork()? {
             Fork::Child => {
                 let _ = saved.restore();
+                self.let_in();
                 std::process::exit(self.replace(command).into())
             }
             Fork::Parent(pid) => pid,
         };
+        // login has no shell above it that could go on with a stopped job, or read a message.
+        let tells = self.opened.is_some() && self.name != "login";
         let mut ended_by = None;
         let mut kill_at: Option<Instant> = None;
         let status = loop {
-            if let Some((_, status)) = shell::wait(child, false, false)? {
+            if let Some((_, status)) = shell::wait(child, false, tells)? {
+                if status.stopped_signal().is_some() {
+                    // The caller's shell is to see a stopped job.
+                    signal::kill(std::process::id() as i32, SIGSTOP)?;
+                    signal::kill(child, SIGCONT)?;
+                    continue;
+                } else if status.continued() {
+                    continue;
+                }
                 break status;
             }
             let left = kill_at.map(|at| at.saturating_duration_since(Instant::now()));
@@ -367,10 +401,13 @@ impl Start<'_> {
                 kill_at = None;
                 continue;
             }
-            match launch::wait_signal(mask(), left) {
+            match launch::wait_signal(bits, left) {
                 Ok(Some(SIGCHLD) | None) => {}
                 Ok(Some(sig)) => {
                     if ended_by.is_none() {
+                        if tells {
+                            bu_sys::eprint!("\nSession terminated, killing shell...");
+                        }
                         ended_by = Some(sig);
                         kill_at = Some(Instant::now() + GRACE);
                         signal::kill(child, SIGTERM)?;
@@ -380,10 +417,16 @@ impl Start<'_> {
                 Err(e) => return Err(e),
             }
         };
-        match ended_by {
-            Some(sig) => super::input::die(sig),
-            None => Ok(code(status)),
+        if ended_by.is_some() && tells {
+            bu_sys::eprintln!(" ...killed.");
         }
+        let code = match (ended_by, status.signal()) {
+            (Some(sig), _) => Err(sig),
+            (None, Some(sig)) if self.name == "login" => Ok(128 + sig as u8),
+            (None, _) => Ok(code(status)),
+        };
+        self.close();
+        code.or_else(|sig| super::input::die(sig))
     }
     fn on_pty(&self) -> io::Result<u8> {
         let (master, slave) = bu_sys::process::terminal_pair()?;
@@ -401,32 +444,38 @@ impl Start<'_> {
         let child = match shell::fork()? {
             Fork::Child => {
                 drop(master);
+                self.let_in();
                 std::process::exit(self.replace(command).into())
             }
             Fork::Parent(pid) => pid,
         };
         // An open slave here would hide its hangup.
         drop(command);
+        if let Some(opened) = self.opened {
+            // Those that end the relay have a handler by now. Without the terminal it ends too.
+            let mut waiting = opened.mask();
+            waiting.insert(Signal::HUP);
+            waiting.restore()?;
+        }
         let relayed = outer.relay(master, child);
-        match relayed? {
+        if let Some(opened) = self.opened {
+            opened.hold();
+        }
+        let ended = match relayed? {
             proxy::End::Exited(status) => Ok(code(status)),
             proxy::End::Signal(sig) => {
                 stop(child)?;
-                super::input::die(sig)
+                Err(sig)
             }
-            proxy::End::Unread => super::input::die(SIGPIPE),
-        }
+            proxy::End::Unread => Err(SIGPIPE),
+        };
+        self.close();
+        ended.or_else(|sig| super::input::die(sig))
     }
 }
 
 const ENDING: [Signal; 3] = [Signal::INT, Signal::QUIT, Signal::TERM];
 const GRACE: Duration = Duration::from_secs(2);
-
-fn mask() -> u64 {
-    [SIGINT, SIGQUIT, SIGTERM, SIGCHLD]
-        .into_iter()
-        .fold(0, |bits, sig| bits | signal::sigmask(sig))
-}
 
 /// SIGTERM, then SIGKILL after the grace period su(1) gives.
 fn stop(child: i32) -> io::Result<()> {

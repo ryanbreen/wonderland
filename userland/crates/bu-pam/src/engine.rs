@@ -106,6 +106,8 @@ pub struct Handle {
     /// pair takes the same way.
     ran: [bool; 4],
     delay: Duration,
+    /// The real user ID, unless the program has changed it.
+    caller: Option<u32>,
 }
 
 /// What a stack has come to so far.
@@ -149,6 +151,7 @@ impl Handle {
             stacks: Default::default(),
             ran: [false; 4],
             delay: Duration::ZERO,
+            caller: None,
         };
         handle.set(Item::User, user);
         let mut reader = Reader::new(root, find);
@@ -163,6 +166,13 @@ impl Handle {
         Ok(handle)
     }
 
+    /// Say who runs a program that has taken root's real user ID.
+    pub fn called_by(&mut self, uid: u32) {
+        self.caller = Some(uid);
+    }
+    pub(crate) fn caller(&self) -> u32 {
+        self.caller.unwrap_or_else(|| bu_sys::user_ids().0)
+    }
     pub(crate) fn program(&self) -> &str {
         &self.program
     }

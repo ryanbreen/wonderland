@@ -12,6 +12,7 @@ pub mod launch;
 pub use bu_pam::limits;
 pub mod session;
 pub mod login;
+pub mod pam;
 mod proxy;
 pub mod su;
 pub mod sulogin;

@@ -130,8 +130,8 @@ fn user(call: &mut Call) -> Result<User, Code> {
     account(call, &name).ok_or(Code::UserUnknown)
 }
 /// The account of the process that runs the program.
-fn caller() -> Option<User> {
-    database::user_by_id(bu_sys::user_ids().0)
+fn caller(call: &Call) -> Option<User> {
+    database::user_by_id(call.pam.caller())
 }
 fn in_group(user: &User, gid: u32) -> bool {
     user.gid == gid || user.group_ids().contains(&gid)
@@ -188,7 +188,7 @@ fn new_password(call: &mut Call, kind: &str) -> Result<Secret, Code> {
     let mut answers = Vec::new();
     for prompt in [format!("New {kind}password: "), format!("Retype new {kind}password: ")] {
         let Ok(answer) = call.talk.ask(true, prompt.as_bytes()) else {
-            call.complain(b"Password change has been aborted.");
+            call.talk.tell(true, b"Password change has been aborted.");
             return Err(Code::AuthtokErr);
         };
         answers.push(answer);
@@ -197,7 +197,7 @@ fn new_password(call: &mut Call, kind: &str) -> Result<Secret, Code> {
     match (first, second) {
         (Some(first), Some(second)) if first.0 == second.0 => Ok(first),
         _ => {
-            call.complain(b"Sorry, passwords do not match.");
+            call.talk.tell(true, b"Sorry, passwords do not match.");
             Err(Code::TryAgain)
         }
     }

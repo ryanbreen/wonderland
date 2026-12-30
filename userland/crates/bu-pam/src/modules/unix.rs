@@ -89,7 +89,7 @@ fn login_name() -> String {
 }
 /// The line that programs watching the log look for.
 fn log_failure(call: &Call, user: Option<&[u8]>) {
-    let (real, effective) = bu_sys::user_ids();
+    let (real, effective) = (call.pam.caller(), bu_sys::user_ids().1);
     let shown = |item| call.shown(item);
     let mut line = format!("authentication failure; logname={} uid={real} euid={effective} tty={} ruser={} rhost={} ",
         login_name(), shown(Item::Terminal), shown(Item::RemoteUser), shown(Item::RemoteHost));
@@ -250,7 +250,7 @@ pub fn session(call: &mut Call) -> Code {
     }
     let uid = database::user(&name).map_or("getpwnam error".into(), |user| user.uid.to_string());
     let by = login_name();
-    call.log(INFO, &format!("session opened for user {shown}(uid={uid}) by {by}(uid={})", bu_sys::user_ids().0));
+    call.log(INFO, &format!("session opened for user {shown}(uid={uid}) by {by}(uid={})", call.pam.caller()));
     Code::Success
 }
 
@@ -304,7 +304,7 @@ pub fn password(call: &mut Call) -> Code {
             return Code::AuthinfoUnavail;
         }
     };
-    let by_root = bu_sys::user_ids().0 == 0;
+    let by_root = call.pam.caller() == 0;
     // Root knows no old password, and needs none, but for one that has just run out at a login.
     let knows = !by_root || call.flags.expired_only;
     if is_first_round(call) {
@@ -411,7 +411,7 @@ fn old_password(call: &mut Call, own: &Entry) -> Code {
     if own.age == PasswordAge::Inactive {
         return Code::AuthtokExpired;
     }
-    if own.is_early && bu_sys::user_ids().0 != 0 {
+    if own.is_early && call.pam.caller() != 0 {
         call.complain(b"You must wait longer to change your password.");
         return Code::AuthtokErr;
     }
@@ -519,7 +519,7 @@ pub fn history(call: &mut Call) -> Code {
     let (count, tries) = (number("remember", 10), number("retry", 1).max(1));
     let file = value("file").unwrap_or(PAST.into());
     let kind = value("authtok_type").unwrap_or_default();
-    let enforced = bu_sys::user_ids().0 != 0 || call.has("enforce_for_root") || set("enforce_for_root").is_some();
+    let enforced = call.pam.caller() != 0 || call.has("enforce_for_root") || set("enforce_for_root").is_some();
     if count == 0 || is_first_round(call) {
         return if count == 0 { Code::Ignore } else { Code::Success };
     }
