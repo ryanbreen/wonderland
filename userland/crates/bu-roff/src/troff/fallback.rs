@@ -33,9 +33,9 @@ const DEFINED: &[(&str, &str)] = &[
     ("78", r"\v'-.28m'\s[\n[.ps]u*6u/10u]7\s0\v'.28m'\[f/]\s[\n[.ps]u*6u/10u]8\s0"),
     ("<<", r"<\h'-.2m'<"),
     (">>", r">\h'-.2m'>"),
-    ("ne", r"\Z'\h'.13m'\v'.07m'/'\[==]"),
+    ("ne", r"\Z'\h'.13m'\v'.07m'\fR/\fP'\[==]"),
     ("|=", r"\v'.075m'\z\[mi]\v'-.15m'\[ap]\v'.075m'"),
-    ("nc", r"\Z'\h'.15m'\v'.1m'/'\[sp]"),
+    ("nc", r"\Z'\h'.15m'\v'.1m'\fR/\fP'\[sp]"),
     ("hbar", r"\Z'\h'.05m'\v'-.53m'\D'l .3m 0''\fIh\fP"),
     ("-h", r"\Z'\h'.05m'\v'-.53m'\D'l .3m 0''\fIh\fP"),
     ("u0130", r"\*[.accent I a.]"),
@@ -51,7 +51,7 @@ const DEFINED: &[(&str, &str)] = &[
         "radicalex",
         r"\h'-\w'\[sr]'u'\[radicalex]\h'\w'\[sr]'u'",
     ),
-    ("sqrtex", r"\h'-\w'\[sr]'u'\[radicalex]\h'\w'\[sr]'u'"),
+    ("sqrtex", r"\[radicalex]"),
 ];
 
 /// The marks of groff_char(7) by the characters that combine.
@@ -109,7 +109,7 @@ fn number(name: &str) -> Option<char> {
 impl Troff<'_> {
     /// What a special character is in Unicode, as the utf8 device has it.
     pub(crate) fn unicode(&self, name: &str) -> Option<String> {
-        self.lookup_in(super::Device::Utf8, name)
+        Self::lookup_in(super::Device::Utf8, name)
     }
 
     /// The name that the fonts have for a glyph given by its code, or by a letter

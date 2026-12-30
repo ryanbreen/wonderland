@@ -2508,6 +2508,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "eqn"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
+]
+
+[[package]]
 name = "ex"
 version = "0.1.5"
 dependencies = [
@@ -4609,6 +4616,13 @@ dependencies = [
  "bu-sys",
  "bu-time",
  "bu-walk",
+]
+
+[[package]]
+name = "neqn"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
 ]
 
 [[package]]

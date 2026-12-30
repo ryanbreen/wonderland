@@ -152,6 +152,7 @@ fn library() -> &'static Library {
 
 /// The number of a glyph's name.
 pub(crate) fn glyph_named(name: &str) -> Option<u16> {
+    let name = if name == "barex" { "braceex" } else { name };
     library().names.get(name).copied()
 }
 

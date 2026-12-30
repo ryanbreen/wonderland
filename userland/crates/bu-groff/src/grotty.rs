@@ -127,7 +127,7 @@ impl Driver for Grotty {
     }
 
     fn glyph(&mut self, state: &State, fonts: &Fonts, name: &str) -> i64 {
-        match bu_roff::character(name) {
+        match bu_roff::printed(self.device, name) {
             Some(text) => self.put(state, fonts, &text),
             None => self.errors.push(format!("error: the device has no '{name}'")),
         }

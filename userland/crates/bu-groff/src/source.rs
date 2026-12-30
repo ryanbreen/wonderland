@@ -47,6 +47,15 @@ pub fn latin1(text: &[u8]) -> String {
         .collect()
 }
 
+/// A document's bytes, each as the character with its number, and back.
+pub fn characters(text: &[u8]) -> String {
+    text.iter().map(|&b| char::from(b)).collect()
+}
+
+pub fn bytes(text: &str) -> Vec<u8> {
+    text.chars().map(|c| u8::try_from(c).unwrap_or(b'?')).collect()
+}
+
 /// Read a file, or standard input for `-`. A relative name is sought in `folders`
 /// too, before the current one.
 pub fn read(file: &OsStr, folders: &[PathBuf]) -> io::Result<Vec<u8>> {

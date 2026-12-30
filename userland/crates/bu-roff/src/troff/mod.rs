@@ -333,6 +333,25 @@ struct Troff<'a> {
     hyphen_codes: HashMap<char, char>,
 }
 
+/// What a terminal shows for a character of the formatter's output.
+pub(crate) fn printed(device: Device, name: &str) -> Option<String> {
+    if name.len() == 1 && device != Device::Utf8 {
+        return Some(name.to_owned());
+    }
+    let name = match name {
+        // Typed characters that stand for others.
+        "'" => "cq",
+        "`" => "oq",
+        "-" => "hy",
+        "^" => return Some("ˆ".into()),
+        "~" => return Some("˜".into()),
+        r"\-" => "-",
+        name if name.chars().count() == 1 => return Some(name.to_owned()),
+        name => name,
+    };
+    Troff::lookup_in(device, name)
+}
+
 /// Format documents one after another. The result is the output and whether
 /// nothing stopped the formatter early.
 pub fn nroff(
@@ -608,10 +627,10 @@ impl<'a> Troff<'a> {
 
     /// The table's row for a special character.
     fn lookup(&self, name: &str) -> Option<String> {
-        self.lookup_in(self.settings.device, name)
+        Self::lookup_in(self.settings.device, name)
     }
 
-    fn lookup_in(&self, device: Device, name: &str) -> Option<String> {
+    fn lookup_in(device: Device, name: &str) -> Option<String> {
         static TABLE: OnceLock<HashMap<&str, [&str; 3]>> = OnceLock::new();
         let table = TABLE.get_or_init(|| {
             GLYPHS
@@ -630,7 +649,7 @@ impl<'a> Troff<'a> {
 
         if let Some(code) = name.strip_prefix("char") {
             let c = char::from_u32(code.parse().ok()?)?;
-            return self.plain_char(device, c);
+            return Self::plain_char(device, c);
         }
         if let Some(codes) = name.strip_prefix('u') {
             let codes: Option<Vec<char>> = codes
@@ -641,7 +660,7 @@ impl<'a> Troff<'a> {
                         .flatten()
                 })
                 .collect();
-            return self.combined(device, &codes?);
+            return Self::combined(device, &codes?);
         }
         if name.contains(' ') {
             let mut chars = Vec::new();
@@ -665,13 +684,13 @@ impl<'a> Troff<'a> {
                 };
                 chars.push(accent);
             }
-            return self.combined(device, &chars);
+            return Self::combined(device, &chars);
         }
         None
     }
 
     /// A character with its accents, as the table has it or one by one.
-    fn combined(&self, device: Device, codes: &[char]) -> Option<String> {
+    fn combined(device: Device, codes: &[char]) -> Option<String> {
         if let &[base, accent] = codes {
             let mark = match accent {
                 '\u{300}' => "`",
@@ -685,16 +704,16 @@ impl<'a> Troff<'a> {
                 _ => "",
             };
             if !mark.is_empty() {
-                if let Some(found) = self.lookup_in(device, &format!("{mark}{base}")) {
+                if let Some(found) = Self::lookup_in(device, &format!("{mark}{base}")) {
                     return Some(found);
                 }
             }
         }
-        codes.iter().map(|&c| self.plain_char(device, c)).collect()
+        codes.iter().map(|&c| Self::plain_char(device, c)).collect()
     }
 
     /// How the device shows a character, or `None` when it cannot.
-    fn plain_char(&self, device: Device, c: char) -> Option<String> {
+    fn plain_char(device: Device, c: char) -> Option<String> {
         let direct = match device {
             _ if c.is_control() => return None,
             Device::Latin1 => (c as u32) < 256,
@@ -755,15 +774,42 @@ impl<'a> Troff<'a> {
         (self.settings.man || self.settings.mandoc) && !self.choosing
     }
 
-    /// A terminal's glyph as groff_out(5) names it, when that is what is printed.
+    /// A terminal's glyph as groff_out(5) names it, or what is printed for it one by one.
     fn named_cell(&self, node: Node, name: &str) -> Node {
-        match node {
-            Node::Glyph(mut glyph) if self.settings.intermediate => {
-                glyph.text = self.canonical(name).unwrap_or_else(|| name.to_owned()).into();
-                Node::Glyph(glyph)
-            }
-            node => node,
+        let mut glyph = match node {
+            Node::Glyph(glyph) if self.settings.intermediate => glyph,
+            node => return node,
+        };
+        let device = self.settings.device;
+        if glyph.width <= HORIZONTAL && printed(device, name).as_deref() == Some(&*glyph.text) {
+            let known = name.len() == 1 || GLYPHS.iter().any(|row| row.0 == name);
+            glyph.text = match name {
+                _ if known => name.into(),
+                _ => self.canonical(name).unwrap_or_else(|| name.to_owned()).into(),
+            };
+            return Node::Glyph(glyph);
         }
+        let single = |c: char| {
+            let mut name = String::from(c);
+            if printed(device, &name).as_ref() != Some(&name) {
+                name = format!("\0{}", u32::from(c));
+            }
+            let (text, width) = (name.into(), HORIZONTAL);
+            Node::Glyph(Glyph {
+                text,
+                width,
+                ..glyph.clone()
+            })
+        };
+        let mut nodes = Vec::new();
+        let mut chars = glyph.text.chars().peekable();
+        while let Some(c) = chars.next() {
+            match chars.next_if_eq(&'\x08') {
+                Some(_) => nodes.push(Node::Zero(vec![single(c)])),
+                None => nodes.push(single(c)),
+            }
+        }
+        Node::Group(nodes)
     }
 
     fn warn_unknown(&mut self, name: &str) {
@@ -779,7 +825,7 @@ impl<'a> Troff<'a> {
             return self.typeset(if name == "-" { "\\-" } else { name });
         }
         let node = self.special_cell(name)?;
-        Some(self.named_cell(node, name))
+        Some(self.named_cell(node, if name == "-" { r"\-" } else { name }))
     }
 
     /// A special character of a terminal.
@@ -863,7 +909,7 @@ impl<'a> Troff<'a> {
         if c == '\u{ad}' && self.settings.device != Device::Utf8 {
             return None;
         }
-        let Some(text) = self.plain_char(self.settings.device, c) else {
+        let Some(text) = Self::plain_char(self.settings.device, c) else {
             self.warn_unknown(&format!("u{:04X}", c as u32));
             return None;
         };

@@ -907,7 +907,18 @@ impl Troff<'_> {
         for (name, value) in [("st", high), ("sb", low), ("rst", top), ("rsb", bottom)] {
             self.set_register(name, value);
         }
-        let last = nodes.iter().rev().find(|n| !matches!(n, Node::Dummy));
+        let shown: Vec<&Node> = nodes.iter().filter(|n| !matches!(n, Node::Dummy)).collect();
+        // A correction after the last character takes from both, and one before it adds.
+        let (last, after) = match shown[..] {
+            [.., glyph @ Node::Glyph(_), Node::Kern(more)] => (Some(glyph), *more),
+            _ => (shown.last().copied(), 0),
+        };
+        let before = match shown[..] {
+            [Node::Kern(more), Node::Glyph(_)] | [Node::Kern(more), Node::Glyph(_), Node::Kern(_)] => {
+                *more
+            }
+            _ => 0,
+        };
         let (mut skew, mut subscript) = (0, 0);
         if let (Some(Node::Glyph(glyph)), false) = (last, self.dev.tty) {
             let size = self.units(i64::from(glyph.style.size));
@@ -915,9 +926,9 @@ impl Troff<'_> {
             let slope = self.face_at(glyph.style.font).slope;
             if metric.leans {
                 let height = super::faces::scaled(metric.height, size);
-                skew = (height as f64 * slope).round() as i64;
+                skew = (height as f64 * slope).round() as i64 - after / 2 + before / 2;
             }
-            subscript = super::faces::scaled(metric.subscript, size);
+            subscript = super::faces::scaled(metric.subscript, size) - after;
         }
         let mut kind = 0;
         for node in nodes {

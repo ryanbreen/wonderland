@@ -87,7 +87,10 @@ impl Troff<'_> {
     }
 
     pub(crate) fn close_output(&mut self) {
-        if self.settings.intermediate {
+        // Without a page, there is nothing to say.
+        if self.settings.intermediate && self.out.ends_with(b"x init\n") {
+            self.out.clear();
+        } else if self.settings.intermediate {
             let _ = write!(self.out, "x trailer\nV{}\nx stop\n", self.top.length);
         }
     }

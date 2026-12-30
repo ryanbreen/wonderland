@@ -1,7 +1,15 @@
 //! The preprocessors as groff(1) and its kin run them: one after the other, each on
 //! every document, in this process.
+use crate::source;
+use bu_diag::{Diagnostics, FAILURE};
+use bu_opt::{Parsed, Spec};
 use bu_roff::Device;
-use std::{io::Write, path::PathBuf};
+use std::{
+    ffi::{OsStr, OsString},
+    io::{self, Write},
+    path::PathBuf,
+    process::ExitCode,
+};
 
 /// A document on its way to the formatter.
 #[derive(Clone, Debug)]
@@ -33,4 +41,70 @@ pub type Filter = fn(&Context, &mut Vec<Document>, &mut dyn Write) -> bool;
 
 /// The preprocessors in the order in which they run, each with the options of groff(1)
 /// that call for it.
-pub const ORDER: &[(&str, Filter)] = &[];
+pub const ORDER: &[(&str, Filter)] = &[("e", crate::eqn::filter)];
+
+/// Run a preprocessor as a command. `change` gets the options and the documents, and
+/// says whether they were free of errors, or why nothing can be done.
+pub fn command(
+    name: &'static str,
+    synopsis: &str,
+    help: &str,
+    options: &[Spec],
+    argv: impl Iterator<Item = OsString>,
+    version: &str,
+    change: impl FnOnce(&Parsed<'_>, &mut Vec<Document>) -> Result<bool, String>,
+) -> ExitCode {
+    bu_sys::quiet_sigpipe();
+    let diag = Diagnostics(name);
+    let args: Vec<_> = argv.skip(1).collect();
+    let (parsed, result) = bu_opt::getopt_partial(options, &args);
+    for option in &parsed.options {
+        match option.name {
+            "help" => return diag.help(&format!("{synopsis}{help}"), 0),
+            "version" => return diag.version(version, 0),
+            _ => (),
+        }
+    }
+    if let Err(error) = result {
+        source::option_error(name, synopsis, &error);
+        return FAILURE.into();
+    }
+    let input = [OsStr::new("-")];
+    let files = match &parsed.operands[..] {
+        [] => &input,
+        files => files,
+    };
+    let mut documents = Vec::new();
+    let mut missing = None;
+    for file in files {
+        match source::read(file, &[]) {
+            Ok(text) => documents.push(Document {
+                name: if *file == "-" { "-".into() } else { source::name_of(file) },
+                text,
+            }),
+            Err(e) => {
+                let (file, reason) = (file.to_string_lossy(), bu_diag::file_error(&e));
+                missing = Some(format!("can't open '{file}': {reason}"));
+                break;
+            }
+        }
+    }
+    let fine = match change(&parsed, &mut documents) {
+        Ok(fine) => fine,
+        Err(reason) => {
+            let _ = writeln!(io::stderr(), "{name}: error: {reason}");
+            return FAILURE.into();
+        }
+    };
+    let mut out = Vec::new();
+    for document in documents {
+        out.extend_from_slice(format!(".lf 1 {}\n", document.name).as_bytes());
+        out.extend_from_slice(&document.text);
+    }
+    let sent = crate::output::send(&out);
+    if let Some(reason) = missing {
+        let _ = writeln!(io::stderr(), "{name}: fatal error: {reason}");
+        return FAILURE.into();
+    }
+    diag.finish(sent, if fine { 0 } else { FAILURE })
+}

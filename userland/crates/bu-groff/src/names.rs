@@ -408,6 +408,7 @@ const SYMBOLS: &[(&str, u8)] = &[
     ("lk", 237),
     ("braceleftbt", 238),
     ("lb", 238),
+    ("barex", 239),
     ("braceex", 239),
     ("bv", 239),
     ("braceleftex", 239),

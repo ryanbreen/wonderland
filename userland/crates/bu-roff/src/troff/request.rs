@@ -1451,8 +1451,11 @@ impl Troff<'_> {
                 self.skip_spaces();
                 let known = match &self.tok {
                     Tok::Char(_) | Tok::Quoted(_) => true,
+                    Tok::Special(name) if self.characters.contains_key(name) => true,
+                    Tok::Special(name) if self.dev.tty => self.lookup(name).is_some(),
                     Tok::Special(name) => {
-                        self.characters.contains_key(name) || self.lookup(name).is_some()
+                        let name = name.clone();
+                        self.typeset(&name).is_some() || self.composed(&name).is_some()
                     }
                     _ => false,
                 };

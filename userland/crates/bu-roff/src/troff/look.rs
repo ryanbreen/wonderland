@@ -568,6 +568,16 @@ impl Troff<'_> {
 
     /// Set the glyph `name`, which the output calls `word`.
     fn set_glyph(&mut self, word: &str, name: &str, code: char) -> Option<Node> {
+        let node = self.found_glyph(word, name, code)?;
+        if !matches!(name, "mo" | "nm") {
+            return Some(node);
+        }
+        // These stand a little further to the right than its width says.
+        let shift = scaled(800, self.drawn_em());
+        Some(Node::Group(vec![Node::Motion(shift), node, Node::Motion(-shift)]))
+    }
+
+    fn found_glyph(&mut self, word: &str, name: &str, code: char) -> Option<Node> {
         self.characters_read += 1;
         let given = word;
         let known = faces::glyph_named(name);

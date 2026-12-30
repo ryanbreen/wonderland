@@ -15,8 +15,16 @@ pub use troff::{
     Device, Settings, Warnings,
 };
 
+/// What a terminal shows for a character that the formatter's output names.
+pub fn printed(device: Device, name: &str) -> Option<String> {
+    troff::printed(device, name)
+}
+
 /// The text that a special character stands for, by its groff_char(7) name.
 pub fn character(name: &str) -> Option<String> {
+    if name == "ru" {
+        return Some("_".to_owned());
+    }
     let row = glyphs::GLYPHS.iter().find(|row| row.0 == name);
     if let Some(row) = row {
         return Some(row.1.to_owned());
