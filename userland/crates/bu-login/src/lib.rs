@@ -38,7 +38,7 @@ mod tflag {
 
 use bu_opt::{Parsed, Spec};
 use bu_accounts as accounts;
-use bu_crypt::By;
+use bu_pam::modules::decoy;
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},

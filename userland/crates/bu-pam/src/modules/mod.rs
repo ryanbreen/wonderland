@@ -172,7 +172,7 @@ fn clock() -> (usize, u32) {
     let zone = bu_time::Zone::load(None).unwrap_or_else(|_| bu_time::Zone::utc());
     let shown = bu_utmp::date(&zone, bu_utmp::now(), "%u %H %M");
     let mut words = shown.split(' ').map(|word| word.parse().unwrap_or(0));
-    let [day, hour, minute] = [(); 3].map(|()| words.next().unwrap_or(0));
+    let [day, hour, minute] = [(); 3].map(|()| words.next().unwrap_or(0u32));
     (day.saturating_sub(1) as usize % 7, hour * 60 + minute)
 }
 

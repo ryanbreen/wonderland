@@ -298,7 +298,6 @@ pub fn authenticate(call: &mut Call) -> Code {
     }
     let place = call.args.iter().rev().find(|arg| matches!(&arg[..], b"preauth" | b"authfail" | b"authsucc"));
     let place = place.map_or(&b"preauth"[..], |place| place);
-    let writes = place != b"preauth";
     let failed = |call: &Call, error: &io::Error| {
         call.log(ERROR, &format!("Error opening the tally file for {}: {}", name.escape_ascii(), bu_diag::file_error(error)));
         // Without the record of the failures nobody knows whether the account is locked.
@@ -314,9 +313,9 @@ pub fn authenticate(call: &mut Call) -> Code {
         Ok(tally) => tally,
         Err(error) => return failed(call, &error),
     };
-    if writes && tally.is_some() && place == b"authsucc" {
-        // Only what is there is worth the right to write.
-        tally = None;
+    if tally.is_some() && place == b"authsucc" {
+        // Only what is there is worth the right to write. The first lock has to go.
+        drop(tally.take());
         match Tally::open(&own.folder, &user, true) {
             Ok(found) => tally = found,
             Err(error) => return failed(call, &error),
