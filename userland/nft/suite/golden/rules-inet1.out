@@ -1,0 +1,1615 @@
+inet rules-inet1 other use 0
+inet rules-inet1 c use 0
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+table (null) name (null) use 0 [ limit rate 5 unit 1 burst 5 type 0 flags 0 ]
+table (null) name (null) use 0 [ ct_timeout protocol 6 policy = {ESTABLISHED = 120,CLOSE = 20,}]
+table (null) name (null) use 0 [ ct_expect family 2 protocol 17 dport 9876 timeout 120000 size 8 ]
+s4 rules-inet1 0
+s4i rules-inet1 4
+p rules-inet1 0
+cc rules-inet1 0
+vm rules-inet1 8
+mm rules-inet1 8
+cntmap rules-inet1 40
+dyn rules-inet1 30 size 5
+dynm rules-inet1 28 size 5
+inet rules-inet1 c
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00001600 ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00001600 ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp neq reg 1 0x00001600 ]
+  [ immediate reg 0 accept ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00001600  : 0 [end]	element 00005000  : 0 [end]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ range eq reg 1 0x00001600 0x00005000 ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ range neq reg 1 0x00001600 0x00005000 ]
+  [ immediate reg 0 accept ]
+__set%d rules-inet1 7
+__set%d rules-inet1 0
+	element 00000000  : 1 [end]	element 00001600  : 0 [end]	element 00001a00  : 1 [end]	element 00005000  : 0 [end]	element 00005100  : 1 [end]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp gt reg 1 0x00000004 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000100 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000100 ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x04030201 ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 3b @ network header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x00030201 ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000080ff ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x0000800a ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000000 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 3b @ network header + 12 => reg 1 ]
+  [ cmp neq reg 1 0x00030201 ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ range eq reg 1 0x04030201 0x09030201 ]
+  [ immediate reg 0 accept ]
+__set%d rules-inet1 7
+__set%d rules-inet1 0
+	element 00000000  : 1 [end]	element 04030201  : 0 [end]	element 05030201  : 1 [end]	element 0000000a  : 0 [end]	element 0000000b  : 1 [end]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00ffffff ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00030201 ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0xff000000 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x01000000 ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ cmp eq reg 1 0xfb030201 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00ffffff ) ^ 0xff000000 ]
+  [ cmp eq reg 1 0xff030201 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 16b @ network header + 8 => reg 1 ]
+  [ cmp eq reg 1 0x00000000 0x00000000 0x00000000 0x01000000 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 16b @ network header + 8 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000c0ff 0x00000000 0x00000000 0x00000000 ) ^ 0x00000000 0x00000000 0x00000000 0x00000000 ]
+  [ cmp eq reg 1 0x000080fe 0x00000000 0x00000000 0x00000000 ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 8b @ network header + 8 => reg 1 ]
+  [ cmp eq reg 1 0x000080fe 0x00000000 ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 16b @ network header + 8 => reg 1 ]
+  [ range eq reg 1 0x000080fe 0x00000000 0x00000000 0x01000000 0x000080fe 0x00000000 0x00000000 0x05000000 ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 9 => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 9 => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00001600 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000006  : 0 [end]	element 00000011  : 0 [end]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 9 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00003500 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000f0 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000040 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000000f ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000fc ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000020 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 2b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000003ff ) ^ 0x00002000 ]
+  [ payload write reg 1 => 2b @ network header + 0 csum_type 1 csum_off 10 csum_flags 0x0 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000fc ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000014 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000020  : 0 [end]	element 00000028  : 0 [end]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000fc ) ^ 0x00000000 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000003 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000002 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 2b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000fcff ) ^ 0x00000300 ]
+  [ payload write reg 1 => 2b @ network header + 0 csum_type 1 csum_off 10 csum_flags 0x0 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 2b @ network header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00006400 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 2b @ network header + 2 => reg 1 ]
+  [ range eq reg 1 0x00006400 0x0000c800 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 2b @ network header + 6 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000ff1f ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 2b @ network header + 6 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 8 => reg 1 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 2b @ network header + 8 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000ff00 ) ^ 0x00000005 ]
+  [ payload write reg 1 => 2b @ network header + 8 csum_type 1 csum_off 10 csum_flags 0x0 ]
+__set%d rules-inet1 7
+__set%d rules-inet1 0
+	element 00000000  : 1 [end]	element 00000001  : 0 [end]	element 00000002  : 1 [end]	element 00000005  : 0 [end]	element 0000000a  : 1 [end]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 8 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 2b @ network header + 10 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ immediate reg 1 0x04030201 ]
+  [ payload write reg 1 => 4b @ network header + 12 csum_type 1 csum_off 10 csum_flags 0x1 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 1b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000f0 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000060 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 2b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000c00f ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000002 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 2b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00003ff0 ) ^ 0x00000002 ]
+  [ payload write reg 1 => 2b @ network header + 0 csum_type 0 csum_off 0 csum_flags 0x0 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 1b @ network header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000030 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000030 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 3b @ network header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00ffff0f ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00050000 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 3b @ network header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000f0 ) ^ 0x00050000 ]
+  [ payload write reg 1 => 3b @ network header + 1 csum_type 0 csum_off 0 csum_flags 0x0 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 2b @ network header + 4 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 1b @ network header + 6 => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 1b @ network header + 6 => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000100 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 1b @ network header + 7 => reg 1 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ immediate reg 1 0x00000000 0x00000000 0x00000000 0x01000000 ]
+  [ payload write reg 1 => 16b @ network header + 24 csum_type 0 csum_off 0 csum_flags 0x1 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ payload load 2b @ transport header + 4 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000008  : 0 [end]	element 00000000  : 0 [end]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ payload load 2b @ transport header + 4 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000008  : 0 [end]	element 00000000  : 0 [end]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ payload load 2b @ transport header + 6 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x00000003 ]
+  [ payload load 2b @ transport header + 6 => reg 1 ]
+  [ cmp eq reg 1 0x0000dc05 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x00000005 ]
+  [ payload load 4b @ transport header + 4 => reg 1 ]
+  [ cmp eq reg 1 0x05000000 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 1b @ transport header + 1 => reg 1 ]
+  [ cmp eq reg 1 0x00000003 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 1b @ transport header + 1 => reg 1 ]
+  [ cmp eq reg 1 0x00000003 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 2b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x00000403 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000008  : 0 [end]	element 00000000  : 0 [end]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000003a ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x00000080 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000080  : 0 [end]	element 00000081  : 0 [end]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000003a ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ payload load 2b @ transport header + 4 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000003a ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ transport header + 4 => reg 1 ]
+  [ cmp eq reg 1 0xdc050000 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000003a ]
+  [ payload load 1b @ transport header + 1 => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000003a ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x00000087 ]
+  [ payload load 16b @ transport header + 8 => reg 1 ]
+  [ cmp eq reg 1 0x00000000 0x00000000 0x00000000 0x01000000 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000082  : 0 [end]	element 00000083  : 0 [end]	element 00000084  : 0 [end]	element 00000087  : 0 [end]	element 00000088  : 0 [end]	element 00000089  : 0 [end]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000003a ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ payload load 16b @ transport header + 8 => reg 1 ]
+  [ cmp eq reg 1 0x00000000 0x00000000 0x00000000 0x01000000 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000003a ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x00000089 ]
+  [ payload load 16b @ transport header + 24 => reg 1 ]
+  [ cmp eq reg 1 0x00000000 0x00000000 0x00000000 0x01000000 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000003a ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x00000082 ]
+  [ payload load 2b @ transport header + 4 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ transport header + 1 => reg 1 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000002 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000012 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000012 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000002 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000012 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000002 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000012 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000012 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000002 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000002 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000002 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000002 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000012 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000002 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ cmp neq reg 1 0x00000002 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000002  : 0 [end]	element 00000012  : 0 [end]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000001  : 0 [end]	element 00000002  : 0 [end]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000003 ) ^ 0x00000000 ]
+  [ lookup reg 1 set __set%d ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000013 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000012 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000012 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000002 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000003 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000003 ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 12 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000f0 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000050 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 12 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000f0 ) ^ 0x00000000 ]
+  [ range eq reg 1 0x00000050 0x00000080 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 12 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000000f ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 14 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 4b @ transport header + 4 => reg 1 ]
+  [ cmp eq reg 1 0x05000000 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 4b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x07000500 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ immediate reg 1 0x00000500 ]
+  [ payload write reg 1 => 2b @ transport header + 2 csum_type 1 csum_off 16 csum_flags 0x0 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+  [ immediate reg 1 0x00000700 ]
+  [ payload write reg 1 => 2b @ transport header + 2 csum_type 1 csum_off 16 csum_flags 0x0 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00003500 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+  [ payload load 2b @ transport header + 4 => reg 1 ]
+  [ range eq reg 1 0x00000800 0x00001400 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+  [ immediate reg 1 0x00000000 ]
+  [ payload write reg 1 => 2b @ transport header + 6 csum_type 0 csum_off 0 csum_flags 0x1 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000088 ]
+  [ payload load 2b @ transport header + 4 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000084 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000084 ]
+  [ payload load 4b @ transport header + 4 => reg 1 ]
+  [ cmp eq reg 1 0x05000000 ]
+inet rules-inet1 c
+  [ exthdr load 1b @ 0 + 0 present => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ exthdr load 1b @ 0 + 0 present => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ exthdr load 4b @ 0 + 4 => reg 1 ]
+  [ cmp eq reg 1 0x05000000 ]
+inet rules-inet1 c
+  [ exthdr load 1b @ 1 + 1 => reg 1 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000021 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000021 ]
+  [ payload load 1b @ transport header + 8 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000001e ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000000 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000000  : 0 [end]	element 00000002  : 0 [end]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000021 ]
+  [ payload load 1b @ transport header + 8 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000001e ) ^ 0x00000000 ]
+  [ lookup reg 1 set __set%d ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000033 ]
+  [ payload load 4b @ transport header + 4 => reg 1 ]
+  [ cmp eq reg 1 0x05000000 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000032 ]
+  [ payload load 4b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x05000000 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000006c ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000006c ]
+  [ payload load 1b @ transport header + 1 => reg 1 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00003500 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000002f ]
+  [ payload load 1b @ transport header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000007 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000002f ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000f8 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000028 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000002f ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000002f ]
+  [ inner type 3 hdrsize 4 flags c [ meta load protocol => reg 1 ] ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ inner type 3 hdrsize 4 flags c [ payload load 4b @ network header + 12 => reg 1 ] ]
+  [ cmp eq reg 1 0x04030201 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000002f ]
+  [ inner type 3 hdrsize 4 flags c [ meta load protocol => reg 1 ] ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ inner type 3 hdrsize 4 flags c [ payload load 1b @ network header + 1 => reg 1 ] ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000fc ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000020 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x0000b512 ]
+  [ inner type 1 hdrsize 8 flags f [ payload load 3b @ tunnel header + 4 => reg 1 ] ]
+  [ cmp eq reg 1 0x00050000 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x0000b512 ]
+  [ inner type 1 hdrsize 8 flags f [ meta load protocol => reg 1 ] ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ inner type 1 hdrsize 8 flags f [ payload load 4b @ network header + 12 => reg 1 ] ]
+  [ cmp eq reg 1 0x04030201 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000002f ]
+  [ inner type 4 hdrsize 4 flags e [ meta load protocol => reg 1 ] ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ inner type 4 hdrsize 4 flags e [ payload load 4b @ network header + 12 => reg 1 ] ]
+  [ cmp eq reg 1 0x04030201 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000002f ]
+  [ inner type 4 hdrsize 4 flags e [ meta load l4proto => reg 1 ] ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ inner type 4 hdrsize 4 flags e [ payload load 2b @ transport header + 2 => reg 1 ] ]
+  [ cmp eq reg 1 0x00001600 ]
+inet rules-inet1 c
+  [ meta load len => reg 1 ]
+  [ cmp eq reg 1 0x00000064 ]
+inet rules-inet1 c
+  [ meta load len => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ range eq reg 1 0x64000000 0xc8000000 ]
+inet rules-inet1 c
+  [ meta load len => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ cmp gt reg 1 0x64000000 ]
+__set%d rules-inet1 7
+__set%d rules-inet1 0
+	element 00000000  : 1 [end]	element 64000000  : 0 [end]	element 65000000  : 1 [end]	element c8000000  : 0 [end]	element 2d010000  : 1 [end]
+inet rules-inet1 c
+  [ meta load len => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ lookup reg 1 set __set%d ]
+inet rules-inet1 c
+  [ meta load protocol => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000008  : 0 [end]	element 0000dd86  : 0 [end]
+inet rules-inet1 c
+  [ meta load protocol => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+inet rules-inet1 c
+  [ meta load protocol => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x04030201 ]
+inet rules-inet1 c
+  [ meta load protocol => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x04030201 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00001600 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000006  : 0 [end]	element 00000011  : 0 [end]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00003500 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+inet rules-inet1 c
+  [ meta load priority => reg 1 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ meta load priority => reg 1 ]
+  [ cmp eq reg 1 0x00010002 ]
+inet rules-inet1 c
+  [ meta load priority => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load priority => reg 1 ]
+  [ cmp eq reg 1 0xffffffff ]
+inet rules-inet1 c
+  [ immediate reg 1 0x00010002 ]
+  [ meta set priority with reg 1 ]
+inet rules-inet1 c
+  [ immediate reg 1 0x87654321 ]
+  [ meta set priority with reg 1 ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ cmp eq reg 1 0x00000010 ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000ff ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000ff ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ immediate reg 1 0x00000005 ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ immediate reg 1 0x00000005 ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0xfffffffa ) ^ 0x00000005 ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000ff ) ^ 0x00000000 ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0xffffffff ) ^ 0x00000005 ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000fa ) ^ 0x00000005 ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0xffffff00 ) ^ 0x00000005 ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ ct load mark => reg 1 ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ ct load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000ff ) ^ 0x00000000 ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ byteorder reg 1 = ntoh(reg 1, 2, 2) ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ byteorder reg 1 = ntoh(reg 1, 4, 4) ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000fc ) ^ 0x00000000 ]
+  [ bitwise reg 1 = ( reg 1 >> 0x00000002 ) ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000fc ) ^ 0x00000000 ]
+  [ bitwise reg 1 = ( reg 1 >> 0x00000002 ) ]
+  [ bitwise reg 1 = ( reg 1 << 0x00000002 ) ]
+  [ bitwise reg 1 = ( reg 1 & 0xffffffef ) ^ 0x00000010 ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 << 0x00000008 ) ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 >> 0x00000008 ) ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ ct set mark with reg 1 ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000ff ) ^ 0x00000000 ]
+  [ ct set mark with reg 1 ]
+inet rules-inet1 c
+  [ ct load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0xfffffffa ) ^ 0x00000005 ]
+  [ ct set mark with reg 1 ]
+__map%d rules-inet1 b
+__map%d rules-inet1 0
+	element 00000100  : 00000002 0 [end]	element 00000300  : 00000004 0 [end]
+inet rules-inet1 c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ meta set mark with reg 1 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000001  : 0 [end]	element 00000002  : 0 [end]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ range eq reg 1 0x01000000 0x05000000 ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ cmp gt reg 1 0x05000000 ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000f0 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000010 ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000f0 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000010 ]
+inet rules-inet1 c
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0xfffffffe ) ^ 0x00000001 ]
+  [ cmp eq reg 1 0x00000003 ]
+inet rules-inet1 c
+  [ meta load iif => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ meta load iif => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ meta load iif => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ immediate reg 0 accept ]
+inet rules-inet1 c
+  [ meta load iif => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ meta load iif => reg 1 ]
+  [ cmp eq reg 1 0x00000063 ]
+inet rules-inet1 c
+  [ meta load iif => reg 1 ]
+  [ cmp neq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ meta load iif => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ meta load iifname => reg 1 ]
+  [ cmp eq reg 1 0x30687465 0x00000000 0x00000000 0x00000000 ]
+inet rules-inet1 c
+  [ meta load iifname => reg 1 ]
+  [ cmp eq reg 1 0x00687465 ]
+inet rules-inet1 c
+  [ meta load iifname => reg 1 ]
+  [ cmp eq reg 1 0x2a687465 0x00000000 0x00000000 0x00000000 ]
+inet rules-inet1 c
+  [ meta load iifname => reg 1 ]
+  [ cmp eq reg 1 0x30687465 ]
+inet rules-inet1 c
+  [ meta load iifname => reg 1 ]
+  [ cmp neq reg 1 0x00687465 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 30687465 00000000 00000000 00000000  : 0 [end]	element 00006f6c 00000000 00000000 00000000  : 0 [end]
+inet rules-inet1 c
+  [ meta load iifname => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+__set%d rules-inet1 7
+__set%d rules-inet1 0
+	element 00000000 00000000 00000000 00000000  : 1 [end]	element 00687465 00000000 00000000 00000000  : 0 [end]	element 00697465 00000000 00000000 00000000  : 1 [end]	element 00006f6c 00000000 00000000 00000000  : 0 [end]	element 00006f6c 00000000 00000000 01000000  : 1 [end]
+inet rules-inet1 c
+  [ meta load iifname => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+inet rules-inet1 c
+  [ meta load iiftype => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ meta load iiftype => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ meta load iiftype => reg 1 ]
+  [ cmp neq reg 1 0x00000304 ]
+inet rules-inet1 c
+  [ meta load oif => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ meta load oifname => reg 1 ]
+  [ cmp eq reg 1 0x00006f6c 0x00000000 0x00000000 0x00000000 ]
+inet rules-inet1 c
+  [ meta load oiftype => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ meta load skuid => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load skuid => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load skuid => reg 1 ]
+  [ cmp eq reg 1 0x000003e8 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000000  : 0 [end]	element 00000005  : 0 [end]
+inet rules-inet1 c
+  [ meta load skuid => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+inet rules-inet1 c
+  [ meta load skuid => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ cmp gt reg 1 0x05000000 ]
+inet rules-inet1 c
+  [ meta load skuid => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ range eq reg 1 0x01000000 0x05000000 ]
+inet rules-inet1 c
+  [ meta load skgid => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load skgid => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ immediate reg 1 0x00000001 ]
+  [ meta set nftrace with reg 1 ]
+inet rules-inet1 c
+  [ immediate reg 1 0x00000001 ]
+  [ meta set nftrace with reg 1 ]
+inet rules-inet1 c
+  [ meta load rtclassid => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load rtclassid => reg 1 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ meta load pkttype => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000001  : 0 [end]	element 00000002  : 0 [end]
+inet rules-inet1 c
+  [ meta load pkttype => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+inet rules-inet1 c
+  [ meta load pkttype => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load cpu => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load cpu => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ range eq reg 1 0x01000000 0x03000000 ]
+inet rules-inet1 c
+  [ meta load iifgroup => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load iifgroup => reg 1 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ meta load oifgroup => reg 1 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ meta load cgroup => reg 1 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ meta load prandom => reg 1 ]
+  [ cmp gt reg 1 0x05000000 ]
+inet rules-inet1 c
+  [ meta load prandom => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x01000000 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load secpath => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ meta load secpath => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load secpath => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ meta load iifkind => reg 1 ]
+  [ cmp eq reg 1 0x68746576 0x00000000 0x00000000 0x00000000 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 006e7574 00000000 00000000 00000000  : 0 [end]	element 68746576 00000000 00000000 00000000  : 0 [end]
+inet rules-inet1 c
+  [ meta load oifkind => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+inet rules-inet1 c
+  [ meta load time => reg 1 ]
+  [ cmp eq reg 1 0x544da000 0x15a5aa94 ]
+inet rules-inet1 c
+  [ meta load time => reg 1 ]
+  [ cmp eq reg 1 0x180b0000 0x15a572eb ]
+inet rules-inet1 c
+  [ meta load time => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 8, 8) ]
+  [ cmp gt reg 1 0x94aaa515 0x00a04d54 ]
+inet rules-inet1 c
+  [ meta load time => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 8, 8) ]
+  [ cmp lt reg 1 0x9df25516 0x00007c78 ]
+inet rules-inet1 c
+  [ meta load time => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 8, 8) ]
+  [ range eq reg 1 0xa893a515 0x004041ff 0x14dba615 0x00c05f07 ]
+inet rules-inet1 c
+  [ meta load hour => reg 1 ]
+  [ cmp eq reg 1 0x0000ef10 ]
+inet rules-inet1 c
+  [ meta load hour => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ range eq reg 1 0x10ef0000 0x300b0100 ]
+inet rules-inet1 c
+  [ meta load hour => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ range eq reg 1 0x352a0000 0xe0c40000 ]
+inet rules-inet1 c
+  [ meta load hour => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ range eq reg 1 0x00000000 0x05000000 ]
+inet rules-inet1 c
+  [ meta load day => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ meta load day => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+inet rules-inet1 c
+  [ meta load day => reg 1 ]
+  [ range eq reg 1 0x00000001 0x00000003 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000001  : 0 [end]	element 00000005  : 0 [end]
+inet rules-inet1 c
+  [ meta load day => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+inet rules-inet1 c
+  [ meta load sdif => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ meta load sdifname => reg 1 ]
+  [ cmp eq reg 1 0x00006f6c 0x00000000 0x00000000 0x00000000 ]
+inet rules-inet1 c
+  [ osf dreg 1 ]
+  [ cmp eq reg 1 0x756e694c 0x00000078 0x00000000 0x00000000 ]
+inet rules-inet1 c
+  [ osf dreg 1 ]
+  [ cmp eq reg 1 0x756e694c 0x00000078 0x00000000 0x00000000 ]
+inet rules-inet1 c
+  [ osf dreg 1 ]
+  [ cmp eq reg 1 0x756e694c 0x2e343a78 0x00003032 0x00000000 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 756e694c 00000078 00000000 00000000  : 0 [end]	element 646e6957 0073776f 00000000 00000000  : 0 [end]
+inet rules-inet1 c
+  [ osf dreg 1 ]
+  [ lookup reg 1 set __set%d ]
+inet rules-inet1 c
+  [ fib daddr type => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+inet rules-inet1 c
+  [ fib saddr . iif oif present => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ immediate reg 0 drop ]
+inet rules-inet1 c
+  [ fib saddr . iif oif present => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ fib saddr oif => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ fib saddr oif => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000002  : 0 [end]	element 00000003  : 0 [end]	element 00000005  : 0 [end]
+inet rules-inet1 c
+  [ fib daddr . iif type => reg 1 ]
+  [ lookup reg 1 set __set%d 0x1 ]
+  [ immediate reg 0 drop ]
+__map%d rules-inet1 b
+__map%d rules-inet1 0
+	element 00000006  : drop 0 [end]	element 00000007  : drop 0 [end]
+inet rules-inet1 c
+  [ fib daddr . mark type => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+inet rules-inet1 c
+  [ fib saddr oifname => reg 1 ]
+  [ cmp eq reg 1 0x00006f6c 0x00000000 0x00000000 0x00000000 ]
+inet rules-inet1 c
+  [ fib saddr . mark . iif oif => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ fib saddr oif => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ rt load classid => reg 1 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ rt load classid => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ rt load nexthop4 => reg 1 ]
+  [ cmp eq reg 1 0x04030201 ]
+inet rules-inet1 c
+  [ rt load nexthop6 => reg 1 ]
+  [ cmp eq reg 1 0x00000000 0x00000000 0x00000000 0x01000000 ]
+inet rules-inet1 c
+  [ rt load ipsec => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ numgen reg 1 = inc mod 2 ]
+  [ cmp eq reg 1 0x00000000 ]
+__map%d rules-inet1 b
+__map%d rules-inet1 0
+	element 00000000  : accept 0 [end]	element 00000001  : drop 0 [end]
+inet rules-inet1 c
+  [ numgen reg 1 = inc mod 2 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+inet rules-inet1 c
+  [ numgen reg 1 = random mod 10 offset 5 ]
+  [ cmp eq reg 1 0x00000007 ]
+inet rules-inet1 c
+  [ numgen reg 1 = inc mod 10 ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ numgen reg 1 = inc mod 10 offset 100 ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 2 ]
+  [ hash reg 1 = jhash(reg 2, 4, 0x0) % mod 2 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 2 ]
+  [ hash reg 1 = jhash(reg 2, 4, 0x0) % mod 4 ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 4b @ network header + 12 => reg 2 ]
+  [ payload load 2b @ transport header + 2 => reg 13 ]
+  [ hash reg 1 = jhash(reg 2, 8, 0xdeadbeef) % mod 4 offset 100 ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ hash reg 1 = symhash() % mod 4 ]
+  [ meta set mark with reg 1 ]
+inet rules-inet1 c
+  [ hash reg 1 = symhash() % mod 2 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000008 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000006 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000002  : 0 [end]	element 00000004  : 0 [end]
+inet rules-inet1 c
+  [ ct load state => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+inet rules-inet1 c
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000002 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ ct load state => reg 1 ]
+  [ cmp neq reg 1 0x00000008 ]
+inet rules-inet1 c
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000001 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ immediate reg 0 drop ]
+inet rules-inet1 c
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000000a ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+__map%d rules-inet1 b
+__map%d rules-inet1 0
+	element 00000002  : accept 0 [end]	element 00000004  : accept 0 [end]	element 00000001  : drop 0 [end]
+inet rules-inet1 c
+  [ ct load state => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+inet rules-inet1 c
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000008 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000008 ]
+inet rules-inet1 c
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000008 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000000a ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000008 ]
+inet rules-inet1 c
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000040 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000008 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000006 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ ct load direction => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ ct load direction => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+inet rules-inet1 c
+  [ ct load status => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000004 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ ct load status => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000030 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+inet rules-inet1 c
+  [ ct load status => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000004 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000004 ]
+inet rules-inet1 c
+  [ ct load mark => reg 1 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ ct load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000ff ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ immediate reg 1 0x00000005 ]
+  [ ct set mark with reg 1 ]
+inet rules-inet1 c
+  [ ct load expiration => reg 1 ]
+  [ cmp eq reg 1 0x00007530 ]
+inet rules-inet1 c
+  [ ct load expiration => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ range eq reg 1 0x60ea0000 0x80ee3600 ]
+inet rules-inet1 c
+  [ ct load expiration => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ cmp gt reg 1 0x00399405 ]
+inet rules-inet1 c
+  [ ct load helper => reg 1 ]
+  [ cmp eq reg 1 0x00707466 0x00000000 0x00000000 0x00000000 ]
+inet rules-inet1 c
+  [ ct load label => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000020 0x00000000 0x00000000 0x00000000 ) ^ 0x00000000 0x00000000 0x00000000 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 0x00000000 0x00000000 0x00000000 ]
+__set%d rules-inet1 3
+__set%d rules-inet1 0
+	element 00000002 00000000 00000000 00000000  : 0 [end]	element 00000004 00000000 00000000 00000000  : 0 [end]
+inet rules-inet1 c
+  [ ct load label => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+inet rules-inet1 c
+  [ immediate reg 1 0x00000020 0x00000000 0x00000000 0x00000000 ]
+  [ ct set label with reg 1 ]
+inet rules-inet1 c
+  [ immediate reg 1 0x00000000 0x00000000 0x00000000 0x80000000 ]
+  [ ct set label with reg 1 ]
+inet rules-inet1 c
+  [ ct load id => reg 1 ]
+  [ cmp eq reg 1 0x05000000 ]
+inet rules-inet1 c
+  [ ct load zone => reg 1 ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ immediate reg 1 0x00000005 ]
+  [ ct set zone with reg 1 ]
+inet rules-inet1 c
+  [ ct load zone => reg 1 , dir original ]
+  [ cmp eq reg 1 0x00000005 ]
+inet rules-inet1 c
+  [ immediate reg 1 0x00000005 ]
+  [ ct set zone with reg 1 , dir original ]
+__map%d rules-inet1 b
+__map%d rules-inet1 0
+	element 00000001  : 00000001 0 [end]
+inet rules-inet1 c
+  [ meta load iif => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ ct set zone with reg 1 ]
+inet rules-inet1 c
+  [ immediate reg 1 0x00000007 ]
+  [ ct set event with reg 1 ]
+inet rules-inet1 c
+  [ immediate reg 1 0x00000001 ]
+  [ ct set event with reg 1 ]
+inet rules-inet1 c
+  [ ct load bytes => reg 1 , dir original ]
+  [ byteorder reg 1 = hton(reg 1, 8, 8) ]
+  [ cmp gt reg 1 0x00000000 0x05000000 ]
+inet rules-inet1 c
+  [ ct load bytes => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 8, 8) ]
+  [ cmp gt reg 1 0x00000000 0xa0860100 ]
+inet rules-inet1 c
+  [ ct load packets => reg 1 ]
+  [ cmp eq reg 1 0x00000005 0x00000000 ]
+inet rules-inet1 c
+  [ ct load packets => reg 1 , dir original ]
+  [ byteorder reg 1 = hton(reg 1, 8, 8) ]
+  [ cmp lt reg 1 0x00000000 0x05000000 ]
+inet rules-inet1 c
+  [ ct load avgpkt => reg 1 , dir reply ]
+  [ byteorder reg 1 = hton(reg 1, 8, 8) ]
+  [ cmp gt reg 1 0x00000000 0x05000000 ]
+inet rules-inet1 c
+  [ ct load avgpkt => reg 1 ]
+  [ cmp eq reg 1 0x00000005 0x00000000 ]
+inet rules-inet1 c
+  [ ct load l3protocol => reg 1 , dir original ]
+  [ cmp eq reg 1 0x00000002 ]
+inet rules-inet1 c
+  [ ct load l3protocol => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+inet rules-inet1 c
+  [ ct load protocol => reg 1 , dir original ]
+  [ cmp eq reg 1 0x00000006 ]
+inet rules-inet1 c
+  [ ct load protocol => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+inet rules-inet1 c
+  [ ct load proto_src => reg 1 , dir original ]
+  [ cmp eq reg 1 0x00000500 ]
+inet rules-inet1 c
+  [ ct load proto_dst => reg 1 , dir original ]
+  [ cmp eq reg 1 0x00001600 ]
+inet rules-inet1 c
+  [ ct load src_ip => reg 1 , dir original ]
+  [ cmp eq reg 1 0x04030201 ]
+inet rules-inet1 c
+  [ ct load src_ip => reg 1 , dir original ]
+  [ cmp eq reg 1 0x00030201 ]
+inet rules-inet1 c
+  [ ct load dst_ip => reg 1 , dir reply ]
+  [ cmp eq reg 1 0x04030201 ]
+inet rules-inet1 c
+  [ ct load src_ip6 => reg 1 , dir original ]
+  [ cmp eq reg 1 0x00000000 0x00000000 0x00000000 0x01000000 ]
+inet rules-inet1 c
+  [ ct load protocol => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ ct load proto_dst => reg 1 , dir original ]
+  [ cmp eq reg 1 0x00001600 ]
+inet rules-inet1 c
+  [ connlimit count 5 flags 0 ]
+inet rules-inet1 c
+  [ connlimit count 5 flags 1 ]
+inet rules-inet1 c
+  [ connlimit count 5 flags 1 ]
+  [ immediate reg 0 drop ]

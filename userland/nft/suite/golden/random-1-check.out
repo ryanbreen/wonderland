@@ -1,0 +1,1877 @@
+ip6 t2_0 r0 use 0
+ip6 t2_0 b0 use 0
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+s0 t2_0 0
+s0 t2_0 0
+	element 1289e3be 0000ba0e  : 0 [end]	element 54d8c2a3 0000785a  : 0 [end]	element 4558a65a 00005db8  : 0 [end]	element b5bad4e4 0000e4b9  : 0 [end]	element fa7feccc 0000ff8e  : 0 [end]	element b3ece8b5 0000f9e9  : 0 [end]
+d0 t2_0 30 timeout 777600000ms size 20297
+ip6 t2_0 r0
+  [ fib daddr type => reg 1 ]
+  [ cmp neq reg 1 0x00000001 ]
+  [ exthdr load tcpopt 1b @ 3 + 2 => reg 1 ]
+  [ cmp eq reg 1 0x000000ff ]
+  [ hash reg 1 = symhash() % mod 5 ]
+  [ meta set mark with reg 1 ]
+  [ log ]
+__set%d t2_0 3
+__set%d t2_0 0
+	element 000000ff  : 0 [end]	element 00000060  : 0 [end]	element 000000a0  : 0 [end]	element 000000ee  : 0 [end]
+ip6 t2_0 r0
+  [ rt load tcpmss => reg 1 ]
+  [ cmp eq reg 1 0x000004a1 ]
+  [ payload load 1b @ network header + 7 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ limit rate 621/day burst 5 type packets flags 0x0 ]
+  [ immediate reg 0 continue ]
+netdev t11_0 r0 use 0
+netdev t11_0 r1 use 0
+netdev t11_0 b0 use 0
+s0 t11_0 4
+s1 t11_0 0
+s1 t11_0 0
+	element 1e200750 00006112  : 0 [end]	element e1a7ed0f 00007764  : 0 [end]	element ea2b02ff 0000d08e  : 0 [end]	element 75a1822a 00000f93  : 0 [end]  userdata = { \x00\x03e1\x00 }
+s2 t11_0 4
+y t11_0 0
+netdev t11_0 b0
+  [ meta load protocol => reg 1 ]
+  [ cmp eq reg 1 0x0000dd86 ]
+  [ exthdr load ipv6 1b @ 43 + 2 => reg 1 ]
+  [ cmp gte reg 1 0x000000ff ]
+  [ numgen reg 1 = inc mod 19 offset 18 ]
+  [ meta set mark with reg 1 ]
+  [ counter pkts 2226 bytes 53108 ]
+  [ immediate reg 0 accept ]
+netdev t11_0 r1
+  [ meta load protocol => reg 1 ]
+  [ cmp eq reg 1 0x0000dd86 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ cmp eq reg 1 0x00000020 ]
+  [ meta load iifname => reg 1 ]
+  [ cmp eq reg 1 0x30687465 0x00000000 0x00000000 0x00000000 ]
+  [ exthdr load ipv6 1b @ 0 + 0 present => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ log ]
+  userdata = { \x00\x04a b\x00 }
+inet t11_1 r0 use 0
+inet t11_1 r1 use 0
+inet t11_1 r2 use 0
+inet t11_1 b0 use 0
+inet t11_1 b1 use 0
+table (null) name (null) use 0 [ counter pkts 3 bytes 346 ]
+s0 t11_1 0
+s0 t11_1 0
+	element 0400000a  : 0 [end]	element 0501a8c0  : 0 [end]	element ffffffff  : 0 [end]	element 0100000a  : 0 [end]	element 0500000a  : 0 [end]	element 00000000  : 0 [end]
+d0 t11_1 30 timeout 94000ms size 20825
+v0 t11_1 c
+__set%d t11_1 3
+__set%d t11_1 0
+	element 000000d2 edf890d0 0000ded1  : 0 [end]
+inet t11_1 b0
+  [ meta load iiftype => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ meta load l4proto => reg 1 ]
+  [ payload load 6b @ link header + 6 => reg 9 ]
+  [ lookup reg 1 set __set%d 0x1 ]
+  [ immediate reg 0 jump -> r2 ]
+inet t11_1 b0
+  [ immediate reg 0 goto -> r2 ]
+__set%d t11_1 3
+__set%d t11_1 0
+	element 00000001 00000089 47c5cb41  : 0 [end]	element 00000000 0000002d 00000000  : 0 [end]	element 00000002 00000048 4b906eb2  : 0 [end]
+inet t11_1 b1
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load pkttype => reg 1 ]
+  [ meta load mark => reg 9 ]
+  [ payload load 4b @ network header + 12 => reg 10 ]
+  [ lookup reg 1 set __set%d 0x1 ]
+  [ objref type 1 name c0 ]
+  [ limit rate 24/second burst 56 type packets flags 0x0 ]
+  [ immediate reg 0 accept ]
+__map%d t11_1 b
+__map%d t11_1 0
+	element 0c880119  : accept 0 [end]	element ffffffff  : return 0 [end]	element ffffffff  : return 0 [end]
+inet t11_1 b1
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ exthdr load ipv6 4b @ 44 + 4 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ immediate reg 1 0x00001600 ]
+  [ payload write reg 1 => 2b @ transport header + 2 csum_type 1 csum_off 16 csum_flags 0x0 ]
+  [ log group 4 snaplen 232 qthreshold 0 ]
+  [ immediate reg 0 accept ]
+inet t11_1 b1
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 2b @ network header + 4 => reg 1 ]
+  [ range eq reg 1 0x00000400 0x000044d0 ]
+  [ immediate reg 0 accept ]
+inet t11_1 r1
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000032 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ log prefix q group 1 snaplen 0 qthreshold 3 ]
+  [ immediate reg 0 accept ]
+inet t11_1 r1
+  [ ct load mark => reg 1 ]
+  [ meta set mark with reg 1 ]
+  [ objref type 1 name c0 ]
+  [ immediate reg 0 drop ]
+inet t11_2 r0 use 0
+inet t11_2 b0 use 0
+inet t11_2 b1 use 0
+s0 t11_2 2
+s0 t11_2 0
+	element 00000006  : 0 [end]	element 00000006  : 0 [end]	element 0000003a  : 0 [end]	element 00000032  : 0 [end]  userdata = { \x00\x03e1\x00 }	element 00000033  : 0 [end]
+s1 t11_2 4 size 1373
+s1 t11_2 0
+	element 00000000  : 1 [end]	element ffffffff  : 0 [end]  userdata = { \x01\x04\x01\x00\x00\x00 }
+s2 t11_2 2
+s2 t11_2 0
+	element 00003500  : 0 [end]	element 00005000  : 0 [end]	element 0000bb01  : 0 [end]
+v0 t11_2 8
+v0 t11_2 0
+	element 0401a8c0  : drop 0 [end]
+__set%d t11_2 3
+__set%d t11_2 0
+	element 00000002 00001600 ede03750 0000c444  : 0 [end]	element 000000a0 0000340f 6f30840b 00009a57  : 0 [end]
+inet t11_2 b0
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000003a ]
+  [ meta load iiftype => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ payload load 2b @ transport header + 2 => reg 9 ]
+  [ payload load 6b @ link header + 0 => reg 10 ]
+  [ lookup reg 1 set __set%d ]
+  [ log prefix q group 1 snaplen 0 qthreshold 16 ]
+  [ immediate reg 0 accept ]
+  userdata = { \x00\x04x-1\x00 }
+inet t11_2 b0
+  [ immediate reg 0 drop ]
+__set%d t11_2 3
+__set%d t11_2 0
+	element 00000002  : 0 [end]	element 00000003  : 0 [end]
+inet t11_2 b0
+  [ fib daddr . iif type => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ reject type 2 code 0 ]
+__set%d t11_2 3
+__set%d t11_2 0
+	element c3ac684c 000000ea  : 0 [end]	element 00000004 00000000  : 0 [end]
+inet t11_2 b0
+  [ meta load priority => reg 1 ]
+  [ cmp neq reg 1 0x00010002 ]
+  [ ct load bytes => reg 1 ]
+  [ lookup reg 1 set __set%d 0x1 ]
+  [ meta load iifname => reg 1 ]
+  [ cmp eq reg 1 0x00707070 ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 2b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000fcff ) ^ 0x00000200 ]
+  [ payload write reg 1 => 2b @ network header + 0 csum_type 1 csum_off 10 csum_flags 0x0 ]
+  [ log group 8 snaplen 152 qthreshold 0 ]
+inet t11_2 b1
+  [ exthdr load tcpopt 1b @ 8 + 0 present => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ ct load mark => reg 1 ]
+  [ meta set mark with reg 1 ]
+  [ masq ]
+inet t11_2 b1
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 4b @ transport header + 4 => reg 1 ]
+  [ cmp gt reg 1 0xffffffff ]
+  [ counter pkts 0 bytes 0 ]
+  [ immediate reg 1 0xf0a0bd44 0xbb865d1d 0x41cc5820 0x00405c93 ]
+  [ immediate reg 2 0xf0a0bd44 0xbb865d1d 0x41cc5820 0xff7f5c93 ]
+  [ nat snat ip6 addr_min reg 1 addr_max reg 2 flags 0x40 ]
+  userdata = { \x00\x03hi\x00 }
+__set%d t11_2 3
+__set%d t11_2 0
+	element 000000b3 00000001 00000006  : 0 [end]	element 00000008 00000003 000000e0  : 0 [end]	element 0000000b 00000006 00000084  : 0 [end]
+inet t11_2 b1
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ payload load 1b @ transport header + 1 => reg 9 ]
+  [ payload load 1b @ network header + 9 => reg 10 ]
+  [ lookup reg 1 set __set%d ]
+  [ payload load 1b @ network header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000003 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ immediate reg 1 0x00f07f8e ]
+  [ immediate reg 2 0xffff7f8e ]
+  [ nat snat ip addr_min reg 1 addr_max reg 2 flags 0x40 ]
+inet t11_2 r0
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 9 => reg 1 ]
+  [ cmp lt reg 1 0x0000003a ]
+  [ payload load 2b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000003ff ) ^ 0x0000a000 ]
+  [ payload write reg 1 => 2b @ network header + 0 csum_type 1 csum_off 10 csum_flags 0x0 ]
+  [ immediate reg 0 accept ]
+inet t11_2 r0
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ immediate reg 1 0x00000007 ]
+  [ payload write reg 1 => 1b @ network header + 7 csum_type 0 csum_off 0 csum_flags 0x0 ]
+  [ immediate reg 0 accept ]
+inet t14_0 r0 use 0
+inet t14_0 r1 use 0
+inet t14_0 b0 use 0
+inet t14_0 b1 use 0
+inet t14_0 b2 use 0
+s0 t14_0 0
+s0 t14_0 0
+	element 0000002e  : 0 [end]	element 0000000a  : 0 [end]	element 00000013  : 0 [end]	element 00000000  : 0 [end]	element 00000000  : 0 [end]  userdata = { \x00\x03e3\x00 }	element 00000033  : 0 [end]
+s1 t14_0 0
+s1 t14_0 0
+	element 0700000a  : 0 [end]	element 0201a8c0  : 0 [end]	element 0600000a  : 0 [end]	element ffffffff  : 0 [end]	element 00000000  : 0 [end]  userdata = { \x00\x03e2\x00 }	element 09e1887e  : 0 [end]
+dc t14_0 10 size 7697
+dm t14_0 28 size 77
+k t14_0 84
+k t14_0 0
+	element 31687465 00000000 00000000 00000000 0000000a 0000003a  - 31687465 00000000 00000000 00000000 0000000a 0000003a  : 0 [end]
+m0 t14_0 8
+__set%d t14_0 3
+__set%d t14_0 0
+	element 000000f8  : 0 [end]	element 00000000  : 0 [end]	element 00000020  : 0 [end]	element 000000a0  : 0 [end]	element 000000a0  : 0 [end]
+inet t14_0 b0
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000fc ) ^ 0x00000000 ]
+  [ lookup reg 1 set __set%d ]
+  [ exthdr load tcpopt 1b @ 3 + 2 => reg 1 ]
+  [ cmp eq reg 1 0x000000ff ]
+  [ log prefix in:  ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x0000bb01 ]
+  [ immediate reg 1 0xffffffff ]
+  [ immediate reg 2 0x0000e300 ]
+  [ immediate reg 3 0x00002109 ]
+  [ nat dnat ip addr_min reg 1 proto_min reg 2 proto_max reg 3 flags 0x2 ]
+bridge t21_0 r0 use 0
+bridge t21_0 r1 use 0
+bridge t21_0 r2 use 0
+bridge t21_0 b0 use 0
+bridge t21_0 b1 use 0
+bridge t21_0 b2 use 0
+s0 t21_0 2
+s0 t21_0 0
+	element b80d0120 00000000 00000000 3bdb0000  : 0 [end]	element 00000000 00000000 00000000 00000000  : 0 [end]
+s1 t21_0 4
+s1 t21_0 0
+	element 00000000  : 1 [end]	element c5f8a263  : 0 [end]	element c6f8a263  : 1 [end]	element 00000068  : 0 [end]	element 00000070  : 1 [end]	element 0201a8c0  : 0 [end]	element 0301a8c0  : 1 [end]	element 0301a8c0  : 0 [end]	element 0401a8c0  : 1 [end]	element 00d851f5  : 0 [end]	element 00dc51f5  : 1 [end]	element ffffffff  : 0 [end]  userdata = { \x01\x04\x01\x00\x00\x00 }
+s2 t21_0 0
+s2 t21_0 0
+	element 00000001  : 0 [end]
+d0 t21_0 30 timeout 1320000ms size 19007
+bridge t21_0 b0
+  [ meta load len => reg 1 ]
+  [ cmp neq reg 1 0x0000ffff ]
+  [ immediate reg 0 return ]
+  userdata = { \x00\x03hi\x00 }
+__map%d t21_0 b
+__map%d t21_0 0
+	element 0000a320  : jump -> r0 0 [end]	element 000009d8  : drop 0 [end]	element 0000f6cc  : return 0 [end]
+bridge t21_0 b0
+  [ meta load hour => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000040 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ payload load 2b @ transport header + 14 => reg 1 ]
+  [ cmp eq reg 1 0x000015ac ]
+  [ log prefix a b c  ]
+  [ immediate reg 0 drop ]
+bridge t21_0 b0
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 0 => reg 1 ]
+  [ cmp lte reg 1 0x0000ffff ]
+  [ exthdr load tcpopt 1b @ 3 + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ log group 6 snaplen 5 qthreshold 0 ]
+  [ exthdr reset tcpopt 4 ]
+  [ immediate reg 0 continue ]
+  userdata = { \x00\x04x-1\x00 }
+bridge t21_0 b0
+  [ immediate reg 0 accept ]
+  userdata = { \x00\x04x-1\x00 }
+bridge t21_0 b0
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000ff ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x000000eb ]
+bridge t21_0 b1
+  [ meta load oifname => reg 1 ]
+  [ cmp eq reg 1 0x00006f6c 0x00000000 0x00000000 0x00000000 ]
+  [ meta load iifname => reg 1 ]
+  [ cmp eq reg 1 0x00707070 ]
+bridge t21_0 b1
+  [ meta load protocol => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ payload load 1b @ network header + 8 => reg 1 ]
+  [ range neq reg 1 0x000000de 0x000000ff ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000088 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00003500 ]
+  [ immediate reg 0 accept ]
+inet t24_0 r0 use 0
+inet t24_0 b0 use 0
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+inet t24_0 b0
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000f0 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x000000f0 ]
+  [ meta load priority => reg 1 ]
+  [ cmp eq reg 1 0x0000000d ]
+__set%d t24_0 3
+__set%d t24_0 0
+	element ffffffff 0000000c  : 0 [end]
+__map%d t24_0 b
+__map%d t24_0 0
+	element 00000000  : ffffffff 0 [end]	element 00000001  : 0001a8c0 0 [end]
+inet t24_0 b0
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 4b @ network header + 16 => reg 1 ]
+  [ payload load 1b @ transport header + 1 => reg 9 ]
+  [ lookup reg 1 set __set%d ]
+  [ ct load direction => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ numgen reg 1 = inc mod 4 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ immediate reg 1 0x00000000 0x00000001 0x00000000 0x00000000 ]
+  [ ct set label with reg 1 ]
+  [ numgen reg 1 = inc mod 2 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat dnat ip addr_min reg 1 ]
+inet t24_0 b0
+  [ rt load tcpmss => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x0101a8c0 ]
+  [ immediate reg 2 0x00009f01 ]
+  [ immediate reg 3 0x0000291a ]
+  [ nat dnat ip addr_min reg 1 proto_min reg 2 proto_max reg 3 flags 0x2 ]
+__set%d t24_0 7
+__set%d t24_0 0
+	element 00000000  : 1 [end]	element 0500000a  : 0 [end]	element 0600000a  : 1 [end]	element 0013422b  : 0 [end]	element 0014422b  : 1 [end]	element 004020fe  : 0 [end]	element 008020fe  : 1 [end]
+inet t24_0 r0
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 16 => reg 1 ]
+  [ lookup reg 1 set __set%d 0x1 ]
+  [ immediate reg 0 drop ]
+inet t24_1 r0 use 0
+inet t24_1 r1 use 0
+inet t24_1 b0 use 0
+inet t24_1 b1 use 0
+s0 t24_1 0
+inet t24_1 b1
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000004a ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ immediate reg 1 0xbcca7e06 0x00000000 0x00000000 0x00000000 ]
+  [ immediate reg 2 0xbfca7e06 0xffffffff 0xffffffff 0xffffffff ]
+  [ nat dnat ip6 addr_min reg 1 addr_max reg 2 flags 0x40 ]
+__map%d t24_1 b
+__map%d t24_1 0
+	element 00000000  : 8f8dc3d6 0 [end]	element 00000001  : 232bc6d5 0 [end]
+inet t24_1 b1
+  [ numgen reg 1 = inc mod 2 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat dnat ip addr_min reg 1 ]
+inet t24_1 r0
+  [ counter pkts 0 bytes 0 ]
+ip6 t24_2 r0 use 0
+ip6 t24_2 r1 use 0
+ip6 t24_2 r2 use 0
+ip6 t24_2 b0 use 0
+s0 t24_2 0
+s0 t24_2 0
+	element 0000001e  : 0 [end]  userdata = { \x00\x03e7\x00 }
+s1 t24_2 0
+s1 t24_2 0
+	element 00000000  : 0 [end]	element 00000001  : 0 [end]	element 00000027  : 0 [end]	element 0000002e  : 0 [end]	element 00000028  : 0 [end]	element 00000001  : 0 [end]
+s2 t24_2 0
+s2 t24_2 0
+	element ffffffff  : 0 [end]  userdata = { \x00\x03e4\x00 }	element 0501a8c0  : 0 [end]	element 00000000  : 0 [end]	element 0200000a  : 0 [end]	element 00000000  : 0 [end]
+d0 t24_2 30 timeout 46000ms size 62279
+m0 t24_2 8
+ip6 t24_2 b0
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x0000329d ]
+  [ exthdr load ipv6 1b @ 0 + 1 => reg 1 ]
+  [ cmp neq reg 1 0x000000ff ]
+  [ immediate reg 1 0x00000000 0x00000040 0x00000000 0x00000000 ]
+  [ ct set label with reg 1 ]
+  [ immediate reg 1 0x00000000 0x00000000 0x00000000 0x00000000 ]
+  [ nat snat ip6 addr_min reg 1 flags 0x4 ]
+__map%d t24_2 b
+__map%d t24_2 0
+	element 3983f5fc 0000899b 00000002  : continue 0 [end]
+ip6 t24_2 b0
+  [ ct load state => reg 1 ]
+  [ cmp neq reg 1 0x00000004 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+  [ meta load mark => reg 1 ]
+  [ payload load 2b @ transport header + 2 => reg 9 ]
+  [ meta load pkttype => reg 10 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+  [ immediate reg 1 0x00000040 0x00000000 0x00000000 0x00000000 ]
+  [ immediate reg 2 0xffffff40 0xffffffff 0xffffffff 0xffffffff ]
+  [ nat snat ip6 addr_min reg 1 addr_max reg 2 flags 0x40 ]
+__set%d t24_2 3
+__set%d t24_2 0
+	element 00000010  : 0 [end]	element 00000002  : 0 [end]
+ip6 t24_2 b0
+  [ meta load skgid => reg 1 ]
+  [ cmp eq reg 1 0x00001f4a ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 1 0x22593269 0xfc40cc7e 0x0020ca5f 0x00000000 ]
+  [ immediate reg 2 0x22593269 0xfc40cc7e 0xff27ca5f 0xffffffff ]
+  [ nat snat ip6 addr_min reg 1 addr_max reg 2 flags 0x40 ]
+__set%d t24_2 3
+__set%d t24_2 0
+	element 00000006  : 0 [end]	element 00000011  : 0 [end]
+ip6 t24_2 b0
+  [ payload load 3b @ network header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00ffff0f ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x002f8a02 ]
+  [ meta load l4proto => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 1 0x00000000 0x00000000 0x00000000 0x00000000 ]
+  [ immediate reg 2 0x0000f518 ]
+  [ nat snat ip6 addr_min reg 1 proto_min reg 2 flags 0x6 ]
+ip6 t24_2 r0
+  [ immediate reg 1 0x00000005 ]
+  [ ct set event with reg 1 ]
+  [ immediate reg 0 accept ]
+__set%d t24_2 3
+__set%d t24_2 0
+	element 00000088 392d7262 00000000 00000000 00000000 30687465 00000000 00000000 00000000  : 0 [end]	element 00000032 31687465 00000000 00000000 00000000 00006f6c 00000000 00000000 00000000  : 0 [end]	element 0000002f 30687465 00000000 00000000 00000000 00006f6c 00000000 00000000 00000000  : 0 [end]	element 0000003a 382d7262 00000000 00000000 00000000 31687465 00000000 00000000 00000000  : 0 [end]
+ip6 t24_2 r0
+  [ ct load bytes => reg 1 ]
+  [ cmp neq reg 1 0xf497dd45 0x0000008c ]
+  [ payload load 4b @ transport header + 12 => reg 1 ]
+  [ cmp lte reg 1 0x08000000 ]
+  [ meta load l4proto => reg 1 ]
+  [ meta load iifname => reg 9 ]
+  [ meta load iifname => reg 13 ]
+  [ lookup reg 1 set __set%d 0x1 ]
+  [ immediate reg 1 0x00000071 ]
+  [ payload write reg 1 => 1b @ network header + 7 csum_type 0 csum_off 0 csum_flags 0x0 ]
+  [ immediate reg 0 drop ]
+ip6 t24_2 r2
+  [ counter pkts 0 bytes 0 ]
+inet t26_0 r0 use 0
+inet t26_0 r1 use 0
+inet t26_0 b0 use 0
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+s0 t26_0 0
+s0 t26_0 0
+	element 49710e67 00006e42  : 0 [end]	element 0f7cbac7 0000960f  : 0 [end]	element ed03163f 0000a3a0  : 0 [end]
+d0 t26_0 30 size 61597
+y t26_0 0
+v0 t26_0 8
+v0 t26_0 0
+	element 8b2f225b  : goto -> r1 0 [end]
+__map%d t26_0 b
+__map%d t26_0 0
+	element 23758590  : drop 0 [end]
+inet t26_0 b0
+  [ meta load iifname => reg 1 ]
+  [ cmp eq reg 1 0x00006f6c 0x00000000 0x00000000 0x00000000 ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000003a ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ transport header + 4 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+  [ immediate reg 0 return ]
+inet t26_0 r0
+  [ payload load 3b @ network header + 4 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00feff3f ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ log prefix in:  ]
+  [ immediate reg 1 0xe3a6aff5 ]
+  [ meta set mark with reg 1 ]
+  [ numgen reg 1 = inc mod 4 ]
+  [ queue sreg_qnum 1 bypass ]
+inet t26_0 r1
+  [ ct load status => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000020 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000003 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+__map%d t26_0 f
+__map%d t26_0 0
+	element 00000000  : 1 [end]	element 00000008  : accept 0 [end]	element 00000009  : 1 [end]	element 00000038  : return 0 [end]	element 00000039  : 1 [end]	element 00000080  : continue 0 [end]	element 000000f2  : 1 [end]
+__map%d t26_0 b
+__map%d t26_0 0
+	element 00000000  : 00000005 0 [end]	element 00000001  : 00000006 0 [end]
+inet t26_0 r1
+  [ meta load mark => reg 1 ]
+  [ cmp eq reg 1 0x00000013 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000033 ]
+  [ payload load 1b @ transport header + 1 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 2b @ network header + 8 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000ff00 ) ^ 0x000000b2 ]
+  [ payload write reg 1 => 2b @ network header + 8 csum_type 1 csum_off 10 csum_flags 0x0 ]
+  [ numgen reg 1 = random mod 2 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ meta set mark with reg 1 ]
+  [ queue num 0 ]
+__set%d t26_0 3
+__set%d t26_0 0
+	element 0000ffff  : 0 [end]	element 00005000  : 0 [end]
+__set%d t26_0 3
+__set%d t26_0 0
+	element 00000002  : 0 [end]	element 00000003  : 0 [end]
+inet t26_0 r1
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000f0 ) ^ 0x00000000 ]
+  [ cmp gt reg 1 0x00000090 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000084 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ fib daddr . iif type => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ log level 7 ]
+inet t28_0 r0 use 0
+inet t28_0 r1 use 0
+inet t28_0 r2 use 0
+inet t28_0 b0 use 0
+inet t28_0 b1 use 0
+inet t28_0 b2 use 0
+s0 t28_0 0
+s0 t28_0 0
+	element 30687465 00000000 00000000 00000000  : 0 [end]	element 00006f6c 00000000 00000000 00000000  : 0 [end]  userdata = { \x00\x03e5\x00 }	element 322d7262 00000000 00000000 00000000  : 0 [end]	element 30687465 00000000 00000000 00000000  : 0 [end]	element 30687465 00000000 00000000 00000000  : 0 [end]  userdata = { \x00\x03e4\x00 }	element 342d7262 00000000 00000000 00000000  : 0 [end]
+s1 t28_0 2
+s1 t28_0 0
+	element 30687465 00000000 00000000 00000000  : 0 [end]	element 342d7262 00000000 00000000 00000000  : 0 [end]	element 30687465 00000000 00000000 00000000  : 0 [end]	element 336e7574 00000000 00000000 00000000  : 0 [end]	element 30687465 00000000 00000000 00000000  : 0 [end]	element 356e7574 00000000 00000000 00000000  : 0 [end]
+s2 t28_0 0
+s2 t28_0 0
+	element 00000000  : 0 [end]	element 0000002e  : 0 [end]	element 00000000  : 0 [end]
+v0 t28_0 c
+v0 t28_0 0
+	element 00000000  : 1 [end]	element 0200000a  : goto -> r0 0 [end]	element 0300000a  : 1 [end]
+inet t28_0 b0
+  [ fib daddr type => reg 1 ]
+  [ cmp neq reg 1 0x00000001 ]
+  [ immediate reg 1 0x02b93f62 ]
+  [ meta set mark with reg 1 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x0000bb01 ]
+  [ immediate reg 1 0x0700000a ]
+  [ immediate reg 2 0x0000a800 ]
+  [ immediate reg 3 0x0000a40e ]
+  [ nat snat ip addr_min reg 1 proto_min reg 2 proto_max reg 3 flags 0x2 ]
+  userdata = { \x00\x04a b\x00 }
+__map%d t28_0 f
+__map%d t28_0 0
+	element 00000000  : 1 [end]	element 00002000  : 00000051 0 [end]	element 00002100  : 1 [end]	element 0000a000  : 00000013 0 [end]	element 0000d500  : 1 [end]
+inet t28_0 b0
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ meta set mark with reg 1 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00007aa5 ]
+  [ immediate reg 1 0x0501a8c0 ]
+  [ immediate reg 2 0x0000e700 ]
+  [ immediate reg 3 0x0000fd08 ]
+  [ nat snat ip addr_min reg 1 proto_min reg 2 proto_max reg 3 flags 0x2 ]
+inet t28_0 b0
+  [ ct load packets => reg 1 , dir original ]
+  [ cmp eq reg 1 0x00000000 0x00000000 ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 16 => reg 1 ]
+  [ lookup reg 1 set v0 dreg 0 ]
+  [ immediate reg 1 0x0000003b ]
+  [ ct set mark with reg 1 ]
+  [ counter pkts 3629 bytes 15225 ]
+  [ immediate reg 1 0x00604fdf ]
+  [ immediate reg 2 0xff7f4fdf ]
+  [ nat snat ip addr_min reg 1 addr_max reg 2 flags 0x40 ]
+__map%d t28_0 b
+__map%d t28_0 0
+	element 9c5abe00 11d00969  : return 0 [end]	element 8306c800 1726718b  : accept 0 [end]	element 9de64400 168eb8b6  : accept 0 [end]	element 2111e600 1c535e37  : accept 0 [end]	element 2d8fd200 13c3aaa3  : drop 0 [end]
+inet t28_0 b0
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000ff ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x000000da ]
+  [ meta load time => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x0000bb01 ]
+  [ immediate reg 1 0xb80d0120 0x00000000 0x00000100 0x05000000 ]
+  [ immediate reg 2 0x0000e401 ]
+  [ immediate reg 3 0x00003622 ]
+  [ nat snat ip6 addr_min reg 1 proto_min reg 2 proto_max reg 3 flags 0x2 ]
+inet t28_0 b1
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x00000017 ]
+__set%d t28_0 3
+__set%d t28_0 0
+	element 00000006  : 0 [end]	element 00000011  : 0 [end]
+inet t28_0 b1
+  [ meta load l4proto => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 1 0xffffffff ]
+  [ immediate reg 2 0x0000920e ]
+  [ nat snat ip addr_min reg 1 proto_min reg 2 flags 0xa ]
+__map%d t28_0 b
+__map%d t28_0 0
+	element 00000002  : accept 0 [end]	element 00000001  : drop 0 [end]
+inet t28_0 b1
+  [ ct load state => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+inet t28_0 r0
+  [ queue num 0 ]
+inet t33_0 r0 use 0
+inet t33_0 r1 use 0
+inet t33_0 b0 use 0
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+s0 t33_0 0
+s1 t33_0 0
+s1 t33_0 0
+	element a31c3c7d 00006d91  : 0 [end]	element a43fbb21 00008b7c  : 0 [end]
+s2 t33_0 0
+s2 t33_0 0
+	element 0001a8c0  : 0 [end]  userdata = { \x00\x03e6\x00 }	element ffffffff  : 0 [end]	element 00000000  : 0 [end]	element 00000000  : 0 [end]	element f7fd53d8  : 0 [end]
+d0 t33_0 30 size 30977
+y t33_0 0
+__set%d t33_0 3
+__set%d t33_0 0
+	element 00000001  : 0 [end]	element 00000033  : 0 [end]	element 0000002f  : 0 [end]
+__map%d t33_0 b
+__map%d t33_0 0
+	element 00000000  : 00000000 00000000 ffff0000 03030201 0 [end]	element 00000001  : 0375f74b 345cc32a 09f44348 77f1eabf 0 [end]
+inet t33_0 b0
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 1b @ network header + 6 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ counter pkts 0 bytes 0 ]
+  [ numgen reg 1 = inc mod 2 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat snat ip6 addr_min reg 1 ]
+  userdata = { \x00\x03hi\x00 }
+inet t35_0 r0 use 0
+inet t35_0 r1 use 0
+inet t35_0 r2 use 0
+inet t35_0 b0 use 0
+inet t35_0 b1 use 0
+inet t35_0 b2 use 0
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+s0 t35_0 0 size 2644
+s0 t35_0 0
+	element 00000032  : 0 [end]  userdata = { \x00\x03e8\x00 }	element 00000011  : 0 [end]	element 00000006  : 0 [end]	element 00000006  : 0 [end]  userdata = { \x00\x03e5\x00 }	element 00000001  : 0 [end]	element 00000084  : 0 [end]
+s1 t35_0 0
+s1 t35_0 0
+	element 0000000a  : 0 [end]	element 00000008  : 0 [end]	element 00000008  : 0 [end]
+dc t35_0 10
+dm t35_0 28
+y t35_0 0
+m0 t35_0 8
+inet t35_0 b1
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ cmp eq reg 1 0x00000080 ]
+  [ ct load direction => reg 1 ]
+  [ cmp neq reg 1 0x00000001 ]
+  [ immediate reg 0 accept ]
+__set%d t35_0 7
+__set%d t35_0 0
+	element 00000000  : 1 [end]	element 01000000  : 0 [end]	element f2000000  : 1 [end]
+inet t35_0 b2
+  [ meta load mark => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ lookup reg 1 set __set%d ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 2b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000c00f ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ payload load 2b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00003ff0 ) ^ 0x00008002 ]
+  [ payload write reg 1 => 2b @ network header + 0 csum_type 0 csum_off 0 csum_flags 0x0 ]
+  [ immediate reg 0 accept ]
+inet t35_0 b2
+  [ queue num 0 ]
+inet t35_0 b2
+  [ immediate reg 0 drop ]
+inet t35_0 r0
+  [ last never ]
+  [ immediate reg 0 continue ]
+inet t35_0 r0
+  [ numgen reg 1 = inc mod 4 ]
+  [ queue sreg_qnum 1 bypass ]
+__set%d t35_0 3
+__set%d t35_0 0
+	element 00000008  : 0 [end]	element 00000000  : 0 [end]
+inet t35_0 r1
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ payload load 2b @ transport header + 4 => reg 1 ]
+  [ cmp gt reg 1 0x0000ffff ]
+  [ numgen reg 1 = inc mod 4 ]
+  [ queue sreg_qnum 1 bypass ]
+__set%d t35_0 3
+__set%d t35_0 0
+	element 00000011 00000043  : 0 [end]	element 00000006 4fcb39fc  : 0 [end]	element 00000088 b1d4b60a  : 0 [end]	element 00000084 00000058  : 0 [end]
+inet t35_0 r2
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 9 => reg 1 ]
+  [ ct load mark => reg 9 ]
+  [ lookup reg 1 set __set%d ]
+  [ fib saddr . iif oif present => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ immediate reg 0 drop ]
+ip6 t35_1 r0 use 0
+ip6 t35_1 r1 use 0
+ip6 t35_1 b0 use 0
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+s0 t35_1 4
+s0 t35_1 0
+	element 00000000  : 1 [end]	element f4000000  : 0 [end]	element f5000000  : 1 [end]	element a0fa8dd6  : 0 [end]  userdata = { \x00\x03e6\x00 }	element a1fa8dd6  : 1 [end]
+s1 t35_1 0
+s1 t35_1 0
+	element 00000000  : 0 [end]
+s2 t35_1 0
+s2 t35_1 0
+	element a20cf07f c722d158 debad845 33a824b8  : 0 [end]	element 000080fe 00000000 00000000 5700fb8f  : 0 [end]	element 000080fe 00000000 00000000 0b00f06c  : 0 [end]
+ip6 t35_1 b0
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000004a ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000ff ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000083 ]
+  [ meta load cgroup => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ objref type 1 name c0 ]
+  [ queue num 0 ]
+__set%d t35_1 3
+__set%d t35_1 0
+	element 00000008  : 0 [end]	element 00000001  : 0 [end]
+__set%d t35_1 7
+__set%d t35_1 0
+	element 00000000  : 0 [end]	element 0000000d  : 1 [end]	element 0000000f  : 0 [end]	element 00000010  : 1 [end]
+ip6 t35_1 b0
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ payload load 1b @ transport header + 12 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000f0 ) ^ 0x00000000 ]
+  [ bitwise reg 1 = ( reg 1 >> 0x00000004 ) ]
+  [ lookup reg 1 set __set%d 0x1 ]
+  [ log prefix q group 1 snaplen 0 qthreshold 15 ]
+  [ immediate reg 0 drop ]
+  userdata = { \x00\x03hi\x00 }
+ip6 t35_1 r0
+  [ queue num 2 ]
+ip t36_0 r0 use 0
+ip t36_0 b0 use 0
+ip t36_0 b1 use 0
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+s0 t36_0 0
+s0 t36_0 0
+	element 937f5a19  : 0 [end]	element 00000032  : 0 [end]	element 000000fb  : 0 [end]	element 2b22697f  : 0 [end]
+d0 t36_0 30 size 65501
+dc t36_0 0 size 3877
+dm t36_0 28 size 77
+m0 t36_0 8
+ip t36_0 b0
+  [ reject type 0 code 3 ]
+__set%d t36_0 7
+__set%d t36_0 0
+	element 00000000  : 1 [end]	element 06000000  : 0 [end]	element 00000100  : 1 [end]
+ip t36_0 b0
+  [ meta load len => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ lookup reg 1 set __set%d ]
+  [ queue num 0 ]
+ip t36_0 b0
+  [ payload load 2b @ network header + 2 => reg 1 ]
+  [ cmp gt reg 1 0x00003799 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ dynset update reg_key 1 set d0 timeout 67000ms expr [ counter pkts 0 bytes 0 ] ]
+ip t36_0 r0
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x00000003 ]
+  [ payload load 2b @ transport header + 6 => reg 1 ]
+  [ cmp eq reg 1 0x0000ffff ]
+  [ immediate reg 1 0x00000000 ]
+  [ payload write reg 1 => 2b @ network header + 4 csum_type 1 csum_off 10 csum_flags 0x0 ]
+  [ last never ]
+  [ immediate reg 0 drop ]
+ip6 t36_1 r0 use 0
+ip6 t36_1 b0 use 0
+ip6 t36_1 b1 use 0
+ip6 t36_1 b2 use 0
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+table (null) name (null) use 0 [ counter pkts 8 bytes 322 ]
+s0 t36_1 4
+ip6 t36_1 b0
+  [ hash reg 1 = symhash() % mod 6 ]
+  [ meta set mark with reg 1 ]
+  [ immediate reg 0 return ]
+ip6 t36_1 b0
+  [ ct load direction => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ objref type 1 name c0 ]
+  [ numgen reg 1 = inc mod 4 ]
+  [ queue sreg_qnum 1 bypass ]
+__map%d t36_1 b
+__map%d t36_1 0
+	element 00010002  : accept 0 [end]	element 00010002  : accept 0 [end]	element ffff0000  : drop 0 [end]
+ip6 t36_1 b0
+  [ meta load priority => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+  [ ct load zone => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 2, 2) ]
+  [ cmp gt reg 1 0x00000200 ]
+  [ immediate reg 0 drop ]
+ip6 t36_1 b0
+  [ ct load bytes => reg 1 ]
+  [ cmp neq reg 1 0x8991161c 0x000000cc ]
+  [ log tcpseq tcpopt ipopt uid macdecode ]
+  [ immediate reg 0 continue ]
+ip6 t36_1 b1
+  [ immediate reg 1 0x000002ff 0x00000000 0x00000000 0x08000000 ]
+  [ nat dnat ip6 addr_min reg 1 flags 0x18 ]
+  userdata = { \x00\x04x-1\x00 }
+__set%d t36_1 3
+__set%d t36_1 0
+	element 00001600 00000037 00000001  : 0 [end]	element 0000ad0e 00000013 00000304  : 0 [end]
+ip6 t36_1 b2
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000084 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ ct load mark => reg 9 ]
+  [ meta load iiftype => reg 10 ]
+  [ lookup reg 1 set __set%d ]
+  [ exthdr reset tcpopt 4 ]
+  [ immediate reg 1 0xbecf96fc 0xe1e3ac0d 0x95e8f62b 0xc36290bc ]
+  [ nat snat ip6 addr_min reg 1 ]
+ip6 t36_1 b2
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000003a ]
+  [ payload load 1b @ transport header + 1 => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ immediate reg 1 0x000002ff 0x00000000 0x00000000 0x10000000 ]
+  [ nat snat ip6 addr_min reg 1 flags 0x18 ]
+__set%d t36_1 87
+__set%d t36_1 0
+	element 000080fe 00000000 00000000 01002b05 336e7574 00000000 00000000 00000000  - 000080fe 00000000 00000000 01002b05 336e7574 00000000 00000000 00000000  : 0 [end]	element 000080fe 00000000 00000000 3400db60 00707070 00000000 00000000 00000000  - 000080fe 00000000 00000000 3400db60 ff707070 ffffffff ffffffff ffffffff  : 0 [end]
+__map%d t36_1 f
+__map%d t36_1 0
+	element 00000000  : 1 [end]	element 00002e00  : 000000aa 0 [end]	element 00002f00  : 1 [end]	element 00007300  : 0000004d 0 [end]	element 00002601  : 1 [end]
+__set%d t36_1 3
+__set%d t36_1 0
+	element 00000006  : 0 [end]	element 00000011  : 0 [end]
+ip6 t36_1 b2
+  [ payload load 16b @ network header + 8 => reg 1 ]
+  [ meta load oifname => reg 2 ]
+  [ lookup reg 1 set __set%d ]
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x41169394 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000003 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ meta set mark with reg 1 ]
+  [ meta load l4proto => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 1 0xb80d0120 0x00000000 0x00000000 0x94ad0000 ]
+  [ immediate reg 2 0x00009b11 ]
+  [ nat snat ip6 addr_min reg 1 proto_min reg 2 flags 0x2 ]
+__map%d t36_1 b
+__map%d t36_1 0
+	element 0000004d  : jump -> r0 0 [end]
+__map%d t36_1 b
+__map%d t36_1 0
+	element 00005000  : 000080fe 00000000 00000000 290019eb 0000901f 0 [end]	element 0000bb01  : 000002ff 00000000 00000000 02000000 0000fb20 0 [end]
+ip6 t36_1 b2
+  [ fib saddr . iif oif present => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ exthdr load ipv6 1b @ 0 + 1 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat snat ip6 addr_min reg 1 proto_min reg 2 ]
+ip6 t36_1 b2
+  [ meta load len => reg 1 ]
+  [ cmp neq reg 1 0x0000ffff ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000051 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x0000000d ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00001600 ]
+  [ immediate reg 1 0x000002ff 0x00000000 0x00000000 0x07000000 ]
+  [ immediate reg 2 0x00006f00 ]
+  [ immediate reg 3 0x0000c61a ]
+  [ nat snat ip6 addr_min reg 1 proto_min reg 2 proto_max reg 3 flags 0x2 ]
+__set%d t36_1 3
+__set%d t36_1 0
+	element 00000040  : 0 [end]	element 00000004  : 0 [end]	element 00000001  : 0 [end]
+__map%d t36_1 b
+__map%d t36_1 0
+	element 00005000  : b80d0120 00000000 00000100 09000000 0 [end]	element 0000bb01  : 000080fe 00000000 00000000 2200c50a 0 [end]
+ip6 t36_1 b2
+  [ ct load state => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ payload load 3b @ network header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000f0 ) ^ 0x00100000 ]
+  [ payload write reg 1 => 3b @ network header + 1 csum_type 0 csum_off 0 csum_flags 0x0 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat snat ip6 addr_min reg 1 ]
+  userdata = { \x00\x06\xc3\xbcber\x00 }
+ip6 t36_1 b2
+  [ meta load oifname => reg 1 ]
+  [ cmp neq reg 1 0x00006f6c 0x00000000 0x00000000 0x00000000 ]
+  [ immediate reg 1 0x00000001 ]
+  [ meta set nftrace with reg 1 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ immediate reg 1 0x00005000 ]
+  [ payload write reg 1 => 2b @ transport header + 2 csum_type 1 csum_off 16 csum_flags 0x0 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x000080fe 0x00000000 0x00000000 0x0400d341 ]
+  [ immediate reg 2 0x00002001 ]
+  [ immediate reg 3 0x0000cf09 ]
+  [ nat snat ip6 addr_min reg 1 proto_min reg 2 proto_max reg 3 flags 0x2 ]
+ip t37_0 r0 use 0
+ip t37_0 r1 use 0
+ip t37_0 r2 use 0
+ip t37_0 b0 use 0
+ip t37_0 b1 use 0
+s0 t37_0 0
+s0 t37_0 0
+	element 00000026  : 0 [end]
+s1 t37_0 0 size 8367
+s2 t37_0 4
+dc t37_0 0 size 6584
+dm t37_0 28
+k t37_0 84
+k t37_0 0
+	element 396e7574 00000000 00000000 00000000 ffffffff 0000003a  - 396e7574 00000000 00000000 00000000 ffffffff 0000003a  : 0 [end]	element 31687465 00000000 00000000 00000000 00007eb7 00000032  - 31687465 00000000 00000000 00000000 ffff7fb7 00000032  : 0 [end]
+y t37_0 0
+ip t37_0 b0
+  [ meta load oifname => reg 1 ]
+  [ cmp eq reg 1 0x326e7574 0x00000000 0x00000000 0x00000000 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 4b @ transport header + 4 => reg 1 ]
+  [ cmp eq reg 1 0x3a1c80bd ]
+  [ immediate reg 1 0x00000005 ]
+  [ ct set event with reg 1 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x00007a12 ]
+  [ redir proto_min reg 1 flags 0xa ]
+ip t37_0 b0
+  [ fib saddr . mark oif => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ immediate reg 0 accept ]
+ip t37_0 b0
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ immediate reg 9 0x0000fa02 ]
+  [ payload load 4b @ network header + 12 => reg 14 ]
+  [ hash reg 10 = jhash(reg 14, 4, 0x0) % mod 7 ]
+  [ dynset add reg_key 1 set dm sreg_data 10 ]
+  [ immediate reg 1 0x9838dd46 ]
+  [ immediate reg 2 0x9b38dd46 ]
+  [ nat dnat ip addr_min reg 1 addr_max reg 2 flags 0x40 ]
+  userdata = { \x00\x04x-1\x00 }
+__map%d t37_0 b
+__map%d t37_0 0
+	element 00005000  : a70f95d7 0000901f 0 [end]	element 0000bb01  : 0800000a 0000fb20 0 [end]
+ip t37_0 b1
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000008 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat dnat ip addr_min reg 1 proto_min reg 9 ]
+__set%d t37_0 3
+__set%d t37_0 0
+	element 0000acea  : 0 [end]	element 0000bb01  : 0 [end]	element 00001600  : 0 [end]	element 0000b64c  : 0 [end]
+ip t37_0 r0
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000084 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+ip t37_0 r2
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x0000000b ]
+  [ limit rate 332/day burst 5 type packets flags 0x0 ]
+  [ numgen reg 1 = inc mod 4 ]
+  [ queue sreg_qnum 1 bypass ]
+ip t37_0 r2
+  [ ct load state => reg 1 ]
+  [ cmp neq reg 1 0x00000004 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00ffffff ) ^ 0x05000000 ]
+  [ payload write reg 1 => 4b @ network header + 12 csum_type 1 csum_off 10 csum_flags 0x1 ]
+  [ payload load 2b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000003ff ) ^ 0x00009000 ]
+  [ payload write reg 1 => 2b @ network header + 0 csum_type 1 csum_off 10 csum_flags 0x0 ]
+  [ queue num 1-7 ]
+inet t39_0 r0 use 0
+inet t39_0 r1 use 0
+inet t39_0 b0 use 0
+inet t39_0 b1 use 0
+inet t39_0 b2 use 0
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+table (null) name (null) use 0 [ counter pkts 4 bytes 692 ]
+d0 t39_0 30 size 57863
+k t39_0 84
+y t39_0 0
+v0 t39_0 8
+v0 t39_0 0
+	element 000000f1  : accept 0 [end]	element 00000002  : drop 0 [end]
+m0 t39_0 8
+inet t39_0 b0
+  [ meta load iifname => reg 1 ]
+  [ cmp eq reg 1 0x31687465 0x00000000 0x00000000 0x00000000 ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ immediate reg 1 0x00000046 ]
+  [ payload write reg 1 => 1b @ network header + 7 csum_type 0 csum_off 0 csum_flags 0x0 ]
+  [ immediate reg 1 0xb80d0120 0x00000000 0x00000000 0x0d760000 ]
+  [ immediate reg 2 0x000002ff 0x00000000 0x00000000 0x0d000000 ]
+  [ nat snat ip6 addr_min reg 1 addr_max reg 2 ]
+__set%d t39_0 3
+__set%d t39_0 0
+	element 00001600 00000000  : 0 [end]	element 000084e9 0000002e  : 0 [end]	element 0000983a 0000000a  : 0 [end]	element 0000bd74 00000008  : 0 [end]
+inet t39_0 b0
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 2b @ transport header + 0 => reg 1 ]
+  [ payload load 1b @ network header + 1 => reg 9 ]
+  [ bitwise reg 9 = ( reg 9 & 0x000000fc ) ^ 0x00000000 ]
+  [ bitwise reg 9 = ( reg 9 >> 0x00000002 ) ]
+  [ lookup reg 1 set __set%d ]
+  [ log prefix q group 1 snaplen 0 qthreshold 12 ]
+__set%d t39_0 7
+__set%d t39_0 0
+	element 00000000 00000000 00000000 00000000  : 1 [end]	element 31687465 00000000 00000000 00000000  : 0 [end]	element 31687465 00000000 00000000 01000000  : 1 [end]	element 00707070 00000000 00000000 00000000  : 0 [end]	element 00717070 00000000 00000000 00000000  : 1 [end]
+inet t39_0 b0
+  [ meta load iifname => reg 1 ]
+  [ lookup reg 1 set __set%d 0x1 ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 2b @ network header + 8 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000ff00 ) ^ 0x00000028 ]
+  [ payload write reg 1 => 2b @ network header + 8 csum_type 1 csum_off 10 csum_flags 0x0 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ dynset add reg_key 1 set d0 expr [ counter pkts 0 bytes 0 ] ]
+  [ immediate reg 0 accept ]
+inet t39_0 b0
+  [ log level 7 ]
+__map%d t39_0 b
+__map%d t39_0 0
+	element 00005000  : 00000000 0000901f 0 [end]	element 0000bb01  : 0800000a 0000fb20 0 [end]
+inet t39_0 b2
+  [ meta load pkttype => reg 1 ]
+  [ cmp eq reg 1 0x00000003 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat snat ip addr_min reg 1 proto_min reg 9 ]
+inet t39_0 r0
+  [ meta load iifname => reg 1 ]
+  [ cmp eq reg 1 0x31687465 0x00000000 0x00000000 0x00000000 ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ immediate reg 1 0x00000000 0x00000000 0xffff0000 0x03030201 ]
+  [ payload write reg 1 => 16b @ network header + 24 csum_type 0 csum_off 0 csum_flags 0x1 ]
+inet t39_0 r1
+  [ meta load oifname => reg 1 ]
+  [ cmp neq reg 1 0x00707070 ]
+  [ immediate reg 0 drop ]
+ip t42_0 r0 use 0
+ip t42_0 r1 use 0
+ip t42_0 r2 use 0
+ip t42_0 b0 use 0
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+dc t42_0 10
+dm t42_0 28 size 77
+ip t42_0 b0
+  [ counter pkts 0 bytes 0 ]
+ip t42_0 r0
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 4b @ transport header + 4 => reg 1 ]
+  [ cmp eq reg 1 0xffffffff ]
+  [ numgen reg 1 = inc mod 4 ]
+  [ queue sreg_qnum 1 bypass ]
+__set%d t42_0 3
+__set%d t42_0 0
+	element 00000000  : 0 [end]	element 00000020  : 0 [end]	element 00000000  : 0 [end]
+ip t42_0 r1
+  [ meta load priority => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 return ]
+__map%d t42_0 b
+__map%d t42_0 0
+	element 00000002  : accept 0 [end]	element 00000001  : drop 0 [end]
+ip t42_0 r1
+  [ ct load state => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+  [ exthdr reset tcpopt 4 ]
+inet t43_0 r0 use 0
+inet t43_0 r1 use 0
+inet t43_0 r2 use 0
+inet t43_0 b0 use 0
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+d0 t43_0 30 size 24413
+m0 t43_0 8
+inet t43_0 b0
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+  [ payload load 2b @ transport header + 4 => reg 1 ]
+  [ cmp eq reg 1 0x0000ffff ]
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000a9 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000055 ]
+  [ immediate reg 1 0x00008505 ]
+  [ tproxy ip6 port reg 1 ]
+  [ immediate reg 0 accept ]
+inet t43_0 b0
+  [ meta load day => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ reject type 2 code 1 ]
+__map%d t43_0 f
+__map%d t43_0 0
+	element 00000000  : 1 [end]	element 00000e00  : 00000019 0 [end]	element 00000f00  : 1 [end]	element 0000c700  : e4d48d11 0 [end]	element 0000fc00  : 1 [end]
+inet t43_0 b0
+  [ ct load status => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000002 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ meta set mark with reg 1 ]
+  [ reject type 2 code 1 ]
+  userdata = { \x00\x03hi\x00 }
+inet t43_0 b0
+  [ log prefix x ]
+  [ log group 2 snaplen 173 qthreshold 0 ]
+bridge t46_0 r0 use 0
+bridge t46_0 b0 use 0
+bridge t46_0 b1 use 0
+s0 t46_0 4
+s0 t46_0 0
+	element 00000000  : 1 [end]	element 00005000  : 0 [end]	element 00005100  : 1 [end]	element 0000f727  : 0 [end]	element 0000f827  : 1 [end]	element 00008d9e  : 0 [end]	element 00008e9e  : 1 [end]	element 000063b7  : 0 [end]	element 000064b7  : 1 [end]	element 0000ffff  : 0 [end]  userdata = { \x01\x04\x01\x00\x00\x00 }
+d0 t46_0 30 size 23382
+k t46_0 0
+k t46_0 0
+	element 0101a8c0 00005000  : 0 [end]	element 0501a8c0 00001600  : 0 [end]	element ce9a5eb8 00005d84  : 0 [end]
+m0 t46_0 8
+bridge t46_0 b0
+  [ queue num 1-6 bypass ]
+bridge t46_0 b0
+  [ payload load 2b @ link header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x00000081 ]
+  [ payload load 2b @ link header + 14 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000ff1f ) ^ 0x000000c0 ]
+  [ payload write reg 1 => 2b @ link header + 14 csum_type 0 csum_off 0 csum_flags 0x0 ]
+  [ queue num 0 ]
+inet t50_0 r0 use 0
+inet t50_0 r1 use 0
+inet t50_0 b0 use 0
+inet t50_0 b1 use 0
+inet t50_0 b2 use 0
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+dc t50_0 20 size 5702
+dm t50_0 28
+__set%d t50_0 7
+__set%d t50_0 0
+	element 00000000  : 1 [end]	element e8260000  : 0 [end]	element e9260000  : 1 [end]	element 50730000  : 0 [end]	element 51730000  : 1 [end]	element b4870000  : 0 [end]	element 5d0c0100  : 1 [end]
+inet t50_0 b0
+  [ meta load hour => reg 1 ]
+  [ byteorder reg 1 = hton(reg 1, 4, 4) ]
+  [ lookup reg 1 set __set%d ]
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000008 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ limit rate 119/minute burst 5 type packets flags 0x0 ]
+  [ immediate reg 1 0x00070046 ]
+  [ meta set priority with reg 1 ]
+  [ reject type 2 code 1 ]
+__map%d t50_0 b
+__map%d t50_0 0
+	element 00000002  : accept 0 [end]	element 00000001  : drop 0 [end]
+inet t50_0 b0
+  [ ct load state => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+  [ immediate reg 1 0x00000036 ]
+  [ meta set mark with reg 1 ]
+  [ immediate reg 0 drop ]
+inet t50_0 b0
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ exthdr load ipv6 1b @ 44 + 0 present => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ last never ]
+  [ reject type 0 code 4 ]
+inet t50_0 b0
+  [ meta load iiftype => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ cmp gt reg 1 0x000000c0 ]
+  [ payload load 2b @ link header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x00000003 ]
+  [ payload load 2b @ transport header + 6 => reg 1 ]
+  [ cmp neq reg 1 0x00000600 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ immediate reg 9 0x00001c02 ]
+  [ meta load mark => reg 10 ]
+  [ dynset add reg_key 1 set dm sreg_data 10 ]
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00001404 ) ^ 0x00000038 ]
+  [ meta set mark with reg 1 ]
+  [ numgen reg 1 = inc mod 4 ]
+  [ queue sreg_qnum 1 bypass ]
+__set%d t50_0 7
+__set%d t50_0 0
+	element 00000000  : 1 [end]	element 00000900  : 0 [end]	element 0000c80a  : 1 [end]	element 0000ff1f  : 0 [end]	element 00000020  : 1 [end]
+inet t50_0 b1
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000000c ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 2b @ network header + 6 => reg 1 ]
+  [ lookup reg 1 set __set%d 0x1 ]
+  [ numgen reg 1 = inc mod 4 ]
+  [ queue sreg_qnum 1 bypass ]
+inet t50_0 b1
+  [ meta load iif => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ queue num 1-5 bypass fanout ]
+inet t50_0 b1
+  [ ct load mark => reg 1 ]
+  [ cmp eq reg 1 0xf508844e ]
+  [ immediate reg 1 0x00000001 ]
+  [ meta set nftrace with reg 1 ]
+  [ numgen reg 1 = inc mod 4 ]
+  [ queue sreg_qnum 1 bypass ]
+  userdata = { \x00\x06\xc3\xbcber\x00 }
+inet t50_0 b1
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000008 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x000000c4 ]
+  [ meta load time => reg 1 ]
+  [ cmp eq reg 1 0x8743a200 0x129dded6 ]
+  [ numgen reg 1 = inc mod 5 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ counter pkts 0 bytes 0 ]
+  [ immediate reg 0 drop ]
+inet t50_0 b2
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 1b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000000f ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x0000000c ]
+  [ immediate reg 0 accept ]
+  userdata = { \x00\x04x-1\x00 }
+inet t50_0 b2
+  [ meta load iiftype => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 6b @ link header + 6 => reg 1 ]
+  [ range eq reg 1 0xa25f8c9a 0x0000246d 0xa2a315d5 0x0000480d ]
+  [ exthdr reset tcpopt 4 ]
+  [ immediate reg 0 accept ]
+__map%d t50_0 b
+__map%d t50_0 0
+	element 00005000  : 00000000 0 [end]	element 0000bb01  : 5d045f82 0 [end]
+inet t50_0 b2
+  [ ct load helper => reg 1 ]
+  [ cmp neq reg 1 0x00706973 0x00000000 0x00000000 0x00000000 ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 2b @ network header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00004b9c ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat snat ip addr_min reg 1 ]
+__map%d t50_0 b
+__map%d t50_0 0
+	element 00000000  : 00000000 0 [end]	element 00000001  : ffffffff 0 [end]
+inet t50_0 b2
+  [ ct load mark => reg 1 ]
+  [ cmp neq reg 1 0x00000051 ]
+  [ immediate reg 1 0x00000028 ]
+  [ meta set mark with reg 1 ]
+  [ numgen reg 1 = inc mod 2 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat snat ip addr_min reg 1 ]
+inet t50_0 r0
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ cmp neq reg 1 0x00000002 ]
+  [ numgen reg 1 = inc mod 4 ]
+  [ queue sreg_qnum 1 bypass ]
+inet t50_0 r0
+  [ meta load priority => reg 1 ]
+  [ cmp eq reg 1 0x0000002d ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ immediate reg 9 0x00001600 ]
+  [ dynset update reg_key 1 set dc expr [ limit rate 8/hour burst 5 type packets flags 0x0 ] ]
+  [ immediate reg 0 return ]
+arp t50_1 r0 use 0
+arp t50_1 b0 use 0
+arp t50_1 b1 use 0
+s0 t50_1 0
+s0 t50_1 0
+	element fe65a7c0 00003b4c  : 0 [end]	element 3ce76069 00002e6c  : 0 [end]	element 7a7a5a65 0000dc21  : 0 [end]  userdata = { \x00\x03e1\x00 }	element ca343776 00001481  : 0 [end]
+s1 t50_1 2
+s1 t50_1 0
+	element 00000088  : 0 [end]	element 0000003a  : 0 [end]	element 00000033  : 0 [end]	element 0000003a  : 0 [end]	element 00000011  : 0 [end]
+s2 t50_1 0
+s2 t50_1 0
+	element 302d7262 00000000 00000000 00000000  : 0 [end]	element 00006f6c 00000000 00000000 00000000  : 0 [end]	element 31687465 00000000 00000000 00000000  : 0 [end]  userdata = { \x00\x03e5\x00 }	element 00006f6c 00000000 00000000 00000000  : 0 [end]	element 30687465 00000000 00000000 00000000  : 0 [end]
+m0 t50_1 8
+arp t50_1 b0
+  [ meta load mark => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0xca11ec1c ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000070 ]
+  [ log prefix q group 1 snaplen 0 qthreshold 16 ]
+  [ immediate reg 0 accept ]
+__map%d t50_1 b
+__map%d t50_1 0
+	element 50f24ff3 0000c850  : jump -> r0 0 [end]	element d6569a90 0000b4a3  : continue 0 [end]
+arp t50_1 b0
+  [ payload load 6b @ network header + 8 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+arp t50_1 b0
+  [ counter pkts 701 bytes 57944 ]
+  [ immediate reg 1 0x00000004 ]
+  [ meta set mark with reg 1 ]
+  [ immediate reg 0 return ]
+arp t50_1 b0
+  [ numgen reg 1 = inc mod 9 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ log level 7 ]
+  [ immediate reg 1 0xf350581f ]
+  [ meta set mark with reg 1 ]
+  [ immediate reg 0 accept ]
+arp t50_1 b0
+  [ numgen reg 1 = inc mod 4 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x452da901 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0xe719f835 ]
+  [ immediate reg 0 goto -> r0 ]
+  userdata = { \x00\x03hi\x00 }
+__set%d t50_1 7
+__set%d t50_1 0
+	element 00000000 00000000 00000000 00000000  : 1 [end]	element 322d7262 00000000 00000000 00000000  : 0 [end]	element 322d7262 00000000 00000000 01000000  : 1 [end]	element 372d7262 00000000 00000000 00000000  : 0 [end]	element 372d7262 00000000 00000000 01000000  : 1 [end]	element 00006f6c 00000000 00000000 00000000  : 0 [end]	element 00006f6c 00000000 00000000 01000000  : 1 [end]	element 00707070 00000000 00000000 00000000  : 0 [end]	element 00717070 00000000 00000000 00000000  : 1 [end]
+arp t50_1 b1
+  [ meta load iifname => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ log prefix x ]
+  [ log prefix x ]
+  [ immediate reg 0 accept ]
+__set%d t50_1 7
+__set%d t50_1 0
+	element 00000000 00000000 00000000 00000000  : 1 [end]	element 312d7262 00000000 00000000 00000000  : 0 [end]	element 312d7262 00000000 00000000 01000000  : 1 [end]	element 00006f6c 00000000 00000000 00000000  : 0 [end]	element 00006f6c 00000000 00000000 01000000  : 1 [end]	element 00707070 00000000 00000000 00000000  : 0 [end]	element 00717070 00000000 00000000 00000000  : 1 [end]	element 306e7574 00000000 00000000 00000000  : 0 [end]	element 306e7574 00000000 00000000 01000000  : 1 [end]
+arp t50_1 b1
+  [ meta load iifname => reg 1 ]
+  [ lookup reg 1 set __set%d 0x1 ]
+  [ payload load 4b @ network header + 14 => reg 1 ]
+  [ range eq reg 1 0x00000000 0x0401a8c0 ]
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0xffffffa7 ) ^ 0x00000058 ]
+  [ cmp eq reg 1 0x00000005 ]
+  [ immediate reg 1 0x00000001 ]
+  [ meta set nftrace with reg 1 ]
+  [ counter pkts 0 bytes 0 ]
+bridge t50_2 r0 use 0
+bridge t50_2 b0 use 0
+bridge t50_2 b1 use 0
+d0 t50_2 30 timeout 81300000ms size 13795
+k t50_2 84
+k t50_2 0
+	element 3c000000 65c4b567 00004827  - 3c000000 65c4b567 00004827  : 0 [end]
+v0 t50_2 8
+v0 t50_2 0
+	element 00001600  : jump -> r0 0 [end]	element 00005000  : drop 0 [end]	element 000038e2  : accept 0 [end]	element 0000316a  : continue 0 [end]	element 0000ffff  : drop 0 [end]
+__set%d t50_2 3
+__set%d t50_2 0
+	element 00000200  : 0 [end]	element 00000304  : 0 [end]	element 00000001  : 0 [end]	element 00000304  : 0 [end]
+bridge t50_2 b0
+  [ meta load iiftype => reg 1 ]
+  [ lookup reg 1 set __set%d 0x1 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ cmp eq reg 1 0x00000010 ]
+  [ log prefix q group 1 snaplen 0 qthreshold 20 ]
+  [ immediate reg 1 0x0000bb01 ]
+  [ payload write reg 1 => 2b @ transport header + 2 csum_type 1 csum_off 16 csum_flags 0x0 ]
+  [ immediate reg 0 drop ]
+__set%d t50_2 3
+__set%d t50_2 0
+	element 00000001 00000004 00000000  : 0 [end]
+bridge t50_2 b0
+  [ payload load 2b @ link header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x0000dd86 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x0000003a ]
+  [ meta load mark => reg 1 ]
+  [ payload load 1b @ transport header + 1 => reg 9 ]
+  [ meta load pkttype => reg 10 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 drop ]
+__set%d t50_2 3
+__set%d t50_2 0
+	element 00000001 c515af94 0000cfa3  : 0 [end]
+__map%d t50_2 b
+__map%d t50_2 0
+	element 00000000  : accept 0 [end]	element 00000001  : drop 0 [end]
+__map%d t50_2 b
+__map%d t50_2 0
+	element ffff0000  : accept 0 [end]
+bridge t50_2 b1
+  [ meta load protocol => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ payload load 1b @ network header + 9 => reg 1 ]
+  [ payload load 6b @ link header + 6 => reg 9 ]
+  [ lookup reg 1 set __set%d 0x1 ]
+  [ numgen reg 1 = random mod 3 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+  [ meta load priority => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+  [ log group 6 snaplen 3 qthreshold 0 ]
+  [ last never ]
+netdev t53_0 r0 use 0
+netdev t53_0 r1 use 0
+netdev t53_0 r2 use 0
+netdev t53_0 b0 use 0
+netdev t53_0 b1 use 0
+netdev t53_0 b2 use 0
+table (null) name (null) use 0 [ counter pkts 5 bytes 751 ]
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+s0 t53_0 4
+s0 t53_0 0
+	element 00000000 00000000 00000000 00000000  : 1 [end]	element c050e859 00000000 00000000 00000000  : 0 [end]	element 0051e859 00000000 00000000 00000000  : 1 [end]
+s1 t53_0 14 timeout 93784000ms
+d0 t53_0 30 size 50840
+__map%d t53_0 b
+__map%d t53_0 0
+	element 00000008  : goto -> r2 0 [end]	element 0000dd86  : return 0 [end]
+__map%d t53_0 b
+__map%d t53_0 0
+	element 00000000  : 00000005 0 [end]	element 00000001  : 00000006 0 [end]
+netdev t53_0 b2
+  [ meta load iiftype => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 2b @ link header + 12 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+  [ numgen reg 1 = random mod 2 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ meta set mark with reg 1 ]
+  [ immediate reg 0 continue ]
+netdev t53_0 b2
+  [ numgen reg 1 = inc mod 3 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ immediate reg 1 0x00000000 ]
+  [ payload write reg 1 => 2b @ transport header + 2 csum_type 1 csum_off 16 csum_flags 0x0 ]
+  [ immediate reg 0 accept ]
+__map%d t53_0 b
+__map%d t53_0 0
+	element 00000500  : 00000006 0 [end]	element 00000700  : 00000008 0 [end]
+netdev t53_0 b2
+  [ meta load iiftype => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 2b @ link header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x00000081 ]
+  [ payload load 2b @ link header + 14 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000ff0f ) ^ 0x00000000 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ meta set mark with reg 1 ]
+  [ immediate reg 0 accept ]
+netdev t53_0 b2
+  [ counter pkts 0 bytes 0 ]
+netdev t53_0 r0
+  [ meta load iifname => reg 1 ]
+  [ cmp eq reg 1 0x00707070 ]
+  [ meta load protocol => reg 1 ]
+  [ cmp eq reg 1 0x0000dd86 ]
+  [ payload load 16b @ network header + 8 => reg 1 ]
+  [ dynset add reg_key 1 set d0 expr [ counter pkts 0 bytes 0 ] ]
+  [ numgen reg 1 = inc mod 4 ]
+  [ queue sreg_qnum 1 bypass ]
+netdev t53_0 r1
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ immediate reg 1 0x0000bb01 ]
+  [ payload write reg 1 => 2b @ transport header + 2 csum_type 1 csum_off 16 csum_flags 0x0 ]
+  [ immediate reg 0 drop ]
+netdev t53_0 r2
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000ff ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x0000005c ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 4b @ transport header + 4 => reg 1 ]
+  [ cmp neq reg 1 0x03000000 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ cmp eq reg 1 0x000000a1 ]
+  [ limit rate 1006592/second burst 0 type bytes flags 0x0 ]
+  userdata = { \x00\x04x-1\x00 }
+netdev t54_0 r0 use 0
+netdev t54_0 r1 use 0
+netdev t54_0 r2 use 0
+netdev t54_0 b0 use 0
+netdev t54_0 b1 use 0
+netdev t54_0 b2 use 0
+table (null) name (null) use 0 [ counter pkts 6 bytes 224 ]
+s0 t54_0 2
+s0 t54_0 0
+	element 382d7262 00000000 00000000 00000000  : 0 [end]  userdata = { \x00\x03e5\x00 }	element 6e616c77 00000030 00000000 00000000  : 0 [end]	element 316e7574 00000000 00000000 00000000  : 0 [end]	element 342d7262 00000000 00000000 00000000  : 0 [end]	element 31687465 00000000 00000000 00000000  : 0 [end]	element 30687465 00000000 00000000 00000000  : 0 [end]
+s1 t54_0 0
+s1 t54_0 0
+	element 336e7574 00000000 00000000 00000000  : 0 [end]	element 30687465 00000000 00000000 00000000  : 0 [end]	element 6e616c77 00000030 00000000 00000000  : 0 [end]
+s2 t54_0 0
+s2 t54_0 0
+	element 00000000  : 0 [end]	element 00000039  : 0 [end]	element 0000003f  : 0 [end]	element 0000000a  : 0 [end]	element 0000000c  : 0 [end]	element 00000000  : 0 [end]
+netdev t54_0 b0
+  [ meta load cpu => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ immediate reg 0 accept ]
+netdev t54_0 b1
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000004a ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ last never ]
+netdev t54_0 b2
+  [ meta load protocol => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ payload load 1b @ network header + 0 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000000f ) ^ 0x00000000 ]
+  [ range eq reg 1 0x00000003 0x0000000a ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ cmp eq reg 1 0x00000042 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000094 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000088 ]
+__map%d t54_0 b
+__map%d t54_0 0
+	element 00000008 0000002f  : accept 0 [end]	element 00000008 00000001  : goto -> r1 0 [end]
+netdev t54_0 b2
+  [ meta load iiftype => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 2b @ link header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ payload load 2b @ link header + 12 => reg 1 ]
+  [ payload load 1b @ network header + 9 => reg 9 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+  [ immediate reg 0 drop ]
+__set%d t54_0 3
+__set%d t54_0 0
+	element 0000000f  : 0 [end]	element 0000000f  : 0 [end]
+netdev t54_0 b2
+  [ meta load cpu => reg 1 ]
+  [ lookup reg 1 set __set%d 0x1 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000020 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ meta load mark => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x000000ff ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000038 ]
+  [ log prefix q group 1 snaplen 0 qthreshold 16 ]
+  [ meta load iiftype => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ immediate reg 1 0x650f2dec 0x0000f1e2 ]
+  [ payload write reg 1 => 6b @ link header + 0 csum_type 0 csum_off 0 csum_flags 0x0 ]
+  [ immediate reg 0 continue ]
+__set%d t54_0 3
+__set%d t54_0 0
+	element b80d0120 00000000 00000000 bb2f0000 6e616c77 00000030 00000000 00000000  : 0 [end]	element 00000000 00000000 ffff0000 07030201 326e7574 00000000 00000000 00000000  : 0 [end]	element 00000000 00000000 00000000 01000000 00006f6c 00000000 00000000 00000000  : 0 [end]	element 5485e8c6 5bd2fef0 925068cf e6a85e56 336e7574 00000000 00000000 00000000  : 0 [end]
+netdev t54_0 r0
+  [ meta load protocol => reg 1 ]
+  [ cmp eq reg 1 0x0000dd86 ]
+  [ payload load 16b @ network header + 8 => reg 1 ]
+  [ meta load oifname => reg 2 ]
+  [ lookup reg 1 set __set%d 0x1 ]
+  [ immediate reg 0 accept ]
+  userdata = { \x00\x03hi\x00 }
+netdev t54_0 r2
+  [ meta load protocol => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ payload load 4b @ network header + 16 => reg 1 ]
+  [ cmp neq reg 1 0x0300000a ]
+  [ immediate reg 0 drop ]
+netdev t54_0 r2
+  [ exthdr reset tcpopt 4 ]
+  [ immediate reg 0 return ]
+netdev t56_0 r0 use 0
+netdev t56_0 r1 use 0
+netdev t56_0 r2 use 0
+netdev t56_0 b0 use 0
+netdev t56_0 b1 use 0
+netdev t56_0 b2 use 0
+table (null) name (null) use 0 [ counter pkts 3 bytes 96 ]
+s0 t56_0 0
+s0 t56_0 0
+	element 000000c4  : 0 [end]  userdata = { \x00\x03e2\x00 }
+s1 t56_0 0 size 2222
+s1 t56_0 0
+	element 312d7262 00000000 00000000 00000000  : 0 [end]
+k t56_0 0
+k t56_0 0
+	element 7f8a2b39 ffed63be 00006c16  : 0 [end]
+y t56_0 0
+v0 t56_0 c
+__map%d t56_0 b
+__map%d t56_0 0
+	element 00000026  : drop 0 [end]	element 000000e5  : return 0 [end]
+netdev t56_0 b0
+  [ meta load mark => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+  [ immediate reg 0 return ]
+netdev t56_0 b1
+  [ immediate reg 0 accept ]
+netdev t56_0 b1
+  [ counter pkts 0 bytes 0 ]
+netdev t56_0 b1
+  [ meta load mark => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load day => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+netdev t56_0 b1
+  [ meta load protocol => reg 1 ]
+  [ cmp eq reg 1 0x0000dd86 ]
+  [ exthdr load ipv6 1b @ 0 + 0 present => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ immediate reg 0 goto -> r2 ]
+inet t60_0 r0 use 0
+inet t60_0 r1 use 0
+inet t60_0 r2 use 0
+inet t60_0 b0 use 0
+inet t60_0 b1 use 0
+inet t60_0 b2 use 0
+table (null) name (null) use 0 [ counter pkts 7 bytes 906 ]
+k t60_0 84
+v0 t60_0 8
+v0 t60_0 0
+	element 00001600  : drop 0 [end]	element 000084a5  : drop 0 [end]
+m0 t60_0 8
+inet t60_0 b1
+  [ counter pkts 0 bytes 0 ]
+inet t60_0 b1
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 14 => reg 1 ]
+  [ cmp neq reg 1 0x00000200 ]
+  [ limit rate 75/second burst 26 type packets flags 0x0 ]
+  [ immediate reg 0 return ]
+inet t60_0 b1
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 16b @ network header + 24 => reg 1 ]
+  [ cmp eq reg 1 0x00000000 0x00000000 0x00000000 0x01000000 ]
+  [ immediate reg 0 accept ]
+inet t60_0 b1
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 2 ]
+  [ payload load 4b @ network header + 16 => reg 13 ]
+  [ hash reg 1 = jhash(reg 2, 8, 0x0) % mod 67 ]
+  [ meta set mark with reg 1 ]
+  [ immediate reg 0 accept ]
+__set%d t60_0 3
+__set%d t60_0 0
+	element 00000008  : 0 [end]	element 00000000  : 0 [end]
+__map%d t60_0 b
+__map%d t60_0 0
+	element 00007655  : drop 0 [end]
+inet t60_0 b1
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 1b @ transport header + 0 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ payload load 2b @ transport header + 4 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+  [ limit rate 62/second burst 66 type packets flags 0x0 ]
+  [ reject type 0 code 3 ]
+inet t60_0 b2
+  [ reject type 2 code 1 ]
+inet t60_0 b2
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp neq reg 1 0x000023a5 ]
+  [ ct load status => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000030 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ notrack ]
+  userdata = { \x00\x04a b\x00 }
+__set%d t60_0 3
+__set%d t60_0 0
+	element 00000000  : 0 [end]	element 00000001  : 0 [end]	element 00000001  : 0 [end]	element 00000001  : 0 [end]	element 00000000  : 0 [end]
+inet t60_0 b2
+  [ ct load direction => reg 1 ]
+  [ lookup reg 1 set __set%d 0x1 ]
+  [ log ]
+  [ counter pkts 0 bytes 0 ]
+  [ immediate reg 0 drop ]
+__set%d t60_0 3
+__set%d t60_0 0
+	element 0001a8c0 f9c8c944 0000bed6  : 0 [end]	element 0100000a b55ebb42 00008c29  : 0 [end]	element 5a7a4e69 ca7bc071 0000f4cf  : 0 [end]	element ffffffff 4aff13ae 00009ec5  : 0 [end]
+inet t60_0 b2
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load iiftype => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ payload load 4b @ network header + 16 => reg 1 ]
+  [ payload load 6b @ link header + 6 => reg 9 ]
+  [ lookup reg 1 set __set%d 0x1 ]
+  [ immediate reg 0 accept ]
+inet t60_0 r0
+  [ immediate reg 0 return ]
+inet t60_0 r2
+  [ immediate reg 0 drop ]
+ip t60_1 r0 use 0
+ip t60_1 b0 use 0
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+d0 t60_1 30 timeout 43140000ms size 54060
+k t60_1 84
+k t60_1 0
+	element 6b965248 b20ac936 0000e0d5  - 6b965248 b20ac936 0000e0d5  : 0 [end]	element 820f2d5e 3070813e 0000ed36  - 820f2d5e 3070813e 0000ed36  : 0 [end]
+v0 t60_1 8
+v0 t60_1 0
+	element 00000033  : continue 0 [end]
+__map%d t60_1 b
+__map%d t60_1 0
+	element 00000033  : drop 0 [end]	element 00000084  : accept 0 [end]
+ip t60_1 r0
+  [ payload load 1b @ network header + 9 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000088 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00003500 ]
+  [ objref type 1 name c0 ]
+  [ immediate reg 0 accept ]
+ip t60_1 r0
+  [ exthdr reset tcpopt 4 ]
+  [ immediate reg 0 accept ]

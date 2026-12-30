@@ -1,0 +1,3 @@
+Error: unknown table option foo
+add table inet t { flags foo; }
+                         ^^^

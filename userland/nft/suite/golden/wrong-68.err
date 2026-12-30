@@ -1,0 +1,3 @@
+Error: syntax error, unexpected !
+add rule inet t c !
+                  ^

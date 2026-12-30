@@ -1,0 +1,3 @@
+Error: syntax error, unexpected newline, expecting reset
+add rule inet t c reject with tcp
+                                 ^

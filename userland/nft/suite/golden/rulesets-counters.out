@@ -1,0 +1,9 @@
+table inet slow {
+	counter web {
+		comment "seen on ports 80 and 443"
+		packets 0 bytes 0
+	}
+	counter other {
+		packets 12 bytes 3456
+	}
+}

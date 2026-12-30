@@ -1,0 +1,3 @@
+Error: Transparent proxy support requires transport protocol match
+add rule inet t c tproxy to :80
+                  ^^^^^^^^^^^^^

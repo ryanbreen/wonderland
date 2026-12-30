@@ -1,0 +1,3 @@
+Error: syntax error, unexpected string, expecting icmp or icmpv6 or tcp or icmpx
+add rule inet t c reject with foo
+                              ^^^

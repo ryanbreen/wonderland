@@ -1,0 +1,3 @@
+Error: Could not parse ICMP type expression; did you you mean `echo-reply`?
+add rule inet t c icmp type echo-replay
+                            ^^^^^^^^^^^

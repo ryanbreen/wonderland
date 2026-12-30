@@ -1,0 +1,3 @@
+Error: syntax error, unexpected quoted string, expecting string or last
+add table ip "a b"
+             ^^^^^

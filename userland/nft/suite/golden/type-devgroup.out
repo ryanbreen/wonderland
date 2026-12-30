@@ -1,0 +1,4 @@
+datatype devgroup (devgroup name) (basetype integer), 32 bits
+
+pre-defined symbolic constants from /usr/share/iproute2/group (in decimal):
+	default                       	                   0

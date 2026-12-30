@@ -1,0 +1,3 @@
+Error: Could not parse packet type expression; did you you mean `host`?
+add rule inet t c meta pkttype hos
+                               ^^^

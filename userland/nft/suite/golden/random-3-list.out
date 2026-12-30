@@ -1,0 +1,1132 @@
+table inet t118_0 {
+	set d0 {
+		type inet_service
+		size 63442
+		flags dynamic,timeout
+	}
+
+	chain r0 {
+	}
+
+	chain b0 {
+		type route hook output priority filter; policy accept;
+		iifname != "wlan0" tcp option window count 1 accept
+	}
+}
+table inet t119_0 {
+	counter c0 {
+		packets 0 bytes 0
+	}
+
+	counter c1 {
+		packets 0 bytes 0
+	}
+
+	set s0 {
+		type mark
+		flags interval
+		auto-merge
+		elements = { 0x00000037, 0x00000042, 0x00000044-0x0000005b }
+	}
+
+	set s1 {
+		type ifname
+		elements = { "eth1",
+			     "wlan0" }
+	}
+
+	set d0 {
+		type inet_service
+		size 34155
+		flags dynamic,timeout
+		timeout 1s261ms
+	}
+
+	set y {
+		typeof ct mark
+	}
+
+	chain r0 {
+	}
+
+	chain r1 {
+		queue flags bypass to 5
+	}
+
+	chain r2 {
+		meta mark set tcp dport map { 5 : 0x000000b4, 127-210 : 0x00000017 } log level debug drop
+		udplite dport { 0, 443, 27142, 32289 } return
+	}
+
+	chain b0 {
+		type route hook output priority filter; policy drop;
+		comp cpi 1601 ip dscp set cs5 queue to 3
+		tcp flags ! fin,cwr ip checksum 11817 return
+	}
+}
+table inet t119_1 {
+	set s0 {
+		type ipv4_addr
+		flags interval
+	}
+
+	set d0 {
+		type ipv6_addr
+		size 58100
+		flags dynamic,timeout
+		timeout 5d
+	}
+
+	map v0 {
+		type ipv4_addr : verdict
+		elements = { 0.0.0.0 : drop,
+			     34.111.69.139 : drop,
+			     60.139.198.225 : accept,
+			     112.218.54.150 : drop,
+			     255.255.255.255 : goto r2 }
+	}
+
+	chain r0 {
+	}
+
+	chain r1 {
+	}
+
+	chain r2 {
+	}
+
+	chain b0 {
+		type route hook output priority -262; policy accept;
+		tcp option mptcp subtype mp-tcprst return
+		ip saddr != 255.255.255.255 ether saddr 03:8f:5a:5c:dc:76-d0:1b:75:de:09:64
+		udp sport { 443 } accept
+		oifname . udp dport . ct mark != { "ppp*" . 41638 . 0x000000f3, "lo" . 4647 . 0x00000005, "eth0" . 80 . 0x0757cb4a } queue to 1-7
+		icmp code 3 ether daddr 9d:e6:62:93:81:2a drop
+	}
+
+	chain b1 {
+		type nat hook prerouting priority filter + 10; policy accept;
+	}
+
+	chain b2 {
+		type nat hook postrouting priority filter; policy accept;
+	}
+}
+table inet t121_0 {
+	set s0 {
+		type inet_proto
+		size 3012
+		elements = { tcp, 29, sctp }
+	}
+
+	set d0 {
+		type inet_service
+		size 32023
+		flags dynamic,timeout
+		timeout 3d
+	}
+
+	map v0 {
+		type inet_service : verdict
+		elements = { 22 : accept }
+	}
+
+	map m0 {
+		type inet_service : ipv4_addr . inet_service
+	}
+
+	chain r0 {
+	}
+
+	chain r1 {
+	}
+
+	chain r2 {
+		ether saddr f0:47:9c:d8:ee:30 meta mark 0x00000004
+		ip saddr 192.168.1.0 th dport 53 meta mark set jhash ip saddr . ip daddr mod 8 seed 0x1a11 offset 5
+	}
+
+	chain b0 {
+		type filter hook input priority mangle; policy accept;
+	}
+}
+table inet t125_0 {
+	counter c0 {
+		packets 2 bytes 622
+	}
+
+	set k {
+		type mark . ether_addr
+		elements = { 0x293f999f . 2c:c0:ee:11:f6:64,
+			     0x0000004f . 04:da:7c:aa:fa:78,
+			     0x000000ea . 99:bd:24:33:18:d9,
+			     0x41ec6fd3 . 5f:fb:49:19:8e:db }
+	}
+
+	chain r0 {
+	}
+
+	chain r1 {
+		log group 5 snaplen 67 ct event set new,destroy queue to 2
+	}
+
+	chain r2 {
+	}
+
+	chain b0 {
+		type route hook output priority 86; policy accept;
+		tcp dport set 53 drop comment "über"
+	}
+
+	chain b1 {
+		type nat hook output priority 37; policy accept;
+		redirect random
+		meta day "Wednesday" tcp dport . ip dscp vmap { 53 . cs5 : accept, 443 . cs5 : jump r1, 15990 . va : goto r2 } limit rate 63/second burst 30 packets redirect
+		udplite dport . iifname { 53 . "ppp*", 80 . "wlan0", 80 . "tun3" } dnat ip6 to 2001:db8::1:0:0:4
+		dnat ip to numgen inc mod 2 map { 0 : 255.255.255.255, 1 : 192.168.1.2 }
+	}
+}
+table ip6 t127_0 {
+	comment "table 0"
+	counter c0 {
+		comment "k"
+		packets 0 bytes 0
+	}
+
+	set s0 {
+		type ether_addr
+		elements = { 3f:c1:37:2e:bd:b2 comment "e2",
+			     80:bd:1e:85:68:db,
+			     be:c0:90:3b:3e:82,
+			     dc:65:11:81:51:7c }
+	}
+
+	set s1 {
+		type ipv6_addr
+	}
+
+	map m0 {
+		type ipv4_addr : mark
+	}
+
+	chain r0 {
+		tcp flags { urg, ecn } meta mark & 0x000000ff == 0x00000016 ct state vmap { invalid : drop, established : accept } queue flags bypass to numgen inc mod 4
+		udp sport <= 53 accept comment "x-1"
+		icmpv6 code { 0, 4 } queue flags bypass to numgen inc mod 4
+	}
+
+	chain b0 {
+		type filter hook prerouting priority mangle; policy accept;
+	}
+
+	chain b1 {
+		type filter hook forward priority raw; policy drop;
+		tcp flags rst,psh,ecn limit rate over 264 bytes/second burst 69 bytes meta mark set meta mark & 0x00000aad | 0x00000009 return
+	}
+
+	chain b2 {
+		type route hook output priority 143; policy accept;
+		drop
+	}
+}
+table inet t132_0 {
+	comment "table 0"
+	map v0 {
+		type mark : verdict
+		elements = { 0x00000055 : continue,
+			     0x00000062 : continue }
+	}
+
+	chain r0 {
+		ct state vmap { invalid : drop, established : accept } numgen inc mod 6 1 limit rate over 175/hour burst 5 packets accept comment "x-1"
+		tcp option maxseg size 2 accept
+		tcp flags != rst ip6 daddr set 2001:db8::494a queue flags bypass to numgen inc mod 4
+	}
+
+	chain r1 {
+	}
+
+	chain b0 {
+		type nat hook postrouting priority filter; policy drop;
+	}
+
+	chain b1 {
+		type filter hook prerouting priority filter; policy accept;
+		tcp flags urg iif "eth0" log group 5 snaplen 120 comment "über"
+		fib saddr oif "eth0" drop
+	}
+
+	chain b2 {
+		type filter hook output priority filter + 10; policy drop;
+		udp dport 443 meta priority set 5:47 meta mark set meta mark & 0x00000aaa queue flags bypass to numgen inc mod 4
+	}
+}
+table arp t132_1 {
+	counter c0 {
+		comment "k"
+		packets 0 bytes 0
+	}
+
+	set s0 {
+		type dscp
+		counter
+		elements = { cs1 counter packets 0 bytes 0 }
+	}
+
+	set s1 {
+		type ifname
+		flags constant
+		elements = { "eth0" }
+	}
+
+	chain r0 {
+		arp saddr ip . iif . iifname { 255.255.255.255 . "eth0" . "eth0", 192.168.1.1 . "eth0" . "eth1", 10.0.0.2 . "eth0" . "eth1", 0.0.0.0 . "eth1" . "wlan0" } last used never drop
+		iif "eth0" oifname . iifname { "tun1" . "eth1" } drop
+	}
+
+	chain r1 {
+	}
+
+	chain r2 {
+		arp daddr ip { 0.0.0.0, 10.0.0.1, 10.0.0.8, 192.168.1.2 } numgen random mod 8 vmap { 0 : accept, 1 : drop } arp daddr ip set 0.0.0.0 return
+	}
+
+	chain b0 {
+		type filter hook input priority -170; policy drop;
+		accept
+		arp daddr ip vmap { 192.168.1.5 : jump r0, 255.255.255.255 : accept } arp hlen 156-174
+		oifname vmap { "lo" : goto r0, "eth0" : goto r2, "wlan0" : goto r1 } meta mark set numgen inc mod 46 offset 42 arp operation set reply comment "hi"
+	}
+
+	chain b1 {
+		type filter hook input priority 227; policy drop;
+	}
+}
+table inet t132_2 {
+	counter c0 {
+		packets 9 bytes 918
+	}
+
+	counter c1 {
+		packets 0 bytes 0
+	}
+
+	set s0 {
+		type ifname
+		size 4481
+		elements = { "br-3",
+			     "tun5",
+			     "tun8" }
+	}
+
+	set s1 {
+		type dscp
+		elements = { ef }
+	}
+
+	set d0 {
+		type inet_service
+		size 57080
+		flags dynamic,timeout
+	}
+
+	set y {
+		typeof ip dscp
+		counter
+	}
+
+	chain r0 {
+		ct state != related accept
+	}
+
+	chain r1 {
+	}
+
+	chain r2 {
+	}
+
+	chain b0 {
+		type nat hook input priority filter + 10; policy accept;
+		@nh,27,27 0x1 ct status snat,dnat udp sport set 861 snat ip6 prefix to fabd:6809:e217:61:a3b1:7de0:9800:0/101
+		meta l4proto { tcp, udp } snat ip to 10.0.0.2:9877 random
+		oifname != { "eth0", "tun6" } reset tcp option sack-perm snat ip6 to ::-2001:db8::b78d
+	}
+
+	chain b1 {
+		type filter hook forward priority filter; policy accept;
+		log group 0 snaplen 172 queue to 0
+	}
+}
+table inet t135_0 {
+	counter c0 {
+		comment "k"
+		packets 0 bytes 0
+	}
+
+	set s0 {
+		type mark
+		flags interval
+	}
+
+	set s1 {
+		type ipv4_addr
+		flags interval
+		auto-merge
+		elements = { 39.168.143.41-49.89.206.16, 61.69.235.94,
+			     92.95.192.0/22, 114.87.162.112/28,
+			     192.168.1.5 }
+	}
+
+	set d0 {
+		type ipv4_addr
+		size 16404
+		flags dynamic,timeout
+	}
+
+	map v0 {
+		type inet_service : verdict
+		flags interval
+	}
+
+	chain r0 {
+	}
+
+	chain r1 {
+	}
+
+	chain b0 {
+		type filter hook output priority 101; policy accept;
+		tcp sequence { 8, 3572511299, 4294967295 } ct original packets vmap { 254780327 : accept, 635336446 : jump r0, 1019763811 : accept, 1073741823 : drop } ip6 dscp set cs0 reset tcp option sack-perm return comment "über"
+		ip daddr != @s1 ct state vmap { invalid : drop, established : accept } iifname != { "lo", "br-4" } drop
+	}
+}
+table netdev t135_1 {
+	flags dormant
+
+	set s0 {
+		type mark
+		elements = { 0x00000036, 0x3a9a8e21 }
+	}
+
+	chain r0 {
+	}
+
+	chain b0 {
+		type filter hook egress device "lo" priority filter; policy accept;
+		ip version < 8 counter packets 0 bytes 0 accept
+		ether type vmap { 0x2cf4 : jump r0, ip6 : accept } tcp flags { ack, urg } counter packets 0 bytes 0 continue
+	}
+}
+table inet t137_0 {
+	counter c0 {
+		packets 5 bytes 10
+	}
+
+	set s0 {
+		type ether_addr
+		size 4038
+		elements = { da:a8:01:0d:48:f4 }
+	}
+
+	set s1 {
+		type inet_proto
+		elements = { esp,
+			     ipv6-icmp comment "e5" }
+	}
+
+	set dc {
+		type ipv4_addr . inet_service
+		size 1628
+		flags timeout
+	}
+
+	map dm {
+		type ipv4_addr . inet_service : mark
+		flags dynamic,timeout
+	}
+
+	map m0 {
+		type inet_service : ipv4_addr . inet_service
+	}
+
+	chain r0 {
+		th dport 443 counter packets 7644 bytes 3220
+		log limit rate over 102/day burst 5 packets accept
+		ct state vmap { invalid : drop, established : accept } meta day { "Sunday", "Friday" } udp sport set 307 return
+	}
+
+	chain r1 {
+	}
+
+	chain b0 {
+		type nat hook input priority filter + 10; policy drop;
+		oifname != "eth0" ct zone set 27 meta nftrace set 1 snat ip prefix to 98.197.209.0/26
+		ct state untracked icmp type vmap { echo-reply : jump r0, destination-unreachable : drop, echo-request : continue, 157 : continue, 178 : accept } meta l4proto { tcp, udp } snat ip to 70.159.222.186:3572 random
+		iifname . ether saddr vmap { "lo" . c2:29:22:a9:ba:b4 : accept, "br-4" . b0:cb:dc:e6:95:f4 : goto r1, "eth0" . 1b:41:b9:40:00:f9 : accept } meta mark set meta mark & 0x000010fa | 0x00000010 limit rate over 359 mbytes/second burst 61 kbytes snat ip to tcp dport map { 80 : 255.255.255.255, 443 : 255.255.255.255 }
+	}
+}
+table inet t139_0 {
+	flags dormant
+
+	counter c0 {
+		comment "k"
+		packets 0 bytes 0
+	}
+
+	set s0 {
+		type mark
+		size 1790
+		elements = { 0x82191c43 }
+	}
+
+	set dc {
+		type ipv4_addr . inet_service
+		flags timeout
+	}
+
+	map dm {
+		type ipv4_addr . inet_service : mark
+		flags dynamic
+	}
+
+	chain r0 {
+	}
+
+	chain r1 {
+	}
+
+	chain r2 {
+	}
+
+	chain b0 {
+		type filter hook forward priority filter + 10; policy accept;
+		meta mark set ip dscp map { cs1 : 0x00000005, ef : 0x00000009 } queue to 0
+		tcp flags & (rst | psh | ecn) != rst | urg drop
+		ip ecn != ce tcp sport != 16669 meta mark set meta mark | 0x00001d39 reject with icmp port-unreachable
+	}
+
+	chain b1 {
+		type filter hook output priority filter; policy accept;
+	}
+
+	chain b2 {
+		type nat hook output priority filter + 10; policy accept;
+	}
+}
+table ip t143_0 {
+	counter c0 {
+		packets 0 bytes 0
+	}
+
+	counter c1 {
+		packets 0 bytes 0
+	}
+
+	set s0 {
+		type ipv4_addr
+		flags interval
+		auto-merge
+		elements = { 0.0.0.0,
+			     10.0.0.9-192.168.1.2,
+			     255.255.255.255 comment "e1" }
+	}
+
+	set s1 {
+		type inet_proto
+	}
+
+	set s2 {
+		type inet_service
+		counter
+		elements = { 11783 counter packets 0 bytes 0 }
+	}
+
+	set y {
+		typeof ct mark
+	}
+
+	chain r0 {
+	}
+
+	chain b0 {
+		type filter hook input priority security; policy accept;
+		tcp flags rst,urg accept
+		meta mark set tcp dport map { 85 : 0x000000eb, 117-226 : 0x00000035 } log level debug drop
+	}
+
+	chain b1 {
+		type filter hook input priority filter; policy accept;
+		oifname != { "br-0", "eth0", "eth1", "tun3" } ct count over 36 return
+		ct zone 65535 iif "lo" meta mark 0x00000006 ip ttl set 59 accept
+	}
+
+	chain b2 {
+		type filter hook output priority security; policy accept;
+		meta mark 0x0000000c log group 1 snaplen 96
+	}
+}
+table inet t146_0 {
+	set d0 {
+		type ipv4_addr
+		size 14054
+		flags dynamic,timeout
+	}
+
+	chain r0 {
+	}
+
+	chain r1 {
+		tcp flags == 0x26 continue comment "x-1"
+	}
+
+	chain r2 {
+		fib saddr . iif oif missing accept
+	}
+
+	chain b0 {
+		type filter hook input priority filter; policy drop;
+		ip length { 65535 } ip ttl set 126 queue flags bypass to numgen inc mod 4
+		fib saddr . iif oif missing oifname "br-0" limit rate 98/second burst 5 packets accept
+		meta nfproto ipv6 tcp flags & (syn | ack | ecn | cwr) != rst | psh | ecn tcp sequence 1 meta mark set tcp dport map { 43 : 0x000000ce, 134-269 : 0x00000027 } reject with icmpv6 port-unreachable
+	}
+
+	chain b1 {
+		type filter hook prerouting priority filter; policy accept;
+		meta mark 0x00000029 tcp flags psh reject with tcp reset
+		ip6 dscp { cs0, ef } icmpv6 code 0 return
+	}
+}
+table ip6 t149_0 {
+	set y {
+		typeof meta mark
+	}
+
+	map m0 {
+		type inet_service : ipv4_addr . inet_service
+	}
+
+	chain r0 {
+		counter packets 0 bytes 0 comment "über"
+		meta mark set ct mark meta mark set tcp dport map { 73 : 0x0000003f, 120-212 : 0x00000008 }
+	}
+
+	chain r1 {
+		iifname . sctp dport != { "ppp*" . 59295, "eth0" . 34019, "br-5" . 0 } meta mark set meta mark & 0x000014ff | 0x0000003e counter packets 0 bytes 0 accept
+		ct zone 9631 meta mark set symhash mod 2 meta mark set symhash mod 5 return comment "über"
+	}
+
+	chain b0 {
+		type nat hook output priority filter; policy accept;
+		meta mark & 0x000000b9 == 0x00000041 tcp flags syn tcp dport 80 redirect to :3609 fully-random,persistent
+	}
+
+	chain b1 {
+		type filter hook input priority -248; policy accept;
+		ip6 hoplimit set 67 reject
+		ip6 nexthdr 150
+	}
+}
+table bridge t154_0 {
+	set s0 {
+		type ether_addr
+		elements = { 18:e4:1f:c6:d1:e6,
+			     25:86:97:54:10:b4,
+			     56:1c:a5:31:c8:e7,
+			     9a:36:f7:5c:13:88 }
+	}
+
+	set s1 {
+		type inet_service
+		flags interval
+		auto-merge
+	}
+
+	set k {
+		type ifname . ipv4_addr . inet_proto
+		flags interval
+	}
+
+	chain r0 {
+	}
+
+	chain r1 {
+	}
+
+	chain b0 {
+		type filter hook input priority -105; policy drop;
+		tcp flags psh arp operation vmap { reply : drop } drop
+	}
+
+	chain b1 {
+		type filter hook input priority filter; policy accept;
+		ip version != { 4-15 } udp dport 41657 @th,96,32 vmap { 1 : jump r1, 26 : jump r1, 231-255 : drop } drop
+		drop
+	}
+}
+table bridge t155_0 {
+	counter c0 {
+		packets 0 bytes 0
+	}
+
+	counter c1 {
+		packets 0 bytes 0
+	}
+
+	set y {
+		typeof tcp dport
+	}
+
+	chain r0 {
+		meta mark 0x00000007 accept
+	}
+
+	chain r1 {
+	}
+
+	chain r2 {
+		limit rate over 273/second burst 5 packets accept
+		tcp option sack-perm exists log accept
+	}
+
+	chain b0 {
+		type filter hook prerouting priority 0; policy accept;
+		iif { "lo", "eth0" } queue to 0
+	}
+
+	chain b1 {
+		type filter hook input priority filter; policy drop;
+	}
+}
+table ip6 t155_1 {
+	set s0 {
+		type inet_proto
+		elements = { icmp,
+			     udp comment "e8",
+			     gre,
+			     udplite,
+			     159 }
+	}
+
+	set s1 {
+		type inet_service
+		size 5036
+		flags interval
+		auto-merge
+		elements = { 55760 }
+	}
+
+	set d0 {
+		type ipv6_addr
+		size 10548
+		flags dynamic,timeout
+		timeout 3d
+	}
+
+	set y {
+		typeof ether saddr
+		counter
+	}
+
+	chain r0 {
+	}
+
+	chain r1 {
+	}
+
+	chain b0 {
+		type filter hook input priority -88; policy accept;
+		comp cpi vmap { 0 : drop } queue to 0
+		notrack ct zone set 42 reject
+		ip6 daddr :: ip6 daddr set 9581:4bc5:1210:c4e3:b62e:f669:190:1e50 accept
+		tcp dport . ct mark . oifname vmap { 27534 . 0x00000004 . "lo" : accept, 80 . 0x24b06088 . "eth0" : goto r0, 22 . 0x00000029 . "br-3" : jump r0, 53 . 0xe0354830 . "br-8" : return } log
+	}
+
+	chain b1 {
+		type nat hook output priority filter; policy drop;
+		ct state invalid,related tcp flags == urg dnat to tcp dport map { 80 : ::ffff:1.2.3.8, 443 : ff02::3 }
+		icmpv6 type . oifname . icmpv6 code vmap { echo-request . "ppp*" . 6 : drop, nd-router-advert . "lo" . 4 : drop, nd-neighbor-solicit . "ppp*" . 1 : accept } accept comment "hi"
+		ct bytes > 306888508143 tcp dport { 53, 80, 58538 } meta mark set tcp dport map { 4 : 0x000000d3, 151-284 : 0xac2b16b1 } meta mark set numgen inc mod 90 meta l4proto { tcp, udp } dnat to [ff02::8]:3107 persistent
+	}
+}
+table bridge t156_0 {
+	set s0 {
+		type dscp
+		size 243
+		comment "set 0"
+	}
+
+	map v0 {
+		type ipv4_addr : verdict
+		flags interval
+	}
+
+	chain r0 {
+	}
+
+	chain r1 {
+	}
+
+	chain r2 {
+		meta iiftype . iifname vmap { ppp . "eth0" : continue, 550 . "eth0" : accept, ppp . "tun1" : continue } meta priority set 0:3a
+	}
+
+	chain b0 {
+		type filter hook postrouting priority filter; policy accept;
+	}
+}
+table ip t156_1 {
+	set d0 {
+		type inet_service
+		size 58952
+		flags dynamic,timeout
+	}
+
+	chain r0 {
+	}
+
+	chain b0 {
+		type filter hook forward priority -217; policy accept;
+		meta l4proto tcp ct status dnat ct event set new,destroy reject with tcp reset
+		return
+		iifname "eth0" return
+	}
+}
+table netdev t156_2 {
+	counter c0 {
+		comment "k"
+		packets 0 bytes 0
+	}
+
+	set d0 {
+		type ipv6_addr
+		size 3397
+		flags dynamic,timeout
+	}
+
+	chain r0 {
+	}
+
+	chain r1 {
+	}
+
+	chain r2 {
+	}
+
+	chain b0 {
+		type filter hook egress device "eth0" priority filter + 10; policy accept;
+		counter packets 0 bytes 0 log prefix "x"
+		oifname . udp sport . ip protocol vmap { "tun8" . 36441 . ipv6-icmp : goto r1, "ppp*" . 53 . ipv6-icmp : goto r0, "ppp*" . 34537 . ah : accept, "br-9" . 16012 . ah : accept } iifname "eth0" accept comment "hi"
+		exthdr frag missing udp length { 60464, 65535 } counter packets 0 bytes 0 drop
+		meta priority vmap { none : accept, 1:2 : return, ffff:0 : continue } accept
+	}
+
+	chain b1 {
+		type filter hook egress device "eth0" priority -92; policy accept;
+	}
+
+	chain b2 {
+		type filter hook egress device "eth0" priority -122; policy accept;
+	}
+}
+table arp t160_0 {
+	counter c0 {
+		comment "k"
+		packets 0 bytes 0
+	}
+
+	counter c1 {
+		packets 3 bytes 759
+	}
+
+	set s0 {
+		type ipv4_addr
+		flags interval
+		elements = { 10.0.0.3,
+			     10.0.0.4 comment "e9",
+			     255.255.255.255 }
+	}
+
+	set s1 {
+		type ipv4_addr
+		flags interval
+		auto-merge
+		elements = { 0.0.0.0, 10.0.0.7,
+			     221.222.29.128/25 }
+	}
+
+	chain r0 {
+	}
+
+	chain r1 {
+	}
+
+	chain b0 {
+		type filter hook output priority filter; policy accept;
+	}
+
+	chain b1 {
+		type filter hook input priority filter; policy accept;
+	}
+}
+table inet t163_0 {
+	set s0 {
+		type ipv6_addr
+		flags interval
+		auto-merge
+		elements = { ::,
+			     5a1:542b:cf11:99f9:eefc:7000::/85,
+			     2001:db8::2348,
+			     ad8a:8338:ba0e:15b2:8f20::/76 comment "e2",
+			     c93c:4673:e2b4:ab15:bbcb:211d:ef26:ecc0/124 }
+	}
+
+	set s1 {
+		type inet_service
+		elements = { 0, 22, 53 }
+	}
+
+	set d0 {
+		type ipv4_addr
+		size 34667
+		flags dynamic,timeout
+	}
+
+	set k {
+		type ipv4_addr . inet_service
+		elements = { 192.168.1.4 . 31600,
+			     192.168.1.1 . 443 }
+	}
+
+	chain r0 {
+		ip6 daddr != { ::, ::ffff:1.2.3.4, ::ffff:1.2.3.9, fe80::3b84:1b } return
+		fib daddr type local comment "über"
+	}
+
+	chain r1 {
+		iifname "ppp*" last used never accept
+	}
+
+	chain b0 {
+		type nat hook prerouting priority filter; policy drop;
+		dnat ip6 prefix to 5c33:3729:1493:7152:1263:f457:c9c7:3c80/125
+		meta nftrace set 1 redirect to :tcp dport map { 22 : 8000, 80 : 8080 }
+		ip ecn vmap { ce : goto r0 } redirect
+		ip ttl set 141 notrack dnat ip to tcp dport map { 80 : 10.0.0.2 . 8080, 443 : 9.42.107.171 . 8443 }
+	}
+}
+table ip6 t163_1 {
+	counter c0 {
+		packets 2 bytes 975
+	}
+
+	chain r0 {
+		ct direction original udp dport 65535 meta mark set numgen random mod 2 map { 0 : 0x00000005, 1 : 0x00000006 } queue flags bypass to numgen inc mod 4
+	}
+
+	chain b0 {
+		type nat hook input priority filter; policy drop;
+		tcp dport set 65535
+		snat to tcp dport map { 80 : ::1, 443 : ::ffff:1.2.3.9 }
+		ct state vmap { invalid : drop, established : accept } snat prefix to f2b4:2a0:4c10:2169::/64
+	}
+}
+table inet t163_2 {
+	comment "table 2"
+	counter c0 {
+		packets 0 bytes 0
+	}
+
+	counter c1 {
+		packets 0 bytes 0
+	}
+
+	set dc {
+		type ipv4_addr . inet_service
+		flags dynamic,timeout
+	}
+
+	map dm {
+		type ipv4_addr . inet_service : mark
+		size 77
+		flags dynamic
+	}
+
+	chain r0 {
+		tcp window != 4 limit rate 3/second burst 37 packets drop
+		accept
+	}
+
+	chain r1 {
+		ct state invalid,new drop
+	}
+
+	chain r2 {
+	}
+
+	chain b0 {
+		type filter hook output priority 116; policy accept;
+	}
+}
+table inet t169_0 {
+	counter c0 {
+		packets 8 bytes 275
+	}
+
+	set dc {
+		type ipv4_addr . inet_service
+		flags dynamic,timeout
+	}
+
+	map dm {
+		type ipv4_addr . inet_service : mark
+		flags dynamic
+	}
+
+	map m0 {
+		type mark : ipv4_addr
+	}
+
+	chain r0 {
+	}
+
+	chain r1 {
+	}
+
+	chain r2 {
+		@ll,96,16 0x86dd ether daddr b7:13:54:b8:ac:2e-df:8a:9a:2d:ba:43 exthdr hbh exists log level info continue
+	}
+
+	chain b0 {
+		type nat hook output priority filter; policy drop;
+		meta time "2014-01-03 09:47:47" ip ecn set ect0 accept
+		ip protocol ipv6-icmp ip id vmap { 32725 : accept, 39636 : return, 40252 : accept, 61340 : return } meta mark set ip dscp map { cs1 : 0x00000005, ef : 0x00000009 }
+	}
+
+	chain b1 {
+		type filter hook prerouting priority -170; policy accept;
+	}
+
+	chain b2 {
+		type nat hook postrouting priority -100; policy accept;
+		ip dscp . dccp sport . iif { cs0 . 22 . "lo", cs5 . 65535 . "eth1" } iifname != "eth1" reset tcp option sack-perm masquerade random
+		tcp flags & (rst | psh | cwr) != cwr meta l4proto { tcp, udp } snat ip to 192.168.1.5:9151
+	}
+}
+table ip t169_1 {
+	flags dormant
+
+	set s0 {
+		type inet_proto
+	}
+
+	set s1 {
+		type mark
+		flags interval
+		auto-merge
+	}
+
+	set s2 {
+		type ifname
+		elements = { "lo",
+			     "eth0",
+			     "eth1",
+			     "tun4",
+			     "wlan0" }
+	}
+
+	set dc {
+		type ipv4_addr . inet_service
+		flags dynamic,timeout
+	}
+
+	map dm {
+		type ipv4_addr . inet_service : mark
+		size 65535
+		flags dynamic,timeout
+	}
+
+	map v0 {
+		type mark : verdict
+		flags interval
+		elements = { 0x53cb1468 : return }
+	}
+
+	chain r0 {
+	}
+
+	chain b0 {
+		type filter hook forward priority filter; policy accept;
+		udp length 12131 meta mark set numgen random mod 2 map { 0 : 0x00000005, 1 : 0x00000006 } add @dm { ip saddr . udp dport : meta mark } drop
+		meta day "Wednesday" ip saddr . tcp dport != @dc reject
+	}
+
+	chain b1 {
+		type route hook output priority filter + 10; policy drop;
+		ct state vmap { invalid : drop, established : accept } udplite dport != { 22, 443, 35245, 45526 } ct label set 99 counter packets 0 bytes 0 continue
+		ct state vmap { invalid : drop, established : accept } ether daddr 82:db:b7:c5:4f:50
+	}
+
+	chain b2 {
+		type nat hook output priority 294; policy drop;
+	}
+}
+table ip t176_0 {
+	counter c0 {
+		comment "k"
+		packets 0 bytes 0
+	}
+
+	chain r0 {
+		fib daddr oifname "eth0" ip daddr set 10.0.0.3 drop
+		ct status snat,dnat ether daddr eb:a9:a6:70:25:49 oifname != { "br-5", "br-6", "lo", "ppp*" } accept
+	}
+
+	chain b0 {
+		type route hook output priority filter; policy accept;
+		ip ttl != 8-95 drop comment "a b"
+	}
+
+	chain b1 {
+		type filter hook forward priority filter; policy accept;
+	}
+}
+table netdev t177_0 {
+	counter c0 {
+		comment "k"
+		packets 0 bytes 0
+	}
+
+	set s0 {
+		type mark
+		elements = { 0x00000034 comment "e7",
+			     0x00000075,
+			     0x13a388df,
+			     0xcc9a764e }
+	}
+
+	set s1 {
+		type ifname
+		flags timeout
+		elements = { "tun9" }
+	}
+
+	set d0 {
+		type inet_service
+		size 38166
+		flags dynamic,timeout
+		timeout 2s
+	}
+
+	chain r0 {
+	}
+
+	chain r1 {
+	}
+
+	chain b0 {
+		type filter hook egress device "lo" priority filter; policy accept;
+		icmpv6 code 0 log flags all accept
+		numgen random mod 5 vmap { 0 : accept, 1 : drop } tcp dport set 22 return comment "über"
+		ether daddr vmap { bd:be:b8:62:4d:82 : goto r0 } log flags all jump r0
+	}
+}

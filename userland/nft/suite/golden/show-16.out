@@ -1,0 +1,27 @@
+table inet t {
+	set s {
+		type ipv4_addr
+		elements = { 1.2.3.4, 1.2.3.5 }
+	}
+	set si {
+		type ipv4_addr
+		flags interval
+		elements = { 1.2.3.0/24, 9.0.0.0-9.0.0.9 }
+	}
+	set st {
+		type ipv4_addr
+		flags timeout
+	}
+	set sc {
+		type ipv4_addr
+		counter
+		elements = { 1.2.3.4 counter packets 0 bytes 0,
+			     1.2.3.5 counter packets 3 bytes 4 }
+	}
+	set d {
+		type ipv4_addr . inet_service
+		flags interval
+	}
+}
+table ip t {
+}

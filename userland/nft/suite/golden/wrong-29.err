@@ -1,0 +1,3 @@
+Error: syntax error, unexpected device, expecting string or last
+add chain inet t device
+                 ^^^^^^

@@ -1,0 +1,3 @@
+Error: Could not parse network interface type expression; did you you mean `ether`?
+add rule inet t c iiftype ethr
+                          ^^^^

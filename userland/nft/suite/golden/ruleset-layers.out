@@ -1,0 +1,84 @@
+bridge floor forward use 0
+known floor 0
+known floor 0
+	element 00000002 00000100 0100000a  : 0 [end]	element 00000002 00000200 0200000a  : 0 [end]
+bridge floor forward
+  [ payload load 2b @ link header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x00000608 ]
+  [ immediate reg 0 accept ]
+bridge floor forward
+  [ payload load 2b @ link header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x00000081 ]
+  [ payload load 2b @ link header + 14 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000ff0f ) ^ 0x00000000 ]
+  [ range eq reg 1 0x00001400 0x00001d00 ]
+  [ payload load 2b @ link header + 16 => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ payload load 2b @ network header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x0000140a ]
+  [ immediate reg 0 accept ]
+bridge floor forward
+  [ payload load 2b @ link header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ payload load 6b @ link header + 6 => reg 1 ]
+  [ payload load 4b @ network header + 12 => reg 10 ]
+  [ lookup reg 1 set known ]
+  [ immediate reg 0 accept ]
+bridge floor forward
+  [ payload load 6b @ link header + 0 => reg 1 ]
+  [ cmp eq reg 1 0xffffffff 0x0000ffff ]
+  [ meta load pkttype => reg 1 ]
+  [ cmp eq reg 1 0x00000001 ]
+  [ limit rate 100/second burst 5 type packets flags 0x0 ]
+  [ immediate reg 0 accept ]
+bridge floor forward
+  [ meta load bri_iifname => reg 1 ]
+  [ cmp eq reg 1 0x00007262 ]
+  [ log prefix bridge  ]
+netdev early first use 0
+__set%d early 7
+__set%d early 0
+	element 00000000  : 1 [end]	element 0000007f  : 0 [end]	element 00000080  : 1 [end]	element 000000e0  : 0 [end]  userdata = { \x01\x04\x01\x00\x00\x00 }
+netdev early first
+  [ meta load protocol => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ counter pkts 0 bytes 0 ]
+  [ immediate reg 0 drop ]
+netdev early first
+  [ meta load protocol => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ payload load 2b @ network header + 6 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000ff1f ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ immediate reg 0 drop ]
+netdev early first
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000003 ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000003 ]
+  [ immediate reg 0 drop ]
+netdev early first
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000003f ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ immediate reg 0 drop ]
+arp near input use 0
+arp near input
+  [ payload load 2b @ network header + 6 => reg 1 ]
+  [ cmp eq reg 1 0x00000100 ]
+  [ payload load 1b @ network header + 14 => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ immediate reg 0 accept ]
+arp near input
+  [ payload load 4b @ network header + 0 => reg 1 ]
+  [ cmp eq reg 1 0x00080100 ]
+  [ payload load 8b @ network header + 6 => reg 1 ]
+  [ cmp eq reg 1 0x00020200 0x01000000 ]
+  [ immediate reg 0 accept ]
+arp near input
+  [ immediate reg 0 drop ]

@@ -1,0 +1,3 @@
+Error: syntax error, unexpected newline, expecting string or quoted string or string with a trailing asterisk
+add rule inet t c log prefix
+                            ^

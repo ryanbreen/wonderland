@@ -131,6 +131,7 @@ the project's test tools and shared libraries.
 | **Certbot** | 1 | [`waxseal`](docs/commands/waxseal.md) |
 | **OpenSSH**<br>`sshd` serves connections on Linux, FreeBSD, and Breenix | 10 | [`scp`](docs/commands/scp.md) [`sftp`](docs/commands/sftp.md) [`sftp-server`](docs/commands/sftp-server.md) [`ssh`](docs/commands/ssh.md) [`ssh-add`](docs/commands/ssh-add.md) [`ssh-agent`](docs/commands/ssh-agent.md) [`ssh-copy-id`](docs/commands/ssh-copy-id.md) [`ssh-keygen`](docs/commands/ssh-keygen.md) [`ssh-keyscan`](docs/commands/ssh-keyscan.md) [`sshd`](docs/commands/sshd.md) |
 | **GnuPG**<br>signatures and public keys; making keys, signing, and encrypting are still to come | 2 | [`gpg`](docs/commands/gpg.md) [`gpgv`](docs/commands/gpgv.md) |
+| **nftables**<br>the rules of the firewall | 1 | [`nft`](docs/commands/nft.md) |
 | **iproute2** | 2 | [`ip`](docs/commands/ip.md) [`ss`](docs/commands/ss.md) |
 | **net-tools** | 7 | [`arp`](docs/commands/arp.md) [`ifconfig`](docs/commands/ifconfig.md) [`ipmaddr`](docs/commands/ipmaddr.md) [`iptunnel`](docs/commands/iptunnel.md) [`nameif`](docs/commands/nameif.md) [`netstat`](docs/commands/netstat.md) [`route`](docs/commands/route.md) |
 | **iputils** | 5 | [`arping`](docs/commands/arping.md) [`clockdiff`](docs/commands/clockdiff.md) [`ping`](docs/commands/ping.md) [`ping6`](docs/commands/ping6.md) [`tracepath`](docs/commands/tracepath.md) |
@@ -292,6 +293,8 @@ their own right:
   it prints by mail.
 - **`socat`** joins TCP, UDP, and Unix sockets, files, programs, terminals, and proxies, and
   can serve many clients at once.
+- **`nft`** sets the rules of the firewall of Linux and Breenix, a whole file at once or not at all, shows them
+  as text or JSON, and follows a packet through them.
 - **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, logical partitions
   included, on disks and in image files. While the extended partition has logical ones in it,
   they refuse to move it, to make it an ordinary one, or to cut off a logical one. When one
@@ -412,6 +415,7 @@ either, it isn't here.
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. A relay that takes only TLS from the start, as on port 465. Without a login, the certificate of the relay is not checked. |
 | [`mail`](docs/commands/mail.md) | Attachments and the other parts of MIME, encoded text among them. It shows a message as it came. |
 | [`ip`](docs/commands/ip.md) | MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
+| [`nft`](docs/commands/nft.md) | Joining rules (`-o`), and the XML of `monitor`. It shows extensions of `iptables` by name, and can't read them back. |
 | [`ntpd`](docs/commands/ntpd.md) | Reference clocks, such as a GPS receiver, and Network Time Security (NTS). |
 | [`socat`](docs/commands/socat.md) | TLS, SCTP, raw IP, and network interfaces. |
 | [`nc`](docs/commands/nc.md) | A user name for the proxy (`-P`), handing on the connected socket (`-F`), TCP MD5 signatures (`-S`), and DCCP (`-Z`). |
@@ -446,6 +450,7 @@ either, it isn't here.
 | [`ps`](docs/commands/ps.md), [`top`](docs/commands/top.md) | yes | with fewer fields | with fewer fields | yes |
 | [`free`](docs/commands/free.md), [`ss`](docs/commands/ss.md), [`vmstat`](docs/commands/vmstat.md) | yes | no | yes | yes |
 | [`ip`](docs/commands/ip.md), [`ifconfig`](docs/commands/ifconfig.md), [`arp`](docs/commands/arp.md) | yes | no | no | yes |
+| [`nft`](docs/commands/nft.md) | yes | only checks files (`-c`) | only checks files (`-c`) | yes, without objects and some statements |
 | [`route`](docs/commands/route.md) | yes | no | only shows the routes | yes |
 | [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md) | yes | no | yes, without PAM | yes |
 | [`passwd`](docs/commands/passwd.md), [`useradd`](docs/commands/useradd.md) | yes | only other trees (`-R`) | yes | yes |

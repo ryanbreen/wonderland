@@ -1,0 +1,3 @@
+Error: syntax error, unexpected policy, expecting string or last
+add chain inet t policy
+                 ^^^^^^

@@ -1,0 +1,162 @@
+//! The way to the kernel: a socket of netlink(7), or in a test the transcript of one.
+//!
+//! BU_NETCFG_ROOT names the folder of a test. Its `kernel` file has what was asked and answered,
+//! in the form that bu-netcfg's README describes, and its `etc` folder stands for /etc.
+use crate::wire::Messages;
+use bu_sys::netcfg::{Channel, Netlink};
+use std::io::{Error, ErrorKind, Result, Write};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+static RECORD: OnceLock<PathBuf> = OnceLock::new();
+
+/// Append every exchange to a file. Only bcapture's helper asks for it.
+pub fn record(path: PathBuf) {
+    let _ = RECORD.set(path);
+}
+
+fn root() -> Option<PathBuf> {
+    std::env::var_os("BU_NETCFG_ROOT").map(PathBuf::from)
+}
+pub fn is_replay() -> bool {
+    root().is_some()
+}
+/// Where a file of the system is.
+pub fn place(path: &str) -> String {
+    match root() {
+        Some(root) => root.join(path.trim_start_matches('/')).to_string_lossy().into_owned(),
+        None => path.into(),
+    }
+}
+
+/// What an error number of the kernel means. A test may run where these have other numbers.
+pub fn reason(code: i32) -> String {
+    match code {
+        71 if is_replay() => "Protocol error".into(),
+        75 if is_replay() => "Value too large for defined data type".into(),
+        95 if is_replay() => "Operation not supported".into(),
+        97 if is_replay() => "Address family not supported by protocol".into(),
+        _ => bu_diag::file_error(&Error::from_raw_os_error(code)),
+    }
+}
+
+pub enum Link {
+    Live(Channel, Netlink),
+    Replay { protocol: Netlink, told: Vec<Exchange>, waits: Option<Vec<u8>> },
+}
+
+pub struct Exchange {
+    protocol: u32,
+    request: Vec<u8>,
+    answer: Vec<u8>,
+    is_used: bool,
+}
+
+/// The exchanges of a transcript.
+fn read(text: &str) -> Option<Vec<Exchange>> {
+    let mut all: Vec<Exchange> = Vec::new();
+    for line in text.lines() {
+        let words: Vec<&str> = line.split(' ').collect();
+        match words[..] {
+            [">", protocol, request] => all.push(Exchange {
+                protocol: protocol.parse().ok()?,
+                request: bytes(request)?,
+                answer: Vec::new(),
+                is_used: false,
+            }),
+            ["<", answer] => all.last_mut()?.answer.extend(bytes(answer)?),
+            _ => return None,
+        }
+    }
+    Some(all)
+}
+fn bytes(text: &str) -> Option<Vec<u8>> {
+    let digits: Vec<u8> = text.chars().map(|c| c.to_digit(16).map(|d| d as u8)).collect::<Option<_>>()?;
+    Some(digits.chunks(2).map(|p| p[0] << 4 | p.get(1).unwrap_or(&0)).collect())
+}
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+fn append(path: &Path, text: &str) -> Result<()> {
+    std::fs::OpenOptions::new().create(true).append(true).open(path)?.write_all(text.as_bytes())
+}
+/// Write down the messages of a datagram, without the number of the socket that they came to.
+fn note(path: &Path, datagram: &[u8]) -> Result<()> {
+    let mut text = String::new();
+    let mut rest = datagram;
+    while let Some(message) = Messages(rest).next() {
+        let length = (message.body.len() + 16).next_multiple_of(4).min(rest.len());
+        let mut one = rest[..length].to_vec();
+        one[12..16].fill(0);
+        text += &format!("< {}\n", hex(&one));
+        rest = &rest[length..];
+    }
+    append(path, &text)
+}
+
+impl Link {
+    pub fn open(protocol: Netlink) -> Result<Self> {
+        if let Some(root) = root() {
+            let text = std::fs::read_to_string(root.join("kernel"))?;
+            let told = read(&text).ok_or(ErrorKind::InvalidData)?;
+            return Ok(Self::Replay { protocol, told, waits: None });
+        }
+        if !bu_sys::netcfg::answers(protocol) {
+            return Err(ErrorKind::Unsupported.into());
+        }
+        Ok(Self::Live(Channel::open(protocol)?, protocol))
+    }
+    pub fn reserve(&self, bytes: usize) {
+        if let Self::Live(channel, _) = self {
+            channel.reserve(bytes);
+        }
+    }
+    pub fn send(&mut self, messages: &[u8]) -> Result<()> {
+        match self {
+            Self::Live(channel, protocol) => {
+                if let Some(path) = RECORD.get() {
+                    append(path, &format!("> {} {}\n", *protocol as u32, hex(messages)))?;
+                }
+                channel.send(messages)
+            }
+            Self::Replay { protocol, told, waits } => {
+                // What is asked again gets the next answer that was written down, or the last.
+                let is_same = |e: &Exchange| e.protocol == *protocol as u32 && e.request == messages;
+                let next = told.iter().position(|e| is_same(e) && !e.is_used);
+                let found = next.or_else(|| told.iter().rposition(is_same));
+                let Some(found) = found else {
+                    return Err(Error::other("the transcript does not have this request"));
+                };
+                told[found].is_used = true;
+                *waits = Some(told[found].answer.clone());
+                Ok(())
+            }
+        }
+    }
+    /// Wait for the next datagram of the answer.
+    pub fn next(&mut self) -> Result<Vec<u8>> {
+        match self {
+            Self::Live(channel, _) => {
+                let datagram = channel.next()?;
+                if let Some(path) = RECORD.get() {
+                    note(path, &datagram)?;
+                }
+                Ok(datagram)
+            }
+            Self::Replay { waits, .. } => waits.take().ok_or(ErrorKind::UnexpectedEof.into()),
+        }
+    }
+    /// The next datagram of the answer, or None when nothing waits to be read.
+    pub fn waiting(&mut self) -> Result<Option<Vec<u8>>> {
+        match self {
+            Self::Live(channel, _) => {
+                let datagram = channel.waiting()?;
+                if let (Some(path), Some(datagram)) = (RECORD.get(), &datagram) {
+                    note(path, datagram)?;
+                }
+                Ok(datagram)
+            }
+            Self::Replay { waits, .. } => Ok(waits.take()),
+        }
+    }
+}

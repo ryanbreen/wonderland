@@ -1,0 +1,6 @@
+rules.nft:3:27-27: Error: Could not process rule: Operation not supported
+add rule inet t side jump c
+                          ^
+rules.nft:4:21-24: Error: Could not process rule: Device or resource busy
+delete chain inet t side
+                    ^^^^

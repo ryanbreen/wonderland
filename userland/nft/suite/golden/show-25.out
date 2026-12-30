@@ -1,0 +1,8 @@
+table inet t {
+	counter cn {
+		packets 0 bytes 0
+	}
+	counter cn2 {
+		packets 0 bytes 0
+	}
+}

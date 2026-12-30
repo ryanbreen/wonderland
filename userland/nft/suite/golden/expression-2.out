@@ -1,0 +1,9 @@
+payload expression, datatype ether_type (Ethernet protocol) (basetype integer), 16 bits
+
+pre-defined symbolic constants (in hexadecimal):
+	ip                            	0x0800
+	arp                           	0x0806
+	ip6                           	0x86dd
+	8021q                         	0x8100
+	8021ad                        	0x88a8
+	vlan                          	0x8100

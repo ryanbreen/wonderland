@@ -58,6 +58,16 @@ pub fn replace(program: &str, id: &str, out: Vec<u8>) -> Result<Vec<u8>, String>
             }
         }
     }
+    if program == "nft" {
+        // The number of the process that changed the rules.
+        const BY: &[u8] = b" by process ";
+        for text in lines.iter_mut().filter(|l| l.starts_with(b"# new generation ")) {
+            if let Some(at) = text.windows(BY.len()).position(|w| w == BY).map(|at| at + BY.len()) {
+                let count = text[at..].iter().take_while(|b| b.is_ascii_digit()).count();
+                text.splice(at..at + count, *b"{time}");
+            }
+        }
+    }
     if program == "rsync" {
         // The speed, how long the list took, and how many bytes crossed, which depends on how many
         // frames they were put in.
@@ -505,6 +515,12 @@ mod tests {
                 "stats",
                 "File list transfer time: 0.001 seconds\nsent 1 bytes  received 2,345 bytes  4,692.00 bytes/sec\n".into(),
                 "File list transfer time: {time} seconds\nsent {time} bytes  received {time},{time} bytes  {time},{time} bytes/sec\n".into(),
+            ),
+            (
+                "nft",
+                "echo",
+                "# new generation 3 by process 95 (nft)\n".into(),
+                "# new generation 3 by process {time} (nft)\n".into(),
             ),
             // Every other case keeps its bytes.
             ("ls", "sizes", "12 f2\n".into(), "12 f2\n".into()),

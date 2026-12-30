@@ -1,0 +1,1575 @@
+table inet rules-inet1 {
+	counter x {
+		packets 0 bytes 0
+	}
+
+	counter x2 {
+		packets 0 bytes 0
+	}
+
+	limit l {
+		rate 5/second
+	}
+
+	ct timeout to {
+		protocol tcp
+		l3proto inet
+		policy = { established : 2m, close : 20s }
+	}
+
+	ct expectation ex {
+		protocol udp
+		dport 9876
+		timeout 2m
+		size 8
+		l3proto ip
+	}
+
+	set s4 {
+		type ipv4_addr
+	}
+
+	set s4i {
+		type ipv4_addr
+		flags interval
+	}
+
+	set p {
+		type inet_service
+	}
+
+	set cc {
+		type ipv4_addr . inet_service
+	}
+
+	map vm {
+		type inet_service : verdict
+	}
+
+	map mm {
+		type inet_service : mark
+	}
+
+	map cntmap {
+		type ipv4_addr : counter
+	}
+
+	set dyn {
+		type ipv4_addr
+		size 5
+		flags dynamic,timeout
+	}
+
+	map dynm {
+		type ipv4_addr : inet_service
+		size 5
+		flags dynamic
+	}
+
+	chain other {
+	}
+
+	chain c {
+		type filter hook input priority filter; policy accept;
+		accept
+		tcp dport 22 accept
+		tcp dport 22 accept
+		tcp dport != 22 accept
+		tcp dport { 22, 80 } accept
+		tcp dport 22-80 accept
+		tcp dport != 22-80 accept
+		tcp dport { 22-25, 80 } accept
+		tcp dport > 1024
+		tcp dport & 1 == 1 accept
+		ip saddr 1.2.3.4 accept
+		ip saddr 1.2.3.0/24 accept
+		ip saddr 10.0.0.0/8 accept
+		ip saddr 10.128.0.0/9 accept
+		ip saddr 0.0.0.0/0 accept
+		ip saddr != 1.2.3.0/24 accept
+		ip saddr 1.2.3.4-1.2.3.9 accept
+		ip saddr { 1.2.3.4, 10.0.0.0/8 } accept
+		ip saddr 1.2.3.0/24 accept
+		ip saddr & 0.0.0.255 == 0.0.0.1 accept
+		ip saddr 1.2.3.251
+		ip saddr | 0.0.0.255 == 1.2.3.255
+		ip6 saddr ::1
+		ip6 saddr fe80::/10 accept
+		ip6 saddr fe80::/64 accept
+		ip6 saddr fe80::1-fe80::5 accept
+		ip protocol 6
+		ip protocol 6 tcp dport 22
+		ip protocol { 6, 17 } th dport 53
+		ip version 4
+		ip hdrlength 5
+		ip dscp cs1
+		ip dscp set cs1
+		ip dscp 0x05
+		ip dscp { cs1, af11 } accept
+		ip ecn ect0
+		ip ecn set ce
+		ip length 100
+		ip length 100-200
+		ip frag-off & 0x1fff != 0x0
+		ip frag-off 0x5
+		ip ttl 5
+		ip ttl set 5
+		ip ttl { 1, 5-9 }
+		ip checksum 5
+		ip saddr set 1.2.3.4
+		ip6 version 6
+		ip6 dscp cs1
+		ip6 dscp set cs1
+		ip6 ecn ce
+		ip6 flowlabel 5
+		ip6 flowlabel set 5
+		ip6 length 5
+		ip6 nexthdr 6
+		ip6 nexthdr 6 tcp dport 1
+		ip6 hoplimit 5
+		ip6 daddr set ::1
+		icmp type echo-request
+		icmp type echo-request icmp id 5
+		icmp type { echo-reply, echo-request } icmp id 5
+		icmp type { echo-reply, echo-request } icmp sequence 5
+		icmp mtu 1500
+		icmp gateway 5
+		icmp code 3
+		icmp code 3
+		icmp type destination-unreachable icmp code 4
+		icmp type { echo-reply, echo-request }
+		icmp checksum 5
+		icmpv6 type echo-request
+		icmpv6 type { echo-request, echo-reply } icmpv6 id 5
+		icmpv6 mtu 1500
+		icmpv6 code 0
+		icmpv6 type nd-neighbor-solicit icmpv6 taddr ::1
+		icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect } icmpv6 taddr ::1
+		icmpv6 daddr ::1
+		icmpv6 max-delay 5
+		meta nfproto ipv4 igmp type membership-query
+		meta nfproto ipv4 igmp mrt 5
+		tcp flags syn
+		tcp flags syn,ack
+		tcp flags & (syn | ack) == syn
+		tcp flags & (syn | ack) == syn
+		tcp flags & (syn | ack) == syn | ack
+		tcp flags & syn == syn
+		tcp flags syn
+		tcp flags ! syn
+		tcp flags syn,ack
+		tcp flags ! syn
+		tcp flags != syn
+		tcp flags == syn
+		tcp flags { syn, syn | ack }
+		tcp flags & (fin | syn) == { fin, syn }
+		tcp flags & (fin | syn | ack) == syn | ack
+		tcp flags & (syn | ack) != syn
+		tcp flags & (fin | syn) == fin | syn accept
+		tcp doff 5
+		tcp doff 5-8
+		tcp reserved 1
+		tcp window 5
+		tcp sequence 5
+		tcp sport 5 tcp dport 7
+		tcp dport set 5
+		tcp dport 5 tcp dport set 7
+		udp dport 53
+		udp length 8-20
+		udp checksum set 0
+		udplite csumcov 5
+		sctp dport 5
+		sctp vtag 5
+		sctp chunk data exists
+		sctp chunk data missing
+		sctp chunk data tsn 5
+		sctp chunk init flags 5
+		dccp dport 5
+		dccp type request
+		dccp type { request, response }
+		ah spi 5
+		esp spi 5
+		comp cpi 5
+		comp flags 0x5
+		th dport 53
+		gre version 0
+		gre flags 5
+		gre protocol ip
+		gre ip saddr 1.2.3.4
+		gre ip dscp cs1
+		udp dport 4789 vxlan vni 5
+		udp dport 4789 vxlan ip saddr 1.2.3.4
+		gretap ip saddr 1.2.3.4
+		gretap tcp dport 22
+		meta length 100
+		meta length 100-200
+		meta length > 100
+		meta length { 100, 200-300 }
+		meta protocol ip
+		meta protocol { ip, ip6 }
+		meta protocol ip udp dport 5
+		meta nfproto ipv4
+		meta nfproto ipv4 tcp dport 5
+		ip saddr 1.2.3.4
+		meta protocol ip ip saddr 1.2.3.4
+		meta l4proto 6
+		tcp dport 22
+		meta l4proto { 6, 17 } th dport 53
+		meta l4proto 6
+		meta priority 0:5
+		meta priority 1:2
+		meta priority none
+		meta priority root
+		meta priority set 1:2
+		meta priority set 8765:4321
+		meta mark 0x00000005
+		meta mark 0x00000010
+		meta mark 0x00000005
+		meta mark & 0x000000ff == 0x00000005
+		meta mark & 0x000000ff == 0x00000005
+		meta mark set 0x00000005
+		meta mark set 0x00000005
+		meta mark set meta mark | 0x00000005
+		meta mark set meta mark & 0x000000ff
+		meta mark set meta mark ^ 0x00000005
+		meta mark set meta mark & 0x000000ff | 0x00000005
+		meta mark set meta mark & 0xffffff05 | 0x00000005
+		meta mark set ct mark
+		meta mark set ct mark & 0x000000ff
+		meta mark set tcp dport
+		meta mark set ip saddr
+		meta mark set ip dscp
+		meta mark set ip dscp << 2 | 0x10
+		meta mark set meta mark << 8
+		meta mark set meta mark >> 8
+		ct mark set meta mark
+		ct mark set meta mark & 0x000000ff
+		ct mark set ct mark | 0x00000005
+		meta mark set tcp dport map { 1 : 0x00000002, 3 : 0x00000004 }
+		meta mark { 0x00000001, 0x00000002 }
+		meta mark 0x00000001-0x00000005
+		meta mark > 0x00000005
+		meta mark & 0x000000f0 == 0x00000010
+		meta mark & 0x000000f0 != 0x00000010
+		meta mark | 0x00000001 == 0x00000003
+		iif "lo"
+		iif "lo"
+		iif "lo" accept
+		iif "lo"
+		iif 99
+		iif != "lo"
+		iif "lo"
+		iifname "eth0"
+		iifname "eth*"
+		iifname "eth\*"
+		iifname "eth0*"
+		iifname != "eth*"
+		iifname { "lo", "eth0" }
+		iifname { "eth*", "lo" }
+		meta iiftype ether
+		meta iiftype ether
+		meta iiftype != loopback
+		oif "lo"
+		oifname "lo"
+		meta oiftype ether
+		meta skuid 0
+		meta skuid 0
+		meta skuid 1000
+		meta skuid { 0, 5 }
+		meta skuid > 5
+		meta skuid 1-5
+		meta skgid 0
+		meta skgid 1
+		meta nftrace set 1
+		meta nftrace set 1
+		meta rtclassid "cosmos"
+		meta rtclassid 5
+		meta pkttype broadcast
+		meta pkttype { broadcast, multicast }
+		meta pkttype host
+		meta cpu 0
+		meta cpu 1-3
+		iifgroup "default"
+		iifgroup 5
+		oifgroup 5
+		meta cgroup 5
+		meta random > 5
+		meta random & 1 == 0
+		meta ipsec exists
+		meta ipsec missing
+		meta ipsec exists
+		meta iifkind "veth"
+		meta oifkind { "tun", "veth" }
+		meta time "2019-06-06 17:00:00"
+		meta time "2019-06-06 00:00:00"
+		meta time > "2019-06-06 17:00:00"
+		meta time < "2021-01-01 00:00:00"
+		meta time "2019-06-06 10:00:00"-"2019-06-10 14:00:00"
+		meta hour "17:00"
+		meta hour "17:00"-"19:00"
+		meta hour "03:00:05"-"14:00"
+		meta hour "00:00"-"00:00:05"
+		meta day "Monday"
+		meta day "Saturday"
+		meta day 1-3
+		meta day { "Monday", "Friday" }
+		meta sdif "lo"
+		meta sdifname "lo"
+		osf name "Linux"
+		osf ttl skip name "Linux"
+		osf ttl loose version "Linux:4.20"
+		osf name { "Linux", "Windows" }
+		fib daddr type local
+		fib saddr . iif oif missing drop
+		fib saddr . iif oif exists
+		fib saddr oif 0
+		fib saddr oif "lo"
+		fib daddr . iif type != { local, broadcast, multicast } drop
+		fib daddr . mark type vmap { blackhole : drop, unreachable : drop }
+		fib saddr oifname "lo"
+		fib saddr . mark . iif oif "lo"
+		fib saddr oif 0
+		rt classid 5
+		rt classid "cosmos"
+		rt ip nexthop 1.2.3.4
+		rt ip6 nexthop ::1
+		rt ipsec exists
+		numgen inc mod 2 0
+		numgen inc mod 2 vmap { 0 : accept, 1 : drop }
+		numgen random mod 10 offset 5 7
+		meta mark set numgen inc mod 10
+		meta mark set numgen inc mod 10 offset 100
+		jhash ip saddr mod 2 0
+		meta mark set jhash ip saddr mod 4
+		meta mark set jhash ip saddr . tcp dport mod 4 seed 0xdeadbeef offset 100
+		meta mark set symhash mod 4
+		symhash mod 2 1
+		ct state new
+		ct state established,related
+		ct state { established, related }
+		ct state established
+		ct state != new
+		ct state invalid drop
+		ct state established,new
+		ct state vmap { invalid : drop, established : accept, related : accept }
+		ct state & new == new
+		ct state ! new
+		ct state & (established | new) == new
+		ct state untracked
+		ct state new
+		ct state established,related
+		ct direction original
+		ct direction reply
+		ct status assured
+		ct status snat,dnat
+		ct status & assured == assured
+		ct mark 0x00000005
+		ct mark & 0x000000ff == 0x00000005
+		ct mark set 0x00000005
+		ct expiration 30s
+		ct expiration 60s-3600s
+		ct expiration > 1d2h
+		ct helper "ftp"
+		ct label 5
+		ct label { 1, 2 }
+		ct label set 5
+		ct label set 127
+		ct id 5
+		ct zone 5
+		ct zone set 5
+		ct original zone 5
+		ct original zone set 5
+		ct zone set iif map { "lo" : 1 }
+		ct event set new,related,destroy
+		ct event set new
+		ct original bytes > 5
+		ct bytes > 100000
+		ct packets 5
+		ct original packets < 5
+		ct reply avgpkt > 5
+		ct avgpkt 5
+		ct l3proto ipv4
+		ct l3proto ipv4
+		ct protocol 6
+		ct protocol 6
+		ct original proto-src 5
+		ct original proto-dst 22
+		ct original ip saddr 1.2.3.4
+		ct original ip saddr 1.2.3.0/24
+		ct reply ip daddr 1.2.3.4
+		ct original ip6 saddr ::1
+		ct protocol 6 ct original proto-dst 22
+		ct count 5
+		ct count over 5
+		ct count over 5 drop
+	}
+}
+table inet rules-inet2 {
+	counter x {
+		packets 0 bytes 0
+	}
+
+	counter x2 {
+		packets 0 bytes 0
+	}
+
+	limit l {
+		rate 5/second
+	}
+
+	ct timeout to {
+		protocol tcp
+		l3proto inet
+		policy = { established : 2m, close : 20s }
+	}
+
+	ct expectation ex {
+		protocol udp
+		dport 9876
+		timeout 2m
+		size 8
+		l3proto ip
+	}
+
+	set s4 {
+		type ipv4_addr
+	}
+
+	set s4i {
+		type ipv4_addr
+		flags interval
+	}
+
+	set p {
+		type inet_service
+	}
+
+	set cc {
+		type ipv4_addr . inet_service
+	}
+
+	map vm {
+		type inet_service : verdict
+	}
+
+	map mm {
+		type inet_service : mark
+	}
+
+	map cntmap {
+		type ipv4_addr : counter
+	}
+
+	set dyn {
+		type ipv4_addr
+		size 5
+		flags dynamic,timeout
+	}
+
+	map dynm {
+		type ipv4_addr : inet_service
+		size 5
+		flags dynamic
+	}
+
+	set m {
+		type ipv4_addr
+		size 65535
+		flags dynamic
+	}
+
+	chain other {
+	}
+
+	chain c {
+		type filter hook input priority filter; policy accept;
+		drop
+		continue
+		return
+		jump other
+		goto other
+		jump {
+			accept
+		}
+		tcp dport 5 jump {
+			ip saddr 1.2.3.4 accept
+			counter packets 0 bytes 0
+		}
+		goto {
+			counter packets 0 bytes 0
+			drop
+		}
+		queue to 0
+		queue to 3
+		queue to 3-5
+		queue flags bypass to 3
+		queue flags fanout to 3-5
+		queue flags bypass,fanout to 3-5
+		queue flags bypass to 3
+		queue flags bypass,fanout to 3-5
+		queue to 3
+		queue to numgen inc mod 3
+		queue to jhash ip saddr mod 4
+		queue flags bypass to tcp dport map { 1 : 2 }
+		queue to 0
+		counter packets 0 bytes 0
+		counter packets 5 bytes 6
+		counter packets 5 bytes 6 accept
+		counter name "x"
+		counter name "x"
+		counter name tcp dport map { 80 : "x" }
+		counter name tcp dport map { 80 : "x", 443 : "x2" }
+		counter name ip saddr map @cntmap
+		limit rate 10/second burst 5 packets
+		limit rate over 10/second burst 5 packets
+		limit rate 10/second burst 7 packets
+		limit rate 10/second burst 5 packets
+		limit rate 1/minute burst 5 packets
+		limit rate 1/hour burst 5 packets
+		limit rate 1/day burst 5 packets
+		limit rate 1/week burst 5 packets
+		limit rate 10 bytes/second
+		limit rate 1 kbytes/second
+		limit rate 1025 kbytes/second
+		limit rate 1 mbytes/second
+		limit rate 1 mbytes/second
+		limit rate 10 mbytes/second burst 5 kbytes
+		limit name "l"
+		limit name tcp dport map { 80 : "l" }
+		log
+		log prefix "hi "
+		log prefix "hi"
+		log
+		log level info
+		log prefix "x" level debug
+		log level audit
+		log group 5
+		log prefix "x" group 5
+		log group 5 snaplen 100 queue-threshold 20
+		log prefix "x" group 5 snaplen 100 queue-threshold 20
+		log flags all
+		log flags tcp sequence
+		log flags tcp options
+		log flags tcp sequence,options
+		log flags ip options
+		log flags skuid
+		log flags ether
+		log flags tcp sequence flags ip options
+		log prefix "x" level crit flags skuid flags ether
+		reject
+		reject with icmp port-unreachable
+		reject with icmp host-unreachable
+		reject with icmp host-unreachable
+		reject with icmp port-unreachable
+		reject with icmpv6 no-route
+		reject with icmpv6 port-unreachable
+		reject with icmpv6 policy-fail
+		reject
+		reject with icmpx admin-prohibited
+		reject with icmpx admin-prohibited
+		meta l4proto 6 reject with tcp reset
+		tcp dport 5 reject
+		tcp dport 5 reject with tcp reset
+		ip saddr 1.2.3.4 reject with icmp port-unreachable
+		ip6 saddr ::1 reject with icmpv6 port-unreachable
+		ip saddr 1.2.3.4 reject with icmp host-prohibited
+		reject with icmp port-unreachable
+		ip protocol 6 reject with tcp reset
+		meta mark 0x00000005 reject with icmpx no-route
+		notrack
+		last used never
+		ct timeout set "to"
+		ct expectation set "ex"
+		tcp option maxseg size 100
+		tcp option maxseg size set 100
+		tcp option maxseg exists
+		tcp option sack-perm exists
+		tcp option sack-perm missing
+		tcp option window count 5
+		tcp option timestamp tsval 5
+		tcp option sack left 5
+		tcp option sack1 left 5
+		tcp option mptcp subtype mp-capable
+		tcp option mptcp subtype mp-join
+		tcp option md5sig exists
+		tcp option 77 exists
+		tcp option @77,0,8 5
+		tcp option @77,8,8 5
+		tcp option fastopen exists
+		tcp option eol exists
+		tcp option nop missing
+		reset tcp option sack-perm
+		tcp flags syn reset tcp option sack-perm
+		reset tcp option sack
+		ip option rr exists
+		ip option lsrr ptr 5
+		ip option rr addr 1.2.3.4
+		ip option ra value 5
+		ip option ssrr missing
+		exthdr frag exists
+		exthdr hbh missing
+		exthdr mh exists
+		frag more-fragments 1
+		frag frag-off 5
+		frag frag-off > 5
+		frag id 5
+		frag nexthdr 6
+		hbh nexthdr 6
+		hbh hdrlength 5
+		rt type 0
+		rt nexthdr 6
+		rt seg-left 5
+		srh sid[1] ::1
+		srh sid[2] ::1
+		srh sid[1] ::1
+		srh flags 5
+		srh tag 5
+		srh last-entry 5
+		srh sid[1] ::1
+		srh sid[2] ::1
+		dst nexthdr 6
+		mh type home-test
+		mh nexthdr 5
+		mh type { home-test, binding-error }
+		th sport 22
+		th dport { 53, 80 }
+		@nh,0,8 0x45
+		@nh,96,32 0x1020304
+		@nh,4,4 0x5
+		@ll,0,48 0x112233445566
+		@ih,0,32 0x5
+		@nh,12,20 0x5
+		th sport set 5
+		@nh,192,32 0xc0a88f10 @nh,144,48 set 0x112233445566
+		@th,2,3 0x5
+		ip saddr . tcp dport { 1.2.3.4 . 22, 1.2.3.5 . 80 }
+		ip saddr . tcp dport . ip daddr { 1.2.3.4 . 22 . 5.6.7.8 }
+		ip saddr . tcp dport { 1.2.3.0/24 . 22, 1.2.3.5 . 80-90 }
+		ip saddr . tcp dport != { 1.2.3.4 . 22 }
+		ip saddr . meta mark { 1.2.3.4 . 0x00000005 }
+		iifname . tcp dport { "lo" . 22 }
+		ether saddr . ip saddr { 00:11:22:33:44:55 . 1.2.3.4 }
+		ip6 saddr . tcp dport { ::1 . 22 }
+		ip saddr . tcp dport vmap { 1.2.3.4 . 22 : accept }
+		ct mark . ct state { 0x00000005 . new }
+		ip saddr . ip dscp { 1.2.3.4 . cs1 }
+		meta l4proto . th dport { 6 . 22, 17 . 53 }
+		ip protocol . th dport { 6 . 22, 17 . 53 }
+		ip saddr @s4
+		ip saddr != @s4
+		ip saddr @s4i
+		tcp dport @p
+		ip saddr . tcp dport @cc
+		tcp dport vmap @vm
+		meta mark set tcp dport map @mm
+		add @dyn { ip saddr }
+		update @dyn { ip saddr }
+		update @dyn { ip saddr timeout 1m }
+		add @dyn { ip saddr counter }
+		add @dyn { ip saddr limit rate 5/minute burst 5 packets }
+		add @dyn { ip saddr limit rate over 5/minute burst 9 packets } drop
+		update @dyn { ip saddr timeout 1m counter limit rate 5/second burst 5 packets }
+		delete @dyn { ip saddr }
+		add @dyn { ip saddr & 255.255.255.0 }
+		add @dynm { ip saddr : 5 }
+		update @dynm { ip saddr : tcp dport }
+		add @dyn { ip saddr }
+		update @dyn { ip saddr }
+		tcp dport 22 add @m { ip saddr limit rate 5/minute burst 5 packets }
+		ether saddr 00:11:22:33:44:55
+		ether type ip
+		ether type ip6 accept
+		ether type arp
+		ether daddr { 00:11:22:33:44:55, 00:11:22:33:44:56 }
+		vlan id 5
+		vlan id 5 vlan pcp 3
+		vlan pcp 3
+		ether type 8021q vlan type ip
+		vlan id 5 ip saddr 1.2.3.4
+		tcp dport vmap { 22 : accept, 23 : drop }
+		tcp dport vmap { 22 : accept, 23 : jump other, 24-30 : goto other, 31 : return, 32 : continue }
+		tcp dport vmap { 22 counter packets 0 bytes 0 : accept }
+		tcp dport vmap { 22 : accept, * : drop }
+		ip saddr vmap { 10.0.0.0/8 : accept }
+		tcp dport { 22 }
+		tcp dport { 20-25 }
+		tcp dport { 1-10 }
+		ip saddr { 1.0.0.0-2.255.255.255 }
+		ip saddr 1.2.3.4-1.2.3.7
+		ip saddr 0.0.0.0/0
+		ip saddr 1.2.3.4
+		tcp dport 5
+		tcp dport 22 comment "ssh in"
+		tcp dport 22 comment "x"
+		tcp dport != 22 accept
+		ip protocol 6
+		ip protocol 200
+		udp sport 53 udp dport 53
+		ip saddr 1.2.3.0/24
+		ip saddr 0.0.0.5
+		ip saddr 1.2.3.4
+		ip saddr 8.0.0.1
+		tcp dport 22
+		tcp dport 22
+		tcp dport != 22
+		tcp dport < 22
+		tcp dport <= 22
+		tcp dport > 22
+		tcp dport >= 22
+		tcp dport >= 22
+		tcp dport <= 22
+		tcp dport < 22
+		tcp dport 22
+		tcp dport 22
+		tcp dport 65535
+		tcp dport 22
+	}
+}
+table inet rules-inet3 {
+	counter x {
+		packets 0 bytes 0
+	}
+
+	counter x2 {
+		packets 0 bytes 0
+	}
+
+	limit l {
+		rate 5/second
+	}
+
+	ct timeout to {
+		protocol tcp
+		l3proto inet
+		policy = { established : 2m, close : 20s }
+	}
+
+	ct expectation ex {
+		protocol udp
+		dport 9876
+		timeout 2m
+		size 8
+		l3proto ip
+	}
+
+	set s4 {
+		type ipv4_addr
+	}
+
+	set s4i {
+		type ipv4_addr
+		flags interval
+	}
+
+	set p {
+		type inet_service
+	}
+
+	set cc {
+		type ipv4_addr . inet_service
+	}
+
+	map vm {
+		type inet_service : verdict
+	}
+
+	map mm {
+		type inet_service : mark
+	}
+
+	map cntmap {
+		type ipv4_addr : counter
+	}
+
+	set dyn {
+		type ipv4_addr
+		size 5
+		flags dynamic,timeout
+	}
+
+	map dynm {
+		type ipv4_addr : inet_service
+		size 5
+		flags dynamic
+	}
+
+	chain other {
+	}
+
+	chain c {
+		type filter hook input priority filter; policy accept;
+		ip saddr 1.2.3.4 tcp dport 5
+		meta l4proto 6 counter packets 0 bytes 0 tcp dport 5
+		meta l4proto 6 accept
+		meta nfproto ipv4 counter packets 0 bytes 0 ip saddr 1.2.3.4
+		tcp dport 5 ip saddr 1.2.3.4
+		ip saddr 1.2.3.4 tcp dport 5
+		ip saddr 1.2.3.4 ip daddr 1.2.3.5 tcp sport 6 tcp dport 5
+		ip protocol 6 counter packets 0 bytes 0 tcp dport 5
+		ip protocol 6 ip saddr 1.2.3.4 tcp dport 5
+		tcp dport & 65280 == 4096
+		tcp dport & 61440 == 4096
+		tcp dport & 61440 == 4097
+		meta mark & 0xf0000000 == 0x10000000
+		ip saddr & 255.0.255.0 == 1.0.3.0
+		ip saddr != 1.2.0.0/16
+		ip saddr 1.2.3.0-1.2.3.255
+		ip saddr 1.2.3.0/31
+		ip saddr != 1.2.2.0/23
+		ip saddr 0.0.0.0/0
+		ip6 saddr fe80::/16
+		ip6 saddr ::/0
+		ip6 saddr fe80::/63
+		ip6 saddr { ::1, fe80::/63 }
+		ip saddr { 1.2.3.0/24, 5.5.5.5-5.5.5.6 }
+		ip saddr 1.2.3.1-1.2.3.254
+		tcp dport { 0-1023, 2048-4095 }
+		ether saddr 00:11:22:33:44:55 ip saddr 1.2.3.4
+		ether saddr & ff:ff:ff:00:00:00 == 00:11:22:00:00:00
+		ether saddr 00:11:22:00:00:00/24
+		ether saddr 00:11:22:33:44:55
+		meta iiftype ether accept
+		ip saddr 1.2.3.4
+		ether type ip tcp dport 5
+		vlan id 5
+		ether saddr 00:11:22:33:44:55 vlan id 5
+		vlan id 5 ip saddr 1.2.3.4
+		vlan id 5 vlan pcp 3
+		vlan id 5 vlan type ip
+		icmp type echo-request icmp id 5
+		icmp type echo-reply icmp id 5
+		icmp type { echo-reply, echo-request } icmp id 5
+		icmp type { echo-reply, echo-request } icmp id 5 icmp sequence 6
+		icmp gateway 5
+		icmp gateway 5
+		icmp mtu 5
+		icmp mtu 5
+		icmp type destination-unreachable accept
+		icmpv6 max-delay 5
+		icmpv6 daddr ::1
+		icmpv6 mtu 5
+		icmp type echo-request
+		ip protocol 1 icmp type echo-request
+		ip protocol 1 accept
+		icmpv6 type echo-request
+		meta l4proto { 1, 58 } accept
+		meta l4proto 1 accept
+		meta l4proto 1 accept
+		icmp type echo-request
+		ip saddr 1.2.3.4 icmp type echo-request
+		tcp dport 5 reject with tcp reset
+		meta l4proto 6 reject with tcp reset
+		meta l4proto 17 reject
+		ip protocol 6 reject with tcp reset
+		tcp flags syn tcp dport 5
+		tcp dport 5 tcp flags syn
+		tcp flags ack
+		tcp flags == 0x0
+		tcp flags 0x0
+		tcp flags ! fin,syn,rst,psh,ack,urg
+		tcp flags & (fin | syn | rst | psh | ack | urg) < syn
+		tcp flags != syn
+		tcp flags ! syn,ack
+		tcp flags { syn, ack }
+		ct state != new
+		ct state ! new
+		ct state == new
+		ct state != { established, new }
+		ct state { established, new }
+		ct state 0x100
+		ct status snat,dnat
+		ct label 5
+		ct label 5,6
+		meta mark & 0x00000003 == 0x00000003
+		meta mark set meta mark | 0x00000010
+		meta mark set ct mark << 8
+		meta mark set ct mark >> 8 & 0xff
+		meta mark set tcp dport
+		meta mark set ip saddr & 0.0.0.255
+		meta mark set tcp dport << 16
+		meta mark set ip dscp
+		meta priority set ip dscp map { cs1 : 1:1, cs2 : 1:2 }
+		meta mark set numgen inc mod 2
+		meta mark set jhash ip saddr mod 2 offset 5
+		ct mark set jhash ip saddr . tcp dport mod 2 seed 0xabc
+		ip dscp { cs1, cs2 }
+		ip dscp vmap { cs1 : accept, cs2 : drop }
+		ip dscp . ip saddr { cs1 . 1.2.3.4 }
+		ip6 dscp { cs1, cs2 }
+		ip6 dscp vmap { cs1 : accept, cs2 : drop }
+		ip6 flowlabel { 5, 6 }
+		ip version 4
+		ip version 4 ip hdrlength 5
+		tcp doff { 5, 6 }
+		tcp doff 5
+		frag more-fragments 1
+		frag frag-off { 5, 6 }
+		dccp type { request, response }
+		dccp type request
+		tcp option mptcp subtype { mp-join, dss }
+		gre version 1
+		gre flags 1
+		gre protocol ip
+		gre ip saddr 1.2.3.4
+		gre ip saddr 1.2.3.4 gre tcp dport 5
+		udp dport 4789 vxlan ip saddr 1.2.3.4
+		udp dport 4789 vxlan ip saddr 1.2.3.0/24
+		udp dport 4789 vxlan ip saddr { 1.2.3.4, 1.2.3.5 }
+		udp dport 4789 vxlan tcp dport 5
+		udp dport 4789 vxlan icmp type echo-request
+		udp dport 4789 vxlan vni 5
+		udp dport 4789 vxlan vni 5 vxlan flags 8
+		udp dport 4789 vxlan ether saddr 00:11:22:33:44:55
+		udp dport 4789 vxlan vlan id 5
+		udp dport 4789 vxlan ip saddr . vxlan ip daddr { 1.2.3.4 . 1.2.3.5 }
+		gretap ip saddr 1.2.3.4
+		udp length 5 udp checksum 6
+		udp sport 5 udp dport 6 udp length 5 udp checksum 6
+		tcp sport 5 tcp dport 6
+		tcp sequence 5 tcp ackseq 6
+		ip saddr 1.2.3.4 ip daddr 5.6.7.8 tcp dport 5
+		ip saddr . ip daddr . tcp dport { 1.2.3.4 . 5.6.7.8 . 5 }
+		ip6 saddr ::1 ip6 daddr ::2
+		ether daddr 00:11:22:33:44:56 ether saddr 00:11:22:33:44:55
+		ether saddr 00:11:22:33:44:55 ether type ip
+		iifname . oifname { "eth0" . "eth1" }
+		iifname . ip saddr { "eth*" . 1.2.3.4 }
+		ip saddr . tcp dport vmap { 1.2.3.4 . 5 : accept, 1.2.3.5 . 6 : drop }
+		ip saddr . tcp dport { 1.2.3.0/24 . 5-10, 1.2.4.4 . 6 }
+		meta mark { 0x00000001-0x00000005, 0x00000007 }
+		meta length 5-6
+		meta length { 5-6, 9 }
+		meta skuid { 0-5, 7 } accept
+		ct bytes > 100000
+		ct packets 5-6
+		ct expiration > 5s
+		ct expiration { 5s, 10s }
+		ip ttl set 5
+		ip ttl set 64 ip saddr set 1.2.3.4
+		ip dscp set cs1
+		ip6 dscp set cs1
+		ip6 hoplimit set 5
+		tcp dport set 5
+		tcp option maxseg size set 1400
+		ip ecn set ce
+		tcp dport set tcp sport
+		ip saddr set ip daddr
+		ip saddr set ip daddr map { 1.2.3.4 : 1.2.3.5 }
+		ip saddr set 1.2.3.4 udp checksum set 0
+		vlan id set 5
+		ether saddr set 00:11:22:33:44:55
+		@nh,0,8 set 0x5
+		@nh,8,16 set 0x5
+		fib saddr . iif oif missing drop
+		fib daddr type { local, broadcast } accept
+		fib daddr . iif type vmap { blackhole : drop, unreachable : drop, prohibit : jump other }
+		limit rate over 10 mbytes/second burst 5 mbytes
+		limit rate 10 bytes/second burst 100 bytes
+		limit rate 10 kbytes/second burst 7 kbytes
+		limit rate 5/hour burst 1 packets
+		ct count over 5
+		ct count 5
+		ct count over 5 counter packets 0 bytes 0
+		ether daddr 00:11:22:33:44:56 ether saddr 00:11:22:33:44:55 ip saddr 1.2.3.4
+		tcp sport 6 tcp dport 5 ip saddr 1.2.3.4
+		ip saddr 1.2.3.4 tcp sport 6 tcp dport 5
+		ip saddr 1.2.3.4 tcp sport 1 tcp dport 2 ip daddr 1.2.3.5 ip ttl 3 ip protocol 6
+		tcp dport 5 counter packets 0 bytes 0 tcp sport 6
+		meta mark 0x00000001 tcp sport 6 tcp dport 5
+		tcp sport 5 tcp dport 6 meta mark 0x00000001
+		meta mark 0x00000001 icmp type destination-unreachable icmp code 0
+		tcp flags syn tcp sport 6 tcp dport 5
+		tcp flags syn meta mark 0x00000005 tcp sport 6 tcp dport 5
+		ether saddr 00:11:22:33:44:55 vlan id 5 meta mark 0x00000001
+		ip ttl 5 ip protocol 6 ip saddr 1.2.3.4
+		meta mark 0x00000001 ip ttl 5 ip protocol 6 ip checksum 7 meta mark 0x00000002
+		tcp dport 5 tcp dport 6
+		udp length 6 udp checksum 3 udp sport 4 udp dport 5
+		udp sport 4 udp dport 5 udp length 6 udp checksum 3
+		meta mark 0x00000001 ether daddr 00:11:22:33:44:56 ether saddr 00:11:22:33:44:55 ether type ip meta mark 0x00000002
+		tcp sport { 5, 6 } tcp sport 6 tcp dport 5
+		tcp sport != 6 tcp sport 6 tcp dport 5
+		ct state new tcp sport 6 tcp dport 5
+		tcp dport 5 log tcp sport 6
+		tcp dport 5 meta mark set 0x00000006 tcp sport 6
+		ip length 5 ip id 6 ip ttl 5 ip protocol 6
+		ip ttl 5 ip protocol 6 ip length 5 ip id 6
+		ip ttl 5 ip protocol 6 ip length 5 ip id 6
+		ip ttl 5 ip protocol 6 ip checksum 5 ip id 5 ip frag-off 0x5
+		ip length 1 ip id 5 ip frag-off 0x5 ip ttl 5
+		ip frag-off 0x5 ip ttl 5 ip length 1 ip id 5
+		ip ttl 5 ip id 5 ip frag-off 0x5
+		ip id 5 ip frag-off 0x5 ip ttl 5
+		arp htype 1
+		tcp sport 1 tcp dport 2 tcp sequence 3 tcp ackseq 4 tcp window 5 tcp checksum 6 tcp urgptr 7
+		ether daddr 00:11:22:33:44:55 ether saddr 00:11:22:33:44:55 ether type ip
+		meta mark set tcp dport & 255
+		meta mark set tcp dport | 16
+		meta mark set tcp dport & 255 | 16
+		meta mark set tcp dport & 4080
+		meta mark set ip dscp | cs2
+		meta mark set ip dscp & 0x03
+		meta mark set ip saddr | 0.0.0.1
+		meta mark set ip saddr ^ 0.0.0.1
+		meta mark set ip saddr >> 8
+		meta mark set ip saddr >> 8 & 0xff
+		meta mark set ip saddr & 0.0.0.255
+		meta mark set ip saddr & 0.0.0.255
+		ct mark set ip saddr & 0.0.0.255
+		ct mark set ip saddr & 0.0.1.255 | 0.0.1.0
+		meta mark set th dport >> 1 | 0x1
+		meta mark set ip ttl & 15
+		meta mark set ip ttl | 256
+		meta mark set ip id & 3855
+		meta mark set udp length & 511
+		meta mark set ip6 dscp | 0x40
+		meta mark set ip dscp ^ lephb
+		meta mark set meta length & 255
+		meta mark set ct mark & 0x000001ff | 0x00000100
+		meta mark set ip6 dscp
+		meta mark set ip6 dscp << 2
+		ip6 dscp . tcp dport { 0x04 . 22 }
+		vlan id . ip saddr { 5 . 1.2.3.4 }
+		meta mark set vlan pcp
+		meta mark set tcp doff
+		meta mark set ip frag-off & 0x1fff
+		meta mark set ether type
+		meta mark set tcp dport map { 22 : 0x00000001, 80 : 0x00000002 }
+		meta mark set vlan id map { 4 : 0x00000001, 8 : 0x00000002 }
+		ct mark set ip6 dscp | cs2
+		tcp dport set tcp sport
+		tcp dport set tcp sport & 255
+		ip dscp set ip dscp | cs2
+		ip saddr set ip daddr & 255.255.255.0
+		meta mark set meta mark | ip dscp
+		ct mark set meta mark | 0x00000300
+		ct mark set meta mark & 0x000000ff
+		ct mark set (meta mark & 0x0000ff00) >> 8
+		meta mark set (ip dscp | cs4) << 4
+		tcp dport & 255 == 5
+		tcp dport | 16 == 22
+		ip ttl & 15 == 3
+		ip ttl 3
+		ip dscp set ip dscp & cs6
+		ip dscp set ip dscp ^ lephb
+		ip ecn set ip ecn | ect1
+		ip ttl set ip ttl & 240
+		ip ttl set ip ttl | 1
+		ip6 dscp set ip6 dscp | cs2
+		tcp dport set tcp dport | 1
+		tcp dport set tcp dport & 65520
+		tcp flags set tcp flags | syn
+		tcp flags set tcp flags & (fin | syn | rst)
+		ip saddr set tcp dport map { 22 : 1.2.3.4 }
+		tcp option maxseg size set 1400
+		tcp option maxseg size set tcp option maxseg size
+		meta priority set 1:5
+		ct zone set iif map { "lo" : 1 }
+		ct event set new,related
+		ct label set 5
+		ct mark set iifname map { "lo" : 0x00000001 }
+		meta nftrace set 1
+		notrack
+	}
+}
+table inet rules-tproxy {
+	counter x {
+		packets 0 bytes 0
+	}
+
+	counter x2 {
+		packets 0 bytes 0
+	}
+
+	limit l {
+		rate 5/second
+	}
+
+	ct timeout to {
+		protocol tcp
+		l3proto inet
+		policy = { established : 2m, close : 20s }
+	}
+
+	ct expectation ex {
+		protocol udp
+		dport 9876
+		timeout 2m
+		size 8
+		l3proto ip
+	}
+
+	set s4 {
+		type ipv4_addr
+	}
+
+	set s4i {
+		type ipv4_addr
+		flags interval
+	}
+
+	set p {
+		type inet_service
+	}
+
+	set cc {
+		type ipv4_addr . inet_service
+	}
+
+	map vm {
+		type inet_service : verdict
+	}
+
+	map mm {
+		type inet_service : mark
+	}
+
+	map cntmap {
+		type ipv4_addr : counter
+	}
+
+	set dyn {
+		type ipv4_addr
+		size 5
+		flags dynamic,timeout
+	}
+
+	map dynm {
+		type ipv4_addr : inet_service
+		size 5
+		flags dynamic
+	}
+
+	chain other {
+	}
+
+	chain c {
+		type filter hook prerouting priority mangle; policy accept;
+		tcp dport 5 tproxy ip to 1.2.3.4:80
+		tcp dport 5 tproxy ip6 to [::1]:80
+		tcp dport 5 tproxy to :80
+		tcp dport 5 tproxy ip to :80
+		tcp dport 5 tproxy ip to 1.2.3.4
+		meta l4proto { 6, 17 } tproxy to :80
+		meta l4proto { 6, 17 } th dport 53 tproxy ip to 127.0.0.1:12345 meta mark set 0x00000001 accept
+		tcp dport 5 tproxy ip to tcp dport map { 5 : 1.2.3.4 }
+		tcp dport 5 tproxy to :tcp dport map { 5 : 80 }
+		notrack
+		udp dport 5 notrack
+		ct zone set 5
+		ct original zone set 5
+		ct timeout set "to"
+	}
+}
+table ip rules-ip {
+	chain other {
+	}
+
+	chain c {
+		type filter hook input priority filter; policy accept;
+		ip saddr 1.2.3.4
+		tcp dport 22
+		ip protocol 6
+		tcp dport 22
+		tcp dport 22
+		icmp type echo-request
+		icmp code 3
+		icmpv6 type echo-request
+		igmp type membership-query
+		ether saddr 00:11:22:33:44:55
+		ether type ip
+		meta protocol ip
+		meta protocol ip6
+		reject
+		reject with icmp host-unreachable
+		reject with tcp reset
+		udp dport 5 reject
+		udp dport 5 reject with icmp net-prohibited
+		tcp dport 5 reject with tcp reset
+		ip option rr exists
+		rt ip nexthop 1.2.3.4
+		ct original ip saddr 1.2.3.4
+		ct original ip saddr 1.2.3.4
+		ct reply ip daddr 1.2.3.4
+		dup to 1.2.3.4
+		dup to 1.2.3.4 device "lo"
+		dup to 1.2.3.4 device "eth0"
+		dup to ip saddr map { 1.2.3.4 : 5.6.7.8 }
+		gre ip6 saddr ::1
+		vlan id 5
+		ip saddr . ip daddr { 1.2.3.4 . 1.2.3.5 }
+		fib saddr . iif oif missing
+		fib daddr type local
+		udp dport { 53, 5353 } counter packets 0 bytes 0 accept comment "dns"
+		meta l4proto { 6, 17 } th dport { 53, 80 } accept
+		ip saddr 1.2.3.4 ip daddr 5.6.7.8
+		ip daddr 1.2.3.4 ip saddr 5.6.7.8
+		ip saddr 1.2.3.4 ip daddr 5.6.7.8 ip protocol 6
+		ip ttl 5 ip protocol 6
+		ip saddr 1.2.3.0/24 ip daddr 5.6.7.8
+		ip id 5 ip frag-off 0x5 ip ttl 5 ip protocol 6 ip checksum 5 ip saddr 1.1.1.1 ip daddr 2.2.2.2
+		ip saddr 1.2.3.4 counter packets 0 bytes 0 ip daddr 5.6.7.8
+		ip length 5 ip id 6
+		ip dscp 0x05 ip length 6
+		tcp sport 5 tcp dport 7 tcp sequence 5 tcp ackseq 7
+		tcp sport 5 tcp dport != 7
+		tcp sport 5 tcp dport 7-9
+		tcp sport 5 tcp dport 7 tcp flags syn
+		tcp sport 5 tcp dport 7 accept
+		icmp type echo-request icmp code 0 icmp checksum 5
+		icmp type echo-request icmp code 0
+		ip saddr 1.2.3.4 tcp dport 5
+	}
+}
+table ip6 rules-ip6 {
+	chain other {
+	}
+
+	chain c {
+		type filter hook input priority filter; policy accept;
+		ip6 saddr ::1
+		tcp dport 22
+		ip6 nexthdr 6
+		tcp dport 22
+		icmpv6 type echo-request
+		icmpv6 type echo-request
+		icmp type echo-request
+		ether saddr 00:11:22:33:44:55
+		reject
+		reject with icmpv6 no-route
+		reject with tcp reset
+		exthdr frag exists
+		frag frag-off 5
+		rt ip6 nexthop ::1
+		ct original ip6 saddr ::1
+		dup to ::1
+		dup to ::1 device "lo"
+		ip6 saddr ::1 ip6 daddr ::2
+		ip6 saddr fe80::/64 ip6 daddr ::2
+		ip6 daddr ::2 ip6 saddr fe80::/64
+		ip6 nexthdr 6 ip6 hoplimit 5
+		ip6 dscp 0x05 ip6 flowlabel 5
+		ip6 version 6 ip6 dscp 0x05
+		gre ip saddr 1.2.3.4
+		ip6 length 5 ip6 nexthdr 6 ip6 hoplimit 5
+	}
+}
+table bridge rules-bridge {
+	chain other {
+	}
+
+	chain c {
+		type filter hook input priority 0; policy accept;
+		ip saddr 1.2.3.4
+		ip6 saddr ::1
+		tcp dport 22
+		ip protocol 6
+		icmp type echo-request
+		icmpv6 type echo-request
+		ether saddr 00:11:22:33:44:55
+		ether saddr 00:11:22:33:44:55 ip saddr 1.2.3.4
+		ether type ip
+		ip saddr 1.2.3.4
+		ether type ip6 tcp dport 5
+		ether type arp
+		ether type 8021q
+		ether type 0x9100
+		meta protocol ip
+		meta protocol ip tcp dport 5
+		ip saddr 1.2.3.4
+		ip6 saddr ::1
+		meta protocol 8021q
+		vlan id 5
+		vlan id 1-5
+		vlan id { 1, 2 }
+		vlan id 5 ip saddr 1.2.3.4
+		vlan id 5 tcp dport 22
+		ether type 8021q vlan type ip
+		vlan type ip vlan id 5
+		vlan id 5 vlan type 8021q
+		vlan pcp 5
+		vlan dei 1
+		vlan id 5 vlan pcp 1 vlan dei 1
+		vlan id 5
+		ether type 8021ad vlan id 5
+		ether type 8021ad vlan id 5 ip saddr 1.2.3.4
+		arp operation request
+		arp operation request arp saddr ip 1.2.3.4
+		arp saddr ip 1.2.3.4
+		arp daddr ether 00:11:22:33:44:55
+		arp htype 1
+		arp ptype ip
+		arp htype 1 arp ptype ip arp hlen 6 arp plen 4 arp operation request
+		arp hlen 6 arp plen 4
+		ether saddr set 00:11:22:33:44:55
+		vlan id set 5
+		vlan pcp set 5
+		ip dscp set 0x05
+		ip saddr set 1.2.3.4
+		tcp dport set 5
+		reject
+		reject with icmp host-unreachable
+		reject with icmpv6 no-route
+		reject with icmpx no-route
+		meta l4proto 6 reject with tcp reset
+		ip saddr 1.2.3.4 reject with icmp port-unreachable
+		ip6 saddr ::1 reject with icmpv6 port-unreachable
+		reject with icmp port-unreachable
+		ether type ip reject with icmpx no-route
+		reject with icmpv6 no-route
+		vlan id 5 reject
+		meta ibrname "br0"
+		meta ibrname { "br0", "br1" }
+		meta obrname "br0"
+		meta ibrpvid 5
+		meta ibrvproto 8021q
+		meta ibrname "lo"
+		meta pkttype broadcast
+		udp dport 53
+		ip6 nexthdr 17 udp dport 53
+		ether saddr . ip saddr { 00:11:22:33:44:55 . 1.2.3.4 }
+		vlan id . ip saddr { 5 . 1.2.3.4 }
+		ether daddr 00:11:22:33:44:56 ether saddr 00:11:22:33:44:55
+		ether daddr 00:11:22:33:44:55 ether saddr 00:11:22:33:44:56 ether type ip
+		ether saddr 00:11:22:33:44:56 ether type ip
+		ether saddr & 00:00:00:00:00:ff == 00:00:00:00:00:05
+		ether daddr 01:00:5e:00:00:00/24
+		meta l4proto 6
+		icmp type echo-request
+		icmp type echo-request meta l4proto 1
+		iifname "lo"
+	}
+}
+table arp rules-arp {
+	chain other {
+	}
+
+	chain c {
+		type filter hook input priority filter; policy accept;
+		arp operation request
+		arp operation { request, reply }
+		arp operation 5
+		arp htype 1
+		arp ptype ip
+		arp hlen 6
+		arp plen 4
+		arp saddr ip 1.2.3.4
+		arp daddr ip 1.2.3.0/24
+		arp saddr ether 00:11:22:33:44:55
+		arp daddr ether set 00:11:22:33:44:55
+		arp htype 1 arp ptype ip arp hlen 6 arp plen 4 arp operation request arp saddr ether 00:11:22:33:44:55 arp saddr ip 1.1.1.1
+		ether saddr 00:11:22:33:44:55
+		meta protocol arp
+		iifname "lo" accept
+		iifname "lo"
+		arp daddr ip 192.168.143.16
+		arp daddr ip 192.168.143.16 arp daddr ether set 11:22:33:44:55:66 accept
+		arp ptype ip arp daddr ip 0.0.0.1
+		meta mark set 0x00000005
+		counter packets 0 bytes 0 drop
+		arp saddr ip . arp saddr ether { 1.2.3.4 . 00:11:22:33:44:55 }
+	}
+}
+table netdev rules-netdev {
+	chain other {
+	}
+
+	chain c {
+		type filter hook ingress device "lo" priority filter; policy accept;
+		ip saddr 1.2.3.4
+		tcp dport 22
+		udp dport 4789 vxlan vni 5
+		udp dport 4789 vxlan ip saddr 1.2.3.4
+		udp dport 4789 vxlan tcp dport 22
+		udp dport 4789 vxlan ether saddr 00:11:22:33:44:55
+		udp dport 4789 vxlan vlan id 5
+		udp dport 4789 vxlan ip6 saddr ::1
+		udp dport 4789 vxlan flags 8
+		udp dport 4789 vxlan icmp type echo-request
+		udp dport 4789 vxlan udp dport { 1, 2 }
+		udp dport 4789 vxlan ip saddr . vxlan ip daddr { 1.2.3.4 . 4.3.2.1 }
+		udp dport 6081 geneve vni 5
+		udp dport 6081 geneve type 2048
+		udp dport 6081 geneve ip saddr 1.2.3.4
+		udp dport 6081 geneve tcp dport 22
+		gre ip saddr 1.2.3.4
+		gre ip6 saddr ::1
+		gre version 0
+		gretap ether saddr 00:11:22:33:44:55
+		gretap ip saddr 1.2.3.4
+		dup to "lo"
+		dup to "eth0"
+		dup to iifname map { "lo" : "eth0" }
+		fwd to "lo"
+		fwd to "eth0"
+		fwd ip to 1.2.3.4 device "lo"
+		fwd ip6 to ::1 device "lo"
+		fwd to ip saddr map { 1.2.3.4 : "lo" }
+		arp operation request
+		ether type ip
+		vlan id 5
+		vlan id set 5
+		meta protocol ip
+		meta protocol arp
+		meta protocol 8021q
+		meta iiftype ether
+		meta mark set 0x00000005
+		meta time > "2019-06-06 17:00:00"
+		icmp type echo-request
+		accept
+		jump other
+		@ll,0,16 0x5
+		@nh,0,32 0x5
+		iifname "lo"
+		oifname "lo"
+		ip6 saddr ::1
+		ip saddr 1.2.3.4
+		ether type 8021q ip saddr 1.2.3.4
+	}
+}
+table inet rules-dnat {
+	chain other {
+	}
+
+	chain c {
+		type nat hook prerouting priority dstnat; policy accept;
+		dnat ip to 1.2.3.4
+		dnat ip6 to ::1
+		tcp dport 80 dnat ip to 1.2.3.4:80
+		tcp dport 80 dnat to :8080
+		tcp dport 80 dnat ip to 1.2.3.4-1.2.3.9:80-90 random,persistent
+		tcp dport 80 dnat ip to 1.2.3.4-1.2.3.9
+		tcp dport 80 dnat ip to 1.2.3.0/24
+		tcp dport 80 dnat ip prefix to 1.2.3.0/24
+		tcp dport 80 dnat ip prefix to ip daddr map { 10.0.0.0/24 : 11.0.0.0/24 }
+		tcp dport 80 dnat ip6 to [::1]:80
+		tcp dport 80 dnat ip6 to [::1]-[::9]:80
+		tcp dport 80 dnat ip6 to ::1
+		ip saddr 1.1.1.1 tcp dport 80 dnat ip to 1.2.3.4:80
+		ip6 saddr ::1 tcp dport 80 dnat ip6 to [::1]:80
+		dnat ip to tcp dport map { 80 : 1.2.3.4, 443 : 1.2.3.5 }
+		dnat ip to tcp dport map { 80 : 1.2.3.4 . 8080, 443 : 1.2.3.5 . 8443 }
+		dnat ip to tcp dport map { 80 : 1.2.3.4 . 8080, 443 : 1.2.3.5 . 8443 }
+		dnat ip to ip saddr map { 1.1.1.1 : 2.2.2.2 }
+		dnat ip to ip saddr . tcp dport map { 1.1.1.1 . 80 : 2.2.2.2 . 81 }
+		dnat ip to tcp dport map { 80 : 1.2.3.4-1.2.3.6, 443 : 1.2.3.0/24 }
+		dnat ip to jhash ip saddr mod 2 map { 0 : 1.2.3.4, 1 : 1.2.3.5 }
+		dnat ip to numgen inc mod 2 map { 0 : 1.2.3.4, 1 : 1.2.3.5 }
+		redirect
+		tcp dport 80 redirect
+		tcp dport 80 redirect to :8080
+		tcp dport 80 redirect to :8080
+		tcp dport 80 redirect to :8080-8090
+		tcp dport 80 redirect to :8080 random
+		tcp dport 80 redirect to :8080 fully-random,persistent
+		redirect to :tcp dport map { 80 : 8080 }
+		udp dport 53 redirect to :5353
+		meta l4proto { 6, 17 } th dport 53 redirect to :5353
+		iifname "lo" tcp dport { 80, 443 } dnat ip to 10.0.0.2 comment "web"
+		dnat ip to 1.2.3.4 random
+		dnat ip to 1.2.3.4 fully-random
+		dnat ip to 1.2.3.4 random
+		fib daddr type local tcp dport 80 dnat ip to 1.2.3.4:80
+		tcp dport vmap { 80 : accept, 81 : drop }
+		tcp dport 80 dnat ip to 1.2.3.4:80
+	}
+}
+table inet rules-snat {
+	chain other {
+	}
+
+	chain c {
+		type nat hook postrouting priority srcnat; policy accept;
+		snat ip to 1.2.3.4
+		snat ip6 to ::1
+		tcp dport 80 snat ip to 1.2.3.4:80
+		snat ip to 1.2.3.4-1.2.3.9
+		ip saddr 10.0.0.0/8 snat ip to 1.2.3.4
+		snat ip prefix to ip saddr map { 10.20.1.0/24 : 192.168.2.0/24 }
+		snat ip to ip saddr map { 10.20.1.0/24 : 192.168.2.2-192.168.2.4 }
+		snat ip to ip saddr . tcp dport map { 10.20.1.4 . 20 : 192.168.2.3 . 80 }
+		masquerade
+		oifname "eth0" masquerade
+		masquerade random
+		masquerade random,persistent
+		masquerade fully-random
+		tcp dport 5 masquerade to :1024
+		tcp dport 5 masquerade to :1024-2048
+		tcp dport 5 masquerade to :1024-2048 random
+		meta l4proto 6 masquerade to :1024
+		oif "lo" ip saddr 10.0.0.0/8 masquerade
+		snat ip to 1.2.3.0/24
+	}
+}
+table ip rules-dnat4 {
+	chain other {
+	}
+
+	chain c {
+		type nat hook prerouting priority dstnat; policy accept;
+		dnat to 1.2.3.4
+		dnat to 1.2.3.4
+		tcp dport 80 dnat to 1.2.3.4:80
+		tcp dport 80 dnat to 1.2.3.4:80
+		tcp dport 80 dnat to :8080
+		tcp dport 80 dnat to 1.2.3.4-1.2.3.9:80-90
+		tcp dport 80 dnat to 1.2.3.4-1.2.3.9:80-90 random,persistent
+		tcp dport 80 dnat to 1.2.3.4-1.2.3.9
+		tcp dport 80 dnat to 1.2.3.0/24
+		tcp dport 80 dnat prefix to 1.2.3.0/24
+		tcp dport 80 dnat ip prefix to ip daddr map { 10.0.0.0/24 : 11.0.0.0/24 }
+		ip saddr 1.1.1.1 tcp dport 80 dnat to 1.2.3.4:80
+		dnat to tcp dport map { 80 : 1.2.3.4, 443 : 1.2.3.5 }
+		dnat ip to tcp dport map { 80 : 1.2.3.4 . 8080, 443 : 1.2.3.5 . 8443 }
+		dnat ip to tcp dport map { 80 : 1.2.3.4 . 8080, 443 : 1.2.3.5 . 8443 }
+		dnat to ip saddr map { 1.1.1.1 : 2.2.2.2 }
+		dnat ip to ip saddr . tcp dport map { 1.1.1.1 . 80 : 2.2.2.2 . 81 }
+		dnat ip to tcp dport map { 80 : 1.2.3.4-1.2.3.6, 443 : 1.2.3.0/24 }
+		dnat to jhash ip saddr mod 2 map { 0 : 1.2.3.4, 1 : 1.2.3.5 }
+		dnat to numgen inc mod 2 map { 0 : 1.2.3.4, 1 : 1.2.3.5 }
+		redirect
+		tcp dport 80 redirect
+		tcp dport 80 redirect to :8080
+		tcp dport 80 redirect to :8080
+		tcp dport 80 redirect to :8080-8090
+		tcp dport 80 redirect to :8080 random
+		tcp dport 80 redirect to :8080 fully-random,persistent
+		redirect to :tcp dport map { 80 : 8080 }
+		udp dport 53 redirect to :5353
+		meta l4proto { 6, 17 } th dport 53 redirect to :5353
+		iifname "lo" tcp dport { 80, 443 } dnat to 10.0.0.2 comment "web"
+		dnat to 1.2.3.4 random
+		dnat to 1.2.3.4 fully-random
+		dnat to 1.2.3.4 random
+		fib daddr type local tcp dport 80 dnat to 1.2.3.4:80
+		tcp dport vmap { 80 : accept, 81 : drop }
+		tcp dport 80 dnat to 1.2.3.4:80
+	}
+}
+table ip rules-snat4 {
+	chain other {
+	}
+
+	chain c {
+		type nat hook postrouting priority srcnat; policy accept;
+		snat to 1.2.3.4
+		snat to 1.2.3.4
+		tcp dport 80 snat to 1.2.3.4:80
+		snat to 1.2.3.4-1.2.3.9
+		ip saddr 10.0.0.0/8 snat to 1.2.3.4
+		snat ip prefix to ip saddr map { 10.20.1.0/24 : 192.168.2.0/24 }
+		snat ip to ip saddr map { 10.20.1.0/24 : 192.168.2.2-192.168.2.4 }
+		snat ip to ip saddr . tcp dport map { 10.20.1.4 . 20 : 192.168.2.3 . 80 }
+		masquerade
+		oifname "eth0" masquerade
+		masquerade random
+		masquerade random,persistent
+		masquerade fully-random
+		tcp dport 5 masquerade to :1024
+		tcp dport 5 masquerade to :1024-2048
+		tcp dport 5 masquerade to :1024-2048 random
+		meta l4proto 6 masquerade to :1024
+		oif "lo" ip saddr 10.0.0.0/8 masquerade
+		snat to 1.2.3.0/24
+	}
+}

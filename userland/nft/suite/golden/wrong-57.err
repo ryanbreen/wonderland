@@ -1,0 +1,3 @@
+Error: syntax error, unexpected newline, expecting number
+add rule inet t c limit rate 5/second burst
+                                           ^

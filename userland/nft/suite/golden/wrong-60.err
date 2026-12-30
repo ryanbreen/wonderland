@@ -1,0 +1,3 @@
+Error: syntax error, unexpected newline, expecting '{'
+add rule inet t c jump
+                      ^

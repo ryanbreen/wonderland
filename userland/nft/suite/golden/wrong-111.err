@@ -1,0 +1,3 @@
+Error: You must add 'flags interval' to your set declaration if you want to add range elements
+add set inet t n { type inet_service; elements = { 1-5 }; }
+                                                   ^^^
