@@ -1,0 +1,2 @@
+{prog}: [sender] link_stat "up" (in tamed) failed: Too many levels of symbolic links (40)
+rsync error: some files/attrs were not transferred (see previous errors) (code 23) at main.c(1956) [Receiver=3.5.0]

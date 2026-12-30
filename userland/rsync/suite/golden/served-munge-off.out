@@ -1,0 +1,7 @@
+Welcome.
+Take what you like.
+
+cL+++++++++ l -> ../../out
+cL+++++++++ top -> /etc/hosts
+cd+++++++++ sub/
+cL+++++++++ sub/l -> ../a

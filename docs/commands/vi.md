@@ -4,7 +4,7 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 205 of its [210 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 214 of its [219 test cases](../../userland/vi/suite).
 
 > [!NOTE]
 > **What's missing:** Plug-ins, Select mode, and `:help`. [Limits](#limits) has more.
@@ -848,26 +848,55 @@ The other letters of Vim change nothing.
 
 ### Settings that change nothing
 
-A startup file that was written for Vim names options that vi does not have. An option that Vim knows and vi does not is taken by `:set` and `:let &OPTION` without an error, and it has no effect. The table lists them all. exists("&OPTION") and exists("+OPTION") are 0 for it, `:set OPTION?` answers with the error E519, and in an expression its value is 0 or empty, but for `&lines` and `&columns`, which are the size of the screen. An option that no Vim knows is the error E518. A modeline sets none of them. The names of colors and keys of the terminal, `t_xx`, are taken in the same way, and only `t_Co` and `t_vb` mean something here. `key`, for encryption, is refused, so that nobody takes a file for encrypted.
+A startup file that was written for Vim names options that vi does not have. An option that Vim knows and vi does not is taken by `:set` and `:let &OPTION` without an error, and it has no effect. The list below has them all. exists("&OPTION") and exists("+OPTION") are 0 for it, `:set OPTION?` answers with the error E519, and in an expression its value is 0 or empty, but for `&lines` and `&columns`, which are the size of the screen. An option that no Vim knows is the error E518. A modeline sets none of them. The names of colors and keys of the terminal, `t_xx`, are taken in the same way, and only `t_Co` and `t_vb` mean something here. `key`, for encryption, is refused, so that nobody takes a file for encrypted.
 
-| What they are for | Options without an effect |
-| --- | --- |
-| Tags and files that are included | cscoperelative, cscopetag, cscopeverbose, cscopepathcomp, cscopetagorder, cscopeprg, cscopequickfix, define, include, includeexpr, showfulltag, tagfunc |
-| `:make`, `:grep`, and lists of errors | errorfile, errorformat, grepformat, grepprg, makeef, makeencoding, makeprg, quickfixtextfunc |
-| Commands for the shell | shellcmdflag, shellpipe, shellquote, shellredir, shellslash, shelltemp, shelltype, shellxescape, shellxquote |
-| Completion | completefunc, completefuzzycollect, completeitemalign, completepopup, completeslash, dictionary, infercase, omnifunc, thesaurus, thesaurusfunc |
-| Spelling | mkspellmem, spell, spellcapcheck, spellfile, spelllang, spelloptions, spellsuggest |
-| Comparing texts and the preview | diff, diffexpr, diffopt, patchexpr, patchmode, previewheight, previewpopup, previewwindow |
-| Editing | delcombine, formatexpr, formatlistpat, indentkeys, insertmode, isfname, isident, jumpoptions, keymodel, lisp, lispoptions, lispwords, operatorfunc, quoteescape, selectmode, varsofttabstop, vartabstop |
-| The screen | aleph, concealcursor, conceallevel, highlight, isprint, messagesopt, redrawtime, showcmdloc, smoothscroll, titlelen, titleold, wincolor |
-| Windows, sessions, and help | autoshelldir, cdhome, cdpath, cedit, eadirection, helpfile, helpheight, helplang, sessionoptions, tabclose, viewdir, viewoptions, winfixbuf, winfixheight, winfixwidth |
-| Files | charconvert, cryptmethod, endoffile, fsync, osfiletype, shortname, textauto, textmode |
-| Scripts and memory | debug, eventignore, eventignorewin, findfunc, loadplugins, maxfuncdepth, maxmapdepth, maxmem, maxmempattern, maxmemtot, modelineexpr, verbosefile |
-| Other languages for scripts | luadll, mzquantum, mzschemedll, mzschemegcdll, perldll, pythondll, pythonhome, pythonthreedll, pythonthreehome, pyxversion, rubydll, tcldll |
-| Letters of other languages | allowrevins, altkeymap, arabic, arabicshape, casemap, fkmap, hkmap, hkmapp, imactivatefunc, imactivatekey, imcmdline, imdisable, iminsert, imsearch, imstatusfunc, imstyle, keymap, langmap, langmenu, langnoremap, langremap, maxcombine, revins, rightleft, rightleftcmd, termbidi |
-| The terminal | bioskey, columns, conskey, keyprotocol, lines, restorescreen, termwinkey, termwinscroll, termwinsize, termwintype, ttybuiltin, ttyscroll, ttytype, weirdinvert, winptydll, writedelay, xtermcodes |
-| Printing on paper | printdevice, printencoding, printexpr, printfont, printheader, printmbcharset, printmbfont, printoptions |
-| Windows of a desktop | antialias, ballooneval, balloonevalterm, balloondelay, balloonexpr, browsedir, clipboard, guicursor, guifont, guifontset, guifontwide, guiheadroom, guiligatures, guioptions, guipty, guitablabel, guitabtooltip, icon, iconstring, linespace, macatsui, menuitems, mousefocus, mousehide, mousemoveevent, mouseshape, opendevice, renderoptions, scrollfocus, toolbar, toolbariconsize, winaltkeys |
+- **Tags and files that are included**\
+  cscoperelative, cscopetag, cscopeverbose, cscopepathcomp, cscopetagorder, cscopeprg, cscopequickfix, define, include, includeexpr, showfulltag, tagfunc.
+
+- **Programs that list errors**\
+  errorfile, errorformat, grepformat, grepprg, makeef, makeencoding, makeprg, quickfixtextfunc.
+
+- **Running the shell**\
+  shellcmdflag, shellpipe, shellquote, shellredir, shellslash, shelltemp, shelltype, shellxescape, shellxquote.
+
+- **Completing words**\
+  completefunc, completefuzzycollect, completeitemalign, completepopup, completeslash, dictionary, infercase, omnifunc, thesaurus, thesaurusfunc.
+
+- **Checking the spelling**\
+  mkspellmem, spell, spellcapcheck, spellfile, spelllang, spelloptions, spellsuggest.
+
+- **Comparing texts and the preview**\
+  diff, diffexpr, diffopt, patchexpr, patchmode, previewheight, previewpopup, previewwindow.
+
+- **Editing text**\
+  delcombine, formatexpr, formatlistpat, indentkeys, insertmode, isfname, isident, jumpoptions, keymodel, lisp, lispoptions, lispwords, operatorfunc, quoteescape, selectmode, varsofttabstop, vartabstop.
+
+- **The screen**\
+  aleph, concealcursor, conceallevel, highlight, isprint, messagesopt, redrawtime, showcmdloc, smoothscroll, titlelen, titleold, wincolor.
+
+- **Windows, sessions, and help**\
+  autoshelldir, cdhome, cdpath, cedit, eadirection, helpfile, helpheight, helplang, sessionoptions, tabclose, viewdir, viewoptions, winfixbuf, winfixheight, winfixwidth.
+
+- **Reading and writing files**\
+  charconvert, cryptmethod, endoffile, fsync, osfiletype, shortname, textauto, textmode.
+
+- **Scripts and memory**\
+  debug, eventignore, eventignorewin, findfunc, loadplugins, maxfuncdepth, maxmapdepth, maxmem, maxmempattern, maxmemtot, modelineexpr, verbosefile.
+
+- **Other languages for scripts**\
+  luadll, mzquantum, mzschemedll, mzschemegcdll, perldll, pythondll, pythonhome, pythonthreedll, pythonthreehome, pyxversion, rubydll, tcldll.
+
+- **Letters of other languages**\
+  allowrevins, altkeymap, arabic, arabicshape, casemap, fkmap, hkmap, hkmapp, imactivatefunc, imactivatekey, imcmdline, imdisable, iminsert, imsearch, imstatusfunc, imstyle, keymap, langmap, langmenu, langnoremap, langremap, maxcombine, revins, rightleft, rightleftcmd, termbidi.
+
+- **The terminal**\
+  bioskey, columns, conskey, keyprotocol, lines, restorescreen, termwinkey, termwinscroll, termwinsize, termwintype, ttybuiltin, ttyscroll, ttytype, weirdinvert, winptydll, writedelay, xtermcodes.
+
+- **Printing on paper**\
+  printdevice, printencoding, printexpr, printfont, printheader, printmbcharset, printmbfont, printoptions.
+
+- **Windows of a desktop**\
+  antialias, ballooneval, balloonevalterm, balloondelay, balloonexpr, browsedir, clipboard, guicursor, guifont, guifontset, guifontwide, guiheadroom, guiligatures, guioptions, guipty, guitablabel, guitabtooltip, icon, iconstring, linespace, macatsui, menuitems, mousefocus, mousehide, mousemoveevent, mouseshape, opendevice, renderoptions, scrollfocus, toolbar, toolbariconsize, winaltkeys.
 
 These options have one value here, and another one is taken and changes nothing: `backspace` (indent,eol,start), `bufhidden` and `buftype` (empty), `cpoptions` (aABceFs), `selection` (inclusive), `splitkeep` (cursor), `ambiwidth` (single), `termencoding` (utf-8), `regexpengine` (0), `verbose` (0), `wildoptions` (empty), `winminheight` and `winminwidth` (1), `emoji`, `esckeys`, `tagbsearch`, `tagrelative`, and `tagstack` (on), and `fileignorecase` (off). `:set OPTION?` shows it. Only `nocompatible` and `encoding=utf-8` say so when they get another value.
 
@@ -989,7 +1018,7 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 - A number in front of `:clo`, `:hid`, `:on`, and `:q` can only be the one of the window with the cursor. After Q, `:sp` and the other commands that open a window are refused, and the lines that it writes stay on the terminal and not on the screen of vi.
 - A string that goes on after a \\ at the end of a line is one string for %, however many lines it has.
 - A mapping that maps to itself stops after 32 steps.
-- The options of Vim that are not here are in the table of [Settings that change nothing](#settings-that-change-nothing). In Vim, exists("&OPTION") is 1 also for one that a build only knows, and here 0. The backup of a file is always a copy of it, and in Vim it can be the old file itself or the link to it. `:set all&` is refused, and `:setl ul?` shows the value for all while the file has none of its own, where Vim shows -123456.
+- The options of Vim that are not here are in the list of Settings that change nothing. In Vim, exists("&OPTION") is 1 also for one that a build only knows, and here 0. The backup of a file is always a copy of it, and in Vim it can be the old file itself or the link to it. `:set all&` is refused, and `:setl ul?` shows the value for all while the file has none of its own, where Vim shows `-123456`.
 - `t_vb` can only be empty or what it is. signcolumn takes auto, no, and yes, and there are no signs. With ttimeoutlen below 0, Escape waits a tenth of a second, and not as long as timeoutlen.
 - After the answer to a question of confirm, no key has to be pressed to go on. `:only` does not ask, and `:confirm` for a text without a name says that it has none, where Vim saves it in a file called Untitled. A message that is longer than the screen is cut in the middle, also without the letter T in shortmess.
 - Encodings other than those that [Encodings](#encodings) names are refused, and so is ++edit for `:r`. Where bytes are no characters, Vim shows ? and makes the file read-only, and where a character does not fit the encoding, it writes another one and says so. vi keeps the bytes, and it does not save such a character. A character that takes the place of a line's end in the format mac shows as `^M`.

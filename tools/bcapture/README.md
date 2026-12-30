@@ -255,7 +255,7 @@ which FIFREEZE and FITHAW need. A `BTEST_ROOT` case of unshare or nsenter gets
 SYS_ADMIN back for namespaces and mounts, SETFCAP to map user 0
 (user_namespaces(7)), SYS_CHROOT, SETUID, and SETGID, one of chroot gets
 SYS_CHROOT, SETUID, and SETGID, and one of setpriv gets SETPCAP, SETUID, and
-SETGID. Root cases of other commands keep the dropped set. setarch's container and cases run without Docker's default seccomp profile,
+SETGID. A case of rsync whose daemon the script `serve` starts gets SETGID, since that daemon gives up its groups. Root cases of other commands keep the dropped set. setarch's container and cases run without Docker's default seccomp profile,
 which refuses most personality(2) values. losetup's cases see an empty
 `/sys/block`, because the Docker host's loop devices are not the container's, and one free
 device, `/dev/loop0`, that only root may open.

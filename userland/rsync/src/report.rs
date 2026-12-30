@@ -7,8 +7,8 @@ use crate::{
     say::Say,
     time,
 };
-use bu_rsync::{list, plan::Agreed};
-use std::time::Instant;
+use bu_rsync::{list, plan::{Agreed, Sum}};
+use std::{collections::HashMap, time::Instant};
 
 /// The bits of an item's flags.
 pub mod item {
@@ -66,6 +66,55 @@ pub const ASKING: &[i32] = &[bu_sys::signal::SIGVTALRM, bu_sys::signal::SIGINFO]
 #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
 pub const ASKING: &[i32] = &[bu_sys::signal::SIGVTALRM];
 
+/// Where a file is that got its data, or a link to it.
+#[derive(Clone, Copy)]
+pub enum Put {
+    There,
+    /// It waits for the end, with --delay-updates. This is its index.
+    Waits(i32),
+    Nowhere,
+}
+/// A line for the log about a file that waits.
+struct Held {
+    file: Option<File>,
+    flags: u16,
+    name: Vec<u8>,
+    source: Vec<u8>,
+    target: Vec<u8>,
+    linked: Option<Vec<u8>>,
+    sum: Vec<u8>,
+    crossed: u64,
+    sums: u64,
+}
+impl Held {
+    fn new(line: &Line<'_>) -> Self {
+        Self {
+            file: line.file.cloned(),
+            flags: line.flags,
+            name: line.name.to_vec(),
+            source: line.source.to_vec(),
+            target: line.target.to_vec(),
+            linked: line.linked.map(<[u8]>::to_vec),
+            sum: line.sum.to_vec(),
+            crossed: line.crossed,
+            sums: line.sums,
+        }
+    }
+    fn line(&self) -> Line<'_> {
+        Line {
+            file: self.file.as_ref(),
+            flags: self.flags,
+            name: &self.name,
+            source: &self.source,
+            target: &self.target,
+            linked: self.linked.as_deref(),
+            sum: &self.sum,
+            crossed: self.crossed,
+            sums: self.sums,
+        }
+    }
+}
+
 pub struct Report {
     /// The client sends to another computer.
     push: bool,
@@ -84,7 +133,9 @@ pub struct Report {
     progress: u8,
     pub stats: Stats,
     /// The bytes of the sum of a file.
-    pub sum_size: usize,
+    sum_size: usize,
+    /// The sum is a number, whose lowest byte comes first.
+    number: bool,
     level: u8,
     began: Instant,
     /// When the current file, or all of them, began, and when a line was last printed.
@@ -99,6 +150,11 @@ pub struct Report {
     asked: u32,
     /// The other side does not say what changes.
     old: bool,
+    /// The folder in a daemon's module that the names of a receiver are in, with a slash behind it.
+    under: Vec<u8>,
+    held: HashMap<i32, Held>,
+    /// Whether a file that waited came to its place, by its index, if that was ahead of its line.
+    settled: HashMap<i32, bool>,
 }
 impl Report {
     /// One that knows names alone, for a server in 27 and 28.
@@ -133,6 +189,7 @@ impl Report {
             progress: o.info[info::PROGRESS],
             stats: Stats::default(),
             sum_size: 16,
+            number: false,
             level: o.human.unwrap_or(1),
             began: Instant::now(),
             since: Instant::now(),
@@ -140,17 +197,31 @@ impl Report {
             wide: 0,
             asked: 0,
             old: false,
+            under: Vec::new(),
+            held: HashMap::new(),
+            settled: HashMap::new(),
             left: usize::MAX,
             copied: 0,
         }
     }
-    /// What a server puts in its own log file. It shows nothing itself.
+    /// What a server puts in its own log file. It shows nothing itself, but the names that a receiver tells in 27 and 28.
     pub fn of_server(o: &Options, a: &Agreed, sends: bool) -> Self {
         let mut it = Self::new(o, sends, true, !o.dry);
         (it.format, it.names, it.deletions, it.progress, it.late) = (None, 0, 0, 0, false);
         it.agreed(a.protocol);
-        it.sum_size = a.sum.size();
+        it.sums_are(a.sum);
+        if it.old && !sends {
+            (it.itemize, it.names) = (0, o.info[info::NAME]);
+        }
         it
+    }
+    pub fn sums_are(&mut self, sum: Sum) {
+        (self.sum_size, self.number) = (sum.size(), matches!(sum, Sum::Xxh64 | Sum::Xxh3 | Sum::Xxh128));
+    }
+    /// The names in the log begin at the module, and the destination is the folder PATH in it.
+    pub fn under(&mut self, path: &[u8]) {
+        let way = crate::source::absolute(path);
+        self.under = way.strip_prefix(b"/").filter(|way| !way.is_empty()).map_or_else(Vec::new, |way| [way, b"/"].concat());
     }
     /// What there is to tell of depends on the PROTOCOL.
     pub fn agreed(&mut self, protocol: i32) {
@@ -208,7 +279,7 @@ impl Report {
         }
     }
     /// The same for the receiving side below 29, whose sender hears only of files with data.
-    pub fn by_receiver(&mut self, say: &Say, line: &Line<'_>) {
+    pub fn by_receiver(&mut self, say: &Say, line: &Line<'_>, put: Put) {
         let Some(file) = line.file else { return };
         self.count(file, line.flags);
         if self.tells(file, line) {
@@ -218,12 +289,12 @@ impl Report {
                 say.show(&self.text(format, line, &|name| say.name(name).into_owned()));
             }
         }
-        if let Some(format) = self.log.as_ref().filter(|format| has(Some(format), b'i') && self.tells(file, line)) {
-            self.log(format, line, say);
+        if self.log.as_ref().is_some_and(|format| has(Some(format), b'i') && self.tells(file, line)) {
+            self.log_put(say, line, put);
         }
     }
-    /// It was done.
-    pub fn after(&mut self, say: &Say, line: &Line<'_>) {
+    /// It was done, and the file is PUT somewhere.
+    pub fn after(&mut self, say: &Say, line: &Line<'_>, put: Put) {
         let Some(file) = line.file else { return };
         if self.late && self.tells(file, line) {
             self.close(say);
@@ -231,10 +302,31 @@ impl Report {
                 say.show(&self.text(format, line, &|name| say.name(name).into_owned()));
             }
         }
-        if let Some(format) = self.log.as_ref().filter(|format| {
-            line.flags & item::DATA != 0 || has(Some(format), b'i') && self.tells(file, line)
-        }) {
+        if self.log.as_ref().is_some_and(|format| line.flags & item::DATA != 0 || has(Some(format), b'i') && self.tells(file, line)) {
+            self.log_put(say, line, put);
+        }
+    }
+    /// The log names a file only once it is in its place.
+    fn log_put(&mut self, say: &Say, line: &Line<'_>, put: Put) {
+        let there = match put {
+            Put::There => true,
+            Put::Nowhere => false,
+            Put::Waits(index) => match self.settled.remove(&index) {
+                Some(there) => there,
+                None => return drop(self.held.insert(index, Held::new(line))),
+            },
+        };
+        if let Some(format) = self.log.as_ref().filter(|_| there) {
             self.log(format, line, say);
+        }
+    }
+    /// The file with INDEX does not wait any more, and is THERE or not. The sender's word of it can still be on its way.
+    pub fn settle(&mut self, say: &Say, index: i32, there: bool) {
+        let Some(format) = &self.log else { return };
+        match self.held.remove(&index) {
+            Some(held) if there => self.log(format, &held.line(), say),
+            Some(_) => {}
+            None => drop(self.settled.insert(index, there)),
         }
     }
     /// In the log file bytes that are no text stay as they are.
@@ -339,7 +431,7 @@ impl Report {
                 None => b"*deleting  ".to_vec(),
             },
             b'n' => shown(line.name),
-            b'f' => shown(line.source),
+            b'f' => shown(&[&self.under, line.source].concat()),
             b'L' => match (line.linked.filter(|name| !name.is_empty()), file) {
                 (Some(name), _) => [b" => ", &shown(name)[..]].concat(),
                 (None, Some(file)) if file.is_link() && !line.target.is_empty() => {
@@ -351,7 +443,9 @@ impl Report {
             b'b' => number(line.crossed as i64),
             b'c' => number(line.sums as i64),
             b'C' => {
-                let mut text: Vec<u8> = line.sum.iter().flat_map(|b| format!("{b:02x}").into_bytes()).collect();
+                let hex = |b: &u8| format!("{b:02x}").into_bytes();
+                // A sum that is a number begins with its highest digit.
+                let mut text: Vec<u8> = if self.number { line.sum.iter().rev().flat_map(hex).collect() } else { line.sum.iter().flat_map(hex).collect() };
                 text.resize(text.len().max(self.sum_size * 2), b' ');
                 text
             }
@@ -368,6 +462,16 @@ impl Report {
             b'G' if !self.owners.1 => b"DEFAULT".to_vec(),
             b'G' => file.map_or(0, |file| file.gid).to_string().into_bytes(),
             b'%' => b"%".to_vec(),
+            b'a' | b'h' | b'm' | b'P' | b'u' => {
+                let guest = crate::guest::get()?;
+                shown(match letter {
+                    b'a' => &guest.address,
+                    b'h' => &guest.host,
+                    b'm' => &guest.module,
+                    b'P' => &guest.path,
+                    _ => &guest.user,
+                })
+            }
             _ => return None,
         })
     }

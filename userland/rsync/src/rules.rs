@@ -78,6 +78,8 @@ struct How {
 #[derive(Clone, Debug, Default)]
 pub struct Rules {
     list: Vec<Rule>,
+    /// They are a daemon's own, which reads its files whatever a module hides from its clients.
+    own: bool,
 }
 /// The rules that the files in a folder of the transfer, and in those above it, gave.
 #[derive(Debug, Default)]
@@ -125,6 +127,7 @@ impl Rule {
         if *only {
             pattern = &pattern[..pattern.len() - 1];
         }
+        let root = root.strip_suffix(b"/").unwrap_or(root);
         let mut whole;
         let path = match base {
             _ if self.marks.absolute => {
@@ -329,6 +332,15 @@ struct Reading<'a> {
     cleared: bool,
     /// --from0: a NUL ends a line, and not a newline.
     nul: bool,
+    /// The rules are a daemon's own.
+    own: bool,
+}
+/// The text of a file with rules, which are a daemon's OWN or not, and a path without links.
+fn text_in(name: &[u8], own: bool) -> io::Result<Vec<u8>> {
+    if own { crate::wall::own_file(name) } else { crate::trust::read(name) }
+}
+fn real(name: &[u8], own: bool) -> io::Result<Vec<u8>> {
+    if own { Ok(name.to_vec()) } else { crate::trust::real(name) }
 }
 /// How a message names a rule of a file.
 fn source(file: &[u8], line: usize) -> String {
@@ -343,11 +355,36 @@ impl Rules {
     }
     fn plain() -> Reading<'static> {
         let base = Base::Transfer(Arc::from(&b""[..]));
-        Reading { base, how: How::default(), place: None, folder: None, cleared: false, nul: false }
+        Reading { base, how: How::default(), place: None, folder: None, cleared: false, nul: false, own: false }
     }
     pub fn add(&mut self, text: &[u8], way: Way, nul: bool) -> Result<(), Quit> {
         let mut reading = Reading { nul, ..Self::plain() };
         self.one(text, way, &mut reading)
+    }
+    /// All the rules of TEXT, which blanks keep apart, as a daemon's configuration has them. The blank between the name
+    /// of a rule and its pattern does not.
+    pub fn add_all(&mut self, text: &[u8], way: Way) -> Result<(), Quit> {
+        let mut words = text.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty());
+        while let Some(word) = words.next() {
+            let names = [&b"exclude"[..], b"include", b"merge", b"dir-merge", b"hide", b"show", b"protect", b"risk"];
+            let marks = |rest: &[u8]| rest.iter().all(|b| b",/!srpxenw+-".contains(b));
+            let half = match way {
+                Way::Filter => {
+                    let long = names.iter().find_map(|name| word.strip_prefix(*name)).filter(|rest| matches!(rest.first(), None | Some(b',')));
+                    marks(long.unwrap_or(&word[1..])) && (long.is_some() || b"-+.:HSPR".contains(&word[0]))
+                }
+                _ => matches!(word, b"-" | b"+"),
+            };
+            let pattern = if half { words.next() } else { None };
+            let rule = pattern.map_or_else(|| word.to_vec(), |pattern| [word, b" ", pattern].concat());
+            self.add(&rule, way, false)?;
+        }
+        Ok(())
+    }
+    /// These are the rules of a daemon's module, and it reads what their files say itself.
+    pub fn of_module(mut self) -> Self {
+        self.own = true;
+        self
     }
     /// The rules of --exclude-from and --include-from, or `.` in a rule.
     pub fn file(&mut self, name: &[u8], way: Way, nul: bool) -> Result<(), Quit> {
@@ -357,8 +394,11 @@ impl Rules {
     fn read_file(&mut self, name: &[u8], way: Way, reading: &mut Reading<'_>) -> Result<(), Quit> {
         let mut text = Vec::new();
         let result = match name {
-            b"-" => io::stdin().read_to_end(&mut text),
-            name => crate::trust::open(name, crate::trust::Want::File).and_then(|mut file| file.read_to_end(&mut text)),
+            b"-" if !crate::wall::stands() => io::stdin().read_to_end(&mut text),
+            name => text_in(name, reading.own).map(|all| {
+                text = all;
+                text.len()
+            }),
         };
         if let Err(e) = result {
             let (reason, number) = (bu_sys::errno::reason(&e), e.raw_os_error().unwrap_or(0));
@@ -395,6 +435,7 @@ impl Rules {
                 folder: reading.folder,
                 cleared: false,
                 nul,
+                own: reading.own,
             };
             self.one(line, way, &mut inner)?;
             reading.cleared |= inner.cleared;
@@ -514,12 +555,14 @@ impl Rules {
         }
         if letter == b'.' {
             let mut inner = Reading {
-                base: reading.base.clone(), how, place: reading.place, folder: reading.folder, cleared: false, nul: reading.nul,
+                base: reading.base.clone(), how, place: reading.place, folder: reading.folder, cleared: false, nul: reading.nul, own: reading.own,
             };
             let joined = match reading.folder {
                 Some((folder, root)) if !pattern.starts_with(b"/") => {
                     [if name.len() < pattern.len() { folder } else { root }, b"/", pattern].concat()
                 }
+                // A module's folder is where its paths begin.
+                Some((_, root)) if reading.own => [root, pattern].concat(),
                 _ => pattern.to_vec(),
             };
             self.read_file(&joined, Way::Filter, &mut inner)?;
@@ -549,7 +592,7 @@ impl Rules {
             }
         };
         words(CVS, Marks { perishable: true, own: true, ..own });
-        if let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) {
+        if let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty() && !crate::wall::stands()) {
             words(&std::fs::read(std::path::Path::new(&home).join(".cvsignore")).unwrap_or_default(), marks);
         }
         if let Some(more) = std::env::var_os("CVSIGNORE") {
@@ -663,10 +706,9 @@ impl Rules {
     }
     /// The rules above the folder ROOT of this computer, where the transfer begins.
     pub fn above(&self, root: &[u8]) -> Result<Option<Arc<Scope>>, Quit> {
-        let whole = std::fs::canonicalize(bu_sys::os_str(root)).unwrap_or_default();
-        let whole = whole.as_os_str().as_encoded_bytes();
+        let whole = crate::trust::real(root).unwrap_or_default();
         let merges: Vec<_> = self.merges().cloned().collect();
-        parents(&merges, whole, whole, None)
+        parents(&merges, &whole, &whole, None, self.own)
     }
     /// The rules in the folder PATH, which is NAME in the transfer, on top of those above it.
     pub fn enter(&self, up: Option<&Arc<Scope>>, path: &[u8], name: &[u8]) -> Result<Option<Arc<Scope>>, Quit> {
@@ -683,17 +725,16 @@ impl Rules {
         while done < merges.len() {
             let known = merges.len();
             for merge in &merges[done..] {
-                next.read(merge, path, root, Base::Transfer(Arc::from(name)))?;
+                next.read(merge, path, root, Base::Transfer(Arc::from(name)), self.own)?;
             }
             // A file that a rule in one of these names is looked for at once, and in the folders above where it says so.
             let new: Vec<_> = next.more.iter().filter(|merge| !merges.contains(merge)).cloned().collect();
             merges.extend(new);
             if merges.len() > known && merges[known..].iter().any(|merge| merge.from.is_some()) {
-                let whole = std::fs::canonicalize(bu_sys::os_str(root)).unwrap_or_default();
-                let whole = whole.as_os_str().as_encoded_bytes();
+                let whole = real(root, self.own).unwrap_or_default();
                 let over = crate::tree::Tree::split(name).0;
-                let end = if over.is_empty() { whole.to_vec() } else { [whole, b"/", over].concat() };
-                next.up = parents(&merges[known..], whole, &end, next.up.take())?;
+                let end = if over.is_empty() { whole.clone() } else { [&whole[..], b"/", over].concat() };
+                next.up = parents(&merges[known..], &whole, &end, next.up.take(), self.own)?;
             }
             done = known;
         }
@@ -711,7 +752,7 @@ impl Rules {
         for rule in &self.list {
             if let Kind::Cvs(list) = &rule.kind {
                 if to == Side::Receiver || protocol < 29 {
-                    out.extend(Self { list: list.to_vec() }.told(protocol, to, excluded)?);
+                    out.extend(Self { list: list.to_vec(), own: self.own }.told(protocol, to, excluded)?);
                     continue;
                 }
             }
@@ -858,7 +899,7 @@ fn first<'a>(rules: &'a [Rule], ask: &'a Ask<'_>, name: &[u8], folder: bool) -> 
     None
 }
 /// The rules of the files MERGES in the folders from where each says down to END. WHOLE is where the transfer begins.
-fn parents(merges: &[Arc<Merge>], whole: &[u8], end: &[u8], up: Option<Arc<Scope>>) -> Result<Option<Arc<Scope>>, Quit> {
+fn parents(merges: &[Arc<Merge>], whole: &[u8], end: &[u8], up: Option<Arc<Scope>>, own: bool) -> Result<Option<Arc<Scope>>, Quit> {
     let starts: Vec<Option<Vec<u8>>> = merges
         .iter()
         .map(|merge| {
@@ -868,7 +909,7 @@ fn parents(merges: &[Arc<Merge>], whole: &[u8], end: &[u8], up: Option<Arc<Scope
                 return Some(whole.to_vec());
             }
             let start = if from.starts_with(b"/") { from.clone() } else { [whole, b"/", from].concat() };
-            Some(std::fs::canonicalize(bu_sys::os_str(&start)).ok()?.into_os_string().into_encoded_bytes())
+            real(&start, own).ok()
         })
         .collect();
     let mut scope = up;
@@ -887,7 +928,7 @@ fn parents(merges: &[Arc<Merge>], whole: &[u8], end: &[u8], up: Option<Arc<Scope
                 folder.strip_prefix(&start[..]).is_some_and(|rest| rest.is_empty() || rest[0] == b'/' || start == b"/")
             };
             if start.as_ref().is_some_and(below) {
-                next.read(merge, folder, whole, Base::Here(Arc::from(if at == 0 { &b""[..] } else { folder })))?;
+                next.read(merge, folder, whole, Base::Here(Arc::from(if at == 0 { &b""[..] } else { folder })), own)?;
             }
         }
         if !next.lists.is_empty() || !next.unread.is_empty() {
@@ -901,9 +942,9 @@ impl Scope {
     pub fn unread(&self) -> impl Iterator<Item = &(Vec<u8>, i32)> {
         std::iter::successors(Some(self), |scope| scope.up.as_deref()).flat_map(|scope| &scope.unread)
     }
-    fn read(&mut self, merge: &Arc<Merge>, folder: &[u8], root: &[u8], base: Base) -> Result<(), Quit> {
+    fn read(&mut self, merge: &Arc<Merge>, folder: &[u8], root: &[u8], base: Base, own: bool) -> Result<(), Quit> {
         let path = [folder, b"/", &merge.name].concat();
-        let text = match crate::trust::read(&path) {
+        let text = match text_in(&path, own) {
             Ok(text) => text,
             Err(e) => {
                 if !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) {
@@ -913,7 +954,7 @@ impl Scope {
             }
         };
         let mut rules = Rules::default();
-        let mut reading = Reading { base, how: merge.how, place: None, folder: Some((folder, root)), cleared: false, nul: merge.nul };
+        let mut reading = Reading { base, how: merge.how, place: None, folder: Some((folder, root)), cleared: false, nul: merge.nul, own };
         rules.text(&text, &path, Way::Filter, &mut reading)?;
         self.more.extend(rules.merges().cloned());
         self.lists.push((merge.clone(), rules.list, reading.cleared));

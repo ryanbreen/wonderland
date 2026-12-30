@@ -1,0 +1,2 @@
+Deletions stopped due to --max-delete limit (6 skipped)
+rsync error: the --max-delete limit stopped deletions (code 25) at main.c(1394) [sender=3.5.0]

@@ -408,8 +408,7 @@ Make a fold of the lines, and open or close the folds in them, with ! at all lev
 Run a command for each line that is in no closed fold, or for each that is in one.
 .PP
 A closed fold is one line for the other commands: \fBj\fR and \fBk\fR go over it, \fBdd\fR, \fByy\fR, \fB>>\fR, and a selection of lines take all of
-it, \fBp\fR and \fBo\fR put text below it, and so do the commands of the command line, such as :s and :d. So do \fBh\fR, \fBb\fR, and the other motions within a line, forward and backward: a closed fold is deleted or changed as a whole. For a range of the command line this is settled once, before the command runs: its first line is the first of a closed fold, and its last line is the last of one.
- Within a fold that you open, or one line of it, they
+it, \fBp\fR and \fBo\fR put text below it, and so do the commands of the command line, such as :s and :d. So do \fBh\fR, \fBb\fR, and the other motions within a line, forward and backward: a closed fold is deleted or changed as a whole. For a range of the command line this is settled once, before the command runs: its first line is the first of a closed fold, and its last line is the last of one. Within a fold that you open, or one line of it, they
 work as usual. A search, \fBu\fR, \fB%\fR, and moves in a line open the fold that they go into, as \fBfoldopen\fR (fdo) says.
 .PP
 \fBfoldlevelstart\fR (fdls) is the \fBfoldlevel\fR for a file that is opened, \fBfoldclose=all\fR (fcl) closes a fold when the cursor leaves it, \fBfoldminlines\fR (fml)
@@ -1066,27 +1065,27 @@ or \fBfollowscs\fR and says when the case of a tag's name counts, \fBtaglength\f
 \fBtags\fR has names of files with commas between them. One that starts with \fB./\fR is in the folder of the text, and a \fB;\fR at the end, as in \fB./tags;\fR,
 looks in the folders above too.
 .SS Settings that change nothing
-A startup file that was written for Vim names options that vi does not have. An option that Vim knows and vi does not is taken by \fB:set\fR and \fB:let &OPTION\fR without an error, and it has no effect. The table lists them all. exists("&OPTION") and exists("+OPTION") are 0 for it, \fB:set OPTION?\fR answers with the error E519, and in an expression its value is 0 or empty, but for \fB&lines\fR and \fB&columns\fR, which are the size of the screen. An option that no Vim knows is the error E518. A modeline sets none of them. The names of colors and keys of the terminal, \fBt_xx\fR, are taken in the same way, and only \fBt_Co\fR and \fBt_vb\fR mean something here. \fBkey\fR, for encryption, is refused, so that nobody takes a file for encrypted.
+A startup file that was written for Vim names options that vi does not have. An option that Vim knows and vi does not is taken by \fB:set\fR and \fB:let &OPTION\fR without an error, and it has no effect. The list below has them all. exists("&OPTION") and exists("+OPTION") are 0 for it, \fB:set OPTION?\fR answers with the error E519, and in an expression its value is 0 or empty, but for \fB&lines\fR and \fB&columns\fR, which are the size of the screen. An option that no Vim knows is the error E518. A modeline sets none of them. The names of colors and keys of the terminal, \fBt_xx\fR, are taken in the same way, and only \fBt_Co\fR and \fBt_vb\fR mean something here. \fBkey\fR, for encryption, is refused, so that nobody takes a file for encrypted.
 .TP
 Tags and files that are included
 cscoperelative, cscopetag, cscopeverbose, cscopepathcomp, cscopetagorder, cscopeprg, cscopequickfix, define, include, includeexpr, showfulltag, tagfunc.
 .TP
-\fB:make\fR, \fB:grep\fR, and lists of errors
+Programs that list errors
 errorfile, errorformat, grepformat, grepprg, makeef, makeencoding, makeprg, quickfixtextfunc.
 .TP
-Commands for the shell
+Running the shell
 shellcmdflag, shellpipe, shellquote, shellredir, shellslash, shelltemp, shelltype, shellxescape, shellxquote.
 .TP
-Completion
+Completing words
 completefunc, completefuzzycollect, completeitemalign, completepopup, completeslash, dictionary, infercase, omnifunc, thesaurus, thesaurusfunc.
 .TP
-Spelling
+Checking the spelling
 mkspellmem, spell, spellcapcheck, spellfile, spelllang, spelloptions, spellsuggest.
 .TP
 Comparing texts and the preview
 diff, diffexpr, diffopt, patchexpr, patchmode, previewheight, previewpopup, previewwindow.
 .TP
-Editing
+Editing text
 delcombine, formatexpr, formatlistpat, indentkeys, insertmode, isfname, isident, jumpoptions, keymodel, lisp, lispoptions, lispwords, operatorfunc, quoteescape, selectmode, varsofttabstop, vartabstop.
 .TP
 The screen
@@ -1095,7 +1094,7 @@ aleph, concealcursor, conceallevel, highlight, isprint, messagesopt, redrawtime,
 Windows, sessions, and help
 autoshelldir, cdhome, cdpath, cedit, eadirection, helpfile, helpheight, helplang, sessionoptions, tabclose, viewdir, viewoptions, winfixbuf, winfixheight, winfixwidth.
 .TP
-Files
+Reading and writing files
 charconvert, cryptmethod, endoffile, fsync, osfiletype, shortname, textauto, textmode.
 .TP
 Scripts and memory
@@ -1352,7 +1351,7 @@ for %, however many lines it has.
 .IP \(bu 2
 A mapping that maps to itself stops after 32 steps.
 .IP \(bu 2
-The options of Vim that are not here are in the table of Settings that change nothing. In Vim, exists("&OPTION") is 1 also for one that a build only knows, and here 0. The backup of a file is always a copy of it, and in Vim it can be the old file itself or the link to it. \fB:set all&\fR is refused, and \fB:setl ul?\fR shows the value for all while the file has none of its own, where Vim shows -123456.
+The options of Vim that are not here are in the list of Settings that change nothing. In Vim, exists("&OPTION") is 1 also for one that a build only knows, and here 0. The backup of a file is always a copy of it, and in Vim it can be the old file itself or the link to it. \fB:set all&\fR is refused, and \fB:setl ul?\fR shows the value for all while the file has none of its own, where Vim shows -123456.
 .IP \(bu 2
 t_vb can only be empty or what it is.
 signcolumn takes auto, no, and yes, and there are no signs. With ttimeoutlen below 0, Escape waits a tenth of a second, and not as long as timeoutlen.

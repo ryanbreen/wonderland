@@ -83,6 +83,44 @@ fn backups_of_backups_come_to_an_end() {
     assert_eq!([lab.read("dst/d/.old/d/.old/e/x"), lab.read("dst/d/.old/d/.old/y")], ["unique", "older"], "{}", lab.read("said"));
 }
 
+/// A new backup that is made a second time shares its files with the older one, which stays as it was.
+#[test]
+fn an_older_backup_does_not_change_with_a_newer_one() {
+    let lab = Lab::new("older");
+    let new = |data: &[u8], mode: u32| {
+        let _ = fs::remove_dir_all(lab.0.join("dst"));
+        lab.write("src/f", data, if data == b"data" { 1 } else { 0 });
+        lab.mode("src/f", mode);
+        lab.write("prev/f", b"data", 1);
+        lab.mode("prev/f", 0o644);
+        fs::create_dir(lab.0.join("dst")).unwrap();
+        fs::hard_link(lab.0.join("prev/f"), lab.0.join("dst/f")).unwrap();
+    };
+    let links = |name: &str| fs::metadata(lab.0.join(name)).map(|it| (it.mode() & 0o777, it.nlink())).unwrap();
+    for option in ["--link-dest=../prev", "--copy-dest=../prev", "--compare-dest=../prev"] {
+        new(b"data", 0o600);
+        let (status, said) = lab.rsync(&["-ai", option, "src/", "dst/"]);
+        assert_eq!((status, links("prev/f"), links("dst/f")), (0, (0o644, 1), (0o600, 1)), "{option}: {said}");
+        for how in ["--inplace", "--append"] {
+            new(b"data and more", 0o644);
+            let (status, said) = lab.rsync(&["-a", how, option, "src/", "dst/"]);
+            assert_eq!((status, &*lab.read("prev/f"), &*lab.read("dst/f")), (0, "data", "data and more"), "{how} {option}: {said}");
+        }
+    }
+    // What does not change is still one file, and the names of one file at the source are one here.
+    new(b"data", 0o644);
+    assert_eq!(lab.rsync(&["-a", "--link-dest=../prev", "src/", "dst/"]).0, 0);
+    assert_eq!(links("dst/f"), (0o644, 2));
+    fs::hard_link(lab.0.join("src/f"), lab.0.join("src/g")).unwrap();
+    lab.mode("src/f", 0o600);
+    assert_eq!(lab.rsync(&["-aH", "--link-dest=../prev", "src/", "dst/"]).0, 0);
+    assert_eq!((links("prev/f"), links("dst/f"), links("dst/g")), ((0o644, 1), (0o600, 2), (0o600, 2)));
+    // Without such a folder a file changes under all its names, as with the original.
+    new(b"data", 0o600);
+    assert_eq!(lab.rsync(&["-a", "src/", "dst/"]).0, 0);
+    assert_eq!(links("prev/f"), (0o600, 2));
+}
+
 #[test]
 fn update_keeps_the_newer_name_of_a_linked_file() {
     let lab = Lab::new("newer");

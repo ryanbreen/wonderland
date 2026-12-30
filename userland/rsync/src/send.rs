@@ -8,10 +8,10 @@ use crate::{
     link::{In, Out},
     options::Options,
     pack::Packer,
-    report::{item, Line, Report},
-    say::{tame, Quit, Say, Shown, IO_ANY},
+    report::{item, Line, Put, Report},
+    say::{tame, Full, Quit, Say, Shown, IO_ANY},
     source::{self, Source},
-    tree::{path, Tree},
+    tree::Tree,
 };
 use bu_rsync::{
     attrs::MOST_XATTRS,
@@ -277,7 +277,7 @@ impl Sender<'_, '_> {
         let listed = files.extra(file).and_then(|extra| extra.source.as_deref());
         let tree = &mut roots[usize::from(file.root)].tree;
         let own = tree.status(&name).map(attrs::Look::from).map(|look| match look.is_link() && !file.is_link() {
-            true => std::fs::metadata(path(&tree.full(&name))).map_or(look, attrs::Look::from),
+            true => crate::trust::look(&tree.full(&name)).unwrap_or(look),
             false => look,
         });
         let is_there = |look: &attrs::Look| *there == [look.dev.to_le_bytes(), look.inode.to_le_bytes()].concat();
@@ -407,7 +407,7 @@ impl Sender<'_, '_> {
             let root = &mut self.source.roots[usize::from(file.root)];
             let (dir, base) = Tree::split(&name);
             let full = root.tree.full(&name);
-            let path = root.tree.folder(dir).map(|dir| attrs::reach(dir, base, || full)).ok();
+            let path = root.tree.folder(dir).and_then(|dir| attrs::reach(dir, base, || full)).ok();
             let value = |n: &usize| {
                 let set = extra.attrs.xattrs.get(n.wrapping_sub(1))?;
                 attrs::xattr(path.as_ref()?, &set.name).ok().filter(|value| value.len() == set.size)
@@ -448,7 +448,7 @@ impl Sender<'_, '_> {
             let sent = &mut self.source.sent;
             self.out.put(|w| Self::echo(sent, w, a, &asked, values.as_deref()));
             if let Some(report) = &mut self.report {
-                report.after(self.say, &line);
+                report.after(self.say, &line, Put::There);
             }
             return Ok(());
         }
@@ -476,8 +476,7 @@ impl Sender<'_, '_> {
                         self.say.io_error.fetch_or(IO_ANY, Relaxed);
                         self.say.failed.store(1, Relaxed);
                         let (reason, number) = (bu_sys::errno::reason(&e), e.raw_os_error().unwrap_or(0));
-                        let name = Shown(&full);
-                        let text = format!("rsync: [sender] send_files failed to open \"{name}\": {reason} ({number})\n");
+                        let text = format!("rsync: [sender] send_files failed to open {}: {reason} ({number})\n", Full(&full));
                         self.say.error(text.as_bytes());
                     }
                     Ok(_) => {
@@ -520,7 +519,7 @@ impl Sender<'_, '_> {
             self.say.io_error.fetch_or(IO_ANY, Relaxed);
             self.say.failed.store(1, Relaxed);
             let (reason, number) = (bu_sys::errno::reason(&e), e.raw_os_error().unwrap_or(0));
-            let text = format!("rsync: [sender] read errors mapping \"{}\": {reason} ({number})\n", Shown(&full));
+            let text = format!("rsync: [sender] read errors mapping {}: {reason} ({number})\n", Full(&full));
             self.say.error(text.as_bytes());
         }
         let packer = &mut self.packer;
@@ -539,7 +538,7 @@ impl Sender<'_, '_> {
                 line.sum = &sum;
             }
             report.copied(self.say, line.name, file.size.unsigned_abs(), all - place, all, more);
-            report.after(self.say, &line);
+            report.after(self.say, &line, Put::There);
         }
         Ok(())
     }

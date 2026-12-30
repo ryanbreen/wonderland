@@ -4,7 +4,7 @@
 
 Make files the same in two places, and send only what differs.
 
-Compared with **rsync 3.5.0**, the version in Debian 13, in 110 of its [113 test cases](../../userland/rsync/suite).
+Compared with **rsync 3.5.0**, the version in Debian 13, in 168 of its [204 test cases](../../userland/rsync/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -66,6 +66,7 @@ rsync [options] source... [user@]host:destination
 rsync [options] rsync://[user@]host[:port]/module/path [destination]
 rsync [options] source... rsync://[user@]host[:port]/module/path
 rsync [options] --read-batch=file destination
+rsync --daemon [options]
 ```
 
 rsync makes the files of the destination the same as those of the source. It leaves out files whose size and time are the same already, and of the others it sends only the parts that differ. The source, or the destination, can be on another computer. There rsync has to be installed as well, and [ssh(1)](ssh.md) makes the connection.
@@ -186,7 +187,7 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
   Take files that are the same from this folder.
 
 - **`--link-dest=folder`**\
-  Make a hard link to files that are the same in this folder, with the attributes that are kept. This is how a new backup shares its files with that of the day before. Copy into a new folder each time: a file that is there already as a link to the older one shares its mode, owner, and time with it, and a change of these changes both.
+  Make a hard link to files that are the same in this folder, with the attributes that are kept. This is how a new backup shares its files with that of the day before. The older backup does not change: a file that is there already as a link to the older one gets a file of its own before anything of it changes, also with `--inplace` and `--append`. With `-U`, a file whose time of the last use differs is copied and not linked.
 
 - **`-y`**, **`--fuzzy`**\
   If a file is not there yet, look in its folder for one with a similar name, and send only what differs from it. With `-yy`, look also in the folders of the three options above.
@@ -295,7 +296,7 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
   Delete also what the rules leave out.
 
 - **`--max-delete=number`**\
-  Delete no more files and folders than this, and end with the status 25 if there were more. With 0 none is deleted, but the status tells of them.
+  Delete no more files and folders than this, and end with the status 25 if there were more. With 0 none is deleted, but the status tells of them. A daemon of this rsync tells it too, from protocol 31 on.
 
 - **`--force`**\
   Delete a folder with contents where a file takes its place. `--delete` does this too.
@@ -312,7 +313,7 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
   The size of the parts that are compared, up to 128K. Without it, it depends on the size of the file.
 
 - **`--inplace`**\
-  Write into the file that is there, for a large file on a full disk, or for a file system with snapshots. If it is interrupted, the file is partly old and partly new. All hard links to the file change with it, so do not use this if some of them are to become different files.
+  Write into the file that is there, for a large file on a full disk, or for a file system with snapshots. If it is interrupted, the file is partly old and partly new. All hard links to the file change with it, so do not use this if some of them are to become different files. With one of the three options for other folders above, a file with several links is copied first.
 
 - **`--append`**\
   A file that is shorter at the destination gets the rest at its end. What is there is not looked at, so `--remove-source-files` does not go well with it. Files that are as long or longer are left alone.
@@ -496,6 +497,32 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
 - **`--early-input=file`**\
   Send up to 5 KB of this file to the daemon ahead of the name of the module, for a program that it runs.
 
+### Being a daemon
+
+- **`--daemon`**\
+  Serve the modules of a file to other computers. It has to be the first option, and with it only these are known. `--daemon` `--help` lists them.
+
+- **`--config=file`**\
+  The file, instead of `/etc/rsyncd.conf`. See [rsyncd.conf(5)](rsyncd.conf.5.md).
+
+- **`--no-detach`**\
+  Stay in the foreground.
+
+- **`--address=address`**, **`--port=number`**, **`-4`**, **`-6`**\
+  Where to listen, and with which kind of address.
+
+- **`--sockopts=options`**\
+  The options of the connections.
+
+- **`--bwlimit=rate`**\
+  The most that each connection sends. A client can ask for less.
+
+- **`--log-file=file`**, **`--log-file-format=format`**\
+  The log, and what it says of each file, whatever the file with the modules says. An empty format is no line for each file.
+
+- **`-M name=value`**, **`--dparam=name=value`**\
+  A parameter for the daemon as a whole, or what each module begins with, as if it were a line at the start of the file.
+
 ### Help
 
 - **`-h`**, **`--help`**\
@@ -558,6 +585,8 @@ The password comes from `--password-file`, or else from `RSYNC_PASSWORD`, or els
 A path can hold patterns, and further sources of the same daemon can go without its name, as in `host::module/a ::module/b`. All of them are read by one run.
 
 What a daemon says is shown with \\# and a number for each control character. Lines of more than 5 KB end the run.
+
+`rsync --daemon` makes this computer one. [rsyncd.conf(5)](rsyncd.conf.5.md) says what it serves, and how a client is kept in its folder.
 
 ## Batch files
 
@@ -671,7 +700,7 @@ If ssh fails, its status is that of rsync: 255 when there is no connection, and 
 
 ## Limits
 
-- This rsync talks with daemons, and is none: `--daemon` is refused, with its own options `--config`, `--dparam`, and `--no-detach`. So are `--copy-as`, `--confine-root`, `--crtimes`, and the flags of `--debug`.
+- `--copy-as`, `--confine-root`, `--crtimes`, and the flags of `--debug` are refused.
 - There is no encryption to a daemon but that of `-e`, and no rsync-ssl.
 - Refused, where the original goes on or tries: an address with a port that is no number, a daemon that asks twice for a password, a line break in the name of a module, a user, or, below protocol 30, a path, and a folder for `--early-input`.
 - The names of a list that the other computer has (`--files-from=host:file`) go through no symbolic link below the source and not above it, except for a last one with `-L`. Such a name is left out, with the status 23.
@@ -689,7 +718,7 @@ If ssh fails, its status is that of rsync: 255 when there is no connection, and 
 - The backup of one file can have the name of another one, as f\~ when the source has both f and f\~. The last of them stays. This is so in the original as well, and `--backup-dir` avoids it.
 - `--delete` leaves the backup of a backup in a `--backup-dir` inside the destination. The original moves it one folder deeper with each run.
 - With `--size-only`, `--remove-source-files` deletes a file when the one at the destination is as long, whatever is in it. This is so in the original as well.
-- A file whose data is right gets its new mode, owner, and times in its place. If it has another name by a hard link, even outside of the destination, they change there too. This is so in the original as well.
+- A file whose data is right gets its new mode, owner, and times in its place. If it has another name by a hard link, even outside of the destination, they change there too. This is so in the original as well. With `--link-dest`, `--copy-dest`, or `--compare-dest` it gets a file of its own first, and the other names stay as they are. The original changes them.
 - The folder of an option such as `--backup-dir` can be inside the destination. What the source has there under its name, and is no folder, is left out, with the status 23.
 - `--copy-devices` reads as much as the size that the device tells, and nothing of one that tells none.
 - `-H` with `--compare-dest` leaves out only the names that are in the other folder. The original can leave out the others of a group too.
@@ -702,6 +731,6 @@ If ssh fails, its status is that of rsync: 255 when there is no connection, and 
 
 ## Related
 
-[cp(1)](cp.md), [scp(1)](scp.md), [sftp(1)](sftp.md), [ssh(1)](ssh.md), [tar(1)](tar.md)
+[cp(1)](cp.md), [scp(1)](scp.md), [sftp(1)](sftp.md), [ssh(1)](ssh.md), [tar(1)](tar.md), [rsyncd.conf(5)](rsyncd.conf.5.md)
 
 [Manual page](../../userland/man/pages/man1/rsync.1) · [All commands](README.md)

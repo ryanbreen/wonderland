@@ -18,6 +18,7 @@ bu-lz4 = { path = "../crates/bu-lz4" }
 bu-ntlm = { path = "../crates/bu-ntlm" }
 bu-rsync = { path = "../crates/bu-rsync" }
 bu-sys = { path = "../crates/bu-sys" }
+bu-syslog = { path = "../crates/bu-syslog" }
 bu-time = { path = "../crates/bu-time" }
 bu-zstd = { path = "../crates/bu-zstd" }
 
