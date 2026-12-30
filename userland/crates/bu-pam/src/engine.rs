@@ -225,7 +225,11 @@ impl Handle {
     /// Whether the user is who they say.
     pub fn authenticate(&mut self, talk: &mut dyn Talk, flags: Flags) -> Code {
         self.delay = Duration::ZERO;
+        self.drop_kept(crate::modules::SHOWN);
         let code = self.run(Phase::Authenticate, talk, flags);
+        if !code.is_success() {
+            self.drop_kept(crate::modules::SHOWN);
+        }
         self.finish(code, talk)
     }
     /// Passwords do not outlive the call that they were typed for, and a refusal waits.

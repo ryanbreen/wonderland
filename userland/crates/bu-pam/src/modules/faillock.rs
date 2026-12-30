@@ -116,8 +116,9 @@ impl Settings {
                 Some(time) => self.unlock = time,
                 None => return false,
             },
+            // faillock.conf(5): it implies even_deny_root.
             "root_unlock_time" => match time() {
-                Some(time) => self.root_unlock = Some(time),
+                Some(time) => (self.root_unlock, self.even_root) = (Some(time), true),
                 None => return false,
             },
             "admin_group" if !value.is_empty() => self.admins = Some(value.into()),
@@ -131,9 +132,10 @@ impl Settings {
         }
         true
     }
-    /// Whether the account counts as root.
-    fn is_admin(&self, user: &User) -> bool {
-        user.uid == 0 || self.admins.as_ref().is_some_and(|group| in_named_group(user, group.as_bytes()))
+    /// Whether the account counts as root. One whose groups cannot be looked up does not.
+    fn is_admin(&self, call: &Call, user: &User) -> bool {
+        let named = |group: &String| member(call, user, group.as_bytes()) == Some(true);
+        user.uid == 0 || self.admins.as_ref().is_some_and(named)
     }
     fn is_local(&self, user: &User) -> bool {
         let own = |line: &[u8]| line.strip_prefix(&user.name[..]).is_some_and(|rest| rest.first() == Some(&b':'));
@@ -238,11 +240,10 @@ struct Standing {
     /// The lock is over, and with it what led to it.
     is_over: bool,
 }
-fn standing(own: &Settings, user: &User, attempts: &[Attempt], now: u64) -> Standing {
+fn standing(own: &Settings, is_admin: bool, attempts: &[Attempt], now: u64) -> Standing {
     let valid = || attempts.iter().filter(|one| one.is_valid());
     let last = valid().map(|one| one.time).max().unwrap_or(0);
     let failures = valid().filter(|one| last - one.time < own.interval).count() as u64;
-    let is_admin = own.is_admin(user);
     let mut found = Standing { failures, locked: None, is_over: false };
     if own.deny == 0 || failures < own.deny || is_admin && !own.even_root {
         return found;
@@ -314,7 +315,7 @@ pub fn authenticate(call: &mut Call) -> Code {
         Ok(tally) => tally,
         Err(error) => return failed(call, &error),
     };
-    if tally.is_some() && place == b"authsucc" {
+    if tally.is_some() && place == b"authsucc" && has_shown(call, &name) {
         // Only what is there is worth the right to write. The first lock has to go.
         drop(tally.take());
         match Tally::open(&own.folder, &user, true) {
@@ -324,7 +325,8 @@ pub fn authenticate(call: &mut Call) -> Code {
     }
     let now = bu_utmp::now() as u64;
     let none = Vec::new();
-    let found = standing(&own, &user, tally.as_ref().map_or(&none, |tally| &tally.attempts), now);
+    let is_admin = own.is_admin(call, &user);
+    let found = standing(&own, is_admin, tally.as_ref().map_or(&none, |tally| &tally.attempts), now);
     if place == b"authfail" {
         if let (Some(tally), None) = (&mut tally, found.locked) {
             let (source, kind) = match (call.item(Item::RemoteHost), call.item(Item::Terminal)) {
@@ -337,7 +339,7 @@ pub fn authenticate(call: &mut Call) -> Code {
             if let Err(error) = added {
                 return failed(call, &error);
             }
-            let after = standing(&own, &user, &tally.attempts, now);
+            let after = standing(&own, is_admin, &tally.attempts, now);
             if after.locked.is_some() && own.logs {
                 call.log(INFO, &format!("Consecutive login failures for user {} account temporarily locked", name.escape_ascii()));
             }
@@ -355,7 +357,7 @@ pub fn authenticate(call: &mut Call) -> Code {
         }
         return Code::AuthErr;
     }
-    if place == b"authsucc" {
+    if place == b"authsucc" && has_shown(call, &name) {
         if let Some(Err(error)) = tally.as_mut().filter(|tally| !tally.attempts.is_empty()).map(Tally::clear) {
             return failed(call, &error);
         }
@@ -363,7 +365,10 @@ pub fn authenticate(call: &mut Call) -> Code {
     Code::Success
 }
 
-/// Whoever comes to this got in, so earlier failures do not count any more.
+/// Earlier failures do not count any more for who has just shown their secret. The account rules
+/// are asked for others too: for a command of sudo without a password, for a su by root, and
+/// for a job of cron. If those took the failures away, nobody who guesses would ever be locked
+/// out between them.
 pub fn account(call: &mut Call) -> Code {
     let own = match configured(call) {
         Ok(own) => own,
@@ -374,7 +379,7 @@ pub fn account(call: &mut Call) -> Code {
         Err(Code::UserUnknown) => return Code::Ignore,
         Err(code) => return code,
     };
-    if !own.is_local(&user) {
+    if !own.is_local(&user) || !has_shown(call, &user.name) {
         return Code::Success;
     }
     let there = Tally::open(&own.folder, &user, false).map(|tally| tally.is_some_and(|tally| !tally.attempts.is_empty()));
@@ -398,9 +403,6 @@ mod tests {
     fn at(times: &[u64]) -> Vec<Attempt> {
         times.iter().map(|&time| Attempt { source: b"far".to_vec(), kind: VALID | HOST, time }).collect()
     }
-    fn user(uid: u32) -> User {
-        User { name: b"ann".to_vec(), uid, gid: uid, gecos: Vec::new(), home: Vec::new(), shell: Vec::new() }
-    }
 
     #[test]
     fn a_record_is_64_bytes() {
@@ -413,13 +415,16 @@ mod tests {
     #[test]
     fn a_lock_comes_and_goes() {
         let own = Settings::default();
-        let is_locked = |own: &Settings, uid, times: &[u64], now| standing(own, &user(uid), &at(times), now).locked;
+        let is_locked = |own: &Settings, uid, times: &[u64], now| standing(own, uid == 0, &at(times), now).locked;
         assert_eq!(is_locked(&own, 1000, &[100, 200], 200), None);
         assert_eq!(is_locked(&own, 1000, &[100, 200, 300], 310), Some(Some(590)));
         assert_eq!(is_locked(&own, 1000, &[100, 200, 300], 900), None);
         assert_eq!(is_locked(&own, 1000, &[100, 1100, 1200], 1200), None, "the first is too old");
         assert_eq!(is_locked(&own, 0, &[100, 200, 300], 310), None, "root");
         assert_eq!(is_locked(&own, 1000, &[100, 200, 300], 0), Some(Some(600)), "the clock went back");
+        let mut root = own.clone();
+        assert!(root.set("root_unlock_time", "50"));
+        assert_eq!(is_locked(&root, 0, &[100, 200, 300], 310), Some(Some(40)));
         let mut never = own;
         assert!(never.set("unlock_time", "0") && never.set("even_deny_root", "") && !never.set("deny", "x"));
         assert_eq!(is_locked(&never, 0, &[1, 2, 3], u64::MAX), Some(None));

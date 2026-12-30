@@ -122,7 +122,7 @@ fn about(call: &Call, name: &[u8], row: &[Vec<u8>], groups: bool, unsure: bool) 
             unsure
         }
         Some(b'%') if groups => {
-            database::user(name).is_some_and(|user| in_named_group(&user, &users[1..]))
+            database::user(name).is_some_and(|user| member(call, &user, &users[1..]).unwrap_or(unsure))
         }
         _ => is(users, name),
     };

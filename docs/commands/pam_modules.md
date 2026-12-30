@@ -17,6 +17,8 @@ The types of rules for which there is an answer stand behind the name. For anoth
 
 What a module cannot find out counts against whoever wants in: a file that cannot be read, or a list that everybody can write to, lets nobody in.
 
+Wherever a rule names a group, its members are the users that the group lists and those whose primary group it is. The names of users, groups, terminals, and services are compared letter by letter, so Ann is not ann. In access.conf and for `item=rhost` of `pam_listfile` the case of a host's name does not matter.
+
 ## Limits
 
 These modules of Linux-PAM are not here, and so a rule that names one answers `module_unknown`: `pam_canonicalize_user`, `pam_filter`, `pam_ftp`, `pam_issue`, `pam_namespace`, `pam_rhosts`, `pam_selinux`, `pam_sepermit`, `pam_setquota`, `pam_stress`, `pam_timestamp`, `pam_tty_audit`, `pam_userdb`, and `pam_xauth`. The same goes for modules of others, such as `pam_systemd`, `pam_cap`, `pam_pwquality`, `pam_sss`, `pam_ldap`, `pam_krb5`, and those for a second factor.

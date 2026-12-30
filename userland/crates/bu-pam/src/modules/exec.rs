@@ -131,7 +131,13 @@ pub fn run(call: &mut Call) -> Code {
         }
     };
     match status {
-        Ok(status) if status.success() => Code::Success,
+        Ok(status) if status.success() => {
+            // A program that was given the secret has checked it.
+            if exposes && call.phase == Phase::Authenticate {
+                call.pam.keep(SHOWN, Shown(user));
+            }
+            Code::Success
+        }
         Ok(status) => {
             let how = match (status.code(), status.signal()) {
                 (Some(code), _) => format!("exit code {code}"),

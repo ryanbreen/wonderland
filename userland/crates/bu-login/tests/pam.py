@@ -47,6 +47,12 @@ def reset(rules, files):
         put(path, "")
     for path in ("/run/faillock", "/run/sudo", "/run/motd.dynamic", "/etc/nologin", "/var/mail/ann", "/var/log/lastlog", "/var/lib/lastlog/lastlog2.db"):
         os.system(f"rm -rf {path}")
+    shutil.rmtree("/usr/lib/pam.d", ignore_errors=True)
+    if os.path.exists("/etc/pam.conf"):
+        os.unlink("/etc/pam.conf")
+    if None in rules:
+        shutil.rmtree("/etc/pam.d")
+        rules = {}
     for service, text in rules.items():
         for name in service.split():
             if text is None:
@@ -231,6 +237,50 @@ ENVS = {"/etc/environment": "AA=1\nHOME=/x\nPATH=/evil:/bin:/usr/bin\nTERM=tt\nL
 UNIX = "auth required pam_unix.so\naccount required pam_permit.so\nsession required pam_permit.so\n"
 for _name, _argv in (("sudo", ["sudo", "env"]), ("sudo -i", ["sudo", "-i", "env"]), ("sudo with values", ["sudo", "CC=mine", "AA=own", "env"])):
     case(f"variables of the rules, {_name}", _argv, 0, (), {"sudo": UNIX + "session required pam_env.so readenv=1\n", "sudo-i": UNIX + "session required pam_env.so readenv=1\n"}, ENVS)
+# What the policy sets for the command, and what the caller may keep, against the variables of the rules.
+for _name, _policy, _argv in (("secure_path", "secure_path=/safe:/usr/bin", ["env"]), ("secure_path, a PATH of the caller", "secure_path=/safe:/usr/bin", ["PATH=/mine:/usr/bin", "env"]), ("env_keep", 'env_keep="HOME USER CC"', ["env"]),
+                              ("no env_reset", "!env_reset", ["env"]), ("no env_reset, secure_path", "!env_reset, secure_path=/safe:/usr/bin", ["env"]), ("-E", "secure_path=/safe:/usr/bin", ["-E", "env"]), ("-H", "!env_reset", ["-H", "env"]),
+                              ("env_file", "env_file=/etc/more", ["env"]), ("-s", "secure_path=/safe:/usr/bin", ["-s", "env"]), ("-i, secure_path", "secure_path=/safe:/usr/bin", ["-i", "env"])):
+    case(f"variables of the rules, sudo with {_name}", ["sudo", *_argv], 0, (), {"sudo": UNIX + "session required pam_env.so readenv=1\n", "sudo-i": UNIX + "session required pam_env.so readenv=1\n"},
+         {**ENVS, "/etc/environment": ENVS["/etc/environment"] + "SHELL=/evil\nLOGNAME=ll\nSUDO_TTY=/dev/x\nSUDO_ASKPASS=/a\n", "/etc/sudoers.d/path": f"Defaults {_policy}\n", "/etc/more": "CC=file\nBB=file\nHOME=/file\n"}, env={"CC": "caller", "SHELL": "/bin/dash", "USER": "me", "LOGNAME": "me"})
+# Rules in the package's folder alone, or in the file, are rules too.
+for _name, _argv, _uid, _steps in (("su", ["su", "bob", "-c", "id"], 1000, ()), ("runuser", ["runuser", "-u", "bob", "id"], 0, ()), ("sudo", ["sudo", "id"], 1001, ()), ("login", ["login", "-f", "ann"], 0, (("$ ", "exit\n"),))):
+    for _what, _rules in (("yes", TRACE), ("no", TRACE.replace("acct=success", "acct=perm_denied"))):
+        _service = _argv[0]
+        case(f"places, {_name}, usr/lib, {_what}", _argv, _uid, _steps, {None: None}, {f"/usr/lib/pam.d/{_service}": _rules})
+        case(f"places, {_name}, pam.conf, {_what}", _argv, _uid, _steps, {None: None}, {"/etc/pam.conf": "".join(f"{_service} {line}\n" for line in _rules.splitlines())})
+    case(f"places, {_name}, usr/lib, another service", _argv, _uid, (), {None: None}, {"/usr/lib/pam.d/cron": TRACE})
+# Somebody guesses the password of bob, who runs sudo without one, while root uses su and cron would.
+LOCK = "auth sufficient pam_rootok.so\nauth required pam_faillock.so preauth deny=3\nauth [success=1 default=bad] pam_unix.so nodelay\nauth [default=die] pam_faillock.so authfail deny=3\nauth required pam_permit.so\naccount required pam_faillock.so\naccount required pam_unix.so\nsession required pam_permit.so\n"
+AS = "ann() { setpriv --reuid 1000 --regid 1000 --clear-groups $D\"$@\"; }; bob() { setpriv --reuid 1001 --regid 1001 --clear-groups $D\"$@\"; }; "
+TELL = "; wc -c < /run/faillock/bob"
+BAD, GOOD = ("assword", "bad\n"), ("assword", "good-secret\n")
+for _name, _script, _steps in (
+    ("sudo in between", "ann su bob -c id; bob sudo id; " * 3 + "ann su bob -c id", (BAD,) * 3 + (GOOD,)), ("su by root in between", "ann su bob -c id; ${D}su bob -c id; " * 3 + "ann su bob -c id", (BAD,) * 3 + (GOOD,)),
+    ("runuser in between", "ann su bob -c id; ${D}runuser -u bob id; " * 3 + "ann su bob -c id", (BAD,) * 3 + (GOOD,)), ("sudo -v in between", "ann su bob -c id; bob sudo -v; " * 3 + "ann su bob -c id", (BAD,) * 3 + (GOOD,)),
+    ("a password in between", "ann su bob -c id; ann su bob -c id; ann su bob -c id; ann su bob -c id; ann su bob -c id", (BAD, BAD, GOOD, BAD, GOOD)),
+    ("a password of sudo", "ann su ann -c id; ann su ann -c id; ann sudo id; ann su ann -c id; ann su ann -c id; ann su ann -c id; wc -c < /run/faillock/ann", (BAD, BAD, GOOD, BAD, BAD, GOOD)),
+    ("a ticket of sudo", "ann sudo true; ann su ann -c id; ann sudo id; ann su ann -c id; ann sudo id; wc -c < /run/faillock/ann", (GOOD, BAD, BAD)),
+):
+    case(f"guesses, {_name}", ["sh", "-c", AS + _script + TELL], 0, _steps, {"su runuser sudo": LOCK}, {"/etc/sudoers.d/ticket": "Defaults timestamp_type=global\n"})
+# What differs on purpose, why, and what ours has to say then.
+OWN = "\n".join(f"{name}=root" for name in ("LOGNAME", "USER", "SUDO_USER")).split("\n")
+def sets(*more):
+    return "what the policy sets, and what the caller may keep, stays", *OWN, "SUDO_UID=0", "SUDO_GID=0", "CC=", *more
+RESET = ["HOME=/root", "MAIL=/var/mail/root", "CC=c\n"]
+MEANT = {
+    **{f"places, login, {place}, yes": ("login does not say what the end of the session answers", "open_session user=ann", "$ exit") for place in ("usr/lib", "pam.conf")},
+    "variables of the rules, sudo": sets(*RESET, "SUDO_COMMAND=env", "AA=1"),
+    "variables of the rules, sudo with values": sets(*RESET, "SUDO_COMMAND=env", "AA=1"),
+    "variables of the rules, sudo -i": sets(*RESET, "SUDO_COMMAND=sh -c env", "AA=1"),
+    **{f"variables of the rules, sudo with {name}": sets("SUDO_ASKPASS=/a", "SUDO_TTY=/dev/pts/N", *more) for name, more in {
+        "secure_path": [*RESET, "PATH=/safe:/usr/bin\n", "SHELL=/bin/sh"], "secure_path, a PATH of the caller": [*RESET, "PATH=/mine:/usr/bin\n"], "env_file": [*RESET, "BB=file"],
+        "no env_reset": ["HOME=/\n", "MAIL=/m\n", "CC=caller"], "no env_reset, secure_path": ["PATH=/safe:/usr/bin\n", "CC=caller"], "-E": ["PATH=/safe:/usr/bin\n", "CC=caller"], "-H": ["HOME=/root", "CC=caller"],
+        "-s": [*RESET, "PATH=/safe:/usr/bin\n", "SHELL=/bin/dash"], "-i, secure_path": [*RESET, "SHELL=/bin/sh"]}.items()},
+    "variables of the rules, sudo with env_keep": ("what the policy sets, and what the caller may keep, stays", "HOME=/\n", "USER=me", "LOGNAME=me", "SUDO_USER=root", "CC=caller", "MAIL=/var/mail/root", "SHELL=/bin/sh", "PATH=/evil"),
+    **{f"guesses, {name} in between": ("only a password takes the failures away", "Authentication failure\n192\n") for name in ("sudo", "su by root", "runuser", "sudo -v")},
+    "guesses, a ticket of sudo": ("only a password takes the failures away", "\n128\n"),
+}
 case("umask of the rules, sudo", ["sudo", "sh", "-c", "umask"], 1001, (), {"sudo": UNIX + "session required pam_umask.so umask=0077\n"})
 case("umask of the rules, laxer, sudo", ["sudo", "sh", "-c", "umask"], 1001, (), {"sudo": UNIX + "session required pam_umask.so umask=0002\n"})
 case("groups of the rules, sudo", ["sudo", "-u", "bob", "id"], 0, (), {"sudo": "auth optional pam_group.so\n" + UNIX}, {"/etc/security/group.conf": "sudo;*;bob;Al0000-2400;more\n"})
@@ -261,7 +311,7 @@ def main():
         if os.path.exists(f"{ours}/{name}"):
             shutil.copy(f"{ours}/{name}", f"/ours/{name}")
             os.chmod(f"/ours/{name}", 0o4755 if name in ("su", "sudo") else 0o755)
-    wrong = many = 0
+    wrong = many = meant = 0
     for one in CASES:
         if names and not any(one["name"].startswith(name) for name in names):
             continue
@@ -271,18 +321,21 @@ def main():
             reset(one["rules"], one["files"])
             path = folder + one["argv"][0]
             if not os.path.exists(path):
-                path = "/usr/sbin/" + one["argv"][0]
-            env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/", "TERM": "dumb", "PS1": "$ ", "LANG": "C", **one["env"]}
+                path = next(there for there in ("/usr/sbin/" + one["argv"][0], "/usr/bin/" + one["argv"][0]) if os.path.exists(there))
+            env = {"D": folder, "PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/", "TERM": "dumb", "PS1": "$ ", "LANG": "C", **one["env"]}
             said, how = play([path, *one["argv"][1:]], one["uid"], one["steps"], env)
             found.append((clean(said, folder), how))
         if "--show" in sys.argv:
             print(f"## {one['name']}: {found[0][1]}\n" + "\n".join("   " + line for line in found[0][0].split("\n")))
         elif found[0] != found[1]:
+            if one["name"] in MEANT and all(text in found[1][0] for text in MEANT[one["name"]][1:]):
+                meant += 1
+                continue
             wrong += 1
             print(f"## {one['name']}")
             for who, (said, how) in zip(("Debian", "ours"), found):
                 print(f"   {who}: {how}\n" + "\n".join("      " + line for line in said.split("\n")))
-    print(f"{many} cases, {wrong} differ")
+    print(f"{many} cases, {wrong} differ, and {meant} on purpose")
 
 
 if __name__ == "__main__":

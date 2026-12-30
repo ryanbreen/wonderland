@@ -1,4 +1,4 @@
-//! Pluggable authentication: the rules in /etc/pam.d say who gets in and with what limits.
+//! Pluggable authentication: the rules of pam.d(5) say who gets in and with what limits.
 //! A program opens a `Handle` for its service, and asks it whether somebody is who they
 //! say, whether the account may be used, and to open and close a session.
 //!

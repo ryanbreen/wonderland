@@ -181,7 +181,7 @@ The command gets a fresh environment. HOME, LOGNAME, MAIL, SHELL, and USER descr
 
 sudo adds `SUDO_COMMAND`, `SUDO_GID`, `SUDO_HOME`, `SUDO_TTY`, `SUDO_UID`, and `SUDO_USER`.
 
-The modules of the rules in [pam.d(5)](pam.d.5.md) add variables too, which do not take the place of those above.
+The modules of the rules in [pam.d(5)](pam.d.5.md) add variables too. They do not change what is said above: HOME, LOGNAME, MAIL, SHELL, USER, and the six names with `SUDO_` stay as they are, and so do the PATH of `secure_path` and the variables that the caller may keep. A module's value counts for more than that of `env_file`, and than that of a `VAR=VALUE` word.
 
 - **`COLUMNS`**\
   The width for `-l` where there is no terminal.
@@ -200,7 +200,7 @@ The modules of the rules in [pam.d(5)](pam.d.5.md) add variables too, which do n
 
 ## Rules of pam
 
-Where a Linux or Breenix system has the folder `/etc/pam.d` or the file `/etc/pam.conf`, sudo asks the rules in [pam.d(5)](pam.d.5.md) for the password, whether the account may be used, and what the session of the command gets, such as its limits, groups, and umask. The service is sudo, and sudo-i with `-i`. [sudoers(5)](sudoers.5.md) can name other services, and leave out the account (`pam_acct_mgmt`), the credentials (`pam_setcred`), and the session (`pam_session`). Unless it has `!pam_silent`, the modules show no texts but their questions.
+Where a Linux or Breenix system has the folder `/etc/pam.d` or `/usr/lib/pam.d`, or the file `/etc/pam.conf`, sudo asks the rules in [pam.d(5)](pam.d.5.md) for the password, whether the account may be used, and what the session of the command gets, such as its limits, groups, and umask. The service is sudo, and sudo-i with `-i`. [sudoers(5)](sudoers.5.md) can name other services, and leave out the account (`pam_acct_mgmt`), the credentials (`pam_setcred`), and the session (`pam_session`). Unless it has `!pam_silent`, the modules show no texts but their questions.
 
 sudo then stays behind the command, closes the session when that ends, and ends as it did. The rules do not say which commands a user may run: that is for [sudoers(5)](sudoers.5.md) alone.
 

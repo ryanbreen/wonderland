@@ -3,8 +3,16 @@
 //! limits.conf(5) and pam_limits(8) of Linux-PAM 1.7.0 describe them. What the two
 //! leave open, such as which of two entries wins, was found by running Debian 13's
 //! su, runuser, login, sudo, and sshd over files that differ in one point each.
-use bu_accounts::{parse, Account, Database};
-use bu_sys::{accounts::class::{self, Depth}, process, shell, shell::Limit};
+use crate::modules::{belongs, drop_ins};
+use bu_accounts::{Account, Database};
+use bu_sys::{
+    accounts::{
+        class::{self, Depth},
+        database::{find_group, Group},
+    },
+    process,
+    shell::{self, Limit},
+};
 use std::{
     ffi::{CString, OsStr},
     fs,
@@ -62,8 +70,8 @@ struct Resource {
 /// The user of the session.
 struct Who<'a> {
     account: &'a Account,
-    /// The groups of the system.
-    groups: &'a [(Vec<u8>, u32)],
+    /// Finds a group of the system by its name.
+    group: &'a dyn Fn(&[u8]) -> io::Result<Option<Group>>,
 }
 
 /// What the files say about one user.
@@ -188,13 +196,14 @@ pub fn name(limit: Limit) -> &'static str {
 }
 
 impl Who<'_> {
-    fn is(&self, group: u32) -> bool {
-        group == self.account.gid || self.account.groups.contains(&group)
+    fn groups(&self) -> Vec<u32> {
+        [&[self.account.gid], &self.account.groups[..]].concat()
     }
     /// The number of a group that the user is in.
-    fn own_group(&self, name: &[u8]) -> Option<u32> {
-        let own = |(known, gid): &&(Vec<u8>, u32)| known == name && self.is(*gid);
-        self.groups.iter().find(own).map(|(_, gid)| *gid)
+    fn own_group(&self, name: &[u8]) -> Result<Option<u32>, &'static str> {
+        let group = (self.group)(name).map_err(|_| "cannot look up the group")?;
+        let own = |group: &Group| belongs(self.account.name.as_bytes(), &self.groups(), group);
+        Ok(group.filter(own).map(|group| group.gid))
     }
     /// How a domain names the user, if it does.
     fn matches(&self, domain: &[u8]) -> Result<Option<(Rank, Count)>, &'static str> {
@@ -217,7 +226,7 @@ impl Who<'_> {
                 (None, None) => return Err(INVALID),
                 (Some(_), _) if kind == b'%' => return Err("% takes no range of groups"),
                 (None, Some(id)) if kind == 0 => own == id,
-                (None, Some(id)) => self.is(id),
+                (None, Some(id)) => self.groups().contains(&id),
                 (Some(least), most) => own >= least && most.is_none_or(|most| own <= most),
             };
             let found = match kind {
@@ -230,8 +239,8 @@ impl Who<'_> {
         Ok(match (kind, name) {
             (0, b"*") => Some((Rank::Everybody, Count::Own)),
             (b'%', b"") => Some((Rank::Total, Count::Users)),
-            (b'%', _) => self.own_group(name).map(|gid| (Rank::Together, Count::Members(gid))),
-            (b'@', _) => self.own_group(name).map(|_| (Rank::Group, Count::Own)),
+            (b'%', _) => self.own_group(name)?.map(|gid| (Rank::Together, Count::Members(gid))),
+            (b'@', _) => self.own_group(name)?.map(|_| (Rank::Group, Count::Own)),
             _ => (name == self.account.name.as_bytes()).then_some((Rank::User, Count::Own)),
         })
     }
@@ -265,22 +274,22 @@ impl Rules {
         if !cfg!(any(target_os = "linux", target_os = "breenix")) {
             return (rules, None);
         }
-        let text = fs::read("/etc/group").unwrap_or_default();
-        let groups = text.split(|&b| b == b'\n').filter_map(parse::Group::parse);
-        let groups: Vec<_> = groups.map(|group| (group.fields[0].to_vec(), group.gid)).collect();
-        let who = Who { account, groups: &groups };
-        let more = fs::read_dir(DIRECTORY).into_iter().flatten().flatten();
-        let mut more: Vec<_> = more.map(|entry| entry.path()).collect();
-        more.retain(|path| {
-            let name = path.file_name().unwrap_or_default().as_bytes();
-            name.ends_with(b".conf") && !name.starts_with(b".")
-        });
-        more.sort();
-        more.insert(0, FILE.into());
-        if let Some(conf) = conf {
-            more = vec![conf.into()];
-        }
+        let who = Who { account, group: &find_group };
         let mut unread = None;
+        let more = match conf {
+            Some(conf) => vec![conf.into()],
+            None => {
+                let mut more = drop_ins(DIRECTORY).unwrap_or_else(|error| {
+                    let why = format!("{DIRECTORY}: {}", bu_diag::file_error(&error));
+                    rules.log(WRONG, &why);
+                    unread = Some(why);
+                    Vec::new()
+                });
+                more.retain(|path| !path.file_name().unwrap_or_default().as_bytes().starts_with(b"."));
+                more.insert(0, FILE.into());
+                more
+            }
+        };
         for path in more {
             let text = match fs::read(&path) {
                 Ok(text) => text,
@@ -600,10 +609,11 @@ mod tests {
             groups: vec![gid, 2001, 2002],
         };
         let groups = [("dev", 2001), ("ops", 2002), ("other", 2003)];
-        let groups = groups.map(|(name, gid)| (name.as_bytes().to_vec(), gid));
+        let groups = groups.map(|(name, gid)| Group { name: name.into(), gid, members: Vec::new() });
+        let group = |name: &[u8]| Ok(groups.iter().find(|group| group.name == name).cloned());
         let mut rules = Rules::default();
         let mut wrong = 0;
-        let who = Who { account: &account, groups: &groups };
+        let who = Who { account: &account, group: &group };
         rules.add(text.replace(';', "\n").as_bytes(), &who, &mut |_, _| wrong += 1);
         (rules, wrong)
     }

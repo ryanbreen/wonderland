@@ -1,6 +1,9 @@
 //! access.conf(5): who comes from where.
 use super::*;
-use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs};
+use std::{
+    ffi::OsStr,
+    net::{IpAddr, Ipv4Addr, ToSocketAddrs},
+};
 
 const FILE: &str = "/etc/security/access.conf";
 const FOLDER: &str = "/etc/security/access.d";
@@ -70,12 +73,16 @@ impl Who<'_, '_> {
         }
         let id = |text: &[u8]| std::str::from_utf8(text).ok()?.parse::<u32>().ok();
         if let Some(group) = word.strip_prefix(b"(").and_then(|word| word.strip_suffix(b")")) {
-            return Some(in_named_group(&self.user, group) || id(group).is_some_and(|gid| in_group(&self.user, gid)));
+            if id(group).is_some_and(|gid| self.user.group_ids().contains(&gid)) {
+                return Some(true);
+            }
+            return member(self.call, &self.user, group);
         }
-        let own = word.eq_ignore_ascii_case(b"ALL") || word.eq_ignore_ascii_case(&self.user.name);
-        // Only a group that names the user counts here.
-        let group = || database::group(word).is_some_and(|group| group.members.contains(&self.user.name));
-        Some(own || id(word) == Some(self.user.uid) || self.groups && group())
+        // Ann is not ann: only the names of hosts have no case.
+        if word.eq_ignore_ascii_case(b"ALL") || word == self.user.name || id(word) == Some(self.user.uid) {
+            return Some(true);
+        }
+        if self.groups { member(self.call, &self.user, word) } else { Some(false) }
     }
     fn is_origin(&self, word: &[u8]) -> Option<bool> {
         if word.starts_with(b"@") {
@@ -88,11 +95,11 @@ impl Who<'_, '_> {
         if word.eq_ignore_ascii_case(b"LOCAL") {
             return Some(!self.remote);
         }
+        if !self.remote {
+            return Some(word == self.from);
+        }
         if word.eq_ignore_ascii_case(&self.from) {
             return Some(true);
-        }
-        if !self.remote {
-            return Some(false);
         }
         if word.starts_with(b".") {
             let start = self.from.len().checked_sub(word.len());
@@ -121,14 +128,16 @@ pub fn check(call: &mut Call) -> Code {
         Ok(user) => user,
         Err(code) => return code,
     };
-    let own = call.value("accessfile=").map(|file| String::from_utf8_lossy(file).into_owned());
+    let own = call.value("accessfile=").map(|file| PathBuf::from(OsStr::from_bytes(file)));
     let mut files = vec![own.clone().unwrap_or(FILE.into())];
     if own.is_none() {
-        let more = std::fs::read_dir(FOLDER).into_iter().flatten().flatten();
-        let mut more: Vec<_> = more.filter_map(|entry| entry.path().into_os_string().into_string().ok()).collect();
-        more.retain(|path| path.ends_with(".conf"));
-        more.sort();
-        files.extend(more);
+        match drop_ins(FOLDER) {
+            Ok(more) => files.extend(more),
+            Err(error) => {
+                call.log(ERROR, &why(FOLDER, &error));
+                return Code::Abort;
+            }
+        }
     }
     let host = call.item(Item::RemoteHost).filter(|host| !host.is_empty()).map(<[u8]>::to_vec);
     let local = match terminal(call) {
@@ -146,7 +155,9 @@ pub fn check(call: &mut Call) -> Code {
     let who = Who { call, user, from: host.unwrap_or(local), remote, addresses, names, groups: !call.has("nodefgroup"), separators };
     let mut yes = None;
     for file in files {
-        let text = match text(&file) {
+        let text = rules::bytes(&file);
+        let file = file.display().to_string();
+        let text = match text {
             Ok(Some(text)) => text,
             Ok(None) if own.is_none() => continue,
             text => {

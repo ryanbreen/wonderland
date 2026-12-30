@@ -54,7 +54,7 @@ A refusal is recorded before the delay, so ending su does not hide it.
 
 ### With the rules of PAM
 
-Where a Linux or Breenix system has the folder `/etc/pam.d` or the file `/etc/pam.conf`, the rules in [pam.d(5)](pam.d.5.md) say what the text above says for a system without them: who is asked for a password, whether an account without one gets in, whether an account may be used, and which limits, umask, groups, and variables the session has. The service is su, and su-l with `--login`. Debian installs such rules, and with them root is not asked and everybody else needs USER's password. A refusal takes as long as the rules say. A name that does not exist gives anybody but root the answer of a wrong password.
+Where a Linux or Breenix system has the folder `/etc/pam.d` or `/usr/lib/pam.d`, or the file `/etc/pam.conf`, the rules in [pam.d(5)](pam.d.5.md) say what the text above says for a system without them: who is asked for a password, whether an account without one gets in, whether an account may be used, and which limits, umask, groups, and variables the session has. The service is su, and su-l with `--login`. Debian installs such rules, and with them root is not asked and everybody else needs USER's password. A refusal takes as long as the rules say. A name that does not exist gives anybody but root the answer of a wrong password.
 
 ## Options
 

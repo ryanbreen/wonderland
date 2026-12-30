@@ -121,6 +121,34 @@ fn files_that_are_damaged_open_nothing() {
     assert_eq!(root.authenticate(), Code::Abort);
 }
 
+/// Whether there are rules and where they are read is one question.
+#[test]
+fn each_place_with_rules_has_rules() {
+    let good = rule("required", "success");
+    let line = format!("t {good}");
+    let (own, package, file) = ("etc/pam.d/t", "usr/lib/pam.d/t", "etc/pam.conf");
+    for (at, (files, governs, expected)) in [
+        (vec![], false, Code::Abort),
+        (vec![(own, &good)], true, Code::Success),
+        (vec![(package, &good)], true, Code::Success),
+        (vec![("usr/lib/pam.d/u", &good)], true, Code::Abort),
+        (vec![(file, &line)], true, Code::Success),
+        (vec![("usr/lib/pam.d/u", &good), (file, &line)], true, Code::Abort),
+        // A file in the place of the folder.
+        (vec![("etc/pam.d", &good)], true, Code::Abort),
+        (vec![("usr/lib/pam.d", &good)], true, Code::Abort),
+    ].into_iter().enumerate() {
+        let root = Root(std::env::temp_dir().join(format!("bu-pam-places-{at}-{}", std::process::id())));
+        fs::create_dir_all(&root.0).unwrap();
+        for (path, text) in files {
+            let path = root.0.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        assert_eq!((crate::governs(&root.0), root.authenticate()), (governs, expected), "{at}");
+    }
+}
+
 #[test]
 fn a_session_closes_the_way_it_opened() {
     let rules = b"session [success=1 default=ignore] pam_debug.so open_session=success close_session=session_err\n\

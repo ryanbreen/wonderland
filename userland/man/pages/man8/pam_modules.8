@@ -12,6 +12,9 @@ The types of rules for which there is an answer stand behind the name. For anoth
 "all" means auth, account, session, and password. The argument debug is taken by each module, and changes nothing.
 .PP
 What a module cannot find out counts against whoever wants in: a file that cannot be read, or a list that everybody can write to, lets nobody in.
+.PP
+Wherever a rule names a group, its members are the users that the group lists and those whose primary group it is. The names of users, groups, terminals, and services are compared letter by letter, so Ann is not ann.
+In access.conf and for item=rhost of pam_listfile the case of a host's name does not matter.
 .SH PASSWORDS AND ACCOUNTS
 .TP
 .BR pam_unix.so " (all)"

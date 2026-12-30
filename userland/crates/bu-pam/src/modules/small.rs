@@ -252,14 +252,24 @@ pub fn wheel(call: &mut Call) -> Code {
         return Code::ServiceErr;
     };
     let group = match call.value("group=") {
-        Some(name) => database::group(name),
-        None => database::group(b"wheel").or_else(|| database::group_by_id(0)),
+        Some(name) => database::find_group(name),
+        None => database::find_group(b"wheel").and_then(|group| match group {
+            None => database::find_group_by_id(0),
+            found => Ok(found),
+        }),
     };
-    let Some(group) = group else {
-        call.log(ERROR, "there is no such group");
-        return Code::AuthErr;
+    let group = match group {
+        Ok(Some(group)) => group,
+        Ok(None) => {
+            call.log(ERROR, "there is no such group");
+            return Code::AuthErr;
+        }
+        Err(error) => {
+            call.log(ERROR, &format!("cannot look up the group: {}", bu_diag::file_error(&error)));
+            return Code::AuthErr;
+        }
     };
-    let member = in_group(&caller, group.gid) || group.members.contains(&caller.name);
+    let member = belongs(&caller.name, &caller.group_ids(), &group);
     let trust = if call.has("trust") { Code::Success } else { Code::Ignore };
     if member != call.has("deny") {
         return trust;
@@ -296,35 +306,43 @@ pub fn listfile(call: &mut Call) -> Code {
     };
     if let Some(apply) = call.value("apply=").filter(|_| matches!(kind, b"tty" | b"rhost" | b"shell")) {
         let applies = match apply.strip_prefix(b"@") {
-            Some(group) => account(call, &name).is_some_and(|user| in_named_group(&user, group)),
-            None => apply == name,
+            Some(group) => account(call, &name).map_or(Some(false), |user| member(call, &user, group)),
+            None => Some(apply == name),
         };
-        if !applies {
-            return Code::Ignore;
+        match applies {
+            Some(true) => {}
+            Some(false) => return Code::Ignore,
+            None => return Code::ServiceErr,
         }
     }
     let user = || database::user(&name);
-    let wanted: Option<Vec<Vec<u8>>> = match kind {
-        b"user" => Some(vec![name.clone()]),
-        b"tty" => call.item(Item::Terminal).map(|_| vec![terminal(call).to_vec()]),
-        b"rhost" => call.item(Item::RemoteHost).map(|host| vec![host.to_vec()]),
-        b"ruser" => call.item(Item::RemoteUser).map(|user| vec![user.to_vec()]),
-        b"group" => user().map(|user| {
-            let named = user.group_ids().into_iter().filter_map(database::group_by_id);
-            named.map(|group| group.name).collect()
-        }),
-        b"shell" => user().map(|user| vec![user.shell]),
+    // What a line has to be. The original finds nothing in a list for what is not there.
+    let is = |own: Option<Vec<u8>>| move |line: &[u8]| own.as_deref() == Some(line);
+    let wanted: Box<dyn Fn(&[u8]) -> bool> = match kind {
+        b"user" => Box::new(is(Some(name.clone()))),
+        b"tty" => Box::new(is(call.item(Item::Terminal).map(|_| terminal(call).to_vec()))),
+        b"rhost" => {
+            // Whoever answers for the address of a host chooses the case of its name.
+            let host = call.item(Item::RemoteHost).map(<[u8]>::to_vec);
+            Box::new(move |line| host.as_ref().is_some_and(|host| host.eq_ignore_ascii_case(line)))
+        }
+        b"ruser" => Box::new(is(call.item(Item::RemoteUser).map(<[u8]>::to_vec))),
+        b"group" => {
+            let user = user();
+            let call = &*call;
+            // A group that cannot be looked up counts against the user.
+            Box::new(move |line| user.as_ref().is_some_and(|user| member(call, user, line).unwrap_or(!allow)))
+        }
+        b"shell" => Box::new(is(user().map(|user| user.shell))),
         _ => {
             call.log(ERROR, "item= takes tty, user, rhost, ruser, group, or shell");
             return onerr;
         }
     };
     let file = String::from_utf8_lossy(file).into_owned();
-    // The original finds nothing in a list for what is not there.
-    let wanted = wanted.unwrap_or_default();
     match list(&file) {
         Ok(text) => {
-            let found = text.split(|&b| b == b'\n').any(|line| !line.is_empty() && wanted.iter().any(|own| own == line));
+            let found = text.split(|&b| b == b'\n').any(|line| !line.is_empty() && wanted(line));
             if found == allow {
                 return Code::Success;
             }
@@ -367,9 +385,13 @@ fn holds(call: &Call, user: &mut dyn FnMut() -> Option<User>, name: &[u8], [left
     let numbers = || number(&value).zip(number(right)).ok_or(Code::ServiceErr);
     let matches = || bu_walk::matches(OsStr::from_bytes(right), OsStr::from_bytes(&value));
     let among = || right.split(|&b| b == b':').any(|one| one == value);
+    // Nothing if a group cannot be looked up: neither being in it nor being out of it is sure.
     let mut grouped = || {
-        let user = user();
-        right.split(|&b| b == b':').any(|group| user.as_ref().is_some_and(|user| in_named_group(user, group)))
+        let Some(user) = user() else {
+            return Some(false);
+        };
+        let each: Vec<_> = right.split(|&b| b == b':').map(|group| member(call, &user, group)).collect();
+        if each.contains(&Some(true)) { Some(true) } else { each.into_iter().collect::<Option<Vec<_>>>().map(|_| false) }
     };
     Ok(match op {
         b"eq" => numbers().map(|(a, b)| a == b)?,
@@ -384,8 +406,8 @@ fn holds(call: &Call, user: &mut dyn FnMut() -> Option<User>, name: &[u8], [left
         b"!~" => !matches(),
         b"in" => among(),
         b"notin" => !among(),
-        b"ingroup" if left == b"user" => grouped(),
-        b"notingroup" if left == b"user" => !grouped(),
+        b"ingroup" if left == b"user" => grouped() == Some(true),
+        b"notingroup" if left == b"user" => grouped() == Some(false),
         // Nobody here knows netgroups, so neither being in one nor being out of one is sure.
         b"innetgr" | b"notinnetgr" => {
             call.log(ERROR, "netgroups are not known here");

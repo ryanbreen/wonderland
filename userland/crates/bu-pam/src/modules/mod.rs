@@ -20,11 +20,14 @@ use crate::{
     engine::{Call, Item, Phase, ERROR},
     rules, Secret,
 };
-use bu_sys::accounts::database::{self, User};
+use bu_sys::accounts::database::{self, Group, User};
 use std::{
     io,
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
-    path::Path,
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{MetadataExt, OpenOptionsExt},
+    },
+    path::{Path, PathBuf},
 };
 
 /// How a module answers a call.
@@ -133,11 +136,41 @@ fn user(call: &mut Call) -> Result<User, Code> {
 fn caller(call: &Call) -> Option<User> {
     database::user_by_id(call.pam.caller())
 }
-fn in_group(user: &User, gid: u32) -> bool {
-    user.gid == gid || user.group_ids().contains(&gid)
+/// Whether somebody with these groups, of which the first is their own one, is in a group. This
+/// is the one answer for every module: the own group counts like any other, and so does another
+/// name for the same number.
+pub(crate) fn belongs(name: &[u8], groups: &[u32], group: &Group) -> bool {
+    groups.contains(&group.gid) || group.members.iter().any(|member| member == name)
 }
-fn in_named_group(user: &User, name: &[u8]) -> bool {
-    database::group(name).is_some_and(|group| in_group(user, group.gid) || group.members.contains(&user.name))
+/// The same for the name of a group, or nothing if a source of groups cannot be asked. Nobody
+/// is in a group that is not there.
+fn member(call: &Call, user: &User, name: &[u8]) -> Option<bool> {
+    match database::find_group(name) {
+        Ok(group) => Some(group.is_some_and(|group| belongs(&user.name, &user.group_ids(), &group))),
+        Err(error) => {
+            call.log(ERROR, &format!("cannot look up the group {}: {}", name.escape_ascii(), bu_diag::file_error(&error)));
+            None
+        }
+    }
+}
+
+/// Whose secret a module has checked, and found right, in this transaction.
+struct Shown(Vec<u8>);
+pub(crate) const SHOWN: &str = "secret shown";
+fn has_shown(call: &Call, name: &[u8]) -> bool {
+    call.pam.kept::<Shown>(SHOWN).is_some_and(|shown| shown.0 == name)
+}
+
+/// The files of a folder whose names end with `.conf`, in their order. A folder that is not
+/// there has none.
+pub(crate) fn drop_ins(folder: &str) -> io::Result<Vec<PathBuf>> {
+    let mut found = match std::fs::read_dir(folder) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries?.map(|entry| Ok(entry?.path())).collect::<io::Result<Vec<_>>>()?,
+    };
+    found.retain(|path| path.file_name().is_some_and(|name| name.as_bytes().ends_with(b".conf")));
+    found.sort();
+    Ok(found)
 }
 
 /// The bytes of a file of the administrator, or nothing if it is not there.

@@ -1363,10 +1363,7 @@ impl Call<'_> {
         let mut limits = self.limits.clone();
         let opened = self.begin(&mut target.account, &mut umask, &mut limits).map_err(over)?;
         if let Some(opened) = &opened {
-            // sudoers(5): they count for more than what sudo sets, and for less than what the
-            // caller may keep.
-            let keeps = env::keeper(request, &self.defaults);
-            opened.add_variables(&mut env, |name| !keeps(name));
+            opened.add_variables(&mut env, env::modules(request, &self.defaults));
         }
         let tell = |end| {
             self.untape(tape.as_deref());

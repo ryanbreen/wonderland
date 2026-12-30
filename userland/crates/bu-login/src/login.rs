@@ -486,7 +486,7 @@ impl Login<'_> {
             env.insert("HOME".into(), home);
         }
         if let Some((opened, ..)) = opened {
-            opened.add_variables(&mut env, |_| true);
+            opened.add_variables(&mut env, |_, _| true);
         } else if self.apart {
             let own = session::own_variables(&account.name).into_iter();
             env.extend(own.map(|(name, value)| (name.into(), value.into())));

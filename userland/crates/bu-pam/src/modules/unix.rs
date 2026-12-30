@@ -99,7 +99,8 @@ fn log_failure(call: &Call, user: Option<&[u8]>) {
     call.log(NOTICE, &line);
 }
 
-/// The user has shown the password, which the account rules want to know.
+/// The user has shown the password of this module, or needs none, which its account rules want
+/// to know.
 struct Proven;
 const PROVEN: &str = "unix proven";
 /// The refusals since the last password that was right, of which the third is the last.
@@ -155,6 +156,7 @@ pub fn authenticate(call: &mut Call) -> Code {
     if checked.as_ref().is_some_and(|checked| checked.matches) {
         call.pam.drop_kept(REFUSED);
         call.pam.keep(PROVEN, Proven);
+        call.pam.keep(SHOWN, Shown(name));
         return Code::Success;
     }
     decoy(password, checked.as_ref().and_then(|checked| checked.by));

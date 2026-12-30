@@ -224,7 +224,7 @@ impl Caller {
         // Also with --preserve-environment, as the original has it.
         if let Some(opened) = &opened {
             // A login shell has HOME, PATH, and the like from su itself.
-            opened.add_variables(&mut env, |_| !request.login);
+            opened.add_variables(&mut env, |_, has| !has || !request.login);
         } else if self.name == "su" {
             launch::add_system_variables(&mut env, account);
         }

@@ -18,7 +18,7 @@ An expired or inactive account is refused, also when root asks. su says so after
 .PP
 A refusal is recorded before the delay, so ending su does not hide it.
 .SS With the rules of PAM
-Where a Linux or Breenix system has the folder /etc/pam.d or the file /etc/pam.conf, the rules in
+Where a Linux or Breenix system has the folder /etc/pam.d or /usr/lib/pam.d, or the file /etc/pam.conf, the rules in
 .BR pam.d (5)
 say what the text above says for a system without them: who is asked for a password, whether an account without one gets in, whether an account may
 be used, and which limits, umask, groups, and variables the session has. The service is su, and su\-l with \-\-login. Debian installs such

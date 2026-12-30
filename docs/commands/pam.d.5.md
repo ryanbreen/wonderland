@@ -45,11 +45,11 @@ auth  required  pam_faillock.so authsucc
 
 ## Description
 
-On Linux and Breenix, [su(1)](su.md), [runuser(1)](runuser.md), [login(1)](login.md), [sudo(8)](sudo.md), and [sudoedit(8)](sudoedit.md) ask the rules in `/etc/pam.d` who gets in, whether an account may be used now, and what happens when a session starts and ends. They have the form of the files of PAM on other systems, so the files that a Debian system has work as they are.
+On Linux and Breenix, [su(1)](su.md), [runuser(1)](runuser.md), [login(1)](login.md), [sudo(8)](sudo.md), and [sudoedit(8)](sudoedit.md) ask the rules of the system, mostly those in `/etc/pam.d`, who gets in, whether an account may be used now, and what happens when a session starts and ends. They have the form of the files of PAM on other systems, so the files that a Debian system has work as they are.
 
 The names of the modules in a rule stand for modules of Wonderland, which are a part of each of these programs. [pam\_modules(8)](pam_modules.md) lists them. No file of a module is ever loaded. A rule with a module that is not in that list is not left out: it answers with the error `module_unknown`, and its control says what comes of that. With required, for example, nobody gets in. The log says which module it was.
 
-A system that has neither the folder `/etc/pam.d` nor the file `/etc/pam.conf` has no such rules. There each program checks the password and the account itself, as its page says. That is so on FreeBSD and macOS too, where those files belong to the system's own library.
+A system without the folders `/etc/pam.d` and `/usr/lib/pam.d` and without the file `/etc/pam.conf` has no such rules. One of the three is enough, even an empty folder. There each program checks the password and the account itself, as its page says. That is so on FreeBSD and macOS too, where those files belong to the system's own library.
 
 ## Files of rules
 

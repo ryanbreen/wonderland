@@ -41,27 +41,27 @@ bobmust 1013 1013 :0:0:99999:7:::
 """
 
 
-def accounts():
+def accounts(more=""):
     passwd, shadow, group = "", "", ""
-    for line in USERS.splitlines():
+    for line in (USERS + more).splitlines():
         name, uid, gid, rest = line.split(" ", 3)
         home = "/root" if uid == "0" else f"/home/{name}"
         shell = "/usr/sbin/nologin" if name == "sys1" else "/bin/bash"
         gecos = {"ann": "Ann,room 1,,,umask=027", "soon": "Soon,,,,umask=0777"}.get(name, name)
         passwd += f"{name}:x:{uid}:{gid}:{gecos}:{home}:{shell}\n"
-        group += f"{name}:x:{gid}:\n"
+        group += f"{name}:x:{gid}:\n" if uid == gid else ""
         if rest != "-":
             shadow += f"{name}:{rest}\n"
     group += "wheel:x:900:ann\ndev:x:901:ann,old\nops:x:902:\nfloppy:x:903:\ngames:x:904:\n"
     return {"/etc/passwd": passwd, "/etc/shadow": shadow, "/etc/group": group, "/etc/gshadow": None}
 
 
-BASE = {**accounts(), "/etc/environment": "", "/etc/default/locale": None, "/etc/nologin": None, "/run/nologin": None, "/etc/motd": None,
+BASE = {**accounts(), "/etc/pam.d/other": "auth required pam_deny.so\n", "/etc/pam.conf": None, "/etc/environment": "", "/etc/default/locale": None, "/etc/nologin": None, "/run/nologin": None, "/etc/motd": None,
         "/run/motd": None, "/etc/security/limits.conf": "", "/etc/security/opasswd": None, "/etc/security/faillock.conf": "",
         "/etc/security/pam_env.conf": "", "/etc/securetty": None, "/etc/security/access.conf": "", "/etc/security/time.conf": "",
         "/var/log/lastlog": "", "/var/lib/lastlog/lastlog2.db": None, "/etc/security/group.conf": "", "/etc/security/pwhistory.conf": "", "/etc/shells": "/bin/sh\n/bin/bash\n",
         "/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\nHOME_MODE 0700\nSYS_UID_MAX 999\nUID_MIN 1000\nFAIL_DELAY 3\n"}
-FOLDERS = ["/run/faillock", "/etc/motd.d", "/run/motd.d", "/var/mail", "/home", "/w0", "/etc/security/limits.d", "/etc/security/access.d"]
+FOLDERS = ["/run/faillock", "/etc/motd.d", "/run/motd.d", "/var/mail", "/home", "/w0", "/etc/security/limits.d", "/etc/security/access.d", "/etc/pam.d", "/usr/lib/pam.d"]
 
 
 def put(path, text, mode=None):
@@ -265,8 +265,21 @@ FL = ["/run/faillock"]
 for name, conf in {"plain": "", "deny 2": "deny=2\n", "silent": "deny = 2\nsilent\n", "root": "even_deny_root\ndeny=2\n", "root time": "root_unlock_time=5\ndeny=2\n", "group": "admin_group = dev\ndeny=2\n", "never": "unlock_time = never\ndeny=2\n",
                    "nodelay": "nodelay\ndeny=2\n", "bad": "deny=x\n", "bad option": "nope=1\ndeny=2\n", "zero": "deny=0\n", "short": "deny=2\nunlock_time=0\n", "local": "local_users_only\ndeny=2\n", "comment": "# deny=1\ndeny=2 # two\n"}.items():
     for user in ("ann", "root", "nobody-here"):
-        case(f"faillock {name} {user}", F.format(""), "set tty pts/3;" + bad * 2 + "call m;" + good + "call m;" + bad * 2 + good + "call m", user, files={"/etc/security/faillock.conf": conf}, look=FL)
+        case(f"faillock {name} {user}", F.format(""), "set tty pts/3;" + bad + good + "call m;" + bad * 2 + good, user, files={"/etc/security/faillock.conf": conf}, look=FL)
 case("faillock success clears", F.format(""), "set rhost far;set tty x;" + bad * 2 + good + "call m;" + bad * 2 + good + "call c;call m", "ann", look=FL, log=True)
+# Guesses, with calls between them for which nobody has shown a secret, as those of sudo with NOPASSWD,
+# of a su by root, and of cron. Only a password that was right takes the failures away.
+again = "start t ann;"
+FAILED = dict(files={"/run/faillock/ann": "tty1" + "\0" * 50 + "\5\0" + "\0" * 8}, before="chown ann:root /run/faillock/ann; chmod 660 /run/faillock/ann")
+PAGE = "auth required pam_faillock.so preauth\nauth sufficient pam_unix.so nodelay\nauth [default=die] pam_faillock.so authfail\nauth required pam_deny.so\naccount required pam_faillock.so"
+for name, steps in {"calls of account alone": (bad + "call m;") * 3 + good, "visits without a secret": (again + bad + again + "call m;") * 3 + again + good, "a visit with a secret": bad * 2 + again + good + "call m;" + again + bad * 2 + again + good,
+                    "account after a refusal": bad * 2 + good + bad + "call m;" + bad + "call m", "account for another": bad + good + "set user bob;call m;set user ann;" + bad + "call m"}.items():
+    case(f"faillock guesses, {name}", F.format(""), steps, "ann", look=FL)
+    case(f"faillock guesses, {name}, in the account rules", PAGE, steps, "ann", look=FL)
+case("faillock guesses, root in between", "auth sufficient pam_rootok.so\n" + PAGE, "call a;call m", "ann", look=FL, **FAILED)
+case("faillock guesses, authsucc without a secret", "auth required pam_permit.so\nauth required pam_faillock.so authsucc", "call a", "ann", look=FL, **FAILED)
+case("faillock guesses, a program that takes the secret", "auth required pam_exec.so expose_authtok /bin/true\nauth required pam_faillock.so authsucc", word("x") + "call a", "ann", look=FL, **FAILED)
+case("faillock authfail alone", "auth required pam_permit.so\nauth required pam_faillock.so authfail", "call a", "ann", look=FL)
 case("faillock args", F.format(" deny=1 dir=/w0/f"), bad + good + "call m", "ann", look=["/run/faillock", "/w0/f"], log=True)
 case("faillock conf missing", F.format(" conf=/w0/none"), bad + good, "ann", look=FL, log=True)
 case("faillock unknown argument", F.format(" nonsense"), bad + good, "ann", look=FL, log=True)
@@ -342,6 +355,7 @@ case("time no file", "account required pam_time.so", "call m", "ann", files={"/e
 case("time other file", "account required pam_time.so conffile=/w0/t", "call m", "ann", files={"/w0/t": "t;*;ann;!Al0000-2400\n"}, log=True)
 case("time unknown user", "account required pam_time.so", "call m", "nobody-here", files={"/etc/security/time.conf": "t;*;nobody-here;!Al0000-2400\n"})
 
+OTHERS = {path: text for path, text in accounts("Ann 1020 1020 {0}\nprim 1021 902 {0}\n".format(f"{GOOD}:{TODAY - 10}:0:99999:7:::")).items() if text}
 ACCESS = ["+:ann:ALL\n-:ALL:ALL", "-:ann:ALL", "-:ALL:ALL", "+:ALL:ALL", "-:ALL EXCEPT ann:ALL", "-:ALL EXCEPT bob:ALL", "-:(dev):ALL", "-:dev:ALL", "-:(ops):ALL", "-:ann:LOCAL", "-:ann:tty1", "-:ann:tty2", "-:ann:t", "-:ann:far.example.org", "-:ann:.example.org", "-:ann:192.168.1.", "-:ann:192.168.1.0/24", "-:ann:192.168.1.5",
           "-:ann:192.168.1.0/255.255.255.0", "-:ann:192.168.2.0/24", "-:ann:2001:db8::/32", "-:1000:ALL", "-:(1000):ALL", "-:(901):ALL", "-:ann,bob:ALL", "- : ann : ALL", "x:ann:ALL", "-:ann", "-:ann:", "::", "#-:ann:ALL", " -:ann:ALL", "-:ANN:ALL", "-:ann@t:ALL", "-:ann:ALL EXCEPT tty1", "-:ann:ALL EXCEPT LOCAL", "-:ann:NONE",
           "-:(ann):ALL", "-:ann:192.168.1.5/33", "-:ALL EXCEPT (dev) bob:LOCAL", "+:root:ALL\n-:ALL:ALL", "-:ann:pts/*", "-:all:all", "-:ann:0.0.0.0/0", "-:ann:192.168.1.5/32", "-:an:ALL", "-:ann:ALL\n+:ann:ALL", "+:ann:ALL\n-:ann:ALL", "-:ann:" + "h " * 700 + "ALL", "-:ann:ALL\\", "-:ann:\\\nALL"]
@@ -349,6 +363,43 @@ for line in ACCESS:
     for where in ("set tty tty1;", "set tty /dev/tty1;", "set tty ssh;set rhost far.example.org;", "set rhost 192.168.1.5;", "set rhost 2001:db8::1;", ""):
         if where in ("set tty tty1;", "set rhost 192.168.1.5;") or line in ("-:ann:LOCAL", "-:ann:tty1", "-:ann:t", "-:ann:far.example.org", "-:ann:.example.org", "-:ann:2001:db8::/32", "-:ann:ALL EXCEPT LOCAL", "-:ann:NONE"):
             case(f"access {line[:40]!r} {where}", "account required pam_access.so nodns", where + "call m", "ann", files={"/etc/security/access.conf": line + "\n"})
+# Names are compared with their letters, and the own group of a user counts. Ann and prim are only here.
+def access(user, rule, where="set tty tty1;", args="", **more):
+    rest = "-:ALL:ALL" if rule[0] == "+" else "+:ALL:ALL"
+    case(f"access names, {user} {rule} {where}{args}", "account required pam_access.so nodns" + args, where + "call m", user, files={"/etc/security/access.conf": f"{rule}\n{rest}\n", **OTHERS}, **more)
+for user in ("ann", "Ann", "prim"):
+    for rule in ("+:ann:ALL", "+:ANN:ALL", "-:ann:ALL", "-:ANN:ALL", "-:ALL EXCEPT ann:ALL", "+:(dev):ALL", "+:dev:ALL", "+:DEV:ALL", "-:(ops):ALL", "-:ops:ALL", "-:OPS:ALL", "+:ops:ALL", "-:(902):ALL", "-:902:ALL", "-:ALL EXCEPT ops:ALL"):
+        access(user, rule)
+    access(user, "-:ops:ALL", args=" nodefgroup")
+for origin in ("tty1", "TTY1", "far.example", "FAR.example", ".EXAMPLE", "T", "t"):
+    for where in ("set tty tty1;", "", "set rhost Far.example;"):
+        access("ann", f"-:ann:{origin}", where)
+for user in ("ann", "Ann", "prim"):
+    for group in ("ops", "OPS", "dev", "wheel"):
+        case(f"own group, succeed_if {user} {group}", f"auth required pam_succeed_if.so quiet user ingroup {group}", "call a", user, files=OTHERS)
+        case(f"own group, succeed_if not {user} {group}", f"auth required pam_succeed_if.so quiet user notingroup {group}", "call a", user, files=OTHERS)
+        case(f"own group, listfile {user} {group}", "auth required pam_listfile.so item=group sense=allow file=/w0/l onerr=fail", "call a", user, files={"/w0/l": group + "\n", **OTHERS})
+        case(f"own group, listfile apply {user} {group}", f"auth required pam_listfile.so item=tty sense=deny file=/w0/l onerr=fail apply=@{group}", "set tty tty1;call a", user, files={"/w0/l": "tty1\n", **OTHERS})
+        case(f"own group, wheel {user} {group}", f"auth sufficient pam_wheel.so trust group={group}\nauth required pam_deny.so", "call a", "root", uid={"ann": 1000, "Ann": 1020, "prim": 1021}[user], files=OTHERS)
+        case(f"own group, group {user} {group}", "auth required pam_group.so", "call c;state", user, files={"/etc/security/group.conf": f"*;*;%{group};Al0000-2400;floppy\n", **OTHERS})
+        case(f"own group, limits {user} {group}", "session required pam_limits.so", "call o;state", user, files={"/etc/security/limits.conf": f"@{group} - nofile 333\n", **OTHERS})
+        case(f"own group, faillock {user} {group}", F.format(f" admin_group={group} deny=1"), bad + good, user, files=OTHERS, look=FL)
+case("listfile group of two names", "auth required pam_listfile.so item=group sense=deny file=/w0/l onerr=fail", "call a", "ann", files={"/w0/l": "dev\n", **OTHERS, "/etc/group": "twin:x:901:\ndev:x:901:ann\n"})
+for sense in ("allow", "deny"):
+    case(f"listfile the case of a host, {sense}", f"auth required pam_listfile.so item=rhost sense={sense} file=/w0/l onerr=fail", "set rhost FAR.example;call a", "ann", files={"/w0/l": "far.example\n"})
+case("access.d is no folder", "account required pam_access.so", "call m", "ann", files={"/etc/security/access.d": "x"})
+case("limits.d is no folder", "session required pam_limits.so", "call o", "ann", files={"/etc/security/limits.d": "x"})
+# Where the rules are, and where the names in them lead.
+NOTHING = {"/etc/pam.d/t": None, "/etc/pam.d/other": None}
+yes, no = "auth required pam_permit.so\n", "auth required pam_debug.so auth=maxtries\n"
+E, L, CONF = "/etc/pam.d", "/usr/lib/pam.d", "/etc/pam.conf"
+for name, files in {"none": {E: None}, "usr/lib alone": {E: None, L + "/t": yes}, "usr/lib alone, other": {E: None, L + "/other": yes}, "usr/lib alone, another service": {E: None, L + "/u": yes},
+                    "usr/lib empty": {E: None, L + "/": "", CONF: "t " + yes}, "usr/lib and the file": {E: None, L + "/t": yes, CONF: "t " + no}, "etc empty": {CONF: "t " + yes}, "etc empty, usr/lib": {L + "/t": yes},
+                    "both": {E + "/t": yes, L + "/t": no}, "other in etc": {E + "/other": no, L + "/t": yes}, "both others": {E + "/other": no, L + "/other": yes}, "the file": {E: None, CONF: "t " + yes},
+                    "the file, another service": {E: None, CONF: "u " + yes}, "etc is a file": {E: "x", CONF: "t " + yes}, "etc leads nowhere": {E: "->/none"},
+                    **{f"{word.split()[-1]} from {top[1:4]}, in {'both' if len(under) > 1 else under[0][1:4]}": {**({E: None} if E not in (top, *under) else {}), top + "/t": word + " in\n", **{place + "/in": yes if place == E else no for place in under}}
+                       for word in ("@include", "auth include", "auth substack") for top in (E, L) for under in ((E,), (L,), (E, L))}}.items():
+    case(f"places, {name}", "", "call a", "root", files={**NOTHING, **files})
 case("access no file", "account required pam_access.so", "call m", "ann", files={"/etc/security/access.conf": None}, log=True)
 case("access all calls", "".join(f"{kind} required pam_access.so\n" for kind in D), "call a;call c;call m;call o;call x;call k", "ann", files={"/etc/security/access.conf": "-:ann:ALL\n"}, log=True)
 case("access folder", "account required pam_access.so", "call m", "ann", files={"/etc/security/access.d/a.conf": "-:ann:ALL\n"}, log=True)
@@ -432,7 +483,25 @@ case("issue", "auth required pam_issue.so issue=/w0/i\nauth required pam_unix.so
 # The lines of the log that other programs look for. The rest is in words of our own.
 LOGGED = "authentication failure|session (opened|closed) for|password changed|has expired|expired password|bad username|temporarily locked"
 # Where ours differs on purpose, with the reason. bu-pam's manual page has the same list.
+# What differs on purpose, and why. With two texts, the second has to be in what ours say.
 MEANT = {
+    **{f"access names, {name}": ("a name is not another one with other letters", f"m={code} ") for name, code in {
+        "ann +:ANN": 6, "ann -:ANN": 0, "Ann +:ann": 6, "Ann +:ANN": 6, "Ann -:ann": 0, "Ann -:ANN": 0, "Ann -:ALL EXCEPT ann": 6, "ann -:ann:TTY1 set tty tty1": 0, "ann -:ann:T:": 0, "ann -:ann:T ": 0}.items()},
+    "access '-:ANN:ALL'": ("a name is not another one with other letters", "m=0 "),
+    "faillock guesses, calls of account alone": ("only a secret takes the failures away", "locked due to 3 failed"),
+    "faillock guesses, visits without a secret": ("only a secret takes the failures away", "locked due to 3 failed"),
+    "faillock guesses, a visit with a secret, in": ("authfail says no by itself", "b't00000100 t00000100'"),
+    "faillock guesses, account after a refusal": ("only a secret takes the failures away", "t00000100 t00000100"),
+    "faillock guesses, account for another": ("only a secret takes the failures away", "t00000100"),
+    "faillock guesses, root in between": ("only a secret takes the failures away", "tty1"),
+    "faillock guesses, authsucc without a secret": ("only a secret takes the failures away", "tty1"),
+    "faillock authfail alone": ("authfail says no by itself", "a=7 "),
+    "faillock arguments root_unlock_time=5 deny=1 root": ("root_unlock_time implies even_deny_root", "4<The account is locked"),
+    "faillock root time root": ("root_unlock_time implies even_deny_root", "4<The account is locked"),
+    "listfile the case of a host, allow": ("the name of a host has no case", "a=0 "),
+    "listfile the case of a host, deny": ("the name of a host has no case", "a=7 "),
+    "access.d is no folder": ("what cannot be read lets nobody in", "m=26 "),
+    "limits.d is no folder": ("what cannot be read lets nobody in", "o=3 "),
     "succeed_if user notinnetgr": "netgroups are unknown, and count against the user",
     "group bad time": "a time that is wrong gives nothing",
     **{f"{name} without arguments, all": "the wait of an earlier call does not come back" for name in ("faildelay", "faillock", "unix")},
@@ -485,7 +554,6 @@ def main():
     program, *names = [arg for arg in sys.argv[1:] if arg != "--show"]
     log = Log()
     os.environ["TZ"] = "UTC"
-    put("/etc/pam.d/other", "auth required pam_deny.so\n")
     wrong, many, meant = 0, 0, 0
     for one in CASES:
         if names and not any(one["name"].startswith(name) for name in names):
@@ -499,7 +567,8 @@ def main():
         # How long exactly a refusal takes is random.
         theirs, ours = [[re.sub("wait<[^>]*>", "wait", line) for line in lines] for lines in (theirs, ours)]
         if theirs != ours:
-            if any(one["name"].startswith(name) for name in MEANT):
+            why = next((MEANT[name] for name in MEANT if one["name"].startswith(name)), None)
+            if why and (isinstance(why, str) or why[1] in "\n".join(ours)):
                 meant += 1
                 continue
             wrong += 1

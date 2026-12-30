@@ -8,6 +8,8 @@ How many failed logins lock an account, and for how long.
 
 The module stands in the rules of [pam.d(5)](pam.d.5.md) in three ways. preauth, in front of the password, refuses an account that is locked. authfail, behind it, counts a failure. authsucc, for a password that was right, forgets the failures, unless the account is locked. As a rule of the type account the module forgets them too.
 
+Both forget them only if `pam_unix`, or a program that `pam_exec` gave the password with `expose_authtok`, has just found the password of this user right. A command of sudo that needs no password, a su by root, and a job of cron take no failures away, so they do not help somebody who guesses.
+
 ```
 auth     required                    pam_faillock.so preauth
 auth     [success=1 default=ignore]  pam_unix.so
@@ -35,10 +37,10 @@ The module `pam_faillock` counts the failed logins of each user, and locks the a
   Lock root too.
 
 - **`root_unlock_time = SECONDS`**\
-  How long a lock of root lasts. The default is `unlock_time`.
+  Lock root too, as with `even_deny_root`, and for this long. The default is `unlock_time`.
 
 - **`admin_group = GROUP`**\
-  The members of GROUP count as root.
+  The members of GROUP count as root. The primary group of a user counts too.
 
 - **`dir = DIRECTORY`**\
   The folder with the files.

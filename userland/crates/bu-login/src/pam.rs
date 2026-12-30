@@ -1,4 +1,4 @@
-//! Sessions that the rules in /etc/pam.d govern: how su, sudo, and login talk with their
+//! Sessions that the rules of pam.d(5) govern: how su, sudo, and login talk with their
 //! user for a module, and the session that the modules open, which is closed whatever
 //! ends the program in it. A system without such rules has none of this.
 use super::{
@@ -188,12 +188,12 @@ impl<'a> Opened<'a> {
         account.groups = bu_sys::privilege::groups().map_err(broken)?;
         Ok(opened)
     }
-    /// Add the variables that the modules set for the session. `over` says which of them take
-    /// the place of one that is there.
-    pub fn add_variables(&self, env: &mut Env, over: impl Fn(&OsStr) -> bool) {
+    /// Add the variables that the modules set for the session. `wanted` says of each whether the
+    /// session takes it, and the second argument is whether it has one of that name.
+    pub fn add_variables(&self, env: &mut Env, wanted: impl Fn(&OsStr, bool) -> bool) {
         for (name, value) in self.parts.borrow().0.variables() {
             let (name, value) = (OsString::from_vec(name.clone()), OsString::from_vec(value.clone()));
-            if !env.contains_key(&name) || over(&name) {
+            if wanted(&name, env.contains_key(&name)) {
                 env.insert(name, value);
             }
         }

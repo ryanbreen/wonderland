@@ -172,7 +172,8 @@ def log():
 
 def without_rules():
     """The rules of PAM that Debian installs: pam.py has them, and here nobody has any."""
-    shutil.rmtree("/etc/pam.d", ignore_errors=True)
+    for folder in ("/etc/pam.d", "/usr/lib/pam.d"):
+        shutil.rmtree(folder, ignore_errors=True)
     Path("/etc/pam.conf").unlink(missing_ok=True)
 
 

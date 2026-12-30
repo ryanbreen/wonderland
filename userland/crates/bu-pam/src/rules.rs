@@ -234,10 +234,24 @@ pub(crate) struct Reader<'a> {
 }
 type Read_<T> = Result<T, Refused>;
 
-/// Whether this system has rules at all. If it cannot be told, it has.
+/// Where a system has its rules.
+enum Place {
+    Folders,
+    File,
+}
+/// The place that the reader reads, or nothing for a system without rules. A place that
+/// cannot be told, or that is not what it should be, is there, and what is wrong with it
+/// lets nobody in.
+fn place(root: &Path) -> Option<Place> {
+    if FOLDERS.iter().any(|folder| root.join(folder).is_dir()) {
+        return Some(Place::Folders);
+    }
+    let there = |name: &str| !fs::symlink_metadata(root.join(name)).is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
+    FOLDERS.into_iter().chain([FILE]).any(there).then_some(Place::File)
+}
+/// Whether this system has rules at all.
 pub fn governs(root: &Path) -> bool {
-    let there = |name: &str| !fs::metadata(root.join(name)).is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
-    there(FOLDERS[0]) || there(FILE)
+    place(root).is_some()
 }
 
 /// The bytes of a file, or nothing if it is not there. One that is there and cannot be read
@@ -273,7 +287,7 @@ impl<'a> Reader<'a> {
     pub fn read(&mut self, service: &str) -> Read_<[Stacks; 2]> {
         let folders = FOLDERS.map(|folder| self.root.join(folder));
         let mut both = [Stacks::default(), Stacks::default()];
-        if !folders.iter().any(|folder| folder.is_dir()) {
+        if !matches!(place(self.root), Some(Place::Folders)) {
             let path = self.root.join(FILE);
             let text = self.text(&path)?.ok_or_else(|| Refused(format!("{}: there are no rules", path.display())))?;
             for line in self.lines(&path, &text)? {
@@ -321,7 +335,8 @@ impl<'a> Reader<'a> {
         }
         Ok(())
     }
-    /// The file that a rule names, by its name beside the others or by its whole path.
+    /// The file that a rule names, by its whole path or by its name in the administrator's folder.
+    /// A name in the package's folder alone is not found, as in the original.
     fn named(&self, name: &[u8]) -> PathBuf {
         // A path that is not absolute goes on from the folder.
         self.root.join(FOLDERS[0]).join(OsStr::from_bytes(name))
