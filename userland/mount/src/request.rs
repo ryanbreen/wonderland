@@ -1,13 +1,14 @@
 //! One mount: what is asked of the kernel, and what is said when it refuses.
 use crate::{
     attach::{self, Job, Refusal},
-    image::{self, Image},
+    image::{self, Image, Look},
     options::{self, Options, BIND, MOVE, READ_ONLY, REMOUNT},
     safe, say,
 };
 use bu_diag::file_error;
 use bu_mount::helper;
 use bu_probe::tags;
+use bu_sys::mounting::attribute;
 use std::{
     ffi::{OsStr, OsString},
     fs,
@@ -610,7 +611,18 @@ impl Request<'_> {
     /// asked for with -w.
     fn attach_or_read(&self, mut job: Job<'_>, other_type: &mut bool) -> Result<(), Failure> {
         let (flags, source, target) = (self.opts.flags, job.source, job.target);
+        let new = flags & (BIND | MOVE | REMOUNT) == 0 && !self.opts.read_only;
+        // Breenix mounts what it cannot write, and makes it read-only. Linux refuses it.
+        let alone = (self.opts.top.set | self.opts.tree.set) & attribute::READ_ONLY != 0;
+        let look = (READS_ALONE && new && !alone && image::has_device(job.kind))
+            .then(|| image::look(source, job.kind, None));
+        if let (Some(Look::Reason(why)), true) = (&look, self.opts.writable) {
+            *other_type = false;
+            let source = source.to_string_lossy();
+            return Err(refused(target, &format!("{source} {EXPLICIT}{why}")));
+        }
         let failure = match job.run() {
+            Ok(()) if look.is_some() => return self.tell(&job, &look.unwrap_or(Look::Fine)),
             Ok(()) => return Ok(()),
             Err(e) => e,
         };
@@ -626,29 +638,68 @@ impl Request<'_> {
         }
         let protected = matches!(code, Some(errno::EACCES | errno::EROFS));
         let busy = code == Some(errno::EBUSY);
-        let new = flags & (BIND | MOVE | REMOUNT) == 0 && !self.opts.read_only;
         // A filesystem that is mounted read-only elsewhere is busy for another
         // that writes.
         if new && (protected || busy) && !self.opts.writable {
-            let warning = b": WARNING: source write-protected, mounted read-only.";
             job.protected = true;
             return job
                 .run()
-                .map(|()| say(&[target.as_bytes(), warning].concat()))
+                .map(|()| say(&[target.as_bytes(), WARNING].concat()))
                 .map_err(|e| job.explain(e));
         }
         let source_name = source.to_string_lossy();
         Err(if new && protected {
-            let text = "is write-protected but explicit read-write mode requested.";
-            refused(target, &format!("{source_name} {text}"))
+            refused(target, &format!("{source_name} {EXPLICIT}"))
         } else if flags & (BIND | REMOUNT) == REMOUNT && !self.opts.read_only && protected {
-            let text = format!("cannot remount {source_name} read-write, is write-protected.");
+            // It is the mount there that stays read-only, and fstab can have another source for it.
+            let there = |m: &bu_mount::Mount| canonical(target) == m.target;
+            let mounts = bu_mount::mounts().ok().filter(|_| READS_ALONE);
+            let mount = mounts.and_then(|all| all.into_iter().rev().find(there));
+            let (source, why) = match &mount {
+                Some(m) => (m.source.to_string_lossy(), image::look(&m.source, &m.kind, m.device).lines()),
+                None => (source_name, String::new()),
+            };
+            let text = format!("cannot remount {source} read-write, is write-protected.{why}");
             refused(target, &text)
         } else {
             job.explain(failure)
         })
     }
+
+    /// Say that a new mount can only be read, and why, or take it back if -w was given.
+    fn tell(&self, job: &Job<'_>, look: &Look) -> Result<(), Failure> {
+        const RDONLY: i64 = 1;
+        let target = job.target;
+        let found = match bu_sys::statfs(Path::new(target)) {
+            Ok(there) if there.f_flags & RDONLY == 0 => return Ok(()),
+            Ok(_) => "can only be read, but explicit read-write mode requested.".into(),
+            Err(_) if !self.opts.writable => return Ok(()),
+            Err(e) => {
+                let e = file_error(&e);
+                format!("was mounted, but the system does not say whether it can be written: {e}.")
+            }
+        };
+        let why = look.lines();
+        if !self.opts.writable {
+            let warning = match look {
+                Look::Reason(_) => WARNING,
+                _ => b": WARNING: mounted read-only.",
+            };
+            say(&[target.as_bytes(), warning, why.as_bytes()].concat());
+            return Ok(());
+        }
+        let now = match bu_sys::unmount(target, 0) {
+            Ok(()) => "It is not mounted any more.".into(),
+            Err(e) => format!("It is still mounted: {}.", file_error(&e)),
+        };
+        let source = job.source.to_string_lossy();
+        Err(refused(target, &format!("{source} {found}{why}\n       {now}")))
+    }
 }
+
+const READS_ALONE: bool = cfg!(target_os = "breenix");
+const WARNING: &[u8] = b": WARNING: source write-protected, mounted read-only.";
+const EXPLICIT: &str = "is write-protected but explicit read-write mode requested.";
 
 impl Job<'_> {
     /// What to say of a refusal: the kernel's words if it has some.
