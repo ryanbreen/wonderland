@@ -618,6 +618,7 @@ crates/bu-case
 crates/bu-collate
 crates/bu-cipher
 crates/bu-color
+crates/bu-complete
 crates/bu-copy
 crates/bu-crc
 crates/bu-cron

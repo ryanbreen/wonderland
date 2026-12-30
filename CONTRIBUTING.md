@@ -68,7 +68,8 @@ Docker, and the table then shows which commands to capture again.
 A pull request that changes what a command does also updates its manual page: the options, an
 example, and what is missing, under LIMITS. Then `python3 scripts/command-pages.py NAME` makes
 the command's page in [docs/commands](docs/commands/README.md) again from it, and without a
-name the script makes all of them. Nobody edits those pages by hand. Correct
+name the script makes all of them. Nobody edits those pages by hand.
+`python3 scripts/completions.py` brings the new options to the Tab key of bash and psh. Correct
 [README.md](README.md) too, wherever it speaks of the command.
 
 ## Commit messages
