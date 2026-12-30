@@ -1,0 +1,12 @@
++DT:cmac(aes-128-cbc):3:16
++R:1:cmac(aes-128-cbc):0.000000
++DT:cmac(aes-128-cbc):3:64
++R:1:cmac(aes-128-cbc):0.000000
++DT:cmac(aes-128-cbc):3:256
++R:1:cmac(aes-128-cbc):0.000000
++DT:cmac(aes-128-cbc):3:1024
++R:1:cmac(aes-128-cbc):0.000000
++DT:cmac(aes-128-cbc):3:8192
++R:1:cmac(aes-128-cbc):0.000000
++DT:cmac(aes-128-cbc):3:16384
++R:1:cmac(aes-128-cbc):0.000000

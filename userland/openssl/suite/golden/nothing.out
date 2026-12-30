@@ -2,19 +2,22 @@ Usage: openssl COMMAND [OPTION]...
 Each command tells its options with -help.
 
 Commands
-asn1parse         ciphers           crl               dgst              
-ec                ecparam           enc               genpkey           
-genrsa            help              list              passwd            
-pkcs12            pkcs8             pkey              pkeyutl           
+asn1parse         ca                ciphers           cms               
+crl               crl2pkcs7         dgst              dhparam           
+dsa               dsaparam          ec                ecparam           
+enc               gendsa            genpkey           genrsa            
+help              list              mac               nseq              
+ocsp              passwd            pkcs12            pkcs7             
+pkcs8             pkey              pkeyparam         pkeyutl           
 prime             rand              req               rsa               
-s_client          s_server          verify            version           
-x509              
+s_client          s_server          smime             speed             
+spkac             verify            version           x509              
 
 Digests, which are commands too (dgst has their options)
-blake2b512        md5               sha1              sha224            
-sha256            sha3-224          sha3-256          sha3-384          
-sha3-512          sha384            sha512            sha512-256        
-shake128          shake256          
+blake2b512        md5               rmd160            sha1              
+sha224            sha256            sha3-224          sha3-256          
+sha3-384          sha3-512          sha384            sha512            
+sha512-256        shake128          shake256          
 
 Ciphers, which are commands too, as base64 is (enc has their options)
 aes-128-cbc       aes-128-cfb       aes-128-cfb1      aes-128-cfb8      

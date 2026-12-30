@@ -31,9 +31,10 @@ const fn row(
     }
 }
 /// A function of any length has 0 bits here.
-pub const ALL: [Kind; 14] = [
+pub const ALL: [Kind; 15] = [
     row("blake2b512", "BLAKE2B-512", ("blake2b", None), 512, 128),
     row("md5", "MD5", ("md5", None), 128, 64),
+    row("ripemd160", "RIPEMD-160", ("ripemd160", None), 160, 64),
     row("sha1", "SHA1", ("sha1", None), 160, 64),
     row("sha224", "SHA2-224", ("sha224", None), 224, 64),
     row("sha256", "SHA2-256", ("sha256", None), 256, 64),
@@ -90,8 +91,8 @@ impl Kind {
         self.hash().is_some()
     }
 }
-pub const SHA256: Kind = ALL[4];
-pub const SHA1: Kind = ALL[2];
+pub const SHA256: Kind = ALL[5];
+pub const SHA1: Kind = ALL[3];
 pub const MD5: Kind = ALL[1];
 
 /// The digest of a name in any case, such as sha256, SHA2-256, RSA-SHA256, or
@@ -103,6 +104,7 @@ pub fn named(name: &str) -> Option<Kind> {
     let own = match own {
         "ssl3-md5" => "md5",
         "sha-1" | "ssl3-sha1" => "sha1",
+        "ripemd" | "rmd160" | "ripemd-160" => "ripemd160",
         "blake2b-512" => "blake2b512",
         "shake-128" => "shake128",
         "shake-256" => "shake256",
@@ -118,13 +120,10 @@ pub fn named(name: &str) -> Option<Kind> {
     ALL.iter().find(plain).copied().filter(|_| !bare)
 }
 /// Those that the original knows and that are missing here.
-const MISSING: [&str; 13] = [
+const MISSING: [&str; 10] = [
     "blake2s256",
     "md4",
     "md5-sha1",
-    "ripemd",
-    "ripemd160",
-    "rmd160",
     "sha512-224",
     "sm3",
     "whirlpool",

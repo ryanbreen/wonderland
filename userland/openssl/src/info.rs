@@ -218,7 +218,7 @@ const VERSION: &[Row] = &[
 ];
 /// The version whose interface this is, since scripts take the number out of this line, and then
 /// our own.
-const INTERFACE: &str = "OpenSSL 3.5.0";
+pub const INTERFACE: &str = "OpenSSL 3.5.0";
 pub fn version(args: &[OsString]) -> Result<()> {
     let tables = &[VERSION];
     let own = match Args::read("version", tables, Rest::None, 0, args)? {
@@ -262,13 +262,16 @@ fn columns(names: &[String]) -> String {
     out
 }
 fn commands() -> Vec<String> {
-    let own = COMMANDS.iter().filter(|own| own.0 != "speed");
-    own.map(|own| own.0.to_string()).collect()
+    COMMANDS.iter().map(|own| own.0.to_string()).collect()
 }
 fn digest_commands() -> Vec<String> {
     digests::ALL
         .iter()
-        .map(|own| own.name.to_string())
+        .map(|own| match own.name {
+            // The command of the original has this one alone.
+            "ripemd160" => "rmd160".into(),
+            own => own.to_string(),
+        })
         .collect()
 }
 fn cipher_commands() -> Vec<String> {

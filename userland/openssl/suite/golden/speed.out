@@ -1,0 +1,4 @@
+version: OpenSSL 3.5.0
+The 'numbers' are in 1000s of bytes per second processed.
+type             16 bytes     64 bytes    256 bytes   1024 bytes   8192 bytes  16384 bytes
+sha256                infk         infk         infk         infk         infk         infk

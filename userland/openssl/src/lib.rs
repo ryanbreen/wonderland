@@ -23,6 +23,7 @@ mod info;
 mod keygen;
 mod keys;
 mod keytool;
+mod mac;
 mod make;
 mod names;
 mod ocsp;
@@ -33,6 +34,7 @@ mod pkeyutl;
 mod req;
 mod s_client;
 mod s_server;
+mod speed;
 mod spkac;
 mod text;
 mod tls;
@@ -67,7 +69,7 @@ fn help(usage: &str, about: &str, tables: &[&[args::Row]]) -> Result<()> {
 
 type Run = fn(&[OsString]) -> Result<()>;
 /// The commands, in the order of a list.
-const COMMANDS: [(&str, Run); 39] = [
+const COMMANDS: [(&str, Run); 40] = [
     ("asn1parse", asn1parse::main),
     ("ca", ca::main),
     ("ciphers", info::ciphers),
@@ -86,6 +88,7 @@ const COMMANDS: [(&str, Run); 39] = [
     ("genrsa", keygen::genrsa),
     ("help", info::help),
     ("list", info::list),
+    ("mac", mac::main),
     ("nseq", cms::nseq),
     ("ocsp", ocsp::main),
     ("passwd", passwd::main),
@@ -102,21 +105,20 @@ const COMMANDS: [(&str, Run); 39] = [
     ("s_client", s_client::main),
     ("s_server", s_server::main),
     ("smime", cms::smime),
-    ("speed", speed),
+    ("speed", speed::main),
     ("spkac", spkac::main),
     ("verify", verify::main),
     ("version", info::version),
     ("x509", x509::main),
 ];
 /// Those of the original that are missing here.
-const MISSING: [&str; 14] = [
+const MISSING: [&str; 13] = [
     "cmp",
     "engine",
     "errstr",
     "fipsinstall",
     "info",
     "kdf",
-    "mac",
     "rehash",
     "rsautl",
     "s_time",
@@ -125,9 +127,6 @@ const MISSING: [&str; 14] = [
     "srp",
     "storeutl",
 ];
-fn speed(_: &[OsString]) -> Result<()> {
-    fail("speed: This command is not built")
-}
 
 pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<OsString> = args.skip(1).collect();
