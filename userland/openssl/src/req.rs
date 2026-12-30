@@ -237,6 +237,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
         }
     };
     let (config, shown) = settings(own.value("config"))?;
+    config.objects()?;
     if own.has("verbose") {
         bu_sys::eprintln!("Using configuration from {shown}");
     }

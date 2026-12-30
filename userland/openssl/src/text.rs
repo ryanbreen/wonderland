@@ -189,18 +189,25 @@ fn signature(out: &mut Vec<u8>, signed: &Signed) {
     out.extend(rows(signed.signature, 18, 8).bytes());
 }
 fn key(out: &mut Vec<u8>, info: &[u8]) {
+    out.extend(b"        Subject Public Key Info:\n");
+    out.extend(public(info, 12, 16).bytes());
+}
+/// The kind of a public key behind so many spaces, and its parts behind so many others.
+pub fn public(info: &[u8], first: usize, others: usize) -> String {
     let kind = Der::sequence(info).and_then(|mut own| own.seq()?.oid());
     let kind = kind.map_or("NULL".into(), long);
-    out.extend(b"        Subject Public Key Info:\n");
-    out.extend(format!("            Public Key Algorithm: {kind}\n").bytes());
+    let mut out = format!("{:first$}Public Key Algorithm: {kind}\n", "");
     match Public::read(info) {
         Some(own) => {
             for line in own.text().lines() {
-                out.extend(format!("                {line}\n").bytes());
+                let _ = writeln!(out, "{:others$}{line}", "");
             }
         }
-        None => out.extend(b"                Unable to load Public Key\n"),
+        None => {
+            let _ = writeln!(out, "{:others$}Unable to load Public Key", "");
+        }
     }
+    out
 }
 /// Extensions, each behind so many spaces and its value behind 4 more.
 fn extensions(out: &mut Vec<u8>, all: &[Extension], indent: usize, unknown: u32) {

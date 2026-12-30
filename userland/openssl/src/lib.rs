@@ -6,6 +6,7 @@
 mod args;
 mod asn1parse;
 mod base64;
+mod ca;
 mod ciphers;
 mod config;
 mod crl;
@@ -29,6 +30,7 @@ mod pkeyutl;
 mod req;
 mod s_client;
 mod s_server;
+mod spkac;
 mod text;
 mod tls;
 mod trust;
@@ -62,8 +64,9 @@ fn help(usage: &str, about: &str, tables: &[&[args::Row]]) -> Result<()> {
 
 type Run = fn(&[OsString]) -> Result<()>;
 /// The commands, in the order of a list.
-const COMMANDS: [(&str, Run); 26] = [
+const COMMANDS: [(&str, Run); 28] = [
     ("asn1parse", asn1parse::main),
+    ("ca", ca::main),
     ("ciphers", info::ciphers),
     ("crl", crl::main),
     ("dgst", dgst::main),
@@ -86,13 +89,13 @@ const COMMANDS: [(&str, Run); 26] = [
     ("s_client", s_client::main),
     ("s_server", s_server::main),
     ("speed", speed),
+    ("spkac", spkac::main),
     ("verify", verify::main),
     ("version", info::version),
     ("x509", x509::main),
 ];
 /// Those of the original that are missing here.
-const MISSING: [&str; 27] = [
-    "ca",
+const MISSING: [&str; 25] = [
     "cmp",
     "cms",
     "crl2pkcs7",
@@ -116,7 +119,6 @@ const MISSING: [&str; 27] = [
     "sess_id",
     "skeyutl",
     "smime",
-    "spkac",
     "srp",
     "storeutl",
 ];
