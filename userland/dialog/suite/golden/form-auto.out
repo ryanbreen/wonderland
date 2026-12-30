@@ -1,0 +1,125 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 9 29 visible true
+style 1 1 blank Color { r: 79, g: 136, b: 222 }
+style 2 1 blank Color { r: 79, g: 136, b: 222 }
+style 3 1 blank Color { r: 79, g: 136, b: 222 }
+style 4 1 blank Color { r: 79, g: 136, b: 222 }
+style 5 1 blank Color { r: 79, g: 136, b: 222 }
+6|                ┌────────────────────────────────────────────┐
+style 6 1 blank Color { r: 79, g: 136, b: 222 }
+style 6 17 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 6 62 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 6 63 blank Color { r: 79, g: 136, b: 222 }
+7|                │ Fill in                                    │
+style 7 1 blank Color { r: 79, g: 136, b: 222 }
+style 7 17 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 7 19 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 7 63 blank Color { r: 0, g: 0, b: 0 }
+style 7 65 blank Color { r: 79, g: 136, b: 222 }
+8|                │ ┌────────────────────────────────────────┐ │
+style 8 1 blank Color { r: 79, g: 136, b: 222 }
+style 8 17 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 8 19 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 8 60 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 8 62 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 8 63 blank Color { r: 0, g: 0, b: 0 }
+style 8 65 blank Color { r: 79, g: 136, b: 222 }
+9|                │ │Name:    abc                            │ │
+style 9 1 blank Color { r: 79, g: 136, b: 222 }
+style 9 17 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 9 19 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 9 29 (Color { r: 180, g: 180, b: 180 }, Color { r: 79, g: 136, b: 222 }, true, false, false)
+style 9 41 blank Color { r: 180, g: 180, b: 180 }
+style 9 60 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 9 62 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 9 63 blank Color { r: 0, g: 0, b: 0 }
+style 9 65 blank Color { r: 79, g: 136, b: 222 }
+10|                │ │Town:    def                            │ │
+style 10 1 blank Color { r: 79, g: 136, b: 222 }
+style 10 17 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 10 19 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 10 29 (Color { r: 180, g: 180, b: 180 }, Color { r: 70, g: 220, b: 220 }, true, false, false)
+style 10 41 blank Color { r: 180, g: 180, b: 180 }
+style 10 60 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 10 62 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 10 63 blank Color { r: 0, g: 0, b: 0 }
+style 10 65 blank Color { r: 79, g: 136, b: 222 }
+11|                │ │Fixed:   ro                             │ │
+style 11 1 blank Color { r: 79, g: 136, b: 222 }
+style 11 17 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 11 19 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 11 29 (Color { r: 70, g: 220, b: 220 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 11 60 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 11 62 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 11 63 blank Color { r: 0, g: 0, b: 0 }
+style 11 65 blank Color { r: 79, g: 136, b: 222 }
+12|                │ │                                        │ │
+style 12 1 blank Color { r: 79, g: 136, b: 222 }
+style 12 17 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 12 19 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 12 60 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 12 62 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 12 63 blank Color { r: 0, g: 0, b: 0 }
+style 12 65 blank Color { r: 79, g: 136, b: 222 }
+13|                │ │Zip:     12345                          │ │
+style 13 1 blank Color { r: 79, g: 136, b: 222 }
+style 13 17 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 13 19 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 13 29 (Color { r: 180, g: 180, b: 180 }, Color { r: 70, g: 220, b: 220 }, true, false, false)
+style 13 34 blank Color { r: 180, g: 180, b: 180 }
+style 13 60 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 13 62 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 13 63 blank Color { r: 0, g: 0, b: 0 }
+style 13 65 blank Color { r: 79, g: 136, b: 222 }
+14|                │ │Six:                                    │ │
+style 14 1 blank Color { r: 79, g: 136, b: 222 }
+style 14 17 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 14 19 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 14 29 blank Color { r: 70, g: 220, b: 220 }
+style 14 59 blank Color { r: 180, g: 180, b: 180 }
+style 14 60 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 14 62 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 14 63 blank Color { r: 0, g: 0, b: 0 }
+style 14 65 blank Color { r: 79, g: 136, b: 222 }
+15|                │ └────────────────────────────────────────┘ │
+style 15 1 blank Color { r: 79, g: 136, b: 222 }
+style 15 17 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 15 19 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 15 20 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 15 62 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 15 63 blank Color { r: 0, g: 0, b: 0 }
+style 15 65 blank Color { r: 79, g: 136, b: 222 }
+16|                ├────────────────────────────────────────────┤
+style 16 1 blank Color { r: 79, g: 136, b: 222 }
+style 16 17 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 16 62 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 16 63 blank Color { r: 0, g: 0, b: 0 }
+style 16 65 blank Color { r: 79, g: 136, b: 222 }
+17|                │           <  OK  >      <Cancel>           │
+style 17 1 blank Color { r: 79, g: 136, b: 222 }
+style 17 17 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 17 29 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 17 32 (Color { r: 224, g: 91, b: 91 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 17 33 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 17 36 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 17 44 (Color { r: 224, g: 91, b: 91 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 17 45 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 17 50 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 17 63 blank Color { r: 0, g: 0, b: 0 }
+style 17 65 blank Color { r: 79, g: 136, b: 222 }
+18|                └────────────────────────────────────────────┘
+style 18 1 blank Color { r: 79, g: 136, b: 222 }
+style 18 17 (Color { r: 180, g: 180, b: 180 }, Color { r: 180, g: 180, b: 180 }, true, false, false)
+style 18 18 (Color { r: 0, g: 0, b: 0 }, Color { r: 180, g: 180, b: 180 }, false, false, false)
+style 18 63 blank Color { r: 0, g: 0, b: 0 }
+style 18 65 blank Color { r: 79, g: 136, b: 222 }
+style 19 1 blank Color { r: 79, g: 136, b: 222 }
+style 19 19 blank Color { r: 0, g: 0, b: 0 }
+style 19 65 blank Color { r: 79, g: 136, b: 222 }
+style 20 1 blank Color { r: 79, g: 136, b: 222 }
+style 21 1 blank Color { r: 79, g: 136, b: 222 }
+style 22 1 blank Color { r: 79, g: 136, b: 222 }
+style 23 1 blank Color { r: 79, g: 136, b: 222 }
+style 24 1 blank Color { r: 79, g: 136, b: 222 }
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

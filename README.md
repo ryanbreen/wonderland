@@ -85,6 +85,8 @@ the project's test tools and shared libraries.
 | **GNU nano** | 2 | [`nano`](docs/commands/nano.md) [`rnano`](docs/commands/rnano.md) |
 | **GNU ed** | 2 | [`ed`](docs/commands/ed.md) [`red`](docs/commands/red.md) |
 | **hexedit** | 1 | [`hexedit`](docs/commands/hexedit.md) |
+| **dialog**<br>boxes for shell scripts | 1 | [`dialog`](docs/commands/dialog.md) |
+| **newt**<br>simpler boxes for shell scripts | 1 | [`whiptail`](docs/commands/whiptail.md) |
 | **GNU less** | 3 | [`less`](docs/commands/less.md) [`lessecho`](docs/commands/lessecho.md) [`lesskey`](docs/commands/lesskey.md) |
 | **man-db**<br>manual pages, their index, and their search | 11 | [`accessdb`](docs/commands/accessdb.md) [`apropos`](docs/commands/apropos.md) [`catman`](docs/commands/catman.md) [`lexgrog`](docs/commands/lexgrog.md) [`man`](docs/commands/man.md) [`man-recode`](docs/commands/man-recode.md) [`manconv`](docs/commands/manconv.md) [`mandb`](docs/commands/mandb.md) [`manpath`](docs/commands/manpath.md) [`whatis`](docs/commands/whatis.md) [`zsoelim`](docs/commands/zsoelim.md) |
 | **GNU groff** | 1 | [`nroff`](docs/commands/nroff.md) |
@@ -701,13 +703,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 18,469 cases. bcapture records the 16,818 marked
-`"source":"gnu"`, and the 1,651 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 17,775 rows, for 618 commands: 17,633 name a pinned reference
-program (872 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 18,683 cases. bcapture records the 17,013 marked
+`"source":"gnu"`, and the 1,670 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 17,989 rows, for 620 commands: 17,847 name a pinned reference
+program (891 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 730 of 18,469
-cases have no ORACLE row (730 of the 1,651 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 730 of 18,683
+cases have no ORACLE row (730 of the 1,670 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

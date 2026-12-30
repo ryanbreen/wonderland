@@ -1,0 +1,60 @@
+msgbox	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+msgbox-xterm	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+msgbox-vt100	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+msgbox-auto	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+msgbox-lines	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+msgbox-wide	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+msgbox-word	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+msgbox-escape	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+ok-button	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+top-left	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+yesno	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+yesno-default	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+yesno-escape	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+yesno-labels	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+yesno-vt100	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+infobox	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+clear	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+inputbox	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+inputbox-cancel	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+inputbox-escape	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+inputbox-no-cancel	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+inputbox-long	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+inputbox-wide	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+passwordbox	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+menu	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+menu-auto	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+menu-default	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+menu-page	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+menu-letter	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+menu-no-tags	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+menu-no-items	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+menu-cancel	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+menu-escape	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+menu-vt100	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+menu-wide	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+checklist	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+checklist-lines	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+checklist-no-items	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+checklist-cancel	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+quotes	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+radiolist	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+textbox	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+gauge	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+colors	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+colors-file	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+small	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+size	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+radiolist-two	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+quotes-inside	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+stop-key	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+help	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail --help	whiptail 0.52.25-1; manual: help text is written fresh, never copied, and bcapture refuses help cases
+version	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail --version	whiptail 0.52.25-1; manual: the version is our own
+says-nothing	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1; manual: the text is written fresh
+says-option	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail	whiptail 0.52.25-1
+says-missing	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail --menu a 0 0	whiptail 0.52.25-1; manual: the message is our own
+says-number	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail --msgbox a ten 0	whiptail 0.52.25-1; manual: the message is our own
+says-huge	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail --msgbox a 99999999999999999999 0	whiptail 0.52.25-1; manual: the message is our own
+says-two	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail --msgbox a 0 0 --yesno a 0 0	whiptail 0.52.25-1; manual: the message is our own
+says-file	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail --textbox no-such-file 0 0	whiptail 0.52.25-1; manual: the message is our own
+says-no-terminal	sha256:0ff0b5e3b4213d28d4c829d2c2f74615beaa2aa64990d6d63a5633ffc70bcdef whiptail --msgbox a 0 0	whiptail 0.52.25-1; manual: the message is our own

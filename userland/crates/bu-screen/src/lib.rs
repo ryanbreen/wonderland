@@ -219,11 +219,11 @@ impl<W: Write> Screen<W> {
         Ok(())
     }
 }
-// Count display cells, skipping SGR and the xterm ASCII charset selector.
+// Count display cells, skipping SGR and the selectors of ASCII and of the DEC line drawing set.
 pub fn columns(mut row: &[u8]) -> usize {
     let mut width = 0;
     while !row.is_empty() {
-        if let Some(rest) = row.strip_prefix(b"\x1b(B") {
+        if let [b'\x1b', b'(', b'B' | b'0', rest @ ..] = row {
             row = rest;
             continue;
         }

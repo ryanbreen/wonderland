@@ -1,0 +1,2 @@
+{prog}: option '--no-kill' is not supported: no box stays behind when dialog ends
+Try '{prog} --help' for more information.

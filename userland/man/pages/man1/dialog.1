@@ -1,0 +1,399 @@
+.TH DIALOG 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+dialog \- ask questions in boxes on the terminal, from a shell script
+.SH SYNOPSIS
+.B dialog
+[\fIOPTION\fP]... \fIBOX\fP \fIARGUMENT\fP... [[\-\-and\-widget] [\fIOPTION\fP]... \fIBOX\fP \fIARGUMENT\fP...]...
+.br
+.B dialog
+\-\-create\-rc \fIFILE\fP
+.br
+.B dialog
+\-\-print\-maxsize | \-\-print\-version | \-\-clear
+.SH DESCRIPTION
+Show boxes, one after the other, and wait for their answers. The exit status says which button it was, and what was
+written or chosen goes to standard error. An answer is written when its box is over, so that nothing that happens to a
+later one takes it back. Where answers go to a terminal, they wait for the last box. Any button other than OK ends
+dialog, unless \-\-and\-widget stands before the next box.
+.PP
+The arrow keys and Tab go from one part of a box to the next, Space marks an item, Enter answers, and Escape leaves.
+The mouse can press buttons and choose items too.
+.PP
+A HEIGHT or WIDTH of 0 is chosen so that the text fits, and \-1 is all of the screen. A box that is larger than the
+terminal is made smaller. In a TEXT, \en starts a new line.
+.SH BOXES
+.SS Messages
+.TP
+.B \-\-msgbox TEXT HEIGHT WIDTH
+A message, until someone presses OK. A long one scrolls.
+.TP
+.B \-\-infobox TEXT HEIGHT WIDTH
+A message, without waiting.
+.TP
+.B \-\-pause TEXT HEIGHT WIDTH SECONDS
+A message for some seconds, which a bar counts down. Then it is OK.
+.TP
+.B \-\-yesno TEXT HEIGHT WIDTH
+A question with the buttons Yes and No.
+.SS Text to write
+.TP
+.B \-\-inputbox TEXT HEIGHT WIDTH [INIT]
+A line of text, which starts with INIT.
+.TP
+.B \-\-passwordbox TEXT HEIGHT WIDTH [INIT]
+A line of text that is not shown. It is the answer only with OK: the other buttons, Escape, and a \-\-timeout write
+nothing of it, and \-\-last\-key has no number for it.
+.TP
+.B \-\-form TEXT HEIGHT WIDTH FORM\-HEIGHT [LABEL Y X ITEM Y X FLEN ILEN]...
+Several lines of text, each with a LABEL. Y and X are places in the form, counted from 1. FLEN is how many columns
+a field has, and ILEN how many bytes it takes. An ILEN of 0 is the same as FLEN. The answer has a line for each field.
+With an FLEN of 0 or less the text only stands there and is not in the answer, and a negative one says how many columns
+of it are shown.
+.TP
+.B \-\-passwordform TEXT HEIGHT WIDTH FORM\-HEIGHT [LABEL Y X ITEM Y X FLEN ILEN]...
+The same, with fields that are not shown. Without OK, they are empty in the answer.
+.TP
+.B \-\-mixedform TEXT HEIGHT WIDTH FORM\-HEIGHT [LABEL Y X ITEM Y X FLEN ILEN TYPE]...
+The same, with a TYPE for each field: 1 is not shown, 2 cannot be changed, and 0 is neither.
+.TP
+.B \-\-editbox FILE HEIGHT WIDTH
+A text of many lines, which starts as a copy of FILE. The new text is the answer, and FILE stays as it is. The last line
+of the answer has an end, also where that of FILE has none.
+.SS Lists
+.TP
+.B \-\-menu TEXT HEIGHT WIDTH LIST\-HEIGHT [TAG ITEM]...
+One of several items. The answer is its TAG.
+.TP
+.B \-\-inputmenu TEXT HEIGHT WIDTH LIST\-HEIGHT [TAG ITEM]...
+The same, with a button Rename. The answer then is RENAMED, the TAG, and the new text.
+.TP
+.B \-\-checklist TEXT HEIGHT WIDTH LIST\-HEIGHT [TAG ITEM STATUS]...
+Any of several items. STATUS is on or off. The answer is the tags of those that are on.
+.TP
+.B \-\-radiolist TEXT HEIGHT WIDTH LIST\-HEIGHT [TAG ITEM STATUS]...
+One of several items that has the mark.
+.TP
+.B \-\-buildlist TEXT HEIGHT WIDTH LIST\-HEIGHT [TAG ITEM STATUS]...
+Two lists. Space moves an item to the other one, ^ goes to the left list, and $ to the right one, whose tags are the
+answer.
+.TP
+.B \-\-treeview TEXT HEIGHT WIDTH LIST\-HEIGHT [TAG ITEM STATUS DEPTH]...
+One item of a tree. DEPTH is how far it is from the root, which has 0.
+.SS Numbers, dates, and files
+.TP
+.B \-\-rangebox TEXT HEIGHT WIDTH LEAST MOST START
+A number from LEAST to MOST.
+.TP
+.B \-\-calendar TEXT HEIGHT WIDTH [DAY MONTH YEAR]
+A date, which starts at this one, or today. The answer looks like 24/12/2026.
+.TP
+.B \-\-timebox TEXT HEIGHT [WIDTH HOUR MINUTE SECOND]
+A time, which starts at this one, or now. The answer looks like 23:59:59.
+.TP
+.B \-\-fselect PATH HEIGHT WIDTH, \-\-dselect PATH HEIGHT WIDTH
+A file, or a directory. Space copies the name in a list to the line below, and what is written there is completed
+from the lists.
+.SS Files and programs
+.TP
+.B \-\-textbox FILE HEIGHT WIDTH
+What FILE says.
+.TP
+.B \-\-tailbox FILE HEIGHT WIDTH
+The end of FILE, and what others add to it.
+.TP
+.B \-\-tailboxbg FILE HEIGHT WIDTH
+The same, behind the boxes that follow. It ends with the last of them.
+.TP
+.B \-\-progressbox [TEXT] HEIGHT WIDTH
+Standard input, as it comes. The box ends with it.
+.TP
+.B \-\-programbox [TEXT] HEIGHT WIDTH
+The same, with OK at its end.
+.TP
+.B \-\-prgbox [TEXT] COMMAND HEIGHT WIDTH
+What COMMAND writes, with OK at its end. /bin/sh runs it.
+.TP
+.B \-\-gauge TEXT HEIGHT WIDTH [PERCENT]
+How far a job is. Each line of standard input is a new number, and the box ends with the input. After a line that is
+XXX come a number, a new text of one or more lines, and another XXX.
+.TP
+.B \-\-mixedgauge TEXT HEIGHT WIDTH PERCENT [TAG STATE]...
+How far a job and its parts are, without waiting. A STATE is 0 for Succeeded, 1 for Failed, 2 for Passed, 3 for
+Completed, 4 for Checked, 5 for Done, 6 for Skipped, 7 for In Progress, 8 for nothing, and 9 for N/A. One that is
+negative is a number of percent, and any other text stands for itself.
+.SH OPTIONS
+.SS Around the next box
+Each of these holds for one box. Most that are about yes or no also exist with no\- before them, or without it, to
+turn them off again.
+.TP
+.B \-\-title TEXT, \-\-backtitle TEXT, \-\-hline TEXT
+Show a text in the frame of the box, in the first row of the screen, or in the lower line of the frame.
+.TP
+.B \-\-begin Y X
+The place of the box, counted from 0.
+.TP
+.B \-\-aspect N
+How many columns a box has for each row, when both of its sizes are 0. It is 9 otherwise.
+.TP
+.B \-\-no\-shadow, \-\-no\-lines, \-\-ascii\-lines
+Draw no shadow, no lines, or lines of ASCII characters.
+.TP
+.B \-\-clear, \-\-keep\-window
+Remove the box before the next one comes, or paint it again when the last one is over. Without a box, \-\-clear clears
+the screen.
+.TP
+.B \-\-sleep SECONDS, \-\-beep\-after
+Wait after the box, or ring the bell.
+.TP
+.B \-\-timeout SECONDS
+End a box that nobody answers. Each key starts the time again.
+.TP
+.B \-\-hfile FILE
+Show FILE when someone presses F1.
+.TP
+.B \-\-no\-mouse
+Leave the mouse to the terminal.
+.SS Buttons
+.TP
+.B \-\-ok\-label TEXT, \-\-cancel\-label TEXT, \-\-yes\-label TEXT, \-\-no\-label TEXT, \-\-extra\-label TEXT, \-\-help\-label TEXT, \-\-exit\-label TEXT
+The text of a button.
+.TP
+.B \-\-extra\-button, \-\-help\-button
+Show one more button.
+.TP
+.B \-\-no\-ok, \-\-no\-cancel, \-\-nook, \-\-nocancel
+Leave a button out. Without OK, Enter means OK on every button, while Space, a click, a letter, and Ctrl\-D mean the
+button itself. A \-\-yesno always has both of its buttons, and Enter means the one that it is on.
+.TP
+.B \-\-defaultno, \-\-default\-button NAME
+Start on No or Cancel, or on the button NAME, which is ok, yes, cancel, no, help, or extra.
+.TP
+.B \-\-cursor\-off\-label
+Do not put the cursor on the button, for terminals that show both in the same way.
+.SS Text
+.TP
+.B \-\-cr\-wrap
+Keep the ends of the lines in a TEXT. Without it, they are blanks when the TEXT has a \en.
+.TP
+.B \-\-no\-collapse
+Keep blanks that follow each other, and tabs. Without it, several are one.
+.TP
+.B \-\-no\-nl\-expand
+Do not take \en for a new line.
+.TP
+.B \-\-trim
+In a TEXT without \en, leave out the blanks at its start, and join its lines.
+.TP
+.B \-\-colors
+Let \eZ and one more character change the text: 0 to 7 are black, red, green, yellow, blue, magenta, cyan, and white, b
+is bold, u is underlined, r is reversed, B, U, and R end these, and n ends all.
+.TP
+.B \-\-color\-mode 2
+The same in \-\-textbox and in the output of programs.
+.TP
+.B \-\-tab\-len N, \-\-tab\-correct
+How many columns a tab has in a \-\-textbox.
+.SS Lists and forms
+.TP
+.B \-\-default\-item TAG
+Start on this item, or on the field with this label.
+.TP
+.B \-\-no\-tags, \-\-no\-items
+Do not show the tags, or have only a TAG and no ITEM on the command line.
+.TP
+.B \-\-item\-help
+Each item has one more argument, which the last row of the screen shows. The button Help then writes HELP and this text.
+.TP
+.B \-\-help\-tags, \-\-help\-status
+Write the tag with Help and not the text, or the state of the whole list too.
+.TP
+.B \-\-visit\-items
+Let Tab stop at the list too, which then has the keys first.
+.TP
+.B \-\-no\-hot\-list
+Letters do not go to an item.
+.TP
+.B \-\-column\-separator TEXT
+The items are a table, with TEXT between the columns.
+.TP
+.B \-\-scrollbar
+Show how far a list is scrolled.
+.TP
+.B \-\-reorder
+Let a build list have the order in which the items were moved.
+.TP
+.B \-\-max\-input N
+How many bytes a line that is typed has at most, without half a character at its end. It is 2048 otherwise, and with 0.
+A longer line of an \-\-editbox stays as it was.
+.TP
+.B \-\-insecure
+Show a star for each character of a password.
+.SS Dates
+.TP
+.B \-\-date\-format FORMAT, \-\-time\-format FORMAT
+How the answer looks, as in strftime(3).
+.TP
+.B \-\-week\-start DAY, \-\-iso\-week
+The first day of a week, as a number from 0 for Sunday or the start of its name, or weeks as ISO 8601 has them, which
+start on Monday.
+.SS The answer
+.TP
+.B \-\-stdout, \-\-stderr, \-\-output\-fd FD
+Where it goes. The boxes are always on the terminal, also when standard output is a file.
+.TP
+.B \-\-separate\-output
+Write each tag on its own line, without quotes. Behind the answer of another box, nothing stands between the two.
+.TP
+.B \-\-output\-separator TEXT, \-\-separator TEXT, \-\-separate\-widget TEXT
+Write TEXT between the parts of an answer, or between the answers of two boxes, which is a tab otherwise. The first two
+also stand before the first part of an answer, and the third one also where the box before had no answer.
+.TP
+.B \-\-quoted, \-\-single\-quoted
+Quote every part of an answer, or use ' and not ". These quotes are no safe input for eval: a ' alone brings none, and
+between " a \e stands before more characters than a shell takes it away from. \-\-separate\-output needs no quotes.
+.TP
+.B \-\-print\-size, \-\-last\-key
+Write the size of the box too, or the number of the last key.
+.SS For the program
+.TP
+.B \-\-and\-widget
+Go on with the next box after any button. Escape still ends dialog.
+.TP
+.B \-\-input\-fd FD
+Read the keys from this file descriptor, which can be a terminal, a file, or a pipe. When they are over, a box that needs
+one ends dialog with the status 255, and a gauge, a pause, and the output of a program go on.
+.TP
+.B \-\-file FILE
+Read more arguments from FILE, or from a file descriptor as &3. They are separated by blanks, and " and \e protect them.
+.TP
+.B \-\-create\-rc FILE
+Write a FILE for DIALOGRC, with every setting, and with the keys that the one in use has. If there is a FILE already,
+the new one is written beside it and takes its name when it is whole. A FILE that you may not write stays as it is.
+.TP
+.B \-\-print\-maxsize
+Write the size of the screen, as in "MaxSize: 24, 80".
+.TP
+.B \-\-print\-text\-size TEXT [HEIGHT [WIDTH]], \-\-print\-text\-only TEXT [HEIGHT [WIDTH]]
+Write how large a box for TEXT would be, or TEXT with the lines that it would have.
+.TP
+.B \-\-print\-version, \-\-version
+Write the version, to where the answers go or to standard output.
+.TP
+.B \-\-erase\-on\-exit, \-\-keep\-tite
+Clear the screen at the end, or go back to what the terminal showed before.
+.TP
+.B \-\-ignore
+Do not mind options that are not known.
+.TP
+.B \-\-args
+Write the arguments to standard error.
+.TP
+.B \-\-help
+Print a summary of the options.
+.PP
+After \-\-, the next word is no option but a text, a tag, or an item, whatever it starts with.
+.SH KEYS
+.TP
+.B Tab, Shift\-Tab, Left, Right
+Go to the next part of the box or the next button, or to the one before.
+.TP
+.B Up, Down, +, \-, Page Up, Page Down, Home, End
+Move in a list, or change a date, a time, or a number.
+.TP
+.B 1 to 9, a letter
+Go to an item of a list. A letter of a button in another color presses it where no list or line takes it.
+.TP
+.B Space
+Mark an item, or press a button.
+.TP
+.B Enter
+Press the button.
+.TP
+.B Escape
+Leave, without an answer.
+.TP
+.B Ctrl\-A, Ctrl\-E, Ctrl\-K, Ctrl\-U
+In a line of text, go to its start or its end, delete to its end, or delete all of it.
+.TP
+.B /, ?, n, N
+In a \-\-textbox, look for a text forward or backward, and for the next one or the one before.
+.TP
+.B h, j, k, l, g, G, 0
+In a \-\-textbox, scroll left, down, up, and right, or go to the top, the end, or the first column. Space and b turn
+pages there.
+.TP
+.B F1
+Show the file of \-\-hfile.
+.TP
+.B Ctrl\-L
+Paint the screen again.
+.SH FILES
+The first one of $DIALOGRC, ~/.dialogrc, and /etc/dialogrc that is there gives colors and defaults, one on each line.
+\-\-create\-rc writes one with all of them and a comment for each.
+.TP
+.B aspect, tab_len, separate_widget, visit_items, use_scrollbar, use_shadow, use_colors
+What the options of these names do. The last two are ON otherwise.
+.TP
+.B dialog_color = (BLACK,WHITE,OFF)
+The letters, what is behind them, and whether they are bold. Two more words, also ON or OFF, are for underlined and
+reversed. The name of another color can stand there too.
+.TP
+.B bindkey WIDGET KEY ACTION
+A key for one kind of box, or for all with *. KEY is a character, ^X, F1 to F63, or a name such as TAB, UP, and NPAGE.
+ACTION is FIELD_NEXT, FIELD_PREV, FORM_NEXT, FORM_PREV, HELPFILE, or LEAVE.
+.SH ENVIRONMENT
+.TP
+.B DIALOGRC
+The file with colors.
+.TP
+.B DIALOGOPTS
+Options that hold for every box.
+.TP
+.B DIALOG_OK, DIALOG_CANCEL, DIALOG_HELP, DIALOG_EXTRA, DIALOG_ITEM_HELP, DIALOG_TIMEOUT, DIALOG_ESC, DIALOG_ERROR
+Other exit statuses.
+.TP
+.B TERM, HOME, LC_ALL, LC_TIME, LANG, TZ
+The kind of terminal, the home directory, the language of dates, whether the terminal shows UTF\-8, and the zone for
+times.
+.SH EXIT STATUS
+0 for OK and Yes, 1 for Cancel and No, 2 for Help, 3 for Extra, and 255 for Escape, for a \-\-timeout, and for an error.
+.SH NOTES
+Text comes from outside: a control character in it is shown, as ^G for instance, and does nothing to the terminal. A
+script that does not know what its text starts with puts \-\- before each such word.
+.PP
+A signal that ends dialog leaves the terminal as it was before, and so does every other end.
+.PP
+A password does not get onto the screen, but the INIT of a \-\-passwordbox is on the command line, where other users of
+the machine can see it.
+.SH LIMITS
+\-\-trace is refused, because it would write passwords into a file, and so is \-\-no\-kill: nothing stays behind when
+dialog ends. An unknown option, or an argument too few, is an error with the exit status 255. \-\-week\-start locale is
+Sunday.
+.PP
+Some boxes look different from those of the original, whose version is in the first row. When the terminal gets another
+size, the open box finds a new place, and the ones behind it are gone. A \-\-programbox, a \-\-progressbox, and a
+\-\-prgbox of size 0 are as large as the screen. A click on an item only chooses it. In a box that is too small for its
+parts, they are cut.
+.PP
+A file for a box, for \-\-hfile, for \-\-file, or for DIALOGRC has at most 64 MiB, except in a \-\-tailbox.
+.SH EXAMPLES
+.TP
+.B name=$(dialog \-\-stdout \-\-inputbox 'Your name?' 0 0)
+Ask for a name.
+.TP
+.B if dialog \-\-yesno 'Restart now?' 0 0; then reboot; fi
+Ask a question.
+.TP
+.B dialog \-\-stdout \-\-separate\-output \-\-checklist Install 0 0 0 vim Editor on gcc Compiler off
+Write one tag on each line.
+.TP
+.B make 2>&1 | dialog \-\-title Build \-\-programbox 0 0
+Show what a program writes.
+.TP
+.B dialog \-\-stdout \-\-date\-format %Y\-%m\-%d \-\-calendar 'Which day?' 0 0
+Ask for a date, and write it as 2026\-12\-24.
+.TP
+.B dialog \-\-begin 0 0 \-\-tailboxbg log 10 70 \-\-and\-widget \-\-begin 12 20 \-\-yesno 'Stop it?' 6 30
+Show a file that grows behind a question.
+.SH SEE ALSO
+whiptail(1), bash(1), tput(1)
