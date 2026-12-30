@@ -124,6 +124,29 @@ fn high_tables(mut state: u32, bytes: &[u8]) -> u32 {
     state
 }
 
+/// The CRC-24 of OpenPGP (RFC 9580 section 6.1.1), most significant bit first. The first
+/// `previous` is `CRC24`.
+pub fn crc24(previous: u32, bytes: &[u8]) -> u32 {
+    static TABLE: [u32; 256] = {
+        let mut table = [0; 256];
+        let mut byte = 0;
+        while byte < 256 {
+            let mut x = (byte as u32) << 16;
+            let mut bit = 0;
+            while bit < 8 {
+                x = x << 1 ^ if x & 0x80_0000 != 0 { 0x186_4cfb } else { 0 };
+                bit += 1;
+            }
+            table[byte] = x;
+            byte += 1;
+        }
+        table
+    };
+    let next = |state: u32, byte: &u8| state << 8 ^ TABLE[(state >> 16) as u8 as usize ^ *byte as usize];
+    bytes.iter().fold(previous, next) & 0xff_ffff
+}
+pub const CRC24: u32 = 0xb7_04ce;
+
 /// Reflected CRC-64/XZ.
 pub fn crc64(previous: u64, bytes: &[u8]) -> u64 {
     let state = !previous;

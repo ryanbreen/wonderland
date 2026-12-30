@@ -1,0 +1,37 @@
+# off=0 ctb=99 tag=6 hlen=3 plen=269
+:public key packet:
+	version 4, algo 1, created 1704449700, expires 0
+	pkey[0]: [2048 bits]
+	pkey[1]: [17 bits]
+	keyid: 8708C95D1069F331
+# off=272 ctb=b4 tag=13 hlen=2 plen=29
+:user ID packet: "Rosa Quill <rosa@example.org>"
+# off=303 ctb=89 tag=2 hlen=3 plen=334
+:signature packet: algo 1, keyid 8708C95D1069F331
+	version 4, created 1704449700, md5len 0, sigclass 0x13
+	digest algo 10, begin of digest 52 db
+	hashed subpkt 33 len 21 (issuer fpr v4 12B8B959A0BF51311A5859978708C95D1069F331)
+	hashed subpkt 2 len 4 (sig created 2024-01-05)
+	hashed subpkt 27 len 1 (key flags: 03)
+	hashed subpkt 11 len 4 (pref-sym-algos: 9 8 7 2)
+	hashed subpkt 21 len 5 (pref-hash-algos: 10 9 8 11 2)
+	hashed subpkt 22 len 3 (pref-zip-algos: 2 3 1)
+	hashed subpkt 30 len 1 (features: 01)
+	hashed subpkt 23 len 1 (keyserver preferences: 80)
+	subpkt 16 len 8 (issuer key ID 8708C95D1069F331)
+	data: [2045 bits]
+# off=640 ctb=b9 tag=14 hlen=3 plen=269
+:public sub key packet:
+	version 4, algo 1, created 1704449700, expires 0
+	pkey[0]: [2048 bits]
+	pkey[1]: [17 bits]
+	keyid: 91C06DFF96FB50D7
+# off=912 ctb=89 tag=2 hlen=3 plen=310
+:signature packet: algo 1, keyid 8708C95D1069F331
+	version 4, created 1704449700, md5len 0, sigclass 0x18
+	digest algo 10, begin of digest 96 90
+	hashed subpkt 33 len 21 (issuer fpr v4 12B8B959A0BF51311A5859978708C95D1069F331)
+	hashed subpkt 2 len 4 (sig created 2024-01-05)
+	hashed subpkt 27 len 1 (key flags: 0C)
+	subpkt 16 len 8 (issuer key ID 8708C95D1069F331)
+	data: [2045 bits]

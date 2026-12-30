@@ -1,0 +1,14 @@
+{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
+{prog}:                using RSA key 12B8B959A0BF51311A5859978708C95D1069F331
+{prog}:                issuer "rosa@example.org"
+{prog}: Good signature from "Rosa Quill <rosa@example.org>" [unknown]
+{prog}: WARNING: The key's User ID is not certified with a trusted signature!
+{prog}:          There is no indication that the signature belongs to the owner.
+Primary key fingerprint: 12B8 B959 A0BF 5131 1A58  5997 8708 C95D 1069 F331
+{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
+{prog}:                using EDDSA key 08D74D6E6A80A08D7066CA958AADE2AF67A5DCFF
+{prog}:                issuer "edda@example.org"
+{prog}: Good signature from "Edda Finch <edda@example.org>" [unknown]
+{prog}: WARNING: The key's User ID is not certified with a trusted signature!
+{prog}:          There is no indication that the signature belongs to the owner.
+Primary key fingerprint: 08D7 4D6E 6A80 A08D 7066  CA95 8AAD E2AF 67A5 DCFF

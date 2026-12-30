@@ -1,0 +1,7 @@
+{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
+{prog}:                using DSA key 952D005E3FBEDE0E4536C815AA451904C05401B4
+{prog}:                issuer "dora@example.org"
+{prog}: Good signature from "Dora Salt <dora@example.org>" [unknown]
+{prog}: WARNING: The key's User ID is not certified with a trusted signature!
+{prog}:          There is no indication that the signature belongs to the owner.
+Primary key fingerprint: 952D 005E 3FBE DE0E 4536  C815 AA45 1904 C054 01B4

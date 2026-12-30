@@ -1,0 +1,1 @@
+{prog}: --send-keys is not here: this gpg checks signatures and keeps public keys, and asks no servers yet

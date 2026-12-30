@@ -1,0 +1,6 @@
+[GNUPG:] PLAINTEXT 74 0 
+one
+- two
+
+From three
+[GNUPG:] ERROR proc_pkt.plaintext 89_BAD_DATA

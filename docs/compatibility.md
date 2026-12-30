@@ -9,11 +9,11 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-29. The original's own version decides, so the revision of
-Debian's package can differ. The 648 installed names stand like this:
+Debian's package can differ. The 650 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 620 | Debian stable's version, in every recorded case |
+| 622 | Debian stable's version, in every recorded case |
 | 5 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 14 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,15 +21,15 @@ Debian's package can differ. The 648 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 648 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 639 of them have such records,
-from 108 projects, and 6 have none. Being listed does not mean that every option works:
+expected output, or that read ours back, and its version. 650 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 641 of them have such records,
+from 109 projects, and 6 have none. Being listed does not mean that every option works:
 see the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 162 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 201 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -119,6 +119,7 @@ the one that these cases were run from.
 | [Certbot](https://eff-certbot.readthedocs.io/) | 4.0.0 | same | certbot 4.0.0-2+deb13u1 | 87 | `waxseal` |
 | [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-client 1:10.0p1-7+deb13u4, openssh-server 1:10.0p1-7+deb13u4, openssh-sftp-server 1:10.0p1-7+deb13u4 | 118 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan sshd` |
 | [OpenSSL](https://openssl-library.org/news/) | 3.5.10 | same | openssl 3.5.10-1~deb13u1 | 262 | `openssl` |
+| [GnuPG](https://gnupg.org/) | 2.4.7 | same | gpg 2.4.7-21+deb13u1+b5, gpgv 2.4.7-21+deb13u1+b5 | 583 | `gpg gpgv` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 246 | `ip ss` |
 | [net-tools](https://sourceforge.net/projects/net-tools/files/) | 2.10 | same | net-tools 2.10-1.3 | 230 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
 | [iputils](https://github.com/iputils/iputils/releases) | 20240905 | same | iputils-arping 3:20240905-3, iputils-clockdiff 3:20240905-3, iputils-ping 3:20240905-3, iputils-tracepath 3:20240905-3 | 75 | `arping clockdiff ping ping6 tracepath` |
@@ -330,6 +331,8 @@ written by hand.
 | `fbset` | fbset 2.1 | 3 | `info show mode database timing unknown` |
 | `fgconsole` | kbd 2.7.1 | 3 | `active next` |
 | `funzip` | none | 26 | `password-ask` |
+| `gpg` | GnuPG 2.4.7 | 317 | `dearmor-there dearmor-clear form-desig form-evil form-evil2 form-expself form-foreignrev odd-dupuid odd-names trust-key import-form-desig import-form-evil import-form-evil2 import-form-foreignrev refused-s refused-b refused-clear-sign refused-e refused-c refused-gen-key refused-quick-gen-key refused-recv-keys refused-search-keys refused-refresh-keys refused-locate-keys refused-send-keys refused-export-secret-keys refused-quick-add-uid refused-sign-key decrypt-sealed import-private list-secret help version` |
+| `gpgv` | GnuPG 2.4.7 | 266 | `key-form-evil key-form-evil2 packets-crc help version` |
 | `halt` | sysvinit 3.14 | 2 | `operand` |
 | `hexedit` | hexedit 1.6 | 15 | `bad-option extra-operand` |
 | `iostat` | sysstat 12.7.5 | 3 | `usage` |
@@ -393,7 +396,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 56 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
-own manuals' options, and `psh` has no original manual. For the other 587 names the
+own manuals' options, and `psh` has no original manual. For the other 589 names the
 version is unknown.
 
 | Project | Manual | Commands |

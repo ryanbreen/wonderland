@@ -1,0 +1,566 @@
+.TH GPG 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+gpg \- check OpenPGP signatures, and keep the public keys for it
+.SH SYNOPSIS
+.B gpg
+.RI [ option ]...
+.RI [ command ]
+.RI [ argument ]...
+.SH DESCRIPTION
+A signature shows that a file is the one that the owner of a key has signed.
+.B gpg
+checks signatures, imports, lists, exports, and deletes public keys, turns keys and signatures from text
+into bytes and back, and shows what such a file is made of. It has no private keys yet: see LIMITS.
+.PP
+A file without a command is checked if it is a message or a signature, and shown if it is a key. A hyphen, or
+no file, is standard input. Options can stand in any order in front of the first file, name, or other
+word, and \-\- ends them.
+.PP
+.B "Good signature"
+means that the text or file is, byte for byte, what somebody signed with that key, that the key or
+subkey may sign, and that the main key vouches for the subkey and the subkey for its main key. It does not
+say whose key it is. Anyone can make a key with any name, so compare its fingerprint with one
+from a source that you trust. A signature by a key that has expired or was revoked is told as such.
+.SS Keys and their names
+Most commands take the name of a key as a fingerprint, a key ID of 16 or 8 digits, an address
+in angle brackets
+.RB ( <una@example.org> ),
+a whole name behind an equals sign, or a part of a name. Only a fingerprint names one key for certain.
+An exclamation mark behind a fingerprint or an ID means this very key or subkey.
+.SH COMMANDS
+.SS "Check and read"
+.TP
+.BI \-\-verify " " \fR[ "file " \fR[ data \fR...]]
+Check a message that has its signature in it, or, with
+.IR data ,
+a signature that stands in a file of its own. A signature alone, such as
+.IR notes.tar.asc ,
+is about the file with the same name without its end. Several files with data are signed as one.
+.TP
+.BI "\-\-verify\-files " file\fR...
+Check several messages, or those whose names standard input has, one on each line.
+.TP
+.BI "\-d, \-\-decrypt" " " \fR[ file \fR]
+Write the text of a message that is signed, and check it. Wait for the exit status before
+you use the text.
+.TP
+.BI "\-\-decrypt\-files " file\fR...
+Write the text of each into a file without the .gpg or .asc at the end.
+.TP
+.BI \-\-list\-packets " " \fR[ file \fR]
+Show each packet of a file: where it is, how long it is, and what it says.
+.TP
+.BI "\-\-dearmor, \-\-dearmour" " " \fR[ file \fR]
+Turn a key or a signature from text into bytes.
+.TP
+.BI "\-\-enarmor, \-\-enarmour" " " \fR[ file \fR]
+Turn bytes into text.
+.TP
+.BI "\-\-print\-md " "hash " \fR[ file \fR...]
+Write digests, with a hash such as sha256, or * for all of them.
+.TP
+.BI \-\-print\-mds " " \fR[ file \fR...]
+Write the digests of every hash.
+.TP
+.BI "\-\-gen\-random " "level " \fR[ count \fR]
+Write random bytes: with the levels 0, 1, and 2 as they are, with 16 as hexadecimal digits, and with 30 as 30
+letters and digits that make a password.
+.SS "Keys"
+.TP
+.BI \-\-import " " \fR[ file \fR...]
+Put the keys of files into the keyring. What does not hold is left out: signatures that are wrong, and
+subkeys that the main key does not vouch for. A revocation is put to the key that it is about.
+.TP
+.BI "\-\-show\-keys, \-\-show\-key" " " \fR[ file \fR...]
+Show the keys in files, and import nothing.
+.TP
+.BI "\-k, \-\-list\-keys, \-\-list\-public\-keys" " " \fR[ name \fR...]
+Show the keys in the keyrings, or those with the names.
+.TP
+.BI \-\-fingerprint " " \fR[ name \fR...]
+The same with the fingerprints in groups of four digits. Twice, it shows those of the subkeys as well.
+.TP
+.BI "\-\-list\-signatures, \-\-list\-sigs" " " \fR[ name \fR...]
+Show who signed each name, without a check.
+.TP
+.BI "\-\-check\-signatures, \-\-check\-sigs" " " \fR[ name \fR...]
+Check these signatures too, and mark them with ! if they are good and \- if they are not.
+.TP
+.BI "\-K, \-\-list\-secret\-keys" " " \fR[ name \fR...]
+Show the private keys, of which there are none.
+.TP
+.BI \-\-export " " \fR[ name \fR...]
+Write keys, or all of them, to standard output or a file.
+.TP
+.BI "\-\-delete\-keys " name\fR...
+Take keys out of the keyring, after a question for each. With
+.BR \-\-batch ,
+this needs
+.B \-\-yes
+or a fingerprint.
+.SS "Trust"
+.TP
+.BI "\-\-edit\-key " "name " \fR[ word \fR...]
+Read words, from the command line and then from the terminal:
+.B list
+shows the key,
+.B fpr
+its fingerprint,
+.B trust
+asks how far you trust its owner to look closely at the keys of others,
+.B help
+lists the rest, and
+.B quit
+ends it. A key of your own has the level 5 (ultimate).
+.TP
+.BI "\-\-quick\-set\-ownertrust " "name level"
+The same in one step:
+.BR undefined ,
+.BR never ,
+.BR marginal ,
+.BR full ,
+or
+.BR ultimate .
+.TP
+.B \-\-export\-ownertrust
+Write the levels, one line with a fingerprint and a number for each key.
+.TP
+.BI \-\-import\-ownertrust " " \fR[ file \fR]
+Read such lines.
+.TP
+.B "\-\-check\-trustdb, \-\-update\-trustdb"
+Find out again which keys can be believed. This happens by itself when keys or levels change.
+.SS "Other commands"
+.TP
+.BI \-\-list\-config " " \fR[ name \fR...]
+List for a program, with
+.BR \-\-with\-colons ,
+the algorithms, curves, and hashes that are here.
+.TP
+.B "\-h, \-\-help"
+Show a list of the options.
+.TP
+.B \-\-version
+Show the version.
+.TP
+.B \-\-warranty
+Show the license.
+.TP
+.B \-\-dump\-options
+List every option, each on a line of its own.
+.SH OPTIONS
+.SS "What is written"
+.TP
+.B "\-a, \-\-armor, \-\-armour"
+Export keys as text.
+.TP
+.B "\-\-no\-armor, \-\-no\-armour"
+Take the input for bytes, even if it looks like text.
+.TP
+.BI "\-o, \-\-output " file
+Write to a file. A hyphen is standard output. Before a file is written over, there is a question.
+.TP
+.B \-\-yes
+Answer yes to such questions.
+.TP
+.B \-\-no
+Answer no.
+.TP
+.BI "\-\-comment " text
+Write this comment into the text form. More of them make more lines, and
+.B \-\-no\-comments
+takes back those before it.
+.TP
+.B "\-\-emit\-version, \-\-no\-emit\-version, \-\-no\-version"
+Write the version into the text form, or not, which is the default.
+.TP
+.B \-\-with\-colons
+List for a program: one record on each line, with colons between its fields. Its form does not
+change with the language or the terminal.
+.TP
+.B \-\-fixed\-list\-mode
+Nothing, since such a list always has that form.
+.TP
+.B \-\-with\-fingerprint
+Show fingerprints in groups of four digits.
+.TP
+.B "\-\-with\-subkey\-fingerprint, \-\-with\-subkey\-fingerprints"
+Show those of the subkeys as well.
+.TP
+.B \-\-with\-keygrip
+Show the keygrips, by which an agent knows a key.
+.TP
+.B \-\-with\-key\-data
+List the numbers of the keys as well.
+.TP
+.B "\-\-with\-sig\-list, \-\-with\-sig\-check"
+List the signatures as well, or check them too.
+.TP
+.B \-\-with\-secret
+Tell which keys have a private key here, which none has.
+.TP
+.BI "\-\-keyid\-format " format
+Show the IDs of keys as
+.BR none ,
+.BR short ,
+.BR long ,
+.BR 0xshort ,
+or
+.BR 0xlong .
+.TP
+.BI "\-\-list\-options " list
+Words with commas between them, each with no\- in front to turn it off:
+.BR show\-usage ,
+.BR show\-policy\-urls ,
+.BR show\-notations ,
+.BR show\-std\-notations ,
+.BR show\-user\-notations ,
+.BR show\-keyserver\-urls ,
+.BR show\-uid\-validity ,
+.BR show\-unusable\-uids ,
+.BR show\-unusable\-subkeys ,
+.BR show\-keyring ,
+.BR show\-sig\-expire ,
+and
+.BR show\-only\-fpr\-mbox .
+The word help explains them, as it does for the three options like it.
+.TP
+.B \-\-show\-keyring
+The same as
+.BR "\-\-list\-options show\-keyring" .
+.TP
+.BI "\-\-verify\-options " list
+What to tell about a good signature:
+.BR show\-policy\-urls ,
+.BR show\-notations ,
+.BR show\-std\-notations ,
+.BR show\-user\-notations ,
+.BR show\-keyserver\-urls ,
+.BR show\-uid\-validity ,
+.BR show\-unusable\-uids ,
+and
+.BR show\-primary\-uid\-only .
+.TP
+.B "\-\-show\-notation, \-\-no\-show\-notation, \-\-show\-policy\-url, \-\-no\-show\-policy\-url"
+Turn the remarks and policies on or off in both of these.
+.SS "Which keys, and what of them"
+.TP
+.BI "\-\-homedir " folder
+The folder with the keys and the settings.
+.TP
+.BI "\-\-keyring " file
+Look into this keyring as well. Without a slash in its name, it is in the folder of the keys.
+.TP
+.BI "\-\-primary\-keyring " file
+The same, and new keys go there.
+.TP
+.B \-\-no\-default\-keyring
+Do not look into the usual keyring.
+.TP
+.B \-\-no\-keyring
+Use no keyring at all.
+.TP
+.BI "\-\-import\-options " list
+.B import\-show
+shows the keys that are imported,
+.B show\-only
+shows them and imports none,
+.B import\-export
+writes them out and imports none,
+.B merge\-only
+takes no new keys,
+.B import\-clean
+leaves out names and signatures of no use,
+.B import\-minimal
+leaves out all signatures of others,
+.B self\-sigs\-only
+does so before anything else,
+.B import\-local\-sigs
+takes signatures that were not meant for others,
+.B keep\-ownertrust
+keeps the level of a key that was here before, and
+.B fast\-import
+does not look at the trust at the end.
+.TP
+.BI "\-\-export\-options " list
+.BR export\-clean ,
+.BR export\-minimal ,
+and
+.B export\-local\-sigs
+are as above,
+.B export\-attributes
+writes pictures, which is the default,
+.B export\-sensitive\-revkeys
+writes who may revoke the key even if that is marked as private, and
+.B export\-dane
+writes records for the domain name system.
+.TP
+.BI "\-\-import\-filter " name = expression
+.B keep\-uid
+keeps only the names for which the expression holds, and
+.B drop\-sig
+leaves out the signatures for which it does. See FILTERS.
+.TP
+.BI "\-\-export\-filter " name = expression
+.B keep\-uid
+does the same for an export, and
+.B drop\-subkey
+leaves out subkeys.
+.TP
+.B "\-\-allow\-non\-selfsigned\-uid, \-\-no\-allow\-non\-selfsigned\-uid"
+Import a name that its owner has not signed, which is the default, or do not. Such a name never counts
+for a signature.
+.SS "What counts"
+.TP
+.BI "\-\-trust\-model " model
+.B pgp
+(the default) follows the signatures of keys whose owners you trust,
+.B classic
+does the same here,
+.B direct
+takes the levels as they are, and
+.B always
+asks nothing.
+.B auto
+is pgp.
+.TP
+.B \-\-always\-trust
+The same as
+.BR "\-\-trust\-model always" .
+.TP
+.BI "\-\-trusted\-key " fingerprint
+Trust this key like one of your own.
+.TP
+.BI "\-\-completes\-needed " n "\fR, \fP\-\-marginals\-needed " n "\fR, \fP\-\-max\-cert\-depth " n
+How many owners with full trust (1) or marginal trust (3) have to vouch for a key, and how long the chain
+to it can be (5).
+.TP
+.B "\-\-auto\-check\-trustdb, \-\-no\-auto\-check\-trustdb"
+Look at the trust again when that is due, which is the default, or do not.
+.TP
+.BI "\-\-assert\-signer " fingerprint
+Fail unless this key has signed. It can be given more than once, and anything that is no fingerprint is a file with
+one on each line.
+.TP
+.BI "\-\-assert\-pubkey\-algo " list
+Fail unless the key is of one of these kinds, as in
+.BR rsa3072,ed25519 ,
+or
+.BR >=rsa3072 .
+.TP
+.BI "\-\-weak\-digest " hash
+Reject signatures with this hash. MD5 is rejected without it.
+.TP
+.B \-\-allow\-weak\-digest\-algos
+Reject no hash.
+.TP
+.B \-\-allow\-weak\-key\-signatures
+Let signatures with SHA\-1 on the keys of others count, which they do not since 2019.
+.TP
+.BI "\-\-known\-notation " name
+Take a signature that insists on this remark.
+.TP
+.B "\-\-require\-cross\-certification, \-\-no\-require\-cross\-certification"
+Whether a subkey has to vouch for its main key too, which is the default. The old names are
+.B \-\-require\-backsigs
+and
+.BR \-\-no\-require\-backsigs .
+.TP
+.B \-\-ignore\-time\-conflict
+Take a signature that is older than its key.
+.TP
+.BI "\-\-faked\-system\-time " time
+Go by another time, in seconds since 1970 or as 20260131T120000. It goes on from there, or stands
+still with an exclamation mark at its end.
+.TP
+.B \-\-skip\-verify
+Do not check the signature of a message that is written out.
+.SS "Scripts and messages"
+.TP
+.B "\-\-batch, \-\-no\-batch"
+Ask nothing.
+.TP
+.B \-\-no\-tty
+Do not use the terminal.
+.TP
+.BI "\-\-status\-fd " n "\fR, \fP\-\-status\-file " file
+Write lines that begin with [GNUPG:] and that a program can read, to a descriptor or a file. A script should
+look for VALIDSIG with the fingerprint that it expects.
+.TP
+.BI "\-\-command\-fd " n "\fR, \fP\-\-command\-file " file
+Read the answers to questions from there, one on each line.
+.TP
+.BI "\-\-logger\-fd " n "\fR, \fP\-\-logger\-file " "file" "\fR, \fP\-\-log\-file " file
+Write messages there, and not to standard error.
+.TP
+.BI "\-\-options " file
+Read options from this file, and not from gpg.conf.
+.TP
+.B \-\-no\-options
+Read none, and make no folder.
+.TP
+.BI "\-\-trustdb\-name " file
+The file with the trust.
+.TP
+.B \-\-enable\-special\-filenames
+.BI \-& n
+in place of a file is descriptor
+.IR n .
+.TP
+.B \-\-no\-permission\-warning
+Do not warn about a folder that others can open.
+.TP
+.B "\-n, \-\-dry\-run"
+Change nothing.
+.TP
+.B "\-q, \-\-quiet"
+Say less.
+.TP
+.B "\-v, \-\-verbose, \-\-no\-verbose"
+Say more, or no longer.
+.TP
+.B \-\-multifile
+Let a command take several files.
+.PP
+Options that only matter for signing, encrypting, agents, and servers are accepted and do nothing, so an
+existing gpg.conf works.
+.SH FILTERS
+An expression compares a property with a value, as in
+.BR "uid =~ example.org" .
+The operators for text are =~ (has), !~ (has not), =, <>, \-le, \-lt, \-gt, and \-ge, and for numbers ==, !=, <=, <, >, and >=.
+\-n and \-z ask whether anything is there, and \-t and \-f whether it is true, without a value. && and || join two
+comparisons, and && binds more tightly. In front of a property, \-c tells large from small letters, \-t keeps the
+spaces around the value, and \-\- lets the value have && and || in it.
+.PP
+The properties are
+.BR uid ,
+.BR mbox ,
+.BR primary ,
+.BR expired ,
+and
+.B revoked
+for a name;
+.BR algostr ,
+.BR key_algo ,
+.BR key_size ,
+.BR key_created ,
+.BR key_expires ,
+.BR fpr ,
+.BR usage ,
+.BR expired ,
+.BR revoked ,
+.BR disabled ,
+and
+.B secret
+for a key; and
+.BR sig_created ,
+.BR sig_expires ,
+.BR sig_algo ,
+.BR sig_digest_algo ,
+and
+.B expired
+for a signature. A time is in seconds, or with _d behind its name a date such as 2026\-01\-31.
+.SH EXIT STATUS
+0 when all went well, 1 when a signature is bad, and 2 when anything else is wrong.
+.SH ENVIRONMENT
+.TP
+.B GNUPGHOME
+The folder with the keys, in place of ~/.gnupg.
+.TP
+.B TZ
+The time zone of the times that are shown.
+.SH FILES
+.TP
+.I ~/.gnupg
+The folder with the keys. It is made when it is needed, for you alone.
+.TP
+.I ~/.gnupg/pubring.kbx
+The keyring. The original of Debian 13 reads and writes the same file.
+.TP
+.I ~/.gnupg/pubring.gpg
+The older form, which is used if it is there.
+.TP
+.I ~/.gnupg/trustdb.gpg
+The levels of trust, and what follows from them.
+.TP
+.I ~/.gnupg/gpg.conf
+Options without their two hyphens, one on each line. A number sign begins a comment.
+.PP
+Several programs can change a keyring at the same time. Each waits for the others, and writes a new file that
+takes the place of the old one when it is complete.
+.SH LIMITS
+.IP \(bu 2
+There are no private keys and no passphrases. Every command that makes a key, signs, encrypts, or opens an
+encrypted message says so, and ends with 2. From a file with a private key,
+.B \-\-import
+takes the public part, and ends with 2 as well.
+.IP \(bu 2
+There are no keyservers:
+.BR \-\-receive\-keys ,
+.BR \-\-search\-keys ,
+.BR \-\-refresh\-keys ,
+.BR \-\-locate\-keys ,
+.BR \-\-fetch\-keys ,
+and
+.B \-\-send\-keys
+are refused. Fetch a key with curl(1).
+.IP \(bu 2
+Keys are RSA (1024 to 16384 bits for a check), DSA, ECDSA on the NIST curves, brainpool, and secp256k1, Ed25519, and Ed448.
+Signatures of version 6, and by the algorithms that RFC 9580 has added, are not checked, as in Debian 13.
+.IP \(bu 2
+The
+.B tofu
+models of trust are missing. A trust signature, which lets its owner vouch for others, counts as an
+ordinary one. Also missing are
+.BR \-\-list\-trustdb ,
+.BR \-\-export\-ssh\-key ,
+.BR \-\-server ,
+photo IDs in a viewer, and commands in gpg.conf.
+.IP \(bu 2
+.B \-\-edit\-key
+changes trust alone.
+.IP \(bu 2
+An import leaves out signatures that are wrong, also those of others, and counts what is left.
+.IP \(bu 2
+Control characters in a name, bytes that are no text, and characters that turn the direction of a line around are
+shown as \ex and digits. Other names are shown in UTF\-8 in every locale.
+.IP \(bu 2
+Messages that only help to debug the original are missing, and what
+.B \-\-edit\-key
+says is in words of our own.
+.SH EXAMPLES
+Turn the key of a software source into the form that apt(8) wants.
+.EX
+curl \-fsSL https://packages.example.org/key.asc | gpg \-\-dearmor \-o /etc/apt/keyrings/example.gpg
+.EE
+.PP
+See whose key is in a file before you use it.
+.EX
+gpg \-\-show\-keys KEYS
+.EE
+.PP
+Check a download with the keys of its authors.
+.EX
+gpg \-\-import KEYS
+gpg \-\-verify notes\-1.0.tar.gz.asc notes\-1.0.tar.gz
+.EE
+.PP
+Do the same in a script, for one key alone, without a trace in your own keyring.
+.EX
+export GNUPGHOME=$(mktemp \-d)
+gpg \-\-batch \-\-import release\-key.asc
+gpg \-\-batch \-\-assert\-signer 12B8B959A0BF51311A5859978708C95D1069F331 \e
+    \-\-verify SHA256SUMS.asc SHA256SUMS && sha256sum \-c SHA256SUMS
+.EE
+.PP
+Check a list that is signed in place, and use only the text that the signature is about.
+.EX
+gpg \-o SHA256SUMS \-d SHA256SUMS.asc && sha256sum \-c SHA256SUMS
+.EE
+.PP
+Give a public key to somebody else.
+.EX
+gpg \-a \-o una.asc \-\-export una@example.org
+.EE
+.SH SEE ALSO
+gpgv(1), curl(1), sha256sum(1), openssl(1), ssh\-keygen(1)

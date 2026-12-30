@@ -1,0 +1,1306 @@
+//! What a signature proves, and how a person or a script learns of it. "Good" is only said of a
+//! signature that holds over the very bytes that were given out or named, by a key that is
+//! allowed to sign; everything else about that key is told in the same breath.
+use crate::{
+    algorithm::{self, Hash},
+    armor::{Clear, Line, Note},
+    files,
+    keyblock::{
+        concluded, grouped, reason, reject, times_fit, Cross, KeyState, Keyblock, Rules, State,
+        Verdict, SIGNS,
+    },
+    packet::{tag, Content, Literal, OnePass, Packet, Packets, Size},
+    ring::{Rings, Who},
+    say::{hex, percent, quoted, shown, Console, Failure, Result},
+    signature::{mailbox, sub, Signature, CLEAR, DETACHED},
+    trust::{level, word, Model, Trust},
+};
+use bu_hash::Digest;
+use std::{
+    cell::RefCell,
+    ffi::OsString,
+    io::{self, Read, Write},
+};
+
+/// What a person wants to see of a good signature.
+#[derive(Clone, Copy, Debug)]
+pub struct Shows {
+    pub validity: bool,
+    pub primary_only: bool,
+    pub unusable: bool,
+    pub policy: bool,
+    pub keyserver: bool,
+    /// Remarks with a name that the standard gives, and with others.
+    pub standard: bool,
+    pub others: bool,
+}
+impl Default for Shows {
+    fn default() -> Self {
+        Self {
+            validity: true,
+            primary_only: false,
+            unusable: false,
+            policy: true,
+            keyserver: true,
+            standard: false,
+            others: false,
+        }
+    }
+}
+/// Who checks signatures: with which keys, and by which rules.
+pub struct Checker<'a> {
+    pub con: &'a Console,
+    pub rules: &'a Rules,
+    pub rings: &'a Rings,
+    /// None for the program that trusts every key it was given.
+    pub trust: Option<&'a RefCell<Trust>>,
+    /// Whether what others say of the keys may be looked at again on the way.
+    pub renews: bool,
+    pub shows: Shows,
+    /// Who must have signed, and with what kind of key.
+    pub signers: Vec<Vec<u8>>,
+    pub kinds: Vec<String>,
+}
+
+/// A digest over the data, as the signatures want it.
+struct Hasher {
+    hash: Hash,
+    /// Whether all ends of lines count alike. None for text that is that way already.
+    text: Option<bool>,
+    digest: Box<dyn Digest>,
+    /// The last byte was a carriage return.
+    held: bool,
+}
+impl Hasher {
+    fn new(hash: Hash, text: Option<bool>) -> Option<Self> {
+        Some(Self {
+            hash,
+            text,
+            digest: hash.start()?,
+            held: false,
+        })
+    }
+    fn update(&mut self, raw: &[u8]) {
+        if self.text != Some(true) {
+            self.digest.update(raw);
+            return;
+        }
+        for line in raw.split_inclusive(|b| *b == b'\n') {
+            if std::mem::take(&mut self.held) && line != b"\n" {
+                self.digest.update(b"\r");
+            }
+            match line {
+                [own @ .., b'\n'] => {
+                    self.digest.update(own.strip_suffix(b"\r").unwrap_or(own));
+                    self.digest.update(b"\r\n");
+                }
+                [own @ .., b'\r'] => {
+                    self.digest.update(own);
+                    self.held = true;
+                }
+                own => self.digest.update(own),
+            }
+        }
+    }
+}
+/// Data that the signatures are about, whatever file it came from.
+struct Signed {
+    hashers: Vec<Hasher>,
+    /// What a signature of version 5 has as well.
+    about: Vec<u8>,
+    /// No signature can be good any more: there was more than one text.
+    spoiled: bool,
+}
+impl Signed {
+    fn new(wanted: impl Iterator<Item = (Hash, Option<bool>)>, about: &[u8]) -> Self {
+        let mut own = Self {
+            hashers: Vec::new(),
+            about: about.to_vec(),
+            spoiled: false,
+        };
+        for (hash, text) in wanted {
+            let fits = |one: &Hasher| one.hash == hash && one.text == text;
+            if !own.hashers.iter().any(fits) {
+                own.hashers.extend(Hasher::new(hash, text));
+            }
+        }
+        own
+    }
+    fn update(&mut self, raw: &[u8]) {
+        for own in &mut self.hashers {
+            own.update(raw);
+        }
+    }
+    /// The digest that a signature should have made. An error is one with another hash than was
+    /// announced.
+    fn digest(&self, sig: &Signature) -> Option<Vec<u8>> {
+        let mut own = self.hashers.iter().filter(|own| own.hash == sig.hash);
+        let text = own
+            .clone()
+            .find(|own| own.text.is_none_or(|own| own == sig.is_text()));
+        let own = text.or(own.next())?;
+        let mut digest = own.digest.twin()?;
+        let about = match text.is_some() && !self.spoiled {
+            true => &self.about[..],
+            // The class of the signature is not the one that was announced, so nothing fits.
+            false => {
+                digest.update(b"no such text");
+                &[]
+            }
+        };
+        sig.finish(&mut *digest, about);
+        Some(digest.finish())
+    }
+}
+
+/// Where the text of a message goes.
+pub type Out<'a> = &'a mut dyn FnMut(&Literal) -> Result<Option<Box<dyn Write>>>;
+/// What a program does with an input.
+pub enum Task<'a> {
+    /// Tell whether it is signed. Without anything that is, this fails.
+    Verify(Out<'a>),
+    /// Give its text out, signed or not.
+    Read(Out<'a>),
+}
+
+/// What was there so far of a message.
+#[derive(Default)]
+struct Message {
+    /// What the one-pass packets announce.
+    announced: Vec<OnePass>,
+    sigs: Vec<Signature>,
+    signed: Option<Signed>,
+    /// Whether the text came right behind such packets, or behind signatures.
+    fits: bool,
+    /// Signatures came before anything else.
+    detached: bool,
+    any: bool,
+}
+
+impl Checker<'_> {
+    /// The files that signatures are about, by their names.
+    pub fn data(&self, names: &[OsString], special: bool) -> Result<Vec<Box<dyn Read + Send>>> {
+        if names.is_empty() {
+            self.con.log("no signed data");
+            return Err(Failure::new("No data", 58));
+        }
+        let open = |name: &OsString| {
+            files::input(name, special).inspect_err(|_| {
+                let name = shown(name.as_encoded_bytes());
+                self.con
+                    .log(format_args!("can't open signed data '{name}'"));
+            })
+        };
+        names.iter().map(open).collect()
+    }
+    /// Pass on what the readers had to say. True where they found nothing at all.
+    pub fn told(&self, packets: &Packets) -> bool {
+        let mut nothing = false;
+        for note in packets.notes.take() {
+            nothing |= matches!(note, Note::Status("NODATA 1"));
+            note.tell(self.con);
+        }
+        nothing
+    }
+    /// A packet that has no good place in what was asked for.
+    fn unexpected(&self) -> Failure {
+        self.con.status("UNEXPECTED 0");
+        Failure::unexpected()
+    }
+    fn unsigned(&self) {
+        self.con.error("the signature could not be verified.");
+        self.con
+            .plain("Please remember that the signature file (.sig or .asc)");
+        self.con
+            .plain("should be the first file given on the command line.");
+    }
+    fn signature(&self, raw: &Content) -> Option<Signature> {
+        let own = match raw {
+            Content::Bytes(own) => Signature::read(own),
+            Content::Cut(own) if own.len() < 16 => Err("too short".into()),
+            _ => {
+                self.con.status("NODATA 3");
+                return None;
+            }
+        };
+        match own {
+            Ok(own) => {
+                if own.has_short_notation() {
+                    self.con.error("subpacket of type 20 too short");
+                }
+                Some(own)
+            }
+            Err(why) => {
+                self.con.error(format_args!("packet(2) {why}"));
+                self.con.status("NODATA 3");
+                None
+            }
+        }
+    }
+    /// Look at the signatures of some data that stands beside them.
+    pub fn detached(
+        &self,
+        packets: &mut Packets,
+        data: &mut dyn FnMut() -> Result<Vec<Box<dyn Read + Send>>>,
+    ) -> Result<()> {
+        let mut sigs = Vec::new();
+        let mut any = false;
+        let mut end = Ok(());
+        loop {
+            let next = packets.next();
+            let nothing = self.told(packets);
+            let next = match next {
+                Ok(next) => next,
+                Err(e) if e.code == Failure::invalid_packet().code => {
+                    self.con.set_failed();
+                    self.con.status("NODATA 3");
+                    break;
+                }
+                // What came before a broken end is not told apart from it.
+                Err(_) => {
+                    self.con.set_failed();
+                    sigs.clear();
+                    break;
+                }
+            };
+            let Some(next) = next else {
+                if packets.signed().is_some() {
+                    let text = "clear-signed text not allowed in detached signature";
+                    self.con.error(text);
+                    end = Err(self.unexpected());
+                    self.con.status("NODATA 1");
+                    self.con.error("no valid OpenPGP data found.");
+                } else if !any {
+                    self.con.status("NODATA 2");
+                    if !nothing {
+                        return Err(Failure::end());
+                    }
+                    self.unsigned();
+                    return Ok(());
+                }
+                break;
+            };
+            any = true;
+            if next.header.tag == tag::SIGNATURE {
+                sigs.extend(self.signature(&next.content));
+                continue;
+            }
+            if next.header.tag == tag::MARKER {
+                continue;
+            }
+            self.con.error(match next.header.size {
+                Size::Whole => format!(
+                    "indeterminate length packet of type {} in detached signature",
+                    next.header.tag
+                ),
+                _ => format!(
+                    "Packet type {} not allowed in detached signature",
+                    next.header.tag
+                ),
+            });
+            end = Err(self.unexpected());
+            break;
+        }
+        if sigs.is_empty() {
+            if end.is_ok() {
+                self.con.status("NODATA 4");
+                self.con.error("no signature found");
+                self.unsigned();
+            }
+            return end;
+        }
+        self.beside(&sigs, data);
+        end
+    }
+    /// Check signatures of data that is somewhere else.
+    fn beside(
+        &self,
+        sigs: &[Signature],
+        data: &mut dyn FnMut() -> Result<Vec<Box<dyn Read + Send>>>,
+    ) {
+        if sigs[0].class > 1 {
+            let class = sigs[0].class;
+            self.con
+                .log(format_args!("standalone signature of class 0x{class:02x}"));
+            self.all(sigs, None);
+            return;
+        }
+        let wanted = sigs.iter().map(|own| (own.hash, Some(own.is_text())));
+        let mut signed = Signed::new(wanted, DETACHED);
+        let fails = |why: &str| self.con.error(format_args!("can't hash datafile: {why}"));
+        if sigs.iter().any(|own| own.hash.size() == 0) {
+            return fails("Invalid digest algorithm");
+        }
+        let from = match data() {
+            Ok(own) => own,
+            // Told already.
+            Err(e) if e.text.is_empty() => return self.con.set_failed(),
+            Err(e) => return fails(&e.text),
+        };
+        let mut piece = vec![0; 1 << 18];
+        for mut file in from {
+            loop {
+                match file.read(&mut piece) {
+                    Ok(0) => break,
+                    Ok(size) => signed.update(&piece[..size]),
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    Err(e) => return fails(&Failure::from(e).text),
+                }
+            }
+        }
+        self.all(sigs, Some(&signed));
+    }
+    /// Read a message, with a signature or without.
+    pub fn message(
+        &self,
+        packets: &mut Packets,
+        mut task: Task<'_>,
+        data: &mut dyn FnMut() -> Result<Vec<Box<dyn Read + Send>>>,
+    ) -> Result<()> {
+        let verifies = matches!(task, Task::Verify(_));
+        let mut own = Message::default();
+        // What was checked already, of an earlier text.
+        let mut checked = false;
+        let mut deep = false;
+        let mut nothing = false;
+        let mut broken = false;
+        let mut end = Ok(());
+        loop {
+            let next = packets.next();
+            nothing |= self.told(packets);
+            let next = match next {
+                Ok(next) => next,
+                Err(e) => {
+                    self.con.set_failed();
+                    own.any = true;
+                    if e.code == Failure::invalid_packet().code {
+                        self.con.status("NODATA 3");
+                    } else {
+                        broken = true;
+                    }
+                    break;
+                }
+            };
+            let Some(next) = next else {
+                let Some(clear) = packets.signed() else { break };
+                if !own.sigs.is_empty() {
+                    match own.signed {
+                        None if own.announced.is_empty() => self.beside(&own.sigs, data),
+                        _ => self.judge(&own),
+                    }
+                    checked = true;
+                    own.sigs.clear();
+                }
+                own.any = true;
+                if own.signed.is_some() {
+                    self.second(&mut own);
+                    break;
+                }
+                let whole = self.clear(&clear, &mut own, packets, &mut task)?;
+                self.told(packets);
+                if !whole {
+                    return Ok(());
+                }
+                continue;
+            };
+            own.any = true;
+            match self.packet(next, packets, &mut own, &mut task, &mut deep) {
+                Ok(false) => {}
+                Ok(true) => break,
+                // The signatures in front of something that does not belong here still count.
+                Err(e) if e.code == Failure::unexpected().code && !own.sigs.is_empty() => {
+                    end = Err(e);
+                    break;
+                }
+                own => return own.map(drop),
+            }
+        }
+        self.told(packets);
+        if !own.any {
+            self.con.status("NODATA 2");
+            return match verifies && nothing {
+                true => {
+                    self.unsigned();
+                    Ok(())
+                }
+                false => Err(Failure::end()),
+            };
+        }
+        if broken {
+            own.sigs.clear();
+        }
+        if !own.sigs.is_empty() {
+            match own.signed {
+                None if own.announced.is_empty() => self.beside(&own.sigs, data),
+                _ => self.judge(&own),
+            }
+        } else if verifies && !checked {
+            self.con.status("NODATA 4");
+            self.con.error("no signature found");
+            if deep {
+                self.con.log("uncompressing failed: No data");
+            }
+            self.unsigned();
+        }
+        end
+    }
+    /// A second text in a message. It is not given out, and it spoils the first one.
+    fn second(&self, own: &mut Message) {
+        self.con.log("WARNING: multiple plaintexts seen");
+        self.con.status("ERROR proc_pkt.plaintext 89_BAD_DATA");
+        self.con.error("handle plaintext failed: Unexpected error");
+        // With a text between the first one and its signatures, nobody knows what they are for.
+        own.fits &= !own.sigs.is_empty();
+        if let Some(signed) = &mut own.signed {
+            signed.spoiled = true;
+        }
+    }
+    /// One packet of a message. True ends the message.
+    fn packet(
+        &self,
+        next: Packet,
+        packets: &mut Packets,
+        own: &mut Message,
+        task: &mut Task<'_>,
+        deep: &mut bool,
+    ) -> Result<bool> {
+        match next.header.tag {
+            tag::ONE_PASS => {
+                let one = match &next.content {
+                    Content::Bytes(raw) => OnePass::read(raw),
+                    _ => Err("packet(4) too short".into()),
+                };
+                match one {
+                    // Many of them only take time.
+                    Ok(one) if own.announced.len() < 1000 => own.announced.push(one),
+                    Ok(_) => {}
+                    Err(why) => {
+                        self.con.error(why);
+                        self.con.status("NODATA 3");
+                        return Ok(true);
+                    }
+                }
+            }
+            tag::SIGNATURE => {
+                let Some(sig) = self.signature(&next.content) else {
+                    return Ok(false);
+                };
+                own.detached |= own.signed.is_none() && own.announced.is_empty();
+                own.sigs.push(sig);
+            }
+            tag::LITERAL => {
+                if own.signed.is_some() {
+                    self.second(own);
+                    return Ok(false);
+                }
+                own.fits = !own.announced.is_empty() || own.detached;
+                if own.detached && own.announced.is_empty() {
+                    self.con.log("old style (PGP 2.x) signature");
+                }
+                let about = packets.literal(next.header.size);
+                self.told(packets);
+                let Ok(about) = about else {
+                    self.con.status("NODATA 3");
+                    return Ok(true);
+                };
+                let passes = own
+                    .announced
+                    .iter()
+                    .map(|own| (Hash(own.hash), Some(own.class == 1)));
+                let before = own.sigs.iter().map(|own| (own.hash, Some(own.is_text())));
+                let mut signed = Signed::new(passes.chain(before), &about.head);
+                let gone = self.literal(&about, next.header.size, packets, &mut signed, task);
+                own.signed = Some(signed);
+                if let Err(e) = gone {
+                    if e.text.is_empty() {
+                        // Nobody answered where it should go, which was told already.
+                        return Err(e);
+                    }
+                    self.con
+                        .log(format_args!("handle plaintext failed: {}", e.text));
+                    // Without a file, the signature that follows is bad, which says enough.
+                    if e != Failure::general() || own.announced.is_empty() {
+                        self.con.set_failed();
+                    }
+                    if let Some(signed) = &mut own.signed {
+                        signed.spoiled = true;
+                    }
+                }
+            }
+            tag::COMPRESSED => {
+                let algorithm = packets.bytes(1)?.0;
+                *deep = true;
+                if let Err(e) = packets.enter(algorithm.first().copied().unwrap_or(255)) {
+                    self.told(packets);
+                    self.con
+                        .log(format_args!("uncompressing failed: {}", e.text));
+                    return Err(e);
+                }
+            }
+            tag::SESSION_KEY | tag::PASSPHRASE | tag::ENCRYPTED | tag::PROTECTED | tag::AEAD => {
+                if matches!(task, Task::Verify(_)) {
+                    return Err(self.unexpected());
+                }
+                self.encrypted(next, packets)?;
+                return Ok(true);
+            }
+            tag::PUBLIC_KEY
+            | tag::SECRET_KEY
+            | tag::PUBLIC_SUBKEY
+            | tag::SECRET_SUBKEY
+            | tag::USER_ID
+            | tag::ATTRIBUTE => return Err(self.unexpected()),
+            _ => {}
+        }
+        Ok(false)
+    }
+    /// Give the text of a literal packet out, and hash it on the way.
+    fn literal(
+        &self,
+        about: &Literal,
+        size: Size,
+        packets: &mut Packets,
+        signed: &mut Signed,
+        task: &mut Task<'_>,
+    ) -> Result<()> {
+        if about.name == b"_CONSOLE" {
+            self.con
+                .info("Note: sender requested \"for-your-eyes-only\"");
+        }
+        let verifies = matches!(task, Task::Verify(_));
+        let (Task::Verify(out) | Task::Read(out)) = task;
+        let mut to = verifies.then(|| out(about));
+        if let None | Some(Ok(Some(_))) = &to {
+            let mut line = format!("PLAINTEXT {:02X} {} ", about.mode, about.time).into_bytes();
+            line.extend(percent(&about.name, "%20"));
+            self.con.status(line);
+            if let Size::Known(size) = size {
+                let size = size.saturating_sub(about.head.len() as u64);
+                self.con.status(format!("PLAINTEXT_LENGTH {size}"));
+            }
+        }
+        let mut to = to.take().unwrap_or_else(|| out(about))?;
+        let text = matches!(about.mode, b't' | b'u');
+        let mut held = false;
+        let mut total = 0;
+        while packets.pass(|raw| {
+            total += raw.len() as u64;
+            signed.update(raw);
+            let Some(to) = &mut to else { return Ok(()) };
+            match text {
+                true => plain_lines(raw, &mut held, &mut **to)?,
+                false => to.write_all(raw)?,
+            }
+            Ok(())
+        })? {}
+        if held {
+            if let Some(to) = &mut to {
+                to.write_all(b"\r")?;
+            }
+        }
+        if let Some(to) = &mut to {
+            to.flush()?;
+        }
+        if packets.is_cut() {
+            if let Size::Known(size) = size {
+                let left = size.saturating_sub(about.head.len() as u64 + total);
+                self.con.log(format_args!(
+                    "problem reading source ({left} bytes remaining)"
+                ));
+            }
+            return Err(Failure::new("Unknown system error", u32::MAX));
+        }
+        Ok(())
+    }
+    /// The lines of a text that is signed as it stands. False where they do not end as they should.
+    fn clear(
+        &self,
+        clear: &Clear,
+        own: &mut Message,
+        packets: &mut Packets,
+        task: &mut Task<'_>,
+    ) -> Result<bool> {
+        let mut signed = Signed::new(clear.hashes.iter().map(|own| (*own, None)), CLEAR);
+        let about = Literal {
+            mode: b't',
+            name: Vec::new(),
+            time: 0,
+            head: Vec::new(),
+        };
+        let (Task::Verify(out) | Task::Read(out)) = task;
+        let mut to: Option<Option<Box<dyn Write>>> = None;
+        let mut first = true;
+        // The end of a line is not signed until there is another line.
+        let mut done = Ok(());
+        loop {
+            let line = packets.text();
+            if to.is_none() {
+                self.told(packets);
+                if matches!(&line, Err(e) if e.code == Failure::armor().code) {
+                    self.con.set_bad();
+                    return Ok(false);
+                }
+                let opened = out(&about);
+                if matches!(opened, Ok(Some(_))) {
+                    self.con.status("PLAINTEXT 74 0 ");
+                }
+                to = Some(match opened {
+                    Ok(own) => own,
+                    Err(e) if e.text.is_empty() => return Err(e),
+                    Err(e) => {
+                        done = Err(e);
+                        None
+                    }
+                });
+            }
+            let (text, end) = match line {
+                Ok(Line::Text(text, end)) => (text, end),
+                Ok(Line::Long(text)) => {
+                    self.con
+                        .log("invalid armor: line longer than 20000 characters");
+                    signed.spoiled = true;
+                    (text, &b""[..])
+                }
+                Ok(Line::End) => break,
+                Err(e) if e.code == Failure::armor().code => {
+                    self.told(packets);
+                    self.con.set_bad();
+                    return Ok(false);
+                }
+                Err(_) => {
+                    self.told(packets);
+                    self.con.set_failed();
+                    signed.spoiled = true;
+                    break;
+                }
+            };
+            let text = match clear.plain {
+                true => &text[..],
+                false => text.strip_prefix(b"- ").unwrap_or(&text),
+            };
+            if !std::mem::take(&mut first) && !clear.plain {
+                signed.update(b"\r\n");
+            }
+            signed.update(text);
+            if clear.plain {
+                signed.update(end);
+            }
+            if let Some(Some(to)) = &mut to {
+                let gone = to.write_all(text).and_then(|()| to.write_all(end));
+                if let (Err(e), true) = (gone, done.is_ok()) {
+                    done = Err(e.into());
+                }
+            }
+        }
+        if let Some(Some(to)) = &mut to {
+            to.flush()?;
+        }
+        if let Err(e) = done {
+            self.con
+                .error(format_args!("handle plaintext failed: {}", e.text));
+            signed.spoiled = true;
+        }
+        own.fits = true;
+        own.signed = Some(signed);
+        Ok(true)
+    }
+    /// The signatures of a message, whose text is gone.
+    fn judge(&self, own: &Message) {
+        if own.fits {
+            self.all(&own.sigs, own.signed.as_ref());
+            return;
+        }
+        if own.announced.is_empty() && !own.signed.as_ref().is_some_and(|own| own.spoiled) {
+            self.con.log("old style (PGP 2.x) signature");
+        }
+        self.con.error("can't handle this ambiguous signature data");
+    }
+    fn all(&self, sigs: &[Signature], signed: Option<&Signed>) {
+        for sig in sigs {
+            // A script needs no more than one bad signature.
+            if !self.check(sig, signed) && (self.trust.is_none() || self.con.batch.get()) {
+                break;
+            }
+        }
+    }
+    /// A message for somebody whose private key nobody here has.
+    fn encrypted(&self, first: Packet, packets: &mut Packets) -> Result<()> {
+        let mut to: Vec<([u8; 8], u8)> = Vec::new();
+        let mut words = 0;
+        let mut next = Some(first);
+        while let Some(own) = next {
+            let raw = match (&own.content, own.header.tag) {
+                (Content::Bytes(raw), tag::SESSION_KEY | tag::PASSPHRASE) => raw,
+                (_, tag::MARKER) => &Vec::new(),
+                _ => break,
+            };
+            match (own.header.tag, &raw[..]) {
+                (tag::SESSION_KEY, [3, own @ ..]) if own.len() > 8 && to.len() < 1000 => {
+                    let id: [u8; 8] = std::array::from_fn(|at| own[at]);
+                    self.con.status(format!("ENC_TO {} {} 0", hex(&id), own[8]));
+                    to.push((id, own[8]));
+                }
+                (tag::PASSPHRASE, _) => words += 1,
+                _ => {}
+            }
+            next = packets.next()?;
+            self.told(packets);
+        }
+        for (id, algorithm) in to.iter().rev() {
+            let id = hex(id);
+            let found = self.rings.find(&Who::Id(
+                crate::say::unhex(id.as_bytes()).unwrap_or_default(),
+            ));
+            let Some((block, at)) = found else {
+                self.con.info(format_args!(
+                    "encrypted with {} key, ID {id}",
+                    algorithm::name(*algorithm)
+                ));
+                continue;
+            };
+            let state = self.look(block, 0);
+            if let Some(key) = block.keys().nth(at) {
+                self.con.info(format_args!(
+                    "encrypted with {} key, ID {id}, created {}",
+                    key.kind(),
+                    crate::say::day(key.created.into())
+                ));
+                let name = quoted(&block.name(&state));
+                if !self.con.quiet.get() {
+                    self.con.plain(format_args!("      \"{name}\""));
+                }
+            }
+        }
+        for (id, _) in to.iter().rev() {
+            self.con.status(format!("NO_SECKEY {}", hex(id)));
+        }
+        if words > 0 {
+            let s = if words == 1 { "" } else { "s" };
+            self.con
+                .info(format_args!("encrypted with {words} passphrase{s}"));
+        }
+        if !to.is_empty() {
+            self.con.status("ERROR pkdecrypt_failed 33554449");
+            self.con.log("public key decryption failed: No secret key");
+        }
+        self.con.status("BEGIN_DECRYPTION");
+        self.con.status("DECRYPTION_FAILED");
+        self.con.error(match to.is_empty() {
+            false => "decryption failed: No secret key",
+            true => {
+                "decryption failed: this program has no private keys and asks for no passphrase"
+            }
+        });
+        self.con.status("END_DECRYPTION");
+        Ok(())
+    }
+
+    /// What can be believed of a key, told to a script as well.
+    pub fn look(&self, block: &Keyblock, answer: u8) -> State {
+        let find = |own: &[u8]| self.rings.key(own);
+        let state = block.state(self.rules, &find, self.con);
+        for own in &state.subkeys {
+            if let Some(at) = own.expires.filter(|own| *own <= self.rules.now) {
+                self.con.status(format!("KEYEXPIRED {at}"));
+            }
+        }
+        let own = block.primary.hex();
+        self.con.status(format!("KEY_CONSIDERED {own} {answer}"));
+        state
+    }
+    /// Check one signature. False for a bad one.
+    fn check(&self, sig: &Signature, signed: Option<&Signed>) -> bool {
+        let con = self.con;
+        let id = sig.long_id();
+        let by = sig.issuer().map(hex);
+        let mail = sig.sub(sub::SIGNER).and_then(mailbox);
+        let mail = mail.map(|own| String::from_utf8_lossy(&own).into_owned());
+        match &mail {
+            Some(mail) => con.status(format!("NEWSIG {mail}")),
+            None => con.status("NEWSIG"),
+        }
+        con.log(format_args!(
+            "Signature made {}",
+            con.long_time(sig.created.into())
+        ));
+        con.log(format_args!(
+            "               using {} key {}",
+            algorithm::name(sig.algorithm),
+            by.as_ref().unwrap_or(&id)
+        ));
+        if let Some(mail) = &mail {
+            let mail = quoted(mail.as_bytes());
+            con.log(format_args!("               issuer \"{mail}\""));
+        }
+        let fails = |why: Failure| {
+            con.status(format!(
+                "ERRSIG {id} {} {} {:02x} {} {} {}",
+                sig.algorithm,
+                sig.hash.0,
+                sig.class,
+                sig.created,
+                why.code & 0xffff,
+                by.as_deref().unwrap_or("-")
+            ));
+            if why.code == 9 {
+                con.status(format!("NO_PUBKEY {id}"));
+            }
+            con.set_failed();
+            if why.code != 52 {
+                con.log(format_args!("Can't check signature: {}", why.text));
+            }
+            true
+        };
+        if sig.class > 1 {
+            match sig.class {
+                0x10..=0x13 | 0x18 | 0x1f => {
+                    let class = sig.class;
+                    con.log(format_args!("invalid root packet for sigclass {class:02x}"));
+                }
+                0x20 => {
+                    con.log("standalone revocation - use \"gpg --import\" to apply");
+                    return fails(Failure::new("Unusable signature", 52));
+                }
+                _ => {}
+            }
+            return fails(crate::keyblock::Why::Class.failure());
+        }
+        let Some(signed) = signed else {
+            return fails(Failure::general());
+        };
+        let Some(digest) = signed.digest(sig) else {
+            con.log("WARNING: signature digest conflict in message");
+            return fails(Failure::general());
+        };
+        if algorithm::counts(sig.algorithm).is_none() {
+            return fails(crate::keyblock::Why::Algorithm.failure());
+        }
+        // The key, which must be allowed to sign.
+        let who = match sig.issuer() {
+            Some(own) => own.to_vec(),
+            None => sig.issuer_id().to_vec(),
+        };
+        let Some((block, at)) = self.rings.find(&Who::Id(who)) else {
+            self.rings.complain(con);
+            return fails(Failure::no_key());
+        };
+        let find = |own: &[u8]| self.rings.key(own);
+        let able = |state: &State| match at.checked_sub(1) {
+            None => {
+                (state.primary.valid || self.rules.unsigned) && state.primary.usage & SIGNS != 0
+            }
+            Some(at) => {
+                let own = &state.subkeys[at];
+                let primary = state.primary.valid || self.rules.unsigned;
+                primary && own.valid && own.usage & SIGNS != 0
+            }
+        };
+        let quiet = Console::silent();
+        let state = block.state(self.rules, &find, &quiet);
+        if !able(&state) {
+            let now = self.rules.now;
+            let signs = |own: &KeyState| {
+                own.valid && own.usage & SIGNS != 0 && own.revoked.is_none() && !own.is_expired(now)
+            };
+            let none = !block.subkeys.is_empty() && !state.subkeys.iter().any(signs);
+            let answer = 1 + 2 * u8::from(none);
+            self.look(block, answer);
+            if by.is_some() {
+                self.look(block, answer);
+            }
+            return fails(Failure::no_key());
+        }
+        self.look(block, 0);
+        let key = block.keys().nth(at).unwrap_or(&block.primary);
+        if self.rules.weak.contains(&sig.hash) {
+            reject(sig.hash, con);
+            return fails(crate::keyblock::Why::Hash.failure());
+        }
+        if !times_fit(key, sig.created, self.rules, con) {
+            return fails(crate::keyblock::Why::Time.failure());
+        }
+        let own = at
+            .checked_sub(1)
+            .map_or(&state.primary, |at| &state.subkeys[at]);
+        // A subkey that never said that it belongs to the key could be somebody else's.
+        if self.rules.crossed && at > 0 && own.cross != Cross::Good {
+            let id = key.long_id();
+            if own.cross == Cross::Bad {
+                con.log(format_args!(
+                    "WARNING: signing subkey {id} has an invalid cross-certification"
+                ));
+            } else {
+                con.log(format_args!(
+                    "WARNING: signing subkey {id} is not cross-certified"
+                ));
+                con.log(
+                    "please see https://gnupg.org/faq/subkey-cross-certify.html for more information",
+                );
+            }
+            return fails(Failure::general());
+        }
+        let ends = [state.primary.expires, own.expires];
+        let ended = ends
+            .into_iter()
+            .flatten()
+            .filter(|own| *own <= self.rules.now);
+        let ended = ended.min();
+        if let Some(at) = ended {
+            con.status(format!("KEYEXPIRED {at}"));
+        }
+        match concluded(key, sig, &digest, self.rules, con) {
+            Verdict::Good => {}
+            Verdict::Bad => {
+                let (name, state) = (block.name(&state), &state);
+                con.status_of(format!("BADSIG {id}"), &name);
+                let place = state.main.or((!block.users.is_empty()).then_some(0));
+                let trust = self.bracket(block, state, place);
+                con.log(format_args!(
+                    "BAD signature from \"{}\"{trust}",
+                    quoted(&name)
+                ));
+                con.set_bad();
+                return false;
+            }
+            Verdict::Unusable(why) => return fails(why.failure()),
+        }
+        self.good(sig, block, at, &state, ended, mail.as_deref());
+        true
+    }
+    /// How far a name can be believed, in brackets behind it.
+    fn bracket(&self, block: &Keyblock, state: &State, user: Option<usize>) -> String {
+        let Some(trust) = self.trust.filter(|_| self.shows.validity) else {
+            return String::new();
+        };
+        let own = match user {
+            _ if state.primary.is_expired(self.rules.now) => "expired",
+            Some(at) if state.users[at].is_valid() => word(trust.borrow().name(block, at)),
+            _ => "uncertain",
+        };
+        format!(" [{own}]")
+    }
+    /// Look again at what others say of the keys, if this has to be.
+    pub fn renew(&self) {
+        let Some(trust) = self.trust else { return };
+        let stale = trust.borrow().is_stale(self.rules.now);
+        if !stale
+            || !self.renews
+            || trust.borrow().model != Model::Pgp && trust.borrow().model != Model::Classic
+        {
+            return;
+        }
+        self.con.info("checking the trustdb");
+        if let Err(e) = trust.borrow_mut().check(self.rings, self.rules, self.con) {
+            let shown = shown(trust.borrow().path.as_os_str().as_encoded_bytes());
+            self.con.log(format_args!("{shown}: {}", e.text));
+        }
+    }
+    /// Tell of a good signature, and of everything that takes something away from it.
+    fn good(
+        &self,
+        sig: &Signature,
+        block: &Keyblock,
+        at: usize,
+        state: &State,
+        ended: Option<u64>,
+        mail: Option<&str>,
+    ) {
+        let con = self.con;
+        let day = crate::say::day(sig.created.into());
+        con.status(format!("SIG_ID {} {day} {}", sig.number(), sig.created));
+        self.renew();
+        let key = block.keys().nth(at).unwrap_or(&block.primary);
+        let own = at
+            .checked_sub(1)
+            .map_or(&state.primary, |at| &state.subkeys[at]);
+        let old = sig.is_expired(self.rules.now);
+        let revoked = state.primary.revoked.as_ref().or(own.revoked.as_ref());
+        let status = match () {
+            () if old => "EXPSIG",
+            () if ended.is_some() => "EXPKEYSIG",
+            () if revoked.is_some() => "REVKEYSIG",
+            () => "GOODSIG",
+        };
+        let mut name = block.name(state);
+        let place = state.main.or((!block.users.is_empty()).then_some(0));
+        let first = format!(
+            "{} signature from \"{}\"{}",
+            if old { "Expired" } else { "Good" },
+            quoted(&name),
+            self.bracket(block, state, place)
+        );
+        if state.main.is_none() && self.trust.is_some() && !block.users.is_empty() {
+            name = [b"[uncertain] ", &name[..]].concat();
+        }
+        con.status_of(format!("{status} {}", key.long_id()), &name);
+        con.log(first);
+        if !self.shows.primary_only && state.main.is_some() {
+            for (at, user) in block.users.iter().enumerate() {
+                let seen = state.users[at].is_valid() || self.shows.unusable;
+                if Some(at) == state.main || !seen {
+                    continue;
+                }
+                let trust = self.bracket(block, state, Some(at));
+                con.log(format_args!(
+                    "                aka \"{}\"{trust}",
+                    quoted(&user.told())
+                ));
+            }
+        }
+        self.remarks(sig);
+        let primary = block.primary.hex();
+        con.status(format!(
+            "VALIDSIG {} {day} {} {} {} 0 {} {} {:02X} {primary}",
+            key.hex(),
+            sig.created,
+            sig.expires().unwrap_or(0),
+            sig.version,
+            sig.algorithm,
+            sig.hash.0,
+            sig.class
+        ));
+        self.asserted(&key.hex(), &primary, &key.kind());
+        if self.trust.is_some() {
+            self.trusted(block, at, state, ended.is_some(), mail);
+        }
+        if let Some(end) = sig.expires() {
+            let word = if old { "expired" } else { "expires" };
+            con.log(format_args!("Signature {word} {}", con.long_time(end)));
+        }
+        if con.verbose.get() > 0 {
+            let kind = if sig.is_text() { "textmode" } else { "binary" };
+            con.log(format_args!(
+                "{kind} signature, digest algorithm {}, key algorithm {}",
+                sig.hash.name(),
+                key.kind()
+            ));
+        }
+        if old {
+            con.set_bad();
+        }
+    }
+    /// What the owner of the key had to say with the signature.
+    fn remarks(&self, sig: &Signature) {
+        let con = self.con;
+        let shows = |on: bool, what: &str, url: &[u8]| {
+            if on && self.trust.is_some() {
+                con.log(format_args!("{what}: {}", quoted(url)));
+                con.plain("");
+            }
+        };
+        for own in sig.subs().filter(|own| own.kind == sub::POLICY) {
+            shows(self.shows.policy, "Signature policy", own.body);
+            con.status([b"POLICY_URL ", &percent(own.body, "%20")[..]].concat());
+        }
+        for own in sig.subs().filter(|own| own.kind == sub::KEYSERVER) {
+            shows(self.shows.keyserver, "Preferred keyserver", own.body);
+            let flags = if own.critical { 3 } else { 1 };
+            let front = format!("SIG_SUBPACKET 24 {flags} {} ", own.body.len());
+            con.status([front.as_bytes(), &percent(own.body, "%20")].concat());
+        }
+        if sig.has_short_notation() {
+            return con.error("subpacket of type 20 too short");
+        }
+        // The last one comes first, as whoever reads the lines is used to.
+        let all: Vec<_> = sig.notations().collect();
+        for own in all.into_iter().rev() {
+            let on = match own.name.contains(&b'@') {
+                true => self.shows.others,
+                false => self.shows.standard,
+            };
+            if on && self.trust.is_some() {
+                let front = if own.critical {
+                    "Critical signature"
+                } else {
+                    "Signature"
+                };
+                let value = match own.readable {
+                    true => quoted(own.value),
+                    false => format!("[ not human readable ({} bytes) ]", own.value.len()),
+                };
+                con.log(format_args!(
+                    "{front} notation: {}={value}",
+                    quoted(own.name)
+                ));
+            }
+            con.status([b"NOTATION_NAME ", &percent(own.name, "%20")[..]].concat());
+            con.status(format!(
+                "NOTATION_FLAGS {} {}",
+                u8::from(own.critical),
+                u8::from(own.readable)
+            ));
+            // A long value takes several lines.
+            for part in own.value.chunks(250) {
+                con.status([b"NOTATION_DATA ", &percent(part, "%20")[..]].concat());
+            }
+        }
+    }
+    /// Whether the signer is one of those that must have signed.
+    fn asserted(&self, key: &str, primary: &str, kind: &str) {
+        let con = self.con;
+        if !self.signers.is_empty() {
+            let is = |own: &Vec<u8>| {
+                own.eq_ignore_ascii_case(key.as_bytes())
+                    || own.eq_ignore_ascii_case(primary.as_bytes())
+            };
+            if self.signers.iter().any(is) {
+                con.status(format!("ASSERT_SIGNER {key}"));
+                con.info(format_args!("asserted signer '{key}'"));
+            } else {
+                con.set_bad();
+            }
+        }
+        if !self.kinds.is_empty() {
+            let fits = self.kinds.iter().any(|own| is_kind(own, kind));
+            let word = if fits { "asserted" } else { "denied" };
+            con.status(format!(
+                "ASSERT_PUBKEY_ALGO {key} {} {kind}",
+                u8::from(fits)
+            ));
+            con.info(format_args!("{word} signer '{key}' with algo {kind}"));
+            if !fits {
+                con.set_bad();
+            }
+        }
+    }
+    /// Whether the key belongs to whom it says.
+    fn trusted(&self, block: &Keyblock, at: usize, state: &State, ended: bool, mail: Option<&str>) {
+        let (con, Some(trust)) = (self.con, self.trust) else {
+            return;
+        };
+        // Of a key with several names, the one that the signer goes by counts.
+        let named = |at: &usize| match mail {
+            Some(mail) => mailbox(&block.users[*at].name).is_some_and(|own| own == mail.as_bytes()),
+            None => true,
+        };
+        let names = (0..block.users.len()).filter(|at| state.users[*at].is_valid());
+        let names = names.filter(named);
+        let prints = || {
+            let own = grouped(&block.primary.fingerprint);
+            con.plain(format_args!("Primary key fingerprint: {own}"));
+            if let Some(own) = at.checked_sub(1).and_then(|at| block.subkeys.get(at)) {
+                let own = grouped(&own.key.fingerprint);
+                con.plain(format_args!("     Subkey fingerprint: {own}"));
+            }
+        };
+        let model = trust.borrow().model;
+        if model == Model::Always {
+            con.info("WARNING: Using untrusted key!");
+            return;
+        }
+        if at > 0 {
+            self.look(block, 0);
+        }
+        let own = at.checked_sub(1).map(|at| &state.subkeys[at]);
+        let taken = state.primary.revoked.as_ref();
+        let taken = taken.or_else(|| own.and_then(|own| own.revoked.as_ref()));
+        if state.maybe_revoked && taken.is_none() {
+            con.log("WARNING: this key might be revoked (revocation key not present)");
+        }
+        if let Some(back) = taken {
+            con.status("KEYREVOKED");
+            if state.primary.revoked.is_some() {
+                con.log(match back.by_other {
+                    true => "WARNING: This key has been revoked by its designated revoker!",
+                    false => "WARNING: This key has been revoked by its owner!",
+                });
+                con.log("         This could mean that the signature is forged.");
+            } else {
+                con.log("WARNING: This subkey has been revoked by its owner!");
+            }
+            self.look(block, 0);
+            if let Some((code, text)) = &back.reason {
+                con.log(format_args!("reason for revocation: {}", reason(*code)));
+                for line in text.split(|b| *b == b'\n').filter(|own| !own.is_empty()) {
+                    con.log(format_args!("revocation comment: {}", shown(line)));
+                }
+            }
+        }
+        if ended && taken.is_none() {
+            con.log("Note: This key has expired!");
+            prints();
+            return;
+        }
+        if let (Some(mail), None) = (mail, names.clone().next()) {
+            let mail = quoted(mail.as_bytes());
+            con.log(format_args!("issuer \"{mail}\" does not match any User ID"));
+        }
+        let level = match model {
+            Model::Direct => trust.borrow().owner(&block.primary.fingerprint),
+            _ => {
+                let own = names.map(|at| trust.borrow().name(block, at));
+                own.max().unwrap_or(level::UNKNOWN)
+            }
+        };
+        let status = |word: &str| {
+            let mail = mail.map(|own| format!(" {own}")).unwrap_or_default();
+            con.status(format!("TRUST_{word} 0 {}{mail}", model.name()));
+        };
+        let subject = match mail {
+            Some(_) => "The key's User ID",
+            None => "This key",
+        };
+        match level {
+            level::ULTIMATE => status("ULTIMATE"),
+            level::FULL => status("FULLY"),
+            level::MARGINAL => {
+                status("MARGINAL");
+                con.log(format_args!(
+                    "WARNING: {subject} is not certified with sufficiently trusted signatures!"
+                ));
+                con.log("         It is not certain that the signature belongs to the owner.");
+                prints();
+            }
+            level::NEVER => {
+                status("NEVER");
+                con.log("WARNING: We do NOT trust this key!");
+                con.log("         The signature is probably a FORGERY.");
+                con.set_bad();
+                prints();
+            }
+            _ => {
+                status("UNDEFINED");
+                con.log(format_args!(
+                    "WARNING: {subject} is not certified with a trusted signature!"
+                ));
+                con.log("         There is no indication that the signature belongs to the owner.");
+                prints();
+            }
+        }
+    }
+}
+/// Whether a kind of key is one that was asked for: a name, or a size with a comparison.
+fn is_kind(wanted: &str, kind: &str) -> bool {
+    let split = |own: &str| {
+        let at = own.find(|c: char| c.is_ascii_digit()).unwrap_or(own.len());
+        let size = own[at..].parse().unwrap_or(0_u32);
+        (own[..at].to_ascii_lowercase(), size)
+    };
+    let signs = wanted.chars().take_while(|c| "<>=".contains(*c)).count();
+    let (sign, name) = wanted.split_at(signs);
+    let ((name, size), (own, has)) = (split(name), split(kind));
+    name == own
+        && match sign {
+            ">=" => has >= size,
+            "<=" => has <= size,
+            ">" => has > size,
+            "<" => has < size,
+            _ => wanted[signs..].eq_ignore_ascii_case(kind) || size == 0,
+        }
+}
+/// A text with the ends of lines that this system has.
+fn plain_lines(raw: &[u8], held: &mut bool, to: &mut dyn Write) -> io::Result<()> {
+    for part in raw.split_inclusive(|b| *b == b'\r') {
+        if std::mem::take(held) && !part.starts_with(b"\n") {
+            to.write_all(b"\r")?;
+        }
+        match part {
+            [own @ .., b'\r'] => {
+                to.write_all(own)?;
+                *held = true;
+            }
+            own => to.write_all(own)?,
+        }
+    }
+    Ok(())
+}

@@ -13,6 +13,20 @@ fn lengths() {
     assert_eq!(new("blake2b", Some(8)).unwrap().finish().len(), 1);
 }
 
+// The first two test values that RIPEMD-160 was published with.
+#[test]
+fn ripemd() {
+    for (text, right) in [
+        ("", "9c1185a5c5e9fc54612808977ee8f548b2258d31"),
+        ("abc", "8eb208f7e05d987a9b044a8e98c6b087f15a0bfc"),
+    ] {
+        let mut own = new("ripemd160", None).unwrap();
+        own.update(text.as_bytes());
+        let own: String = own.finish().iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(own, right);
+    }
+}
+
 // FIPS 180-4 padding spills into a second block at 56 and 112 bytes.
 // NIST Secure Hash examples and RFC 6234 section 8.
 #[test]
@@ -89,7 +103,7 @@ fn any_pieces() {
     );
     for size in sizes {
         for name in [
-            "bsd", "sysv", "crc", "crc32b", "md5", "sha1", "sha224", "sha256", "sha384", "sha512",
+            "bsd", "sysv", "crc", "crc32b", "md5", "ripemd160", "sha1", "sha224", "sha256", "sha384", "sha512",
             "blake2b",
         ] {
             let start = random() % 64;

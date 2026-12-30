@@ -1,0 +1,7 @@
+{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
+{prog}:                using ECDSA key 068A6E198AAABA6D987C2A42B86BAE03ED032936
+{prog}:                issuer "nistp384@example.org"
+{prog}: Good signature from "Curve nistp384 <nistp384@example.org>" [unknown]
+{prog}: WARNING: The key's User ID is not certified with a trusted signature!
+{prog}:          There is no indication that the signature belongs to the owner.
+Primary key fingerprint: 068A 6E19 8AAA BA6D 987C  2A42 B86B AE03 ED03 2936

@@ -5,6 +5,7 @@
 use crate::Digest;
 use bu_sys::Settled;
 
+#[derive(Clone)]
 pub struct Md5 {
     state: [u32; 4],
     buffer: [u8; 64],
@@ -70,6 +71,9 @@ impl Digest for Md5 {
 
     fn finish(self: Box<Self>) -> Vec<u8> {
         self.digest().to_vec()
+    }
+    fn twin(&self) -> Option<Box<dyn Digest>> {
+        Some(Box::new(self.clone()))
     }
 }
 

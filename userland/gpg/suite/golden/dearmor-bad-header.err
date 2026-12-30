@@ -1,0 +1,4 @@
+{prog}: invalid armor header: no header\n
+{prog}: CRC error; 853304 - 33E1A1
+{prog}: error reading '[stdin]': Invalid armor
+{prog}: dearmoring failed: Invalid armor

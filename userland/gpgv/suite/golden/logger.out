@@ -1,0 +1,4 @@
+gpgv: Signature made Sat Feb 10 12:00:00 2024 UTC
+gpgv:                using RSA key 12B8B959A0BF51311A5859978708C95D1069F331
+gpgv:                issuer "rosa@example.org"
+gpgv: Good signature from "Rosa Quill <rosa@example.org>"

@@ -1,0 +1,4 @@
+{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
+{prog}:                using RSA key 479EEC1229E4D6B23CB054528BE252A01441FF44
+{prog}:                issuer "revoked@example.org"
+{prog}: Good signature from "Re Voked <revoked@example.org>"

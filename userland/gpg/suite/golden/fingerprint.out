@@ -1,0 +1,11 @@
+pub   rsa2048 2024-01-05 [SC]
+      12B8 B959 A0BF 5131 1A58  5997 8708 C95D 1069 F331
+uid           [ unknown] Rosa Quill <rosa@example.org>
+sub   rsa2048 2024-01-05 [E]
+
+pub   rsa2048 2024-01-05 [C]
+      3226 2FD8 D1A8 F13C F9A5  9084 EBED 99D8 B136 1D48
+uid           [ unknown] Sub Marlow <sub@example.org>
+sub   rsa2048 2024-01-05 [S]
+sub   ed25519 2024-02-10 [S]
+

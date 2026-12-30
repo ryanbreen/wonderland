@@ -1,0 +1,4 @@
+{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
+{prog}:                using ECDSA key 8A4703E6037B83F47AB6599B13DAB3868E0879CB
+{prog}:                issuer "nistp521@example.org"
+{prog}: Good signature from "Curve nistp521 <nistp521@example.org>"

@@ -1,0 +1,3 @@
+{prog}: CRC error; 33E1A1 - 000000
+{prog}: error reading '[stdin]': Invalid armor
+{prog}: dearmoring failed: Invalid armor

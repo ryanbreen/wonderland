@@ -14,6 +14,7 @@ enum State {
     Wide([u64; 8]),
 }
 
+#[derive(Clone)]
 pub(super) struct Sha {
     state: State,
     bytes: u128,
@@ -139,6 +140,9 @@ impl crate::Digest for Sha {
         let mut out = self.words();
         out.truncate(self.output);
         out
+    }
+    fn twin(&self) -> Option<Box<dyn crate::Digest>> {
+        Some(Box::new(self.clone()))
     }
 }
 

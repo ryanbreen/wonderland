@@ -1,0 +1,4 @@
+{prog}: Signature made Sat Feb 10 12:00:00 2024 UTC
+{prog}:                using DSA key 952D005E3FBEDE0E4536C815AA451904C05401B4
+{prog}:                issuer "dora@example.org"
+{prog}: Good signature from "Dora Salt <dora@example.org>"

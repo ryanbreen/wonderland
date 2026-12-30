@@ -1123,6 +1123,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-pgp"
+version = "0.1.0"
+dependencies = [
+ "bu-bzip2",
+ "bu-cipher",
+ "bu-crc",
+ "bu-damage",
+ "bu-diag",
+ "bu-flate",
+ "bu-hash",
+ "bu-sys",
+ "bu-time",
+]
+
+[[package]]
 name = "bu-privilege"
 version = "0.1.0"
 dependencies = [
@@ -2933,6 +2948,26 @@ name = "gpasswd"
 version = "0.1.1"
 dependencies = [
  "bu-shadow",
+]
+
+[[package]]
+name = "gpg"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-pgp",
+ "bu-sys",
+ "libbreenix",
+]
+
+[[package]]
+name = "gpgv"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-pgp",
+ "bu-sys",
+ "libbreenix",
 ]
 
 [[package]]
