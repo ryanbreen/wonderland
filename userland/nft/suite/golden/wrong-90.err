@@ -1,0 +1,3 @@
+Error: Expression is not a map
+add rule inet t c tcp dport vmap @s
+                                 ^^

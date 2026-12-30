@@ -1,0 +1,2 @@
+add rule inet t c tcp dport 25 accept
+add table ip one

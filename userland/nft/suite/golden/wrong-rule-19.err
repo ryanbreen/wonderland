@@ -1,0 +1,3 @@
+Error: you cannot use tcp reset with this protocol
+add rule inet t c udp dport 5 reject with tcp reset
+                  ~~~~~~~~~   ^^^^^^

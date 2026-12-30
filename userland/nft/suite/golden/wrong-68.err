@@ -1,0 +1,3 @@
+Error: syntax error, unexpected ip, expecting add or update or delete
+add rule inet t c set ip saddr
+                      ^^

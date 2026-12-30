@@ -1,0 +1,3 @@
+all-the-rest-absent.nft:1:29-29: Error: element does not exist
+destroy element inet t si { * }
+                            ^

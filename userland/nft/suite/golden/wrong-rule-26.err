@@ -1,0 +1,3 @@
+Error: datatype mismatch, map expects internet network service, mapping expression has type IPv4 address
+add rule inet t c meta mark set ip saddr map @mm
+                                ~~~~~~~~     ^^^

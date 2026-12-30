@@ -1,0 +1,33 @@
+Usage: nft [OPTION]... COMMAND
+       nft [OPTION]... -f FILE
+       nft [OPTION]... -i
+Set, show, and change the rules of the firewall.
+
+What to do:
+  -f, --file FILE          do the commands in FILE, or in standard input for -
+  -D, --define NAME=VALUE  give a variable a value, with -f
+  -i, --interactive        read commands from the terminal
+  -I, --includepath DIR    look for included files in DIR too
+  -c, --check              check the commands, and change nothing
+
+What to print:
+  -a, --handle             the handle of each thing
+  -s, --stateless          no counts and nothing else that changes by itself
+  -t, --terse              no elements of sets
+  -S, --service            the names of services
+  -N, --reversedns         the names of hosts
+  -u, --guid               the names of users and groups
+  -n, --numeric            numbers in place of every name
+  -y, --numeric-priority   the priorities of chains as numbers
+  -p, --numeric-protocol   protocols as numbers
+  -T, --numeric-time       times as numbers
+  -j, --json               read and print JSON
+  -e, --echo               print what was added
+  -d, --debug LEVEL        print what goes to the kernel, for the level netlink
+
+  -h, --help               print this help
+  -v, --version            print the version
+  -V                       print the version, and what this program can do
+
+Commands begin with add, create, insert, replace, delete, destroy, list, flush,
+reset, rename, get, describe, or monitor. See nft(8).

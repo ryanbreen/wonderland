@@ -1,0 +1,6 @@
+Error: syntax error, unexpected newline, expecting string
+add chain inet t n { type
+                         ^
+Error: syntax error, unexpected end of file
+add chain inet t n { type
+^

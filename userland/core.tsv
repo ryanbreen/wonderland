@@ -337,6 +337,7 @@ newgidmap
 newgrp
 newuidmap
 newusers
+nft
 ngettext
 nice
 nisdomainname

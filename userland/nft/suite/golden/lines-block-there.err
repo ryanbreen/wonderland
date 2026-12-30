@@ -1,0 +1,3 @@
+block-there.nft:1:19-19: Error: Could not process rule: File exists
+create table inet t {
+                  ^

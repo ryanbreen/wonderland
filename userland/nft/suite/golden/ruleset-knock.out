@@ -1,0 +1,59 @@
+ip knock input use 0
+first knock 30 timeout 5000ms
+second knock 30 timeout 5000ms
+open knock 30 timeout 120000ms size 512
+ip knock input
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00001600 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ lookup reg 1 set open ]
+  [ immediate reg 0 accept ]
+ip knock input
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00001600 ]
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000002 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ immediate reg 0 accept ]
+ip knock input
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x0000591b ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ dynset add reg_key 1 set first ]
+  [ immediate reg 0 drop ]
+ip knock input
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005a1b ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ lookup reg 1 set first ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ dynset add reg_key 1 set second timeout 10000ms ]
+  [ immediate reg 0 drop ]
+ip knock input
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005b1b ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ lookup reg 1 set second ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ dynset update reg_key 1 set open expr [ counter pkts 0 bytes 0 ] ]
+  [ log prefix opened:  ]
+  [ immediate reg 0 drop ]
+__set%d knock 7
+__set%d knock 0
+	element 00000000  : 1 [end]	element 00001600  : 0 [end]	element 00001700  : 1 [end]	element 0000591b  : 0 [end]	element 00005c1b  : 1 [end]
+ip knock input
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ reject type 1 code 0 ]

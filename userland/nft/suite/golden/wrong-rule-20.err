@@ -1,0 +1,3 @@
+Error: conflicting protocols specified: ip vs ip6
+add rule inet t c ip saddr 1.2.3.4 reject with icmpv6 no-route
+                  ~~~~~~~~                            ^^^^^^^^

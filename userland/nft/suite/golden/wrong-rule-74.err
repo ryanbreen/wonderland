@@ -1,0 +1,3 @@
+Error: cannot specify device
+add rule netdev t c dup to 1.2.3.4 device lo
+                    ^^^^^^^^^^^^^^^^^^^^^^^^

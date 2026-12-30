@@ -1,0 +1,3 @@
+Error: Could not process rule: Operation not supported
+add rule inet t c jump c
+                       ^

@@ -1,0 +1,52 @@
+table inet guard {
+}
+table ip share {
+}
+table inet classes {
+	map by_port {
+		type inet_proto . inet_service : mark
+		flags interval
+		elements = { tcp . 22 : 0x00000001,
+			     udp . 10000-20000 : 0x00000002,
+			     tcp . 0-1023 : 0x00000003 }
+	}
+	map by_user {
+		typeof meta skuid : meta priority
+		flags interval
+		elements = { 0 : 1:10,
+			     1000-1999 : 1:20 }
+	}
+}
+table inet home {
+	map forwarded {
+		type inet_service : ipv4_addr . inet_service
+		elements = { 8022 : 10.20.0.5 . 22,
+			     8443 : 10.20.0.6 . 443 }
+	}
+}
+table ip knock {
+}
+table bridge floor {
+}
+table netdev early {
+}
+table arp near {
+}
+table inet slow {
+	map kinds {
+		type inet_service : counter
+		elements = { 25 : "other",
+			     80 : "web",
+			     443 : "web" }
+	}
+}
+table ip side {
+}
+table ip6 lists {
+	map doors {
+		type inet_service : verdict
+		elements = { 22 : jump a,
+			     80 : goto b,
+			     * : drop }
+	}
+}

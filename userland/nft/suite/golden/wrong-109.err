@@ -1,0 +1,6 @@
+wrong-109.nft:1:33-33: Error: syntax error, unexpected '}', expecting newline or semicolon
+table inet x { chain c { accept } }
+                                ^
+wrong-109.nft:2:1-1: Error: syntax error, unexpected end of file
+table inet x { chain c { accept } }
+^

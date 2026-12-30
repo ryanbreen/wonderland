@@ -1,0 +1,14 @@
+inet drop accept use 0
+inet drop 5 use 0
+a b drop 0
+inet drop accept
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ lookup reg 1 set a b ]
+  [ immediate reg 0 drop ]
+  userdata = { \x00\x02"\x00 }
+inet drop accept
+  [ log prefix it's:  ]
+inet drop accept
+  [ immediate reg 0 jump -> 5 ]

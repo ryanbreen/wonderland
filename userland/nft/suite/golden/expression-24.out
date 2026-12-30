@@ -1,0 +1,20 @@
+exthdr expression, datatype inet_proto (Internet protocol) (basetype integer), 8 bits
+	ip                            	0
+	icmp                          	1
+	igmp                          	2
+	ipencap                       	4
+	tcp                           	6
+	udp                           	17
+	dccp                          	33
+	ipv6                          	41
+	ipv6-route                    	43
+	ipv6-frag                     	44
+	gre                           	47
+	esp                           	50
+	ah                            	51
+	ipv6-icmp                     	58
+	ospf                          	89
+	ipcomp                        	108
+	vrrp                          	112
+	sctp                          	132
+	udplite                       	136

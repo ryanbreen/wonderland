@@ -1,0 +1,3 @@
+Error: Could not parse Differentiated Services Code Point expression; did you you mean `cs1`?
+add rule inet t c ip dscp cs11
+                          ^^^^

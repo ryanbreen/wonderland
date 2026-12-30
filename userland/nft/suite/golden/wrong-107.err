@@ -1,0 +1,3 @@
+Error: invalid state for this protocol
+add ct timeout inet t n { protocol tcp; policy = { established: 2m, foo: 20 }; }
+                                                                    ^^^

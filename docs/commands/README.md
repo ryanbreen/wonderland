@@ -777,7 +777,7 @@ Locales, time zones, and system queries.
 
 ## Networking
 
-[curl](#curl) · [GNU Wget](#gnu-wget) · [nginx](#nginx) · [Certbot](#certbot) · [OpenSSH](#openssh) · [GnuPG](#gnupg) · [OpenSSL](#openssl) · [rsync](#rsync) · [iproute2](#iproute2) · [net-tools](#net-tools) · [iputils](#iputils) · [traceroute](#traceroute) · [tcpdump](#tcpdump) · [wtmpdb](#wtmpdb) · [GNU Inetutils](#gnu-inetutils) · [BIND 9](#bind-9) · [whois](#whois) · [OpenBSD netcat](#openbsd-netcat) · [socat](#socat) · [tftp-hpa](#tftp-hpa) · [hostname](#hostname) · [ifupdown](#ifupdown) · [ipcalc-ng](#ipcalc-ng) · [NTPsec](#ntpsec) · [rdate](#rdate) · [Sendmail](#sendmail) · [bsd-mailx](#bsd-mailx)
+[curl](#curl) · [GNU Wget](#gnu-wget) · [nginx](#nginx) · [Certbot](#certbot) · [OpenSSH](#openssh) · [GnuPG](#gnupg) · [OpenSSL](#openssl) · [rsync](#rsync) · [nftables](#nftables) · [iproute2](#iproute2) · [net-tools](#net-tools) · [iputils](#iputils) · [traceroute](#traceroute) · [tcpdump](#tcpdump) · [wtmpdb](#wtmpdb) · [GNU Inetutils](#gnu-inetutils) · [BIND 9](#bind-9) · [whois](#whois) · [OpenBSD netcat](#openbsd-netcat) · [socat](#socat) · [tftp-hpa](#tftp-hpa) · [hostname](#hostname) · [ifupdown](#ifupdown) · [ipcalc-ng](#ipcalc-ng) · [NTPsec](#ntpsec) · [rdate](#rdate) · [Sendmail](#sendmail) · [bsd-mailx](#bsd-mailx)
 
 ### curl
 
@@ -826,6 +826,12 @@ Keys, certificates, digests, and tests of TLS.
 ### rsync
 
 - [`rsync`](rsync.md): Make files the same in two places, and send only what differs
+
+### nftables
+
+The rules of the firewall.
+
+- [`nft`](nft.md): Set, show, and change the rules of the firewall
 
 ### iproute2
 

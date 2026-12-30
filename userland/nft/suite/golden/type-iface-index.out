@@ -1,0 +1,1 @@
+datatype iface_index (network interface index) (basetype integer), 32 bits

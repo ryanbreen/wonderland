@@ -1,0 +1,3 @@
+Error: Could not resolve hostname: Temporary failure in name resolution
+add rule ip t c dup to lo
+                       ^^

@@ -1,0 +1,3 @@
+Error: datatype mismatch: expected Differentiated Services Code Point, expression has type packet mark
+add rule inet t c ip dscp set ct mark
+                  ~~~~~~~~~~~~^^^^^^^

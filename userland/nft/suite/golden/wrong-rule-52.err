@@ -1,0 +1,3 @@
+Error: Could not parse Ethernet protocol expression; did you you mean `ip`?
+add rule inet t c meta protocol ipp
+                                ^^^
