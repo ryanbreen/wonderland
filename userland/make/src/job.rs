@@ -378,6 +378,9 @@ impl Make {
         while let Some(command) = job.commands.get(job.next) {
             job.next += 1;
             if self.only_asks() && !command.recursive {
+                if job.ran {
+                    self.delete_target(job.file, job.held.as_ref());
+                }
                 self.finish(job, Status::Question);
                 return Ok(());
             }
@@ -720,6 +723,12 @@ impl Make {
         let mut job = self.work.jobs.remove(at);
         let word = if status.success() { "winning" } else { "losing" };
         self.debug(0, 'j', || format!("Reaping {word} child 0x{:012x} PID {pid} ", job.file).into_bytes());
+        // A make below says with this status that something is to be done.
+        if self.only_asks() && status.code() == Some(1) && !job.commands[job.next - 1].ignore {
+            self.tree.forget();
+            self.finish(job, Status::Question);
+            return Ok(());
+        }
         if !self.after_line(&mut job, status) {
             self.finish(job, Status::Failed);
             return Ok(());

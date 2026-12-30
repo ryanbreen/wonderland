@@ -158,6 +158,27 @@ impl Pattern {
 /// the pattern.
 pub fn replace_words(text: &[u8], pattern: &Pattern, to: &Pattern, out: &mut Vec<u8>) {
     let mut first = true;
+    if pattern.is_plain() {
+        // Only the words change here, and not the blanks between them. An empty one is found at the end.
+        let mut rest = text;
+        while !rest.is_empty() {
+            let blanks = rest.iter().take_while(|&&byte| is_space(byte)).count();
+            let (gap, tail) = rest.split_at(blanks);
+            let end = tail.iter().position(|&byte| is_space(byte)).unwrap_or(tail.len());
+            let (word, tail) = tail.split_at(end);
+            out.extend_from_slice(gap);
+            if word == pattern.before {
+                to.fill(b"%", out);
+            } else {
+                out.extend_from_slice(word);
+            }
+            rest = tail;
+        }
+        if text.is_empty() && pattern.before.is_empty() {
+            to.fill(b"%", out);
+        }
+        return;
+    }
     // A word that a `%` matches and that nothing replaces leaves no blank behind.
     let drops = to.is_plain() && to.before.is_empty();
     for word in words(text) {
@@ -166,10 +187,6 @@ pub fn replace_words(text: &[u8], pattern: &Pattern, to: &Pattern, out: &mut Vec
             Some(stem) => {
                 push_word(out, &mut first, b"");
                 to.fill(stem, out);
-            }
-            None if pattern.is_plain() && pattern.before == word => {
-                push_word(out, &mut first, b"");
-                to.fill(b"%", out);
             }
             None => push_word(out, &mut first, word),
         }

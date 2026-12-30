@@ -154,6 +154,8 @@ pub enum Frame {
     /// The names of `foreach` and `let`.
     Loop(Vec<(Str, Str)>),
     Target(Box<Automatic>, Option<Rc<Scope>>),
+    /// A target whose own variable is being set.
+    Own(Option<Rc<Scope>>),
 }
 
 /// The words that can stand in front of an assignment, and what they say.
@@ -281,6 +283,12 @@ impl Make {
                     }
                     inside = true;
                 }
+                Frame::Own(scope) => {
+                    if let Some(var) = scope.as_ref().and_then(|scope| scope.find(name)) {
+                        return Some((var.value.clone(), var.recursive));
+                    }
+                    inside = true;
+                }
             }
         }
         if name == b".VARIABLES" {
@@ -301,6 +309,12 @@ impl Make {
                             return Some(Var::new(value, false, Origin::Automatic));
                         }
                     }
+                    if let Some(var) = scope.as_ref().and_then(|scope| scope.find(name)) {
+                        return Some(var.clone());
+                    }
+                    inside = true;
+                }
+                Frame::Own(scope) => {
                     if let Some(var) = scope.as_ref().and_then(|scope| scope.find(name)) {
                         return Some(var.clone());
                     }
@@ -520,6 +534,18 @@ impl Make {
                 self.enter(&mut scope, own);
             }
         }
+        for own in own {
+            self.enter(&mut scope, own);
+        }
+        Some(Rc::new(scope))
+    }
+
+    /// The scope of a target while the makefile is read: its own variables, but not those of patterns.
+    pub fn scope_of(&self, own: &[Own]) -> Option<Rc<Scope>> {
+        if own.is_empty() {
+            return None;
+        }
+        let mut scope = Scope { vars: Vec::new(), parent: None };
         for own in own {
             self.enter(&mut scope, own);
         }

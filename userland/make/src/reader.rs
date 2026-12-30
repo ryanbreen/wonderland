@@ -6,7 +6,7 @@ use crate::{
         words, Pattern, Str,
     },
     tree::{is_pattern, path, with_home},
-    vars::{parse_assignment, parse_define, Assignment, Export, Modifiers, Op, Origin},
+    vars::{parse_assignment, parse_define, Assignment, Export, Frame, Modifiers, Op, Origin},
     Make, Place, Res,
 };
 use std::{borrow::Cow, rc::Rc};
@@ -86,6 +86,21 @@ fn is_word(line: &[u8], word: &[u8]) -> bool {
     line.strip_prefix(word).is_some_and(|rest| rest.first().is_none_or(|&byte| is_blank(byte)))
 }
 
+fn is_endef(line: &[u8]) -> bool {
+    is_word(line, b"endef") || line.starts_with(b"endef#")
+}
+
+/// Whether a line of a part that is left out begins a definition of several lines.
+fn begins_define(line: &[u8]) -> bool {
+    let mut rest = line;
+    for word in [&b"override"[..], b"private", b"export"].iter().cycle().take(9) {
+        if is_word(rest, word) {
+            rest = trim_start(&rest[word.len()..]);
+        }
+    }
+    is_word(rest, b"define") && parse_assignment(line).is_none()
+}
+
 impl Make {
     /// Read a makefile by its name. What says that it is not there.
     pub fn read_makefile(&mut self, name: &[u8]) -> Result<Res<()>, std::io::Error> {
@@ -155,8 +170,13 @@ impl Make {
         let mut lines = Lines { text, at: 0, number: first };
         let mut conditions: Vec<Condition> = Vec::new();
         let mut open: Option<Open> = None;
+        let mut skips_define = false;
         while let Some((raw, number)) = lines.logical() {
             let ignoring = conditions.last().is_some_and(|condition| !condition.active);
+            if skips_define {
+                skips_define = !is_endef(trim_start(raw));
+                continue;
+            }
             let mut tabbed = false;
             if raw.first() == Some(&self.prefix_byte) {
                 if ignoring && open.is_some() {
@@ -180,7 +200,12 @@ impl Make {
             if line.is_empty() || line[0] == b'#' {
                 continue;
             }
-            if self.condition(line, &mut conditions)? || ignoring {
+            if self.condition(line, &mut conditions)? {
+                continue;
+            }
+            if ignoring {
+                // An "else" in the value is a part of it.
+                skips_define = begins_define(line);
                 continue;
             }
             if let Some(assignment) = parse_assignment(line) {
@@ -443,7 +468,7 @@ impl Make {
                 let inner = trim_start(&line);
                 if is_word(inner, b"define") {
                     depth += 1;
-                } else if is_word(inner, b"endef") || inner.starts_with(b"endef#") {
+                } else if is_endef(inner) {
                     depth -= 1;
                     if depth == 0 {
                         if !trim(&without_comment(&inner[5..])).is_empty() {
@@ -663,7 +688,11 @@ impl Make {
             if pattern.is_plain() {
                 let file = self.file(&pattern.before);
                 let mut own = std::mem::take(&mut self.files[file].own);
+                // What is expanded now sees the variables that the target has so far.
+                let scope = self.scope_of(&own);
+                self.frames.push(Frame::Own(scope));
                 let done = self.assign_own(&mut own, name, assignment.op, &value, assignment.modifiers);
+                self.frames.pop();
                 self.files[file].own = own;
                 done?;
             } else {
