@@ -43,11 +43,11 @@ accton	upper	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
 accton	double-dash	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
 accton	missing	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
 accton	directory	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-addgroup	ordinary	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-addgroup	system	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-addgroup	again	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-addgroup	exists	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-addgroup	used-id	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+addgroup	ordinary	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+addgroup	system	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+addgroup	again	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+addgroup	exists	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+addgroup	used-id	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 addpart	image	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 addpart	directory	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 addpart	missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -60,9 +60,9 @@ addr2line	lines	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 addr2line	pretty	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 addr2line	section	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 addr2line	stdin	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-adduser	service	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-adduser	ordinary	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-adduser	exists	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+adduser	service	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+adduser	ordinary	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+adduser	exists	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 adjtimex	missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 adjtimex	bytes	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 adjtimex	ambiguous	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -71,15 +71,15 @@ adjtimex	conflict	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 adjtimex	rate	unsupported	clock	2f988ea5b505987c9faa9dc20773ae517c295f54
 adjtimex	slew	unsupported	clock	2f988ea5b505987c9faa9dc20773ae517c295f54
 adjtimex	restored	unsupported	clock	2f988ea5b505987c9faa9dc20773ae517c295f54
-agetty	speeds	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-agetty	no-line	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-agetty	unknown-option	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-agetty	show-issue	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-agetty	show-issue-empty	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-agetty	issue-escapes	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-agetty	issue-no-interface	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-agetty	issue-loopback	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
-agetty	autologin	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
+agetty	speeds	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+agetty	no-line	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+agetty	unknown-option	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+agetty	show-issue	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+agetty	show-issue-empty	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+agetty	issue-escapes	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+agetty	issue-no-interface	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+agetty	issue-loopback	unsupported	host lacks the facility	0a8f4b31b04f0f310764a373feb834a697a134f5
+agetty	autologin	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
 anacron	validate	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 anacron	periods	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 anacron	bad-lines	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -1146,10 +1146,10 @@ chacl	bad-word	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 chacl	bad-tag	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 chacl	no-perms	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 chacl	recursive-path-as-acl	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chage	dates	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chage	list	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chage	unknown	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chage	questions	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+chage	dates	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chage	list	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chage	unknown	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chage	questions	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 chattr	no-dump	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 chattr	no-atime	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
 chattr	clear	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -1214,24 +1214,24 @@ chcpu	operand	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 chcpu	no-action	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 chcpu	no-value	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 chcpu	bad-option	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chfn	profile	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chfn	unknown	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chfn	other	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chfn	other-colon	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chfn	bad-room	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chfn	not-ascii	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chfn	asked	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chfn	asked-kept	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chfn	asked-short	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chfn	asked-none	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chfn	asked-bad	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chfn	asked-all-clear	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chfn	keeps-other	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chfn	clears-other	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chfn	installed	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
-chgpasswd	import	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chgpasswd	derive	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chgpasswd	atomic	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+chfn	profile	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chfn	unknown	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chfn	other	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chfn	other-colon	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chfn	bad-room	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chfn	not-ascii	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chfn	asked	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chfn	asked-kept	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chfn	asked-short	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chfn	asked-none	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chfn	asked-bad	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chfn	asked-all-clear	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chfn	keeps-other	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chfn	clears-other	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chfn	installed	unsupported	host lacks the facility	0a8f4b31b04f0f310764a373feb834a697a134f5
+chgpasswd	import	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chgpasswd	derive	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chgpasswd	atomic	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 chgrp	ref	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 chgrp	invalid	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 chgrp	missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -1344,10 +1344,10 @@ chown	dangling	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 chown	colon-alone	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 chown	curly-user	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 chown	only-an-owner	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chpasswd	encrypted	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chpasswd	atomic	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chpasswd	method	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chpasswd	no-user	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+chpasswd	encrypted	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chpasswd	atomic	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chpasswd	method	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chpasswd	no-user	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 chroot	missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 chroot	skip	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 chroot	version	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -1386,15 +1386,15 @@ chrt	runtime-policy	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 chrt	period-policy	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 chrt	deadline-word	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 chrt	deadline-bare	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
-chsh	list	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chsh	shell	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chsh	unknown	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chsh	asked	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chsh	asked-kept	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chsh	asked-blank	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chsh	asked-colon	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chsh	empty	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-chsh	installed	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
+chsh	list	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chsh	shell	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chsh	unknown	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chsh	asked	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chsh	asked-kept	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chsh	asked-blank	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chsh	asked-colon	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chsh	empty	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+chsh	installed	unsupported	host lacks the facility	0a8f4b31b04f0f310764a373feb834a697a134f5
 chvt	switch	unsupported	console	2f988ea5b505987c9faa9dc20773ae517c295f54
 chvt	bad-byte	unsupported	console	2f988ea5b505987c9faa9dc20773ae517c295f54
 chvt	bad-device	unsupported	console	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -3269,26 +3269,26 @@ debugfs	log	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 debugfs	older-log	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 debugfs	index	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 debugfs	failed-edits	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-delgroup	group	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-delgroup	only-if-empty	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-delgroup	primary	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-delgroup	absent-system	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+delgroup	group	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+delgroup	only-if-empty	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+delgroup	primary	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+delgroup	absent-system	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 delpart	image	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 delpart	directory	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 delpart	missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 delpart	bad-number	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 delpart	too-few	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 delpart	none	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-deluser	user	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-deluser	member	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-deluser	group	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-deluser	system-only	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-deluser	missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-deluser	root-stays	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-deluser	system	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-deluser	system-group	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-deluser	group-user	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-deluser	only-if-empty	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+deluser	user	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+deluser	member	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+deluser	group	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+deluser	system-only	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+deluser	missing	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+deluser	root-stays	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+deluser	system	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+deluser	system-group	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+deluser	group-user	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+deluser	only-if-empty	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 df	operand	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 df	total	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 df	conflict	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -3615,51 +3615,51 @@ dirname	paths	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 dirname	zero	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 dirname	missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 dirname	raw-bytes	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	classic	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	device	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	filter	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	range	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	delta	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	elapsed	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	color	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	prefix	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	raw	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	json	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	decoded	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	bytes	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	escape	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	formats	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	window	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	conflict	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	bad-level	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	bad-facility	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	bad-time	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	bad-color	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	bad-size	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	bad-console	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	prefix-k	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	delta-only	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	bytes-level	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	bad-two	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	human-page	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	pager-lines	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	clear	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	console	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	follow	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	read-clear	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	cleared	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	follow-file	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	color-equals	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	color-equals-bad	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	format-none	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	callers	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	callers-json	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	callers-color	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	callers-device	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	callers-device-json	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	severities	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	facility-added	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dmesg	raw-human	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+dmesg	classic	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	device	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	filter	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	range	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	delta	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	elapsed	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	color	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	prefix	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	raw	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	json	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	decoded	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	bytes	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	escape	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	formats	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	window	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	conflict	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	bad-level	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	bad-facility	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	bad-time	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	bad-color	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	bad-size	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	bad-console	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	prefix-k	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	delta-only	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	bytes-level	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	bad-two	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	human-page	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	pager-lines	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	clear	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	console	unsupported	host lacks the facility	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	follow	unsupported	host lacks the facility	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	read-clear	unsupported	host lacks the facility	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	cleared	unsupported	host lacks the facility	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	follow-file	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	color-equals	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	color-equals-bad	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	format-none	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	callers	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	callers-json	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	callers-color	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	callers-device	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	callers-device-json	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	severities	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	facility-added	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dmesg	raw-human	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 dnsdomainname	refuse	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 dnsdomainname	short	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 dnsdomainname	fqdn	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -3765,31 +3765,31 @@ du	large-threshold	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 du	small-threshold-unit	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 du	no-threshold-count	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 du	threshold-of-nothing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	plain	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	reverse	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	num	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	num-reverse	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	num-files	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	files	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	raw	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	raw-reverse	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	raw-swap	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	byteswap	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	big-endian	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	big-endian-raw	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	big-endian-swap	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	format	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	ahz	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	stdin	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	short	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	partial	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	empty	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	directory	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	bad-num	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	zero-num	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	negative-num	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-dump-acct	bad-long	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+dump-acct	plain	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	reverse	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	num	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	num-reverse	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	num-files	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	files	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	raw	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	raw-reverse	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	raw-swap	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	byteswap	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	big-endian	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	big-endian-raw	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	big-endian-swap	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	format	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	ahz	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	stdin	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	short	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	partial	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	empty	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	directory	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	missing	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	bad-num	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	zero-num	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	negative-num	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+dump-acct	bad-long	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 dump-utmp	plain	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 dump-utmp	fields	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 dump-utmp	reverse	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -4180,10 +4180,10 @@ expand	repeat-early	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 expand	lists-apart	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 expand	list-with-dash	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 expand	control-columns	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-expiry	check	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-expiry	force	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-expiry	expired	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-expiry	installed	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
+expiry	check	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+expiry	force	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+expiry	expired	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+expiry	installed	unsupported	host lacks the facility	0a8f4b31b04f0f310764a373feb834a697a134f5
 expr	big	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 expr	capture	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 expr	anchor	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -5576,15 +5576,15 @@ gettext	version	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 gettext	charset-japanese	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 gettext	charset-japanese-output	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 gettext	charset-japanese-lacking	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-getty	speeds	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-getty	unknown-option	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-getty	autologin	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-gpasswd	lists	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-gpasswd	remove	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-gpasswd	add	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-gpasswd	unknown	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-gpasswd	installed	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
-gpasswd	installed-member	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
+getty	speeds	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+getty	unknown-option	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+getty	autologin	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+gpasswd	lists	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+gpasswd	remove	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+gpasswd	add	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+gpasswd	unknown	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+gpasswd	installed	unsupported	host lacks the facility	0a8f4b31b04f0f310764a373feb834a697a134f5
+gpasswd	installed-member	unsupported	host lacks the facility	0a8f4b31b04f0f310764a373feb834a697a134f5
 grep	words	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 grep	exact	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 grep	patterns	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -5803,45 +5803,45 @@ grep	limit-only-invert-context	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 grep	limit-color-context	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 grep	context-after-binary	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 grep	excluded-loop	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-groupadd	system	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-groupadd	allocate	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-groupadd	exists	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-groupadd	members	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-groupadd	shared-id	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-groupadd	same-id	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-groupdel	unused	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-groupdel	primary	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-groupdel	force	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-groupmems	list	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-groupmems	add	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-groupmems	delete	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-groupmems	purge	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-groupmod	change	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-groupmod	unknown	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-groupmod	members	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-groupmod	replace-members	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-groupmod	name-taken	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+groupadd	system	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+groupadd	allocate	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+groupadd	exists	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+groupadd	members	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+groupadd	shared-id	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+groupadd	same-id	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+groupdel	unused	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+groupdel	primary	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+groupdel	force	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+groupmems	list	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+groupmems	add	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+groupmems	delete	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+groupmems	purge	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+groupmod	change	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+groupmod	unknown	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+groupmod	members	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+groupmod	replace-members	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+groupmod	name-taken	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 groups	missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 groups	named	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 groups	current	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 groups	raw-bytes	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 groups	numeric-name	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-grpck	sort	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-grpck	read	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-grpck	clean	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-grpck	missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-grpck	missing-root	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-grpck	yes	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-grpck	answers	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-grpck	no-answer	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-grpck	sort-damaged	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-grpck	one-file	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-grpck	read-only-sort	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-grpck	silence	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-grpconv	convert	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-grpconv	damaged	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-grpunconv	convert	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-grpunconv	damaged	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+grpck	sort	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+grpck	read	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+grpck	clean	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+grpck	missing	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+grpck	missing-root	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+grpck	yes	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+grpck	answers	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+grpck	no-answer	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+grpck	sort-damaged	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+grpck	one-file	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+grpck	read-only-sort	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+grpck	silence	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+grpconv	convert	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+grpconv	damaged	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+grpunconv	convert	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+grpunconv	damaged	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 gunzip	members	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 gunzip	dynamic	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 gunzip	suffix	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -7100,33 +7100,33 @@ lastb	since	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 lastb	present	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 lastb	no-times	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 lastb	cut	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	plain	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	forwards	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	paging	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	pid	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	pid-paging	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	controls	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	files	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	commands	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	user	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	number-user	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	terminal	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	no-terminal	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	mixed	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	strict	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	strict-tty	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	strict-words	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	strict-everywhere	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	users	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	tty	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	command	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	command-and-word	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	no-match	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	stdin	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	ahz	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	empty	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	directory	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-lastcomm	missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+lastcomm	plain	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	forwards	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	paging	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	pid	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	pid-paging	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	controls	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	files	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	commands	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	user	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	number-user	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	terminal	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	no-terminal	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	mixed	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	strict	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	strict-tty	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	strict-words	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	strict-everywhere	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	users	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	tty	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	command	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	command-and-word	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	no-match	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	stdin	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	ahz	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	empty	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	directory	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+lastcomm	missing	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 lastlog	user	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 lastlog	before	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 lastlog	recent	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -7457,42 +7457,42 @@ localedef	unknown	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 localedef	japanese	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 localedef	map-without-name	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 localedef	current-directory	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	limit	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	regex	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	exists	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	none	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	plus	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	byte	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	cve-2007-2452-old-format	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	cve-2001-1036-offset	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	statistics	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	statistics-pattern	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	statistics-print-count	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	statistics-none	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	statistics-empty	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	statistics-existing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	statistics-limit	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	link-followed	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	link-itself	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	link-itself-absent	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	link-absent	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	link-last	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	ignored	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	regextype-extended	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	regextype-minimal	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	regextype-unknown	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	set-backslash	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	set-class	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	set-first	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	braces	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	regex-parenthesis	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	regex-bracket	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	limit-prefix	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	limit-wrong	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	age-wrong	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	age-empty	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	age-range	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-locate	no-pattern	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+locate	limit	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	regex	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	exists	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	none	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	plus	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	byte	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	cve-2007-2452-old-format	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	cve-2001-1036-offset	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	statistics	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	statistics-pattern	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	statistics-print-count	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	statistics-none	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	statistics-empty	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	statistics-existing	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	statistics-limit	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	link-followed	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	link-itself	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	link-itself-absent	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	link-absent	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	link-last	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	ignored	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	regextype-extended	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	regextype-minimal	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	regextype-unknown	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	set-backslash	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	set-class	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	set-first	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	braces	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	regex-parenthesis	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	regex-bracket	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	limit-prefix	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	limit-wrong	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	age-wrong	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	age-empty	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	age-range	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+locate	no-pattern	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 logger	structured	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 logger	stream	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 logger	pid	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -7518,8 +7518,8 @@ logger	bad-entry	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 logger	show-entry	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 logger	bad-port	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 logger	no-log	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-login	unknown-option	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-login	only-root	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+login	unknown-option	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+login	only-root	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 logname	extra	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 logname	detached	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 logname	raw-bytes	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -9307,21 +9307,21 @@ newgidmap	more-than-own	unsupported	host lacks the facility	2f988ea5b505987c9faa
 newgidmap	range	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
 newgidmap	second-range	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
 newgidmap	base-0	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
-newgrp	identity	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
-newgrp	missing	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
+newgrp	identity	unsupported	host lacks the facility	0a8f4b31b04f0f310764a373feb834a697a134f5
+newgrp	missing	unsupported	host lacks the facility	0a8f4b31b04f0f310764a373feb834a697a134f5
 newuidmap	other-id	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
 newuidmap	more-than-own	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
 newuidmap	range	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
 newuidmap	second-range	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
 newuidmap	base-0	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
-newusers	system	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-newusers	update	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-newusers	badname	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-newusers	bad-user	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-newusers	bad-group	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-newusers	bad-line	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-newusers	keep	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-newusers	no-home	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+newusers	system	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+newusers	update	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+newusers	badname	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+newusers	bad-user	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+newusers	bad-group	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+newusers	bad-line	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+newusers	keep	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+newusers	no-home	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 ngettext	one	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 ngettext	many	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 ngettext	zero	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -9855,18 +9855,18 @@ partx	logical-raw	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 partx	odd-name	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 partx	odd-name-pairs	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 partx	odd-name-raw	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-passwd	status	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-passwd	expire	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-passwd	lock	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-passwd	unlock	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-passwd	delete	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-passwd	unknown	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-passwd	lock-no-name	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-passwd	unlock-no-name	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-passwd	delete-no-name	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-passwd	expire-no-name	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-passwd	maxdays-no-name	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-passwd	status-all	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+passwd	status	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+passwd	expire	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+passwd	lock	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+passwd	unlock	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+passwd	delete	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+passwd	unknown	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+passwd	lock-no-name	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+passwd	unlock-no-name	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+passwd	delete-no-name	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+passwd	expire-no-name	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+passwd	maxdays-no-name	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+passwd	status-all	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 paste	parallel	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 paste	serial	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 paste	stdin	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -10810,20 +10810,20 @@ pv	previous-line	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 pv	store-stop	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 pv	store-input	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 pv	store-missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-pwck	sort	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-pwck	read	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-pwck	missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-pwck	missing-root	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-pwck	yes	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-pwck	answers	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-pwck	no-answer	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-pwck	sort-damaged	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-pwck	one-file	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-pwck	read-only-sort	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-pwck	quiet	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-pwck	badname	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-pwconv	convert	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-pwconv	damaged	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+pwck	sort	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+pwck	read	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+pwck	missing	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+pwck	missing-root	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+pwck	yes	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+pwck	answers	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+pwck	no-answer	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+pwck	sort-damaged	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+pwck	one-file	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+pwck	read-only-sort	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+pwck	quiet	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+pwck	badname	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+pwconv	convert	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+pwconv	damaged	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 pwd	physical	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 pwd	logical	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 pwd	invalid	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -10831,8 +10831,8 @@ pwd	raw-bytes	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 pwdx	cwd	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 pwdx	missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 pwdx	invalid	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-pwunconv	convert	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-pwunconv	damaged	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+pwunconv	convert	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+pwunconv	damaged	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 ranlib	index	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 ranlib	default	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 ranlib	date-missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -11351,75 +11351,75 @@ runcon	no-value	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 runlevel	transition	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 runlevel	first	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 runlevel	absent	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	unknown-option	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	no-command	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	user-and-command	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	user	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	user-long	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	shell-command	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	dash	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	login	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	preserve-m	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	preserve-p	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	fast	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	group	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	supp-group	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	session-command	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	whitelist	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	no-pty	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	exit-status	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	command-bytes	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-runuser	only-root	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	plain	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	all	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	all-lumped	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	sort-average	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	percent	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	percent-separate	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	sort-avio	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	tio	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	seconds	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	sort-memory	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	ksec	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	separate	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	seconds-separate	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	users	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	users-calls	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	users-separate	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	users-percent	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	users-paging	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	users-ksec	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	ksec-reverse	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	users-alone	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	groups	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	calls	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	paging	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	paging-average	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	reverse	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	last-sort-wins	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	ratio	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	ratio-seconds	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	print-users	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	separate-forks	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	long-names	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	ahz	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	other-acct-file	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	threshold-all	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	junk-yes	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	junk-no	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	summaries	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	summaries-all	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	summaries-users	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	summaries-ignored	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	summary-short	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	summaries-missing-acct	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	merge	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	merge-new	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	short	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	partial	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	empty	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	directory	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sa	missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+runuser	unknown-option	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+runuser	no-command	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+runuser	user-and-command	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+runuser	user	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+runuser	user-long	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+runuser	shell-command	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+runuser	dash	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+runuser	login	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+runuser	preserve-m	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+runuser	preserve-p	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+runuser	fast	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+runuser	group	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+runuser	supp-group	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+runuser	session-command	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+runuser	whitelist	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+runuser	no-pty	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+runuser	exit-status	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+runuser	command-bytes	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+runuser	only-root	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	plain	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	all	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	all-lumped	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	sort-average	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	percent	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	percent-separate	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	sort-avio	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	tio	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	seconds	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	sort-memory	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	ksec	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	separate	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	seconds-separate	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	users	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	users-calls	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	users-separate	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	users-percent	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	users-paging	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	users-ksec	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	ksec-reverse	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	users-alone	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	groups	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	calls	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	paging	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	paging-average	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	reverse	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	last-sort-wins	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	ratio	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	ratio-seconds	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	print-users	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	separate-forks	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	long-names	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	ahz	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	other-acct-file	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	threshold-all	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	junk-yes	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	junk-no	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	summaries	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	summaries-all	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	summaries-users	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	summaries-ignored	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	summary-short	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	summaries-missing-acct	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	merge	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	merge-new	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	short	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	partial	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	empty	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	directory	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sa	missing	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 sa1	boot	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 sa1	sleep	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 sa1	usage	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -12104,8 +12104,8 @@ sfdisk	sectors-4096-restore	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 sftp	no-batch	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 sftp-server	requests	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 sftp-server	no-feature	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sg	identity	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
-sg	missing	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
+sg	identity	unsupported	host lacks the facility	0a8f4b31b04f0f310764a373feb834a697a134f5
+sg	missing	unsupported	host lacks the facility	0a8f4b31b04f0f310764a373feb834a697a134f5
 sha1sum	binary	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 sha1sum	tag	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 sha1sum	verify	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -12547,27 +12547,27 @@ ss	dump-no-tcp	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 ss	kill-none	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 ss	wide-120	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 ss	wide-40	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	settings	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	settings-tagged	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	settings-run	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	settings-options	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	settings-url	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	settings-forced	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	two-jumps	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	no-host	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	unknown-option	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	no-value	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	bad-port	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	bad-forward	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	bad-host	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	bad-lines	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	open-quote	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	no-config	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	no-subsystem	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	two-commands	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	proxy-ended	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	no-master	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-ssh	names	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+ssh	settings	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	settings-tagged	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	settings-run	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	settings-options	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	settings-url	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	settings-forced	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	two-jumps	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	no-host	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	unknown-option	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	no-value	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	bad-port	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	bad-forward	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	bad-host	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	bad-lines	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	open-quote	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	no-config	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	no-subsystem	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	two-commands	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	proxy-ended	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	no-master	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+ssh	names	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 ssh-add	no-agent	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 ssh-add	absent-agent	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 ssh-agent	keys	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -12617,50 +12617,50 @@ ssh-keygen	find-excluded	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 ssh-keygen	other-public	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 ssh-keygen	remove-link	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 ssh-keyscan	port	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	check	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	foreground	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	port	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	host-key-line	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	bad-keyword	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	absent-config	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	absent-key	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	bad-port-line	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	bad-root-login	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	no-argument	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	other-bytes	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	bad-port	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	extra-operand	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	unknown-option	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	missing-argument	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	unsupported-keyword	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	every-line	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	extra-words	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	bad-grace-time	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	bad-max-startups	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	bad-address-port	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	two-addresses	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	only-a-comment	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	debian-file	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	settings	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	old-settings	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	show	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	show-connection	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	show-refusal	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	show-absent-key	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	ciphers	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	bad-match	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	not-in-match	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	bad-network	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	quiet	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	bad-option-line	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	bad-grace-option	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	bad-connection	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	connection-without-show	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	absent-certificate	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	command-without-user	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	logins	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	show-logins	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-sshd	disabled-method	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+sshd	check	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	foreground	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	port	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	host-key-line	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	bad-keyword	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	absent-config	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	absent-key	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	bad-port-line	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	bad-root-login	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	no-argument	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	other-bytes	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	bad-port	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	extra-operand	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	unknown-option	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	missing-argument	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	unsupported-keyword	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	every-line	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	extra-words	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	bad-grace-time	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	bad-max-startups	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	bad-address-port	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	two-addresses	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	only-a-comment	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	debian-file	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	settings	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	old-settings	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	show	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	show-connection	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	show-refusal	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	show-absent-key	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	ciphers	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	bad-match	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	not-in-match	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	bad-network	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	quiet	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	bad-option-line	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	bad-grace-option	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	bad-connection	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	connection-without-show	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	absent-certificate	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	command-without-user	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	logins	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	show-logins	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+sshd	disabled-method	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 start-stop-daemon	missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 start-stop-daemon	test	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 start-stop-daemon	stop-oknodo	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -12949,26 +12949,26 @@ stty	columns-env	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 stty	w30	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 stty	w55	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 stty	tty-order	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	unknown-option	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	shell-command	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	dash	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	login	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	login-long	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	preserve-m	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	preserve-p	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	login-preserve	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	operands	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	fast	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	group	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	supp-group	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	session-command	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	whitelist	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	no-pty	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	exit-status	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	unknown-user	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	command-bytes	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	no-set-id	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-su	installed	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
+su	unknown-option	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	shell-command	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	dash	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	login	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	login-long	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	preserve-m	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	preserve-p	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	login-preserve	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	operands	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	fast	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	group	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	supp-group	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	session-command	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	whitelist	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	no-pty	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	exit-status	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	unknown-user	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	command-bytes	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	no-set-id	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+su	installed	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
 sudo	unknown-option	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 sudo	unknown-option-bytes	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 sudo	help-short	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -14812,56 +14812,56 @@ unzstd	unknown-suffix	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 unzstd	mirror	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 unzstd	compress	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 unzstd	bad-option	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-updatedb	prune	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-updatedb	absolute	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-updatedb	pruned	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-updatedb	bad-option	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-updatedb	operand	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-updatedb	operand-help	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-updatedb	find-options	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-updatedb	find-test	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-updatedb	network	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-updatedb	file-systems	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-updatedb	slocate	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-updatedb	format	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-updatedb	trailing-slash	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-updatedb	variables	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-updatedb	find-syntax	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-updatedb	refused-options	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+updatedb	prune	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+updatedb	absolute	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+updatedb	pruned	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+updatedb	bad-option	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+updatedb	operand	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+updatedb	operand-help	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+updatedb	find-options	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+updatedb	find-test	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+updatedb	network	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+updatedb	file-systems	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+updatedb	slocate	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+updatedb	format	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+updatedb	trailing-slash	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+updatedb	variables	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+updatedb	find-syntax	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+updatedb	refused-options	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 uptime	pretty	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 uptime	since	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 uptime	operand	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-useradd	system	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-useradd	allocate	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-useradd	home	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-useradd	exists	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-useradd	fields	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-useradd	ranges	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-useradd	same-id	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-useradd	shared-id	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-useradd	aging	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-useradd	bad-field	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-useradd	bad-date	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-useradd	bad-name	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-useradd	linked-home	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-useradd	stale-lock	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-useradd	group-exists	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-useradd	home-exists	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-userdel	remove	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-userdel	unknown	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-userdel	ranges	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-userdel	selinux	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-usermod	change	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-usermod	unlock	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-usermod	unknown	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-usermod	fields	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-usermod	remove-group	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-usermod	ranges	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-usermod	same-id	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-usermod	no-change	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-usermod	bad-range	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-usermod	password	pass	as root	2f988ea5b505987c9faa9dc20773ae517c295f54
-usermod	move-exists	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+useradd	system	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+useradd	allocate	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+useradd	home	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+useradd	exists	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+useradd	fields	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+useradd	ranges	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+useradd	same-id	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+useradd	shared-id	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+useradd	aging	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+useradd	bad-field	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+useradd	bad-date	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+useradd	bad-name	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+useradd	linked-home	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+useradd	stale-lock	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+useradd	group-exists	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+useradd	home-exists	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+userdel	remove	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+userdel	unknown	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+userdel	ranges	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+userdel	selinux	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+usermod	change	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+usermod	unlock	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+usermod	unknown	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+usermod	fields	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+usermod	remove-group	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+usermod	ranges	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+usermod	same-id	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+usermod	no-change	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+usermod	bad-range	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+usermod	password	pass	as root	0a8f4b31b04f0f310764a373feb834a697a134f5
+usermod	move-exists	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 users	sorted	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 users	bytes	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 users	login-bytes	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
@@ -15114,26 +15114,26 @@ view	readonly-change	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 view	readonly-global	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 view	script-missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 view	scriptout-missing	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-vigr	protected	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-vigr	add	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-vigr	delete	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-vigr	rename	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-vigr	held	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
-vigr	one-file	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-vigr	killed	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-vigr	unchanged	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-vigr	unchanged-protected	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-vigr	unchanged-quiet	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-vipw	protected	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-vipw	add	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-vipw	delete	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-vipw	rename	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-vipw	held	unsupported	host lacks the facility	2f988ea5b505987c9faa9dc20773ae517c295f54
-vipw	one-file	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-vipw	killed	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-vipw	unchanged	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-vipw	unchanged-protected	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
-vipw	unchanged-quiet	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
+vigr	protected	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+vigr	add	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+vigr	delete	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+vigr	rename	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+vigr	held	unsupported	host lacks the facility	0a8f4b31b04f0f310764a373feb834a697a134f5
+vigr	one-file	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+vigr	killed	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+vigr	unchanged	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+vigr	unchanged-protected	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+vigr	unchanged-quiet	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+vipw	protected	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+vipw	add	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+vipw	delete	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+vipw	rename	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+vipw	held	unsupported	host lacks the facility	0a8f4b31b04f0f310764a373feb834a697a134f5
+vipw	one-file	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+vipw	killed	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+vipw	unchanged	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+vipw	unchanged-protected	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
+vipw	unchanged-quiet	pass	-	0a8f4b31b04f0f310764a373feb834a697a134f5
 visudo	check-whole-grammar	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 visudo	check-names-each-error	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54
 visudo	check-settings	pass	-	2f988ea5b505987c9faa9dc20773ae517c295f54

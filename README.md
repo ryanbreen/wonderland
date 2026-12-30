@@ -124,7 +124,7 @@ the project's test tools and shared libraries.
 | **GNU Wget** | 1 | [`wget`](docs/commands/wget.md) |
 | **nginx** | 1 | [`teapot`](docs/commands/teapot.md) |
 | **Certbot** | 1 | [`waxseal`](docs/commands/waxseal.md) |
-| **OpenSSH**<br>`sshd` serves connections on Linux and Breenix | 10 | [`scp`](docs/commands/scp.md) [`sftp`](docs/commands/sftp.md) [`sftp-server`](docs/commands/sftp-server.md) [`ssh`](docs/commands/ssh.md) [`ssh-add`](docs/commands/ssh-add.md) [`ssh-agent`](docs/commands/ssh-agent.md) [`ssh-copy-id`](docs/commands/ssh-copy-id.md) [`ssh-keygen`](docs/commands/ssh-keygen.md) [`ssh-keyscan`](docs/commands/ssh-keyscan.md) [`sshd`](docs/commands/sshd.md) |
+| **OpenSSH**<br>`sshd` serves connections on Linux, FreeBSD, and Breenix | 10 | [`scp`](docs/commands/scp.md) [`sftp`](docs/commands/sftp.md) [`sftp-server`](docs/commands/sftp-server.md) [`ssh`](docs/commands/ssh.md) [`ssh-add`](docs/commands/ssh-add.md) [`ssh-agent`](docs/commands/ssh-agent.md) [`ssh-copy-id`](docs/commands/ssh-copy-id.md) [`ssh-keygen`](docs/commands/ssh-keygen.md) [`ssh-keyscan`](docs/commands/ssh-keyscan.md) [`sshd`](docs/commands/sshd.md) |
 | **iproute2** | 2 | [`ip`](docs/commands/ip.md) [`ss`](docs/commands/ss.md) |
 | **net-tools** | 7 | [`arp`](docs/commands/arp.md) [`ifconfig`](docs/commands/ifconfig.md) [`ipmaddr`](docs/commands/ipmaddr.md) [`iptunnel`](docs/commands/iptunnel.md) [`nameif`](docs/commands/nameif.md) [`netstat`](docs/commands/netstat.md) [`route`](docs/commands/route.md) |
 | **iputils** | 5 | [`arping`](docs/commands/arping.md) [`clockdiff`](docs/commands/clockdiff.md) [`ping`](docs/commands/ping.md) [`ping6`](docs/commands/ping6.md) [`tracepath`](docs/commands/tracepath.md) |
@@ -680,13 +680,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 16,706 cases. bcapture records the 15,377 marked
-`"source":"gnu"`, and the 1,329 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 16,025 rows, for 599 commands: 15,883 name a pinned reference
+The suites' manifests hold 16,719 cases. bcapture records the 15,382 marked
+`"source":"gnu"`, and the 1,337 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 16,030 rows, for 599 commands: 15,888 name a pinned reference
 program (563 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 717 of 16,706
-cases have no ORACLE row (717 of the 1,329 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 725 of 16,719
+cases have no ORACLE row (725 of the 1,337 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

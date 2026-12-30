@@ -259,7 +259,10 @@ python3 scripts/release_records.py --commit "$(git rev-parse HEAD)" < target/chr
 
 The [case table](freebsd-15.2/suites.tsv) has every case of the suites of 606
 commands on FreeBSD 15.2 ARM64, on 2026-12-29. The origin column names the commit
-of this repository that the runner, the programs, and the suites came from.
+of this repository that the runner, the programs, and the suites came from. 43
+suites ran again at a later commit, which changed the commands for accounts, ssh,
+sshd, sa, updatedb, and dmesg. The cases of rsync's daemon came after its record
+and are not in the table.
 
 Of 16,672 cases, 16,127 passed, 1 failed, and 544 were unsupported. Of the 606
 suites, 514 passed in full. An ordinary account ran everything, and root then ran
