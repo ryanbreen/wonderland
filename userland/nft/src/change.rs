@@ -1,7 +1,7 @@
 //! From commands to the messages of one transaction. Everything that a command needs to know of
 //! the ruleset comes from `State`, which each command changes for those after it.
 use crate::ast::*;
-use crate::elems::{self, lay_out, ranges, remember, spans, split, Interval, Item, Ranges, Shape, END};
+use crate::elems::{self, lay_out, ranges, remember, spans, split, Interval, Item, Ranges, Shape, CATCH_ALL, END};
 use crate::kernel::*;
 use crate::kx::{self, Data, Goal, Kx};
 use crate::link;
@@ -163,7 +163,8 @@ impl Batch {
             let sent = (sequence as usize).checked_sub(1).and_then(|n| self.sent.get(n));
             troubles.push(match sent {
                 Some(sent) => sent.trouble(state, code, offset),
-                None => Trouble::new(Span::default(), failed(code)),
+                // An answer to the whole transaction is told at its first command.
+                None => Trouble::new(self.sent.first().map_or_else(Span::default, |s| s.whole), failed(code)),
             });
         }
         Ok(troubles)
@@ -190,7 +191,7 @@ impl Sent {
         let unknown = |c: &OfChain| {
             format!("Chain of type \"{}\" is not supported, perhaps kernel support is missing?", c.kind)
         };
-        if let (Some(chain), EOPNOTSUPP, None) = (&self.chain, code, offset) {
+        if let (Some(chain), EOPNOTSUPP) = (&self.chain, code) {
             if let Some(at) = chain.hook {
                 return Trouble::new(at, if chain.is_known { other(chain) } else { unknown(chain) });
             }
@@ -229,6 +230,8 @@ pub struct Changer<'a> {
     pub state: &'a mut State,
     pub batch: Batch,
     pub troubles: Vec<Trouble>,
+    /// Mistakes that are told only where there is no other.
+    pub late: Vec<Trouble>,
     /// The numbers of the named sets that this transaction makes.
     made: HashMap<(u8, String, String), u32>,
     held: HashMap<(u8, String, String), Held>,
@@ -251,6 +254,7 @@ impl<'a> Changer<'a> {
             state,
             batch: Batch::new(echo),
             troubles: Vec::new(),
+            late: Vec::new(),
             made: HashMap::new(),
             held: HashMap::new(),
             known,
@@ -435,7 +439,7 @@ impl<'a> Changer<'a> {
     fn chain(&mut self, verb: Verb, path: &Path, chain: &Chain, whole: Span) -> Result<()> {
         let family = path.family();
         let mut body = Body::default();
-        body.w.text(1, &path.table.text);
+        body.name(1, &path.table, Like::Nothing);
         body.name(3, &path.name, Like::Nothing);
         if let Some(policy) = chain.policy {
             body.placed(chain.policy_at, Like::Nothing, "", |w| w.u32(5, policy));
@@ -454,7 +458,7 @@ impl<'a> Changer<'a> {
                 let priority = Self::priority(family, hook)?;
                 if hook.kind == "nat" && family != 7 && priority <= -200 {
                     let what = "Chains of type \"nat\" must have a priority value above -200";
-                    return Err(Trouble::new(hook.priority_at, what));
+                    self.late.push(Trouble::new(hook.priority_at, what));
                 }
                 body.placed(if hook.kind_at.line == 0 { hook.at } else { hook.kind_at }, Like::Nothing, "", |w| w.text(7, &hook.kind));
                 let from = body.w.0.len() as u32 + HEAD;
@@ -835,6 +839,7 @@ impl<'a> Changer<'a> {
         self.put_set(REQUEST | CREATE | only_new, path, &set, id, whole);
         let mut inside = path.clone();
         inside.name.at = set.body_at;
+        inside.table.at = path.name.at;
         self.put_elements(NEW_ELEMENTS, REQUEST | CREATE, &inside, Some(id), &items, set.elems_at);
         self.made.insert(key.clone(), id);
         self.settle(&key);
@@ -1044,6 +1049,19 @@ impl<'a> Changer<'a> {
             let table = self.state.table(path.family(), &path.table.text);
             let items = table.and_then(|t| t.sets.iter().find(|s| s.name == path.name.text)).map(|s| ranges(&s.items));
             self.held.insert(key.clone(), Held { ranges: items.unwrap_or_default() });
+        }
+        let table = self.state.table_mut(path.family(), &path.table.text);
+        if let Some(known) = table.and_then(|t| t.sets.iter_mut().find(|s| s.name == path.name.text)) {
+            // What stands for all other keys is in no range.
+            for one in others.iter().filter(|i| i.flags & CATCH_ALL != 0) {
+                let is_there = known.items.iter().any(|i| i.flags & CATCH_ALL != 0);
+                match adds {
+                    true if !is_there => known.items.push(one.clone()),
+                    false if !is_there => return Err(Trouble::new(one.at, "element does not exist")),
+                    false => known.items.retain(|i| i.flags & CATCH_ALL == 0),
+                    _ => {}
+                }
+            }
         }
         let Some(held) = self.held.get_mut(&key) else { return Ok(()) };
         let created = held.ranges.is_empty();

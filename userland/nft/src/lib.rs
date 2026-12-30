@@ -259,6 +259,13 @@ fn read(name: &str) -> std::result::Result<Source, String> {
     Ok(Source { name: shown.into(), text, from: None, is_command: false })
 }
 
+/// Say that the rules could not be read.
+fn no_rules(e: &std::io::Error) {
+    if e.kind() == std::io::ErrorKind::PermissionDenied {
+        say("Operation not permitted (you must be root)\n");
+    }
+    say(&format!("netlink: Error: cache initialization failed: {}\n", file_error(e)));
+}
 /// What a run has to know of the ruleset before its commands can be worked out.
 fn wanted(commands: &[Command]) -> Option<Want> {
     let mut want = Want::default();
@@ -266,7 +273,8 @@ fn wanted(commands: &[Command]) -> Option<Want> {
     let mut only: Option<u8> = None;
     for command in commands {
         let family = match &command.task {
-            Task::Describe(_) | Task::DescribeType(_) | Task::Monitor { .. } => continue,
+            Task::Describe(_) | Task::DescribeType(_) => continue,
+            Task::All(Verb::Flush, What::Ruleset, _) => continue,
             Task::Table(Verb::Add | Verb::Create, _, t)
                 if t.chains.is_empty() && t.sets.is_empty() && t.objects.is_empty() && t.flowtables.is_empty() =>
             {
@@ -285,6 +293,7 @@ fn wanted(commands: &[Command]) -> Option<Want> {
             }
             Task::Elements(Verb::Get | Verb::Reset, ..) => want.elements = true,
             Task::Rule(_, path, _) => want.rules |= path.index.is_some(),
+            Task::Monitor { .. } => (want.rules, want.elements) = (true, true),
             _ => {}
         }
     }
@@ -341,10 +350,7 @@ impl Run {
             // Another system has no rules, so a file is only read there.
             let is_elsewhere = self.is_check && !kernel::HAS_RULES && !link::is_replay();
             if let Err(e) = if is_elsewhere { Ok(()) } else { state.read(want) } {
-                if e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(1) {
-                    say("Operation not permitted (you must be root)\n");
-                }
-                say(&format!("netlink: Error: cache initialization failed: {}\n", file_error(&e)));
+                no_rules(&e);
                 return ExitCode::FAILURE;
             }
         }
@@ -362,6 +368,9 @@ impl Run {
         }
         changer.settle_all();
         let mut troubles = Vec::new();
+        if changer.troubles.is_empty() && told == 0 {
+            changer.troubles = std::mem::take(&mut changer.late);
+        }
         for mut trouble in std::mem::take(&mut changer.troubles) {
             let then = trouble.then.take();
             troubles.push(trouble);

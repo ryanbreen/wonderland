@@ -284,7 +284,7 @@ impl Shaper<'_> {
         if let Some(ms) = elem.timeout {
             m.push(("timeout", n(ms / 1000)));
         }
-        if let Some(ms) = elem.expires.filter(|_| !self.p.how.stateless) {
+        if let Some(ms) = elem.expires {
             m.push(("expires", n(ms / 1000)));
         }
         if let Some(comment) = &elem.comment {

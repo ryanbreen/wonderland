@@ -31,7 +31,7 @@ impl Parser {
     }
 
     pub fn statement(&mut self) -> Result<Act> {
-        if let Some(verdict) = self.verdict()? {
+        if let Some(verdict) = self.verdict("'{'")? {
             return Ok(Act::Verdict(verdict));
         }
         let word = self.word().to_string();
@@ -185,7 +185,12 @@ impl Parser {
                 self.need_word("option")?;
                 Ok(Act::Reset(self.tcp_option(self.last)?))
             }
-            "xt" => Err(Trouble::new(self.here(), "unsupported xtables compat expression, use iptables-nft with this ruleset")),
+            "xt" => {
+                let at = self.take().at;
+                self.name("string")?;
+                self.name("string")?;
+                Err(Trouble::new(at.to(self.last), "unsupported xtables compat expression, use iptables-nft with this ruleset"))
+            }
             "comment" => self.fail(""),
             _ => self.relation(),
         }
@@ -229,7 +234,8 @@ impl Parser {
         })
     }
 
-    pub fn verdict(&mut self) -> Result<Option<Expr>> {
+    /// `wants` is what a jump without a chain should have.
+    fn verdict(&mut self, wants: &str) -> Result<Option<Expr>> {
         let at = self.here();
         let code = match self.word() {
             "accept" => 1,
@@ -248,7 +254,7 @@ impl Parser {
                     }
                     value
                 } else {
-                    let name = self.name("'{'")?;
+                    let name = self.name(wants)?;
                     Expr::new(Node::Symbol(name.text), name.at)
                 };
                 return Ok(Some(self.expr(Node::Verdict(code, Some(Box::new(to))), at)));
@@ -936,7 +942,9 @@ impl Parser {
             match self.word() {
                 "timeout" => {
                     self.take();
-                    elem.timeout = Some(self.span_or_never()?);
+                    // None at all is the usual one of the set, and `never` is none.
+                    let is_never = self.is_word("never");
+                    elem.timeout = Some(self.span_or_never()?).filter(|ms| *ms != 0 || is_never);
                 }
                 "expires" => {
                     self.take();
@@ -960,7 +968,7 @@ impl Parser {
             self.take();
             return self.fail("string or last or '$'");
         }
-        if let Some(verdict) = self.verdict()? {
+        if let Some(verdict) = self.verdict("string or last or '$'")? {
             elem.data = Some(verdict);
             return Ok(elem);
         }

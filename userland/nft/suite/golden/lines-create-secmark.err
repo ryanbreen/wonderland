@@ -1,0 +1,6 @@
+create-secmark.nft:1:27-27: Error: syntax error, unexpected '{', expecting string or quoted string or string with a trailing asterisk
+create secmark inet t new { "a:b:c"; }
+                          ^
+create-secmark.nft:1:38-38: Error: syntax error, unexpected '}'
+create secmark inet t new { "a:b:c"; }
+                                     ^

@@ -80,6 +80,17 @@ expression-7	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3
 expression-8	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
 expression-9	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
 help	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft --help manual: own words	nftables 1.1.3-1
+lines-all-the-rest-absent	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
+lines-block-there	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
+lines-create-in-braces	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
+lines-create-secmark	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
+lines-index	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
+lines-jump-to-nothing	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
+lines-nat-priority	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
+lines-nat-priority-and-more	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
+lines-pair-in-a-set	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
+lines-two-lines	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
+lines-word-of-a-protocol	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
 monitor-xml	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft monitor xml manual: ours prints no XML, and refuses it	nftables 1.1.3-1
 optimize	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -o -c -f - manual: ours joins no rules, and refuses the option	nftables 1.1.3-1
 option-wrong	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft --wrong manual: the usage text after the error is the reference's own	nftables 1.1.3-1

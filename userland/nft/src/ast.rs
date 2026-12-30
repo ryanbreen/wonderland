@@ -15,13 +15,17 @@ pub struct Span {
 }
 
 impl Span {
-    /// From the start of this to the end of `other`.
+    /// From the start of this to the end of `other`. Where that is on a later line, the place stays
+    /// on the line of its start, and has the column of its end.
     pub fn to(self, other: Self) -> Self {
         if self.line == 0 {
             return other;
         }
-        if other.source != self.source || other.line != self.line {
+        if other.source != self.source || other.line == 0 {
             return self;
+        }
+        if other.line != self.line {
+            return Self { last: other.last, ..self };
         }
         Self { first: self.first.min(other.first), last: self.last.max(other.last), ..self }
     }

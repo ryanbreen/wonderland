@@ -624,6 +624,17 @@ impl Parser {
                         return Err(Trouble::new(self.here(), what));
                     }
                     let path = self.path(true)?;
+                    if verb == Verb::Create && self.is("{") {
+                        // Only `add` reads these in braces.
+                        match kind {
+                            COUNTER => return self.fail("end of file or newline or semicolon"),
+                            QUOTA => return self.fail("number"),
+                            LIMIT => return self.fail("rate"),
+                            SYNPROXY => return self.fail("mss"),
+                            SECMARK => return self.fail("string or quoted string or string with a trailing asterisk"),
+                            _ => {}
+                        }
+                    }
                     let object = self.object(kind, &path.name)?;
                     return Ok(Task::Object(verb, path, object));
                 }
@@ -674,9 +685,10 @@ impl Parser {
 
     fn position(&mut self, path: &mut Path, words: &[&str]) -> Result<()> {
         if words.iter().any(|w| self.is_word(w)) {
-            let is_index = self.take().tok == Tok::Word("index".into());
+            let word = self.take();
+            let is_index = word.tok == Tok::Word("index".into());
             let (n, at) = self.number()?;
-            if is_index { path.index = Some((n, at)) } else { path.handle = Some((n, at)) }
+            if is_index { path.index = Some((n, word.at.to(at))) } else { path.handle = Some((n, at)) }
         }
         Ok(())
     }
@@ -1302,7 +1314,7 @@ impl Parser {
                 set.policy = Some(match self.word() {
                     "performance" => 0,
                     "memory" => 1,
-                    _ => return self.fail("performance or memory"),
+                    _ => return self.fail("memory or performance"),
                 });
                 self.take();
             }
@@ -1315,6 +1327,9 @@ impl Parser {
                 self.take();
                 self.need("=", "'='")?;
                 let at = self.here();
+                if !self.is("{") && !self.is("$") {
+                    return self.fail("'{' or '$'");
+                }
                 let mut elems = if self.is("$") {
                     match self.variable()?.node {
                         Node::Set(elems) => elems,
@@ -1400,7 +1415,7 @@ impl Parser {
                     }
                 }
             }
-        } else if matches!(kind, COUNTER | QUOTA | LIMIT | SYNPROXY)
+        } else if matches!(kind, COUNTER | QUOTA | LIMIT | SYNPROXY | SECMARK)
             && !matches!(self.tok(), Tok::End | Tok::Newline | Tok::Sign(";"))
         {
             self.object_line(&mut thing)?;

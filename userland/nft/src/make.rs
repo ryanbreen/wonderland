@@ -861,6 +861,9 @@ impl<'a> Maker<'a> {
                         return self.compare(rel, &left, &one.key);
                     }
                 }
+                if let Some(pair) = elems.iter().find(|e| e.data.is_some()) {
+                    return Err(Trouble::new(pair.key.at, "mapping outside of map context"));
+                }
                 let elems = self.narrow(elems, &left.ty, None);
                 let shift = self.load_key(&left, &elems, 0);
                 let (set, set_id) = self.nameless(right.at, &left, None, 0, elems, shift)?;
@@ -941,12 +944,29 @@ impl<'a> Maker<'a> {
     fn compare(&mut self, rel: Rel, left: &Expr, right: &Expr) -> Result<()> {
         let part = left.part();
         if left.ty.0.len() > 1 {
+            if matches!(right.node, Node::Symbol(_)) {
+                return Err(Trouble::new(right.at, format!("invalid data type, expected {}", left.ty.about())));
+            }
             let what = "Use concatenations with sets and maps, not singleton values";
             return Err(Trouble::with(left.at, right.at, what));
         }
         if !right.is_constant() {
             let what = "Right hand side of relational expression must be constant";
             return Err(Trouble::with(right.at, left.at, what));
+        }
+        if let Node::Symbol(word) = &right.node {
+            // These words are values of one type only.
+            let own = match &word[..] {
+                "tcp" | "udp" | "udplite" | "esp" | "ah" | "icmp" | "igmp" | "icmpv6" | "comp" | "dccp" | "sctp" => {
+                    Some(&types::INET_PROTO)
+                }
+                "redirect" => Some(&types::ICMP_TYPE),
+                _ => None,
+            };
+            if let Some(own) = own.filter(|t| t.id != part.ty.id && !part.ty.is_integer()) {
+                let what = format!("datatype mismatch, expected {}, expression has type {}", part.ty.about, own.about);
+                return Err(Trouble::with(right.at, left.at, what));
+            }
         }
         let mut right = self.constant(right, part)?;
         if let Node::Prefix(value, length) = &right.node {
@@ -1457,6 +1477,7 @@ impl<'a> Maker<'a> {
                     return Err(Trouble::new(code.at, format!("Could not parse reject {kind} code")));
                 };
                 let word = Span { last: at.first + 5, ..at };
+                let before = if self.net_at.line == 0 { word } else { self.net_at };
                 match wanted {
                     None if matches!(self.family, 2 | 10) => {
                         return Err(Trouble::with(code.at, word, "abstracted ICMP unreachable not supported"));
@@ -1464,7 +1485,7 @@ impl<'a> Maker<'a> {
                     None => (2, number),
                     Some(wanted) => {
                         if net.is_some_and(|n| n != wanted) {
-                            return Err(Trouble::with(code.at, self.net_at, "conflicting protocols specified: ip vs ip6"));
+                            return Err(Trouble::with(code.at, before, "conflicting protocols specified: ip vs ip6"));
                         }
                         self.first(|m| m.need_net(wanted, at, false, None))?;
                         (0, number)
@@ -1800,7 +1821,7 @@ impl<'a> Maker<'a> {
             let fits = is_drawn || from.part().len() <= part.len() && (same || is_mark || number(from.part()) && number(part));
             if !fits || from.ty.0.len() > 1 {
                 let what = format!("datatype mismatch: expected {}, expression has type {}", ty.about(), from.ty.about());
-                return Err(Trouble::with(value.at, Span { last: value.at.first.saturating_sub(1).max(at.first), ..at }, what));
+                return Err(Trouble::with(value.at, Span { last: at.last.min(value.at.first.saturating_sub(1)), ..at }, what));
             }
         }
         match &to_field.node {

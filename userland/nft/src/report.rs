@@ -50,7 +50,7 @@ pub fn trouble(sources: &[Source], trouble: &Trouble) -> String {
         from = parent.from;
     }
     if !source.is_command {
-        let _ = write!(out, "{}:{}:{}-{}: ", source.name, at.line, at.first, at.last.max(at.first));
+        let _ = write!(out, "{}:{}:{}-{}: ", source.name, at.line, at.first, at.last);
     }
     let text = line_of(source, at.line);
     let _ = writeln!(out, "Error: {}\n{text}\n{}", trouble.what, marks(&text, at, trouble.also));

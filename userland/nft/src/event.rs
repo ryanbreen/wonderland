@@ -148,8 +148,9 @@ impl<'a> Teller<'a> {
             }
             DELETE_TABLE | DESTROY_TABLE => {
                 let table = kernel::table(m.body);
-                let handle = Shown { handles: false, ..self.how };
-                let line = |p: &Printer| table_line(&Printer { how: handle, names: p.names }, &table);
+                // Older kernels don't tell it.
+                let how = Shown { handles: self.how.handles && table.handle != 0, ..self.how };
+                let line = |p: &Printer| table_line(&Printer { how, names: p.names }, &table);
                 self.tell(Did::Delete, "tables", &table, line, |s| s.table(&table));
                 self.state.tables.retain(|t| t.family != table.family || t.name != table.name);
             }
@@ -180,7 +181,9 @@ impl<'a> Teller<'a> {
                 let t = self.table(family, &name);
                 if kind == NEW_RULE {
                     let did = if m.flags & APPEND == 0 { Did::Insert } else { made };
-                    let line = |p: &Printer| rule_line(p, &t, &chain, &raw);
+                    // The rule that it stands behind, or in front of.
+                    let next = m.body.get(4..).and_then(|b| crate::wire::Reader(b).u64(6));
+                    let line = |p: &Printer| rule_line(p, &t, &chain, &raw, next);
                     self.tell(did, "rules", &t, line, |s| s.rule(&t, &chain, &raw));
                 } else {
                     let line = |_: &Printer| format!("rule {} {chain} handle {}", of(&t), raw.handle);
@@ -358,8 +361,9 @@ fn chain_line(p: &Printer, t: &Table, c: &Chain) -> String {
     }
     out + &handle(p, c.handle)
 }
-fn rule_line(p: &Printer, t: &Table, chain: &str, raw: &Raw) -> String {
-    format!("rule {} {chain} {}{}", of(t), p.rule(&raise::rule(t, raw)), handle(p, raw.handle))
+fn rule_line(p: &Printer, t: &Table, chain: &str, raw: &Raw, next: Option<u64>) -> String {
+    let next = next.map(|n| format!("handle {n} ")).unwrap_or_default();
+    format!("rule {} {chain} {next}{}{}", of(t), p.rule(&raise::rule(t, raw)), handle(p, raw.handle))
 }
 fn set_line(p: &Printer, t: &Table, set: &Set) -> String {
     let word = if set.is_map { "map" } else { "set" };
