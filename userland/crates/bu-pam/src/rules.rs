@@ -134,8 +134,8 @@ pub(crate) struct Rule {
     pub args: Vec<Vec<u8>>,
     /// The type has a dash: a module that is not there is no news.
     pub quiet: bool,
-    /// What the last run made of it, for the call that belongs to that one.
-    pub chosen: Option<Action>,
+    /// What the first call of a pair made of the rule, and the answer that it had.
+    pub chosen: Option<(Action, Code)>,
 }
 impl Rule {
     fn damaged() -> Self {

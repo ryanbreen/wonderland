@@ -310,15 +310,14 @@ impl Run<'_> {
                 }
             };
             let code = self.call(rule);
-            let action = match rule.chosen {
-                Some(chosen) if self.again && code != Code::Ignore => chosen,
-                _ => rule.control.of(code),
-            };
-            rule.chosen = Some(action);
+            let way = rule.chosen.filter(|_| self.again);
+            let (action, first) = way.unwrap_or_else(|| (rule.control.of(code), code));
+            rule.chosen = Some((action, first));
             match action {
                 Action::Ignore => {}
                 Action::Ok | Action::Done => {
-                    if state.good.is_none() || state.good == Some(true) && state.code == Code::Success {
+                    let counts = code != Code::Ignore || first == code;
+                    if counts && (state.good.is_none() || state.good == Some(true) && state.code == Code::Success) {
                         *state = State { good: Some(true), code };
                     }
                     if action == Action::Done && state.good == Some(true) {
