@@ -1,0 +1,22 @@
+cat > Makefile <<'E'
+package: a b c
+	cat a b c > package
+a b c &:
+	touch a b c
+E
+make -j2 package; make -j2 package; rm package a b c; make -j8 -k; ls
+cat > four <<'E'
+package: q.a q.b q.c q.d d c b a ; @echo $@ from $^; touch $@
+%.a %.b %.c %.d: ; @sleep 0.05; echo $@; touch $*.a $*.b $*.c $*.d
+a b c d &: q.b q.d q.c ; @sleep 0.05; echo $@; touch a b c d
+c: e
+e: ; @sleep 0.05; touch e
+E
+rm package a b c; make -j8 -f four; rm a b c d q.?; make -j2 -k -f four d b a c q.a
+cat > fails <<'E'
+package: q.a q.b q.c ; @echo $@
+other: a b c ; @echo $@
+%.a %.b %.c: ; @sleep 0.05; echo $@; false
+a b c &: ; @sleep 0.05; echo $@; touch b; false
+E
+rm -f package a b c d q.?; for o in -j2 -j8 '-j8 -k'; do for g in package other; do make $o -f fails $g; echo $?; done; done; ls

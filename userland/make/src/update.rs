@@ -135,7 +135,19 @@ impl Make {
                 self.wait_for_job()?;
             }
         }
+        if !self.work.stopping {
+            for (goal, _) in open {
+                self.say_unfinished(goal);
+                worst = Status::Failed;
+            }
+        }
         Ok(worst)
+    }
+
+    /// Nothing runs and nothing is ready, but this goal is not done. That ought not to be, and it
+    /// is no success.
+    fn say_unfinished(&self, goal: FileId) {
+        self.say(&about("*** Target", &self.files[goal].name, " is not finished, and nothing is left to wait for.  Stop."));
     }
 
     fn report(&mut self, goal: FileId, turn: Turn, worst: &mut Status, open: &mut Vec<(FileId, Turn)>) {
@@ -157,7 +169,7 @@ impl Make {
         };
         match file.status {
             Status::Good if idle && !self.options.question && !self.is_silent() => {
-                let bare = file.recipe.is_none() && (matches!(turn, Turn::After(_)) || !file.flags.started);
+                let bare = file.recipe.is_none();
                 let text = if bare && file.double.iter().all(|&one| self.files[one].recipe.is_none()) || file.flags.phony {
                     about("Nothing to be done for", file.path(), ".")
                 } else {
@@ -304,6 +316,9 @@ impl Make {
             let changed = self.time_of(file.path()).map_or(Stamp::Missing, Stamp::At) != before;
             return Ok(if file.flags.started && !file.flags.pretended && changed { Remade::Changed } else { Remade::Same });
         }
+        if self.files[goal].state != State::Done && !self.work.stopping {
+            self.say_unfinished(goal);
+        }
         // What the goals need of it counts then. What itself failed is not tried again, and only
         // those that wait for it are gone through once more.
         let asks = self.work.worst == Status::Question;
@@ -394,11 +409,12 @@ impl Make {
     /// Go through a file that was looked at before once more.
     fn reopen(&mut self, id: FileId, depth: u32, check: bool) {
         let file = &mut self.files[id];
-        (file.phase, file.next) = (if file.phase == 0 || file.phase == 4 { file.phase } else { 1 }, 0);
+        let again = if check { 1 } else { 5 };
+        (file.phase, file.next) = (if file.phase == 0 || file.phase == 4 { file.phase } else { again }, 0);
         file.state = State::Open;
         file.depth = depth;
         file.flags.check = check;
-        if !check && file.phase == 1 {
+        if file.phase == 5 {
             let name = file.name.clone();
             self.debug(depth, 'v', || about("Considering target file", &name, "."));
             self.debug(depth + 1, 'b', || about("File", &name, " does not exist."));
@@ -450,7 +466,13 @@ impl Make {
                     self.make(id)?;
                     return Ok(Next::Leave);
                 }
-                _ => return self.each_double(id),
+                4 => return self.each_double(id),
+                _ => {
+                    if let Some(next) = self.follow(id) {
+                        return Ok(next);
+                    }
+                    self.files[id].phase = 1;
+                }
             }
         }
     }
@@ -475,28 +497,8 @@ impl Make {
             (self.files[id].stamp, self.files[id].flags.absent) = (Stamp::Old, false);
             return Ok(Some(Next::Leave));
         }
-        // Another target of the same recipe can have run it, or is about to.
-        for at in 0..self.files[id].peers.len() {
-            let peer = self.files[id].peers[at];
-            if !self.files[peer].peers.contains(&id) {
-                // That one has left the group since.
-                continue;
-            }
-            match self.files[peer].state {
-                State::Waiting | State::Running if peer != id => {
-                    self.wait_on(id, peer);
-                    self.leave_waiting(id);
-                    return Ok(Some(Next::Leave));
-                }
-                State::Done if self.files[peer].flags.launched && !self.options.touch => {
-                    let status = self.files[peer].status;
-                    self.after_recipe(id, true);
-                    self.files[id].flags.started = true;
-                    self.done(id, status);
-                    return Ok(Some(Next::Leave));
-                }
-                _ => {}
-            }
+        if let Some(next) = self.follow(id) {
+            return Ok(Some(next));
         }
         let name = self.files[id].name.clone();
         if !check {
@@ -539,6 +541,47 @@ impl Make {
         self.files[id].phase = 1;
         self.files[id].next = 0;
         Ok(None)
+    }
+
+    /// Another target of the same recipe can have run it, or is about to. This one waits for that
+    /// one, and never for a third one that waits as well.
+    fn follow(&mut self, id: FileId) -> Option<Next> {
+        let waited = self.files[id].behind.take().is_some();
+        for at in 0..self.files[id].peers.len() {
+            let peer = self.files[id].peers[at];
+            if !self.files[peer].peers.contains(&id) {
+                // That one has left the group since.
+                continue;
+            }
+            if let Some(runner) = self.runner(peer).filter(|&runner| runner != id) {
+                // What the recipe leaves as it is does not go away if that fails.
+                self.stamp(id);
+                self.wait_on(id, runner);
+                self.files[id].behind = Some(runner);
+                self.leave_waiting(id);
+                return Some(Next::Leave);
+            }
+            if self.files[peer].state == State::Done && self.files[peer].flags.launched && !self.options.touch {
+                let status = self.files[peer].status;
+                self.after_recipe(id, true);
+                self.files[id].flags.started = true;
+                self.done(id, status);
+                return Some(Next::Leave);
+            }
+        }
+        if waited && matches!(self.files[id].stamp, Stamp::At(_) | Stamp::Missing) {
+            // It goes on for itself, by what is there now.
+            self.files[id].stamp = Stamp::Unknown;
+        }
+        None
+    }
+
+    /// The target that has the recipe of this one run: itself, if it is on its way there, or the
+    /// one that it waits for.
+    fn runner(&self, id: FileId) -> Option<FileId> {
+        let runner = self.files[id].behind.filter(|_| self.files[id].state == State::Waiting).unwrap_or(id);
+        let file = &self.files[runner];
+        (file.state == State::Running || (file.state == State::Waiting && file.behind.is_none())).then_some(runner)
     }
 
     /// Whether only its own prerequisites count for a file, since it is one in between that is
@@ -684,8 +727,12 @@ impl Make {
             if id == wanted {
                 return true;
             }
-            if self.files[id].state == State::Waiting && seen.insert(id) {
-                open.extend(self.files[id].deps.iter().map(|dep| dep.file));
+            let file = &self.files[id];
+            if file.state == State::Waiting && seen.insert(id) {
+                match file.behind {
+                    Some(runner) => open.push(runner),
+                    None => open.extend(file.deps.iter().map(|dep| dep.file).chain(file.double.iter().copied())),
+                }
             }
         }
         false
@@ -1316,6 +1363,18 @@ fn two_digits(number: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_goal_that_nothing_finishes_is_no_success() {
+        let mut make = Make::new(b"make");
+        let (goal, other) = (make.file(b"goal"), make.file(b"other"));
+        for (id, needed) in [(goal, other), (other, goal)] {
+            make.files[id].phase = 1;
+            make.wait_on(id, needed);
+            make.leave_waiting(id);
+        }
+        assert!(matches!(make.update_goals(&[goal]), Ok(Status::Failed)));
+    }
 
     #[test]
     fn a_short_time_has_two_digits() {

@@ -185,6 +185,8 @@ pub struct File {
     pub is_double: bool,
     /// The others that the same recipe makes.
     pub peers: Vec<FileId>,
+    /// The one of them that has the recipe run, while this one waits for that.
+    pub behind: Option<FileId>,
     pub stem: Option<Str>,
     /// The target of the pattern rule that it has.
     pub pattern: Option<Str>,
@@ -225,6 +227,7 @@ impl File {
             double: Vec::new(),
             is_double: false,
             peers: Vec::new(),
+            behind: None,
             stem: None,
             pattern: None,
             own: Vec::new(),

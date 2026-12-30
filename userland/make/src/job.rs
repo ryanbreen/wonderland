@@ -1127,16 +1127,23 @@ impl Make {
     /// Replace this program by a new run of it, which reads the makefiles that were just made.
     pub fn run_again(&mut self, args: &[Vec<u8>]) -> Res<()> {
         self.use_input(true);
+        // The new run reads this file for `-`.
+        let input = match self.input_file.take().map(|name| crate::out::pass_input(&name)).transpose() {
+            Ok(input) => input,
+            Err(error) => return Err(self.fail(&format!("cannot keep the makefile from standard input: {}", reason_of(&error)))),
+        };
         // The new run gets the environment that this one had. The makefiles are read once more.
         let mut strings = Vec::with_capacity(self.first_environment.len() + 2);
         for (name, value) in self.first_environment.iter().filter(|(name, _)| !matches!(&name[..], b"MAKELEVEL" | b"MAKE_RESTARTS")) {
             strings.extend(CString::new([&name[..], b"=", &value[..]].concat()));
         }
-        strings.extend(CString::new(format!("MAKE_RESTARTS={}", self.restarts + 1)));
+        // With a sign, the directory is named already.
+        let sign = if self.out.entered.get() { "-" } else { "" };
+        strings.extend(CString::new(format!("MAKE_RESTARTS={sign}{}", self.restarts + 1)));
         strings.extend(CString::new(format!("MAKELEVEL={}", self.level)));
-        if let Some(name) = &self.input_file {
-            // The new run reads this file for `-`, and removes it in the end.
-            strings.extend(CString::new([format!("{INPUT_FILE}={}:", std::process::id()).as_bytes(), name].concat()));
+        if let Some(file) = &input {
+            // It comes last, behind one that somebody else has under this name.
+            strings.extend(CString::new(format!("{INPUT_FILE}={}:{}", std::process::id(), file.as_raw_fd())));
         }
         let search = self.first_environment.iter().find(|(name, _)| **name == *b"PATH").map(|(_, value)| value.to_vec()).unwrap_or_default();
         let environment = Environment { strings, path: search };
@@ -1164,7 +1171,8 @@ impl Make {
     }
 }
 
-/// The variable that names the makefile from standard input to the next run of the same process.
+/// The variable with the open file that holds the makefile from standard input, for the next run
+/// of the same process.
 pub const INPUT_FILE: &str = "MAKE_INPUT_FILE";
 
 /// Whether the process or the system has no more room for open files.

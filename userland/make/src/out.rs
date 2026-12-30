@@ -9,9 +9,16 @@ use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, Read, Seek, SeekFrom, Write},
-    os::unix::{ffi::{OsStrExt, OsStringExt}, fs::{MetadataExt, OpenOptionsExt}},
+    os::{
+        fd::AsRawFd,
+        unix::{
+            ffi::{OsStrExt, OsStringExt},
+            fs::{MetadataExt, OpenOptionsExt},
+        },
+    },
     rc::Rc,
     sync::OnceLock,
+    time::SystemTime,
 };
 
 /// The files that hold the output of a job until it is done.
@@ -92,14 +99,42 @@ fn nameless() -> io::Result<File> {
     Ok(file)
 }
 
-/// Keep the makefile from standard input in a file, and return its name.
-pub fn input_file(text: &[u8]) -> io::Result<Vec<u8>> {
+/// Keep the makefile from standard input in a file, and return its name. One that the run before
+/// this one has kept already comes with the time that it had there.
+pub fn input_file(text: &[u8], time: Option<SystemTime>) -> io::Result<Vec<u8>> {
     let (mut file, name) = new_file("Gm")?;
-    if let Err(error) = file.write_all(text) {
+    let kept = file.write_all(text).and_then(|()| time.map_or(Ok(()), |time| file.set_modified(time)));
+    if let Err(error) = kept {
         let _ = remove(&name, Maker::Make);
         return Err(error);
     }
     Ok(name)
+}
+
+/// Take the name from the file that holds the makefile from standard input, and keep it open for
+/// the next run of this process. So no name is passed on, and that run removes only what it makes.
+pub fn pass_input(name: &[u8]) -> io::Result<File> {
+    let file = File::open(crate::tree::path(name))?;
+    remove(name, Maker::Make)?;
+    bu_sys::launch::inherit(file.as_raw_fd(), false)?;
+    Ok(file)
+}
+
+/// The file that the run before this one has kept open, from `PROCESS:NUMBER`. Anything else is
+/// not from there, and is left alone: a file that still has a name, too.
+pub fn passed_input(value: &[u8]) -> Option<File> {
+    let (process, number) = std::str::from_utf8(value).ok()?.split_once(':')?;
+    let number = number.parse::<i32>().ok().filter(|&number| number > 2)?;
+    if process.parse() != Ok(std::process::id()) {
+        return None;
+    }
+    let file = File::from(bu_sys::shell::duplicate_number(number).ok()?);
+    let data = file.metadata().ok()?;
+    if !data.is_file() || data.nlink() != 0 {
+        return None;
+    }
+    bu_sys::shell::close(number);
+    Some(file)
 }
 
 /// The file whose lock says which make may write now.

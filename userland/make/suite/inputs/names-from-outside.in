@@ -1,0 +1,14 @@
+cat > Makefile <<'E'
+all: ; @ls notes.txt; echo "$$MAKE_INPUT_FILE" | grep -c :
+E
+echo mine > notes.txt
+/bin/sh -c 'export MAKE_INPUT_FILE="$$:notes.txt"; exec make'; /bin/sh -c 'export MAKE_INPUT_FILE="$$:notes.txt"; exec make -f - < Makefile'
+/bin/sh -c 'export MAKE_INPUT_FILE="$$:5"; exec make -f - < Makefile 5< notes.txt'; /bin/sh -c 'export MAKE_INPUT_FILE="$$:5"; exec make -f - < Makefile'
+cat > again <<'E'
+include x.mk
+all: ; @echo $(X) $(MAKE_RESTARTS) "$$MAKE_INPUT_FILE"; ls notes.txt
+x.mk: $(firstword $(MAKEFILE_LIST)) ; @echo making; echo X = 1 > $@
+E
+mkdir tmp; TMPDIR=tmp; export TMPDIR; /bin/sh -c 'export MAKE_INPUT_FILE="$$:notes.txt"; exec make -f - all < again' | sed 's/[0-9]*:notes/N:notes/'; make -f - all < again; ls tmp | grep -c .
+unset TMPDIR; echo 'all: ; @echo $(MAKE_RESTARTS)' > r
+for n in 1 -1 -3 3; do MAKE_RESTARTS=$n make -w -f r; MAKE_RESTARTS=$n make -f r; done

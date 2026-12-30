@@ -26,6 +26,7 @@ use server::Server;
 use std::{
     ffi::OsString,
     fs::File,
+    io::Read,
     os::{
         fd::OwnedFd,
         unix::ffi::{OsStrExt, OsStringExt},
@@ -141,6 +142,8 @@ pub struct Make {
     overrides: Vec<(Str, Vec<u8>)>,
     work: Work,
     restarts: u32,
+    /// The run before this one has named the directory.
+    named: bool,
     level: u32,
     /// `.NOTPARALLEL` for all targets.
     serial: bool,
@@ -150,6 +153,8 @@ pub struct Make {
     input_is_own: bool,
     /// The file that holds the makefile from standard input.
     input_file: Option<Vec<u8>>,
+    /// The same from the run before this one, without a name.
+    passed_input: Option<File>,
     /// The file for the lock of -O, if this make has made it.
     mutex: Option<Vec<u8>>,
     /// All makefiles are read.
@@ -171,17 +176,25 @@ impl Make {
     fn new(program: &[u8]) -> Self {
         let mut first_environment: Vec<(Str, Str)> =
             std::env::vars_os().map(|(name, value)| (name.as_bytes().into(), value.as_bytes().into())).collect();
-        let number = |name: &[u8]| {
-            let value = first_environment.iter().find(|(other, _)| **other == *name).map(|(_, value)| value.clone());
+        let number = |environment: &[(Str, Str)], name: &[u8]| {
+            let value = environment.iter().find(|(other, _)| **other == *name).map(|(_, value)| value.clone());
             value.and_then(|value| std::str::from_utf8(&value).ok()?.parse::<u32>().ok()).unwrap_or(0)
         };
-        let level = number(b"MAKELEVEL");
-        let restarts = number(b"MAKE_RESTARTS");
-        // The run before this one was the same process. Anybody else has no say in what is removed.
-        let own = format!("{}:", std::process::id());
-        let input = first_environment.iter().find(|(name, _)| **name == *job::INPUT_FILE.as_bytes());
-        let input_file = input.and_then(|(_, value)| value.strip_prefix(own.as_bytes())).map(<[u8]>::to_vec);
-        first_environment.retain(|(name, _)| **name != *job::INPUT_FILE.as_bytes());
+        let level = number(&first_environment, b"MAKELEVEL");
+        let restarts = first_environment.iter_mut().find(|(name, _)| **name == *b"MAKE_RESTARTS");
+        let named = restarts.is_some_and(|(_, value)| match value.strip_prefix(b"-").map(Str::from) {
+            Some(rest) => {
+                *value = rest;
+                true
+            }
+            None => false,
+        });
+        let restarts = number(&first_environment, b"MAKE_RESTARTS");
+        let input = first_environment.iter().rposition(|(name, _)| **name == *job::INPUT_FILE.as_bytes());
+        let passed_input = input.and_then(|at| out::passed_input(&first_environment[at].1));
+        if let (Some(at), true) = (input, passed_input.is_some()) {
+            first_environment.remove(at);
+        }
         let name = String::from_utf8_lossy(text::split_directory(program).1).into_owned();
         Self {
             prefix: if level > 0 { format!("{name}[{level}]: ") } else { format!("{name}: ") },
@@ -240,13 +253,15 @@ impl Make {
             overrides: Vec::new(),
             work: Work::default(),
             restarts,
+            named,
             level,
             serial: false,
             server: None,
             input: None,
             empty_input: None,
             input_is_own: true,
-            input_file,
+            input_file: None,
+            passed_input,
             mutex: None,
             done_reading: false,
             ending: false,
@@ -287,9 +302,8 @@ impl Make {
         if self.out.entered.get() {
             return;
         }
-        if self.restarts > 0 {
-            // The run before this one has done it.
-            self.out.entered.set(self.names_directory);
+        if self.named {
+            self.out.entered.set(true);
             return;
         }
         // With -O, these lines stand around the output of each recipe.
@@ -570,8 +584,11 @@ impl Make {
             return Ok(name.clone());
         }
         let mut text = Vec::new();
-        let read = std::io::Read::read_to_end(&mut std::io::stdin().lock(), &mut text);
-        match read.and_then(|_| out::input_file(&text)) {
+        let (read, time) = match self.passed_input.take() {
+            Some(mut file) => (file.read_to_end(&mut text), file.metadata().and_then(|data| data.modified()).ok()),
+            None => (std::io::stdin().lock().read_to_end(&mut text), None),
+        };
+        match read.and_then(|_| out::input_file(&text, time)) {
             Ok(name) => {
                 self.input_file = Some(name.clone());
                 Ok(name)
