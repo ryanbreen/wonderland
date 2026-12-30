@@ -121,7 +121,7 @@ impl Gpg {
                 "there is a secret key for public key \"{name}\"!"
             ));
             self.con
-                .log("delete it with \"--delete-secret-keys\" first");
+                .log("use option \"--delete-secret-keys\" to delete it first.");
             self.con.status("DELETE_PROBLEM 2");
             return Err(Failure::new("", 1));
         }

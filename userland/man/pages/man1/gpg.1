@@ -1,18 +1,21 @@
 .TH GPG 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-gpg \- check OpenPGP signatures, and keep the public keys for it
+gpg \- encrypt, sign, and check files with OpenPGP keys
 .SH SYNOPSIS
 .B gpg
 .RI [ option ]...
 .RI [ command ]
 .RI [ argument ]...
 .SH DESCRIPTION
-A signature shows that a file is the one that the owner of a key has signed.
 .B gpg
-checks signatures, imports, lists, exports, and deletes public keys, turns keys and signatures from text
-into bytes and back, and shows what such a file is made of. It has no private keys yet: see LIMITS.
+encrypts a file so that only the owners of some keys can read it, or whoever knows a passphrase. It signs
+files, which shows that they come from the owner of a key, and it checks such signatures. It makes, imports,
+lists, changes, exports, and deletes the keys for this.
 .PP
-A file without a command is checked if it is a message or a signature, and shown if it is a key. A hyphen, or
+A key has two parts. The public one is for everybody: others encrypt to it, and check signatures with
+it. The private one opens and signs, and it stays with you, locked with a passphrase.
+.PP
+A file without a command is opened and checked if it is a message or a signature, and shown if it is a key. A hyphen, or
 no file, is standard input. Options can stand in any order in front of the first file, name, or other
 word, and \-\- ends them.
 .PP
@@ -27,13 +30,89 @@ Every byte of a file counts. A signature that is made for text, whose lines may 
 than one carriage return stands in front of the end of a line, if the file ends with one, or if a line has more than
 19,993 bytes. Text in front of a message or behind it is no part of what was signed. A warning tells
 of it, and it is never written out.
+.PP
+An encrypted message has a check at its end as well. If it was changed or cut,
+.B gpg
+says so and ends with 2, and a file that
+.B \-\-output
+names is not made. What went into a pipe before that is there already, so use it only after an exit status of 0.
 .SS Keys and their names
 Most commands take the name of a key as a fingerprint, a key ID of 16 or 8 digits, an address
 in angle brackets
 .RB ( <una@example.org> ),
 a whole name behind an equals sign, or a part of a name. Only a fingerprint names one key for certain.
 An exclamation mark behind a fingerprint or an ID means this very key or subkey.
+.SS Passphrases
+A passphrase is asked for on the terminal, with nothing shown as you type, and twice where it is a new one. Each
+run of the program asks again, since there is no agent that remembers it. With
+.BR \-\-batch ,
+it comes from
+.B \-\-passphrase\-fd
+or
+.BR \-\-passphrase\-file ,
+together with
+.BR "\-\-pinentry\-mode loopback" .
+An empty one leaves a private key without a lock, so that whoever reads its file has the key.
+.SS "Kinds of keys, uses, and ends"
+A kind is
+.B ed25519
+or a curve of NIST or brainpool, such as
+.BR nistp256 ,
+to sign,
+.B cv25519
+or one of these curves to encrypt, and
+.B rsa
+with 1024 to 4096 bits, as in
+.BR rsa3072 ,
+for both. A plus sign joins the kinds of a key and its subkey, and
+.B default
+is ed25519+cv25519. A use is
+.BR sign ,
+.BR encr ,
+.BR auth ,
+.BR cert ,
+or some of them with commas between them. An end is a number of days, a number with
+.BR w ,
+.BR m ,
+or
+.B y
+for weeks, months, or years, a date such as 2030\-01\-31, or
+.BR never .
 .SH COMMANDS
+.SS "Write a message"
+.TP
+.BI "\-e, \-\-encrypt" " " \fR[ file \fR]
+Encrypt for the keys that
+.B \-\-recipient
+names. The message goes into a file with .gpg at its end, or .asc with
+.BR \-\-armor .
+A key that nobody vouches for takes a yes, and with
+.B \-\-batch
+it is an error. One that has expired, was revoked, or cannot encrypt is never used.
+.TP
+.BI "\-c, \-\-symmetric" " " \fR[ file \fR]
+Encrypt with a passphrase. With
+.B \-e
+as well, either a key or the passphrase opens the message.
+.TP
+.BI "\-s, \-\-sign" " " \fR[ file \fR]
+Sign, and put the file and the signature into one message. With
+.B \-e
+or
+.BR \-c ,
+the message is encrypted too, and only who can open it sees who signed it.
+.TP
+.BI "\-\-clear\-sign, \-\-clearsign" " " \fR[ file \fR]
+Sign a text and leave it readable, with the signature behind it.
+.TP
+.BI "\-b, \-\-detach\-sign" " " \fR[ file \fR...]
+Write a signature alone, into a file with .sig or .asc at its end. Several files are signed as one.
+.TP
+.BI \-\-store " " \fR[ file \fR]
+Put a file into a message that is neither encrypted nor signed.
+.TP
+.BI "\-\-encrypt\-files " file\fR...
+Encrypt each file into one of its own.
 .SS "Check and read"
 .TP
 .BI \-\-verify " " \fR[ "file " \fR[ data \fR...]]
@@ -47,8 +126,8 @@ is about the file with the same name without its end. Several files with data ar
 Check several messages, or those whose names standard input has, one on each line.
 .TP
 .BI "\-d, \-\-decrypt" " " \fR[ file \fR]
-Write the text of a message that is signed, and check it. Wait for the exit status before
-you use the text.
+Open a message with a private key or a passphrase, check its signatures, and write its text. Wait for the
+exit status before you use the text.
 .TP
 .BI "\-\-decrypt\-files " file\fR...
 Write the text of each into a file without the .gpg or .asc at the end.
@@ -77,7 +156,7 @@ letters and digits that make a password.
 Put the keys of files into the keyring. What does not hold is left out: signatures that are wrong, and
 subkeys that the main key does not vouch for. A revocation is put to the key that it is about. Everything else
 in the keyring stays as it is, also what this program does not know. A key is told as imported when the
-keyring has it.
+keyring has it. Private keys are kept as well, locked as they were in the file.
 .TP
 .BI "\-\-show\-keys, \-\-show\-key" " " \fR[ file \fR...]
 Show the keys in files, and import nothing.
@@ -95,10 +174,14 @@ Show who signed each name, without a check.
 Check these signatures too, and mark them with ! if they are good and \- if they are not.
 .TP
 .BI "\-K, \-\-list\-secret\-keys" " " \fR[ name \fR...]
-Show the private keys, of which there are none.
+Show the keys with a private part. A # behind the first word means that the private part is not here.
 .TP
 .BI \-\-export " " \fR[ name \fR...]
 Write keys, or all of them, to standard output or a file.
+.TP
+.BI "\-\-export\-secret\-keys, \-\-export\-secret\-subkeys" " " \fR[ name \fR...]
+Write them with their private parts, or with those of the subkeys alone. They are locked with the
+passphrase that they have, which has to be entered for it.
 .TP
 .BI "\-\-delete\-keys " name\fR...
 Take keys out of the keyring, after a question for each. With
@@ -106,6 +189,67 @@ Take keys out of the keyring, after a question for each. With
 this needs
 .B \-\-yes
 or a fingerprint.
+.TP
+.BI "\-\-delete\-secret\-keys, \-\-delete\-secret\-and\-public\-keys" " " name\fR...
+Take private keys away, or both parts. Without a copy, nothing that was encrypted to such a key can be read again. With
+.BR \-\-batch ,
+this needs a fingerprint and
+.BR \-\-yes .
+.SS "Keys of your own"
+.TP
+.BI "\-\-quick\-generate\-key, \-\-quick\-gen\-key" " " "name " \fR[ "kind " \fR[ "use " \fR[ end \fR]]]
+Make a key in one step, with a subkey to encrypt. A hyphen stands for what is usual. A certificate that
+takes the key back is written as well: see FILES.
+.TP
+.BI "\-\-generate\-key, \-\-gen\-key" " " \fR[ file \fR]
+Ask for a name and an address, and make a key. With
+.BR \-\-batch ,
+read a file with lines such as Key\-Type: and Name\-Real:.
+.TP
+.B "\-\-full\-generate\-key, \-\-full\-gen\-key"
+The same with a question for each choice.
+.TP
+.BI "\-\-quick\-add\-key " "fingerprint " \fR[ "kind " \fR[ "use " \fR[ end \fR]]]
+Add a subkey.
+.TP
+.BI "\-\-quick\-add\-uid " "key name"
+Add a name.
+.TP
+.BI "\-\-quick\-set\-primary\-uid " "key name"
+Make this name the one that is shown first.
+.TP
+.BI "\-\-quick\-revoke\-uid " "key name"
+Say that a name is not to be used any more. The last good one stays.
+.TP
+.BI "\-\-quick\-set\-expire " "fingerprint end " \fR[ subkey \fR...]
+Set the end of a key, or of the subkeys with these fingerprints. * means all of them.
+.TP
+.BI "\-\-quick\-update\-pref " key
+Write into the key what this program can read, or what
+.B \-\-default\-preference\-list
+has.
+.TP
+.BI "\-\-change\-passphrase, \-\-passwd" " " key
+Lock the private parts of a key with another passphrase.
+.TP
+.BI "\-\-generate\-revocation, \-\-gen\-revoke" " " key
+Make a certificate that takes the key back when somebody imports it.
+.SS "Keys of others"
+.TP
+.BI "\-\-sign\-key " key
+Say with a signature that the names on a key are those of its owner. Compare its fingerprint with the owner first:
+what you sign is taken as good from then on, by you and by who trusts you.
+.TP
+.BI "\-\-lsign\-key " key
+The same for you alone. No export has this signature.
+.TP
+.BI "\-\-quick\-sign\-key, \-\-quick\-lsign\-key" " " "fingerprint " \fR[ name \fR...]
+The same in one step without a question, for all names or some.
+.TP
+.BI "\-\-quick\-revoke\-sig " "key signer " \fR[ name \fR...]
+Take back what
+.I signer
+said of a key.
 .SS "Trust"
 .TP
 .BI "\-\-edit\-key " "name " \fR[ word \fR...]
@@ -160,7 +304,7 @@ List every option, each on a line of its own.
 .SS "What is written"
 .TP
 .B "\-a, \-\-armor, \-\-armour"
-Export keys as text.
+Write messages, signatures, and keys as text.
 .TP
 .B "\-\-no\-armor, \-\-no\-armour"
 Take the input for bytes, even if it looks like text.
@@ -206,7 +350,7 @@ List the numbers of the keys as well.
 List the signatures as well, or check them too.
 .TP
 .B \-\-with\-secret
-Tell which keys have a private key here, which none has.
+Tell which keys have a private part here.
 .TP
 .BI "\-\-keyid\-format " format
 Show the IDs of keys as
@@ -319,6 +463,147 @@ leaves out subkeys.
 .B "\-\-allow\-non\-selfsigned\-uid, \-\-no\-allow\-non\-selfsigned\-uid"
 Import a name that its owner has not signed, which is the default, or do not. Such a name never counts
 for a signature.
+.SS "Who a message is for, and who signs it"
+.TP
+.BI "\-r, \-\-recipient " key
+Encrypt to this key. It can be given more than once.
+.TP
+.BI "\-R, \-\-hidden\-recipient " key
+The same, and the message does not say which key it is.
+.TP
+.BI "\-f, \-\-recipient\-file " file "\fR, \fP\-F, \-\-hidden\-recipient\-file " file
+Encrypt to the key in a file, without the keyring. Nobody is asked whether it can be believed.
+.TP
+.BI "\-\-encrypt\-to " key "\fR, \fP\-\-hidden\-encrypt\-to " key "\fR, \fP\-\-encrypt\-to\-default\-key"
+Encrypt to this key too, whoever else gets the message.
+.B \-\-no\-encrypt\-to
+turns it off.
+.TP
+.BI "\-\-default\-recipient " key "\fR, \fP\-\-default\-recipient\-self"
+Encrypt to this key, or to your own, if no recipient is named.
+.B \-\-no\-default\-recipient
+turns it off.
+.TP
+.BI "\-\-group " name = key\fR...
+Let one name stand for several keys.
+.B \-\-ungroup
+and
+.B \-\-no\-groups
+take that back.
+.TP
+.B "\-\-throw\-keyids, \-\-no\-throw\-keyids"
+Hide all recipients, or do not. Whoever opens such a message has to try every key.
+.TP
+.BI "\-\-try\-secret\-key " key "\fR, \fP\-\-try\-all\-secrets\fR, \fP\-\-skip\-hidden\-recipients"
+Try this key first on a message that hides its recipients, try every key on every message, or do not
+try any on hidden ones.
+.TP
+.BI "\-u, \-\-local\-user " key
+Sign with this key. More of them make more signatures.
+.TP
+.BI "\-\-default\-key " key
+Sign with this key if none is named. Without it, the first good one in the keyring signs.
+.TP
+.BI "\-\-sender " address
+Say in the signature which of the addresses on the key it is for.
+.B \-\-disable\-signer\-uid
+leaves the address out.
+.SS "How a message is written"
+.TP
+.BI "\-\-cipher\-algo " name "\fR, \fP\-\-digest\-algo " name "\fR, \fP\-\-compress\-algo " name
+Take this cipher, hash, or compression, whatever the recipients can read. Without them, it is what all of
+them like. AES256, SHA512, and ZIP are usual.
+.TP
+.BI "\-\-personal\-cipher\-preferences " list "\fR, \fP\-\-personal\-digest\-preferences " list "\fR, \fP\-\-personal\-compress\-preferences " list
+Take the first of these that all recipients can read.
+.TP
+.BI "\-z, \-\-compress\-level " n "\fR, \fP\-\-bzip2\-compress\-level " n
+Compress a little (1) up to as much as possible (9), or not at all (0, or
+.BR \-\-no\-compress ).
+Data that are compressed already stay as they are.
+.TP
+.B "\-t, \-\-textmode, \-\-no\-textmode"
+Treat the input as a text, whose lines may end in two ways.
+.TP
+.BI "\-\-set\-filename " name "\fR, \fP\-\-for\-your\-eyes\-only"
+Write another name of the file into the message, or a mark that asks a reader not to keep the text.
+.TP
+.B \-\-force\-ocb
+Protect the message with OCB. It is faster, and fewer programs can read it.
+.B \-\-chunk\-size
+sets how much is checked at once, as a power of two.
+.TP
+.BI "\-\-compliance " name
+Keep to an older standard:
+.BR rfc4880 ,
+.BR rfc2440 ,
+.BR pgp7 ,
+or
+.BR pgp8 .
+.B gnupg
+is the default. Each name is an option as well.
+.TP
+.BI "\-\-s2k\-mode " n "\fR, \fP\-\-s2k\-count " n "\fR, \fP\-\-s2k\-digest\-algo " name "\fR, \fP\-\-s2k\-cipher\-algo " name
+How a key is made from a passphrase: again and again (3), once with salt (1), or once without (0), over so
+many bytes, with this hash, and for this cipher.
+.TP
+.BI "\-\-default\-sig\-expire " end "\fR, \fP\-\-ask\-sig\-expire"
+Let signatures end at this time, or ask for it.
+.TP
+.BI "\-N, \-\-set\-notation " name = text "\fR, \fP\-\-set\-policy\-url " address "\fR, \fP\-\-sig\-keyserver\-url " address
+Write a remark, the address of a policy, or that of the key into a signature. In the text, %k, %K, and %f are the key
+that is signed, %s, %S, and %g the one that signs, and %p its main key. An exclamation mark in front asks
+readers to reject the signature if they do not know the remark.
+.B \-\-sig\-notation
+and
+.B \-\-sig\-policy\-url
+do so for files alone, and
+.B \-\-cert\-notation
+and
+.B \-\-cert\-policy\-url
+for keys alone.
+.TP
+.B "\-\-not\-dash\-escaped, \-\-no\-escape\-from\-lines"
+Leave lines of a clear text that begin with a hyphen, or with From, as they are. The first is for patches, and
+only
+.B gpg
+can check it.
+.SS "Passphrases and private keys"
+.TP
+.BI "\-\-pinentry\-mode " mode
+.B ask
+(the default) asks on the terminal,
+.B loopback
+takes the passphrase from an option or from
+.BR \-\-command\-fd ,
+and
+.B cancel
+and
+.B error
+give up at once.
+.TP
+.BI "\-\-passphrase\-fd " n "\fR, \fP\-\-passphrase\-file " file "\fR, \fP\-\-passphrase " text
+Take the first line of a descriptor or a file, or the text itself, which every user of the machine may see in
+the list of processes. This needs
+.BR \-\-batch ,
+or
+.BR "\-\-pinentry\-mode loopback" .
+.TP
+.BI "\-\-passphrase\-repeat " n
+Ask so many times more for a new one.
+.TP
+.BI "\-\-show\-session\-key\fR, \fP\-\-override\-session\-key " key "\fR, \fP\-\-override\-session\-key\-fd " n
+Show the key of this one message, which opens it without your private key, or open it with such a key.
+.TP
+.BI "\-\-list\-only"
+Say whom a message is for, and do not open it.
+.TP
+.BI "\-\-default\-new\-key\-algo " kinds "\fR, \fP\-\-default\-preference\-list " list "\fR, \fP\-\-default\-keyserver\-url " address "\fR, \fP\-\-cert\-digest\-algo " name
+What a new key is, what is written into it, and the hash of signatures over keys.
+.TP
+.BI "\-\-default\-cert\-level " n "\fR, \fP\-\-ask\-cert\-level\fR, \fP\-\-default\-cert\-expire " end "\fR, \fP\-\-ask\-cert\-expire\fR, \fP\-\-force\-sign\-key"
+How well you checked whose key it is, from 1 (not) to 3 (very well), with 0 for no word about it, when
+your signature over a key ends, and whether you sign a key again that you signed before.
 .SS "What counts"
 .TP
 .BI "\-\-trust\-model " model
@@ -433,8 +718,9 @@ Say more, or no longer.
 .B \-\-multifile
 Let a command take several files.
 .PP
-Options that only matter for signing, encrypting, agents, and servers are accepted and do nothing, so an
-existing gpg.conf works.
+Options that only matter for agents, smartcards, and servers are accepted and do nothing, so an
+existing gpg.conf works. So does
+.BR \-\-include\-key\-block .
 .SH FILTERS
 An expression compares a property with a value, as in
 .BR "uid =~ example.org" .
@@ -495,6 +781,14 @@ The older form, which is used if it is there.
 .I ~/.gnupg/trustdb.gpg
 The levels of trust, and what follows from them.
 .TP
+.I ~/.gnupg/private\-keys\-v1.d
+A file for each private key, named by its keygrip. The agent of Debian 13 reads and writes the same files. A new one is
+complete and on the disk before it has its name, and the old one stays until then.
+.TP
+.I ~/.gnupg/openpgp\-revocs.d
+A certificate for each key that you made, which takes it back. Whoever has it can do so. To use it, take away the colon
+in front of its first hyphens, and import it.
+.TP
 .I ~/.gnupg/gpg.conf
 Options without their two hyphens, one on each line. A number sign begins a comment.
 .PP
@@ -502,11 +796,31 @@ Several programs can change a keyring at the same time. Each waits for the other
 takes the place of the old one when it is complete, with the same owner, group, and mode.
 .SH LIMITS
 .IP \(bu 2
-There are no private keys and no passphrases. Every command that makes a key, signs, encrypts, or opens an
-encrypted message says so, and ends with 2. From a file with a private key,
-.B \-\-import
-takes the public part, and ends with 2 as well. A key whose private part another program has put into the folder
-is not deleted.
+There is no
+.BR gpg\-agent :
+.B gpg
+reads the private keys itself, and remembers no passphrase from one run to the next. An agent of Debian that runs is not
+asked, and no window opens for a passphrase. There are no smartcards and no keys for ssh
+.RB ( \-\-card\-status ,
+.BR \-\-export\-secret\-ssh\-key ),
+and no keys that can revoke others
+.RB ( \-\-generate\-designated\-revocation ,
+.BR \-\-quick\-add\-adsk ).
+.IP \(bu 2
+New keys are RSA, or on the curves ed25519, cv25519, NIST, and brainpool. Keys of DSA, ElGamal, secp256k1, Ed448, and
+X448 are not made. The ciphers Twofish, Blowfish, and IDEA are missing.
+.IP \(bu 2
+A private key that is locked in another way than Debian's agent uses today is refused by name. So is one whose
+passphrase the agent keeps to rules of its own: those rules are not applied here.
+.IP \(bu 2
+Some calls are refused where the result could mislead: a clear text with a line of more than 19,993 bytes,
+.B \-\-not\-dash\-escaped
+with a line that begins with five hyphens, a signature that would end before it is made, and
+.B \-b
+together with
+.BR \-e .
+.IP \(bu 2
+No key is looked up in the web for an address that the keyring does not have.
 .IP \(bu 2
 There are no keyservers:
 .BR \-\-receive\-keys ,
@@ -531,7 +845,10 @@ ordinary one. Also missing are
 photo IDs in a viewer, and commands in gpg.conf.
 .IP \(bu 2
 .B \-\-edit\-key
-changes trust alone.
+changes trust alone. For the rest there are
+.B \-\-sign\-key
+and the commands that begin with
+.BR \-\-quick .
 .IP \(bu 2
 An import leaves out signatures that are wrong, also those of others, and counts what is left.
 .IP \(bu 2
@@ -542,6 +859,29 @@ Messages that only help to debug the original are missing, and what
 .B \-\-edit\-key
 says is in words of our own.
 .SH EXAMPLES
+Encrypt a backup with a passphrase, and open it again.
+.EX
+tar \-cz photos | gpg \-c \-o photos.tar.gz.gpg
+gpg \-d photos.tar.gz.gpg | tar \-xz
+.EE
+.PP
+Make a key, and give its public part to others.
+.EX
+gpg \-\-quick\-generate\-key 'Una Quill <una@example.org>'
+gpg \-a \-o una.asc \-\-export una@example.org
+.EE
+.PP
+Encrypt a file for somebody, and sign it.
+.EX
+gpg \-\-import theo.asc
+gpg \-s \-e \-r theo@example.org letter.txt
+.EE
+.PP
+Sign a release.
+.EX
+gpg \-a \-b notes\-1.0.tar.gz
+.EE
+.PP
 Turn the key of a software source into the form that apt(8) wants.
 .EX
 curl \-fsSL https://packages.example.org/key.asc | gpg \-\-dearmor \-o /etc/apt/keyrings/example.gpg
@@ -569,11 +909,6 @@ gpg \-\-batch \-\-assert\-signer 12B8B959A0BF51311A5859978708C95D1069F331 \e
 Check a list that is signed in place, and use only the text that the signature is about.
 .EX
 gpg \-o SHA256SUMS \-d SHA256SUMS.asc && sha256sum \-c SHA256SUMS
-.EE
-.PP
-Give a public key to somebody else.
-.EX
-gpg \-a \-o una.asc \-\-export una@example.org
 .EE
 .SH SEE ALSO
 gpgv(1), curl(1), sha256sum(1), openssl(1), ssh\-keygen(1)

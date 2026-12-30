@@ -266,7 +266,7 @@ const OWN: &[Known] = &[
     value("sig-notation"),
     value("sig-policy-url"),
 ];
-/// What needs a private key, or a secret that a person knows.
+/// What is about private keys in cards, for ssh, and for others.
 const SECRET: &[Known] = &[
     command("quick-add-adsk"),
     command("generate-designated-revocation"),
@@ -299,8 +299,8 @@ const REST: &[Known] = &[
     command("list-gcrypt-config"),
     command("unwrap"),
 ];
-/// Options for signing, encrypting, agents, and servers, and old ones without any effect. A
-/// gpg.conf that has them is fine.
+/// Options for agents and servers, and old ones without any effect. A gpg.conf that has them is
+/// fine.
 const IDLE: &[&str] = &[
     "allow-freeform-uid",
     "no-allow-freeform-uid",
@@ -390,21 +390,16 @@ fn table() -> Vec<Known> {
             _ => own,
         }
     }));
-    all.extend(IDLE_WITH.iter().map(|own| {
-        let own = value(own);
-        match own.name {
-            _ => own,
-        }
-    }));
+    all.extend(IDLE_WITH.iter().map(|own| value(own)));
     all
 }
 /// Why a command is not here. Nothing for one that is.
 pub fn why(name: &str) -> &'static str {
     let has = |all: &[Known]| all.iter().any(|own| own.name == name);
     match () {
-        () if has(SECRET) => "and has no private keys and no passphrases yet",
-        () if has(NET) => "and asks no servers yet",
-        () if has(REST) => "and has no more than that yet",
+        () if has(SECRET) => "but it knows no smartcards, no keys for ssh, and no keys that revoke others",
+        () if has(NET) => "but it asks no servers yet",
+        () if has(REST) => "but it has no more than that yet",
         () => "",
     }
 }
@@ -1587,12 +1582,20 @@ impl Settings {
 
 const HELP: &str = "\
 Usage: gpg [OPTION]... [COMMAND] [WORD]...
-Check signatures, and keep the public keys for it.
+Encrypt, sign, and check files with OpenPGP keys, and keep these keys.
+
+Commands that write a message:
+  -e, --encrypt [FILE]          encrypt to the keys that --recipient names
+  -c, --symmetric [FILE]        encrypt with a passphrase; -e -c takes both
+  -s, --sign [FILE]             sign; -s -e and -s -c encrypt it as well
+      --clear-sign [FILE]       sign a text that stays readable
+  -b, --detach-sign [FILE...]   write a signature into a file of its own
+      --store [FILE]            put a file into a message as it is
 
 Commands that check and read:
+  -d, --decrypt [FILE]          open and check a message and write its text
       --verify [FILE [DATA...]]
                                 check a signed message, or a signature of DATA
-  -d, --decrypt [FILE]          check a signed message and write its text
       --list-packets [FILE]     show the packets that a file is made of
       --dearmor [FILE]          turn armor into bytes
       --enarmor [FILE]          turn bytes into armor
@@ -1603,13 +1606,25 @@ Commands for keys:
       --import [FILE...]        put keys into the keyring
       --show-keys [FILE...]     show the keys in files
   -k, --list-keys [KEY...]      show the keys in the keyrings
+  -K, --list-secret-keys [KEY...]
+                                show those with a private key
       --fingerprint [KEY...]    show them with their fingerprints
       --list-signatures [KEY...]
                                 show who signed them
       --check-signatures [KEY...]
                                 show whether these signatures hold
       --export [KEY...]         write keys to standard output or a file
+      --export-secret-keys [KEY...]
+                                write private keys, locked as they are here
       --delete-keys KEY...      take keys out of the keyring
+      --delete-secret-keys KEY...
+                                take private keys away
+      --sign-key KEY            say with a signature whose key it is
+      --lsign-key KEY           the same, for you alone
+      --quick-sign-key FINGERPRINT [NAME...]
+                                the same in one step; also --quick-lsign-key
+      --quick-revoke-sig KEY SIGNER [NAME...]
+                                take such a signature back
       --edit-key KEY [WORD...]  say how far the owner of a key is trusted
       --quick-set-ownertrust KEY LEVEL
                                 the same in one step
@@ -1617,6 +1632,42 @@ Commands for keys:
                                 read how far owners are trusted
       --export-ownertrust       write it
       --check-trustdb           find out which keys can be believed
+
+Commands for keys of your own:
+      --quick-generate-key NAME [KIND [USE [END]]]
+                                make a key in one step
+      --generate-key            make a key after a few questions
+      --full-generate-key       make one after all questions
+      --quick-add-key FINGERPRINT [KIND [USE [END]]]
+                                add a subkey
+      --quick-add-uid KEY NAME  add a name
+      --quick-set-primary-uid KEY NAME
+                                show this name first
+      --quick-revoke-uid KEY NAME
+                                take a name back
+      --quick-set-expire FINGERPRINT END [SUBKEY...]
+                                change when it ends
+      --quick-update-pref KEY   write what it can read into it again
+      --change-passphrase KEY   lock it with another passphrase
+      --generate-revocation KEY make a certificate that takes it back
+
+Options for a message:
+  -r, --recipient KEY           encrypt to KEY; -R does so without its name
+  -u, --local-user KEY          sign with KEY
+      --default-key KEY         the same where no other key is named
+      --encrypt-to KEY          encrypt to KEY as well
+      --cipher-algo NAME        AES256, AES192, AES, 3DES, CAMELLIA256, ...
+      --digest-algo NAME        SHA512, SHA384, SHA256, SHA224, ...
+      --compress-algo NAME      zip, zlib, bzip2, or none
+  -z N                          compress so much, from 0 to 9
+      --textmode                sign or pack a text, with any ends of lines
+      --force-ocb               protect it with OCB, which few programs read
+      --s2k-count N             how much work a passphrase is, in bytes
+
+Options for passphrases:
+      --pinentry-mode MODE      ask, loopback, cancel, or error
+      --passphrase-file FILE    take the first line of FILE, with --batch
+      --passphrase-fd N         take it from descriptor N
 
 Options for what is written:
   -a, --armor                   write armor
@@ -1659,8 +1710,8 @@ Other options:
       --help                    show this help and exit
       --version                 show the version and exit
 
-Private keys, passphrases, and keyservers are not here yet: a command that needs
-one says so and ends with 2.
+There is no agent that remembers passphrases, and there are no smartcards and no
+keyservers. A command that needs one says so and ends with 2.
 ";
 
 #[test]

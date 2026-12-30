@@ -63,6 +63,21 @@ const PROGRAMS: [(u8, char); 4] = [
     (AUTHENTICATES, 'a'),
 ];
 
+/// What ends a key ends its parts as well.
+fn with_the_whole(state: &State, now: u64) -> State {
+    let mut state = state.clone();
+    let whole = &state.primary;
+    for own in &mut state.subkeys {
+        if own.revoked.is_none() {
+            own.revoked.clone_from(&whole.revoked);
+        }
+        if whole.is_expired(now) && own.expires.is_none_or(|own| Some(own) > whole.expires) {
+            own.expires = whole.expires;
+        }
+    }
+    state
+}
+
 impl Gpg {
     /// The names of a command line that has to name a key.
     pub fn who(&self, own: &OsString) -> Result<Who> {
@@ -217,6 +232,7 @@ impl Gpg {
         if let Some((block, state)) = main_first(block, state) {
             return self.show(&block, &state, from, sigs, count);
         }
+        let state = &with_the_whole(state, self.rules.now);
         if self.set.colons {
             self.for_programs(block, state, from, sigs);
         } else if self.set.lists.mailboxes {
@@ -659,7 +675,8 @@ impl Gpg {
         };
         let more = |key: &PublicKey| {
             con.line(format!("fpr:::::::::{}:", key.hex()));
-            let grips = self.set.grips || from == From::Own;
+            let secret = from == From::Own || self.set.with_secret && self.store.has(key);
+            let grips = self.set.grips || secret;
             if let (true, Some(own)) = (grips, key.keygrip()) {
                 con.line(format!("grp:::::::::{}:", hex(&own)));
             }

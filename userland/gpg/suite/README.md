@@ -3,7 +3,8 @@
 The reference is gpg 2.4.7 from Debian 13. The keys and signatures are our own, as in
 [gpgv's suite](../../gpgv/suite/README.md). `h`, `t`, `p`, `c`, `w`, and `e` in the fixtures are folders for
 `GNUPGHOME`: with all the keys, with owners who are trusted, with a keyring of the older form, with a
-`gpg.conf`, with keys that vouch for the names of others, and without anything.
+`gpg.conf`, with keys that vouch for the names of others, and without anything. `s` has private keys that were made for
+these cases alone, by Debian's program: they are no secrets, and the passphrase of the one that has one is "horse".
 
 | Cases | What they hold |
 | --- | --- |
@@ -19,7 +20,16 @@ The reference is gpg 2.4.7 from Debian 13. The keys and signatures are our own, 
 | `text-around`, `text-message-around`, `text-two-clear`, `part-*`, `dearmor-cut*` | Text around a message, and input that is cut or damaged, with the file that is there afterwards |
 | `dry-run-*` | Files that stay as they are |
 | `digest*`, `config-*`, `bogus`, `two-commands`, `no-value` | Digests, settings, and mistakes |
-| `refused-*`, `decrypt-sealed`, `import-private`, `list-secret` | What needs a private key or a server |
+| `word-*` | Messages with a passphrase: opened, made, cut, damaged, and with a wrong word |
+| `own-*`, `import-private`, `list-secret` | Private keys listed, given out, taken in, and deleted |
+| `quick-*` | Keys that are changed and signed by a script |
+| `seal*` | What a script is told when a message is encrypted, and for whom it is refused |
+| `open-*`, `decrypt-sealed` | Messages to a key, to several, to one that is not named, damaged, and for somebody else |
+| `sign-*` | Signatures at a time that stands still, byte for byte, and keys that may not sign |
+| `refused-*` | What needs a server or a smartcard |
+
+A new key and a message have random numbers in them, so that no two are the same. The cases hold what
+is said about these. What they are is checked by `tests/keys.rs`, `tests/message.rs`, and `tests/signatures.rs`.
 
 A case has one command. What stays in a keyring from one command to the next, with several programs at once, is in
 `tests/keyring.rs`, with what files have that this program does not know, and damaged input by the million in `crates/bu-pgp/tests/damaged.rs`.
@@ -28,5 +38,6 @@ A case has one command. What stays in a keyring from one command to the next, wi
 these are names, which are escaped as in every command here, listings of keys with revocations by others,
 messages on the way of which there are fewer here, and what is stricter here: a key that was revoked is no success, text outside
 of a message is told, an input that is cut is no success and leaves no file, and no other keyring is written in place of
-the one that was asked for. Listings of forged keys leave the messages out
+the one that was asked for. A question that nobody can answer is an error before anything is touched, and notes for a
+person go to standard error. Listings of forged keys leave the messages out
 with `--log-file /dev/null` for the same reason.

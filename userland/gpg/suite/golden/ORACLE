@@ -329,24 +329,30 @@ bogus	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gp
 two-commands	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 no-value	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 edit-nobody	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
-refused-s	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what needs a private key or a key server is refused	gpg 2.4.7-21+deb13u1+b5
-refused-b	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what needs a private key or a key server is refused	gpg 2.4.7-21+deb13u1+b5
-refused-clear-sign	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what needs a private key or a key server is refused	gpg 2.4.7-21+deb13u1+b5
-refused-e	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what needs a private key or a key server is refused	gpg 2.4.7-21+deb13u1+b5
-refused-c	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what needs a private key or a key server is refused	gpg 2.4.7-21+deb13u1+b5
-refused-gen-key	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what needs a private key or a key server is refused	gpg 2.4.7-21+deb13u1+b5
-refused-quick-gen-key	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what needs a private key or a key server is refused	gpg 2.4.7-21+deb13u1+b5
-refused-recv-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what needs a private key or a key server is refused	gpg 2.4.7-21+deb13u1+b5
-refused-search-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what needs a private key or a key server is refused	gpg 2.4.7-21+deb13u1+b5
-refused-refresh-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what needs a private key or a key server is refused	gpg 2.4.7-21+deb13u1+b5
-refused-locate-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what needs a private key or a key server is refused	gpg 2.4.7-21+deb13u1+b5
-refused-send-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what needs a private key or a key server is refused	gpg 2.4.7-21+deb13u1+b5
-refused-export-secret-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what needs a private key or a key server is refused	gpg 2.4.7-21+deb13u1+b5
-refused-quick-add-uid	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what needs a private key or a key server is refused	gpg 2.4.7-21+deb13u1+b5
-refused-sign-key	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what needs a private key or a key server is refused	gpg 2.4.7-21+deb13u1+b5
-decrypt-sealed	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what needs a private key is refused	gpg 2.4.7-21+deb13u1+b5
-import-private	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: only the public part is kept	gpg 2.4.7-21+deb13u1+b5
+refused-recv-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: servers, smartcards, keys for ssh, and keys that open for others are refused	gpg 2.4.7-21+deb13u1+b5
+refused-search-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: servers, smartcards, keys for ssh, and keys that open for others are refused	gpg 2.4.7-21+deb13u1+b5
+refused-refresh-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: servers, smartcards, keys for ssh, and keys that open for others are refused	gpg 2.4.7-21+deb13u1+b5
+refused-locate-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: servers, smartcards, keys for ssh, and keys that open for others are refused	gpg 2.4.7-21+deb13u1+b5
+refused-send-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: servers, smartcards, keys for ssh, and keys that open for others are refused	gpg 2.4.7-21+deb13u1+b5
+refused-card-status	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: servers, smartcards, keys for ssh, and keys that open for others are refused	gpg 2.4.7-21+deb13u1+b5
+refused-export-secret-ssh-key	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: servers, smartcards, keys for ssh, and keys that open for others are refused	gpg 2.4.7-21+deb13u1+b5
+refused-quick-add-adsk	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: servers, smartcards, keys for ssh, and keys that open for others are refused	gpg 2.4.7-21+deb13u1+b5
+word-cut	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: an input that is cut is no success and leaves no file	gpg 2.4.7-21+deb13u1+b5
+word-bad	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: an input that is cut is no success and leaves no file	gpg 2.4.7-21+deb13u1+b5
+word-flip	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: an input that is cut is no success and leaves no file	gpg 2.4.7-21+deb13u1+b5
 list-secret	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: there are no private keys	gpg 2.4.7-21+deb13u1+b5
+own-export-word-wrong	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: there is no agent that gives out keys	gpg 2.4.7-21+deb13u1+b5
+import-private	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: only the public part is kept	gpg 2.4.7-21+deb13u1+b5
+own-delete-batch	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: a question that nobody can answer is an error before anything is touched	gpg 2.4.7-21+deb13u1+b5
+quick-uid-back	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what follows for the trust in names is found out at once	gpg 2.4.7-21+deb13u1+b5
+quick-expire-word	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: a second line about the same is not here	gpg 2.4.7-21+deb13u1+b5
+quick-sign	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: the key is shown with -v, and notes for a person go to standard error	gpg 2.4.7-21+deb13u1+b5
+quick-sign-local	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: the key is shown with -v, and notes for a person go to standard error	gpg 2.4.7-21+deb13u1+b5
+quick-sign-own	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: the key is shown with -v, and notes for a person go to standard error	gpg 2.4.7-21+deb13u1+b5
+open-cut	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: an input that is cut is no success and leaves no file	gpg 2.4.7-21+deb13u1+b5
+open-bad	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: an input that is cut is no success and leaves no file	gpg 2.4.7-21+deb13u1+b5
+decrypt-sealed	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what needs a private key is refused	gpg 2.4.7-21+deb13u1+b5
+sign-no-key	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: the status lines on the way are fewer	gpg 2.4.7-21+deb13u1+b5
 help	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: words of our own	gpg 2.4.7-21+deb13u1+b5
 version	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: the version is our own	gpg 2.4.7-21+deb13u1+b5
 text-around	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: text outside of the message is told	gpg 2.4.7-21+deb13u1+b5

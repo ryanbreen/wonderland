@@ -111,7 +111,7 @@ impl Gpg {
                 let code = if e.code < OWN { OWN + e.code } else { e.code };
                 self.con.status(format!("ERROR key_generate {code}"));
                 self.con.status("KEY_NOT_CREATED ");
-                self.con.log("The key stays as it is.");
+                self.con.log("Key not changed so no update needed.");
             }
             Ok(print) => self.con.status(format!("KEY_CREATED S {print}")),
         }

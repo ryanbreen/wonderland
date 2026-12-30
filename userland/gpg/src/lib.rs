@@ -1,6 +1,7 @@
-//! gpg(1) for everything that needs public keys only: check signatures, keep keys, and turn armor
-//! into bytes and back. Written from the manual page, the RFCs, and what the program of Debian
-//! prints. What needs a private key is refused by name.
+//! gpg(1): encrypt, sign, and check, keep public and private keys, and turn armor into bytes and
+//! back. Written from the manual page, the RFCs, and what the program of Debian prints. It reads the
+//! private keys itself, without an agent. What needs an agent, a card, or a server is refused by
+//! name.
 #![forbid(unsafe_code)]
 
 mod ask;
@@ -109,10 +110,11 @@ fn run(con: Console, set: Settings, operands: &[OsString]) -> u8 {
         rules.weak.clear();
     }
     rules.weak.extend(&set.weak);
-    let (rings, trust, takes) = match home::open(&con, &set) {
+    let (rings, mut trust, takes) = match home::open(&con, &set) {
         Ok(own) => own,
         Err(_) => return 2,
     };
+    trust.look_for_foreign(&rings, &rules);
     let store = Store::new(&set.home);
     let mut gpg = Gpg {
         con,
@@ -234,7 +236,7 @@ impl Gpg {
             "list-config" => self.config(operands),
             own => {
                 let text = format!(
-                    "--{own} is not here: this gpg checks signatures and keeps public keys, {}",
+                    "--{own} is not here: this gpg makes keys, encrypts, signs, and checks, {}",
                     options::why(own)
                 );
                 Err(Failure::general()).inspect_err(|_: &Failure| self.con.log(text))
