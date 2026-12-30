@@ -308,7 +308,7 @@ impl Lines<'_> {
 
 /// The texts that the matches of many patterns start with.
 pub struct Starts {
-    set: crate::literals::Set,
+    set: bu_regex::literals::Set,
     /// Each pattern that is not a text itself.
     patterns: Vec<bu_regex::Union>,
     /// Those that start with the text of a state, or none for a pattern that is it.
@@ -316,7 +316,7 @@ pub struct Starts {
 }
 
 impl Starts {
-    fn new(set: crate::literals::Set) -> Self {
+    fn new(set: bu_regex::literals::Set) -> Self {
         Self {
             set,
             patterns: Vec::new(),
@@ -338,7 +338,7 @@ impl Starts {
 
 pub struct Search {
     charset: Charset,
-    literals: crate::literals::Set,
+    literals: bu_regex::literals::Set,
     regex: Vec<Pattern>,
     /// What finds the lines that a Perl pattern may match, and whether it matches them all.
     outline: Option<(bu_regex::Union, bool)>,
@@ -356,12 +356,6 @@ fn word(unit: Unit) -> bool {
     unit.scalar().is_some_and(|c| c == '_' || class.matches(c))
 }
 
-pub(super) fn starts_word(charset: Charset, s: &[u8]) -> bool {
-    charset.units(s).next().is_some_and(word)
-}
-pub(super) fn ends_word(charset: Charset, s: &[u8]) -> bool {
-    charset.units(s).next_back().is_some_and(word)
-}
 pub(super) fn advance(charset: Charset, s: &[u8], pos: usize) -> Option<usize> {
     charset.units(&s[pos..]).next().map(|c| pos + c.width())
 }
@@ -371,12 +365,12 @@ impl Search {
         if o.mode == 'P' && o.patterns.len() > 1 {
             return Err("the -P option only supports a single pattern".into());
         }
-        let mut literals = crate::literals::Set::new(o.fold, o.charset);
+        let mut literals = bu_regex::literals::Set::new(o.fold, o.charset, word);
         let mut outline = None;
         let mut regex = Vec::new();
         let mut arms = Vec::new();
         let mut fragments = Vec::new();
-        let mut prefixes = Some(Starts::new(crate::literals::Set::new(o.fold, o.charset)));
+        let mut prefixes = Some(Starts::new(bu_regex::literals::Set::new(o.fold, o.charset, word)));
         let many = o.patterns.len() > MANY;
         let mut texts: Vec<Cow<[u8]>> = Vec::new();
         let mut anchored = true;

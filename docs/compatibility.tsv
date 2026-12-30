@@ -144,6 +144,8 @@ fallocate	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	10	https://www.kernel.or
 false	GNU Coreutils	9.7	coreutils 9.7-3	3	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 fatlabel	dosfstools	4.2	dosfstools 4.2-1.2	19	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
 fbset	fbset	2.1	fbset 2.1-34	3	https://tracker.debian.org/pkg/fbset	unknown	6	none	2.1	fbset 2.1-34	same
+fd	fd	10.2.0	fd-find 10.2.0-1+b5	83	https://github.com/sharkdp/fd/releases	unknown	14	none	10.2.0	fd-find 10.2.0-1+b5	same
+fdfind	fd	10.2.0	fd-find 10.2.0-1+b5	83	https://github.com/sharkdp/fd/releases	unknown	14	none	10.2.0	fd-find 10.2.0-1+b5	same
 fdisk	util-linux	2.41.5	fdisk 2.41.5-0+deb13u1	32	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	fdisk 2.41.5-0+deb13u1	same
 fgconsole	kbd	2.7.1	kbd 2.7.1-2	3	https://www.kernel.org/pub/linux/utils/kbd/	unknown	2	none	2.7.1	kbd 2.7.1-2	same
 fgrep	GNU Grep	3.11	grep 3.11-4+b1	3	https://ftp.gnu.org/gnu/grep/	unknown	0	none	3.11	grep 3.11-4+b1	same
@@ -436,6 +438,7 @@ resize2fs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	8	https://www.kernel.org/pub/l
 resizecons	kbd	2.7.1	kbd 2.7.1-2	7	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
 resizepart	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	7	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 rev	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	9	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
+rg	ripgrep	14.1.1	ripgrep 14.1.1-1+b4	191	https://github.com/BurntSushi/ripgrep/releases	unknown	6	none	14.1.1	ripgrep 14.1.1-1+b4	same
 rm	GNU Coreutils	9.7	coreutils 9.7-3	29	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 rmdir	GNU Coreutils	9.7	coreutils 9.7-3	10	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 rnano	GNU nano	8.4	nano 8.4-1+deb13u1	49	https://ftp.gnu.org/gnu/nano/	unknown	0	none	8.4	nano 8.4-1+deb13u1	same

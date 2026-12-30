@@ -142,6 +142,7 @@ fallocate
 false
 fatlabel
 fbset
+fd
 fdisk
 fgconsole
 fgrep
@@ -410,6 +411,7 @@ resize2fs
 resizecons
 resizepart
 rev
+rg
 rm
 rmdir
 rnano

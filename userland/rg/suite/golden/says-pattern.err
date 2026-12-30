@@ -1,0 +1,4 @@
+{prog}: regex parse error:
+    (?:a(b)
+    ^
+error: unclosed group

@@ -122,6 +122,8 @@ project	fbset	https://tracker.debian.org/pkg/fbset	fbset
 project	beep	https://github.com/spkr-beep/beep/releases	beep
 project	htop	https://github.com/htop-dev/htop/releases	htop
 project	ncdu	https://dev.yorhel.nl/ncdu	ncdu
+project	ripgrep	https://github.com/BurntSushi/ripgrep/releases	ripgrep
+project	fd	https://github.com/sharkdp/fd/releases	fd-find
 project	dialog	https://invisible-island.net/dialog/dialog.html	dialog
 project	newt	https://pagure.io/newt	whiptail
 project	jq	https://github.com/jqlang/jq/releases	jq
@@ -175,6 +177,7 @@ own	dialog	help version print-version create-rc says-nothing says-option says-tr
 own	dnsdomainname	refuse
 own	dumpkeys	long compose
 own	fbset	info show mode database timing unknown
+own	fd	help version says-option says-pattern says-slash says-size says-folder says-time says-command says-hidden says-hidden-glob says-apart refuses-hyperlink refuses-gen-completions
 own	fgconsole	active next
 own	halt	operand
 own	gpg	dearmor-there dearmor-clear form-desig form-evil form-evil2 form-expself form-foreignrev odd-dupuid odd-names trust-key import-form-desig import-form-evil import-form-evil2 import-form-foreignrev verify-revoked verify-subrev message-cut285 message-cut300 message-cut310 message-cut330 message-cut400 message-zcut refused-s refused-b refused-clear-sign refused-e refused-c refused-gen-key refused-quick-gen-key refused-recv-keys refused-search-keys refused-refresh-keys refused-locate-keys refused-send-keys refused-export-secret-keys refused-quick-add-uid refused-sign-key decrypt-sealed import-private list-secret help version text-around text-message-around text-two-clear part-g-cut-asc part-z-cut-asc part-g-junk-asc part-g-nocrc-asc part-cutsig-gpg part-zcut-gpg dearmor-cut dearmor-cut-stdin import-primary-missing
@@ -200,6 +203,7 @@ own	pidstat	usage
 own	pkill	release
 own	poweroff	invalid
 own	reboot	invalid
+own	rg	help version says-no-pattern says-none-searched refuses-debug refuses-generate
 own	sa1	usage
 own	setfont	save-only map-only save-load raw default reset byte-map double bad-map
 own	setkeycodes	extended fixed overflow
