@@ -4,7 +4,7 @@
 
 Look for text in a tree of files.
 
-Compared with **ripgrep 14.1.1**, the version in Debian 13, in 136 of its [194 test cases](../../userland/rg/suite).
+Compared with **ripgrep 14.1.1**, the version in Debian 13, in 188 of its [194 test cases](../../userland/rg/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
