@@ -6,10 +6,10 @@ Watch and manage processes on one screen.
 
 Compared with **htop 3.4.1**, the version in Debian 13, in all of its [66 test cases](../../userland/htop/suite).
 
-[Where it works](#where-it-works) says how the systems differ.
+**[Where it works](#where-it-works):** Linux: yes · macOS: with fewer fields · FreeBSD: with fewer fields · Breenix: yes
 
 > [!NOTE]
-> See [Limits](#limits) for what is missing or different.
+> **What's missing:** Figures for the time spent waiting (`CPUD%`, `IOD%`, and `SWPD%`). [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys](#keys) · [Mouse](#mouse) · [Setup](#setup) · [Colors](#colors) · [Columns](#columns) · [Files](#files) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 

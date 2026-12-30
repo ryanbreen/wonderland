@@ -5,11 +5,11 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **614 commands.** 611 stand in for programs from 95 existing packages. The other three are
+- **633 commands.** 630 stand in for programs from 111 existing packages. The other three are
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
-- **937,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **1,186,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
 - **Each command is a program of its own**, and builds as one static binary on Linux. Take
   the one you want, or [take them all](#build).
@@ -18,7 +18,7 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
   the standard, which is 99.8%. `bsh` runs on it, and any other Rust program can use it.
   [Its README](userland/crates/bu-js/README.md) says what it leaves out, such as the
   internationalization library.
-- **More than 15,500 test cases.** For more than 14,200 of them, the expected output was
+- **More than 18,600 test cases.** For more than 16,800 of them, the expected output was
   recorded by running the real tool.
 
 There's no release yet, and [plenty is unfinished](#status).
@@ -54,6 +54,7 @@ the project's test tools and shared libraries.
 | **GNU which** | 1 | [`which`](docs/commands/which.md) |
 | **GNU Time** | 1 | [`time`](docs/commands/time.md) |
 | **file** | 1 | [`file`](docs/commands/file.md) |
+| **jq**<br>reading, filtering, and changing JSON | 1 | [`jq`](docs/commands/jq.md) |
 | **tree** | 1 | [`tree`](docs/commands/tree.md) |
 | **ncdu**<br>what fills the disk | 1 | [`ncdu`](docs/commands/ncdu.md) |
 | **pv**<br>pipe progress | 1 | [`pv`](docs/commands/pv.md) |
@@ -81,6 +82,8 @@ the project's test tools and shared libraries.
 |---|---:|---|
 | **psh**<br>Wonderland's own POSIX shell, with no counterpart package | 1 | [`psh`](docs/commands/psh.md) |
 | **GNU Bash** | 1 | [`bash`](docs/commands/bash.md) |
+| **tmux**<br>sessions and split windows that outlast a connection | 1 | [`tmux`](docs/commands/tmux.md) |
+| **GNU screen**<br>windows that outlast a connection | 1 | [`screen`](docs/commands/screen.md) |
 | **Vim** | 4 | [`ex`](docs/commands/ex.md) [`vi`](docs/commands/vi.md) [`view`](docs/commands/view.md) [`xxd`](docs/commands/xxd.md) |
 | **GNU nano** | 2 | [`nano`](docs/commands/nano.md) [`rnano`](docs/commands/rnano.md) |
 | **GNU ed** | 2 | [`ed`](docs/commands/ed.md) [`red`](docs/commands/red.md) |
@@ -99,8 +102,10 @@ the project's test tools and shared libraries.
 | **util-linux**<br>disks, mounts, logins, namespaces, scheduling, and more | 117 | [`addpart`](docs/commands/addpart.md) [`agetty`](docs/commands/agetty.md) [`bits`](docs/commands/bits.md) [`blkdiscard`](docs/commands/blkdiscard.md) [`blkid`](docs/commands/blkid.md) [`blockdev`](docs/commands/blockdev.md) [`cfdisk`](docs/commands/cfdisk.md) [`chcpu`](docs/commands/chcpu.md) [`chmem`](docs/commands/chmem.md) [`choom`](docs/commands/choom.md) [`chrt`](docs/commands/chrt.md) [`col`](docs/commands/col.md) [`colcrt`](docs/commands/colcrt.md) [`colrm`](docs/commands/colrm.md) [`column`](docs/commands/column.md) [`coresched`](docs/commands/coresched.md) [`ctrlaltdel`](docs/commands/ctrlaltdel.md) [`delpart`](docs/commands/delpart.md) [`dmesg`](docs/commands/dmesg.md) [`enosys`](docs/commands/enosys.md) [`exch`](docs/commands/exch.md) [`fadvise`](docs/commands/fadvise.md) [`fallocate`](docs/commands/fallocate.md) [`fdisk`](docs/commands/fdisk.md) [`fincore`](docs/commands/fincore.md) [`findfs`](docs/commands/findfs.md) [`findmnt`](docs/commands/findmnt.md) [`flock`](docs/commands/flock.md) [`fsck`](docs/commands/fsck.md) [`fsck.minix`](docs/commands/fsck.minix.md) [`fsfreeze`](docs/commands/fsfreeze.md) [`fstrim`](docs/commands/fstrim.md) [`getino`](docs/commands/getino.md) [`getopt`](docs/commands/getopt.md) [`getty`](docs/commands/getty.md) [`hardlink`](docs/commands/hardlink.md) [`hd`](docs/commands/hd.md) [`hexdump`](docs/commands/hexdump.md) [`hwclock`](docs/commands/hwclock.md) [`i386`](docs/commands/setarch.md) [`ionice`](docs/commands/ionice.md) [`ipcmk`](docs/commands/ipcmk.md) [`ipcrm`](docs/commands/ipcrm.md) [`ipcs`](docs/commands/ipcs.md) [`irqtop`](docs/commands/irqtop.md) [`isosize`](docs/commands/isosize.md) [`lastb`](docs/commands/lastb.md) [`linux32`](docs/commands/setarch.md) [`linux64`](docs/commands/setarch.md) [`logger`](docs/commands/logger.md) [`login`](docs/commands/login.md) [`look`](docs/commands/look.md) [`losetup`](docs/commands/losetup.md) [`lsblk`](docs/commands/lsblk.md) [`lsclocks`](docs/commands/lsclocks.md) [`lscpu`](docs/commands/lscpu.md) [`lsfd`](docs/commands/lsfd.md) [`lsipc`](docs/commands/lsipc.md) [`lsirq`](docs/commands/lsirq.md) [`lslocks`](docs/commands/lslocks.md) [`lslogins`](docs/commands/lslogins.md) [`lsmem`](docs/commands/lsmem.md) [`lsns`](docs/commands/lsns.md) [`mcookie`](docs/commands/mcookie.md) [`mesg`](docs/commands/mesg.md) [`mkfs`](docs/commands/mkfs.md) [`mkfs.minix`](docs/commands/mkfs.minix.md) [`mkswap`](docs/commands/mkswap.md) [`more`](docs/commands/more.md) [`mount`](docs/commands/mount.md) [`mountpoint`](docs/commands/mountpoint.md) [`namei`](docs/commands/namei.md) [`newgrp`](docs/commands/newgrp.md) [`nologin`](docs/commands/nologin.md) [`nsenter`](docs/commands/nsenter.md) [`partx`](docs/commands/partx.md) [`pipesz`](docs/commands/pipesz.md) [`prlimit`](docs/commands/prlimit.md) [`readprofile`](docs/commands/readprofile.md) [`rename`](docs/commands/rename.md) [`renice`](docs/commands/renice.md) [`resizepart`](docs/commands/resizepart.md) [`rev`](docs/commands/rev.md) [`rtcwake`](docs/commands/rtcwake.md) [`runuser`](docs/commands/runuser.md) [`script`](docs/commands/script.md) [`scriptlive`](docs/commands/scriptlive.md) [`scriptreplay`](docs/commands/scriptreplay.md) [`setarch`](docs/commands/setarch.md) [`setpgid`](docs/commands/setpgid.md) [`setpriv`](docs/commands/setpriv.md) [`setsid`](docs/commands/setsid.md) [`setterm`](docs/commands/setterm.md) [`sfdisk`](docs/commands/sfdisk.md) [`sg`](docs/commands/sg.md) [`su`](docs/commands/su.md) [`sulogin`](docs/commands/sulogin.md) [`swaplabel`](docs/commands/swaplabel.md) [`swapoff`](docs/commands/swapoff.md) [`swapon`](docs/commands/swapon.md) [`switch_root`](docs/commands/switch_root.md) [`taskset`](docs/commands/taskset.md) [`uclampset`](docs/commands/uclampset.md) [`ul`](docs/commands/ul.md) [`umount`](docs/commands/umount.md) [`uname26`](docs/commands/setarch.md) [`unshare`](docs/commands/unshare.md) [`utmpdump`](docs/commands/utmpdump.md) [`uuidgen`](docs/commands/uuidgen.md) [`uuidparse`](docs/commands/uuidparse.md) [`waitpid`](docs/commands/waitpid.md) [`wall`](docs/commands/wall.md) [`wdctl`](docs/commands/wdctl.md) [`whereis`](docs/commands/whereis.md) [`wipefs`](docs/commands/wipefs.md) [`write`](docs/commands/write.md) [`x86_64`](docs/commands/setarch.md) |
 | **ncal**<br>the calendar | 1 | [`cal`](docs/commands/cal.md) |
 | **procps**<br>processes and memory | 19 | [`free`](docs/commands/free.md) [`hugetop`](docs/commands/hugetop.md) [`kill`](docs/commands/kill.md) [`pgrep`](docs/commands/pgrep.md) [`pidwait`](docs/commands/pidwait.md) [`pkill`](docs/commands/pkill.md) [`pmap`](docs/commands/pmap.md) [`ps`](docs/commands/ps.md) [`pwdx`](docs/commands/pwdx.md) [`skill`](docs/commands/skill.md) [`slabtop`](docs/commands/slabtop.md) [`snice`](docs/commands/snice.md) [`sysctl`](docs/commands/sysctl.md) [`tload`](docs/commands/tload.md) [`top`](docs/commands/top.md) [`uptime`](docs/commands/uptime.md) [`vmstat`](docs/commands/vmstat.md) [`w`](docs/commands/w.md) [`watch`](docs/commands/watch.md) |
+| **htop** | 1 | [`htop`](docs/commands/htop.md) |
 | **psmisc** | 6 | [`fuser`](docs/commands/fuser.md) [`killall`](docs/commands/killall.md) [`peekfd`](docs/commands/peekfd.md) [`prtstat`](docs/commands/prtstat.md) [`pslog`](docs/commands/pslog.md) [`pstree`](docs/commands/pstree.md) |
 | **lsof** | 1 | [`lsof`](docs/commands/lsof.md) |
+| **strace**<br>the system calls of a program | 1 | [`strace`](docs/commands/strace.md) |
 | **sysstat**<br>performance history | 8 | [`iostat`](docs/commands/iostat.md) [`mpstat`](docs/commands/mpstat.md) [`pidstat`](docs/commands/pidstat.md) [`sa1`](docs/commands/sa1.md) [`sa2`](docs/commands/sa2.md) [`sadc`](docs/commands/sadc.md) [`sadf`](docs/commands/sadf.md) [`sar`](docs/commands/sar.md) |
 | **shadow-utils**<br>accounts, groups, and passwords | 30 | [`chage`](docs/commands/chage.md) [`chfn`](docs/commands/chfn.md) [`chgpasswd`](docs/commands/chgpasswd.md) [`chpasswd`](docs/commands/chpasswd.md) [`chsh`](docs/commands/chsh.md) [`expiry`](docs/commands/expiry.md) [`faillog`](docs/commands/faillog.md) [`getsubids`](docs/commands/getsubids.md) [`gpasswd`](docs/commands/gpasswd.md) [`groupadd`](docs/commands/groupadd.md) [`groupdel`](docs/commands/groupdel.md) [`groupmems`](docs/commands/groupmems.md) [`groupmod`](docs/commands/groupmod.md) [`grpck`](docs/commands/grpck.md) [`grpconv`](docs/commands/grpconv.md) [`grpunconv`](docs/commands/grpunconv.md) [`lastlog`](docs/commands/lastlog.md) [`logoutd`](docs/commands/logoutd.md) [`newgidmap`](docs/commands/newgidmap.md) [`newuidmap`](docs/commands/newuidmap.md) [`newusers`](docs/commands/newusers.md) [`passwd`](docs/commands/passwd.md) [`pwck`](docs/commands/pwck.md) [`pwconv`](docs/commands/pwconv.md) [`pwunconv`](docs/commands/pwunconv.md) [`useradd`](docs/commands/useradd.md) [`userdel`](docs/commands/userdel.md) [`usermod`](docs/commands/usermod.md) [`vigr`](docs/commands/vigr.md) [`vipw`](docs/commands/vipw.md) |
 | **adduser** | 4 | [`addgroup`](docs/commands/addgroup.md) [`adduser`](docs/commands/adduser.md) [`delgroup`](docs/commands/delgroup.md) [`deluser`](docs/commands/deluser.md) |
@@ -133,10 +138,13 @@ the project's test tools and shared libraries.
 | **Certbot** | 1 | [`waxseal`](docs/commands/waxseal.md) |
 | **OpenSSH**<br>`sshd` serves connections on Linux, FreeBSD, and Breenix | 10 | [`scp`](docs/commands/scp.md) [`sftp`](docs/commands/sftp.md) [`sftp-server`](docs/commands/sftp-server.md) [`ssh`](docs/commands/ssh.md) [`ssh-add`](docs/commands/ssh-add.md) [`ssh-agent`](docs/commands/ssh-agent.md) [`ssh-copy-id`](docs/commands/ssh-copy-id.md) [`ssh-keygen`](docs/commands/ssh-keygen.md) [`ssh-keyscan`](docs/commands/ssh-keyscan.md) [`sshd`](docs/commands/sshd.md) |
 | **GnuPG**<br>signatures and public keys; making keys, signing, and encrypting are still to come | 2 | [`gpg`](docs/commands/gpg.md) [`gpgv`](docs/commands/gpgv.md) |
+| **OpenSSL**<br>keys, certificates, digests, and tests of TLS | 1 | [`openssl`](docs/commands/openssl.md) |
+| **rsync** | 1 | [`rsync`](docs/commands/rsync.md) |
 | **iproute2** | 2 | [`ip`](docs/commands/ip.md) [`ss`](docs/commands/ss.md) |
 | **net-tools** | 7 | [`arp`](docs/commands/arp.md) [`ifconfig`](docs/commands/ifconfig.md) [`ipmaddr`](docs/commands/ipmaddr.md) [`iptunnel`](docs/commands/iptunnel.md) [`nameif`](docs/commands/nameif.md) [`netstat`](docs/commands/netstat.md) [`route`](docs/commands/route.md) |
 | **iputils** | 5 | [`arping`](docs/commands/arping.md) [`clockdiff`](docs/commands/clockdiff.md) [`ping`](docs/commands/ping.md) [`ping6`](docs/commands/ping6.md) [`tracepath`](docs/commands/tracepath.md) |
 | **traceroute** | 1 | [`traceroute`](docs/commands/traceroute.md) |
+| **tcpdump** | 1 | [`tcpdump`](docs/commands/tcpdump.md) |
 | **wtmpdb** | 1 | [`last`](docs/commands/last.md) |
 | **GNU Inetutils**<br>`ftpd` serves only anonymous clients on macOS | 6 | [`ftp`](docs/commands/ftp.md) [`ftpd`](docs/commands/ftpd.md) [`inetd`](docs/commands/inetd.md) [`syslogd`](docs/commands/syslogd.md) [`telnet`](docs/commands/telnet.md) [`telnetd`](docs/commands/telnetd.md) |
 | **BIND 9**<br>DNS lookups | 3 | [`dig`](docs/commands/dig.md) [`host`](docs/commands/host.md) [`nslookup`](docs/commands/nslookup.md) |
@@ -157,6 +165,7 @@ the project's test tools and shared libraries.
 | Package | Count | Commands |
 |---|---:|---|
 | **GNU Binutils**<br>object files and archives | 12 | [`addr2line`](docs/commands/addr2line.md) [`ar`](docs/commands/ar.md) [`c++filt`](docs/commands/c++filt.md) [`elfedit`](docs/commands/elfedit.md) [`nm`](docs/commands/nm.md) [`objcopy`](docs/commands/objcopy.md) [`objdump`](docs/commands/objdump.md) [`ranlib`](docs/commands/ranlib.md) [`readelf`](docs/commands/readelf.md) [`size`](docs/commands/size.md) [`strings`](docs/commands/strings.md) [`strip`](docs/commands/strip.md) |
+| **GNU Make** | 1 | [`make`](docs/commands/make.md) |
 | **e2fsprogs**<br>Making, tuning, checking, and repairing ext2, ext3, and ext4 | 22 | [`badblocks`](docs/commands/badblocks.md) [`chattr`](docs/commands/chattr.md) [`debugfs`](docs/commands/debugfs.md) [`dumpe2fs`](docs/commands/dumpe2fs.md) [`e2freefrag`](docs/commands/e2freefrag.md) [`e2fsck`](docs/commands/e2fsck.md) [`e2image`](docs/commands/e2image.md) [`e2label`](docs/commands/e2label.md) [`e2undo`](docs/commands/e2undo.md) [`filefrag`](docs/commands/filefrag.md) [`fsck.ext2`](docs/commands/fsck.ext2.md) [`fsck.ext3`](docs/commands/fsck.ext3.md) [`fsck.ext4`](docs/commands/fsck.ext4.md) [`logsave`](docs/commands/logsave.md) [`lsattr`](docs/commands/lsattr.md) [`mke2fs`](docs/commands/mke2fs.md) [`mkfs.ext2`](docs/commands/mkfs.ext2.md) [`mkfs.ext3`](docs/commands/mkfs.ext3.md) [`mkfs.ext4`](docs/commands/mkfs.ext4.md) [`mklost+found`](docs/commands/mklost+found.md) [`resize2fs`](docs/commands/resize2fs.md) [`tune2fs`](docs/commands/tune2fs.md) |
 | **dosfstools**<br>FAT file systems | 10 | [`dosfsck`](docs/commands/dosfsck.md) [`dosfslabel`](docs/commands/dosfslabel.md) [`fatlabel`](docs/commands/fatlabel.md) [`fsck.fat`](docs/commands/fsck.fat.md) [`fsck.msdos`](docs/commands/fsck.msdos.md) [`fsck.vfat`](docs/commands/fsck.vfat.md) [`mkdosfs`](docs/commands/mkdosfs.md) [`mkfs.fat`](docs/commands/mkfs.fat.md) [`mkfs.msdos`](docs/commands/mkfs.msdos.md) [`mkfs.vfat`](docs/commands/mkfs.vfat.md) |
 | **GNU Parted** | 2 | [`parted`](docs/commands/parted.md) [`partprobe`](docs/commands/partprobe.md) |
@@ -227,14 +236,19 @@ their own right:
   source lines beside the instructions.
 - **`vi`** follows Vim's commands, with text objects, registers, macros, visual blocks, and
   recovery of edits that were never saved. It has folds, windows, tab pages, and undo branches,
-  completes words, lines, and file names, indents C code, jumps to files, declarations, and
-  tags, and types digraphs. It keeps the line ends of files from Windows, asks before it
-  opens a file that another `vi` has open, or writes over one that another program has
-  changed, and runs your vimrc, with its functions, loops, and key mappings.
+  colors the code of the common languages, takes the mouse, completes words, lines, and file
+  names, indents C code, jumps to files, declarations, and tags, and types digraphs. It keeps
+  the line ends of files from Windows, asks before it opens a file that another `vi` has open,
+  or writes over one that another program has changed, and runs your vimrc, with its functions,
+  loops, and key mappings.
 - **`less`** shows only the lines that match a pattern, runs shell commands and your editor,
   keeps a history, and reads your own key bindings.
 - **`top`** has the original's fields, colors, filters, and four windows, and each of the
-  two programs reads the settings file that the other writes.
+  two programs reads the settings file that the other writes. So it is with **`htop`**, which
+  has the original's meters, tree, setup, and mouse.
+- **`tmux`** and **`screen`** keep programs running when the connection drops, in windows that
+  you can split, by your own `.tmux.conf` or `.screenrc`. Both have a copy mode, and take
+  commands from scripts.
 - **`nano`** has undo, regular expression search, syntax colors and key bindings that nanorc
   files define, a file browser, and several open files at once, and it replaces a file only
   after the new text is safely on disk.
@@ -244,8 +258,8 @@ their own right:
   prompt.
 - **`ssh`** logs in with keys, certificates, an agent, or a password, checks the server
   against your known hosts, and reads OpenSSH's configuration files. It forwards ports, Unix
-  sockets, and the agent, serves as a SOCKS proxy, and goes by way of other hosts. Several
-  sessions can share one connection.
+  sockets, the agent, and your X11 display, serves as a SOCKS proxy, and goes by way of other
+  hosts. Several sessions can share one connection.
 - **`scp`** and **`sftp`** copy files and folders to and from servers, keep times and rights,
   and hold to a speed limit. `scp` also copies from one server to another, and speaks
   the older protocol to servers without SFTP. `sftp` also runs lists of commands, goes on
@@ -264,11 +278,12 @@ their own right:
   for a while after repeated failed logins.
 - **`teapot`** is a drop-in clean-room reimplementation, compatible with the configuration and
   commands of nginx: the Wonderland equivalent of nginx. It serves files over HTTP,
-  HTTPS, and HTTP/2 by a configuration written for the original: servers by name,
+  HTTPS, HTTP/2, and HTTP/3 by a configuration written for the original: servers by name,
   locations with regular expressions, rewrites, variables and maps,
   ranges, compression, listings, passwords, rules by address, limits on the requests and
   connections of each client, and logs in formats of your own. It runs sites in PHP and other
-  applications behind FastCGI. It stands in front of other
+  applications behind FastCGI, uwsgi, and SCGI, passes on calls of gRPC, and takes files from
+  clients over WebDAV. It stands in front of other
   servers, plain or with TLS, with groups that share the load, buffers, WebSocket, and a cache,
   looks their names up while it runs, can ask one of them whether a request may in, and knows the
   client behind a load balancer, by a field or by the PROXY protocol. No connection is refused
@@ -280,6 +295,14 @@ their own right:
   running web server or with a small one of its own. It and the original can each renew what the
   other made. It puts a new certificate in place in one step where the system can, so that a
   run that is cut off leaves the old one in use, or the new one.
+- **`rsync`** copies on one computer, over `ssh`, and to and from daemons, and sends only the
+  parts of a file that differ. It has the filters, batches, and deletions of the original, keeps
+  hard links, access control lists, and extended attributes, and can be the daemon itself.
+- **`openssl`** makes keys, requests, certificates, and PKCS #12 files, checks chains, computes
+  digests, encrypts files, and tries TLS with a client and a server of its own. **`gpg`** and
+  **`gpgv`** check signatures.
+- **`tcpdump`** shows, filters, and saves the packets of a network, and **`strace`** the system
+  calls of a program, which it can also make fail.
 - **`ftp`** has all 77 commands of the original, with macros, resumed transfers, and
   transfers between two servers.
 - **`ntpd`** keeps the clock by the servers that agree, serves the time to other hosts within
@@ -327,10 +350,15 @@ their own right:
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. They set French, German, Japanese, and some other pages by the
   rules of their language. `man` also reads compressed pages, and old pages in the character
-  set that their language had before UTF-8. 622 manual pages come with the commands.
+  set that their language had before UTF-8. 660 manual pages come with the commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here. `zstd` also trains dictionaries, and reads and writes lz4 files.
   **`unzip`** opens encrypted archives, AES included, and archives in several parts.
+- **`make`** reads the makefiles of GNU Make 4.4.1, with its pattern rules and functions, and
+  runs jobs side by side, also across the makes that it starts.
+- **`jq`** has the language of jq 1.7.1, modules included. We ran
+  [30 scripts from 30 projects](userland/jq/real-world/README.md) that use it. On Debian, 27
+  matched the first time through, and none of the differences was the fault of a command.
 - **`m4`** runs Autoconf, and saves and reloads frozen state. **`bc`** calculates to any
   number of digits.
 - **`sudo`** follows a sudoers policy that `visudo` checks before it installs it. The
@@ -349,7 +377,7 @@ And some things about the whole pile:
   we compared against does something risky, so we do something safer. For example, `tar`
   and `cpio` won't write an archive member through an existing symbolic link.
 - **We test the commands together.** Nine [shell batteries](userland/batteries/README.md)
-  push data through 119 commands in 1,288 steps, and check the output, the exit status,
+  push data through 119 commands in 1,352 steps, and check the output, the exit status,
   and the files after each one.
 - **We run other people's scripts.** We took
   [100 scripts from 100 projects](userland/batteries/real-world/README.md) that use `curl`
@@ -368,14 +396,14 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 622 names, 594 have been compared
+  (trixie) today, and we'll follow it as it moves. Of 655 names, 627 have been compared
   only with Debian stable's version, 19 with a different version in some or all cases, and
   6 with no original yet. The last three are `bsh`, `psh`, and
   `tones`, which have no original.
   [The details](docs/compatibility.md) are per command.
-- **Options.** We've [listed 9,236 options and modes](tools/breplay/options.tsv), and
-  5,573 of them (60.3%) are used in at least one test. For the ones people use every day,
-  it's 89%. Without a test, an option may work, may be missing, or may be wrong.
+- **Options.** We've [listed 10,713 options and modes](tools/breplay/options.tsv), and
+  6,207 of them (57.9%) are used in at least one test. For the ones people use every day,
+  it's 88.6%. Without a test, an option may work, may be missing, or may be wrong.
 - **Limits.** Some commands do a lot less than the originals.
   [What's missing](#whats-missing) names names.
 - **Hosts.** Linux gets the most, for [the reason above](#a-closer-look). The saved
@@ -394,12 +422,14 @@ either, it isn't here.
 | **Shells, editors, and documents** | |
 | [`bash`](docs/commands/bash.md) | `enable -f`, which loads a built-in from a file. |
 | [`vi`](docs/commands/vi.md) | Plug-ins, Select mode, and `:help`. |
+| [`screen`](docs/commands/screen.md) | Windows for a serial line, and encodings other than UTF-8 and ISO 8859-1. |
 | [`nano`](docs/commands/nano.md) | Colors for the bars and linters. |
 | [`less`](docs/commands/less.md) | The keys that open links. |
 | [`man`](docs/commands/man.md), [`nroff`](docs/commands/nroff.md) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
-| [`info`](docs/commands/info.md) | More than one window, searching as you type, repeat counts, and settings files. |
+| [`info`](docs/commands/info.md) | More than one window, commands by name (`M-x`), and settings files. |
 | [`iconv`](docs/commands/iconv.md) | Some East Asian character sets, such as ISO-2022-CN, IBM930, and Shift_JISX0213. |
 | [`file`](docs/commands/file.md) | Some formats, such as Zoo archives, which are only `data`. |
+| [`jq`](docs/commands/jq.md) | Some functions of mathematics, such as `gamma` and `erf`, and the flag `l` of regular expressions. |
 | [`awk`](docs/commands/awk.md) | Tracing with `-I`, and the debugger's commands for single inner instructions. |
 | **Network** | |
 | [`curl`](docs/commands/curl.md) | Kerberos tickets that are not in a file. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). |
@@ -409,15 +439,18 @@ either, it isn't here.
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
 | [`sshd`](docs/commands/sshd.md) | Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes need [another program](#passwords-of-debian). `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 | [`gpg`](docs/commands/gpg.md) | Private keys, and so making keys, signing, encrypting, and decrypting. Key servers. It checks signatures and keeps public keys. |
+| [`openssl`](docs/commands/openssl.md) | `ca`, `cms`, `ocsp`, `pkcs7`, `smime`, `speed`, `ts`, and some others. Keys for DH and DSA, and those against quantum computers. |
+| [`rsync`](docs/commands/rsync.md) | `rsync-ssl`, `--copy-as`, and the flags of `--debug`. |
 | [`teapot`](docs/commands/teapot.md), our nginx | Mail and streams. It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
-| [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. A relay that takes only TLS from the start, as on port 465. Without a login, the certificate of the relay is not checked. |
+| [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. A relay that takes only TLS from the start, as on port 465. |
 | [`mail`](docs/commands/mail.md) | Attachments and the other parts of MIME, encoded text among them. It shows a message as it came. |
 | [`ip`](docs/commands/ip.md) | MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
 | [`ntpd`](docs/commands/ntpd.md) | Reference clocks, such as a GPS receiver, and Network Time Security (NTS). |
 | [`socat`](docs/commands/socat.md) | TLS, SCTP, raw IP, and network interfaces. |
 | [`nc`](docs/commands/nc.md) | A user name for the proxy (`-P`), handing on the connected socket (`-F`), TCP MD5 signatures (`-S`), and DCCP (`-Z`). |
 | [`traceroute`](docs/commands/traceroute.md) | ICMP extensions such as MPLS (`-e`), flow labels, DCCP, UDP-Lite, and source routes for IPv6. |
+| [`tcpdump`](docs/commands/tcpdump.md) | The details of many protocols, such as BGP, Kerberos, OSPF, and SCTP. Decrypting ESP (`-E`). |
 | **Accounts** | |
 | [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md), [`passwd`](docs/commands/passwd.md) | PAM. The yescrypt hashes that Debian makes need [another program](#passwords-of-debian). |
 | [`getent`](docs/commands/getent.md) | The networks that name servers have, and the names `_gateway` and `_outbound`. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, `myhostname`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`. |
@@ -429,13 +462,17 @@ either, it isn't here.
 | [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | SGI and Sun labels. |
 | [`parted`](docs/commands/parted.md) | Tables other than GPT and DOS, and the code that a computer starts from in the first sector of a DOS disk. |
 | **Programs and the system** | |
+| [`make`](docs/commands/make.md) | Modules that `load` adds, and Guile. |
 | [`objdump`](docs/commands/objdump.md) | Disassembly for processors other than AArch64, and most SVE and SME instructions. 32-bit and big-endian files. |
 | [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
 | [`c++filt`](docs/commands/c++filt.md) | C++ names with parameter packs or `decltype`, and the newer names of Rust. It leaves them as they are. |
 | [`cron`](docs/commands/cron.md) | PAM, so neither `/etc/environment` nor `/etc/security/limits.conf` reaches a job. |
+| [`crond`](docs/commands/crond.md) | Some options of cronie's, such as `-n`, `-s`, `-m`, and `-p`. |
 | [`at`](docs/commands/at.md), [`atd`](docs/commands/atd.md) | PAM, so `/etc/security/limits.conf` does not reach a job. |
 | [`systemctl`](docs/commands/systemctl.md), [`journalctl`](docs/commands/journalctl.md) | Unit files, `mask`, `edit`, and the files of systemd's journal. They speak for the init and the logs of Breenix, and say so on any other system. |
 | [`top`](docs/commands/top.md) | The display by memory node. |
+| [`htop`](docs/commands/htop.md) | Figures for the time spent waiting (`CPUD%`, `IOD%`, and `SWPD%`). |
+| [`strace`](docs/commands/strace.md) | The functions that lead to a call (`-k`), and what is in the structures of `bpf`, `io_uring`, and `perf_event_open`. |
 | [`infocmp`](docs/commands/infocmp.md) | Comparing two sources (`-F`), and explaining the strings that start and reset a terminal (`-i`). |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
 | [`sadf`](docs/commands/sadf.md) | SVG pictures (`-g`), raw counters (`-r`), and converting the files of older versions (`-c`). |
@@ -445,7 +482,7 @@ either, it isn't here.
 
 | Command | Linux | macOS | FreeBSD | Breenix |
 |---|---|---|---|---|
-| [`ps`](docs/commands/ps.md), [`top`](docs/commands/top.md) | yes | with fewer fields | with fewer fields | yes |
+| [`ps`](docs/commands/ps.md), [`top`](docs/commands/top.md), [`htop`](docs/commands/htop.md) | yes | with fewer fields | with fewer fields | yes |
 | [`free`](docs/commands/free.md), [`ss`](docs/commands/ss.md), [`vmstat`](docs/commands/vmstat.md) | yes | no | yes | yes |
 | [`ip`](docs/commands/ip.md), [`ifconfig`](docs/commands/ifconfig.md), [`arp`](docs/commands/arp.md) | yes | no | no | yes |
 | [`route`](docs/commands/route.md) | yes | no | only shows the routes | yes |
@@ -457,6 +494,7 @@ either, it isn't here.
 | [`shutdown`](docs/commands/shutdown.md), [`reboot`](docs/commands/reboot.md), [`halt`](docs/commands/halt.md), [`poweroff`](docs/commands/poweroff.md), [`telinit`](docs/commands/telinit.md) | yes | no | no | yes |
 | [`systemctl`](docs/commands/systemctl.md), [`journalctl`](docs/commands/journalctl.md), [`service`](docs/commands/service.md), [`timedatectl`](docs/commands/timedatectl.md), [`hostnamectl`](docs/commands/hostnamectl.md), [`localectl`](docs/commands/localectl.md) | no | no | no | yes |
 | [`lsusb`](docs/commands/lsusb.md) | yes | no | no | yes |
+| [`strace`](docs/commands/strace.md) | yes | no | no | yes |
 | [`watchdog`](docs/commands/watchdog.md) | yes | only without a restart (`-q`) | only without a restart (`-q`) | yes |
 | [`ftpd`](docs/commands/ftpd.md) | yes | only anonymous clients | yes, without PAM | yes |
 | [`stdbuf`](docs/commands/stdbuf.md) | yes | only for Wonderland's commands | only for Wonderland's commands | yes |
@@ -544,16 +582,16 @@ export MANPATH="$PWD/userland/man/pages:"
 ```
 
 On Linux they're static, and need the target that `rustup` added above. Most are smaller than
-1 MB, and `curl`, the largest, is 5 MB. All of them together are 428 MB, and took 19 minutes
-to build on a busy laptop.
+1 MB, and `curl`, the largest, is 5 MB. At last count, 598 of them were
+272 MB together on ARM64. Building them all took 19 minutes on a busy laptop.
 
 Put DIR on your PATH to use the commands by name. With MANPATH set as above, `man ls`
 shows Wonderland's page. `mandb "$PWD/userland/man/pages"` makes the index that `man -k`
 and `man -f` search. DIR has a few more names than the tables above, because some commands
-have a second spelling, such as `bracket` for `[`. The 18 names that systems install
+have a second spelling, such as `bracket` for `[`. The 22 names that systems install
 set-user-ID or set-group-ID, such as `sudo`, `su`, `passwd`, and `mount`, are left out
-unless you add `--privileged`. `--original-names` adds links named `nginx` and `certbot`,
-which lead to `teapot` and `waxseal`, for scripts that call them so.
+unless you add `--privileged`. `--original-names` adds links named `nginx`, `certbot`, and
+`bsd-mailx`, which lead to `teapot`, `waxseal`, and `mail`, for scripts that call them so.
 
 macOS and FreeBSD have no table of the order of text in a language that these commands can
 read, so `sort`, `ls`, and the shells go by the bytes there until you install Wonderland's

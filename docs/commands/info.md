@@ -7,7 +7,7 @@ Read manuals in the Info format.
 Compared with **GNU Texinfo 7.1.1**, the version in Debian 13, in all of its [77 test cases](../../userland/info/suite).
 
 > [!NOTE]
-> **What's missing:** More than one window, searching as you type, repeat counts, and settings files.
+> **What's missing:** More than one window, commands by name (`M-x`), and settings files.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys](#keys) · [Environment](#environment) · [Files](#files) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
 
