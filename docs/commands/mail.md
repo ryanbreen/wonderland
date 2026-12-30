@@ -123,6 +123,8 @@ A name with a / or | is a file or a command only with the setting expandaddr, an
 
 mail does not go on without an account: the user ID needs a line in `/etc/passwd`.
 
+Debian has the name Mail for it too. It is missing here, because a folder of macOS cannot hold both mail and Mail.
+
 ## Sending
 
 On a terminal, mail asks for the subject if `-s` does not give it. `Ctrl-D` on an empty line ends the message and sends it. The first `Ctrl-C` is a question, and the second gives the message up and adds it to `~/dead.letter`.
