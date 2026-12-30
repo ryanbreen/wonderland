@@ -1,0 +1,25 @@
+t() { echo "--- $*"; eval "$*"; echo "[$?]"; }
+exec 2>&1
+for n in rm unlink mkdir ln mkfifo; do enable -f $n $n; done
+L() { shopt -s nullglob globstar; echo **; shopt -u nullglob globstar; }
+t rm
+t 'rm -f'
+t 'rm nofile; rm -f nofile'
+t ': >a; : >b; rm a nofile b; L'
+t 'mkdir d; rm d; rm -f d; L; rm -r d; L'
+t 'mkdir -p d/e/f keep; : >d/g; : >d/e/h; : >keep/x; ln -s ../keep d/link; rm -r d; L'
+t 'ln -s keep l; rm -r l; L'
+t 'ln -s nowhere dang; rm dang; L; [ -L dang ]'
+t 'rm -x a'
+t 'rm -R a'
+t ': >-f; rm -- -f; L'
+t 'rm f/x; rm -f f/x; rm -rf nofile/x'
+t 'mkdir e1 e2; rm -r e1 nofile e2; L'
+t 'mkfifo p; rm p; rm -rf keep; L'
+t ': >a; L'
+t 'mkdir -p r/s/t r/u; ln -s u r/l; rm -r ./r/s/; L; rm -r -f r; L'
+t unlink
+t 'unlink a; L; unlink a'
+t ': >a; : >b; unlink a b; L'
+t 'unlink -x'
+t ': >-x; unlink -- -x; L'

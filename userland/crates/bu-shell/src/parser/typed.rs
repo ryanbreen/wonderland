@@ -42,6 +42,7 @@ mod tests {
         version: "",
         help: "",
         bash: true,
+        loadables: &[],
     };
 
     /// What comes before a word, and whether a command can start there. Each text is one line,

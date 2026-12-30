@@ -1,5 +1,7 @@
 //! bash, the shell of bash(1), on the engine that it shares with psh.
 #![forbid(unsafe_code)]
+mod loadables;
+
 use bu_shell::Program;
 use std::{ffi::OsString, process::ExitCode};
 
@@ -7,6 +9,7 @@ static BASH: Program = Program {
     name: "bash",
     version: env!("CARGO_PKG_VERSION"),
     bash: true,
+    loadables: loadables::TABLE,
     help: "\
 Usage: bash [OPTION]... [SCRIPT [ARG]...]
        bash [OPTION]... -c COMMANDS [NAME [ARG]...]

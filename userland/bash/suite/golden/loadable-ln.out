@@ -1,0 +1,64 @@
+--- ln
+ln: usage: ln [-fhns] file1 [file2] OR ln [-fhns] file ... directory
+[2]
+--- ln -x a b
+main: line 1: ln: -x: invalid option
+ln: usage: ln [-fhns] file1 [file2] OR ln [-fhns] file ... directory
+[2]
+--- ln a b; [ a -ef b ]; echo $?; ln a b
+0
+main: line 1: ln: cannot link b to a: File exists
+[1]
+--- ln -s a s; ln -s a s
+main: line 1: ln: cannot link s to a: File exists
+[1]
+--- ln -sf b s; [ s -ef b ]; echo $?; ln a d; [ d/a -ef a ]; echo $?
+0
+0
+[0]
+--- ln -s ../a d; ln -sf ../a d; [ -L d/a ]; echo $?
+main: line 1: ln: cannot link d/a to ../a: File exists
+0
+[0]
+--- ln -s x y d; ln -s d dl; ln -s zz dl; [ -L d/zz ]; echo $?
+0
+[0]
+--- ln x y a
+ln: usage: ln [-fhns] file1 [file2] OR ln [-fhns] file ... directory
+[2]
+--- ln nofile q; ln -f nofile a; echo "$(<a)"
+main: line 1: ln: nofile: No such file or directory
+main: line 1: ln: nofile: No such file or directory
+a
+[0]
+--- ln d dd; ln -f d b; echo "$(<b)"
+main: line 1: ln: d: Is a directory
+main: line 1: ln: d: Is a directory
+a
+[0]
+--- ln -s nofile q; ln q q2; [ -L q2 ]; echo $?
+main: line 1: ln: q: No such file or directory
+1
+[0]
+--- ln dl q3; [ -e q3 ]; echo $?
+main: line 1: ln: dl: Is a directory
+1
+[0]
+--- mkdir e; ln nof q nof2 a e; echo $?; ln -s "" emp
+main: line 1: ln: nof: No such file or directory
+main: line 1: ln: q: No such file or directory
+main: line 1: ln: nof2: No such file or directory
+3
+main: line 1: ln: cannot link emp to : No such file or directory
+[1]
+--- ln a nodir/x; ln -s a nodir/x
+main: line 1: ln: cannot link nodir/x to a: No such file or directory
+main: line 1: ln: cannot link nodir/x to a: No such file or directory
+[1]
+--- echo b >b2; ln -f a b2; [ a -ef b2 ]; echo $? "$(<b2)"
+0 a
+[0]
+--- cd e; ln ../b2; ln -s ../b2; ln -- ../a -z; [ b2 -ef -z ]; echo $?; cd ..
+main: line 1: ln: cannot link ./b2 to ../b2: File exists
+0
+[0]

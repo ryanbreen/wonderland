@@ -200,7 +200,8 @@ Some of these commands are big programs in their own right:
 - **`bash`** runs scripts in the language of GNU Bash 5.2, on the engine of `psh`: arrays,
   name references, every parameter expansion, `[[ ]]` with regular expressions, extended
   patterns, process substitution, coprocesses, connections through `/dev/tcp`, a restricted
-  mode, and the traps for `ERR`, `DEBUG`, and `RETURN`. It has the compatibility levels
+  mode, and the traps for `ERR`, `DEBUG`, and `RETURN`. `enable -f` turns on built-ins of
+  its own, such as `cut`, `mkdir`, and `asort`. It has the compatibility levels
   for scripts of older versions, back to 3.1. At a prompt it reads `~/.bashrc` and
   `~/.inputrc`, edits lines with the keys of Emacs or vi, keeps `~/.bash_history` and
   expands `!`, and completes words by the rules of `complete`. Without a rule, Tab knows
@@ -420,7 +421,6 @@ either, it isn't here.
 | Command | What it does not have |
 |---|---|
 | **Shells, editors, and documents** | |
-| [`bash`](docs/commands/bash.md) | `enable -f`, which loads a built-in from a file. |
 | [`vi`](docs/commands/vi.md) | Plug-ins, Select mode, and `:help`. |
 | [`screen`](docs/commands/screen.md) | Windows for a serial line, and encodings other than UTF-8 and ISO 8859-1. |
 | [`nano`](docs/commands/nano.md) | Colors for the bars and linters. |
@@ -741,13 +741,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 18,683 cases. bcapture records the 17,013 marked
-`"source":"gnu"`, and the 1,670 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 17,989 rows, for 620 commands: 17,847 name a pinned reference
-program (891 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 18,704 cases. bcapture records the 17,033 marked
+`"source":"gnu"`, and the 1,671 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 18,010 rows, for 620 commands: 17,868 name a pinned reference
+program (892 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 730 of 18,683
-cases have no ORACLE row (730 of the 1,670 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 730 of 18,704
+cases have no ORACLE row (730 of the 1,671 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

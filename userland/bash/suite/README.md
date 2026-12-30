@@ -11,9 +11,14 @@ from the published Bash Reference Manual and from runs. Nobody read bash's sourc
 tests, or the scripts that it installs.
 
 The `manual` cases are the help and the version, which are our own text, and
-`subscript-commands`, `disown-status`, `child-in-trap`, `history-kept`, `paste-keys`, and
-`keys-inside`, where we differ on purpose. bcapture does not record a final status over 123, so
+`subscript-commands`, `disown-status`, `child-in-trap`, `history-kept`, `paste-keys`,
+`keys-inside`, and `loadable-ours`, where we differ on purpose. bcapture does not record a final status over 123, so
 a script for such a status runs in another bash, whose status the case prints.
+
+The cases whose names start with `loadable` are for the built-ins that `enable -f` turns on.
+Their image is that of
+[`bash-loadables.Dockerfile`](../../../tools/bcapture/bash-loadables.Dockerfile), where the
+reference has the loadable built-ins of bash. Nobody read the source of those either.
 
 psh has the same engine, and [its suite](../../psh/suite/README.md) covers what both share:
 the POSIX language and job lines at a prompt. The cases here cover what is only there when
@@ -219,6 +224,36 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   where its output goes to the function's file.
 - Function calls that nest too deeply end with a message, after about 16,000 levels with the
   usual limit of the stack. The reference crashes, after fewer.
+
+In the built-ins of `enable -f`:
+
+- `enable -f FILE NAME` reads no file, and turns on our own built-in NAME whatever FILE is. For
+  another name the message says that this shell has no such one. `BASH_LOADABLES_PATH` changes
+  nothing. `mypid`, `necho`, `hello`, and `template` are not there: `BASHPID` has what the first
+  gives. After `enable -d true`, the `true` that is always there is back.
+- `compgen -c` lists a built-in that is turned on once.
+- A write that fails gives a message and 1, also where the reference is silent, and `cat` and
+  `tee` go on after the action of a trap.
+- `rm` refuses `/`. The reason it gives for a folder that keeps something is that of what stays in
+  it. The question of `rm -i` comes from `/bin/rm`, under that name.
+- `ln -n` and `ln -h` work, `ln -f` keeps a file that would be linked to itself or whose new link
+  would be on another device, and the message for a folder that is not there has a reason.
+- `realpath -s` looks at no file, and with `-c` it tells of a path where nothing is.
+- `id USER` lists the groups of the user and gives 0.
+- `getconf NAME PATH` works. `getconf -a` has another order, and says `undefined` for a name
+  without a value.
+- `seq` counts in decimal, and the reference in binary, so that the last digit or the last number
+  can differ. Whole numbers are exact at any size, and `%a` writes a number as `printf` does.
+- `strftime` goes by `TZ` from its first use on, and the year of a time that is too far away is an
+  error.
+- `cut -c` with ranges that overlap writes each character once, also after one of several bytes.
+- `asort -n` puts a text that is not a number, such as `nan`, first.
+- `dsv` takes the first character of DELIMS, also one of several bytes.
+- `finfo` shows a set-user-ID bit without the right to run as `S`, and `fdflags` without a number
+  lists all that are open.
+- `accept` closes the connection when it cannot give it to its variable.
+- `printenv` lists the variables in order.
+- The copy that `push` starts in a file of `.` ends at once, as in a script.
 
 At a terminal:
 

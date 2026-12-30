@@ -291,6 +291,27 @@ completion-options	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93
 jobs-current	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 history-joined	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 completion-assigned	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+loadable-enable	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-modes	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-names	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-realpath	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-cat	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-mkdir	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-rm	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-ln	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-mktemp	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-cut	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-fields	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-asort	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-print	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-seq	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-stat	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-people	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-time	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-descriptors	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-getconf	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-ours	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash manual: bash < loadable-ours.in; the reference loads the file that is named and nothing else, and has no -n and -h for ln	bash 5.2.37-2+b10
+loadable-lines	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
 words-options	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: after TAB, options, their values, signals, and settings; the reference offers files there without a file of rules	bash 5.2.37-2+b10
 words-of-commands	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: after TAB, the words of a command that another one runs; the reference offers files there without a file of rules	bash 5.2.37-2+b10
 words-hosts	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: after TAB, hosts of ssh and files on them; the reference offers files there without a file of rules	bash 5.2.37-2+b10
