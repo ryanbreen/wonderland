@@ -344,8 +344,9 @@ impl<'a> Reader<'a> {
         if known.is_none() {
             self.said.push(format!("{at}: unknown type {}", bare.escape_ascii()));
         }
-        // As in the original, a rule of no known type is one of auth that says no.
-        let kind = known.unwrap_or(Kind::Auth);
+        // As in the original, a rule of no known type is one of auth, or of the type that is
+        // wanted here, and says no.
+        let kind = known.or(only).unwrap_or(Kind::Auth);
         if only.is_some_and(|only| only != kind) {
             return Ok(());
         }
@@ -381,8 +382,7 @@ impl<'a> Reader<'a> {
             false => Control::word(&control).ok_or("no control that pam.conf(5) has"),
         };
         match read {
-            Ok(control) if known.is_some() => rule.control = control,
-            Ok(_) => {}
+            Ok(control) => rule.control = control,
             Err(why) => self.said.push(format!("{at}: {why}: {}", control.escape_ascii())),
         }
         match item(rest) {

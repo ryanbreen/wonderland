@@ -340,9 +340,7 @@ impl Run<'_> {
         }
         if skip > 0 {
             self.pam.log(ERROR, "PAM a rule jumps behind the last one");
-            if state.good != Some(false) {
-                *state = State { good: Some(false), code: Code::PermDenied };
-            }
+            *state = State { good: Some(false), code: Code::PermDenied };
         }
         Next::On
     }
