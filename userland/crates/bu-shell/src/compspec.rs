@@ -317,6 +317,14 @@ impl Completes for Shell {
         words.matches(line, point, kind, &settings)
     }
 
+    fn has_own(&self, line: &[u8], point: usize) -> bool {
+        self.has_offers(line, point)
+    }
+
+    fn own_words(&mut self, line: &[u8], point: usize, key: u8, how: u8) -> Flow<Option<Matches>> {
+        self.offers(line, point, key, how)
+    }
+
     fn finish(&mut self, line: &[u8], point: usize, found: &mut Matches) {
         let words = Words {
             shell: self,

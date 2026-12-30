@@ -37,6 +37,7 @@ mod interactive;
 mod jobs;
 mod joined;
 mod mail;
+mod offers;
 mod operations;
 mod options;
 mod parser;

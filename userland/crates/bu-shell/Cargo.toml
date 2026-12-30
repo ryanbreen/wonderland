@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 bu-bytes = { path = "../bu-bytes" }
+bu-complete = { path = "../bu-complete" }
 bu-diag = { path = "../bu-diag" }
 bu-fmt = { path = "../bu-fmt" }
 bu-glob = { path = "../bu-glob" }

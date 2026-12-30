@@ -1,0 +1,843 @@
+.	file	-p:-
+:	-
+@attribute	mode,ownership,timestamps,context,links,xattr,all
+@encoding	ascii,ebcdic,ibm,block,unblock,lcase,ucase,sparse,swab,sync,excl,nocreat,notrunc,noerror,fdatasync,fsync
+@entryform	short,short-full,short-iso,short-precise,short-unix,verbose,json,json-pretty,cat
+@loglevel	emerg,alert,crit,err,warning,notice,info,debug
+@method	GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS
+@mountoption	defaults,ro,rw,exec,noexec,suid,nosuid,dev,nodev,auto,noauto,user,nouser,async,sync,atime,noatime,relatime,remount,bind,rbind,loop,discard,nofail,mode=,uid=,gid=
+@quoting	literal,locale,shell,shell-always,shell-escape,shell-escape-always,c,escape
+@regextype	posix-awk,posix-basic,posix-egrep,posix-extended,posix-minimal-basic,awk,basic,egrep,emacs,gnu-awk,grep,sed,ed,findutils-default
+@sshoption	AddKeysToAgent=,AddressFamily=,BatchMode=,BindAddress=,BindInterface=,CanonicalDomains=,CanonicalizeFallbackLocal=,CanonicalizeHostname=,CanonicalizeMaxDots=,CanonicalizePermittedCNAMEs=,CertificateFile=,ChannelTimeout=,CheckHostIP=,Ciphers=,ClearAllForwardings=,Compression=,ConnectTimeout=,ConnectionAttempts=,ControlMaster=,ControlPath=,ControlPersist=,DynamicForward=,EnableEscapeCommandline=,EscapeChar=,ExitOnForwardFailure=,FingerprintHash=,ForkAfterAuthentication=,ForwardAgent=,ForwardX11=,ForwardX11Timeout=,ForwardX11Trusted=,GatewayPorts=,GlobalKnownHostsFile=,HashKnownHosts=,HostKeyAlgorithms=,HostKeyAlias=,HostName=,IdentitiesOnly=,IdentityAgent=,IdentityFile=,IgnoreUnknown=,KbdInteractiveAuthentication=,KbdInteractiveDevices=,KexAlgorithms=,KnownHostsCommand=,LocalCommand=,LocalForward=,LogLevel=,LogVerbose=,NoHostAuthenticationForLocalhost=,NumberOfPasswordPrompts=,ObscureKeystrokeTiming=,PasswordAuthentication=,PermitLocalCommand=,PermitRemoteOpen=,Port=,PreferredAuthentications=,ProxyCommand=,ProxyJump=,PubkeyAcceptedAlgorithms=,PubkeyAuthentication=,RekeyLimit=,RemoteCommand=,RemoteForward=,RequestTTY=,RequiredRSASize=,RevokedHostKeys=,SendEnv=,ServerAliveCountMax=,ServerAliveInterval=,SessionType=,SetEnv=,StdinNull=,StreamLocalBindMask=,StreamLocalBindUnlink=,StrictHostKeyChecking=,SyslogFacility=,Tag=,UpdateHostKeys=,User=,UserKnownHostsFile=,VerifyHostKeyDNS=,VersionAddendum=,VisualHostKey=
+@unittype	service,socket,target,timer,mount,path,slice,scope,device,swap,automount
+[		-b:file -c:file -d:file -e:file -eq -f:file -G:file -g:file -ge -gt --help -k:file -le -lt -N:file -n:- -ne -O:file -p:file -r:file -S:file -s:file -t: -u:file --version -w:file -x:file -z:-
+ac		-a --all-days --compatibility --complain -d --daily-totals -f:file --file:file -h --help --individual-totals -p --print-year --print-zeros --reboots --supplants --timewarps --tw-leniency:- --tw-suspicious:- -V --version -y -z
+accessdb		-? -d --debug -h --help --usage -V --version
+accton		-h --help -V --version
+addgroup	user group	--allow-all-names --allow-bad-names --comment:- --conf:file --debug --disabled-login --disabled-password --firstgid:- --gid:- --group -h --help --home:dir --lastgid:- --logmsglevel:- --no-create-home -q --quiet -R:dir --root:dir --shell:file --stderrmsglevel:- --stdoutmsglevel:- --system --uid:- -v --verbose --version
+addpart	=accton
+addr2line		-a --addresses -b:- --basename --basenames -C --demangle? -e:file --exe=file -f --functions -H --help -i --inlines -j: --no-recurse-limit --no-recursion-limit -p --pretty-print -R -r --recurse-limit --recursion-limit -s --section= --target=- -V --version
+adduser	user group	--add-extra-groups --add_extra_groups --allow-all-names --allow-bad-names --allow-badname --comment:- --conf:file --debug --disabled-login --disabled-password --firstgid:- --firstuid:- --force-badname --gecos:- --gid:- --group -h --help --home:dir --ingroup:group --lastgid:- --lastuid:- --logmsglevel:- --no-create-home -q --quiet -R:dir --root:dir --shell:shell --stderrmsglevel:- --stdoutmsglevel:- --system --uid:- -v --verbose --version
+adjtimex		-a?- --adjust?- -c?- --compare?- -d --directisa -e:- --esterror=- -f:- --force-adjust --frequency=- -h: --help --host= -i:- --interval=- -l?file --log?file -m:- --maxerror=- -n --nointerrupt -o:- --offset=- -p --print -R -r?file --reset --review?file -S:- -s:- --singleshot=- --status=- -T:- -t:- --tick=- --timeconstant=- -u --utc -V -v --verbose --version -w --watch
+agetty		-8 --8bits -a:user --autologin=user -c --chdir=dir --chroot=dir --delay=- --detect-case -E --erase-chars=- --extract-baud -f: --flow-control -H:host -h --hangup --help --host=host -I:- -i --init-string=- --issue-file= -J --keep-baud --kill-chars=- -L?always,auto,never -l:file --list-speeds --local-line?always,auto,never --login-options= --login-pause --login-program=file --long-hostname -m -N -n --nice=- --noclear --nohints --nohostname --noissue --nologin-message=- --nonewline --noreset -o: -p -R -r:dir --reload --remote -s --show-issue --skip-login -t:- --timeout=- -U --version -w --wait-cr
+alias	alias	-p
+anacron		-d -f -h --help -n -q -S:dir -s -T -t: -u -V --version
+apropos		-? -a --and -C:file --config-file=file -d --debug -e --exact -h --help -L: -l --locale= --long -M:file -m: --manpath=file -r --regex -s: --section= --sections= --systems= --usage -V -v --verbose --version -w --wildcard
+ar		-a -b -c -D -d -f --help -i -l: -M -m -N -O -o --output:dir -P -p --plugin: -q -r --record-libdeps: -S -s -T -t --target: --thin -U -u -v --version -x
+arch	-	--help --version
+arp		-A -a --all -D -d: --delete: --device:interface -e -f? --file? -H: -h --help --hw-type: -i:interface -N -n --numeric -p --protocol: -s: --set: --symbolic -t --use-device -V -v --verbose --version
+arping	host	-A -b -c:- -D -f -h --help -I:interface -i:- -q -s: -U -V --version -w:-
+attr		-g: --help -L -l -q -R -r: -S -s: -V: --version
+awk	- file	--assign= -b --bignum -c --characters-as-bytes --csv -D? -d? --debug? --dump-variables? -E:file -e: --exec=file -F:- -f:file --field-separator=- --file=file -g --gen-pot --help -I -i: --include= -k -L? -l: --lint? --lint-old --load= -M -N -n --no-optimize --non-decimal-data -O -o? --optimize -P -p? --posix --pretty-print? --profile? -r --re-interval -S -s --sandbox --source= -t --trace --traditional --use-lc-numeric -v: --version -W:	-e,--source,-f,--file,-E,--exec>file
+b2sum	file	-b --binary -c --check --help --ignore-missing -l:- --length=- --quiet --status --strict -t --tag --text --version -w --warn -z --zero
+badblocks		-B -b:- -c:- -d:- -e:- -f --help -i: -n -o: -p:- -S: -s -t:- -v --version -w -X
+base32	file	-d --decode --help -i --ignore-garbage --version -w:- --wrap=-
+base64	=base32
+basename	file	-a --help --multiple -s:- --suffix=- --version -z --zero
+basenc		--base16 --base2lsbf --base2msbf --base32 --base32hex --base58 --base64 --base64url -d --decode --help -i --ignore-garbage --version -w:- --wrap=- --z85
+bash	file	+O:shopt +o:setopt -A: -a -B -b -C -c -D --debugger --dump-po-strings --dump-strings -E -e -F: -f -G:- -H -h --help -I -i --init-file:file -k -l --login -m -n --noediting --noprofile --norc -O:shopt -o:setopt -P -p --posix --pretty-print -r --rcfile:file --restricted -S:- -s -T -t -u -v --verbose --version -W: -X:- -x	-c>program|file file
+battery		--check --coverage: --fixtured:command --help --json -k --keep -n:- -p:file --path:file -r:dir --record:dir --reference-path:file --reference-sh:file --runs:- --sh:file --step-limit:- --version
+bc		--help -i --interactive -l --mathlib -q --quiet -s --standard --version -w --warn
+beep		-c -D:- -d:- --debug --device=device -e:device -f:- -h --help -l:- -n --new -r:- -s -V -v --verbose --version
+bg	job
+bind	-	-f:file -l -m:keymap -P -p -q:binding -r:- -S -s -u:binding -V -v -X -x:-
+bits		-b --binary -g --grouped-mask -h --help -l --list -m --mask -V --version -w:- --width=-
+blkdiscard		-f --force -h --help -l:- --length:- -o:- --offset:- -p:- -q --quiet -s --secure --step:- -V -v --verbose --version -z --zeroout
+blkid	device|file	-c:file --cache-file:file -D -d -g --garbage-collect -h --help -i --info -k -L:- -l --label:- --list-filesystems --list-one --match-tag: --match-token: --match-types: -n: --no-encoding --no-part-details -O:- -o:- --offset:- --output:- -p --probe -S:- -s: --size:- -t: -U:- -u: --usages: --uuid:- -V --version
+blockdev	device|file	--flushbufs --getalignoff --getbsz --getdiscardzeroes --getdiskseq --getfra --getiomin --getioopt --getmaxsect --getpbsz --getra --getro --getsize --getsize64 --getss --getsz --getzonesz -h --help -q --report --rereadpt --setbsz:- --setfra:- --setra:- --setro --setrw -V -v --version
+break	-
+bsh	file	-c:command -e:- --help -i -l --login --version
+builtin	builtin
+bunzip2	bz2	-1 -2 -3 -4 -5 -6 -7 -8 -9 --best -c --compress -d --decompress -f --fast --force -h --help -k --keep -L --license -q --quiet --repetitive-best --repetitive-fast -s --small --stdout -t --test -V -v --verbose --version -z
+bzcat	=bunzip2
+bzcmp		-b --bytes=- -c --help -i:- --ignore-initial=- -l -n:- --print-bytes --print-chars --quiet -s --silent -v --verbose --version
+bzdiff		-0 -1 -2 -3 -4 -5 -6 -7 -8 -9 -a -B -b --binary --brief -C: -c --changed-group-format= --color? --context? --context-lines= -D: -d -E -e --ed --exclude= --exclude-from= --expand-tabs -F: -f --forward-ed --from-file= -H --help --horizon-lines= -I: -i --ifdef= --ignore-all-space --ignore-blank-lines --ignore-case --ignore-file-name-case --ignore-matching-lines= --ignore-space-change --ignore-tab-expansion --ignore-trailing-space --initial-tab -L:- -l --label=- --left-column --line-format= --minimal -N -n --new-file --new-group-format= --new-line-format= --no-dereference --no-ignore-file-name-case --normal --old-group-format= --old-line-format= -P -p --paginate --palette= -q -r --rcs --recursive --report-identical-files -S: -s --short-context? --short-unified?- --show-c-function --show-function-line= --side-by-side --speed-large-files --starting-file= --strip-trailing-cr --suppress-blank-empty --suppress-common-lines -T -t --tabsize= --text --to-file= -U: -u --unchanged-group-format= --unchanged-line-format= --unidirectional-new-file --unified?- --unified-lines= -v --version -W: -w --width= -X: -x: -y -Z
+bzegrep	- file	-A: -a --after-context= -B: -b --basic-regexp --before-context= --binary --binary-files= --byte-offset -C: -c --color? --colour? --context= --count -D: -d: --dereference-recursive --devices= --directories= -E -e:- --exclude= --exclude-dir= --exclude-from= --extended-regexp -F -f:file --file=file --files-with-matches --files-without-match --fixed-strings -G --group-separator= -H -h --help -I -i --ignore-case --include= --initial-tab --invert-match -L -l --label= --line-buffered --line-number --line-regexp -m: --max-count= -n --no-filename --no-group-separator --no-ignore-case --no-messages --null --null-data -o --only-matching -P --perl-regexp -q --quiet -R -r --recursive --regexp=- -s --silent -T --text -U -V -v --version -w --with-filename --word-regexp -x -y -Z -z	-e,--regexp,-f,--file>file
+bzfgrep	=bzegrep
+bzgrep	=bzegrep
+bzip2		-1 -2 -3 -4 -5 -6 -7 -8 -9 --best -c --compress -d --decompress -f --fast --force -h --help -k --keep -L --license -q --quiet --repetitive-best --repetitive-fast -s --small --stdout -t --test -V -v --verbose --version -z
+bzip2recover		--help --version
+bzless		--help --version
+bzmore		--help --version
+c++filt		-_ --format= --help -i -n --no-params --no-recurse-limit --no-recursion-limit --no-strip-underscore --no-verbose -p -R -r --recurse-limit --recursion-limit -s: --strip-underscore -t --types --version
+cal	-	-1 -3 -A: -B: -C -c:- --color?always,auto,never --columns=- -d: -h --help --iso -j --julian -M -m: --monday --months=- -n:- --one --reform= -S -s --saturday --span --sunday -t --three --twelve -V --version -w --week -Y -y --year
+captoinfo		-0 -1 -a -C -c -D -e: -f -G -g --help -I -K -L -N -o:dir -Q?- -q -R: -r -s -T -t -U -V -v?- --version -W -w?- -x
+cat		-A -b -E -e --help -n --number --number-nonblank -s --show-all --show-ends --show-nonprinting --show-tabs --squeeze-blank -T -t -u -v --version
+catchsegv	command
+catman		-? -C:file --config-file=file -d --debug -h --help -M:file --manpath=file --usage -V --version
+cd	cdpath	-@ -e -L -P
+certbot	=waxseal
+cfdisk	device|file	-b:- --color?always,auto,never -h --help -L?always,auto,never --lock?- -r --read-only --sector-size:- -V --version -z --zero
+chacl		-B -b -D -d --help -l -R -r --version
+chage	user	-d:- -E:- --expiredate:- --help -I:- -i --inactive:- --iso8601 -l --lastday:- --list -M:- -m:- --maxdays:- --mindays:- -P:dir --prefix:dir -R:dir --root:dir --version -W:- --warndays:-
+chattr		-f --help -p: -R -V -v: --version
+chcon		--dereference -H -h --help -L -l: --no-dereference --no-preserve-root -P --preserve-root -R -r: --range: --recursive --reference= --role: -t: --type: -u:user --user:user -v --verbose --version
+chcpu		-c: --configure: -d: --deconfigure: --disable: --dispatch:- -e: --enable: -g: -h --help -p:- -r --rescan -V --version
+chfn	user	-f: --full-name: -h:- --help --home-phone:- -o:- --office: --office-phone:- --other:- -p -R:dir -r: --room: --root:dir -u -V --version -w:- --work-phone:-
+chgpasswd		-c: --crypt-method: -e --encrypted -h --help -m --md5 -R:dir --root:dir -s:- --sha-rounds:- --version
+chgrp	group file	-c --changes --dereference -f --from=owner -H -h --help -L --no-dereference --no-preserve-root -P --preserve-root --quiet -R --recursive --reference=file --silent -v --verbose --version	--reference>file
+chmem		-b --blocks -d --disable -e --enable -h --help -V -v --verbose --version -z: --zone:
+chmod	a+r,a+x,go-rwx,go-w,u+rw,u+x,+x file	-c --changes --dereference -f -H -h --help -L --no-dereference --no-preserve-root -P --preserve-root --quiet -R --recursive --reference=file --silent -v --verbose --version	--reference>file
+choom	command	--adjust:- -h --help -n:- -p:pid --pid:pid -V --version
+chown	owner file	-c --changes --dereference -f --from=owner -H -h --help -L --no-dereference --no-preserve-root -P --preserve-root --quiet -R --recursive --reference=file --silent -v --verbose --version	--reference>file
+chpasswd		-c: --crypt-method: -e --encrypted -h --help -m --md5 -P:dir --prefix:dir -R:dir --root:dir -s:- --sha-rounds:- --version
+chroot	dir command	--groups= --help --skip-chdir --userspec=user --version
+chrt	- command	-a --all-tasks -b --batch -D:- -d --deadline -e --ext -f --fifo -h --help -i --idle -m --max -o --other -P:- -p --pid -R -r --reset-on-fork --rr --sched-deadline:- --sched-period:- --sched-runtime:- -T:- -V -v --verbose --version	-p,--pid>pid
+chsh	user	-h --help -l --list-shells -R:dir --root:dir -s:shell --shell=shell -V --version
+chvt		-C:device --console=device -h --help -V --version
+cksum	file	-a: --algorithm= -b --base64 --binary -c --check --debug --help --ignore-missing -l:- --length=- --quiet --raw --status --strict -t --tag --text --untagged --version -w --warn -z --zero
+clear		--help -T: -V --version -x
+clockdiff	host	-h --help -I -o -o1 -T:- --time-format:- -V --version
+cmp		-b --bytes=- -c --help -i:- --ignore-initial=- -l -n:- --print-bytes --print-chars --quiet -s --silent --verbose --version
+col		-b -f --fine -h -l:- --lines:- --no-backspaces -p --pass --spaces --tabs --version -x
+colcrt		-2 -h --half-lines --help --no-underlining -V --version
+colrm		--help --version
+column		-C: -c:- -d -E:- -e --fillrows -H:- -h --help -i: --input-separator:- -J --json --keep-empty-lines -L -l:- -m -N: -n: -O:- -o:- --output-separator:- --output-width:- -p: -R:- -r: -S:- -s:- --separator:- -T:- -t --table --table-column: --table-columns: --table-columns-limit:- --table-empty-lines --table-header-repeat --table-hide:- --table-maxout --table-name: --table-noextreme:- --table-noheadings --table-order:- --table-right:- --table-truncate:- --table-wrap:- --tree: --tree-id: --tree-parent: --use-spaces:- -V --version -W:- -x
+comm		-1 -2 -3 --check-order --common --help --left --nocheck-order --output-delimiter=- --right --total --version -z --zero-terminated
+command	command	-p -V -v
+compgen	command	-A:alias,arrayvar,binding,builtin,command,directory,disabled,enabled,export,file,function,group,helptopic,hostname,job,keyword,running,service,setopt,shopt,signal,stopped,user,variable -a -b -C:command -c -D -d -E -e -F:function -f -G:- -g -I -j -k -o:bashdefault,default,dirnames,filenames,fullquote,noquote,nosort,nospace,plusdirs -P:- -S:- -s -u -v -W:- -X:-
+complete	command	-A:alias,arrayvar,binding,builtin,command,directory,disabled,enabled,export,file,function,group,helptopic,hostname,job,keyword,running,service,setopt,shopt,signal,stopped,user,variable -a -b -C:command -c -D -d -E -e -F:function -f -G:- -g -I -j -k -o:bashdefault,default,dirnames,filenames,fullquote,noquote,nosort,nospace,plusdirs -P:- -p -r -S:- -s -u -v -W:- -X:-
+compopt	command	-D -E -I -o:bashdefault,default,dirnames,filenames,fullquote,noquote,nosort,nospace,plusdirs
+continue	-
+coproc	command
+coresched		-d:pid --dest:pid --dest-type: -h --help -s:pid --source:pid -t: -V -v --verbose --version
+cp		-a --archive --attributes-only -b --backup?none,off,numbered,t,existing,nil,simple,never --context? --copy-contents -d --debug --dereference -f --force -H --help -i --interactive --keep-directory-symlink -L -l --link -n --no-clobber --no-dereference --no-preserve=+attribute --no-target-directory --one-file-system -P -p --parents --preserve?+attribute -R -r --recursive --reflink?always,auto,never --remove-destination -S:- -s --sparse=always,auto,never --strip-trailing-slashes --suffix=- --symbolic-link -T -t:dir --target-directory=dir -u --update?all,none,none-fail,older -v --verbose --version -x -Z
+cpio		-0 -A -a --absolute-filenames --append -B -b --block-size=- -C:- -c --create -D:dir -d --dereference --device-independent --directory=dir --dot -E:file --extract -F:file -f --file=file --force-local --format=- -H:- --help -I:file -i --ignore-devno --ignore-dirnlink --io-size=- -L -l --link --list -M:- -m --make-directories --message=- -n --no-absolute-filenames --no-preserve-owner --nonmatching --null --numeric-uid-gid -O:file -o --only-verify-crc --owner=user -p --pass-through --pattern-file=file --preserve-modification-time --quiet -R:user -r --rename --rename-batch-file=file --renumber-inodes --reproducible --reset-access-time -S -s --sparse --swap --swap-bytes --swap-halfwords -t --to-stdout -u --unconditional --usage -V -v --verbose --version -W: --warning=
+cron		-f -h --help -i -L:- -l -N -n: --once -P --spool:dir -V --version
+crond		-c: -f --foreground --help -L: --loglevel= --once --spool= --version
+cronnext		-a -c -e:+user -f -h --help -i:+user -j:- -l -q: -s -t: -V --version
+crontab	file	-c: --dry-run -e --edit --help -i -l --list -n -r --remove --spool= -u:user --user=user --version	-e,--edit,-l,--list,-r,--remove>-
+csplit		-b: --digits=- --elide-empty-files -f:- --help -k --keep-files -n:- --prefix=- -q --quiet -s --silent --suffix-format= --suppress-matched --version -z
+ctrlaltdel	=accton
+curl	-	-: -# -0 -1 -2 -3 -4 -6 -: -A:- -a --abstract-unix-socket: --alt-svc:file --anyauth --append --aws-sigv4: -B -b:file --basic -C:- -c:file --ca-native --cacert:file --capath:dir --cert:file --cert-status --cert-type: --ciphers: --compressed --compressed-ssh --config:file --connect-timeout:- --connect-to: --continue-at:- --cookie:file --cookie-jar:file --create-dirs --create-file-mode:- --crlf --crlfile:file --curves: -D:file -d:- --data:- --data-ascii:- --data-binary:- --data-raw:- --data-urlencode:- --delegation:- --digest --disable --disable-eprt --disable-epsv --disallow-username-in-url --dns-interface: --dns-ipv4-addr: --dns-ipv6-addr: --dns-servers: --doh-cert-status --doh-insecure --doh-url:- --dump-ca-embed --dump-header:file -E:file -e:- --ech: --egd-file:file --engine: --etag-compare:file --etag-save:file --expect100-timeout:- -F: -f --fail --fail-early --fail-with-body --false-start --form: --form-escape --form-string: --ftp-account:- --ftp-alternative-to-user:command --ftp-create-dirs --ftp-method: --ftp-pasv --ftp-port: --ftp-pret --ftp-skip-pasv-ip --ftp-ssl-ccc --ftp-ssl-ccc-mode:- --ftp-ssl-control -G -g --get --globoff -H:- -h? --happy-eyeballs-timeout-ms:- --haproxy-clientip: --haproxy-protocol --head --header: --help --hostpubmd5: --hostpubsha256: --hsts:file --http0.9 --http1.0 --http1.1 --http2 --http2-prior-knowledge --http3 --http3-only -I -i --ignore-content-length --include --insecure --interface: --ip-tos: --ipfs-gateway:- --ipv4 --ipv6 -J -j --json:- --junk-session-cookies -K:file -k --keepalive-cnt:- --keepalive-time:- --key:file --key-type: --krb:- -L -l --libcurl:file --limit-rate: --list-only --local-port: --location --location-trusted --login-options: -M -m:- --mail-auth: --mail-from: --mail-rcpt: --mail-rcpt-allowfails --manual --max-filesize:- --max-redirs:- --max-time:- --metalink --mptcp -N -n --negotiate --netrc --netrc-file:file --netrc-optional --next --no-alpn --no-buffer --no-clobber --no-ftp-skip-pasv-ip --no-keepalive --no-npn --no-progress-meter --no-sessionid --no-tcp-nodelay --noproxy: --ntlm --ntlm-wb -O -o:file --oauth2-bearer: --output:file --output-dir:dir -P: -p --parallel --parallel-immediate --parallel-max:- --pass:- --path-as-is --pinnedpubkey: --post301 --post302 --post303 --preproxy: --progress-bar --proto: --proto-default: --proto-redir: --proxy: --proxy-anyauth --proxy-basic --proxy-ca-native --proxy-cacert:file --proxy-capath:dir --proxy-cert:file --proxy-cert-type: --proxy-ciphers: --proxy-crlfile:file --proxy-digest --proxy-header: --proxy-http2 --proxy-insecure --proxy-key:file --proxy-key-type: --proxy-negotiate --proxy-ntlm --proxy-pass:- --proxy-pinnedpubkey: --proxy-service-name: --proxy-ssl-allow-beast --proxy-ssl-auto-client-cert --proxy-tls13-ciphers: --proxy-tlsauthtype: --proxy-tlspassword:- --proxy-tlsuser: --proxy-tlsv1 --proxy-user:user --proxy1.0:host --proxytunnel --pubkey:file -Q:command -q --quote:command -R -r: --random-file:file --range: --rate: --raw --referer:- --remote-header-name --remote-name --remote-name-all --remote-time --remove-on-error --request:method --request-target: --resolve:host --retry:- --retry-all-errors --retry-connrefused --retry-delay:- --retry-max-time:- -S -s --sasl-authzid: --sasl-ir --service-name: --show-error --show-headers --sigalgs: --silent --skip-existing --socks4:user --socks4a:user --socks5:user --socks5-basic --socks5-gssapi --socks5-gssapi-nec --socks5-gssapi-service: --socks5-hostname:user --speed-limit: --speed-time:- --ssl --ssl-allow-beast --ssl-auto-client-cert --ssl-no-revoke --ssl-reqd --ssl-revoke-best-effort --ssl-sessions: --sslv2 --sslv3 --stderr:file --styled-output --suppress-connect-headers -T:file -t: --tcp-fastopen --tcp-nodelay --telnet-option: --tftp-blksize:- --tftp-no-options --time-cond:- --tls-earlydata --tls-max: --tls13-ciphers: --tlsauthtype: --tlspassword:- --tlsuser: --tlsv1 --tlsv1.0 --tlsv1.1 --tlsv1.2 --tlsv1.3 --tr-encoding --trace:file --trace-ascii:file --trace-config: --trace-ids --trace-time -U:user -u: --unix-socket:file --upload-file:file --upload-flags: --url:- --url-query:- --use-ascii --user: --user-agent:- -V -v --variable: --verbose --version --vlan-priority:- -w:- --write-out:- -X:method -x: --xattr -Y: -y:- -Z -z:-
+cut		-b: --bytes= -c: --characters= --complement -d:- --delimiter=- -f: --fields= --help -n --only-delimited --output-delimiter=- -s --version -z --zero-terminated
+date	-	-d:always,auto,never --date=always,auto,never --debug -f:file --file=file --help -I? --iso-8601?hours,minutes,date,seconds,ns -R -r:file --reference=file --resolution --rfc-2822 --rfc-3339=date,seconds,ns --rfc-822 --rfc-email -s:always,auto,never --set=always,auto,never -u --uct --universal --utc --version
+dc		-e:file --expression=file -f:file --file=file --help --max-recursion=- --version
+dd	-	bs=- cbs=- conv=+encoding count=- --help ibs=- if=file iflag=+append,direct,directory,dsync,sync,fullblock,nonblock,noatime,nocache,noctty,nofollow obs=- of=file oflag=+append,direct,directory,dsync,sync,nonblock,nocache,noctty,nofollow seek=- skip=- status=none,noxfer,progress --version
+deallocvt		-C: --console= -h --help -V --version
+debugfs		-b: -c -D -d: -f: --help -i -n -R: -s: -V --version -w -z:
+declare	variable	-A -a -F -f -g -I -i -l -n -p -r -t -u -x	-f,-F>function
+delgroup	group	--backup --backup-suffix:- --backup-to:dir --conf:file --debug --group -h --help --logmsglevel:- --only-if-empty -q --quiet -R:dir --remove-all-files --remove-home --root:dir --stderrmsglevel:- --stdoutmsglevel:- --system -v --verbose --version
+delpart	=accton
+deluser	user	--backup --backup-suffix:- --backup-to:dir --conf:file --debug --group -h --help --logmsglevel:- --only-if-empty -q --quiet -R:dir --remove-all-files --remove-home --root:dir --stderrmsglevel:- --stdoutmsglevel:- --system -v --verbose --version
+df		-a --all -B:- --block-size=- --exclude-type=filesystem -H -h --help --human-readable -i --inodes -k -l --local -m --no-sync --output? -P --portability --print-type --si --sync -T -t:filesystem --total --type=filesystem -v --version -x:filesystem
+diff		-0 -1 -2 -3 -4 -5 -6 -7 -8 -9 -a -B -b --binary --brief -C:- -c --changed-group-format= --color?always,auto,never --context?- --context-lines=- -D: -d -E -e --ed --exclude=- --exclude-from=file --expand-tabs -F:- -f --forward-ed --from-file=file -H --help --horizon-lines=- -I:- -i --ifdef= --ignore-all-space --ignore-blank-lines --ignore-case --ignore-file-name-case --ignore-matching-lines=- --ignore-space-change --ignore-tab-expansion --ignore-trailing-space --initial-tab -L:- -l --label=- --left-column --line-format= --minimal -N -n --new-file --new-group-format= --new-line-format= --no-dereference --no-ignore-file-name-case --normal --old-group-format= --old-line-format= -P -p --paginate --palette= -q -r --rcs --recursive --report-identical-files -S: -s --short-context?- --short-unified?- --show-c-function --show-function-line=- --side-by-side --speed-large-files --starting-file= --strip-trailing-cr --suppress-blank-empty --suppress-common-lines -T -t --tabsize=- --text --to-file=file -U:- -u --unchanged-group-format= --unchanged-line-format= --unidirectional-new-file --unified?- --unified-lines=- --version -W:- -w --width=- -X:file -x:- -y -Z
+diff3		-3 -A -a --diff-program=command -E -e --easy-only --ed --help -i --initial-tab -L: --label: -m --merge --overlap-only --show-all --show-overlap --strip-trailing-cr -T --text --version -X -x
+dig	host	-4 -6 -b: -c: -f:file -h --help -k:file -m -p:- -q: -r -t: -u -v --version -x: -y:
+dir		-1 -A -a --all --almost-all --author -B -b --block-size= -C -c --classify?always,auto,never --color?always,auto,never --context -D -d --dereference --dereference-command-line --dereference-command-line-symlink-to-dir --directory --dired --escape -F -f --file-type --format=across,commas,horizontal,long,single-column,verbose,vertical --full-time -G -g --group-directories-first -H -h --help --hide=- --hide-control-chars --human-readable --hyperlink?always,auto,never -I:- -i --ignore=- --ignore-backups --indicator-style=none,slash,file-type,classify --inode -k --kibibytes -L -l --literal -m -N -n --no-group --numeric-uid-gid -o -p -Q -q --quote-name --quoting-style=quoting -R -r --recursive --reverse -S -s --show-control-chars --si --size --sort=none,name,size,time,version,extension,width -T: -t --tabsize= --time=atime,access,use,ctime,status,mtime,modification,birth,creation --time-style=full-iso,long-iso,iso,locale -U -u -v --version -w: --width= -X -x -Z --zero
+dircolors		-b --bourne-shell -c --c-shell --csh --help -p --print-database --print-ls-colors --sh --version
+dirname		--help --version -z --zero
+dirs	-	-c -l -p -v
+disown	job	-a -h -r
+dmesg		--buffer-size:- -C -c --clear --color? --console-level:- --console-off --console-on --ctime -D -d --decode -E -e -F:file -f: --facility: --file:file --follow --follow-new --force-prefix -H -h --help --human -J --json -K:file -k --kernel --kmsg-file:file -L? -l: --level: -n:- --noescape --nopager --notime -P -p -r --raw --read-clear --reltime -S -s:- --show-delta --since:- --syslog -T -t --time-format: -u --until:- --userspace -V --version -W -w -x
+dnsdomainname	-	-A -a --alias --all-fqdns --all-ip-addresses -b --boot -d --domain -F: -f --file= --fqdn --help -I -i --ip-address --long -s --short -v --verbose --version
+domainname	-	-F:file --file:file -h --help --nis -V -v --verbose --version -y
+dos2unix		-1252 -437 -7: -850 -860 -863 -865 --add-bom --add-eol --allow-chown -ascii: --assume-utf16be --assume-utf16le -b -c: --convmode:- -e -F -f --follow-symlink --force -h --help -i? --info? -iso: -k --keep-bom --keep-utf16 --keepdate -L -l --license -m -n --newfile --newline -O -o --oldfile -q --quiet -R -r --remove-bom --replace-symlink -S -s --safe --skip-symlink --to-stdout -u -ub -ul -V -v --verbose --version
+dosfsck		-A -a -b -c: -d: -F: -f --help -l -n -p -r -S -t -U -u: -V -v --variant= --version -w -y
+dosfslabel		-c: --codepage= -h --help -i -r --reset -V --version --volume-id
+du		-0 -a --all --apparent-size -B:- -b --block-size=- --bytes -c --count-links -D -d:- --dereference --dereference-args --exclude=- --exclude-from=file --files0-from=file -H -h --help --human-readable --inodes -k -L -l -m --max-depth=- --no-dereference --null --one-file-system -P -S -s --separate-dirs --si --summarize -t:- --threshold=- --time? --time-style=full-iso,long-iso,iso,locale --total --version -X:file -x
+dump-acct		--ahz:- --byteswap --format: -h --help -n:- --num:- -R -r --raw --reverse --version
+dump-utmp		-h --help -n:- --num:- -R -r --raw --reverse --version
+dumpe2fs		-b -f -g -h --help -i -m -o: -V --version -x
+dumpkeys		-1 -C:device -c: --charset= --compose-only --console=device -d -f --full-table --funcs-only -h --help -i -k --keys-only -l --long-info -n --numeric -S:- -s --separate-lines --shape=- --short-info -t -V -v --verbose --version
+e2freefrag		-c: -h --help --version
+e2fsck		-a -B:- -b: -C: -c -D -E: -f --help -k -L:file -l:file -n -p -r -t -V -v --version -y -z:file
+e2image		-a -B:- -b: -c -f --help -I -n -O: -o: -p -Q -r -s --version
+e2label		--help --version
+e2undo		-f -h --help -n -o:- -v --version -z:file
+echo	file	-E -e -n
+ed		-E --extended-regexp -G --help -l --loose-exit-status -p:- --prompt=- -q --quiet -r --restricted -s --script --silent --strip-trailing-cr --traditional --unsafe-names -v --verbose --version
+egrep	- file	-A:- -a --after-context=- -B:- -b --basic-regexp --before-context=- --binary --binary-files=binary,text,without-match --byte-offset -C:- -c --color?always,auto,never --colour?always,auto,never --context=- --count -D:read,skip -d:read,skip,recurse --dereference-recursive --devices=read,skip --directories=read,skip,recurse -E -e:- --exclude=- --exclude-dir=- --exclude-from=file --extended-regexp -F -f:file --file=file --files-with-matches --files-without-match --fixed-strings -G --group-separator= -H -h --help -I -i --ignore-case --include=- --initial-tab --invert-match -L -l --label= --line-buffered --line-number --line-regexp -m:- --max-count=- -n --no-filename --no-group-separator --no-ignore-case --no-messages --null --null-data -o --only-matching -P --perl-regexp -q --quiet -R -r --recursive --regexp=- -s --silent -T --text -U -v --version -w --with-filename --word-regexp -x -y -Z -z	-e,--regexp,-f,--file>file
+elfedit		--disable-x86-feature= --enable-x86-feature= -h --help --input-abiversion= --input-mach= --input-osabi= --input-type= --output-abiversion=- --output-mach= --output-osabi= --output-type= -v --version
+enable	builtin	-a -d -f:file -n -p -s
+enosys		-d?file --dump?file -h --help -i: --ioctl: -l --list --list-ioctl -m -s: --syscall: -V --version
+env	command	-0 -a: --argv0= --block-signal? -C:dir --chdir=dir --debug --default-signal? --env0-from=file --help -i --ignore-environment --ignore-signal? --list-signal-handling --null -S:- --split-string=- -u: --unset= -v --version
+envsubst		-h --help -V -v --variables --version
+eval	command
+ex		-b -c:command --clean --cmd:command -E -e -f -h --help -i -L --literal -M -m -N -n --nofork --noplugin --not-a-term -R -r -S:file -s -t: --tag: --ttyfail -U -u:file -v --version -W:file -w:- -X -Z
+exch	=accton
+exec	command	-a:- -c -l
+exit	-
+expand		--help -i --initial -t: --tabs= --version
+expiry		-c --check -f --force -h --help -R:dir --root:dir --version
+export	export	-f -n -p	-f>function
+expr	-	--help --version
+factor	-	--exponents -h --help --version
+fadvise		-a: --advice= -d: --fd= -h --help -l: --length= -o: --offset= -V --version
+faillog		-a --all -h --help -l:- --lock-secs:- -m:- --maximum:- -R:dir -r --reset --root:dir -t:- --time:- -u:user --user:user --version
+fallocate		-c --collapse-range -d --dig-holes --help -i --insert-range --keep-size -l: --length= -n -o: --offset= -p --punch-hole --version -z --zero-range
+false	-	--help --version
+fatlabel		-c:- --codepage=- -h --help -i -r --reset -V --version --volume-id
+fbset		-a -accel: --all -bcast: -csync: -db:file -depth:- -double: -extsync: -fb:device -g --geometry -grayscale: -gsync: -h --help -hslen:- -hsync: -i --info -laced: -left:- -lower:- -match -move:left,right,up,down -nonstd:- -pixclock:- -rgba: -right:- -s --show -step:- -sync:- -t --test --timings -upper:- -V -v --verbose --version -vslen:- -vsync: -vxres:- -vyres:- -x --xfree86 -xres:- -yres:-
+fc	-	-e:command -l -n -r -s
+fdisk	device|file	-B -b:- --bytes -c? --color?always,auto,never --compatibility? --getsz -h --help -L?always,auto,never -l --list --list-details --lock?yes,no,nonblock -o: --output: --protect-boot -s --sector-size:- -t:dos,gpt --type:dos,gpt -u?sectors,cylinders --units?sectors,cylinders -V --version -W:always,never,auto -w:always,never,auto --wipe:always,never,auto --wipe-partitions:always,never,auto -x
+fg	job
+fgconsole		-C:device --console=device -h --help -n --next-available -V --version
+fgrep	=egrep
+file		-0 --apple -b --brief -C -c --checking-printout --compile -d --debug --dereference -E -e: --exclude= --exclude-quiet= --extension -F:- -f: --files-from= -h --help -i -k --keep-going -L -l --list -m: --magic-file= --mime --mime-encoding --mime-type -N -n --no-buffer --no-dereference --no-pad --no-sandbox -P: -p --parameter= --preserve-date --print0 -r --raw -S -s --separator=- --special-files --uncompress --uncompress-noreport -v --version -Z -z
+filefrag		-B -b?- -E -e --help -k -P -s -V -v --version -X -x
+fincore		-b --bytes -h --help -J --json -n --noheadings -o: --output: --output-all -r --raw -V --version
+find	dir	-a -amin: -and -atime: -cmin: -ctime: -D:+exec,opt,rates,search,stat,time,tree,all,help -daystart -delete -depth -empty -exec:command -execdir:command -executable -false -files0-from:file -fls:file -follow -fprint:file -fprint0:file -fprintf:file -fstype:filesystem -gid:- -group:group -H -help -ilname: -iname: -inum:- -ipath: -iregex: -iwholename: -L -links:- -lname:- -ls -maxdepth:- -mindepth:- -mmin:- -mount -mtime:- -name:- -newer:file -nogroup -not -nouser -nowarn -O:- -o -ok:command -okdir:command -or -P -path:- -perm:- -print -print0 -printf:- -prune -quit -readable -regex:- -regextype:regextype -samefile:file -size:- -true -type:+f,d,l,b,c,p,s -uid:- -used:- -user:user -version -warn -wholename:- -writable -xdev -xtype:+f,d,l,b,c,p,s
+findfs		-h --help --sysroot:dir -V --version
+findmnt		-A -a --all --ascii -b --bytes -C -c --canonicalize -D -d:forward,backward --df --dfi --direction:forward,backward -e --evaluate -F:file -f --filter:- --first-only --fstab -H -h --help -I -i --id:- --invert -J --json -k --kernel? -l --list --list-columns -M:dir -m --mountpoint:dir --mtab -N:- -n --nocanonicalize --nofsroot --noheadings --notruncate -O: -o: --options: --output: --output-all -P -p? --pairs --poll? --pseudo -Q:- -R -r --raw --real -S: -s --shadowed --shell --source: --submounts -T:file -t: --tab-file:file --target:file --task:- --timeout: --tree --types: -U -u --uniq -V -v --verbose --verify --version --vfs-all -w: -x -y
+finger	user
+fixtured		-c --check --help -l: --listen: --version
+flock	file command	--close --conflict-exit-code:- -E:- -e --exclusive -F --fd: --help -n --nb --no-fork --nonblocking -o -s --shared --timeout:- -u --unlock --verbose --version -w:- --wait:- -x
+fmt		-c --crown-margin -g:- --goal=- --help -p:- --prefix=- -s --split-only -t --tagged-paragraph -u --uniform-spacing --version -w:- --width=-
+fold		-b --bytes -c --characters --help -s --spaces --version -w:- --width=-
+free	-	-b --bytes -c:- --committed --count=- -g --gibi --giga -h --help --human -k --kibi --kilo -L -l --line --lohi -m --mebi --mega --pebi --peta -s:- --seconds=- --si -t --tebi --tera --total -V -v --version -w --wide
+fsck	device|file	-A -C? -h --help -l -M -N -n -P -R -r? -s -T -t: -V --version -y
+fsck.ext2	=e2fsck
+fsck.ext3	=e2fsck
+fsck.ext4	=e2fsck
+fsck.fat		-A -a -b -c:- -d:file -F:- -f --help -l -n -p -r -S -t -U -u:file -V -v --variant= --version -w -y
+fsck.minix		-a --auto -f --force -h --help -r --repair -V --version
+fsck.msdos	=dosfsck
+fsck.vfat	=dosfsck
+fsfreeze		-f --freeze -h --help -u --unfreeze -V --version
+fstrim		-A -a --all --dry-run --fstab -h --help -I: -l:- --length:- --listed-in: -m:- --minimum:- -n -o:- --offset:- --quiet-unsupported -t: --types: -V -v --verbose --version
+ftp	host	-4 -6 -? -A --active -d --debug -e -g --help -i --ipv4 --ipv6 -N:file -n --netrc=file --no-edit --no-glob --no-login --no-prompt -p --passive --prompt?- -t --trace -v --verbose --version
+ftpd		-4 -6 -? -A -a: --anonymous-only --auth= -D -d --daemon --debug --help --ipv4 --ipv6 -l --logging --max-timeout=- --no-version --non-rfc2577 -p?file --pidfile?file -q -T:- -t:- --timeout=- -u:- --umask=- --usage -V --version
+funzip		--help --version
+fuser		-4 -6 -a --all -c -f -h --help -I -i --inode --interactive --ipv4 --ipv6 --ismountpoint -k --kill -l --list-signals -M -m: --mount: -n:file,tcp,udp --namespace:file,tcp,udp -s --silent -u --user -V -v --verbose --version -w
+gawk	- file	--assign= -b --bignum -c --characters-as-bytes --csv -D?file -d?file --debug?file --dump-variables?file -E:file -e: --exec=file -F:- -f:file --field-separator=- --file=file -g --gen-pot --help -I -i: --include= -k -L? -l: --lint? --lint-old --load= -M -N -n --no-optimize --non-decimal-data -O -o?file --optimize -P -p?file --posix --pretty-print?file --profile?file -r --re-interval -S -s --sandbox --source= -t --trace --traditional --use-lc-numeric -v: --version -W:	-e,--source,-f,--file,-E,--exec>file
+getconf		-a --all --help -v: --version
+getent		-? -? -A --help -i --no-addrconfig --no-idn -s: --service= --usage -V --version
+getfacl	file	-a --absolute-names --access --all-effective -c -d --default -E -e -h --help -L --logical -n --no-effective --numeric --omit-header --one-file-system -P -p --physical -R --recursive -s --skip-base -t --tabular -v --version
+getfattr		--absolute-names -d --dump -e:- --encoding:- -h --help -L --logical -m:- --match:- -n: --name: --no-dereference --only-values -P --physical -R --recursive --version
+getino		--cgroupns -h --help --ipcns --mntns --netns -p --pidfs --pidns --print-pid --timens --userns --utsns -V --version
+getkeycodes	=accton
+getopt		-a --alternative --help -l: --longoptions= -n: --name= -o: --options= -Q -q --quiet --quiet-output -s:file --shell=file -T --test -u --unquoted --version
+getsubids		-g -h --help --version
+gettext		-c: --context= -d: --domain= -E -e -h --help -n -s --shell-script -V --version
+getty	=agetty
+gpasswd	group	-A: -a:user --add:user --administrators: -d:user --delete:user -h --help -M: --members: -Q:dir -R -r --remove-password --restrict --root:dir --version
+grep	=egrep
+groupadd	-	-f --force -g:- --gid:- --help -K: --key: --non-unique -o -P:dir -p: --password: --prefix:dir -R:dir -r --root:dir --system -U: --users: --version
+groupdel	group	-f --force --help -P:dir --prefix:dir -R:dir --root:dir --version
+groupmems		-a:user --add:user -d:user --delete:user -g: --group: -h --help -l --list -p --purge -R:dir --root:dir --version
+groupmod	group	-a --append -g:- --gid:- --help -n: --new-name: --non-unique -o -P:dir -p: --password: --prefix:dir -R:dir --root:dir -U: --users: --version
+groups	user	--help --version
+grpck		--help -q --quiet -R:dir -r --read-only --root:dir -S -s --silence-warnings --sort --version
+grpconv		-h --help -R:dir --root:dir --version
+grpunconv	=grpconv
+gunzip	gz	-1 -2 -3 -4 -5 -6 -7 -8 -9 -a --ascii -b:- --best --bits=- -c -d --decompress -f --fast --force -H -h --help -k --keep -L -l --license --list -M -m -N -n --name --no-name -q --quiet -r --recursive --rsyncable -S: --silent --stdout --suffix= --synchronous -t --test --to-stdout --uncompress -V -v --verbose --version
+gzexe		-d --help --version
+gzip		-1 -2 -3 -4 -5 -6 -7 -8 -9 -a --ascii -b:- --best --bits=- -c -d --decompress -f --fast --force -H -h --help -k --keep -L -l --license --list -M -m -N -n --name --no-name -q --quiet -r --recursive --rsyncable -S: --silent --stdout --suffix= --synchronous -t --test --to-stdout --uncompress -V -v --verbose --version
+halt		-d -f -h --help -i -k -m:- -n -p --version -w
+hardlink		-b: -c --cache-size= --content -d --dry-run --exclude= --exclude-subtree= -F -f -h --help -i: --ignore-mode --ignore-owner --ignore-time --include= --io-size= --keep-oldest -l --list-duplicates -M -m --maximize --maximum-size= --method= --minimize --minimum-size= --mount -n -O -o -p --prioritize-trees -q --quiet -r: --real-size --reflink? --respect-dir --respect-name --respect-xattrs -S: -s: --skip-reflinks -t -V -v --verbose --version -X -x: -y: -z --zero
+hash	program	-d -l -p:file -r -t
+hd		-b -C -c --canonical --color?always,auto,never -d -e:- -f:file --format=- --format-file=file --help -L?always,auto,never --length=- -n:- --no-squeezing -o --one-byte-char --one-byte-hex --one-byte-octal -s:- --skip=- --two-bytes-decimal --two-bytes-hex --two-bytes-octal -v --version -X -x
+head		--bytes=- -c:- --help --lines=- -n:- -q --quiet --silent -v --verbose --version -z --zero-terminated
+help	topic	-d -m -s
+hexdump	file	-b -C -c --canonical --color?always,auto,never -d -e:- -f:file --format=- --format-file=file --help -L?always,auto,never --length=- -n:- --no-squeezing -o --one-byte-char --one-byte-hex --one-byte-octal -s:- --skip=- --two-bytes-decimal --two-bytes-hex --two-bytes-octal -v --version -X -x
+hexedit	device|file	--color --help -l:- --linelength:- -m --maximize -s --sector --version
+history	-	-a -c -d:- -n -p -r -s -w	-a,-n,-r,-w>file
+host	host	-4 -6 -A -a -C -c: -d --help -i -l -m: -N: -n -p:- -R: -r -s -T -t: -U -V -v --version -W:- -w
+hostid	-	--help --version
+hostname	-	-A -a --alias --all-fqdns --all-ip-addresses -b --boot -d --domain -F:file -f --file=file --fqdn -h --help -I -i --ip-address --long -s --short -V -v --verbose --version
+htop	-	-C -d: --delay= -F:- --filter=- -H?- -h --help --highlight-changes?- -M --max-iterations=- -n:- --no-color --no-colour --no-mouse --no-unicode -p: --pid= --readonly -s: --sort-key= -t --tree -U -u?user --user?user -V --version
+hugetop		-d: --delay: -H -h --help --human -n --numa -o --once -V --version
+hwclock		-a --adjfile=file --adjust -D --date=- --debug --delay=- --directisa -f:device --get -h --hctosys --help -l --localtime --noadjfile --param-get= --param-index=- --param-set= --predict -r --rtc=device -s --set --show --systohc --systz --test -u --update-drift --utc -V -v --verbose --version --vl-clear --vl-read -w
+i386	=setarch
+iconv		-? -? -c -f: --from-code= --help -l --list -o:file --output=file -s --silent -t: --to-code= --usage -V --verbose --version
+id	user	-a --context -G -g --group --groups --help -n --name -r --real -u --user --version -Z -z --zero
+ifconfig	interface	-a --help -s -v --version
+ifdown	interface	-a --all --allow: --exclude:- -f --force -h --help -i:file --ignore-errors --interfaces:file -n --no-act --no-loopback --no-mappings --no-scripts -o: --option: --read-environment --state-dir:dir -V -v --verbose --version -X:-
+ifquery	interface	-a --all --allow --exclude:- -h --help -i:file --ignore-errors --interfaces:file -l --list --no-loopback --no-mappings --no-scripts -o: --option: --read-environment --state --state-dir:dir -V -v --verbose --version -X:-
+ifup	=ifdown
+inetd		-? -d --debug --help --once -V --version
+info		-a --all --apropos=- -d:dir --directory=dir -f: --file= -h --help --index-search=- -k:- --location -n: --node= -O -o:file --output=file --show-options --strict-node-location --subnodes --usage --version --vi-keys -w --where
+infocmp		-0 -1 -A:dir -a -B:dir -C -c -D -d -E -e -f -G -g --help -I -K -L -l -n -p -Q:- -q -R: -r -s:d,i,l,c -T -t -U -u -V -v:- --version -W -w:- -x
+infotocap	=captoinfo
+install		-b --backup?none,off,numbered,t,existing,nil,simple,never -C -c --compare --context? -D -d --debug --directory -g:group --group=group --help -m:- --mode=- --no-target-directory -o:owner --owner=owner -p --preserve-context --preserve-timestamps -S:- -s --strip --strip-program=command --suffix=- -T -t:dir --target-directory=dir -v --verbose --version -Z	-d,--directory>dir
+ionice	command	-c: --class= --classdata=- -h --help --ignore -n:- -P:group -p:pid --pgid=group --pid=pid -t -u:- --uid=- -V --version	-p,--pid>pid
+iostat	-	-c --compact -d --dec= -f:dir -G -g: -H -h --help --human -j:- -k -m -N -o: -p?device --pretty -s -t -U -V --version -x -y -z
+ip	-	-0 -4 -6 -a -all -B -b:file -batch:file -br -brief -c?always,auto,never -color?always,auto,never -D -d -details -echo -f: -family:inet,inet6,link,mpls,bridge -force -h --help -human -human-readable -iec -j -json -l:- -loops:- -M -N -n:- -netns:- -Numeric -o -oneline -p -pretty -r -rc: -rcvbuf: -resolve -s -statistics -t -timestamp -ts -tshort -V --version -Version
+ip address	-
+ip address add	-	dev:interface
+ip address change	-	dev:interface
+ip address del	-	dev:interface
+ip address flush	-	dev:interface
+ip address replace	-	dev:interface
+ip address show	interface	dev:interface up
+ip addrlabel	-
+ip link	-
+ip link add	-	link:interface name:- type:bond,bridge,dummy,ifb,ipvlan,macvlan,veth,vlan,vrf,vxlan,wireguard
+ip link delete	interface	dev:interface
+ip link set	interface	address:- arp:on,off dev:interface down master:interface mtu:- multicast:on,off name:- netns:- nomaster promisc:on,off up
+ip link show	interface	dev:interface up
+ip maddress	-
+ip monitor	-
+ip mroute	-
+ip mrule	-
+ip neigh	-
+ip neigh add	-	dev:interface lladdr:- nud:permanent,reachable,noarp,stale
+ip neigh change	-	dev:interface lladdr:- nud:permanent,reachable,noarp,stale
+ip neigh del	-	dev:interface lladdr:- nud:permanent,reachable,noarp,stale
+ip neigh flush	-	dev:interface lladdr:- nud:permanent,reachable,noarp,stale
+ip neigh replace	-	dev:interface lladdr:- nud:permanent,reachable,noarp,stale
+ip neigh show	interface	dev:interface up
+ip netconf	-
+ip netns	-
+ip netns add	-
+ip netns delete	-
+ip netns exec	- command
+ip netns list	-
+ip nexthop	-
+ip ntable	-
+ip route	-
+ip route add	default,	dev:interface metric:- src:- table:main,local,default via:-
+ip route append	default,	dev:interface metric:- src:- table:main,local,default via:-
+ip route change	default,	dev:interface metric:- src:- table:main,local,default via:-
+ip route del	default,	dev:interface metric:- src:- table:main,local,default via:-
+ip route flush	-	dev:interface table:main,local,default,all via:-
+ip route get	-	from:- iif:interface oif:interface
+ip route replace	default,	dev:interface metric:- src:- table:main,local,default via:-
+ip route show	-	dev:interface table:main,local,default,all via:-
+ip rule	-
+ip rule add	-
+ip rule del	-
+ip rule show	-
+ip stats	-
+ip tcp_metrics	-
+ip token	-
+ip tuntap	-
+ip vrf	-
+ip xfrm	-
+ipcalc		-4 -6 -? -a --address --addresses --addrspace --all-info -b --broadcast -c --check --class-prefix -d: --deaggregate= -h --help --hostname -i --info --ipv4 --ipv6 -j --json --lookup-host= -m --maxaddr --minaddr -n --netmask --network --no-decorate -o: -p --prefix -r:- --random-private=- --reverse-dns -S:- -s --silent --split=- --version
+ipcmk		-h --help -M:- -m:- --mode:- -n: --name: -p:- --posix-mqueue --posix-semaphore --posix-shmem:- -Q -q --queue -S:- -s --semaphore:- --shmem:- -V --version
+ipcrm		-a? --all? -h --help -M: -m:- --posix-mqueue: --posix-semaphore: --posix-shmem: -Q: -q:- --queue-id:- --queue-key: -S: -s:- --semaphore-id:- --semaphore-key: --shmem-id:- --shmem-key: -V -v --verbose --version
+ipcs		-a --all -b --bytes -c --creator -h --help --human -i:- --id:- -l --limits -m -p --pid -q --queues -s --semaphores --shmems --summary -t --time -u -V --version
+ipmaddr		-h --help -s -stats -V --version
+iptunnel	=ipmaddr
+irqtop		-b --batch -C: -c:always,auto,never --cpu-list: --cpu-stat:always,auto,never -d:- --delay:- -h --help --iter:- -J --json -n:- -o: --output: -S -s: --softirq --sort: -t:- --threshold:- -V --version
+isosize		-d: --divisor= -h --help --sectors -V --version -x
+jobs	job	-l -n -p -r -s -x:command
+join		-1:- -2:- -a: --check-order -e:- --header --help -i --ignore-case -j:- --nocheck-order -o: -t:- -v: --version -z --zero-terminated
+journalctl	-	-a --all -b? --boot? --catalog -D:dir --directory=dir --disk-usage --dmesg -e -f --file=file --follow -g:- --grep=- --help --identifier=- -k --lines=- --list-boots -n:- --no-pager -o:entryform --output=entryform -p:loglevel --pager-end --priority=loglevel -q --quiet -r --reverse -S:- --since=- -t:- -U:- -u:unitfile --unit=unitfile --until=- --version -x
+jq	- file	-a --arg: --argjson: --args --ascii-output --build-configuration -C -c --color-output --compact-output -e --exit-status -f --from-file -h --help --indent:- -j --join-output --jsonargs -L:dir -M --monochrome-output -n --null-input -R -r --raw-input --raw-output --raw-output0 --rawfile: -S -s --seq --slurp --slurpfile: --sort-keys --stream --stream-errors --tab --unbuffered -V --version	-f,--from-file>file
+kbd_mode		-a --ascii -C:device --console=device -d --disable -f --force --help -k --keycode -s --scancode -u --unicode --version
+kbdinfo	=chvt
+kbdrate		-d: --delay= -h --help -p --print -r: --rate= -s --silent -V --version
+kill	pid|job	-:signal -9 --help -L -l --list -n:signal -q:- --queue:- -s:signal --signal:signal --table --version	-l,-L>signal
+killall	process	-:signal -9 --context: -e --exact -g --help -I -i --ignore-case --interactive -l --list -n:pid --ns:pid -o:- --older-than:- --process-group -q --quiet -r --regexp -s:signal --signal:signal -u:user --user:user -V -v --verbose --version -w --wait -y:- --younger-than:- -Z:
+killall5	-	-15 --help -o: --version
+klogd		-c: --console= -f: --file= --help --input= -n --no-detach --state= --version
+last	user	-a -d --dns -F -f:file --file:file --fullnames --fulltimes --help --hostlast -i --ip -j --json --limit:- -N -n:- --nohostname -p:- --present:- -R -S -s:- --service --since:- --system -t:- --time-format:- --until:- --version -w -x
+lastb	user	-a -d --dns -F -f:file --file:file --fullnames --fulltimes --help --hostlast -i --ip --limit:- -N -n:- --nohostname -p:- --present:- -R -s:- --since:- --system -t:- --time-format:- --until:- --version -w -x
+lastcomm		--ahz:- --command: -f:file --file:file --forwards -h --help -p --pid --print-controls --show-paging --strict-match --tty: --user: -V --version
+lastlog		-b: --before= --help -R: --root= -t: --time= -u: --user= --version
+ldd		-d --data-relocs --function-relocs --help -r -u --unused -v --verbose --version
+less		-#:- -? -A -a -b:- --buffers=- -C -c --chop-long-lines --color= -D: -d --dumb -E -e --exit-follow-on-close -F -f --file-size --follow-name --force -G -g -h:- --header= --help -I -i --ignore-case --incsearch --intr= -J -j:- --jump-target=- -K -k:file -L --lesskey-content= --lesskey-file=file --lesskey-src= --LINE-NUMBERS --log-file=file -M -m --match-shift=- --max-back-scroll=- --MOUSE --mouse -N --no-histdups --no-init --no-keypad --no-lessopen --no-search-headers -O: -o:file -P: -p:- --pattern=- --prompt= -Q -q --quit-if-one-screen --quit-on-intr --quotes= -R -r --RAW-CONTROL-CHARS --rscroll= -S -s --save-marks --search-options= --search-skip-screen --shift=- --show-preproc-errors --squeeze-blank-lines --status-column -T: -t: --tag= --tilde -U -u --use-backslash -V --version -W -w --wheel-lines= --window=- --wordwrap -X -x:- -z:- -~
+lessecho		-a --help --version
+lesskey		--help -o:file --output=file -V --version
+let	-
+lexgrog		-? -c --cat -d --debug -E: --encoding= -f --filters -h --help -m --man --usage -V --version -w --whatis
+link		--help --version
+linux32	=setarch
+linux64	=setarch
+ln		-b --backup?none,off,numbered,t,existing,nil,simple,never -d --directory -F -f --force --help -i --interactive -L --logical -n --no-dereference --no-target-directory -P --physical -r --relative -S:- -s --suffix=- --symbolic -T -t:dir --target-directory=dir -v --verbose --version
+loadkeys		-a --ascii -b --bkeymap -C:device -c --clearcompose --clearstrings --console=device -d --default -h --help -m --mktable -p --parse -q --quiet -s -u --unicode -V -v --verbose --version
+loadunimap		-C:device --console=device -h --help -o:file --output=file -V --version
+local	=declare
+locale		-? -? -a --all-locales -c --category-name --charmaps --help -k --keyword-name -m --usage -V -v --verbose --version
+localedef		-? -? -A:file --add-to-archive --alias-file=file --big-endian -c --charmap= --delete-from-archive -f: --force --help -i: --inputfile= --list-archive --little-endian --no-archive --no-hard-links --no-warnings= --posix --prefix=dir --quiet --repertoire-map=file --replace -u:file --usage -V -v --verbose --version --warnings=
+locate		-0 -A --all -b --basename -c --count -d:file --database:file -E -e --existing --follow -H --help -i --ignore-case -L -l:- --limit:- -m --max-database-age:- --mmap --nofollow --non-existing --null -P -p --print -r --regex --regextype: -S -s --statistics --stdio --version -w --wholename
+logger		-d -e -f:file --file:file --help -i --id?- --journald?file --msgid:- -n:host --no-act --octet-count -P:- -p: --port:- --prio-prefix --priority: --rfc3164 --rfc5424? -S:- -s --sd-id:- --sd-param: --server:host --size:- --skip-empty --socket:file --socket-errors:on,off,auto --stderr -T -t: --tag: --tcp -u:file --udp --version
+login		-f -H -h:host --help -p -s:file --shell=file -V --version
+logname	-	--help --version
+logout	-
+logoutd	=grpconv
+logrotate		-? -d --debug -f --force --help -l:file --log:file -m:command --mail:command -s:file --skip-state-lock --state:file --usage -v --verbose --version --wait-for-state-lock
+logsave		-a --help -s -v --version
+look		-a --alphanum --alternative -d -f --help --ignore-case -t:- --terminate:- --version
+losetup		-a --all --associated:file -b:- -c: -D -d: --detach: --detach-all --direct-io?on,off -f --find -h --help -J -j:file --json -L -l --list --loop-ref:- -n --noheadings --nooverlap -O:- -o:- --offset:- --output:- --output-all -P --partscan -r --raw --read-only --sector-size:- --set-capacity: --show --sizelimit:- -V -v --verbose --version
+ls	=dir
+lsattr		-a -d --help -l -p -R -V -v --version
+lsblk	device|file	-A -a --all --ascii -b --bytes --ct: --ct-filter:- -D -d --dedup: --discard -E: -e: --exclude: -f --filter:- --fs -H -h --help --highlight:- -I: -i --include: --inverse -J --json -l --list --list-columns -M -m --merge -N -n --nodeps --noempty --noheadings --nvme -O -o: --output: --output-all -P -p --pairs --paths --perms --properties-by: -Q:- -r --raw -S -s --scsi --shell --sort: --sysroot:dir -T -t --topology --tree? -V -v --version --virtio -w:- --width:- -x: -y -z --zoned
+lsclocks		-c:pid --cpu-clock:pid -d:file --dynamic-clock:file -h --help -J --json -n --no-discover-dynamic --no-discover-rtc --noheadings -o: --output: --output-all -r --raw --rtc:file -t: --time: -V --version -x:file
+lscpu		-a --all -B -b --bytes -C? -c --caches? -e? --extended? -H -h --help --hex --hierarchic?always,auto,never -J --json --list-columns --offline --online --output-all -p? --parse? --physical -r --raw -s:dir --sysroot:dir -V --version -x -y
+lsfd		-C: --counter: --debug-filter --dump-counters --filter:- -H -h --help --hyperlink?always,auto,never -i?4,6 --inet?4,6 -J --json -l --list-columns -n --noheadings --notruncate -o: --output: -p:pid --pid:pid -Q:- -r --raw --summary?always,auto,never --threads -u -V --version
+lsipc		-b --bytes -c --creator -e --export -g --global -h --help -i:- --id:- -J --json -l --list -M -m -N: -n --name: --newline --noheadings --notruncate --numeric-perms -o: --output: -P --posix-mqueues --posix-semaphores --posix-shmems -Q -q --queues -r --raw -S -s --semaphores --shell --shmems -t --time --time-format: -V --version -y
+lsirq		-C: --cpu-list: -h --help -i:file --input:file -J --json -n --noheadings -o: --output: -P --pairs -S -s: --softirq --sort: -t:- --threshold:- -V --version
+lslocks		-b --bytes -H -h --help -i -J --json --list-columns -n --noheadings --noinaccessible --notruncate -o: --output: --output-all -p:pid --pid:pid -r --raw -u -V --version
+lslogins	user	-a --acc-expiration --btmp-file:file -c --colon-separate --context -e --export -f --failed -G -g: --groups: -h --help -L -l: --last --lastlog-file:file --lastlog2-file:file --logins: -n --newline --noheadings --notruncate -o: --output: --output-all -p --print0 --pwd -R:dir -r --raw --root:dir -s --shell --supp-groups --system-accs --time-format:- -u --user-accs -V --version --wtmp-file:file -y -Z -z
+lsmem		-a --all -b --bytes -h --help -J --json -n --noheadings -o: --output: --output-all -P --pairs -r --raw -S: -s:dir --split: --summary?always,auto,never --sysroot:dir -V --version
+lsns		--filter:- -H -h --help -J --json -l --list --list-columns -n --noheadings --notruncate --nowrap -o: --output: --output-all -P -p:pid --persistent -Q:- -r --raw -T? -t: --task:pid --tree? --type: -u -V --version -W
+lsof	file	-? -a -b -c: -d: -E -e:dir -F? -f? -g? -H -h --help -i? -K: -L? -l -M -N -n -O -o? -P -p: -Q -R -r? -S?- -s? -T? -t -U -u: -V -v --version -w -X -x?
+lspci		-b -D -d: -F:file --help -i:file -k -m -mm -n -nn -P -PP -s: -t -v --version -vmm -vv -vvv -x -xxx -xxxx
+lsusb		-D:file -d: -h --help -s: -t --tree -V -v --verbose --version
+lzcat	xz	-0 -1 -2 -3 -4 -5 -6 -7 -8 -9 --arm --arm64 --armthumb --best --block-list=- --block-size=- -C: -c --check= --compress -d --decompress --delta? -e --extreme -F: -f --fast --files?file --files0?file --filters= --filters-help --filters1= --flush-timeout=- --force --format= -H -h --help --ia64 --ignore-check --info-memory -k --keep -l --list --lzma1? --lzma2? -M:- --memlimit=- --memlimit-compress=- --memlimit-decompress=- --memlimit-mt-decompress=- --memory=- --no-adjust --no-sparse --no-warn --powerpc -Q -q --quiet --riscv --robot -S:- --single-stream --sparc --stdout --suffix=- -T:- -t --test --threads=- --to-stdout --uncompress -V -v --verbose --version --x86 -z
+lzcmp	=bzcmp
+lzdiff	=bzdiff
+lzegrep	=bzegrep
+lzfgrep	=bzegrep
+lzgrep	=bzegrep
+lzless		-#: -A -a -E -e -F -G -g --header= --help -I -i --incsearch -J -j: -K --lesskey-src= -M -m -N -P: -p: -R -r -S -s -T: -t: -U -u --version --wordwrap -X -x: -~
+lzma		-0 -1 -2 -3 -4 -5 -6 -7 -8 -9 --arm --arm64 --armthumb --best --block-list=- --block-size=- -C: -c --check= --compress -d --decompress --delta? -e --extreme -F: -f --fast --files?file --files0?file --filters= --filters-help --filters1= --flush-timeout=- --force --format= -H -h --help --ia64 --ignore-check --info-memory -k --keep -l --list --lzma1? --lzma2? -M:- --memlimit=- --memlimit-compress=- --memlimit-decompress=- --memlimit-mt-decompress=- --memory=- --no-adjust --no-sparse --no-warn --powerpc -Q -q --quiet --riscv --robot -S:- --single-stream --sparc --stdout --suffix=- -T:- -t --test --threads=- --to-stdout --uncompress -V -v --verbose --version --x86 -z
+lzmadec		-c -d --decompress -h --help -k --keep --no-warn -Q -q --quiet --stdout --to-stdout --uncompress -V --version
+lzmainfo		--help --version
+lzmore		--help --version
+lzop		-1 -2 -3 -4 -5 -6 -7 -8 -9 --best -C -c --checksum --color --crc32 -d --decompress --delete --extract -F -f --fast --filter=- --force -H -h --help -I --ignore-warn --info -k --keep -L -l --license --list --ls? --mono -N -n --name --no-checksum --no-color --no-mode --no-name --no-stdin --no-time --no-warn -o:file --output=file -P -p?dir --path=dir -q --quiet -S:- --silent --stdout --suffix=- --sysinfo -T:- -t --test --threads=- --to-stdout -U --uncompress --unlink -V -v --verbose --version -x
+m4		--arglength=- -B:- -D: -d? --debug? --debugfile?file --define= --diversions=- -E -e --error-output=file -F:file --fatal-warnings --freeze-state=file -G -g --gnu -H:- --hashsize=- --help -I:dir -i --include=dir --interactive -L:- -l:- -N:- --nesting-limit=- -o:file -P --prefix-builtins -Q --quiet -R:file --reload-state=file -S:- -s --silent --synclines -T:- -t: --trace= --traditional -U: --undefine= --version --warn-macro-sequence?-
+mac2unix	=dos2unix
+make	target|file	--always-make --assume-new=file --assume-old=file -B -C:dir --check-symlink-times -d --debug? --directory=dir --dry-run -e --environment-overrides -f:file --file=file -h --help -I:dir -i --ignore-errors --include-dir=dir -j? --jobs? --just-print -k --keep-going -L -l? --load-average? --makefile=file -n --new-file=file --no-builtin-rules --no-builtin-variables --no-keep-going --no-print-directory -O?none,line,target,recurse -o:file --old-file=file --output-sync?none,line,target,recurse -p --print-data-base --print-directory -q --question --quiet -R -r --recon -S -s --silent --stop -t --touch --trace -v --version -W:file -w --warn-undefined-variables --what-if=file
+man	page|section page	-7 -? -a --all --apropos --ascii -C:file -c --catman --config-file=file -D -d --debug --default --ditroff -E: -e: --encoding= --extension= -f --global-apropos --gxditview? -H? -h --help --html? -I -i --ignore-case -K -k -L: -l --local-file --locale= --location --location-cat -M:dir -m: --manpath=dir --match-case --names-only --nh --nj --no-hyphenation --no-justification --no-subpages -P:command -p: --pager=command --path --preprocessor= --prompt=- -R: -r:- --recode= --regex -S:section -s:section --sections= --systems= -T? -t --troff --troff-device? -u --update --usage -V --version -W -w --warnings? --whatis --where --where-cat --wildcard -X? -Z	-l,--local-file>file
+man-recode		-? -d --debug -h --help --in-place -q --quiet --suffix=- -t:- --to-code=- --usage -V --version
+manconv		-? -d --debug -f:- --from-code=- -h --help -q --quiet -t:- --to-code=- --usage -V --version
+mandb		-? -C:file -c --config-file=file --create -d --debug -f:file --filename=file -h --help --no-purge --no-straycats -p -q --quiet -s -t --test -u --usage --user-db -V --version
+manpath		-? -C:file -c --catpath --config-file=file -d --debug -g --global -h --help -m: -q --quiet --systems= --usage -V --version
+mapfile	variable	-C:command -c:- -d:- -n:- -O:- -s:- -t -u:-
+mapscrn	=loadunimap
+mcookie		-f:file --file:file --help -m:- --max-size:- -v --verbose --version
+md5sum	file	-b --binary -c --check --help --ignore-missing --quiet --status --strict -t --tag --text --version -w --warn -z --zero
+mesg		--help --version
+mkdir	dir	--context? --help -m:- --mode=- -p --parents -v --verbose --version -Z
+mkdosfs		-A -a -b: -C -c --codepage= -D: -F: -f: -g: -h: --help -I -i: --invariant -l: -M: -m: --mbr? -n: --offset= -R: -r: -S: -s: -v --variant= --version
+mke2fs		-b:- -C: -c -D -d:dir -E: -e: -F -G:- -g: --help -I:- -i:- -J: -j -L:- -l: -M:dir -m:- -N:- -n -O: -o: -q -R: -r: -S -T: -t: -U:- -V -v --version -z:file
+mkfifo		--context? --help -m:- --mode=- --version -Z
+mkfs		-h --help -t: --type: -V --verbose --version
+mkfs.ext2	=mke2fs
+mkfs.ext3	=mke2fs
+mkfs.ext4	=mke2fs
+mkfs.fat		-A -a -b: -C -c --codepage=- -D:- -F:- -f:- -g: -h:- --help -I -i: --invariant -l:file -M: -m:file --mbr?y,n,a -n:- --offset= -R:- -r:- -S:- -s:- -v --variant= --version
+mkfs.minix		-2 -c --check -h --help -i:- --inodes:- -n:- --namelength:- -V -v --version
+mkfs.msdos	=mkdosfs
+mkfs.vfat	=mkdosfs
+mklost+found		--help --version
+mknod	=mkfifo
+mkpasswd		-5 -h --help -m: --method= -P:- --password-fd=- -R:- --rounds=- -S: -s --salt= --stdin -V --version
+mkswap	device|file	-c --check -e: --endianness: -F -f --file --force -h --help -L:- --label:- --lock?- -o:- --offset:- -p:- --pagesize:- -q --quiet -s:- --size:- --swapversion:- -U:- --uuid:- -V -v:- --verbose --version
+mktemp		-d --directory --dry-run --help -p:dir -q --quiet --suffix=- -t --tmpdir?dir -u --version
+more		-c --clean-print -d -e --exit-on-eof -f -h --help -L: -l --lines:- --logical -n:- --no-pause -p --plain --print-over -s --silent --squeeze -u -V --version
+mount	fstab|device|dir dir	-a --all -B --bind -c -F -f --fake --fork --fstab:file -h --help -i --internal-only -L:- -l --label:- -M -m?- --make-private --make-rprivate --make-rshared --make-rslave --make-runbindable --make-shared --make-slave --make-unbindable --map-groups: --map-users: --mkdir?- --move -N:- -n --namespace:- --no-canonicalize --no-mtab -O: -o:+mountoption --onlyonce --options=+mountoption --options-mode: --options-source: --options-source-force -R -r --rbind --read-only --read-write --ro --rw -s --show-labels --source: -T:file -t:filesystem --target:dir --target-prefix:dir --test-opts: --types=filesystem -U:- --uuid:- -V -v --verbose --version -w	-B,--bind,-R,--rbind,-M,--move>dir
+mountpoint	dir	-d --devno --fs-devno -h --help --nofollow -q --quiet -V --version -x	-x,--devno>device|file
+mpstat	-	-A --dec= -H --help -I: -N: -n -o: -P: -T -u -V --version
+mv		-b --backup?none,off,numbered,t,existing,nil,simple,never --context? --debug --exchange -f --force --help -i --interactive -n --no-clobber --no-copy --no-target-directory -S:- --strip-trailing-slashes --suffix=- -T -t:dir --target-directory=dir -u --update?all,none,none-fail,older -v --verbose --version -Z
+namei		--help -l --long -m --modes --mountpoints -n --nosymlinks -o --owners -v --version --vertical -x
+nameif		-c:file --help -s --version
+nano		-% -/ -0 -@ -_ -A -a --afterends --atblanks --autoindent -B -b --backup --backupdir=dir --boldtext --bookstyle --breaklonglines -C:dir -c --colonparsing --constantshow --cutfromcursor -D -d -E -e --emptyline -F -f:file --fill=- -G -g --guidestripe=- -H -h --help --historylog -I -i --ignorercfiles --indicator -J:- -j --jumpyscrolling -K -k -L -l --linenumbers --listsyntaxes --locking -M -m --minibar --modernbindings --mouse --multibuffer -N -n --noconvert --nohelp --nonewlines --noread --nowrap -O -o:dir --operatingdir=dir -P -p --positionlog --preserve -Q:- -q --quickblank --quotestr=- -R -r:- --rawsequences --rcfile=file --rebinddelete --restricted -S -s:command --saveonexit --showcursor --smarthome --softwrap --speller=command --stateflags --syntax= -T:- -t --tabsize=- --tabstospaces --trimblanks -U -u --unix -V -v --version --view -W -w --wordbounds --wordchars=- -X:- -x -Y: -y -Z -z --zap --zero
+nc	host	-4 -6 -b -C -D -d -F -h --help -I:- -i:- -k -l -M:- -m:- -N -n -O:- -P: -p:- -q:- -r -S -s: -T: -t -U -u -V: -v --version -W:- -w:- -X:4,5,connect -x: -Z -z	-U>file
+netstat		-2 -4 -6 -A: -a --all -C -c --cache --continuous -e --extend -F -f --fib -g --groups -h --help -i --inet --inet6 --interfaces --ip -l --listening -M --masquerade -N -n --numeric --numeric-hosts --numeric-ports --numeric-users -o -p --programs --protocol= -r --raw --route -S -s --sctp --statistics --symbolic -t --tcp --tcpip --timers -tulpn -U -u --udp --udplite --unix -V -v --verbose --version -W -w --wide -x -Z
+newgidmap		--help --version
+newgrp	group	-c:- --command:- -h --help -V --version
+newuidmap		--help --version
+newusers		-b --badname -h --help -R:dir -r --root:dir --system --version
+ngettext		-c: --context= -d: --domain= -E -e -h --help -V --version
+nginx	-	-? -c:file -e:file -g:- -h --help -p:dir -q -s:stop,quit,reopen,reload -T -t -V -v --version
+nice	command	--adjustment=- --help -n:- --version
+nisdomainname		-F:file --file:file -h --help --nis -V -v --verbose --version -y
+nl		-b: --body-numbering= -d:- -f: --footer-numbering= -h: --header-numbering= --help -i:- --join-blank-lines=- -l:- --line-increment=- -n: --no-renumber --number-format= --number-separator=- --number-width=- -p -s:- --section-delimiter=- --starting-line-number=- -v:- --version -w:-
+nm		-A -a -B -C -D --debug-syms --defined-only --demangle? --dynamic -e: --extern-only -f:- --format=- -g -h --help --ifunc-chars=- -j -l --line-numbers -n --no-demangle --no-recurse-limit --no-recursion-limit --no-sort --no-weak --numeric-sort -o -P -p --portability --print-armap --print-file-name --print-size --quiet -r --radix=d,o,x --recurse-limit --recursion-limit --reverse-sort -S -s --size-sort --special-syms --synthetic -t:d,o,x --target= -U -u --undefined-only --unicode= -V -v --version -W --with-symbol-versions --without-symbol-versions -X:
+nohup	command	--help --version
+nologin		-c:command --command:command -h --help -i --init-file:file --interactive -l --login --noprofile --norc --posix -r --rcfile:file --restricted -V --version
+nproc	-	--all --help --ignore=- --version
+nroff		-b -C -c -d: -E -e -h --help -i -K:- -k -M:dir -m: -n:- -o: -P: -p -q -R -r: -S -s -T:device -t -U -V -v --version -W: -w: -z
+nsenter	command	-a --all -C?file -c --cgroup?file -e --env -F --follow-context -G:- -h --help -i?file --ipc?file --join-cgroup --keep-caps -m?file --mount?file -N: -n?file --net?file --net-socket: --no-fork -p?file --pid?file --preserve-credentials -r?dir --root?dir -S:- --setgid:- --setuid:- -T?file -t:pid --target:pid --time?file -U?file -u?file --user?file --user-parent --uts?file -V --version -W?dir -w?dir --wd?dir --wdns?dir -Z
+nslookup	host	-all -class: -d2 -debug -defname -domain: -fail --help -ndots:- -nod2 -nodebug -nodefname -nofail -norecurse -nosearch -novc -port:- -recurse -retry:- -search -sil -timeout:- -type: -vc --version -version
+ntpd		-4 -6 -c:file --configfile:file -D:- -d --debug-level --driftfile:file --dvar: -f:file -G -g -h --help -I:interface -i:dir --interface:interface --ipv4 --ipv6 --jaildir:dir -k:file --keyfile:file -L -l:file --logfile:file -m --mdns -N -n --nice --nofork --novirtualips -P:- -p:file --panicgate --pidfile:file --priority:- -q --quit -s:dir --set-debug-level:- --slew --statsdir:dir -t: --trustedkey: -U:- -u:user --updateinterval:- --user:user -V --var: --version -w:- --wait-sync:- -x -Z: -z:
+numfmt		-d: --debug --delimiter= --field= --format=- --from= --from-unit=- --grouping --header?- --help --invalid=- --padding=- --round= --suffix=- --to= --to-unit=- --version -z --zero-terminated
+objcopy		--add-gnu-debuglink=file --add-section= --add-symbol= --adjust-section-vma= --adjust-start=- --adjust-vma=- --adjust-warnings --alt-machine-code= -B: -b:- --binary-architecture= --binary-symbol-prefix=- --byte=- --change-addresses=- --change-leading-char --change-section-address= --change-section-lma= --change-section-vma= --change-start=- --change-warnings --compress-debug-sections? -D --decompress-debug-sections --disable-deterministic-archives --discard-all --discard-locals --dump-section= --elf-stt-common=yes,no --enable-deterministic-archives --extract-dwo --extract-symbol -F:- -G: -g --gap-fill= --globalize-symbol= --globalize-symbols= --help -I: -i? --info --input-target= --interleave? --interleave-width= -j:- -K: --keep-file-symbols --keep-global-symbol= --keep-global-symbols= --keep-section=- --keep-section-symbols --keep-symbol= --keep-symbols= -L: --localize-hidden --localize-symbol= --localize-symbols= --merge-notes -N: --no-adjust-warnings --no-change-warnings --no-merge-notes -O: --only-keep-debug --only-section=- --output-target= -p --pad-to= --prefix-alloc-sections=- --prefix-sections=- --prefix-symbols=- --preserve-dates -R:- --redefine-sym= --redefine-syms=file --remove-leading-char --remove-relocations=- --remove-section=- --rename-section= --reverse-bytes=- -S --set-section-alignment= --set-section-flags= --set-start= --strip-all --strip-debug --strip-dwo --strip-section-headers --strip-symbol= --strip-symbols= --strip-unneeded --strip-unneeded-symbol= --strip-unneeded-symbols= --target=- -U --update-section= -V -v --verbose --version -W: -w --weaken --weaken-symbol= --weaken-symbols= --wildcard -X -x
+objdump		-a --adjust-vma=- --all-headers --architecture= --archive-headers -b:- -C --ctf= --ctf-parent= -D -d? --debugging --debugging-tags --decompress --demangle? --disassemble? --disassemble-all --disassemble-zeroes --disassembler-color=off,terminal,on,extended --disassembler-options= --dwarf? --dwarf-depth=- --dwarf-start=- --dynamic-reloc --dynamic-syms -e -EB -EL --endian=- -F -f --file-headers --file-offsets --file-start-context --full-contents -G -g -H -h --headers --help -I:dir -i --info --inlines --insn-width=- -j: -L -l --line-numbers -M: -m: --no-addresses --no-recurse-limit --no-recursion-limit --no-show-raw-insn -P: -p --prefix=dir --prefix-addresses --prefix-strip=- --private= --private-headers --process-links -R -r --recurse-limit --recursion-limit --reloc -S -s --section= --section-headers --sframe= --show-all-symbols --show-raw-insn --source --source-comment?- --special-syms --stabs --start-address=- --stop-address=- --syms -T -t --target=- -U:- --unicode=- -V --version --visualize-jumps?color,extended-color,off -W? -w --wide -WK -WN -x -Z -z
+od	file	-A: -a --address-radix= -B -b -c -D -d -e --endian= -F -f --format= -H -h --help -I -i -j:- -L -l -N:- -O -o --output-duplicates --read-bytes=- -S:- -s --skip-bytes=- --strings?- -t: --traditional -v --version -w?- --width?- -X -x
+openvt		-c:- --console=- -e --exec -f --force -h --help -l --login -s --switch -u --user -V -v --verbose --version -w --wait
+partprobe		-d --dry-run -h --help -s --summary -V --version
+partx	device|file	-a --add -b --bytes -d --delete -g -h --help -l --list --list-types -n: --noheadings --nr: -o: --output: --output-all -P --pairs -r --raw -S:- -s --sector-size:- --show -t: --type: -u --update -V -v --verbose --version
+passwd	user	-a --all -d --delete -e --expire -h --help -i:- --inactive:- -k --keep-tokens -l --lock --maxdays:- --mindays:- -n:- -P:dir --prefix:dir -q --quiet -R:dir -r: --repository: --root:dir -S -s --status --stdin -u --unlock --version -w:- --warndays:- -x:-
+paste		-d: --delimiters= --help -s --serial --version -z --zero-terminated
+patch		-B:- -b --backup --backup-if-mismatch --basename-prefix=- --batch --binary -c --context -D: -d:dir --directory=dir --dry-run -E -e --ed -F:- -f --follow-symlinks --force --forward --fuzz=- -g:- --help -i:file --ifdef= --ignore-whitespace --input=file -l --merge? -N -n --no-backup-if-mismatch --normal -o:file --output=file -p:- --posix --prefix=- --quiet --quoting-style= -R -r:file --read-only= --reject-file=file --reject-format=- --remove-empty-files --reverse -s --silent --strip=- --suffix=- -T -t -u --unified -V: --verbose --version --version-control= -x:- -Y:- -Z -z:-
+pathchk		--help -P -p --portability --version
+peekfd	pid	-8 -c -d --duplicates-removed --eight-bit-clean --follow -h --help -n --no-headers -t --tgid -V --version
+pgrep	process	-A -a -c --cgroup: --count -d:- --delimiter:- --echo --env: --euid: --exact -F:file -f --full -G: -g: --group: -H: -h --help -i --ignore-ancestors --ignore-case --inverse -L -l --lightweight --list-full --list-name --logpidfile -n --newest --ns:pid --nslist: -O:- -o --older:- --oldest -P: -p: --parent: --pgroup: --pidfile:file -Q --queue: --quiet -r: --runstates: -s: --session: --shell-quote -t: --terminal: -U: -u: --uid: -V -v --version -w -x
+pidof	process	-c -d:- --help -n -o: -q -S:- -s -t --version -w -x -z
+pidstat	-	-C:- -d --dec= -e:command -G:- -H -h --help --human -I -l -p: -R -r -s -T: -t -U?user -u -V -v --version -w
+pidwait	process	-A -c --cgroup: --count --delimiter:- -e --echo --env: --euid: --exact -F:file -f --full -G: -g: --group: -H: -h --help -i --ignore-ancestors --ignore-case --inverse -L --lightweight --list-full --list-name --logpidfile -n --newest --ns:pid --nslist: -O:- -o --older:- --oldest -P: -p: --parent: --pgroup: --pidfile:file --queue: -r: --runstates: -s: --session: -t: --terminal: -U: -u: --uid: -V -v --version -w -x
+ping	host	-3 -4 -6 -A -a -B -b -C -c:- --count:- -D -d --debug -e: -f --flood -H -h --help -I:interface -i:- --ignore-routing --interval:- --ipv4 --ipv6 -L -l:- --linger:- -M: -m:- -n --numeric -O -p:- --pattern:- --preload:- -Q: -q --quiet -R -r --route -S:- -s:- --size:- -T: -t:- --timeout:- --ttl:- -U -V -v --verbose --version -W:- -w:-
+ping6	host	-3 -4 -6 -A -a -B -b -C -c:- --count:- -D -d -e: -F: -f -H -h --help -I:interface -i:- --interval:- --ipv6 -L -l:- --linger:- -M: -m:- -N: -n -O -p:- -Q: -q --quiet -R -r -S:- -s:- --size:- -T: -t: -U -V -v --version -W:- -w:-
+pinky	user	-b -f -h --help -i -l --lookup -p -q -s --version -w
+pipesz		-c --check -e -f: --fd:- --file: -g --get -h --help -i -n:- -o -q --quiet -s:- --set:- --stderr --stdin --stdout -V -v --verbose --version
+pkill	process	-:signal -9 -A -c --cgroup: --count --delimiter:- -e --echo --env: --euid: --exact -F:file -f --full -G: -g: --group: -H -h --help -i --ignore-ancestors --ignore-case --inverse -L --lightweight --list-full --list-name --logpidfile -m --mrelease -n --newest --ns:pid --nslist: -O:- -o --older:- --oldest -P: -p: --parent: --pgroup: --pidfile:file -q: --queue: -r: --require-handler --runstates: -s: --session: --signal:signal -t: --terminal: -U: -u: --uid: -V --version -x
+pmap	pid	-A: -C:file -c --create-rc --create-rc-to=file -d --device --extended -h --help -k -N:file -n -p -q --quiet --range= --read-rc --read-rc-from=file --show-path --use-kernel-name -V --version -X -x -XX
+popd	-	-n
+poweroff	=halt
+pr		-a --across -b -C: -c --columns= -D:- -d --date-format=- --double-space -e? --expand-tabs? -F -f --first-line-number= --form-feed -h:- --header=- --help -i? --indent=- -J --join-lines -l:- --length=- -m --merge -N: -n? --no-file-warnings --number-lines? -o:- --omit-header --omit-pagination --output-tabs? --page-width= --pages= -r -S?- -s?- --sep-string?- --separator?- --show-control-chars --show-nonprinting -T -t -v --version -W: -w:- --width=-
+printenv		-0 --help --null --version
+printf	-	--help --version
+prlimit	command	--as? -c? --core? --cpu? -d? --data? -e? -f? --fsize? -h --help -i? -l? --locks? -m? --memlock? --msgqueue? -n? --nice? --nofile? --noheadings --nproc? -o: --output= -p: --pid= -q? -r? --raw --rss? --rtprio? --rttime? -s? --sigpending? --stack? -t? -u? -V -v? --verbose --version -x? -y?
+prtstat	pid	--help -r --raw -V --version
+ps	-	-A -a -C:+process -c --cols:- --columns:- --context --cumulative -D: -d --date-format: --delimiter:- --deselect -e -F -f --forest --format: -G:+group -g: --Group:+group --group: -H --headers --help --info -j -L -l --lines:- -M -m -N --no-headers -O: -o: -P -p:+pid --pid:+pid --ppid:+pid -q: --quick-pid: --rows:- -s: --sid: --signames --sort: -T -t: --tty: -U:+user -u:+user --User:+user --user:+user -V --version -w --width:- -y -Z
+psfaddtable	=accton
+psfgettable	=accton
+psfstriptable	=accton
+psfxtable		-h --help -i: -if: -it: -nt -o: -of: -ot: -V --version
+psh	file	-a -b -C -c -e -f -h --help -i -l -m -n -o: -s -u -v --version -x	-c>program|file file
+pslog	process	--help -V --version
+pstree	pid|user	-A -a --arguments --ascii -C: -c --color= --compact-not -G -g -H:pid -h --help --hide-threads --highlight-all --highlight-pid=pid -l --long -N: -n --ns-changes --ns-sort= --numeric-sort -p -S -s --security-context --show-parents --show-pgids --show-pids -T -t --thread-names -U -u --uid-changes --unicode -V --version --vt100 -Z
+ptx		-A --auto-reference -b:file --break-file=file -F:- -f --flag-truncation=- --format= -G -g: --gap-size= --help -i:file --ignore-case --ignore-file=file -M: --macro-name= -O -o:file --only-file=file -R -r --references --right-side-refs -S:- --sentence-regexp=- -T -t --traditional --typeset-mode --version -W:- -w: --width= --word-regexp=-
+pushd	cdpath	-n
+pv		-0 -8 -A:- -a --average-rate --average-rate-window:- -B:- -b --bar-style: --bits --buffer-percent --buffer-size:- --bytes -C -D:- -d:pid --delay-start:- --discard -E -e --error-skip-block:- --eta -F:- -f --fineta --force --format:- -g --gauge -H:- -h --height:- --help -I -i:- --interval:- -k -L:- -l --last-written:- --line-mode -m:- -N: -n --name: --no-splice --null --numeric -o:file --output:file -P:file -p --pidfile:file --progress -q --quiet -r --rate --rate-limit:- -S -s:- --si --size:- --skip-errors --stats --stop-at-size --store-and-forward:file --sync -T -t --timer -U:file -u: -V -v --version -W -w:- --wait --watchfd:pid --width:- -X -Y -Z:-
+pwck		-b --badname --help -q --quiet -R:dir -r --read-only --root:dir -s --sort --version
+pwconv	=grpconv
+pwd	-	--help -L --logical -P --physical --version
+pwdx	pid	-h --help -V --version
+pwunconv	=grpconv
+ranlib		-D -H -h --help -t -U -V -v --version
+rbash	=bash
+rdate		-4 -6 -a -b:- -c --help -n -o:- -p -s -t: -u -v --version
+read	variable	-a:variable -d:- -E -e -i:- -N:- -n:- -p:- -r -s -t:- -u:-
+readarray	=mapfile
+readelf		-A -a --all --arch-specific --archive-index -C -c --ctf= --ctf-parent= --ctf-strings= --ctf-symbols= -D -d --debug-dump? --decompress --demangle? --display-section= --dwarf-depth=- --dwarf-start=- --dyn-syms --dynamic -e --enable-checks --extra-sym-info --file-header -g -H -h --headers --help --hex-dump= --histogram -I -j: -L -l --lint --lto-syms -n --no-demangle --no-extra-sym-info --no-recurse-limit --no-recursion-limit --notes -P -p: --process-links --program-headers -R: -r --recurse-limit --recursion-limit --relocated-dump= --relocs -S -s --section-details --section-groups --section-headers --sections --segments --sframe= --silent-truncation --string-dump= --sym-base= --symbols --syms -T -t -U:- -u --unicode=- --unwind --use-dynamic -V -v --version --version-info -W -w? --wide -wK -wN -X -x: -z
+readlink		--canonicalize --canonicalize-existing --canonicalize-missing -e -f --help -m -n --no-newline -q --quiet -s --silent -v --verbose --version -z --zero
+readonly	export	-A -a -f -p	-f>function
+readprofile		-a --all -b --counters -h --help --histbin -i --info -M:- -m:file --mapfile:file --multiplier:- -n --no-auto -p:file --profile:file -r --reset -s -V -v --verbose --version
+realpath		--canonicalize --canonicalize-existing --canonicalize-missing -E -e --help -L --logical -m --no-symlinks -P --physical -q --quiet --relative-base=dir --relative-to=dir -s --strip --version -z --zero
+reboot	=halt
+red		-E --extended-regexp -G -h --help -l --loose-exit-status -p: --prompt= -q --quiet -r --restricted -s --script --silent --strip-trailing-cr --traditional --unsafe-names -V -v --verbose --version
+rename		-a --all --help -l --last -n --no-act -s --symlink -v --verbose --version
+renice	- pid	-g --help -n: -p --pgrp --pid --priority= --relative= -u --user --version	-n,--priority,--relative,-p,--pid>pid;-u,--user>user;-g,--pgrp>-
+reset		-c -e: --erase= --help -I -i: --interrupt= -k: --kill= -m: --map= --modes --no-init -Q -q --query --quiet -r --report -s --shell -V --version -w --window
+resize		-c --help -s -u --version
+resize2fs		-b -d: -F -f --help -M -P -p -S: -s --version -z:
+resizecons		-h --help -lines:- -V --version
+resizepart	=accton
+return	-
+rev		-0 --help --version --zero
+rm		-d --dir -f --force --help -I -i --interactive?never,once,always --no-preserve-root --one-file-system --preserve-root? -R -r --recursive -v --verbose --version
+rmdir	dir	--help --ignore-fail-on-non-empty -p --parents -v --verbose --version
+rnano		-% -/ -0 -@ -_ -A -a --afterends --atblanks --autoindent -B -b --backup --backupdir= --boldtext --bookstyle --breaklonglines -C: -c --colonparsing --constantshow --cutfromcursor -D -d -E -e --emptyline -F -f: --fill= -G -g --guidestripe= -H -h --help --historylog -I -i --ignorercfiles --indicator -J: -j --jumpyscrolling -K -k -L -l --linenumbers --listsyntaxes --locking -M -m --minibar --modernbindings --mouse --multibuffer -N -n --noconvert --nohelp --nonewlines --noread --nowrap -O -o: --operatingdir= -P -p --positionlog --preserve -Q: -q --quickblank --quotestr= -R -r: --rawsequences --rcfile= --rebinddelete --restricted -S -s: --saveonexit --showcursor --smarthome --softwrap --speller= --stateflags --syntax= -T: -t --tabsize= --tabstospaces --trimblanks -U -u --unix -V -v --version --view -W -w --wordbounds --wordchars= -X: -x -Y: -y -Z -z --zap --zero
+route		-4 -6 -A: -C --cache -e --extend -F --fib -h --help -host --inet --inet6 -N -n -net --numeric --symbolic -V -v --verbose --version
+rsync	remote	-0 -4 -6 -8 --8-bit-output -@:- -A -a --acls --address= --append --append-verify --archive --atimes -B:- -b --backup --backup-dir=dir --block-size=- --blocking-io --bwlimit= -C -c --cc= --checksum --checksum-choice= --checksum-seed=- --chmod= --chown=user --compare-dest=dir --compress --compress-choice= --compress-level=- --compress-threads= --config=file --contimeout=- --copy-dest=dir --copy-devices --copy-dirlinks --copy-links --copy-unsafe-links --cvs-exclude -D -d --daemon --debug= --del --delay-updates --delete --delete-after --delete-before --delete-delay --delete-during --delete-excluded --delete-missing-args --devices --dirs --dparam= --drop-D --dry-run -E -e:command --early-input=file --exclude=- --exclude-from=file --executability --existing -F -f: --fake-super --files-from=file --filter= --force --from0 --fsync --fuzzy -g --group --groupmap= -H -h --hard-links --help --human-readable -I -i --i-d --i-r --iconv= --ignore-errors --ignore-existing --ignore-missing-args --ignore-non-existing --ignore-times --implied-dirs --inc-recursive --include=- --include-from=file --info= --inplace --insecure-links --ipv4 --ipv6 --itemize-changes -J -K -k --keep-dirlinks -L -l --link-dest=dir --links --list-only --log-file=file --log-file-format=- --log-format= -M: -m --max-alloc=- --max-delete=- --max-size=- --min-size=- --mkpath --modify-window=- --munge-links -n --new-compress --no-detach --no-i-r --no-implied-dirs --no-inc-recursive --no-motd --no-o --no-W --numeric-ids -O -o --old-args --old-compress --old-d --old-dirs --omit-dir-times --omit-link-times --one-file-system --only-write-batch=file --open-noatime --out-format=- --outbuf=- --owner -P -p --partial --partial-dir=dir --password-file=file --perms --port=- --preallocate --progress --protect-args --protocol=- --prune-empty-dirs -q --qsort --quiet -R -r --read-batch=file --recursive --relative --remote-option= --remove-sent-files --remove-source-files --rsh=command --rsync-path=command -S -s --safe-links --secluded-args --size-only --skip-compress= --sockopts= --sparse --specials --stats --stderr= --stop-after= --stop-at=- --suffix=- --super -T:dir -t --temp-dir=dir --time-limit= --timeout=- --times --trust-sender -U -u --update --usermap= -V -v --verbose --version -W --whole-file --write-batch=file --write-devices -X -x --xattrs -y -z --zc= --zl=- --zt=
+rtcwake		-A:file -a --adjfile:file --auto -d: --date: --device: --dry-run -h --help -l --list-modes --local -m:- --mode:- -n -s:- --seconds:- -t: --time: -u --utc -V -v --verbose --version
+run-parts		-a: --arg= --debug --exit-on-error --help --list --lsbsysinit --new-session --regex= --report --reverse --stdin --test -u: --umask= -v --verbose --version
+runcon		-c --compute --help -l: -r: --range: --role: -t: --type: -u:user --user:user --version
+runlevel		--help --version
+runuser	user	-c:command --command=command -f --fast -G:group -g:group --group=group -h --help -l --login -m --no-pty -P -p --preserve-environment --pty -s:file --session-command=command --shell=file --supp-group=group -T -u:user --user=user -V --version -w: --whitelist-environment=	-u,--user>command
+sa		-a --ahz: -b -c -D -d --dont-read-summary-files -f --group-summary -h --help -i -j -K -k -l --list-all-names -m --merge -n --not-interactive --other-acct-file:file --other-savacct-file:file --other-usracct-file:file -P -p --percentages --print-ratio --print-seconds --print-users -r --reverse-sort -s --separate-forks --separate-times --show-paging --show-paging-avg --sort-avio --sort-cpu-avmem --sort-ksec --sort-num-calls --sort-real-time --sort-sys-user-div-calls --sort-tio -t --threshold: -u --user-summary -V -v: --version
+sa1		--boot -D -F -f --help -L --rotate --sleep -V --version
+sa2		-A -B -b -C -D -d -e? -F? -f? -H -h --help --human -I? -o? -p --pretty -q? -r? -S -s? -t -u? -V -v --version -W -w -x -y -z
+sadc		-D -F -f --help -L -V --version
+sadf		-C -c -d --dev= -e?- --fs= -g -H -h --help --iface= --int= -J -j -l -O: -P: -p -r -s?- -T -t -U -V --version -x
+sar		-A -B -b -C -D -d --dec= --dev= -e?- -F? -f?file --fs= -H -h --help --human -I? -i:- --iface= --int= -j: -m: -n: -o?file -P: -p --pretty -q? -r? -S -s?- -t -u? -V -v --version -W -w -x -y -z
+scp	remote	-3 -4 -6 -A -B -C -c: -D:command -d -F:file -f --help -i:file -J:account -l:- -O -o:sshoption -P:- -p -q -R -r -S:program -s -T -t -v --version -X:
+screen	-	-A -a -c:file -D -d -e: -f? -fa -fn -h:- --help -i -L -list -Logfile:file -ls -m -O -p:window -Q -q -R -r -RR -S:- -s:file -T: -t:- -U -v --version -wipe -X -x
+script	file	-a --append -B:file -c:command --command=command -E:always,auto,never -e --echo=always,auto,never -f --flush --force --help -I:file --log-in=file --log-io=file --log-out=file --log-timing= --logging-format=- -m:- -O:file -o:- --output-limit=- -q --quiet --return -T: -t? --timing? --version
+scriptlive		-B: -c: --command= -d: --divisor= -E: --echo= -h --help -I: --log-in= --log-io= --log-timing= -m: --maxdelay= -T: -t: --timing= -V --version
+scriptreplay		-B: -c: --cr-mode= -d: --divisor= --help -I: --log-in= --log-io= --log-out= --log-timing= -m:- --maxdelay=- -O: -s:file --stream= --summary -T: -t: --timing= --typescript=file --version -x:
+sdiff		-a -B -b -d --diff-program=command -E --expand-tabs -H --help -I: -i --ignore-all-space --ignore-blank-lines --ignore-case --ignore-matching-lines: --ignore-space-change --ignore-tab-expansion --ignore-trailing-space -l --left-column --minimal -o:file --output:file -s --speed-large-files --strip-trailing-cr --suppress-common-lines -t --tabsize: --text --version -W -w:- --width:- -Z
+sed	- file	-b --binary --debug -E -e:- --expression=- -f:file --file=file --follow-symlinks --help -i?- --in-place?- -l:- --line-length=- -n --null-data --posix --quiet -r --regexp-extended -s --sandbox --separate --silent -u --unbuffered --version -z --zero-terminated	-e,--expression,-f,--file>file
+sendmail		-A: -Ac -Am -B: -b: -bi -bm -bp -bv -C:file -D: -d? -F: -f: -G -h:- --help -i -L: -m -N:always,auto,never -n -O: -o: -odb -odd -odi -odq -oee -oem -oep -oeq -oew -oi -p: -Q? -q?- -qf -qI:- -qR: -qS: -R: -r: -t -V: -v --version -X:
+seq	-	--equal-width -f:- --format=- --help -s:- --separator=- --version -w
+service	service start,stop,restart,reload,status	--help --status-all --version
+set	-	-- +o:setopt -a -B -b -C -E -e -f -H -h -k -m -n -o:setopt -P -p -T -t -u -v -x
+setarch	command	-3 --32bit --3gb --4gb --addr-compat-layout --addr-no-randomize -B -F --fdpic-funcptrs -h --help -I -L --list --mmap-page-zero -R --read-implies-exec -S --short-inode --show? --sticky-timeouts -T --uname-2.6 -V -v --verbose --version --whole-seconds -X -Z
+setfacl	file	-b -d --default -h --help -k -L --logical -M:file -m: --mask --modify: --modify-file:file -n --no-mask -P --physical -R --recursive --remove: --remove-all --remove-default --remove-file:file --restore=file --set: --set-file:file --test -v --version -X:file -x:
+setfattr		-h --help -n: --name: --no-dereference -P --physical --raw --remove: --restore:file -v: --value: --version -x:
+setfont		-C:device --console=device --consolemap= -d --default8x=- --double -f --font-height=- --force -h --help -hN:- -m: -N:- -O:file -o:file -om:file -ou:file --output-consolemap=file --output-font=file --output-fullfont=file --output-unicodemap=file -R --reset -u: --unicodemap= -V -v --verbose --version
+setkeycodes	=chvt
+setleds		-caps -D --default -F --flags -h --help -L --leds -num -scroll -V -v --verbose --version
+setpgid		-f --foreground -h --help -V --version
+setpriv	command	--ambient-caps: --apparmor-profile: --bounding-set: --clear-groups -d --dump --egid:group --euid:user --groups:group -h --help --inh-caps: --init-groups --keep-groups --landlock-access: --landlock-rule: --list-caps --nnp --no-new-privs --pdeathsig: --ptracer:pid --regid:group --reset-env --reuid:user --rgid:group --ruid:user --seccomp-filter:file --securebits:- --selinux-label:- -V --version
+setsid	command	-c --ctty -f --fork --help --version -w --wait
+setterm		--appcursorkeys= --append= --background= --bfreq? --blank? --blength? --blink= --bold= --clear? --clrtabs? --cursor= --default --file= --foreground= --half-bright= --hbcolor= --help --initialize --inversescreen= --linewrap= --msg= --msglevel= --powerdown? --powersave= --regtabs? --repeat= --reset --reverse= --store --term= --ulcolor= --underline= --version
+setvtrgb	=chvt
+sfdisk	device|file	-A -a --activate --append -b --backup --backup-file:file --backup-pt-sectors --bytes --color?always,auto,never -d --delete --discard-free --disk-id --dump -F -f --force -g -h --help -J --json -L -l --label: --Linux --list --list-free --list-types --lock?yes,no,nonblock --move-data?file -N:- -n --no-act --no-reread --no-tell-kernel -O:file -o: --output: --part-attrs --part-label --part-type --part-uuid --partno:- -q --quiet -r --relocate: --reorder -s --sector-size:- --show-geometry --show-size -T -u: --unit: -V -v --verify --version -W:always,never,auto -w:always,never,auto --wipe:always,never,auto --wipe-partitions:always,never,auto -X:
+sftp	account	-2 -4 -6 -A -a -B:- -b:file -C -c: -D:command -F:file -f --help -i:file -J:account -l:- -N -o:sshoption -P:- -p -q -R:- -r -S:program -s: -v --version -X:
+sftp-server		-d:dir -e -f: -h --help -l:- -P: -p: -Q: -R -u:- --version
+sg	=newgrp
+sh	file	-c	-c>program|file file
+sha1sum	=md5sum
+sha224sum	=md5sum
+sha256sum	=md5sum
+sha384sum	=md5sum
+sha512sum	=md5sum
+shar		-a --archive-name= -B --basename --bzip2 -C:command -c --compactor=command --cut-mark -D -d: -F -f --force-prefix -g:- --gzip -h --help --here-delimiter= -I:file --input-file-list=file --intermix-type -j -L:- -l:- --level-for-gzip=- --level-of-compression=- -M -m --mixed-uuencode -n: --net-headers --no-character-count --no-check-existing --no-i18n --no-md5-digest --no-piping --no-timestamp -o: --output-prefix= -P -p --print-text-domain-dir -Q -q --query-user --quiet --quiet-unshar -S -s: --silent --split-size-limit=- --stdin-file-list --submitter= -T -t --text-files --translate --uuencode -V -v --vanilla-operation --version --whole-size-limit=- -X -x -z
+shift	-
+shopt	shopt	-o -p -q -s -u	-o>setopt
+showconsolefont		-C:device --console=device -h --help -i --info -V -v --verbose --version
+showkey		-a --ascii -h --help -k --keycodes -s --scancodes -t:- --timeout:- -V --version
+shred		--exact -f --force --help --iterations=- -n:- --random-source=file --remove? -s:- --size=- -u -v --verbose --version -x -z --zero
+shuf		-e --echo --head-count=- --help -i: --input-range= -n:- -o:file --output=file -r --random-source=file --repeat --version -z --zero-terminated
+shutdown		-a -c -F -f -H -h --help -k -n -P -Q -q -r -t:- --version
+size		-? -A -B --common -d -f --format= -G -H -h --help -o --radix= -t --target= --totals -V -v --version -x
+skill	pid	-:signal -9 -c: --command= -f --fast -h --help -i --interactive -L -l --list -n --no-action --ns=pid --nslist= -p:pid --pid=pid -t: --table --tty= -u:user --user=user -V -v --verbose --version -w --warnings
+slabtop	-	-d:- --delay:- -h --help --human -o --once -s: --sort: -V --version
+sleep	-	--help --version
+snice	=skill
+socat		-0 -4 -6 -b:- -D -d -d0 -d1 -d2 -d3 -d4 -dd -ddd -dddd -h --help -hh -hhh -L:file -lf:file -lh -lm? -lp: -ls -lu -ly? -R:file -r:file -S: --statistics -T:- -t:- -U -u -V -v --version -W:file -x
+sort		-b --batch-size=- --buffer-size=- -C -c --check?quiet,silent,diagnose-first --compress-program= -d --debug --dictionary-order -f --field-separator=- --files0-from= -g --general-numeric-sort -h --help --human-numeric-sort -i --ignore-case --ignore-leading-blanks --ignore-nonprinting -k: --key= -M -m --merge --month-sort -n --numeric-sort -o:file --output=file --parallel=- --quiet-check -R -r --random-sort --random-source= --reverse -S:- -s --sort=general-numeric,human-numeric,month,numeric,random,version --stable -T:dir -t:- --temporary-directory=dir -u --unique -V --version --version-sort -y?- -z --zero-terminated
+source	file	-p:-
+split		-a:- --additional-suffix= -b:- --bytes=- -C:- -d --decimal?- -e --elide-empty-files --filter=command --help --hex-suffixes?- --hexadecimal?- -l:- --line-bytes=- --lines=- -n: --number= --numeric-suffixes?- --separator=- --suffix-length=- -t:- -u --unbuffered --verbose --version -x
+ss		-0 -4 -6 -A: -a --all -B -b --bound-inactive --bpf --cgroup --context --contexts -D:file -d --dccp --diag=file -E -e --events --extended -F:file -f: --family= --filter=file -H -h --help -i --inet-sockopt --info --ipv4 --ipv6 -K --kill -l --listening -M -m --memory --mptcp -N: -n --net= --no-header --no-queues --numeric -O -o --oneline --options -p --packet --processes -Q --query= -r --raw --resolve -S -s --sctp --socket= --summary -T -t --tcp --threads --tos -tulpn -u --udp --unix -V --version --vsock -w -x -Z -z
+ssh	account command	-1 -2 -4 -6 -A -a -B:interface -b: -C -c: -D: -E:file -e: -F:file -f -G -g --help -I: -i:file -J:account -K -k -L: -l:user -M -m: -N -n -O:check,forward,cancel,exit,stop -o:sshoption -P: -p:- -Q:cipher,cipher-auth,mac,kex,key,key-ca-sign,key-cert,key-plain,key-sig,protocol-version,sig -q -R: -S:file -s -T -t -V -v --version -W:- -w: -X -x -Y -y
+ssh-add		-C -c -D -d -E: -e: -H: -h: --help -K -k -L -l -q -S: -s: -T -t: -v --version -X -x
+ssh-agent		-a:file -c -D -d -E: --help -k -O: -P: -s -t: --version
+ssh-copy-id	host	-? -F:file -f -h --help -i?file -n -o: -p:- -s -t:file --version -x
+ssh-keygen	-	-A -a: -B -b:- -C: -c -D: -E: -e -F:host -f:file -g -H -h --help -I:- -i -K -k -L -l -M: -m: -N:- -n: -O: -o -P:- -p -Q -q -R:host -r:host -s: -t:ed25519,ecdsa,rsa,ed25519-sk,ecdsa-sk -U -u -V: -v --version -w: -X -Y: -y -Z: -z:-
+ssh-keyscan	host	-4 -6 -c -D -f:file -H --help -O: -p:- -q -T:- -t: -v --version
+sshd		-4 -6 --allow-peer: -C: -c: -D -d -E:file -e -f: -G -g:- -h: --help -i --lease-done:file -o: --only-port=- -p:- -q -T -t -u:- -V --version
+start-stop-daemon	command	-a:command -b --background -C -c:user --chdir:dir --chroot:dir --chuid:user -d:dir --exec:command -g:group --group:group -H --help -I: --iosched: -K -k:- -m --make-pidfile -N:- -n: --name: --nicelevel:- --no-close --notify-await --notify-timeout:- -O:file -o --oknodo --output:file -P: -p:file --pid:pid --pidfile:file --ppid:pid --procsched: -q --quiet -R: -r:dir --remove-pidfile --retry: -S -s:signal --signal:signal --start --startas:command --status --stop -T -t --test -u:user --umask:- --user:user -V -v --verbose --version -x:command
+stat		-c:- --cached=always,never,default --dereference -f --file-system --format=- --help -L --printf=- -t --terse --version
+stdbuf	command	-e:- --error=- --help -i:- --input=- -o:- --output=- --version
+strace	command	-A -a: --abbrev= --absolute-timestamps?- --always-show-pid --argv0= --attach= -b: -C -c --columns= --const-print-style= -D -d --daemonize?grandchild,pgroup,session -DD -DDD --debug --decode-fds? --decode-pids= --detach-on= -E: -e: --env= -f --failed-only --fault= -ff --follow-forks -h --help -I:- -i --inject= --instruction-pointer --interruptible=anywhere,waiting,never,never_tstp -k --kill-on-exit --kvm= -n --no-abbrev -O:- -o:file --output=file --output-append-mode --output-separately -P:file -p: --pidns-translation -q -qq -qqq --quiet? -r --raw= --read= --relative-timestamps?s,ms,us,ns -S: -s:- --seccomp-bpf --secontext? --signal= --signals= --silence? --silent? --stack-trace? --stack-trace-frame-limit= --status= --string-limit=- --strings-in-hex?all,none,non-ascii,non-ascii-chars --successful-only --summary --summary-columns= --summary-only --summary-sort-by= --summary-syscall-overhead=- --summary-wall-clock --syscall-limit=- --syscall-number --syscall-times?s,ms,us,ns -T -t --timestamps?- --tips? --trace= --trace-fds= --trace-path=file -tt -ttt -U: -u:user --user=user --username=user -V -v --verbose= --version -w --write= -X:raw,abbrev,verbose -x -xx -Y -y -yy -Z -z
+strings		-a --all --bytes:- -C: -d --data -e:- --encoding:- -f --help --include-all-whitespace -n:- -o --output-separator:- --print-file-name --radix: -s:- -T: -t: --target: -U: --unicode: --version -w
+strip		-D -d --disable-deterministic-archives --discard-all --discard-locals --enable-deterministic-archives -F:- -g --help -I:- --info --input-target=- -K: --keep-file-symbols --keep-section=- --keep-section-symbols --keep-symbol= -M --merge-notes -N: --no-merge-notes -O:- -o:file --only-keep-debug --output-target=- -p --preserve-dates -R:- --remove-relocations=- --remove-section=- -S -s --strip-all --strip-debug --strip-dwo --strip-section-headers --strip-symbol= --strip-unneeded --target=- -U -V -v --verbose --version -w --wildcard -X -x
+stty		-a --all -echo -F: --file= -g --help --save --version
+su	user	-c:command --command=command -f --fast -G:group -g:group --group=group -h --help -l --login -m --no-pty -P -p --preserve-environment --pty -s:file --session-command=command --shell=file --supp-group=group -T -V --version -w: --whitelist-environment=
+sudo	command	-A --askpass -B -b --background --bell -C:- --chdir=dir --chroot=dir --close-from=- --command-timeout=- -D:dir -E -e --edit -g:group --group=group -H -h:host --help --host=host -i -K -k -l --list --login -N -n --no-update --non-interactive --other-user=user -P -p:- --preserve-env? --preserve-groups --prompt=- -R:dir --remove-timestamp --reset-timestamp -S -s --set-home --shell --stdin -T:- -U:user -u:user --user=user -V -v --validate --version	-e,--edit>file
+sudoedit		-A --askpass -B --bell -C:- --chdir= --chroot= --close-from=- --command-timeout=- -D: -g:group --group=group -h --help -k -N -n --no-update --non-interactive -p:- --prompt=- -R: --reset-timestamp -S --stdin -T:- -u:user --user=user -V --version
+sudoreplay		-d:dir --directory=dir -F -f: --filter= --follow -h --help -l --list -m:- --max-wait=- -n --no-resize --non-interactive -R -S -s: --speed= --suspend-wait -V --version
+sulogin		-e --force -h --help --login-shell -p -t:- --timeout=- -V --version
+sum		--help -r -s --sysv --version
+suspend	-
+svc	-
+svc reload	-
+svc restart	service
+svc start	service
+svc status	service
+svc stop	service
+swaplabel		-h --help -L:- --label:- -U:- --uuid:- -V --version
+swapoff	device|file	-a --all -h --help -L:- -U:- -V -v --verbose --version
+swapon	device|file	-a --all --bytes -d? --discard? -e -f --fixpgsz --fstab:file -h --help --ifexists -L:- --noheadings -o: --options: --output-all -p:- --priority:- --raw -s --show?- --summary -T:file -U:- -V -v --verbose --version
+switch_root	=accton
+sync	-	-d --data -f --file-system --help --version
+sysctl		-A -a --all -b --binary -d --deprecated --dry-run -e -f?file -h --help --ignore --load?file -N -n --names -o -p?file --pattern:- -q --quiet -r:- --system -V --values --version -w --write -X -x
+syslogd		-4 -6 -? -a:file -B:- -b: --bind= --bind-port=- -D:dir -d --debug -f:file -h --help --hop --inet --input --ipany --ipv4 --ipv6 -l: --local-time -m: --mark= -n --no-detach --no-forward --no-klog --no-unixaf -P:file -p:file --pidfile=file -r --rcdir=dir --rcfile=file -S -s: --socket=file --sync -T --usage -V --version
+systemctl	-	-a --all -f --failed --force --full -h --help -i -l --legend=yes,no --lines=- -n:- --no-ask-password --no-block --no-legend --no-pager --no-reload --no-wall --no-warn --now -o:entryform --output=entryform -P:- -p:- --plain --property=- -q --quiet --root=dir --state=+active,inactive,failed,running,exited,dead,loaded,enabled,disabled,static,masked,not-found --system -t:+unittype --timestamp=pretty,utc,unix --type=+unittype --value --version
+systemctl cat	unit
+systemctl daemon-reload	-
+systemctl disable	unitfile
+systemctl enable	unitfile
+systemctl halt	-
+systemctl is-active	unit
+systemctl is-enabled	unit
+systemctl is-failed	unit
+systemctl is-system-running	-
+systemctl list-timers	-
+systemctl list-unit-files	-
+systemctl list-units	-
+systemctl poweroff	-
+systemctl reboot	-
+systemctl reenable	unitfile
+systemctl reload	unit
+systemctl reload-or-restart	unit
+systemctl rescue	-
+systemctl restart	unit
+systemctl show	unit
+systemctl start	unit
+systemctl status	unit
+systemctl stop	unit
+systemctl try-reload-or-restart	unit
+systemctl try-restart	unit
+tabs		-a -a2 -c -c2 -c3 -d -f --help -n -p -s -T: -u -V --version
+tac		-b --before --help -r --regex -s:- --separator=- --version
+tail		--bytes=- -c:- -F -f --follow?name,descriptor --help --lines=- --max-unchanged-stats=- -n:- --pid=pid -q --quiet --retry -s:- --silent --sleep-interval=- -v --verbose --version -z --zero-terminated
+tar	member	-A -a --absolute-names --acls --add-file= --after-date=- --anchored --append --atime-preserve? --auto-compress -B -b:- --backup? --block-number --blocking-factor=- --bzip2 -C:dir -c --catenate --check-device --check-links --checkpoint?- --checkpoint-action= --clamp-mtime --compare --compress --concatenate --confirmation --create -d --delay-directory-restore --delete --dereference --diff --directory=dir --exclude=- --exclude-backups --exclude-caches --exclude-caches-all --exclude-caches-under --exclude-from=file --exclude-ignore=file --exclude-ignore-recursive=file --exclude-tag=file --exclude-tag-all=file --exclude-tag-under=file --exclude-vcs --exclude-vcs-ignores --extract -F:command -f:archive --file=archive --files-from=file --force-local --format=gnu,oldgnu,pax,posix,ustar,v7 --full-time -G -g:file --get --group=group --group-map=file --gunzip --gzip -H:- -h --hard-dereference --help --hole-detection= -I:command -i --ignore-case --ignore-command-error --ignore-failed-read --ignore-zeros --incremental --index-file=file --info-script=command --interactive -J -j -K: -k --keep-directory-symlink --keep-newer-files --keep-old-files -L:- -l --label=- --level=- --list --listed-incremental=file --lzip --lzma --lzop -M -m --mode=- --mtime=- --multi-volume -N:- --new-volume-script=command --newer=- --newer-mtime=- --no-acls --no-anchored --no-auto-compress --no-check-device --no-delay-directory-restore --no-ignore-case --no-ignore-command-error --no-null --no-overwrite-dir --no-quote-chars=- --no-recursion --no-same-owner --no-same-permissions --no-seek --no-selinux --no-unquote --no-verbatim-files-from --no-wildcards --no-wildcards-match-slash --no-xattrs --null --numeric-owner -O --occurrence?- --one-file-system --one-top-level?dir --overwrite --overwrite-dir --owner=user --owner-map=file -P -p --pax-option= --preserve-order --preserve-permissions --quote-chars=- --quoting-style= -R -r --read-full-records --record-size=- --recursion --recursive-unlink --remove-files --restrict --rmt-command=command --rsh-command=command -S -s --same-order --same-owner --same-permissions --seek --selinux --show-defaults --show-omitted-dirs --show-stored-names --show-transformed-names --skip-old-files --sort= --sparse --sparse-version= --starting-file= --strip-components=- --suffix=- -T:file -t --tape-length=- --test-label --to-command=command --to-stdout --totals?signal --touch --transform=- -U -u --uncompress --ungzip --unlink-first --unquote --update --use-compress-program=command --utc -V:- -v --verbatim-files-from --verbose --verify --version --volno-file=file -W -w --warning= --wildcards --wildcards-match-slash -X:file -x --xattrs --xattrs-exclude=- --xattrs-include=- --xform=- --xz -Z -z --zstd
+taskset	- command	-a --all-tasks -c --cpu-list -h --help -p --pid -V --version	-p,--pid>pid
+tcpdump		-# -A -a --absolute-tcp-sequence-numbers -B: -b --buffer-size= -C:- -c:- --count -D -d --direction= --dont-verify-checksums -e -F:file -f -G:- -h --help -I -i:interface --immediate-mode --interface=interface -J -j: -K -L -l --linktype= --list-data-link-types --list-interfaces --list-time-stamp-types -m:file --micro --monitor-mode -N -n --nano --no-optimize --no-promiscuous-mode --number -O -p --packet-buffered --print -Q: -q -r:file --relinquish-privileges=user -S -s:- --snapshot-length=- -T: -t --time-stamp-precision= --time-stamp-type= -tt -ttt -tttt -ttttt -U -V:file -v --version -vv -vvv -W:- -w:file -X -x -y: -Z:user -z:command
+teapot		-? -? -c:file -e:file -g: -h --help -p:dir -q -s:signal -T -t -V -v --version
+tee		-a --append --help -i --ignore-interrupts --output-error?warn,warn-nopipe,exit,exit-nopipe -p --version
+telinit		-e: --help -t:- --version
+telnet	host	-4 -6 -8 -? -a -b: --binary --binary-output --bind= -c -d --debug --disable-auth= -E -e:- --encrypt --escape=- --help --ipv4 --ipv6 -K -k: -L -l:user --login -n:file --no-escape --no-login --no-rc -r --realm= --rlogin --trace=file --user=user --version -X: -x
+telnetd		-? -a:- --authmode=- -D? --debug? -h --help --no-hostinfo -V --version
+test		-a -b -c -d -e -ef -eq -f -G -g -ge -gt -h --help -k -L -le -lt -N:file -n -ne -nt -O -o -ot -p -r -S -s -t -u --version -w -x -z
+tftp	host	-4 -6 -c --help -m:- -V -v --version
+tftpd		-4 -6 -a: --address= -B:- --blocksize=- -c --create --foreground --help --ipv4 --ipv6 -L -l --listen -m:file --map-file=file -P:file -p --permissive --pidfile=file --port-range= -R: -r: --refuse= --retransmit= -s --secure -T: -t:- --timeout=- -U:- -u:user --umask=- --user=user -V -v --verbose --verbosity=- --version
+tic	=captoinfo
+time	command	-a --append -f:- --format=- --help -o:file --output=file -p --portability -q --quiet -v --verbose --version
+timeout	- command	-f --foreground --help -k: --kill-after= -p --preserve-status -s:signal --signal=signal -v --verbose --version
+times	-
+tload	-	-d:- --delay:- -h --help -s: --scale: -V --version
+tmux	-	-2 -C -c: -D -f:file --help -L: -l -N -S:file -T: -u -V -v --version
+tmux attach-session	-	-E -c:dir -d -f: -r -t:session -x
+tmux bind-key	-	-N: -T: -n -r
+tmux break-pane	-	-F:- -P -a -b -d -n: -s:window -t:window
+tmux capture-pane	-	-C -E: -J -N -P -S: -T -a -b: -e -p -q -t:window
+tmux choose-tree	-	-F:- -G -K:- -N -O: -Z -f: -r -s -t:window -w
+tmux clear-history	-	-H -t:window
+tmux clear-prompt-history	-	-T:
+tmux clock-mode	-	-H -M -d -e -q -s:window -t:window -u
+tmux command-prompt	-	-1 -F -I: -N -T: -b -i -k -p: -t:
+tmux confirm-before	-	-b -c: -p:- -t: -y
+tmux customize-mode	-	-F:- -N -Z -f: -t:window
+tmux detach-client	-	-E:command -P -a -s:session -t:
+tmux display-menu	-	-C: -H: -M -O -S: -T:- -b:- -c: -s: -t:window -x: -y:
+tmux display-message	-	-F:- -I -N -a -c: -d:- -l -p -t:window -v
+tmux display-panes	-	-N -b -d:- -t:
+tmux display-popup	-	-B -C -E -S: -T:- -b:- -c: -d:dir -e: -h: -s: -t:window -w: -x: -y:
+tmux find-window	-	-C -N -T -Z -i -r -t:window
+tmux has-session	-	-t:session
+tmux if-shell	-	-F -b -t:window
+tmux join-pane	-	-b -d -f -h -l:- -s:window -t:window -v
+tmux kill-pane	-	-a -t:window
+tmux kill-server	-
+tmux kill-session	-	-C -a -t:session
+tmux kill-window	-	-a -t:window
+tmux last-pane	-	-Z -d -e -t:window
+tmux list-clients	-	-F:- -f: -t:session
+tmux list-keys	-	-1 -F:- -N -P:- -T: -a
+tmux list-panes	-	-F:- -a -f: -s -t:window
+tmux list-sessions	-	-F:- -f:
+tmux list-windows	-	-F:- -a -f: -t:session
+tmux load-buffer	file	-a -b: -t:
+tmux lock-client	-
+tmux lock-server	-
+tmux lock-session	-
+tmux move-pane	-	-b -d -f -h -l:- -s:window -t:window -v
+tmux move-window	-	-a -b -d -k -r -s:window -t:window
+tmux new-session	command	-A -D -E -F:- -P -X -c:dir -d -e: -f: -n:window -s: -t:session -x: -y:
+tmux new-window	command	-F:- -P -S -a -b -c:dir -d -e: -k -n: -t:window
+tmux next-window	-	-a -t:session
+tmux paste-buffer	-	-b: -d -p -r -s: -t:window
+tmux pipe-pane	command	-I -O -o -t:window
+tmux refresh-client	-	-A:window -B: -C:- -D -L -R -S -U -c -f: -l -r:window -t:
+tmux rename-session	-	-t:session
+tmux rename-window	-	-t:window
+tmux resize-pane	-	-D -L -M -R -T -U -Z -t:window -x: -y:
+tmux resize-window	-	-A -D -L -R -U -a -t:window -x: -y:
+tmux respawn-pane	command	-c:dir -e: -k -t:
+tmux respawn-window	command	-c:dir -e: -k -t:
+tmux run-shell	command	-C -b -c:dir -d:- -t:window
+tmux save-buffer	file
+tmux select-layout	-	-E -n -o -p -t:window
+tmux select-pane	-	-D -L -M -R -T:- -U -Z -d -e -l -m -t:window
+tmux select-window	-	-T -l -n -p -t:window
+tmux send-keys	-	-F -H -K -M -N:- -R -X -c: -l -t:window
+tmux send-prefix	-	-2 -t:window
+tmux server-access	-	-a -d -l -r -w
+tmux set-buffer	-	-a -b: -n: -t: -w
+tmux set-environment	-	-F -g -h -r -s -t:session -u
+tmux set-hook	-	-R -a -g -p -t:window -u -w
+tmux set-option	-	-F -U -a -g -o -p -q -s -t:window -u -w
+tmux set-window-option	-	-F -a -g -o -q -t:window -u
+tmux show-buffer	-	-F:- -b: -f:
+tmux show-messages	-	-J -T -t:
+tmux show-options	-	-A -H -g -p -q -s -t:window -v -w
+tmux show-prompt-history	-	-T:
+tmux source-file	file	-F -n -q -t:window -v
+tmux split-window	command	-F:- -I -P -Z -b -c:dir -d -e: -f -h -l:- -t:window -v
+tmux start-server	-
+tmux suspend-client	-	-t:
+tmux swap-pane	-	-D -U -Z -d -s:window -t:window
+tmux swap-window	-	-d -s:window -t:window
+tmux switch-client	-	-E -T: -Z -c: -l -n -p -r -t:session
+tmux unbind-key	-	-T: -a -n -q
+tmux unlink-window	-	-k -t:window
+tmux wait-for	-
+toe		-a -h --help -s -U: -u: -V -v?- --version
+tones		-h --help -L:- -l:- --length=- --loudness=- -n --new -p:- --pitch=- -t --time -V --version
+top	-	-1 -A --accum-time-toggle --apply-defaults -b --batch-mode -c --cmdline-toggle -d:- --delay=- -E: -e: --filter-any-user=user --filter-only-euser=user -H -h --help -i --idle-toggle --iterations=- --list-fields -n:- -O -o: -p: --pid= -S -s --scale-summary-mem= --scale-task-mem= --secure-mode --single-cpu-toggle --sort-override= --threads-show -U:user -u:user -V --version -w?- --width?-
+touch		-a -c -d:always,auto,never --date=always,auto,never -f -h --help -m --no-create --no-dereference -r:file --reference=file -t:- --time=atime,access,use,mtime,modify --version
+tput		--help --keep -S --script -T: --terminal= -v --verbose --version -x
+tr	-	-C -c --complement -d --delete --help -s --squeeze-repeats -t --truncate-set1 --version
+tracepath	host	-4 -6 -b -h --help -l: -m: -n -p:- -V --version
+traceroute	host	-4 -6 -A --as-path-lookups --back -d --debug --dont-fragment -F -f:- --first:- -g: --gateway: --help -I -i: --icmp --interface: -M: -m:- --max-hops:- --module: --mtu -N:- -n -p:- --port:- -q:- --queries:- -r -s: --sendwait:- --sim-queries:- --source: --sport:- -T -t:- --tcp --tos:- -U --udp -V --version -w: --wait: -z:-
+trap	- signal	-l -P -p	-p,-P>signal
+tree		-A -a --authority:host -C -c --charset: -D -d --device --dirsfirst --du -F -f --fflinks --filelimit:- --filesfirst --fromfile --fromtabfile -g --gitfile:file --gitignore -H: -h --help --hintro:file --houtro:file --hyperlink -I:- -i --ignore-case --info --infofile: --inodes -J -L:- -l --matchdirs --metafirst -N -n --nolinks --noreport -o:file --opt-toggle -P:- -p --prune -Q -q -R -r -S -s --scheme:- --si --sort: -T:- -t --timefmt:- -U -u -v --version -X -x
+true	-	--help --version
+truncate		-c --help --io-blocks --no-create -o -r:file --reference=file -s:- --size=- --version
+ts	-	--help -i --increment -m --monotonic -r -s --since --version
+tset	=reset
+tsort		--help --version
+tty	-	--help --quiet -s --silent --version
+tune2fs		-C:- -c: -E: -e: -f -g:group --help -I: -i: -J:- -j -L: -l -M:dir -m:- -O: -o: -Q: -r: -T:- -U:- -u:user --version -z:file
+type	name	-a -f -P -p -t
+typeset	=declare
+tzselect		-c: --help -n:- --version
+uclampset		-a --all-tasks -h --help -M: -m: -p:pid --pid:pid -R --reset-on-fork -s --system -V -v --verbose --version
+ul		--help -i --indicated -T: -t: --terminal: --version
+ulimit	-	-a -b -c -d -e -f -H -i -k -l -m -n -P -p -q -R -r -S -s -T -t -u -v -x
+umask	-	-p -S
+umount	mount	-A -a --all --all-targets -c -d --detach-loop -f --fake --force -h --help -i --internal-only -l --lazy -N:- -n --namespace:- --no-canonicalize --no-mtab -O: -q --quiet -R -r --read-only --recursive -t:filesystem --test-opts: --types=filesystem -V -v --verbose --version
+unalias	alias	-a
+uname	-	-A -a --all --all-labeled --hardware-platform --help -i --kernel-name --kernel-release --kernel-version -m --machine -n --nodename -o --operating-system -p --processor -r --release -s --sysname -v --version
+uname26	=setarch
+uncompress	=gunzip
+unexpand		-a --all --first-only --help -t: --tabs= --version
+unicode_start	=accton
+unicode_stop	=accton
+uniq		--all-repeated?none,prepend,separate -c --check-chars=- --count -D -d --duplicates? -f:- --group?separate,prepend,append,both --help -i --ignore-case --repeated -s:- --skip-chars=- --skip-fields=- -u --unique --version -w:- -z --zero-terminated
+unix2dos	=dos2unix
+unix2mac	=dos2unix
+unlink		--help --version
+unlzma	=lzcat
+unset	variable|function	-f -n -v	-f>function;-v,-n>variable
+unshar		-c -D -d:dir --debug --directory=dir -E:- -e --exit-0 -f --force -h --help --overwrite --split-at=- -v --version
+unshare	command	--boottime:- -C -c --cgroup?file -f --fork -G:- -h --help -i --ipc?file --keep-caps --kill-child?signal -l: --load-interp: -m --map-auto --map-current-user --map-group:group --map-groups: --map-root-user --map-subids --map-user:user --map-users: --monotonic:- --mount?file --mount-binfmt?dir --mount-proc?dir -n --net?file -p --pid?file --propagation:- -R:dir -r --root:dir -S:- --setgid:- --setgroups:allow,deny --setuid:- -T --time?file -U -u --user?file --uts?file -V --version -w:dir --wd:dir
+unxz	=lzcat
+unzip	zip file	-^ -a -aa -B -b -C -c -D -d:dir -DD -F -f -h --help -j -K -L -l -LL -ll -M -n -o -P:- -p -q -T -t -U -u -UU -V -v --version -W -X -x -Z -z
+unzstd	zst	-1 -10 -11 -12 -13 -14 -15 -16 -17 -18 -19 -2 -20 -21 -22 -3 -4 -5 -6 -7 -8 -9 --adapt? --auto-threads= -B: -b? -C -c --check --compress --compress-literals --content-size -D:file -d --decompress --dictID= -e: --exclude-compressed -f --fast? --filelist= --force --format= -H -h --help -i: -k --keep -l --list --long?- -M: --maxdict= --memory= --mmap-dict -MN:- --no-check --no-compress-literals --no-content-size --no-dictID --no-mmap-dict --no-pass-through --no-progress --no-row-match-finder --no-sparse -o:file --output-dir-flat:dir --output-dir-mirror:dir --pass-through --patch-from=file --priority= --progress -q --quiet -r --rm --row-match-finder --rsyncable -S --show-default-cparams --single-thread --size-hint= --sparse --stdout --stream-size= -T: -t --target-compressed-block-size= --test --threads= --trace= --train --train-cover? --train-fastcover? --train-legacy? --ultra --uncompress -V -v --verbose --version -z --zstd=
+updatedb		--dbformat=- --findoptions= --help --localpaths= --localuser=user --netpaths= --netuser=user --output=file --prunefs= --prunepaths= --version
+uptime	-	-h --help -p --pretty -s --since -V --version
+useradd	-	--add-subids-for-system -b:dir --badname --base-dir:dir -c:- --comment:- --create-home -D -d:file --defaults -e:- --expiredate:- -F -f:- -G:+group -g:group --gid=group --groups=+group --help --home-dir:file --inactive:- -K: -k:dir --key: -l -M -m -N --no-create-home --no-log-init --no-user-group --non-unique -o -P:dir -p: --password: --prefix:dir -R:dir -r --root:dir -s:shell --selinux-user:user --shell=shell --skel=dir --system -U -u:- --uid:- --user-group --version -Z:user
+userdel	user	-f --force --help -P:dir --prefix:dir -R:dir -r --remove --root:dir --selinux-user --version -Z
+usermod	user	-a --add-subgids: --add-subuids: --append -b --badname -c:- --comment:- -d:file --del-subgids: --del-subuids: -e:- --expiredate:- -f:- -G:+group -g:group --gid=group --groups=+group --help --home:file --inactive:- -L -l: --lock --login: -m --move-home --non-unique -o -P:dir -p: --password: --prefix:dir -R:dir -r --remove --root:dir -s:shell --selinux-user:user --shell=shell -U -u:- --uid:- --unlock -V: -v: --version -W: -w: -Z:user
+users	-	--help --version
+utmpdump		--help -o: --output= -r --reverse -V --version
+uudecode		-c -h --help --ignore-chmod -o:file --output-file=file -v --version
+uuencode		--base64 -e --encode-file-name -h --help -m -v --version
+uuidgen		-6 -7 -C:- --count=- --help --hex -m --md5 -N: -n:- --name= --namespace=- -r --random -s --sha1 -t --time --time-v6 --time-v7 --version -x
+uuidparse		--help -n --noheadings -o: --output: -r --raw --version
+vdir	=dir
+vi		-? -b -c:command --clean --cmd:command -E -e -f -h --help -i: -L --literal -M -m -N -n --nofork --noplugin --not-a-term -O?- -o?- -p?- -R -r -S:file -s:file -t: --tag: --ttyfail -U:file -u:file --version -W:file -w:- -X -Z
+view		-c: --help -R -r -t: --tag= -u: --version -w:
+vigr		-g --group -h --help -p --passwd -q --quiet -R:dir --root:dir -s --shadow --version
+vipw	=vigr
+visudo	-	-c --check -f:file --file=file -h --help -I --no-includes -O --owner -P --perms -q --quiet -s --strict -V --version
+vlock		-a --all -c --current --disable-sysrq -h --help -n --new -s -t:- --timeout=- -v --version
+vmstat	-	-a --active -D -d --disk --disk-sum -f --forks -h --help -m -n --no-first --one-header -p:device --partition:device -S: -s --slabs --stats -t --timestamp --unit: -V --version -w --wide -y
+w	user	-f --from -h --help -i --ip-addr --no-current --no-header -o --old-style -p --pids -s --short -t --terminal -u --version
+wait	job|pid	-f -n -p:variable
+waitpid	pid	-c:- --count:- -e --exited -h --help -t:- --timeout:- -V -v --verbose --version
+wall		-g:group --group:group --help -n --nobanner -t:- --timeout:- -V --version
+watch	command	-b --beep -C -c --chgexit --color -d? --differences? -e --equexit=- --errexit --exec -g --help --interval=- -n:- --no-color --no-rerun --no-title --no-wrap -p --precise -q:- -r -t --version -w -x
+watchdog		-b -c:file --config-file:file -F -f --force --foreground --help --loop-exit:- --no-action -q -s --softboot --sync -t: -v --verbose --version -X:-
+waxseal		-a: --account:- --agree-tos --allow-subset-of-names --apache --authenticator: --authenticators --auto-hsts --break-my-certs -c:file --cert-name: --cert-path:file --chain-path:file --checkpoints: --config:file --config-dir:dir --configurator: --csr:file -d: --debug --debug-challenges --delete-after-revoke --deploy-hook:command --disable-hook-validation --disable-renew-updates --dns-cloudflare --dns-digitalocean --dns-dnsimple --dns-dnsmadeeasy --dns-gehirn --dns-google --dns-linode --dns-luadns --dns-nsone --dns-ovh --dns-rfc2136 --dns-route53 --dns-sakuracloud --domain: --domains: --dry-run --duplicate --eab-hmac-key: --eab-kid:- --eff-email --elliptic-curve: --email: --expand --force-interactive --force-renewal --fullchain-path:file -h? --help --hsts --http-01-address: --http-01-port:- --https-port: -i: --init --installer: --installers --issuance-timeout:- --keep --keep-until-expiring --key-path:file --key-type: --logs-dir:dir -m: --manual --manual-auth-hook: --manual-cleanup-hook: --max-log-backups:- --must-staple -n --new-key --nginx --no-autorenew --no-delete-after-revoke --no-directory-hooks --no-eff-email --no-random-sleep-on-renew --no-redirect --no-reuse-key --no-verify-ssl --non-interactive --noninteractive --post-hook:command --pre-hook:command --preconfigured-renewal --preferred-chain: --preferred-challenges: --preferred-profile: --prepare -q --quiet --reason: --redirect --register-unsafely-without-email --reinstall --renew-by-default --renew-hook:command --renew-with-new-domains --required-profile: --reuse-key --rsa-key-size:- --run-deploy-hooks --server:- --staging --standalone --staple-ocsp --strict-permissions --test-cert --uir --user-agent:- --user-agent-comment:- -v --verbose --version -w:dir --webroot --webroot-map: --webroot-path:dir --work-dir:dir
+wc		--bytes -c --chars --debug --files0-from=file --help -L -l --lines -m --max-line-length --total=auto,always,only,never --version -w --words
+wdctl		-F -f: --flags: --flags-only -g: -h --help -I -n --noflags --noheadings --noident --notimeouts -O -o: --oneline --output: -p:- -r --raw -s:- --setpregovernor: --setpretimeout:- --settimeout:- -T -V --version -x
+wget	-	-4 -6 -A: -a:file --accept= --accept-regex=- --adjust-extension --append-output=file --ask-password --auth-no-challenge -B: -b --background --backup-converted --backups=- --base= --bind-address= --body-data= --body-file= -c --ca-certificate=file --ca-directory=dir --certificate=file --certificate-type= --ciphers=- --compression= --config=file --connect-timeout= --content-disposition --content-on-error --continue --convert-file-only --convert-links --crl-file=file --cut-dirs=- -D: -d --debug --default-page= --delete-after --directory-prefix=dir --dns-timeout= --domains= -E -e: --exclude-directories= --exclude-domains= --execute= -F --follow-ftp --follow-tags= --force-directories --force-html --ftp-password= --ftp-user= --ftps-clear-data-connection --ftps-fallback-to-ftp --ftps-implicit -H -h --header= --help --hsts-file=file --http-password= --http-user= --https-only -I: -i:file --ignore-case --ignore-length --ignore-tags= --include-directories= --inet4-only --inet6-only --input-file=file -K -k --keep-session-cookies -L -l: --level= --limit-rate=- --load-cookies=file --local-encoding= -m --max-redirect=- --method= --mirror -N -nc -nd -nH --no-cache --no-check-certificate --no-clobber --no-cookies --no-directories --no-dns-cache --no-ftps-resume-ssl --no-glob --no-host-directories --no-hsts --no-http-keep-alive --no-if-modified-since --no-iri --no-netrc --no-parent --no-passive-ftp --no-proxy --no-remove-listing --no-retr-symlinks --no-use-server-timestamps --no-verbose --no-warc-compression --no-warc-digests --no-warc-keep-log -np -nv -O:file -o:file --output-document=file --output-file=file -P:dir -p --page-requisites --password= --pinnedpubkey= --post-data=- --post-file=file --prefer-family= --preserve-permissions --private-key=file --private-key-type= --progress= --protocol-directories --proxy-password= --proxy-user= -Q:- -q --quiet --quota=- -R: -r --random-file= --random-wait --read-timeout= --recursive --referer=- --regex-type= --reject= --reject-regex=- --rejected-log=file --relative --remote-encoding= --report-speed=- --restrict-file-names= --retr-symlinks --retry-connrefused --retry-on-host-error --retry-on-http-error= -S --save-cookies=file --save-headers --secure-protocol= --server-response --show-progress --span-hosts --spider --start-pos=- --strict-comments -T:- -t:- --timeout=- --timestamping --tries=- --trust-server-names -U: --unlink --use-askpass=command --user= --user-agent= -V -v --verbose --version -w:- --wait=- --waitretry=- --warc-cdx --warc-dedup=file --warc-file= --warc-header= --warc-max-size=- --warc-tempdir=dir -X: -x --xattr
+whatis	page|section page	-? -C:file --config-file=file -d --debug -h --help -L: -l --locale= --long -M:file -m: --manpath=file -r --regex -s: --section= --sections= --systems= --usage -V -v --verbose --version -w --wildcard
+whereis	program	-B:dir -b -f -g --help -l -M:dir -m -S:dir -s -u --version
+which	program	-a --all --help -i --read-alias --read-functions --show-dot --show-tilde --skip-alias --skip-dot --skip-functions --skip-tilde --tty-only -V -v --version
+who		-a --all -b --boot --count -d --dead -H --heading --help -l --login --lookup -m --mesg --message -p --process -q -r --runlevel -s --short -T -t --time -u --users --version -w --writable
+whoami	-	--help --version
+whois	host	-a -B -b -c -d -G -g: -H -h:host --help --host:host -I -i: -K -L -l -M -m --no-recursion -p:- --port:- -q: -R -r -s: -T: -t: -v: --verbose --version -x
+wipefs	device|file	-a --all -b?dir --backup?dir -f --force -h --help -i -J --json --lock?- -n --no-act --noheadings -O: -o:- --offset:- --output: -p --parsable -q --quiet -t: --types: -V --version
+write		--help --version
+x86_64	=setarch
+xargs	command	-0 -a:file --arg-file=file -d:- --delimiter=- -E: -e? --eof? --exit --help -I:- -i?- --interactive -L:- -l?- --max-args=- --max-chars=- --max-lines?- --max-procs=- -n:- --no-run-if-empty --null -o --open-tty -P:- -p --process-slot-var= -r --replace?- -s:- --show-limits -t --verbose --version -x
+xxd	file	-a -b --bits -C -c:- --capitalize --cols=- -d -E -e -g:- --groupsize=- --help -i --include -l:- --len=- --little -n: --name= -o:- --offset=- -P -p --plain --postscript -R:always,auto,never -r --revert -s:- --seek=- -t -u --upper --version
+xz		-0 -1 -2 -3 -4 -5 -6 -7 -8 -9 --arm --arm64 --armthumb --best --block-list=- --block-size=- -C: -c --check= --compress -d --decompress --delta? -e --extreme -F: -f --fast --files?file --files0?file --filters= --filters-help --filters1= --flush-timeout=- --force --format= -H -h --help --ia64 --ignore-check --info-memory -k --keep -l --list --lzma1? --lzma2? -M:- --memlimit=- --memlimit-compress=- --memlimit-decompress=- --memlimit-mt-decompress=- --memory=- --no-adjust --no-sparse --no-sync --no-warn --powerpc -Q -q --quiet --riscv --robot -S:- --single-stream --sparc --stdout --suffix=- -T:- -t --test --threads=- --to-stdout --uncompress -V -v --verbose --version --x86 -z
+xzcat	=lzcat
+xzcmp	=bzcmp
+xzdec	=lzmadec
+xzdiff	=bzdiff
+xzegrep	=bzegrep
+xzfgrep	=bzegrep
+xzgrep	=bzegrep
+xzless	=lzless
+xzmore		--help --version
+yes	-	--help --version
+ypdomainname	=nisdomainname
+zcat	=gunzip
+zcmp	=cmp
+zdiff		-0 -1 -2 -3 -4 -5 -6 -7 -8 -9 -a -B -b --binary --brief -C: -c --changed-group-format= --color? --context? --context-lines= -D: -d -E -e --ed --exclude= --exclude-from= --expand-tabs -F: -f --forward-ed --from-file= -H --help --horizon-lines= -I:- -i --ifdef= --ignore-all-space --ignore-blank-lines --ignore-case --ignore-file-name-case --ignore-matching-lines=- --ignore-space-change --ignore-tab-expansion --ignore-trailing-space --initial-tab -L:- -l --label=- --left-column --line-format= --minimal -N -n --new-file --new-group-format= --new-line-format= --no-dereference --no-ignore-file-name-case --normal --old-group-format= --old-line-format= -P -p --paginate --palette= -q -r --rcs --recursive --report-identical-files -S: -s --short-context? --short-unified?- --show-c-function --show-function-line= --side-by-side --speed-large-files --starting-file= --strip-trailing-cr --suppress-blank-empty --suppress-common-lines -T -t --tabsize= --text --to-file= -U: -u --unchanged-group-format= --unchanged-line-format= --unidirectional-new-file --unified?- --unified-lines= --version -W: -w --width= -X: -x: -y -Z
+zdump		-c: --help -i -t: -V -v --version
+zegrep	- file	-A: -a --after-context= -B: -b --basic-regexp --before-context= --binary --binary-files= --byte-offset -C: -c --color? --colour? --context= --count -D: -d: --dereference-recursive --devices= --directories= -E -e:- --exclude= --exclude-dir= --exclude-from= --extended-regexp -F -f:file --file=file --files-with-matches --files-without-match --fixed-strings -G --group-separator= -H -h --help -I -i --ignore-case --include= --initial-tab --invert-match -L -l --label= --line-buffered --line-number --line-regexp -m: --max-count= -n --no-filename --no-group-separator --no-ignore-case --no-messages --null --null-data -o --only-matching -P --perl-regexp -q --quiet -R -r --recursive --regexp=- -s --silent -T --text -U -v --version -w --with-filename --word-regexp -x -y -Z -z	-e,--regexp,-f,--file>file
+zfgrep	=zegrep
+zforce		--help --version
+zgrep	- file	-A:- -a --after-context=- -B:- -b --basic-regexp --before-context=- --binary --binary-files= --byte-offset -C:- -c --color? --colour? --context=- --count -D: -d: --dereference-recursive --devices= --directories= -E -e:- --exclude= --exclude-dir= --exclude-from= --extended-regexp -F -f:file --file=file --files-with-matches --files-without-match --fixed-strings -G --group-separator= -H -h --help -I -i --ignore-case --include= --initial-tab --invert-match -L -l --label= --line-buffered --line-number --line-regexp -m:- --max-count=- -n --no-filename --no-group-separator --no-ignore-case --no-messages --null --null-data -o --only-matching -P --perl-regexp -q --quiet -R -r --recursive --regexp=- -s --silent -T --text -U -v --version -w --with-filename --word-regexp -x -y -Z -z	-e,--regexp,-f,--file>file
+zic		-b:slim,fat -D -d:dir --help -L:file -l: -m:- -p: -R: -r: -t:file -u:owner -v --version
+zip		-0 -1 -2 -3 -4 -5 -6 -7 -8 -9 -@ -A -AC --adjust-sfx --archive-clear --archive-comment --archive-set -AS -B -b:dir --before-date:- --binary -c --compression-method: --copy-entries -D -d -db -dc -dd --delete -DF -dg --difference-archive --display-bytes --display-counts --display-dots --display-globaldots --display-usize --display-volume --DOS-names --dot-size:- -ds:- -du -dv -e --encrypt --entry-comments --exclude: -F -f -fd -FF -FI --fifo --filesync --fix --fixfix --force-descriptors --force-zip64 --freshen --from-crlf --from-date:- -FS -fz -g --grow -h -h2 --help -i: -ic --ignore-case --include: -J -j --junk-paths --junk-sfx -k -L -l -la --latest-time -lf:file -li --license -ll --log-append --log-info --logfile-path:file -m -MM --move --must-match -n: --names-stdin --no-dir-entries --no-extra --no-wild -nw -O:file -o --out --output-file:file -P:- -p --password:- --paths -q --quiet -R -r -RE --recurse-paths --recurse-patterns --regex -s:- -sb -sc -sd -sf --show-command --show-debug --show-files --show-just-unicode --show-options --show-unicode -so -sp --split-bell --split-pause --split-size:- --split-verbose -sU -su --suffixes: -sv --symlinks -T -t:- --temp-path:dir --test --to-crlf -TT:command -tt:- -U -u -UN: --unicode= --unzip-command:command --update -v --verbose --version --wild-stop-dirs -ws -X -x: -y -Z: -z
+zipinfo	zip file	-1 -2 -C -h --help -l -M -m -s -T -t -U -UU -v --version -W -x:- -z
+zipnote	zip file	-b:dir -h --help -q --version -w
+zipsplit	zip file	-b:dir -h --help -i -L -n:- -p -q -r:- -s -t -v --version
+zless	=lzless
+zmore		--help --version
+znew		-9 -f --help -K -t -v --version
+zsoelim		-? -C --compatible -d --debug -h --help --usage -V --version
+zstd		-1 -10 -11 -12 -13 -14 -15 -16 -17 -18 -19 -2 -20 -21 -22 -3 -4 -5 -6 -7 -8 -9 --adapt? --auto-threads= -B: -b?- -BN -C -c --check --compress --compress-literals --content-size -D:file -d --decompress --dictID=- -e: -eN --exclude-compressed -f --fast?- --filelist:file --force --format=- -H -h --help -i: -iN -k --keep -l --list --long?- -M:- --maxdict=- --memory=- --mmap-dict -MN:- --no-check --no-compress-literals --no-content-size --no-dictID --no-mmap-dict --no-pass-through --no-progress --no-row-match-finder --no-sparse -o:file --output-dir-flat:dir --output-dir-mirror:dir --pass-through --patch-from=file --priority= --progress -q --quiet -r --rm --row-match-finder --rsyncable -S --show-default-cparams --single-thread --size-hint=- --sparse --stdout --stream-size=- -T:- -t --target-compressed-block-size=- --test --threads=- -TN:- --trace=file --train --train-cover? --train-fastcover? --train-legacy? --ultra --uncompress -V -v --verbose --version -z --zstd=
+zstdcat	zst	-1 -10 -11 -12 -13 -14 -15 -16 -17 -18 -19 -2 -20 -21 -22 -3 -4 -5 -6 -7 -8 -9 --adapt? --auto-threads= -B: -b? -C -c --check --compress --compress-literals --content-size -D:file -d --decompress --dictID= -e: --exclude-compressed -f --fast? --filelist:file --force --format= -H -h --help -i: -k --keep -l --list --long?- -M: --maxdict= --memory= --mmap-dict -MN:- --no-check --no-compress-literals --no-content-size --no-dictID --no-mmap-dict --no-pass-through --no-progress --no-row-match-finder --no-sparse -o:file --output-dir-flat= --output-dir-mirror= --pass-through --patch-from=file --priority= --progress -q --quiet -r --rm --row-match-finder --rsyncable -S --show-default-cparams --single-thread --size-hint= --sparse --stdout --stream-size= -T: -t --target-compressed-block-size= --test --threads= --trace= --train --train-cover? --train-fastcover? --train-legacy? --ultra --uncompress -V -v --verbose --version -z --zstd=
+zstdgrep	- file	-A: -a --after-context= -B: -b --basic-regexp --before-context= --binary --binary-files= --byte-offset -C: -c --color? --colour? --context= --count -D: -d: --dereference-recursive --devices= --directories= -E -e: --exclude= --exclude-dir= --exclude-from= --extended-regexp -F -f: --file= --files-with-matches --files-without-match --fixed-strings -G --group-separator= -H -h --help -I -i --ignore-case --include= --initial-tab --invert-match -L -l --label= --line-buffered --line-number --line-regexp -m: --max-count= -n --no-filename --no-group-separator --no-ignore-case --no-messages --null --null-data -o --only-matching -P --perl-regexp -q --quiet -R -r --recursive --regexp= -s --silent -T --text -U -v --version -w --with-filename --word-regexp -x -y -Z -z	-e,--regexp,-f,--file>file
+zstdless		-#: -A -a -E -e -F --file-size --follow-name -G -g --header= --help -I -i --incsearch -J -j: -K -k: --lesskey-content= --lesskey-src= -M -m -N --no-search-headers -P: -p: -R -r -S -s -T: -t: -U -u --version -w --wordwrap -X -x: -z: -~
+zstdmt		-1 -10 -11 -12 -13 -14 -15 -16 -17 -18 -19 -2 -20 -21 -22 -3 -4 -5 -6 -7 -8 -9 --adapt? --auto-threads= -B: -b? -C -c --check --compress --compress-literals --content-size -D: -d --decompress --dictID= -e: --exclude-compressed -f --fast? --filelist= --force --format= -H -h --help -i: -k --keep -l --list --long? -M: --maxdict= --memory= --mmap-dict --no-check --no-compress-literals --no-content-size --no-dictID --no-mmap-dict --no-pass-through --no-progress --no-row-match-finder --no-sparse -o: --output-dir-flat= --output-dir-mirror= --pass-through --patch-from= --priority= --progress -q --quiet -r --rm --row-match-finder --rsyncable -S --show-default-cparams --single-thread --size-hint= --sparse --stdout --stream-size= -T: -t --target-compressed-block-size= --test --threads= --trace= --train --train-cover? --train-fastcover? --train-legacy? --ultra --uncompress -V -v --verbose --version -z --zstd=
