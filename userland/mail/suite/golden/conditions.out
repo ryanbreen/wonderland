@@ -2,5 +2,5 @@
 noheader	
 one	
 quiet	
-sendmail	../bin/pr
+sendmail	./send
 two words

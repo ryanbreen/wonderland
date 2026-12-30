@@ -621,9 +621,14 @@
      "send": "helmlo\r"
     },
     {
-     "wait": "hello",
-     "row": 1,
-     "any_col": true
+     "wait": " ",
+     "row": 2,
+     "col": 1,
+     "prompt": {
+      "row": 2,
+      "text": " ",
+      "cursor_col": 1
+     }
     },
     {
      "send": "one\r~h\r"

@@ -1,3 +1,4 @@
+sendmail -i -t
 To: ben, carl
 Subject: x
 MIME-Version: 1.0

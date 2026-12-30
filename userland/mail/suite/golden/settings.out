@@ -3,12 +3,12 @@ team	 carl ben
 crt	
 noheader	
 quiet	
-sendmail	../bin/pr
+sendmail	./send
 bar	c d
 crt	5
 foo	a b
 noheader	
 quiet	
-sendmail	../bin/pr
+sendmail	./send
 team	 dan carl ben
 more	 carl ben

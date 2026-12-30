@@ -119,7 +119,7 @@ impl Input {
                 other => other,
             });
         }
-        let _modes = Raw::new()?;
+        let modes = Raw::new()?;
         show(&[name.as_bytes(), &value].concat());
         loop {
             if self.buffer.is_empty() {
@@ -149,6 +149,8 @@ impl Input {
                 }
             }
         }
+        // First the terminal, so that whoever sees the new line can type the next one.
+        drop(modes);
         show_raw(b"\n");
         Ok(Typed::Line(value))
     }

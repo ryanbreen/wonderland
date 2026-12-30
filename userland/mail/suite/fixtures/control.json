@@ -4,13 +4,19 @@
    "path": "rc",
    "kind": "file",
    "mode": "0600",
-   "text": "set quiet sendmail=../bin/pr\n"
+   "text": "set quiet sendmail=./send\n"
   },
   {
    "path": "box",
    "kind": "file",
    "mode": "0600",
    "text": "From eve Mon Dec 28 10:20:30 2026\nFrom: \u001b[31mred\u001b[0m <eve@example.org>\nTo: ann\nSubject: \u0007\u001b]0;title\u0007bell\n\n\u001b[2J\u001b[Hgone é\ttab \b.\n"
+  },
+  {
+   "path": "send",
+   "kind": "file",
+   "mode": "0755",
+   "text": "#!/bin/sh\necho \"sendmail $*\"\nexec cat\n"
   }
  ]
 }

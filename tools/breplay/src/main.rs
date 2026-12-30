@@ -246,9 +246,8 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("wget", "site-askpass") => names.push("echo"),
         ("vi", "filter-lines") | ("ex", "filter") => names.push("tr"),
         // What stands for sendmail prints the message.
-        ("mail", "send-letter") => names.extend(["pr", "tr"]),
-        ("mail", id) if id.starts_with("send") || id.starts_with("reply") => names.push("pr"),
-        ("mail", "shell") => names.push("cat"),
+        ("mail", "send-letter") => names.extend(["cat", "tr"]),
+        ("mail", id) if id == "shell" || id.starts_with("send") || id.starts_with("reply") => names.push("cat"),
         // What --strip-program names in place of strip.
         ("install", "strip") => names.push("cat"),
         ("install", "strip-fails") => names.push("false"),
@@ -367,9 +366,9 @@ fn shell(program: &str, case: &Case) -> bool {
             "cron" | "crond" => case.id == "startup",
             "watchdog" => matches!(case.id.as_str(), "retry" | "repair" | "late" | "stop"),
             "crontab" => case.id == "edit",
-            // The jobs, and the commands that someone types in a message or beside the list.
+            // The jobs, what stands for sendmail, and the commands that someone types.
             "atd" => case.id.starts_with("run"),
-            "mail" => matches!(case.id.as_str(), "shell" | "send-letter"),
+            "mail" => case.id == "shell" || case.id.starts_with("send") || case.id.starts_with("reply"),
             // Match exec and ProxyCommand.
             "ssh" => matches!(case.id.as_str(), "settings-run" | "proxy-ended"),
             "nano" => matches!(case.id.as_str(), "backupdir" | "locking"),

@@ -6,6 +6,7 @@ MIME-Version: 1.0
 Content-Type: text/plain; charset="UTF-8"
 Content-Transfer-Encoding: 8bit
 
+sendmail -i -t
 To: ann, ben@example.org, eve
 Subject: Re: A second one, with a subject that is much longer than the line of a list of messages can hold
 Cc: ann@example.org, carl@example.org

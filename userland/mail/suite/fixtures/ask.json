@@ -4,7 +4,13 @@
    "path": "rc",
    "kind": "file",
    "mode": "0600",
-   "text": "set quiet sendmail=../bin/pr\nset asksub askcc\n"
+   "text": "set quiet sendmail=./send\nset asksub askcc\n"
+  },
+  {
+   "path": "send",
+   "kind": "file",
+   "mode": "0755",
+   "text": "#!/bin/sh\necho \"sendmail $*\"\nexec cat\n"
   }
  ]
 }

@@ -16,7 +16,13 @@
    "path": "rc",
    "kind": "file",
    "mode": "0600",
-   "text": "set quiet sendmail=../bin/pr\nignore message-id\nalias team ben carl\nset crt\n"
+   "text": "set quiet sendmail=./send\nignore message-id\nalias team ben carl\nset crt\n"
+  },
+  {
+   "path": "send",
+   "kind": "file",
+   "mode": "0755",
+   "text": "#!/bin/sh\necho \"sendmail $*\"\nexec cat\n"
   }
  ]
 }

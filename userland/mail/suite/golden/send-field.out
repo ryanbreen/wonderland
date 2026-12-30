@@ -1,3 +1,4 @@
+sendmail -i -t
 To: ben
 Subject: x
 X-Loop: yes

@@ -2,7 +2,7 @@
 
 The reference is Debian 13's bsd-mailx in the pinned image (`tools/bcapture/linux.Dockerfile`).
 Most cases read a file of messages, `box`, with commands from standard input. The ones that send
-name `pr` in place of sendmail, so the golden has the message as it would go out. The `terminal`
+name a script of the fixture in place of sendmail, so the golden has its arguments and the message as they would go out. The `terminal`
 cases type at a terminal.
 
 ## Exceptions

@@ -1,5 +1,6 @@
 "more" 1/20
 "written" 3/29
+sendmail -i -t
 To: ben, eve
 Subject: another subject
 Cc: carl

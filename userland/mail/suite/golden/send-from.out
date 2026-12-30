@@ -1,3 +1,4 @@
+sendmail -i -t -f -
 From: -
 To: ben
 Subject: x

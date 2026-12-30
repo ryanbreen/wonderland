@@ -7,5 +7,5 @@
  N  4 MAILER-DAEMON@exa  Tue Dec 29 12:00    8/210   Returned
 noheader	
 noquiet	
-sendmail	../bin/pr
+sendmail	./send
 "team": not a group

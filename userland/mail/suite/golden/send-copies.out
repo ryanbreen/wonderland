@@ -1,3 +1,4 @@
+sendmail -i -t
 To: ben, gus
 Subject: x
 Cc: carl,dan
