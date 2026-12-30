@@ -144,7 +144,8 @@ none). TYPE can have * and ?. The types are session:shell, session:command,
 session:subsystem:NAME, direct\-tcpip, direct\-streamlocal@openssh.com,
 forwarded\-tcpip, forwarded\-streamlocal@openssh.com, agent\-connection, and x11\-connection. As in
 OpenSSH, session alone counts only before a program runs. global closes all
-channels once all of them have been silent for this long.
+channels once all of them have been silent for this long. The program of a session that is closed
+so goes on without a reader, or gets a hangup if it has a terminal, and the client gets no status.
 .TP
 .B ChrootDirectory DIRECTORY *
 Make DIRECTORY the root directory of the sessions (default none). Each part
@@ -168,7 +169,8 @@ With yes, sshd forwards nothing, whatever the other lines say.
 .B ExposeAuthInfo yes|no *
 With yes, a session has in SSH_USER_AUTH the name of a file that says how its user logged in, with a line
 for each step (default no): publickey with the type and the key or certificate, password, or keyboard\-interactive/pam. Only the
-user can read the file, and it goes away with the session.
+user can read the file, and it goes away with the session, or, after
+ChannelTimeout, with its program.
 .TP
 .B ForceCommand COMMAND *
 Run COMMAND in place of what the client asks for (default none). Its shell gets
@@ -243,7 +245,8 @@ End a connection once N logins have been refused, with keys and passwords counte
 .TP
 .B MaxSessions N *
 How many shells, commands, and subsystems a connection may have at a time (default
-10). With 0 there are only forwardings.
+10). With 0 there are only forwardings. One counts until its program has ended, also when the
+client or ChannelTimeout closed it before.
 .TP
 .B MaxStartups START[:RATE:FULL]
 How many connections may be waiting to log in (default 10:30:100).
