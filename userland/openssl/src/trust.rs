@@ -6,6 +6,7 @@ use super::{
     names::Look,
     Fault, Result,
 };
+use bu_cipher::der::Der;
 use bu_tls::{
     x509::{self, Lists, Purpose, Question, View},
     Revocations,
@@ -131,18 +132,51 @@ pub const LOOKS: &[Row] = &[
     ("verify_name", Missing, ""),
 ];
 
-/// The certificates of a file, for messages that name no more than the file.
-fn anchors(path: &OsStr) -> Result<Vec<Vec<u8>>> {
+/// A certificate, and what it is trusted for and not for, if anything behind it says so.
+fn told(raw: &[u8]) -> Option<(&[u8], [Vec<&[u8]>; 2])> {
+    let mut own = Der(raw);
+    let (certificate, _) = own.element(48)?;
+    let mut uses = [Vec::new(), Vec::new()];
+    if own.peek().is_some() {
+        let mut more = own.seq()?;
+        for (tag, uses) in [0x30, 0xa0].into_iter().zip(&mut uses) {
+            if more.peek() == Some(tag) {
+                let mut list = Der(more.read(tag)?);
+                while list.peek().is_some() {
+                    uses.push(list.oid()?);
+                }
+            }
+        }
+    }
+    own.end()?;
+    View::read(certificate)?;
+    Some((certificate, uses))
+}
+/// The roots of -CAfile that the file itself trusts for this use.
+pub fn roots_for(own: &Args, wanted: &[u8]) -> Vec<Vec<u8>> {
+    let raw = own.value("CAfile").map(|path| files::read(Some(path)));
+    let raw = raw.and_then(std::io::Result::ok).unwrap_or_default();
+    let all = keys::blocks(&raw, None, &[b"TRUSTED CERTIFICATE"]);
+    let fits = all.iter().filter_map(|raw| told(raw));
+    let fits = fits.filter(|(_, [good, bad])| good.contains(&wanted) && !bad.contains(&wanted));
+    fits.map(|own| own.0.to_vec()).collect()
+}
+/// The certificates of a file, for messages that name no more than the file. One that the file
+/// trusts for some uses alone counts for the command `ocsp`, if that is one of them.
+fn anchors(path: &OsStr, name: &str) -> Result<Vec<Vec<u8>>> {
     let raw = files::read(Some(path)).unwrap_or_default();
     let own = keys::blocks(
         &raw,
         None,
         &[b"CERTIFICATE", b"X509 CERTIFICATE", b"TRUSTED CERTIFICATE"],
     );
-    let own: Vec<_> = own
-        .into_iter()
-        .filter(|raw| View::read(raw).is_some())
-        .collect();
+    let counts = |[good, bad]: &[Vec<&[u8]>; 2]| {
+        let can = name == "ocsp" && good.contains(&super::ocsp::SIGNING);
+        bad.is_empty() && (good.is_empty() || can)
+    };
+    let own = own.iter().filter_map(|raw| told(raw));
+    let own = own.filter(|own| counts(&own.1));
+    let own: Vec<_> = own.map(|own| own.0.to_vec()).collect();
     match own.is_empty() {
         true => fail(format!("Error loading file {}", path.to_string_lossy())),
         false => Ok(own),
@@ -324,23 +358,23 @@ impl Trust {
 /// Those of the options, or the system's when no option names any.
 pub fn stores(own: &Args) -> Result<Vec<Vec<u8>>> {
     let mut all = Vec::new();
-    let mut told = false;
+    let mut named = false;
     if let Some(path) = own.value("CAfile") {
-        all.extend(anchors(path)?);
-        told = true;
+        all.extend(anchors(path, own.name)?);
+        named = true;
     }
     if let Some(path) = own.value("CApath") {
         all.extend(hashed(path.as_ref(), ""));
-        told = true;
+        named = true;
     }
     if let Some(path) = own.value("CAstore") {
         match Path::new(path).is_dir() {
             true => all.extend(hashed(path.as_ref(), "")),
-            false => all.extend(anchors(path)?),
+            false => all.extend(anchors(path, own.name)?),
         }
-        told = true;
+        named = true;
     }
-    if !told {
+    if !named {
         all = usual(!own.has("no-CAfile"), !own.has("no-CApath"));
     }
     Ok(all)
@@ -364,7 +398,7 @@ fn usual(files: bool, directories: bool) -> Vec<Vec<u8>> {
     }
     let mut all = Vec::new();
     if let Some(path) = file.filter(|_| files) {
-        all = anchors(&path).unwrap_or_default();
+        all = anchors(&path, "").unwrap_or_default();
     }
     if let Some(path) = directory.filter(|_| directories) {
         all.extend(std::env::split_paths(&path).flat_map(|path| hashed(&path, "")));

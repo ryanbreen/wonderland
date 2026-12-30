@@ -182,7 +182,7 @@ fn algorithm(own: Der) -> String {
     let more = pss(own).unwrap_or_else(|| "\n".into());
     format!("        Signature Algorithm: {name}{more}")
 }
-fn signature(out: &mut Vec<u8>, signed: &Signed) {
+pub fn signature(out: &mut Vec<u8>, signed: &Signed) {
     let name = { signed.algorithm }.oid().map_or("NULL".into(), long);
     let more = pss(signed.algorithm).unwrap_or_else(|| "\n".into());
     out.extend(format!("    Signature Algorithm: {name}\n    Signature Value:{more}").bytes());
@@ -210,7 +210,7 @@ pub fn public(info: &[u8], first: usize, others: usize) -> String {
     out
 }
 /// Extensions, each behind so many spaces and its value behind 4 more.
-fn extensions(out: &mut Vec<u8>, all: &[Extension], indent: usize, unknown: u32) {
+pub fn extensions(out: &mut Vec<u8>, all: &[Extension], indent: usize, unknown: u32) {
     let spaces = " ".repeat(indent);
     for own in all {
         let critical = if own.critical { "critical" } else { "" };
@@ -222,7 +222,12 @@ fn extensions(out: &mut Vec<u8>, all: &[Extension], indent: usize, unknown: u32)
 fn extension(out: &mut Vec<u8>, own: &Extension, indent: usize, unknown: u32) {
     let spaces = " ".repeat(indent);
     let kind = dotted(own.oid);
-    let value = x509::extension(&kind, own.value);
+    if kind == "1.3.6.1.5.5.7.48.1.2" {
+        out.extend(format!("{spaces}{}\n", broken(own.value)).bytes());
+        return;
+    }
+    let value = of_status(&kind, own.value, &spaces);
+    let value = value.or_else(|| x509::extension(&kind, own.value));
     let Some(mut value) = value else {
         let known = x509::extension(&kind, &[]).is_some() || is_known(&kind);
         match unknown {
@@ -281,6 +286,61 @@ fn extension(out: &mut Vec<u8>, own: &Extension, indent: usize, unknown: u32) {
 fn raw(out: &mut Vec<u8>, own: &[u8], spaces: &str) {
     let own: String = own.iter().map(|b| dotted_out(*b)).collect();
     out.extend(format!("{spaces}{own}\n").bytes());
+}
+/// Digits, 35 bytes of them in a line.
+pub fn broken(raw: &[u8]) -> String {
+    let own: Vec<_> = raw.chunks(35).map(|own| capitals(own, "")).collect();
+    own.join("\\\n")
+}
+/// The extensions of requests for the status of certificates, and of responses to them (RFC 6960
+/// section 4.4), and what to do with a certificate that is on hold.
+fn of_status(kind: &str, raw: &[u8], spaces: &str) -> Option<Vec<u8>> {
+    let mut own = Der(raw);
+    let mut out = String::new();
+    match kind.strip_prefix("1.3.6.1.5.5.7.48.1.").unwrap_or(kind) {
+        "3" => {
+            let mut own = own.seq()?;
+            if own.peek() == Some(0xa0) {
+                let own = Der(own.read(0xa0)?).read(22)?;
+                let own = String::from_utf8_lossy(&bu_tls::printable(own)).into_owned();
+                let _ = writeln!(out, "crlUrl: {own}");
+            }
+            if own.peek() == Some(0xa1) {
+                let own = Der(own.read(0xa1)?).read(2)?;
+                let _ = writeln!(out, "crlNum: {}", serial(own));
+            }
+            if own.peek() == Some(0xa2) {
+                let _ = writeln!(out, "crlTime: {}", time(own.read(0xa2)?, false));
+            }
+        }
+        "4" => {
+            let mut own = own.seq()?;
+            let mut all = Vec::new();
+            while own.peek().is_some() {
+                all.push(long(own.oid()?));
+            }
+            out = all.join(", ");
+        }
+        "6" => out = time(own.element(24)?.0, false),
+        "7" => {
+            let mut own = own.seq()?;
+            let mut text = b"Issuer: ".to_vec();
+            let look = Look::read("oneline").unwrap_or(names::USUAL);
+            text.extend(look.show(own.element(48)?.0, 0));
+            if own.peek().is_some() {
+                let places = x509::extension("1.3.6.1.5.5.7.1.1", own.0)?;
+                for line in places.split(|b| *b == b'\n') {
+                    text.push(b'\n');
+                    text.extend(spaces.bytes());
+                    text.extend(line);
+                }
+            }
+            return Some(text);
+        }
+        "2.5.29.23" => out = long(own.oid()?),
+        _ => return None,
+    }
+    Some(out.into_bytes())
 }
 /// Whether the text of such an extension is known here, if only it were a good one.
 fn is_known(kind: &str) -> bool {

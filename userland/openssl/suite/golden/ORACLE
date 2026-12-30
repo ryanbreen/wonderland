@@ -358,3 +358,62 @@ smime-sign	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d3
 smime-sign-der	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 smime-sign-stream	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 smime-pk7out	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-nothing	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-extra	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-no-issuer	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-serial-odd	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -issuer ca.pem -serial 12z -req_text	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+ocsp-issuer-missing	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-digest-behind	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-digest-unknown	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -issuer ca.pem -cert good.pem -nosuch -req_text	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+ocsp-request	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-request-many	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-request-signed	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-request-signed-alone	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-request-signed-more	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-request-other-key	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -reqin one.der -signer other.pem -signkey who.key	manual: the first lines are the reference's; here one more line gives the reason	openssl 3.5.10-1~deb13u1
+ocsp-reqin	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-reqin-long	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-reqin-requestor	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-reqin-missing	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -reqin none.der -req_text	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+ocsp-reqin-damaged	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -reqin index.txt -req_text	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+ocsp-respin	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-respin-all	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-respin-text	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-respin-text-more	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-respin-reasons	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-respin-digest	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-respin-refused	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-respin-empty	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -respin empty.der -text	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+ocsp-respin-damaged	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -respin one.der	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+ocsp-respin-out	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-nonce	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-nonce-other	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-nonce-missing	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-nonce-unasked	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-old	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -respin one-resp.der -CAfile ca.pem -issuer ca.pem -cert good.pem -no_nonce -status_age 1	manual: the lines on standard output are the reference's; here the reason is on standard error	openssl 3.5.10-1~deb13u1
+ocsp-verify-stranger	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -respin more-resp.der -CAfile other.pem	manual: the first lines are the reference's; here one more line gives the reason	openssl 3.5.10-1~deb13u1
+ocsp-verify-trusted	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-verify-trusted-missing	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-verify-other	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -respin all-resp.der -verify_other who.pem	manual: the first lines are the reference's; here one more line gives the reason	openssl 3.5.10-1~deb13u1
+ocsp-verify-other-trusted	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-verify-no-signer	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -respin more-resp.der -CAfile ca.pem -no_intern	manual: the first lines are the reference's; here one more line gives the reason	openssl 3.5.10-1~deb13u1
+ocsp-verify-unchecked	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-verify-not-delegated	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -respin other-resp.der -CAfile ca.pem	manual: the first lines are the reference's; here one more line gives the reason	openssl 3.5.10-1~deb13u1
+ocsp-verify-not-delegated-unchecked	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-verify-authority	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-verify-other-root	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -respin any-resp.der -CAfile any.pem	manual: the first lines are the reference's; here one more line gives the reason	openssl 3.5.10-1~deb13u1
+ocsp-verify-explicit	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-verify-no-explicit	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -respin any-resp.der -CAfile trusted.pem -no_explicit	manual: the first lines are the reference's; here one more line gives the reason	openssl 3.5.10-1~deb13u1
+ocsp-verify-damaged	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -respin bad-resp.der -VAfile who.pem	manual: the first lines are the reference's; here one more line gives the reason	openssl 3.5.10-1~deb13u1
+ocsp-verify-damaged-unchecked	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-verify-later	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -respin more-resp.der -CAfile ca.pem -attime 4000000000	manual: the first lines are the reference's; here one more line gives the reason	openssl 3.5.10-1~deb13u1
+ocsp-index-few	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-index-missing	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -index none.txt -CA ca.pem -rsigner who.pem -rkey who.key -reqin one.der	manual: the first lines are the reference's; here one more line gives the reason	openssl 3.5.10-1~deb13u1
+ocsp-index-damaged	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -index ca.pem -CA ca.pem -rsigner who.pem -rkey who.key -reqin one.der	manual: the first lines are the reference's; here one more line gives the reason	openssl 3.5.10-1~deb13u1
+ocsp-index-signer-missing	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-index-quiet	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-index-nmin	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+ocsp-url-odd	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -url ftp://127.0.0.1/ -reqin one.der	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+ocsp-url-nobody	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl ocsp -url http://127.0.0.1:1/ -reqin one.der	manual: the first lines are the reference's; here one more line gives the reason	openssl 3.5.10-1~deb13u1
+ocsp-header-odd	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+x509-text-status	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1

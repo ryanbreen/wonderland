@@ -27,6 +27,7 @@ use bu_flate::Work;
 use bu_sys::accounts::session::Secret;
 use bu_tls::x509::{self, explain, Purpose};
 use mime::{canonical, Dialect, Text};
+pub use sealed::is_pair;
 use sealed::{Cipher, Envelope, For, Recipient, Sealed, Whole, Wrap};
 use signed::{Hand, Manner, Request, Signed, Who};
 use std::{

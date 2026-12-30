@@ -1,0 +1,75 @@
+OCSP Response Data:
+    OCSP Response Status: successful (0x0)
+    Response Type: Basic OCSP Response
+    Version: 1 (0x0)
+    Responder Id: 8D0B90F6C2A9ACBF249745D327445EBD08013790
+    Produced At: Dec 30 21:05:05 2026 GMT
+    Responses:
+    Certificate ID:
+      Hash Algorithm: sha1
+      Issuer Name Hash: 6CA2DDFFAD3682B65714F2454E9D3BDD57125157
+      Issuer Key Hash: 730CDA92B5D1494EE17BE3A602060C0876495EC1
+      Serial Number: 10
+    Cert Status: good
+    This Update: Dec 30 21:05:05 2026 GMT
+    Next Update: Aug 21 21:05:05 2051 GMT
+
+    Certificate ID:
+      Hash Algorithm: sha1
+      Issuer Name Hash: 6CA2DDFFAD3682B65714F2454E9D3BDD57125157
+      Issuer Key Hash: 730CDA92B5D1494EE17BE3A602060C0876495EC1
+      Serial Number: 11
+    Cert Status: revoked
+    Revocation Time: Mar  1 12:00:00 2024 GMT
+    This Update: Dec 30 21:05:05 2026 GMT
+    Next Update: Aug 21 21:05:05 2051 GMT
+
+    Certificate ID:
+      Hash Algorithm: sha1
+      Issuer Name Hash: 6CA2DDFFAD3682B65714F2454E9D3BDD57125157
+      Issuer Key Hash: 730CDA92B5D1494EE17BE3A602060C0876495EC1
+      Serial Number: C0FFEE
+    Cert Status: revoked
+    Revocation Time: Mar  3 12:00:00 2024 GMT
+    Revocation Reason: keyCompromise (0x1)
+    This Update: Dec 30 21:05:05 2026 GMT
+    Next Update: Aug 21 21:05:05 2051 GMT
+        Response Single Extensions:
+            Invalidity Date: 
+                Feb  1 00:00:00 2024 GMT
+
+    Certificate ID:
+      Hash Algorithm: sha1
+      Issuer Name Hash: 6CA2DDFFAD3682B65714F2454E9D3BDD57125157
+      Issuer Key Hash: 730CDA92B5D1494EE17BE3A602060C0876495EC1
+      Serial Number: 14
+    Cert Status: revoked
+    Revocation Time: Mar  4 12:00:00 2024 GMT
+    Revocation Reason: certificateHold (0x6)
+    This Update: Dec 30 21:05:05 2026 GMT
+    Next Update: Aug 21 21:05:05 2051 GMT
+        Response Single Extensions:
+            Hold Instruction Code: 
+                Hold Instruction Reject
+
+    Signature Algorithm: rsassaPss
+    Signature Value:        
+        Hash Algorithm: sha256
+        Mask Algorithm: mgf1 with sha256
+         Salt Length: 0x20
+        Trailer Field: 0x01 (default)
+        c1:ea:1e:a9:fb:41:a2:00:d5:88:e5:b4:f7:41:d4:ba:d7:76:
+        32:ef:96:0c:b6:0f:10:6c:bd:7c:ba:b5:b3:fb:20:91:d1:23:
+        c2:a9:71:ab:82:a5:33:56:3c:2f:49:93:6e:9e:98:47:3f:15:
+        4e:1a:17:eb:8c:e8:6e:ab:8c:6e:7e:9d:2f:23:5b:a0:8e:84:
+        4a:ae:fc:be:0d:be:df:c3:38:24:4e:25:fc:10:d1:4f:9c:8d:
+        f3:24:00:8c:21:f9:7c:92:be:7d:f0:4d:fe:fb:46:b8:6b:c9:
+        8b:f4:de:d9:9e:9c:d5:ef:7a:aa:69:d2:8a:e5:9f:0e:d0:cf:
+        ab:33:c5:99:15:0e:42:cd:86:6a:be:83:13:c0:35:88:7e:29:
+        e3:b9:77:81:ba:7d:80:50:e6:6d:bb:44:a4:c3:a0:0f:25:38:
+        e4:db:7b:a6:51:5d:92:65:83:05:f1:1a:b8:01:da:41:a5:f2:
+        50:5a:d8:4e:c9:9b:49:e2:33:47:a3:3a:2c:79:3c:b3:96:f5:
+        66:05:dc:92:2a:14:70:2f:6a:4d:ae:93:30:34:90:1c:f4:40:
+        45:78:ce:63:65:8a:0f:a0:fd:b9:90:95:b9:42:03:19:20:40:
+        41:ff:39:bf:1e:04:ee:6c:7c:74:ce:06:2f:aa:5e:65:5f:04:
+        55:e7:5e:9f

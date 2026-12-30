@@ -66,6 +66,8 @@ pub enum Rest {
     None,
     Cipher,
     Digest,
+    /// Each digest counts for what is behind it: it goes among the options, under a star.
+    Digests,
 }
 
 pub struct Args {
@@ -147,8 +149,12 @@ impl Args {
                         own.others.push(word.into());
                         continue;
                     }
+                    Rest::Digests if super::digests::is(&word) => {
+                        own.given.push(("*", word.as_ref().into()));
+                        continue;
+                    }
                     Rest::Cipher => format!("option or cipher: {word}"),
-                    Rest::Digest => format!("option or message digest: {word}"),
+                    Rest::Digest | Rest::Digests => format!("option or message digest: {word}"),
                     Rest::None => format!("option: -{word}"),
                 };
                 return Err(own.wrong(&format!("Unknown {what}")));

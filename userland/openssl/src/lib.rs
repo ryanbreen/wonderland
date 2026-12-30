@@ -25,6 +25,7 @@ mod keys;
 mod keytool;
 mod make;
 mod names;
+mod ocsp;
 mod passwd;
 mod pkcs12;
 mod pkeyutl;
@@ -65,7 +66,7 @@ fn help(usage: &str, about: &str, tables: &[&[args::Row]]) -> Result<()> {
 
 type Run = fn(&[OsString]) -> Result<()>;
 /// The commands, in the order of a list.
-const COMMANDS: [(&str, Run); 30] = [
+const COMMANDS: [(&str, Run); 31] = [
     ("asn1parse", asn1parse::main),
     ("ca", ca::main),
     ("ciphers", info::ciphers),
@@ -79,6 +80,7 @@ const COMMANDS: [(&str, Run); 30] = [
     ("genrsa", keygen::genrsa),
     ("help", info::help),
     ("list", info::list),
+    ("ocsp", ocsp::main),
     ("passwd", passwd::main),
     ("pkcs12", pkcs12::main),
     ("pkcs8", keytool::pkcs8),
@@ -98,7 +100,7 @@ const COMMANDS: [(&str, Run); 30] = [
     ("x509", x509::main),
 ];
 /// Those of the original that are missing here.
-const MISSING: [&str; 23] = [
+const MISSING: [&str; 22] = [
     "cmp",
     "crl2pkcs7",
     "dhparam",
@@ -112,7 +114,6 @@ const MISSING: [&str; 23] = [
     "kdf",
     "mac",
     "nseq",
-    "ocsp",
     "pkcs7",
     "pkeyparam",
     "rehash",

@@ -4771,6 +4771,7 @@ dependencies = [
  "bu-diag",
  "bu-flate",
  "bu-hash",
+ "bu-http",
  "bu-inet",
  "bu-num",
  "bu-sys",

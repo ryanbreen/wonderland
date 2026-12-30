@@ -21,6 +21,7 @@ use bu_cipher::{
 use bu_tls::x509::{long, named, Request, View};
 use std::{
     borrow::Cow,
+    collections::HashMap,
     ffi::{OsStr, OsString},
     fmt::Write as _,
     path::{Path, PathBuf},
@@ -329,6 +330,20 @@ impl Book {
         }
         out
     }
+    /// What counts in such a text by its serial number: whether it is revoked, when, and why.
+    pub fn known(text: &str) -> std::result::Result<HashMap<String, Option<Revoked>>, String> {
+        let entries = Self::parse(text)?.into_iter().filter(|own| own.kind != "E");
+        // Someone may have written a number by hand, in small letters or with zeros ahead of it.
+        let number = |own: &str| {
+            let own = own.to_ascii_uppercase();
+            let digits = own.trim_start_matches('0');
+            let start = (own.len() - digits.len()) & !1;
+            own[start.min(own.len() - 2)..].to_string()
+        };
+        Ok(entries
+            .map(|own| (number(&own.serial), Revoked::read(&own.revoked)))
+            .collect())
+    }
     fn find(&self, serial: &str) -> Option<usize> {
         self.entries.iter().position(|own| own.serial == serial)
     }
@@ -403,6 +418,12 @@ impl Revoked {
         if let Some(code) = self.reason.filter(|own| *own != 0) {
             out.push(Own::new(&ext::oid(21), false, value(10, &[code])));
         }
+        out.extend(self.details());
+        out
+    }
+    /// Those besides the reason.
+    pub fn details(&self) -> Vec<Own> {
+        let mut out = Vec::new();
         if let Some(own) = &self.hold {
             out.push(Own::new(&ext::oid(23), false, value(6, own)));
         }
