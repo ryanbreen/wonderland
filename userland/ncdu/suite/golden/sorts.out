@@ -1,0 +1,359 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|ncdu 1.22 ~ Use the arrow keys to navigate, press ? for help          [imported]
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+style 1 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 1 53 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+2|--- /srv/sorts -----------------------------------------------------------------
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|   16.0 KiB [###########] /f2
+style 3 1 blank Color { r: 204, g: 204, b: 204 }
+style 3 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+4|    8.0 KiB [#####      ]  ä
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|    8.0 KiB [#####      ]  a.10.txt
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|    8.0 KiB [#####      ]  a.2.txt
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|    8.0 KiB [#####      ]  Z
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|e   4.0 KiB [##         ] /F10
+style 8 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|    4.0 KiB [##         ]  File1
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|    4.0 KiB [##         ]  file1
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|    4.0 KiB [##         ]  file10
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|    4.0 KiB [##         ]  file9
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+24|*Total disk usage:  72.0 KiB   Apparent size:  41.0 KiB   Items: 11
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 24 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|ncdu 1.22 ~ Use the arrow keys to navigate, press ? for help          [imported]
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+style 1 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 1 53 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+2|--- /srv/sorts -----------------------------------------------------------------
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|e   4.0 KiB [##         ] /F10
+style 3 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|    4.0 KiB [##         ]  File1
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|    8.0 KiB [#####      ]  Z
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|    8.0 KiB [#####      ]  a.2.txt
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|    8.0 KiB [#####      ]  a.10.txt
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|   16.0 KiB [###########] /f2
+style 8 1 blank Color { r: 204, g: 204, b: 204 }
+style 8 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+9|    4.0 KiB [##         ]  file1
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|    4.0 KiB [##         ]  file9
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|    4.0 KiB [##         ]  file10
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|    8.0 KiB [#####      ]  ä
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+24|*Total disk usage:  72.0 KiB   Apparent size:  41.0 KiB   Items: 11
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 24 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|ncdu 1.22 ~ Use the arrow keys to navigate, press ? for help          [imported]
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+style 1 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 1 53 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+2|--- /srv/sorts -----------------------------------------------------------------
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|    8.0 KiB [#####      ]  ä
+style 3 1 blank Color { r: 30, g: 30, b: 40 }
+style 3 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|    4.0 KiB [##         ]  file10
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|    4.0 KiB [##         ]  file9
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|    4.0 KiB [##         ]  file1
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|   16.0 KiB [###########] /f2
+style 7 1 blank Color { r: 204, g: 204, b: 204 }
+style 7 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+8|    8.0 KiB [#####      ]  a.10.txt
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|    8.0 KiB [#####      ]  a.2.txt
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|    8.0 KiB [#####      ]  Z
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|    4.0 KiB [##         ]  File1
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|e   4.0 KiB [##         ] /F10
+style 12 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+24|*Total disk usage:  72.0 KiB   Apparent size:  41.0 KiB   Items: 11
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 24 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|ncdu 1.22 ~ Use the arrow keys to navigate, press ? for help          [imported]
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+style 1 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 1 53 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+2|--- /srv/sorts -----------------------------------------------------------------
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|   16.0 KiB [###########] /f2
+style 3 1 blank Color { r: 204, g: 204, b: 204 }
+style 3 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+4|    8.0 KiB [#####      ]  ä
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|    8.0 KiB [#####      ]  a.10.txt
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|    8.0 KiB [#####      ]  a.2.txt
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|    8.0 KiB [#####      ]  Z
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|e   4.0 KiB [##         ] /F10
+style 8 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|    4.0 KiB [##         ]  File1
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|    4.0 KiB [##         ]  file1
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|    4.0 KiB [##         ]  file10
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|    4.0 KiB [##         ]  file9
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+24|*Total disk usage:  72.0 KiB   Apparent size:  41.0 KiB   Items: 11
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 24 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|ncdu 1.22 ~ Use the arrow keys to navigate, press ? for help          [imported]
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+style 1 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 1 53 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+2|--- /srv/sorts -----------------------------------------------------------------
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|    4.0 KiB [##         ]  file9
+style 3 1 blank Color { r: 30, g: 30, b: 40 }
+style 3 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|    4.0 KiB [##         ]  file10
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|    4.0 KiB [##         ]  file1
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|    4.0 KiB [##         ]  File1
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|e   4.0 KiB [##         ] /F10
+style 7 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|    8.0 KiB [#####      ]  Z
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|    8.0 KiB [#####      ]  a.2.txt
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|    8.0 KiB [#####      ]  a.10.txt
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|    8.0 KiB [#####      ]  ä
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|   16.0 KiB [###########] /f2
+style 12 1 blank Color { r: 204, g: 204, b: 204 }
+style 12 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+24|*Total disk usage:  72.0 KiB   Apparent size:  41.0 KiB   Items: 11
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 24 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|ncdu 1.22 ~ Use the arrow keys to navigate, press ? for help          [imported]
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+style 1 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 1 53 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+2|--- /srv/sorts -----------------------------------------------------------------
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|   16.0 KiB [###########] /f2
+style 3 1 blank Color { r: 204, g: 204, b: 204 }
+style 3 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+4|    8.0 KiB [#####      ]  ä
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|    8.0 KiB [#####      ]  a.10.txt
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|    8.0 KiB [#####      ]  a.2.txt
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|    8.0 KiB [#####      ]  Z
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|e   4.0 KiB [##         ] /F10
+style 8 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|    4.0 KiB [##         ]  File1
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|    4.0 KiB [##         ]  file1
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|    4.0 KiB [##         ]  file10
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|    4.0 KiB [##         ]  file9
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+24|*Total disk usage:  72.0 KiB   Apparent size:  41.0 KiB   Items: 11
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 24 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+during 24x80 400:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor hidden
+1|ncdu 1.22 ~ Use the arrow keys to navigate, press ? for help          [imported]
+style 1 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+style 1 51 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 1 53 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+2|--- /srv/sorts -----------------------------------------------------------------
+style 2 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|   16.0 KiB [###########] /f2
+style 3 1 blank Color { r: 204, g: 204, b: 204 }
+style 3 4 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+4|e   4.0 KiB [##         ] /F10
+style 4 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|    8.0 KiB [#####      ]  ä
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|    8.0 KiB [#####      ]  a.10.txt
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|    8.0 KiB [#####      ]  a.2.txt
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|    8.0 KiB [#####      ]  Z
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|    4.0 KiB [##         ]  File1
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|    4.0 KiB [##         ]  file1
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|    4.0 KiB [##         ]  file10
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|    4.0 KiB [##         ]  file9
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 5 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+24|*Total disk usage:  72.0 KiB   Apparent size:  41.0 KiB   Items: 11
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 24 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, true)
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

@@ -181,3 +181,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends tmux \
 RUN apt-get update && apt-get install -y --no-install-recommends rsync=3.5.0+ds1-0+deb13u2 \
     && dpkg-query -W -f='${Package}\t${Version}\n' rsync >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# ncdu, with the ncurses of its package.
+RUN apt-get update && apt-get install -y --no-install-recommends ncdu \
+    && dpkg-query -W -f='${Package}\t${Version}\n' ncdu >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*

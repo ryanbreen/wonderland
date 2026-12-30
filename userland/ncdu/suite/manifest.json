@@ -1,0 +1,2193 @@
+{
+  "format": 1,
+  "program": "ncdu",
+  "binary": "ncdu",
+  "cases": [
+    {
+      "id": "start",
+      "argv": [
+        "--ignore-config",
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "columns",
+      "argv": [
+        "--ignore-config",
+        "-e",
+        "--show-itemcount",
+        "--show-mtime",
+        "--show-percent",
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "m"
+        },
+        {
+          "wait": "]        /mnt",
+          "row": 16,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "c"
+        },
+        {
+          "wait": "] /mnt",
+          "row": 16,
+          "any_col": true
+        },
+        {
+          "send": "i"
+        },
+        {
+          "wait": "\u2518",
+          "row": 18,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "i"
+        },
+        {
+          "wait": "] /mnt",
+          "row": 16,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "si",
+      "argv": [
+        "--ignore-config",
+        "--si",
+        "--apparent-size",
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "graphs",
+      "argv": [
+        "--ignore-config",
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "g"
+        },
+        {
+          "wait": "[  0.0%] /mnt",
+          "row": 16,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "g"
+        },
+        {
+          "wait": "[  0.0%            ] /mnt",
+          "row": 16,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "g"
+        },
+        {
+          "wait": "0.0   B /mnt",
+          "row": 16,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "half",
+      "argv": [
+        "--ignore-config",
+        "-f",
+        "project.json",
+        "--graph-style",
+        "half-block"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: ",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "eighth",
+      "argv": [
+        "--ignore-config",
+        "-f",
+        "project.json",
+        "--graph-style=eighth-block",
+        "--show-percent"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: ",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "dark",
+      "argv": [
+        "--color",
+        "dark",
+        "--ignore-config",
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "i"
+        },
+        {
+          "wait": "\u2518",
+          "row": 18,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "i"
+        },
+        {
+          "wait": "] /mnt",
+          "row": 16,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "dark-bg",
+      "argv": [
+        "--color",
+        "dark-bg",
+        "--show-itemcount",
+        "--ignore-config",
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "folders",
+      "argv": [
+        "--ignore-config",
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[C"
+        },
+        {
+          "wait": "Items: 6",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "\u001b[4~"
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "Items: 2",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[D"
+        },
+        {
+          "wait": "Items: 6",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "h"
+        },
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "moves",
+      "argv": [
+        "--ignore-config",
+        "-f",
+        "many.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 183",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[6~"
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "wait": "thing-61",
+          "row": 23,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[4~"
+        },
+        {
+          "wait": "room-021",
+          "row": 23,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[5~"
+        },
+        {
+          "send": "\u001b[A"
+        },
+        {
+          "send": "\u001b[A"
+        },
+        {
+          "wait": "room-084",
+          "row": 23,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[1~"
+        },
+        {
+          "wait": "thing-65",
+          "row": 23,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "sorts",
+      "argv": [
+        "--ignore-config",
+        "-f",
+        "sorts.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 11",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "n"
+        },
+        {
+          "wait": "\u00e4",
+          "row": 12,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "n"
+        },
+        {
+          "wait": "/F10",
+          "row": 12,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "s"
+        },
+        {
+          "wait": "file9",
+          "row": 12,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "s"
+        },
+        {
+          "wait": "/f2",
+          "row": 12,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "C"
+        },
+        {
+          "wait": "file9",
+          "row": 12,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "t"
+        },
+        {
+          "wait": "  Z",
+          "row": 8,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "no-natural-sort",
+      "argv": [
+        "--ignore-config",
+        "--disable-natsort",
+        "--sort",
+        "name",
+        "-f",
+        "sorts.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 11",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "sort-size-up",
+      "argv": [
+        "--ignore-config",
+        "--sort",
+        "apparent-size-asc",
+        "--group-directories-first",
+        "-f",
+        "sorts.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 11",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "sort-time",
+      "argv": [
+        "--ignore-config",
+        "-e",
+        "--show-mtime",
+        "--sort",
+        "mtime",
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "M"
+        },
+        {
+          "wait": "/mnt",
+          "row": 16,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "apparent",
+      "argv": [
+        "--ignore-config",
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "a"
+        },
+        {
+          "wait": "*Apparent size:   8.0 GiB   Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "hidden",
+      "argv": [
+        "--ignore-config",
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "e"
+        },
+        {
+          "wait": "/mnt",
+          "row": 14,
+          "any_col": true
+        },
+        {
+          "send": "a"
+        },
+        {
+          "wait": "*Apparent size:   8.0 GiB   Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "e"
+        },
+        {
+          "wait": "/mnt",
+          "row": 16,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "hide-hidden",
+      "argv": [
+        "--hide-hidden",
+        "--ignore-config",
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "links",
+      "argv": [
+        "--ignore-config",
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "i"
+        },
+        {
+          "wait": "\u2518",
+          "row": 18,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "2"
+        },
+        {
+          "wait": "photos/harbor.jpg",
+          "row": 11,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "1"
+        },
+        {
+          "wait": "Apparent size",
+          "row": 15,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[A"
+        },
+        {
+          "wait": "best.jpg",
+          "row": 10,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "i"
+        },
+        {
+          "wait": "] /mnt",
+          "row": 16,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "info",
+      "argv": [
+        "--ignore-config",
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "i"
+        },
+        {
+          "wait": "\u2518",
+          "row": 18,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "wait": "best.jpg",
+          "row": 10,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "i"
+        },
+        {
+          "wait": "] /mnt",
+          "row": 16,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "names",
+      "argv": [
+        "--ignore-config",
+        "-f",
+        "names.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 12",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "n"
+        },
+        {
+          "wait": "\u65e5",
+          "row": 13,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "small",
+      "argv": [
+        "--ignore-config",
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "resize": true,
+          "rows": 17,
+          "cols": 72
+        },
+        {
+          "wait": "Items: 27",
+          "row": 17,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "resize": true,
+          "rows": 10,
+          "cols": 50
+        },
+        {
+          "wait": "press q to quit",
+          "row": 3,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "resize": true,
+          "rows": 30,
+          "cols": 100
+        },
+        {
+          "wait": "Items: 27",
+          "row": 30,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "imported",
+      "argv": [
+        "--ignore-config",
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "d"
+        },
+        {
+          "wait": "\u2518",
+          "row": 15,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "x"
+        },
+        {
+          "wait": "] /proc",
+          "row": 15,
+          "any_col": true
+        },
+        {
+          "send": "r"
+        },
+        {
+          "wait": "\u2518",
+          "row": 15,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "x"
+        },
+        {
+          "wait": "] /proc",
+          "row": 15,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "confirm-quit",
+      "argv": [
+        "--confirm-quit",
+        "--ignore-config",
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "wait": "\u2518",
+          "row": 14,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "n"
+        },
+        {
+          "wait": "]  socket",
+          "row": 14,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "wait": "\u2518",
+          "row": 14,
+          "any_col": true
+        },
+        {
+          "send": "y"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "settings",
+      "argv": [
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "settings",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "export",
+      "argv": [
+        "--ignore-config",
+        "-0",
+        "-o",
+        "-",
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "export-extended",
+      "argv": [
+        "--ignore-config",
+        "-0",
+        "-e",
+        "-o",
+        "-",
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "export-names",
+      "argv": [
+        "--ignore-config",
+        "-0",
+        "-o",
+        "-",
+        "-f",
+        "names.json"
+      ],
+      "source": "gnu",
+      "fixture": "exports",
+      "env": {
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "scan",
+      "argv": [
+        "--ignore-config",
+        "--apparent-size",
+        "--hide-graph",
+        "--sort",
+        "name",
+        "place"
+      ],
+      "source": "gnu",
+      "fixture": "folder",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: ",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "wait": "/place ---",
+          "row": 2,
+          "any_col": true
+        },
+        {
+          "wait": "away",
+          "row": 3,
+          "any_col": true
+        },
+        {
+          "wait": "/cache",
+          "row": 4,
+          "any_col": true
+        },
+        {
+          "wait": "8.8 KiB  file.o",
+          "row": 5,
+          "any_col": true
+        },
+        {
+          "wait": "/gone",
+          "row": 6,
+          "any_col": true
+        },
+        {
+          "wait": "29.3 KiB  keep",
+          "row": 7,
+          "any_col": true
+        },
+        {
+          "wait": "Items: 10",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "exclude",
+      "argv": [
+        "--ignore-config",
+        "--apparent-size",
+        "--hide-graph",
+        "--sort",
+        "name",
+        "--exclude-from=patterns",
+        "--exclude",
+        "gon?",
+        "place"
+      ],
+      "source": "gnu",
+      "fixture": "folder",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: ",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "wait": "<   0.0   B  file.o",
+          "row": 5,
+          "any_col": true
+        },
+        {
+          "wait": "<   0.0   B  gone",
+          "row": 6,
+          "any_col": true
+        },
+        {
+          "wait": "29.3 KiB  keep",
+          "row": 7,
+          "any_col": true
+        },
+        {
+          "wait": "Items: 7",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "exclude-caches",
+      "argv": [
+        "--ignore-config",
+        "--apparent-size",
+        "--hide-graph",
+        "--sort",
+        "name",
+        "--exclude-caches",
+        "place"
+      ],
+      "source": "gnu",
+      "fixture": "folder",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: ",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "wait": "<   0.0   B /cache",
+          "row": 4,
+          "any_col": true
+        },
+        {
+          "wait": "Items: 8",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "delete-file",
+      "argv": [
+        "--ignore-config",
+        "--apparent-size",
+        "--hide-graph",
+        "--sort",
+        "name",
+        "place"
+      ],
+      "source": "gnu",
+      "fixture": "folder",
+      "env": {
+        "TERM": "linux"
+      },
+      "tree": [
+        "place",
+        "outside"
+      ],
+      "steps": [
+        {
+          "wait": "Items: ",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "d"
+        },
+        {
+          "wait": "Are you sure you want to delete \"file.o\"?",
+          "row": 11,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[D"
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "/gone",
+          "row": 5,
+          "any_col": true
+        },
+        {
+          "wait": "Items: 9",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "delete-folder",
+      "argv": [
+        "--ignore-config",
+        "--apparent-size",
+        "--hide-graph",
+        "--sort",
+        "name",
+        "place"
+      ],
+      "source": "gnu",
+      "fixture": "folder",
+      "env": {
+        "TERM": "linux"
+      },
+      "tree": [
+        "place",
+        "outside"
+      ],
+      "steps": [
+        {
+          "wait": "Items: ",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "d"
+        },
+        {
+          "wait": "Are you sure you want to delete \"gone\"",
+          "row": 11,
+          "any_col": true
+        },
+        {
+          "wait": "and all of its contents?",
+          "row": 12,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[D"
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "keep",
+          "row": 6,
+          "any_col": true
+        },
+        {
+          "wait": "Items: 6",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "delete-link",
+      "argv": [
+        "--ignore-config",
+        "--apparent-size",
+        "--hide-graph",
+        "--sort",
+        "name",
+        "--no-confirm-delete",
+        "place"
+      ],
+      "source": "gnu",
+      "fixture": "folder",
+      "env": {
+        "TERM": "linux"
+      },
+      "tree": [
+        "place",
+        "outside"
+      ],
+      "steps": [
+        {
+          "wait": "Items: ",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "d"
+        },
+        {
+          "wait": "/cache",
+          "row": 3,
+          "any_col": true
+        },
+        {
+          "wait": "Items: 9",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "delete-no",
+      "argv": [
+        "--ignore-config",
+        "--apparent-size",
+        "--hide-graph",
+        "--sort",
+        "name",
+        "place"
+      ],
+      "source": "gnu",
+      "fixture": "folder",
+      "env": {
+        "TERM": "linux"
+      },
+      "tree": [
+        "place",
+        "outside"
+      ],
+      "steps": [
+        {
+          "wait": "Items: ",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "d"
+        },
+        {
+          "wait": "Are you sure you want to delete \"away\"?",
+          "row": 11,
+          "any_col": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "send": "d"
+        },
+        {
+          "wait": "Are you sure you want to delete",
+          "row": 11,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "wait": "Items: 10",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "delete-more",
+      "argv": [
+        "--ignore-config",
+        "--apparent-size",
+        "--hide-graph",
+        "--sort",
+        "name",
+        "place"
+      ],
+      "source": "gnu",
+      "fixture": "folder",
+      "env": {
+        "TERM": "linux"
+      },
+      "tree": [
+        "place",
+        "outside"
+      ],
+      "steps": [
+        {
+          "wait": "Items: ",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "d"
+        },
+        {
+          "wait": "Are you sure you want to delete",
+          "row": 11,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[C"
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "/gone",
+          "row": 5,
+          "any_col": true
+        },
+        {
+          "wait": "Items: 9",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "d"
+        },
+        {
+          "wait": "keep",
+          "row": 5,
+          "any_col": true
+        },
+        {
+          "wait": "Items: 5",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "read-only",
+      "argv": [
+        "--ignore-config",
+        "--apparent-size",
+        "--hide-graph",
+        "--sort",
+        "name",
+        "-rr",
+        "place"
+      ],
+      "source": "gnu",
+      "fixture": "folder",
+      "env": {
+        "TERM": "linux"
+      },
+      "tree": [
+        "place",
+        "outside"
+      ],
+      "steps": [
+        {
+          "wait": "Items: ",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "wait": "[read-only]",
+          "row": 1,
+          "any_col": true
+        },
+        {
+          "send": "d"
+        },
+        {
+          "wait": "Deletion feature disabled.",
+          "row": 12,
+          "any_col": true
+        },
+        {
+          "send": "x"
+        },
+        {
+          "wait": "29.3 KiB  keep",
+          "row": 7,
+          "any_col": true
+        },
+        {
+          "send": "b"
+        },
+        {
+          "wait": "Shell feature disabled.",
+          "row": 12,
+          "any_col": true
+        },
+        {
+          "send": "x"
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "shell",
+      "argv": [
+        "--ignore-config",
+        "--apparent-size",
+        "--hide-graph",
+        "--sort",
+        "name",
+        "place"
+      ],
+      "source": "gnu",
+      "fixture": "folder",
+      "env": {
+        "TERM": "xterm",
+        "NCDU_SHELL": "echo level $NCDU_LEVEL; read x; echo 1 >more"
+      },
+      "steps": [
+        {
+          "wait": "Items: ",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "b"
+        },
+        {
+          "wait": "level 1",
+          "row": 1,
+          "any_col": true
+        },
+        {
+          "send": "\n"
+        },
+        {
+          "wait": "29.3 KiB  keep",
+          "row": 7,
+          "any_col": true
+        },
+        {
+          "send": "r"
+        },
+        {
+          "wait": "more",
+          "row": 8,
+          "any_col": true
+        },
+        {
+          "wait": "Items: 11",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "says-option",
+      "argv": [
+        "--ignore-config",
+        "--no-such-option"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "says-argument",
+      "argv": [
+        "--ignore-config",
+        "-f"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "says-no-argument",
+      "argv": [
+        "--ignore-config",
+        "--si=1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "says-sort",
+      "argv": [
+        "--ignore-config",
+        "--sort",
+        "weight"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "says-color",
+      "argv": [
+        "--ignore-config",
+        "--color",
+        "red"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "says-graph",
+      "argv": [
+        "--ignore-config",
+        "--graph-style",
+        "wave"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "says-two",
+      "argv": [
+        "--ignore-config",
+        "a",
+        "b"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "says-input",
+      "argv": [
+        "--ignore-config",
+        "place"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "says-settings",
+      "argv": [
+        "-f",
+        "project.json"
+      ],
+      "source": "gnu",
+      "fixture": "bad-settings",
+      "env": {
+        "HOME": "."
+      }
+    },
+    {
+      "id": "help",
+      "argv": [
+        "--help"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "version",
+      "argv": [
+        "--version"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "says-folder",
+      "argv": [
+        "--ignore-config",
+        "-0",
+        "-o",
+        "-",
+        "missing"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "says-import",
+      "argv": [
+        "--ignore-config",
+        "-0",
+        "-o",
+        "-",
+        "-f",
+        "bad.json"
+      ],
+      "source": "manual",
+      "fixture": "bad-export",
+      "env": {
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "help-window",
+      "argv": [
+        "--ignore-config",
+        "-f",
+        "project.json"
+      ],
+      "source": "manual",
+      "fixture": "exports",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "Items: 27",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "?"
+        },
+        {
+          "wait": "\u2518",
+          "row": 20,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "send": "2"
+        },
+        {
+          "wait": "neither a file",
+          "row": 17,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[C"
+        },
+        {
+          "wait": "manual page",
+          "row": 13,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "x"
+        },
+        {
+          "wait": "] /mnt",
+          "row": 16,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "says-bad-export",
+      "argv": [
+        "--ignore-config",
+        "-f",
+        "bad.json"
+      ],
+      "source": "manual",
+      "fixture": "bad-export",
+      "env": {
+        "TERM": "linux"
+      },
+      "steps": [
+        {
+          "wait": "press any key",
+          "row": 15,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "says-dumb",
+      "argv": [
+        "--ignore-config",
+        "-f",
+        "project.json"
+      ],
+      "source": "manual",
+      "fixture": "exports",
+      "env": {
+        "TERM": "dumb"
+      },
+      "steps": [
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+[package]
+name = "ncdu"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+bu-bytes = { path = "../crates/bu-bytes" }
+bu-diag = { path = "../crates/bu-diag" }
+bu-locale = { path = "../crates/bu-locale" }
+bu-screen = { path = "../crates/bu-screen" }
+bu-sys = { path = "../crates/bu-sys" }
+bu-time = { path = "../crates/bu-time" }
+bu-walk = { path = "../crates/bu-walk" }
+
+[lints]
+workspace = true

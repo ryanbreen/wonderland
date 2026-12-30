@@ -1,0 +1,2 @@
+Unknown option in config file './.config/ncdu/config': --no-such-option.
+Run with --ignore-config to skip reading config files.

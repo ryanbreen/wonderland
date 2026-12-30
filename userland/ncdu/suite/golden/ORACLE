@@ -1,0 +1,53 @@
+start	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+columns	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+si	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+graphs	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+half	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+eighth	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+dark	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+dark-bg	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+folders	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+moves	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+sorts	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+no-natural-sort	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+sort-size-up	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+sort-time	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+apparent	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+hidden	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+hide-hidden	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+links	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+info	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+names	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+small	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+imported	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+confirm-quit	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+settings	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+export	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+export-extended	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+export-names	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+scan	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+exclude	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+exclude-caches	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+delete-file	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+delete-folder	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+delete-link	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+delete-no	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+delete-more	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+read-only	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+shell	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+says-option	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+says-argument	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+says-no-argument	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+says-sort	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+says-color	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+says-graph	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+says-two	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+says-input	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+says-settings	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu	ncdu 1.22-1
+help	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu --help	ncdu 1.22-1; manual: help text is written fresh, never copied, and bcapture refuses help cases
+version	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu --version	ncdu 1.22-1; manual: the version is our own
+says-folder	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu -0 -o - missing	ncdu 1.22-1; manual: the message is the same, and the exit status is 1 as for other errors
+says-import	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu -0 -o - -f bad.json	ncdu 1.22-1; manual: the message names the place in our own words
+help-window	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu -f project.json	ncdu 1.22-1; manual: the help on the screen is written fresh, never copied
+says-bad-export	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 ncdu -f bad.json	ncdu 1.22-1; manual: the window names the file and the place in our own words
+says-dumb	sha256:a4719168907337a3b72ea9d531dd994543f04ceb9e70e1b6e02231bedd61d5a6 TERM=dumb ncdu -f project.json	ncdu 1.22-1; manual: ours refuses a terminal that cannot place text, as htop and top do

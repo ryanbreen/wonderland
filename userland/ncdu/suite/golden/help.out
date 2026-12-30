@@ -1,0 +1,45 @@
+Usage: ncdu [OPTION]... [FOLDER]
+Show what takes the space in a folder, from the largest to the smallest.
+
+What to do:
+  -h, --help                  show this help and leave
+  -v, -V, --version           show the version and leave
+  -f FILE                     show what is in an export, - for standard input
+  -o FILE                     write an export instead, - for standard output
+  -e, --extended              keep owners, permissions, and times too
+      --ignore-config         read no file with options
+
+What to count:
+  -x, --one-file-system       leave out other file systems
+      --exclude PATTERN       leave out what fits the pattern
+  -X, --exclude-from FILE     leave out what fits a line of the file
+      --exclude-caches        leave out folders with a CACHEDIR.TAG
+  -L, --follow-symlinks       count the file that a link leads to
+      --exclude-kernfs        leave out the file systems of the kernel
+
+While it reads:
+  -0, -1, -2                  show nothing, one line, or a window
+  -q, --slow-ui-updates       show it every two seconds
+
+What the screen allows and shows; each of these also has an opposite:
+      --enable-shell          key b opens a shell
+      --enable-delete         key d deletes
+      --enable-refresh        key r reads the folder again
+  -r                          delete nothing; twice, open no shell either
+      --si                    units of 1000 instead of 1024
+      --apparent-size         the length of files, not their space on the disk
+      --hide-hidden           hide what starts with a dot or is left out
+      --show-itemcount        a column with the number of items
+      --show-mtime            a column with the last change, with -e
+      --show-graph            a column with a bar
+      --show-percent          a column with the share of the folder
+      --graph-style STYLE     hash, half-block, or eighth-block
+      --sort COLUMN[-asc|-desc]
+                              disk-usage, name, apparent-size, itemcount, or
+                              mtime
+      --enable-natsort        compare the numbers in names as numbers
+      --group-directories-first
+                              folders come before files
+      --confirm-quit          ask before leaving
+      --confirm-delete        ask before deleting
+      --color SCHEME          off, dark, or dark-bg

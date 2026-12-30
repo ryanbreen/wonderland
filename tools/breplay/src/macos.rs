@@ -299,6 +299,10 @@ pub fn command(
         // Each member of a group is looked up, and each user whom server-access names.
         profile.push_str(r#"(allow file-read-data (literal "/private/etc/passwd"))"#);
     }
+    if program == "ncdu" {
+        // The settings of the system, which most systems do not have.
+        profile.push_str(r#"(allow file-read-data (literal "/private/etc/ncdu.conf"))"#);
+    }
     if program == "find" && case.id == "owners" {
         // -nouser and -nogroup look each owner up.
         profile.push_str(
