@@ -117,8 +117,8 @@ fn log(tag: &str, message: &[u8]) {
     // LOG_CRON | LOG_INFO. macOS forgets messages below LOG_NOTICE soon.
     let priority = if cfg!(target_os = "macos") { 77 } else { 78 };
     if bu_syslog::local(priority, tag.as_bytes(), message).is_err() {
-        let _ = io::stderr().write_all(message);
-        let _ = writeln!(io::stderr());
+        // In one write: the workers share this file.
+        let _ = io::stderr().write_all(&[message, b"\n"].concat());
     }
 }
 /// What each job of one worker needs besides its own line.
