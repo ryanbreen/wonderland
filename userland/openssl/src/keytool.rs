@@ -406,7 +406,7 @@ pub fn pkey(args: &[OsString]) -> Result<()> {
     if der && own.has("traditional") {
         bu_sys::eprintln!("Warning: The -traditional is ignored since there is no PEM output");
     }
-    let is_secret = !own.has("noout") && !gives_public || shows && !gives_public;
+    let is_secret = !gives_public && (shows || !own.has("noout"));
     let mut out = Out::open("", own.value("out"), is_secret)?;
     let sound = match &key {
         _ if !own.has("check") => true,
@@ -746,7 +746,7 @@ pub fn ecparam(args: &[OsString]) -> Result<()> {
         bu_sys::eprintln!("checking elliptic curve parameters: ok");
     }
     // A key in DER stands alone.
-    if !own.has("noout") && !(der && own.has("genkey")) {
+    if !(own.has("noout") || der && own.has("genkey")) {
         keys::put(&mut out, der, "EC PARAMETERS", &der::value(6, curve.oid()));
     }
     if own.has("genkey") {

@@ -205,7 +205,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
     let Some(path) = own.value("inkey") else {
         return Err(own.wrong("no private key given (-inkey parameter)."));
     };
-    let mut stuck = |own: super::Fault| fault(format!("{}\npkeyutl: Error loading key", own.text));
+    let stuck = |own: super::Fault| fault(format!("{}\npkeyutl: Error loading key", own.text));
     let password = files::passwords(own.text("passin").as_deref(), None).map_err(|own| {
         stuck(fault(
             own.text.replace("getting passwords", "getting password"),
@@ -221,12 +221,12 @@ pub fn main(args: &[OsString]) -> Result<()> {
         None,
         if own.has("certin") {
             let all = keys::certificates(path, form, password.as_ref(), "certificate");
-            let raw = all.map_err(&mut stuck)?.swap_remove(0);
+            let raw = all.map_err(stuck)?.swap_remove(0);
             bu_tls::x509::View::read(&raw)
                 .map(|own| own.info.to_vec())
                 .unwrap_or_default()
         } else if is_public {
-            keys::public(path, form, password.as_ref(), "public key").map_err(&mut stuck)?
+            keys::public(path, form, password.as_ref(), "public key").map_err(stuck)?
         } else {
             Vec::new()
         },
@@ -235,7 +235,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
         info
     } else {
         let key = keys::private(path, form, password.as_ref(), "private key");
-        let key = key.map_err(&mut stuck)?;
+        let key = key.map_err(stuck)?;
         let info = key.public();
         private = Some(key);
         info

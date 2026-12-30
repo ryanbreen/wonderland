@@ -211,10 +211,10 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
             .map(|own| Some(&own[..]).filter(|own| *own != "-"))
             .collect(),
     };
-    let whole = match &task {
-        Task::Sign(_, Kind::Edwards(_), _) | Task::Check(_, Kind::Edwards(_), ..) => true,
-        _ => false,
-    };
+    let whole = matches!(
+        &task,
+        Task::Sign(_, Kind::Edwards(_), _) | Task::Check(_, Kind::Edwards(_), ..)
+    );
     let mut status = 0;
     for path in paths {
         let result = match whole {

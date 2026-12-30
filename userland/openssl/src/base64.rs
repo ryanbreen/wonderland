@@ -64,6 +64,40 @@ impl Encoder {
     }
 }
 
+/// What a character stands for, or 255. Each takes the same steps, many of them at once.
+fn values<const N: usize>(text: &[u8; N]) -> [u8; N] {
+    text.map(|byte| {
+        let from = |first: u8, count: u8, value: u8| {
+            let own = byte.wrapping_sub(first);
+            if own < count {
+                own + value + 1
+            } else {
+                0
+            }
+        };
+        let letter = from(b'A', 26, 0) | from(b'a', 26, 26);
+        let other = from(b'0', 10, 52) | from(b'+', 1, 62) | from(b'/', 1, 63);
+        (letter | other).wrapping_sub(1)
+    })
+}
+/// The bytes of whole groups, unless something else is between them.
+fn whole<const N: usize, const M: usize>(text: &[u8; N]) -> Option<[u8; M]> {
+    let values = values(text);
+    if values.iter().fold(0, |all, own| all | own) > 63 {
+        return None;
+    }
+    let mut out = [0; M];
+    for (to, [a, b, c, d]) in out
+        .as_chunks_mut::<3>()
+        .0
+        .iter_mut()
+        .zip(values.as_chunks().0)
+    {
+        *to = [a << 2 | b >> 4, b << 4 | c >> 2, c << 6 | d];
+    }
+    Some(out)
+}
+
 /// The other way. Space between the characters is passed over.
 #[derive(Default)]
 pub struct Decoder {
@@ -73,9 +107,22 @@ pub struct Decoder {
 }
 impl Decoder {
     /// None once something is no Base64. What stands before it is in `out` all the same.
-    pub fn add(&mut self, text: &[u8], out: &mut Vec<u8>) -> Option<()> {
+    pub fn add(&mut self, mut text: &[u8], out: &mut Vec<u8>) -> Option<()> {
         out.reserve(text.len() / 4 * 3 + 3);
-        for byte in text {
+        loop {
+            if self.count == 0 {
+                while let Some((line, rest)) = text.split_first_chunk::<WIDTH>() {
+                    let Some(own) = whole::<WIDTH, LINE>(line) else {
+                        break;
+                    };
+                    out.extend(own);
+                    text = rest;
+                }
+            }
+            let Some((byte, rest)) = text.split_first() else {
+                break;
+            };
+            text = rest;
             let value = match byte {
                 b'A'..=b'Z' => byte - b'A',
                 b'a'..=b'z' => byte - b'a' + 26,

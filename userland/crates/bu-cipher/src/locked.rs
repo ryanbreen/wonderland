@@ -99,7 +99,17 @@ impl Hash {
     }
     /// PBKDF2 (RFC 8018 section 5.2).
     pub fn stretch(self, password: &[u8], salt: &[u8], rounds: u32, size: usize) -> Vec<u8> {
-        let mut key = Vec::new();
+        let mut short = password.to_vec();
+        if short.len() > self.block() {
+            short = self.of(&[password]);
+        }
+        let mut quick = match self {
+            Self::Md5 => None,
+            Self::Sha1 => Some(bu_hash::Repeated::new(160, &short)),
+            Self::Sha2(bits) => Some(bu_hash::Repeated::new(bits, &short)),
+        };
+        bu_sys::wipe(&mut short);
+        let mut key = Vec::with_capacity(size + 64);
         for at in 1u32.. {
             if key.len() >= size {
                 break;
@@ -107,7 +117,10 @@ impl Hash {
             let mut last = self.mac(password, &[salt, &at.to_be_bytes()]);
             let mut sum = last.clone();
             for _ in 1..rounds {
-                last = self.mac(password, &[&last]);
+                match &mut quick {
+                    Some(own) => own.next(&mut last),
+                    None => last = self.mac(password, &[&last]),
+                }
                 sum.iter_mut().zip(&last).for_each(|(a, b)| *a ^= b);
             }
             key.extend(sum);

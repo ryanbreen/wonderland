@@ -374,6 +374,10 @@ strip = "symbols"
 opt-level = 3
 strip = "symbols"
 
+[profile.release.package.openssl]
+opt-level = 3
+strip = "symbols"
+
 [profile.release.package.paste]
 opt-level = 3
 strip = "symbols"

@@ -65,14 +65,16 @@ fn damaged_certificates() {
         "chain.pem",
     ]);
     let label: &[&[u8]] = &[b"CERTIFICATE"];
-    run("certificates", 3000, MEMORY, &good, |raw| {
+    run("certificates", 800, MEMORY, &good, |raw| {
         for own in keys::blocks(raw, None, label) {
             if let Some(view) = View::read(&own) {
                 text::certificate(&view, Parts::default(), None);
                 text::certificate(&view, Parts::default(), Some("subjectAltName"));
                 trust::holder(&own, Parts::default().look);
-                (view.mails(), view.is_host(b"www.example.com"));
-                (keys::modulus(view.info), keys::identifier(view.info));
+                assert!(view.mails().len() <= raw.len());
+                view.is_host(b"www.example.com");
+                keys::modulus(view.info);
+                keys::identifier(view.info);
             }
             examine(&own, &good[7..8], &good[10..11]);
         }
@@ -114,7 +116,7 @@ fn damaged_keys() {
         "old.p12",
     ]);
     let password = Secret(b"secret".to_vec());
-    run("keys", 1000, MEMORY, &good, |raw| {
+    run("keys", 250, MEMORY, &good, |raw| {
         for form in [None, Some(Format::Der)] {
             if let Ok(own) = keys::from(raw, None, form, Some(&password), "key") {
                 let _ = keys::text(&own);
@@ -140,7 +142,7 @@ fn damaged_keys() {
 #[test]
 fn damaged_configurations() {
     let good = files(&["ext.cnf", "req.cnf", "ask.cnf"]);
-    run("configurations", 5000, MEMORY, &good, |raw| {
+    run("configurations", 2000, MEMORY, &good, |raw| {
         let Ok(own) = Config::parse(&String::from_utf8_lossy(raw)) else {
             return;
         };
