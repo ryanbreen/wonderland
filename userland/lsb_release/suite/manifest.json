@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "program": "lsb_release",
+  "binary": "lsb_release",
+  "provenance": "lsb_release(1). The values of os-release differ from system to system, and the tests of the package have them.",
+  "cases": [
+    {"id": "nothing", "argv": [], "source": "gnu"},
+    {"id": "modules", "argv": ["-v"], "source": "gnu"},
+    {"id": "option-wrong", "argv": ["--frob"], "source": "gnu"},
+    {"id": "option-short-wrong", "argv": ["-x"], "source": "gnu"},
+    {"id": "option-value", "argv": ["--id=x"], "source": "gnu"},
+    {"id": "short-alone", "argv": ["-s"], "source": "gnu"},
+    {"id": "operand", "argv": ["extra"], "source": "manual"}
+  ]
+}

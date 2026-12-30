@@ -4,7 +4,7 @@
 
 Create an ext2, ext3, or ext4 file system.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [47 test cases](../../userland/mke2fs/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [48 test cases](../../userland/mke2fs/suite).
 
 > [!NOTE]
 > **What's missing:** Clusters (`bigalloc`), inline data, and journals on another device. [Limits](#limits) has more.

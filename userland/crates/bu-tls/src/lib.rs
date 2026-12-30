@@ -26,7 +26,7 @@ mod met;
 pub mod names;
 mod older;
 pub mod pin;
-mod pkcs12;
+pub mod pkcs12;
 mod premaster;
 pub mod quic;
 mod record;
@@ -34,9 +34,28 @@ pub mod server;
 mod session;
 mod srp;
 mod wait;
+/// For programs that show, make, and examine certificates, and not only trust them.
+pub mod x509 {
+    pub use crate::cert::describe::{extension, integer, text, time};
+    pub use crate::cert::examine::*;
+    pub use crate::cert::objects::*;
+    pub use crate::cert::view::*;
+    /// The authorities that the system trusts.
+    pub fn anchors() -> std::io::Result<Vec<Vec<u8>>> {
+        #[cfg(not(target_os = "macos"))]
+        return crate::cert::anchors();
+        // The keychain answers for connections, and a file has the same authorities.
+        #[cfg(target_os = "macos")]
+        {
+            let mut own = Vec::new();
+            crate::cert::import(&std::fs::read("/etc/ssl/cert.pem")?, true, &mut own);
+            Ok(own)
+        }
+    }
+}
 pub use bu_cipher::locked::Shut;
 pub use cert::{endpoint, printable, Answer, Card, Inquiry, Naming, Revocations, Sheet, Status};
-pub use client::{Authorities, Client, Grounds, Settings, Trust, Version};
+pub use client::{Asked, Authorities, Client, Grounds, Settings, Trust, Version};
 pub use identity::{Identity, IdentityError};
 pub use keylog::KeyLog;
 pub use met::Met;

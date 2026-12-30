@@ -58,6 +58,9 @@ project	man-db	https://download.savannah.nongnu.org/releases/man-db/	man-db
 project	GNU groff	https://ftp.gnu.org/gnu/groff/	groff-base
 project	GNU Texinfo	https://ftp.gnu.org/gnu/texinfo/	info
 project	util-linux	https://www.kernel.org/pub/linux/utils/util-linux/	util-linux util-linux-extra bsdutils bsdextrautils mount fdisk uuid-runtime login+really
+project	systemd	https://github.com/systemd/systemd/tags	systemd
+project	lsb-release	https://tracker.debian.org/pkg/lsb-release-minimal	lsb-release
+project	init-system-helpers	https://tracker.debian.org/pkg/init-system-helpers	init-system-helpers
 project	ncal	https://tracker.debian.org/pkg/bsdmainutils	ncal
 project	procps	https://gitlab.com/procps-ng/procps/-/tags	procps
 project	psmisc	https://gitlab.com/psmisc/psmisc/-/tags	psmisc
@@ -84,6 +87,7 @@ project	GNU Wget	https://ftp.gnu.org/gnu/wget/	wget
 project	nginx	https://nginx.org/en/CHANGES-1.26	nginx
 project	Certbot	https://eff-certbot.readthedocs.io/	certbot
 project	OpenSSH	https://www.openssh.org/releasenotes.html	openssh-client openssh-server openssh-sftp-server
+project	OpenSSL	https://openssl-library.org/news/	openssl
 project	iproute2	https://www.kernel.org/pub/linux/utils/net/iproute2/	iproute2
 project	net-tools	https://sourceforge.net/projects/net-tools/files/	net-tools
 project	iputils	https://github.com/iputils/iputils/releases	iputils-arping iputils-clockdiff iputils-ping iputils-tracepath

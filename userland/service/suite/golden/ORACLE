@@ -1,0 +1,4 @@
+nothing	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 service manual: service; our usage text; the status is Debian's	init-system-helpers 1.69~deb13u1
+help	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 service manual: service --help; our usage text	init-system-helpers 1.69~deb13u1
+status-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 service manual: service nosuch status; what Debian's says where systemd runs; the container of the captures runs none	init-system-helpers 1.69~deb13u1
+verb-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 service manual: service nosuch frob; what Debian's says where systemd runs; the container of the captures runs none	init-system-helpers 1.69~deb13u1

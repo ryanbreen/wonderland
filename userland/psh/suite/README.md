@@ -23,7 +23,8 @@ that the shell is ready for the next key. The other terminal cases begin with
 `editor` and `completion` compare the keys of the default editor with the reference's.
 They start with `stty -icrnl`, because the reference turns that setting off while
 it edits. psh leaves it on, so that a line that is typed ahead still ends for the command
-that reads it.
+that reads it. The `manual` case `words-of-commands` shows that psh knows the options and
+operands of commands as bash does, whose suite has the rest.
 
 The cases that start with `more` are about more(1), and stand here because the
 reference reads its commands from standard error. Only a shell can give it the

@@ -1,0 +1,327 @@
+# What scripts/completions.py cannot learn from the manual pages. Run it after a change here.
+#
+# kind     NAMES                 the kinds of words that src/lib.rs knows
+# value    NAMES  KIND           the kind of the values that the pages call so
+# list     NAME   WORDS          a kind that has words, or the keywords of a page of section 5, each with =
+# command  NAMES  KINDS  WORDS   the kinds of the operands of commands, and options that add to those of the
+#                                page, or replace them. !-x takes one away. A word without a dash can stand
+#                                anywhere, and `-:kind` is a dash with a word of that kind. @commands
+#                                are those under COMMANDS in the page.
+# with     NAMES  OPTIONS  KINDS  the kinds of the operands of commands after one of these options: grep -e takes
+#                                the pattern, and then all operands are files. The last such option counts.
+#
+# without  NAMES  OPTIONS        what options.tsv lists and the command does not take
+#
+# A kind can also be words with commas between them, or `-` for nothing. With + before it, the word is a list with
+# commas, and `a|b` is the first of the two that has any words. The last kind of KINDS is also that of all later operands.
+kind	file dir cdpath user group owner signal pid process job host account remote mount fstab filesystem command
+kind	program variable export name alias builtin function topic page section interface service unit unitfile member archive zip gz bz2 xz zst
+kind	target shell keymap setopt shopt binding device session window
+
+value	FILE PATH INPUT OUTPUT SCRIPT LOG ARCHIVE VIMRC SOCKET	file
+value	DIR DIRECTORY FOLDER	dir
+value	USER LOGIN	user
+value	USERS	+user
+value	GROUP	group
+value	GROUPS	+group
+value	OWNER	owner
+value	SIGNAL	signal
+value	PID PIDS	pid
+value	HOST	host
+value	COMMAND PROGRAM	command
+value	IFACE INTERFACE	interface
+value	SHELL	file
+value	DEVICE DISK	device
+value	SESSION	session
+value	WINDOW PANE	window
+value	WHEN	always,auto,never
+value	N NUMBER NUM COUNT SECONDS SECTORS SIZE SIZES BYTES BYTE BITS MS NS SEC DAYS HZ PERCENT COLUMNS ROWS LINES LEVEL OFFSET	-
+value	PORT TEXT STRING SEP SUFFIX PREFIX PASSWORD PASSPHRASE REGEX RE ERE GLOB PATTERN UID GID ID UUID LABEL DATE TIME	-
+value	URL CHAR CHARS CODE LIMIT PROMPT TITLE USEC TTL MARK MASK MODE FORMAT DATA EXPR EXPRESSION	-
+
+list	mountoption	defaults,ro,rw,exec,noexec,suid,nosuid,dev,nodev,auto,noauto,user,nouser,async,sync,atime,noatime,relatime,remount,bind,rbind,loop,discard,nofail,mode=,uid=,gid=
+list	entryform	short,short-full,short-iso,short-precise,short-unix,verbose,json,json-pretty,cat
+list	unittype	service,socket,target,timer,mount,path,slice,scope,device,swap,automount
+list	loglevel	emerg,alert,crit,err,warning,notice,info,debug
+list	attribute	mode,ownership,timestamps,context,links,xattr,all
+list	encoding	ascii,ebcdic,ibm,block,unblock,lcase,ucase,sparse,swab,sync,excl,nocreat,notrunc,noerror,fdatasync,fsync
+list	method	GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS
+list	sshoption	ssh_config.5
+list	regextype	posix-awk,posix-basic,posix-egrep,posix-extended,posix-minimal-basic,awk,basic,egrep,emacs,gnu-awk,grep,sed,ed,findutils-default
+list	quoting	literal,locale,shell,shell-always,shell-escape,shell-escape-always,c,escape
+
+# ---- The shell's own commands.
+command	cd,pushd	cdpath
+command	cd		-L -P -e -@
+command	pushd		-n
+command	popd	-	-n
+command	dirs	-	-c -l -p -v
+command	pwd	-
+command	alias	alias	-p
+command	unalias	alias	-a
+command	bg,fg	job
+command	jobs	job	-l -n -p -r -s -x:command
+command	disown	job	-a -h -r
+command	wait	job|pid	-f -n -p:variable
+command	bind	-	-l -p -P -s -S -v -V -X -m:keymap -f:file -q:binding -u:binding -r:- -x:-
+command	builtin	builtin
+command	command	command	-p -v -V
+command	exec	command	-c -l -a:-
+command	eval,coproc	command
+command	complete,compgen,compopt	command	-o:bashdefault,default,dirnames,filenames,fullquote,noquote,nosort,nospace,plusdirs
+command	complete,compgen,compopt		-D -E -I
+command	complete		-p -r
+command	complete,compgen		-a -b -c -d -e -f -g -j -k -s -u -v -W:- -G:- -X:- -P:- -S:- -F:function -C:command
+command	complete,compgen		-A:alias,arrayvar,binding,builtin,command,directory,disabled,enabled,export,file,function,group,helptopic,hostname,job,keyword,running,service,setopt,shopt,signal,stopped,user,variable
+command	declare,typeset,local	variable	-a -A -f -F -g -i -I -l -n -p -r -t -u -x
+command	export	export	-f -n -p
+command	readonly	export	-a -A -f -p
+command	unset	variable|function	-f -v -n
+with	declare,typeset,local	-f,-F	function
+with	export,readonly,unset	-f	function
+with	unset	-v,-n	variable
+command	enable	builtin	-a -d -n -p -s -f:file
+command	echo	file	!--help !--version
+command	hash	program	-r -l -d -t -p:file
+command	help	topic	-d -m -s
+command	history	-	-c -d:- -a -n -r -w -p -s
+with	history	-a,-n,-r,-w	file
+command	fc	-	-e:command -l -n -r -s
+command	mapfile,readarray	variable	-d:- -n:- -O:- -s:- -t -u:- -C:command -c:-
+command	read	variable	-a:variable -d:- -e -E -i:- -n:- -N:- -p:- -r -s -t:- -u:-
+command	set	-	-o:setopt +o:setopt -a -b -e -f -h -k -m -n -p -t -u -v -x -B -C -E -H -P -T --
+command	shopt	shopt	-s -u -p -q -o
+with	shopt	-o	setopt
+command	trap	- signal	-l -p -P
+with	trap	-p,-P	signal
+command	type	name	-a -f -p -P -t
+command	ulimit	-	-S -H -a -b -c -d -e -f -i -k -l -m -n -p -q -r -s -t -u -v -x -P -R -T
+command	umask	-	-p -S
+command	return,exit,logout,shift,let,times,suspend,break,continue,:,true,false,yes	-
+command	source,.	file	-p:-
+
+# ---- Processes.
+command	kill	pid|job	-l -L -n:signal -:signal
+with	kill	-l,-L	signal
+command	killall	process	-:signal
+command	pkill	process	-:signal
+command	pgrep,pidwait	process
+command	pidof,pslog	process
+command	killall5	-
+command	skill,snice	pid	-:signal
+command	pmap,pwdx,peekfd,prtstat,waitpid	pid
+command	renice	- pid
+with	renice	-n,--priority,--relative,-p,--pid	pid
+with	renice	-u,--user	user
+with	renice	-g,--pgrp	-
+command	ps	-	-u:+user --user:+user -U:+user --User:+user -G:+group --Group:+group -p:+pid --pid:+pid --ppid:+pid -C:+process
+command	pstree	pid|user
+command	top,htop,free,uptime,vmstat,iostat,mpstat,pidstat,slabtop,tload	-
+command	w	user
+command	lsof	file
+command	taskset,chrt	- command
+with	taskset,chrt,ionice	-p,--pid	pid
+command	nice,ionice,nohup,setsid,time,stdbuf,watch,xargs,strace,sudo,env,unshare,nsenter,setpriv,catchsegv,setarch	command
+command	runuser	user
+with	runuser	-u,--user	command
+with	sudo	-e,--edit	file
+command	ts	-
+command	timeout	- command
+command	flock	file command
+command	chroot	dir command
+command	script	file
+command	prlimit,choom	command
+command	start-stop-daemon	command
+
+# ---- Users and permissions.
+command	chown	owner file
+command	chgrp	group file
+with	chown,chgrp,chmod	--reference	file
+command	chmod	a+r,a+x,go-rwx,go-w,u+rw,u+x,+x file
+command	su,passwd,id,groups,chage,chfn,chsh,userdel,deluser,usermod,finger,pinky,lslogins,last,lastb	user
+command	crontab	file	-u:user --user=user
+with	crontab	-e,--edit,-l,--list,-r,--remove	-
+command	sudo		-l
+command	groupdel,delgroup,groupmod,gpasswd,newgrp,sg	group
+command	adduser,addgroup	user group
+command	useradd,groupadd,whoami,logname,users,tty,hostid,nproc,arch,uname,sync	-
+command	useradd		--gid=group -G:+group --groups=+group -s:shell --shell=shell --skel=dir
+command	usermod		--gid=group -G:+group --groups=+group -s:shell --shell=shell
+command	adduser		--shell:shell
+command	chsh		-s:shell --shell=shell
+command	setfacl,getfacl	file
+command	visudo	-
+
+# ---- Files.
+command	ls,dir,vdir		--format=across,commas,horizontal,long,single-column,verbose,vertical
+command	ls,dir,vdir		--indicator-style=none,slash,file-type,classify --sort=none,name,size,time,version,extension,width --time=atime,access,use,ctime,status,mtime,modification,birth,creation
+command	ls,dir,vdir		--quoting-style=quoting
+command	ls,dir,vdir,du		--time-style=full-iso,long-iso,iso,locale
+with	install	-d,--directory	dir
+command	cp,mv,ln,install		--backup?none,off,numbered,t,existing,nil,simple,never
+command	cp		--preserve?+attribute --no-preserve=+attribute
+command	cp,mv		--update?all,none,none-fail,older
+command	rm		--interactive?never,once,always
+command	mkdir,rmdir	dir
+command	touch		--time=atime,access,use,mtime,modify
+command	tail		--follow?name,descriptor
+command	sort		--sort=general-numeric,human-numeric,month,numeric,random,version --check?quiet,silent,diagnose-first
+command	uniq		--all-repeated?none,prepend,separate --group?separate,prepend,append,both
+command	wc		--total=auto,always,only,never
+command	tee		--output-error?warn,warn-nopipe,exit,exit-nopipe
+command	df		-t:filesystem --type=filesystem -x:filesystem --exclude-type=filesystem
+command	stat		--cached=always,never,default
+command	grep,egrep,fgrep	- file	--binary-files=binary,text,without-match -d:read,skip,recurse --directories=read,skip,recurse -D:read,skip --devices=read,skip
+command	grep,egrep,fgrep		--exclude-from=file
+command	zgrep,zegrep,zfgrep,bzgrep,bzegrep,bzfgrep,xzgrep,xzegrep,xzfgrep,lzgrep,lzegrep,lzfgrep,zstdgrep	- file
+with	grep,egrep,fgrep,zgrep,zegrep,zfgrep,bzgrep,bzegrep,bzfgrep,xzgrep,xzegrep,xzfgrep,lzgrep,lzegrep,lzfgrep,zstdgrep	-e,--regexp,-f,--file	file
+command	sed,awk,gawk,jq	- file
+command	sed		-e:- --expression=-
+with	sed	-e,--expression,-f,--file	file
+with	awk,gawk	-e,--source,-f,--file,-E,--exec	file
+with	jq	-f,--from-file	file
+command	tr,expr,seq,sleep,printf,date,cal,basename,factor	-
+command	basename	file
+command	date		--iso-8601?hours,minutes,date,seconds,ns --rfc-3339=date,seconds,ns
+command	find	dir	-type:+f,d,l,b,c,p,s -xtype:+f,d,l,b,c,p,s -user:user -group:group -fstype:filesystem
+command	find		-exec:command -execdir:command -ok:command -okdir:command -fprint:file -fprint0:file -fls:file -fprintf:file -D:+exec,opt,rates,search,stat,time,tree,all,help
+command	find		-regextype:regextype !--help !--version -help -version
+command	dd	-	if=file of=file ibs=- obs=- bs=- cbs=- skip=- seek=- count=- status=none,noxfer,progress
+command	dd		conv=+encoding
+command	dd		iflag=+append,direct,directory,dsync,sync,fullblock,nonblock,noatime,nocache,noctty,nofollow oflag=+append,direct,directory,dsync,sync,nonblock,nocache,noctty,nofollow
+command	tar	member	-f:archive --file=archive --format=gnu,oldgnu,pax,posix,ustar,v7
+command	unzip,zipinfo,zipnote,zipsplit	zip file
+command	gunzip,zcat,uncompress	gz
+command	bunzip2,bzcat	bz2
+command	unxz,xzcat,unlzma,lzcat	xz
+command	unzstd,zstdcat	zst
+command	md5sum,sha1sum,sha224sum,sha256sum,sha384sum,sha512sum,b2sum,cksum,od,base64,base32,xxd,hexdump	file
+
+# ---- Pages, the network, and disks.
+command	man,whatis	page|section page
+command	man		-s:section -S:section -P:command --pager=command -M:dir --manpath=dir -l --local-file
+with	man	-l,--local-file	file
+command	which,whereis	program
+command	ssh,scp,sftp		-o:sshoption
+command	ssh	account command	-J:account -W:- -O:check,forward,cancel,exit,stop -Q:cipher,cipher-auth,mac,kex,key,key-ca-sign,key-cert,key-plain,key-sig,protocol-version,sig
+command	scp	remote	-S:program -J:account
+command	sftp	account	-S:program -J:account
+command	rsync	remote
+command	ssh-copy-id,ssh-keyscan,ping,ping6,traceroute,tracepath,host,dig,nslookup,nc,telnet,ftp,tftp,whois,arping,clockdiff	host
+command	ssh-keygen	-	-t:ed25519,ecdsa,rsa,ed25519-sk,ecdsa-sk
+with	nc	-U	file
+command	curl,wget	-
+command	curl		-b:file --cookie:file
+command	curl		-X:method --request:method -H:-
+command	ifconfig,ifup,ifdown,ifquery	interface
+command	hostname,domainname,dnsdomainname	-
+command	mount	fstab|device|dir dir	-t:filesystem --types=filesystem
+command	mount		-o:+mountoption
+command	mount		--options=+mountoption
+with	mount	-B,--bind,-R,--rbind,-M,--move	dir
+command	umount	mount	-t:filesystem --types=filesystem
+command	mountpoint	dir
+with	mountpoint	-x,--devno	device|file
+command	lsblk,blkid,fdisk,sfdisk,cfdisk,partx,wipefs,swapon,swapoff,fsck,mkswap,blockdev,hexedit	device|file
+command	ip	-	-n:- -netns:- -family:inet,inet6,link,mpls,bridge
+command	ip address,ip addrlabel,ip link,ip maddress,ip monitor,ip mroute,ip mrule,ip neigh,ip netconf,ip netns,ip nexthop,ip ntable	-
+command	ip route,ip rule,ip stats,ip tcp_metrics,ip token,ip tuntap,ip vrf,ip xfrm	-
+command	ip address show,ip link show,ip neigh show	interface	dev:interface up
+command	ip address add,ip address del,ip address change,ip address replace,ip address flush	-	dev:interface
+command	ip link set	interface	dev:interface up down mtu:- name:- address:- master:interface nomaster netns:- promisc:on,off multicast:on,off arp:on,off
+command	ip link delete	interface	dev:interface
+command	ip link add	-	link:interface name:- type:bond,bridge,dummy,ifb,ipvlan,macvlan,veth,vlan,vrf,vxlan,wireguard
+command	ip route show,ip route flush	-	dev:interface table:main,local,default,all via:-
+command	ip route add,ip route del,ip route change,ip route replace,ip route append	default,	dev:interface via:- src:- metric:- table:main,local,default
+command	ip route get	-	from:- oif:interface iif:interface
+command	ip neigh add,ip neigh del,ip neigh change,ip neigh replace,ip neigh flush	-	dev:interface lladdr:- nud:permanent,reachable,noarp,stale
+command	ip rule show,ip rule add,ip rule del,ip netns list,ip netns add,ip netns delete	-
+command	ip netns exec	- command
+
+# ---- Commands that a page of ours does not cover, or not yet: svc is Breenix's, and nginx is not ours.
+command	svc	-
+command	svc status	service
+command	svc start,svc stop,svc restart	service
+command	svc reload	-
+command	service	service start,stop,restart,reload,status	--status-all --help --version
+command	systemctl	-	-t:+unittype --type=+unittype
+command	systemctl		--state=+active,inactive,failed,running,exited,dead,loaded,enabled,disabled,static,masked,not-found --failed -a --all -p:- --property=- --value -P:- -n:- --lines=- -l --full --plain --no-legend --legend=yes,no
+command	systemctl		-o:entryform --output=entryform
+command	systemctl		--timestamp=pretty,utc,unix --now --no-block -f --force --root=dir -q --quiet --no-pager --system --no-wall --no-ask-password --no-reload --no-warn -i -h --help --version
+command	systemctl status,systemctl show,systemctl cat,systemctl is-active,systemctl is-failed,systemctl is-enabled	unit
+command	systemctl start,systemctl stop,systemctl restart,systemctl reload,systemctl try-restart	unit
+command	systemctl reload-or-restart,systemctl try-reload-or-restart	unit
+command	systemctl enable,systemctl disable,systemctl reenable	unitfile
+command	systemctl is-system-running,systemctl list-units,systemctl list-unit-files,systemctl list-timers,systemctl daemon-reload	-
+command	systemctl reboot,systemctl poweroff,systemctl halt,systemctl rescue	-
+command	journalctl	-	-u:unitfile --unit=unitfile -f --follow -n:- --lines=- -r --reverse -b? --boot? -k --dmesg -x --catalog -e --pager-end -a --all -q --quiet --no-pager -S:- --since=- -U:- --until=- --list-boots --disk-usage
+command	journalctl		-p:loglevel --priority=loglevel -t:- --identifier=- -g:- --grep=- -D:dir --directory=dir --file=file --help --version
+command	journalctl		-o:entryform --output=entryform
+command	make	target|file	-B --always-make -C:dir --directory=dir -d --debug? -e --environment-overrides -f:file --file=file --makefile=file -h --help -i --ignore-errors -I:dir --include-dir=dir -j? --jobs? -k --keep-going -l? --load-average? -L
+command	make		--check-symlink-times -n --just-print --dry-run --recon -o:file --old-file=file --assume-old=file -O?none,line,target,recurse --output-sync?none,line,target,recurse -p --print-data-base -q --question -r --no-builtin-rules
+command	make		-R --no-builtin-variables -s --silent --quiet -S --no-keep-going --stop -t --touch --trace -v --version -w --print-directory --no-print-directory -W:file --what-if=file --new-file=file --assume-new=file --warn-undefined-variables
+command	nginx	-	-h -v -V -t -T -q -s:stop,quit,reopen,reload -p:dir -e:file -c:file -g:-
+command	tmux	-	@commands
+command	tmux load-buffer,tmux save-buffer,tmux source-file	file
+command	tmux new-session,tmux new-window,tmux split-window,tmux respawn-pane,tmux respawn-window,tmux pipe-pane,tmux run-shell	command
+command	screen	-	-S:-
+command	bash,psh,bsh,sh	file
+command	sh		-c
+with	bash,psh,sh	-c	program|file file
+command	bash		-o:setopt +o:setopt -O:shopt +O:shopt
+
+# ---- Options of tools/breplay/options.tsv that our commands refuse.
+without	ac,lastcomm,dump-acct,sa	--debug
+without	adduser	--encrypt-home
+without	awk,gawk	-m
+without	bits	-e --expand -f --fail-width
+without	col	--help
+without	cron	-x
+without	e2fsck,fsck.ext3,fsck.ext2,fsck.ext4	-d -F -j
+without	fdisk	-n --noauto-pt --nocheck-collisions -C --cylinders -H --heads -S --sectors
+without	flock	-c --command
+without	infocmp	-F -i
+without	ipcalc	-g --geoinfo
+without	join	--first --second --also --empty --field --output --separator --only
+without	lastlog	-C --clear -S --set -a
+without	lessecho	-o -c -p -d -m -n -e -f
+without	lscpu	--arm-id --arm-model --annotate
+without	lsof	-A -C -D -J -j -k -m -z -Z
+without	lspci	-q -qq -Q -p -M -A -O -H1 -H2 -G
+without	m4	-W --word-regexp
+without	mount	--beneath --exclusive
+without	mpstat	-U
+without	namei	-Z --context
+without	nano,rnano	--newbuffer -! --magic -1 --solosidescroll
+without	nm	--inlines --plugin
+without	nslookup	-ty -querytype -query -qu -q -cl -do -po -ret -t
+without	objcopy	--debugging --long-section-names --srec-len --srec-forceS3 --writable-text --readonly-text --pure --impure --file-alignment --heap --image-base --section-alignment --stack --subsystem --verilog-data-width
+without	objdump	-WD -WE
+without	pidstat	-o
+without	ping	-F -N
+without	ping6	--ipv4 --debug --flood --preload --numeric --pattern --ignore-routing --route --ttl --verbose --timeout
+without	pkill	-v
+without	pstree	-k --kthreads -P --show-paths
+without	pv	-x --extra-display -c --cursor -K --direct-io -R --remote
+without	readelf	--quiet -wD -wE --got-contents
+without	rename	-o --no-overwrite -i --interactive
+without	run-parts	-d
+without	sa2	--dec --dev --fs --iface --int --sadc -P -m -n -j -i
+without	sadc,sa1	-C -S
+without	sar	--sadc
+without	setterm	--dump --resize --tabs
+without	socat	--experimental -s -g
+without	ss	--tipc --xdp
+without	strings	--octal
+without	strip	--plugin
+without	traceroute	-D --dccp -e --extensions --fwmark -l --flowlabel -O --options -P --protocol -UL
+without	uptime	-c --container -r --raw
+without	useradd	--btrfs-subvolume-home --selinux-range
+without	usermod	--selinux-range
+without	utmpdump	-f --follow
+without	uuidparse	-J --json
+without	watchdog	-T
+without	wget	--bind-dns-address --dns-servers
+without	zipnote	-v -L
+without	zmore	-n -s -l -f -d -e -p -c -u
+without	znew	-P

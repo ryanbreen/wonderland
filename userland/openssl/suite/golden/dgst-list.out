@@ -1,0 +1,7 @@
+Supported digests:
+-blake2b512                -md5                       -sha1                     
+-sha224                    -sha256                    -sha3-224                 
+-sha3-256                  -sha3-384                  -sha3-512                 
+-sha384                    -sha512                    -sha512-256               
+-shake128                  -shake256                  -ssl3-md5                 
+-ssl3-sha1                 

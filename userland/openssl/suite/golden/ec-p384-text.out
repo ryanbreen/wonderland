@@ -1,0 +1,22 @@
+-----BEGIN PRIVATE KEY-----
+MIG2AgEAMBAGByqGSM49AgEGBSuBBAAiBIGeMIGbAgEBBDBzqQopBb/RHyOgboUq
+KxPRJoPiPrBnBVwe4WzJ/VqCHzpbUwLRDQaFDHuyaqB4Zm+hZANiAAR7UY9dd4K4
+j56Lz3dtNahYponT8ExdSnhhobVfZzIXatKLEd88XNo/f9rBj6q46eZ05buVTENF
+jx4tIx/IfvKrwBvUsOLkXX8VUH2nmd5DGlaiRhGRr1V4cygkKk5CObg=
+-----END PRIVATE KEY-----
+Private-Key: (384 bit)
+priv:
+    73:a9:0a:29:05:bf:d1:1f:23:a0:6e:85:2a:2b:13:
+    d1:26:83:e2:3e:b0:67:05:5c:1e:e1:6c:c9:fd:5a:
+    82:1f:3a:5b:53:02:d1:0d:06:85:0c:7b:b2:6a:a0:
+    78:66:6f
+pub:
+    04:7b:51:8f:5d:77:82:b8:8f:9e:8b:cf:77:6d:35:
+    a8:58:a6:89:d3:f0:4c:5d:4a:78:61:a1:b5:5f:67:
+    32:17:6a:d2:8b:11:df:3c:5c:da:3f:7f:da:c1:8f:
+    aa:b8:e9:e6:74:e5:bb:95:4c:43:45:8f:1e:2d:23:
+    1f:c8:7e:f2:ab:c0:1b:d4:b0:e2:e4:5d:7f:15:50:
+    7d:a7:99:de:43:1a:56:a2:46:11:91:af:55:78:73:
+    28:24:2a:4e:42:39:b8
+ASN1 OID: secp384r1
+NIST CURVE: P-384

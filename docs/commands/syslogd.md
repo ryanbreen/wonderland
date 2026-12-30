@@ -9,7 +9,7 @@ Compared with **GNU Inetutils 2.6**, the version in Debian 13, in 7 of its [9 te
 > [!NOTE]
 > See [Differences](#differences) for what is missing or different.
 
-**On this page:** [Usage](#usage) · [Options](#options) · [Rules](#rules) · [The kernel](#the-kernel) · [Other hosts](#other-hosts) · [Signals](#signals) · [Exit status](#exit-status) · [Differences](#differences) · [Files](#files) · [Related](#related)
+**On this page:** [Usage](#usage) · [Options](#options) · [Rules](#rules) · [The journal](#the-journal) · [The kernel](#the-kernel) · [Other hosts](#other-hosts) · [Signals](#signals) · [Exit status](#exit-status) · [Differences](#differences) · [Files](#files) · [Related](#related)
 
 ## Usage
 
@@ -88,6 +88,9 @@ A name that a message needs, or an address that a rule names, is looked up apart
 - **`-S`**, **`--sync`**\
   Bring each line to the disk before the next one.
 
+- **`--journal=DIR`**\
+  Keep each message in the journal in DIR too, whatever the rules say. This is done in `/var/log/journal` by itself on Breenix when the program listens on the system's socket.
+
 - **`-P`**, **`--pidfile=FILE`**\
   Write the process ID to FILE, not to `/run/syslog.pid`. macOS has no default. The file goes when the program ends.
 
@@ -131,6 +134,12 @@ Without `/etc/syslog.conf` and with nothing in the directory, everything goes to
 
 When a destination gets the same message again and again, only the first is written at once. The copies are counted for 30 seconds, and then for 60 seconds at a time, or until another message comes. Then the line is `last message repeated N times`, or the message itself if there was only one copy. For another host, a message with another priority is no copy, because the priority is sent too.
 
+## The journal
+
+[journalctl(1)](journalctl.md) reads the journal, and nothing else writes it. The folder has the mode 0750 and the group adm, and its files 0640. An entry has a number that only goes up, the start of the system that it belongs to, the time since that start, the time of the clock, the process and the user that the kernel names as the sender, the service that init says the process is of, and the message with the name and the process ID that it gives itself. On a kernel that names no sender those fields stay empty.
+
+The name of a file has the number of its first entry. A file ends at 4 MiB, and each start of the program begins a new one. It is made once, and never written again after the next one is there. The oldest ones go before all together would have more than 64 MiB. When an entry cannot be written, as on a full disk, the next one that can says how many are missing. Only one syslogd writes to a folder: a second one says that, and goes on without a journal.
+
 ## The kernel
 
 On Linux the program reads `/proc/kmsg` if it may, and writes each line after the word vmunix. Each line is given to one reader only, so do not run [klogd(8)](klogd.md) at the same time, or use `--no-klog`. On other systems [klogd(8)](klogd.md) brings the kernel's messages.
@@ -153,10 +162,10 @@ GNU Inetutils differs in these points. It sends to other hosts only with `-r`. I
 
 ## Files
 
-`/etc/syslog.conf`, `/etc/syslog.d`, `/run/syslog.pid`
+`/etc/syslog.conf`, `/etc/syslog.d`, `/run/syslog.pid`, `/var/log/journal`
 
 ## Related
 
-[klogd(8)](klogd.md), [logger(1)](logger.md), [logrotate(8)](logrotate.md)
+[klogd(8)](klogd.md), [journalctl(1)](journalctl.md), [logger(1)](logger.md), [logrotate(8)](logrotate.md)
 
 [Manual page](../../userland/man/pages/man8/syslogd.8) · [All commands](README.md)

@@ -4,7 +4,7 @@
 
 Bring files up to date by the rules of a makefile.
 
-Compared with **GNU Make 4.4.1**, the version in Debian 13, in all of its [216 test cases](../../userland/make/suite).
+Compared with **GNU Make 4.4.1**, the version in Debian 13, in all of its [290 test cases](../../userland/make/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -388,7 +388,10 @@ Each variable of the environment is a variable of the makefile, which can change
 - `-p` lists variables and rules in another order, and has no figures about its own tables. With `-d` and more than one job, a line can come once where GNU Make has it twice.
 - Files that a chain of rules made in between are deleted at the end in the order of their making. That of GNU Make can differ.
 - The rules of an archive member do not count for a goal with a wildcard, as in make 'lib.a(\*.o)'. A target or prerequisite of the makefile can have one.
-- Messages about a makefile from standard input name it `-`, not by a file in `/tmp`.
+- A file that was there before make began, and that no recipe changed, is not deleted as one in between. GNU Make deletes some of them, such as a second target of a pattern rule.
+- Makefiles that have to be made are made one after the other. `-j` counts for what each of them needs.
+- Where rules need each other in a circle, another one of the prerequisites can be dropped. The same holds for a file that groups of targets, patterns, and rules of its own make at once.
+- What stands in MAKEFLAGS in the environment is taken as it is: a `$(...)` in it is not expanded.
 - Some rules that need themselves without end, such as sub/%: sub/%, end with a message here, where GNU Make runs out of memory.
 
 ## Related

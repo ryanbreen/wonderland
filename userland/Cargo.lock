@@ -463,6 +463,14 @@ name = "bu-color"
 version = "0.1.0"
 
 [[package]]
+name = "bu-complete"
+version = "0.1.0"
+dependencies = [
+ "bu-mount",
+ "bu-proc",
+]
+
+[[package]]
 name = "bu-confont"
 version = "0.1.0"
 dependencies = [
@@ -811,6 +819,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-journal"
+version = "0.1.0"
+dependencies = [
+ "bu-flate",
+ "bu-json",
+ "bu-quote",
+ "bu-sys",
+ "bu-table",
+ "bu-time",
+]
+
+[[package]]
 name = "bu-js"
 version = "0.1.0"
 
@@ -1013,6 +1033,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-page"
+version = "0.1.0"
+dependencies = [
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-pager"
 version = "0.1.0"
 dependencies = [
@@ -1167,6 +1194,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-service"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-proc",
+ "bu-quote",
+ "bu-sys",
+ "bu-time",
+]
+
+[[package]]
 name = "bu-sftp"
 version = "0.1.0"
 dependencies = [
@@ -1205,6 +1244,7 @@ version = "0.1.0"
 dependencies = [
  "bu-bytes",
  "bu-collate",
+ "bu-complete",
  "bu-diag",
  "bu-fmt",
  "bu-glob",
@@ -3039,6 +3079,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hostnamectl"
+version = "0.1.0"
+dependencies = [
+ "bu-json",
+ "bu-opt",
+ "bu-service",
+ "bu-sys",
+]
+
+[[package]]
 name = "htop"
 version = "0.1.0"
 dependencies = [
@@ -3310,6 +3360,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "journalctl"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-glob",
+ "bu-journal",
+ "bu-json",
+ "bu-opt",
+ "bu-page",
+ "bu-pcre",
+ "bu-quote",
+ "bu-service",
+ "bu-sys",
+ "bu-table",
+ "bu-time",
+]
+
+[[package]]
 name = "jq"
 version = "0.1.0"
 dependencies = [
@@ -3535,6 +3603,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "localectl"
+version = "0.1.0"
+dependencies = [
+ "bu-opt",
+ "bu-page",
+ "bu-service",
+ "bu-sys",
+]
+
+[[package]]
 name = "localedef"
 version = "0.1.1"
 dependencies = [
@@ -3666,6 +3744,16 @@ version = "0.1.0"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
+name = "lsb_release"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-service",
  "bu-sys",
 ]
 
@@ -3944,6 +4032,7 @@ dependencies = [
  "bu-locale",
  "bu-man",
  "bu-opt",
+ "bu-page",
  "bu-quote",
  "bu-regex",
  "bu-roff",
@@ -4197,6 +4286,7 @@ name = "mount"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-ext2",
  "bu-intarg",
  "bu-loop",
  "bu-mount",
@@ -4481,6 +4571,24 @@ dependencies = [
  "bu-opt",
  "bu-quote",
  "bu-sys",
+]
+
+[[package]]
+name = "openssl"
+version = "0.1.0"
+dependencies = [
+ "bu-case",
+ "bu-cipher",
+ "bu-crypt",
+ "bu-damage",
+ "bu-diag",
+ "bu-hash",
+ "bu-inet",
+ "bu-num",
+ "bu-sys",
+ "bu-time",
+ "bu-tls",
+ "libbreenix",
 ]
 
 [[package]]
@@ -5276,6 +5384,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "service"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-service",
+ "bu-sys",
+ "systemctl",
+]
+
+[[package]]
 name = "setarch"
 version = "0.1.0"
 dependencies = [
@@ -5944,10 +6062,30 @@ dependencies = [
  "bu-diag",
  "bu-dns",
  "bu-inet",
+ "bu-journal",
  "bu-opt",
+ "bu-service",
  "bu-sys",
  "bu-syslog",
  "bu-utmp",
+]
+
+[[package]]
+name = "systemctl"
+version = "0.1.0"
+dependencies = [
+ "bu-cron",
+ "bu-diag",
+ "bu-glob",
+ "bu-initctl",
+ "bu-journal",
+ "bu-opt",
+ "bu-page",
+ "bu-proc",
+ "bu-quote",
+ "bu-service",
+ "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -6137,6 +6275,18 @@ dependencies = [
  "bu-diag",
  "bu-opt",
  "bu-sys",
+]
+
+[[package]]
+name = "timedatectl"
+version = "0.1.0"
+dependencies = [
+ "bu-opt",
+ "bu-page",
+ "bu-service",
+ "bu-sys",
+ "bu-time",
+ "hwclock",
 ]
 
 [[package]]

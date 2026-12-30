@@ -1,0 +1,23 @@
+[package]
+name = "journalctl"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+bu-diag = { path = "../crates/bu-diag" }
+bu-glob = { path = "../crates/bu-glob" }
+bu-journal = { path = "../crates/bu-journal" }
+bu-json = { path = "../crates/bu-json" }
+bu-opt = { path = "../crates/bu-opt" }
+bu-page = { path = "../crates/bu-page" }
+bu-pcre = { path = "../crates/bu-pcre" }
+bu-quote = { path = "../crates/bu-quote" }
+bu-service = { path = "../crates/bu-service" }
+bu-sys = { path = "../crates/bu-sys" }
+bu-table = { path = "../crates/bu-table" }
+bu-time = { path = "../crates/bu-time" }
+
+[lints]
+workspace = true

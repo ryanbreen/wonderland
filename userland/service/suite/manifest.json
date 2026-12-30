@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "program": "service",
+  "binary": "service",
+  "provenance": "service(8). What it does to services needs those of a system, and init of Breenix.",
+  "cases": [
+    {"id": "nothing", "argv": [], "source": "manual"},
+    {"id": "help", "argv": ["--help"], "source": "manual"},
+    {"id": "status-unknown", "argv": ["nosuch", "status"], "source": "manual"},
+    {"id": "verb-unknown", "argv": ["nosuch", "frob"], "source": "manual"},
+    {"id": "extra-word", "argv": ["sshd", "stop", "typo"], "source": "manual"},
+    {"id": "extra-option", "argv": ["sshd", "status", "--full"], "source": "manual"},
+    {"id": "all-extra", "argv": ["--status-all", "typo"], "source": "manual"}
+  ]
+}

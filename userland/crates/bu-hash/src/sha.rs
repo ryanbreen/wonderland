@@ -7,6 +7,7 @@ mod sha512;
 
 pub(super) const IV512: [u64; 8] = sha512::H_INIT;
 
+#[derive(Clone, Copy)]
 enum State {
     One([u32; 5]),
     Narrow([u32; 8]),
@@ -138,6 +139,85 @@ impl crate::Digest for Sha {
         let mut out = self.words();
         out.truncate(self.output);
         out
+    }
+}
+
+/// HMAC (RFC 2104) with one key, of messages that are as long as the hash. PBKDF2 (RFC 8018 section
+/// 5.2) makes millions of them, and each takes two blocks here.
+pub struct Repeated {
+    /// After the first block of each of the two hashes, which comes from the key.
+    inner: Sha,
+    outer: Sha,
+}
+impl Repeated {
+    /// For SHA-1 (160 bits) or SHA-2, and a key of at most one block.
+    pub fn new(bits: usize, key: &[u8]) -> Self {
+        let keyed = |pad: u8| {
+            let mut own = Sha::new(bits);
+            let width = own.width();
+            assert!(key.len() <= width, "the key is longer than a block");
+            let mut block = [pad; 128];
+            block.iter_mut().zip(key).for_each(|(own, byte)| *own ^= byte);
+            Sha::compress(&mut own.state, &block[..width]);
+            bu_sys::wipe(&mut block);
+            own
+        };
+        Self {
+            inner: keyed(0x36),
+            outer: keyed(0x5c),
+        }
+    }
+    /// The next HMAC takes the place of the last one, which has the length of the hash.
+    pub fn next(&mut self, last: &mut [u8]) {
+        for own in [&mut self.inner, &mut self.outer] {
+            let width = own.width();
+            let size = own.output;
+            own.block[..size].copy_from_slice(last);
+            own.block[size] = 0x80;
+            own.block[size + 1..width - 2].fill(0);
+            let bits = 8 * (width + size) as u16;
+            own.block[width - 2..width].copy_from_slice(&bits.to_be_bytes());
+            let mut state = own.state;
+            Sha::compress(&mut state, &own.block[..width]);
+            match &mut state {
+                State::One(h) => write(last, h, u32::to_be_bytes),
+                State::Narrow(h) => write(last, h, u32::to_be_bytes),
+                State::Wide(h) => write(last, h, u64::to_be_bytes),
+            }
+        }
+    }
+}
+/// The words as bytes, as far as there is room, and nothing left of them.
+fn write<T: Copy + Default, const N: usize>(to: &mut [u8], words: &mut [T], bytes: fn(T) -> [u8; N]) {
+    for (to, word) in to.chunks_mut(N).zip(&*words) {
+        to.copy_from_slice(&bytes(*word)[..to.len()]);
+    }
+    bu_sys::wipe(words);
+}
+#[test]
+fn one_hmac_after_the_other() {
+    for bits in [160, 224, 256, 384, 512] {
+        let length = Some(bits).filter(|bits| *bits != 160);
+        let name = if bits == 160 { "sha1" } else { "sha2" };
+        let hash = |parts: [&[u8]; 2]| {
+            let mut own = crate::new(name, length).unwrap();
+            parts.iter().for_each(|part| own.update(part));
+            own.finish()
+        };
+        let width = if bits > 256 { 128 } else { 64 };
+        for key in [&b""[..], b"key", &[0xaa; 64]] {
+            let pad = |with: u8| -> Vec<u8> {
+                let own = key.iter().chain(std::iter::repeat(&0)).take(width);
+                own.map(|byte| byte ^ with).collect()
+            };
+            let mut own = Repeated::new(bits, key);
+            let mut last = vec![7; bits / 8];
+            for _ in 0..3 {
+                let want = hash([&pad(0x5c), &hash([&pad(0x36), &last])]);
+                own.next(&mut last);
+                assert_eq!(last, want, "{bits}");
+            }
+        }
     }
 }
 

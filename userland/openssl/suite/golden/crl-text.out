@@ -1,0 +1,25 @@
+Certificate Revocation List (CRL):
+        Version 2 (0x1)
+        Signature Algorithm: ecdsa-with-SHA256
+        Issuer: C=US, O=Example Trust, CN=Example Issuing CA
+        Last Update: Apr  1 00:00:00 2021 GMT
+        Next Update: Jan  1 00:00:00 2099 GMT
+        CRL extensions:
+            X509v3 Authority Key Identifier: 
+                60:6D:82:61:A2:AF:2F:FB:5B:AE:6F:25:B4:61:25:48:F4:DD:C8:08
+            X509v3 CRL Number: 
+                5
+Revoked Certificates:
+    Serial Number: 04
+        Revocation Date: Feb  3 04:05:06 2021 GMT
+        CRL entry extensions:
+            X509v3 CRL Reason Code: 
+                Key Compromise
+    Serial Number: 1234567890ABCDEF1234567890
+        Revocation Date: Mar  4 05:06:07 2021 GMT
+    Signature Algorithm: ecdsa-with-SHA256
+    Signature Value:
+        30:44:02:20:76:df:b0:f7:43:58:73:32:00:41:e6:9d:a5:c9:
+        59:41:39:91:77:04:a7:27:12:78:e3:18:90:58:ec:0e:ca:04:
+        02:20:4a:a2:04:66:eb:1c:1b:2e:f2:92:b9:aa:f1:6e:ea:9f:
+        dd:54:8f:a3:f3:ad:1a:22:a9:58:1c:fb:28:2e:fc:ca

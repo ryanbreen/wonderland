@@ -117,6 +117,14 @@ pub fn check_apr1(stored: &[u8], password: &[u8]) -> bool {
     made.is_some_and(|made| same(&Scratch(made.into_bytes()), stored))
 }
 
+/// MD5-crypt with a salt of up to 8 characters. The name is `$1$`, `$apr1$` for the files of web
+/// servers, or nothing at all for those of AIX. None for a salt with a character that it cannot
+/// have.
+pub fn md5(name: &str, password: &[u8], salt: &str) -> Option<String> {
+    let fits = password.len() <= MAX_PASSWORD && !password.contains(&0) && !salt.contains('$');
+    fits.then(|| older::md5_with(name, password, &format!("{name}{salt}")))?
+}
+
 /// Whether some password could match the field, as far as its form tells. This
 /// may hash one with yescrypt, and then takes as long as a check.
 pub fn can_check(stored: &[u8]) -> bool {
@@ -483,6 +491,11 @@ mod tests {
         assert!(check_apr1(hash, b"apr1"));
         assert!(!check_apr1(hash, b"apr2"));
         assert!(!check_apr1(b"$1$abcd$x", b"x"));
+        let made = |name, salt| md5(name, b"password", salt);
+        assert_eq!(made("$apr1$", "abcdefgh").unwrap(), "$apr1$abcdefgh$FBwExRW4dCc8aL.OvjpIE1");
+        assert_eq!(made("", "abcdefgh").unwrap(), "abcdefgh$7S6ixsNlLbWUNlgqOmWN8/");
+        assert_eq!(made("$apr1$", "a$b"), None);
+        assert_eq!(made("$apr1$", "abcdefghi"), None);
     }
 
     /// The length of a hash follows the typed password here.

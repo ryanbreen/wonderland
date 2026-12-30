@@ -283,6 +283,8 @@ fn damaged_records() {
                 status: None,
                 scheme: None,
                 path: Vec::new(),
+                asked: None,
+                field: 0,
                 short: false,
             };
             let mut own = Client::new(Script(bytes), tx, rx, met);

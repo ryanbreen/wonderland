@@ -127,32 +127,6 @@ enum Kind {
     Personal(u32),
     Named,
 }
-/// The tables of a folder by name, without the copies that editors and packages leave.
-fn folder(root: &str) -> io::Result<Vec<PathBuf>> {
-    let mut found = Vec::new();
-    let entries = match std::fs::read_dir(root) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(found),
-        Err(e) => {
-            bu_sys::eprintln!("{root}: {}", bu_diag::file_error(&e));
-            return Ok(found);
-        }
-    };
-    for entry in entries {
-        let entry = entry?;
-        let name = entry.file_name();
-        let name = name.as_encoded_bytes();
-        let copy = [&b"~"[..], b".rpmsave", b".rpmorig", b".rpmnew"];
-        if !matches!(name[0], b'.' | b'#')
-            && !copy.iter().any(|end| name.ends_with(end))
-            && entry.path().is_file()
-        {
-            found.push(entry.path())
-        }
-    }
-    found.sort();
-    Ok(found)
-}
 fn run(p: Parsed<'_>) -> io::Result<u8> {
     let has = |key| p.options.iter().any(|o| o.name == key);
     let value = |key| {
@@ -199,9 +173,9 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
             if system.try_exists()? {
                 tables.push((system, Kind::System))
             }
-            tables.extend(folder("/etc/cron.d")?.into_iter().map(|p| (p, Kind::System)));
+            tables.extend(spool::folder("/etc/cron.d").into_iter().map(|p| (p, Kind::System)));
         }
-        for path in folder(spool::ROOT)? {
+        for path in spool::folder(spool::ROOT) {
             let name = path.file_name().unwrap_or_default().as_encoded_bytes();
             if let Some(user) = bu_sys::accounts::user(name) {
                 tables.push((path, Kind::Personal(user.uid)))

@@ -3,14 +3,17 @@
 //! (RFC 8446 §4.4.3, and RFC 5246 §7.4.3 for the key exchange of TLS 1.2).
 #[cfg(test)]
 mod damaged;
-mod describe;
+pub mod describe;
+pub mod examine;
 mod name;
+pub mod objects;
 mod path;
 mod revoked;
 mod status;
 mod store;
 #[cfg(test)]
 pub(crate) mod tests;
+pub mod view;
 
 use crate::{Doubts, Reason};
 pub(crate) use bu_cipher::der::Der;

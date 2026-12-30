@@ -4,7 +4,7 @@
 
 Maintain group access and protected group records.
 
-Compared with **shadow-utils 4.17.5**, the version in Debian 13, in 4 of its [6 test cases](../../userland/gpasswd/suite).
+Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [6 test cases](../../userland/gpasswd/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

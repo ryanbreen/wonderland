@@ -1,0 +1,5 @@
+# /etc/breenix/services
+[web]
+command = /usr/sbin/web --port 80
+user = www
+restart = on-failure

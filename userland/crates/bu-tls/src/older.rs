@@ -1,7 +1,7 @@
 //! The TLS 1.2 handshake (RFC 5246 section 7.3) with the extended master secret
 //! (RFC 7627), and that of TLS 1.1 and 1.0 (RFC 4346 and RFC 2246). The older two differ in
 //! the hash, which `Suite::under` sets, and in what a signature covers and says of itself.
-use super::client::Jury;
+use super::client::{authorities, Jury};
 use super::hello::{chosen, schemes, Reply};
 use super::keylog::Diary;
 use super::premaster::Theirs;
@@ -129,6 +129,8 @@ pub(super) async fn handshake(
                 status: None,
                 scheme: None,
                 path: Vec::new(),
+                asked: None,
+                field: 0,
                 short: settings.short,
             },
             early: 0,
@@ -167,7 +169,7 @@ pub(super) async fn handshake(
         return Err(Fault::Curve.into());
     }
     let mut scheme = None;
-    let mut group = 0;
+    let (mut group, mut field) = (0, 0);
     let half;
     let shared;
     if suite.by == By::Rsa {
@@ -177,7 +179,7 @@ pub(super) async fn handshake(
         let whole = body;
         let theirs = Theirs::read(suite.by, &mut body)?;
         let params = &whole[..whole.len() - body.len()];
-        group = theirs.group();
+        (group, field) = (theirs.group(), theirs.field());
         if group != 0 && !groups.contains(&group) {
             return Err(Fault::Curve.into());
         }
@@ -210,14 +212,18 @@ pub(super) async fn handshake(
     let mut requested = None;
     if next[0] == 13 {
         let mut request = &next[4..];
-        vector(&mut request, 1)?;
+        let kinds = vector(&mut request, 1)?.to_vec();
         let schemes = match old {
             true => Vec::new(),
             false => codes(&mut request)?.to_vec(),
         };
-        vector(&mut request, 2)?;
+        let names = authorities(vector(&mut request, 2)?)?;
         ensure(request.is_empty())?;
-        requested = Some(schemes);
+        requested = Some(Asked {
+            kinds,
+            schemes,
+            names,
+        });
         hs.log.extend(next);
         next = hs.next(stream, None, 14).await?;
     }
@@ -226,10 +232,10 @@ pub(super) async fn handshake(
 
     let mut out = Vec::new();
     let mut signer = None;
-    if let Some(schemes) = requested {
+    if let Some(asked) = &requested {
         let scheme = |own: &Identity| match old {
             true => own.signs_of_old().then_some(0),
-            false => own.scheme(&schemes, false),
+            false => own.scheme(&asked.schemes, false),
         };
         signer = settings.identity.and_then(|own| Some((own, scheme(own)?)));
         let list = signer.map(|(own, _)| &own.chain[..]).unwrap_or_default();
@@ -285,6 +291,8 @@ pub(super) async fn handshake(
             status,
             scheme,
             path,
+            asked: requested,
+            field,
             short: settings.short,
         },
         early: 0,

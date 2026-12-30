@@ -182,6 +182,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends rsync=3.5.0+ds1
     && dpkg-query -W -f='${Package}\t${Version}\n' rsync >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
 
+# systemctl, journalctl, timedatectl, hostnamectl, and localectl, with service and lsb_release. No systemd runs
+# in a container of bcapture, so the cases read files or have a command line that is wrong.
+RUN apt-get update && apt-get install -y --no-install-recommends systemd init-system-helpers lsb-release \
+    && dpkg-query -W -f='${Package}\t${Version}\n' systemd init-system-helpers lsb-release >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
+
 # make. Its cases write their makefiles and run them, and see no compiler.
 RUN apt-get update && apt-get install -y --no-install-recommends make=4.4.1-2 \
     && dpkg-query -W -f='${Package}\t${Version}\n' make >> /usr/share/bcapture-versions \

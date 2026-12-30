@@ -4,7 +4,7 @@
 
 Serve SSH logins, commands, file transfers, and forwarding.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 43 of its [45 test cases](../../userland/sshd/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 44 of its [45 test cases](../../userland/sshd/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: only checks its settings · FreeBSD: yes, without PAM · Breenix: yes
 

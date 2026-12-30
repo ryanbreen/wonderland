@@ -23,6 +23,14 @@ pub enum Key<'a> {
     Edwards(edwards::Name, &'a [u8]),
 }
 
+/// The salt that a signature of RSASSA-PSS has to have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Salt {
+    /// So many bytes, which for TLS and certificates is the size of the digest.
+    Of(usize),
+    Any,
+}
+
 fn hash(bits: usize, parts: &[&[u8]]) -> Vec<u8> {
     crate::hash(bits, &parts.concat())
 }
@@ -42,21 +50,50 @@ impl Key<'_> {
     /// Whether this key made the signature, even if it is weak.
     pub fn made(&self, algorithm: Algorithm, message: &[u8], signature: &[u8]) -> bool {
         match (self, algorithm) {
-            (Self::Ec(curve, key), Algorithm::Ec(bits)) => {
-                let Some((r, s)) = ecdsa_signature(signature) else {
-                    return false;
-                };
-                curve.verify(key, &hash(bits, &[message]), r, s)
+            (_, Algorithm::Ec(bits) | Algorithm::Pss(bits) | Algorithm::Pkcs1(bits)) => {
+                let salt = Salt::Of(bits / 8);
+                self.made_digest(algorithm, &hash(bits, &[message]), signature, salt)
             }
-            (Self::Pss(_, _, Some(only)), Algorithm::Pss(bits)) if *only != bits => false,
-            (Self::Rsa(n, e) | Self::Pss(n, e, _), Algorithm::Pss(bits)) => {
-                rsa(n, e, message, signature, bits, true)
-            }
-            (Self::Rsa(n, e), Algorithm::Pkcs1(bits)) => rsa(n, e, message, signature, bits, false),
             (Self::Edwards(curve, key), Algorithm::Edwards(other)) if *curve == other => {
                 curve.verify(key, message, signature)
             }
             _ => false,
+        }
+    }
+    /// The same for the digest of a message, for each algorithm that has one. `salt` counts for
+    /// RSASSA-PSS alone.
+    pub fn made_digest(
+        &self,
+        algorithm: Algorithm,
+        digest: &[u8],
+        signature: &[u8],
+        salt: Salt,
+    ) -> bool {
+        match (self, algorithm) {
+            (Self::Ec(curve, key), Algorithm::Ec(_)) => {
+                let Some((r, s)) = ecdsa_signature(signature) else {
+                    return false;
+                };
+                curve.verify(key, digest, r, s)
+            }
+            (Self::Pss(_, _, Some(only)), Algorithm::Pss(bits)) if *only != bits => false,
+            (Self::Rsa(n, e) | Self::Pss(n, e, _), Algorithm::Pss(bits)) => {
+                rsa(n, e, digest, signature, bits, Some(salt))
+            }
+            (Self::Rsa(n, e), Algorithm::Pkcs1(bits)) => rsa(n, e, digest, signature, bits, None),
+            _ => false,
+        }
+    }
+}
+impl Key<'_> {
+    /// What an RSA key takes out of a signature, with its padding. None for another key, for one
+    /// whose numbers cannot be, and for a signature of another size.
+    pub fn recovered(&self, signature: &[u8]) -> Option<Vec<u8>> {
+        match self {
+            Self::Rsa(n, e) if sound(n, e) && signature.len() == n.len() && signature < n => {
+                Some(dh::public_power(n, signature, e))
+            }
+            _ => None,
         }
     }
 }
@@ -75,23 +112,22 @@ pub fn sound(n: &[u8], e: &[u8]) -> bool {
     (128..=2048).contains(&n.len()) && odd(n) && odd(e) && e != [1] && above && quick
 }
 // RFC 8017 §§5.2.2 and 8.
-fn rsa(n: &[u8], e: &[u8], message: &[u8], sig: &[u8], bits: usize, pss: bool) -> bool {
+fn rsa(n: &[u8], e: &[u8], digest: &[u8], sig: &[u8], bits: usize, pss: Option<Salt>) -> bool {
     if !sound(n, e) || sig.len() != n.len() || sig >= n {
         return false;
     }
     let nbits = self::bits(n);
-    if nbits < 1024 || pss && !roomy(nbits, bits) {
+    if nbits < 1024 || pss.is_some() && (nbits - 1).div_ceil(8) < bits / 8 + 2 {
         return false;
     }
     let em = dh::public_power(n, sig, e);
-    let digest = hash(bits, &[message]);
-    if pss {
-        return verify_pss(&em, nbits - 1, bits, &digest);
+    if let Some(salt) = pss {
+        return verify_pss(&em, nbits - 1, bits, digest, salt);
     }
-    ct_eq(&em, &pkcs1(bits, &digest, em.len()))
+    ct_eq(&em, &pkcs1(bits, digest, em.len()))
 }
 
-/// The entire DigestInfo and its padding (RFC 8017 §9.2), for a hash of SHA-2 or SHA-1. The two
+/// The entire DigestInfo and its padding (RFC 8017 §9.2), for a hash of SHA-2, SHA-1, or MD5. The two
 /// hashes of old TLS stand there without a DigestInfo (RFC 2246 section 4.7).
 pub fn pkcs1(bits: usize, digest: &[u8], size: usize) -> Vec<u8> {
     let last = match bits {
@@ -102,6 +138,7 @@ pub fn pkcs1(bits: usize, digest: &[u8], size: usize) -> Vec<u8> {
     };
     let sha2 = [0x60, 0x86, 0x48, 1, 0x65, 3, 4, 2, last];
     let name: &[u8] = match bits {
+        128 => b"\x2a\x86\x48\x86\xf7\x0d\x02\x05",
         160 => &[0x2b, 0x0e, 3, 2, 0x1a],
         _ => &sha2,
     };
@@ -113,6 +150,10 @@ pub fn pkcs1(bits: usize, digest: &[u8], size: usize) -> Vec<u8> {
         info.extend([5, 0, 4, len]);
     }
     info.extend(digest);
+    filled(&info, size)
+}
+/// The padding of EMSA-PKCS1-v1_5 around what is signed, which leaves 11 bytes of the size.
+pub fn filled(info: &[u8], size: usize) -> Vec<u8> {
     let mut want = vec![0xff; size - info.len()];
     want[..2].copy_from_slice(&[0, 1]);
     want[size - info.len() - 1] = 0;
@@ -134,8 +175,8 @@ fn mask(bits: usize, seed: &[u8], block: &mut [u8]) {
 pub fn roomy(modulus: usize, bits: usize) -> bool {
     (modulus - 1).div_ceil(8) >= 2 * (bits / 8) + 2
 }
-/// The encoding of RFC 8017 section 9.1.1 for a modulus of so many bits, with
-/// a salt as long as the digest.
+/// The encoding of RFC 8017 section 9.1.1 for a modulus of so many bits, which has
+/// room for the digest, the salt, and two bytes more.
 pub fn pss(bits: usize, digest: &[u8], salt: &[u8], modulus: usize) -> Vec<u8> {
     let size = (modulus - 1).div_ceil(8);
     let h = hash(bits, &[&[0; 8], digest, salt]);
@@ -149,8 +190,8 @@ pub fn pss(bits: usize, digest: &[u8], salt: &[u8], modulus: usize) -> Vec<u8> {
     em
 }
 
-// RFC 8017 §§9.1.2 and B.2.1, TLS's digest-sized salt and matching MGF1.
-fn verify_pss(em: &[u8], em_bits: usize, bits: usize, digest: &[u8]) -> bool {
+// RFC 8017 §§9.1.2 and B.2.1, with the matching MGF1.
+fn verify_pss(em: &[u8], em_bits: usize, bits: usize, digest: &[u8], salt: Salt) -> bool {
     let n = em_bits.div_ceil(8);
     let (prefix, em) = em.split_at(em.len() - n);
     let mask = 0xffu8 >> (8 * n - em_bits);
@@ -161,7 +202,16 @@ fn verify_pss(em: &[u8], em_bits: usize, bits: usize, digest: &[u8]) -> bool {
     let mut db = masked.to_vec();
     self::mask(bits, h, &mut db);
     db[0] &= mask;
-    let sep = db.len() - digest.len() - 1;
+    let sep = match salt {
+        Salt::Of(size) => match db.len().checked_sub(size + 1) {
+            Some(sep) => sep,
+            None => return false,
+        },
+        Salt::Any => match db.iter().position(|b| *b != 0) {
+            Some(sep) => sep,
+            None => return false,
+        },
+    };
     db[sep] == 1
         && db[..sep].iter().all(|&x| x == 0)
         && ct_eq(&hash(bits, &[&[0; 8], digest, &db[sep + 1..]]), h)

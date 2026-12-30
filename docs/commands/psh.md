@@ -4,7 +4,7 @@
 
 Run shell commands from a script, a string, or a terminal.
 
-Compared with **GNU Bash 5.2.37** in 172 and with **util-linux 2.41.5** in 1 of its [240 test cases](../../userland/psh/suite).
+Compared with **GNU Bash 5.2.37** in 173 and with **util-linux 2.41.5** in 1 of its [241 test cases](../../userland/psh/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Settings](#settings) · [Built-in commands](#built-in-commands) · [Conditions](#conditions) · [Editing the line](#editing-the-line) · [History](#history) · [Jobs and traps](#jobs-and-traps) · [Environment](#environment) · [Exit status](#exit-status) · [Related](#related)
 
@@ -147,7 +147,7 @@ C-w M-d               cut the word before or after the cursor
 C-u C-k               cut to the start or to the end of the line
 C-y                   put back what was cut last
 C-_                   undo
-Tab                   complete the name of a command, a file, or a variable
+Tab                   complete a command, its options and operands, or a variable
 Tab Tab               list what fits
 C-x C-e               edit the line with VISUAL, EDITOR, or emacs
 ```

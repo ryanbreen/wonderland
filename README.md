@@ -5,7 +5,7 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **605 commands.** 602 stand in for programs from 91 existing packages. The other three are
+- **612 commands.** 609 stand in for programs from 94 existing packages. The other three are
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
@@ -107,6 +107,9 @@ the project's test tools and shared libraries.
 | **anacron** | 1 | [`anacron`](docs/commands/anacron.md) |
 | **logrotate** | 1 | [`logrotate`](docs/commands/logrotate.md) |
 | **sysvinit** | 8 | [`halt`](docs/commands/halt.md) [`killall5`](docs/commands/killall5.md) [`pidof`](docs/commands/pidof.md) [`poweroff`](docs/commands/poweroff.md) [`reboot`](docs/commands/reboot.md) [`runlevel`](docs/commands/runlevel.md) [`shutdown`](docs/commands/shutdown.md) [`telinit`](docs/commands/telinit.md) |
+| **systemd**<br>services, logs, the clock, and names, for the init of Breenix | 5 | [`hostnamectl`](docs/commands/hostnamectl.md) [`journalctl`](docs/commands/journalctl.md) [`localectl`](docs/commands/localectl.md) [`systemctl`](docs/commands/systemctl.md) [`timedatectl`](docs/commands/timedatectl.md) |
+| **init-system-helpers** | 1 | [`service`](docs/commands/service.md) |
+| **lsb-release** | 1 | [`lsb_release`](docs/commands/lsb_release.md) |
 | **GNU Accounting Utilities**<br>login and process accounting | 6 | [`ac`](docs/commands/ac.md) [`accton`](docs/commands/accton.md) [`dump-acct`](docs/commands/dump-acct.md) [`dump-utmp`](docs/commands/dump-utmp.md) [`lastcomm`](docs/commands/lastcomm.md) [`sa`](docs/commands/sa.md) |
 | **sysklogd**<br>kernel log | 1 | [`klogd`](docs/commands/klogd.md) |
 | **dpkg** | 1 | [`start-stop-daemon`](docs/commands/start-stop-daemon.md) |
@@ -176,7 +179,7 @@ I wanted to see how far the rabbit hole goes. Some of these commands are big pro
 their own right:
 
 - **`psh`** is a POSIX shell with functions, arithmetic, here-documents, job control,
-  line editing with the keys of Emacs or vi, and completion of names with Tab. In the last
+  line editing with the keys of Emacs or vi, and completion with Tab, as in `bash`. In the last
   recorded run on Linux it passed 164 of the 186 cases
   in [Smoosh](https://github.com/mgree/smoosh)'s POSIX shell test suite. `bash --posix`
   passed 158, and `dash` passed 145.
@@ -186,7 +189,9 @@ their own right:
   mode, and the traps for `ERR`, `DEBUG`, and `RETURN`. It has the compatibility levels
   for scripts of older versions, back to 3.1. At a prompt it reads `~/.bashrc` and
   `~/.inputrc`, edits lines with the keys of Emacs or vi, keeps `~/.bash_history` and
-  expands `!`, and completes words by the rules of `complete`.
+  expands `!`, and completes words by the rules of `complete`. Without a rule, Tab knows
+  the options of every command here, and what its operands are: hosts, signals, manual
+  pages, services, or the targets of a Makefile.
 - **`bsh`** is a shell whose language is JavaScript, on
   [an engine written here](userland/crates/bu-js/README.md). A line at its
   prompt is a command, such as `ls -l | wc -l`, or an expression, such as
@@ -414,6 +419,7 @@ either, it isn't here.
 | [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
 | [`c++filt`](docs/commands/c++filt.md) | C++ names with parameter packs or `decltype`, and the newer names of Rust. It leaves them as they are. |
 | [`cron`](docs/commands/cron.md) | PAM, so neither `/etc/environment` nor `/etc/security/limits.conf` reaches a job. |
+| [`systemctl`](docs/commands/systemctl.md), [`journalctl`](docs/commands/journalctl.md) | Unit files, `mask`, `edit`, and the files of systemd's journal. They speak for the init and the logs of Breenix, and say so on any other system. |
 | [`top`](docs/commands/top.md) | The display by memory node. |
 | [`infocmp`](docs/commands/infocmp.md) | Comparing two sources (`-F`), and explaining the strings that start and reset a terminal (`-i`). |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
@@ -433,6 +439,7 @@ either, it isn't here.
 | [`logoutd`](docs/commands/logoutd.md) | yes | only other trees (`-R`) | only other trees (`-R`) | yes |
 | [`sshd`](docs/commands/sshd.md) | yes | only checks its settings | yes, without PAM | yes |
 | [`shutdown`](docs/commands/shutdown.md), [`reboot`](docs/commands/reboot.md), [`halt`](docs/commands/halt.md), [`poweroff`](docs/commands/poweroff.md), [`telinit`](docs/commands/telinit.md) | yes | no | no | yes |
+| [`systemctl`](docs/commands/systemctl.md), [`journalctl`](docs/commands/journalctl.md), [`service`](docs/commands/service.md), [`timedatectl`](docs/commands/timedatectl.md), [`hostnamectl`](docs/commands/hostnamectl.md), [`localectl`](docs/commands/localectl.md) | no | no | no | yes |
 | [`lsusb`](docs/commands/lsusb.md) | yes | no | no | yes |
 | [`watchdog`](docs/commands/watchdog.md) | yes | only without a restart (`-q`) | only without a restart (`-q`) | yes |
 | [`ftpd`](docs/commands/ftpd.md) | yes | only anonymous clients | yes, without PAM | yes |
@@ -680,13 +687,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 16,968 cases. bcapture records the 15,631 marked
-`"source":"gnu"`, and the 1,337 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 16,279 rows, for 600 commands: 16,137 name a pinned reference
-program (563 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 17,481 cases. bcapture records the 16,022 marked
+`"source":"gnu"`, and the 1,459 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 16,787 rows, for 608 commands: 16,645 name a pinned reference
+program (680 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 725 of 16,968
-cases have no ORACLE row (725 of the 1,337 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 730 of 17,481
+cases have no ORACLE row (730 of the 1,459 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.
