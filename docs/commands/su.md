@@ -4,9 +4,9 @@
 
 Run a shell or a command as another user.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 18 of its [19 test cases](../../userland/su/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 19 of its [20 test cases](../../userland/su/suite).
 
-**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: cannot check the system's passwords · Breenix: yes
+**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: yes, without PAM · Breenix: yes
 
 > [!NOTE]
 > **What's missing:** PAM. The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian).
@@ -38,7 +38,7 @@ su -c 'crontab -l' alice
 su [OPTION]... [-] [USER [ARGUMENT]...]
 ```
 
-su asks for USER's password and runs a shell with USER's identity. Root is not asked. The prompt goes to standard error, and the password comes from standard input, which can be a pipe. An account without a password is refused, where Debian's su lets the caller in. Whoever knows root's password may become root: as in Debian, su does not look at the caller's groups, and it has no setting that limits it to a group such as wheel. Only root hears that USER does not exist. Anybody else is asked for a password, which is then wrong, where Debian's su says it at once.
+su asks for USER's password and runs a shell with USER's identity. Root is not asked. The prompt goes to standard error, and the password comes from standard input, which can be a pipe. An account without a password is refused, where Debian's su lets the caller in. Whoever knows root's password may become root, except on FreeBSD (see [Where it works](#where-it-works)): as in Debian, su does not look at the caller's groups, and it has no setting that limits it to a group such as wheel. Only root hears that USER does not exist. Anybody else is asked for a password, which is then wrong, where Debian's su says it at once.
 
 Without `--login` the caller's directory and environment stay, apart from HOME, SHELL, USER, and LOGNAME. MAIL is always USER's file in `/var/mail`. For root, USER and LOGNAME stay too, except on Breenix. A root shell gets the PATH `/usr/sbin:/usr/bin:/sbin:/bin`, where the original keeps the caller's. With `--login`, the shell starts in USER's home with a fresh environment.
 
@@ -125,5 +125,13 @@ The status of the shell or command, 128 plus the signal number if a signal ended
 ## Where it works
 
 On macOS su refuses at the start with status 1. Passwords and sessions belong to Apple's own login system there. Use Apple's su(1).
+
+FreeBSD has its accounts in `/etc/master.passwd`, and su checks the password there. It knows the hashes of crypt(3): SHA512, SHA256, bcrypt, MD5, and DES. An account that pw(8) has locked (\*LOCKED\*), or whose time in the field expire is over, is refused as expired, also when root asks and also after a right password. A password whose time in the field change is over has to be changed first.
+
+Only members of the group wheel, the one with the number 0, can become root there, as with FreeBSD's own su. That is everybody whom group(5) names in it, and everybody whose own group in [passwd(5)](passwd.5.md) it is. The groups that the process has do not count. Every account with the user ID 0 is root, so toor is too. Anybody else is refused without a question for the password, and with the same words whatever is wrong. Root needs no group. When two accounts have one user ID and only the second of them in master.passwd(5) is in wheel, su takes the caller for the first, and refuses.
+
+There is no PAM in this su, and it does not read `/etc/pam.d/su`, where FreeBSD's own su has its rules. The rule for wheel is part of this su and cannot be turned off. Nothing else in `/etc/pam.d` or `/etc/login.access` counts here, so a second factor, or a rule for another group, that is set there does not hold for this su.
+
+The class of the user in login.conf(5) sets the limits, the priority, the umask, the environment, and the PATH. There is no `/etc/login.defs`, no `/etc/default`, and no [limits.conf(5)](limits.conf.5.md) at first. If they are there, they count as above, and the class counts before UMASK.
 
 [Manual page](../../userland/man/pages/man1/su.1) · [All commands](README.md)

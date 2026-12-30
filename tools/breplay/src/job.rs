@@ -29,6 +29,9 @@ pub fn command(program: &Path, case: &Case) -> io::Result<Command> {
         return Ok(Command::new(program));
     }
     let mut cmd = Command::new(env::current_exe().op("locate PTY supervisor")?);
+    if bu_sys::user_ids().0 == 0 {
+        cmd.arg("--root");
+    }
     cmd.arg("__pty-job").arg(program);
     Ok(cmd)
 }
@@ -149,7 +152,7 @@ pub fn supervise() -> io::Result<()> {
     launch::inherit(fd, true).op("close job channel on exec")?;
     // SAFETY: the re-exec transfers the sole child-side descriptor here.
     let events = unsafe { UnixDatagram::from_raw_fd(fd) };
-    let mut args = env::args_os().skip(2);
+    let mut args = env::args_os().skip_while(|arg| arg != "__pty-job").skip(1);
     let mut cmd = Command::new(
         args.next()
             .ok_or_else(|| io::Error::other("missing foreground command"))?,

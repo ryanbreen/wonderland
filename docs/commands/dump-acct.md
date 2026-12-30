@@ -48,6 +48,8 @@ Print each version 3 record in each FILE (`-` for standard input) on one line, w
 
 On macOS a file that Apple's accton(8) made is read too. Such a record has no process ID or exit status, and its times are in units of 1/64 second. Those fields show as zero, and the times are converted to ticks of 1/100 second.
 
+On FreeBSD the kernel writes to `/var/account/acct`, and a file that it wrote is read. Its records have times to the microsecond and no process ID, exit status, or count of page faults. Those fields show as zero, and the times are converted to ticks of 1/100 second.
+
 ## Related
 
 [accton(8)](accton.md), [sa(8)](sa.md), [lastcomm(1)](lastcomm.md), acct(5)

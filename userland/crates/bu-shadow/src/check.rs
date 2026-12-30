@@ -681,6 +681,9 @@ pub fn run(tool: &str, args: &Args) -> Result<()> {
     if usual && is_live(root.unwrap_or(Path::new("/")))? {
         commands::has_account_files()?;
     }
+    if usual && tool == "pwck" && ac::master::used(root.unwrap_or(Path::new("/"))) {
+        return Err("the accounts are in /etc/master.passwd, which pwd_mkdb -C checks".into());
+    }
     let paths: Vec<_> = match usual {
         true => standard.map(|name| under(root, format!("/{name}").as_bytes())).into(),
         false => args.0.operands.iter().map(|file| under(root, file.as_bytes())).collect(),

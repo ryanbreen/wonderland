@@ -4,7 +4,7 @@
 
 Maintain group access and protected group records.
 
-Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [4 test cases](../../userland/gpasswd/suite).
+Compared with **shadow-utils 4.17.5**, the version in Debian 13, in 4 of its [6 test cases](../../userland/gpasswd/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -52,5 +52,7 @@ An empty password, which would let anyone into the group, is refused. The origin
 ## Where it works
 
 On macOS the accounts are not in `/etc/passwd`, so gpasswd refuses there with status 1, unless `-Q` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
+
+FreeBSD has no gshadow(5), so there are no administrators of a group and no passwords of one: gpasswd refuses `-A`, `-r`, `-R`, and a new password. Root changes the members, and pw(8) keeps the same lock.
 
 [Manual page](../../userland/man/pages/man1/gpasswd.1) · [All commands](README.md)

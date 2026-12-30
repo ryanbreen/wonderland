@@ -242,8 +242,9 @@ mod tests {
         // SAFETY: one struct sembuf: semaphore 1, plus 4, no flags.
         assert_eq!(unsafe { semop(id, &mut [1, 4, 0], 1) }, 0);
         let r = row(Ipc::Semaphore, id).unwrap();
-        assert_eq!(r[10], 3);
-        assert!(r[6] != 0 && r[8] != 0);
+        let (changed, count) = if cfg!(target_arch = "x86_64") { (8, 10) } else { (7, 8) };
+        assert_eq!(r[count], 3);
+        assert!(r[6] != 0 && r[changed] != 0);
         assert_eq!(semaphore_status(id, 0).unwrap()[0], 0);
         assert_eq!(semaphore_status(id, 1).unwrap(), [4, 0, 0, me]);
         ipc_ctl(Ipc::Semaphore, id, Query::Remove).unwrap();
@@ -254,7 +255,14 @@ mod tests {
     fn a_record_has_the_whole_key() {
         // IPC_CREAT and IPC_EXCL.
         const NEW: i32 = 0o3600;
-        let low = i64::from(std::process::id()) + 1;
+        // Any program can have taken a key, so one is chosen that nothing has in any table.
+        let taken: Vec<_> = [Ipc::Memory, Ipc::Queue, Ipc::Semaphore]
+            .into_iter()
+            .flat_map(|kind| ipc_entries(kind).unwrap())
+            .map(|(_, r)| ipc_key(&r) as u32)
+            .collect();
+        let free = |key: i64| [key, key + 1, -key].iter().all(|&k| !taken.contains(&(k as u32)));
+        let low = (i64::from(std::process::id()) + 1..).find(|&key| free(key)).unwrap();
         let wide = low | 1 << 32;
         // SAFETY: these calls take scalar arguments only.
         let make = |kind, key| unsafe {

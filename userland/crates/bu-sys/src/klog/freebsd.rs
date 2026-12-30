@@ -78,18 +78,28 @@ fn lines_get_a_priority_and_a_whole_time() {
     assert_eq!(linux_text(log), text);
 }
 
-/// syslog(2) of Linux: 10 is the size of the log, and 3 reads its last lines. A line of
+/// syslog(2) of Linux: 10 is the size of the log, 3 reads its last lines, 5 clears it, and 4 does
+/// both. The variable kern.msgbuf_clear clears it, which only root may write. Nothing reads and
+/// clears it in one step, so 4 clears it right after the reading. A line of
 /// kern.msgbuf that a program wrote starts with its priority, as in `<118>`. The kernel's own
 /// have none, and get the 6 of an information.
 pub fn syslog(action: i32, buffer: &mut [u8], _: usize) -> Result<usize> {
-    if !matches!(action, 3 | 10) {
-        return Err(ErrorKind::Unsupported.into());
+    let clear = || crate::sysctl::write(c"kern.msgbuf_clear", 1);
+    match action {
+        3 | 4 | 10 => {}
+        5 => return clear().map(|()| 0),
+        _ => return Err(ErrorKind::Unsupported.into()),
     }
     let log = crate::sysctl::read(&crate::sysctl::mib(c"kern.msgbuf")?)?;
+    if action == 4 {
+        clear()?;
+    }
     let text = linux_text(log.strip_suffix(&[0]).unwrap_or(&log));
     if action == 10 {
-        // Room for what comes until the log is read.
-        return Ok(text.len() + 4096);
+        // Room for the whole log, whatever comes until it is read.
+        let size = crate::sysctl::read(&crate::sysctl::mib(c"kern.msgbufsize")?)?;
+        let size = <[u8; 4]>::try_from(&size[..]).map_or(0, i32::from_ne_bytes);
+        return Ok(text.len() + usize::try_from(size).unwrap_or(0).max(4096));
     }
     let last = &text[text.len().saturating_sub(buffer.len())..];
     buffer[..last.len()].copy_from_slice(last);
@@ -230,8 +240,9 @@ mod tests {
             assert_eq!(sched_getaffinity(id, &mut all).unwrap(), 128);
             let first = all.iter().position(|&b| b != 0).unwrap();
             let lowest = all[first] & all[first].wrapping_neg();
-            // Processors that do not exist are left out.
-            let absent = all.map(|b| !b);
+            // Processors that do not exist are left out. Others may exist, and be kept from this
+            // test.
+            let absent = affinity(ROOT, id).unwrap().map(|b| !b);
             let mut wanted = absent;
             wanted[first] |= lowest;
             sched_setaffinity(id, &wanted).unwrap();

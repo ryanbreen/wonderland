@@ -47,8 +47,11 @@ file	macos-unsupported	host lacks the facility
 file	freebsd-unsupported	host lacks the facility
 system	unsupported	privileged
 roundtrip	unsupported	privileged
+roundtrip	freebsd-unsupported	host lacks the facility
 quiet	unsupported	privileged
+quiet	freebsd-unsupported	host lacks the facility
 config	unsupported	privileged
+config	freebsd-unsupported	host lacks the facility
 lines	macos-unsupported	host lacks the facility
 lines	freebsd-unsupported	host lacks the facility
 lines	breenix-unsupported	sysctl-keys

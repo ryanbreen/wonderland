@@ -11,7 +11,8 @@ use std::{
 
 const NAME: &str = "accton";
 /// The file `on` names, where the GNU accounting utilities look by default.
-pub const DEFAULT_FILE: &str = "/var/log/account/pacct";
+pub const DEFAULT_FILE: &str =
+    if cfg!(target_os = "freebsd") { "/var/account/acct" } else { "/var/log/account/pacct" };
 const USAGE: &str = "Usage: accton [OPTION] on|off|ACCOUNTING_FILE";
 
 fn help() -> String {

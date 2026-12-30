@@ -96,6 +96,7 @@ pub(super) enum Method {
     Own(String, usize),
     /// With this cost.
     Yescrypt(u32),
+    Bcrypt,
 }
 /// The cost of the hashes that Debian makes when nothing names one.
 const COST: u32 = 5;
@@ -105,6 +106,17 @@ impl Method {
     }
     /// The method of a new password when nobody asks for one: that of Debian on Linux.
     pub(super) fn usual(tool: &str) -> Self {
+        // FreeBSD has it in login.conf(5), as `passwd_format` of a login class. The one of
+        // `default` counts for every account here. MD5 and DES are too weak for a new
+        // password, and give way to SHA512.
+        if cfg!(target_os = "freebsd") {
+            let format = bu_sys::accounts::class::class_text(b"", "passwd_format");
+            return match format.as_deref() {
+                Some("sha256") => Self::sha(5, bu_crypt::DEFAULT_ROUNDS),
+                Some("blf") => Self::Bcrypt,
+                _ => Self::sha(6, bu_crypt::DEFAULT_ROUNDS),
+            };
+        }
         Self::yescrypt(tool, COST, bu_crypt::DEFAULT_ROUNDS)
     }
     /// yescrypt, or SHA512 with these rounds where the program for it is not there.
@@ -157,7 +169,12 @@ impl Method {
         }
         // For the accounts of this system the original leaves the method to PAM.
         if tool == "chpasswd" && !a.has("prefix") {
-            return Ok(Self::yescrypt(tool, COST, rounds));
+            return Ok(match given {
+                None if cfg!(target_os = "freebsd") => Self::usual(tool),
+                // Its crypt(3) does not know yescrypt.
+                _ if cfg!(target_os = "freebsd") => sha(6),
+                _ => Self::yescrypt(tool, COST, rounds),
+            });
         }
         let old = match c.value("MD5_CRYPT_ENAB", b"no") {
             b"yes" => &b"MD5"[..],
@@ -175,7 +192,11 @@ impl Method {
     }
     pub(super) fn hash(&self, pw: &[u8]) -> Result<Vec<u8>> {
         let most = match self {
+            // FreeBSD's own login takes no longer one.
+            Self::Own(..) if cfg!(target_os = "freebsd") => 127,
             Self::Own(..) => session::MAX_PASSWORD,
+            // The method leaves out what is behind that.
+            Self::Bcrypt => 72,
             Self::Yescrypt(_) => bu_crypt::LONGEST_YESCRYPT,
         };
         if !(1..=most).contains(&pw.len()) {
@@ -186,6 +207,12 @@ impl Method {
                 bu_crypt::hash(pw, &format!("{start}{}", &bu_crypt::salt()?[..*salt]))?
             }
             Self::Yescrypt(cost) => bu_crypt::yescrypt(pw, *cost)?,
+            Self::Bcrypt => {
+                // The last of 22 characters has only two bits.
+                let salt = bu_crypt::salt()? + &bu_crypt::salt()?;
+                let last = [".", "O", "e", "u"][usize::from(salt.as_bytes()[31]) % 4];
+                bu_crypt::hash(pw, &format!("$2b$10${}{last}", &salt[..21]))?
+            }
         };
         Ok(made.into_bytes())
     }
@@ -293,6 +320,11 @@ fn state(out: &mut impl Write, user: &Row, secret: Option<&Row>, plain: bool) ->
     }
     report(out, &row)
 }
+/// Whether the day of the last change stands for one that nobody knows, because
+/// master.passwd(5) of FreeBSD has only the time of the next one.
+pub(crate) fn unknown_day(row: &Row) -> bool {
+    cfg!(target_os = "freebsd") && row[2] == b"1"
+}
 fn report(out: &mut impl Write, row: &Row) -> Result<()> {
     let state = match row[1].first() {
         None => "NP",
@@ -306,6 +338,8 @@ fn report(out: &mut impl Write, row: &Row) -> Result<()> {
     }
     let date = if row[2].is_empty() {
         "never".into()
+    } else if unknown_day(row) {
+        "unknown".into()
     } else {
         bu_time::Zone::utc()
             .format(
@@ -315,7 +349,7 @@ fn report(out: &mut impl Write, row: &Row) -> Result<()> {
             )
             .map_err(|_| Kind::Value.with("invalid date"))?
     };
-    let age = |n: usize| parse::id(&row[n]).map(i64::from).unwrap_or(-1);
+    let age = |n: usize| parse::id(&row[n]).filter(|_| n != 4 || !unknown_day(row)).map(i64::from).unwrap_or(-1);
     writeln!(
         out,
         "{login} {state} {date} {} {} {} {}",

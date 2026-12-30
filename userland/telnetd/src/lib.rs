@@ -160,9 +160,10 @@ fn serve(config: Settings) -> io::Result<()> {
     if config.auth || config.report {
         stream.write_all(b"Starting login on a pseudoterminal\r\n")?;
     }
-    let mut command = Command::new("/bin/login");
+    let mut command = Command::new(bu_login::LOGIN);
     command.arg("-h").arg(peer).env_clear();
-    if config.plain {
+    // FreeBSD's own login has no -H, and its prompt never names the server.
+    if config.plain && !cfg!(target_os = "freebsd") {
         command.arg("-H");
     }
     if !server.term.is_empty() {

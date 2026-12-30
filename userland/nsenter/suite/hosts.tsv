@@ -1,18 +1,33 @@
 uts	unsupported	privileged
+uts	freebsd-unsupported	host lacks the facility
 long	unsupported	privileged
+long	freebsd-unsupported	host lacks the facility
 all	unsupported	privileged
+all	freebsd-unsupported	host lacks the facility
 mount-net	unsupported	privileged
+mount-net	freebsd-unsupported	host lacks the facility
 cgroup	unsupported	privileged
+cgroup	freebsd-unsupported	host lacks the facility
 pid	unsupported	privileged
+pid	freebsd-unsupported	host lacks the facility
 pid-no-fork	unsupported	privileged
+pid-no-fork	freebsd-unsupported	host lacks the facility
 file	unsupported	privileged
+file	freebsd-unsupported	host lacks the facility
 two-files	unsupported	privileged
+two-files	freebsd-unsupported	host lacks the facility
 ids	unsupported	privileged
+ids	freebsd-unsupported	host lacks the facility
 root	unsupported	privileged
+root	freebsd-unsupported	host lacks the facility
 directory	unsupported	privileged
+directory	freebsd-unsupported	host lacks the facility
 inner-directory	unsupported	privileged
+inner-directory	freebsd-unsupported	host lacks the facility
 exit-status	unsupported	privileged
+exit-status	freebsd-unsupported	host lacks the facility
 own-user	unsupported	privileged
+own-user	freebsd-unsupported	host lacks the facility
 no-target	run	unprivileged
 missing-file	run	unprivileged
 bad-target	run	unprivileged

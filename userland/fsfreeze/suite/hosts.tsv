@@ -17,12 +17,22 @@ two-files-no-action	run	unprivileged
 bad-option	run	unprivileged
 bad-long-option	run	unprivileged
 freeze-proc	unsupported	privileged
+freeze-proc	freebsd-unsupported	host lacks the facility
 freeze-proc-long	unsupported	privileged
+freeze-proc-long	freebsd-unsupported	host lacks the facility
 unfreeze-proc	unsupported	privileged
+unfreeze-proc	freebsd-unsupported	host lacks the facility
 unfreeze-thawed	unsupported	privileged
+unfreeze-thawed	freebsd-unsupported	host lacks the facility
 unfreeze-long	unsupported	privileged
+unfreeze-long	freebsd-unsupported	host lacks the facility
 unfreeze-link	unsupported	privileged
+unfreeze-link	freebsd-unsupported	host lacks the facility
 option-after	unsupported	privileged
+option-after	freebsd-unsupported	host lacks the facility
 end-of-options	unsupported	privileged
+end-of-options	freebsd-unsupported	host lacks the facility
 prefix	unsupported	privileged
+prefix	freebsd-unsupported	host lacks the facility
 repeated	unsupported	privileged
+repeated	freebsd-unsupported	host lacks the facility

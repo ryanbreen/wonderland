@@ -492,7 +492,7 @@ fn dispatch(order: &Dispatch<'_>, set: &Setting) -> io::Result<u8> {
 }
 /// The spool's files are named from its parent, as the reference names them.
 fn shown(path: &Path) -> String {
-    path.strip_prefix("/var/spool/cron")
+    path.strip_prefix(spool::PARENT)
         .unwrap_or(path)
         .display()
         .to_string()

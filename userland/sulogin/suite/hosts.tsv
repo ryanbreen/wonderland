@@ -5,4 +5,5 @@ locked-enter	unsupported	privileged
 force-timeout	unsupported	privileged
 force-end	unsupported	privileged
 force-shell	unsupported	privileged
+force-shell	freebsd-unsupported	host lacks the facility
 only-root	stderr	macos

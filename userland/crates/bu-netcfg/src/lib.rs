@@ -3,6 +3,8 @@
 //! socket operation.
 #![forbid(unsafe_code)]
 mod control;
+#[cfg(target_os = "freebsd")]
+mod freebsd;
 pub mod groups;
 mod interfaces;
 pub mod kernel;

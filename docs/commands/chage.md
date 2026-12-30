@@ -64,4 +64,6 @@ Without an option that shows or sets something, chage asks for each field and sh
 
 On macOS the accounts are not in `/etc/passwd`, so chage refuses there with status 1, unless `-R` or `-P` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
+On FreeBSD chage changes `/etc/master.passwd`, and pwd\_mkdb(8) makes the databases of it. [passwd(1)](passwd.md) says more under [Where it works](#where-it-works). It has the end of an account (`-E`) and the time when the password has to be changed, which `-d` 0 sets to now. Nobody knows there when the password was set, and `-l` says so. There is no field for another `-d` and for `-m`, `-M`, `-W`, and `-I`, which are refused.
+
 [Manual page](../../userland/man/pages/man1/chage.1) · [All commands](README.md)

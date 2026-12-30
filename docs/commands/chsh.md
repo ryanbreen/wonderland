@@ -4,7 +4,7 @@
 
 Select a login shell.
 
-Compared with **shadow-utils 4.17.5** in 7 and with **util-linux 2.41.6** in 1 of its [8 test cases](../../userland/chsh/suite).
+Compared with **shadow-utils 4.17.5** in 7 and with **util-linux 2.41.6** in 1 of its [9 test cases](../../userland/chsh/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -41,5 +41,7 @@ Without `-s`, chsh shows the present shell, and asks for another. An empty line 
 ## Where it works
 
 On macOS the accounts are not in `/etc/passwd`, so chsh refuses there with status 1, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
+
+On FreeBSD chsh changes `/etc/master.passwd`, and pwd\_mkdb(8) makes the databases of it. [passwd(1)](passwd.md) says more under [Where it works](#where-it-works).
 
 [Manual page](../../userland/man/pages/man1/chsh.1) · [All commands](README.md)

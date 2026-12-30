@@ -83,7 +83,8 @@ first refusal, whatever came before it.
 .SH NOTES
 A kernel without swap support answers
 .RB \(lq "Function not implemented" \(rq,
-which swapoff reports for each area.
+which swapoff reports for each area. FreeBSD's own swapon(8) and swapoff(8) are for its areas:
+this swapoff cannot use them.
 .SH EXAMPLES
 Stop using one swap file, and say so.
 .EX

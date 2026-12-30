@@ -4,6 +4,7 @@
 //! others, and writable by one group with the sticky bit, so that a member of the
 //! group can add a file but cannot replace another's. A table there belongs to
 //! root or to the account it is named after. No component comes from a user's HOME.
+//! FreeBSD's own folder is the private kind.
 use bu_sys::accounts;
 use std::{
     ffi::OsStr,
@@ -15,7 +16,13 @@ use std::{
     },
     path::{Path, PathBuf},
 };
-pub const ROOT: &str = "/var/spool/cron/crontabs";
+const FREEBSD: bool = cfg!(target_os = "freebsd");
+/// The folder that `ROOT` is in, and the reference names its files from.
+pub const PARENT: &str = if FREEBSD { "/var/cron" } else { "/var/spool/cron" };
+pub const ROOT: &str = if FREEBSD { "/var/cron/tabs" } else { "/var/spool/cron/crontabs" };
+/// Who may have a table, and who may not when that list is missing.
+pub const ALLOW: &str = if FREEBSD { "/var/cron/allow" } else { "/etc/cron.allow" };
+pub const DENY: &str = if FREEBSD { "/var/cron/deny" } else { "/etc/cron.deny" };
 pub const LIMIT: u64 = 1024 * 1024;
 pub fn denied() -> io::Error {
     io::ErrorKind::PermissionDenied.into()

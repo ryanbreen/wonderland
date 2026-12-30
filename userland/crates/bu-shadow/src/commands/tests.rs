@@ -45,7 +45,12 @@ fn login_defs_names_the_method_and_its_rounds() {
     assert_eq!(method("chgpasswd", &[], &config), "$5$rounds=7000");
     assert_eq!(method("chpasswd", &[("prefix", "/x")], &config), "$5$rounds=7000");
     // The original leaves this one to PAM, which has yescrypt.
-    let own = if yescrypt() { "$y$j9T" } else { "$6$rounds=7000" };
+    // FreeBSD has the method in login.conf(5).
+    let own = match () {
+        () if cfg!(target_os = "freebsd") => "$6$rounds=500000",
+        () if yescrypt() => "$y$j9T",
+        () => "$6$rounds=7000",
+    };
     assert_eq!(method("chpasswd", &[], &config), own);
     let sha = ("crypt-method", "SHA512");
     assert_eq!(method("chgpasswd", &[sha], &config), "$6$rounds=7000");

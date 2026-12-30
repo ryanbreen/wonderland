@@ -4,11 +4,16 @@ use bu_case::Case;
 pub use bu_sys::{kill_process_group, nonblocking};
 use bu_sys::{launch, process, terminal::*};
 use std::{
-    fs::File,
+    ffi::OsStr,
+    fs::{File, Permissions},
     io,
-    os::{fd::AsFd, unix::process::CommandExt},
-    path::Path,
+    os::{
+        fd::AsFd,
+        unix::{fs::PermissionsExt, process::CommandExt},
+    },
+    path::{Path, PathBuf},
     process::Command,
+    sync::atomic::{AtomicBool, Ordering},
 };
 
 #[path = "playback.rs"]
@@ -197,6 +202,80 @@ fn account_is_private() -> io::Result<()> {
 
 pub fn contained_root() -> io::Result<bool> {
     account(bu_sys::user_ids(), jailed)
+}
+
+static MACHINE: AtomicBool = AtomicBool::new(false);
+
+/// Root on a machine that holds nothing else, which only the option --root says it is.
+pub fn whole_machine() -> io::Result<()> {
+    if bu_sys::user_ids() != (0, 0) {
+        return Err(io::Error::other("--root requires root"));
+    }
+    MACHINE.store(true, Ordering::Relaxed);
+    Ok(())
+}
+
+/// The memory disk that umount's cases take off again.
+const DISK: &str = "md92";
+const NOBODY: u32 = 65534;
+
+fn tool(path: &str, args: &[&OsStr]) -> io::Result<()> {
+    let out = Command::new(path).args(args).output()?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let text = String::from_utf8_lossy(&out.stderr);
+    Err(io::Error::other(format!("{path}: {}", text.trim_end())))
+}
+
+/// What a case gets from btest in the guest when root runs it: a file system on mnt, a program
+/// with its set-user-ID bit, or an ordinary account.
+pub struct Privileges<'a> {
+    disk: Option<PathBuf>,
+    set_id: Option<&'a Path>,
+}
+
+impl<'a> Privileges<'a> {
+    pub fn prepare(program: &str, case: &Case, dir: &Path, exe: &'a Path, cmd: &mut Command) -> io::Result<Self> {
+        let mut made = Self { disk: None, set_id: None };
+        if !MACHINE.load(Ordering::Relaxed) {
+            return Ok(made);
+        }
+        // Scripts of a case name programs that its arguments do not.
+        let mut path = exe.parent().unwrap().as_os_str().to_owned();
+        path.push(":/bin:/usr/bin");
+        if !case.env.contains_key("PATH") {
+            cmd.env("PATH", path);
+        }
+        if program == "umount" && case.argv.last().is_some_and(|arg| arg == "mnt") {
+            let place = dir.join("mnt");
+            std::fs::create_dir(&place)?;
+            made.disk = Some(place.clone());
+            tool("/sbin/mdmfs", &["-s".as_ref(), "8m".as_ref(), DISK.as_ref(), place.as_os_str()])?;
+        }
+        if case.env.contains_key("BTEST_INSTALLED") {
+            made.set_id = Some(exe);
+            std::fs::set_permissions(exe, Permissions::from_mode(0o4555))?;
+        }
+        if case.env.contains_key("BTEST_UNPRIVILEGED") {
+            std::os::unix::fs::chown(dir, Some(NOBODY), Some(NOBODY))?;
+            cmd.uid(NOBODY).gid(NOBODY);
+        }
+        Ok(made)
+    }
+}
+
+impl Drop for Privileges<'_> {
+    fn drop(&mut self) {
+        if let Some(exe) = self.set_id {
+            let _ = std::fs::set_permissions(exe, Permissions::from_mode(0o555));
+        }
+        if let Some(place) = &self.disk {
+            // The case has unmounted it, unless it failed.
+            let _ = tool("/sbin/umount", &["-f".as_ref(), place.as_os_str()]);
+            let _ = tool("/sbin/mdconfig", &["-d".as_ref(), "-u".as_ref(), DISK.as_ref()]);
+        }
+    }
 }
 
 // FreeBSD jail(8), Sysctl MIB Entries. Ask the base system directly, with

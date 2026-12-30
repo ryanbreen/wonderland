@@ -75,7 +75,7 @@ fn cases(record: &Json, wanted: &str) -> Vec<(String, String)> {
 
 /// Print a program's results, the totals, and then everything that went wrong.
 /// The answer is true when some suite ran and no case failed.
-pub fn replay(binaries: &Path, suites: &Path, root: &Path) -> Result<bool> {
+pub fn replay(machine: bool, binaries: &Path, suites: &Path, root: &Path) -> Result<bool> {
     let names = programs(suites)?;
     let mut not_built = Vec::new();
     for name in &names {
@@ -85,7 +85,7 @@ pub fn replay(binaries: &Path, suites: &Path, root: &Path) -> Result<bool> {
     }
     let runner = env::current_exe().op("find breplay")?;
     DirBuilder::new()
-        .mode(0o700)
+        .mode(if machine { 0o755 } else { 0o700 })
         .create(root)
         .op("create work root")?;
     let mut totals = [0; 3];
@@ -96,6 +96,7 @@ pub fn replay(binaries: &Path, suites: &Path, root: &Path) -> Result<bool> {
             continue;
         }
         let output = Command::new(&runner)
+            .args(machine.then_some("--root"))
             .arg("--installed")
             .arg(binaries.join(name))
             .arg(suites.join(name).join("suite"))
@@ -115,6 +116,10 @@ pub fn replay(binaries: &Path, suites: &Path, root: &Path) -> Result<bool> {
             troubles.push(format!("{name}: did not run ({})\n{said}", output.status));
             continue;
         };
+        // With --root, a suite without a case for root adds nothing.
+        if machine && counts == [0; 3] {
+            continue;
+        }
         ran += 1;
         println!("{name}: {}", line(counts));
         for (total, n) in totals.iter_mut().zip(counts) {

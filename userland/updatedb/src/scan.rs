@@ -1,5 +1,5 @@
 //! A search by find, as this user or as another one.
-use bu_accounts::{lookup, Account};
+use bu_accounts::{Account, Database};
 use bu_sys::shell::{fork, wait, Fork};
 use std::{
     ffi::{OsStr, OsString},
@@ -15,14 +15,11 @@ fn account(name: &OsStr) -> Result<Option<Account>, String> {
     if name.is_empty() {
         return Ok(None);
     }
-    let read = |path: &str| match std::fs::read(path) {
-        Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
-        Err(e) => Err(format!("{path}: {}", bu_diag::file_error(&e))),
-    };
-    let (users, groups) = (read("/etc/passwd")?, read("/etc/group")?);
+    // FreeBSD has another mark in passwd(5) for a password that is elsewhere.
+    let accounts = Database::read_public(std::path::Path::new("/"));
+    let accounts = accounts.map_err(|why| format!("cannot read the accounts: {why}"))?;
     let shown = name.to_string_lossy();
-    let account =
-        lookup(&users, &groups, &shown).ok_or_else(|| format!("user {shown} does not exist"))?;
+    let account = accounts.account(&shown).ok_or_else(|| format!("user {shown} does not exist"))?;
     let (real, effective) = bu_sys::user_ids();
     Ok((account.uid != real || account.uid != effective).then_some(account))
 }

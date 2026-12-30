@@ -24,6 +24,8 @@ Run `@reboot` entries at startup and check the tables at minute boundaries. The 
 
 On macOS put system tables into `/etc/cron.d`. [cron(8)](cron.md) says more under [Where it works](#where-it-works).
 
+On FreeBSD the personal tables are in `/var/cron/tabs`, which the system's own cron runs too, so only one of the two should run.
+
 ## Related
 
 [cron(8)](cron.md), [crontab(1)](crontab.md)

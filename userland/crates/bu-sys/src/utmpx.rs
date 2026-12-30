@@ -25,6 +25,7 @@ struct Entry {
     user: [u8; 32],
     line: [u8; 16],
     host: [u8; 128],
+    spare: [u8; 64],
 }
 
 extern "C" {
@@ -168,6 +169,47 @@ pub fn database(which: Database, file: Option<&std::ffi::CStr>) -> std::io::Resu
         }
         Ok(())
     })
+}
+
+/// Record the start of a session with pututxline(3), which writes it to all three databases,
+/// or without a user the end of the one with this identifier. Whether there was one to end is
+/// the answer.
+#[cfg(target_os = "freebsd")]
+pub fn record(id: &[u8], pid: i32, user: Option<&[u8]>, line: &[u8], host: &[u8]) -> std::io::Result<bool> {
+    // SAFETY: the signature follows pututxline(3).
+    unsafe extern "C" {
+        fn pututxline(record: *const Entry) -> *const Entry;
+    }
+    fn put<const N: usize>(text: &[u8], most: usize) -> [u8; N] {
+        let mut field = [0; N];
+        let size = text.len().min(most);
+        field[..size].copy_from_slice(&text[..size]);
+        field
+    }
+    const USER_PROCESS: i16 = 4;
+    const DEAD_PROCESS: i16 = 7;
+    const ESRCH: i32 = 3;
+    let entry = Entry {
+        kind: if user.is_some() { USER_PROCESS } else { DEAD_PROCESS },
+        seconds: 0,
+        micros: 0,
+        id: put(id, 8),
+        pid,
+        // A name keeps a NUL at its end.
+        user: put(user.unwrap_or_default(), 31),
+        line: put(line, 15),
+        host: put(host, 127),
+        spare: [0; 64],
+    };
+    // SAFETY: the call reads the live record, whose layout is that of utmpx.h. The record that
+    // it returns is not read.
+    if unsafe { !pututxline(&entry).is_null() } {
+        return Ok(true);
+    }
+    match std::io::Error::last_os_error() {
+        error if user.is_none() && error.raw_os_error() == Some(ESRCH) => Ok(false),
+        error => Err(error),
+    }
 }
 
 /// A file in memory that no folder names (memfd_create(2)), closed on exec.

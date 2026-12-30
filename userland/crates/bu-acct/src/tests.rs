@@ -159,6 +159,24 @@ fn the_byte_order_bit_picks_how_fields_read() {
     }
 }
 
+/// A record of `id` that the kernel of FreeBSD 15.2 wrote on ARM64.
+#[cfg(target_os = "freebsd")]
+#[test]
+fn a_record_of_freebsd_says_the_same_in_version_3() {
+    let hex = "0003500069640000000000000000000000000000\
+               0000000000f0354500c03745a700346b00000000ea030000ea030000\
+               0000000000000000ffffffffffffffff00000000500000002000000000000000";
+    let bytes: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let (found, partial) = records(&[&bytes[..], &bytes[..40]].concat());
+    assert!(partial && found.len() == 1);
+    let r = &found[0];
+    assert_eq!((&r.comm[..], r.uid, r.gid, r.flag, r.version), (&b"id"[..], 1002, 1002, 0, 3));
+    assert_eq!((r.tty, r.utime, r.stime, r.etime, r.btime), ((0, 0), 0, 2911, 2940.0, 0x6b3400a7));
+    // The same record as version 3, in hundredths of a second.
+    let kept = Record::parse(&r.native());
+    assert_eq!((kept.comm, kept.uid, kept.stime, kept.btime), (r.comm.clone(), 1002, 0, r.btime));
+}
+
 #[test]
 fn ctime_matches_the_c_layout() {
     assert_eq!(Clock::utc().ctime(1700000000), "Tue Nov 14 22:13:20 2023");

@@ -43,4 +43,6 @@ A plain password has 1 to 1024 bytes, or 511 with YESCRYPT. If one line is wrong
 
 On macOS the accounts are not in `/etc/passwd`, so chpasswd refuses there with status 1, unless `-R` or `-P` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
+On FreeBSD chpasswd changes `/etc/master.passwd`, and pwd\_mkdb(8) makes the databases of it. [passwd(1)](passwd.md) says more under [Where it works](#where-it-works). The method of a hash is then that of [passwd(1)](passwd.md), unless `-c` names one.
+
 [Manual page](../../userland/man/pages/man8/chpasswd.8) · [All commands](README.md)
