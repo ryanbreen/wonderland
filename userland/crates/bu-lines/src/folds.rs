@@ -383,7 +383,7 @@ impl Editor {
             // Measured: the line before a change and the one after it are asked about too.
             rows = rows.start.saturating_sub(1)..(rows.end + 1).min(count);
             let mut changed = false;
-            let boxed = self.has_boxed("foldexpr", expression);
+            let boxed = self.has_boxed("foldexpr");
             self.quietly(|editor| {
                 for row in rows.clone() {
                     if editor.checkpoint().is_err() {
@@ -928,7 +928,7 @@ impl Editor {
         };
         let expression = self.value("foldtext").to_vec();
         let (first, last) = (closed.rows.0 + 1, closed.rows.1 + 1);
-        let boxed = self.has_boxed("foldtext", &expression);
+        let boxed = self.has_boxed("foldtext");
         let dashes = vec![b'-'; closed.level];
         for (name, value) in [
             (&b"foldstart"[..], Value::Number(first as i64)),

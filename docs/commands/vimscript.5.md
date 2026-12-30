@@ -106,7 +106,7 @@ From the weakest to the strongest:
 ## Commands
 
 - **`:let NAME = EXPRESSION`**, **`:cons[t] NAME = EXPRESSION`**\
-  Give a variable, an option, a register, or an item a value, with `:const` once for all. `+=`, `-=`, `*=`, `/=`, `%=`, and `..=` change it. `[a, b; rest]` takes a list apart, and `list[1:2]` takes the place of some items. If one of several names cannot be changed, none of them is. `:let` alone, with a name, or with `g:` and the like shows variables.
+  Give a variable, an option, a register, or an item a value, with `:const` once for all. `+=`, `-=`, `*=`, `/=`, `%=`, and `..=` change it. `[a, b; rest]` takes a list apart, and `list[1:2]` takes the place of some items. If one of several names cannot be changed, none of them is. A value that an option does not take, such as 0 for tabstop, is found when its turn comes, and the names before it have their new values then. `:let` alone, with a name, or with `g:` and the like shows variables.
 
 - **`:let NAME =<< [trim] [eval] END`**\
   Take the lines up to END as a list. With trim they lose the indent of the first one, and with eval the values of what is in braces go into them.

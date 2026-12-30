@@ -71,7 +71,7 @@ impl crate::Editor {
     /// these.
     pub fn format_now(&mut self, option: &str) -> Result<Vec<Item>> {
         let value = self.value(option).to_vec();
-        let boxed = self.has_boxed(option, &value);
+        let boxed = self.has_boxed(option);
         self.quietly(|editor| {
             editor.run_stored(boxed, |editor| {
                 let items = editor.format_of(&value)?;

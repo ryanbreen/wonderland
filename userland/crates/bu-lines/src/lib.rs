@@ -346,7 +346,7 @@ pub struct Editor {
     lambdas: usize,
     /// How many times :sandbox is around the command that runs.
     sandboxes: usize,
-    /// The options with code in them that a script of the sandbox set, each with that code.
+    /// The code that options got from scripts of the sandbox, each with its option.
     boxed_options: BTreeSet<(&'static str, Vec<u8>)>,
     /// Where tempname() has its files.
     scratch: disk::Scratch,

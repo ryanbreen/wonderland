@@ -26,9 +26,9 @@ fn stays_in_sandbox(name: &str, make: &str, takes: &str) {
             assert!(!out.exists(), "{name} ran at once");
             let used = dir.join("used");
             fs::write(&used, put(takes)).unwrap();
-            match takes.strip_prefix('=') {
-                Some(option) => drop(e.format_now(option)),
-                None => drop(run(e, format!("source {}", used.display()))),
+            let _ = run(e, format!("source {}", used.display()));
+            for option in ["statusline", "rulerformat", "tabline", "titlestring"] {
+                let _ = e.format_now(option);
             }
             e.update_folds();
             e.fold_text(1);
@@ -71,15 +71,69 @@ fn code_of_the_sandbox_runs_there_later_too() {
         ("foldexpr with more of :set", "set foldmethod=expr\nlet &foldexpr = \"CALL\"",
             "set foldexpr+=\\ ..\\ 1"),
         ("foldtext", "let &foldtext = \"CALL\"", "1,2fold"),
-        ("statusline", "let &statusline = \"%{CALL}\"", "=statusline"),
-        ("statusline as a whole", "let &statusline = \"%!CALL\"", "=statusline"),
-        ("statusline of :setlocal", "let &l:statusline = \"%{CALL}\"", "=statusline"),
-        ("rulerformat", "let &rulerformat = \"%{CALL}\"", "=rulerformat"),
-        ("tabline", "let &tabline = \"%!CALL\"", "=tabline"),
-        ("titlestring", "let &titlestring = \"%{CALL}\"", "=titlestring"),
+        ("statusline", "let &statusline = \"%{CALL}\"", ""),
+        ("statusline as a whole", "let &statusline = \"%!CALL\"", ""),
+        ("statusline of :setlocal", "let &l:statusline = \"%{CALL}\"", ""),
+        ("statusline with the same for all", "let &l:statusline = \"%{CALL}\"",
+            "execute 'setglobal statusline=' .. escape(&l:statusline, ' \\')"),
+        ("foldexpr with the same for all", "setlocal foldmethod=expr\nlet &l:foldexpr = \"CALL\"",
+            "execute 'setglobal foldexpr=' .. escape(&l:foldexpr, ' \\')"),
+        ("foldtext with the same for all", "let &l:foldtext = \"CALL\"",
+            "execute 'setglobal foldtext=' .. escape(&l:foldtext, ' \\')\n1,2fold"),
+        ("rulerformat", "let &rulerformat = \"%{CALL}\"", ""),
+        ("tabline", "let &tabline = \"%!CALL\"", ""),
+        ("titlestring", "let &titlestring = \"%{CALL}\"", ""),
     ] {
         stays_in_sandbox(name, make, takes);
     }
+}
+
+/// The value for all and that of a window or a file have a mark each, and a copy takes it along.
+#[test]
+fn each_value_of_an_option_has_its_own_mark() {
+    with_file("marks", b"one\n", |e, _| {
+        for option in ["statusline", "foldexpr", "foldtext"] {
+            let mut is = |line: &str, here: bool, all: bool| {
+                run(e, line.replace("OPT", option)).unwrap();
+                assert_eq!(e.has_boxed(option), here, "{line}: {option}");
+                // What a window without a value of its own would get.
+                let own = e.local();
+                run(e, format!("set {option}<")).unwrap();
+                assert_eq!(e.has_boxed(option), all, "{line}: {option} for all");
+                e.set_local(own);
+                assert_eq!(e.has_boxed(option), here, "{line}: {option} again");
+            };
+            is("set OPT=1", false, false);
+            is("sandbox setlocal OPT=1", true, false);
+            is("setglobal OPT=1", true, false);
+            is("setlocal OPT=1", false, false);
+            is("sandbox setglobal OPT=1", false, true);
+            is("setlocal OPT=1", false, true);
+            is("setlocal OPT+=2", false, true);
+            is("setlocal OPT<", true, true);
+            is("setglobal OPT=1", true, false);
+            is("setlocal OPT+=2", true, false);
+            is("set OPT<", false, false);
+            is("sandbox set OPT=1", true, true);
+            // Another window, and another file.
+            let window = e.window_options();
+            run(e, format!("set {option}=1")).unwrap();
+            assert!(!e.has_boxed(option), "{option}");
+            e.set_window_options(&window);
+            assert_eq!(e.has_boxed(option), option != "statusline", "{option} of a window");
+            run(e, format!("sandbox setlocal {option}=1")).unwrap();
+            let window = e.window_options();
+            run(e, format!("set {option}=1")).unwrap();
+            e.set_window_options(&window);
+            assert!(e.has_boxed(option), "{option} of a window");
+            run(e, format!("set {option}&")).unwrap();
+            assert!(!e.has_boxed(option), "{option} as it is at first");
+            run(e, format!("sandbox setglobal {option}=1")).unwrap();
+            run(e, "enew!").unwrap();
+            assert!(e.has_boxed(option), "{option} of a new file");
+            run(e, format!("set {option}&")).unwrap();
+        }
+    });
 }
 
 #[test]
@@ -127,9 +181,9 @@ fn the_sandbox_keeps_no_commands_for_later() {
         assert_eq!(e.buffer.bytes(), b"one\n");
         // What the user gives takes the place of what the sandbox gave.
         run(e, "sandbox let &statusline = '%{1}'").unwrap();
-        assert!(e.has_boxed("statusline", b"%{1}"));
+        assert!(e.has_boxed("statusline"));
         run(e, "set statusline=%{1}").unwrap();
-        assert!(!e.has_boxed("statusline", b"%{1}"));
+        assert!(!e.has_boxed("statusline"));
     });
 }
 
@@ -377,7 +431,8 @@ fn a_list_stays_as_it_is_while_it_is_sorted() {
     });
 }
 
-/// One :let or :const writes to all of its targets or to none.
+/// One :let or :const writes to none of its targets if one of them cannot be changed. Measured:
+/// a value that an option does not take stops it only there.
 #[test]
 fn one_target_that_cannot_change_keeps_the_others() {
     with_file("targets", b"one\n", |e, dir| {
