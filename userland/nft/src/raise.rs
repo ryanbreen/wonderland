@@ -635,6 +635,8 @@ impl Raiser<'_> {
                     _ => {}
                 }
                 let needs_one_type = icmp_types(header, field).len() == 1;
+                let net = self.layers.sure_net();
+                let is_known = |below: &'static Header| net == Some(below);
                 let (next, family) = (self.out.len(), self.table.family);
                 let (layers, pending) = self.layers_of(p.tunnel);
                 let mut gone = Vec::new();
@@ -651,9 +653,12 @@ impl Raiser<'_> {
                     proto::NETWORK => gone.push(pending.brought(family, header, false, p.tunnel)),
                     proto::TRANSPORT if layers.sure_transport() == Some(header.key) => {
                         let transport = pending.transport.take();
-                        // Only with its own check does a field of ICMP bring that of the network.
+                        // A field of ICMP brings the check of the network with its own.
                         if (transport.is_some() || p.tunnel.is_some()) && matches!(header.id, 4 | 14) {
                             let below = if header.id == 4 { &proto::IP } else { &IP6 };
+                            if p.tunnel.is_none() && !is_known(below) {
+                                return;
+                            }
                             gone.push(pending.brought(family, below, true, p.tunnel));
                         }
                         gone.push(transport);

@@ -605,8 +605,10 @@ impl<'a> Maker<'a> {
                     return Err(Trouble::new(e.at, what));
                 }
                 out.ty = a.ty.clone();
-                // What moves bits works on a number of this machine.
-                if by && a.part().len() > 1 && order_of(a.part()) == Order::Big && a.ty.0.len() == 1 {
+                // What moves bits works on a number of this machine, with all bytes that were read.
+                if by && a.part().len() < room(&a) {
+                    out.ty = Ty::one(&types::HOST_INTEGER, room(&a) as u32 * 8);
+                } else if by && a.part().len() > 1 && order_of(a.part()) == Order::Big && a.ty.0.len() == 1 {
                     out.ty = Ty::one(&types::HOST_INTEGER, a.part().bits);
                 }
                 out.node = Node::Binary(*op, Box::new(a), Box::new(b));
