@@ -45,6 +45,16 @@ inet t c
   [ immediate reg 0 accept ]
 __set%d t 3
 __set%d t 0
+	element 00010000  : 0 [end]	element 00000400  : 0 [end]
+inet t c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 3b @ network header + 1 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00ff3f00 ) ^ 0x00000000 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 accept ]
+__set%d t 3
+__set%d t 0
 	element 00000008  : 0 [end]	element 00000010  : 0 [end]
 inet t c
   [ meta load nfproto => reg 1 ]

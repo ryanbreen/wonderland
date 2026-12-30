@@ -32,6 +32,7 @@ table inet t {
 		ip6 dscp << 1 == 6 accept
 		ip6 dscp >> 1 == 1 accept
 		ip6 dscp 0x02 accept
+		meta nfproto ipv6 @nh,18,14 { 0x1, 0x400 } accept
 		ip6 dscp & cs7 == { cs1, cs2 } accept
 		tcp dport & 65280 == 7936 accept
 		frag frag-off & 16 == { 0, 16 } accept

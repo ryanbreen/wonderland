@@ -1443,12 +1443,11 @@ pub fn elements(table: &Table, set: &Set, of: Option<&Ty>, shift: u32) -> Vec<El
         }
         let key = if is_concat {
             parts(&item.key, item.end.as_deref(), &ty, is_interval)
+        } else if is_text {
+            constant(&item.key, part, order_of(part))
         } else {
-            let mut e = constant(&item.key, Part { bits: part.bits + shift, ..part }, order_of(part));
-            if let Some(n) = e.number() {
-                e = number(n >> shift, &ty);
-            }
-            e
+            // Some bits of a field stand at the right end of all of its bytes.
+            number(value_of(&item.key, order_of(part)) >> shift, &ty)
         };
         add(key, item);
     }
