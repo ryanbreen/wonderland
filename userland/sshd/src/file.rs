@@ -544,6 +544,14 @@ impl Config {
             let line = "AuthenticationMethods cannot be satisfied by enabled authentication methods";
             return self.stop(line.into());
         }
+        // FreeBSD's own sshd asks PAM without the line too, and a rule there may keep somebody out.
+        if cfg!(target_os = "freebsd") && self.asks_for_pam() {
+            let line = "sshd: The configuration has no UsePAM line. That means yes on FreeBSD, but this sshd has no PAM.";
+            self.said.push(line.into());
+            let line = "sshd: Write UsePAM no to start it without the rules in /etc/pam.d/sshd, which are then not applied, \
+                        and PasswordAuthentication yes if people log in with passwords.";
+            return self.stop(line.into());
+        }
         Ok(())
     }
 

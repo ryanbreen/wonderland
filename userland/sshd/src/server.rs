@@ -398,10 +398,6 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
     for port in ports {
         note!("sshd: starting on port {port}");
     }
-    if cfg!(target_os = "freebsd") && config.asks_for_pam() {
-        // A line that asks for it has ended the start, so there is none.
-        log(&[b"sshd: there is no PAM, so the rules in /etc/pam.d/sshd do not count here. UsePAM no takes this line away"], 0);
-    }
     let limits = Limits::new(&config);
     let Some(mut door) = Door::open(&addresses, anywhere, limits) else {
         return Err(log(&[b"Cannot bind any address."], 255));

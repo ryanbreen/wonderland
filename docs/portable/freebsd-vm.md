@@ -187,6 +187,8 @@ ssh "$root_guest" python3 freebsd.py bin --throwaway
   root and as ordinary users, and reads what they wrote with the system's own programs.
 * `userland/sshd/suite/freebsd.py` logs in to our sshd with the system's own ssh and sftp, by
   key and by password, with terminals, several sessions, and forwarding, and starts it with rc(8).
+  Our sshd starts on FreeBSD only with `UsePAM no`, because it does not apply the rules in
+  `/etc/pam.d/sshd`. [sshd(8)](../commands/sshd.md#where-it-works) says how to install it.
 
 ### Chroot in a temporary jail
 

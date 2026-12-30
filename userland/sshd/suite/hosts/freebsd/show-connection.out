@@ -2,7 +2,7 @@ port 99
 addressfamily any
 listenaddress [::]:99
 listenaddress 0.0.0.0:99
-usepam yes
+usepam no
 logingracetime 60
 x11displayoffset 10
 maxauthtries 1

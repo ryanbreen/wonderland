@@ -4,12 +4,12 @@
 
 Serve SSH logins, commands, file transfers, and forwarding.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 43 of its [44 test cases](../../userland/sshd/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 43 of its [45 test cases](../../userland/sshd/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: only checks its settings · FreeBSD: yes, without PAM · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes need [another program](../../README.md#passwords-of-debian). `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
+> **What's missing:** Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes need [another program](../../README.md#passwords-of-debian). `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
 
 > [!WARNING]
 > This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
@@ -233,11 +233,11 @@ Breenix's sshd takes two more options, which its own tests use. Other systems re
 
 On FreeBSD sshd takes keys and passwords, and it checks accounts and passwords in `/etc/master.passwd`, as [login(1)](login.md) says under [Where it works](#where-it-works). An account that pw(8) has locked, or whose time is over, is refused, with a key too. The class of the user in login.conf(5) sets the limits, the priority, the umask, and the environment, and says when and from where a user can log in. Sessions are recorded in utmpx(5).
 
-`The rules in /etc/pam.d/sshd are not applied.` This sshd does not ask PAM, there or elsewhere. FreeBSD's own sshd does, so a second factor or another rule that is set in `/etc/pam.d`, or in `/etc/login.access`, does not hold for this server. sshd says so once at each start. A configuration with UsePAM yes stops the start, because whoever wrote that counts on those rules. Write UsePAM no in its place, and then PasswordAuthentication yes if users log in with passwords. With UsePAM no the message at the start does not come either.
+`sshd starts there only with UsePAM no, and then the rules in /etc/pam.d/sshd are not applied.` This sshd does not ask PAM, there or elsewhere. FreeBSD's own sshd does, also when its configuration has no UsePAM line. So a second factor or another rule that is set in `/etc/pam.d`, or in `/etc/login.access`, and that keeps somebody out there, does not hold for this server. With UsePAM yes, without the line, and without a configuration, sshd does not start, and `-t`, `-T`, and `-G` fail with the same message and the status 255. Write UsePAM no if no such rule matters, and PasswordAuthentication yes if users log in with passwords. The system's sshd reads the same `/etc/ssh/sshd_config` and would stop asking PAM too, so while it runs, leave that file alone and give this server `-o UsePAM=no`.
 
-The defaults are those of the system's sshd: PasswordAuthentication is no and KbdInteractiveAuthentication yes, so ssh asks for a password by the second way, PermitRootLogin is no, XAuthLocation is `/usr/local/bin/xauth`, and PidFile is `/var/run/sshd.pid`. sshd reads the same `/etc/ssh/sshd_config`.
+The other defaults are those of the system's sshd: PasswordAuthentication and PermitRootLogin are no, XAuthLocation is `/usr/local/bin/xauth`, and PidFile is `/var/run/sshd.pid`.
 
-The file sshd/rc.d/wonderland\_sshd of Wonderland's sources starts it with rc(8), beside the system's own sshd, on the port 2222, also if a ListenAddress line in the configuration has a port. Put it into `/usr/local/etc/rc.d` and set `wonderland_sshd_enable` to YES with sysrc(8). The lines at its top say which other settings there are.
+The file sshd/rc.d/wonderland\_sshd of Wonderland's sources starts it with rc(8), beside the system's own sshd, on the port 2222, also if a ListenAddress line in the configuration has a port. Put it into `/usr/local/etc/rc.d`, and set `wonderland_sshd_enable` to YES and `wonderland_sshd_flags` to `"-o UsePAM=no"` with sysrc(8). The lines at its top say which other settings there are. `"service wonderland_sshd configtest"` says whether sshd can start. A restart asks the same before it stops the server that runs.
 
 ## Limits
 

@@ -97,7 +97,8 @@ password whose time in the field change is over has to be changed first.
 Only members of the group wheel, the one with the number 0, can become root there, as with FreeBSD's own su. That is
 everybody whom group(5) names in it, and everybody whose own group in passwd(5) it is. The groups that the process has do not
 count. Every account with the user ID 0 is root, so toor is too. Anybody else is refused without a question for the
-password, and with the same words whatever is wrong. Root needs no group.
+password, and with the same words whatever is wrong. Root needs no group. When two accounts have one user ID and only the second of them in
+master.passwd(5) is in wheel, su takes the caller for the first, and refuses.
 .PP
 There is no PAM in this su, and it does not read /etc/pam.d/su, where FreeBSD's own su has its rules. The rule for wheel is part of this su and
 cannot be turned off. Nothing else in /etc/pam.d or /etc/login.access counts here, so a second factor, or a rule for another group, that is set there does not hold for this su.

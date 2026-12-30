@@ -516,10 +516,17 @@ pub mod tests {
         }
         settings
     }
+    /// Read a file, with the line after it that a start on FreeBSD needs.
+    fn whole(settings: &mut Settings, text: &str) -> Result<(), u8> {
+        settings.config.file(b"c", text.as_bytes())?;
+        if cfg!(target_os = "freebsd") {
+            settings.config.option(b"UsePAM no")?;
+        }
+        settings.config.finish()
+    }
     pub fn settings(args: &[&str], text: &str) -> Box<Settings> {
         let mut settings = parsed(args);
-        let done = settings.config.file(b"c", text.as_bytes());
-        done.and_then(|()| settings.config.finish()).unwrap();
+        whole(&mut settings, text).unwrap();
         settings
     }
     fn at(addresses: &[&str]) -> Vec<SocketAddr> {
@@ -640,8 +647,7 @@ pub mod tests {
             (&["-oUseDNS=yes"], "AllowUsers a@h\nMatch Host h\nBanner x", None),
         ] {
             let mut settings = parsed(args);
-            let done = settings.config.file(b"c", text.as_bytes());
-            let status = done.and_then(|()| settings.config.finish()).err();
+            let status = whole(&mut settings, text).err();
             assert_eq!(status, line.map(|_| 255), "{args:?} {text}");
             if let Some(line) = line {
                 let last = String::from_utf8(settings.config.said.pop().unwrap()).unwrap();
@@ -652,20 +658,20 @@ pub mod tests {
         assert_eq!(quiet.config.said.len(), 1);
     }
 
-    /// Only on FreeBSD, and only a line that counts.
+    /// Only on FreeBSD, where it takes a line to do without PAM, and only one that counts.
     #[test]
-    fn a_line_that_asks_for_pam() {
-        let status = |args: &[&str]| {
+    fn a_configuration_that_asks_for_pam() {
+        let status = |args: &[&str], text: &str| {
             let mut settings = parsed(args);
-            for option in settings.options.clone() {
-                settings.config.option(&option).unwrap();
-            }
-            let done = settings.config.file(b"c", b"UsePAM yes\nUsePAM no\n");
+            let done = settings.config.file(b"c", text.as_bytes());
             done.and_then(|()| settings.config.finish()).err()
         };
-        let stops = cfg!(target_os = "freebsd");
-        assert_eq!(status(&[]), stops.then_some(255));
-        assert_eq!(status(&["-oUsePAM=no"]), None);
+        let stops = cfg!(target_os = "freebsd").then_some(255);
+        for text in ["UsePAM yes\nUsePAM no\n", "Port 22\n", "#UsePAM no\n", ""] {
+            assert_eq!(status(&[], text), stops, "{text}");
+            assert_eq!(status(&["-oUsePAM=no"], text), None, "{text}");
+        }
+        assert_eq!(status(&[], "Port 22\nUsePAM no\nUsePAM yes\n"), None);
     }
 
     #[test]
@@ -711,8 +717,7 @@ pub mod tests {
     fn a_list_without_an_algorithm_stops_the_start() {
         let said = |args: &[&str], text: &str| {
             let mut settings = parsed(args);
-            let done = settings.config.file(b"c", text.as_bytes());
-            let done = done.and_then(|()| settings.config.finish());
+            let done = whole(&mut settings, text);
             done.err().and_then(|_| settings.config.said.pop())
         };
         for name in ["Ciphers", "MACs", "HostKeyAlgorithms"] {

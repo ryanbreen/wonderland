@@ -710,7 +710,7 @@ Locales, time zones, and system queries.
 
 ### OpenSSH
 
-`sshd` serves connections on Linux and Breenix.
+`sshd` serves connections on Linux, FreeBSD, and Breenix.
 
 - [`scp`](scp.md): Copy files between computers
 - [`sftp`](sftp.md): Copy and manage files on another computer

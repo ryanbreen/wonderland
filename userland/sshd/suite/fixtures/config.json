@@ -4,13 +4,13 @@
       "path": "plain",
       "kind": "file",
       "mode": "0644",
-      "text": "Port 2222\nListenAddress 127.0.0.1\nPermitRootLogin no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\n"
+      "text": "Port 2222\nListenAddress 127.0.0.1\nPermitRootLogin no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\nUsePAM no\n"
     },
     {
       "path": "keyed",
       "kind": "file",
       "mode": "0644",
-      "text": "HostKey key\nPort 2222\n"
+      "text": "HostKey key\nPort 2222\nUsePAM no\n"
     },
     {
       "path": "bogus",
@@ -40,7 +40,7 @@
       "path": "tunnel",
       "kind": "file",
       "mode": "0644",
-      "text": "PermitTunnel yes\n"
+      "text": "PermitTunnel yes\nUsePAM no\n"
     },
     {
       "path": "bytes",
@@ -52,7 +52,7 @@
       "path": "every",
       "kind": "file",
       "mode": "0644",
-      "text": "# Every line here counts, and the first LoginGraceTime.\nPort 2201\nPort \"2202\" # and a comment\nListenAddress 127.0.0.1\nListenAddress = 127.0.0.2:2203\nLoginGraceTime 1h30m\nLoginGraceTime 5\nMaxStartups 10:30:60\nPubkeyAuthentication YES\nHostKey 'key'\n"
+      "text": "# Every line here counts, and the first LoginGraceTime.\nPort 2201\nPort \"2202\" # and a comment\nListenAddress 127.0.0.1\nListenAddress = 127.0.0.2:2203\nLoginGraceTime 1h30m\nLoginGraceTime 5\nMaxStartups 10:30:60\nPubkeyAuthentication YES\nHostKey 'key'\nUsePAM no\n"
     },
     {
       "path": "extra",
@@ -97,16 +97,22 @@
       "text": "KbdInteractiveAuthentication no\nUsePAM yes\nX11Forwarding yes\nPrintMotd no\nAcceptEnv LANG LC_* COLORTERM NO_COLOR\nSubsystem\tsftp\t/usr/lib/openssh/sftp-server\n"
     },
     {
+      "path": "silent",
+      "kind": "file",
+      "mode": "0644",
+      "text": "Port 2222\nPubkeyAuthentication yes\n#UsePAM no\n"
+    },
+    {
       "path": "settings",
       "kind": "file",
       "mode": "0644",
-      "text": "# What the server can do, beside the lines of the file \"every\".\nMaxAuthTries 3\nClientAliveInterval 5m\nClientAliveCountMax 2\nRequiredRSASize 2048\nUnusedConnectionTimeout 1h\nPrintMotd no\nPrintLastLog no\nTCPKeepAlive no\nPerSourceMaxStartups 4\nPerSourceNetBlockSize 24\nAuthorizedKeysFile .ssh/authorized_keys /etc/ssh/keys/%u\nAllowGroups staff \"family,!guests\"\nDenyUsers root eve@10.0.0.0/8\nSetEnv EDITOR=vi \"TITLE=two words\" EDITOR=ex\nPubkeyAcceptedAlgorithms ssh-ed25519\nCASignatureAlgorithms ^rsa*\nAuthenticationMethods publickey\nSubsystem sftp internal-sftp\nMatch User backup,b?b Address 10.0.0.0/8,!10.0.0.9\nPermitTTY no\nMaxAuthTries 1\nForceCommand /usr/bin/backup \"$SSH_ORIGINAL_COMMAND\" # as it is\nDenyUsers mallory\nMatch Group sftponly\nChrootDirectory /srv/%u\nForceCommand internal-sftp\nMatch Host=10.* LocalAddress 10.0.0.1 LocalPort 22\nRefuseConnection yes\nMatch all\nRevokedKeys /etc/ssh/revoked\n"
+      "text": "# What the server can do, beside the lines of the file \"every\".\nMaxAuthTries 3\nClientAliveInterval 5m\nClientAliveCountMax 2\nRequiredRSASize 2048\nUnusedConnectionTimeout 1h\nPrintMotd no\nUsePAM no\nPrintLastLog no\nTCPKeepAlive no\nPerSourceMaxStartups 4\nPerSourceNetBlockSize 24\nAuthorizedKeysFile .ssh/authorized_keys /etc/ssh/keys/%u\nAllowGroups staff \"family,!guests\"\nDenyUsers root eve@10.0.0.0/8\nSetEnv EDITOR=vi \"TITLE=two words\" EDITOR=ex\nPubkeyAcceptedAlgorithms ssh-ed25519\nCASignatureAlgorithms ^rsa*\nAuthenticationMethods publickey\nSubsystem sftp internal-sftp\nMatch User backup,b?b Address 10.0.0.0/8,!10.0.0.9\nPermitTTY no\nMaxAuthTries 1\nForceCommand /usr/bin/backup \"$SSH_ORIGINAL_COMMAND\" # as it is\nDenyUsers mallory\nMatch Group sftponly\nChrootDirectory /srv/%u\nForceCommand internal-sftp\nMatch Host=10.* LocalAddress 10.0.0.1 LocalPort 22\nRefuseConnection yes\nMatch all\nRevokedKeys /etc/ssh/revoked\n"
     },
     {
       "path": "ciphers",
       "kind": "file",
       "mode": "0644",
-      "text": "Ciphers aes128-cbc,3des-cbc\n"
+      "text": "Ciphers aes128-cbc,3des-cbc\nUsePAM no\n"
     },
     {
       "path": "attribute",
@@ -136,7 +142,7 @@
       "path": "logins",
       "kind": "file",
       "mode": "0644",
-      "text": "# How users log in, and what their sessions begin with.\nPermitRootLogin prohibit-password\nPasswordAuthentication yes\nKbdInteractiveAuthentication yes\nPermitEmptyPasswords yes\nAuthenticationMethods publickey,password publickey,keyboard-interactive:pam\nPermitUserEnvironment LANG,LC_*,!LC_ALL\nPermitUserRC no\nVersionAddendum of the \"house\"\nUseDNS yes\nAllowUsers al@*.example.org root@10.0.0.0/8\nHostKeyAgent /run/agent\nLogLevel VERBOSE\nSyslogFacility LOCAL3\nMatch Host *.example.org\nPermitRootLogin forced-commands-only\nAuthenticationMethods any\nPermitEmptyPasswords no\nLogLevel DEBUG1\n"
+      "text": "# How users log in, and what their sessions begin with.\nPermitRootLogin prohibit-password\nPasswordAuthentication yes\nKbdInteractiveAuthentication yes\nPermitEmptyPasswords yes\nAuthenticationMethods publickey,password publickey,keyboard-interactive:pam\nPermitUserEnvironment LANG,LC_*,!LC_ALL\nPermitUserRC no\nUsePAM no\nVersionAddendum of the \"house\"\nUseDNS yes\nAllowUsers al@*.example.org root@10.0.0.0/8\nHostKeyAgent /run/agent\nLogLevel VERBOSE\nSyslogFacility LOCAL3\nMatch Host *.example.org\nPermitRootLogin forced-commands-only\nAuthenticationMethods any\nPermitEmptyPasswords no\nLogLevel DEBUG1\n"
     },
     {
       "path": "steps",
@@ -148,7 +154,7 @@
       "path": "old",
       "kind": "file",
       "mode": "0644",
-      "text": "UsePrivilegeSeparation sandbox\nProtocol 2\nKeyRegenerationInterval 1h\nSkeyAuthentication no\n"
+      "text": "UsePrivilegeSeparation sandbox\nProtocol 2\nKeyRegenerationInterval 1h\nSkeyAuthentication no\nUsePAM no\n"
     },
     {
       "path": "key",
