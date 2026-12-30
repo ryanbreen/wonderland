@@ -585,6 +585,7 @@ impl Show {
             47 => self.gre(p),
             50 => self.esp(p),
             51 => self.ah(p, h, hops),
+            89 => self.ospf(p, h.is_six()),
             58 if h.is_six() => self.icmp6(p, h),
             58 => {
                 self.o.s("[ICMPv6 requires IPv6]");

@@ -2,6 +2,7 @@
 //! and hands what it carries to the next. A read behind the end of what was captured is an error
 //! that ends the line with the name of the protocol, as in `[|tcp]`.
 mod app;
+mod bgp;
 mod dhcp;
 mod dns;
 mod icmp;
@@ -9,6 +10,7 @@ mod ip;
 mod lan;
 mod link;
 mod names;
+mod ospf;
 mod radius;
 mod snmp;
 mod stamp;
@@ -90,6 +92,14 @@ impl<'a> Part<'a> {
     /// `n` bytes from `at`, whether they were captured or not.
     pub fn slice(self, at: usize, n: usize) -> Self {
         self.skip(at).limit(n)
+    }
+    /// Something that says to have `n` bytes from `at`. What was captured behind them can still
+    /// be read, as fields have it whose place does not depend on that length.
+    fn within(self, at: usize, n: usize) -> Self {
+        Part {
+            d: self.d.get(at..).unwrap_or_default(),
+            len: n,
+        }
     }
 }
 
