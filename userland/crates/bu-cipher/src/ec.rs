@@ -191,12 +191,50 @@ impl<const N: usize> Curve<N> {
             return None;
         }
         let (x, y) = (f.encode(x), f.encode(y));
+        (f.square(y) == self.square(x)).then_some(Affine(x, y))
+    }
+    /// What the curve has at `x`: the square of the other coordinate, if a point is there.
+    fn square(&self, x: Num<N>) -> Num<N> {
+        let f = &self.field;
         let linear = match self.a {
             None => f.negative(f.triple(x)),
             Some(a) => f.mul(a, x),
         };
-        let rhs = f.add(f.add(f.mul(f.square(x), x), linear), self.b);
-        (f.square(y) == rhs).then_some(Affine(x, y))
+        f.add(f.add(f.mul(f.square(x), x), linear), self.b)
+    }
+    /// A public point with one coordinate as one with both (SEC 1 section 2.3.4).
+    fn whole(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let (sign @ (2 | 3), raw) = bytes.split_first()? else {
+            return None;
+        };
+        let f = &self.field;
+        let x = Num::read(raw);
+        if raw.len() != self.size || x.sub(f.m).1 == 0 {
+            return None;
+        }
+        let square = self.square(f.encode(x));
+        // Each modulus here is one less than a multiple of four, so this power is the root if
+        // there is one.
+        let quarter = f.m.0.iter().rev().scan(0, |above, own| {
+            let limb = *above << 62 | own >> 2;
+            *above = *own;
+            Some(limb)
+        });
+        let mut power = Num::ZERO;
+        power.0.iter_mut().rev().zip(quarter).for_each(|(to, own)| *to = own);
+        let power = power.add_mod(Num::ONE, f.m);
+        let root = f.power(square, power);
+        if f.square(root) != square {
+            return None;
+        }
+        let mut y = f.decode(root);
+        if y.0[0] & 1 != u64::from(sign & 1) {
+            // No point of a curve of odd order has a zero here.
+            y = f.m.sub(y).0;
+        }
+        let mut out = vec![0; 8 * N];
+        y.write(&mut out);
+        Some([&[4], raw, &out[8 * N - self.size..]].concat())
     }
 
     /// `u` times the generator and `v` times a point, all of which is public.
@@ -331,6 +369,18 @@ impl Name {
             Self::Brainpool512 => BRAINPOOL_P512.verify(key, digest, r, s),
         };
         found.is_some()
+    }
+    /// The public point with both coordinates of one with the first alone. None if the curve has
+    /// no such point.
+    pub fn whole(self, point: &[u8]) -> Option<Vec<u8>> {
+        match self {
+            Self::P256 => P256.whole(point),
+            Self::P384 => P384.whole(point),
+            Self::P521 => P521.whole(point),
+            Self::Brainpool256 => BRAINPOOL_P256.whole(point),
+            Self::Brainpool384 => BRAINPOOL_P384.whole(point),
+            Self::Brainpool512 => BRAINPOOL_P512.whole(point),
+        }
     }
     /// A key from a file: a number from 1 to n-1.
     pub fn key(self, bytes: &[u8]) -> Option<Box<dyn Scalar>> {
@@ -765,6 +815,28 @@ fn brainpool_of_rfc_7027() {
     let want = bytes("89afc39d41d3b327814b80940b042590f96556ec91e6ae7939bce31f3a18bf2b");
     assert_eq!(a.shared(&b.public()), Some(want.clone()));
     assert_eq!(b.shared(&a.public()), Some(want));
+}
+/// A point has two forms, and half of the numbers are no coordinate of one.
+#[test]
+fn points_with_one_coordinate() {
+    use Name::*;
+    for name in [P256, P384, P521, Brainpool256, Brainpool384, Brainpool512] {
+        let mut signs = [0; 2];
+        let mut lost = 0;
+        for seed in 1..20 {
+            let point = name.secret(&[seed; 80]).public();
+            let sign = 2 | point[2 * name.size()] & 1;
+            signs[usize::from(sign & 1)] += 1;
+            let mut short = [&[sign], &point[1..1 + name.size()]].concat();
+            assert_eq!(name.whole(&short), Some(point), "{name:?}");
+            short[name.size()] ^= 1;
+            lost += usize::from(name.whole(&short).is_none());
+        }
+        assert!(signs.iter().all(|own| *own > 0) && lost > 0, "{name:?}");
+        assert_eq!(name.whole(&[&[2][..], &[255; 66][..name.size()]].concat()), None);
+        assert_eq!(name.whole(&[2; 9]), None);
+        assert_eq!(name.whole(&[]), None);
+    }
 }
 #[test]
 fn signatures_on_every_curve() {

@@ -1,0 +1,4 @@
+X509v3 Key Usage: critical
+    Digital Signature, Key Encipherment
+X509v3 Subject Alternative Name: 
+    DNS:www.example.com, DNS:*.example.org, IP Address:192.0.2.7, IP Address:2001:DB8:0:0:0:0:0:7, email:post@example.com, URI:https://example.com/

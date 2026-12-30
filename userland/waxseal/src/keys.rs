@@ -49,7 +49,7 @@ impl Signer {
                 ];
                 (Json::object(public), algorithm, bits)
             }
-            Private::Edwards(..) => return None,
+            Private::Edwards(..) | Private::Exchange(_) => return None,
         };
         Some(Self {
             key,
@@ -204,7 +204,7 @@ impl Kind {
         match key {
             Private::Rsa(key) => Some(Self::Rsa(key.bits())),
             Private::Curve(name, _) => Some(Self::Curve(*name)),
-            Private::Edwards(..) => None,
+            Private::Edwards(..) | Private::Exchange(_) => None,
         }
     }
 }

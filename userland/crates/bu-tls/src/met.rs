@@ -11,6 +11,10 @@ pub struct Met {
     pub(super) scheme: Option<u16>,
     /// The certificates from that of the server up to an authority.
     pub(super) path: Vec<Vec<u8>>,
+    /// What the server said when it asked for a certificate.
+    pub(super) asked: Option<Asked>,
+    /// The bits of the field of a Diffie-Hellman exchange that has no name, or 0.
+    pub(super) field: usize,
     /// As in the settings.
     pub(super) short: bool,
 }
@@ -35,6 +39,24 @@ impl Met {
             None => "UNDEF",
         };
         (suite, names::group(self.session.group), kind)
+    }
+    /// The number of the scheme of the server's signature (RFC 8446 section 4.2.3), and that of
+    /// the group of the key exchange, or 0 for one without a curve and without a named field.
+    pub fn numbers(&self) -> (Option<u16>, u16) {
+        (self.scheme, self.session.group)
+    }
+    /// The bits of the field of a Diffie-Hellman exchange without a name, or 0.
+    pub fn field(&self) -> usize {
+        self.field
+    }
+    /// What the server said when it asked for a certificate, if it did.
+    pub fn asked(&self) -> Option<&Asked> {
+        self.asked.as_ref()
+    }
+    /// The number of the session, which TLS 1.3 does not have, and whether its secret is bound
+    /// to the whole handshake (RFC 7627).
+    pub fn number(&self) -> (&[u8], bool) {
+        (&self.session.name, self.session.extended)
     }
     /// The certificates that the server showed, now or when the session began.
     pub fn certificates(&self) -> &[Vec<u8>] {

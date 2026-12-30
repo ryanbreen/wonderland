@@ -1,0 +1,79 @@
+    0:d=0  hl=4 l= 989 cons: SEQUENCE          
+    4:d=1  hl=4 l= 899 cons:  SEQUENCE          
+    8:d=2  hl=2 l=   3 cons:   cont [ 0 ]        
+   10:d=3  hl=2 l=   1 prim:    INTEGER           :02
+   13:d=2  hl=2 l=  13 prim:   INTEGER           :1234567890ABCDEF1234567890
+   28:d=2  hl=2 l=  10 cons:   SEQUENCE          
+   30:d=3  hl=2 l=   8 prim:    OBJECT            :ecdsa-with-SHA256
+   40:d=2  hl=2 l=  66 cons:   SEQUENCE          
+   42:d=3  hl=2 l=  11 cons:    SET               
+   44:d=4  hl=2 l=   9 cons:     SEQUENCE          
+   46:d=5  hl=2 l=   3 prim:      OBJECT            :countryName
+   51:d=5  hl=2 l=   2 prim:      PRINTABLESTRING   :US
+   55:d=3  hl=2 l=  22 cons:    SET               
+   57:d=4  hl=2 l=  20 cons:     SEQUENCE          
+   59:d=5  hl=2 l=   3 prim:      OBJECT            :organizationName
+   64:d=5  hl=2 l=  13 prim:      UTF8STRING        :Example Trust
+   79:d=3  hl=2 l=  27 cons:    SET               
+   81:d=4  hl=2 l=  25 cons:     SEQUENCE          
+   83:d=5  hl=2 l=   3 prim:      OBJECT            :commonName
+   88:d=5  hl=2 l=  18 prim:      UTF8STRING        :Example Issuing CA
+  108:d=2  hl=2 l=  32 cons:   SEQUENCE          
+  110:d=3  hl=2 l=  13 prim:    UTCTIME           :200101000000Z
+  125:d=3  hl=2 l=  15 prim:    GENERALIZEDTIME   :20990101000000Z
+  142:d=2  hl=2 l=  97 cons:   SEQUENCE          
+  144:d=3  hl=2 l=  11 cons:    SET               
+  146:d=4  hl=2 l=   9 cons:     SEQUENCE          
+  148:d=5  hl=2 l=   3 prim:      OBJECT            :countryName
+  153:d=5  hl=2 l=   2 prim:      PRINTABLESTRING   :US
+  157:d=3  hl=2 l=  16 cons:    SET               
+  159:d=4  hl=2 l=  14 cons:     SEQUENCE          
+  161:d=5  hl=2 l=   3 prim:      OBJECT            :stateOrProvinceName
+  166:d=5  hl=2 l=   7 prim:      UTF8STRING        :Vermont
+  175:d=3  hl=2 l=  14 cons:    SET               
+  177:d=4  hl=2 l=  12 cons:     SEQUENCE          
+  179:d=5  hl=2 l=   3 prim:      OBJECT            :localityName
+  184:d=5  hl=2 l=   5 prim:      UTF8STRING        :Stowe
+  191:d=3  hl=2 l=  22 cons:    SET               
+  193:d=4  hl=2 l=  20 cons:     SEQUENCE          
+  195:d=5  hl=2 l=   3 prim:      OBJECT            :organizationName
+  200:d=5  hl=2 l=  13 prim:      UTF8STRING        :Example, Inc.
+  215:d=3  hl=2 l=  24 cons:    SET               
+  217:d=4  hl=2 l=  22 cons:     SEQUENCE          
+  219:d=5  hl=2 l=   3 prim:      OBJECT            :commonName
+  224:d=5  hl=2 l=  15 prim:      UTF8STRING        :www.example.com
+  241:d=2  hl=4 l= 290 cons:   SEQUENCE          
+  245:d=3  hl=2 l=  13 cons:    SEQUENCE          
+  247:d=4  hl=2 l=   9 prim:     OBJECT            :rsaEncryption
+  258:d=4  hl=2 l=   0 prim:     NULL              
+  260:d=3  hl=4 l= 271 prim:    BIT STRING        
+  535:d=2  hl=4 l= 368 cons:   cont [ 3 ]        
+  539:d=3  hl=4 l= 364 cons:    SEQUENCE          
+  543:d=4  hl=2 l=   9 cons:     SEQUENCE          
+  545:d=5  hl=2 l=   3 prim:      OBJECT            :X509v3 Basic Constraints
+  550:d=5  hl=2 l=   2 prim:      OCTET STRING      [HEX DUMP]:3000
+  554:d=4  hl=2 l=  14 cons:     SEQUENCE          
+  556:d=5  hl=2 l=   3 prim:      OBJECT            :X509v3 Key Usage
+  561:d=5  hl=2 l=   1 prim:      BOOLEAN           :255
+  564:d=5  hl=2 l=   4 prim:      OCTET STRING      [HEX DUMP]:030205A0
+  570:d=4  hl=2 l=  29 cons:     SEQUENCE          
+  572:d=5  hl=2 l=   3 prim:      OBJECT            :X509v3 Extended Key Usage
+  577:d=5  hl=2 l=  22 prim:      OCTET STRING      [HEX DUMP]:301406082B0601050507030106082B06010505070302
+  601:d=4  hl=2 l= 105 cons:     SEQUENCE          
+  603:d=5  hl=2 l=   3 prim:      OBJECT            :X509v3 Subject Alternative Name
+  608:d=5  hl=2 l=  98 prim:      OCTET STRING      [HEX DUMP]:3060820F7777772E6578616D706C652E636F6D820D2A2E6578616D706C652E6F72678704C0000207871020010DB80000000000000000000000078110706F7374406578616D706C652E636F6D861468747470733A2F2F6578616D706C652E636F6D2F
+  708:d=4  hl=2 l=  29 cons:     SEQUENCE          
+  710:d=5  hl=2 l=   3 prim:      OBJECT            :X509v3 Subject Key Identifier
+  715:d=5  hl=2 l=  22 prim:      OCTET STRING      [HEX DUMP]:0414B8E55BFE88762B7EC78B081B7F11B82773BDBAF5
+  739:d=4  hl=2 l=  31 cons:     SEQUENCE          
+  741:d=5  hl=2 l=   3 prim:      OBJECT            :X509v3 Authority Key Identifier
+  746:d=5  hl=2 l=  24 prim:      OCTET STRING      [HEX DUMP]:30168014606D8261A2AF2FFB5BAE6F25B4612548F4DDC808
+  772:d=4  hl=2 l=  44 cons:     SEQUENCE          
+  774:d=5  hl=2 l=   3 prim:      OBJECT            :X509v3 CRL Distribution Points
+  779:d=5  hl=2 l=  37 prim:      OCTET STRING      [HEX DUMP]:30233021A01FA01D861B687474703A2F2F63726C2E6578616D706C652F726F6F742E63726C
+  818:d=4  hl=2 l=  87 cons:     SEQUENCE          
+  820:d=5  hl=2 l=   8 prim:      OBJECT            :Authority Information Access
+  830:d=5  hl=2 l=  75 prim:      OCTET STRING      [HEX DUMP]:3049302006082B060105050730018614687474703A2F2F6F6373702E6578616D706C652F302506082B060105050730028619687474703A2F2F63612E6578616D706C652F696E742E637274
+  907:d=1  hl=2 l=  10 cons:  SEQUENCE          
+  909:d=2  hl=2 l=   8 prim:   OBJECT            :ecdsa-with-SHA256
+  919:d=1  hl=2 l=  72 prim:  BIT STRING        

@@ -1,0 +1,3 @@
+C=US, ST=Vermont, L=Stowe, O=Example, Inc., CN=www.example.com
+error 26 at 0 depth lookup: unsuitable certificate purpose
+error server.pem: verification failed

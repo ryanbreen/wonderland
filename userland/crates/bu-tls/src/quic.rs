@@ -261,7 +261,7 @@ pub struct Client<'a> {
     flight: Flight,
     schedule: Option<Schedule>,
     group: u16,
-    requested: Option<Vec<u8>>,
+    requested: Option<Asked>,
     step: Step,
     protocol: Vec<u8>,
     shown: Shown,
@@ -390,7 +390,7 @@ impl<'a> Client<'a> {
         let (tx, rx) = schedule.application(log);
         self.diary.application(schedule, &tx, &rx, log);
         let requested = self.requested.take();
-        let own = answers(log, requested, self.settings.identity, &schedule.client)?;
+        let own = answers(log, requested.as_ref(), self.settings.identity, &schedule.client)?;
         let session = Session {
             version: Version::Tls13,
             suite: tx.suite,
@@ -411,6 +411,8 @@ impl<'a> Client<'a> {
             status: self.shown.status.take(),
             scheme: self.scheme,
             path: std::mem::take(&mut self.path),
+            asked: requested,
+            field: 0,
             short: self.settings.short,
         });
         events.push(Event::Send(Level::Handshake, own.concat()));

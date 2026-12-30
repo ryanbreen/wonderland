@@ -86,6 +86,7 @@ project	GNU Wget	https://ftp.gnu.org/gnu/wget/	wget
 project	nginx	https://nginx.org/en/CHANGES-1.26	nginx
 project	Certbot	https://eff-certbot.readthedocs.io/	certbot
 project	OpenSSH	https://www.openssh.org/releasenotes.html	openssh-client openssh-server openssh-sftp-server
+project	OpenSSL	https://openssl-library.org/news/	openssl
 project	iproute2	https://www.kernel.org/pub/linux/utils/net/iproute2/	iproute2
 project	net-tools	https://sourceforge.net/projects/net-tools/files/	net-tools
 project	iputils	https://github.com/iputils/iputils/releases	iputils-arping iputils-clockdiff iputils-ping iputils-tracepath

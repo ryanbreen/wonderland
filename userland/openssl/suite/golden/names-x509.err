@@ -1,0 +1,2 @@
+x509: Multiple digest or unknown options: -md4 and -sha256
+x509: Use -help for summary.

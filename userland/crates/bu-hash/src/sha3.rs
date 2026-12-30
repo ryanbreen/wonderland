@@ -19,14 +19,30 @@ impl Sha3 {
 }
 
 impl crate::Digest for Sha3 {
-    fn update(&mut self, data: &[u8]) {
-        for &byte in data {
+    fn update(&mut self, mut data: &[u8]) {
+        while let Some((&byte, rest)) = data.split_first() {
+            if self.used == 0 {
+                let blocks = data.chunks_exact(self.rate);
+                let after = blocks.remainder();
+                if after.len() < data.len() {
+                    for block in blocks {
+                        let words = block.as_chunks::<8>().0;
+                        for (lane, word) in self.lanes.iter_mut().zip(words) {
+                            *lane ^= u64::from_le_bytes(*word);
+                        }
+                        permute(&mut self.lanes);
+                    }
+                    data = after;
+                    continue;
+                }
+            }
             self.xor(self.used, byte);
             self.used += 1;
             if self.used == self.rate {
                 permute(&mut self.lanes);
                 self.used = 0;
             }
+            data = rest;
         }
     }
     fn finish(mut self: Box<Self>) -> Vec<u8> {

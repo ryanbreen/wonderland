@@ -8,7 +8,7 @@ mod sha;
 mod sha3;
 mod sum;
 pub use md5::Md5;
-pub use sha::hidden;
+pub use sha::{hidden, Repeated};
 pub use sha3::Shake;
 pub use sum::{Bsd, Sysv};
 
