@@ -39,7 +39,7 @@ pub struct Insertion {
     /// Text was typed and erased again, or erased by Backspace, which counts for that too.
     retyped: bool,
     /// The cursor went somewhere else since the insertion began.
-    goes_on: bool,
+    pub(crate) goes_on: bool,
     /// How many keys there were before the last one that asked for another.
     asked: usize,
     copies: usize,

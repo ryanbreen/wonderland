@@ -229,7 +229,7 @@ impl Editor {
     pub(crate) fn run_own<'a>(
         &mut self,
         line: &'a [u8],
-        range: Option<(usize, usize)>,
+        (range, named): (Option<(usize, usize)>, Option<(usize, usize)>),
         next: &mut Option<&'a [u8]>,
         input: &mut Input<'_>,
         out: &mut dyn Write,
@@ -248,6 +248,8 @@ impl Editor {
         *next = end.next;
         let plain = end.plain();
         let args = super::commands::trimmed(plain.as_deref().unwrap_or(end.args));
+        // A number that is no line stays as it is, also at a closed fold.
+        let range = if matches!(own.range, Range::Count(_)) { named } else { range };
         let result = self.own_line(&own, bang, range, args);
         Some(result.and_then(|line| {
             let script = std::mem::replace(&mut self.script, own.script);

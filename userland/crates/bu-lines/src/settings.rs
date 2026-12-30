@@ -7,7 +7,6 @@ use super::{
     format::{formats, Form, Format, NO_ENCODING},
     locks::Changes,
     maps,
-    more::{COLORS, PLUGINS, SCRIPT},
     seen,
     value::Value,
     Editor, Result, WRITE,
@@ -35,6 +34,7 @@ const OPTIONS: &[Entry] = &[
     ("autowriteall", "awa", Flag(false)),
     ("background", "bg", Text(b"light")),
     ("backup", "bk", Flag(false)),
+    ("backupcopy", "bkc", Text(b"auto")),
     ("backupdir", "bdir", Text(b".,~/tmp,~/")),
     ("backupext", "bex", Text(b"~")),
     ("backupskip", "bsk", Text(b"/tmp/*")),
@@ -256,117 +256,84 @@ const OPTIONS: &[Entry] = &[
     ("writebackup", "wb", Flag(true)),
 ];
 
-/// Options of Vim that have one value here. Setting that value does nothing, and any other
-/// is refused. A setting is an option's name, with "no" or with its value.
+/// Options of Vim that have one value here. Another one is taken without an error, and changes
+/// nothing: Vim's reference manual, hidden-options. A value starts with "=", and "no" and "" are
+/// a flag's.
 const FIXED: &[(&str, &str, &[&str])] = &[
     ("ambiwidth", "ambw", &["=single"]),
     ("backspace", "bs", &["=indent,eol,start", "=2", "=3"]),
-    ("backupcopy", "bkc", &["=auto", "=yes"]),
     ("bufhidden", "bh", &["="]),
     ("buftype", "bt", &["="]),
     ("compatible", "cp", &["no"]),
-    ("concealcursor", "cocu", &["="]),
-    ("conceallevel", "cole", &["=0"]),
     ("cpoptions", "cpo", &["=aABceFs"]),
-    ("cryptmethod", "cm", &["=blowfish2"]),
-    ("debug", "", &["="]),
-    ("delcombine", "deco", &["no"]),
-    ("dictionary", "dict", &["="]),
-    ("diff", "", &["no"]),
     ("emoji", "emo", &[""]),
     ("encoding", "enc", &["=utf-8", "=utf8"]),
     ("esckeys", "ek", &[""]),
     ("fileignorecase", "fic", &["no"]),
-    ("icon", "", &["no"]),
-    ("iminsert", "imi", &["=0"]),
-    ("imsearch", "ims", &["=-1", "=0"]),
-    ("infercase", "inf", &["no"]),
-    ("insertmode", "im", &["no"]),
-    ("keymodel", "km", &["="]),
-    ("langmap", "lmap", &["="]),
-    ("langremap", "lrm", &["no"]),
-    ("lisp", "", &["no"]),
-    ("patchmode", "pm", &["="]),
-    ("previewwindow", "pvw", &["no"]),
     ("regexpengine", "re", &["=0", "=1", "=2"]),
-    ("revins", "ri", &["no"]),
-    ("rightleft", "rl", &["no"]),
     ("selection", "sel", &["=inclusive"]),
-    ("selectmode", "slm", &["="]),
-    ("shortname", "sn", &["no"]),
-    ("spell", "", &["no"]),
     ("splitkeep", "spk", &["=cursor"]),
     ("tagbsearch", "tbs", &[""]),
     ("tagrelative", "tr", &[""]),
     ("tagstack", "tgst", &[""]),
     ("termencoding", "tenc", &["=", "=utf-8", "=utf8"]),
-    ("thesaurus", "tsr", &["="]),
     ("verbose", "vbs", &["=0"]),
     ("wildoptions", "wop", &["="]),
-    ("winfixheight", "wfh", &["no"]),
-    ("winfixwidth", "wfw", &["no"]),
     ("winminheight", "wmh", &["=1"]),
     ("winminwidth", "wmw", &["=1"]),
 ];
 
-/// Options that need what is not here, by the reason.
-const ABSENT: &[(&str, &str)] = &[
+/// The other options of Vim. They are taken without an error and are not here.
+const HIDDEN: &[(&str, DefaultValue)] = &[
     (
-        COLORS,
         "\
-         highlight hl wincolor wcr",
+    allowrevins ari altkeymap akm antialias anti arabic arab arabicshape arshape autoshelldir \
+    asd ballooneval beval balloonevalterm bevalterm bioskey biosk cdhome cdh conskey consk \
+    cscoperelative csre cscopetag cst cscopeverbose csverb delcombine deco diff endoffile eof \
+    fkmap fk fsync fs guipty hkmap hk hkmapp hkp icon imcmdline imc imdisable imd infercase \
+    inf insertmode im langnoremap lnr langremap lrm lisp loadplugins lpl macatsui modelineexpr \
+    mle mousefocus mousef mousehide mh mousemoveevent mousemev opendevice odev previewwindow \
+    pvw restorescreen rs revins ri rightleft rl scrollfocus scf shellslash ssl shelltemp stmp \
+    shortname sn showfulltag sft smoothscroll sms spell termbidi tbidi textauto ta textmode tx \
+    ttybuiltin tbi weirdinvert wiv winfixbuf wfb winfixheight wfh winfixwidth wfw xtermcodes",
+        Flag(false),
     ),
     (
-        PLUGINS,
         "\
-         loadplugins lpl",
+    aleph al balloondelay bdlay columns co conceallevel cole cscopepathcomp cspc \
+    cscopetagorder csto guiheadroom ghr helpheight hh iminsert imi imsearch ims imstyle imst \
+    lines linespace lsp maxcombine mco maxfuncdepth mfd maxmapdepth mmd maxmem mm \
+    maxmempattern mmp maxmemtot mmt menuitems mis mzquantum mzq previewheight pvh pyxversion \
+    pyx redrawtime rdt shelltype st termwinscroll twsl titlelen ttyscroll tsl writedelay wd",
+        Number(0),
     ),
     (
-        SCRIPT,
         "\
-         balloonexpr bexpr charconvert ccv completefunc cfu diffexpr dex eventignore ei formatexpr \
-         fex includeexpr inex indentkeys indk omnifunc ofu operatorfunc opfunc \
-         patchexpr pex printexpr pexpr quickfixtextfunc qftf tagfunc tfu thesaurusfunc tsrfu",
+    balloonexpr bexpr browsedir bsdir casemap cmp cdpath cd cedit charconvert ccv clipboard cb \
+    completefunc cfu completefuzzycollect cfc completeitemalign cia completepopup cpp \
+    completeslash csl concealcursor cocu cryptmethod cm cscopeprg csprg cscopequickfix csqf \
+    debug define def dictionary dict diffexpr dex diffopt dip eadirection ead errorfile ef \
+    errorformat efm eventignore ei eventignorewin eiw findfunc ffu formatexpr fex \
+    formatlistpat flp grepformat gfm grepprg gp guicursor gcr guifont gfn guifontset gfs \
+    guifontwide gfw guiligatures gli guioptions go guitablabel gtl guitabtooltip gtt helpfile \
+    hf helplang hlg highlight hl iconstring imactivatefunc imaf imactivatekey imak \
+    imstatusfunc imsf include inc includeexpr inex indentkeys indk isfname isf isident isi \
+    isprint isp jumpoptions jop keymap kmp keymodel km keyprotocol kpc langmap lmap langmenu \
+    lm lispoptions lop lispwords lw luadll makeef mef makeencoding menc makeprg mp messagesopt \
+    mopt mkspellmem msm mouseshape mouses mzschemedll mzschemegcdll omnifunc ofu operatorfunc \
+    opfunc osfiletype oft patchexpr pex patchmode pm perldll previewpopup pvp printdevice pdev \
+    printencoding penc printexpr pexpr printfont pfn printheader pheader printmbcharset pmbcs \
+    printmbfont pmbfn printoptions popt pythondll pythonhome pythonthreedll pythonthreehome \
+    quickfixtextfunc qftf quoteescape qe renderoptions rop rightleftcmd rlc rubydll selectmode \
+    slm sessionoptions ssop shellcmdflag shcf shellpipe sp shellquote shq shellredir srr \
+    shellxescape sxe shellxquote sxq showcmdloc sloc spellcapcheck spc spellfile spf spelllang \
+    spl spelloptions spo spellsuggest sps tabclose tcl tagfunc tfu tcldll termwinkey twk \
+    termwinsize tws termwintype twt thesaurus tsr thesaurusfunc tsrfu titleold toolbar tb \
+    toolbariconsize tbis ttytype tty varsofttabstop vsts vartabstop vts verbosefile vfile \
+    viewdir vdir viewoptions vop winaltkeys wak wincolor wcr winptydll",
+        Text(b""),
     ),
 ];
-
-/// The other options of Vim that are not here.
-const LACKING: &str = "\
-    aleph al allowrevins ari arabic arab arabicshape arshape \
-    balloonevalterm bevalterm balloondelay bdlay casemap cmp cdhome cdh \
-    cdpath cd cedit columns co completepopup cpp \
-    cscopepathcomp cspc cscopeprg csprg cscopequickfix csqf cscoperelative csre cscopetag \
-    cst cscopetagorder csto cscopeverbose csverb define def \
-    diffopt dip eadirection ead errorfile ef errorformat efm findfunc \
-    ffu formatlistpat flp fsync fs grepformat gfm grepprg gp helpfile hf \
-    helpheight hh helplang hlg iconstring imactivatefunc imaf imcmdline imc imdisable imd \
-    imstatusfunc imsf include inc isfname isf isident isi isprint isp jumpoptions \
-    jop keymap kmp keyprotocol kpc langmenu lm lines lispwords lw lispoptions lop makeef mef \
-    makeencoding menc makeprg mp maxcombine mco maxfuncdepth mfd maxmapdepth mmd maxmem mm \
-    maxmempattern mmp maxmemtot mmt menuitems mis messagesopt mopt mkspellmem msm modelineexpr \
-    mle previewheight pvh previewpopup pvp \
-    printdevice pdev printencoding penc printfont pfn printheader pheader printmbcharset pmbcs \
-    printmbfont pmbfn printoptions popt quoteescape qe redrawtime rdt rightleftcmd rlc \
-    sessionoptions ssop shellcmdflag shcf shellpipe sp shellquote shq shellredir \
-    srr shelltemp stmp shellxescape sxe shellxquote sxq showcmdloc sloc showfulltag sft \
-    smoothscroll sms spellcapcheck spc spellfile spf spelllang spl spelloptions spo \
-    spellsuggest sps tabclose tcl \
-    termbidi tbidi termwinkey twk termwinscroll twsl termwinsize tws textauto ta textmode tx \
-    titlelen titleold ttybuiltin tbi ttyscroll tsl ttytype tty \
-    varsofttabstop vsts vartabstop vts verbosefile vfile viewdir vdir \
-    viewoptions vop weirdinvert wiv winfixbuf wfb writedelay wd xtermcodes";
-
-/// Options that Vim takes for other systems and for windows of a desktop, and that do nothing
-/// in the reference either: Vim's reference manual, hidden-options.
-const HIDDEN: &str = "\
-    antialias anti browsedir bsdir clipboard cb completeslash csl conskey consk guifont gfn \
-    guifontset gfs guifontwide gfw guiheadroom ghr guiligatures gli guioptions go guipty \
-    guitablabel gtl guitabtooltip gtt imactivatekey imak linespace lsp luadll macatsui \
-    mousefocus mousef mousehide mh mousemoveevent mousemev mouseshape mouses mzquantum mzq \
-    mzschemedll mzschemegcdll opendevice odev osfiletype oft perldll pythondll pythonhome \
-    pythonthreedll pythonthreehome pyxversion pyx renderoptions rop rubydll shellslash ssl \
-    shelltype st tcldll toolbar tb toolbariconsize tbis winaltkeys wak altkeymap akm \
-    ballooneval beval imstyle imst scrollfocus scf winptydll";
 
 /// The options whose names start with a word, or whose short names do if there are none of
 /// those. With `flags` only those that are on or off.
@@ -393,7 +360,8 @@ pub(crate) fn names(start: &[u8], flags: bool) -> Vec<&'static str> {
 /// Numbers that can be below 0. The others are never read as such, so these are kept as they
 /// are in two's complement.
 const SIGNED: &[&str] = &[
-    "foldlevelstart", "mousetime", "scrolljump", "ttimeoutlen", "undolevels", "undoreload",
+    "foldlevelstart", "mousetime", "scrolljump", "scrolloff", "sidescrolloff", "ttimeoutlen",
+    "undolevels", "undoreload",
 ];
 
 /// Options whose value is a key.
@@ -611,12 +579,59 @@ const OF_WINDOW: &[&str] = &[
     "scrollbind",
 ];
 
+/// Options with one value for all, in the place of which a file can have its own: Vim's
+/// reference manual, global-local.
+const OF_FILE_TOO: &[&str] = &[
+    "autoread",
+    "backupcopy",
+    "completeopt",
+    "equalprg",
+    "formatprg",
+    "keywordprg",
+    "path",
+    "tagcase",
+    "tags",
+];
+/// The same for a window.
+const OF_WINDOW_TOO: &[&str] = &[
+    "fillchars",
+    "listchars",
+    "scrolloff",
+    "showbreak",
+    "sidescrolloff",
+    "statusline",
+    "virtualedit",
+];
+fn is_both(name: &str) -> bool {
+    OF_FILE_TOO.contains(&name) || OF_WINDOW_TOO.contains(&name)
+}
+
+/// The values that a file and a window have in the place of those for all.
+#[derive(Clone, Default)]
+struct Own {
+    flags: BTreeMap<&'static str, bool>,
+    numbers: BTreeMap<&'static str, usize>,
+    strings: BTreeMap<&'static str, Vec<u8>>,
+}
+impl Own {
+    /// Take the values that some options have in another one.
+    fn take(&mut self, other: &Self, is_one: impl Fn(&str) -> bool) {
+        self.flags.retain(|name, _| !is_one(name));
+        self.numbers.retain(|name, _| !is_one(name));
+        self.strings.retain(|name, _| !is_one(name));
+        let named = |name: &&str| is_one(name);
+        self.flags.extend(other.flags.iter().filter(|(name, _)| named(name)));
+        self.numbers.extend(other.numbers.iter().filter(|(name, _)| named(name)));
+        let strings = other.strings.iter().filter(|(name, _)| named(name));
+        self.strings.extend(strings.map(|(name, value)| (*name, value.clone())));
+    }
+}
+
 /// The values that a file or a window has of its options. One that is not there has its
 /// default.
 #[derive(Clone, Default)]
 pub struct Local {
-    /// The statusline that only one window has.
-    status: Vec<u8>,
+    own: Own,
     pub(crate) flags: BTreeMap<&'static str, bool>,
     numbers: BTreeMap<&'static str, usize>,
     strings: BTreeMap<&'static str, Vec<u8>>,
@@ -645,8 +660,10 @@ pub(crate) struct Settings {
     /// The local options of a file that is new, and whether each file is read-only at first.
     fresh: Local,
     pub(crate) only_read: bool,
-    /// The statusline of this window, if :setlocal gave it one.
-    status: Vec<u8>,
+    /// What this file and this window have in the place of the values for all.
+    own: Own,
+    /// Which values the command at hand sets and shows.
+    scope: Scope,
     /// What the last command set.
     touched: Vec<&'static str>,
     /// Where an option has its value from, such as the line of a file.
@@ -667,7 +684,8 @@ impl Default for Settings {
         Self {
             fresh: Local::default(),
             only_read: false,
-            status: Vec::new(),
+            own: Own::default(),
+            scope: Scope::Both,
             touched: Vec::new(),
             origins: BTreeMap::new(),
             flags: BTreeMap::new(),
@@ -755,12 +773,14 @@ impl Editor {
 
     /// The values of the options that belong to the file and the window.
     pub(crate) fn local(&self) -> Local {
-        self.some_of(LOCAL)
+        let mut local = self.some_of(LOCAL);
+        local.own = self.settings.own.clone();
+        local
     }
     /// The values of the options that belong to the window.
     pub fn window_options(&self) -> Local {
         let mut local = self.some_of(OF_WINDOW);
-        local.status.clone_from(&self.settings.status);
+        local.own = self.settings.own.clone();
         local
     }
     fn some_of(&self, names: &[&'static str]) -> Local {
@@ -783,6 +803,8 @@ impl Editor {
     }
     pub(crate) fn set_local(&mut self, local: Local) {
         self.take_options(&local, LOCAL);
+        self.settings.version += 1;
+        self.settings.own = local.own;
     }
     /// Vim's reference manual, 'scroll': half of the window's rows after they change.
     pub fn window_changed(&mut self, rows: usize) {
@@ -793,7 +815,8 @@ impl Editor {
     /// Use the options of another window.
     pub fn set_window_options(&mut self, local: &Local) {
         self.take_options(local, OF_WINDOW);
-        self.settings.status.clone_from(&local.status);
+        self.settings.version += 1;
+        self.settings.own.take(&local.own, |name| OF_WINDOW_TOO.contains(&name));
     }
     fn take_options(&mut self, local: &Local, names: &[&'static str]) {
         for &name in names {
@@ -833,22 +856,10 @@ impl Editor {
             self.buffer.waive();
         }
         self.settings.touched.clear();
-        let status = self.settings.strings.get("statusline").cloned();
+        self.settings.scope = scope;
         let result = self.set(args, out);
+        self.settings.scope = Scope::Both;
         let level = self.settings.touched.contains(&"foldlevel");
-        if self.settings.touched.contains(&"statusline") {
-            // The window has one of its own, or the one of all windows.
-            self.settings.status = match scope {
-                Scope::Local => {
-                    let new = self.settings.strings_mut().remove("statusline");
-                    let old = status.unwrap_or_default();
-                    self.settings.strings_mut().insert("statusline", old);
-                    new.unwrap_or_default()
-                }
-                Scope::Both => Vec::new(),
-                Scope::Global => std::mem::take(&mut self.settings.status),
-            };
-        }
         if scope != Scope::Local {
             let mut new = self.local();
             for name in ["fileformat", "fileencoding"] {
@@ -897,14 +908,30 @@ impl Editor {
             "bomb" => self.buffer.form.mark,
             "buflisted" => !self.unlisted,
             "modified" => self.buffer.modified(),
-            _ => self.settings.flags.get(key).copied().unwrap_or(default),
+            _ => {
+                let own = self.settings.own.flags.get(key);
+                let own = own.filter(|_| self.settings.scope != Scope::Global);
+                let flag = own.or_else(|| self.settings.flags.get(key));
+                flag.copied().unwrap_or(default)
+            }
         }
+    }
+    /// Whether a setting is for all, and not for what this file or this window has in its place.
+    fn is_for_all(&mut self, key: &str) -> bool {
+        self.settings.version += 1;
+        self.settings.scope != Scope::Local || !is_both(key)
     }
 
     fn window_limit(&self) -> usize {
         // bu-screen Terminal::window uses btest's 24-row PTY as fallback.
         let rows = self.terminal.as_ref().map(|tty| tty.window().0);
         rows.or(self.rows).unwrap_or(24).saturating_sub(1)
+    }
+
+    /// How many columns the terminal has.
+    pub(crate) fn screen_columns(&self) -> usize {
+        let columns = || Some(self.terminal.as_ref()?.window().1);
+        self.cols.or_else(columns).unwrap_or(80)
     }
 
     /// Say how many rows the terminal has, for the options that depend on them.
@@ -934,7 +961,10 @@ impl Editor {
         if PASTED.contains(&name) && self.stored_flag("paste") {
             return 0;
         }
-        self.stored_number(name)
+        match name {
+            "scrolloff" | "sidescrolloff" => self.signed(name).max(0) as usize,
+            _ => self.stored_number(name),
+        }
     }
 
     /// How often an option was set: what was made from them can stay as long as it is the same.
@@ -973,6 +1003,19 @@ impl Editor {
     }
 
     pub(crate) fn store_number(&mut self, key: &'static str, n: usize) {
+        let all = self.is_for_all(key);
+        let own = &mut self.settings.own.numbers;
+        match own.get_mut(key) {
+            // Below 0 there is none of its own.
+            _ if !all && n as isize == -1 => drop(own.remove(key)),
+            _ if !all => drop(own.insert(key, n)),
+            // Measured: the own number changes too, and does not go away.
+            Some(own) if self.settings.scope == Scope::Both => *own = n,
+            _ => {}
+        }
+        if !all {
+            return;
+        }
         self.settings.numbers_mut().insert(key, n);
         if key == "undolevels" {
             self.buffer.levels = Some(n as isize);
@@ -989,9 +1032,9 @@ impl Editor {
                 return if n == 0 { limit } else { n.min(limit) };
             }
         }
-        self.settings
-            .numbers
-            .get(key)
+        let own = self.settings.own.numbers.get(key);
+        own.filter(|_| self.settings.scope != Scope::Global)
+            .or_else(|| self.settings.numbers.get(key))
             .copied()
             .unwrap_or_else(|| self.default_number(key, default))
     }
@@ -1008,6 +1051,15 @@ impl Editor {
     }
 
     pub(crate) fn set_text(&mut self, key: &'static str, value: Vec<u8>) {
+        if !self.is_for_all(key) {
+            // An empty one stands for the one for all.
+            self.settings.own.strings.insert(key, value);
+            self.settings.own.strings.retain(|_, value| !value.is_empty());
+            return;
+        }
+        if self.settings.scope == Scope::Both {
+            self.settings.own.strings.remove(key);
+        }
         // These belong to the text.
         let form = &mut self.buffer.form;
         match key {
@@ -1036,8 +1088,11 @@ impl Editor {
         match key {
             "fileformat" => return self.buffer.form.ends.name().as_bytes(),
             "fileencoding" => return self.buffer.form.encoding.name().as_bytes(),
-            "statusline" if !self.settings.status.is_empty() => return &self.settings.status,
             _ => {}
+        }
+        let own = self.settings.own.strings.get(key);
+        if let Some(own) = own.filter(|_| self.settings.scope != Scope::Global) {
+            return own;
         }
         self.settings
             .strings
@@ -1056,6 +1111,12 @@ impl Editor {
         }
     }
 
+    /// Whether this file or this window has a value of its own in the place of the one for all.
+    fn has_own(&self, key: &str) -> bool {
+        let own = &self.settings.own;
+        let is_value = own.flags.contains_key(key) || own.numbers.contains_key(key);
+        is_value || own.strings.contains_key(key)
+    }
     fn show_option(
         &self,
         (key, _, kind): Entry,
@@ -1064,6 +1125,14 @@ impl Editor {
     ) -> Result<()> {
         if !self.sifts(key.as_bytes()) {
             return Ok(());
+        }
+        if self.settings.scope == Scope::Local && is_both(key) && !self.has_own(key) {
+            return match kind {
+                Flag(_) => writeln!(out, "--{key}"),
+                Number(_) => writeln!(out, "  {key}=-1"),
+                Text(_) => writeln!(out, "  {key}="),
+            }
+            .map_err(|_| WRITE);
         }
         match kind {
             Flag(default) => {
@@ -1129,7 +1198,13 @@ impl Editor {
             }
             _ => {}
         }
-        self.settings.flags_mut().insert(key, on);
+        let all = self.is_for_all(key);
+        if !all || self.settings.scope == Scope::Both && self.has_own(key) {
+            self.settings.own.flags.insert(key, on);
+        }
+        if all {
+            self.settings.flags_mut().insert(key, on);
+        }
         if key == "autochdir" {
             self.follow_folder();
         }
@@ -1256,6 +1331,14 @@ impl Editor {
         };
         let Some(entry @ (key, _, kind)) = entry else {
             let name = &whole[..whole.len() - rest.len()];
+            let is_flag = |values: &[&str]| matches!(values[0], "" | "no");
+            let shown = match fixed_named(name) {
+                Some((_, _, values)) => !is_flag(values),
+                None => hidden(name).is_some_and(|kind| !matches!(kind, Flag(_))),
+            };
+            if shown && rest.first().is_none_or(blank) {
+                return show_fixed(name, out);
+            }
             let mut tail = rest;
             // The value can have blanks with a backslash.
             string(&mut tail);
@@ -1303,6 +1386,11 @@ impl Editor {
         if let Some(tail) = rest.strip_prefix(b"&") {
             *s = tail.strip_prefix(b"vim").unwrap_or(tail);
             return self.set_default(entry);
+        }
+        if let Some(tail) = rest.strip_prefix(b"<") {
+            *s = tail;
+            self.take_global(entry);
+            return Ok(());
         }
         if let Flag(_) = kind {
             let on = match turn {
@@ -1364,6 +1452,10 @@ impl Editor {
                     _ => n,
                 };
                 let n = n.clamp(-(MOST as isize), MOST as isize);
+                let least = -isize::from(self.settings.scope == Scope::Local);
+                if matches!(key, "scrolloff" | "sidescrolloff") && n < least {
+                    return Err("Expected positive number");
+                }
                 if key == "scrolljump" && n < -100 {
                     return Err("E49: Invalid scroll size");
                 }
@@ -1379,7 +1471,20 @@ impl Editor {
             return self.set_number(key, n);
         }
         let new = string(s);
+        // Measured: a new value for all is made from the one for all.
+        let scope = self.settings.scope;
+        if scope == Scope::Both {
+            self.settings.scope = Scope::Global;
+        }
         let mut value = changed(self.value(key), &new, change, LISTS.contains(&key));
+        self.settings.scope = scope;
+        if let Some(kept) = without_lacking(key, &value) {
+            if kept.is_empty() && !is_valid(key, b"") {
+                // It stays what it was.
+                return Ok(());
+            }
+            value = kept;
+        }
         if LETTERS.contains(&key) && change != b'=' {
             // The last one of the same letters stays.
             let mut at = 0;
@@ -1413,8 +1518,8 @@ impl Editor {
         {
             return Err(self.blame_letter(letter));
         }
-        if key == "formatoptions" && value.iter().any(|b| !FORMATS.contains(b)) {
-            return Err(UNSUPPORTED);
+        if key == "formatoptions" {
+            value.retain(|b| FORMATS.contains(b));
         }
         if key == "comments" {
             if let Err((error, letter)) = super::comments::Comments::parse(&value) {
@@ -1423,16 +1528,9 @@ impl Editor {
             }
         }
         if key == "virtualedit" {
-            let known: [&[u8]; 7] = [
-                b"", b"onemore", b"block", b"insert", b"all", b"none", b"NONE",
-            ];
-            let mut parts = value.split(|&b| b == b',');
-            if parts.clone().any(|part| !known.contains(&part)) {
+            let known: [&[u8]; 4] = [b"", b"onemore", b"none", b"NONE"];
+            if value.split(|&b| b == b',').any(|part| !known.contains(&part)) {
                 return Err(INVALID);
-            }
-            // Columns without text are not here.
-            if parts.any(|part| known[2..5].contains(&part)) {
-                return Err(UNSUPPORTED);
             }
         }
         if key == "viminfo" {
@@ -1442,7 +1540,9 @@ impl Editor {
             })?;
         }
         if !is_valid(key, &value) {
-            return Err(INVALID);
+            // What vi sends to a terminal stays the same.
+            let sent = ["t_8b", "t_8f", "t_ut", "t_vb"].contains(&key);
+            return if sent { Ok(()) } else { Err(INVALID) };
         }
         if matches!(key, "paragraphs" | "sections") && !value.units().count().is_multiple_of(2) {
             return Err("Expected character pairs");
@@ -1454,7 +1554,28 @@ impl Editor {
     /// The value of an option in a script, with the letter of a scope before its name: for
     /// `g:` that of all windows and of files that are new.
     pub(crate) fn option_in(&self, scope: &[u8], name: &[u8]) -> Option<Value> {
-        let Some((name, _, kind)) = lookup(name).filter(|_| scope == b"g:") else {
+        let known = lookup(name);
+        if let Some((key, _, kind)) = known.filter(|(key, ..)| is_both(key)) {
+            let (own, settings) = (self.has_own(key), &self.settings);
+            return match (scope, kind) {
+                (b"l:", Flag(_) | Number(_)) if !own => Some(Value::Number(-1)),
+                (b"l:", Text(_)) if !own => Some(Value::Text(Vec::new())),
+                (b"g:", Flag(usual)) => {
+                    let on = settings.flags.get(key).copied().unwrap_or(usual);
+                    Some(on.into())
+                }
+                (b"g:", Number(usual)) => {
+                    let n = settings.numbers.get(key).copied().unwrap_or(usual);
+                    Some(Value::Number(n as isize as i64))
+                }
+                (b"g:", Text(usual)) => {
+                    let text = settings.strings.get(key).map_or(usual, Vec::as_slice);
+                    Some(self.text_value(key, text))
+                }
+                _ => self.option_for(name),
+            };
+        }
+        let Some((name, _, kind)) = known.filter(|_| scope == b"g:") else {
             return self.option_for(name);
         };
         let (fresh, own) = (&self.settings.fresh, self.local());
@@ -1480,12 +1601,7 @@ impl Editor {
                 Flag(_) => self.flag(name).into(),
                 Number(_) if SIGNED.contains(&name) => Value::Number(self.signed(name) as i64),
                 Number(_) => Value::Number(self.num(name) as i64),
-                Text(_) if OF_FILES.contains(&name) => {
-                    let blank = |b: &u8| matches!(b, b',' | b' ');
-                    let parts = self.value(name).split_inclusive(blank);
-                    Value::Text(parts.flat_map(expanded).collect())
-                }
-                Text(_) => Value::Text(self.value(name).to_vec()),
+                Text(_) => self.text_value(name, self.value(name)),
             });
         }
         let (_, _, values) = fixed_named(name)?;
@@ -1498,6 +1614,26 @@ impl Editor {
                 number.unwrap_or_else(|| Value::Text(text.as_bytes().to_vec()))
             }
         })
+    }
+    /// The value that a script reads from an option, also from one that is not here: that of a
+    /// hidden one of Vim.
+    pub(crate) fn read_option(&self, scope: &[u8], name: &[u8]) -> Option<Value> {
+        self.option_in(scope, name).or_else(|| {
+            Some(match (name, hidden(name)?) {
+                (b"lines", _) => Value::Number(self.window_limit() as i64 + 1),
+                (b"columns" | b"co", _) => Value::Number(self.screen_columns() as i64),
+                (_, Text(value)) => Value::Text(value.to_vec()),
+                _ => Value::Number(0),
+            })
+        })
+    }
+    /// The text of an option as a script gets it.
+    fn text_value(&self, name: &str, text: &[u8]) -> Value {
+        if !OF_FILES.contains(&name) {
+            return Value::Text(text.to_vec());
+        }
+        let blank = |b: &u8| matches!(b, b',' | b' ');
+        Value::Text(text.split_inclusive(blank).flat_map(expanded).collect())
     }
     /// How many colors the terminal has.
     pub(crate) fn colors(&self) -> i64 {
@@ -1550,7 +1686,7 @@ impl Editor {
         let flag = match (lookup(name), fixed_named(name)) {
             (Some((_, _, kind)), _) => matches!(kind, Flag(_)),
             (_, Some((_, _, values))) => matches!(values[0], "" | "no"),
-            _ => false,
+            _ => matches!(hidden(name), Some(Flag(_))),
         };
         let line = match value {
             value if flag => {
@@ -1602,12 +1738,53 @@ impl Editor {
         Ok(())
     }
 
+    /// The value for all takes the place of the one of this file or this window: Vim's reference
+    /// manual, set-inherit.
+    fn take_global(&mut self, (key, _, kind): Entry) {
+        let before = std::mem::replace(&mut self.settings.scope, Scope::Global);
+        let (flag, number) = (self.stored_flag(key), self.stored_number(key));
+        let text = self.value(key).to_vec();
+        self.settings.scope = before;
+        let own = &mut self.settings.own;
+        if is_both(key) {
+            self.settings.version += 1;
+            let local = before == Scope::Local;
+            match kind {
+                // Measured: here :setlocal has none of its own then, and :set a copy.
+                Flag(_) if local => drop(own.flags.remove(key)),
+                Flag(_) => drop(own.flags.insert(key, flag)),
+                Number(_) if local => drop(own.numbers.remove(key)),
+                Number(_) => drop(own.numbers.insert(key, number)),
+                // And here it is the other way around.
+                Text(_) if local && !text.is_empty() => drop(own.strings.insert(key, text)),
+                Text(_) => drop(own.strings.remove(key)),
+            }
+        } else if LOCAL.contains(&key) {
+            let fresh = &self.settings.fresh;
+            match kind {
+                Flag(usual) => {
+                    let on = fresh.flag(key).unwrap_or(usual);
+                    self.set_flag(key, on);
+                }
+                Number(usual) => {
+                    let n = fresh.numbers.get(key).copied().unwrap_or(usual);
+                    self.store_number(key, n);
+                }
+                Text(usual) => {
+                    let text = fresh.strings.get(key).map_or(usual, Vec::as_slice).to_vec();
+                    self.set_text(key, text);
+                }
+            }
+        }
+    }
+
     fn set_default(&mut self, (key, _, kind): Entry) -> Result<()> {
         match kind {
             Flag(on) if key == "binary" => self.set_binary(on),
             Flag(on) => self.set_flag(key, on),
             Number(n) if key == "undolevels" => self.store_number(key, n),
             Number(_) if key == "history" => self.store_number(key, 200),
+            Number(n) if is_both(key) => self.store_number(key, n),
             Number(_) => {
                 self.settings.numbers_mut().remove(key);
             }
@@ -1616,7 +1793,9 @@ impl Editor {
             }
             Text(value) => {
                 self.set_text(key, value.to_vec());
-                self.settings.strings_mut().remove(key);
+                if self.is_for_all(key) {
+                    self.settings.strings_mut().remove(key);
+                }
             }
         }
         Ok(())
@@ -1651,6 +1830,7 @@ pub(crate) fn items(value: &[u8]) -> Vec<Vec<u8>> {
 
 /// Options whose value has parts between commas.
 const LISTS: &[&str] = &[
+    "backupcopy",
     "backupdir",
     "backupskip",
     "belloff",
@@ -1717,6 +1897,52 @@ fn changed(old: &[u8], new: &[u8], change: u8, list: bool) -> Vec<u8> {
 }
 
 /// Whether an option can have a value. A part that has no meaning here is refused.
+/// The value of an option without the parts that Vim knows and that are not here, if it has any.
+fn without_lacking(key: &str, value: &[u8]) -> Option<Vec<u8>> {
+    let starts = |part: &[u8], all: &[&str]| all.iter().any(|a| part.starts_with(a.as_bytes()));
+    let among = |part: &[u8], all: &[&str]| all.iter().any(|a| part == a.as_bytes());
+    let lacking = |part: &[u8]| match key {
+        // Columns without text.
+        "virtualedit" => among(part, &["block", "insert", "all"]),
+        // Tags, spelling, dictionaries, and definitions.
+        "complete" => starts(part, &["k", "s"]) || among(part, &["d", "]", "t"]),
+        "completeopt" => {
+            among(part, &["fuzzy", "nosort", "popup", "popuphidden", "preinsert"])
+        }
+        "display" => part == b"uhex",
+        "breakindentopt" => part.starts_with(b"list:"),
+        // One row of a line that has many.
+        "cursorlineopt" => part == b"screenline",
+        "signcolumn" => part == b"number",
+        // Differences between two texts.
+        "foldmethod" => part == b"diff",
+        "fillchars" => starts(part, &["stl:", "stlnc:", "diff:"]),
+        "listchars" => part.starts_with(b"conceal:"),
+        // Folders above one, as in tags.
+        "path" => part.contains(&b';'),
+        // Either every bell is off, or none is.
+        "belloff" => among(
+            part,
+            &[
+                "backspace", "cursor", "complete", "copy", "ctrlg", "error", "esc", "ex", "hangul",
+                "insertmode", "lang", "mess", "showmatch", "operator", "register", "shell", "spell",
+                "term", "wildmode",
+            ],
+        ),
+        // The order of the last use of each file.
+        "wildmode" => part == b"lastused",
+        _ => false,
+    };
+    let kept = |part: &[u8]| {
+        let mut words: Vec<_> = part.split(|&b| b == b':' && key == "wildmode").collect();
+        words.retain(|word| !lacking(word));
+        (!words.is_empty()).then(|| words.join(&b':'))
+    };
+    let parts = value.split(|&b| b == b',');
+    let new = parts.filter_map(kept).collect::<Vec<_>>().join(&b',');
+    (new != value).then_some(new)
+}
+
 fn is_valid(key: &str, value: &[u8]) -> bool {
     match key {
         "fileformat" => Format::from_name(value).is_some(),
@@ -1801,6 +2027,15 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
             ];
             known.contains(&part)
         }),
+        // One of these three has to be there, and only one.
+        "backupcopy" => {
+            let has = |word: &str| value.split(|&b| b == b',').any(|part| part == word.as_bytes());
+            let known = ["", "yes", "no", "auto", "breaksymlink", "breakhardlink"];
+            let whole = ["yes", "no", "auto"].iter().filter(|word| has(word));
+            let mut parts = value.split(|&b| b == b',');
+            whole.count() == 1
+                && parts.all(|part| known.iter().any(|word| word.as_bytes() == part))
+        }
         "backupext" => !value.is_empty() && !value.contains(&b'/'),
         // Either every bell is off, or none is.
         "belloff" => value.is_empty() || value == b"all",
@@ -2024,86 +2259,56 @@ fn fixed_named(
     })
 }
 
-/// Why an option of Vim is not here, or that no option has this name.
-fn absent(name: &[u8]) -> &'static str {
+/// What kind of option of Vim that is not here has a name.
+fn hidden(name: &[u8]) -> Option<DefaultValue> {
+    if name.starts_with(b"t_") && name.len() == 4 {
+        return Some(Text(b""));
+    }
     let among = |words: &str| {
         let mut words = words.split_ascii_whitespace();
         words.any(|word| word.as_bytes() == name)
     };
-    let reason = ABSENT.iter().find(|(_, words)| among(words));
-    match reason {
-        Some((reason, _)) => reason,
-        None if among(LACKING) || name.starts_with(b"t_") => UNSUPPORTED,
-        None => UNKNOWN_OPTION,
-    }
+    let known = HIDDEN.iter().find(|(words, _)| among(words));
+    known.map(|(_, kind)| *kind)
 }
 
-/// Check a setting of an option that has one value here.
+/// Check a setting of an option that has one value here, or that is not here.
 fn fixed(name: &[u8], rest: &[u8]) -> Result<()> {
+    let find = |name: &[u8]| match fixed_named(name) {
+        Some((_, _, values)) => Some((matches!(values[0], "" | "no"), *values)),
+        None => hidden(name).map(|kind| (matches!(kind, Flag(_)), &[][..])),
+    };
     let end = rest.iter().take_while(|b| !blank(b)).count();
-    let bare = name.strip_prefix(b"no").unwrap_or(name);
-    let bare = name.strip_prefix(b"inv").unwrap_or(bare);
-    let is = |name: &[u8]| {
-        HIDDEN
-            .split_ascii_whitespace()
-            .any(|word| word.as_bytes() == name)
-    };
-    if is(name) || is(bare) {
-        return Ok(());
+    let asked = &rest[..end];
+    if name == b"key" {
+        // Without it a text would be saved for all to read.
+        return if asked == b"=" { Ok(()) } else { Err(UNSUPPORTED) };
     }
-    let Some((_, _, values)) = fixed_named(name).or_else(|| fixed_named(bare)) else {
-        return Err(match absent(name) {
-            UNKNOWN_OPTION => absent(bare),
-            why => why,
-        });
+    let bare = name.strip_prefix(b"no").or(name.strip_prefix(b"inv"));
+    let (turned, (flag, values)) = match find(name) {
+        Some(found) => (false, found),
+        None => (true, bare.and_then(find).ok_or(UNKNOWN_OPTION)?),
     };
-    let asked: &[u8] = match fixed_named(name) {
-        Some(_) => &rest[..end],
-        None if end == 0 => &name[..name.len() - bare.len()],
-        None => return Err(INVALID),
-    };
-    let default = matches!(asked, b"&" | b"&vim");
-    if bare == b"cpoptions" || bare == b"cpo" {
-        let has = |b: &u8| values.iter().any(|value| value.as_bytes()[1..].contains(b));
-        match asked {
-            [b'-', b'=', letters @ ..] if !letters.iter().any(has) => return Ok(()),
-            [b'+' | b'^', b'=', letters @ ..] if letters.iter().all(has) => return Ok(()),
-            _ => {}
-        }
+    match asked {
+        b"&" | b"&vim" | b"<" => return Ok(()),
+        b"" | b"!" if flag => {}
+        [b'=' | b':', ..] | [b'+' | b'-' | b'^', b'=', ..] if !flag && !turned => {}
+        _ => return Err(INVALID),
     }
-    // The parts of a value between commas can come in any order.
-    let sorted = |value: &[u8]| {
-        let mut parts: Vec<_> = value
-            .get(1..)
-            .unwrap_or_default()
-            .split(|&b| b == b',')
-            .map(<[u8]>::to_vec)
-            .collect();
-        parts.sort_unstable();
-        (value.first().copied(), parts)
-    };
-    if default
-        || values
-            .iter()
-            .any(|value| sorted(value.as_bytes()) == sorted(asked))
-    {
-        return Ok(());
+    // These two would change what a text means.
+    let asked = if turned { &name[..name.len() - bare.map_or(0, <[u8]>::len)] } else { asked };
+    let strict = matches!(name, b"compatible" | b"cp" | b"encoding" | b"enc");
+    match strict && values.iter().all(|value| value.as_bytes() != asked) {
+        true => Err(ONE_VALUE),
+        false => Ok(()),
     }
-    Err(match absent(bare) {
-        UNKNOWN_OPTION => ONE_VALUE,
-        why => why,
-    })
 }
 
 /// Show an option that has one value here.
 fn show_fixed(name: &[u8], out: &mut dyn Write) -> Result<()> {
-    if HIDDEN
-        .split_ascii_whitespace()
-        .any(|word| word.as_bytes() == name)
-    {
-        return Err(UNSUPPORTED);
-    }
-    let (name, _, values) = fixed_named(name).ok_or_else(|| absent(name))?;
+    let known = name == b"key" || hidden(name).is_some();
+    let why = if known { UNSUPPORTED } else { UNKNOWN_OPTION };
+    let (name, _, values) = fixed_named(name).ok_or(why)?;
     match values[0] {
         "no" => writeln!(out, "no{name}"),
         value => writeln!(out, "  {name}{value}"),

@@ -1308,11 +1308,12 @@ impl Editor {
                             let kept = self.back_up(path);
                             kept.or_else(|why| if force { Ok(()) } else { Err(why) })?;
                         }
-                        let replaced = file::replace(path, |f| f.write_all(&bytes));
+                        let way = self.way_to_save(path);
+                        let replaced = file::replace(path, way, |f| f.write_all(&bytes));
                         let closed = |e: &io::Error| e.kind() == io::ErrorKind::PermissionDenied;
                         match replaced {
                             Err(e) if force && self.options.ex && closed(&e) => {
-                                file::overrule(path, &bytes)
+                                file::overrule(path, way, &bytes)
                             }
                             replaced => replaced,
                         }

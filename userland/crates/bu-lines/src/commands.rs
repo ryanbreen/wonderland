@@ -1272,26 +1272,41 @@ impl Editor {
         // The numbers before some commands are not those of lines.
         let start = s;
         let counted = if ex { self.counted(&mut s)? } else { None };
+        let mut folds = self.has_folds() && !self.in_global && counted.is_none();
+        // Whether the range has two addresses.
+        let mut two = false;
         let range = match counted {
             Some(range) => Some(range),
-            None => match self
-                .addresses(&mut s)
-                .map_err(|e| self.unheard(e, start, s))?
-            {
-                Some((low, high)) if low > high && self.unheard(ADDRESS, start, s) == UNKNOWN => {
-                    return Err(UNKNOWN);
+            None => {
+                let dot = self.buffer.dot;
+                let mut named = self.range(&mut s);
+                if folds && more::goes_by_line(s) {
+                    // Vim's help, fold-behavior: these take the lines as they are named.
+                    folds = false;
+                    (s, self.buffer.dot, self.as_named) = (start, dot, true);
+                    named = self.range(&mut s);
+                    self.as_named = false;
                 }
-                Some(range) => Some(self.turned(range, s.trim_ascii_start(), out)?),
-                None => None,
-            },
+                match named.map_err(|e| self.unheard(e, start, s))? {
+                    Some(((low, high), _))
+                        if low > high && self.unheard(ADDRESS, start, s) == UNKNOWN =>
+                    {
+                        return Err(UNKNOWN);
+                    }
+                    Some((range, both)) => {
+                        two = both;
+                        Some(self.turned(range, s.trim_ascii_start(), out)?)
+                    }
+                    None => None,
+                }
+            }
         };
-        // Whether the range has two addresses.
-        let two = start[..start.len() - s.len()].contains(&b',');
         s = after_blanks(s);
         let dot = self.buffer.dot;
         let len = self.buffer.rows();
-        // An end of the range that is in a closed fold takes all of it.
-        let folds = self.has_folds() && !self.in_global && counted.is_none();
+        // An end of the range that is in a closed fold takes all of it. This is the one place
+        // where that is done: what follows gets the numbers of lines and does not look at folds.
+        let named = range;
         let whole = match range.unwrap_or((dot, dot)) {
             range if folds && range.0 > 0 => self.whole_folds(range),
             range => range,
@@ -1326,7 +1341,7 @@ impl Editor {
             }
         }
         if ex && s.first().is_some_and(u8::is_ascii_uppercase) {
-            if let Some(result) = self.run_own(s, range, next, input, out) {
+            if let Some(result) = self.run_own(s, (range, named), next, input, out) {
                 return result;
             }
         }

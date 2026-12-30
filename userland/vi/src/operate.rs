@@ -148,15 +148,16 @@ impl Visual {
             }
             None => (),
         }
-        // Measured: a closed fold at an end goes with all of its lines, but not if the motion went
-        // back. Where it ends in the first column it does not take the fold.
+        // Vim's help, fold-behavior: a closed fold at an end goes with all of its lines. This is
+        // the one place where an operator takes them, and what follows gets plain lines. Where
+        // the text ends in the first column it does not take the fold.
         if shape == Shape::Lines {
             if let Some((row, _)) = self.editor.closed_fold(from.row) {
                 from = Pos::new(row, 0);
             }
             to.row = self.editor.fold_end(to.row);
         } else if self.editor.has_folds()
-            && (self.pos < dest || self.pos == dest && shape == Shape::Inclusive)
+            && (from < to || shape == Shape::Inclusive)
         {
             if let Some((row, _)) = self.editor.closed_fold(from.row) {
                 from = Pos::new(row, 0);
@@ -223,9 +224,16 @@ impl Visual {
         let rows = to.row - from.row + 1;
         match op {
             b'!' => {
-                let range = match rows {
-                    1 => ".!".to_owned(),
-                    _ => format!(".,.+{}!", rows - 1),
+                // An address that counts would count from the end of a closed fold.
+                let last = to.row;
+                let range = if self.editor.fold_end(from.row) >= last {
+                    ".!".to_owned()
+                } else if last == self.end() {
+                    ".,$!".to_owned()
+                } else if [from.row, last].iter().any(|&r| self.editor.closed_fold(r).is_some()) {
+                    format!(".,{last}!")
+                } else {
+                    format!(".,.+{}!", rows - 1)
                 };
                 self.pos = from;
                 self.ask_filter(&range);
@@ -244,6 +252,8 @@ impl Visual {
             b'f' => {
                 self.pos = from;
                 self.locate();
+                // Measured: dot repeats no fold command, also where that changes markers.
+                self.keys.clear();
                 return self.editor.make_fold((from.row, to.row));
             }
             b'q' if !self.editor.value("formatprg").is_empty() => {
@@ -598,7 +608,8 @@ impl Visual {
         if given.is_some_and(|(data, _)| data.iter().all(|line| line.is_empty()) && data.len() < 2)
             && given.is_some_and(|(_, shape)| shape == RegisterShape::Chars)
         {
-            // Measured: a register whose text is empty is no mistake.
+            // Measured: a register whose text is empty is no mistake, and dot repeats it.
+            self.keep_keys();
             return Ok(());
         }
         let (data, shape) = self
@@ -1196,6 +1207,7 @@ impl Visual {
             let end = anchor.row.max(self.pos.row);
             let rows = (start.row, self.editor.fold_end(end));
             self.unselect();
+            self.keys.clear();
             if k | 0x20 == b'f' {
                 self.editor.start_folds()?;
             }

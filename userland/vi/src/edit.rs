@@ -661,6 +661,10 @@ impl Visual {
         }
         if self.idle() {
             self.remember_change();
+            if inserting && !self.insertion.goes_on {
+                // Measured: dot repeats an insertion without text too.
+                self.keep_keys();
+            }
             self.keys.clear();
             self.size = None;
             self.register = None;
@@ -1805,7 +1809,9 @@ impl Visual {
                 let op = if k == b's' { b'c' } else { b'd' };
                 let back = k == b'X';
                 if back && self.pos.col == 0 {
-                    return Err("No character");
+                    // Measured: that is no mistake, and dot repeats it.
+                    self.keep_keys();
+                    return Ok(true);
                 }
                 if op == b'd' && self.line(self.pos.row).is_empty() {
                     self.editor.buffer.touch(self.pos.row);
@@ -1826,6 +1832,7 @@ impl Visual {
             (b'z', b'a' | b'A' | b'c' | b'C' | b'd' | b'D' | b'E' | b'i' | b'm' | b'M')
             | (b'z', b'n' | b'N' | b'o' | b'O' | b'r' | b'R' | b'v' | b'x' | b'X') => {
                 self.locate();
+                self.keys.clear();
                 self.editor
                     .fold_key(k, (self.pos.row, self.pos.row), count)?;
             }
@@ -2627,6 +2634,7 @@ impl Visual {
         let Some(number) = Number::find(line, self.pos.col, self.editor.value("nrformats")) else {
             // Measured: this leaves an undo that changes nothing.
             self.editor.buffer.touch(row);
+            self.keep_keys();
             return Err("No number");
         };
         let text = number.add(line, n, subtract);

@@ -932,9 +932,8 @@ impl Editor {
                     group.rgb[at] = if none { String::new() } else { text };
                 }
                 // Measured: a terminal with colors gets nothing of these.
-                "font" | "start" | "stop" => {}
-                "ctermul" | "ctermfont" if text.eq_ignore_ascii_case("none") => {}
-                "ctermul" | "ctermfont" => return Err(super::more::COLORS),
+                // The underline and the font of a terminal change nothing here.
+                "font" | "start" | "stop" | "ctermul" | "ctermfont" => {}
                 _ => {
                     let about = [key, b"=", value].concat();
                     return Err(self.blame(&about, NO_ARGUMENT));

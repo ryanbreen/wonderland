@@ -60,6 +60,8 @@ pub use syntax::Span;
 mod tabs;
 mod tags;
 #[cfg(test)]
+mod fold_tests;
+#[cfg(test)]
 mod tests;
 mod texts;
 mod typed;
@@ -305,7 +307,9 @@ pub struct Editor {
     pub matches: Vec<colors::Match>,
     /// The row that an expression is asked about for its folds, and how wide the text of the
     /// window is.
-    folding: Option<usize>,
+    folding: Option<std::ops::Range<usize>>,
+    /// The lines of a range are those that it names, without the closed folds that they are in.
+    as_named: bool,
     /// How many times folds could have changed.
     folds_changed: usize,
     pub text_width: Option<usize>,

@@ -3,7 +3,7 @@
 //! those of a window, buffer/folds.rs, and all that draws, moves, or counts asks here.
 use super::{
     buffer::{
-        folds::{Closed, Folds, Level, Said, Turn, DEEPEST},
+        folds::{at, Closed, Folds, Level, Said, Turn, DEEPEST},
         Text,
     },
     columns::Columns,
@@ -11,11 +11,16 @@ use super::{
     value::Value,
     Editor, Input, Result,
 };
-use std::{io::Write, ops::Range};
+use std::{
+    collections::{BTreeMap, HashSet},
+    io::Write,
+    ops::Range,
+};
 
 pub(crate) const NO_FOLD: &str = "E490: No fold found";
 const NOT_MADE: &str = "E350: Cannot create fold with current 'foldmethod'";
 const NOT_DELETED: &str = "E351: Cannot delete fold with current 'foldmethod'";
+const TOO_DEEP: &str = "Too many folds in each other";
 const NOT_ERASED: &str = "E352: Cannot erase folds with current 'foldmethod'";
 
 /// What folds are made with.
@@ -28,6 +33,10 @@ pub(crate) struct Made {
 impl Made {
     pub fn is_manual(&self) -> bool {
         self.how == How::Manual
+    }
+    /// Whether the folds are blocks that something ends.
+    pub fn ends_blocks(&self) -> bool {
+        matches!(&self.how, How::Syntax { name, .. } if name != "dosini")
     }
 }
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -125,15 +134,23 @@ fn marked(line: &[u8], (start, end): (&[u8], &[u8]), before: u8) -> Level {
 }
 
 impl Folds {
-    /// Find out how many folds the lines are in, from the first row on that has another text.
-    /// Returns whether one is in others than before.
-    fn settle(&mut self, rows: &Range<usize>, line: &dyn Fn(usize, u8) -> Level) -> bool {
+    /// Find out how many folds the lines are in, from the first row on that has another text, as
+    /// far as that changes something, or not past the end of the rows. Returns whether one is in
+    /// others than before.
+    fn settle(
+        &mut self,
+        rows: &Range<usize>,
+        only: bool,
+        line: &dyn Fn(usize, u8) -> Level,
+    ) -> bool {
         let mut row = rows.start.min(self.levels.len());
         while row > 0 && self.levels[row - 1].said == Said::Either {
             row -= 1;
         }
+        let end = if only { rows.end } else { self.levels.len() };
         let mut changed = false;
-        while let Some(&old) = self.levels.get(row) {
+        while row < end {
+            let old = self.levels[row];
             let above = row
                 .checked_sub(1)
                 .map_or(Level::default(), |row| self.levels[row]);
@@ -196,11 +213,30 @@ impl Folds {
                 self.levels[at] = next;
             }
             row += count;
-            if row >= rows.end && same && count == 1 {
+            // The one after the rows is looked at too: it can have been right for others.
+            if row > rows.end && same && count == 1 {
                 break;
             }
         }
         changed
+    }
+    /// The same for one row, while the ones after it have not been read. Of rows that are as the
+    /// ones around them, only the one that ends them tells what they are, so that each of them is
+    /// looked at twice at most.
+    fn settle_one(&mut self, row: usize) -> bool {
+        let old = self.levels[row];
+        if old.said != Said::Either {
+            return self.settle(&(row..row + 1), true, &|_, _| Level::default());
+        }
+        let before = row.checked_sub(1).map_or(0, |row| self.levels[row].next);
+        let new = Level {
+            said: Said::Either,
+            level: before,
+            joined: before,
+            next: before,
+        };
+        self.levels[row] = new;
+        new != old
     }
 }
 
@@ -306,12 +342,15 @@ impl Editor {
         let folds = self.folds_here();
         folds.least = least;
         folds.made.version = version;
+        let mut again = false;
         if folds.made.how != how || how != How::Manual && folds.levels.len() != count {
             let kind = std::mem::discriminant(&how) != std::mem::discriminant(&folds.made.how);
             folds.made.how = how.clone();
             folds.levels.clear();
             folds.stale = None;
             if how != How::Manual {
+                // None of the folds that there are is one of these lines, whatever they say.
+                again = true;
                 if kind {
                     folds.all.clear();
                 }
@@ -322,10 +361,11 @@ impl Editor {
         let Some(rows) = folds.stale.take() else {
             return;
         };
+        again |= std::mem::take(&mut folds.moved);
         let rows = rows.start.min(count)..rows.end.min(count);
-        let changed = self.read_folds(&how, rows);
+        let changed = self.read_folds(&how, rows) || again;
         let folds = self.folds_here();
-        if changed || folds.all.is_empty() {
+        if changed {
             folds.rebuild();
             self.folds_changed += usize::from(changed);
         }
@@ -342,7 +382,7 @@ impl Editor {
                     if editor.checkpoint().is_err() {
                         break;
                     }
-                    editor.folding = Some(row);
+                    editor.folding = Some(rows.start..row);
                     editor.buffer.dot = row + 1;
                     let line = Value::Number(row as i64 + 1);
                     editor.own_variables.insert(b"lnum".to_vec(), line);
@@ -350,12 +390,12 @@ impl Editor {
                     let folds = editor.folds_here();
                     folds.levels[row].said = value.map_or(Said::Level(0), |value| said(&value));
                     // The next ones can ask for the level of this one.
-                    changed |= folds.settle(&(row..row + 1), &|_, _| Level::default());
+                    changed |= folds.settle_one(row);
                 }
             });
             self.own_variables.remove(&b"lnum"[..]);
             self.folding = None;
-            return changed | self.folds_here().settle(&rows, &|_, _| Level::default());
+            return changed | self.folds_here().settle(&rows, false, &|_, _| Level::default());
         }
         let window = self.window_id;
         let mut folds = std::mem::replace(
@@ -403,7 +443,7 @@ impl Editor {
             How::Marker { start, end } => (&start[..], &end[..]),
             _ => none,
         };
-        let changed = folds.settle(&rows, &|row, before| {
+        let changed = folds.settle(&rows, false, &|row, before| {
             let How::Syntax {
                 name,
                 most,
@@ -706,9 +746,10 @@ impl Editor {
     pub fn make_fold(&mut self, (first, last): (usize, usize)) -> Result<()> {
         self.update_folds();
         match self.how() {
-            How::Manual => {
-                self.folds_mut().create(first - 1..last);
-            }
+            // A text without lines has none that could be in a fold.
+            How::Manual if self.buffer.is_empty() => {}
+            How::Manual if !self.folds_mut().create(first - 1..last) => return Err(TOO_DEEP),
+            How::Manual => {}
             How::Marker { start, end } => {
                 self.modifiable()?;
                 let dot = self.buffer.dot;
@@ -747,62 +788,60 @@ impl Editor {
             }
             return self.delete_folds((1, self.buffer.rows()), b'D');
         }
-        let mut row = first;
-        let mut found = false;
-        while row <= last {
-            let hidden = self.fold_end(row);
-            let shut = self.closed_fold(row).is_some();
-            let all = key == b'D';
-            let mut gone = Vec::new();
-            if words.is_some() && all {
-                // The markers of those in it go too.
-                let folds = self.folds_mut();
-                let mut copy = folds.clone();
-                let outer = copy.delete(row - 1, true);
-                if let Some(rows) = &outer {
-                    // Measured: of open folds of the same lines, one goes.
-                    if !shut {
-                        gone.push(rows.clone());
-                    }
-                    for row in rows.clone() {
-                        for (start, fold) in folds.around(row) {
-                            let inner = start..start + fold.len;
-                            let inside = inner.start >= rows.start && inner.end <= rows.end;
-                            if start == row && inside && (shut || !gone.contains(&inner)) {
-                                gone.push(inner);
-                            }
+        // Which ones go is settled first, and then each line and the tree are changed once.
+        let all = key == b'D';
+        let Some(folds) = self.folds() else {
+            return Err(NO_FOLD);
+        };
+        let gone = folds.at_rows(first - 1..last);
+        if gone.is_empty() {
+            return Err(NO_FOLD);
+        }
+        let mut lines = BTreeMap::new();
+        if let Some([start, end]) = &words {
+            let mut marks = Vec::new();
+            for (rows, _) in &gone {
+                if !all {
+                    marks.push(rows.clone());
+                    continue;
+                }
+                // The markers of those in it go too. Measured: of open folds of the same lines,
+                // one goes.
+                let shut = self.closed(rows.start + 1).is_some();
+                let mut known = HashSet::new();
+                if !shut {
+                    known.insert(rows.clone());
+                    marks.push(rows.clone());
+                }
+                for row in rows.clone() {
+                    for (start, fold) in folds.around(row) {
+                        let inner = start..start + fold.len;
+                        let inside = inner.start >= rows.start && inner.end <= rows.end;
+                        if start == row && inside && (shut || known.insert(inner.clone())) {
+                            marks.push(inner);
                         }
                     }
                 }
             }
-            let Some(rows) = self.folds_mut().delete(row - 1, all) else {
-                row = hidden + 1;
-                continue;
-            };
-            found = true;
-            // Measured: it goes on after the end of that one.
-            row = rows.end + 1;
-            if let Some(words) = &words {
-                if gone.is_empty() {
-                    gone.push(rows);
+            for rows in marks {
+                for (row, word) in [(rows.start, start), (rows.end - 1, end)] {
+                    let old = self.buffer.line(row + 1).unwrap_or_default();
+                    let line = lines.entry(row).or_insert_with(|| old.to_vec());
+                    self.drop_marker(line, word);
                 }
-                for rows in gone {
-                    self.drop_marker(rows.start + 1, &words[0])?;
-                    self.drop_marker(rows.end, &words[1])?;
-                }
-                self.update_folds();
             }
         }
-        match found {
-            true => Ok(()),
-            false => Err(NO_FOLD),
+        self.folds_mut().delete(&gone, all);
+        for (row, line) in lines {
+            self.buffer.edit(row, 1, vec![Text::from(line)])?;
         }
+        self.update_folds();
+        Ok(())
     }
     /// Take the first marker out of a line, with its number and the comment around it.
-    fn drop_marker(&mut self, row: usize, word: &[u8]) -> Result<()> {
-        let line = self.buffer.line(row).unwrap_or_default();
+    fn drop_marker(&self, line: &mut Vec<u8>, word: &[u8]) {
         let Some(at) = line.windows(word.len()).position(|part| part == word) else {
-            return Ok(());
+            return;
         };
         let mut from = at;
         let mut to = at + word.len();
@@ -815,8 +854,7 @@ impl Editor {
                 to += after.len();
             }
         }
-        let line = [&line[..from], &line[to..]].concat();
-        self.buffer.edit(row - 1, 1, vec![Text::from(line)])
+        line.drain(from..to);
     }
 
     /// Where zj goes, the start of the next fold, or zk, the end of the one before. A closed
@@ -830,15 +868,13 @@ impl Editor {
         loop {
             let near = match down {
                 true => {
-                    let next = list.iter().find(|fold| start + fold.top > here);
-                    next.map(|fold| start + fold.top)
+                    let next = list.partition_point(|fold| start + fold.top <= here);
+                    list.get(next).map(|fold| start + fold.top)
                 }
                 false => {
-                    let last = list
-                        .iter()
-                        .rev()
-                        .find(|fold| start + fold.top + fold.len <= here);
-                    last.map(|fold| start + fold.top + fold.len - 1)
+                    let next = list.partition_point(|fold| start + fold.end() <= here);
+                    let last = next.checked_sub(1).map(|last| &list[last]);
+                    last.map(|fold| start + fold.end() - 1)
                 }
             };
             found = match (near, found) {
@@ -846,10 +882,7 @@ impl Editor {
                 (Some(near), Some(old)) => Some(near.max(old)),
                 (near, old) => near.or(old),
             };
-            let inside = |fold: &&super::buffer::folds::Fold| {
-                (start + fold.top..start + fold.top + fold.len).contains(&here)
-            };
-            let Some(fold) = list.iter().find(inside) else {
+            let Some(fold) = at(list, here - start).map(|at| &list[at]) else {
                 break;
             };
             start += fold.top;
@@ -990,13 +1023,18 @@ impl Editor {
     /// The functions about folds.
     pub(crate) fn fold_function(&mut self, name: &[u8], row: Option<usize>) -> Result<Value> {
         let row = row.unwrap_or(0);
-        if let Some(reading) = self.folding {
-            // Measured: a line that has not been read yet is in -1.
-            let known = self
-                .folds()
-                .filter(|_| name == b"foldlevel" && row > 0 && row <= reading);
-            let level = known.map(|folds| folds.levels[row - 1].level.into());
-            return Ok(Value::Number(level.unwrap_or(-1)));
+        if let Some(read) = &self.folding {
+            // Measured: a line that has not been read yet is in -1, and so is one that is as
+            // those around it, of which the ones below have not been read.
+            if name != b"foldlevel" || row > read.end {
+                return Ok(Value::Number(-1));
+            }
+            let level = self.folds().zip(row.checked_sub(1)).map(|(folds, row)| {
+                let level = folds.levels[row];
+                let open = level.said == Said::Either && read.contains(&row);
+                if open { -1 } else { level.level.into() }
+            });
+            return Ok(Value::Number(level.unwrap_or(0)));
         }
         self.update_folds();
         if name == b"foldtext" {

@@ -1,9 +1,12 @@
 //! The folds of a text in one window: Vim's reference manual, fold.txt. This knows where they
 //! are and which are closed, and moves them with the lines. What they come from is in folds.rs.
+use super::super::syntax::blocks;
 use std::ops::Range;
 
 /// So many folds can be in each other.
 pub(crate) const DEEPEST: usize = 20;
+/// And so many that are made one by one.
+const DEEPEST_MADE: usize = 1000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum State {
@@ -24,7 +27,7 @@ pub(crate) struct Fold {
 }
 
 impl Fold {
-    fn end(&self) -> usize {
+    pub fn end(&self) -> usize {
         self.top + self.len
     }
 }
@@ -78,6 +81,9 @@ pub(crate) struct Folds {
     pub levels: Vec<Level>,
     /// The rows that have to be read again.
     pub stale: Option<Range<usize>>,
+    /// Lines came or went, so that the folds are not those of the levels until they are made
+    /// again.
+    pub moved: bool,
     /// The settings that the folds were made with.
     pub made: super::super::folds::Made,
 }
@@ -228,17 +234,12 @@ impl Folds {
 
     /// How many folds are in each other at most.
     pub fn deepest(&self) -> usize {
-        fn each(list: &[Fold]) -> usize {
-            list.iter()
-                .map(|fold| 1 + each(&fold.inner))
-                .max()
-                .unwrap_or(0)
-        }
-        each(&self.all)
+        depth(&self.all)
     }
-    /// Make a fold of some rows. One that it does not have whole is in it all the same.
-    pub fn create(&mut self, rows: Range<usize>) {
-        let (mut list, mut start) = (&mut self.all, 0);
+    /// Make a fold of some rows. One that it does not have whole is in it all the same. Returns
+    /// whether that is not too deep.
+    pub fn create(&mut self, rows: Range<usize>) -> bool {
+        let (mut list, mut start, mut above) = (&mut self.all, 0, 0);
         let (mut top, mut end) = (rows.start, rows.end);
         while let Some(at) = at(list, top - start) {
             let fold = &list[at];
@@ -246,11 +247,15 @@ impl Folds {
                 break;
             }
             start += fold.top;
+            above += 1;
             list = &mut list[at].inner;
         }
         (top, end) = (top - start, end - start);
         let first = list.partition_point(|fold| fold.end() <= top);
         let last = list.partition_point(|fold| fold.top < end);
+        if above + depth(&list[first..last.max(first)]) >= DEEPEST_MADE {
+            return false;
+        }
         let mut inner: Vec<_> = list.drain(first..last.max(first)).collect();
         if let (Some(first), Some(last)) = (inner.first(), inner.last()) {
             (top, end) = (top.min(first.top), end.max(last.end()));
@@ -265,39 +270,64 @@ impl Folds {
             inner,
         };
         list.insert(first, fold);
+        true
     }
-    /// Take away the fold at a row: the closed one that hides it, or else the last one that it is
-    /// in. Those in it go too, or one level up. Returns its rows.
-    pub fn delete(&mut self, row: usize, all: bool) -> Option<Range<usize>> {
-        let way = self.way(row);
-        let states = self.states(row);
-        let depth = states.iter().position(|&closed| closed);
-        let depth = depth.or(way.len().checked_sub(1))?;
-        let (start, fold) = self.around(row).nth(depth)?;
-        let rows = start..start + fold.len;
-        let list = match depth {
-            0 => &mut self.all,
-            _ => &mut self.fold_mut(&way[..depth]).inner,
-        };
-        let mut fold = list.remove(way[depth]);
-        if !all {
-            for inner in &mut fold.inner {
-                inner.top += fold.top;
-            }
-            list.splice(way[depth]..way[depth], fold.inner);
+    /// The folds that zd and zD take away at some rows, each with its depth: at a row the closed
+    /// one that hides it, or else the last one that it is in. It goes on after the end of that.
+    pub fn at_rows(&self, rows: Range<usize>) -> Vec<(Range<usize>, usize)> {
+        let mut found = Vec::new();
+        let mut row = rows.start;
+        while row < rows.end {
+            let states = self.states(row);
+            let depth = states.iter().position(|&closed| closed);
+            let depth = depth.or(states.len().checked_sub(1));
+            let fold = depth.and_then(|depth| Some((self.around(row).nth(depth)?, depth)));
+            row = match fold {
+                Some(((start, fold), depth)) => {
+                    found.push((start..start + fold.len, depth));
+                    start + fold.len
+                }
+                None => row + 1,
+            };
         }
-        Some(rows)
+        found
+    }
+    /// Take those away. The folds in them go too, or one level up.
+    pub fn delete(&mut self, gone: &[(Range<usize>, usize)], all: bool) {
+        type Gone<'a> = std::iter::Peekable<std::slice::Iter<'a, (Range<usize>, usize)>>;
+        fn each(list: &mut Vec<Fold>, start: usize, depth: usize, gone: &mut Gone, all: bool) {
+            for mut fold in std::mem::take(list) {
+                let rows = start + fold.top..start + fold.end();
+                if gone.next_if(|gone| gone.0 == rows && gone.1 == depth).is_none() {
+                    // They are in the order of their rows.
+                    if gone.peek().is_some_and(|gone| gone.0.start < rows.end) {
+                        each(&mut fold.inner, rows.start, depth + 1, gone, all);
+                    }
+                    list.push(fold);
+                } else if !all {
+                    list.extend(fold.inner.into_iter().map(|mut inner| {
+                        inner.top += fold.top;
+                        inner
+                    }));
+                }
+            }
+        }
+        each(&mut self.all, 0, 0, &mut gone.iter().peekable(), all);
+        if !self.made.is_manual() {
+            // Those of which the lines still tell come back.
+            self.moved = true;
+            self.stale.get_or_insert(0..0);
+        }
     }
 
-    /// Take the folds out that go along when rows move to before another one, and say how deep
-    /// they were. Those that hold the rows and that place too stay.
-    pub fn lift(&mut self, rows: &Range<usize>, to: usize) -> (Vec<usize>, Vec<Fold>) {
-        let (mut list, mut start, mut way) = (&mut self.all, 0, Vec::new());
-        while let Some(n) = list.iter().position(|fold| {
-            let (top, end) = (start + fold.top, start + fold.end());
-            top <= rows.start && rows.end <= end && top < to && to < end
+    /// Take the folds out that go along when rows move to before another one. Those that hold the
+    /// rows and that place too stay.
+    pub fn lift(&mut self, rows: &Range<usize>, to: usize) -> Vec<Fold> {
+        let (mut list, mut start) = (&mut self.all, 0);
+        while let Some(n) = at(list, rows.start - start).filter(|&n| {
+            let (top, end) = (start + list[n].top, start + list[n].end());
+            rows.end <= end && top < to && to < end
         }) {
-            way.push(n);
             start += list[n].top;
             list = &mut list[n].inner;
         }
@@ -308,39 +338,34 @@ impl Folds {
         for fold in &mut folds {
             fold.top = start + fold.top - rows.start;
         }
-        (way, folds)
+        folds
     }
-    /// Put them back where the first of those rows is now.
-    pub fn put(&mut self, row: usize, (way, folds): (Vec<usize>, Vec<Fold>)) {
+    /// Put them back where the first of those rows is now, in the last fold that has these rows.
+    pub fn put(&mut self, row: usize, folds: Vec<Fold>) {
         let (mut list, mut start) = (&mut self.all, 0);
-        for n in way {
+        while let Some(n) = at(list, row - start) {
             start += list[n].top;
             list = &mut list[n].inner;
         }
-        for mut fold in folds {
-            fold.top += row - start;
-            let place = list.partition_point(|other| other.top < fold.top);
-            // The lines came between two others, or into a fold that has them now.
-            if list.get(place.wrapping_sub(1)).is_none_or(|other| other.end() <= fold.top) {
-                list.insert(place, fold);
-            } else {
-                let outer = &mut list[place - 1];
-                fold.top -= outer.top;
-                let place = outer.inner.partition_point(|other| other.top < fold.top);
-                outer.inner.insert(place, fold);
-            }
-        }
+        let place = list.partition_point(|fold| start + fold.top < row);
+        list.splice(
+            place..place,
+            folds.into_iter().map(|mut fold| {
+                fold.top += row - start;
+                fold
+            }),
+        );
     }
 
     /// Lines went away.
     pub fn remove(&mut self, rows: Range<usize>) {
         fn each(list: &mut Vec<Fold>, rows: &Range<usize>) {
             let first = list.partition_point(|fold| fold.end() <= rows.start);
-            for fold in &mut list[first..] {
-                if fold.top >= rows.end {
-                    fold.top -= rows.len();
-                    continue;
-                }
+            let after = first + list[first..].partition_point(|fold| fold.top < rows.end);
+            for fold in &mut list[after..] {
+                fold.top -= rows.len();
+            }
+            for fold in &mut list[first..after] {
                 let inside = rows.start.max(fold.top)..rows.end.min(fold.end());
                 each(
                     &mut fold.inner,
@@ -349,7 +374,7 @@ impl Folds {
                 fold.len -= inside.len();
                 fold.top = fold.top.min(rows.start);
             }
-            list.retain(|fold| fold.len > 0);
+            list.extract_if(first..after, |fold| fold.len == 0).for_each(drop);
         }
         each(&mut self.all, &rows);
         self.read_again(rows.start, rows.len(), 0);
@@ -378,14 +403,12 @@ impl Folds {
         if self.made.is_manual() {
             return;
         }
-        if gone != new && row + gone <= self.levels.len() {
-            // No line has this level, so that the folds are made again.
-            let blank = Level {
-                level: u8::MAX,
-                ..Level::default()
-            };
-            let blank = std::iter::repeat_n(blank, new);
-            self.levels.splice(row..row + gone, blank);
+        if gone != new {
+            self.moved = true;
+            if row + gone <= self.levels.len() {
+                let blank = std::iter::repeat_n(Level::default(), new);
+                self.levels.splice(row..row + gone, blank);
+            }
         }
         let rows = match self.stale.take() {
             Some(old) => {
@@ -429,7 +452,21 @@ impl Folds {
                 });
             }
         }
-        close(&mut open, 0, self.levels.len());
+        // A block that has no end is something that was not understood, or that is not all typed.
+        // It is no fold, and those in it are one level up.
+        let unended = match self.made.ends_blocks() {
+            true => self.levels.last().map_or(0, |level| blocks::open(level.next).into()),
+            false => 0,
+        };
+        close(&mut open, unended, self.levels.len());
+        while let Some(fold) = open.pop() {
+            let top = open.last().map_or(0, |outer| outer.top);
+            let list = open.last_mut().map_or(&mut all, |outer| &mut outer.inner);
+            list.extend(fold.inner.into_iter().map(|mut inner| {
+                inner.top += fold.top - top;
+                inner
+            }));
+        }
         let old = std::mem::replace(&mut self.all, all);
         inherit(&mut self.all, 0, State::ByLevel, (&old, 0));
     }
@@ -456,8 +493,14 @@ fn inherit(list: &mut [Fold], start: usize, outer: State, (old, from): (&[Fold],
     }
 }
 
+/// How many folds of a list are in each other at most.
+fn depth(list: &[Fold]) -> usize {
+    let inner = |fold: &Fold| 1 + depth(&fold.inner);
+    list.iter().map(inner).max().unwrap_or(0)
+}
+
 /// The fold of a list that a row is in.
-fn at(list: &[Fold], row: usize) -> Option<usize> {
+pub(crate) fn at(list: &[Fold], row: usize) -> Option<usize> {
     let at = list.partition_point(|fold| fold.end() <= row);
     list.get(at).filter(|fold| fold.top <= row).map(|_| at)
 }

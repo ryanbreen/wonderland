@@ -329,7 +329,7 @@ impl Editor {
                 Some(b'0'..=b'9') => true,
                 _ => break,
             };
-            if std::mem::take(&mut whole) {
+            if std::mem::take(&mut whole) && !self.as_named {
                 n = self.fold_end(n);
             }
             // In ed a sign with a blank after it is one line, and a number after that adds to it.
@@ -461,11 +461,15 @@ impl Editor {
     }
 
     pub(crate) fn addresses(&mut self, s: &mut &[u8]) -> Result<Option<(usize, usize)>> {
+        Ok(self.range(s)?.map(|(range, _)| range))
+    }
+    /// The lines that a range names, and whether it has two addresses.
+    pub(crate) fn range(&mut self, s: &mut &[u8]) -> Result<Option<((usize, usize), bool)>> {
         let len = self.buffer.rows();
         let ex = self.options.ex;
         if let Some(rest) = s.strip_prefix(b"%").filter(|_| ex) {
             *s = rest;
-            return Ok(Some((1, len)));
+            return Ok(Some(((1, len), true)));
         }
         // Measured: ex sees that a range is backwards before it sees that a line is not there.
         let address = |editor: &mut Self, s: &mut &[u8], after| match ex {
@@ -474,9 +478,11 @@ impl Editor {
         };
         let mut last = address(self, s, false)?;
         let mut first = last;
+        let mut two = false;
         // In ed % is another spelling of a comma.
         while matches!(s.first(), Some(b',' | b';')) || !ex && s.first() == Some(&b'%') {
             let semi = take(s)? == b';';
+            two = true;
             let start = last.unwrap_or(if semi || self.options.ex {
                 self.buffer.dot
             } else {
@@ -500,6 +506,6 @@ impl Editor {
         if first <= last && last > Some(len) {
             return Err(ADDRESS);
         }
-        Ok(first.zip(last))
+        Ok(first.zip(last).map(|range| (range, two)))
     }
 }

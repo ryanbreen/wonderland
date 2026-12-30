@@ -69,7 +69,6 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     ),
     (super::own::NO_BANG, "E477: No ! allowed", false),
     (super::own::BAD_ATTRIBUTE, super::own::BAD_ATTRIBUTE, true),
-    (super::events::NO_EVENT, super::events::NO_EVENT, true),
     (super::session::NO_NUMBER, "E526: Missing number", true),
     (
         super::session::NO_FILES,

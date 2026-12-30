@@ -12,7 +12,7 @@ use std::{
     rc::Rc,
 };
 
-mod blocks;
+pub(crate) mod blocks;
 mod code;
 mod markup;
 mod perl;

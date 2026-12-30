@@ -29,6 +29,8 @@ mod scripted;
 mod status;
 mod styles;
 #[cfg(test)]
+mod fold_tests;
+#[cfg(test)]
 mod tests;
 mod typing;
 mod windows;

@@ -1,6 +1,7 @@
 //! The questions of the option confirm and of :confirm, and the copies that the option
 //! backup keeps of the files that are saved. Vim's reference manual, options.txt.
 use super::{
+    file::{pass_attributes, Way},
     files::expanded,
     recovery::{folders, key},
     Editor, Result, REFUSED,
@@ -34,9 +35,9 @@ fn copy(from: &Path, to: &Path) -> io::Result<()> {
         .mode(0o600)
         .open(&new)?;
     let mut fill = || {
-        let mut old = fs::File::open(from)?;
-        io::copy(&mut old, &mut file)?;
-        let (old, made) = (old.metadata()?, file.metadata()?);
+        let mut from = fs::File::open(from)?;
+        io::copy(&mut from, &mut file)?;
+        let (old, made) = (from.metadata()?, file.metadata()?);
         let (owner, group) = (old.uid(), old.gid());
         if owner != made.uid() {
             // Only root can do this. The copy belongs to who made it otherwise.
@@ -49,6 +50,7 @@ fn copy(from: &Path, to: &Path) -> io::Result<()> {
             (false, mode) => mode & 0o707 | (mode & 7) << 3,
         };
         file.set_permissions(fs::Permissions::from_mode(mode))?;
+        let _ = pass_attributes(&from, &file);
         fs::rename(&new, to)
     };
     fill().inspect_err(|_| {
@@ -149,6 +151,21 @@ impl Editor {
         let result = self.file_command(b'w', None, b"", false, out);
         self.forced = forced;
         result
+    }
+
+    /// How a file gets its new text.
+    pub(crate) fn way_to_save(&self, path: &Path) -> Way {
+        let words = self.value("backupcopy").split(|&b| b == b',');
+        let has = |word: &[u8]| self.options.ex && words.clone().any(|other| other == word);
+        Way {
+            over: match (has(b"yes"), has(b"no")) {
+                (true, _) => Some(true),
+                (_, true) => Some(false),
+                // A link stays one, and so does the file that it leads to.
+                _ => Some(true).filter(|_| self.options.ex && path.is_symlink()),
+            },
+            breaks: (has(b"breaksymlink"), has(b"breakhardlink")),
+        }
     }
 
     /// Keep a copy of the file that a command is about to write.

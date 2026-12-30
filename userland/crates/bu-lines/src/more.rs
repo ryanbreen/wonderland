@@ -154,13 +154,12 @@ pub(crate) enum Colors {
 pub(crate) const SCRIPT: &str = "This command of Vim's script language is not here";
 /// Measured: what Vim says without the language.
 pub(crate) const LANGUAGE: &str = "E319: Sorry, the command is not available in this version";
-pub(crate) const COLORS: &str = "This part of the colors is not here";
 pub(crate) const OWN_SYNTAX: &str = "Rules of your own for the colors are not here";
 pub(crate) const PLUGINS: &str = "Packages and runtime files of Vim are not here";
 const HELP: &str = "The reference manual is not here; see vi(1)";
 
 /// A command's name, how short it can be, and what it is.
-const COMMANDS: &[(&str, usize, More)] = &[
+pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("normal", 4, More::Normal),
     ("sort", 3, More::Sort),
     ("left", 2, More::Align(Side::Left)),
@@ -458,6 +457,16 @@ const CHAINS: ([usize; 256], [usize; NONE]) = {
 pub(crate) fn is_whole(name: &[u8]) -> bool {
     let mut names = COMMANDS.iter().map(|(full, ..)| *full).chain(maps::NAMES);
     names.any(|full| full.as_bytes() == name)
+}
+/// The lines of a range, for the commands that take line 0 for line 1.
+fn from_one((low, high): (usize, usize)) -> (usize, usize) {
+    (low.max(1), high.max(1))
+}
+/// Whether the command that a text starts with has a use for each line, also in a closed fold:
+/// Vim's reference manual, fold-behavior.
+pub(crate) fn goes_by_line(mut s: &[u8]) -> bool {
+    s = s.trim_ascii_start();
+    s.starts_with(b"fold") && matches!(command(&mut s), Some((More::DoInFolds { .. }, _)))
 }
 pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
     let n = s.iter().take_while(|b| b.is_ascii_alphabetic()).count();
@@ -1361,13 +1370,19 @@ impl Editor {
                 };
                 return self.in_each(each, input, out);
             }
-            More::Fold => return self.make_fold(range.unwrap_or(here)),
+            // Vim's help, range: line 0 is line 1 for these.
+            More::Fold if bang => return Err(super::own::NO_BANG),
+            More::Fold | More::TurnFolds { .. } if !args.is_empty() => {
+                return Err(self.blame(args, "Trailing characters"));
+            }
+            More::DoInFolds { .. } if args.is_empty() => return Err("Argument required"),
+            More::Fold => return self.make_fold(from_one(range.unwrap_or(here))),
             More::TurnFolds { open } => {
                 let turn = if open { Turn::Open } else { Turn::Close };
-                return self.turn_folds(range.unwrap_or(here), turn, bang, 1);
+                return self.turn_folds(from_one(range.unwrap_or(here)), turn, bang, 1);
             }
             More::DoInFolds { closed } => {
-                let range = range.unwrap_or((1, self.buffer.rows()));
+                let range = from_one(range.unwrap_or((1, self.buffer.rows())));
                 return self.do_in_folds(range, closed, args, input, out);
             }
             More::View => {
@@ -1535,14 +1550,6 @@ impl Editor {
                 }
                 if args == b"defaults.vim" && !found {
                     return self.source(b"$VIMRUNTIME/defaults.vim", true, input, out);
-                }
-                // Vim says nothing of a file that is not there, and these come with it.
-                let with_vim = |name: &[u8]| {
-                    let ends = [&b"macros/matchit.vim"[..], b"ftplugin/man.vim"];
-                    ends.iter().any(|end| name.ends_with(end))
-                };
-                if !found && args.split(|b| b" \t".contains(b)).any(with_vim) {
-                    return Err(PLUGINS);
                 }
             }
             More::Colors(what) => match what {

@@ -1253,7 +1253,7 @@ impl Editor {
                 let old = self.held(target)?;
                 Some(old.ok_or_else(|| self.blame(&target.name, UNDEFINED))?)
             }
-            Place::Option(scope, name) => self.option_in(scope, name),
+            Place::Option(scope, name) => self.read_option(scope, name),
             Place::Register(name) => Some(Text(self.register_text(*name))),
             Place::Environment(name) => Some(Text(environment(name))),
         };
