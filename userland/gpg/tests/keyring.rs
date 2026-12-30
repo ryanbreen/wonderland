@@ -416,3 +416,69 @@ fn a_key_of_ones_own_is_not_deleted() {
     assert_eq!(home.run("--batch --yes --delete-keys rosa@", b"").0, 2);
     assert_eq!(prints(&home.good("--with-colons -k", b"")), 1);
 }
+/// A private subkey among the packets of an old keyring is not deleted with its public key.
+#[test]
+fn a_private_part_in_an_old_keyring() {
+    let home = Home::new("private");
+    // The public subkey becomes a private one by its first byte alone.
+    let mut raw = key("sub");
+    let begins = |own: &[u8]| matches!(own, [0xb8, _, 4] | [0xb9, _, _, 4]);
+    let at = (0..raw.len() - 4).find(|at| begins(&raw[*at..at + 3]) || begins(&raw[*at..at + 4]));
+    let at = at.unwrap();
+    raw[at] = 0x9c | raw[at] & 3;
+    fs::create_dir(home.path("")).unwrap();
+    fs::set_permissions(home.path(""), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(home.path("pubring.gpg"), &raw).unwrap();
+    let (code, out, err) = home.run("--batch --yes --status-fd 1 --delete-keys sub@", b"");
+    assert_eq!(code, 2, "{err}");
+    assert!(out.contains("DELETE_PROBLEM 2"), "{out}");
+    assert_eq!(home.read("pubring.gpg"), raw);
+}
+/// A file with two names stays whole where the disk has no room for what should go into it.
+#[test]
+fn a_file_with_two_names() {
+    let home = Home::new("names2");
+    let path = home.0.join("one");
+    let old = vec![7; 900];
+    fs::write(&path, &old).unwrap();
+    fs::hard_link(&path, home.0.join("other")).unwrap();
+    fs::write(home.0.join("in"), [3; 300]).unwrap();
+    let run = |limit: &str| {
+        let line = format!("trap '' XFSZ; {limit} exec \"$0\" --yes -o one --enarmor in");
+        let mut own = Command::new("sh");
+        own.args(["-c", &line, env!("CARGO_BIN_EXE_gpg")]);
+        own.current_dir(&home.0).env("HOME", &home.0);
+        own.output().unwrap()
+    };
+    // A block has 512 bytes for one shell, and 1024 for another.
+    let own = run("ulimit -f 1;");
+    assert_eq!(own.status.code(), Some(2), "{own:?}");
+    assert_eq!(fs::read(&path).unwrap(), old);
+    assert!(run("").status.success());
+    let new = fs::read(home.0.join("other")).unwrap();
+    assert!(new.starts_with(b"-----BEGIN") && new.ends_with(b"-----\n") && new.len() < 900);
+}
+/// Armor that ends too early is never told to be whole.
+#[test]
+fn armor_without_its_end() {
+    let home = Home::new("cut");
+    fs::write(home.0.join("in"), [3; 100]).unwrap();
+    home.good("-o whole --enarmor in", b"");
+    let whole = fs::read(home.0.join("whole")).unwrap();
+    let sum = whole.iter().rposition(|own| *own == b'=').unwrap();
+    let cases = [
+        (sum, 2, "premature eof (no CRC)"),
+        (sum + 1, 2, "premature eof (no CRC)"),
+        (sum + 3, 2, "premature eof (in CRC)"),
+        (sum + 5, 2, "premature eof (in CRC)"),
+        (sum + 6, 0, ""),
+        (whole.len() - 6, 0, ""),
+    ];
+    for (size, status, says) in cases {
+        let (code, _, err) = home.run("--batch --yes -o out --dearmor", &whole[..size]);
+        assert!(code == status && err.contains(says), "{size}: {code} {err}");
+        let is_there = fs::read(home.0.join("out")).is_ok_and(|own| own == [3; 100]);
+        assert_eq!(is_there, !says.contains("in CRC"), "{size}");
+        let _ = fs::remove_file(home.0.join("out"));
+    }
+}

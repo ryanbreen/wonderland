@@ -9,7 +9,7 @@ use bu_sys::ScratchFile;
 use std::{
     ffi::OsStr,
     fs::{File, Metadata},
-    io::{self, Read, Write},
+    io::{self, Read, Seek, Write},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
@@ -154,8 +154,17 @@ impl Named {
             }
             Rest::Copy(scratch, mut to) => {
                 let mut from = File::open(scratch.path())?;
-                to.set_len(0)?;
-                io::copy(&mut from, &mut to).map(drop)
+                // The disk takes the new content once behind the old one, so there is room for it.
+                // Until then the old one stays.
+                let old = to.seek(io::SeekFrom::End(0))?;
+                let room = io::copy(&mut from, &mut to).and_then(|_| to.sync_all());
+                to.set_len(old)?;
+                room?;
+                from.rewind()?;
+                to.rewind()?;
+                let new = io::copy(&mut from, &mut to)?;
+                to.set_len(new)?;
+                to.sync_all()
             }
         }
     }

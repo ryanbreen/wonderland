@@ -44,10 +44,12 @@ impl Gpg {
             self.con.status("DELETE_PROBLEM 1");
             return Err(Failure::new("Not found", 27));
         };
-        let block = self.rings.0[ring]
-            .keys()
-            .find(|own| who.fits(own).is_some());
-        let Some(block) = block.cloned() else {
+        let own = self.rings.0[ring].entries.iter().find_map(|own| match own {
+            Entry::Key(own) if who.fits(&own.block).is_some() => Some(own),
+            _ => None,
+        });
+        let Some((block, has_private)) = own.map(|own| (own.block.clone(), own.has_private()))
+        else {
             return Err(Failure::general());
         };
         // Exactly one subkey, or the whole key.
@@ -55,7 +57,7 @@ impl Gpg {
             (Who::Exactly(_), Some(at)) => at.checked_sub(1),
             _ => None,
         };
-        if self.has_private(&block) {
+        if has_private || self.has_private(&block) {
             let name = shown(name.as_encoded_bytes());
             self.con.error(format_args!(
                 "there is a secret key for public key \"{name}\"!"

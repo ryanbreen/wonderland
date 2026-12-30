@@ -56,6 +56,16 @@ impl Stored {
         let raw = raw.ok_or_else(|| Failure::new("Key too large", 0))?;
         Ok(Box::new(Self { block, raw, kind }))
     }
+    /// Whether a private part stands among its packets, as very old programs left it there.
+    pub fn has_private(&self) -> bool {
+        let raw = match self.kind {
+            Kind::Box => parts::packets(&self.raw).unwrap_or_default(),
+            Kind::Packets => &self.raw,
+        };
+        let (all, _) = parts::pieces(raw);
+        all.iter()
+            .any(|own| matches!(own.tag, tag::SECRET_KEY | tag::SECRET_SUBKEY))
+    }
     /// The key with other parts. What is not understood of it stays.
     pub fn change(&mut self, block: Keyblock) -> Result<()> {
         let raw = match self.kind {

@@ -310,12 +310,26 @@ impl Record {
         if count > 0 && size != 12 {
             return None;
         }
-        let mut users = Vec::new();
+        // The names themselves are few. A table can have many rows about the same bytes.
+        let (all, _) = pieces(own);
+        let is_name = |own: &&Piece<'_>| matches!(own.tag, tag::USER_ID | tag::ATTRIBUTE);
+        let place = |own: &Piece<'_>| from + own.at + own.raw.len() - own.body.len();
+        let names: Vec<_> = all.iter().filter(is_name).collect();
+        let mut known = vec![None; names.len()];
         for _ in 0..count {
             let (at, size) = (front.word()? as usize, front.word()? as usize);
-            let name = raw.get(at..at.checked_add(size)?)?.to_vec();
-            users.push((name, front.take(4)?.try_into().ok()?));
+            raw.get(at..at.checked_add(size)?)?;
+            let state: [u8; 4] = front.take(4)?.try_into().ok()?;
+            if let Ok(found) = names.binary_search_by_key(&at, |own| place(own)) {
+                if names[found].body.len() == size {
+                    known[found].get_or_insert(state);
+                }
+            }
         }
+        let users = names.iter().zip(known);
+        let users = users
+            .filter_map(|(own, state)| Some((own.body.to_vec(), state?)))
+            .collect();
         let (count, size) = (front.short()?, front.short()?);
         if count > 0 && size != 4 {
             return None;
@@ -331,7 +345,6 @@ impl Record {
             .get(from + own.len()..raw.len().checked_sub(20)?)?
             .to_vec();
         // Which signature a row is about is only known where each has one.
-        let (all, _) = pieces(own);
         let all: Vec<_> = all.iter().filter(|own| own.tag == tag::SIGNATURE).collect();
         let sigs = match all.len() == usize::from(count) {
             true => all
@@ -473,4 +486,43 @@ pub fn record(block: &Keyblock, made: u32) -> Option<Vec<u8>> {
 pub fn changed_record(raw: &[u8], before: &Keyblock, new: &Keyblock) -> Option<Vec<u8>> {
     let own = changed(packets(raw)?, new)?;
     Record::read(raw)?.write(&own, Some(before), new)
+}
+
+/// A table with as many rows as it can have, all of which are about the whole record, takes no
+/// memory for them, and what is known of the real names stays.
+#[test]
+fn a_long_table_of_names() {
+    let all = include_str!("../../../gpg/suite/fixtures/show.json");
+    let row = all.lines().find(|own| own.contains("\"rosa.key\"")).unwrap();
+    let digits = row.split("\"hex\": \"").nth(1).unwrap();
+    let digits = digits.split('"').next().unwrap();
+    let key = block(&crate::say::unhex(digits.as_bytes()).unwrap()).unwrap();
+    let old = record(&key, 1).unwrap();
+    let from = packets(&old).unwrap().as_ptr() as usize - old.as_ptr() as usize;
+    let count = key.keys().count();
+    let table = 20 + count * 28 + 2;
+    let names = key.users.len();
+    let more = usize::from(u16::MAX) - names;
+    let size = |own: usize| (own as u32).to_be_bytes();
+    let mut new = old[..table].to_vec();
+    new[8..12].copy_from_slice(&size(from + 12 * more));
+    new.extend([255, 255, 0, 12]);
+    for at in 0..names {
+        let own = &old[table + 4 + 12 * at..][..12];
+        let place = u32::from_be_bytes(own[..4].try_into().unwrap()) as usize;
+        new.extend(size(place + 12 * more));
+        new.extend(&own[4..8]);
+        new.extend([7, 7, 7, at as u8]);
+    }
+    let whole = size(old.len() + 12 * more);
+    for _ in 0..more {
+        new.extend([&[0; 4], &whole[..], &[1; 4]].concat());
+    }
+    new.extend(&old[table + 4 + 12 * names..]);
+    new[..4].copy_from_slice(&whole);
+    let own = Record::read(&new).unwrap();
+    assert_eq!(own.users.len(), names);
+    let again = changed_record(&new, &key, &key).unwrap();
+    assert_eq!(again.len(), old.len());
+    assert_eq!(again[table + 12..table + 16], [7, 7, 7, 0]);
 }
