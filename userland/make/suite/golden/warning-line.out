@@ -1,0 +1,17 @@
+1
+2
+3
+Makefile:2: warning: pattern recipe did not update peer target 'q.b'.
+1
+2
+make: *** [Makefile:7: q.d] Error 1
+Makefile:7: warning: pattern recipe did not update peer target 'q.c'.
+1
+2
+make: *** [Makefile:10: q.f] Error 1
+Makefile:10: warning: pattern recipe did not update peer target 'q.e'.
+1
+2
+make: [Makefile:12: q.g] Error 1 (ignored)
+3
+Makefile:11: warning: pattern recipe did not update peer target 'q.h'.

@@ -1,0 +1,9 @@
+cat > Makefile <<'E'
+.DELETE_ON_ERROR:
+a: always ; false
+b: always ; touch b; false
+c: ; false
+always: ;
+.PHONY: always
+E
+touch -d 2020-01-01 a b c; make -W a a; make -W b b; make -W c c; ls; make -o a a; make -o b b; ls; touch b; make -o always a; ls

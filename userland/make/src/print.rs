@@ -116,18 +116,19 @@ impl Make {
     fn print_rules(&self, out: &mut Vec<u8>) {
         add(out, &[b"\n# Implicit Rules"]);
         let mut terminal = 0;
-        for (at, rule) in self.rules.iter().enumerate() {
+        let mut count = 0;
+        for (at, rule) in self.rules.iter().enumerate().filter(|(_, rule)| !rule.targets.is_empty()) {
+            count += 1;
             terminal += usize::from(rule.terminal);
             add(out, &[b"\n", &self.rule_text(at)]);
             if let Some(recipe) = &rule.recipe {
                 recipe_text(out, recipe);
             }
         }
-        let count = self.rules.len();
         if count == 0 {
             add(out, &[b"\n# No implicit rules."]);
         } else {
-            let share = terminal as f64 / count as f64 * 100.0;
+            let share = terminal as f64 / f64::from(count) * 100.0;
             add(out, &[format!("\n# {count} implicit rules, {terminal} ({share:.1}%) terminal.").as_bytes()]);
         }
     }

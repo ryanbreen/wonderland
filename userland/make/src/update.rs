@@ -5,7 +5,7 @@ use crate::{
     job::Job,
     options::Shuffle,
     text::{Map, Str},
-    tree::{changed, now, Time},
+    tree::{changed, now, remove, Maker, Time},
     vars::{Automatic, Frame},
     Make, Place, Res, Stop,
 };
@@ -35,6 +35,8 @@ pub struct Work {
     back: bool,
     /// The files that this run made, in this order.
     made: Vec<FileId>,
+    /// The files that the update of the present makefile came by.
+    touched: Vec<FileId>,
     /// A time that is not in the future, and whether a file has a later one.
     clock: Time,
     pub skewed: bool,
@@ -46,6 +48,17 @@ pub struct Work {
 enum Next {
     Into(FileId),
     Leave,
+}
+
+/// How a goal stood when its turn came.
+#[derive(Clone, Copy)]
+enum Turn {
+    /// So many recipes had begun before it.
+    After(usize),
+    /// It waits for what began for another goal.
+    Waits,
+    /// Another goal was having it made.
+    Begun,
 }
 
 /// How a goal of the makefiles ended.
@@ -76,19 +89,26 @@ impl Make {
         let mut goals = goals.to_vec();
         self.shuffle(&mut goals, |_| false);
         let mut worst = Status::Good;
-        let mut open: Vec<(FileId, usize)> = Vec::new();
+        let mut open: Vec<(FileId, Turn)> = Vec::new();
         for goal in goals {
-            let before = self.work.started;
+            let started = self.work.started;
+            let mut turn = Turn::After(started);
             match self.files[goal].state {
-                State::Waiting | State::Running => {}
+                State::Waiting | State::Running => turn = Turn::Begun,
+                State::Done if self.files[goal].flags.refused => self.no_rule(goal)?,
                 // What went wrong with it was told when something else needed it.
                 State::Done if self.files[goal].status == Status::Failed => {
                     self.files[goal].flags.given_up = false;
                     self.walk(goal)?;
                 }
-                _ => self.walk(goal)?,
+                _ => {
+                    self.walk(goal)?;
+                    if started == self.work.started && self.files[goal].state != State::Done {
+                        turn = Turn::Waits;
+                    }
+                }
             }
-            self.report(goal, before, &mut worst, &mut open);
+            self.report(goal, turn, &mut worst, &mut open);
             if self.work.stopping && self.only_asks() && self.work.worst == Status::Question && self.work.jobs.is_empty() {
                 // The others can still be found not to have a rule.
                 self.work.stopping = false;
@@ -102,8 +122,11 @@ impl Make {
                 let Some(Reverse((_, file))) = self.work.ready.pop() else { break };
                 self.walk(file)?;
             }
-            for (goal, before) in std::mem::take(&mut open) {
-                self.report(goal, before, &mut worst, &mut open);
+            for (goal, turn) in std::mem::take(&mut open) {
+                if self.files[goal].state == State::Checked && !self.work.stopping {
+                    self.walk(goal)?;
+                }
+                self.report(goal, turn, &mut worst, &mut open);
             }
             if self.work.jobs.is_empty() && (self.work.stopping || self.work.ready.is_empty()) {
                 break;
@@ -115,32 +138,41 @@ impl Make {
         Ok(worst)
     }
 
-    fn report(&mut self, goal: FileId, before: usize, worst: &mut Status, open: &mut Vec<(FileId, usize)>) {
+    fn report(&mut self, goal: FileId, turn: Turn, worst: &mut Status, open: &mut Vec<(FileId, Turn)>) {
         let file = &self.files[goal];
         if self.work.stopping && file.state != State::Done {
             *worst = (*worst).max(self.work.worst);
             return;
         }
         if file.state != State::Done {
-            open.push((goal, before));
+            open.push((goal, turn));
             return;
         }
-        *worst = (*worst).max(file.status);
+        // With -q, the first goal that is not up to date decides.
+        *worst = if self.only_asks() && *worst != Status::Good { *worst } else { (*worst).max(file.status) };
+        let idle = match turn {
+            Turn::After(before) => before == self.work.started,
+            Turn::Waits => !file.flags.launched,
+            Turn::Begun => true,
+        };
         match file.status {
-            Status::Good if before == self.work.started && !self.only_asks() && !self.is_silent() => {
-                let text = if file.recipe.is_none() && file.double.iter().all(|&one| self.files[one].recipe.is_none()) || file.flags.phony {
-                    about("Nothing to be done for", &file.name, ".")
+            Status::Good if idle && !self.options.question && !self.is_silent() => {
+                let bare = file.recipe.is_none() && (matches!(turn, Turn::After(_)) || !file.flags.started);
+                let text = if bare && file.double.iter().all(|&one| self.files[one].recipe.is_none()) || file.flags.phony {
+                    about("Nothing to be done for", file.path(), ".")
                 } else {
-                    [b"'", &file.name[..], b"' is up to date."].concat()
+                    [b"'", &file.path()[..], b"' is up to date."].concat()
                 };
                 self.tell(&text);
             }
-            Status::Failed
-                if file.flags.given_up && !file.flags.tried && self.options.keep_going && !self.options.just_print && !self.options.question =>
-            {
-                self.say(&about("Target", &file.name, " not remade because of errors."));
-            }
+            Status::Failed if file.flags.given_up && !file.flags.tried && file.double.is_empty() => self.say_not_remade(goal),
             _ => {}
+        }
+    }
+
+    fn say_not_remade(&self, id: FileId) {
+        if self.options.keep_going && !self.options.just_print && !self.options.question {
+            self.say(&about("Target", &self.files[id].name, " not remade because of errors."));
         }
     }
 
@@ -166,34 +198,43 @@ impl Make {
         }
     }
 
-    /// Make the makefiles themselves. The answer is whether one of them changed.
-    pub fn update_makefiles(&mut self) -> Res<bool> {
+    /// Make the makefiles themselves. The answer is whether one of them changed. Those that are
+    /// among the goals keep to -n, -q, and -t, and all others are made for real.
+    pub fn update_makefiles(&mut self, goals: &[FileId]) -> Res<bool> {
         self.debug(0, 'b', || b"Updating makefiles....".to_vec());
         let shown = (self.options.debug.clone(), self.options.trace);
         if !shown.0.makefiles {
             (self.options.debug, self.options.trace) = (Default::default(), false);
         }
         let kept = (self.options.just_print, self.options.question, self.options.touch, self.options.always);
-        (self.options.just_print, self.options.question, self.options.touch) = (false, false, false);
         if self.restarts > 0 {
             self.options.always = false;
         }
         self.work.makefiles = true;
-        let done = self.try_makefiles();
+        let done = self.try_makefiles(goals);
         self.work.makefiles = false;
         self.work.makefile = None;
         (self.options.debug, self.options.trace) = shown;
         // The files in between go away for real, too.
         if done.is_err() {
+            (self.options.just_print, self.options.question, self.options.touch) = (false, false, false);
             self.remove_intermediates();
         }
         (self.options.just_print, self.options.question, self.options.touch, self.options.always) = kept;
         done
     }
 
-    fn try_makefiles(&mut self) -> Res<bool> {
+    fn try_makefiles(&mut self, goals: &[FileId]) -> Res<bool> {
+        let asked = (self.options.just_print, self.options.question, self.options.touch);
         let mut any_changed = false;
         let mut failed = Vec::new();
+        // One of them can be made for another one, so all begin with the time that they have now.
+        let mut before = Vec::with_capacity(self.makefiles.len());
+        for at in 0..self.makefiles.len() {
+            let file = self.makefiles[at].file;
+            self.files[file].flags.makefile = true;
+            before.push(self.stamp(file));
+        }
         for at in 0..self.makefiles.len() {
             let (goal, optional) = (self.makefiles[at].file, self.makefiles[at].optional);
             // A rule that always runs would make this start again and again.
@@ -211,11 +252,17 @@ impl Make {
                 continue;
             }
             self.work.makefile = Some(at);
-            match self.try_makefile(goal)? {
+            (self.options.just_print, self.options.question, self.options.touch) = if goals.contains(&goal) { asked } else { (false, false, false) };
+            match self.try_makefile(goal, before[at])? {
                 Remade::Changed => any_changed = true,
                 Remade::Same => {}
                 Remade::Failed if optional => {}
-                Remade::Failed if self.options.keep_going => failed.push(at),
+                Remade::Failed if self.options.keep_going => {
+                    // One that its recipe changed is read again even so.
+                    let file = &self.files[goal];
+                    any_changed |= file.flags.started && self.time_of(file.path()).map_or(Stamp::Missing, Stamp::At) != before[at];
+                    failed.push(at);
+                }
                 Remade::Failed => return Err(Stop(2)),
             }
         }
@@ -224,16 +271,20 @@ impl Make {
             let name = &self.files[makefile.file].name;
             self.say_at(makefile.place.as_ref(), &about("Failed to remake makefile", name, "."));
         }
-        if failed.is_empty() {
+        if failed.is_empty() || any_changed {
             Ok(any_changed)
         } else {
             Err(Stop(2))
         }
     }
 
-    fn try_makefile(&mut self, goal: FileId) -> Res<Remade> {
+    fn try_makefile(&mut self, goal: FileId, before: Stamp) -> Res<Remade> {
         self.files[goal].depth = 1;
-        let before = self.stamp(goal);
+        self.work.touched.clear();
+        if self.files[goal].flags.refused && !self.is_optional() {
+            // It is there twice, and somebody minds now.
+            self.no_rule(goal)?;
+        }
         self.walk(goal)?;
         while self.files[goal].state != State::Done {
             if self.work.stopping && self.work.jobs.is_empty() {
@@ -249,30 +300,43 @@ impl Make {
             self.wait_for_job()?;
         }
         if self.files[goal].state == State::Done && self.files[goal].status == Status::Good {
-            let after = self.stamp(goal);
-            let there = !matches!(after, Stamp::Missing) && self.tree.exists(&self.files[goal].path().clone());
-            return Ok(if there && after != before && self.files[goal].flags.started { Remade::Changed } else { Remade::Same });
+            let file = &self.files[goal];
+            let changed = self.time_of(file.path()).map_or(Stamp::Missing, Stamp::At) != before;
+            return Ok(if file.flags.started && !file.flags.pretended && changed { Remade::Changed } else { Remade::Same });
         }
-        // What the goals need of it is tried again, and then it counts.
-        if self.is_optional() {
-            self.files[goal].flags.tried = true;
+        // What the goals need of it counts then. What itself failed is not tried again, and only
+        // those that wait for it are gone through once more.
+        let asks = self.work.worst == Status::Question;
+        if asks || self.is_optional() {
             self.work.stopping = false;
             self.work.worst = Status::Good;
             self.work.said_waiting = false;
             self.work.ready.clear();
-            for file in self.files.iter_mut() {
-                if file.state != State::Done || file.status != Status::Good {
-                    (file.state, file.phase, file.next, file.pending) = (State::Fresh, 0, 0, 0);
-                    file.status = Status::Good;
-                    file.waiters.clear();
-                    file.flags.given_up = false;
-                    if file.stamp == Stamp::New {
-                        file.stamp = Stamp::Unknown;
-                    }
+            self.files[goal].flags.tried = true;
+            // The rules of a target with `::` come behind it here, so they are gone through first.
+            for id in std::mem::take(&mut self.work.touched).into_iter().rev() {
+                let file = &mut self.files[id];
+                if file.state == State::Done && !file.flags.given_up {
+                    file.flags.refused = file.status == Status::Failed;
+                    continue;
+                }
+                (file.state, file.phase, file.next, file.pending) = (State::Fresh, 0, 0, 0);
+                file.status = Status::Good;
+                file.waiters.clear();
+                file.flags.given_up = false;
+                file.stamp = Stamp::Unknown;
+                let failed = file.double.clone();
+                if failed.into_iter().any(|one| self.files[one].flags.refused) {
+                    let file = &mut self.files[id];
+                    (file.state, file.status, file.flags.refused) = (State::Done, Status::Failed, true);
                 }
             }
+            if asks && self.is_optional() {
+                let file = &mut self.files[goal];
+                (file.state, file.status, file.flags.refused) = (State::Done, Status::Failed, true);
+            }
         }
-        Ok(Remade::Failed)
+        Ok(if asks { Remade::Same } else { Remade::Failed })
     }
 
     /// Whether nobody minds if the present goal fails.
@@ -302,8 +366,11 @@ impl Make {
             }
             return Ok(());
         }
-        if self.files[start].state == State::Waiting {
-            self.files[start].state = State::Open;
+        match self.files[start].state {
+            State::Waiting => self.files[start].state = State::Open,
+            // Another one only looked at it, and now it is asked for.
+            State::Checked => self.reopen(start, self.files[start].depth, false),
+            _ => {}
         }
         while let Some(&file) = path.last() {
             if self.work.stopping {
@@ -322,6 +389,20 @@ impl Make {
         }
         self.work.back = false;
         Ok(())
+    }
+
+    /// Go through a file that was looked at before once more.
+    fn reopen(&mut self, id: FileId, depth: u32, check: bool) {
+        let file = &mut self.files[id];
+        (file.phase, file.next) = (if file.phase == 0 || file.phase == 4 { file.phase } else { 1 }, 0);
+        file.state = State::Open;
+        file.depth = depth;
+        file.flags.check = check;
+        if !check && file.phase == 1 {
+            let name = file.name.clone();
+            self.debug(depth, 'v', || about("Considering target file", &name, "."));
+            self.debug(depth + 1, 'b', || about("File", &name, " does not exist."));
+        }
     }
 
     fn say_considered(&self, file: FileId, depth: u32) {
@@ -377,9 +458,13 @@ impl Make {
     /// Begin with a file: find it, its rule, and its prerequisites.
     fn begin(&mut self, id: FileId) -> Res<Option<Next>> {
         let depth = self.files[id].depth;
+        if self.work.makefiles {
+            self.work.touched.push(id);
+        }
         if !self.files[id].double.is_empty() {
             self.files[id].state = State::Open;
             self.scope(id);
+            self.begin_double(id);
             self.files[id].phase = 4;
             return Ok(None);
         }
@@ -387,18 +472,23 @@ impl Make {
         if self.files[id].flags.assumed_old {
             self.files[id].stamp = Stamp::Old;
             self.done(id, Status::Good);
+            (self.files[id].stamp, self.files[id].flags.absent) = (Stamp::Old, false);
             return Ok(Some(Next::Leave));
         }
         // Another target of the same recipe can have run it, or is about to.
         for at in 0..self.files[id].peers.len() {
             let peer = self.files[id].peers[at];
+            if !self.files[peer].peers.contains(&id) {
+                // That one has left the group since.
+                continue;
+            }
             match self.files[peer].state {
                 State::Waiting | State::Running if peer != id => {
                     self.wait_on(id, peer);
                     self.leave_waiting(id);
                     return Ok(Some(Next::Leave));
                 }
-                State::Done if self.files[peer].flags.started => {
+                State::Done if self.files[peer].flags.launched && !self.options.touch => {
                     let status = self.files[peer].status;
                     self.after_recipe(id, true);
                     self.files[id].flags.started = true;
@@ -467,7 +557,7 @@ impl Make {
         loop {
             let at = self.files[id].next;
             let Some(&dep) = self.files[id].deps.get(at) else {
-                if !all && !std::mem::replace(&mut self.files[id].flags.joined, true) {
+                if !all && !self.files[id].flags.check && !std::mem::replace(&mut self.files[id].flags.joined, true) {
                     self.join_peers(id)?;
                     continue;
                 }
@@ -478,33 +568,32 @@ impl Make {
                 self.leave_waiting(id);
                 return Ok(Some(Next::Leave));
             }
-            let check = !all && self.is_through(dep.file);
+            let check = (!all || dep.joined) && self.is_through(dep.file);
             match self.files[dep.file].state {
                 State::Checked if check => {
                     if !back {
                         self.say_passed(dep.file, depth + 1);
                     }
                 }
+                State::Done if self.files[dep.file].flags.refused => {
+                    self.files[dep.file].parent = Some(id);
+                    self.no_rule(dep.file)?;
+                }
                 State::Done => {
                     if !back && !all {
                         self.say_considered(dep.file, depth);
                     }
                 }
-                State::Fresh | State::Checked => {
+                State::Fresh => {
                     let file = &mut self.files[dep.file];
-                    if file.state == State::Fresh {
-                        file.parent = Some(id);
-                    } else {
-                        (file.phase, file.next) = (if file.phase == 0 { 0 } else { 1 }, 0);
-                        file.state = State::Open;
-                    }
+                    file.parent = Some(id);
                     file.depth = depth;
                     file.flags.check = check;
-                    if !check && file.phase == 1 {
-                        let name = file.name.clone();
-                        self.debug(depth, 'v', || about("Considering target file", &name, "."));
-                        self.debug(depth + 1, 'b', || about("File", &name, " does not exist."));
-                    }
+                    return Ok(Some(Next::Into(dep.file)));
+                }
+                State::Checked => {
+                    self.files[dep.file].parent = Some(id);
+                    self.reopen(dep.file, depth, check);
                     return Ok(Some(Next::Into(dep.file)));
                 }
                 State::Open => {
@@ -538,16 +627,17 @@ impl Make {
             return Ok(());
         }
         for peer in self.files[id].peers.clone() {
-            if !self.files[peer].double.is_empty() || matches!(self.files[peer].state, State::Done | State::Open) {
+            let done = self.files[peer].state == State::Done && self.files[peer].status == Status::Good;
+            if done || !self.files[peer].double.is_empty() {
                 continue;
             }
             if !self.files[peer].flags.scoped {
                 self.scope(peer);
             }
             self.settle(peer)?;
-            let known: crate::text::Set<FileId> = self.files[id].deps.iter().map(|dep| dep.file).collect();
-            let more = self.files[peer].deps.iter().filter(|dep| !known.contains(&dep.file) && !dep.wait);
-            let more: Vec<Dep> = more.map(|&dep| Dep { hidden: true, ..dep }).collect();
+            let known: crate::text::Set<(FileId, bool)> = self.files[id].deps.iter().map(|dep| (dep.file, dep.order)).collect();
+            let more = self.files[peer].deps.iter().filter(|dep| !known.contains(&(dep.file, false)) && !known.contains(&(dep.file, dep.order)));
+            let more: Vec<Dep> = more.map(|&dep| Dep { hidden: true, joined: true, ..dep }).collect();
             if let Some(shown) = &mut self.files[id].shown {
                 shown.extend(more.iter().copied());
             }
@@ -561,10 +651,11 @@ impl Make {
         if let Some(shown) = &mut self.files[id].shown {
             shown.retain(|other| other.file != dep.file);
         }
-        if dep.hidden {
+        if dep.joined {
             // It goes from the list of the target that it came from.
             for peer in self.files[id].peers.clone() {
-                self.files[peer].deps.retain(|other| other.file != dep.file);
+                let mut first = true;
+                self.files[peer].deps.retain(|other| std::mem::take(&mut first) || other.joined || other.file != dep.file);
             }
         }
         let text = [b"Circular ", &self.files[id].name[..], b" <- ", &self.files[dep.file].name[..], b" dependency dropped."].concat();
@@ -632,6 +723,13 @@ impl Make {
         rank(stamp) > rank(limit)
     }
 
+    /// Whether a prerequisite makes a target old. One that this run made does so for each target
+    /// that has no such time itself, also for one that -W calls new.
+    fn outdates(&self, dep: FileId, target: FileId) -> bool {
+        let stamp = self.counts(dep);
+        self.is_newer(stamp, target) || (stamp == Stamp::New && self.files[target].stamp == Stamp::New && self.files[dep].flags.absent)
+    }
+
     fn has_failed_dep(&self, id: FileId) -> Option<Status> {
         self.files[id].deps.iter().map(|dep| self.files[dep.file].status).max().filter(|&status| status != Status::Good)
     }
@@ -651,6 +749,12 @@ impl Make {
             self.files[id].state = State::Checked;
             self.wake(id);
             return Ok(true);
+        }
+        if let (true, false, Stamp::At(time)) = (self.files[id].flags.low_resolution, self.files[id].flags.phony, self.files[id].stamp) {
+            if time % 1_000_000_000 != 0 {
+                let text = [b"*** Warning: .LOW_RESOLUTION_TIME file '", &self.files[id].name[..], b"' has a high resolution time stamp"].concat();
+                self.say(&text);
+            }
         }
         // With -k those in between are made even so.
         if self.has_failed_dep(id).is_some() && !(self.options.keep_going && self.must_make(id)) {
@@ -681,13 +785,14 @@ impl Make {
         if file.stamp == Stamp::Missing || file.flags.phony || (self.options.always && file.recipe.is_some()) {
             return true;
         }
-        if file.recipe.is_none() && !self.options.always && !file.deps.iter().any(|dep| !dep.order && self.files[dep.file].flags.remade) {
+        let moved = |dep: &Dep| !dep.order && (self.files[dep.file].flags.remade || self.files[dep.file].state == State::Checked);
+        if file.recipe.is_none() && !self.options.always && !file.deps.iter().any(moved) {
             return false;
         }
-        if file.is_double && file.deps.iter().all(|dep| dep.order) {
+        if file.is_double && file.deps.is_empty() {
             return true;
         }
-        let newer = |target: FileId| file.deps.iter().any(|dep| !dep.order && self.is_newer(self.counts(dep.file), target));
+        let newer = |target: FileId| file.deps.iter().any(|dep| !dep.order && self.outdates(dep.file, target));
         if newer(id) {
             return true;
         }
@@ -707,7 +812,7 @@ impl Make {
                 ('v', b"is order-only for")
             } else if self.files[dep.file].flags.absent {
                 ('b', b"of")
-            } else if self.is_newer(self.counts(dep.file), id) {
+            } else if self.outdates(dep.file, id) {
                 ('b', b"is newer than")
             } else if self.files[dep.file].state == State::Checked {
                 ('b', b"of")
@@ -735,10 +840,12 @@ impl Make {
         let missing = self.files[id].stamp == Stamp::Missing || self.files[id].flags.phony;
         for at in 0..self.files[id].deps.len() {
             let dep = self.files[id].deps[at];
-            let stamp = self.counts(dep.file);
-            let mut newer = missing || self.options.always || self.is_newer(stamp, id);
+            // One in between that is still not there says nothing about the others.
+            let flags = self.files[dep.file].flags;
+            let nothing = flags.absent && (flags.made || flags.phony) && (flags.intermediate || flags.secondary);
+            let mut newer = missing || self.options.always || (!nothing && self.outdates(dep.file, id));
             if !newer && self.files[id].flags.grouped {
-                newer = self.files[id].peers.iter().any(|&peer| self.files[peer].stamp == Stamp::Missing || self.is_newer(stamp, peer));
+                newer = self.files[id].peers.iter().any(|&peer| self.files[peer].stamp == Stamp::Missing || (!nothing && self.outdates(dep.file, peer)));
             }
             self.files[id].deps[at].newer = newer;
             if let Some(shown) = self.files[id].shown.as_mut().and_then(|shown| shown.iter_mut().find(|other| other.file == dep.file)) {
@@ -763,19 +870,14 @@ impl Make {
             return self.no_rule(id);
         }
         // What a search path found is made here, if that path is not kept.
-        let kept = self.files[id].found.as_ref().is_some_and(|found| {
-            self.kept_path.iter().any(|directory| found.strip_prefix(&directory[..]).is_some_and(|rest| rest.starts_with(b"/")))
-        });
-        if !kept {
-            self.files[id].found = None;
+        if !self.files[id].flags.kept && self.files[id].found.take().is_some() {
+            self.files[id].flags.local = true;
         }
-        for at in 0..self.files[id].peers.len() {
-            let peer = self.files[id].peers[at];
-            if self.files[peer].flags.precious {
-                self.files[id].flags.precious = true;
-            }
+        // What is made from something that was only shown can only be shown, too.
+        let shown = |dep: &Dep| self.files[dep.file].flags.pretended;
+        if self.work.makefiles && !self.options.just_print && self.files[id].deps.iter().any(shown) {
+            self.options.just_print = true;
         }
-        self.files[id].before = self.files[id].stamp;
         self.launch(id)
     }
 
@@ -786,6 +888,7 @@ impl Make {
             self.done(id, Status::Failed);
             return Ok(());
         }
+        self.files[id].flags.refused = false;
         self.tell_trouble();
         let mut text = about("*** No rule to make target", &self.files[id].name, "");
         if let Some(parent) = self.files[id].parent {
@@ -827,7 +930,8 @@ impl Make {
                 self.work.stopping = true;
             }
         }
-        if started && self.files[id].phase == 3 {
+        // With -t, each of them is touched for itself.
+        if started && self.files[id].phase == 3 && !self.options.touch {
             self.finish_peers(id, status);
         }
         self.wake(id);
@@ -837,14 +941,24 @@ impl Make {
     fn finish_peers(&mut self, id: FileId, status: Status) {
         for at in 0..self.files[id].peers.len() {
             let peer = self.files[id].peers[at];
-            if peer == id || matches!(self.files[peer].state, State::Done | State::Open | State::Running) {
+            if peer == id {
                 continue;
             }
-            self.after_recipe(peer, true);
-            self.files[peer].flags.remade = true;
-            let known = matches!(self.files[id].stamp, Stamp::At(_));
-            if self.files[id].flags.peered && known && status == Status::Good && self.files[peer].stamp == Stamp::New && !self.options.just_print {
-                let place = self.files[id].recipe.as_ref().map(|recipe| recipe.place(recipe.first_line()));
+            let absent = if matches!(self.files[peer].state, State::Done | State::Open | State::Running) {
+                self.files[peer].flags.phony || self.time_of(self.files[peer].path()).is_none()
+            } else {
+                self.after_recipe(peer, true);
+                self.files[peer].flags.remade = true;
+                self.files[peer].stamp == Stamp::New
+            };
+            let changed = match status {
+                Status::Good => self.files[id].flags.changed,
+                Status::Failed => self.time_of(self.files[id].path()).is_some_and(|time| self.files[id].stamp != Stamp::At(time)),
+                Status::Question => false,
+            };
+            if self.files[id].flags.peered && changed && absent && !self.options.just_print {
+                let line = self.files[id].broken;
+                let place = self.files[id].recipe.as_ref().map(|recipe| recipe.place(line.unwrap_or_else(|| recipe.first_line())));
                 self.say_at(place.as_ref(), &about("warning: pattern recipe did not update peer target", &self.files[peer].name, "."));
             }
             if self.files[peer].state == State::Fresh {
@@ -865,28 +979,50 @@ impl Make {
             self.files[id].stamp = Stamp::New;
             self.files[id].flags.absent = true;
         }
+        self.files[id].flags.changed = matches!(self.files[id].stamp, Stamp::At(_)) && before != self.files[id].stamp;
         if before == Stamp::Missing && !self.files[id].flags.phony {
             self.files[id].flags.made = true;
             self.work.made.push(id);
         }
     }
 
+    /// All rules of a target with `::` go by what was there before the first of them ran, and by
+    /// what the special targets say of it.
+    fn begin_double(&mut self, id: FileId) {
+        let stamp = self.stamp(id);
+        for one in self.files[id].double.clone() {
+            let file = &self.files[id];
+            let (depth, parent, scope, found, flags) = (file.depth, file.parent, file.scope.clone(), file.found.clone(), file.flags);
+            let file = &mut self.files[one];
+            (file.depth, file.parent, file.scope, file.found, file.stamp) = (depth, parent, scope, found, stamp);
+            let own = &mut file.flags;
+            own.scoped = true;
+            (own.phony, own.precious, own.silent, own.ignore) = (flags.phony, flags.precious, flags.silent, flags.ignore);
+            (own.not_parallel, own.low_resolution, own.ahead, own.kept) = (flags.not_parallel, flags.low_resolution, flags.ahead, flags.kept);
+        }
+    }
+
     /// Go through the rules of a target with `::`, one after the other.
     fn each_double(&mut self, id: FileId) -> Res<Next> {
         self.work.back = false;
+        let check = self.files[id].flags.check;
         while let Some(&one) = self.files[id].double.get(self.files[id].next) {
             match self.files[one].state {
-                State::Done => self.files[id].next += 1,
-                State::Fresh | State::Checked | State::Open => {
-                    if self.files[one].state == State::Open {
-                        break;
+                State::Done => {
+                    self.files[id].next += 1;
+                    if self.files[one].flags.given_up && self.files[id].depth == 0 {
+                        // Each of its rules says so, before the next one begins.
+                        self.say_not_remade(one);
                     }
-                    let (depth, parent, scope) = (self.files[id].depth, self.files[id].parent, self.files[id].scope.clone());
-                    let phony = self.files[id].flags.phony;
-                    let file = &mut self.files[one];
-                    (file.depth, file.parent, file.scope) = (depth, parent, scope);
-                    file.flags.scoped = true;
-                    file.flags.phony = phony;
+                }
+                State::Checked if check => self.files[id].next += 1,
+                State::Open => break,
+                State::Checked => {
+                    self.reopen(one, self.files[id].depth, false);
+                    return Ok(Next::Into(one));
+                }
+                State::Fresh => {
+                    self.files[one].flags.check = check;
                     return Ok(Next::Into(one));
                 }
                 State::Waiting | State::Running => {
@@ -897,17 +1033,25 @@ impl Make {
             }
         }
         let ones = self.files[id].double.iter().map(|&one| &self.files[one]);
+        if ones.clone().any(|file| file.state == State::Checked) {
+            let newest = ones.map(|file| file.through.unwrap_or(file.stamp)).max_by_key(|&stamp| rank(stamp));
+            let file = &mut self.files[id];
+            (file.state, file.through) = (State::Checked, newest);
+            self.wake(id);
+            return Ok(Next::Leave);
+        }
         let status = ones.clone().map(|file| file.status).max().unwrap_or(Status::Good);
         let newest = ones.clone().map(|file| file.stamp).max_by_key(|&stamp| rank(stamp));
         let given_up = ones.clone().any(|file| file.flags.given_up) && !ones.clone().any(|file| file.status == Status::Failed && !file.flags.given_up);
         let started = ones.clone().any(|file| file.flags.started);
         let remade = ones.clone().any(|file| file.flags.remade);
         let absent = ones.clone().any(|file| file.flags.absent);
+        let pretended = ones.clone().any(|file| file.flags.pretended);
         let found = ones.clone().find_map(|file| file.found.clone());
         let file = &mut self.files[id];
         file.stamp = newest.unwrap_or(Stamp::New);
         file.flags.given_up = given_up;
-        (file.flags.started, file.flags.remade, file.flags.absent) = (started, remade, absent);
+        (file.flags.started, file.flags.remade, file.flags.absent, file.flags.pretended) = (started, remade, absent, pretended);
         file.found = found;
         self.done(id, status);
         self.say_considered(id, self.files[id].depth);
@@ -945,34 +1089,45 @@ impl Make {
             self.files[id].deps = deps;
             return Ok(());
         }
-        // Each rule sees what the rules before it gave, and the one with the recipe is the first.
+        // What is known already comes first. Then each of the others sees that and what those
+        // before it gave, and its own names go to the place of its rule.
+        let known = items.iter().filter_map(|item| match item {
+            Added::Deps(deps) => Some(deps),
+            Added::Later { .. } => None,
+        });
+        self.files[id].deps = known.flatten().copied().collect();
+        let mut at = 0;
         for item in &items {
-            let part = match item {
-                Added::Deps(deps) => deps.clone(),
-                Added::Later { text, stem, place } => self.expand_later(id, text, stem.as_ref(), place.clone())?,
+            at += match item {
+                Added::Deps(deps) => deps.len(),
+                Added::Later { text, stem, place } => {
+                    let part = self.expand_later(id, text, stem.as_ref(), place.clone())?;
+                    let length = part.len();
+                    self.files[id].deps.splice(at..at, part);
+                    length
+                }
             };
-            self.files[id].deps.extend(part);
         }
         Ok(())
     }
 
     fn expand_later(&mut self, id: FileId, text: &Str, stem: Option<&Str>, place: Option<Place>) -> Res<Vec<Dep>> {
         let mut automatic = self.automatic_for(id);
+        let mut filled = None;
         if let Some(stem) = stem {
-            automatic.star = stem.clone();
+            if self.files[id].stem.is_none() {
+                automatic.star = stem.clone();
+            }
+            // The stem goes into the text before that is expanded.
+            filled = Some(crate::reader::fill_first(text, stem));
         }
         let scope = self.files[id].scope.clone();
         self.frames.push(Frame::Target(Box::new(automatic), scope));
         let kept = std::mem::replace(&mut self.place, place);
-        let expanded = self.expand(text);
+        let expanded = self.expand(filled.as_deref().unwrap_or(text));
         self.place = kept;
         self.frames.pop();
-        let expanded = expanded?;
-        let filled = match stem {
-            Some(stem) => crate::reader::fill_words(&expanded, stem),
-            None => expanded,
-        };
-        Ok(self.deps_of(&filled))
+        Ok(self.deps_of(&expanded?))
     }
 
     /// The prerequisites of `.EXTRA_PREREQS`, which no automatic variable shows.
@@ -1036,12 +1191,13 @@ impl Make {
             return self.member(&name).map_or(Stamp::Missing, Stamp::At);
         }
         let mut time = self.time_of(&name);
-        if time.is_none() {
+        if time.is_none() && !self.files[id].flags.local {
             let found = if name.starts_with(b"-l") { self.library(&name) } else { self.search_paths(&name) };
-            if let Some(found) = found {
+            if let Some((found, kept)) = found {
                 time = self.time_of(&found);
                 if time.is_some() {
                     self.files[id].found = Some(found);
+                    self.files[id].flags.kept = kept;
                 }
             }
         }
@@ -1097,13 +1253,15 @@ impl Make {
         for id in std::mem::take(&mut self.work.made) {
             let file = &self.files[id];
             let flags = file.flags;
-            if !flags.intermediate || flags.secondary || flags.precious || flags.goal || self.options.question || self.options.touch {
+            // A makefile that was just made is about to be read.
+            let kept = flags.secondary || flags.precious || flags.goal || flags.makefile || flags.not_intermediate;
+            if !flags.intermediate || kept || self.options.question || self.options.touch {
                 continue;
             }
             if !self.options.just_print {
-                match std::fs::remove_file(crate::tree::path(&file.name)) {
-                    Ok(()) => {}
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                match remove(&file.name, Maker::Between) {
+                    Ok(true) => {}
+                    Ok(false) => continue,
                     Err(error) => {
                         let text = [b"unlink: ", &file.name[..], b": ", crate::functions::reason_of(&error).as_bytes()].concat();
                         self.say(&text);

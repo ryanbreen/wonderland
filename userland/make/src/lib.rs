@@ -17,9 +17,9 @@ mod tree;
 mod update;
 mod vars;
 
-use files::{Added, FileId, Files, Rule, Stamp, Status};
+use files::{Added, FileId, Files, Rule, Stamp, State, Status};
 use job::Environment;
-use options::{Options, Sync, Words};
+use options::{Options, Source, Sync, Words};
 use out::Out;
 use reader::Makefile;
 use server::Server;
@@ -34,7 +34,7 @@ use std::{
     rc::Rc,
 };
 use text::{words, Map, Pattern, Set, Str};
-use tree::{path, with_home, Tree};
+use tree::{path, remove, with_home, Maker, Tree};
 use update::Work;
 use vars::{Export, Frame, Origin, Own, Var};
 
@@ -102,6 +102,10 @@ pub struct Make {
     doubted: bool,
     /// The names that no rule makes, as far as the search of now has seen.
     impossible: text::Set<Str>,
+    /// What the search of now has found for the names in between.
+    known: Map<Str, search::Known>,
+    /// The rules that the search of now left out, since it goes through them already.
+    avoided: Set<usize>,
     /// The file that the search of now is for.
     sought: Option<files::FileId>,
     /// Whether the rule that is read now is a static pattern rule.
@@ -144,8 +148,12 @@ pub struct Make {
     input: Option<OwnedFd>,
     empty_input: Option<OwnedFd>,
     input_is_own: bool,
-    /// The makefile that came from standard input.
-    read_input: Option<Vec<u8>>,
+    /// The file that holds the makefile from standard input.
+    input_file: Option<Vec<u8>>,
+    /// The file for the lock of -O, if this make has made it.
+    mutex: Option<Vec<u8>>,
+    /// All makefiles are read.
+    done_reading: bool,
     /// A signal wants make to end.
     ending: bool,
     delete_on_error: bool,
@@ -161,7 +169,7 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
 
 impl Make {
     fn new(program: &[u8]) -> Self {
-        let first_environment: Vec<(Str, Str)> =
+        let mut first_environment: Vec<(Str, Str)> =
             std::env::vars_os().map(|(name, value)| (name.as_bytes().into(), value.as_bytes().into())).collect();
         let number = |name: &[u8]| {
             let value = first_environment.iter().find(|(other, _)| **other == *name).map(|(_, value)| value.clone());
@@ -169,6 +177,11 @@ impl Make {
         };
         let level = number(b"MAKELEVEL");
         let restarts = number(b"MAKE_RESTARTS");
+        // The run before this one was the same process. Anybody else has no say in what is removed.
+        let own = format!("{}:", std::process::id());
+        let input = first_environment.iter().find(|(name, _)| **name == *job::INPUT_FILE.as_bytes());
+        let input_file = input.and_then(|(_, value)| value.strip_prefix(own.as_bytes())).map(<[u8]>::to_vec);
+        first_environment.retain(|(name, _)| **name != *job::INPUT_FILE.as_bytes());
         let name = String::from_utf8_lossy(text::split_directory(program).1).into_owned();
         Self {
             prefix: if level > 0 { format!("{name}[{level}]: ") } else { format!("{name}: ") },
@@ -203,6 +216,8 @@ impl Make {
             shells: 0,
             doubted: false,
             impossible: Default::default(),
+            known: Map::default(),
+            avoided: Set::default(),
             sought: None,
             vague: false,
             second: false,
@@ -231,7 +246,9 @@ impl Make {
             input: None,
             empty_input: None,
             input_is_own: true,
-            read_input: None,
+            input_file,
+            mutex: None,
+            done_reading: false,
             ending: false,
             delete_on_error: false,
         }
@@ -251,6 +268,11 @@ impl Make {
         self.out.write(&self.directory_line(entering));
     }
 
+    /// Whether -q only wants an answer. With -t the files are touched all the same.
+    pub fn only_asks(&self) -> bool {
+        self.options.question && !self.options.touch
+    }
+
     fn directory_line(&self, entering: bool) -> Vec<u8> {
         let word: &[u8] = if entering { b"Entering" } else { b"Leaving" };
         [self.prefix.as_bytes(), word, b" directory '", &self.directory, b"'\n"].concat()
@@ -258,11 +280,6 @@ impl Make {
 
     /// Decide whether to name the directory in front of the first output. The options can still
     /// change until that comes.
-    /// Whether -q only wants an answer. With -t the files are touched all the same.
-    pub fn only_asks(&self) -> bool {
-        self.options.question && !self.options.touch
-    }
-
     pub fn plan_directory(&mut self) {
         let options = &self.options;
         let custom = !options.directories.is_empty() || self.level > 0;
@@ -327,8 +344,17 @@ impl Make {
             return Err(self.fail("cannot catch signals"));
         }
         self.running = true;
-        if !self.makefiles.is_empty() && self.update_makefiles()? {
+        if self.restarts == 0 {
+            // What -W names is new for the makefiles too, but only once, or this would not end.
+            self.mark_ages();
+        }
+        let wanted = goals.goals.iter().filter_map(|name| self.names.get(text::without_dot(&with_home(name))).copied()).collect::<Vec<_>>();
+        if !self.makefiles.is_empty() && self.update_makefiles(&wanted)? {
             return self.begin_again(args);
+        }
+        // The recipes of the goals do not find it any more.
+        if let Some(name) = self.input_file.take() {
+            let _ = remove(&name, Maker::Make);
         }
         self.mark_ages();
         let goals = self.goals(&goals.goals)?;
@@ -336,13 +362,14 @@ impl Make {
         Ok(status)
     }
 
-    /// The end of the work: wait for what still runs, clean up, and write the last lines.
-    fn remove_mutex(&mut self) {
-        if let Some(mutex) = self.options.sync_mutex.take().filter(|_| self.level == 0) {
-            let _ = std::fs::remove_file(path(mutex.strip_prefix(b"fnm:").unwrap_or(&mutex)));
+    /// Remove the files that this process made for itself.
+    fn remove_own(&mut self) {
+        for name in self.mutex.take().into_iter().chain(self.input_file.take()) {
+            let _ = remove(&name, Maker::Make);
         }
     }
 
+    /// The end of the work: wait for what still runs, clean up, and write the last lines.
     fn end(&mut self, done: Res<Status>) -> i32 {
         (self.place, self.value_place) = (None, None);
         self.frames.clear();
@@ -371,7 +398,7 @@ impl Make {
             self.say_directory(false);
         }
         self.out.flush();
-        self.remove_mutex();
+        self.remove_own();
         self.server = None;
         if let Some(error) = self.out.take_trouble() {
             let _ = error;
@@ -387,13 +414,11 @@ impl Make {
         for name in [&b"GNUMAKEFLAGS"[..], b"MAKEFLAGS"] {
             let value = self.first_environment.iter().find(|(other, _)| **other == *name).map(|(_, value)| value.clone());
             if let Some(value) = value {
-                self.read_options(&options::split_flags(&value), true, &mut inherited)?;
+                self.read_options(&options::split_flags(&value), Source::Environment, &mut inherited)?;
             }
         }
-        // The help of the environment is for another run.
-        (self.options.help, self.options.version) = (false, false);
         let above = self.options.jobs.take();
-        self.read_options(args.get(1..).unwrap_or(&[]), false, goals)?;
+        self.read_options(args.get(1..).unwrap_or(&[]), Source::Command, goals)?;
         self.said_one = self.options.jobs == Some(1);
         if self.options.jobs.is_some() {
             self.forced = self.options.jobserver.take().is_some();
@@ -401,7 +426,8 @@ impl Make {
             self.options.jobs = above;
         }
         inherited.assignments.append(&mut goals.assignments);
-        goals.assignments = inherited.assignments;
+        inherited.goals.append(&mut goals.goals);
+        *goals = inherited;
         Ok(())
     }
 
@@ -497,9 +523,7 @@ impl Make {
         self.set_default("MAKE", b"$(MAKE_COMMAND)", true, Origin::Default);
         self.set_default("CURDIR", &self.directory.clone(), false, Origin::File);
         self.set_default("MAKELEVEL", self.level.to_string().as_bytes(), false, from);
-        if !self.options.no_builtin_variables {
-            self.set_default("GNUMAKEFLAGS", b"", false, Origin::Override);
-        }
+        self.vars.remove(&b"GNUMAKEFLAGS"[..]);
         if self.restarts > 0 {
             self.set_default("MAKE_RESTARTS", self.restarts.to_string().as_bytes(), false, from);
         }
@@ -510,8 +534,7 @@ impl Make {
                 self.set_default(name, terminal.as_os_str().as_bytes(), false, Origin::Default);
             }
         }
-        let flags: &[u8] = if self.first_environment.iter().any(|(name, _)| **name == *b"GNUMAKEFLAGS") { b"GNUMAKEFLAGS" } else { b"MAKELEVEL" };
-        for name in [&b"MAKELEVEL"[..], flags, b"MAKE_TERMOUT", b"MAKE_TERMERR"] {
+        for name in [&b"MAKELEVEL"[..], b"MAKE_TERMOUT", b"MAKE_TERMERR"] {
             if let Some(var) = self.vars.get_mut(name) {
                 var.export = Export::Yes;
             }
@@ -526,8 +549,35 @@ impl Make {
             self.builtin_suffixes = true;
         }
         self.take_assignments(&words.assignments)?;
+        if !self.options.no_builtin_variables && !self.vars.contains_key(&b"GNUMAKEFLAGS"[..]) {
+            self.set_default("GNUMAKEFLAGS", b"", false, Origin::Override);
+            if self.first_environment.iter().any(|(name, _)| **name == *b"GNUMAKEFLAGS") {
+                self.vars.entry(b"GNUMAKEFLAGS"[..].into()).and_modify(|var| var.export = Export::Yes);
+            }
+        }
         self.show_makeflags();
+        for name in [&b"GNUMAKEFLAGS"[..], b"MAKEFLAGS"] {
+            if self.vars.get(name).is_some_and(|var| var.origin == Origin::Command) {
+                self.take_flags(name)?;
+            }
+        }
         Ok(())
+    }
+
+    /// The name of the makefile from standard input, which a file holds as long as make runs.
+    fn stored_input(&mut self) -> Res<Vec<u8>> {
+        if let Some(name) = &self.input_file {
+            return Ok(name.clone());
+        }
+        let mut text = Vec::new();
+        let read = std::io::Read::read_to_end(&mut std::io::stdin().lock(), &mut text);
+        match read.and_then(|_| out::input_file(&text)) {
+            Ok(name) => {
+                self.input_file = Some(name.clone());
+                Ok(name)
+            }
+            Err(error) => Err(self.fail(&format!("cannot keep the makefile from standard input: {}", functions::reason_of(&error)))),
+        }
     }
 
     fn read_makefiles(&mut self) -> Res<()> {
@@ -542,11 +592,12 @@ impl Make {
         }
         self.no_goal = false;
         let given = self.options.makefiles.clone();
-        if given.iter().filter(|name| *name == b"-").count() > 1 {
+        if given.iter().filter(|name| text::without_dot(name) == b"-").count() > 1 {
             return Err(self.fail("Makefile from standard input specified twice"));
         }
         for name in &given {
-            self.read_one(&with_home(name), false, true)?;
+            let name = if text::without_dot(name) == b"-" { self.stored_input()? } else { with_home(name) };
+            self.read_one(&name, false, true)?;
         }
         if given.is_empty() {
             let usual = [&b"GNUmakefile"[..], b"makefile", b"Makefile"];
@@ -585,10 +636,12 @@ impl Make {
                 Some(String::new())
             }
         };
-        if name == b"-" {
-            return Ok(());
-        }
         let file = self.file(text::without_dot(name));
+        if self.input_file.as_deref() == Some(name) {
+            // No rule makes it.
+            self.stamp(file);
+            self.files[file].state = State::Done;
+        }
         (self.files[file].flags.mentioned, self.files[file].flags.explicit) = (true, true);
         self.makefiles.insert(turn, Makefile { file, optional, place: None, trouble });
         Ok(())
@@ -612,6 +665,7 @@ impl Make {
     /// With everything read: do what the special targets say, and get ready to run recipes.
     fn after_reading(&mut self) -> Res<()> {
         self.place = None;
+        self.done_reading = true;
         for file in self.listed(b".PHONY").unwrap_or_default() {
             self.files[file].flags.phony = true;
         }
@@ -639,6 +693,16 @@ impl Make {
             for file in files {
                 self.files[file].flags.not_intermediate = true;
                 self.not_intermediate_patterns.insert(self.files[file].name.clone());
+            }
+            for other in [".INTERMEDIATE", ".SECONDARY"] {
+                let files = self.listed(other.as_bytes());
+                if other == ".SECONDARY" && self.none_intermediate && files.as_ref().is_some_and(Vec::is_empty) {
+                    return Err(self.fail(".NOTINTERMEDIATE and .SECONDARY are mutually exclusive"));
+                }
+                if let Some(&file) = files.iter().flatten().find(|&&file| self.files[file].flags.not_intermediate) {
+                    let text = [&self.files[file].name[..], b" cannot be both .NOTINTERMEDIATE and ", other.as_bytes()].concat();
+                    return Err(self.fail_bytes(text));
+                }
             }
         }
         if let Some(files) = self.listed(b".IGNORE") {
@@ -674,7 +738,7 @@ impl Make {
         self.read_general_path()?;
         for name in self.options.old.clone() {
             let file = self.file(text::without_dot(&with_home(&name)));
-            self.files[file].flags.assumed_old = true;
+            (self.files[file].flags.assumed_old, self.files[file].flags.mentioned) = (true, true);
         }
         self.share_jobs()
     }
@@ -721,12 +785,29 @@ impl Make {
             }
             self.input = bu_sys::shell::duplicate_number(0).ok();
             self.empty_input = File::open("/dev/null").ok().map(OwnedFd::from);
-            let syncs = !matches!(self.options.sync, None | Some(Sync::None));
-            if syncs && self.options.sync_mutex.is_none() {
-                self.options.sync_mutex = out::new_mutex();
+            if !matches!(self.options.sync, None | Some(Sync::None)) {
+                self.find_mutex()?;
             }
         }
         self.show_makeflags();
+        Ok(())
+    }
+
+    /// Take the file whose lock says which make may write, or make one.
+    fn find_mutex(&mut self) -> Res<()> {
+        if let Some(given) = self.options.sync_mutex.take() {
+            if let Some(name) = given.strip_prefix(b"fnm:") {
+                if let Err(error) = File::options().write(true).open(path(name)) {
+                    let reason = functions::reason_of(&error);
+                    return Err(self.fail_bytes([b"cannot open output sync mutex ", name, b": ", reason.as_bytes()].concat()));
+                }
+                self.options.sync_mutex = Some(given);
+                return Ok(());
+            }
+            self.say(&[b"invalid --sync-mutex string '", &given[..], b"'"].concat());
+        }
+        self.mutex = out::new_mutex();
+        self.options.sync_mutex = self.mutex.as_ref().map(|name| [b"fnm:", &name[..]].concat());
         Ok(())
     }
 
@@ -734,7 +815,9 @@ impl Make {
     fn begin_again(&mut self, args: &[Vec<u8>]) -> Res<Status> {
         self.debug(0, 'b', || [format!("Re-executing[{}]: ", self.restarts + 1).as_bytes(), &args.join(&b' ')].concat());
         self.remove_intermediates();
-        self.remove_mutex();
+        if let Some(mutex) = self.mutex.take() {
+            let _ = remove(&mutex, Maker::Make);
+        }
         self.run_again(args)?;
         Ok(Status::Failed)
     }
@@ -745,6 +828,7 @@ impl Make {
             let file = self.file(text::without_dot(&with_home(&name)));
             self.files[file].stamp = Stamp::New;
             self.files[file].flags.mentioned = true;
+            self.files[file].flags.assumed_old = false;
         }
     }
 
@@ -768,7 +852,7 @@ impl Make {
             }
         }
         for &goal in &goals {
-            self.files[goal].flags.goal = !given.is_empty();
+            (self.files[goal].flags.goal, self.files[goal].flags.mentioned) = (!given.is_empty(), true);
         }
         Ok(goals)
     }

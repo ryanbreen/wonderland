@@ -1,0 +1,8 @@
+cat > Makefile <<'E'
+.DELETE_ON_ERROR:
+%.x %.y %.z: %.a ; touch $*.x $*.y $*.z; false
+one two &: ; touch one two; false
+three:: ; touch three; false
+three:: ; echo more
+E
+touch p.a; make p.y; make -O -j2 p.z; make two; make -k three; ls

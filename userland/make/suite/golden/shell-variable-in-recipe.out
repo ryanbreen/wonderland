@@ -1,0 +1,6 @@
+-euc echo sub $0
+-euc echo $0 -euc echo $0; echo $nothing; echo after
+sub /bin/sh
+-c echo $0
+: ; echo $0
+-c : ; echo $0

@@ -1,0 +1,7 @@
+cat > Makefile <<'E'
+include m.mk
+m.mk: s ; @echo m.mk from $? $(MAKE_RESTARTS); echo '# x' > $@
+all: s ; @echo all $(MAKE_RESTARTS) $?; touch all
+n.mk: ; @echo n.mk
+E
+touch -d 2020-01-01 s; echo > m.mk; echo > all; make -W s; make -W s -n; make -W s -t; make -W s m.mk; make -W m.mk; make -o m.mk; touch -d 2030-01-01 s; make -o s 2>/dev/null; make -o m.mk 2>/dev/null; touch s; make -o s; make -o m.mk; ls

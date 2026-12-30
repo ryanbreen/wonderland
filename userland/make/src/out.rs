@@ -1,6 +1,9 @@
 //! What make itself writes: messages, and the lines of recipes. With -O they go to the job that
 //! they belong to, and come out with its output.
-use crate::{Make, Place};
+use crate::{
+    tree::{remove, Maker},
+    Make, Place,
+};
 use std::{
     cell::{Cell, RefCell},
     ffi::{OsStr, OsString},
@@ -71,7 +74,7 @@ fn new_file(start: &str) -> io::Result<(File, Vec<u8>)> {
     let mut last = io::ErrorKind::AlreadyExists.into();
     for turn in 0..100 {
         let mixed = (crate::tree::now() as u64 ^ (turn << 40)).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 24;
-        let name = std::path::Path::new(directory).join(format!("{start}{}-{mixed:x}", std::process::id()));
+        let name = std::path::Path::new(directory).join(format!("{start}{}x{mixed:x}", std::process::id()));
         let mut options = File::options();
         options.read(true).append(true).create_new(true).mode(0o600);
         match options.open(&name) {
@@ -83,16 +86,25 @@ fn new_file(start: &str) -> io::Result<(File, Vec<u8>)> {
     Err(last)
 }
 
-pub fn nameless() -> io::Result<File> {
+fn nameless() -> io::Result<File> {
     let (file, name) = new_file("GmO")?;
-    std::fs::remove_file(crate::tree::path(&name))?;
+    remove(&name, Maker::Make)?;
     Ok(file)
 }
 
-/// The file whose lock says which make may write now, as `--sync-mutex` names it.
+/// Keep the makefile from standard input in a file, and return its name.
+pub fn input_file(text: &[u8]) -> io::Result<Vec<u8>> {
+    let (mut file, name) = new_file("Gm")?;
+    if let Err(error) = file.write_all(text) {
+        let _ = remove(&name, Maker::Make);
+        return Err(error);
+    }
+    Ok(name)
+}
+
+/// The file whose lock says which make may write now.
 pub fn new_mutex() -> Option<Vec<u8>> {
-    let (_, name) = new_file("Gm").ok()?;
-    Some([b"fnm:", &name[..]].concat())
+    new_file("Gm").ok().map(|(_, name)| name)
 }
 
 /// Standard output with its buffer. It is written before anything else can write there.
@@ -166,10 +178,16 @@ impl Out {
     /// Write out what a job left in its files.
     pub fn release(&self, held: &Held) {
         let copy = |mut file: &File, to: &mut dyn Write| -> io::Result<()> {
-            let mut text = Vec::new();
             file.seek(SeekFrom::Start(0))?;
-            file.read_to_end(&mut text)?;
-            to.write_all(&text)?;
+            // It can be long, so it goes through a buffer of one size.
+            let mut part = vec![0; 1 << 16];
+            loop {
+                let length = file.read(&mut part)?;
+                if length == 0 {
+                    break;
+                }
+                to.write_all(&part[..length])?;
+            }
             to.flush()?;
             file.set_len(0)?;
             file.seek(SeekFrom::Start(0)).map(drop)

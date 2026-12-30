@@ -1,0 +1,9 @@
+p
+a from p
+make: 'a' is up to date.
+p
+a from p
+make: Nothing to be done for 'p'.
+make: 'a' is up to date.
+make: 'a' is up to date.
+a from p

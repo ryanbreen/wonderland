@@ -54,6 +54,34 @@ pub fn changed(name: &[u8], links: bool) -> io::Result<Option<Time>> {
     Ok(found.max(own))
 }
 
+/// Who made a file that is to go.
+pub enum Maker<'a> {
+    /// This very process: a file for the output of a job, a fifo, a mutex, or what came from
+    /// standard input. Nobody calls this for one that only has its name from elsewhere.
+    Make,
+    /// A recipe of this run, where the file was not there before it.
+    Between,
+    /// A recipe that ended early. The file had this time before, as far as make knows it, and the
+    /// text is said before it goes.
+    Recipe(Option<Time>, &'a dyn Fn()),
+}
+
+/// Remove a file. Nothing else in make does so. The answer is whether it was there, and changed.
+pub fn remove(name: &[u8], maker: Maker<'_>) -> io::Result<bool> {
+    if let Maker::Recipe(before, say) = maker {
+        let Some(time) = changed(name, false).ok().flatten() else { return Ok(false) };
+        if before == Some(time) || !fs::metadata(path(name)).is_ok_and(|data| data.is_file()) {
+            return Ok(false);
+        }
+        say();
+    }
+    match fs::remove_file(path(name)) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 struct Directory {
     names: Set<Str>,
     /// Its time when it was read, or nothing if it was not there.

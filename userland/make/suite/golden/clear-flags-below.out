@@ -1,0 +1,14 @@
+i -- MODE=2 2
+MAKEFLAGS=i -- MODE=2
+MFLAGS=-i
+make[1]: Entering directory 'DIR'
+sub  2
+MAKEFLAGS=
+make[1]: [sub:1: all] Error 1 (ignored)
+make[1]: Leaving directory 'DIR'
+ik --no-print-directory -- MODE=2 2
+MAKEFLAGS=ik --no-print-directory -- MODE=2
+MFLAGS=-ik --no-print-directory
+sub  2
+MAKEFLAGS=
+make[1]: [sub:1: all] Error 1 (ignored)

@@ -3,7 +3,7 @@ use crate::{
     builtin,
     files::{Dep, FileId, Line, Recipe, Rule},
     reader::{directory_for, fill_behind, quoted_words, search_path},
-    text::{is_space, split_directory, words, Pattern, Str},
+    text::{find_outside, is_space, slashes_before, split_directory, trim_start, words, Pattern, Str},
     vars::{Automatic, Frame},
     Make, Res,
 };
@@ -16,13 +16,22 @@ pub struct Match {
     stem: Str,
     directory: Str,
     needs: Vec<Need>,
+    /// All rules in it, in the order of their numbers.
+    rules: Vec<usize>,
+}
+
+/// What a search found for a name. It holds for the same name again while the rules in it are
+/// free, and those that it had to leave out are not.
+pub struct Known {
+    found: Rc<Match>,
+    avoided: Vec<usize>,
 }
 struct Need {
     name: Str,
     plain: bool,
     order: bool,
     wait: bool,
-    through: Option<Box<Match>>,
+    through: Option<Rc<Match>>,
     /// Only an old rule of the search lets it pass.
     vague: bool,
 }
@@ -130,8 +139,9 @@ impl Make {
         }
     }
 
-    /// Look in the search paths for a file that is not where its name says.
-    pub fn search_paths(&mut self, name: &[u8]) -> Option<Str> {
+    /// Look in the search paths for a file that is not where its name says. The answer is also
+    /// whether it stays there, since `GPATH` has the very directory of the search path.
+    pub fn search_paths(&mut self, name: &[u8]) -> Option<(Str, bool)> {
         if name.starts_with(b"/") || (self.vpaths.is_empty() && self.general_path.is_empty()) {
             return None;
         }
@@ -145,14 +155,14 @@ impl Make {
         for directory in directories {
             let path = [&directory[..], name].join(&b'/');
             if self.tree.exists(&path) {
-                return Some(path.into());
+                return Some((path.into(), self.kept_path.contains(&directory)));
             }
         }
         None
     }
 
-    /// Find the file that `-lNAME` stands for.
-    pub fn library(&mut self, name: &[u8]) -> Option<Str> {
+    /// Find the file that `-lNAME` stands for, and whether it stays there.
+    pub fn library(&mut self, name: &[u8]) -> Option<(Str, bool)> {
         let base = name.strip_prefix(b"-l")?;
         let patterns = self.expand_name(b".LIBPATTERNS").unwrap_or_default();
         for pattern in words(&patterns) {
@@ -163,7 +173,7 @@ impl Make {
             let mut file = Vec::new();
             pattern.fill(base, &mut file);
             if self.tree.exists(&file) {
-                return Some(file.into());
+                return Some((file.into(), false));
             }
             if let Some(path) = self.search_paths(&file) {
                 return Some(path);
@@ -171,7 +181,7 @@ impl Make {
             for directory in [&b"/lib/"[..], b"/usr/lib/", b"/usr/local/lib/"] {
                 let path = [directory, &file].concat();
                 if self.tree.exists(&path) {
-                    return Some(path.into());
+                    return Some((path.into(), false));
                 }
             }
         }
@@ -183,7 +193,7 @@ impl Make {
         let value = self.expand_name(b"VPATH")?;
         self.general_path = search_path(&value);
         let value = self.expand_name(b"GPATH")?;
-        self.kept_path = value.split(|&byte| byte == b':' || is_space(byte)).filter(|name| !name.is_empty()).map(Str::from).collect();
+        self.kept_path = search_path(&value);
         Ok(())
     }
 
@@ -210,9 +220,10 @@ impl Make {
     pub fn search_rule(&mut self, file: FileId, depth: u32) -> Res<bool> {
         self.index_rules();
         self.impossible.clear();
+        self.known.clear();
+        self.avoided.clear();
         self.sought = Some(file);
-        let name = self.files[file].path().clone();
-        let name = if self.files[file].found.is_some() { self.files[file].name.clone() } else { name };
+        let name = self.files[file].kept_name().clone();
         self.debug(depth, 'i', || [b"Looking for an implicit rule for '", &name[..], b"'."].concat());
         let mut found = self.find_rule(&name, depth, 0)?;
         if found.is_none() {
@@ -227,7 +238,8 @@ impl Make {
         match found {
             Some(found) => {
                 self.debug(depth, 'i', || self.found_text(&found, &name));
-                self.apply(file, found);
+                self.apply(file, &found);
+                self.known.clear();
                 Ok(true)
             }
             None => {
@@ -283,6 +295,27 @@ impl Make {
         Ok(found)
     }
 
+    /// Find a rule for a file in between. A name that many rules need is searched for once.
+    fn find_through(&mut self, name: &Str, depth: u32, inside: u32) -> Res<Option<Rc<Match>>> {
+        if let Some(known) = self.known.get(name).filter(|_| !self.options.debug.implicit) {
+            let busy = |at: &usize| self.rules[*at].busy;
+            if known.avoided.iter().all(busy) && !known.found.rules.iter().any(busy) {
+                self.avoided.extend(known.avoided.iter().copied());
+                return Ok(Some(known.found.clone()));
+            }
+        }
+        let outer = std::mem::take(&mut self.avoided);
+        let found = self.find_rule(name, depth, inside)?.map(Rc::new);
+        // A rule that this search itself was going through would be left out again.
+        let avoided: Vec<usize> = self.avoided.iter().copied().filter(|&at| self.rules[at].busy).collect();
+        self.avoided = outer;
+        self.avoided.extend(avoided.iter().copied());
+        if let Some(found) = &found {
+            self.known.insert(name.clone(), Known { found: found.clone(), avoided });
+        }
+        Ok(found)
+    }
+
     fn find_rule_with(&mut self, name: &[u8], depth: u32, inside: u32, any: bool) -> Res<Option<Match>> {
         let depth = depth + 1;
         // The length of the stem, the rule, and which of its targets fits.
@@ -299,6 +332,7 @@ impl Make {
         for &at in self.index.ends[last].iter().chain(&self.index.open) {
             let rule = &self.rules[at];
             if rule.busy {
+                self.avoided.insert(at);
                 continue;
             }
             for (which, (text, pattern)) in rule.targets.iter().enumerate() {
@@ -345,35 +379,41 @@ impl Make {
         let stem: Str = pattern.stem(base).unwrap_or(b"").into();
         let directory: Str = directory.into();
         self.debug(depth, 'i', || [b"Trying pattern rule '", &self.rule_text(at)[..], b"' with stem '", &stem[..], b"'."].concat());
-        let mut needs: Vec<Need> = Vec::new();
-        if let Some(later) = rule.later.clone() {
-            let whole = [&directory[..], &stem[..]].concat();
-            let empty = Automatic::default();
-            let (at, percent) = self.archive_names(name);
-            let automatic = Automatic { at, percent, star: whole.into(), ..empty };
-            self.frames.push(Frame::Target(Box::new(automatic), None));
-            let text = self.expand(&later);
-            self.frames.pop();
-            let (mut order, mut wait) = (false, false);
-            for word in quoted_words(&text?) {
-                match &word[..] {
-                    b"|" => order = true,
-                    b".WAIT" => wait = true,
-                    _ => {
-                        let name = fill_behind(&word, &directory, &stem);
-                        let plain = Pattern::new(&word).is_plain();
-                        needs.push(Need { name: crate::text::without_dot(&name).into(), plain, order, wait: std::mem::take(&mut wait), vague: false, through: None });
+        let mut needs: Vec<Need> = Vec::with_capacity(rule.deps.len());
+        for dep in &rule.deps {
+            let name = fill_behind(&dep.text, &directory, &stem);
+            needs.push(Need { name: name.into(), plain: dep.plain, order: dep.order, wait: dep.wait, vague: false, through: None });
+        }
+        // What is expanded once more comes word by word, and only as long as all before it is there.
+        let later = rule.later.clone();
+        let mut rest: &[u8] = later.as_deref().unwrap_or_default();
+        let (mut order, mut wait) = (false, false);
+        let mut place = 0;
+        loop {
+            if place == needs.len() {
+                rest = trim_start(rest);
+                if rest.is_empty() {
+                    break;
+                }
+                let end = find_outside(rest, |at, byte| is_space(byte) && slashes_before(rest, at) % 2 == 0).unwrap_or(rest.len());
+                let (word, tail) = rest.split_at(end);
+                rest = tail;
+                for word in quoted_words(&self.expand_need(name, word, [&directory[..], &stem[..]].concat(), inside == 0)?) {
+                    match &word[..] {
+                        b"|" => order = true,
+                        b".WAIT" => wait = true,
+                        _ => {
+                            let name = fill_behind(&word, &directory, &stem);
+                            let plain = Pattern::new(&word).is_plain();
+                            let wait = std::mem::take(&mut wait);
+                            needs.push(Need { name: crate::text::without_dot(&name).into(), plain, order, wait, vague: false, through: None });
+                        }
                     }
                 }
+                continue;
             }
-        } else {
-            for dep in &rule.deps {
-                let name = fill_behind(&dep.text, &directory, &stem);
-                needs.push(Need { name: name.into(), plain: dep.plain, order: dep.order, wait: dep.wait, vague: false, through: None });
-            }
-        }
-        for place in 0..needs.len() {
             let need = needs[place].name.clone();
+            place += 1;
             if self.impossible.contains(&need) {
                 self.debug(depth, 'i', || {
                     [b"Rejecting rule '", &self.rule_text(at)[..], b"' due to impossible implicit prerequisite '", &need[..], b"'."].concat()
@@ -385,7 +425,7 @@ impl Make {
             let explicit = known.is_some_and(|file| {
                 // An entry of a double-colon rule stands under no name.
                 let own = if inside == 0 { self.sought } else { self.names.get(name).copied() };
-                self.files[file].flags.target || own.is_some_and(|own| self.files[own].names(file))
+                self.files[file].flags.target || self.files[file].flags.phony || own.is_some_and(|own| self.files[own].names(file))
             });
             if explicit {
                 self.debug(depth, 'i', || [b"'", &need[..], b"' ought to exist."].concat());
@@ -398,7 +438,7 @@ impl Make {
             let mentioned = known.is_some_and(|file| self.files[file].flags.mentioned);
             if mentioned && any {
                 self.debug(depth, 'i', || [b"Using compatibility rule '", &self.rule_text(at)[..], b"' due to '", &need, b"'."].concat());
-                needs[place].vague = true;
+                needs[place - 1].vague = true;
                 continue;
             }
             if mentioned {
@@ -417,7 +457,7 @@ impl Make {
                 [b"Looking for a rule with ", kind, b" file '", &need[..], b"'."].concat()
             });
             self.rules[at].busy = true;
-            let through = self.find_rule(&need, depth, inside + 1);
+            let through = self.find_through(&need, depth, inside + 1);
             self.rules[at].busy = false;
             let through = through?;
             let shown = if through.is_some() { "" } else { "No implicit rule found for '" };
@@ -434,9 +474,25 @@ impl Make {
                 });
                 return Ok(None);
             };
-            needs[place].through = Some(Box::new(through));
+            needs[place - 1].through = Some(through);
         }
-        Ok(Some(Match { rule: at, target: which, stem, directory, needs }))
+        let mut rules = vec![at];
+        needs.iter().filter_map(|need| need.through.as_ref()).for_each(|through| rules.extend_from_slice(&through.rules));
+        rules.sort_unstable();
+        rules.dedup();
+        Ok(Some(Match { rule: at, target: which, stem, directory, needs, rules }))
+    }
+
+    /// Expand one word of the prerequisites of a rule for this name. Only the file that the search
+    /// is for has variables of its own by now.
+    fn expand_need(&mut self, name: &[u8], word: &[u8], stem: Vec<u8>, first: bool) -> Res<Vec<u8>> {
+        let (at, percent) = self.archive_names(name);
+        let automatic = Automatic { at, percent, star: stem.into(), ..Automatic::default() };
+        let scope = self.sought.filter(|_| first).and_then(|file| self.files[file].scope.clone());
+        self.frames.push(Frame::Target(Box::new(automatic), scope));
+        let text = self.expand(word);
+        self.frames.pop();
+        text
     }
 
     /// `$@` and `$%` for a name.
@@ -451,18 +507,21 @@ impl Make {
     }
 
     /// Put what a search found into the file, and into those in between.
-    fn apply(&mut self, file: FileId, found: Match) {
+    fn apply(&mut self, file: FileId, found: &Match) {
+        // With its recipe it is known, also where it is in between for itself.
+        let recipe = self.rules[found.rule].recipe.clone();
+        self.files[file].recipe = recipe;
         let mut deps = Vec::with_capacity(found.needs.len());
-        for need in found.needs {
+        for need in &found.needs {
             let dep = self.file(&need.name);
-            if let Some(through) = need.through {
+            if let Some(through) = &need.through {
                 let file = &mut self.files[dep];
                 file.flags.searched = true;
                 file.flags.mentioned |= need.plain;
                 file.flags.explicit |= need.plain;
                 file.flags.settled |= file.items.is_empty();
                 if self.files[dep].recipe.is_none() {
-                    self.apply(dep, *through);
+                    self.apply(dep, through);
                 }
                 let flags = &mut self.files[dep].flags;
                 flags.intermediate |= !flags.explicit && !flags.target && !flags.not_intermediate && !self.none_intermediate;
@@ -471,23 +530,26 @@ impl Make {
                 let flags = &mut self.files[dep].flags;
                 flags.intermediate |= !flags.explicit && !flags.target && !flags.not_intermediate && !self.none_intermediate;
             }
-            deps.push(Dep { file: dep, order: need.order, wait: need.wait, newer: false, hidden: false });
+            deps.push(Dep { file: dep, order: need.order, wait: need.wait, newer: false, hidden: false, joined: false });
         }
         let rule = &self.rules[found.rule];
-        let recipe = rule.recipe.clone();
         let pattern = rule.targets[found.target].0.clone();
         let mut peers = Vec::new();
         if rule.targets.len() > 1 {
-            for (at, (text, pattern)) in rule.targets.iter().enumerate().filter(|&(at, _)| at != found.target) {
+            for (at, (text, pattern)) in rule.targets.iter().enumerate().rev().filter(|&(at, _)| at != found.target) {
                 debug_assert!(at != found.target);
                 let mut name = if text.contains(&b'/') { Vec::new() } else { found.directory.to_vec() };
                 pattern.fill(&found.stem, &mut name);
-                peers.push(name);
+                peers.push((name, text.clone()));
             }
         }
         let stem: Str = [&found.directory[..], &found.stem[..]].concat().into();
-        for name in peers {
+        // Those of a search for another target were a guess.
+        self.files[file].peers.clear();
+        let mut precious_peers = Vec::new();
+        for (name, pattern) in peers {
             let peer = self.file(&name);
+            precious_peers.push((peer, pattern));
             self.files[file].peers.push(peer);
             self.files[file].flags.peered = true;
             if self.files[peer].recipe.is_none() {
@@ -497,12 +559,14 @@ impl Make {
         }
         // A file has the marks that special targets give to the pattern of its rule.
         let (precious, kept) = (self.precious_patterns.contains(&pattern), self.not_intermediate_patterns.contains(&pattern));
+        for (peer, pattern) in precious_peers {
+            self.files[peer].flags.precious |= self.precious_patterns.contains(&pattern);
+        }
         let file = &mut self.files[file];
         file.flags.precious |= precious;
         file.flags.not_intermediate |= kept;
         deps.append(&mut file.deps);
         file.deps = deps;
-        file.recipe = recipe;
         file.stem = Some(stem);
         file.pattern = Some(pattern);
     }

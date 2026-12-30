@@ -1,0 +1,14 @@
+make: Circular q.c <- q.b dependency dropped.
+q.c from
+q.a.x from q.c
+q.b from q.a.x
+q.a from q.b q.c
+make: Circular q.a.x <- q.c dependency dropped.
+q.a.x from
+q.b from q.a.x
+q.c from q.b
+q.d
+q.b from q.d
+q.c from q.b
+q.a.x from q.c
+make: 'q.b' is up to date.

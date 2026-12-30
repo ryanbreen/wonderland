@@ -1,0 +1,5 @@
+cat > Makefile <<'E'
+MAKEFLAGS += -f alternate.mk -W input -C d -h
+all: input ; @echo from Makefile '$(MAKEFLAGS)'; touch all
+E
+touch input all; mkdir d; make; make -f Makefile

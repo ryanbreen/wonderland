@@ -93,7 +93,7 @@ fn is_endef(line: &[u8]) -> bool {
 /// Whether a line of a part that is left out begins a definition of several lines.
 fn begins_define(line: &[u8]) -> bool {
     let mut rest = line;
-    for word in [&b"override"[..], b"private", b"export"].iter().cycle().take(9) {
+    for word in [&b"override"[..], b"private", b"export", b"unexport"].iter().cycle().take(12) {
         if is_word(rest, word) {
             rest = trim_start(&rest[word.len()..]);
         }
@@ -105,14 +105,7 @@ impl Make {
     /// Read a makefile by its name. What says that it is not there.
     pub fn read_makefile(&mut self, name: &[u8]) -> Result<Res<()>, std::io::Error> {
         let name = without_dot(name);
-        let bytes = if name == b"-" {
-            let mut text = Vec::new();
-            std::io::Read::read_to_end(&mut std::io::stdin().lock(), &mut text)?;
-            self.read_input = Some(text.clone());
-            text
-        } else {
-            std::fs::read(path(name))?
-        };
+        let bytes = std::fs::read(path(name))?;
         // The list can be long, so its bytes are in one buffer all the time, and copied once.
         let mut list = std::mem::take(&mut self.list);
         let known: &[u8] = self.vars.get(&b"MAKEFILE_LIST"[..]).map_or(b"", |var| &var.value);
@@ -350,12 +343,10 @@ impl Make {
     fn assign_global(&mut self, name: &[u8], op: Op, value: &[u8], modifiers: Modifiers) -> Res<()> {
         let origin = if modifiers.over { Origin::Override } else { Origin::File };
         self.assign(name, op, value, origin)?;
-        if modifiers.export || modifiers.private {
+        if modifiers.export.is_some() || modifiers.private {
             if let Some(var) = self.vars.get_mut(name) {
                 var.private = modifiers.private;
-                if modifiers.export {
-                    var.export = Export::Yes;
-                }
+                var.export = modifiers.export.unwrap_or(var.export);
             }
             self.environment = None;
         }
@@ -373,7 +364,8 @@ impl Make {
             match word {
                 b"override" => modifiers.over = true,
                 b"private" => modifiers.private = true,
-                b"export" => modifiers.export = true,
+                b"export" => modifiers.export = Some(Export::Yes),
+                b"unexport" => modifiers.export = Some(Export::No),
                 b"define" => {
                     self.close(open)?;
                     self.define(tail, lines, modifiers)?;
@@ -698,6 +690,7 @@ impl Make {
                 let done = self.assign_own(&mut own, name, assignment.op, &value, assignment.modifiers);
                 self.frames.pop();
                 self.files[file].own = own;
+                self.files[file].flags.mentioned = true;
                 done?;
             } else {
                 let mut own = Vec::new();
@@ -811,14 +804,15 @@ impl Make {
             self.default_goal(&name)?;
         }
         if open.grouped {
-            for &file in &group {
+            for &file in group.iter().rev() {
                 if std::mem::replace(&mut self.files[file].flags.grouped, true) {
                     let text = [b"warning: overriding group membership for target '", &self.files[file].name[..], b"'"].concat();
                     let place = recipe.as_ref().map(|recipe| recipe.place(recipe.first_line()));
                     self.say_at(place.as_ref(), &text);
+                    // The group that it leaves still needs what it needs, but does not make it.
                     self.files[file].peers.clear();
                 }
-                self.files[file].peers.extend(group.iter().filter(|&&other| other != file));
+                self.files[file].peers.extend(group.iter().rev().filter(|&&other| other != file));
             }
         }
         Ok(())
@@ -877,6 +871,14 @@ impl Make {
                 self.files[file].recipe = None;
             }
             b".ONESHELL" => self.one_shell = true,
+            b".WAIT" => {
+                if !deps.is_empty() {
+                    self.say_here(b".WAIT should not have prerequisites");
+                }
+                if recipe {
+                    self.say_here(b".WAIT should not have commands");
+                }
+            }
             b".SUFFIXES" if deps.is_empty() => {
                 let file = self.file(name);
                 self.files[file].items.clear();
@@ -910,7 +912,7 @@ impl Make {
                 self.files[file].flags.mentioned = true;
                 self.files[file].flags.explicit |= !self.vague;
                 self.files[file].flags.read |= !self.running;
-                deps.push(Dep { file, order, wait: std::mem::take(&mut wait), newer: false, hidden: false });
+                deps.push(Dep { file, order, wait: std::mem::take(&mut wait), newer: false, hidden: false, joined: false });
             }
         }
         deps
@@ -942,22 +944,20 @@ impl Make {
         deps
     }
 
-    /// Add a pattern rule. One with the same targets and prerequisites is replaced, or stays if
-    /// `over` is not set.
+    /// Add a pattern rule. It takes the place of an earlier one that has no other target and the
+    /// same prerequisites. Without `over`, that one stays.
     pub fn add_rule(&mut self, rule: Rule, over: bool) {
-        let first = rule.targets.first().map(|target| target.0.clone());
-        let same = first.and_then(|first| self.rule_places.get(&first).cloned()).unwrap_or_default().into_iter().find(|&at| {
+        let places = rule.targets.iter().filter_map(|target| self.rule_places.get(&target.0)).flatten();
+        let same = places.copied().filter(|&at| {
             let old = &self.rules[at];
-            old.targets.len() == rule.targets.len()
-                && old.targets.iter().zip(&rule.targets).all(|(old, new)| old.0 == new.0)
-                && old.deps == rule.deps
-                && old.later == rule.later
+            old.targets.len() == 1 && old.deps == rule.deps && old.later == rule.later
         });
-        if let Some(at) = same {
-            if over {
-                self.rules[at] = rule;
+        if let Some(at) = same.min() {
+            if !over {
+                return;
             }
-            return;
+            // The numbers of the others stay as they are.
+            self.rules[at].targets.clear();
         }
         let at = self.rules.len();
         for target in &rule.targets {
@@ -971,13 +971,13 @@ pub fn is_missing(error: &std::io::Error) -> bool {
     matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory)
 }
 
-/// The directories of a search path, between colons or blanks.
+/// The directories of a search path, between colons or blanks, without the slashes at their ends.
 pub fn search_path(text: &[u8]) -> Vec<Str> {
     text.split(|&byte| byte == b':' || is_space(byte))
         .filter(|name| !name.is_empty())
         .map(|name| {
             let kept = name.iter().rposition(|&byte| byte != b'/').map_or(1, |last| last + 1);
-            Str::from(without_dot(&name[..kept]))
+            Str::from(&name[..kept])
         })
         .collect()
 }
@@ -1030,6 +1030,21 @@ pub fn fill_words(text: &[u8], stem: &[u8]) -> Vec<u8> {
             filled.push(b' ');
         }
         requote(&fill_name(&word, stem), &mut filled);
+    }
+    filled
+}
+
+/// Put a stem in the place of the first `%` of each part between blanks.
+pub fn fill_first(text: &[u8], stem: &[u8]) -> Vec<u8> {
+    let mut filled = Vec::with_capacity(text.len());
+    let mut open = true;
+    for &byte in text {
+        if byte == b'%' && std::mem::take(&mut open) {
+            filled.extend_from_slice(stem);
+        } else {
+            open |= is_blank(byte);
+            filled.push(byte);
+        }
     }
     filled
 }

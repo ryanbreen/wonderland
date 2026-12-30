@@ -1,0 +1,15 @@
+make b.mk
+make a.mk
+make a.mk
+make: *** No rule to make target 'a.mk'.  Stop.
+2
+Makefile
+b.mk
+in
+run
+steps
+make b.mk
+make a.mk
+make a.mk
+make: *** No rule to make target 'a.mk', needed by 'app'.  Stop.
+2

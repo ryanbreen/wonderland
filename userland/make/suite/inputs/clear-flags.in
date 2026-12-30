@@ -1,0 +1,4 @@
+cat > Makefile <<'E'
+all: ; @echo '$(MAKEFLAGS)' '$(MODE)' '$(MFLAGS)'
+E
+MAKEFLAGS='ik -- MODE=debug' make -nrR MAKEFLAGS=; MAKEFLAGS='ik -- MODE=debug' make -n MAKEFLAGS=s; MAKEFLAGS=ik make -s MAKEFLAGS=n; make -k MAKEFLAGS= A=1; make -k MAKEFLAGS=e A=1;  make -k MAKEFLAGS+=s A=1

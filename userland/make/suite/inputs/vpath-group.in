@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+all: one two ; @echo $^
+one two &: a ; @echo $@; touch $@
+%.x %.y: %.a ; @echo $@; touch $@
+E
+mkdir -p keep; touch -d 2020-01-01 keep/one keep/two keep/p.x keep/p.y; touch a p.a keep/p.a; make VPATH=keep GPATH=keep; ls . keep; make VPATH=keep GPATH=keep p.x p.y; ls . keep; make VPATH=keep p.x p.y; ls . keep

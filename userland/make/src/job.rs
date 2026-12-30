@@ -5,8 +5,8 @@ use crate::{
     functions::reason_of,
     options::Sync,
     out::Held,
-    text::{is_blank, words, Str},
-    tree::path,
+    text::{is_blank, is_space, words, Str},
+    tree::{path, remove, Maker},
     vars::{Export, Frame, Origin, Scope},
     Make, Res, Stop,
 };
@@ -65,6 +65,8 @@ pub struct Job {
     ran: bool,
     /// Whether it is the one that reads the standard input of make.
     reads: bool,
+    /// Whether -n was given when it began. A makefile that is a goal has it, and others do not.
+    shows: bool,
     /// Whether -t leaves out lines of it, and sets the time of the target instead.
     skips: bool,
     /// Whether -n leaves out lines of it, which would have changed the target.
@@ -123,6 +125,50 @@ fn plain_words(line: &[u8]) -> Option<Vec<Vec<u8>>> {
     (!first.is_empty() && !SHELL_WORDS.contains(&first.as_slice())).then_some(list)
 }
 
+/// The words of `.SHELLFLAGS` without their quoting, or nothing where only a shell can tell them.
+fn flag_words(text: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let mut list: Vec<Vec<u8>> = Vec::new();
+    let mut word: Option<Vec<u8>> = None;
+    let mut bytes = text.iter().copied();
+    while let Some(byte) = bytes.next() {
+        match byte {
+            byte if is_space(byte) => list.extend(word.take()),
+            b'\'' => {
+                let word = word.get_or_insert_default();
+                loop {
+                    match bytes.next()? {
+                        b'\'' => break,
+                        byte => word.push(byte),
+                    }
+                }
+            }
+            b'"' => {
+                let word = word.get_or_insert_default();
+                loop {
+                    match bytes.next()? {
+                        b'"' => break,
+                        b'$' | b'`' => return None,
+                        b'\\' => match bytes.next()? {
+                            b'\n' => {}
+                            byte @ (b'"' | b'\\' | b'$' | b'`') => word.push(byte),
+                            byte => word.extend([b'\\', byte]),
+                        },
+                        byte => word.push(byte),
+                    }
+                }
+            }
+            b'\\' => match bytes.next()? {
+                b'\n' => {}
+                byte => word.get_or_insert_default().push(byte),
+            },
+            b'#' | b';' | b'*' | b'?' | b'[' | b']' | b'&' | b'|' | b'<' | b'>' | b'(' | b')' | b'{' | b'}' | b'$' | b'`' | b'^' | b'~' | b'!' => return None,
+            byte => word.get_or_insert_default().push(byte),
+        }
+    }
+    list.extend(word);
+    Some(list)
+}
+
 /// A name for a shell variable, as export without names takes it.
 fn is_shell_name(name: &[u8]) -> bool {
     let start = name.first().is_some_and(|&byte| byte.is_ascii_alphabetic() || byte == b'_');
@@ -176,39 +222,64 @@ impl Make {
         sigaction(Signal::CHLD.number(), Some(&Sigaction::counted()), None)
     }
 
-    /// The program that make takes for recipes, and its options.
-    fn shell_words(&mut self) -> Res<(Vec<Vec<u8>>, Vec<Vec<u8>>, bool)> {
-        let own = self.expand_name(b"SHELL")?;
-        let flags = self.expand_name(b".SHELLFLAGS")?;
-        let plain = own == b"/bin/sh" && matches!(crate::text::trim(&flags), b"-c" | b"-ec");
-        let mut own: Vec<Vec<u8>> = words(&own).map(<[u8]>::to_vec).collect();
-        if own.is_empty() {
-            own.push(b"/bin/sh".to_vec());
-        }
-        Ok((own, words(&flags).map(<[u8]>::to_vec).collect(), plain))
-    }
-
-    /// The arguments for a line of a recipe, or of the function `shell`.
+    /// The arguments for a line of a recipe, or of the function `shell`, with the program that
+    /// `SHELL` names and the options of `.SHELLFLAGS`. A target can have its own ones.
     fn arguments(&mut self, line: &[u8], ignore: bool) -> Res<Vec<Vec<u8>>> {
-        let (mut args, mut flags, plain) = self.shell_words()?;
-        if plain {
+        let shell = if self.find(b"SHELL").is_some() { self.expand_name(b"SHELL")? } else { b"/bin/sh".to_vec() };
+        let mut flags = self.expand_name(b".SHELLFLAGS")?;
+        if shell == b"/bin/sh" && matches!(crate::text::trim(&flags), b"-c" | b"-ec") {
             if let Some(words) = plain_words(line) {
                 return Ok(words);
             }
         }
         // POSIX wants a shell that ends at an error, but not where errors do not count.
-        if ignore && self.posix && flags == [b"-ec"] && self.vars.get(&b".SHELLFLAGS"[..]).is_some_and(|var| var.origin == Origin::Default) {
-            flags = vec![b"-c".to_vec()];
+        if ignore && self.posix && flags == b"-ec" && self.find_var(b".SHELLFLAGS").is_some_and(|var| var.origin == Origin::Default) {
+            flags = b"-c".to_vec();
         }
+        let Some(mut flags) = flag_words(&flags) else {
+            let mut script = [&shell[..], b" ", &flags, b" '"].concat();
+            for &byte in line {
+                script.extend_from_slice(if byte == b'\'' { b"'\\''" } else { std::slice::from_ref(&byte) });
+            }
+            script.push(b'\'');
+            return Ok(vec![b"/bin/sh".to_vec(), b"-c".to_vec(), script]);
+        };
+        let mut args: Vec<Vec<u8>> = words(&shell).map(<[u8]>::to_vec).collect();
         args.append(&mut flags);
         args.push(line.to_vec());
         Ok(args)
+    }
+
+    /// The arguments and the environment for a line of a recipe, both by the variables of its
+    /// target, or nothing for a line that does nothing and needs no program for that.
+    fn prepare(&mut self, job: &mut Job, line: &[u8], ignore: bool) -> Res<Option<(Vec<Vec<u8>>, Rc<Environment>)>> {
+        if line == b":" && self.find(b"SHELL").is_none_or(|(shell, _)| is_posix_shell(&shell)) {
+            return Ok(None);
+        }
+        let args = self.arguments(line, ignore)?;
+        let environment = match &job.environment {
+            Some(environment) => environment.clone(),
+            None => {
+                let scope = self.files[job.file].scope.clone();
+                let environment = self.environment(scope.as_deref())?;
+                job.environment = Some(environment.clone());
+                environment
+            }
+        };
+        Ok(Some((args, environment)))
     }
 
     /// Expand a recipe, and run what it asks for.
     pub fn launch(&mut self, file: FileId) -> Res<()> {
         let Some(recipe) = self.files[file].recipe.clone() else { return Ok(()) };
         self.files[file].state = State::Running;
+        for at in 0..self.files[file].peers.len() {
+            // Only what is not there yet can go away again in the end.
+            let peer = self.files[file].peers[at];
+            if self.files[peer].flags.intermediate {
+                self.stamp(peer);
+            }
+        }
         let automatic = self.automatic_for(file);
         let scope = self.files[file].scope.clone();
         self.frames.push(Frame::Target(Box::new(automatic), scope));
@@ -237,6 +308,7 @@ impl Make {
             held: None,
             ran: false,
             reads: false,
+            shows: self.options.just_print,
             skips: touches && recipe_skips,
             pretends: self.options.just_print && recipe_skips,
             refused: false,
@@ -276,7 +348,8 @@ impl Make {
             why.extend_from_slice(b"target does not exist");
         } else {
             let mut first = true;
-            for dep in file.deps.iter().filter(|dep| dep.newer && !dep.order) {
+            let mut seen = crate::text::Set::default();
+            for dep in file.deps.iter().filter(|dep| dep.newer && !dep.order && !dep.hidden && seen.insert(dep.file)) {
                 crate::text::push_word(&mut why, &mut first, self.files[dep.file].path());
             }
             if first {
@@ -363,7 +436,7 @@ impl Make {
     fn touch(&mut self, job: &mut Job) -> Res<()> {
         let name = self.files[job.file].name.clone();
         self.work.started += 1;
-        self.files[job.file].flags.started = true;
+        (self.files[job.file].flags.started, self.files[job.file].flags.launched) = (true, true);
         job.ran = true;
         if !self.options.silent {
             self.out.write(&[b"touch ", &name[..], b"\n"].concat());
@@ -395,9 +468,9 @@ impl Make {
         let mut late = false;
         while let Some(command) = job.commands.get(job.next) {
             job.next += 1;
-            if self.only_asks() && !command.recursive {
+            if self.options.question && !command.recursive {
                 if job.ran {
-                    self.delete_target(job.file, job.held.as_ref());
+                    self.delete_target(job.file);
                 }
                 self.finish(job, Status::Question);
                 return Ok(());
@@ -407,17 +480,18 @@ impl Make {
                 continue;
             }
             late = false;
-            let show = !command.silent || self.options.just_print || self.options.trace || self.options.debug.print;
+            self.files[job.file].flags.launched = true;
+            let show = !command.silent || job.shows || self.options.trace || self.options.debug.print;
             self.files[job.file].flags.started = true;
             if job.pid == 0 && !job.ran {
                 self.work.started += 1;
             }
-            let runs = !self.options.just_print || command.recursive;
+            let runs = !job.shows || command.recursive;
             if runs && !self.free_job(&mut job)? {
                 return Ok(());
             }
             if runs && self.holds() {
-                self.hold(&mut job);
+                self.hold(&mut job)?;
             }
             // The output of a make below is held only if all of it is.
             let command = &job.commands[job.next - 1];
@@ -435,33 +509,42 @@ impl Make {
                 }
             }
             let (text, ignore, recursive) = (command.text.clone(), command.ignore, command.recursive);
-            // This line does nothing, and needs no program for that.
-            if text == b":" && self.vars.get(&b"SHELL"[..]).is_none_or(|shell| is_posix_shell(&shell.value)) {
-                job.ran = true;
-                continue;
-            }
-            let args = self.arguments(&text, ignore)?;
-            let environment = match &job.environment {
-                Some(environment) => environment.clone(),
-                None => {
-                    let automatic = self.automatic_for(job.file);
-                    let scope = self.files[job.file].scope.clone();
-                    self.frames.push(Frame::Target(Box::new(automatic), scope.clone()));
-                    let environment = self.environment(scope.as_deref());
-                    self.frames.pop();
-                    let environment = environment?;
-                    job.environment = Some(environment.clone());
-                    environment
+            let automatic = self.automatic_for(job.file);
+            self.frames.push(Frame::Target(Box::new(automatic), self.files[job.file].scope.clone()));
+            let prepared = self.prepare(&mut job, &text, ignore);
+            self.frames.pop();
+            let (args, environment) = match prepared {
+                Ok(Some(prepared)) => prepared,
+                Ok(None) => {
+                    job.ran = true;
+                    continue;
+                }
+                Err(stop) => {
+                    // Its token is for the other makes, also at the end of this one.
+                    self.leave(&mut job);
+                    return Err(stop);
                 }
             };
-            if let Some(server) = &self.server {
-                server.share(recursive);
-            }
-            job.reads = self.work.jobs.iter().all(|other| !other.reads);
-            self.use_input(job.reads);
             job.ran = true;
             let held = job.held.clone().filter(|_| !through);
-            match self.start_with(&args, &environment, held.as_deref()) {
+            let started = loop {
+                if let Some(server) = &self.server {
+                    server.share(recursive);
+                }
+                job.reads = self.work.jobs.iter().all(|other| !other.reads);
+                self.use_input(job.reads);
+                match self.start_with(&args, &environment, held.as_deref()) {
+                    // A job that ends makes room.
+                    Err(error) if is_full(&error) && !self.work.jobs.is_empty() => {
+                        if let Err(stop) = self.wait_for_job() {
+                            self.leave(&mut job);
+                            return Err(stop);
+                        }
+                    }
+                    started => break started,
+                }
+            };
+            match started {
                 Ok(pid) => {
                     let first = job.pid == 0;
                     job.pid = pid;
@@ -514,11 +597,16 @@ impl Make {
         !matches!(self.options.sync, None | Some(Sync::None)) && self.most_jobs() != 1
     }
 
-    fn hold(&mut self, job: &mut Job) {
-        if job.held.is_none() {
-            // Without room for it, the output comes as it is.
-            job.held = Held::new().ok().map(Rc::new);
+    fn hold(&mut self, job: &mut Job) -> Res<()> {
+        while job.held.is_none() {
+            match Held::new() {
+                Ok(held) => job.held = Some(Rc::new(held)),
+                Err(error) if is_full(&error) && !self.work.jobs.is_empty() => self.wait_for_job()?,
+                // Without any room for it, the output comes as it is.
+                Err(_) => break,
+            }
         }
+        Ok(())
     }
 
     /// Write out what a job has held, between the lines that name the directory.
@@ -657,59 +745,63 @@ impl Make {
             text.extend_from_slice(&[b" shuffle=", &crate::options::shuffle_text(shuffle)[..]].concat());
         }
         if ignore {
+            self.tell_trouble();
             if !self.options.silent {
                 self.with_held(job, |make| make.say(&text));
             }
             return true;
         }
-        if self.is_optional() {
-            return false;
+        self.files[job.file].broken = Some(line);
+        if !self.is_optional() {
+            self.tell_trouble();
+            self.with_held(job, |make| make.say(&text));
         }
-        self.tell_trouble();
-        self.with_held(job, |make| make.say(&text));
         if self.delete_on_error || status.signal().is_some() {
-            self.delete_target(job.file, job.held.as_ref());
+            self.delete_target(job.file);
         }
         false
     }
 
-    /// Remove a target that its recipe left half made.
-    fn delete_target(&mut self, id: FileId, held: Option<&Rc<Held>>) {
-        let mut all = vec![id];
-        all.extend(self.files[id].peers.iter().copied());
-        for id in all {
-            let file = &self.files[id];
+    /// Remove a target that its recipe left half made, and the others that the recipe makes.
+    fn delete_target(&self, id: FileId) {
+        let target = self.files[id].kept_name();
+        for other in std::iter::once(id).chain(self.files[id].peers.iter().copied()) {
+            let file = &self.files[other];
             if file.flags.phony || file.flags.precious || crate::archive::parts(&file.name).is_some() {
                 continue;
             }
-            let name = file.name.clone();
-            let before = file.stamp;
-            let Some(time) = crate::tree::changed(&name, false).ok().flatten() else { continue };
-            if before == Stamp::At(time) || !fs::metadata(path(&name)).is_ok_and(|data| data.is_file()) {
-                continue;
-            }
-            let text = [b"*** Deleting file '", &name[..], b"'"].concat();
-            let kept = self.out.held.replace(held.cloned());
-            self.say(&text);
-            self.out.held.replace(kept);
-            if let Err(error) = fs::remove_file(path(&name)) {
-                let text = [b"unlink: ", &name[..], b": ", reason_of(&error).as_bytes()].concat();
-                self.say(&text);
+            let name = file.kept_name();
+            let say = || {
+                let whose = if other == id { Vec::new() } else { [b"[", &target[..], b"] "].concat() };
+                self.say(&[b"*** ", &whose[..], b"Deleting file '", name, b"'"].concat());
+            };
+            let before = match file.stamp {
+                Stamp::At(time) => Some(time),
+                _ => None,
+            };
+            if let Err(error) = remove(name, Maker::Recipe(before, &say)) {
+                self.say(&[b"unlink: ", &name[..], b": ", reason_of(&error).as_bytes()].concat());
             }
         }
     }
 
-    /// End a job, and with it the update of its target.
-    fn finish(&mut self, mut job: Job, status: Status) {
+    /// Write out what a job has held, and give its token back.
+    fn leave(&mut self, job: &mut Job) {
         if let Some(held) = job.held.take() {
             self.release(&held);
         }
         if let (Some(token), Some(server)) = (job.token.take(), &mut self.server) {
             server.give(token);
         }
+    }
+
+    /// End a job, and with it the update of its target.
+    fn finish(&mut self, mut job: Job, status: Status) {
+        self.leave(&mut job);
         if job.pid != 0 {
             self.debug(0, 'j', || format!("Removing child 0x{:012x} PID {} from chain.", job.file, job.pid).into_bytes());
         }
+        self.files[job.file].flags.pretended = job.pretends;
         if status == Status::Good {
             self.after_recipe(job.file, !job.pretends);
         }
@@ -835,7 +927,7 @@ impl Make {
         self.ending = true;
         let signal = ENDINGS.into_iter().find(|signal| caught(signal.number()) > 0).unwrap_or(Signal::TERM);
         for at in 0..self.work.jobs.len() {
-            self.delete_target(self.work.jobs[at].file, None);
+            self.delete_target(self.work.jobs[at].file);
         }
         // The keys of a terminal send the others to the jobs too.
         if signal == Signal::TERM {
@@ -858,7 +950,7 @@ impl Make {
         }
         self.remove_intermediates();
         self.out.flush();
-        self.remove_mutex();
+        self.remove_own();
         self.server = None;
         if signal == Signal::QUIT {
             // This one would leave a core file.
@@ -1042,22 +1134,17 @@ impl Make {
         }
         strings.extend(CString::new(format!("MAKE_RESTARTS={}", self.restarts + 1)));
         strings.extend(CString::new(format!("MAKELEVEL={}", self.level)));
+        if let Some(name) = &self.input_file {
+            // The new run reads this file for `-`, and removes it in the end.
+            strings.extend(CString::new([format!("{INPUT_FILE}={}:", std::process::id()).as_bytes(), name].concat()));
+        }
         let search = self.first_environment.iter().find(|(name, _)| **name == *b"PATH").map(|(_, value)| value.to_vec()).unwrap_or_default();
         let environment = Environment { strings, path: search };
         self.out.flush();
-        if let Some(text) = &self.read_input {
-            // The new run reads the makefile from standard input once more.
-            let again = crate::out::nameless().and_then(|mut file| {
-                io::Write::write_all(&mut file, text)?;
-                io::Seek::rewind(&mut file)?;
-                shell::replace(file.as_raw_fd(), 0)
-            });
-            if let Err(error) = again {
-                return Err(self.fail(&format!("cannot keep the makefile from standard input: {}", reason_of(&error))));
-            }
+        // The new run joins the jobserver of the make above again, or makes one of its own.
+        if let Some(server) = self.server.take() {
+            server.pass_on();
         }
-        // The new run makes a jobserver of its own.
-        self.server = None;
         if self.first_directory != self.directory {
             if let Err(error) = std::env::set_current_dir(crate::tree::path(&self.first_directory)) {
                 let text = [&self.first_directory[..], b": ", reason_of(&error).as_bytes()].concat();
@@ -1075,6 +1162,15 @@ impl Make {
         self.say(&text);
         Err(Stop(2))
     }
+}
+
+/// The variable that names the makefile from standard input to the next run of the same process.
+pub const INPUT_FILE: &str = "MAKE_INPUT_FILE";
+
+/// Whether the process or the system has no more room for open files.
+fn is_full(error: &io::Error) -> bool {
+    // ENFILE and EMFILE.
+    matches!(error.raw_os_error(), Some(23 | 24))
 }
 
 /// Take one tab away behind each line end that a backslash joins to the line before it.
@@ -1177,6 +1273,16 @@ mod tests {
         assert_eq!(words(b"echo ''").as_deref(), Some(&b"echo|"[..]));
         for line in [&b"a; b"[..], b"cd x", b"a=b c", b"echo \"x\"", b"echo 'x", b"echo $x", b"", b"a\\"] {
             assert_eq!(words(line), None, "{}", String::from_utf8_lossy(line));
+        }
+    }
+
+    #[test]
+    fn shell_flags_are_quoted_as_in_a_shell() {
+        let words = |text: &[u8]| flag_words(text).map(|words| words.join(&b'|'));
+        assert_eq!(words(b"-e  -o pipefail -c").as_deref(), Some(&b"-e|-o|pipefail|-c"[..]));
+        assert_eq!(words(b"'A=1 2' \"b \\\" \\c\" d\\ e ''").as_deref(), Some(&b"A=1 2|b \" \\c|d e|"[..]));
+        for text in [&b"-c;"[..], b"\"$x\"", b"$x", b"'a", b"`a`"] {
+            assert_eq!(words(text), None);
         }
     }
 

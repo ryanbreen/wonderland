@@ -1,0 +1,19 @@
+[main.ld main.o][main.ld main.o][main.ld][][]
+make: *** No rule to make target 'main.o', needed by 'app'.  Stop.
+1[][]
+2[a][a]
+3[a b][a][]
+4[a b c][a][d]
+a b c | d
+1 []
+x[1][a1]
+st1 a1 b
+2 []
+st2 a2
+1[]
+2[a]
+3[a b]
+1[]
+dd a
+2[]
+dd b

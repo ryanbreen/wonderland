@@ -1,0 +1,39 @@
+echo y > y
+echo 'X = made' > x.mk
+echo not
+make: 'x.mk' is up to date.
+0
+Makefile
+in
+run
+steps
+x.mk
+X = made
+echo y > y
+echo 'X = made' > x.mk
+echo not
+make: 'x.mk' is up to date.
+Makefile
+in
+run
+steps
+x.mk
+X = made
+1
+Makefile
+in
+run
+steps
+x.mk
+touch y
+echo 'X = made' > x.mk
+touch x.mk
+touch x.mk
+make: 'x.mk' is up to date.
+0
+Makefile
+in
+run
+steps
+x.mk
+y

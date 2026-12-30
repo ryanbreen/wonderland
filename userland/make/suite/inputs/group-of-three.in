@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+.DELETE_ON_ERROR:
+a b c d &: ; touch a b c d; false
+%.x %.y %.z %.w: ; touch $*.x $*.y $*.z $*.w; false
+E
+make c; make p.y; make a

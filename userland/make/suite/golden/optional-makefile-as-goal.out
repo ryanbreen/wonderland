@@ -1,0 +1,37 @@
+try a.mk
+try c
+make: *** No rule to make target 'a.mk'.  Stop.
+try a.mk
+try c
+make: *** No rule to make target 'a.mk', needed by 'all'.  Stop.
+try a.mk
+try c
+make: *** No rule to make target 'c', needed by 'b.mk'.  Stop.
+try a.mk
+try c
+make: *** No rule to make target 'c', needed by 'b.mk'.  Stop.
+try a.mk
+try c
+make: *** No rule to make target 'a.mk', needed by 'all'.
+make: Target 'all' not remade because of errors.
+make: *** No rule to make target 'c', needed by 'b.mk'.
+try a.mk
+make: [Makefile:2: a.mk] Error 1 (ignored)
+try c
+make: [Makefile:4: c] Error 3 (ignored)
+b
+all
+try a.mk
+try c
+make: *** No rule to make target 'a.mk', needed by 'all'.  Stop.
+try a.mk
+m2:1: a.mk: No such file or directory
+make: *** [m2:2: a.mk] Error 1
+try a.mk
+m2:1: a.mk: No such file or directory
+make: *** [m2:2: a.mk] Error 1
+try c
+m2:1: b.mk: No such file or directory
+make: *** [m2:4: c] Error 3
+m2:1: Failed to remake makefile 'a.mk'.
+m2:1: Failed to remake makefile 'b.mk'.

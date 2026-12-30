@@ -1,0 +1,7 @@
+cat > in <<'E'
+self := $(lastword $(MAKEFILE_LIST))
+report: $(self)
+	@echo read $(if $(self),it) $(words $(MAKEFILE_LIST)); test -f $(self) && head -1 $(self); echo $(MAKEFLAGS)
+rest: $(self) ; @echo $(if $(filter $(self),$?),newer)
+E
+mkdir tmp; TMPDIR=$PWD/tmp; export TMPDIR; make -f - < in | sed 's/Gm[A-Za-z0-9]*/GmX/g'; make -f - rest < in; make -f - -n < in | sed 's/Gm[A-Za-z0-9]*/GmX/g'; ls tmp | grep -c Gm

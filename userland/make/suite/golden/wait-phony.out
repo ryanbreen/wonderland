@@ -1,0 +1,15 @@
+a
+b
+a b
+m2:1: .WAIT should not have commands
+a
+a
+m2:1: .WAIT should not have commands
+a
+a
+m2:1: .WAIT should not have prerequisites
+a
+a
+m2:1: .WAIT should not have prerequisites
+a
+a

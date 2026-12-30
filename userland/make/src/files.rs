@@ -51,6 +51,9 @@ pub struct Dep {
     pub newer: bool,
     /// It comes from `.EXTRA_PREREQS`, and no automatic variable shows it.
     pub hidden: bool,
+    /// It is one of another target of the same recipe. If it is in between and not there, only
+    /// its own prerequisites count, and it is not made for this one.
+    pub joined: bool,
 }
 
 /// What a rule adds to a target.
@@ -139,6 +142,14 @@ pub struct Flags {
     pub given_up: bool,
     /// Whether it failed as a makefile that may be missing.
     pub tried: bool,
+    /// Its recipe failed for such a makefile, or it has no rule. It is not tried again.
+    pub refused: bool,
+    /// It is a makefile, which is read again after it was made.
+    pub makefile: bool,
+    /// -n only showed what would make it.
+    pub pretended: bool,
+    /// It stays where a search path found it, since `GPATH` has that directory.
+    pub kept: bool,
     /// It has the recipe of `.DEFAULT`.
     pub by_default: bool,
     /// The prerequisites of the other targets of its recipe are among its own.
@@ -149,6 +160,12 @@ pub struct Flags {
     pub settled: bool,
     /// Its recipe ran, or was shown.
     pub started: bool,
+    /// The same, and not only that of another target for both.
+    pub launched: bool,
+    /// Its recipe changed it.
+    pub changed: bool,
+    /// It is made here, wherever a search path had found it.
+    pub local: bool,
     /// Its time is in the future, and that was told.
     pub ahead: bool,
 }
@@ -177,8 +194,6 @@ pub struct File {
     pub state: State,
     pub status: Status,
     pub stamp: Stamp,
-    /// The time that the file had before its update.
-    pub before: Stamp,
     /// The newest of its prerequisites, for a file in between that is not there.
     pub through: Option<Stamp>,
     /// What waits for it, and how many it waits for itself.
@@ -189,6 +204,8 @@ pub struct File {
     pub visit: usize,
     pub phase: u8,
     pub parent: Option<FileId>,
+    /// The line at which its recipe failed.
+    pub broken: Option<u32>,
 }
 impl File {
     /// Whether the makefile names the other one as a prerequisite of this one.
@@ -216,7 +233,6 @@ impl File {
             state: State::Fresh,
             status: Status::Good,
             stamp: Stamp::Unknown,
-            before: Stamp::Unknown,
             through: None,
             waiters: Vec::new(),
             pending: 0,
@@ -225,7 +241,12 @@ impl File {
             visit: 0,
             phase: 0,
             parent: None,
+            broken: None,
         }
+    }
+    /// The name for messages: that of the search path only if the file stays there.
+    pub fn kept_name(&self) -> &Str {
+        if self.flags.kept { self.path() } else { &self.name }
     }
     /// The name under which it is in the file system.
     pub fn path(&self) -> &Str {
@@ -317,15 +338,18 @@ impl Make {
         let list = |wanted: &dyn Fn(&Dep) -> bool, repeats: bool| -> Str {
             let Some(file) = automatic.file else { return Str::from(&b""[..]) };
             let deps = &self.files[file].deps;
-            // What stands on both sides of a `|` is a normal prerequisite.
-            let normal: crate::text::Set<FileId> = if letter == b'|' {
-                deps.iter().filter(|dep| !dep.order && !dep.hidden).map(|dep| dep.file).collect()
-            } else {
-                Default::default()
-            };
+            // What stands on both sides of a `|` is a normal prerequisite, in its first place.
+            let mixed = !repeats && deps.iter().any(|dep| dep.order);
+            let these = |dep: &&Dep| !dep.hidden && if letter == b'|' { !dep.order } else { wanted(dep) };
+            let normal: crate::text::Set<FileId> = if mixed { deps.iter().filter(these).map(|dep| dep.file).collect() } else { Default::default() };
             let mut seen = crate::text::Set::default();
             let (mut out, mut first) = (Vec::new(), true);
-            for dep in deps.iter().filter(|dep| !dep.hidden && wanted(dep) && !normal.contains(&dep.file)) {
+            let takes = |dep: &&Dep| match (mixed, letter) {
+                (true, b'|') => dep.order && !normal.contains(&dep.file),
+                (true, _) => normal.contains(&dep.file),
+                (false, _) => wanted(dep),
+            };
+            for dep in deps.iter().filter(|dep| !dep.hidden && takes(dep)) {
                 let shown = self.shown(dep.file);
                 // Two archives can have members of one name.
                 let name = &self.files[dep.file].name;

@@ -1,12 +1,13 @@
 //! The jobserver: a fifo or a pipe with one byte for each job that may run besides the first one
 //! of each make. Whoever takes a byte puts it back when its job is done.
+use crate::tree::{remove, Maker};
 use bu_sys::{
     events::{Interest, Poller},
     shell, SignalSet,
 };
 use std::{
     ffi::OsStr,
-    fs::{self, File, OpenOptions},
+    fs::{File, OpenOptions},
     io::{self, Read, Write},
     os::{
         fd::{AsFd, AsRawFd, OwnedFd},
@@ -27,6 +28,8 @@ pub struct Server {
     numbers: Option<[i32; 2]>,
     /// The fifo, if this make has made it.
     own: Option<PathBuf>,
+    /// Whether the make above has made it.
+    joined: bool,
     /// The fifo that could not be made, where a pipe took its place.
     pub refused: Option<(PathBuf, io::Error)>,
     pub auth: Vec<u8>,
@@ -46,7 +49,7 @@ impl Server {
                 Ok(()) => {
                     let opened = Self::open_fifo(&path);
                     if opened.is_err() {
-                        let _ = fs::remove_file(&path);
+                        let _ = remove(path.as_os_str().as_bytes(), Maker::Make);
                     }
                     let mut server = opened?;
                     server.own = Some(path);
@@ -75,7 +78,7 @@ impl Server {
         let auth = [b"fifo:", path.as_os_str().as_bytes()].concat();
         let mut poller = Poller::new()?;
         poller.add(reader.as_fd(), 0, Interest::Read)?;
-        Ok(Self { reader, writer, at_once: true, numbers: None, own: None, refused: None, auth, poller })
+        Ok(Self { reader, writer, at_once: true, numbers: None, own: None, joined: false, refused: None, auth, poller })
     }
 
     fn with_pipe(reader: File, writer: File) -> io::Result<Self> {
@@ -98,7 +101,7 @@ impl Server {
             Err(_) => (reader, false),
         };
         poller.add(reader.as_fd(), 0, Interest::Read)?;
-        Ok(Self { reader, writer, at_once, numbers: Some(numbers), own: None, refused: None, auth, poller })
+        Ok(Self { reader, writer, at_once, numbers: Some(numbers), own: None, joined: false, refused: None, auth, poller })
     }
 
     /// Use the one that the make above names. An error with a text is worth a message.
@@ -109,6 +112,7 @@ impl Server {
             let mut server = Self::open_fifo(path)
                 .map_err(|error| Some(format!("cannot open jobserver {}: {}", path.display(), crate::functions::reason_of(&error))))?;
             server.auth = auth.to_vec();
+            server.joined = true;
             return Ok(server);
         }
         let numbers: Option<Vec<i32>> = shown.split(',').map(|number| number.parse().ok()).collect();
@@ -121,7 +125,14 @@ impl Server {
         }
         let open = |number| shell::duplicate_number(number).map(File::from);
         let (Ok(own_reader), Ok(own_writer)) = (open(reader), open(writer)) else { return Err(None) };
-        Self::on_pipe(own_reader, own_writer, [reader, writer], auth.to_vec()).map_err(|_| None)
+        let mut server = Self::on_pipe(own_reader, own_writer, [reader, writer], auth.to_vec()).map_err(|_| None)?;
+        server.joined = true;
+        Ok(server)
+    }
+
+    /// This process begins again: it keeps the pipe of the make above, and leaves its own one.
+    pub fn pass_on(self) {
+        self.share(self.joined);
     }
 
     /// Let the next program use the pipe, or keep it from it.
@@ -160,7 +171,7 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         if let Some(path) = &self.own {
-            let _ = fs::remove_file(path);
+            let _ = remove(path.as_os_str().as_bytes(), Maker::Make);
         }
     }
 }

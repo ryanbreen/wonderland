@@ -1,0 +1,9 @@
+cat > Makefile <<'E'
+.DELETE_ON_ERROR:
+-include config.mk
+all: ; @echo [$(MODE)]
+config.mk:
+	echo MODE=incomplete > config.mk
+	false
+E
+make; ls; make; ls; sed 1d Makefile > m2; rm -f config.mk; make -f m2; ls; make -f m2; make config.mk; ls

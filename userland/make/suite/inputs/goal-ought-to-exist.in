@@ -1,0 +1,9 @@
+cat > Makefile <<'E'
+%.x: %.w ; @echo $@
+%.y: %.z ; @echo $@
+.PRECIOUS: r.w
+.PHONY: r.v
+-include s.w
+t.w: V = 1
+E
+make q.x q.w; make -o q.w q.x; make -W q.w q.x; make r.x; make s.x; make t.x; make -k q.x q.w

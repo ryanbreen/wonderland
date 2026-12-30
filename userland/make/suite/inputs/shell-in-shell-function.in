@@ -1,0 +1,12 @@
+cat > Makefile <<'E'
+x := $(shell echo $$0 'a  b')
+$(info $x)
+SHELL = echo
+$(info $(shell echo $$0; echo $$BASH_VERSINFO))
+.SHELLFLAGS = -c 'echo [$$0]'
+$(info $(shell echo a))
+y != echo b
+$(info $y)
+all: ;
+E
+make

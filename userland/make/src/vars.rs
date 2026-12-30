@@ -162,11 +162,9 @@ pub enum Frame {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Modifiers {
     pub over: bool,
-    pub export: bool,
-    pub unexport: bool,
+    /// `export` or `unexport`. The last one counts.
+    pub export: Option<Export>,
     pub private: bool,
-    pub define: bool,
-    pub undefine: bool,
 }
 
 /// An assignment as it stands in the line.
@@ -189,7 +187,8 @@ pub fn parse_assignment(line: &[u8]) -> Option<Assignment<'_>> {
         let (word, tail) = rest.split_at(end);
         match word {
             b"override" => modifiers.over = true,
-            b"export" => modifiers.export = true,
+            b"export" => modifiers.export = Some(Export::Yes),
+            b"unexport" => modifiers.export = Some(Export::No),
             b"private" => modifiers.private = true,
             _ => return None,
         }
@@ -500,9 +499,7 @@ impl Make {
             Var { append: op == Op::Append, ..Var::new(value, recursive, origin) }
         };
         var.place = self.place.clone();
-        if modifiers.export {
-            var.export = Export::Yes;
-        }
+        var.export = modifiers.export.unwrap_or(var.export);
         var.private |= modifiers.private;
         let conditional = op == Op::Conditional && at.is_none();
         match at {
@@ -516,11 +513,10 @@ impl Make {
     pub fn scope_for(&mut self, name: &[u8], own: &[Own], parent: Option<Rc<Scope>>) -> Option<Rc<Scope>> {
         let mut matching: Vec<(usize, usize)> = Vec::new();
         for (at, (pattern, _)) in self.pattern_vars.iter().enumerate() {
-            let stem = match pattern.stem(name) {
-                Some(stem) => stem.len(),
-                None => continue,
-            };
-            matching.push((stem, at));
+            // Here the `%` stands for something, always.
+            if let Some(stem) = pattern.stem(name).filter(|stem| !stem.is_empty()) {
+                matching.push((stem.len(), at));
+            }
         }
         let hidden = parent.as_ref().is_some_and(|parent| parent.vars.iter().any(|(_, var)| var.private));
         if matching.is_empty() && own.is_empty() && !hidden {
@@ -529,14 +525,8 @@ impl Make {
         // The shorter the stem, the closer the match, and the later its values.
         matching.sort_by_key(|&(stem, _)| std::cmp::Reverse(stem));
         let mut scope = Scope { vars: Vec::new(), parent };
-        for &(_, at) in &matching {
-            for own in &self.pattern_vars[at].1 {
-                self.enter(&mut scope, own);
-            }
-        }
-        for own in own {
-            self.enter(&mut scope, own);
-        }
+        self.enter_all(&mut scope, matching.iter().flat_map(|&(_, at)| &self.pattern_vars[at].1));
+        self.enter_all(&mut scope, own.iter());
         Some(Rc::new(scope))
     }
 
@@ -546,44 +536,62 @@ impl Make {
             return None;
         }
         let mut scope = Scope { vars: Vec::new(), parent: None };
-        for own in own {
-            self.enter(&mut scope, own);
-        }
+        self.enter_all(&mut scope, own.iter());
         Some(Rc::new(scope))
     }
 
-    fn enter(&self, scope: &mut Scope, own: &Own) {
-        let at = scope.vars.iter().position(|(name, _)| *name == own.name);
-        let outer = match at {
-            Some(at) => Some(&scope.vars[at].1),
-            None => scope.inherited(&own.name).or_else(|| self.vars.get(&own.name).filter(|var| !var.private)),
-        };
-        let mut var = own.var.clone();
-        if let Some(outer) = outer {
-            if own.conditional {
-                return;
-            }
-            if var.append {
-                // One text of both, where the part that was expanded already keeps its dollar signs.
-                let quoted = |var: &Var| if var.recursive { var.value.to_vec() } else { doubled(&var.value) };
-                let recursive = outer.recursive || var.recursive;
-                let value = if recursive { joined(&quoted(outer), &quoted(&var)) } else { joined(&outer.value, &var.value) };
-                var.value = value.into();
-                var.recursive = recursive;
-                var.append = false;
-            }
-            if var.export == Export::Unsaid {
-                var.export = outer.export;
-            }
-            if var.origin < outer.origin && matches!(outer.origin, Origin::Command | Origin::EnvironmentOverride) {
-                return;
+    /// Enter the variables of a target, or those of the patterns that it matches. They are put
+    /// together among themselves first, and then with what is there around them.
+    fn enter_all<'a>(&self, scope: &mut Scope, all: impl Iterator<Item = &'a Own>) {
+        let mut set: Vec<(&Str, Var)> = Vec::new();
+        for own in all {
+            if let Some((_, old)) = set.iter_mut().find(|(name, _)| **name == own.name) {
+                if own.conditional || (own.var.append && own.var.value.is_empty()) {
+                    continue;
+                }
+                if let Some(mut var) = over(old, own.var.clone()) {
+                    var.append &= old.append;
+                    *old = var;
+                }
+            } else if !own.conditional || self.around(scope, &own.name).is_none() {
+                set.push((&own.name, own.var.clone()));
             }
         }
-        match at {
-            Some(at) => scope.vars[at].1 = var,
-            None => scope.vars.push((own.name.clone(), var)),
+        for (name, var) in set {
+            let new = match self.around(scope, name) {
+                Some(outer) => over(outer, var).map(|var| Var { append: false, ..var }),
+                None => Some(var),
+            };
+            let Some(new) = new else { continue };
+            match scope.vars.iter_mut().find(|(other, _)| other == name) {
+                Some((_, old)) => *old = new,
+                None => scope.vars.push((name.clone(), new)),
+            }
         }
     }
+
+    /// The variable of this name that a target has already, or that it sees around it.
+    fn around<'a>(&'a self, scope: &'a Scope, name: &[u8]) -> Option<&'a Var> {
+        let own = scope.vars.iter().find(|(other, _)| **other == *name).map(|(_, var)| var);
+        own.or_else(|| scope.inherited(name)).or_else(|| self.vars.get(name).filter(|var| !var.private))
+    }
+}
+
+/// A value that comes behind an earlier one, or nothing if that one stays.
+fn over(old: &Var, mut var: Var) -> Option<Var> {
+    if var.append {
+        // One text of both, where the part that was expanded already keeps its dollar signs.
+        let quoted = |var: &Var| if var.recursive { var.value.to_vec() } else { doubled(&var.value) };
+        let recursive = old.recursive || var.recursive;
+        let value = if recursive { joined(&quoted(old), &quoted(&var)) } else { joined(&old.value, &var.value) };
+        var.value = value.into();
+        var.recursive = recursive;
+    }
+    if var.export == Export::Unsaid {
+        var.export = old.export;
+    }
+    let stays = var.origin < old.origin && matches!(old.origin, Origin::Command | Origin::EnvironmentOverride);
+    (!stays).then_some(var)
 }
 
 /// Two texts of `+=` with a space between them.
@@ -618,11 +626,13 @@ mod tests {
             (b"$(x y):=1 ", b"$(x y)", Op::Simple, b"1 "),
             (b"override export a:::=$$", b"a", Op::Kept, b"$$"),
             (b"export = 5", b"export", Op::Recursive, b"5"),
+            (b"private unexport a = 6", b"a", Op::Recursive, b"6"),
+            (b"unexport := 7", b"unexport", Op::Simple, b"7"),
         ] {
             let found = parse_assignment(line).unwrap();
             assert_eq!((found.name, found.op, found.value), (name, op, value));
         }
-        for line in [&b"a: b = c"[..], b"a b = c", b"a # = b", b"a;b=c", b"export a"] {
+        for line in [&b"a: b = c"[..], b"a b = c", b"a # = b", b"a;b=c", b"export a", b"unexport a : = b"] {
             assert!(parse_assignment(line).is_none(), "{}", String::from_utf8_lossy(line));
         }
     }

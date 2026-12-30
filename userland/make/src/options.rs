@@ -194,6 +194,17 @@ What to say:
   -b, -m                       these have no effect
 ";
 
+/// Where options come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    Command,
+    /// `MAKEFLAGS` of the environment, which can hold all that a command line can.
+    Environment,
+    /// `MAKEFLAGS` in a makefile, or as a variable of the command line. What this run is about
+    /// (directory, makefiles, goals, help, and the ages of files) is settled by then.
+    Makefile,
+}
+
 /// What stands on a command line besides options.
 #[derive(Default)]
 pub struct Words {
@@ -203,13 +214,18 @@ pub struct Words {
 
 impl Make {
     /// Read options. Those of the environment have no program name in front of what is wrong.
-    pub fn read_options(&mut self, args: &[Vec<u8>], from_environment: bool, words: &mut Words) -> Res<()> {
+    pub fn read_options(&mut self, args: &[Vec<u8>], source: Source, words: &mut Words) -> Res<()> {
         let mut args = args.iter();
         let mut only_words = false;
         let mut bad = false;
         while let Some(arg) = args.next() {
             if only_words || arg.first() != Some(&b'-') || arg.len() == 1 {
-                self.word(arg, from_environment, words);
+                match parse_plain(arg) {
+                    _ if arg.is_empty() => {}
+                    Some(_) => words.assignments.push(arg.clone()),
+                    None if source == Source::Makefile => {}
+                    None => words.goals.push(arg.clone()),
+                }
                 continue;
             }
             if arg == b"--" {
@@ -217,14 +233,14 @@ impl Make {
                 continue;
             }
             if let Some(long) = arg.strip_prefix(b"--") {
-                bad |= self.long_option(long, &mut args, from_environment)?;
+                bad |= self.long_option(long, &mut args, source)?;
                 continue;
             }
             let mut rest = &arg[1..];
             while let Some((&letter, tail)) = rest.split_first() {
                 rest = tail;
                 let Some(&(_, _, takes)) = TABLE.iter().find(|row| row.1 == letter && letter > 10) else {
-                    self.option_trouble(from_environment, &[b"invalid option -- '", &[letter][..], b"'"].concat());
+                    self.option_trouble(source, &[b"invalid option -- '", &[letter][..], b"'"].concat());
                     bad = true;
                     continue;
                 };
@@ -234,7 +250,7 @@ impl Make {
                     Value => match args.next() {
                         Some(value) => Some(value.clone()),
                         None => {
-                            self.option_trouble(from_environment, &[b"option requires an argument -- '", &[letter][..], b"'"].concat());
+                            self.option_trouble(source, &[b"option requires an argument -- '", &[letter][..], b"'"].concat());
                             bad = true;
                             break;
                         }
@@ -250,36 +266,25 @@ impl Make {
                         }
                     }
                 };
-                bad |= self.option(letter, value)?;
+                bad |= self.option(letter, value, source)?;
             }
         }
-        if bad {
+        if bad && source != Source::Makefile {
             self.out.error(HELP.as_bytes());
             return Err(Stop(2));
         }
         Ok(())
     }
 
-    fn option_trouble(&self, from_environment: bool, text: &[u8]) {
-        if from_environment {
-            self.out.error(&[b": ", text, b"\n"].concat());
-        } else {
-            self.say(text);
+    fn option_trouble(&self, source: Source, text: &[u8]) {
+        match source {
+            Source::Command => self.say(text),
+            Source::Environment => self.out.error(&[b": ", text, b"\n"].concat()),
+            Source::Makefile => {}
         }
     }
 
-    fn word(&mut self, word: &[u8], from_environment: bool, words: &mut Words) {
-        if word.is_empty() {
-            return;
-        }
-        match parse_plain(word) {
-            Some(_) => words.assignments.push(word.to_vec()),
-            None if !from_environment => words.goals.push(word.to_vec()),
-            None => {}
-        }
-    }
-
-    fn long_option<'a>(&mut self, long: &[u8], args: &mut impl Iterator<Item = &'a Vec<u8>>, from_environment: bool) -> Res<bool> {
+    fn long_option<'a>(&mut self, long: &[u8], args: &mut impl Iterator<Item = &'a Vec<u8>>, source: Source) -> Res<bool> {
         let equal = bu_bytes::find_byte(long, b'=');
         let name = &long[..equal.unwrap_or(long.len())];
         let value = equal.map(|at| long[at + 1..].to_vec());
@@ -289,7 +294,7 @@ impl Make {
         let row = match (exact, first) {
             (Some(row), _) => row,
             (None, None) => {
-                self.option_trouble(from_environment, &[b"unrecognized option '--", long, b"'"].concat());
+                self.option_trouble(source, &[b"unrecognized option '--", long, b"'"].concat());
                 return Ok(true);
             }
             (None, Some(row)) => {
@@ -298,7 +303,7 @@ impl Make {
                     for row in std::iter::once(row).chain(rows) {
                         text.extend_from_slice(format!(" '--{}'", row.0).as_bytes());
                     }
-                    self.option_trouble(from_environment, &text);
+                    self.option_trouble(source, &text);
                     return Ok(true);
                 }
                 row
@@ -306,25 +311,27 @@ impl Make {
         };
         let value = match row.2 {
             Nothing if value.is_some() => {
-                self.option_trouble(from_environment, format!("option '--{}' doesn't allow an argument", row.0).as_bytes());
+                self.option_trouble(source, format!("option '--{}' doesn't allow an argument", row.0).as_bytes());
                 return Ok(true);
             }
             Value if value.is_none() => match args.next() {
                 Some(value) => Some(value.clone()),
                 None => {
-                    self.option_trouble(from_environment, format!("option '--{}' requires an argument", row.0).as_bytes());
+                    self.option_trouble(source, format!("option '--{}' requires an argument", row.0).as_bytes());
                     return Ok(true);
                 }
             },
             _ => value,
         };
-        self.option(row.1, value)
+        self.option(row.1, value, source)
     }
 
     /// Take one option. The answer is whether its value is wrong.
-    fn option(&mut self, letter: u8, value: Option<Vec<u8>>) -> Res<bool> {
+    fn option(&mut self, letter: u8, value: Option<Vec<u8>>, source: Source) -> Res<bool> {
         let options = &mut self.options;
         match letter {
+            b'C' | b'f' | b'h' | b'?' | b'o' | b'W' if source == Source::Makefile => {}
+            b'v' if source == Source::Makefile => self.out.write(&self.version_text()),
             b'B' => options.always = true,
             b'C' => add_new(&mut options.directories, value),
             b'd' => {
@@ -380,7 +387,7 @@ impl Make {
                 for name in value.split(|&byte| byte == b',' || is_space(byte)) {
                     self.debug_level(name)?;
                 }
-                self.options.debug_names.push(value);
+                add_new(&mut self.options.debug_names, Some(value));
             }
             2 => options.jobserver = value,
             3 => options.jobserver = Some(b"-2,-2".to_vec()),
@@ -523,10 +530,19 @@ impl Make {
             None => {}
         }
         let mut all = doubled(&flags);
-        if self.vars.get(&b"MAKEOVERRIDES"[..]).is_some_and(|var| !var.value.is_empty()) {
+        if self.posix && self.done_reading {
+            // For POSIX, the variables of the command line go on whatever the makefile says.
+            if !self.overrides.is_empty() {
+                all.extend_from_slice(b" -- $(-*-command-variables-*-)");
+            }
+        } else if self.vars.get(&b"MAKEOVERRIDES"[..]).is_some_and(|var| !var.value.is_empty()) {
             all.extend_from_slice(b" -- $(MAKEOVERRIDES)");
         }
         for (name, value, recursive) in [(&b"MAKEFLAGS"[..], all, true), (b"MFLAGS", short, true)] {
+            // One that the command line gave as a variable stays as it is.
+            if self.vars.get(name).is_some_and(|var| var.origin == Origin::Command) {
+                continue;
+            }
             let origin = match (self.options.environment_wins, name) {
                 (true, _) => Origin::EnvironmentOverride,
                 (false, b"MFLAGS") => Origin::Environment,
@@ -541,11 +557,16 @@ impl Make {
 
     /// The makefile changed `MAKEFLAGS`: take the options in it.
     pub fn take_makeflags(&mut self) -> Res<()> {
-        let text = self.expand_name(b"MAKEFLAGS")?;
+        self.take_flags(b"MAKEFLAGS")
+    }
+
+    /// Take the options and the assignments that a variable holds.
+    pub fn take_flags(&mut self, name: &[u8]) -> Res<()> {
+        let text = self.expand_name(name)?;
         let mut words = Words::default();
-        self.starting = true;
-        let done = self.read_options(&split_flags(&text), true, &mut words);
-        self.starting = false;
+        let starting = std::mem::replace(&mut self.starting, true);
+        let done = self.read_options(&split_flags(&text), Source::Makefile, &mut words);
+        self.starting = starting;
         done?;
         for assignment in &words.assignments {
             let known = self.overrides.iter().any(|(name, _)| assignment.starts_with(name));
@@ -630,7 +651,7 @@ pub fn split_flags(text: &[u8]) -> Vec<Vec<u8>> {
     }
     words.extend(word);
     if let Some(first) = words.first_mut() {
-        if !text.first().is_some_and(|&byte| is_space(byte)) && first[0] != b'-' && !first.contains(&b'=') {
+        if first.first() != Some(&b'-') && !first.contains(&b'=') {
             first.insert(0, b'-');
         }
     }

@@ -1,0 +1,24 @@
+false
+make: *** [Makefile:3: parser.c] Error 1
+make: *** [parser.c] Deleting file 'parser.h'
+Makefile
+parser.q
+parser.s
+parser.y
+run
+steps
+echo new > parser.q; false
+make: *** [Makefile:5: parser.p] Error 1
+make: *** [parser.p] Deleting file 'parser.q'
+Makefile
+parser.s
+parser.y
+run
+steps
+echo new > parser.s; kill -9 $$
+make: *** [Makefile:7: parser.r] Killed
+make: *** [parser.r] Deleting file 'parser.s'
+Makefile
+parser.y
+run
+steps

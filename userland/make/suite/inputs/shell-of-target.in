@@ -1,0 +1,19 @@
+cat > Makefile <<'E'
+out: .SHELLFLAGS = -ec
+out: ; false; echo incomplete > out
+two: SHELL = echo
+two: ; anything here; x
+three: SHELL = echo
+three: ; plain words
+four: SHELL = echo
+four: ; @echo $(shell pwd >/dev/null; echo hi)
+five: five.in ; @echo $@
+five: SHELL = echo
+five.in: ; @echo $@ a; echo b
+.ONESHELL:
+six: SHELL = echo
+six:
+	@one
+	-two
+E
+make out; ls; make two; make three; make four; make five; make six

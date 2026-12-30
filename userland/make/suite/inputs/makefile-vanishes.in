@@ -1,0 +1,6 @@
+cat > Makefile <<'E'
+-include m.mk
+m.mk: s ; @echo m $(MAKE_RESTARTS); rm -f m.mk
+all: ; @echo all
+E
+touch -d 2020-01-01 m.mk; touch s; make; touch -d 2020-01-01 m.mk; sed -i 's/^-inc/inc/' Makefile; make

@@ -451,7 +451,16 @@ making. That of GNU Make can differ.
 The rules of an archive member do not count for a goal with a wildcard, as in
 make \(aqlib.a(*.o)\(aq. A target or prerequisite of the makefile can have one.
 .IP \(bu 2
-Messages about a makefile from standard input name it \-, not by a file in /tmp.
+A file that was there before make began, and that no recipe changed, is not deleted as one
+in between. GNU Make deletes some of them, such as a second target of a pattern rule.
+.IP \(bu 2
+Makefiles that have to be made are made one after the other. \-j counts for what each of
+them needs.
+.IP \(bu 2
+Where rules need each other in a circle, another one of the prerequisites can be dropped.
+The same holds for a file that groups of targets, patterns, and rules of its own make at once.
+.IP \(bu 2
+What stands in MAKEFLAGS in the environment is taken as it is: a $(...) in it is not expanded.
 .IP \(bu 2
 Some rules that need themselves without end, such as sub/%: sub/%, end with a message
 here, where GNU Make runs out of memory.

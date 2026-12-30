@@ -1,0 +1,23 @@
+cat > Makefile <<'E'
+export A = 1
+export B = 1
+C = 1
+unexport A = 2
+unexport override B = 3
+unexport C := 4
+unexport D
+D = 5
+E = 1
+unexport E F
+unexport G += 6
+unexport define H
+h
+endef
+define unexport I
+i
+endef
+unexport private J = 3
+unexport K : = 3
+all: ; @echo '$(A) $(B) $(C) $(D) $(H) $(I) $(J)'; env | grep '^[A-K]='; echo $(origin unexport) $(flavor C)
+E
+make 2>&1; sed '/K :/d' Makefile > m2; make -f m2; sed '/unexport C/d' m2 > m3; make -f m3
