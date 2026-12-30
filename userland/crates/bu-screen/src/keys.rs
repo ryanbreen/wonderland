@@ -419,7 +419,9 @@ impl Decoder {
         // Local policy: allow 50 ms between Escape and the completed key.
         let start = Instant::now();
         loop {
-            let escape = if self.pending.first() == Some(&27) && !self.in_paste() {
+            // A report that has begun is waited for, but no longer than the caller has time.
+            let is_key = !self.in_paste() && !self.has_begun();
+            let escape = if self.pending.first() == Some(&27) && is_key {
                 Duration::from_millis(50)
                     .saturating_sub(self.since.get_or_insert_with(Instant::now).elapsed())
             } else {

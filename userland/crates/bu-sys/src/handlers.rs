@@ -315,7 +315,7 @@ pub mod guard {
         screen::{reraise, restore_foreground},
         signal::*,
         terminal::cc,
-        Termios,
+        flag_word, FlagWord, OpenFlags, Termios,
     };
     use std::{
         os::fd::{AsRawFd, BorrowedFd},
@@ -342,6 +342,13 @@ pub mod guard {
     static MOUSE: AtomicBool = AtomicBool::new(false);
     // XTerm Control Sequences, Mouse Tracking: DECRST of each mode that `mouse` speaks of.
     const MOUSE_OFF: &[u8] = b"\x1b[?1006l\x1b[?1015l\x1b[?1002l\x1b[?1000l";
+    /// The terminal that `screen` was told of, and whether it shows its second screen.
+    static SCREEN: AtomicI32 = AtomicI32::new(-1);
+    static ALTERNATE: AtomicBool = AtomicBool::new(false);
+    // XTerm Control Sequences: DECSTBM, CUP to the last row, SGR 0 and ASCII, DECTCEM, and then
+    // DECRST 1049.
+    const SCREEN_OFF: &[u8] = b"\x1b[r\x1b[999;1H\x1b(B\x1b[m\x1b[?25h";
+    const ALTERNATE_OFF: &[u8] = b"\x1b[?1049l";
 
     /// Restore these modes from now on.
     pub fn publish(fd: BorrowedFd<'_>, t: Termios) {
@@ -396,8 +403,9 @@ pub mod guard {
                     // A synchronous fault cannot safely return to the event loop.
                     // Reports of the mouse would be text for the shell. A panic comes here too.
                     if MOUSE.load(Relaxed) {
-                        let _ = crate::shell::write(1, MOUSE_OFF);
+                        write_at_once(1, MOUSE_OFF);
                     }
+                    clear_screen();
                     // The signal is blocked until sigreturn, then takes its default action.
                     let _ = sigaction(sig, Some(&Sigaction::default_action()), None);
                     reraise(sig);
@@ -439,14 +447,47 @@ pub mod guard {
         MOUSE.store(reports, Relaxed);
     }
 
+    /// Say on which terminal the program draws now, and whether on its second screen. A signal
+    /// that ends the process at once then shows the cursor there, and turns off the colors, the
+    /// reports of the mouse, and the second screen. None once the terminal was left.
+    pub fn screen(out: Option<BorrowedFd<'_>>, alternate: bool) {
+        ALTERNATE.store(alternate, Relaxed);
+        SCREEN.store(out.map_or(-1, |fd| fd.as_raw_fd()), Ordering::Release);
+    }
+
+    fn clear_screen() {
+        let fd = SCREEN.swap(-1, Ordering::AcqRel);
+        if fd >= 0 {
+            let last = if ALTERNATE.load(Relaxed) { ALTERNATE_OFF } else { b"" };
+            for text in [MOUSE_OFF, SCREEN_OFF, last] {
+                write_at_once(fd, text);
+            }
+        }
+    }
+
+    /// Write from a handler, which must not wait: what a full pipe or a terminal that was stopped
+    /// with Control-S does not take now is left out, and the signal goes on.
+    fn write_at_once(fd: i32, text: &[u8]) {
+        let Ok(flags) = flag_word(fd, FlagWord::GetStatus, 0) else {
+            return;
+        };
+        let flags_now = flags | OpenFlags::NONBLOCK as i32;
+        if flag_word(fd, FlagWord::SetStatus, flags_now).is_ok() {
+            let _ = crate::shell::write(fd, text);
+            // Others that have the same terminal find it as it was.
+            let _ = flag_word(fd, FlagWord::SetStatus, flags);
+        }
+    }
+
     static LAST: OnceLock<&[u8]> = OnceLock::new();
 
     /// Restore, say the last word, and end as the signal says.
     extern "C" fn leave(sig: i32) {
         restore();
+        clear_screen();
         if FD.load(Ordering::Acquire) >= 0 {
             if let Some(last) = LAST.get() {
-                let _ = crate::shell::write(1, last);
+                write_at_once(1, last);
             }
         }
         // The signal is blocked until sigreturn, then takes its default action.
@@ -455,7 +496,8 @@ pub mod guard {
     }
 
     /// When one of these signals ends the process, restore the published modes, and write
-    /// these last bytes to standard output. A signal that is ignored stays that way.
+    /// these last bytes to standard output, if it takes them at once. A signal that is ignored
+    /// stays that way.
     pub fn leave_on(signals: &[i32], last: &'static [u8]) -> io::Result<()> {
         let _ = LAST.set(last);
         for &sig in signals {

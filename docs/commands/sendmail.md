@@ -7,7 +7,7 @@ Send a prepared message, or run and list the mail queue.
 Compared with **Sendmail 8.18.1**, the version in Debian 13, in all of its [17 test cases](../../userland/sendmail/suite).
 
 > [!NOTE]
-> **What's missing:** Receiving mail over the network, and delivery to other domains without a relay. A relay that takes only TLS from the start, as on port 465. Without a login, the certificate of the relay is not checked. [Limits](#limits) has more.
+> **What's missing:** Receiving mail over the network, and delivery to other domains without a relay. A relay that takes only TLS from the start, as on port 465. [Limits](#limits) has more.
 
 **On this page:** [Usage](#usage) · [Options](#options) · [Relay](#relay) · [Aliases](#aliases) · [Forwarding](#forwarding) · [Mailboxes](#mailboxes) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Exit status](#exit-status) · [Related](#related)
 

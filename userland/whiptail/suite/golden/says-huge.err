@@ -1,0 +1,2 @@
+{prog}: --msgbox: "99999999999999999999" is no number: it needs TEXT HEIGHT WIDTH
+Try '{prog} --help' for more information.

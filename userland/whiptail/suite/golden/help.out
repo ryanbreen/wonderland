@@ -1,0 +1,44 @@
+Usage: whiptail [OPTION]... BOX TEXT HEIGHT WIDTH [ARGUMENT]...
+Show a box on the terminal. The answer is the exit status, and a text on standard error.
+
+Boxes:
+  --msgbox TEXT HEIGHT WIDTH              a message, until Ok
+  --infobox TEXT HEIGHT WIDTH             a message, without waiting
+  --yesno TEXT HEIGHT WIDTH               a question for Yes or No
+  --inputbox TEXT HEIGHT WIDTH [INIT]     a line of text
+  --passwordbox TEXT HEIGHT WIDTH [INIT]  the same, with a star for each character
+  --textbox FILE HEIGHT WIDTH             what a file says
+  --menu TEXT HEIGHT WIDTH LIST-HEIGHT [TAG ITEM]...
+                                          one of several items
+  --checklist TEXT HEIGHT WIDTH LIST-HEIGHT [TAG ITEM STATUS]...
+                                          any of several items. STATUS is on or off
+  --radiolist TEXT HEIGHT WIDTH LIST-HEIGHT [TAG ITEM STATUS]...
+                                          one of several items that has a mark
+  --gauge TEXT HEIGHT WIDTH PERCENT       how far a job is, from standard input
+
+A height or a width of 0 is chosen so that the text fits.
+
+Options:
+      --backtitle TEXT      show a text in the first row of the screen
+      --title TEXT          show a text in the frame of the box
+      --topleft             put the box into the upper left corner
+      --scrolltext          let the text scroll, with a bar at its right
+      --clear               clear the screen at the end
+      --fb, --fullbuttons   draw buttons with frames
+      --ok-button TEXT      the text of the button Ok
+      --cancel-button TEXT  the text of the button Cancel
+      --yes-button TEXT     the text of the button Yes
+      --no-button TEXT      the text of the button No
+      --nocancel            leave the button Cancel out
+      --defaultno           start on the button No
+      --default-item TAG    start a menu on this item
+      --notags              do not show the tags
+      --noitem              do not show items. Only a menu still has them
+                            on the command line
+      --separate-output     write each tag of a checklist on its own line
+      --output-fd FD        write the answer to this descriptor
+  -h, --help                show this help and exit
+  -v, --version             show the version and exit
+
+Exit status: 0 for Ok and Yes, 1 for Cancel, No, and a mistake in an option, and 255 for Escape
+and an error.

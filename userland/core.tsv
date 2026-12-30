@@ -101,6 +101,7 @@ deluser
 df
 diff
 diff3
+dialog
 dig
 dir
 dircolors
@@ -582,6 +583,7 @@ wget
 whatis
 whereis
 which
+whiptail
 who
 whoami
 whois

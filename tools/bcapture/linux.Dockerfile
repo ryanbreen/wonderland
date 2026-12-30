@@ -209,3 +209,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ncdu \
 RUN apt-get update && apt-get install -y --no-install-recommends gpg gpgv gpg-agent dirmngr \
     && dpkg-query -W -f='${Package}\t${Version}\n' gpg gpgv libgcrypt20 >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# dialog and whiptail, each with the library that draws its boxes.
+RUN apt-get update && apt-get install -y --no-install-recommends dialog whiptail \
+    && dpkg-query -W -f='${Package}\t${Version}\n' dialog whiptail >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*

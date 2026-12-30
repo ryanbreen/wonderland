@@ -8,6 +8,9 @@ Compared with **cron 3.0pl1** in 1 of its [2 test cases](../../userland/crond/su
 
 [Where it works](#where-it-works) says how the systems differ.
 
+> [!NOTE]
+> **What's missing:** Some options of cronie's, such as `-n`, `-s`, `-m`, and `-p`.
+
 ## Usage
 
 ```
