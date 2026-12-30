@@ -227,6 +227,15 @@ EXTRA = {"su": "auth sufficient pam_rootok.so\nauth required pam_deny.so\nauth o
 case("groups of the rules", ["su", "bob", "-c", "id"], 0, (), {"su": "auth optional pam_group.so\n" + EXTRA["su"]}, {"/etc/security/group.conf": "su;*;bob;Al0000-2400;more\n"})
 case("groups of the rules and of the call", ["su", "-G", "extra", "bob", "-c", "id"], 0, (), {"su": "auth optional pam_group.so\n" + EXTRA["su"]}, {"/etc/security/group.conf": "su;*;bob;Al0000-2400;more\n"})
 case("umask of the rules", ["su", "bob", "-c", "umask"], 0, (), {"su": EXTRA["su"] + "session required pam_umask.so umask=0027\n"})
+ENVS = {"/etc/environment": "AA=1\nHOME=/x\nPATH=/evil:/bin:/usr/bin\nTERM=tt\nLANG=xx\nMAIL=/m\nUSER=uu\nLD_PRELOAD=\nSUDO_USER=me\nSUDO_COMMAND=c\nCC=c\n"}
+UNIX = "auth required pam_unix.so\naccount required pam_permit.so\nsession required pam_permit.so\n"
+for _name, _argv in (("sudo", ["sudo", "env"]), ("sudo -i", ["sudo", "-i", "env"]), ("sudo with values", ["sudo", "CC=mine", "AA=own", "env"])):
+    case(f"variables of the rules, {_name}", _argv, 0, (), {"sudo": UNIX + "session required pam_env.so readenv=1\n", "sudo-i": UNIX + "session required pam_env.so readenv=1\n"}, ENVS)
+case("umask of the rules, sudo", ["sudo", "sh", "-c", "umask"], 1001, (), {"sudo": UNIX + "session required pam_umask.so umask=0077\n"})
+case("umask of the rules, laxer, sudo", ["sudo", "sh", "-c", "umask"], 1001, (), {"sudo": UNIX + "session required pam_umask.so umask=0002\n"})
+case("groups of the rules, sudo", ["sudo", "-u", "bob", "id"], 0, (), {"sudo": "auth optional pam_group.so\n" + UNIX}, {"/etc/security/group.conf": "sudo;*;bob;Al0000-2400;more\n"})
+case("a text of the rules, sudo", ["sudo", "id"], 1000, (("ann: ", "secret\n"),), {"sudo": "auth required pam_echo.so hello auth\naccount required pam_echo.so hello account\nsession required pam_echo.so hello session\n" + UNIX})
+case("a second question of the rules, sudo", ["sudo", "id"], 1000, (("ann: ", "secret\n"), (":", "secret\n")), {"sudo": UNIX + UNIX})
 case("no umask in the rules", ["su", "bob", "-c", "umask"], 0, (), EXTRA)
 
 
