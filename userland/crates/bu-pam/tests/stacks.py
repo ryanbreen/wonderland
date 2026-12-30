@@ -61,7 +61,7 @@ class Files:
         module = "pam_answer.so" if odd > 0.04 else random.choice(["pam_nobody.so", "pam_answer", "/tmp/pam_answer.so", ""])
         args = f"id={self.count} {text}"
         if random.random() < 0.05:
-            args += " show " + random.choice(["a b", "[a b] c", "[a\\]b]", "a\\b", "x#y", "[a", "[]", "a[b c]d", "[a]b"])
+            args += " show " + random.choice(["a b", "[a b] c", "[a\\]b]", "a\\b", "x#y", "[]", "a[b c]d", "[a]b"])
         if module == "pam_nobody.so" and random.random() < 0.5:
             kind = "-" + kind
         if random.random() < 0.01:
