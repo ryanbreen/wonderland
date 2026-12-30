@@ -994,6 +994,7 @@ dependencies = [
  "bu-diag",
  "bu-iolog",
  "bu-opt",
+ "bu-pam",
  "bu-shadow",
  "bu-sys",
  "bu-syslog",
@@ -1146,6 +1147,22 @@ dependencies = [
  "bu-screen",
  "bu-sys",
  "lesskey",
+]
+
+[[package]]
+name = "bu-pam"
+version = "0.1.0"
+dependencies = [
+ "bu-accounts",
+ "bu-crypt",
+ "bu-diag",
+ "bu-shadow",
+ "bu-sqlite",
+ "bu-sys",
+ "bu-syslog",
+ "bu-time",
+ "bu-utmp",
+ "bu-walk",
 ]
 
 [[package]]
@@ -2562,6 +2579,18 @@ dependencies = [
  "bu-opt",
  "bu-run",
  "bu-sys",
+]
+
+[[package]]
+name = "faillock"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-opt",
+ "bu-pam",
+ "bu-sys",
+ "bu-time",
+ "bu-utmp",
 ]
 
 [[package]]
@@ -6216,6 +6245,7 @@ dependencies = [
  "bu-iolog",
  "bu-login",
  "bu-opt",
+ "bu-pam",
  "bu-proc",
  "bu-sudoers",
  "bu-sys",

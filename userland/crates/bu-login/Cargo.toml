@@ -11,6 +11,7 @@ bu-crypt = { path = "../bu-crypt" }
 bu-diag = { path = "../bu-diag" }
 bu-iolog = { path = "../bu-iolog" }
 bu-opt = { path = "../bu-opt" }
+bu-pam = { path = "../bu-pam" }
 bu-shadow = { path = "../bu-shadow" }
 bu-sys = { path = "../bu-sys" }
 bu-syslog = { path = "../bu-syslog" }

@@ -22,7 +22,7 @@ import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "crates/bu-login/tests"))
-from sessions import BINS, GOOD, Terminal, log, put, run_all, shadow
+from sessions import BINS, GOOD, Terminal, log, put, run_all, shadow, without_rules
 
 ROOT_RULE = "root ALL=(ALL:ALL) ALL\n"
 ASK = b"[sudo] password for ub: "
@@ -37,6 +37,11 @@ def policy(text, mode=0o440):
 
 
 def install():
+    without_rules()
+    # A container without a network has no name for its own host.
+    hosts = Path("/etc/hosts")
+    if socket.gethostname() not in hosts.read_text():
+        hosts.write_text(f"{hosts.read_text()}127.0.1.1 {socket.gethostname()}\n")
     for name, path, mode in (("sudo", SUDO, 0o4755), ("sudoedit", "/usr/bin/sudoedit", 0o4755),
                              ("visudo", "/usr/sbin/visudo", 0o755)):
         # Debian's sudoedit is a link to sudo.

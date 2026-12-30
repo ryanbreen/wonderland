@@ -9,9 +9,9 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 19 of its [20 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: yes, without PAM · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** PAM. The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian).
+> **What's missing:** Modules of PAM other than [our own](pam_modules.md), such as those for a second factor or a directory server. Where a rule requires one, nobody gets in. The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian).
 >
-> **Limits:** The other files in `/etc/security` do not take effect.
+> **Limits:** Without rules in [pam.d(5)](pam.d.5.md), the other files in `/etc/security` do not take effect. With them, their modules read them.
 
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
@@ -51,6 +51,10 @@ su checks passwords hashed with SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES
 An expired or inactive account is refused, also when root asks. su says so after the right password, and not before. When the password of USER is due for a change, su asks for the current one and for a new one before it starts anything, also when root asks, as Debian's su does. An account without a password gets none this way: only root can set the first one, with passwd. Debian's su lets the next caller choose it. su warns in the days before a change is due, on standard output as in Debian.
 
 A refusal is recorded before the delay, so ending su does not hide it.
+
+### With the rules of PAM
+
+Where a Linux or Breenix system has the folder `/etc/pam.d` or `/usr/lib/pam.d`, or the file `/etc/pam.conf`, the rules in [pam.d(5)](pam.d.5.md) say what the text above says for a system without them: who is asked for a password, whether an account without one gets in, whether an account may be used, and which limits, umask, groups, and variables the session has. The service is su, and su-l with `--login`. Debian installs such rules, and with them root is not asked and everybody else needs USER's password. A refusal takes as long as the rules say. A name that does not exist gives anybody but root the answer of a wrong password.
 
 ## Options
 
@@ -103,7 +107,7 @@ su reads these items from `/etc/login.defs` and then from `/etc/default/su`, who
 - **`ALWAYS_SET_PATH`**\
   With yes, these items also set PATH without `--login`. With no, the default, they do not.
 
-`FAIL_DELAY`, the seconds to wait after a refusal (2), and UMASK, come from `/etc/login.defs` alone.
+`FAIL_DELAY`, the seconds to wait after a refusal (2), and UMASK, come from `/etc/login.defs` alone. With rules in [pam.d(5)](pam.d.5.md), they count only where a rule has `pam_faildelay` or `pam_umask`.
 
 UMASK is the umask of the shell, in octal. Without it the shell keeps the umask of su. An item `umask=NUMBER` between the commas of the user's comment field in `/etc/passwd` comes first. Where the primary group of a user other than root has the name of the user, the group then gets the bits of the owner in a umask that is not from that item: 022 becomes 002. [runuser(1)](runuser.md) leaves the umask as it is.
 
@@ -117,10 +121,13 @@ The status of the shell or command, 128 plus the signal number if a signal ended
   One record for each session and each refusal. A missing file is created with mode 0640. If the file cannot be written, as on a full disk, [syslogd(8)](syslogd.md) and the messages of the kernel, which [dmesg(1)](dmesg.md) shows, get the record, and su says so when it starts a session. A session whose record none of them takes does not start.
 
 - **`/etc/environment`**, **`/etc/default/locale`**\
-  Variables that su gives the shell or command, such as `LANG=en_US.UTF-8`, a line for each. The second file counts for more than the first, and both for more than the caller and than what su itself sets, PATH and HOME too, but not MAIL. A # starts a comment, and a backslash at the end of a line joins it with the next. Blanks at the end of a line do not count, which the original keeps. runuser does not read these files.
+  Variables that su gives the shell or command, such as `LANG=en_US.UTF-8`, a line for each. The second file counts for more than the first, and both for more than the caller and than what su itself sets, PATH and HOME too, but not MAIL. A # starts a comment, and a backslash at the end of a line joins it with the next. Blanks at the end of a line do not count, which the original keeps. runuser does not read these files. With rules in [pam.d(5)](pam.d.5.md), the module `pam_env` reads them, and not su itself.
 
 - **`/etc/security/limits.conf`**, **`/etc/security/limits.d/*.conf`**\
   The limits of the session, and how many sessions USER can have. With too many, su says so and ends with 1. See [limits.conf(5)](limits.conf.5.md).
+
+- **`/etc/pam.d/su`**, **`/etc/pam.d/su-l`**\
+  The rules, if this system has any. See [pam.d(5)](pam.d.5.md).
 
 ## Where it works
 
@@ -130,7 +137,7 @@ FreeBSD has its accounts in `/etc/master.passwd`, and su checks the password the
 
 Only members of the group wheel, the one with the number 0, can become root there, as with FreeBSD's own su. That is everybody whom group(5) names in it, and everybody whose own group in [passwd(5)](passwd.5.md) it is. The groups that the process has do not count. Every account with the user ID 0 is root, so toor is too. Anybody else is refused without a question for the password, and with the same words whatever is wrong. Root needs no group. When two accounts have one user ID and only the second of them in master.passwd(5) is in wheel, su takes the caller for the first, and refuses.
 
-There is no PAM in this su, and it does not read `/etc/pam.d/su`, where FreeBSD's own su has its rules. The rule for wheel is part of this su and cannot be turned off. Nothing else in `/etc/pam.d` or `/etc/login.access` counts here, so a second factor, or a rule for another group, that is set there does not hold for this su.
+On FreeBSD this su does not ask PAM, and does not read `/etc/pam.d/su`, where FreeBSD's own su has its rules. The rule for wheel is part of this su and cannot be turned off. Nothing else in `/etc/pam.d` or `/etc/login.access` counts here, so a second factor, or a rule for another group, that is set there does not hold for this su.
 
 The class of the user in login.conf(5) sets the limits, the priority, the umask, the environment, and the PATH. There is no `/etc/login.defs`, no `/etc/default`, and no [limits.conf(5)](limits.conf.5.md) at first. If they are there, they count as above, and the class counts before UMASK.
 

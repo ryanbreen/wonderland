@@ -242,6 +242,28 @@ pub fn build(
     Ok(env)
 }
 
+/// Whether the command gets a variable that the modules of PAM set, from its name and from whether
+/// `build` has one of that name. What the policy sets on purpose stays, and so does what the
+/// caller may keep. The modules fill in the rest.
+pub fn modules<'a>(request: &Request, defaults: &'a Defaults) -> impl Fn(&OsStr, bool) -> bool + 'a {
+    let reset = request.shell == Some(Shell::Login) || (defaults.env_reset && !request.preserve);
+    move |name, is_there| {
+        let own = std::env::var_os(name);
+        let name = name.as_bytes();
+        // These say who ran the command, and a missing one says something too.
+        if matches!(name, b"SUDO_COMMAND" | b"SUDO_USER" | b"SUDO_UID" | b"SUDO_GID" | b"SUDO_HOME" | b"SUDO_TTY") {
+            return false;
+        }
+        let is_set = matches!(name, b"HOME" | b"USER" | b"LOGNAME" | b"SHELL" | b"MAIL")
+            || name == b"PATH" && defaults.secure_path.is_some();
+        let is_kept = || own.is_some_and(|value| match reset {
+            true => defaults.keeps(name, value.as_bytes()),
+            false => !listed(defaults.env_delete.iter().map(Vec::as_slice), name, b""),
+        });
+        !is_there || !is_set && !is_kept()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,6 +372,22 @@ mod tests {
             own.contains("LOGNAME=ua") && own.contains("USER=ua"),
             "{own}"
         );
+    }
+
+    #[test]
+    fn the_modules_fill_in_what_the_policy_leaves() {
+        let request = request::parse(&["x".into()], false).unwrap();
+        let mut defaults = Defaults::default();
+        for secure in [None, Some(b"/secure".to_vec())] {
+            defaults.secure_path = secure;
+            let gets = modules(&request, &defaults);
+            for name in ["HOME", "USER", "LOGNAME", "SHELL", "MAIL"] {
+                assert!(!gets(OsStr::new(name), true) && gets(OsStr::new(name), false), "{name}");
+            }
+            assert!(!gets(OsStr::new("SUDO_USER"), true) && !gets(OsStr::new("SUDO_TTY"), false));
+            assert!(gets(OsStr::new("SUDO_ASKPASS"), false) && gets(OsStr::new("A_NAME_OF_NOBODY"), true));
+        }
+        assert!(!modules(&request, &defaults)(OsStr::new("PATH"), true), "secure_path");
     }
 
     /// The original reads this text the same way.

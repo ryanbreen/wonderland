@@ -260,14 +260,7 @@ fn gather<T: Entry>(others: &[Service], key: Key) -> Partial<T> {
             Some(_) => Status::Unavailable,
             None => Status::NotFound,
         };
-        let why = match why {
-            Some(why) if is_gone(&why) => Some(io::Error::other(format!("nothing answers for {}", of(name)))),
-            Some(why) => {
-                let text = format!("{}: {}", of(name), crate::errno::reason(&why));
-                Some(retold(&why, text))
-            }
-            None => doubt.map(io::Error::other),
-        };
+        let why = why.map(|why| blamed(name, &why)).or(doubt.map(io::Error::other));
         if let Some(why) = why {
             note(&mut unasked, why);
         }
@@ -277,6 +270,20 @@ fn gather<T: Entry>(others: &[Service], key: Key) -> Partial<T> {
         }
     }
     (all, unasked)
+}
+/// Why a source could not be asked, with the name of the source.
+fn blamed(source: &str, why: &io::Error) -> io::Error {
+    if is_gone(why) {
+        return io::Error::other(format!("nothing answers for {}", of(source)));
+    }
+    retold(why, format!("{}: {}", of(source), crate::errno::reason(why)))
+}
+/// What an answer has, or nothing and a note of why.
+fn kept<T: Default>(answer: io::Result<T>, unasked: &mut Option<io::Error>) -> T {
+    answer.unwrap_or_else(|why| {
+        note(unasked, why);
+        T::default()
+    })
 }
 /// Keep the reason that counts for more: what is known, which is that a source has the name, and
 /// else the first doubt.
@@ -311,16 +318,20 @@ fn foreign<T: Entry>(source: &str, key: Key) -> Answer<T> {
         Err(why) if is_gone(&why) => ask("io.systemd.NameServiceSwitch", key)?,
         told => told?,
     };
-    // The sockets of sssd(8) and nslcd(8). That of sssd stays when it stops.
+    if found.is_empty() {
+        reach(source)?;
+    }
+    Ok(found)
+}
+/// Whether the service of a source takes a question, because getent(1) says nothing of one that
+/// does not. The sockets are those of sssd(8) and nslcd(8). That of sssd stays when it stops.
+fn reach(source: &str) -> io::Result<()> {
     let socket = match source {
         "sss" => "var/lib/sss/pipes/nss",
         "ldap" => "var/run/nslcd/socket",
-        _ => return Ok(found),
+        _ => return Ok(()),
     };
-    if found.is_empty() {
-        connect(&root().join(socket))?;
-    }
-    Ok(found)
+    connect(&root().join(socket)).map(drop)
 }
 /// Where the files and the sockets of the sources are. A test has its own.
 fn root() -> PathBuf {
@@ -772,27 +783,31 @@ fn call(
     }
 }
 
-/// The groups that the files and the other sources put an account in. One that cannot be asked
-/// gives none.
+/// The groups that the files and the other sources put an account in, and why there can be more,
+/// if one of them could not be asked. One that was never set up has none.
 ///
 /// As in Debian 13, a source of the line `group` that has groups for the account never ends the
 /// search, whatever its brackets say of SUCCESS. One that has none or is not there ends it if they
 /// say so. If there is a line `initgroups`, it counts in the place of that one, and the first
 /// source that has groups is the last one, unless its brackets say otherwise.
-pub fn memberships(name: &[u8]) -> Vec<u32> {
-    let config = lines("/etc/nsswitch.conf").unwrap_or_default();
+pub fn memberships(name: &[u8]) -> Partial<u32> {
+    let (mut ids, mut unasked) = (Vec::new(), None);
+    let config = kept(lines("/etc/nsswitch.conf"), &mut unasked);
     let own = services(&config, b"initgroups", &[""]);
     let is_own = own.iter().all(|service| !service.name.is_empty());
     let own = if is_own { own } else { services(&config, Group::DATABASE, &["files"]) };
-    let mut ids = Vec::new();
     for service in own {
         let known = known(&service.name, &config, Group::DATABASE, Group::FILE).unwrap_or(Some(Status::Unavailable));
         let mut more = match &service.name[..] {
-            "files" | "compat" => super::database::listing(&lines(Group::FILE).unwrap_or_default(), name),
+            "files" | "compat" => super::database::listing(&kept(lines(Group::FILE), &mut unasked), name),
             _ => Vec::new(),
         };
         if known.is_none() {
-            more.extend(others(&service.name, name));
+            let (found, why) = others(&service.name, name);
+            more.extend(found);
+            if let Some(why) = why {
+                note(&mut unasked, blamed(&service.name, &why));
+            }
         }
         let status = if more.is_empty() { known.unwrap_or(Status::NotFound) } else { Status::Success };
         ids.extend(more);
@@ -800,41 +815,54 @@ pub fn memberships(name: &[u8]) -> Vec<u32> {
             break;
         }
     }
-    ids
+    (ids, unasked)
 }
-/// The groups that a source beside the file puts an account in.
-fn others(source: &str, name: &[u8]) -> Vec<u32> {
-    match source {
-        "extrausers" => super::database::listing(&lines(Group::EXTRA).unwrap_or_default(), name),
+/// The groups that a source beside the file puts an account in, and why there can be more.
+fn others(source: &str, name: &[u8]) -> Partial<u32> {
+    let mut unasked = None;
+    let ids = match source {
+        "extrausers" => super::database::listing(&kept(lines(Group::EXTRA), &mut unasked), name),
         "systemd" => {
-            let services = running().unwrap_or_default();
-            services.iter().flat_map(|service| member(service, name)).chain(linked(name)).collect()
+            let services = kept(running(), &mut unasked);
+            let mut ids: Vec<_> = services.iter().flat_map(|service| member(service, name, &mut unasked)).collect();
+            ids.extend(linked(name, &mut unasked));
+            ids
         }
-        _ => groups_of(source, name).unwrap_or_else(|_| member("io.systemd.NameServiceSwitch", name)),
-    }
+        _ => {
+            let ids = groups_of(source, name);
+            let ids = ids.unwrap_or_else(|_| member("io.systemd.NameServiceSwitch", name, &mut unasked));
+            if ids.is_empty() && unasked.is_none() {
+                kept(reach(source), &mut unasked);
+            }
+            ids
+        }
+    };
+    (ids, unasked)
 }
 /// The groups that a service puts an account in.
-fn member(service: &str, name: &[u8]) -> Vec<u32> {
+fn member(service: &str, name: &[u8], unasked: &mut Option<io::Error>) -> Vec<u32> {
     let mut groups = Vec::new();
     if let Ok(name) = std::str::from_utf8(name) {
-        let _ = call(service, "GetMemberships", Some(("userName", name.into())), |reply| {
+        let told = call(service, "GetMemberships", Some(("userName", name.into())), |reply| {
             groups.extend(text(reply, "groupName"));
             Ok(())
         });
+        // One that lists nothing has nothing to list.
+        kept(told.or_else(|why| if why.kind() == io::ErrorKind::Unsupported { Ok(()) } else { Err(why) }), unasked);
     }
-    groups.iter().filter_map(|group| super::group(group)).map(|group| group.gid).collect()
+    groups.iter().filter_map(|group| kept(super::find_group(group), unasked)).map(|group| group.gid).collect()
 }
 /// The groups of the files USER:GROUP.membership of nss-systemd(8). Their names say it all.
-fn linked(name: &[u8]) -> Vec<u32> {
+fn linked(name: &[u8], unasked: &mut Option<io::Error>) -> Vec<u32> {
     let mut ids = Vec::new();
     let mut seen = HashSet::new();
-    let all = FOLDERS.iter().filter_map(|folder| files(Path::new(folder), "membership", Key::Any).ok());
-    for file in all.flatten() {
+    let all: Vec<_> = FOLDERS.iter().flat_map(|folder| kept(files(Path::new(folder), "membership", Key::Any), unasked)).collect();
+    for file in all {
         let both = file.file_stem().unwrap_or_default().to_owned();
         let group = both.as_bytes().strip_prefix(name).and_then(|group| group.strip_prefix(b":"));
         let counts = seen.insert(both.clone()) && fs::metadata(&file).is_ok_and(|own| own.len() > 0);
         if let Some(group) = group.filter(|_| counts) {
-            ids.extend(super::group(group).map(|group| group.gid));
+            ids.extend(kept(super::find_group(group), unasked).map(|group| group.gid));
         }
     }
     ids
@@ -1055,6 +1083,22 @@ mod tests {
         assert!(!is_untold(&entry::<User>(&Json::parse(r#"{"userName":"a"}"#).unwrap(), Key::Name(b"a")).unwrap_err()));
     }
 
+    /// The groups of a source, and whether there can be more.
+    #[test]
+    fn groups_of_a_source_that_is_down() {
+        let lab = Lab::new("groups");
+        let asked = |source: &str, name: &[u8]| {
+            let (ids, unasked) = others(source, name);
+            (ids, unasked.is_some())
+        };
+        lab.answers("'sss initgroups b') echo b 5 6; exit;; 'sss initgroups c') echo c; exit;;");
+        assert_eq!(asked("sss", b"b"), (vec![5, 6], false));
+        assert_eq!(asked("sss", b"c"), (vec![], false));
+        fs::remove_file(lab.0.join("var/lib/sss/pipes/nss")).unwrap();
+        assert_eq!(asked("sss", b"b"), (vec![5, 6], false));
+        assert_eq!(asked("sss", b"c"), (vec![], true));
+    }
+
     /// A directory that hangs, and a service that takes nobody more, are doubts after the limit.
     #[test]
     fn a_source_that_hangs() {
@@ -1173,6 +1217,7 @@ mod tests {
         };
         let none = "nothing answers for the source 'sss' of /etc/nsswitch.conf";
         assert_eq!(ask(4243), (vec![], Some(none.into())));
+        assert!(others("sss", b"b").1.is_some());
         let socket = folder.join("io.systemd.NameServiceSwitch");
         let listener = UnixListener::bind(&socket).unwrap();
         std::thread::spawn(|| serve(listener));

@@ -748,7 +748,10 @@ impl Call<'_> {
             status
         };
         self.allowed().map_err(over)?;
-        launch::admit(name(), &rules).map_err(over)?;
+        let governed = pam::governs();
+        if !governed {
+            launch::admit(name(), &rules).map_err(over)?;
+        }
 
         let mut drafts = Vec::new();
         for file in &files {
@@ -761,12 +764,16 @@ impl Call<'_> {
         if drafts.is_empty() {
             return Ok(over(1));
         }
+        // The editor has the caller's groups, whatever the modules give the target.
+        let (mut account, mut umask, mut limits) = (target.account.clone(), umask, self.limits.clone());
+        let opened = self.begin(&mut account, &mut umask, &mut limits).map_err(over)?;
         let start = Start {
             name: name(),
             account: &work.caller,
             umask,
-            limits: self.limits,
-            rules: Some(&rules),
+            limits: &limits,
+            rules: Some(&rules).filter(|_| !governed),
+            opened: opened.as_ref().map(|opened| opened as _),
             ceilings: &self.ceilings(),
             root: None,
             enter_home: false,
@@ -785,6 +792,11 @@ impl Call<'_> {
         };
         let ran = work.run(&editor, &drafts, &start);
         self.untape(tape.as_deref());
+        if let Some(opened) = &opened {
+            opened.close();
+            // What follows can be ended, as without a session.
+            let _ = opened.mask().restore();
+        }
         let job::Outcome { end, told, late, lost } = ran.map_err(|e| {
             let status = fail(&[b"run the editor: ", bu_diag::file_error(&e).as_bytes()]);
             // The editor may have saved something before that.

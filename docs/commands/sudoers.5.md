@@ -396,7 +396,21 @@ NAME turns a setting on, and !NAME turns it off. `NAME=VALUE` gives it a value. 
 - **`ignore_unknown_defaults`**\
   Say nothing about settings that this page does not know. Off by default.
 
-The following settings are accepted and change nothing. Some say what is so in any case, such as those for PAM, which sudo does not use here, and for SELinux. The others are details of log servers and of intercepting, none of which sudo has here, or have no effect in the original on Linux either: `always_query_group_plugin`, `fast_glob`, `ignore_audit_errors`, `ignore_local_sudoers`, `intercept_allow_setid`, `intercept_authenticate`, `intercept_type`, `intercept_verify`, limitprivs, `log_server_cabundle`, `log_server_keepalive`, `log_server_peer_cert`, `log_server_peer_key`, `log_server_timeout`, `log_server_verify`, `long_otp_prompt`, `match_group_by_gid`, `noninteractive_auth`, `pam_acct_mgmt`, `pam_rhost`, `pam_ruser`, `pam_session`, `pam_setcred`, `pam_silent`, `passprompt_override`, privs, selinux, and `use_loginclass`.
+These settings are about the rules in [pam.d(5)](pam.d.5.md), and mean something only on a Linux or Breenix system that has such rules.
+
+- **`pam_service`**, **`pam_login_service`**, **`pam_askpass_service`**\
+  The services whose rules count: for a command (sudo), for `-i` (sudo-i), and for a password from the program of `-A` (that of `pam_service`). On other systems sudo refuses a policy with other names than these.
+
+- **`pam_acct_mgmt`**, **`pam_setcred`**, **`pam_session`**\
+  Ask the rules whether the account may be used, have them give the credentials, and open a session for the command. On by default.
+
+- **`pam_ruser`**, **`pam_rhost`**\
+  Tell the modules the name of the caller as the remote user (on by default), and the name of this machine as the remote host (off by default).
+
+- **`pam_silent`**\
+  Show no texts of the modules but their questions. On by default.
+
+The following settings are accepted and change nothing. Some say what is so in any case, such as those for SELinux. The others are details of log servers and of intercepting, none of which sudo has here, or have no effect in the original on Linux either: `always_query_group_plugin`, `fast_glob`, `ignore_audit_errors`, `ignore_local_sudoers`, `intercept_allow_setid`, `intercept_authenticate`, `intercept_type`, `intercept_verify`, limitprivs, `log_server_cabundle`, `log_server_keepalive`, `log_server_peer_cert`, `log_server_peer_key`, `log_server_timeout`, `log_server_verify`, `long_otp_prompt`, `match_group_by_gid`, `noninteractive_auth`, `passprompt_override`, privs, selinux, and `use_loginclass`.
 
 ## Session logs
 
@@ -469,7 +483,7 @@ sudo refuses the whole policy, and names the place, when it has one of the follo
 
 - The tag INTERCEPT.
 - The options `APPARMOR_PROFILE`, LIMITPRIVS, PRIVS, ROLE, and TYPE.
-- The settings `apparmor_profile`, `group_plugin`, intercept, `log_servers`, `log_subcmds`, role, `stay_setuid`, and type, and `rlimit_memlock` on systems other than Linux and Breenix. The same goes for `pam_service`, `pam_login_service`, and `pam_askpass_service` with another name than sudo, sudo-i, and sudo.
+- The settings `apparmor_profile`, `group_plugin`, intercept, `log_servers`, `log_subcmds`, role, `stay_setuid`, and type, and `rlimit_memlock` on systems other than Linux and Breenix. The same goes there for `pam_service`, `pam_login_service`, and `pam_askpass_service` with another name than sudo, sudo-i, and sudo.
 
 It names the following ones and goes on without them, because nobody can do more then:
 
