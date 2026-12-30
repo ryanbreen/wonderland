@@ -806,11 +806,49 @@ fn create_log(path: &Path) -> std::io::Result<()> {
 /// without `=`, so a record stays one line that cannot forge another field.
 /// Debian no longer installs the file, so a missing one is created.
 pub fn log(root: &Path, record: &crate::session::Record<'_>) -> Result<()> {
-    let path = root.join("var/log/auth.log");
-    append(&path, root, record).map_err(|why| format!("{}: {why}", path.display()))
+    log_or_say(root, record).map_err(|missed| missed.why)
 }
 
-fn append(path: &Path, root: &Path, record: &crate::session::Record<'_>) -> Result<()> {
+/// A record that the auth log does not have.
+#[derive(Debug)]
+pub struct Missed {
+    /// The path of the log, and what is wrong.
+    pub why: String,
+    /// The record, for another place.
+    pub line: String,
+    /// Whether `/dev/kmsg` has it. That is memory, which has room when no disk has any.
+    pub kept: bool,
+}
+
+/// The same as `log`, for a caller that knows what to do with a record that the file does not
+/// take, as on a full disk.
+pub fn log_or_say(
+    root: &Path,
+    record: &crate::session::Record<'_>,
+) -> std::result::Result<(), Missed> {
+    let path = root.join("var/log/auth.log");
+    let line = line(record);
+    let written = append(&path, &line);
+    let sent = OpenOptions::new()
+        .write(true)
+        .open(root.join("dev/kmsg"))
+        .and_then(|mut kmsg| kmsg.write_all(line.as_bytes()));
+    let kept = sent.is_ok();
+    // Containers and other systems have no /dev/kmsg, or refuse writes to it.
+    // The file has the record.
+    let sent = if cfg!(target_os = "breenix") {
+        io(sent)
+    } else {
+        Ok(())
+    };
+    written.and(sent).map_err(|why| Missed {
+        why: format!("{}: {why}", path.display()),
+        line,
+        kept,
+    })
+}
+
+fn append(path: &Path, line: &str) -> Result<()> {
     let m = match fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             io(create_log(path))?;
@@ -821,6 +859,12 @@ fn append(path: &Path, root: &Path, record: &crate::session::Record<'_>) -> Resu
     if !m.is_file() || m.uid() != owner() || !matches!(m.mode() & 0o7777, 0o600 | 0o640) {
         return Err("not a regular file of root's with mode 0640 or 0600".into());
     }
+    let mut f = io(OpenOptions::new().append(true).open(path))?;
+    io(f.write_all(line.as_bytes()))?;
+    io(f.sync_all())
+}
+
+fn line(record: &crate::session::Record<'_>) -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -855,7 +899,7 @@ fn append(path: &Path, root: &Path, record: &crate::session::Record<'_>) -> Resu
         None => "ok".to_string(),
         Some(reason) => format!("refused:{}", word(reason, 48)),
     };
-    let line = format!(
+    format!(
         "{y:04}-{month:02}-{d:02}T{:02}:{:02}:{:02}Z {}[{}] user={} target={} tty={} result={} cmd={}\n",
         now % 86400 / 3600,
         now % 3600 / 60,
@@ -867,20 +911,7 @@ fn append(path: &Path, root: &Path, record: &crate::session::Record<'_>) -> Resu
         word(record.tty, 16),
         result,
         cmd.trim_end()
-    );
-    let mut f = io(OpenOptions::new().append(true).open(path))?;
-    io(f.write_all(line.as_bytes()))?;
-    io(f.sync_all())?;
-    let sent = OpenOptions::new()
-        .write(true)
-        .open(root.join("dev/kmsg"))
-        .and_then(|mut kmsg| kmsg.write_all(line.as_bytes()));
-    // Containers and other systems have no /dev/kmsg, or refuse writes to it.
-    // The file has the record.
-    if cfg!(target_os = "breenix") {
-        io(sent)?;
-    }
-    Ok(())
+    )
 }
 
 /// Add required factory system entries through the same lock and publication

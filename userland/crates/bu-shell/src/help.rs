@@ -429,6 +429,8 @@ The status is 0, or 1 if there is none."),
 Besides the conversions of printf(1), %b reads the escapes of echo -e, %q quotes
 the argument for the shell, %Q does so after it applies the precision, and
 %(FORMAT)T is a time in seconds, with -1 for now and -2 for the start of the shell.
+%n writes nothing, and sets the variable that the argument names to the number of
+bytes so far.
 The format is used again until no argument is left.
 
 The status is 0, or 1 after an error."),

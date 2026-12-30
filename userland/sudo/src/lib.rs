@@ -6,8 +6,8 @@
 //! The order of the checks is fixed: the policy files, the caller's account,
 //! the rule for this command, then the caller's password. A caller whose
 //! command no rule allows types the password first and learns the answer
-//! after it. The answers go to the auth log, and a command whose record cannot
-//! be written does not run.
+//! after it. The answers go to the auth log, or to syslogd when the file cannot be
+//! written, and a command that is on record nowhere does not run.
 #![forbid(unsafe_code)]
 mod askpass;
 mod edit;
@@ -515,6 +515,8 @@ struct Call<'a> {
     verdict: Option<(Matter, &'static [u8])>,
     /// Whether the log file could not be written.
     unlogged: Cell<bool>,
+    /// Whether the caller knows that the auth log cannot be written.
+    elsewhere: Cell<bool>,
     /// For the records: the target and the command.
     target: String,
     command: Vec<u8>,
@@ -605,6 +607,7 @@ impl<'a> Call<'a> {
             event: None,
             verdict: None,
             unlogged: Cell::new(false),
+            elsewhere: Cell::new(false),
             caller,
             host,
         }
@@ -661,19 +664,22 @@ impl<'a> Call<'a> {
     }
 }
 impl Call<'_> {
+    /// Add a record to the auth log, or give it to syslogd if the file cannot be written. The
+    /// caller hears of the file once. An error means that nothing has the record.
     fn log(&self, refused: Option<&str>) -> accounts::Result<()> {
-        accounts::log(
-            root(),
-            &accounts::session::Record {
-                program: name(),
-                user: &self.caller.account.name,
-                target: &self.target,
-                tty: self.tty.as_deref().unwrap_or("-"),
-                refused,
-                // The log keeps printable ASCII only.
-                cmd: &String::from_utf8_lossy(&self.command),
-            },
-        )
+        let missed = bu_login::log_somewhere(&accounts::session::Record {
+            program: name(),
+            user: &self.caller.account.name,
+            target: &self.target,
+            tty: self.tty.as_deref().unwrap_or("-"),
+            refused,
+            // The log keeps printable ASCII only.
+            cmd: &String::from_utf8_lossy(&self.command),
+        })?;
+        if let Some(why) = missed.filter(|_| !self.elsewhere.replace(true)) {
+            say(&[why.as_bytes()]);
+        }
+        Ok(())
     }
     /// A refusal that only the auth log hears of.
     fn refuse(&self, why: &str, parts: &[&[u8]]) -> u8 {
@@ -1517,11 +1523,10 @@ impl Call<'_> {
             command,
         });
     }
-    /// Record a call that the rules allow. Without a record in the auth log it
-    /// does not go on.
+    /// Record a call that the rules allow. Without a record it does
+    /// not go on.
     fn allowed(&self) -> Result<(), u8> {
-        self.log(None)
-            .map_err(|why| fail(&[b"auth log: ", why.as_bytes()]))?;
+        self.log(None).map_err(|why| fail(&[why.as_bytes()]))?;
         self.tell(Matter::Allowed, None);
         if self.unlogged.get() && !self.defaults.ignore_logfile_errors {
             return Err(1);
@@ -1957,7 +1962,7 @@ impl Call<'_> {
             };
             let logged = self.log(Some(&why.replace(' ', "-")));
             unblock.restore().map_err(error)?;
-            logged.map_err(|why| fail(&[b"auth log: ", why.as_bytes()]))?;
+            logged.map_err(|why| fail(&[why.as_bytes()]))?;
             if [su::EXPIRED, su::LAPSED].contains(&&*why) {
                 fail(&[LOCKED]);
                 return Err(fail(&[REQUIRED]));

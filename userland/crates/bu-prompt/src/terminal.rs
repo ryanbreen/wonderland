@@ -8,7 +8,7 @@ use crate::{
 use bu_sys::{
     screen::{poll_input, DISABLED, VDISCARD},
     set_terminal_attributes, shell as sys,
-    terminal::{cc, iflag, lflag, window_size, TCSADRAIN},
+    terminal::{cc, iflag, lflag, window_size, TCSADRAIN, TCSANOW},
     Termios,
 };
 use bu_terminfo::Entry;
@@ -110,9 +110,40 @@ pub fn window() -> (usize, usize) {
     (or(size.ws_row, 24), or(size.ws_col, 80))
 }
 
+/// Read the byte of a key that has come, with the present modes of the terminal. Without a
+/// result, the terminal is gone.
+///
+/// The terminal forgets the keys before Ctrl-C, also one that a wait has just told of. The read
+/// would then wait for the next key, and nobody would see the signal. So it does not wait, and
+/// a key that is gone counts as an interrupted read.
+pub fn read_key(modes: &Termios) -> io::Result<Option<u8>> {
+    let mut now = *modes;
+    now.c_cc[cc::VMIN] = 0;
+    let set = |modes| set_terminal_attributes(io::stdin().as_fd(), TCSANOW, modes);
+    // This fails when the connection has ended, and the read then says so.
+    let _ = set(&now);
+    let mut byte = [0];
+    let mut read = || {
+        // An end stays there, and a key can come between the read and the look.
+        for _ in 0..3 {
+            if sys::read(0, &mut byte)? > 0 {
+                return Ok(Some(byte[0]));
+            }
+            if !ready(Duration::ZERO)? {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+        }
+        Ok(None)
+    };
+    let result = read();
+    let _ = set(modes);
+    result
+}
+
 /// Drop the rest of a paste after a key in it sent a signal, because the
 /// terminal dropped its start. Other input comes back.
 pub fn after_signal(
+    modes: &Termios,
     first: Option<u8>,
     mut pastes: bool,
     mut signaled: impl FnMut() -> bool,
@@ -131,7 +162,6 @@ pub fn after_signal(
             (_, false) => REST[1],
             _ => REST[0],
         };
-        let mut byte = [0];
         if !ready(time)? {
             // The next one in the same paste ends the wait as well.
             if signaled() {
@@ -139,9 +169,9 @@ pub fn after_signal(
             }
             return Ok(if pastes { Vec::new() } else { text });
         }
-        match sys::read(0, &mut byte) {
-            Ok(0) => return Ok(text),
-            Ok(_) => text.push(byte[0]),
+        match read_key(modes) {
+            Ok(None) => return Ok(text),
+            Ok(Some(byte)) => text.push(byte),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error),
         }

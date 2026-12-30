@@ -1,5 +1,5 @@
 //! The auth log on a system that does not install one, as Debian no longer does.
-use bu_accounts::{log, session::Record};
+use bu_accounts::{log, log_or_say, session::Record};
 use std::{
     fs,
     os::unix::fs::{symlink, PermissionsExt},
@@ -17,17 +17,7 @@ impl Root {
         self.0.join("var/log/auth.log")
     }
     fn log(&self, target: &str) -> Result<(), String> {
-        log(
-            &self.0,
-            &Record {
-                program: "su",
-                user: "ua",
-                target,
-                tty: "-",
-                refused: None,
-                cmd: "",
-            },
-        )
+        log(&self.0, &record(target))
     }
     fn mode(&self) -> u32 {
         fs::metadata(self.file()).unwrap().permissions().mode() & 0o7777
@@ -36,6 +26,17 @@ impl Root {
 impl Drop for Root {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn record(target: &str) -> Record<'_> {
+    Record {
+        program: "su",
+        user: "ua",
+        target,
+        tty: "-",
+        refused: None,
+        cmd: "",
     }
 }
 
@@ -81,4 +82,21 @@ fn an_unsafe_log_is_named_and_left_alone() {
     symlink(&elsewhere, root.file()).unwrap();
     refused(&root);
     assert!(!elsewhere.exists());
+}
+
+/// The caller hears whether /dev/kmsg has the record that the file does not take.
+#[test]
+fn a_record_that_the_log_does_not_take_goes_elsewhere() {
+    let root = Root::new("elsewhere");
+    fs::write(root.file(), "").unwrap();
+    fs::set_permissions(root.file(), fs::Permissions::from_mode(0o666)).unwrap();
+    let missed = log_or_say(&root.0, &record("root")).unwrap_err();
+    assert!(!missed.kept && missed.line.contains(" target=root "));
+    assert!(missed.line.ends_with('\n'), "{}", missed.line);
+    fs::create_dir(root.0.join("dev")).unwrap();
+    fs::write(root.0.join("dev/kmsg"), "").unwrap();
+    let missed = log_or_say(&root.0, &record("ub")).unwrap_err();
+    assert!(missed.kept && missed.why.contains("/auth.log: "));
+    let kept = fs::read_to_string(root.0.join("dev/kmsg")).unwrap();
+    assert_eq!(kept, missed.line);
 }

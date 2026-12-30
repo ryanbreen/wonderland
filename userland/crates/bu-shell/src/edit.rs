@@ -16,13 +16,13 @@ use bu_lines::{
 use bu_prompt::{
     history::Entry,
     screen::{HIDE, SHOW},
+    terminal::read_key,
 };
 use bu_sys::{
     screen::{poll_input, DISABLED},
-    shell as sys,
     signal::SIGINT,
     terminal::{cc, lflag, window_size},
-    terminal_attributes,
+    terminal_attributes, Termios,
 };
 use std::{
     ffi::OsStr,
@@ -148,11 +148,12 @@ impl Shell {
             }
             let prompt = self.prompt(first);
             let raw = Raw::new(normal, lflag::ICANON | lflag::ECHO | lflag::IEXTEN)?;
+            let modes = terminal_attributes(io::stdin().as_fd())?;
             let mut out = Vec::new();
             let mut display = Display::new(&prompt, size(), &mut out);
             // A prompt or a trap can use the history, but not a key.
             let mut editor = std::mem::take(&mut self.editing.line);
-            let end = self.edit_until(&mut editor, &mut display, &prompt, notify, &mut out);
+            let end = self.edit_until(&mut editor, &mut display, &modes, &prompt, notify, &mut out);
             self.editing.line = editor;
             let end = end?;
             let line = self.editing.line.line();
@@ -192,6 +193,7 @@ impl Shell {
         &mut self,
         editor: &mut CommandLine,
         display: &mut Display,
+        modes: &Termios,
         prompt: &[u8],
         notify: bool,
         out: &mut Bytes,
@@ -247,11 +249,16 @@ impl Shell {
                 out.extend(news);
                 return Ok(End::Moved);
             }
-            let mut byte = [0];
             let key = self.traps.wait_input(seen);
-            match key.and_then(|()| sys::read(0, &mut byte)) {
-                Ok(0) => return Ok(End::Input),
-                Ok(_) => editor.push(byte[0]),
+            match key.and_then(|()| read_key(modes)) {
+                Ok(None) => return Ok(End::Input),
+                Ok(Some(byte)) => {
+                    // A window that changed with the key moved the rows.
+                    if size() != display.size() && size() != (0, 0) {
+                        self.redraw(display, prompt, out);
+                    }
+                    editor.push(byte);
+                }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => return Err(error),
             }

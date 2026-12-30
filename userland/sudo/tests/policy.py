@@ -7,6 +7,7 @@ The test replaces the account files and /etc/sudoers, so it runs only where
 of 128 KiB at /small (docker run --tmpfs /small:size=128k,mode=755).
 """
 import base64
+import contextlib
 import hashlib
 import os
 from pathlib import Path
@@ -1023,6 +1024,48 @@ def test_log_file():
     policy("Defaults logfile=/var/log/absent/log\nua ALL=NOPASSWD: ALL\n")
     status, _, err = plain("true")
     assert status == 0 and b"unable to open log file /var/log/absent/log" in err, err
+
+
+def test_logs_on_a_full_disk():
+    assert os.path.ismount("/small")
+    for path in Path("/small").iterdir():
+        path.unlink()
+    logs, kept, kernel, device = Path("/var/log"), Path("/var/log.kept"), Path("/dev/kmsg"), Path("/dev/log")
+    device.unlink(missing_ok=True)
+    kernel.unlink()
+    shutil.move(logs, kept)
+    logs.symlink_to("/small")
+    put("/var/log/auth.log", "", 0o640)
+    with open("/var/log/auth.log", "ab", buffering=0) as file, contextlib.suppress(OSError):
+        while file.write(b"x" * 1000):
+            pass
+    full = b"sudo: unable to write log file /var/log/auth.log: No space left on device\n"
+    # The settings about syslogd are for another record.
+    policy("Defaults !syslog, !log_allowed\nua ALL=NOPASSWD: ALL, !/bin/ls\n")
+    try:
+        # Nothing has the record, so nothing runs.
+        assert plain("id", "-u") == (1, b"", full.replace(b"unable to write log file", b"auth log:")), plain("id", "-u")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as heard:
+            heard.bind(str(device))
+            heard.settimeout(20)
+            assert plain("id", "-u") == (0, b"0\n", full)
+            record = heard.recv(4096)
+            assert record.startswith(b"<85>") and record.endswith(b" result=ok cmd=/usr/bin/id -u"), record
+            assert plain("-n", "ls")[0] == 1
+            assert b" result=refused:" in heard.recv(4096)
+        device.unlink()
+        put("/dev/kmsg", "")
+        assert plain("id", "-u") == (0, b"0\n", full)
+        assert kernel.read_text().endswith(" result=ok cmd=/usr/bin/id -u\n"), kernel.read_text()
+        # The other file has its own setting, as in the original.
+        for setting, status, out in (("ignore_logfile_errors", 0, b"0\n"), ("!ignore_logfile_errors", 1, b"")):
+            policy(f"Defaults logfile=/var/log/sudo.log, {setting}\nua ALL=NOPASSWD: ALL\n")
+            err = full + full.replace(b"auth", b"sudo")
+            assert plain("id", "-u") == (status, out, err), (setting, plain("id", "-u"))
+    finally:
+        device.unlink(missing_ok=True)
+        logs.unlink()
+        kept.rename(logs)
 
 
 def test_bytes_pass_through():

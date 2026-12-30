@@ -964,8 +964,8 @@ def test_missing_auth_log():
         found = path.stat()
         assert (found.st_uid, found.st_gid, found.st_mode & 0o7777) == (0, 0, 0o640), (argv, found)
         assert f" {argv[0]}[" in log() and "result=ok" in log(), log()
-    # A log that is not safe to write stops a session. An account has changed
-    # by then, so that is a warning.
+    # A log that is not safe to write stops a session when nothing else takes the record. An
+    # account has changed by then, so that is a warning.
     path.chmod(0o666)
     before = log()
     done = run("useradd", "carol")
@@ -974,6 +974,10 @@ def test_missing_auth_log():
     refused = subprocess.run([BINS / "su", "root", "-c", "id"], capture_output=True, text=True)
     assert refused.returncode == 1 and refused.stdout == "", refused
     assert refused.stderr.startswith("su: auth log: /var/log/auth.log: "), refused
+    put("/dev/kmsg", "")
+    done = run("su", "root", "-c", "id -u")
+    assert done.stdout == "0\n" and done.stderr.startswith("su: unable to write log file /var/log/auth.log: "), done
+    assert " su[" in Path("/dev/kmsg").read_text() and log() == before
 
 
 def test_interrupted_writer():
