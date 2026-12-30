@@ -1,0 +1,310 @@
+inet rules-dnat other use 0
+inet rules-dnat c use 0
+inet rules-dnat c
+  [ immediate reg 1 0x04030201 ]
+  [ nat dnat ip addr_min reg 1 ]
+inet rules-dnat c
+  [ immediate reg 1 0x00000000 0x00000000 0x00000000 0x01000000 ]
+  [ nat dnat ip6 addr_min reg 1 ]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x04030201 ]
+  [ immediate reg 2 0x00005000 ]
+  [ nat dnat ip addr_min reg 1 proto_min reg 2 flags 0x2 ]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x0000901f ]
+  [ nat dnat inet proto_min reg 1 flags 0x2 ]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x04030201 ]
+  [ immediate reg 2 0x09030201 ]
+  [ immediate reg 3 0x00005000 ]
+  [ immediate reg 4 0x00005a00 ]
+  [ nat dnat ip addr_min reg 1 addr_max reg 2 proto_min reg 3 proto_max reg 4 flags 0xe ]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x04030201 ]
+  [ immediate reg 2 0x09030201 ]
+  [ nat dnat ip addr_min reg 1 addr_max reg 2 ]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x00030201 ]
+  [ immediate reg 2 0xff030201 ]
+  [ nat dnat ip addr_min reg 1 addr_max reg 2 ]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x00030201 ]
+  [ immediate reg 2 0xff030201 ]
+  [ nat dnat ip addr_min reg 1 addr_max reg 2 flags 0x40 ]
+__map%d rules-dnat f
+__map%d rules-dnat 0
+	element 00000000  : 1 [end]	element 0000000a  : 0000000b ff00000b 0 [end]	element 0001000a  : 1 [end]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 16 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat dnat ip addr_min reg 1 addr_max reg 9 flags 0x40 ]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x00000000 0x00000000 0x00000000 0x01000000 ]
+  [ immediate reg 2 0x00005000 ]
+  [ nat dnat ip6 addr_min reg 1 proto_min reg 2 flags 0x2 ]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x00000000 0x00000000 0x00000000 0x01000000 ]
+  [ immediate reg 2 0x00000000 0x00000000 0x00000000 0x09000000 ]
+  [ immediate reg 3 0x00005000 ]
+  [ nat dnat ip6 addr_min reg 1 addr_max reg 2 proto_min reg 3 flags 0x2 ]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x00000000 0x00000000 0x00000000 0x01000000 ]
+  [ nat dnat ip6 addr_min reg 1 ]
+inet rules-dnat c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x01010101 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x04030201 ]
+  [ immediate reg 2 0x00005000 ]
+  [ nat dnat ip addr_min reg 1 proto_min reg 2 flags 0x2 ]
+inet rules-dnat c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 16b @ network header + 8 => reg 1 ]
+  [ cmp eq reg 1 0x00000000 0x00000000 0x00000000 0x01000000 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x00000000 0x00000000 0x00000000 0x01000000 ]
+  [ immediate reg 2 0x00005000 ]
+  [ nat dnat ip6 addr_min reg 1 proto_min reg 2 flags 0x2 ]
+__map%d rules-dnat b
+__map%d rules-dnat 0
+	element 00005000  : 04030201 0 [end]	element 0000bb01  : 05030201 0 [end]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat dnat ip addr_min reg 1 ]
+__map%d rules-dnat b
+__map%d rules-dnat 0
+	element 00005000  : 04030201 0000901f 0 [end]	element 0000bb01  : 05030201 0000fb20 0 [end]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat dnat ip addr_min reg 1 proto_min reg 9 ]
+__map%d rules-dnat b
+__map%d rules-dnat 0
+	element 00005000  : 04030201 0000901f 0 [end]	element 0000bb01  : 05030201 0000fb20 0 [end]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat dnat ip addr_min reg 1 proto_min reg 9 ]
+__map%d rules-dnat b
+__map%d rules-dnat 0
+	element 01010101  : 02020202 0 [end]
+inet rules-dnat c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat dnat ip addr_min reg 1 ]
+__map%d rules-dnat b
+__map%d rules-dnat 0
+	element 01010101 00005000  : 02020202 00005100 0 [end]
+inet rules-dnat c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ payload load 2b @ transport header + 2 => reg 9 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat dnat ip addr_min reg 1 proto_min reg 9 ]
+__map%d rules-dnat b
+__map%d rules-dnat 0
+	element 00005000  : 04030201 06030201 0 [end]	element 0000bb01  : 00030201 ff030201 0 [end]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat dnat ip addr_min reg 1 addr_max reg 9 ]
+__map%d rules-dnat b
+__map%d rules-dnat 0
+	element 00000000  : 04030201 0 [end]	element 00000001  : 05030201 0 [end]
+inet rules-dnat c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 2 ]
+  [ hash reg 1 = jhash(reg 2, 4, 0x0) % mod 2 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat dnat ip addr_min reg 1 ]
+__map%d rules-dnat b
+__map%d rules-dnat 0
+	element 00000000  : 04030201 0 [end]	element 00000001  : 05030201 0 [end]
+inet rules-dnat c
+  [ numgen reg 1 = inc mod 2 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat dnat ip addr_min reg 1 ]
+inet rules-dnat c
+  [ redir ]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ redir ]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x0000901f ]
+  [ redir proto_min reg 1 flags 0x2 ]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x0000901f ]
+  [ redir proto_min reg 1 flags 0x2 ]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x0000901f ]
+  [ immediate reg 2 0x00009a1f ]
+  [ redir proto_min reg 1 proto_max reg 2 flags 0x2 ]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x0000901f ]
+  [ redir proto_min reg 1 flags 0x6 ]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x0000901f ]
+  [ redir proto_min reg 1 flags 0x1a ]
+__map%d rules-dnat b
+__map%d rules-dnat 0
+	element 00005000  : 0000901f 0 [end]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ redir proto_min reg 1 flags 0x2 ]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00003500 ]
+  [ immediate reg 1 0x0000e914 ]
+  [ redir proto_min reg 1 flags 0x2 ]
+__set%d rules-dnat 3
+__set%d rules-dnat 0
+	element 00000006  : 0 [end]	element 00000011  : 0 [end]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00003500 ]
+  [ immediate reg 1 0x0000e914 ]
+  [ redir proto_min reg 1 flags 0x2 ]
+__set%d rules-dnat 3
+__set%d rules-dnat 0
+	element 00005000  : 0 [end]	element 0000bb01  : 0 [end]
+inet rules-dnat c
+  [ meta load iifname => reg 1 ]
+  [ cmp eq reg 1 0x00006f6c 0x00000000 0x00000000 0x00000000 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 1 0x0200000a ]
+  [ nat dnat ip addr_min reg 1 ]
+  userdata = { \x00\x04web\x00 }
+inet rules-dnat c
+  [ immediate reg 1 0x04030201 ]
+  [ nat dnat ip addr_min reg 1 flags 0x4 ]
+inet rules-dnat c
+  [ immediate reg 1 0x04030201 ]
+  [ nat dnat ip addr_min reg 1 flags 0x10 ]
+inet rules-dnat c
+  [ immediate reg 1 0x04030201 ]
+  [ nat dnat ip addr_min reg 1 flags 0x4 ]
+inet rules-dnat c
+  [ fib daddr type => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x04030201 ]
+  [ immediate reg 2 0x00005000 ]
+  [ nat dnat ip addr_min reg 1 proto_min reg 2 flags 0x2 ]
+__map%d rules-dnat b
+__map%d rules-dnat 0
+	element 00005000  : accept 0 [end]	element 00005100  : drop 0 [end]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+inet rules-dnat c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x04030201 ]
+  [ immediate reg 2 0x00005000 ]
+  [ nat dnat ip addr_min reg 1 proto_min reg 2 flags 0x2 ]

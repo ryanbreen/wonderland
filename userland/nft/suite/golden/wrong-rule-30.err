@@ -1,0 +1,3 @@
+Error: syntax error, unexpected comment
+add rule inet t c comment "alone"
+                  ^^^^^^^

@@ -1,0 +1,3 @@
+Error: syntax error, unexpected limit, expecting string or last
+add chain inet t limit
+                 ^^^^^

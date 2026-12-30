@@ -1,0 +1,5 @@
+table inet t {
+	counter hits {
+		packets 5 bytes 300
+	}
+}

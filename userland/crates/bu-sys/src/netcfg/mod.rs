@@ -169,19 +169,25 @@ pub enum Netlink {
     SockDiag = 4,
     /// NETLINK_XFRM: the states and policies of IPsec.
     Xfrm = 6,
+    /// NETLINK_NETFILTER: the tables of the firewall, in transactions.
+    Netfilter = 12,
     /// NETLINK_GENERIC: the families that the kernel numbers as it loads them.
     Generic = 16,
 }
 
-/// Whether this kernel has a protocol of netlink(7). Breenix has the first two, and older ones
-/// only the first or none.
+/// Whether this kernel has a protocol of netlink(7). Breenix has the first two and the
+/// firewall's, and older ones only the first or none.
 pub fn answers(protocol: Netlink) -> bool {
     match protocol {
         _ if cfg!(target_os = "linux") => true,
-        Netlink::Route | Netlink::SockDiag => {
-            static ANSWERS: [std::sync::OnceLock<bool>; 2] =
-                [const { std::sync::OnceLock::new() }; 2];
-            let known = &ANSWERS[usize::from(protocol == Netlink::SockDiag)];
+        Netlink::Route | Netlink::SockDiag | Netlink::Netfilter => {
+            static ANSWERS: [std::sync::OnceLock<bool>; 3] =
+                [const { std::sync::OnceLock::new() }; 3];
+            let known = &ANSWERS[match protocol {
+                Netlink::Route => 0,
+                Netlink::SockDiag => 1,
+                _ => 2,
+            }];
             *known.get_or_init(|| backend::answers(protocol as i32))
         }
         _ => false,
@@ -217,6 +223,10 @@ impl Listener {
     pub fn join(protocol: Netlink, groups: &[u32]) -> Result<Self> {
         backend::Listener::join(protocol as i32, groups).map(Self)
     }
+    /// Make room for this many bytes of what is told while the last of it is worked on.
+    pub fn reserve(&self, bytes: usize) {
+        self.0.reserve(bytes);
+    }
     /// Listen as well to every network namespace that this one has a number
     /// for (NETLINK_LISTEN_ALL_NSID).
     pub fn everywhere(&self) -> Result<()> {
@@ -231,6 +241,34 @@ impl Listener {
     /// ErrorKind::OutOfMemory says that the kernel dropped some before it.
     pub fn next(&mut self) -> Result<Vec<u8>> {
         self.0.next()
+    }
+}
+
+/// A conversation with the kernel over one netlink(7) socket: requests go out in datagrams, and
+/// the messages that answer them come in. A transaction of the firewall needs it, because one
+/// datagram of many messages draws an answer for each that fails, and none when all succeed.
+pub struct Channel(backend::Listener);
+impl Channel {
+    pub fn open(protocol: Netlink) -> Result<Self> {
+        let channel = backend::Listener::join(protocol as i32, &[])?;
+        channel.explain();
+        Ok(Self(channel))
+    }
+    /// Make room for a datagram of this many bytes to go out, and for its answers.
+    pub fn reserve(&self, bytes: usize) {
+        self.0.reserve(bytes);
+    }
+    /// Send one datagram, whose messages the kernel has worked on when this returns.
+    pub fn send(&self, messages: &[u8]) -> Result<()> {
+        self.0.send(messages)
+    }
+    /// Wait for the next datagram of the answer.
+    pub fn next(&mut self) -> Result<Vec<u8>> {
+        self.0.next()
+    }
+    /// The next datagram of the answer, or None when nothing waits to be read.
+    pub fn waiting(&mut self) -> Result<Option<Vec<u8>>> {
+        self.0.waiting()
     }
 }
 

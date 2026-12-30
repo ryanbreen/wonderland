@@ -119,6 +119,9 @@ The status of the editor, or 1 if sudoedit refuses, if it can open none of the f
 - **`/etc/security/limits.conf`**, **`/etc/security/limits.d/*.conf`**\
   The editor runs with the limits that these files give the user whose files it edits. If that user has too many logins, sudoedit says so and ends with 1. See [limits.conf(5)](limits.conf.5.md).
 
+- **`/etc/pam.d/sudo`**\
+  The rules for the password, the account, and the session of the editor, if this system has any, as in [sudo(8)](sudo.md). See [pam.d(5)](pam.d.5.md).
+
 ## Where it works
 
 On macOS sudoedit refuses at the start with status 1. Passwords and sessions belong to Apple's own login system there. Use Apple's sudo(8) with `-e`.

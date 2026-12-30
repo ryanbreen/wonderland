@@ -1,0 +1,71 @@
+.TH FAILLOCK.CONF 5 "December 2026" "Wonderland"
+.SH NAME
+faillock.conf \- how many failed logins lock an account, and for how long
+.SH DESCRIPTION
+The module pam_faillock counts the failed logins of each user, and locks the account for a while when there are too many.
+/etc/security/faillock.conf has a setting on each line, and an argument of the same name in a rule counts for more. A # starts a comment.
+Without the file, the numbers in brackets below hold.
+.TP
+.B deny = NUMBER
+How many failures lock an account (3). 0 locks nobody.
+.TP
+.B fail_interval = SECONDS
+Only failures within this time count together (900).
+.TP
+.B unlock_time = SECONDS
+How long a lock lasts (600). With 0 or never, only faillock \-\-reset ends it.
+.TP
+.B even_deny_root
+Lock root too.
+.TP
+.B root_unlock_time = SECONDS
+Lock root too, as with even_deny_root, and for this long. The default is unlock_time.
+.TP
+.B admin_group = GROUP
+The members of GROUP count as root. The primary group of a user counts too.
+.TP
+.B dir = DIRECTORY
+The folder with the files.
+.TP
+.B silent
+Do not tell the user about a lock.
+.TP
+.B audit
+Write the name of an unknown user to the log.
+.TP
+.B no_log_info
+Do not write to the log that an account is locked.
+.TP
+.B local_users_only
+Count only for the users in /etc/passwd.
+.TP
+.B nodelay
+Do not wait after a failure.
+.SH EXAMPLES
+The module stands in the rules of
+.BR pam.d (5)
+in three ways. preauth, in front of the password, refuses an account that is locked. authfail, behind it, counts a
+failure. authsucc, for a password that was right, forgets the failures, unless the account is locked. As a rule of the type account the module forgets them too.
+.PP
+Both forget them only if the whole authentication ended in success, and pam_unix, or a program that pam_exec gave the password with expose_authtok, found the password of this same user right in it.
+So authsucc takes nothing away before the last rule of auth has answered, and after a refusal all failures stay. A command of sudo that needs no password, a su by root,
+and a job of cron take no failures away, so they do not help somebody who guesses.
+.PP
+.nf
+auth     required                    pam_faillock.so preauth
+auth     [success=1 default=ignore]  pam_unix.so
+auth     [default=die]               pam_faillock.so authfail
+auth     required                    pam_faillock.so authsucc
+account  required                    pam_unix.so
+.fi
+.PP
+If the file with the failures of a user cannot be read or written, as on a full disk, these rules refuse, because nobody knows then whether the account is locked.
+.SH FILES
+.TP
+.I /etc/security/faillock.conf
+The settings.
+.TP
+.I /run/faillock
+The failed attempts, in a file for each user.
+.SH SEE ALSO
+faillock(8), pam.d(5), pam_modules(8)

@@ -1,0 +1,3 @@
+Error: syntax error, unexpected '['
+add rule inet t c tcp dport 80 dnat ip6 to [::1-::9]:80-90
+                                           ^

@@ -1,0 +1,3 @@
+Error: Statement after terminal statement has no effect
+add rule inet t c accept accept
+                  ~~~~~~ ^^^^^^

@@ -1,0 +1,3 @@
+Error: conflicting transport layer protocols specified: udp vs. tcp
+add rule inet t c udp dport 53 tcp dport 53
+                               ^^^^^^^^^

@@ -1,0 +1,113 @@
+inet rules-tproxy other use 0
+inet rules-tproxy c use 0
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+table (null) name (null) use 0 [ counter pkts 0 bytes 0 ]
+table (null) name (null) use 0 [ limit rate 5 unit 1 burst 5 type 0 flags 0 ]
+table (null) name (null) use 0 [ ct_timeout protocol 6 policy = {ESTABLISHED = 120,CLOSE = 20,}]
+table (null) name (null) use 0 [ ct_expect family 2 protocol 17 dport 9876 timeout 120000 size 8 ]
+s4 rules-tproxy 0
+s4i rules-tproxy 4
+p rules-tproxy 0
+cc rules-tproxy 0
+vm rules-tproxy 8
+mm rules-tproxy 8
+cntmap rules-tproxy 40
+dyn rules-tproxy 30 size 5
+dynm rules-tproxy 28 size 5
+inet rules-tproxy c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+  [ immediate reg 1 0x04030201 ]
+  [ immediate reg 2 0x00005000 ]
+  [ tproxy ip addr reg 1 port reg 2 ]
+inet rules-tproxy c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+  [ immediate reg 1 0x00000000 0x00000000 0x00000000 0x01000000 ]
+  [ immediate reg 2 0x00005000 ]
+  [ tproxy ip6 addr reg 1 port reg 2 ]
+inet rules-tproxy c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+  [ immediate reg 1 0x00005000 ]
+  [ tproxy port reg 1 ]
+inet rules-tproxy c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+  [ immediate reg 1 0x00005000 ]
+  [ tproxy ip port reg 1 ]
+inet rules-tproxy c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+  [ immediate reg 1 0x04030201 ]
+  [ tproxy ip addr reg 1 ]
+__set%d rules-tproxy 3
+__set%d rules-tproxy 0
+	element 00000006  : 0 [end]	element 00000011  : 0 [end]
+inet rules-tproxy c
+  [ meta load l4proto => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 1 0x00005000 ]
+  [ tproxy port reg 1 ]
+__set%d rules-tproxy 3
+__set%d rules-tproxy 0
+	element 00000006  : 0 [end]	element 00000011  : 0 [end]
+inet rules-tproxy c
+  [ meta load l4proto => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00003500 ]
+  [ immediate reg 1 0x0100007f ]
+  [ immediate reg 2 0x00003930 ]
+  [ tproxy ip addr reg 1 port reg 2 ]
+  [ immediate reg 1 0x00000001 ]
+  [ meta set mark with reg 1 ]
+  [ immediate reg 0 accept ]
+__map%d rules-tproxy b
+__map%d rules-tproxy 0
+	element 00000500  : 04030201 0 [end]
+inet rules-tproxy c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ tproxy ip addr reg 1 ]
+__map%d rules-tproxy b
+__map%d rules-tproxy 0
+	element 00000500  : 00005000 0 [end]
+inet rules-tproxy c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ tproxy port reg 1 ]
+inet rules-tproxy c
+  [ notrack ]
+inet rules-tproxy c
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+  [ notrack ]
+inet rules-tproxy c
+  [ immediate reg 1 0x00000005 ]
+  [ ct set zone with reg 1 ]
+inet rules-tproxy c
+  [ immediate reg 1 0x00000005 ]
+  [ ct set zone with reg 1 , dir original ]
+inet rules-tproxy c
+  [ objref type 7 name to ]

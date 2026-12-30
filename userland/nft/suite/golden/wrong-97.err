@@ -1,0 +1,3 @@
+Error: The ip family does not support this hook
+add chain ip t n { type filter hook ingress priority 0; }
+                                    ^^^^^^^

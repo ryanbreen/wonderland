@@ -1,0 +1,4 @@
+table inet t {
+}
+table ip t {
+}

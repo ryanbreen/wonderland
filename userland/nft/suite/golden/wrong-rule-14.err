@@ -1,0 +1,3 @@
+Error: Could not process rule: Value too large for defined data type
+add rule inet t c limit rate over 10 mbytes/hour burst 5 mbytes
+                  ^^^^^^^^^^

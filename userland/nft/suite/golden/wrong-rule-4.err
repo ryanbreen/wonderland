@@ -1,0 +1,3 @@
+Error: Interface does not exist
+add rule inet t c iif nosuch
+                      ^^^^^^

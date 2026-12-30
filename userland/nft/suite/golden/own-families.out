@@ -1,0 +1,84 @@
+inet t c use 0
+__set%d t 3
+__set%d t 0
+	element 0000000a  : 0 [end]	element 00000002  : 0 [end]
+inet t c
+  [ meta load nfproto => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ cmp neq reg 1 0x010200c0 ]
+  [ immediate reg 0 accept ]
+__set%d t 3
+__set%d t 0
+	element 00000002  : 0 [end]	element 0000000a  : 0 [end]
+inet t c
+  [ meta load nfproto => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x0000000a ]
+  [ payload load 16b @ network header + 8 => reg 1 ]
+  [ cmp neq reg 1 0xb80d0120 0x00000000 0x00000000 0x01000000 ]
+  [ immediate reg 0 accept ]
+__set%d t 3
+__set%d t 0
+	element 00000002  : 0 [end]	element 0000000a  : 0 [end]
+inet t c
+  [ meta load nfproto => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ reject type 2 code 1 ]
+inet t c
+  [ meta load nfproto => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ ct load src => reg 1 , dir original ]
+  [ cmp eq reg 1 0x010200c0 ]
+  [ immediate reg 0 accept ]
+bridge t c use 0
+__set%d t 3
+__set%d t 0
+	element 00000008  : 0 [end]	element 0000dd86  : 0 [end]
+bridge t c
+  [ payload load 2b @ link header + 12 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ meta load protocol => reg 1 ]
+  [ cmp eq reg 1 0x00000008 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x010200c0 ]
+  [ immediate reg 0 accept ]
+__set%d t 3
+__set%d t 0
+	element 00000008  : 0 [end]	element 00000081  : 0 [end]
+bridge t c
+  [ payload load 2b @ link header + 12 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ payload load 2b @ link header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x00000081 ]
+  [ payload load 2b @ link header + 14 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x0000ff0f ) ^ 0x00000000 ]
+  [ cmp eq reg 1 0x00000500 ]
+  [ immediate reg 0 accept ]
+__set%d t 3
+__set%d t 0
+	element 00000008  : 0 [end]	element 0000dd86  : 0 [end]
+bridge t c
+  [ payload load 2b @ link header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x00000081 ]
+  [ payload load 2b @ link header + 16 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ payload load 2b @ link header + 16 => reg 1 ]
+  [ cmp eq reg 1 0x0000dd86 ]
+  [ payload load 16b @ network header + 8 => reg 1 ]
+  [ cmp eq reg 1 0xb80d0120 0x00000000 0x00000000 0x01000000 ]
+  [ immediate reg 0 accept ]
+__set%d t 3
+__set%d t 0
+	element 00000008  : 0 [end]	element 00000608  : 0 [end]
+bridge t c
+  [ meta load protocol => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ payload load 2b @ link header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x00000608 ]
+  [ payload load 2b @ network header + 6 => reg 1 ]
+  [ cmp eq reg 1 0x00000100 ]
+  [ immediate reg 0 accept ]

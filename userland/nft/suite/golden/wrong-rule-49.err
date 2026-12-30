@@ -1,0 +1,3 @@
+Error: Could not parse fib address type expression; did you you mean `local`?
+add rule inet t c fib daddr type locl
+                                 ^^^^

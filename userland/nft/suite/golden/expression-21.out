@@ -1,0 +1,13 @@
+payload expression, datatype dccp_pkttype (DCCP packet type) (basetype integer), 4 bits
+
+pre-defined symbolic constants (in hexadecimal):
+	request                       	0x00
+	response                      	0x01
+	data                          	0x02
+	ack                           	0x03
+	dataack                       	0x04
+	closereq                      	0x05
+	close                         	0x06
+	reset                         	0x07
+	sync                          	0x08
+	syncack                       	0x09

@@ -1,0 +1,3 @@
+Error: syntax error, unexpected newline, expecting / or string or bytes
+add rule inet t c limit rate 5
+                              ^

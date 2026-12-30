@@ -36,4 +36,16 @@ impl Listener {
     pub fn next(&mut self) -> Result<Vec<u8>> {
         match *self {}
     }
+    pub fn waiting(&mut self) -> Result<Option<Vec<u8>>> {
+        match *self {}
+    }
+    pub fn explain(&self) {
+        match *self {}
+    }
+    pub fn reserve(&self, _: usize) {
+        match *self {}
+    }
+    pub fn send(&self, _: &[u8]) -> Result<()> {
+        match *self {}
+    }
 }
