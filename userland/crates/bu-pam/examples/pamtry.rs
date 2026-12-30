@@ -38,7 +38,7 @@ fn answer(call: &mut Call) -> Code {
     *calls += &format!("{}{word}/{flags:x} ", text("id=").unwrap_or("?".into()));
     if call.args.iter().any(|arg| arg == b"show") {
         for arg in call.args {
-            *calls += &format!("<{}>", arg.escape_ascii());
+            *calls += &format!("<{}>", String::from_utf8_lossy(arg));
         }
     }
     Code::ALL[code]

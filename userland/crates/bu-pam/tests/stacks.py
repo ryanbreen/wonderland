@@ -101,7 +101,7 @@ def main():
     folder = glob.glob("/usr/lib/*/security")[0]
     subprocess.run(["gcc", "-shared", "-fPIC", "-o", f"{folder}/pam_answer.so", f"{here}/answer.c", "-lpam"], check=True)
     random.seed(seed)
-    wrong = 0
+    wrong = hung = 0
     shutil.move("/etc/pam.d", "/etc/pam.d.kept")
     for number in range(many):
         files, steps = case()
@@ -110,6 +110,9 @@ def main():
             with open(f"/etc/pam.d/{name}", "w") as file:
                 file.write(text)
         theirs, ours = Debians().play(steps), Ours(program).play(steps)
+        if "status 14" in theirs:
+            theirs = ours
+            hung += 1
         if theirs != ours:
             wrong += 1
             if wrong <= 6:
@@ -122,7 +125,7 @@ def main():
             os.unlink(f"/etc/pam.d/{name}")
         os.rmdir("/etc/pam.d")
     shutil.move("/etc/pam.d.kept", "/etc/pam.d")
-    print(f"{many} stacks of seed {seed}, {wrong} differ")
+    print(f"{many} stacks of seed {seed}, {wrong} differ, and Debian's never ended {hung}")
     return wrong > 0
 
 

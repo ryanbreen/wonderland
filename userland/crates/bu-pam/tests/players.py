@@ -1,6 +1,6 @@
 """Two players of the same list of calls: Debian's libpam through ctypes, and ours through
 the example program pamtry, whose head has the steps. For a container with libpam alone."""
-import ctypes as C, os, re, socket, subprocess, threading
+import ctypes as C, os, re, signal, socket, subprocess, threading
 CALLS = dict(a="pam_authenticate", c="pam_setcred", d="pam_setcred", m="pam_acct_mgmt", k="pam_chauthtok",
              o="pam_open_session", x="pam_close_session")
 ITEMS = dict(user=2, tty=3, rhost=4, ruser=8, prompt=9, type=13)
@@ -54,6 +54,7 @@ class Debians:
         pid = os.fork()
         if pid == 0:
             os.close(out)
+            signal.alarm(20)
             try:
                 if more.get("preexec_fn"):
                     more["preexec_fn"]()
