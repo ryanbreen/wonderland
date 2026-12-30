@@ -11,14 +11,22 @@ use std::{array::from_fn, cell::Cell, cmp::Ordering, collections::HashSet, ops::
 /// The text that a pattern looks at. Lines count from 1.
 pub trait Source {
     fn line(&self, row: usize) -> Option<&[u8]>;
+    /// Whether the text is one line, so that a newline is one of its characters, and nothing
+    /// goes beyond its end.
+    fn is_alone(&self) -> bool {
+        false
+    }
 }
 
-/// A line at some row without others around it.
+/// A line at some row without others around it, or a text that is no line of a file.
 pub(crate) struct Alone<'a>(pub &'a [u8], pub usize);
 
 impl Source for Alone<'_> {
     fn line(&self, row: usize) -> Option<&[u8]> {
         (row == self.1).then_some(self.0)
+    }
+    fn is_alone(&self) -> bool {
+        true
     }
 }
 
@@ -872,7 +880,11 @@ impl Parser<'_> {
                     match set_character(&mut s) {
                         Some(SetItem::Char(c)) => c,
                         Some(SetItem::Newline) => {
-                            newline = true;
+                            // Measured: a set of all others does not go on to the next line.
+                            match set.negate {
+                                true => set.ranges.push(('\n', '\n')),
+                                false => newline = true,
+                            }
                             last = None;
                             continue;
                         }
@@ -960,7 +972,9 @@ fn longest(node: &Node) -> Option<usize> {
     match node {
         // A character has up to 4 bytes in UTF-8.
         Node::Char(_) | Node::Set(..) => Some(4),
-        Node::Newline | Node::Here(_) | Node::Slot(_) => Some(0),
+        // In a text that is no line of a file it is a character.
+        Node::Newline => Some(1),
+        Node::Here(_) | Node::Slot(_) => Some(0),
         Node::Ahead(..) | Node::Behind(..) => Some(0),
         Node::Cat(all) => all
             .iter()
@@ -1216,7 +1230,7 @@ struct Machine<'a> {
     slots: [Option<Place>; SLOTS],
     loops: Vec<Option<Place>>,
     steps: usize,
-    /// The text is one line, and nothing goes beyond its end.
+    /// What `Source::is_alone` says of the text.
     alone: bool,
 }
 
@@ -1620,29 +1634,24 @@ impl Pattern {
     /// The first match that starts in a line at an offset or after it. `\zs` can move
     /// where it starts, but not where it is looked for.
     pub fn find(&self, text: &dyn Source, row: usize, col: usize) -> Result<Option<Found>> {
-        self.search(text, row, col, false)
+        self.search(text, row, col)
     }
 
     /// The bytes of the first match in a line, which has no other lines around it.
     pub fn find_in(&self, line: &[u8], row: usize) -> Result<Option<Range<usize>>> {
-        let found = self.search(&Alone(line, row), row, 0, true)?;
+        let found = self.search(&Alone(line, row), row, 0)?;
         Ok(found.map(|found| found.from().col..found.to().col))
     }
 
     /// The first match in a text from an offset on. The text can have newlines, and has no other
     /// lines around it.
     pub(crate) fn find_text(&self, text: &[u8], from: usize) -> Result<Option<Found>> {
-        self.search(&Alone(text, 1), 1, from, true)
+        self.search(&Alone(text, 1), 1, from)
     }
 
-    fn search(
-        &self,
-        text: &dyn Source,
-        row: usize,
-        col: usize,
-        alone: bool,
-    ) -> Result<Option<Found>> {
+    fn search(&self, text: &dyn Source, row: usize, col: usize) -> Result<Option<Found>> {
         self.look_up()?;
+        let alone = text.is_alone();
         let Some(line) = text.line(row) else {
             return Ok(None);
         };

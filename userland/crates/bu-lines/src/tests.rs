@@ -540,7 +540,7 @@ fn failed_stage_and_linked_saves() {
     fs::write(&path, b"old").unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
     let original = fs::metadata(&path).unwrap();
-    let result = file::replace(&path, Default::default(), |f| {
+    let result = file::replace(&path, &Default::default(), |f| {
         f.write_all(b"partial")?;
         Err(io::ErrorKind::StorageFull.into())
     });
@@ -548,7 +548,7 @@ fn failed_stage_and_linked_saves() {
     assert_eq!(fs::read(&path).unwrap(), b"old");
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
     symlink("doc", &link).unwrap();
-    file::replace(&link, Default::default(), |f| f.write_all(b"saved")).unwrap();
+    file::replace(&link, &Default::default(), |f| f.write_all(b"saved")).unwrap();
     assert!(link.is_symlink());
     let saved = fs::metadata(&path).unwrap();
     assert_ne!(original.ino(), saved.ino());
@@ -557,7 +557,7 @@ fn failed_stage_and_linked_saves() {
         (saved.mode(), saved.uid(), saved.gid())
     );
     fs::hard_link(&path, dir.join("second")).unwrap();
-    file::replace(&path, Default::default(), |f| f.write_all(b"x")).unwrap();
+    file::replace(&path, &Default::default(), |f| f.write_all(b"x")).unwrap();
     assert_eq!(fs::read(dir.join("second")).unwrap(), b"x");
     assert_eq!(fs::metadata(&link).unwrap().ino(), saved.ino());
     fs::remove_dir_all(dir).unwrap();
@@ -592,12 +592,12 @@ fn writable_file_in_read_only_directory() {
     let path = dir.join("doc");
     fs::write(&path, b"original").unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
-    let failed = file::replace(&path, Default::default(), |f| {
+    let failed = file::replace(&path, &Default::default(), |f| {
         f.write_all(b"partial")?;
         Err(io::ErrorKind::StorageFull.into())
     });
     let after_failure = fs::read(&path).unwrap();
-    let saved = file::replace(&path, Default::default(), |f| f.write_all(b"new"));
+    let saved = file::replace(&path, &Default::default(), |f| f.write_all(b"new"));
     let contents = fs::read(&path).unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
     fs::remove_dir_all(dir).unwrap();
@@ -611,7 +611,7 @@ fn writable_file_in_read_only_directory() {
 fn stream_write_follows_a_device_link() {
     let path = std::env::temp_dir().join(format!("bu-stream-{}", std::process::id()));
     symlink("/dev/null", &path).unwrap();
-    let result = file::replace(&path, Default::default(), |f| f.write_all(b"data\n"));
+    let result = file::replace(&path, &Default::default(), |f| f.write_all(b"data\n"));
     assert!(path.is_symlink());
     fs::remove_file(path).unwrap();
     result.unwrap();
@@ -1597,6 +1597,75 @@ fn backupcopy_says_whether_the_same_file_gets_the_text() {
                 assert_eq!(kept, marked, "{case}");
             }
         }
+    });
+}
+
+#[test]
+fn a_script_takes_the_newline_from_the_output_of_a_command() {
+    with_file("newline", b"", |e, _| {
+        for (text, expected) in [
+            (r"substitute(system('echo hi'), '\n$', '', '')", "hi\n"),
+            (r"substitute(system('echo a; echo b'), '\n', '-', 'g')", "a-b-\n"),
+            (r"string(split(system('echo a; echo b'), '\n'))", "['a', 'b']\n"),
+        ] {
+            assert_eq!(printed(e, &format!("echo {text}")), expected, "{text}");
+        }
+    });
+}
+
+/// A write that fails, or that somebody stops, leaves one whole version somewhere.
+#[test]
+fn the_old_text_is_in_a_copy_while_the_new_one_is_written_over_it() {
+    use file::{Old, Unsaved, Way};
+    with_file("over", b"old\n", |_, dir| {
+        let [doc, copy, taken] = ["doc", "doc~", "taken"].map(|name| dir.join(name));
+        let read = |path: &std::path::Path| fs::read_to_string(path).unwrap_or_default();
+        let way = |names: &[&std::path::Path], forced| Way {
+            over: Some(true),
+            old: Old::Copied(names.iter().map(|name| name.to_path_buf()).collect()),
+            forced,
+            ..Way::default()
+        };
+        let good = way(&[&dir.join("none/doc~"), &copy], false);
+        let written = file::replace(&doc, &good, |f| {
+            assert_eq!(read(&copy), "old\n");
+            f.write_all(b"new\n")
+        });
+        written.unwrap();
+        assert_eq!((&read(&doc)[..], copy.exists()), ("new\n", false));
+        // What has the name already stays.
+        fs::write(&taken, "other").unwrap();
+        let count = || fs::read_dir(dir).unwrap().count();
+        file::replace(&doc, &way(&[&taken], false), |f| {
+            assert_eq!((&read(&taken)[..], count()), ("other", 3));
+            f.write_all(b"newer\n")
+        })
+        .unwrap();
+        assert_eq!((&read(&taken)[..], count()), ("other", 2));
+        // The old text comes back. If it cannot, the copy stays, and the error names it.
+        let full = |f: &mut fs::File| {
+            f.write_all(b"half")?;
+            Err(io::ErrorKind::StorageFull.into())
+        };
+        let error = file::replace(&doc, &good, full).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+        assert_eq!((&read(&doc)[..], count()), ("newer\n", 2));
+        let lost = |f: &mut fs::File| {
+            full(f).unwrap_err();
+            *f = fs::File::open(&taken)?;
+            Err(io::ErrorKind::StorageFull.into())
+        };
+        let error = file::replace(&doc, &good, lost).unwrap_err();
+        assert!(matches!(Unsaved::of(&error), Some(Unsaved::Damaged(Some(at))) if *at == copy));
+        assert!(error.to_string().contains(&copy.display().to_string()));
+        assert_eq!(read(&copy), "newer\n");
+        // Without a copy nothing is written, unless :w! says so.
+        fs::write(&doc, "old\n").unwrap();
+        let none = dir.join("none/doc~");
+        let error = file::replace(&doc, &way(&[&none], false), |_| panic!()).unwrap_err();
+        assert!(matches!(Unsaved::of(&error), Some(Unsaved::NoCopy(_))));
+        file::replace(&doc, &way(&[&none], true), |f| f.write_all(b"new\n")).unwrap();
+        assert_eq!(read(&doc), "new\n");
     });
 }
 

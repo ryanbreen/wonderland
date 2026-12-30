@@ -2,6 +2,7 @@
 //! Commands and addresses follow POSIX.1-2024 ed/ex. GNU ed(1) and the
 //! Linux captures in the command suites specify the extra switches.
 #![forbid(unsafe_code)]
+mod access;
 mod address;
 mod arguments;
 mod buffer;
