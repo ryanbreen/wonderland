@@ -532,6 +532,14 @@ pub fn command(
             }
         }
     }
+    if program == "faillock" {
+        // The users, and the settings, where the system has them.
+        allow(&rules, Path::new("/etc/passwd"), READ_FILE)?;
+        let settings = Path::new("/etc/security/faillock.conf");
+        if settings.exists() {
+            allow(&rules, settings, READ_FILE)?;
+        }
+    }
     if matches!(program, "sa1" | "sa2") {
         // sysstat(5): a shell reads the settings, where the system has them.
         let settings = Path::new("/etc/sysstat/sysstat");

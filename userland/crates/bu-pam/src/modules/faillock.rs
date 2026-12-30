@@ -19,7 +19,6 @@ use std::{
     time::Duration,
 };
 
-const FILE: &str = "/etc/security/faillock.conf";
 const RECORD: usize = 64;
 const SOURCE: usize = 52;
 /// The kinds: the record counts, and the source is a host or a terminal, and not a service.
@@ -79,16 +78,18 @@ impl Default for Settings {
     }
 }
 impl Settings {
+    /// Where the settings are, unless somebody names another file.
+    pub const FILE: &str = "/etc/security/faillock.conf";
     /// Those of a file. The usual one can be missing.
     pub fn read(path: Option<&str>, wrong: &mut dyn FnMut(String)) -> io::Result<Self> {
         let mut own = Self::default();
-        let found = match settings(path.unwrap_or(FILE))? {
+        let found = match settings(path.unwrap_or(Self::FILE))? {
             None if path.is_some() => return Err(io::ErrorKind::NotFound.into()),
             found => found.unwrap_or_default(),
         };
         for (key, value) in found {
             if !own.set(&key, &value) {
-                wrong(format!("{}: {} is wrong", path.unwrap_or(FILE), key.escape_debug()));
+                wrong(format!("{}: {} is wrong", path.unwrap_or(Self::FILE), key.escape_debug()));
             }
         }
         Ok(own)
@@ -262,7 +263,7 @@ fn configured(call: &Call) -> Result<Settings, Code> {
     let conf = call.value("conf=").map(|file| String::from_utf8_lossy(file).into_owned());
     let read = Settings::read(conf.as_deref(), &mut |wrong| call.log(ERROR, &wrong));
     let mut own = read.map_err(|error| {
-        call.log(ERROR, &why(conf.as_deref().unwrap_or(FILE), &error));
+        call.log(ERROR, &why(conf.as_deref().unwrap_or(Settings::FILE), &error));
         Code::ServiceErr
     })?;
     for arg in call.args {

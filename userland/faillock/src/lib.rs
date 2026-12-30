@@ -134,7 +134,7 @@ fn run(args: &[OsString]) -> Result<u8, String> {
     let settings = settings.or_else(|error| match error.kind() {
         // Without the file the usual settings hold.
         io::ErrorKind::NotFound => Ok(Settings::default()),
-        _ => Err(format!("{}: {}", conf.as_deref().unwrap_or("the settings"), bu_diag::file_error(&error))),
+        _ => Err(format!("{}: {}", conf.as_deref().unwrap_or(Settings::FILE), bu_diag::file_error(&error))),
     })?;
     let folder = value("dir").map_or(settings.folder.as_path(), Path::new);
     let work = match () {
