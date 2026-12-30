@@ -2,16 +2,18 @@
 //! nothing that is not signed passes for it. The good input is that of gpgv's and gpg's suites.
 use bu_damage::run;
 use bu_pgp::{
-    algorithm::Hash,
+    algorithm::{Curve, Hash},
     cipher::{Cipher, Stretch},
-    decrypt::{Locked, Secrets, SessionKey},
+    decrypt::{Locked, Search, Secrets, SessionKey},
     encrypt::{encrypted, Data, Form, Packed},
     files::Target,
     key::PublicKey,
     keyblock::Rules,
     packet::{tag, Content, Literal, OnePass, Packets},
+    private::{Make, Private},
     ring::{Blocks, Found, Ring, Rings},
     say::{Console, Failure, Result},
+    sealed::Sealed,
     signature::Signature,
     trust::Trust,
     verify::{Checker, Shows, Task},
@@ -129,15 +131,33 @@ impl Desk {
         good.then(|| std::mem::take(&mut *text.0.lock().unwrap()))
     }
 }
-/// The passphrase of every message here, and whether anybody asked for it.
+/// The passphrase and the private keys of every message here, and whether anybody asked for one.
 #[derive(Default)]
-struct Word(Cell<bool>);
+struct Word(Cell<bool>, Vec<Private>);
 impl Secrets for Word {
     fn passphrase(&self) -> Result<Option<Secret>> {
         self.0.set(true);
         Ok(Some(Secret(b"abc".to_vec())))
     }
     fn takes_unprotected(&self) -> bool {
+        false
+    }
+    fn search(&self, to: &[Sealed]) -> Result<Search> {
+        self.0.set(true);
+        for (at, own) in to.iter().enumerate() {
+            if let Some(by) = self.1.iter().find(|by| own.fits(&by.key)) {
+                return Ok(own.open(by).map(|own| (own, at)));
+            }
+        }
+        Ok(Err(Failure::general()))
+    }
+    fn given(&self) -> Option<SessionKey> {
+        None
+    }
+    fn shows_key(&self) -> bool {
+        false
+    }
+    fn only_lists(&self) -> bool {
         false
     }
 }
@@ -286,14 +306,25 @@ fn damaged_messages() {
 }
 /// A message that is encrypted with the passphrase of the tests.
 fn locked(text: &[u8], cipher: u8, form: Form, packing: u8, own_key: bool) -> Vec<u8> {
-    let (cipher, all) = (Cipher(cipher), Sink(Arc::default()));
+    let cipher = Cipher(cipher);
     let stretch = Stretch::new(1, Hash(8), 0).unwrap();
     let key = own_key.then(|| SessionKey::random(cipher).unwrap());
     let (mut head, parts) = (Vec::new(), form != Form::Digest);
     let key = Locked::write(cipher, &stretch, b"abc", key.as_ref(), parts, &mut head).unwrap();
+    whole(text, &head, &key, form, packing)
+}
+/// One for the owner of a key.
+fn sealed(text: &[u8], by: &Private, form: Form) -> Vec<u8> {
+    let key = SessionKey::random(Cipher(9)).unwrap();
+    let mut head = Vec::new();
+    Sealed::write(&by.key, false, &key, &mut head).unwrap();
+    whole(text, &head, &key, form, 0)
+}
+fn whole(text: &[u8], head: &[u8], key: &SessionKey, form: Form, packing: u8) -> Vec<u8> {
+    let all = Sink(Arc::default());
     let mut to: Box<dyn Target> = Box::new(all.clone());
-    to.write_all(&head).unwrap();
-    let mut to = encrypted(&key, form, to).unwrap();
+    to.write_all(head).unwrap();
+    let mut to = encrypted(key, form, to).unwrap();
     if packing > 0 {
         to = Box::new(Packed::new(packing, 6, to).unwrap());
     }
@@ -312,13 +343,19 @@ fn locked(text: &[u8], cipher: u8, form: Form, packing: u8, own_key: bool) -> Ve
 /// Whatever becomes of an encrypted message on its way: what passes for whole is what was written.
 #[test]
 fn a_million_damaged_secrets() {
-    let desk = Desk::new("secrets", &message("ring.gpg"));
+    let mut desk = Desk::new("secrets", &message("ring.gpg"));
+    let curve = Make::Curve(Curve::named("cv25519").unwrap(), true);
+    desk.word.1 = vec![curve.key(1).unwrap(), Make::Rsa(1024).key(1).unwrap()];
     let text = b"The cat sat on the mat, and saw a hat. ".repeat(5);
     let good = [
         locked(&text, 9, Form::Digest, 0, false),
         locked(&text, 3, Form::Digest, 0, true),
         locked(&text, 9, Form::Parts(0), 0, false),
         locked(&text, 7, Form::Parts(16), 0, true),
+    ];
+    let owned = [
+        sealed(&text, &desk.word.1[0], Form::Digest),
+        sealed(&text, &desk.word.1[1], Form::Parts(0)),
     ];
     let mut passed = 0u32;
     let mut look = |raw: &[u8]| {
@@ -333,15 +370,21 @@ fn a_million_damaged_secrets() {
     run("secrets", 1_000_000, 8 << 20, &good, &mut look);
     let packed = [1, 2, 3].map(|own| locked(&text, 9, Form::Digest, own, false));
     run("packed secrets", 20_000, 32 << 20, &packed, &mut look);
+    // Less of these: each of them is worth many of the others in time.
+    run("owned secrets", 5_000, 8 << 20, &owned, &mut look);
     assert!((7..200_000).contains(&passed), "{passed}");
-    // Every single bit counts, but for those of how the key packet is told from others.
-    for good in &good {
-        for bit in 16..good.len() * 8 {
+    // Every single bit counts, but for those of how the key packet is told from others, and of
+    // how many bits the numbers in it have.
+    let step = |at: usize| if at < good.len() { 1 } else { 5 };
+    for (at, good) in good.iter().chain(&owned).enumerate() {
+        for bit in (16..good.len() * 8).step_by(step(at)) {
             let mut own = good.clone();
             own[bit / 8] ^= 1 << (bit % 8);
-            assert_eq!(desk.text(&own, true), None, "bit {bit}");
+            let own = desk.text(&own, true);
+            let same = at > 3 && own.as_ref() == Some(&text);
+            assert!(own.is_none() || same, "bit {bit}");
         }
-        for size in 0..good.len() {
+        for size in (0..good.len()).step_by(step(at)) {
             assert_eq!(desk.text(&good[..size], true), None, "{size} bytes");
         }
     }

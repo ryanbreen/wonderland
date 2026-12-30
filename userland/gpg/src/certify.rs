@@ -259,6 +259,39 @@ pub fn end_name(
     draft.subs.add(sub::REASON, &[32]);
     user(block, own, &draft)
 }
+/// The word of another key that a name belongs to this one. It follows the `last` one, and `local`
+/// is for one that stays with whoever made it.
+pub fn vouched(
+    block: &Keyblock,
+    by: &Owner<'_>,
+    own: &User,
+    class: u8,
+    last: Option<&Signature>,
+    subs: Subs,
+    local: bool,
+) -> Result<Signature> {
+    let mut draft = by.draft(class, after(last));
+    draft.subs = subs;
+    if local {
+        draft.subs.add(sub::EXPORTABLE, &[0]);
+    }
+    user(block, own, &draft)
+}
+/// The word that takes this back.
+pub fn taken_back(
+    block: &Keyblock,
+    by: &Owner<'_>,
+    own: &User,
+    last: &Signature,
+    local: bool,
+) -> Result<Signature> {
+    let mut draft = by.draft(0x30, after(Some(last)));
+    if local {
+        draft.subs.add(sub::EXPORTABLE, &[0]);
+    }
+    draft.subs.add(sub::REASON, &[0]);
+    user(block, own, &draft)
+}
 /// Whether another key may take this one back.
 pub fn revoker(
     by: &Owner<'_>,

@@ -20,8 +20,11 @@ mod options;
 mod owner;
 mod packets;
 mod pass;
+mod people;
 mod read;
+mod signing;
 mod unlock;
+mod vouch;
 
 use bu_pgp::{
     keyblock::Rules,
@@ -66,8 +69,16 @@ pub fn main(args: std::env::ArgsOs) -> ExitCode {
     let (set, operands) = match options::read(args.skip(1), &con) {
         Ok(own) => own,
         Err(why) => {
+            if why == options::CONFLICT {
+                con.log(why);
+                con.status("FAILURE gpg-exit 33554433");
+                return ExitCode::from(2);
+            }
             con.status("FAILURE option-parser 33554433");
-            con.log(why);
+            // An empty one was told already.
+            if !why.is_empty() {
+                con.log(why);
+            }
             return ExitCode::from(2);
         }
     };
@@ -163,11 +174,21 @@ impl Gpg {
             "enarmor" => ("", "enarmoring failed"),
             "export" | "export-secret-keys" | "export-secret-subkeys" => ("", "key export failed"),
             "symmetric" => ("symencrypt", "symmetric encryption"),
+            "encrypt" | "encrypt-symmetric" => ("encrypt", "encryption"),
+            "store" => ("store", "storing"),
+            "sign" => ("sign", "signing failed"),
+            "clear-sign" => ("sign", "clear-sign"),
+            "sign-encrypt" | "sign-encrypt-symmetric" => ("sign-encrypt", "sign+encrypt"),
+            "sign-symmetric" => ("sign-symencrypt", "sign+symmetric"),
             _ => return None,
         };
         // These tell which file it was.
-        Some(match word {
-            "symencrypt" => (word, format!("{text} of '{name}' failed")),
+        Some(match self.set.command {
+            "symmetric" => (word, format!("{text} of '{name}' failed")),
+            "store" => (word, format!("{text} '{name}' failed")),
+            own if own.starts_with("encrypt") || own.starts_with("sign-") || own == "clear-sign" => {
+                (word, format!("{name}: {text} failed"))
+            }
             _ => (word, text.into()),
         })
     }
@@ -188,9 +209,17 @@ impl Gpg {
             "quick-revoke-uid" => self.quick_end_name(operands),
             "quick-set-expire" => self.quick_expire(operands),
             "quick-update-pref" => self.quick_likes(operands),
+            "quick-sign-key" | "quick-lsign-key" => self.quick_vouch(operands),
+            "sign-key" | "lsign-key" => self.vouch_for(operands),
+            "quick-revoke-sig" => self.quick_take_back(operands),
             "change-passphrase" => self.change_passphrase(operands),
             "generate-revocation" => self.revocation_of(operands),
-            "symmetric" => self.symmetric(operands),
+            "symmetric" | "sign-symmetric" => self.symmetric(operands),
+            "encrypt" | "encrypt-symmetric" | "sign-encrypt" | "sign-encrypt-symmetric" => {
+                self.encrypt(operands)
+            }
+            "sign" | "store" => self.sign(operands),
+            "clear-sign" => self.clear_sign(operands),
             "delete-keys" | "delete-secret-keys" | "delete-secret-and-public-keys" => {
                 self.delete(operands)
             }

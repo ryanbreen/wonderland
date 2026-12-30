@@ -8,6 +8,7 @@ use crate::{
     cipher::{Cipher, Stretch},
     packet::Bytes,
     say::{Failure, Result},
+    sealed::Sealed,
 };
 use bu_cipher::{ct_eq, modes::Run, ocb::Ocb};
 use bu_hash::Digest;
@@ -407,7 +408,17 @@ pub trait Secrets {
     fn passphrase(&self) -> Result<Option<Secret>>;
     /// Whether data count that nothing protects from changes.
     fn takes_unprotected(&self) -> bool;
+    /// Look for a private key that opens one of these packets. An error ends the program.
+    fn search(&self, to: &[Sealed]) -> Result<Search>;
+    /// The key that somebody named, so that no packet has to have it.
+    fn given(&self) -> Option<SessionKey>;
+    /// Whether the key of a message is told.
+    fn shows_key(&self) -> bool;
+    /// Whether nothing is decrypted.
+    fn only_lists(&self) -> bool;
 }
+/// What came of a search: the key and the place of the packet that had it, or why there is none.
+pub type Search = std::result::Result<(SessionKey, usize), Failure>;
 /// A packet that says how a passphrase becomes the key of a message (RFC 9580, 5.3; for version 5
 /// the draft of LibrePGP).
 #[derive(Debug, PartialEq)]

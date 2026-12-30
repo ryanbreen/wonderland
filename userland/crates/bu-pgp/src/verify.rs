@@ -15,6 +15,7 @@ use crate::{
     packet::{tag, Content, Literal, OnePass, Packet, Packets, Size},
     ring::{Rings, Who},
     say::{hex, percent, quoted, shown, Console, Failure, Result},
+    sealed::Sealed,
     signature::{mailbox, sub, Signature, CLEAR, DETACHED},
     trust::{level, word, Model, Trust},
 };
@@ -229,7 +230,7 @@ struct Message {
 /// The keys of an encrypted message, as far as its packets and the user gave them.
 #[derive(Default)]
 pub struct Opening {
-    to: Vec<([u8; 8], u8)>,
+    to: Vec<Sealed>,
     keys: Vec<SessionKey>,
     words: usize,
     /// None before anybody asked for the passphrase, and nothing in it where nobody answered.
@@ -842,11 +843,14 @@ impl Checker<'_> {
             _ => return Ok(()),
         };
         match (own.header.tag, raw) {
-            (tag::SESSION_KEY, [3, own @ ..]) if own.len() > 8 && opening.to.len() < 1000 => {
-                let id: [u8; 8] = std::array::from_fn(|at| own[at]);
-                self.con
-                    .status(format!("ENC_TO {} {} 0", hex(&id), own[8]));
-                opening.to.push((id, own[8]));
+            (tag::SESSION_KEY, _) if opening.to.len() < 1000 => {
+                if let Some(own) = Sealed::read(raw) {
+                    let id = hex(&own.id);
+                    self.con.verbose(format_args!("public key is {id}"));
+                    self.con
+                        .status(format!("ENC_TO {id} {} 0", own.algorithm));
+                    opening.to.push(own);
+                }
             }
             // Each of them takes time, so nobody gets many looked at.
             (tag::PASSPHRASE, _) if opening.words < 16 => {
@@ -867,17 +871,106 @@ impl Checker<'_> {
     ) -> Result<Option<Outcome>> {
         let con = self.con;
         let Opening {
-            to, keys, words, ..
+            to,
+            mut keys,
+            words,
+            ..
         } = opening;
-        for (id, algorithm) in to.iter().rev() {
-            let id = hex(id);
-            let found = self.rings.find(&Who::Id(
-                crate::say::unhex(id.as_bytes()).unwrap_or_default(),
-            ));
-            let Some((block, at)) = found else {
+        if self.secrets.is_some_and(|own| own.only_lists()) {
+            con.status("BEGIN_DECRYPTION");
+            con.status("END_DECRYPTION");
+            return Ok(None);
+        }
+        let given = self.secrets.and_then(|own| own.given());
+        let mut why = Failure::new("No secret key", (2 << 24) + 17);
+        match given {
+            Some(own) => keys = vec![own],
+            None => {
+                self.receivers(&to, words);
+                if keys.is_empty() && !to.is_empty() {
+                    let found = match self.secrets {
+                        Some(own) => own.search(&to)?,
+                        None => Err(why.clone()),
+                    };
+                    let at = found.as_ref().ok().map(|own| own.1);
+                    for (_, own) in to.iter().enumerate().rev().filter(|own| Some(own.0) != at) {
+                        con.status(format!("NO_SECKEY {}", hex(&own.id)));
+                    }
+                    match found {
+                        Ok(own) => keys.push(own.0),
+                        Err(e) => {
+                            con.log(format_args!("public key decryption failed: {}", e.text));
+                            con.status(format!("ERROR pkdecrypt_failed {}", e.code));
+                            why = e;
+                        }
+                    }
+                }
+            }
+        }
+        con.status("BEGIN_DECRYPTION");
+        let fails = |why: &str| {
+            con.status("DECRYPTION_FAILED");
+            con.error(format_args!("decryption failed: {why}"));
+            con.status("END_DECRYPTION");
+            Ok(None)
+        };
+        let form = match tag {
+            tag::ENCRYPTED => Form::Plain,
+            tag::PROTECTED => Form::Digest,
+            tag::AEAD => Form::Parts,
+            _ => return fails("Invalid packet"),
+        };
+        let bad_word = || con.status("ERROR symkey_decrypt.maybe_error 11_BAD_PASSPHRASE");
+        let Some(own) = keys.first() else {
+            if to.is_empty() && words > 0 {
+                bad_word();
+                return fails("Bad session key");
+            }
+            return fails(&why.text);
+        };
+        let cipher = own.cipher;
+        let (digest, parts, mode) = match form {
+            Form::Plain => (0, 0, "CFB"),
+            Form::Digest => (2, 0, "CFB"),
+            Form::Parts => (0, 2, "OCB"),
+        };
+        if form == Form::Parts || !to.is_empty() {
+            con.verbose(format_args!("{}.{mode} encrypted data", cipher.name()));
+        }
+        con.status(format!("DECRYPTION_INFO {digest} {} {parts}", cipher.0));
+        if self.secrets.is_some_and(|own| own.shows_key()) {
+            let own = Secret(format!("{}:{}", cipher.0, hex(&own.key)).into_bytes());
+            con.log(format_args!("session key: '{}'", shown(&own)));
+            con.status([b"SESSION_KEY ", &own[..]].concat());
+        }
+        if cipher.key() != Some(own.key.len()) {
+            return fails("Invalid key length");
+        }
+        let outcome = Outcome::default();
+        let (shared, notes) = (outcome.clone(), packets.notes.clone());
+        let opens = |from| decrypt::open(from, form, &keys, shared, notes);
+        if let Err(e) = packets.enter_with(opens) {
+            self.told(packets);
+            if to.is_empty() && words > 0 && e.text == "Bad session key" {
+                bad_word();
+            }
+            return fails(&e.text);
+        }
+        Ok(Some(outcome))
+    }
+    /// Tell for whom a message is.
+    fn receivers(&self, to: &[Sealed], words: usize) {
+        let con = self.con;
+        if words > 0 {
+            let s = if words == 1 { "" } else { "s" };
+            con.info(format_args!("encrypted with {words} passphrase{s}"));
+        }
+        for own in to.iter().rev() {
+            let id = hex(&own.id);
+            let Some((block, at)) = self.rings.find(&Who::Id(own.id.to_vec())) else {
                 con.info(format_args!(
                     "encrypted with {} key, ID {id}",
-                    algorithm::name(*algorithm)
+                    algorithm::name(own.algorithm)
                 ));
                 continue;
             };
@@ -894,58 +987,6 @@ impl Checker<'_> {
                 }
             }
         }
-        for (id, _) in to.iter().rev() {
-            con.status(format!("NO_SECKEY {}", hex(id)));
-        }
-        if words > 0 {
-            let s = if words == 1 { "" } else { "s" };
-            con.info(format_args!("encrypted with {words} passphrase{s}"));
-        }
-        if !to.is_empty() {
-            con.status("ERROR pkdecrypt_failed 33554449");
-            con.log("public key decryption failed: No secret key");
-        }
-        con.status("BEGIN_DECRYPTION");
-        let fails = |why: &str| {
-            con.status("DECRYPTION_FAILED");
-            con.error(format_args!("decryption failed: {why}"));
-            con.status("END_DECRYPTION");
-            Ok(None)
-        };
-        let form = match tag {
-            tag::ENCRYPTED => Form::Plain,
-            tag::PROTECTED => Form::Digest,
-            tag::AEAD => Form::Parts,
-            _ => return fails("Invalid packet"),
-        };
-        let bad_word = || con.status("ERROR symkey_decrypt.maybe_error 11_BAD_PASSPHRASE");
-        let Some(cipher) = keys.first().map(|own: &SessionKey| own.cipher) else {
-            if words > 0 {
-                bad_word();
-                return fails("Bad session key");
-            }
-            return fails("No secret key");
-        };
-        let (digest, parts) = match form {
-            Form::Plain => (0, 0),
-            Form::Digest => (2, 0),
-            Form::Parts => (0, 2),
-        };
-        con.status(format!("DECRYPTION_INFO {digest} {} {parts}", cipher.0));
-        if form == Form::Parts {
-            con.verbose(format_args!("{}.OCB encrypted data", cipher.name()));
-        }
-        let outcome = Outcome::default();
-        let (shared, notes) = (outcome.clone(), packets.notes.clone());
-        let opens = |from| decrypt::open(from, form, &keys, shared, notes);
-        if let Err(e) = packets.enter_with(opens) {
-            self.told(packets);
-            if words > 0 && e.text == "Bad session key" {
-                bad_word();
-            }
-            return fails(&e.text);
-        }
-        Ok(Some(outcome))
     }
     /// A packet for whoever knows the passphrase, which is asked for once.
     fn word(&self, raw: &[u8], opening: &mut Opening) -> Result<()> {
@@ -967,6 +1008,12 @@ impl Checker<'_> {
             "NEED_PASSPHRASE_SYM {cipher} {} {}",
             how.mode, how.hash.0
         ));
+        if self
+            .secrets
+            .is_some_and(|own| own.only_lists() || own.given().is_some())
+        {
+            return Ok(());
+        }
         if opening.word.is_none() {
             opening.word = Some(match self.secrets {
                 Some(own) => own.passphrase()?,

@@ -40,7 +40,8 @@ impl Home {
         (
             own.status.code().unwrap(),
             own.stdout,
-            String::from_utf8(own.stderr).unwrap(),
+            // A name in a message can be anything.
+            String::from_utf8_lossy(&own.stderr).into_owned(),
         )
     }
     pub fn good(&self, args: &str, input: &[u8]) -> String {

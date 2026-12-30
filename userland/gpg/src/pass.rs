@@ -1,9 +1,10 @@
 //! Passphrases: from an option, from a descriptor, or from whoever is at the terminal.
 use crate::{ask::line, stop, Gpg};
 use bu_pgp::{
-    decrypt::Secrets,
+    decrypt::{Search, Secrets, SessionKey},
     files,
     say::{Failure, Result},
+    sealed::Sealed,
 };
 use bu_secret::Secret;
 use std::{ffi::OsStr, fs::File, io::IsTerminal};
@@ -138,5 +139,21 @@ impl Secrets for Gpg {
     }
     fn takes_unprotected(&self) -> bool {
         self.set.takes_unprotected
+    }
+    fn search(&self, to: &[Sealed]) -> Result<Search> {
+        self.opened_by(to)
+    }
+    fn given(&self) -> Option<SessionKey> {
+        let own = self.set.message_key.as_ref()?;
+        Some(SessionKey {
+            cipher: own.0,
+            key: Secret(own.1.to_vec()),
+        })
+    }
+    fn shows_key(&self) -> bool {
+        self.set.shows_key
+    }
+    fn only_lists(&self) -> bool {
+        self.set.only_lists
     }
 }

@@ -4,7 +4,7 @@
 
 pub mod algorithm;
 pub mod armor;
-mod beside;
+pub mod beside;
 pub mod cipher;
 pub mod decrypt;
 pub mod encrypt;
@@ -18,6 +18,7 @@ mod pipe;
 pub mod private;
 pub mod ring;
 pub mod say;
+pub mod sealed;
 pub mod sexp;
 pub mod sign;
 pub mod signature;

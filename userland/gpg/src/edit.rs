@@ -1,5 +1,4 @@
-//! --edit-key, as far as it goes without a private key: look at a key, and say how far one trusts
-//! its owner.
+//! --edit-key, as far as it goes: look at a key, and say how far one trusts its owner.
 use crate::{list::main_first, Gpg};
 use bu_pgp::{
     keyblock::{grouped, Keyblock, AUTHENTICATES, CERTIFIES, ENCRYPTS, SIGNS},
@@ -18,7 +17,7 @@ trust     say how far you trust the owner of the key
 enable    use the key again
 disable   do not use the key any more
 
-What changes the key itself needs its private part, which is not here yet.
+What changes the key itself has commands of its own, like --sign-key and --quick-set-expire.
 ";
 const QUESTION: &str = "\
 How far do you trust the owner of this key to check whose keys other keys are,
@@ -160,7 +159,7 @@ impl Gpg {
                 }
                 own if CHANGES.contains(&own) => {
                     self.con.error(format_args!(
-                        "'{own}' is not here: it needs a private key, and this gpg has none yet"
+                        "'{own}' is not here: see --sign-key, and the commands that begin with --quick"
                     ));
                     if self.con.batch.get() || !given.as_slice().is_empty() {
                         return Ok(());

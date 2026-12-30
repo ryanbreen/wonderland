@@ -1,7 +1,7 @@
 //! A digest that another thread works out where there is much to hash, so that reading, encrypting,
 //! and writing do not wait for it.
 use crate::pipe::{pipe, Giver};
-use bu_hash::Digest;
+pub use bu_hash::Digest;
 use std::{
     num::NonZero,
     thread::{self, JoinHandle},

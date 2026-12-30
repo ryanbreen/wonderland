@@ -1,5 +1,5 @@
 //! The options of the command line and of gpg.conf, and what they set.
-use crate::{encrypt::For, pass::Mode};
+use crate::{encrypt::For, generate, pass::Mode, signing::Note};
 use bu_pgp::{
     algorithm::Hash,
     cipher::Cipher,
@@ -38,6 +38,18 @@ const OWN: &[Known] = &[
     command("check-signatures"),
     command("list-secret-keys").or('K'),
     command("symmetric").or('c'),
+    command("encrypt").or('e'),
+    command("encrypt-files"),
+    command("sign").or('s'),
+    command("clear-sign"),
+    command("clearsign"),
+    command("detach-sign").or('b'),
+    command("store"),
+    command("quick-revoke-sig"),
+    command("quick-sign-key"),
+    command("quick-lsign-key"),
+    command("sign-key"),
+    command("lsign-key"),
     command("fingerprint"),
     command("export"),
     command("export-secret-keys"),
@@ -202,24 +214,63 @@ const OWN: &[Known] = &[
     value("default-keyserver-url"),
     value("default-new-key-algo"),
     value("default-preference-list"),
+    value("recipient").or('r'),
+    value("hidden-recipient").or('R'),
+    value("recipient-file").or('f'),
+    value("hidden-recipient-file").or('F'),
+    value("encrypt-to"),
+    value("hidden-encrypt-to"),
+    flag("no-encrypt-to"),
+    flag("encrypt-to-default-key"),
+    value("default-recipient"),
+    flag("default-recipient-self"),
+    flag("no-default-recipient"),
+    value("default-key"),
+    value("group"),
+    value("ungroup"),
+    flag("no-groups"),
+    flag("throw-keyids"),
+    flag("no-throw-keyids"),
+    value("try-secret-key"),
+    flag("try-all-secrets"),
+    flag("skip-hidden-recipients"),
+    flag("no-skip-hidden-recipients"),
+    flag("show-session-key"),
+    value("override-session-key"),
+    value("override-session-key-fd"),
+    flag("list-only"),
+    flag("ask-cert-expire"),
+    flag("no-ask-cert-expire"),
+    flag("ask-cert-level"),
+    flag("no-ask-cert-level"),
+    flag("ask-sig-expire"),
+    flag("no-ask-sig-expire"),
+    flag("disable-signer-uid"),
+    flag("no-escape-from-lines"),
+    flag("escape-from-lines"),
+    flag("not-dash-escaped"),
+    flag("dash-escaped"),
+    flag("force-sign-key"),
+    value("cert-notation"),
+    value("cert-policy-url"),
+    value("default-cert-expire"),
+    value("default-cert-level"),
+    value("default-sig-expire"),
+    value("digest-algo"),
+    value("local-user").or('u'),
+    value("personal-digest-preferences"),
+    value("sender"),
+    value("set-notation").or('N'),
+    value("set-policy-url"),
+    value("sig-keyserver-url"),
+    value("sig-notation"),
+    value("sig-policy-url"),
 ];
 /// What needs a private key, or a secret that a person knows.
 const SECRET: &[Known] = &[
-    command("sign").or('s'),
-    command("clear-sign"),
-    command("clearsign"),
-    command("detach-sign").or('b'),
-    command("encrypt").or('e'),
-    command("encrypt-files"),
-    command("store"),
     command("quick-add-adsk"),
-    command("quick-revoke-sig"),
-    command("quick-sign-key"),
-    command("quick-lsign-key"),
     command("generate-designated-revocation"),
     command("desig-revoke"),
-    command("sign-key"),
-    command("lsign-key"),
     command("export-secret-ssh-key"),
     command("card-status"),
     command("card-edit"),
@@ -254,12 +305,6 @@ const IDLE: &[&str] = &[
     "allow-freeform-uid",
     "no-allow-freeform-uid",
     "allow-secret-key-import",
-    "ask-cert-expire",
-    "no-ask-cert-expire",
-    "ask-cert-level",
-    "no-ask-cert-level",
-    "ask-sig-expire",
-    "no-ask-sig-expire",
     "auto-key-import",
     "no-auto-key-import",
     "auto-key-retrieve",
@@ -269,15 +314,10 @@ const IDLE: &[&str] = &[
     "bzip2-decompress-lowmem",
     "compress-keys",
     "compress-sigs",
-    "default-recipient-self",
-    "no-default-recipient",
     "disable-ccid",
     "disable-dirmngr",
     "disable-mdc",
     "no-disable-mdc",
-    "disable-signer-uid",
-    "encrypt-to-default-key",
-    "no-encrypt-to",
     "exit-on-status-write-error",
     "expert",
     "no-expert",
@@ -289,7 +329,6 @@ const IDLE: &[&str] = &[
     "no-force-v4-certs",
     "full-timestrings",
     "no-greeting",
-    "no-groups",
     "ignore-crc-error",
     "ignore-valid-from",
     "include-key-block",
@@ -308,65 +347,37 @@ const IDLE: &[&str] = &[
     "no-show-photos",
     "no-sig-cache",
     "no-symkey-cache",
-    "throw-keyids",
-    "no-throw-keyids",
-    "try-all-secrets",
     "use-agent",
     "no-use-agent",
     "no-use-embedded-filename",
     "utf8-strings",
     "no-utf8-strings",
-    "no-escape-from-lines",
     "no-mangle-dos-filenames",
 ];
 const IDLE_WITH: &[&str] = &[
     "aead-algo",
     "agent-program",
     "auto-key-locate",
-    "cert-notation",
-    "cert-policy-url",
     "charset",
     "compatibility-flags",
     "debug",
     "debug-level",
-    "default-cert-expire",
-    "default-cert-level",
-    "default-key",
-    "default-recipient",
-    "default-sig-expire",
-    "digest-algo",
     "dirmngr-program",
     "display",
     "display-charset",
-    "encrypt-to",
-    "group",
-    "hidden-encrypt-to",
-    "hidden-recipient",
     "input-size-hint",
     "key-origin",
     "keyserver",
     "keyserver-options",
     "lc-ctype",
     "lc-messages",
-    "local-user",
     "personal-aead-preferences",
-    "personal-digest-preferences",
     "photo-viewer",
-    "recipient",
-    "recipient-file",
     "request-origin",
     "secret-keyring",
-    "sender",
-    "set-notation",
-    "set-policy-url",
-    "sig-keyserver-url",
-    "sig-notation",
-    "sig-policy-url",
     "temp-directory",
-    "try-secret-key",
     "ttyname",
     "ttytype",
-    "ungroup",
     "xauthority",
 ];
 /// All that the program knows.
@@ -382,11 +393,6 @@ fn table() -> Vec<Known> {
     all.extend(IDLE_WITH.iter().map(|own| {
         let own = value(own);
         match own.name {
-            "local-user" => own.or('u'),
-            "recipient" => own.or('r'),
-            "hidden-recipient" => own.or('R'),
-            "recipient-file" => own.or('f'),
-            "set-notation" => own.or('N'),
             _ => own,
         }
     }));
@@ -415,6 +421,8 @@ fn plain(name: &'static str) -> &'static str {
         "fast-import" => "import",
         "verify-files" => "verify",
         "decrypt-files" => "decrypt",
+        "encrypt-files" => "encrypt",
+        "clearsign" => "clear-sign",
         "gen-key" => "generate-key",
         "full-gen-key" => "full-generate-key",
         "quick-gen-key" => "quick-generate-key",
@@ -504,6 +512,13 @@ impl Default for Exports {
     }
 }
 
+/// One whom a message is for: a key by its name, or the first one in a file.
+#[derive(Clone, Debug)]
+pub struct To {
+    pub name: OsString,
+    pub file: bool,
+    pub hidden: bool,
+}
 #[derive(Default)]
 pub struct Settings {
     pub command: &'static str,
@@ -594,11 +609,126 @@ pub struct Settings {
     pub server: Option<String>,
     pub new_algorithm: Option<String>,
     pub likes: Option<String>,
+    /// Whom messages are for, who else always gets them, hidden or not, and who gets those that
+    /// nobody was named for.
+    pub to: Vec<To>,
+    pub always_to: Vec<(OsString, bool)>,
+    pub no_always_to: bool,
+    pub to_own_key: bool,
+    pub usual_to: Option<OsString>,
+    pub to_self: bool,
+    pub hides: bool,
+    pub groups: Vec<(String, Vec<OsString>)>,
+    /// The keys that are one's own where there are several.
+    pub own_keys: Vec<OsString>,
+    /// Which private keys are tried first, whether all are, and whether a hidden key is searched.
+    pub tries: Vec<OsString>,
+    pub tries_all: bool,
+    pub skips_hidden: bool,
+    pub shows_key: bool,
+    pub message_key: Option<(Cipher, Secret)>,
+    pub only_lists: bool,
+    /// Whose keys sign, and by which addresses, if a signature has one at all.
+    pub users: Vec<OsString>,
+    pub senders: Vec<Vec<u8>>,
+    pub no_signer: bool,
+    /// Signatures stand in a file of their own.
+    pub detached: bool,
+    pub digest: Option<Hash>,
+    pub hashes: Vec<Hash>,
+    /// What is said in signatures over data, and in those over keys.
+    pub sig_notes: Vec<Note>,
+    pub sig_pages: Vec<Note>,
+    pub sig_servers: Vec<Note>,
+    pub sig_expires: Option<String>,
+    pub asks_sig_end: bool,
+    pub cert_notes: Vec<Note>,
+    pub cert_pages: Vec<Note>,
+    pub cert_expires: Option<String>,
+    pub asks_cert_end: bool,
+    /// How well the owner of a key is known.
+    pub cert_level: u8,
+    pub asks_level: bool,
+    /// A key is signed once more by the same one.
+    pub signs_again: bool,
+    /// How a clear text is written.
+    pub not_escaped: bool,
+    pub leaves_from: bool,
     /// Why the options cannot stand as they are.
     pub wrong: Option<&'static str>,
 }
 
 type Told<T> = Result<T, String>;
+pub const CONFLICT: &str = "conflicting commands";
+/// What a message can be, where the first bit is for its signatures, the second one for the owners
+/// of keys, and the third one for a passphrase.
+const MESSAGE: [&str; 8] = [
+    "",
+    "sign",
+    "encrypt",
+    "sign-encrypt",
+    "symmetric",
+    "sign-symmetric",
+    "encrypt-symmetric",
+    "sign-encrypt-symmetric",
+];
+fn message(own: &str) -> Option<usize> {
+    let at = MESSAGE.iter().position(|one| *one == own);
+    at.filter(|at| *at > 0)
+}
+/// Something like `!name@example.org=text`, where `!` asks for a reader who knows what it means.
+fn notation(raw: &[u8]) -> Result<Note, &'static str> {
+    let (critical, raw) = match raw.strip_prefix(b"!") {
+        Some(own) => (true, own),
+        None => (false, raw),
+    };
+    let odd = "a notation name must have only printable characters or spaces, and end with an '='";
+    let at = raw.iter().position(|b| *b == b'=').ok_or(odd)?;
+    let (name, text) = (&raw[..at], &raw[at + 1..]);
+    if !name.iter().all(|b| matches!(b, b' '..=b'~')) {
+        return Err(odd);
+    }
+    match name.iter().filter(|b| **b == b'@').count() {
+        0 => return Err("a user notation name must contain the '@' character"),
+        1 => {}
+        _ => return Err("a notation name must not contain more than one '@' character"),
+    }
+    if text.iter().any(u8::is_ascii_control) || std::str::from_utf8(text).is_err() {
+        return Err("a notation value must not use any control characters");
+    }
+    if name.len().max(text.len()) > 8192 {
+        return Err("a notation is too long");
+    }
+    let (name, text) = (name.to_vec(), text.to_vec());
+    Ok(Note { critical, name, text })
+}
+/// The address of a page, with `!` in front as above.
+fn page(raw: &[u8]) -> Note {
+    let own = raw.strip_prefix(b"!");
+    Note {
+        critical: own.is_some(),
+        name: Vec::new(),
+        text: own.unwrap_or(raw).to_vec(),
+    }
+}
+pub fn packing_name(own: u8) -> &'static str {
+    ["Uncompressed", "ZIP", "ZLIB", "BZIP2"]
+        .get(usize::from(own))
+        .copied()
+        .unwrap_or("?")
+}
+/// An error that is told before the word for a script, so that nobody tells it again.
+fn told(con: &Console, text: impl std::fmt::Display) -> String {
+    con.log(text);
+    String::new()
+}
+/// The key of a message as `9:` and its bytes.
+fn message_key(raw: &[u8]) -> Option<(Cipher, Secret)> {
+    let at = raw.iter().position(|b| *b == b':')?;
+    let number = std::str::from_utf8(&raw[..at]).ok()?.parse().ok()?;
+    let own = Secret(bu_pgp::say::unhex(&raw[at + 1..])?);
+    Some((Cipher(number), own))
+}
 /// How data are compressed, by its name or as `Z1`.
 pub fn packing(own: &str) -> Option<u8> {
     let own = own.to_ascii_lowercase();
@@ -720,6 +850,12 @@ pub fn read(
         let count = given.iter().filter(|own| own.name == "fingerprint").count();
         set.prints = set.prints.saturating_add(count.min(9) as u8);
     }
+    let signs = set.command.starts_with("sign") || set.command == "clear-sign";
+    if set.many && signs {
+        set.wrong = Some("--multifile has no signatures: each file needs a run of its own");
+    } else if set.detached && set.command.starts_with("sign-encrypt") {
+        set.wrong = Some("a signature of its own cannot be encrypted here: use --sign with --encrypt");
+    }
     Ok((set, operands))
 }
 impl Settings {
@@ -740,12 +876,21 @@ impl Settings {
             "show-keys",
         ];
         self.many |= name.ends_with("-files");
+        self.detached |= own == "detach-sign";
+        let own = if own == "detach-sign" { "sign" } else { own };
+        let both = (message(self.command), message(own));
+        if let (Some(old), Some(more)) = both {
+            self.command = MESSAGE[old | more];
+            return Ok(());
+        }
         match self.command {
             "" => self.command = own,
             now if now == own => {}
+            "sign" if own == "clear-sign" => self.command = own,
+            "clear-sign" if own == "sign" => {}
             // A listing with fingerprints.
             now if name == "fingerprint" && lists.contains(&now) => {}
-            _ => return Err("conflicting commands".into()),
+            _ => return Err(CONFLICT.into()),
         }
         Ok(())
     }
@@ -961,6 +1106,73 @@ impl Settings {
                 self.takes_right(own, "selected certification digest algorithm is invalid");
                 self.cert_hash = own;
             }
+            "digest-algo" => {
+                self.digest = Hash::named(value.as_encoded_bytes());
+                self.takes_right(self.digest, "selected digest algorithm is invalid");
+            }
+            "personal-digest-preferences" => {
+                let words = text();
+                let words = words.split([',', ' ']).filter(|own| !own.is_empty());
+                let all: Option<Vec<_>> = words.map(|own| Hash::named(own.as_bytes())).collect();
+                self.takes_right(all.as_ref(), "invalid personal digest preferences");
+                self.hashes = all.unwrap_or_default();
+            }
+            "local-user" => self.users.push(value.clone()),
+            "sender" => match bu_pgp::signature::mailbox(value.as_encoded_bytes()) {
+                Some(own) => self.senders.push(own),
+                None => return Err(told(con, format!("\"{}\" is not a proper mail address", text()))),
+            },
+            "disable-signer-uid" => self.no_signer = true,
+            "sig-notation" | "cert-notation" | "set-notation" => {
+                let raw = value.as_encoded_bytes();
+                let word = own.name;
+                // This one takes back what a gpg.conf says.
+                let gone = raw.strip_prefix(b"-");
+                let own = notation(gone.unwrap_or(raw)).map_err(|own| told(con, own))?;
+                let lists = [&mut self.sig_notes, &mut self.cert_notes];
+                for (list, other) in lists.into_iter().zip(["cert-notation", "sig-notation"]) {
+                    match gone {
+                        _ if word == other => {}
+                        Some(_) => list.retain(|one| one.name != own.name),
+                        None => list.push(own.clone()),
+                    }
+                }
+            }
+            "sig-policy-url" => self.sig_pages.push(page(value.as_encoded_bytes())),
+            "cert-policy-url" => self.cert_pages.push(page(value.as_encoded_bytes())),
+            "set-policy-url" => {
+                self.sig_pages.push(page(value.as_encoded_bytes()));
+                self.cert_pages.push(page(value.as_encoded_bytes()));
+            }
+            "sig-keyserver-url" => self.sig_servers.push(page(value.as_encoded_bytes())),
+            "default-sig-expire" | "default-cert-expire" => {
+                let is_sig = own.name == "default-sig-expire";
+                let own = text();
+                if generate::end(&own, generate::time()).is_err() {
+                    let text = format!("'{own}' is not a valid signature expiration");
+                    return Err(told(con, text));
+                }
+                match is_sig {
+                    true => self.sig_expires = Some(own),
+                    false => self.cert_expires = Some(own),
+                }
+            }
+            "ask-sig-expire" => self.asks_sig_end = true,
+            "no-ask-sig-expire" => self.asks_sig_end = false,
+            "ask-cert-expire" => self.asks_cert_end = true,
+            "no-ask-cert-expire" => self.asks_cert_end = false,
+            "ask-cert-level" => self.asks_level = true,
+            "no-ask-cert-level" => self.asks_level = false,
+            "default-cert-level" => {
+                self.cert_level = small();
+                let own = Some(()).filter(|()| self.cert_level < 4);
+                self.takes_right(own, "invalid default-cert-level; must be 0, 1, 2, or 3");
+            }
+            "force-sign-key" => self.signs_again = true,
+            "not-dash-escaped" => self.not_escaped = true,
+            "dash-escaped" => self.not_escaped = false,
+            "escape-from-lines" => self.leaves_from = false,
+            "no-escape-from-lines" => self.leaves_from = true,
             "default-keyserver-url" => self.server = Some(text()),
             "default-new-key-algo" => self.new_algorithm = Some(text()),
             "default-preference-list" => self.likes = Some(text()),
@@ -1022,6 +1234,59 @@ impl Settings {
             "no-for-your-eyes-only" => self.eyes_only = false,
             "allow-old-cipher-algos" => self.allows_old = true,
             "ignore-mdc-error" => self.takes_unprotected = true,
+            "recipient" | "hidden-recipient" | "recipient-file" | "hidden-recipient-file" => {
+                self.to.push(To {
+                    name: value.clone(),
+                    file: own.name.ends_with("file"),
+                    hidden: own.name.starts_with("hidden"),
+                });
+            }
+            "encrypt-to" => self.always_to.push((value.clone(), false)),
+            "hidden-encrypt-to" => self.always_to.push((value.clone(), true)),
+            "no-encrypt-to" => self.no_always_to = true,
+            "encrypt-to-default-key" => self.to_own_key = true,
+            "default-recipient" => {
+                self.usual_to = Some(value.clone()).filter(|own| !own.is_empty());
+                self.to_self = false;
+            }
+            "default-recipient-self" => (self.usual_to, self.to_self) = (None, true),
+            "no-default-recipient" => (self.usual_to, self.to_self) = (None, false),
+            "default-key" => self.own_keys.push(value.clone()),
+            "group" => {
+                let own = text();
+                let Some((name, all)) = own.split_once('=') else {
+                    let own = shown(own.as_bytes());
+                    let text = format!("no = sign found in group definition '{own}'");
+                    return Err(told(con, text));
+                };
+                let all = all.split_whitespace().map(OsString::from);
+                self.groups.push((name.trim().to_owned(), all.collect()));
+            }
+            "ungroup" => {
+                let name = text();
+                self.groups.retain(|own| !own.0.eq_ignore_ascii_case(name.trim()));
+            }
+            "no-groups" => self.groups.clear(),
+            "throw-keyids" => self.hides = true,
+            "no-throw-keyids" => self.hides = false,
+            "try-secret-key" => self.tries.push(value.clone()),
+            "try-all-secrets" => self.tries_all = true,
+            "skip-hidden-recipients" => self.skips_hidden = true,
+            "no-skip-hidden-recipients" => self.skips_hidden = false,
+            "show-session-key" => self.shows_key = true,
+            "override-session-key" | "override-session-key-fd" => {
+                let own = match own.name.ends_with("fd") {
+                    true => {
+                        let from = format!("-&{}", number(value));
+                        let own = crate::pass::first_line(from.as_ref(), true);
+                        own.map_err(|e| format!("can't read the session key: {}", e.text))?
+                    }
+                    false => Secret(value.as_encoded_bytes().to_vec()),
+                };
+                let key = message_key(&own);
+                self.message_key = Some(key.ok_or("the session key has no such form as 9:0A1B")?);
+            }
+            "list-only" => self.only_lists = true,
             _ => {}
         }
         Ok(false)

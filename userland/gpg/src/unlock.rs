@@ -1,11 +1,15 @@
 //! The private part of a key, from its file, with a passphrase where the file wants one.
 use crate::{pass::Mode, Gpg};
 use bu_pgp::{
+    decrypt::Search,
     key::PublicKey,
     keyblock::Keyblock,
     private::Private,
-    say::{day, shown, Failure, Result},
+    ring::Who,
+    say::{day, hex, shown, Failure, Result},
+    sealed::Sealed,
     store::Form,
+    trust::letter,
 };
 use bu_secret::Secret;
 
@@ -17,6 +21,12 @@ pub fn no_private() -> Failure {
 }
 fn cancelled() -> Failure {
     Failure::new("Operation cancelled", (2 << 24) + 99)
+}
+
+/// A failure with a private key, in the numbers of an agent.
+fn numbered(own: Failure) -> Failure {
+    let code = if own.code < 1 << 24 { AGENT } else { 0 };
+    Failure::new(own.text, code + own.code)
 }
 
 impl Gpg {
@@ -73,6 +83,78 @@ impl Gpg {
             }
         }
         Err(Failure::new("Bad passphrase", AGENT + 11))
+    }
+    /// Try the private keys that are here on the packets of a message, one after the other.
+    pub fn opened_by(&self, to: &[Sealed]) -> Result<Search> {
+        let con = &self.con;
+        let checker = self.checker();
+        let mut why = Failure::new("No secret key", (2 << 24) + 17);
+        let mut tried = Vec::new();
+        let first = self.set.tries.iter().filter_map(|own| {
+            let who = Who::read(own.as_encoded_bytes()).ok()?;
+            self.rings.find(&who).map(|own| own.0)
+        });
+        for block in first.chain(self.rings.keys()) {
+            if !self.has_private(block) {
+                continue;
+            }
+            checker.look(block, 0);
+            for key in block.keys().filter(|own| self.store.has(own)) {
+                if tried.contains(&&key.fingerprint) {
+                    continue;
+                }
+                tried.push(&key.fingerprint);
+                let id = key.long_id();
+                let fits = to.iter().enumerate().filter(|(_, own)| {
+                    let hidden = own.id == [0; 8] && !self.set.skips_hidden;
+                    own.fits(key) && (own.id == key.id() || hidden || self.set.tries_all)
+                });
+                for (at, own) in fits {
+                    let hidden = own.id == [0; 8];
+                    if hidden {
+                        con.info(format_args!(
+                            "anonymous recipient; trying secret key {id} ..."
+                        ));
+                    }
+                    let private = match self.private(block, key) {
+                        Ok(own) => own,
+                        Err(e) if e.code == crate::STOPPED => return Err(e),
+                        // Nobody is asked for the same key again.
+                        Err(e) => {
+                            why = numbered(e);
+                            break;
+                        }
+                    };
+                    let session = match own.open(&private) {
+                        Ok(own) => own,
+                        Err(e) => {
+                            why = e;
+                            continue;
+                        }
+                    };
+                    let state = checker.look(block, 0);
+                    let own = block.keys().position(|own| own == key).unwrap_or(0);
+                    let own = own.checked_sub(1).and_then(|at| state.subkeys.get(at));
+                    let own = own.unwrap_or(&state.primary);
+                    if let Some(end) = own.expires.filter(|_| own.is_expired(self.rules.now)) {
+                        let end = con.long_time(end);
+                        con.info(format_args!("Note: secret key {id} expired at {end}"));
+                    }
+                    if own.revoked.is_some() || state.primary.revoked.is_some() {
+                        con.info(format_args!("Note: secret key {id} is revoked"));
+                    }
+                    let main = &block.primary.fingerprint;
+                    let owner = letter(self.trust.borrow().owner(main) & 15);
+                    let print = key.hex();
+                    con.status(format!("DECRYPTION_KEY {print} {} {owner}", hex(main)));
+                    if hidden {
+                        con.info("okay, we are the anonymous recipient.");
+                    }
+                    return Ok(Ok((session, at)));
+                }
+            }
+        }
+        Ok(Err(why))
     }
     /// The passphrase for a new file, which may be empty.
     pub fn word_for(&self, what: &str) -> Result<Secret> {

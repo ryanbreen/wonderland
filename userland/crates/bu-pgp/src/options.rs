@@ -89,7 +89,9 @@ pub fn parse_into(
             let mut value = OsString::new();
             if own.takes == Takes::Value {
                 let next = match end {
-                    Some(end) => Some(cut(raw, end + 1)).filter(|own| !own.is_empty()),
+                    // Only a passphrase can be an empty one.
+                    Some(end) => Some(cut(raw, end + 1))
+                        .filter(|value| !value.is_empty() || own.name == "passphrase"),
                     None => rest.next(),
                 };
                 let missing = || {

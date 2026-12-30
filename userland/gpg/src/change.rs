@@ -30,11 +30,13 @@ impl Gpg {
         Err(why)
     }
     /// The same by its fingerprint alone. A failure is told, with the word for a script.
-    fn by_print(&self, name: &OsString, word: &str) -> Result<Keyblock> {
+    pub fn by_print(&self, name: &OsString, word: &str) -> Result<Keyblock> {
         let told = shown(name.as_encoded_bytes());
         let fails = |text: String, code: u32| {
             self.con.error(text);
-            self.con.status(format!("ERROR {word} {code}"));
+            if !word.is_empty() {
+                self.con.status(format!("ERROR {word} {code}"));
+            }
             Err(Failure::new("", code))
         };
         let print = match self.who(name) {
@@ -52,7 +54,7 @@ impl Gpg {
         Ok(block.clone())
     }
     /// Change a key as it is in its file now, and nobody else changes it meanwhile.
-    fn altered(
+    pub fn altered(
         &mut self,
         print: &[u8],
         how: impl FnOnce(&Self, &mut Keyblock) -> Result<()>,
