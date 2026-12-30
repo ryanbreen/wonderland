@@ -446,12 +446,16 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     }
 
     let mut local = Vec::new();
+    let mut later = Later::default();
     if !has("no-unixaf") {
         let main = value("socket").unwrap_or(OsStr::new(bu_syslog::SOCKET));
         let mut paths = vec![main];
         paths.extend(values("more-sockets"));
         for path in paths {
-            local.push(Local::bind(Path::new(path))?);
+            match Local::bind(Path::new(path)) {
+                Err(e) if is_full(&e) => later.sockets.push((path.into(), e)),
+                socket => local.push(socket?),
+            }
         }
     }
     let mut udp = Vec::new();
@@ -489,9 +493,16 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     for signal in [SIGHUP, SIGINT, SIGQUIT, SIGTERM] {
         sigaction(signal, Some(&Sigaction::counted()), None)?;
     }
-    let pid = write_pid(value("pidfile").map(Path::new))?;
+    let pid = match write_pid(value("pidfile").map(Path::new)) {
+        Err((path, e)) if is_full(&e) => {
+            later.pid = Some((path.clone(), e));
+            Some(path)
+        }
+        pid => pid.map_err(|(_, e)| e)?,
+    };
     daemon.started(true);
     daemon.complain(wrong);
+    daemon.complain(later.errors());
     let kernel = if has("no-klog") { None } else { Kernel::open() };
     if std::env::var_os(BACKGROUND).is_some() {
         // The command that waits for this process ends when it reads this.
@@ -507,7 +518,7 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
         }
     });
     let interval = Duration::from_secs(minutes.min(1 << 32) * 60);
-    let signal = serve(&mut daemon, &local, &udp, kernel, interval)?;
+    let signal = serve(&mut daemon, &mut local, later, &udp, kernel, interval)?;
 
     let rest = daemon.names.rest();
     daemon.named(rest);
@@ -525,18 +536,59 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     Ok(0)
 }
 
+/// What a full disk had no room for at the start. Without it the log goes on, and tries again.
+#[derive(Default)]
+struct Later {
+    sockets: Vec<(PathBuf, io::Error)>,
+    pid: Option<(PathBuf, io::Error)>,
+    tried: Option<Instant>,
+}
+impl Later {
+    fn errors(&self) -> Vec<String> {
+        let all = self.sockets.iter().chain(&self.pid);
+        all.map(|(_, e)| bu_diag::file_error(e)).collect()
+    }
+    /// Try again now and then. The answer is what is there now.
+    fn again(&mut self, local: &mut Vec<Local>) -> io::Result<Vec<PathBuf>> {
+        let none = self.sockets.is_empty() && self.pid.is_none();
+        if none || self.tried.is_some_and(|at| at.elapsed() < SLEEP) {
+            return Ok(Vec::new());
+        }
+        self.tried = Some(Instant::now());
+        let mut found = Vec::new();
+        for (path, e) in std::mem::take(&mut self.sockets) {
+            match Local::bind(&path) {
+                Ok(socket) => {
+                    socket.0.set_nonblocking(true)?;
+                    local.push(socket);
+                    found.push(path);
+                }
+                Err(_) => self.sockets.push((path, e)),
+            }
+        }
+        if let Some((path, _)) = self.pid.take_if(|(path, _)| write_pid(Some(path)).is_ok()) {
+            found.push(path);
+        }
+        Ok(found)
+    }
+}
+fn is_full(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::StorageFull
+}
+
 /// How often a mark is written without -m, in minutes.
 const MARKS: u64 = 20;
 
 /// Take messages until a signal ends the program.
 fn serve(
     daemon: &mut Daemon,
-    local: &[Local],
+    local: &mut Vec<Local>,
+    mut later: Later,
     udp: &[UdpSocket],
     mut kernel: Option<Kernel>,
     interval: Duration,
 ) -> io::Result<i32> {
-    for socket in local {
+    for socket in &*local {
         socket.0.set_nonblocking(true)?;
     }
     for socket in udp {
@@ -561,6 +613,9 @@ fn serve(
                 }
                 Err(e) => daemon.complain(vec![bu_diag::file_error(&e)]),
             }
+        }
+        for path in later.again(local)? {
+            daemon.own(own(INFO, &format!("{} is there now", path.display())));
         }
         let mut wrong = daemon.outputs.flush_old();
         wrong.extend(daemon.outputs.news());
@@ -693,7 +748,7 @@ fn route_input(mut daemon: Daemon, local: &[Local], udp: &[UdpSocket]) -> io::Re
 }
 
 /// Write the process ID. A default place that the user may not write is no error.
-fn write_pid(path: Option<&Path>) -> io::Result<Option<PathBuf>> {
+fn write_pid(path: Option<&Path>) -> Result<Option<PathBuf>, (PathBuf, io::Error)> {
     // The system's own log has the usual place on macOS.
     let default = (!cfg!(target_os = "macos")).then_some(Path::new("/run/syslog.pid"));
     let Some(place) = path.or(default) else {
@@ -707,8 +762,8 @@ fn write_pid(path: Option<&Path>) -> io::Result<Option<PathBuf>> {
         .and_then(|mut file| writeln!(file, "{}", std::process::id()));
     match written {
         Ok(()) => Ok(Some(place.to_path_buf())),
-        Err(_) if path.is_none() => Ok(None),
-        Err(e) => Err(named(place, &e)),
+        Err(e) if path.is_none() && !is_full(&e) => Ok(None),
+        Err(e) => Err((place.to_path_buf(), named(place, &e))),
     }
 }
 

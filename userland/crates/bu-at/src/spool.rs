@@ -132,8 +132,13 @@ impl State {
             Self::Ended => 0o400,
         };
         job.set_permissions(fs::Permissions::from_mode(mode))?;
-        job.sync_all()
+        sync(job)
     }
+}
+/// Make what is in a file last through a power cut. Without room for that it counts all the same, or
+/// no job would run on a full disk.
+pub fn sync(file: &File) -> io::Result<()> {
+    file.sync_all().or_else(|e| if e.kind() == io::ErrorKind::StorageFull { Ok(()) } else { Err(e) })
 }
 
 /// A job, as its file's name tells: the queue, the number, and the minute since 1970.
@@ -196,6 +201,12 @@ pub struct Spool {
 fn unsafe_folder(dir: &Path, wanted: &str) -> io::Error {
     io::Error::new(io::ErrorKind::PermissionDenied, format!("{}: not {wanted}", dir.display()))
 }
+/// Give a path to root and to the group of the folder.
+fn share(path: &Path, mode: u32) -> io::Result<()> {
+    let group = accounts::group(GROUP).map_or(0, |group| group.gid);
+    std::os::unix::fs::chown(path, Some(0), Some(group))?;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))
+}
 impl Spool {
     /// The system's folder, or one of the caller's.
     pub fn open(private: Option<&OsStr>) -> io::Result<Self> {
@@ -213,15 +224,8 @@ impl Spool {
         }
         Ok(Self { dir: dir.to_owned(), is_private })
     }
-    /// Make the system's folder, and the pipe in either. This is atd's part.
+    /// Make the system's folder if it is not there. This is atd's part.
     pub fn prepare(private: Option<&OsStr>) -> io::Result<Self> {
-        let group = accounts::group(GROUP).map(|group| group.gid);
-        let owned = |path: &Path, mode| -> io::Result<()> {
-            if private.is_none() {
-                std::os::unix::fs::chown(path, Some(0), Some(group.unwrap_or(0)))?;
-            }
-            fs::set_permissions(path, fs::Permissions::from_mode(mode))
-        };
         if private.is_none() {
             let root = Path::new(ROOT);
             if let Err(e) = fs::symlink_metadata(root) {
@@ -232,18 +236,10 @@ impl Spool {
                     fs::create_dir_all(parent)?;
                 }
                 fs::create_dir(root)?;
-                owned(root, 0o1770)?;
+                share(root, 0o1770)?;
             }
         }
-        let spool = Self::open(private)?;
-        let wake = spool.dir.join(WAKE);
-        let is_pipe = fs::symlink_metadata(&wake).is_ok_and(|status| status.file_type().is_fifo());
-        if !is_pipe {
-            let _ = fs::remove_file(&wake);
-            bu_sys::make_node(&wake, bu_sys::S_IFIFO | 0o600, 0)?;
-        }
-        owned(&wake, 0o620)?;
-        Ok(spool)
+        Self::open(private)
     }
     /// Every job, in the order of their times.
     pub fn jobs(&self) -> io::Result<Vec<Entry>> {
@@ -267,7 +263,7 @@ impl Spool {
     }
     /// Make what was done to the names in the folder last through a power cut.
     pub fn sync(&self) -> io::Result<()> {
-        File::open(&self.dir)?.sync_all()
+        sync(&File::open(&self.dir)?)
     }
     fn last(&self) -> u32 {
         let text = fs::read_to_string(self.dir.join(LAST)).unwrap_or_default();
@@ -384,13 +380,24 @@ impl Spool {
         // A full pipe wakes it as well.
         pipe.map(|mut pipe| pipe.write_all(b"\n")).is_ok()
     }
-    /// The end of the pipe that atd reads. It writes to it too, so that it never sees an end.
+    /// Make the pipe if it is not there, and open the end that atd reads. It writes to it too, so that
+    /// it never sees an end.
     pub fn listen(&self) -> io::Result<File> {
+        let wake = self.dir.join(WAKE);
+        let is_pipe = fs::symlink_metadata(&wake).is_ok_and(|status| status.file_type().is_fifo());
+        if !is_pipe {
+            let _ = fs::remove_file(&wake);
+            bu_sys::make_node(&wake, bu_sys::S_IFIFO | 0o600, 0)?;
+        }
+        match self.is_private {
+            true => fs::set_permissions(&wake, fs::Permissions::from_mode(0o620))?,
+            false => share(&wake, 0o620)?,
+        }
         OpenOptions::new()
             .read(true)
             .write(true)
             .custom_flags((bu_sys::OpenFlags::NONBLOCK | bu_sys::OpenFlags::NOFOLLOW) as i32)
-            .open(self.dir.join(WAKE))
+            .open(wake)
     }
     /// Remove the numbers that were claimed and never used, and the output of jobs that their
     /// owners removed.

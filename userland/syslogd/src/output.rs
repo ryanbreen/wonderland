@@ -1,6 +1,6 @@
 //! The destinations of syslog.conf. Each one holds back the copies of a message that
 //! come after it, and then writes how many there were.
-use crate::{bad, forward::Forward};
+use crate::{bad, forward::Forward, host};
 use bu_sys::errno::ENXIO;
 use bu_sys::sender::Sender;
 use bu_syslog::Rule;
@@ -41,8 +41,8 @@ struct Output {
     /// When the last line was written, and how long copies may wait after that.
     since: Instant,
     wait: Duration,
-    /// Its last error was reported.
-    failed: bool,
+    /// The last error, which was reported, until something is written again.
+    failed: Option<String>,
 }
 
 pub struct Options {
@@ -207,7 +207,14 @@ fn deliver(action: &[u8], line: &[u8], sync: bool) -> io::Result<()> {
             if out.is_terminal() {
                 out.write_all(&visible(line))?;
             } else {
-                out.write_all(line)?;
+                let before = out.metadata()?;
+                if let Err(e) = out.write_all(line) {
+                    // On a full disk a part of the line would spoil the next one.
+                    if before.is_file() {
+                        let _ = out.set_len(before.len());
+                    }
+                    return Err(e);
+                }
             }
             if sync && !action.starts_with(b"-") {
                 out.sync_data()?;
@@ -244,7 +251,7 @@ impl Output {
             copies: 0,
             since: Instant::now(),
             wait: FIRST,
-            failed: false,
+            failed: None,
         }
     }
 
@@ -277,14 +284,23 @@ impl Output {
             let line = [&line.join(&b' ')[..], b"\n"].concat();
             match action.strip_prefix(b"|") {
                 Some(path) => feed(&mut self.pipe, Path::new(OsStr::from_bytes(path)), &line),
-                None => deliver(action, &line, options.sync),
+                None => {
+                    // A log says where some of its messages are missing.
+                    let gap = self.failed.as_ref().filter(|_| action.contains(&b'/'));
+                    let gap = gap.map_or(Vec::new(), |why| {
+                        let text = format!("syslogd: messages are missing here: {why}\n");
+                        [&message.stamp, &host(), text.as_bytes()].join(&b' ')
+                    });
+                    deliver(action, &[gap, line].concat(), options.sync)
+                }
             }
         };
         let Err(error) = sent else {
-            self.failed = false;
+            self.failed = None;
             return None;
         };
-        (!std::mem::replace(&mut self.failed, true)).then(|| bu_diag::file_error(&error))
+        let why = bu_diag::file_error(&error);
+        self.failed.replace(why.clone()).is_none().then_some(why)
     }
 
     /// Write the copies that were held back.
@@ -360,8 +376,9 @@ impl Outputs {
             let action = &output.rule.action;
             if action.starts_with(b"/") || action.starts_with(b"-/") {
                 if let Err(e) = deliver(action, b"", false) {
-                    output.failed = true;
-                    wrong.push(bu_diag::file_error(&e));
+                    let why = bu_diag::file_error(&e);
+                    output.failed = Some(why.clone());
+                    wrong.push(why);
                 }
             }
         }

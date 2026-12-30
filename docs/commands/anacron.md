@@ -54,6 +54,6 @@ Commands run in the root folder. Their output is mailed through `/usr/sbin/sendm
 
 ## Limits
 
-A job whose date file cannot be opened is reported, and the others still run. The reference ends there. Randomized delays are unavailable, as in the reference. `@daily` and `@weekly` are periods of 1 and 7 days. The reference reports them as unknown, and then runs their jobs every time. The signal SIGUSR1 ends the program like any other, and does not wait for running jobs.
+A job whose date file cannot be opened is reported, and the others still run. The reference ends there. On a full disk that has no room for the date file or the output, the job runs without them. Without a date it runs again the next time. A job that writes more output than fits sees the error itself, as with the reference. Randomized delays are unavailable, as in the reference. `@daily` and `@weekly` are periods of 1 and 7 days. The reference reports them as unknown, and then runs their jobs every time. The signal SIGUSR1 ends the program like any other, and does not wait for running jobs.
 
 [Manual page](../../userland/man/pages/man8/anacron.8) · [All commands](README.md)

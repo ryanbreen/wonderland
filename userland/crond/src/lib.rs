@@ -7,7 +7,7 @@
 mod startup;
 
 use bu_opt::{Arg, Parsed, Spec};
-use startup::{Item, Notes};
+use startup::{Fault, Item, Notes};
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},
@@ -102,12 +102,13 @@ use std::{
     os::{
         fd::AsFd,
         unix::{
-            fs::{MetadataExt, OpenOptionsExt},
+            fs::{FileExt, MetadataExt, OpenOptionsExt},
             process::ExitStatusExt,
         },
     },
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
+    sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 /// The log of the daemon, or of a worker, which signs with the name in capitals.
@@ -273,16 +274,19 @@ fn execute(job: Job, set: &Setting) -> io::Result<bool> {
         let head = format!("({}) {what} ({label}", name.display());
         set.log(&[head.as_bytes(), &job.command, b")"].concat())
     };
-    let mut kept = output.as_ref().map(|_| anonymous()).transpose()?;
+    // Without a file for the output it is lost, and the job runs all the same.
+    let (mut kept, unkept) = match output.as_ref().map(|_| anonymous()).transpose() {
+        Ok(kept) => (kept, None),
+        Err(e) => (None, Some(e)),
+    };
     let failed = match child {
         Err(e) => {
             let mut text = shell.clone();
             text.extend_from_slice(b": execle: ");
             text.extend_from_slice(bu_diag::file_error(&e).as_bytes());
             text.push(b'\n');
-            match kept.as_mut() {
-                Some(file) => file.write_all(&text)?,
-                None => set.log(&text[..text.len() - 1]),
+            if !kept.as_mut().is_some_and(|file| file.write_all(&text).is_ok()) {
+                set.log(&text[..text.len() - 1])
             }
             true
         }
@@ -299,12 +303,16 @@ fn execute(job: Job, set: &Setting) -> io::Result<bool> {
                     result
                 });
                 // A full disk must not stop the job, so the rest is read and dropped.
-                let copied = output.map(|mut from| {
-                    let done = io::copy(&mut from, kept.as_mut().unwrap());
-                    if done.is_err() {
-                        let _ = io::copy(&mut from, &mut io::sink());
+                let copied = output.map_or(Ok(()), |mut from| {
+                    let done = match kept.as_mut() {
+                        Some(file) => io::copy(&mut from, file).map(|_| ()),
+                        None => Ok(()),
+                    };
+                    let rest = io::copy(&mut from, &mut io::sink());
+                    match unkept {
+                        Some(e) if rest.is_ok_and(|n| n > 0) => Err(e),
+                        _ => done,
                     }
-                    done
                 });
                 let status = child.wait();
                 if let Err(e) = writer.join().unwrap() {
@@ -325,7 +333,7 @@ fn execute(job: Job, set: &Setting) -> io::Result<bool> {
             if set.level & 2 != 0 {
                 note("END", &label)
             }
-            if let Some(Err(e)) = copied {
+            if let Err(e) = copied {
                 set.log(format!("(CRON) error (cannot keep the output of a job: {})", bu_diag::file_error(&e)).as_bytes())
             }
             !status.success()
@@ -345,18 +353,20 @@ fn execute(job: Job, set: &Setting) -> io::Result<bool> {
     }
     Ok(!failed)
 }
-/// Start the jobs. With notes, each one's start is noted just before, and one that is
+/// Start the jobs. At the start of the system the daemon notes each one just before, and one that is
 /// noted already is left out.
-fn perform(jobs: Vec<Job>, set: &Setting, wait: bool, notes: Option<(&Notes, &Item)>) -> io::Result<u8> {
+fn perform(jobs: Vec<Job>, set: &Setting, wait: bool, startup: bool) -> u8 {
     let mut tasks = Vec::new();
     let mut failed = false;
     let mut texts = Vec::new();
     for job in jobs {
-        if let Some((notes, item)) = notes {
+        if startup {
             let number = texts.iter().filter(|text| **text == job.text).count();
             texts.push(job.text.clone());
-            if !notes.claim(item, number, &job.text)? {
-                continue;
+            match startup::ask(&[number.to_string().as_bytes(), &job.text].join(&0)) {
+                Ok(true) => (),
+                Ok(false) => continue,
+                Err(_) => break,
             }
         }
         let own = set.clone();
@@ -371,15 +381,15 @@ fn perform(jobs: Vec<Job>, set: &Setting, wait: bool, notes: Option<(&Notes, &It
             }
         }
     }
-    if let Some((notes, item)) = notes {
-        notes.done(item, &[])?;
+    if startup {
+        let _ = startup::ask(b"");
     }
     if wait {
         for task in tasks {
             failed |= !task.join().unwrap_or(false)
         }
     }
-    Ok(u8::from(failed))
+    u8::from(failed)
 }
 /// The jobs of a table that are due: at startup, at the last of `times`, or all.
 fn due(jobs: Vec<Job>, times: &[i64], all: bool) -> io::Result<Vec<Job>> {
@@ -431,17 +441,14 @@ fn dispatch(order: &Dispatch<'_>, set: &Setting) -> io::Result<u8> {
     }
     let name = order.name;
     let (path, uid) = spool::account(Some(name), 0).ok_or_else(|| bad("no such account"))?;
-    // Without a time it is the start of the system. Only root can open the notes.
-    let item = Item::new(order.table.unwrap_or(&path), name);
-    let notes = match order.times.is_empty() && !order.all {
-        true => match Notes::open(Path::new(STARTING), &[]) {
-            // Another daemon has seen to all of them meanwhile.
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
-            notes => Some(notes?),
-        },
-        false => None,
+    // Without a time it is the start of the system.
+    let startup = order.times.is_empty() && !order.all;
+    let handled = |status| {
+        if startup {
+            let _ = startup::ask(b"");
+        }
+        Ok(status)
     };
-    let handled = |status| notes.as_ref().map_or(Ok(()), |notes| notes.done(&item, &[])).map(|()| status);
     let (path, data) = match order.table {
         Some(path) => (path, spool::read_system(path)),
         None => {
@@ -455,7 +462,7 @@ fn dispatch(order: &Dispatch<'_>, set: &Setting) -> io::Result<u8> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return handled(0),
         Err(e) => {
             // The daemon asks again each minute for the start of the system.
-            if notes.is_none() || order.changed {
+            if !startup || order.changed {
                 set.log(format!("({}) {e} ({})", name.display(), shown(path), e = bu_diag::file_error(&e)).as_bytes());
             }
             return Ok(1);
@@ -488,7 +495,7 @@ fn dispatch(order: &Dispatch<'_>, set: &Setting) -> io::Result<u8> {
         }
     };
     let jobs = due(jobs, &order.times, order.all)?;
-    perform(jobs, set, true, notes.as_ref().map(|notes| (notes, &item)))
+    Ok(perform(jobs, set, true, startup))
 }
 /// The spool's files are named from its parent, as the reference names them.
 fn shown(path: &Path) -> String {
@@ -604,6 +611,9 @@ impl Tables<'_> {
         // user's calendar, environment, timezone, or shell command.
         let command = || -> io::Result<Command> {
             let mut worker = bu_sys::again(self.program)?;
+            if times.is_empty() && !self.all {
+                worker.stdin(Stdio::piped()).stdout(Stdio::piped());
+            }
             worker
                 .env_clear()
                 .arg("-L")
@@ -763,8 +773,10 @@ impl Tables<'_> {
     }
     /// Start the @reboot jobs that have not started since the system did. The answer is
     /// whether none is left. What cannot be read now is tried again each minute.
-    fn startup(&mut self, notes: &Notes) -> io::Result<bool> {
-        let mut waiting: VecDeque<_> = notes.waiting()?.into();
+    fn startup(&mut self, shared: &Arc<Mutex<Notes>>) -> bool {
+        let notes = || shared.lock().unwrap_or_else(|e| e.into_inner());
+        notes().write();
+        let mut waiting: VecDeque<_> = notes().waiting().into();
         while let Some(item) = waiting.pop_front() {
             if self.workers.iter().any(|w| w.item.as_ref() == Some(&item)) {
                 continue;
@@ -774,11 +786,20 @@ impl Tables<'_> {
                 self.tried.push(item.clone());
             }
             let found = if !item.user.is_empty() {
-                // Its worker notes what it starts, and when it has seen to all of it.
+                // Its worker has what it starts noted, and when it has seen to all of it.
                 let table = Some(&*item.path).filter(|path| !path.starts_with(spool::ROOT));
                 let before = self.workers.len();
                 self.spawn(&item.user, table, !known, &[]);
                 if let Some(worker) = self.workers.get_mut(before) {
+                    if let (Some(from), Some(to)) = (worker.child.stdout.take(), worker.child.stdin.take()) {
+                        let (shared, item) = (shared.clone(), item.clone());
+                        // Without one the worker starts nothing, and the next minute tries again.
+                        let heard = std::thread::Builder::new().spawn(move || startup::hear(&shared, &item, from, to));
+                        if let Err(e) = heard {
+                            let text = format!("(CRON) error ({})", bu_diag::file_error(&e));
+                            log(self.program, text.as_bytes())
+                        }
+                    }
                     worker.item = Some(item);
                 }
                 continue;
@@ -797,11 +818,12 @@ impl Tables<'_> {
             };
             if let Ok(found) = found {
                 let found: Vec<Item> = found;
-                notes.done(&item, &found)?;
+                notes().done(&item, &found);
                 waiting.extend(found);
             }
         }
-        Ok(notes.waiting()?.is_empty())
+        let none = notes().waiting().is_empty();
+        none
     }
 }
 const CRONTAB: &str = "/etc/crontab";
@@ -824,59 +846,106 @@ const BOOTED: &str = "/run/crond.reboot";
 const RUN_IS_NEW: bool = cfg!(any(target_os = "linux", target_os = "breenix"));
 /// The notes on the @reboot jobs, until all of them have started.
 const STARTING: &str = if RUN_IS_NEW { "/run/crond.starting" } else { "/var/run/crond.starting" };
-/// Hold the lock that keeps a second daemon from running every job twice.
-fn only() -> io::Result<Option<File>> {
-    if !RUN_IS_NEW {
-        return Ok(None);
+/// What keeps a second daemon from running every job twice: a lock on the folder of the spool, which
+/// needs no room, and one on the file with the process ID, which other crons know too.
+struct Only {
+    folder: Option<File>,
+    file: Option<File>,
+    named: bool,
+    fault: Fault,
+}
+impl Only {
+    fn hold(program: &'static str) -> io::Result<Self> {
+        let folder = File::open(spool::PARENT).and_then(|folder| {
+            bu_sys::lock_exclusive(folder.as_fd())?;
+            Ok(folder)
+        });
+        if folder.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::WouldBlock) {
+            return Err(held(File::open(PID_FILE).ok(), &io::ErrorKind::WouldBlock.into()));
+        }
+        let mut only = Self {
+            folder: folder.ok(),
+            file: None,
+            named: false,
+            fault: Fault::new(program, PID_FILE),
+        };
+        match only.open() {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock || only.folder.is_none() => Err(e),
+            _ => Ok(only),
+        }
     }
-    let mut file = File::options()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o644)
-        .custom_flags(bu_sys::OpenFlags::NOFOLLOW as i32)
-        .open(PID_FILE)?;
-    if let Err(e) = bu_sys::lock_exclusive(file.as_fd()) {
-        let mut other = String::new();
+    fn open(&mut self) -> io::Result<()> {
+        if self.file.is_some() {
+            return Ok(());
+        }
+        let file = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o644)
+            .custom_flags(bu_sys::OpenFlags::NOFOLLOW as i32)
+            .open(PID_FILE)?;
+        if let Err(e) = bu_sys::lock_exclusive(file.as_fd()) {
+            return Err(held(Some(file), &e));
+        }
+        self.file = Some(file);
+        Ok(())
+    }
+    /// Write the process ID, now or as soon as there is room.
+    fn name(&mut self) {
+        if self.named {
+            return;
+        }
+        let done = self.open().and_then(|()| match &self.file {
+            Some(file) => {
+                // The ID of a daemon that ended can be another process's by now.
+                file.set_len(0)?;
+                file.write_all_at(format!("{}\n", std::process::id()).as_bytes(), 0)
+            }
+            None => Ok(()),
+        });
+        self.named = done.is_ok();
+        self.fault.tell(done);
+    }
+}
+/// The refusal of a second daemon, which names the first.
+fn held(file: Option<File>, e: &io::Error) -> io::Error {
+    let mut other = String::new();
+    if let Some(mut file) = file {
         let _ = io::Read::read_to_string(&mut file, &mut other);
-        return Err(io::Error::new(
-            e.kind(),
-            format!(
-                "can't lock {PID_FILE}, otherpid may be {}: {}",
-                other.trim(),
-                match e.kind() {
-                    io::ErrorKind::WouldBlock => "Resource temporarily unavailable".to_owned(),
-                    _ => bu_diag::file_error(&e),
-                }
-            ),
-        ));
     }
-    file.set_len(0)?;
-    writeln!(file, "{}", std::process::id())?;
-    Ok(Some(file))
+    io::Error::new(
+        e.kind(),
+        format!(
+            "can't lock {PID_FILE}, otherpid may be {}: {}",
+            other.trim(),
+            match e.kind() {
+                io::ErrorKind::WouldBlock => "Resource temporarily unavailable".to_owned(),
+                _ => bu_diag::file_error(e),
+            }
+        ),
+    )
 }
 /// The notes on the @reboot jobs, unless all of them have started since the system did.
-fn since_boot() -> io::Result<Option<Notes>> {
-    if RUN_IS_NEW {
-        if fs::symlink_metadata(BOOTED).is_ok() {
-            return Ok(None);
-        }
-    } else if let Err(e) = fs::remove_file(STARTING) {
-        // Here each daemon counts as a start.
-        if e.kind() != io::ErrorKind::NotFound {
-            return Err(e);
-        }
+fn since_boot(program: &'static str) -> Option<Notes> {
+    // Elsewhere each daemon counts as a start.
+    if RUN_IS_NEW && fs::symlink_metadata(BOOTED).is_ok() {
+        return None;
     }
     let first = [CRONTAB, DROP_IN, spool::ROOT].map(|path| Item::new(path, ""));
-    Notes::open(Path::new(STARTING), &first).map(Some)
+    Some(Notes::open(Path::new(STARTING), &first, !RUN_IS_NEW, Fault::new(program, STARTING)))
 }
 /// Leave the original's mark in place of the notes, as nothing waits any more.
 fn all_started() -> io::Result<()> {
     if RUN_IS_NEW {
         File::options().write(true).create(true).truncate(false).mode(0o000).open(BOOTED)?;
     }
-    fs::remove_file(STARTING)
+    match fs::remove_file(STARTING) {
+        // A disk without room never had them.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        done => done,
+    }
 }
 fn now() -> io::Result<u64> {
     Ok(SystemTime::now()
@@ -974,7 +1043,7 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
         }
         return result.map(|()| 0);
     }
-    let lock = if scratch.is_none() { only()? } else { None };
+    let mut lock = if scratch.is_none() && RUN_IS_NEW { Some(Only::hold(program)?) } else { None };
     if !has("foreground") && !has("once") {
         // The daemon takes the lock again for itself. What is wrong with a
         // private table is said while somebody can still read it.
@@ -985,7 +1054,12 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
         detach(args, program, scratch.is_none_or(Path::is_absolute))?;
         return Ok(0);
     }
-    let mut notes = if scratch.is_none() { since_boot()? } else { None };
+    if let Some(lock) = &mut lock {
+        lock.name();
+    }
+    let notes = if scratch.is_none() { since_boot(program) } else { None };
+    let mut notes = notes.map(|notes| Arc::new(Mutex::new(notes)));
+    let mut mark = Fault::new(program, BOOTED);
     if scratch.is_none() {
         log(program, match notes {
             Some(_) => b"(CRON) INFO (Running @reboot jobs)",
@@ -999,17 +1073,20 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
             let caller = bu_sys::accounts::user_by_id(bu_sys::user_ids().0);
             let user = caller.map_or("CRON".into(), |user| String::from_utf8_lossy(&user.name).into_owned());
             let set = Setting { user, table, ..setting(true)? };
-            let status = perform(due(jobs, &times, false)?, &set, has("once"), None)?;
+            let status = perform(due(jobs, &times, false)?, &set, has("once"), false);
             if has("once") {
                 return Ok(status);
             }
         } else {
-            if let Some(left) = &notes {
-                match tables.startup(left).and_then(|none| if none { all_started().map(|()| true) } else { Ok(false) }) {
-                    Ok(true) => notes = None,
-                    Ok(false) => (),
-                    Err(e) => log(program, format!("(CRON) error ({STARTING}: {})", bu_diag::file_error(&e)).as_bytes()),
+            if let Some(lock) = &mut lock {
+                lock.name();
+            }
+            if notes.as_ref().is_some_and(|notes| tables.startup(notes)) {
+                let done = all_started();
+                if done.is_ok() {
+                    notes = None;
                 }
+                mark.tell(done);
             }
             // No minute has begun since the daemon started. What cannot be read is told.
             if !times.is_empty() {

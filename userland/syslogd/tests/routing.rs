@@ -209,6 +209,33 @@ fn program_blocks_and_wrong_lines() {
 
 /// A host without an address must not hold up the file, whatever the resolver does.
 #[test]
+fn a_log_says_where_messages_are_missing() {
+    let dir = scratch("missing");
+    let folder = dir.join("later");
+    let log = folder.join("log");
+    fs::write(dir.join("rules"), format!("*.* {}\n", log.display())).unwrap();
+    let mut child = daemon(&dir).args(["-P", "pid"]).stderr(Stdio::null()).spawn().unwrap();
+    wait_for(&dir.join("pid"), "\n");
+    let local = UnixDatagram::unbound().unwrap();
+    let say = |text: &[u8]| local.send_to(text, dir.join("sock")).unwrap();
+    say(b"<13>Dec 19 01:02:03 job: lost");
+    // It is read and lost by then.
+    std::thread::sleep(Duration::from_millis(300));
+    fs::create_dir(&folder).unwrap();
+    say(b"<13>Dec 19 01:02:04 job: there");
+    say(b"<13>Dec 19 01:02:05 job: again");
+    wait_for(&log, "again");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let text = fs::read_to_string(&log).unwrap();
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert!(lines[0].starts_with("Dec 19 01:02:04 ") && lines[0].contains(" syslogd: messages are missing here: "));
+    assert!(lines[1].ends_with(" job: there") && lines[2].ends_with(" job: again"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn unknown_host() {
     let dir = scratch("unknown");
     let log = dir.join("messages");

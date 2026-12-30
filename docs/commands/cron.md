@@ -14,6 +14,8 @@ Compared with **cron 3.0pl1**, the version in Debian 13, in 2 of its [4 test cas
 > [!WARNING]
 > This command has had no outside audit.
 
+**On this page:** [Usage](#usage) · [Options](#options) · [Files](#files) · [Full disk](#full-disk) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
+
 ## Usage
 
 ```
@@ -69,13 +71,17 @@ A command that falls in an hour that the clock skips runs right after it, and on
   One table for each account. The folder belongs to root and is closed to others. It is mode 0700, or mode 1730 with a group for [crontab(1)](crontab.md). Each table belongs to root or to its account, and is mode 0600 with one link.
 
 - **`/run/crond.pid`**\
-  The process ID, locked by the running daemon.
+  The process ID, locked by the running daemon. It locks the folder `/var/spool/cron` too, so that no second daemon runs when a full disk has no room for this file.
 
 - **`/run/crond.reboot`**\
   Shows that every `@reboot` entry has started since the system did.
 
 - **`/run/crond.starting`**\
   Which `@reboot` entries have started and which tables are still to be read, until the first check at which nothing is left.
+
+## Full disk
+
+Nothing that cannot be written ends the daemon or keeps a job from running, so a job that empties a log does its work. The log tells of each of the files in `/run` that cannot be written once, and again when that changes. They are written as soon as there is room, within a minute. Until then a daemon that starts again starts the `@reboot` entries again. The output of a job is lost as far as there is no room for it in `/tmp`, and the log says so.
 
 ## Limits
 

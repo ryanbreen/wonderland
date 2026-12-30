@@ -14,6 +14,7 @@ use std::{
     },
     path::Path,
     process::{Command, Stdio},
+    sync::OnceLock,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 #[derive(Clone, Copy, PartialEq)]
@@ -175,6 +176,8 @@ pub struct Options<'a> {
     pub now: bool,
     pub quiet: bool,
     pub version: &'a str,
+    /// The lock on the spool, which stands for the date files that a full disk has no room for.
+    pub folder: OnceLock<Option<File>>,
 }
 /// Run in the background or with -d, a message goes to the log and to standard error.
 pub fn tell(quiet: bool, message: &str) {
@@ -262,16 +265,38 @@ impl Options<'_> {
         }
         out
     }
-    /// The job's date file, locked, unless the job is not due or runs already.
-    fn claim(&self, job: &Job, date: &str) -> io::Result<Option<File>> {
-        let mut file = OpenOptions::new()
+    /// Whether this is the only anacron that runs jobs without a date file.
+    fn is_alone(&self) -> bool {
+        let lock = || {
+            let folder = File::open(self.spool).ok()?;
+            bu_sys::lock_exclusive(folder.as_fd()).ok().map(|()| folder)
+        };
+        self.folder.get_or_init(lock).is_some()
+    }
+    fn date_file(&self, job: &Job) -> io::Result<File> {
+        OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
             .mode(0o600)
             .custom_flags((bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::NONBLOCK) as i32)
-            .open(self.spool.join(OsStr::from_bytes(&job.id)))?;
+            .open(self.spool.join(OsStr::from_bytes(&job.id)))
+    }
+    /// The job's date file, locked, unless the job is not due or runs already. On a full disk it can
+    /// have none, and counts as due.
+    fn claim(&self, job: &Job, date: &str) -> io::Result<Option<Option<File>>> {
+        let mut file = match self.date_file(job) {
+            Err(e) if e.kind() == io::ErrorKind::StorageFull && !self.update && self.is_alone() => {
+                self.tell(&format!(
+                    "Job `{}' runs without a timestamp file: {}",
+                    String::from_utf8_lossy(&job.id),
+                    bu_diag::file_error(&e)
+                ));
+                return Ok(Some(None));
+            }
+            file => file?,
+        };
         let meta = file.metadata()?;
         if !meta.is_file() || meta.nlink() != 1 {
             return Err(invalid());
@@ -300,10 +325,10 @@ impl Options<'_> {
                 }
             }
         }
-        Ok(Some(file))
+        Ok(Some(Some(file)))
     }
     /// Wait for the delay, run the command, mail its output, and record the date.
-    fn run(&self, job: &Job, mut file: File, start: Instant) -> io::Result<bool> {
+    fn run(&self, job: &Job, file: Option<File>, start: Instant) -> io::Result<bool> {
         let name = String::from_utf8_lossy(&job.id);
         if !self.now {
             let delay = Duration::from_secs(u64::from(job.delay) * 60);
@@ -333,21 +358,30 @@ impl Options<'_> {
         for (k, v) in job.env.iter() {
             cmd.env(OsStr::from_bytes(k), OsStr::from_bytes(v));
         }
-        let output = anonymous()?;
-        let status = cmd
-            .arg("-c")
+        cmd.arg("-c")
             .arg(OsStr::from_bytes(&job.command))
             .current_dir("/")
-            .stdin(Stdio::null())
-            .stdout(output.try_clone()?)
-            .stderr(output.try_clone()?)
-            .status()?;
+            .stdin(Stdio::null());
+        // Without a file for the output it is lost, and the job runs all the same.
+        let output = anonymous();
+        match &output {
+            Ok(file) => cmd.stdout(file.try_clone()?).stderr(file.try_clone()?),
+            Err(_) => cmd.stdout(Stdio::null()).stderr(Stdio::null()),
+        };
+        let status = cmd.status()?;
         let mut how = match (status.code(), status.signal()) {
             (Some(0), _) => String::new(),
             (Some(n), _) => format!(" (exit status: {n})"),
             (None, n) => format!(" due to signal {}", n.unwrap_or_default()),
         };
-        if output.metadata()?.len() > 0 {
+        let output = match output {
+            Ok(file) => Some(file).filter(|file| file.metadata().is_ok_and(|meta| meta.len() > 0)),
+            Err(e) => {
+                how.push_str(&format!(" (cannot keep output: {})", bu_diag::file_error(&e)));
+                None
+            }
+        };
+        if let Some(output) = output {
             let user =
                 bu_sys::identity::session::account_by_uid(Path::new("/"), bu_sys::user_ids().0)
                     .map_or_else(
@@ -366,8 +400,16 @@ impl Options<'_> {
                 how.push_str(" (mailing output)");
             }
         }
-        self.record(&mut file)?;
         self.tell(&format!("Job `{name}' terminated{how}"));
+        // The job may have made room for it.
+        let recorded = match file {
+            Some(file) => Ok(file),
+            None => self.date_file(job),
+        };
+        recorded.and_then(|mut file| self.record(&mut file)).inspect_err(|e| {
+            let why = bu_diag::file_error(e);
+            self.tell(&format!("Cannot write timestamp file for job `{name}', so it runs again the next time: {why}"));
+        })?;
         Ok(true)
     }
     fn record(&self, file: &mut File) -> io::Result<()> {
@@ -396,7 +438,7 @@ impl Options<'_> {
         };
         if self.update {
             for job in &jobs {
-                if let Some(mut file) = claim(job, &mut result) {
+                if let Some(Some(mut file)) = claim(job, &mut result) {
                     let done = self.record(&mut file);
                     if done.is_ok() {
                         self.tell(&format!(
@@ -507,6 +549,7 @@ mod tests {
             now: true,
             quiet: true,
             version: "",
+            folder: OnceLock::new(),
         };
         let table = b"1 0 good true\n1 0 bad true\n1 0 last true\n";
         for update in [false, true] {
