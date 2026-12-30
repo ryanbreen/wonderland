@@ -1,0 +1,9 @@
+sendmail -i -t -f -
+From: -
+To: ben
+Subject: x
+MIME-Version: 1.0
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: 8bit
+
+text

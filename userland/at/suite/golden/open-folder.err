@@ -1,0 +1,2 @@
+warning: commands will be executed using /bin/sh
+{prog}: spool: not a folder of yours with mode 0700

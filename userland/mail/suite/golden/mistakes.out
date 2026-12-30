@@ -1,0 +1,12 @@
+"box": 4 messages 2 new 3 unread
+Unknown command: "foo"
+9: Invalid message number
+No applicable messages from {nobody}
+No applicable messages from {/nothing}
+Unknown colon modifier ":x"
+noheader	
+quiet	
+sendmail	./send
+"nothing": undefined variable
+1: Inappropriate message
+"Endif" without matching "if"

@@ -1,0 +1,55 @@
+"box": 4 messages 2 new 3 unread
+From eve Mon Dec 28 10:20:30 2026
+Date: Mon, 28 Dec 2026 10:20:30 -0500
+From: eve
+To: ann, ben@example.org
+Cc: Carl <carl@example.org>, ann@example.org
+Subject: A second one, with a subject that is much longer than the line of a list of messages can hold
+Message-Id: <2@example.org>
+Status: RO
+
+Second text.
+
+From eve Mon Dec 28 10:20:30 2026
+From: eve
+Cc: Carl <carl@example.org>, ann@example.org
+Subject: A second one, with a subject that is much longer than the line of a list of messages can hold
+Message-Id: <2@example.org>
+Status: RO
+
+Second text.
+
+From eve Mon Dec 28 10:20:30 2026
+Subject: A second one, with a subject that is much longer than the line of a list of messages can hold
+
+Second text.
+
+From dan@example.net Tue Dec 29 11:00:00 2026
+
+No subject here.
+two
+three
+four
+five
+six
+seven
+
+From dan@example.net Tue Dec 29 11:00:00 2026
+Date: Tue, 29 Dec 2026 11:00:00 -0500
+From: "Dan D. Dell" <dan@example.net>
+Reply-To: office@example.net
+To: ann
+Message-Id: <3@example.net>
+Status: RO
+
+No subject here.
+two
+three
+four
+five
+six
+seven
+
+date
+to
+subject

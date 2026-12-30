@@ -1,0 +1,6 @@
+!echo shell
+!echo again
+!!
+| 1 cat
+pipe 3 cat
+x

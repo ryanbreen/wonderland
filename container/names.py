@@ -37,7 +37,7 @@ COVERS = ROOM + "/covers"
 # Without an argument these end every process or stay behind as servers, so they get only options that
 # print something.
 OPTIONS_ONLY = ("halt poweroff reboot shutdown telinit "
-                "agetty cron crond ftpd getty inetd nginx ntpd sendmail sshd syslogd telnetd tftpd watchdog").split()
+                "agetty atd cron crond ftpd getty inetd nginx ntpd sendmail sshd syslogd telnetd tftpd watchdog").split()
 # This one was found the hard way: pidof is killall5 by another name, and as debian-pidof it did what
 # killall5 does, which ended the test and all else in the container.
 UNSAFE = {"pidof": "pidof: as debian-pidof it is killall5, which ends every process", "killall5": "killall5: pidof is the same program"}

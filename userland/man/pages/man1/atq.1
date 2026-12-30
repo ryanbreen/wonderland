@@ -1,0 +1,50 @@
+.TH ATQ 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+atq \- list the jobs that wait for their time
+.SH SYNOPSIS
+.B atq
+[\-q QUEUE] [\-o FORMAT] [JOB...]
+.SH DESCRIPTION
+List your jobs of at(1) and batch(1), or only those with the numbers JOB. Root sees the jobs of
+everybody. Each line has the number, the time, the queue, and the owner. A job in the queue = runs
+right now.
+.PP
+The jobs are in the order of their times.
+.SH OPTIONS
+.TP
+.B \-q QUEUE
+List only the jobs in this queue.
+.TP
+.B \-o FORMAT
+Show the time in this form, with the letters that date(1) has after a percent sign.
+.TP
+.B \-\-spool DIR
+Use DIR in place of the system's jobs, without any right. See at(1).
+.TP
+.B \-h, \-\-help
+Show the usage.
+.TP
+.B \-V, \-\-version
+Show the version.
+.SH EXIT STATUS
+0 when the list is printed, also when it is empty, and 1 for an error.
+.SH LIMITS
+The original lists the jobs in the order in which their folder has them.
+.SH SECURITY
+This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or
+set\-group\-ID, and do not put it in place of the system's own.
+.PP
+On Breenix it is set\-group\-ID for the group daemon, which serves only to list the folder of the jobs. A
+user learns nothing about the jobs of others.
+.SH EXAMPLES
+List the jobs, with short times.
+.EX
+atq \-o '%F %R'
+.EE
+.PP
+See which jobs run now.
+.EX
+atq \-q =
+.EE
+.SH SEE ALSO
+at(1), atrm(1), at.allow(5)

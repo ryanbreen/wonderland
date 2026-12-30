@@ -1,0 +1,36 @@
+.TH ATRM 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+atrm \- remove jobs that wait for their time
+.SH SYNOPSIS
+.B atrm JOB...
+.SH DESCRIPTION
+Remove the jobs of at(1) and batch(1) with these numbers, which atq(1) shows. A user can remove
+only jobs of that user, and root can remove all. A number without a job is told, and the others are still
+removed.
+.PP
+A job that runs already goes on to its end, with a warning.
+.SH OPTIONS
+.TP
+.B \-\-spool DIR
+Use DIR in place of the system's jobs, without any right. See at(1).
+.TP
+.B \-h, \-\-help
+Show the usage.
+.TP
+.B \-V, \-\-version
+Show the version.
+.SH EXIT STATUS
+0 when each job is removed, and 1 when one is not.
+.SH SECURITY
+This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or
+set\-group\-ID, and do not put it in place of the system's own.
+.PP
+On Breenix it is set\-group\-ID for the group daemon, which serves only to enter the folder of the jobs.
+The kernel keeps each job there for its owner and root.
+.SH EXAMPLES
+Remove the jobs 3 and 4.
+.EX
+atrm 3 4
+.EE
+.SH SEE ALSO
+at(1), atq(1), at.allow(5)

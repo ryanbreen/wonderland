@@ -1,0 +1,7 @@
+"box": 4 messages 2 new 3 unread
+>N  1 ben@example.org    Mon Dec 28 09:15   13/263   The first message
+    2 eve                Mon Dec 28 10:20   11/309   A second one, with a subjec
+ U  3 dan@example.net    Tue Dec 29 11:00   16/246   
+ N  4 MAILER-DAEMON@exa  Tue Dec 29 12:00    8/210   Returned
+!
+No new mail. The last 53 bytes of the file are no message, and stay in it.

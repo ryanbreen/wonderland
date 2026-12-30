@@ -1,0 +1,6 @@
+Usage: atrm JOB...
+Remove jobs by their numbers.
+
+  --spool DIR    use a folder of your own, without any right
+  -h, --help     show this help
+  -V, --version  show the version

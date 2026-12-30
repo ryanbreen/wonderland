@@ -9,11 +9,11 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-29. The original's own version decides, so the revision of
-Debian's package can differ. The 638 installed names stand like this:
+Debian's package can differ. The 645 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 610 | Debian stable's version, in every recorded case |
+| 617 | Debian stable's version, in every recorded case |
 | 5 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 14 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,15 +21,15 @@ Debian's package can differ. The 638 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 638 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 629 of them have such records,
-from 104 projects, and 6 have none. Being listed does not mean that every option works:
+expected output, or that read ours back, and its version. 645 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 636 of them have such records,
+from 106 projects, and 6 have none. Being listed does not mean that every option works:
 see the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 125 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 155 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -155,6 +155,8 @@ the one that these cases were run from.
 | [tcpdump](https://www.tcpdump.org/release/) | 4.99.5 | same | tcpdump 4.99.5-2 | 58 | `tcpdump` |
 | [rsync](https://rsync.samba.org/ftp/rsync/) | 3.5.0 | same | rsync 3.5.0+ds1-0+deb13u2 | 168 | `rsync` |
 | [tmux](https://github.com/tmux/tmux/releases) | 3.5a | same | tmux 3.5a-3 | 106 | `tmux` |
+| [at](https://tracker.debian.org/pkg/at) | 3.2.5 | same | at 3.2.5-2.2 | 39 | `at atd atq atrm batch` |
+| [bsd-mailx](https://tracker.debian.org/pkg/bsd-mailx) | 8.1.2-0.20220412cvs | same | bsd-mailx 8.1.2-0.20220412cvs-1.1 | 39 | `mail mailx` |
 | [xterm](https://invisible-island.net/xterm/xterm.log.html) | 398 | same | xterm 398-1 | 6 | `resize` |
 
 `zip`: Zip gave the expected output. UnZip read back archives that our `zip` made.
@@ -167,6 +169,9 @@ program.
 
 `which`: Debian 13 has GNU's as `gnu-which`. Its default `which` is the one in
 debianutils.
+
+`at`: The reference has one folder of jobs, so the suites of the five commands give theirs
+with `--spool`, which it lacks. It ran the same commands over the same files in its own.
 
 ## Commands on another version
 
@@ -305,6 +310,11 @@ written by hand.
 
 | Program | Original that the record names | Its other cases | Our own cases |
 |---|---|---|---|
+| `at` | at 3.2.5 | 21 | `open-folder batch-time unknown-option help version` |
+| `atd` | at 3.2.5 | 4 | `run-left-over refuse-writable refuse-damaged open-folder unknown-option help version` |
+| `atq` | at 3.2.5 | 8 | `unknown-option help version` |
+| `atrm` | at 3.2.5 | 5 | `unknown-option help version` |
+| `batch` | at 3.2.5 | 1 | `unknown-option help version` |
 | `bits` | none | 7 | `bytes` |
 | `cal` | none | 21 | `iso-date date-name year-start weeks weeks-sunday middle reform-rule iso` |
 | `chvt` | kbd 2.7.1 | 2 | `switch bad-byte extra chvt-switches chvt-waits chvt-bad-number` |
@@ -326,6 +336,7 @@ written by hand.
 | `loadkeys` | kbd 2.7.1 | 2 | `us uk de fr dvorak default overlay bad-map` |
 | `lscpu` | util-linux 2.41.5 | 38 | `extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches` |
 | `lsipc` | util-linux 2.41.5 | 10 | `segment queue semaphore-set` |
+| `mail` | bsd-mailx 8.1.2-0.20220412cvs | 39 | `control ranges exists exists-not only-headers greeting unknown-option help version` |
 | `mpstat` | sysstat 12.7.5 | 4 | `usage` |
 | `ntpd` | NTPsec 1.2.3 | 3 | `clock ignored options` |
 | `openvt` | kbd 2.7.1 | 0 | `switch-wait first occupied force-exec user-root bad-byte` |
@@ -379,7 +390,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 56 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
-own manuals' options, and `psh` has no original manual. For the other 577 names the
+own manuals' options, and `psh` has no original manual. For the other 584 names the
 version is unknown.
 
 | Project | Manual | Commands |

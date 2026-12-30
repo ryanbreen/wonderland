@@ -124,6 +124,8 @@ project	strace	https://github.com/strace/strace/releases	strace
 project	tcpdump	https://www.tcpdump.org/release/	tcpdump
 project	rsync	https://rsync.samba.org/ftp/rsync/	rsync
 project	tmux	https://github.com/tmux/tmux/releases	tmux
+project	at	https://tracker.debian.org/pkg/at	at
+project	bsd-mailx	https://tracker.debian.org/pkg/bsd-mailx	bsd-mailx
 project	xterm	https://invisible-island.net/xterm/xterm.log.html	xterm
 project	Public Suffix List	https://publicsuffix.org/list/	publicsuffix
 image	sha256:74d3f23045ce	umockdev-run	usbutils 1:018-2
@@ -153,8 +155,14 @@ note	ipcalc	Debian 13 has ipcalc-ng's as `ipcalc-ng`. Its `ipcalc` package is an
 note	which	Debian 13 has GNU's as `gnu-which`. Its default `which` is the one in debianutils.
 note	vigr	Debian 13's changes the system's own files in an editor. Without that it gives only usage text, and an error for a relative `-R`, which ours accepts.
 note	vipw	Debian 13's changes the system's own files in an editor. Without that it gives only usage text, and an error for a relative `-R`, which ours accepts.
+note	at	The reference has one folder of jobs, so the suites of the five commands give theirs with `--spool`, which it lacks. It ran the same commands over the same files in its own.
 apart	logoutd	**shadow-utils 4.13**, as NixOS 23.05 built it
 reader	zip	UnZip
+own	at	open-folder batch-time unknown-option help version
+own	atd	run-left-over refuse-writable refuse-damaged open-folder unknown-option help version
+own	atq	unknown-option help version
+own	atrm	unknown-option help version
+own	batch	unknown-option help version
 own	chvt	switch bad-byte extra chvt-switches chvt-waits chvt-bad-number
 own	deallocvt	release unused busy bad-number
 own	dnsdomainname	refuse
@@ -169,6 +177,7 @@ own	lesskey	bad-option missing-output-argument extra-operand
 own	loadkeys	us uk de fr dvorak default overlay bad-map
 own	lscpu	extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches
 own	lsipc	segment queue semaphore-set
+own	mail	control ranges exists exists-not only-headers greeting unknown-option help version
 own	mpstat	usage
 own	ntpd	clock ignored options
 own	openvt	switch-wait first occupied force-exec user-root bad-byte

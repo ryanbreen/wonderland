@@ -1,0 +1,17 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 13 1 visible true
+1|"box": 1 message 1 new
+2|& h
+3|>N  1 eve@example.org    Mon Dec 28 10:20    6/128   ^G^[]0;title^Gbell
+4|& p 1
+5|From eve Mon Dec 28 10:20:30 2026
+6|From: ^[[31mred^[[0m <eve@example.org>
+7|To: ann
+8|Subject: ^G^[]0;title^Gbell
+9|Status: R
+11|^[[2J^[[Hgone é tab ^?^H.
+12|& x

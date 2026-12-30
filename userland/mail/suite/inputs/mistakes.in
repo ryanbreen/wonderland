@@ -1,0 +1,12 @@
+foo
+p 9
+p nobody
+f /nothing
+f :x
+set
+unset nothing
+d 1
+p 1
+endif
+source nothere
+x

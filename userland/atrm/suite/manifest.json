@@ -1,0 +1,88 @@
+{
+ "format": 1,
+ "program": "atrm",
+ "binary": "atrm",
+ "cases": [
+  {
+   "id": "jobs",
+   "argv": [
+    "--spool",
+    "spool",
+    "1",
+    "3"
+   ],
+   "source": "manual",
+   "fixture": "jobs",
+   "tree": [
+    "spool"
+   ]
+  },
+  {
+   "id": "running",
+   "argv": [
+    "--spool",
+    "spool",
+    "4"
+   ],
+   "source": "manual",
+   "fixture": "jobs",
+   "tree": [
+    "spool"
+   ]
+  },
+  {
+   "id": "unknown",
+   "argv": [
+    "--spool",
+    "spool",
+    "9",
+    "2"
+   ],
+   "source": "manual",
+   "fixture": "jobs",
+   "tree": [
+    "spool"
+   ]
+  },
+  {
+   "id": "no-number",
+   "argv": [
+    "--spool",
+    "spool",
+    "x"
+   ],
+   "source": "manual",
+   "fixture": "jobs"
+  },
+  {
+   "id": "no-job",
+   "argv": [
+    "--spool",
+    "spool"
+   ],
+   "source": "manual",
+   "fixture": "jobs"
+  },
+  {
+   "id": "unknown-option",
+   "argv": [
+    "-z"
+   ],
+   "source": "manual"
+  },
+  {
+   "id": "help",
+   "argv": [
+    "--help"
+   ],
+   "source": "manual"
+  },
+  {
+   "id": "version",
+   "argv": [
+    "-V"
+   ],
+   "source": "manual"
+  }
+ ]
+}

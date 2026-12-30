@@ -1,0 +1,10 @@
+sendmail -i -t
+To: ben, gus
+Subject: x
+Cc: carl,dan
+Bcc: eve
+MIME-Version: 1.0
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: 8bit
+
+body

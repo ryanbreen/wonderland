@@ -27,6 +27,10 @@ ar		-a -b -c -D -d -f --help -i -l: -M -m -N -O -o --output:dir -P -p --plugin: 
 arch	-	--help --version
 arp		-A -a --all -D -d: --delete: --device:interface -e -f? --file? -H: -h --help --hw-type: -i:interface -N -n --numeric -p --protocol: -s: --set: --symbolic -t --use-device -V -v --verbose --version
 arping	host	-A -b -c:- -D -f -h --help -I:interface -i:- -q -s: -U -V --version -w:-
+at		-b -c -d -f:file -h --help -l -M -m -o: -q: -r --spool:dir -t:- -u:user -V -v --version
+atd		-b:- -d -f -h --help -l: -s --spool:dir -V --version
+atq		-h --help -o:- -q: --spool:dir -V --version
+atrm		-h --help --spool:dir -V --version
 attr		-g: --help -L -l -q -R -r: -S -s: -V: --version
 awk	- file	--assign= -b --bignum -c --characters-as-bytes --csv -D? -d? --debug? --dump-variables? -E:file -e: --exec=file -F:- -f:file --field-separator=- --file=file -g --gen-pot --help -I -i: --include= -k -L? -l: --lint? --lint-old --load= -M -N -n --no-optimize --non-decimal-data -O -o? --optimize -P -p? --posix --pretty-print? --profile? -r --re-interval -S -s --sandbox --source= -t --trace --traditional --use-lc-numeric -v: --version -W:	-e,--source,-f,--file,-E,--exec>file
 b2sum	file	-b --binary -c --check --help --ignore-missing -l:- --length=- --quiet --status --strict -t --tag --text --version -w --warn -z --zero
@@ -36,6 +40,7 @@ base64	=base32
 basename	file	-a --help --multiple -s:- --suffix=- --version -z --zero
 basenc		--base16 --base2lsbf --base2msbf --base32 --base32hex --base58 --base64 --base64url -d --decode --help -i --ignore-garbage --version -w:- --wrap=- --z85
 bash	file	+O:shopt +o:setopt -A: -a -B -b -C -c -D --debugger --dump-po-strings --dump-strings -E -e -F: -f -G:- -H -h --help -I -i --init-file:file -k -l --login -m -n --noediting --noprofile --norc -O:shopt -o:setopt -P -p --posix --pretty-print -r --rcfile:file --restricted -S:- -s -T -t -u -v --verbose --version -W: -X:- -x	-c>program|file file
+batch		-f: -h --help -M -m -q: --spool:dir -u: -V -v --version
 battery		--check --coverage: --fixtured:command --help --json -k --keep -n:- -p:file --path:file -r:dir --record:dir --reference-path:file --reference-sh:file --runs:- --sh:file --step-limit:- --version
 bc		--help -i --interactive -l --mathlib -q --quiet -s --standard --version -w --warn
 beep		-c -D:- -d:- --debug --device=device -e:device -f:- -h --help -l:- -n --new -r:- -s -V -v --verbose --version
@@ -46,6 +51,7 @@ blkdiscard		-f --force -h --help -l:- --length:- -o:- --offset:- -p:- -q --quiet
 blkid	device|file	-c:file --cache-file:file -D -d -g --garbage-collect -h --help -i --info -k -L:- -l --label:- --list-filesystems --list-one --match-tag: --match-token: --match-types: -n: --no-encoding --no-part-details -O:- -o:- --offset:- --output:- -p --probe -S:- -s: --size:- -t: -U:- -u: --usages: --uuid:- -V --version
 blockdev	device|file	--flushbufs --getalignoff --getbsz --getdiscardzeroes --getdiskseq --getfra --getiomin --getioopt --getmaxsect --getpbsz --getra --getro --getsize --getsize64 --getss --getsz --getzonesz -h --help -q --report --rereadpt --setbsz:- --setfra:- --setra:- --setro --setrw -V -v --version
 break	-
+bsd-mailx	=mail
 bsh	file	-c:command -e:- --help -i -l --login --version
 builtin	builtin
 bunzip2	bz2	-1 -2 -3 -4 -5 -6 -7 -8 -9 --best -c --compress -d --decompress -f --fast --force -h --help -k --keep -L --license -q --quiet --repetitive-best --repetitive-fast -s --small --stdout -t --test -V -v --verbose --version -z
@@ -385,6 +391,8 @@ lzmore		--help --version
 lzop		-1 -2 -3 -4 -5 -6 -7 -8 -9 --best -C -c --checksum --color --crc32 -d --decompress --delete --extract -F -f --fast --filter=- --force -H -h --help -I --ignore-warn --info -k --keep -L -l --license --list --ls? --mono -N -n --name --no-checksum --no-color --no-mode --no-name --no-stdin --no-time --no-warn -o:file --output=file -P -p?dir --path=dir -q --quiet -S:- --silent --stdout --suffix=- --sysinfo -T:- -t --test --threads=- --to-stdout -U --uncompress --unlink -V -v --verbose --version -x
 m4		--arglength=- -B:- -D: -d? --debug? --debugfile?file --define= --diversions=- -E -e --error-output=file -F:file --fatal-warnings --freeze-state=file -G -g --gnu -H:- --hashsize=- --help -I:dir -i --include=dir --interactive -L:- -l:- -N:- --nesting-limit=- -o:file -P --prefix-builtins -Q --quiet -R:file --reload-state=file -S:- -s --silent --synclines -T:- -t: --trace= --traditional -U: --undefine= --version --warn-macro-sequence?-
 mac2unix	=dos2unix
+mail		-a: -b: -c: -d -E -e -f -H --help -I -i -N -n -r: -s: -u:user -v --version
+mailx	=mail
 make	target|file	--always-make --assume-new=file --assume-old=file -B -C:dir --check-symlink-times -d --debug? --directory=dir --dry-run -e --environment-overrides -f:file --file=file -h --help -I:dir -i --ignore-errors --include-dir=dir -j? --jobs? --just-print -k --keep-going -L -l? --load-average? --makefile=file -n --new-file=file --no-builtin-rules --no-builtin-variables --no-keep-going --no-print-directory -O?none,line,target,recurse -o:file --old-file=file --output-sync?none,line,target,recurse -p --print-data-base --print-directory -q --question --quiet -R -r --recon -S -s --silent --stop -t --touch --trace -v --version -W:file -w --warn-undefined-variables --what-if=file
 man	page|section page	-7 -? -a --all --apropos --ascii -C:file -c --catman --config-file=file -D -d --debug --default --ditroff -E: -e: --encoding= --extension= -f --global-apropos --gxditview? -H? -h --help --html? -I -i --ignore-case -K -k -L: -l --local-file --locale= --location --location-cat -M:dir -m: --manpath=dir --match-case --names-only --nh --nj --no-hyphenation --no-justification --no-subpages -P:command -p: --pager=command --path --preprocessor= --prompt=- -R: -r:- --recode= --regex -S:section -s:section --sections= --systems= -T? -t --troff --troff-device? -u --update --usage -V --version -W -w --warnings? --whatis --where --where-cat --wildcard -X? -Z	-l,--local-file>file
 man-recode		-? -d --debug -h --help --in-place -q --quiet --suffix=- -t:- --to-code=- --usage -V --version

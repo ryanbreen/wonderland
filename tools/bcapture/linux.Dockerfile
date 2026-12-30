@@ -187,3 +187,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends rsync=3.5.0+ds1
 RUN apt-get update && apt-get install -y --no-install-recommends systemd init-system-helpers lsb-release \
     && dpkg-query -W -f='${Package}\t${Version}\n' systemd init-system-helpers lsb-release >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# at and mail. No container has the service that starts at's jobs, and none delivers mail: the
+# cases name another program for that.
+RUN apt-get update && apt-get install -y --no-install-recommends at=3.2.5-2.2 bsd-mailx=8.1.2-0.20220412cvs-1.1 \
+    && dpkg-query -W -f='${Package}\t${Version}\n' at bsd-mailx >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*

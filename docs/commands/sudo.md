@@ -4,7 +4,7 @@
 
 Run a command as another user.
 
-Compared with **sudo 1.9.16p2**, the version in Debian 13, in 18 of its [34 test cases](../../userland/sudo/suite).
+Compared with **sudo 1.9.16p2**, the version in Debian 13, in 19 of its [34 test cases](../../userland/sudo/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: yes, without PAM · Breenix: yes
 

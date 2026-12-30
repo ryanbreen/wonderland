@@ -1,0 +1,15 @@
+{
+ "entries": [
+  {
+   "path": "spool",
+   "kind": "directory",
+   "mode": "0700"
+  },
+  {
+   "path": "spool/a0000100000005",
+   "kind": "file",
+   "mode": "0700",
+   "text": "echo never\n"
+  }
+ ]
+}

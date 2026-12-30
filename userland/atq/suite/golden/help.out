@@ -1,0 +1,8 @@
+Usage: atq [-q QUEUE] [-o FORMAT] [JOB]...
+List your jobs that wait or run. Root sees everybody's.
+
+  -q QUEUE   only those in QUEUE, where = has the jobs that run
+  -o FORMAT  show the time in this form, as in strftime(3)
+  --spool DIR    use a folder of your own, without any right
+  -h, --help     show this help
+  -V, --version  show the version
