@@ -5,6 +5,7 @@ use crate::elems::Item;
 use crate::json::{self, Shaper, Val};
 use crate::kernel::{self, *};
 use crate::kx;
+use crate::lex::named;
 use crate::print::Printer;
 use crate::proto::{self, family_word, Header};
 use crate::raise;
