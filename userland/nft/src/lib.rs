@@ -21,10 +21,13 @@ mod make;
 mod names;
 mod parse;
 mod print;
+mod proof;
 mod proto;
 mod raise;
 mod report;
 mod stmt;
+#[cfg(test)]
+mod trips;
 mod types;
 mod typing;
 mod wire;
@@ -305,6 +308,14 @@ fn wanted(commands: &[Command]) -> Option<Want> {
 fn is_reset(task: &Task) -> bool {
     matches!(task, Task::All(Verb::Reset, ..) | Task::One(Verb::Reset, ..) | Task::Elements(Verb::Reset, ..))
 }
+/// The first command that may not stand beside a reset. What was counted is gone once it was set
+/// back, so everything that can go wrong must be known before, and only a listing changes nothing.
+fn beside_reset(commands: &[Command]) -> Option<Trouble> {
+    let is_list = |task: &Task| matches!(task, Task::All(Verb::List, ..) | Task::One(Verb::List, ..));
+    let other = commands.iter().find(|c| !is_reset(&c.task) && !is_list(&c.task))?;
+    let has_reset = commands.iter().any(|c| is_reset(&c.task));
+    has_reset.then(|| Trouble::new(other.at, "Beside a reset only other resets and lists are possible: nothing was reset"))
+}
 
 impl Run {
     fn commands(&self, source: Source) -> ExitCode {
@@ -350,6 +361,10 @@ impl Run {
     }
 
     fn go(&self, state: &mut State, sources: &[Source], commands: &[Command], told: usize) -> ExitCode {
+        if let Some(trouble) = beside_reset(commands) {
+            self.fail(sources, &[trouble]);
+            return ExitCode::FAILURE;
+        }
         let want = wanted(commands);
         if let Some(want) = &want {
             // Another system has no rules, so a file is only read there.
@@ -386,27 +401,17 @@ impl Run {
         if self.fail(sources, &troubles) || told != 0 {
             return ExitCode::FAILURE;
         }
-        // Everything is asked first with nothing changed, because a mistake in any command leaves
-        // all as it is.
-        let resets = !self.is_check && commands.iter().any(|c| is_reset(&c.task));
-        let mut text = String::new();
-        let mut troubles = Vec::new();
-        if !resets || commands.len() > 1 {
-            state.only_look(true);
-            (text, troubles) = self.show_all(state, commands);
-            // The kernel is asked too before something is set back.
-            if troubles.is_empty() && resets && !batch.is_empty() {
-                match batch.send(state, &mut |_| {}) {
-                    Ok(found) => troubles = found,
-                    Err(e) => troubles.push(Trouble::new(Span::default(), format!("Could not process rule: {}", file_error(&e)))),
-                }
-            }
-            state.only_look(self.is_check);
-        }
-        if resets && troubles.is_empty() {
+        // Everything is looked at first with nothing changed. A reset follows only where all of it
+        // could be shown.
+        state.only_look(true);
+        let (mut text, mut troubles) = self.show_all(state, commands);
+        state.only_look(self.is_check);
+        let resets = troubles.is_empty() && !self.is_check && commands.iter().any(|c| is_reset(&c.task));
+        if resets {
+            state.lost.set(0);
             (text, troubles) = self.show_all(state, commands);
         }
-        let mut status = ExitCode::SUCCESS;
+        // What was reset before a trouble is told, because nothing else has it any more.
         if troubles.is_empty() || resets {
             if let Err(e) = out(&text) {
                 return bu_diag::Diagnostics("nft").finish(Err(e), 1);
@@ -415,6 +420,7 @@ impl Run {
         if self.fail(sources, &troubles) {
             return ExitCode::FAILURE;
         }
+        let mut status = self.lost(state);
         for command in commands.iter().filter(|c| matches!(c.task, Task::Monitor { .. })) {
             if let Err(trouble) = self.show(state, command) {
                 self.fail(sources, &[trouble]);
@@ -443,7 +449,7 @@ impl Run {
                 if let Err(e) = out(&text) {
                     return bu_diag::Diagnostics("nft").finish(Err(e), 1);
                 }
-                if self.fail(sources, &troubles) {
+                if self.fail(sources, &troubles) || self.lost(teller.state) == ExitCode::FAILURE {
                     status = ExitCode::FAILURE;
                 }
             }
@@ -453,6 +459,16 @@ impl Run {
             }
         }
         status
+    }
+
+    /// Say how many rules of the listing no text can say again.
+    fn lost(&self, state: &State) -> ExitCode {
+        match state.lost.take() {
+            0 => return ExitCode::SUCCESS,
+            1 => say("nft: 1 rule cannot be written back, and is marked in the listing\n"),
+            n => say(&format!("nft: {n} rules cannot be written back, and are marked in the listing\n")),
+        }
+        ExitCode::FAILURE
     }
 
     /// The text of all commands, and what went wrong with them.
@@ -503,6 +519,16 @@ impl Run {
 
     /// The text that a command prints.
     fn show(&self, state: &mut State, command: &Command) -> ast::Result<String> {
+        if !is_reset(&command.task) {
+            return self.shown(state, command);
+        }
+        // The other commands show what was there when the run began.
+        let before = state.tables.clone();
+        let text = self.shown(state, command);
+        state.tables = before;
+        text
+    }
+    fn shown(&self, state: &mut State, command: &Command) -> ast::Result<String> {
         let io = |e: std::io::Error| Trouble::new(command.at, format!("Could not process rule: {}", file_error(&e)));
         match &command.task {
             Task::All(Verb::List, What::Hooks, path) => list::hooks(state, path).map_err(io),

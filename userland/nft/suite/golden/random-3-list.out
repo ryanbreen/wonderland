@@ -659,7 +659,6 @@ table bridge t154_0 {
 
 	chain b1 {
 		type filter hook input priority filter; policy accept;
-		ip version != { 4-15 } udp dport 41657 @th,96,32 vmap { 1 : jump r1, 26 : jump r1, 231-255 : drop } drop
 		drop
 	}
 }

@@ -1168,7 +1168,7 @@ impl Parser {
                 let word = self.word().to_string();
                 self.take();
                 let extra = Extra::named(proto::IPV6, &word);
-                Ok(self.expr(extra_field(extra, 0), at))
+                Ok(self.expr(extra.map_or(Node::Any, presence), at))
             }
             "hbh" | "rt0" | "rt2" | "srh" | "frag" | "dst" | "mh" => {
                 self.take();
@@ -1227,16 +1227,7 @@ impl Parser {
                 "tcp" => self.tcp_option(at.to(start)),
                 "dccp" => {
                     let kind = self.number()?.0 as u8;
-                    let node = Exthdr {
-                        extra: None,
-                        group: proto::DCCP_OPTION,
-                        kind,
-                        field: None,
-                        at: 0,
-                        bits: 8,
-                        present: false,
-                    };
-                    Ok(self.expr(Node::Exthdr(node), at))
+                    Ok(self.expr(presence_of(None, proto::DCCP_OPTION, kind), at))
                 }
                 _ => {
                     let word = self.word().to_string();
@@ -1248,7 +1239,7 @@ impl Parser {
                     if field.is_some() {
                         self.take();
                     }
-                    Ok(self.expr(extra_field(Some(extra), field.unwrap_or(0)), at))
+                    Ok(self.expr(field.map_or_else(|| presence(extra), |f| extra_field(Some(extra), f)), at))
                 }
             };
         }
@@ -1261,7 +1252,7 @@ impl Parser {
             if field.is_some() {
                 self.take();
             }
-            return Ok(self.expr(extra_field(Some(extra), field.unwrap_or(0)), at));
+            return Ok(self.expr(field.map_or_else(|| presence(extra), |f| extra_field(Some(extra), f)), at));
         }
         if header.name == "arp" && matches!(&word[..], "saddr" | "daddr") {
             self.take();
@@ -1316,10 +1307,8 @@ impl Parser {
             if self.eat_word("length") {
                 return Ok(self.expr(raw(kind, 8, 8, Some(1)), at));
             }
-            if let Some(extra) = proto::EXTRAS.iter().find(|e| e.group == group && e.kind == kind) {
-                return Ok(self.expr(extra_field(Some(extra), 0), at));
-            }
-            return Ok(self.expr(raw(kind, 0, 8, Some(0)), at));
+            let extra = proto::EXTRAS.iter().find(|e| e.group == group && e.kind == kind);
+            return Ok(self.expr(presence_of(extra, group, kind), at));
         }
         let word = self.word().to_string();
         let Some(extra) = Extra::named(group, &word) else { return self.fail("") };
@@ -1328,8 +1317,7 @@ impl Parser {
         if field.is_some() {
             self.take();
         }
-        let first = extra.field("kind").unwrap_or(0);
-        Ok(self.expr(extra_field(Some(extra), field.unwrap_or(first)), at))
+        Ok(self.expr(field.map_or_else(|| presence(extra), |f| extra_field(Some(extra), f)), at))
     }
 
     /// A field of an extension header of IPv6.
@@ -1524,6 +1512,15 @@ pub fn extra_field(extra: Option<&'static Extra>, field: usize) -> Node {
         bits: f.bits,
         present: false,
     })
+}
+
+/// Whether an extension header, an option, or a chunk is there at all, which its name without a
+/// field asks.
+pub fn presence(extra: &'static Extra) -> Node {
+    presence_of(Some(extra), extra.group, extra.kind)
+}
+pub fn presence_of(extra: Option<&'static Extra>, group: u32, kind: u8) -> Node {
+    Node::Exthdr(Exthdr { extra, group, kind, field: None, at: 0, bits: 8, present: true })
 }
 
 /// Bits of a packet by their place. Those of the two ports have names in every transport protocol.

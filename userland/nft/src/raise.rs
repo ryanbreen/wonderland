@@ -4,9 +4,22 @@ use crate::ast::*;
 use crate::elems::{Item, CATCH_ALL, END};
 use crate::kx::{self, Bits, Data, Goal, Kx, Verdict, Way};
 use crate::layers::*;
-use crate::make::{address_type, bottom, exthdr_type, fib_type, number, order_of, place, plain_type};
+use crate::make::{address_type, bottom, exthdr_type, fib_type, number, order_of, payload_set, place, plain_type};
 use crate::proto::{self, Extra, Header, GENEVE, GRE, GRETAP, IP6, VXLAN};
 use crate::types::{self, value_of, Order};
+
+/// How much a listing leaves out. Only `proof` knows whether a form says all that a rule does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Form {
+    /// Without the checks that a later field brings, and with the shortest words.
+    Short,
+    /// Every match, with the names of the fields.
+    Checked,
+    /// The same, with every comparison as it is made.
+    Full,
+    /// Every match, with the places of the fields in the packet, and with numbers.
+    Raw,
+}
 
 /// What a register holds.
 #[derive(Clone, Debug)]
@@ -40,6 +53,7 @@ struct Net {
 
 struct Raiser<'a> {
     table: &'a Table,
+    form: Form,
     held: Vec<Option<Held>>,
     layers: Layers,
     inner: Layers,
@@ -56,9 +70,10 @@ struct Raiser<'a> {
 }
 
 /// Read a rule of a table back.
-pub fn rule(table: &Table, raw: &Raw) -> Rule {
+pub fn rule(table: &Table, raw: &Raw, form: Form) -> Rule {
     let mut raiser = Raiser {
         table,
+        form,
         held: vec![None; 20],
         layers: Layers::new(table.family),
         inner: Layers::new(7),
@@ -122,14 +137,7 @@ impl Net {
     /// of the field, with all that the rule says up to it.
     fn is_of(&self, now: &Layers, family: u8, header: &Header, by_type: bool, tunnel: Option<&'static Header>) -> bool {
         let is_known = self.before.sure_net().is_none() && self.before.other_net(header).is_none();
-        let mut then = self.before.clone();
-        (then.link, then.open.link) = (now.link, now.open.link);
-        if self.check != Check::Ether {
-            (then.ether, then.open.ether) = (now.ether, now.open.ether);
-        }
-        if self.check != Check::Tagged {
-            (then.tagged, then.open.tagged) = (now.tagged, now.open.tagged);
-        }
+        let then = self.before.with_link(now, self.check);
         tunnel.is_some() || is_known && then.check_of(family, header, by_type, tunnel) == self.check
     }
 }
@@ -139,7 +147,7 @@ impl Pending {
     fn brought(&mut self, now: &Layers, family: u8, header: &Header, by_type: bool, tunnel: Option<&'static Header>) -> Option<usize> {
         let by = self.link_by;
         // The field stands behind the tag, so a field of the tag after it can't bring that check.
-        if now.sure_ether().is_some_and(is_vlan) {
+        if now.has_tag() {
             self.vlan = None;
         }
         self.net.take_if(|n| n.is_of(now, family, header, by_type, tunnel) && (tunnel.is_some() || by != Some(n.at))).map(|n| n.at)
@@ -164,6 +172,11 @@ impl Raiser<'_> {
                 if let Some(at) = pending.transport.filter(|at| is_first(*at)) {
                     self.front.1 = Some(at);
                 }
+            }
+        }
+        if let Act::Set(to, _) | Act::Reset(to) = &act {
+            if let Some(base) = written(to) {
+                self.layers.forget(base, self.table.family);
             }
         }
         self.out.push(Some(Stmt { act, at: Span::default() }));
@@ -203,6 +216,9 @@ impl Raiser<'_> {
                 if matches!(key.number, 8 | 9) {
                     let is_six = self.layers.sure_net() == Some(&IP6);
                     ty = address_type(is_six);
+                    if self.form != Form::Short {
+                        return self.value(*reg, Node::Ct(key, *dir), ty);
+                    }
                     // The word for it names the family.
                     let number = key.number + if is_six { 13 } else { 11 };
                     let named = proto::CT.iter().find(|k| k.number == number)?;
@@ -282,7 +298,7 @@ impl Raiser<'_> {
                 let map = self.map(found, *reg)?;
                 self.push(Act::Object(found.object, map));
             }
-            Kx::PayloadSet { reg, base, offset, len, .. } => self.write(*reg, *base, *offset, *len)?,
+            Kx::PayloadSet { reg, base, offset, len, .. } => self.write(*reg, *base, *offset, *len, step)?,
             Kx::Meta(Way::From(reg), key) => {
                 let key = proto::META.iter().find(|k| k.number == *key)?;
                 let value = self.argument(*reg, &Ty::one(key.ty, key.bits))?;
@@ -476,8 +492,15 @@ impl Raiser<'_> {
         match self.at(reg)?.clone() {
             Held::Bytes(bytes) => Some(constant(&bytes, ty.first(), order_of(ty.first()))),
             Held::Value(e, _) => {
+                // The place of a value in the packet is told by a match only.
+                let own = self.form;
+                if own == Form::Raw {
+                    self.form = Form::Full;
+                }
                 let e = self.named(e);
-                Some(self.whole(e))
+                let e = self.whole(e);
+                self.form = own;
+                Some(e)
             }
         }
     }
@@ -499,14 +522,16 @@ impl Raiser<'_> {
         // A value that was made longer than its field is a number of this machine.
         let is_longer = matches!(bottom(&e).node, Node::Payload(_) | Node::Exthdr(_)) && len as usize > e.part().len();
         let order = if is_longer { Order::Host } else { order };
-        let ty = e.ty.clone();
+        let moves = matches!(bits, Bits::Left(_) | Bits::Right(_));
+        // A value whose bits are moved has all bits of the register.
+        let ty = if moves && e.ty.0.len() == 1 { Ty::one(e.part().ty, len * 8) } else { e.ty.clone() };
         let whole = types::most(len * 8);
         let with = |op: Op, e: Expr, n: u128, by: &Ty| {
             Expr::typed(Node::Binary(op, Box::new(e), Box::new(number(n, by))), ty.clone())
         };
         let count = Ty::one(&types::HOST_INTEGER, 32);
         // What was turned around to move its bits is a plain number from then on.
-        let is_plain = matches!(bits, Bits::Left(_) | Bits::Right(_)) && order == Order::Host
+        let is_plain = moves && order == Order::Host
             && len > 1 && e.ty.0.len() == 1 && (is_longer || order_of(e.part()) == Order::Big);
         let is_moved = matches!(&e.node, Node::Binary(Op::Left | Op::Right, ..));
         let masks = if is_moved { Ty::one(&types::HEXADECIMAL, len * 8) } else { ty.clone() };
@@ -569,6 +594,9 @@ impl Raiser<'_> {
     fn field(&self, e: &Expr, mask: Option<u128>) -> Option<Expr> {
         match &e.node {
             Node::Payload(p) if p.header.is_none() => {
+                if self.form == Form::Raw {
+                    return None;
+                }
                 let (at, bits) = match mask {
                     Some(mask) => run(mask, p.bits).map(|r| (p.at + r.0, r.1))?,
                     None => (p.at, p.bits),
@@ -647,26 +675,37 @@ impl Raiser<'_> {
     }
     /// The field, or the bits of the packet, that a mask leaves of some bytes.
     fn narrow(&self, base: &Expr, mask: u128) -> Option<Expr> {
+        // They are read as so many bytes, and a match of the part alone would read no more than its own.
+        let part = match &base.node {
+            Node::Payload(p) if p.header.is_none() => {
+                let (skip, bits) = run(mask, p.bits)?;
+                Some((p.at + skip, bits)).filter(|r| place(r.0, r.1) == place(p.at, p.bits))?
+            }
+            _ => (0, 0),
+        };
         if let Some(found) = self.field(base, Some(mask)) {
             return Some(found).filter(|f| f.part().bits < base.part().bits);
         }
         let Node::Payload(p) = &base.node else { return None };
-        if p.header.is_some() || self.field(base, None).is_some() {
+        if p.header.is_some() || self.form == Form::Raw || self.field(base, None).is_some() {
             return None;
         }
-        let (skip, bits) = run(mask, p.bits).filter(|r| r.1 < p.bits)?;
-        let found = Payload { at: p.at + skip, bits, ..*p };
+        let (at, bits) = Some(part).filter(|r| r.1 < p.bits)?;
+        let found = Payload { at, bits, ..*p };
         Some(Expr::typed(Node::Payload(found), Ty::one(&types::HEXADECIMAL, bits)))
     }
     /// Give the fields in an expression their names, where one covers all its bytes.
     fn named(&self, e: Expr) -> Expr {
+        self.named_in(e, false)
+    }
+    fn named_in(&self, e: Expr, is_masked: bool) -> Expr {
         match &e.node {
             Node::Payload(_) | Node::Exthdr(_) => match self.field(&e, None) {
                 Some(found) => found,
                 None if matches!(&e.node, Node::Payload(p) if p.header.is_none()) => {
                     let bits = e.part().bits;
                     // Several fields together are a plain number.
-                    let is_whole = matches!(&e.node, Node::Payload(p) if self.split(p).len() > 1);
+                    let is_whole = !is_masked && matches!(&e.node, Node::Payload(p) if self.split(p).len() > 1);
                     Expr { ty: Ty::one(if is_whole { &types::INTEGER } else { &types::HEXADECIMAL }, bits), ..e }
                 }
                 None => e,
@@ -678,9 +717,10 @@ impl Raiser<'_> {
                         return found;
                     }
                 }
-                let a = self.named((**a).clone());
-                let is_plain = matches!(op, Op::Left | Op::Right) && e.ty.first().ty.id == types::HOST_INTEGER.id;
-                let ty = if is_plain { e.ty.clone() } else { a.ty.clone() };
+                let a = self.named_in((**a).clone(), true);
+                let is_shift = matches!(op, Op::Left | Op::Right);
+                let is_plain = is_shift && e.part().ty.order == Order::Host && e.part().ty.is_integer();
+                let ty = if is_plain { e.ty.clone() } else if is_shift { Ty::one(a.part().ty, e.part().bits) } else { a.ty.clone() };
                 let mut b = (**b).clone();
                 let is_moved = matches!(&a.node, Node::Binary(Op::Left | Op::Right, ..));
                 if b.is_constant() && !matches!(op, Op::Left | Op::Right) && !is_moved {
@@ -714,8 +754,7 @@ impl Raiser<'_> {
                 let (layers, pending) = self.layers_of(p.tunnel);
                 let mut now = layers.clone();
                 if is_ahead {
-                    now.link &= pending.link.is_none();
-                    now.ether = now.ether.filter(|_| pending.vlan.is_none());
+                    now.without_link(pending.link.is_some(), pending.vlan.is_some());
                 }
                 let mut gone = Vec::new();
                 match header.base {
@@ -748,7 +787,7 @@ impl Raiser<'_> {
                             }
                         }
                         gone.push(transport);
-                        if needs_one_type && layers.icmp.as_ref().is_some_and(|t| t.list.len() == 1) {
+                        if needs_one_type && layers.icmp.len() == 1 {
                             gone.push(pending.icmp.take());
                         }
                     }
@@ -796,6 +835,9 @@ impl Raiser<'_> {
         self.drop(&[net.map(|n| n.at)]);
     }
     fn drop(&mut self, gone: &[Option<usize>]) {
+        if self.form != Form::Short {
+            return;
+        }
         for at in gone.iter().flatten() {
             self.out[*at] = None;
         }
@@ -815,8 +857,8 @@ impl Raiser<'_> {
             _ => return None,
         };
         // Several fields beside each other were compared at once.
-        if let Node::Payload(p) = &left.node {
-            if p.header.is_none() && op == 0 {
+        if let (Node::Payload(p), true) = (&left.node, self.form != Form::Raw) {
+            if p.header.is_none() && op == 0 && self.form != Form::Full {
                 let fields = self.split(p);
                 if fields.len() > 1 {
                     let mut value = value;
@@ -855,8 +897,8 @@ impl Raiser<'_> {
         }
         // A check inside a tunnel, which its field stands for.
         if let Node::Payload(Payload { base: 99, .. }) = &left.node {
-            self.inner.transport = Transport::Is(value_of(value, Order::Big) as u32);
-            return Some(());
+            self.inner.is_transport(value_of(value, Order::Big) as u32);
+            return (self.form == Form::Short).then_some(());
         }
         let order = if op > 1 && !matches!(left.node, Node::Binary(..)) { Order::Big } else { order };
         let n = value_of(value, if op > 1 { Order::Big } else { order });
@@ -868,7 +910,11 @@ impl Raiser<'_> {
         }
         let n = n >> shift;
         // Any of some bits, none of them, or an address with a length.
-        if let Node::Binary(Op::And, base, mask) = &left.node {
+        let is_field = |e: &Expr| matches!(self.form, Form::Short | Form::Checked) && !matches!(e.node, Node::Binary(..));
+        if let Some((base, mask)) = match &left.node {
+            Node::Binary(Op::And, base, mask) if is_field(base) => Some((base, mask)),
+            _ => None,
+        } {
             let mask = mask.number().unwrap_or(0);
             let is_mask = part.ty.is_mask();
             if is_mask && n == 0 && op < 2 {
@@ -946,17 +992,18 @@ impl Raiser<'_> {
         {
             let (layers, pending) = self.layers_of(tunnel);
             if let Some(value) = value {
-                let was_bare = layers.no_ether;
+                let was_bare = layers.no_link();
                 let before = layers.clone();
                 // A field brings the check of its protocol only if no other was named before.
-                let is_first = before.named.iter().all(|n| *n == value) && before.sure_transport().is_none();
+                let is_first = !before.asks_transport;
                 let net = |check| Some(Net { at, check, before: before.clone() });
-                layers.learn(if tunnel.is_some() { 7 } else { family }, &left, &[value], true);
+                layers.asks(&left);
+                layers.learn(if tunnel.is_some() { 7 } else { family }, &left, &[value]);
                 if tunnel.is_none() {
                     said = layers.sure_net().filter(|n| *n == &proto::IP || *n == &IP6);
                 }
                 // Behind such a device, and for such a protocol, a field does not bring its check.
-                let is_bare = layers.no_ether && tunnel.is_none() && family != 7;
+                let is_bare = layers.no_link() && tunnel.is_none();
                 let is_strange = layers.other_net(&proto::IP).and(layers.other_net(&IP6)).is_some();
                 if is_bare {
                     pending.net = None;
@@ -971,14 +1018,14 @@ impl Raiser<'_> {
                         let check = if h.name == "ether" { Check::Ether } else { Check::Tagged };
                         // The word "vlan" stands for the usual tag alone.
                         if is_vlan(value) {
-                            pending.vlan = (value == 0x8100).then_some(at);
+                            pending.vlan = (value == 0x8100 && h.name == "ether").then_some(at);
                             pending.net = pending.net.take().filter(|n| n.check != check);
                         } else if is_net(value) && !is_bare {
                             pending.net = net(check);
                         }
                     }
                     (_, Some((h, "type"))) if matches!(h.name, "icmp" | "icmpv6") => {
-                        pending.icmp = before.icmp.is_none().then_some(at);
+                        pending.icmp = before.icmp.is_empty().then_some(at);
                     }
                     (Node::Meta(key), _) => match key.number {
                         L4PROTO => pending.transport = (!is_strange && is_first).then_some(at),
@@ -986,7 +1033,7 @@ impl Raiser<'_> {
                         PROTOCOL if matches!(family, 5 | 7) && is_net(value) && !is_bare => {
                             pending.net = net(Check::Protocol);
                         }
-                        IIFTYPE if value == 1 && !was_bare && !before.sure_link() => pending.link = Some(at),
+                        IIFTYPE if value == 1 && !was_bare && !before.has_link() => pending.link = Some(at),
                         _ => {}
                     },
                     _ => {}
@@ -1000,8 +1047,13 @@ impl Raiser<'_> {
                     (Node::Meta(key), _) if matches!(key.number, NFPROTO | PROTOCOL) => pending.net = None,
                     _ => {}
                 }
-                let values: Vec<u32> = elems.iter().filter_map(|e| Some(e.key.number()? as u32)).collect();
-                layers.learn(if tunnel.is_some() { 7 } else { family }, &left, &values, values.len() == elems.len());
+                layers.asks(&left);
+                let values: Option<Vec<u32>> = elems.iter().map(|e| Some(e.key.number()? as u32)).collect();
+                if let Some(values) = values.filter(|v| !v.is_empty()) {
+                    layers.learn(if tunnel.is_some() { 7 } else { family }, &left, &values);
+                }
+            } else {
+                layers.asks(&left);
             }
         }
         self.said = said.or(self.said);
@@ -1059,22 +1111,12 @@ impl Raiser<'_> {
         if set.flags & ANONYMOUS == 0 {
             return Some((left, Expr::typed(Node::Named(set.name.clone()), set.key.clone())));
         }
-        let mut elems = elements(self.table, set, Some(&left.ty), shift);
-        // Bits that are moved to the right have no value above the largest one of their field.
-        if let Some(most) = most_of(&left) {
-            for elem in &mut elems {
-                if let Node::Range(from, to) = &mut elem.key.node {
-                    if to.number() > Some(most) && from.number() <= Some(most) {
-                        to.node = Node::Number(most);
-                    }
-                }
-            }
-        }
+        let elems = elements(self.table, set, Some(&left.ty), shift, self.form);
         let right = Expr::typed(Node::Set(elems), left.ty.clone());
         Some((left, right))
     }
     fn verdict(&self, verdict: &Verdict) -> Expr {
-        verdict_expr(self.table, verdict)
+        verdict_expr(self.table, verdict, self.form)
     }
 
     // Statements.
@@ -1103,7 +1145,25 @@ impl Raiser<'_> {
         self.push(Act::Reject(how));
     }
 
-    fn write(&mut self, reg: u32, base: u32, offset: u32, len: u32) -> Option<()> {
+    fn write(&mut self, reg: u32, base: u32, offset: u32, len: u32, sum: &Kx) -> Option<()> {
+        // A field has a checksum that is kept right with it. Where the kernel's step keeps another
+        // one, or none, the bytes have no name.
+        let own = self.form;
+        let mut found = None;
+        for form in [own, Form::Full, Form::Raw] {
+            self.form = form;
+            found = self.writes(reg, base, offset, len);
+            if matches!(&found, Some((Expr { node: Node::Payload(p), .. }, _)) if payload_set(p, offset, len, reg) == *sum) {
+                break;
+            }
+        }
+        self.form = own;
+        let (field, value) = found?;
+        self.push(Act::Set(field, value));
+        Some(())
+    }
+    /// What is written, and its new value.
+    fn writes(&mut self, reg: u32, base: u32, offset: u32, len: u32) -> Option<(Expr, Expr)> {
         let raw = Payload { header: None, base, at: offset * 8, bits: len * 8, tunnel: None };
         let whole = Expr::typed(Node::Payload(raw), Ty::one(&types::INTEGER, len * 8));
         // Some bits of what was there before were kept.
@@ -1113,8 +1173,7 @@ impl Raiser<'_> {
                 if let Some(field) = self.field(&whole, Some(changed)).filter(|_| keep & changed == 0) {
                     let field = self.whole(field);
                     let value = number((flip & changed) >> changed.trailing_zeros(), &field.ty);
-                    self.push(Act::Set(field, value));
-                    return Some(());
+                    return Some((field, value));
                 }
                 // Some bits of a field, or all of them, are changed by their own value.
                 let around = self.around(&whole, changed);
@@ -1125,8 +1184,7 @@ impl Raiser<'_> {
                     let node = Node::Payload(Payload { at: raw.at + skip, bits, ..raw });
                     let ty = Ty::one(&types::HEXADECIMAL, bits);
                     let value = number((flip & changed) >> changed.trailing_zeros(), &ty);
-                    self.push(Act::Set(Expr::typed(node, ty), value));
-                    return Some(());
+                    return Some((Expr::typed(node, ty), value));
                 };
                 let field = self.whole(field);
                 let bits = types::most(field.part().bits);
@@ -1139,15 +1197,13 @@ impl Raiser<'_> {
                         value = Expr::typed(Node::Binary(op, Box::new(value), Box::new(by)), field.ty.clone());
                     }
                 }
-                self.push(Act::Set(field, value));
-                return Some(());
+                return Some((field, value));
             }
         }
         let field = self.named(whole);
         let field = self.whole(field);
         let value = self.argument(reg, &field.ty.clone())?;
-        self.push(Act::Set(field, value));
-        Some(())
+        Some((field, value))
     }
     /// The shortest field that has all these bits, and how far it is from the right end.
     fn around(&self, whole: &Expr, bits: u128) -> Option<(Expr, u32)> {
@@ -1182,24 +1238,6 @@ fn as_port(e: Expr, wanted: Option<&Part>) -> Expr {
 /// Whether a value is a field of the header of Ethernet or of a VLAN.
 fn is_link(e: &Expr) -> bool {
     matches!(&bottom(e).node, Node::Payload(Payload { base: proto::LINK, tunnel: None, .. }))
-}
-
-/// The largest value of a field that is moved to the right and never to the left.
-fn most_of(e: &Expr) -> Option<u128> {
-    let (mut e, mut is_moved) = (e, false);
-    while let Node::Binary(op, a, _) = &e.node {
-        if *op == Op::Left {
-            return None;
-        }
-        is_moved |= *op == Op::Right;
-        e = a;
-    }
-    let bits = match &e.node {
-        Node::Payload(p) => p.bits,
-        Node::Exthdr(x) => x.bits,
-        _ => return None,
-    };
-    is_moved.then(|| types::most(bits))
 }
 
 /// The bits that stay of the bytes that a value was read from, and those that are flipped then.
@@ -1259,7 +1297,7 @@ fn shift_of(e: &Expr) -> u32 {
 /// Whether the types of ICMP that are left have this field.
 fn allowed(layers: &Layers, header: &Header, field: usize) -> bool {
     let types = icmp_types(header, field);
-    types.is_empty() || layers.icmp.as_ref().is_some_and(|known| known.are_all(types))
+    types.is_empty() || are_all(&layers.icmp, types)
 }
 
 /// The option of a number.
@@ -1318,13 +1356,13 @@ pub fn uncounts(steps: &[Kx]) -> Vec<Stmt> {
 }
 
 /// A verdict, with the rules of a chain that has no name.
-pub fn verdict_expr(table: &Table, verdict: &Verdict) -> Expr {
+pub fn verdict_expr(table: &Table, verdict: &Verdict, form: Form) -> Expr {
     let chain = match &verdict.1 {
         Goal::Name(name) => {
             let nameless = table.chains.iter().find(|c| c.name == *name && c.flags & 4 != 0);
             Some(Box::new(match nameless {
                 Some(chain) => {
-                    let rules = chain.raw.iter().map(|r| rule(table, r)).collect();
+                    let rules = chain.raw.iter().map(|r| rule(table, r, form)).collect();
                     Expr::new(Node::Block(rules), Span::default())
                 }
                 None => Expr::new(Node::Symbol(name.clone()), Span::default()),
@@ -1370,7 +1408,7 @@ fn texts(low: &[u8], high: &[u8], ty: &Ty) -> Expr {
 
 /// The elements of a set as a listing has them, in order. A key without a name of its own has the
 /// type of what is looked up, whose bits are so far from the right end.
-pub fn elements(table: &Table, set: &Set, of: Option<&Ty>, shift: u32) -> Vec<Elem> {
+pub fn elements(table: &Table, set: &Set, of: Option<&Ty>, shift: u32, form: Form) -> Vec<Elem> {
     let ty = of.unwrap_or(&set.key).clone();
     let is_interval = set.flags & INTERVAL != 0;
     let is_concat = set.key.0.len() > 1;
@@ -1379,7 +1417,7 @@ pub fn elements(table: &Table, set: &Set, of: Option<&Ty>, shift: u32) -> Vec<El
         let user = Reader8(&item.user);
         let data = match (&item.data, &item.object) {
             (_, Some(name)) => Some(Expr::new(Node::Text(name.clone(), false), Span::default())),
-            (Some(data), _) => Some(data_expr(table, set, data)),
+            (Some(data), _) => Some(data_expr(table, set, data, form)),
             _ => None,
         };
         out.push(Elem {
@@ -1460,16 +1498,16 @@ pub fn elements(table: &Table, set: &Set, of: Option<&Ty>, shift: u32) -> Vec<El
         let mut only = Set { items: vec![item.clone()], flags: set.flags & !INTERVAL, ..set.clone() };
         only.items[0].flags = 0;
         only.items[0].key = vec![0; set.key.len()];
-        let found = elements(table, &only, of, shift).pop();
+        let found = elements(table, &only, of, shift, form).pop();
         out = last;
         out.extend(found.map(|e| Elem { key: Expr::typed(Node::Any, ty.clone()), ..e }));
     }
     out
 }
 
-fn data_expr(table: &Table, set: &Set, data: &Data) -> Expr {
+fn data_expr(table: &Table, set: &Set, data: &Data, form: Form) -> Expr {
     match data {
-        Data::Verdict(verdict) => verdict_expr(table, verdict),
+        Data::Verdict(verdict) => verdict_expr(table, verdict, form),
         Data::Value(bytes) => {
             let ty = set.data.clone().unwrap_or_default();
             if set.data_ranges {

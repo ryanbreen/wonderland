@@ -11,7 +11,7 @@ use crate::{debug, import, kx, list};
 use bu_json::Json;
 
 /// The next number of a simple series that looks random.
-fn next(seed: &mut u64) -> usize {
+pub fn next(seed: &mut u64) -> usize {
     *seed ^= *seed << 13;
     *seed ^= *seed >> 7;
     *seed ^= *seed << 17;

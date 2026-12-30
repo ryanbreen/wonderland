@@ -18,7 +18,8 @@ const DAY: i64 = 86400;
 pub struct Names {
     interfaces: OnceCell<Vec<(u32, String)>>,
     protocols: OnceCell<Vec<(String, u8)>>,
-    services: OnceCell<Vec<(String, u16)>>,
+    /// The lines of `/etc/services`.
+    services: OnceCell<Vec<Vec<String>>>,
     zone: OnceCell<Option<Zone>>,
 }
 
@@ -64,6 +65,10 @@ impl Names {
         let known = self.protocols().iter().find(|p| p.0 == name).map(|p| p.1);
         known.or_else(|| extra.iter().find(|p| p.0 == name).map(|p| p.1))
     }
+    /// Whether a protocol has this name everywhere, so that it needs no quotes.
+    pub fn is_protocol(name: &str) -> bool {
+        PROTOCOLS.iter().any(|p| p.0 == name)
+    }
     pub fn protocol_name(&self, n: u8) -> Option<String> {
         self.protocols().iter().find(|p| p.1 == n).map(|p| p.0.clone())
     }
@@ -73,7 +78,7 @@ impl Names {
         lines.filter_map(|l| Some((l[0].clone(), l[1].parse().ok()?))).collect()
     }
     pub fn service(&self, name: &str) -> Option<u16> {
-        let all = table("/etc/services");
+        let all = self.services();
         let find = |kind: &str| {
             let is_it = |l: &&Vec<String>| l[1].ends_with(kind) && (l[0] == name || l[2..].iter().any(|n| n == name));
             all.iter().find(is_it)?[1].split('/').next()?.parse().ok()
@@ -81,11 +86,11 @@ impl Names {
         find("/tcp").or_else(|| find("/udp"))
     }
     pub fn service_name(&self, port: u16) -> Option<String> {
-        let all = self.services.get_or_init(|| {
-            let lines = table("/etc/services").into_iter();
-            lines.filter_map(|l| Some((l[0].clone(), l[1].split('/').next()?.parse().ok()?))).collect()
-        });
-        all.iter().find(|s| s.1 == port).map(|s| s.0.clone())
+        let is_it = |l: &&Vec<String>| l[1].split('/').next().and_then(|n| n.parse().ok()) == Some(port);
+        self.services().iter().find(is_it).map(|l| l[0].clone())
+    }
+    fn services(&self) -> &[Vec<String>] {
+        self.services.get_or_init(|| table("/etc/services"))
     }
     pub fn user(&self, name: &str) -> Option<u32> {
         account("/etc/passwd", |l| l[0] == name).and_then(|l| l[2].parse().ok())
@@ -312,5 +317,25 @@ fn interfaces() -> std::io::Result<Vec<(u32, String)>> {
                 _ => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::{self, Shown};
+
+    /// What a list says is read back as the same number, whatever something is called.
+    #[test]
+    fn a_name_is_shown_only_if_it_is_read_back() {
+        let names = Names::default();
+        let all = [(1, "lo"), (7, "lo\";counter;#"), (8, "a\"b'c"), (9, "eth0"), (10, "eth0")];
+        names.interfaces.set(all.map(|(n, name)| (n, name.to_string())).to_vec()).unwrap();
+        let show = |n| types::show(&types::IFACE_INDEX, n, 32, &names, Shown::default());
+        assert_eq!(show(1), "\"lo\"");
+        assert_eq!(show(7), "'lo\";counter;#'");
+        assert_eq!(show(8), r#"'a"b'"'"'c'"#);
+        // Another interface has the name first, and there is none.
+        assert_eq!([show(10), show(11)], ["10", "11"]);
     }
 }

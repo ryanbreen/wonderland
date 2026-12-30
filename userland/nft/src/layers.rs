@@ -1,5 +1,9 @@
 //! What the matches of a rule have said about the headers of its packets. A field means what its
 //! name says only behind these checks, when a rule is made and when one is read back.
+//!
+//! A match says something only if it asks for one value of a field as the packet has it, or for one
+//! of a list of values that stands in the rule. Everything else says nothing: a set with a name, a
+//! range, a field whose bits are changed first, and every comparison that is no equality.
 use crate::ast::*;
 use crate::proto::{self, Header, ARP, GRE, IP, IP6, VLAN};
 
@@ -7,43 +11,6 @@ pub const NFPROTO: u32 = 15;
 pub const L4PROTO: u32 = 16;
 pub const PROTOCOL: u32 = 1;
 pub const IIFTYPE: u32 = 8;
-
-/// The transport protocol, as far as the rule has checked it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Transport {
-    Unknown,
-    Is(u32),
-}
-
-/// What a comparison only allows, beside other things. A set of several values, or one with a
-/// range, says nothing for sure: a field still needs its own check, and only what is in none of
-/// the values contradicts it.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Open {
-    pub link: bool,
-    pub ether: bool,
-    pub tagged: bool,
-    pub net: bool,
-    pub transport: bool,
-}
-
-/// The types of ICMP that a match leaves.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Types {
-    /// In the order in which they were given.
-    pub list: Vec<u8>,
-    /// There are others, which are not listed.
-    pub is_open: bool,
-    /// They come from the check of a field, and not from a match of the rule.
-    pub is_check: bool,
-}
-
-impl Types {
-    /// Whether every message that is left has one of these types.
-    pub fn are_all(&self, of: &[u8]) -> bool {
-        !self.is_open && self.list.iter().all(|t| of.contains(t))
-    }
-}
 
 /// The check that a field needs, by what it reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,205 +25,253 @@ pub enum Check {
     Tagged,
 }
 
-/// The headers that the rule has checked for.
+/// The headers that the rule has checked for: the values that are left for each of them. None are
+/// listed where nothing is known.
 #[derive(Clone, Debug)]
 pub struct Layers {
-    /// The packet has an Ethernet header.
-    pub link: bool,
+    /// Every packet of the family is a frame of Ethernet.
+    is_frame: bool,
+    /// The type of the device that the packet came from.
+    device: Vec<u32>,
     /// The type of Ethernet, and the one behind the tag of a VLAN.
-    pub ether: Option<u32>,
-    pub tagged: Option<u32>,
-    pub net: Option<&'static Header>,
-    pub transport: Transport,
-    pub open: Open,
-    /// Every transport protocol that the rule has checked for.
-    pub named: Vec<u32>,
-    /// What the network and the transport protocol may be, while they are open. Nothing if they
-    /// may be anything.
-    may_net: Vec<Option<&'static Header>>,
-    may_transport: Vec<u32>,
-    /// The rule asks for a device that is no Ethernet.
-    pub no_ether: bool,
-    pub icmp: Option<Types>,
+    ether: Vec<u32>,
+    tagged: Vec<u32>,
+    net: Vec<&'static Header>,
+    transport: Vec<u32>,
+    pub icmp: Vec<u32>,
+    /// A match has asked for the transport protocol, whatever it said about it.
+    pub asks_transport: bool,
 }
 
 pub fn is_vlan(ether: u32) -> bool {
     matches!(ether, 0x8100 | 0x88a8)
 }
 
+/// The one value that is left.
+fn one<T: Copy>(known: &[T]) -> Option<T> {
+    if let [one] = known { Some(*one) } else { None }
+}
+/// Only these values are left. What two matches say must hold together. Where it cannot, no packet
+/// gets further, and one value counts for more than a list.
+fn note<T: Copy + PartialEq>(known: &mut Vec<T>, values: &[T]) {
+    if known.iter().any(|k| values.contains(k)) {
+        known.retain(|k| values.contains(k));
+    } else if known.is_empty() || values.len() == 1 {
+        known.clear();
+        for value in values {
+            if !known.contains(value) {
+                known.push(*value);
+            }
+        }
+    }
+}
+
 impl Layers {
     pub fn new(family: u8) -> Self {
-        let net: Option<&'static Header> = match family {
-            2 => Some(&IP),
-            10 => Some(&IP6),
-            3 => Some(&ARP),
-            _ => None,
+        let net: &[&'static Header] = match family {
+            2 => &[&IP],
+            10 => &[&IP6],
+            3 => &[&ARP],
+            _ => &[],
         };
-        let link = family == 7;
-        let open = Open::default();
         Self {
-            link,
-            ether: None,
-            tagged: None,
-            net,
-            transport: Transport::Unknown,
-            open,
-            named: Vec::new(),
-            may_net: Vec::new(),
-            may_transport: Vec::new(),
-            no_ether: false,
-            icmp: None,
+            is_frame: family == 7,
+            device: Vec::new(),
+            ether: Vec::new(),
+            tagged: Vec::new(),
+            net: net.to_vec(),
+            transport: Vec::new(),
+            icmp: Vec::new(),
+            asks_transport: false,
         }
+    }
+    /// Something was written to this layer of the packet, so what its header said, and what the
+    /// headers behind it said, no longer holds.
+    pub fn forget(&mut self, base: u32, family: u8) {
+        if base == proto::LINK {
+            *self = Self { asks_transport: self.asks_transport, ..Self::new(family) };
+        }
+        if base == proto::NETWORK {
+            self.transport.clear();
+        }
+        self.icmp.clear();
     }
 
     /// The network protocol of the rule if it contradicts this one.
     pub fn other_net(&self, wanted: &Header) -> Option<&'static Header> {
-        let may_be = self.may_net.is_empty() || self.may_net.iter().flatten().any(|n| *n == wanted);
-        self.net.filter(|n| if self.open.net { !may_be } else { *n != wanted })
+        if self.net.iter().any(|n| *n == wanted) {
+            return None;
+        }
+        // One that has a header here is told before one that has none.
+        self.net.iter().copied().find(|n| *n != Header::UNKNOWN).or(self.net.first().copied())
     }
     /// The transport protocol of the rule if it contradicts this one.
     pub fn other_transport(&self, wanted: u32) -> Option<u32> {
-        let may_be = self.may_transport.is_empty() || self.may_transport.contains(&wanted);
-        match self.transport {
-            Transport::Is(n) if self.open.transport => (!may_be).then(|| self.may_transport.first().copied().unwrap_or(n)),
-            Transport::Is(n) => (n != wanted).then_some(n),
-            Transport::Unknown => None,
-        }
+        self.transport.first().copied().filter(|_| !self.transport.contains(&wanted))
     }
 
-    /// The network protocol, the transport protocol, and the type of Ethernet, where the rule has
-    /// checked that it is this one and no other.
+    /// The network protocol and the transport protocol, where only one is left.
     pub fn sure_net(&self) -> Option<&'static Header> {
-        self.net.filter(|_| !self.open.net)
+        one(&self.net)
     }
     pub fn sure_transport(&self) -> Option<u32> {
-        match self.transport {
-            Transport::Is(n) if !self.open.transport => Some(n),
-            _ => None,
-        }
+        one(&self.transport)
     }
-    pub fn sure_ether(&self) -> Option<u32> {
-        self.ether.filter(|_| !self.open.ether)
+    pub fn has_several_transports(&self) -> bool {
+        self.transport.len() > 1
     }
-    pub fn sure_link(&self) -> bool {
-        self.link && !self.open.link
+    pub fn has_link(&self) -> bool {
+        self.is_frame || self.device == [1]
+    }
+    /// The rule asks for a device that is no Ethernet.
+    pub fn no_link(&self) -> bool {
+        !self.is_frame && !self.device.is_empty() && !self.device.contains(&1)
+    }
+    pub fn has_tag(&self) -> bool {
+        !self.ether.is_empty() && self.ether.iter().all(|e| is_vlan(*e))
     }
 
     /// The check that a field of a network protocol needs here. Some of them look at the packet
     /// itself where they can.
     pub fn check_of(&self, family: u8, header: &Header, by_type: bool, tunnel: Option<&'static Header>) -> Check {
         let by_type = by_type || family == 7 && header == &ARP;
-        let open = self.open;
-        let behind = self.tagged.is_none_or(|t| Header::network(t).is_none()) || open.tagged || open.net;
-        if self.sure_ether().is_some_and(is_vlan) && behind {
+        // What stands behind the tag was not said, or it is no network protocol that is known.
+        let is_behind = one(&self.tagged).is_none_or(|t| Header::network(t).is_none()) || self.net.len() > 1;
+        if self.has_tag() && is_behind {
             Check::Tagged
-        } else if tunnel.is_some() || family == 7 || family == 5 && !self.sure_link() {
+        } else if tunnel.is_some() || family == 7 || family == 5 && !self.has_link() {
             if by_type && (family == 7 || tunnel.is_some_and(|t| t != &GRE)) { Check::Ether } else { Check::Protocol }
-        } else if self.sure_link() {
+        } else if self.has_link() {
             Check::Ether
         } else {
             Check::Family
         }
     }
+    /// The rule has this check of the network protocol now.
+    pub fn is_checked(&mut self, family: u8, header: &'static Header, check: Check) {
+        match check {
+            Check::Tagged => note(&mut self.tagged, &[header.key]),
+            Check::Ether if family != 7 => note(&mut self.ether, &[header.key]),
+            _ => {}
+        }
+        self.net = vec![header];
+    }
 
-    /// Remember what a match says about the headers: that a field has one of these values, or
-    /// another one if they are not all.
-    pub fn learn(&mut self, family: u8, left: &Expr, values: &[u32], are_all: bool) {
-        let Some(last) = values.last().copied() else { return };
-        let sure = are_all && values.iter().all(|v| *v == last);
-        // A range has more values than are listed. What a set with a name has is not known, and
-        // it is taken for none that has a name.
-        let is_free = !are_all && last != u32::MAX;
-        let is_open = !matches!(family, 2 | 10);
+    pub fn is_ethernet(&mut self) {
+        self.device = vec![1];
+    }
+    pub fn is_tagged(&mut self) {
+        self.ether = vec![VLAN.key];
+    }
+    pub fn is_transport(&mut self, key: u32) {
+        self.transport = vec![key];
+        self.asks_transport = true;
+    }
+    /// A match looks at this field.
+    pub fn asks(&mut self, left: &Expr) {
+        self.asks_transport |= match &left.node {
+            Node::Payload(Payload { header: Some((header, field)), .. }) => {
+                matches!((header.name, header.fields[*field].name), ("ip", "protocol") | ("ip6", "nexthdr"))
+            }
+            Node::Meta(key) => key.number == L4PROTO,
+            _ => false,
+        };
+    }
+
+    /// Remember that a field has one of these values.
+    pub fn learn(&mut self, family: u8, left: &Expr, values: &[u32]) {
         let field = match &left.node {
             Node::Payload(Payload { header: Some((header, field)), .. }) => (header.name, header.fields[*field].name),
             Node::Meta(key) => ("meta", key.word),
             Node::Ct(key, _) => ("ct", key.word),
             _ => return,
         };
+        let has_no_net = !matches!(family, 2 | 10);
         let of_family = |n: u32| match n {
             2 => Some(&IP),
             10 => Some(&IP6),
             _ => Some(Header::UNKNOWN),
         };
-        let has_type = |known: &Option<u32>| known.is_some_and(|n| is_free || values.contains(&n));
         match (&left.node, field) {
             (_, ("ip", "protocol") | ("ip6", "nexthdr")) => {
                 // A number without a header here may be an extension, and any protocol follows it.
-                let known: Vec<u32> = values.iter().copied().filter(|v| Header::transport(*v).is_some()).collect();
-                let is_known = known.len() == values.len();
-                self.name_transport(&known, sure && is_known, is_free || !is_known);
+                if values.iter().all(|v| Header::transport(*v).is_some()) {
+                    note(&mut self.transport, values);
+                }
             }
-            (Node::Meta(key), _) if key.number == L4PROTO => self.name_transport(values, sure, is_free),
+            (Node::Meta(key), _) if key.number == L4PROTO => note(&mut self.transport, values),
             (_, ("ether", "type")) => {
-                note(&mut self.ether, &mut self.open.ether, Some(last), sure, has_type);
+                note(&mut self.ether, values);
                 // Behind a tag there is another type.
-                let has_tag = values.iter().any(|v| is_vlan(*v));
-                if !(sure && has_tag) && is_open {
-                    self.name_net(values, sure, is_free || has_tag, Header::network);
+                if has_no_net && !values.iter().any(|v| is_vlan(*v)) {
+                    self.name_net(values, Header::network);
                 }
             }
             (_, ("vlan", "type")) => {
-                note(&mut self.tagged, &mut self.open.tagged, Some(last), sure, has_type);
-                if is_open {
-                    self.name_net(values, sure, is_free, |n| Header::network(n).filter(|h| *h != &VLAN));
+                note(&mut self.tagged, values);
+                if has_no_net {
+                    self.name_net(values, |n| Header::network(n).filter(|h| *h != &VLAN));
                 }
             }
-            (_, ("icmp" | "icmpv6", "type")) => {
-                let list = values.iter().map(|v| *v as u8).collect();
-                self.icmp = Some(Types { list, is_open: !are_all, is_check: false });
-            }
+            (_, ("icmp" | "icmpv6", "type")) => note(&mut self.icmp, values),
             (Node::Meta(key), _) => match key.number {
-                NFPROTO => self.name_net(values, sure, is_free, of_family),
+                NFPROTO => self.name_net(values, of_family),
                 PROTOCOL if matches!(family, 5 | 7) => {
-                    self.name_net(values, sure, is_free, |n| Some(Header::network(n).unwrap_or(Header::UNKNOWN)));
+                    self.name_net(values, |n| Some(Header::network(n).unwrap_or(Header::UNKNOWN)));
                 }
-                IIFTYPE => {
-                    let may_be = is_free || values.contains(&1);
-                    note(&mut self.link, &mut self.open.link, may_be || family == 7, sure, |link| *link && may_be);
-                    self.no_ether = !may_be;
-                }
+                IIFTYPE => note(&mut self.device, values),
                 _ => {}
             },
             (_, ("ct", "l3proto")) => {
-                self.name_net(values, sure, is_free, |n| of_family(n).filter(|h| *h != Header::UNKNOWN));
+                self.name_net(values, |n| of_family(n).filter(|h| *h != Header::UNKNOWN));
             }
             _ => {}
         }
     }
-    /// A match names network protocols, by numbers that this function knows.
-    fn name_net(&mut self, values: &[u32], sure: bool, is_free: bool, of: impl Fn(u32) -> Option<&'static Header>) {
-        let all: Vec<_> = values.iter().map(|v| of(*v)).collect();
-        // One that has a header here is told before one that has none.
-        let first = all.iter().flatten().find(|n| **n != Header::UNKNOWN).copied();
-        let last = all.last().copied().flatten();
-        let named = if sure { last } else { first.or(last) };
-        let allows = |net: &Option<&'static Header>| net.is_some() && (is_free || all.contains(net));
-        note(&mut self.net, &mut self.open.net, named, sure, allows);
-        if self.open.net {
-            self.may_net = if is_free { Vec::new() } else { all };
+    /// A match names network protocols. One without a header here says nothing.
+    fn name_net(&mut self, values: &[u32], of: impl Fn(u32) -> Option<&'static Header>) {
+        if let Some(all) = values.iter().map(|v| of(*v)).collect::<Option<Vec<_>>>() {
+            note(&mut self.net, &all);
         }
     }
-    fn name_transport(&mut self, values: &[u32], sure: bool, is_free: bool) {
-        let Some(last) = values.last() else { return };
-        let allows = |t: &Transport| matches!(t, Transport::Is(n) if is_free || values.contains(n));
-        note(&mut self.transport, &mut self.open.transport, Transport::Is(*last), sure, allows);
-        if sure && !self.named.contains(last) {
-            self.named.push(*last);
+    /// The same packet with what is known of its Ethernet header elsewhere.
+    pub fn with_link(&self, other: &Self, but: Check) -> Self {
+        let mut out = Self { device: other.device.clone(), ..self.clone() };
+        if but != Check::Ether {
+            out.ether.clone_from(&other.ether);
         }
-        if self.open.transport {
-            self.may_transport = if is_free { Vec::new() } else { values.to_vec() };
+        if but != Check::Tagged {
+            out.tagged.clone_from(&other.tagged);
+        }
+        out
+    }
+    /// The same, before the checks that a later field of that header brings.
+    pub fn without_link(&mut self, device: bool, tag: bool) {
+        if device {
+            self.device.clear();
+        }
+        if tag {
+            self.ether.clear();
         }
     }
 }
 
-/// Remember a value. What the rule was sure of stays so when a match also allows it.
-fn note<T: PartialEq>(known: &mut T, open: &mut bool, value: T, sure: bool, allows: impl Fn(&T) -> bool) {
-    if !sure && !*open && allows(known) {
-        return;
+/// The layer of the packet whose header says something else once this is written. A mark is in
+/// none, and a field that never says what a header is, such as a port, changes nothing.
+pub fn written(to: &Expr) -> Option<u32> {
+    match &to.node {
+        Node::Payload(p) => match p.header {
+            Some((header, field)) if !matches!(header.fields[field].name, "type" | "protocol" | "nexthdr") => None,
+            _ => Some(p.base),
+        },
+        Node::Exthdr(x) if x.group == proto::IPV6 => Some(proto::NETWORK),
+        _ => None,
     }
-    *known = value;
-    *open = !sure;
+}
+
+/// Whether every message that is left has one of these types.
+pub fn are_all(known: &[u32], types: &[u8]) -> bool {
+    !known.is_empty() && known.iter().all(|t| types.iter().any(|n| u32::from(*n) == *t))
 }
 
 /// The types of messages that have a field, where not all have it.
@@ -279,8 +294,8 @@ pub fn icmp_types(header: &Header, field: usize) -> &'static [u8] {
 /// start of its layer.
 pub fn header_at(layers: &Layers, base: u32, at: u32) -> Option<(&'static Header, u32)> {
     match base {
-        proto::LINK if layers.sure_ether().is_some_and(is_vlan) && at >= 112 => Some((&VLAN, 112)),
-        proto::LINK if layers.sure_link() => Some((&proto::ETHER, 0)),
+        proto::LINK if layers.has_tag() && at >= 112 => Some((&VLAN, 112)),
+        proto::LINK if layers.has_link() => Some((&proto::ETHER, 0)),
         proto::NETWORK => Some((layers.sure_net().filter(|h| *h != &VLAN)?, 0)),
         proto::TRANSPORT => match layers.sure_transport() {
             Some(n) => Some((Header::transport(n).unwrap_or(&proto::TH), 0)),

@@ -1,6 +1,6 @@
 //! What `describe` says of an expression or a type.
 use crate::ast::*;
-use crate::make::plain_type;
+use crate::make::{exthdr_type, plain_type};
 use crate::names::Names;
 use crate::types::{self, Look, Ref};
 use std::fmt::Write as _;
@@ -71,7 +71,11 @@ pub fn of_expression(e: &Expr, names: &Names) -> String {
         Node::Jhash { .. } | Node::Symhash { .. } => "hash",
         _ => "symbol",
     };
-    let part = plain_type(&e.node).first();
+    let part = match &e.node {
+        // What only asks whether something is there is told as the first field of it.
+        Node::Exthdr(x) if x.present => exthdr_type(&Exthdr { field: x.extra.map(|_| 0), present: false, ..*x }).first(),
+        node => plain_type(node).first(),
+    };
     // An address without its family has no type.
     let ty = match &e.node {
         _ if part.bits == 0 => &types::INVALID,

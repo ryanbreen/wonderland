@@ -8,8 +8,9 @@ use crate::kx;
 use crate::lex::named;
 use crate::print::Printer;
 use crate::proto::{self, family_word, Header};
-use crate::raise;
-use crate::types::{self, Shown};
+use crate::proof;
+use crate::raise::{self, Form};
+use crate::types::{self, show, Shown};
 use crate::wire::Message;
 use std::fmt::Write as _;
 
@@ -118,7 +119,7 @@ impl<'a> Teller<'a> {
         if !self.shows(did, kind) {
             return;
         }
-        let p = Printer { names: &self.state.names, how: self.how };
+        let p = self.state.printer(self.how);
         if self.is_json {
             let word = if did == Did::Create { "add" } else { did.word() };
             let value = value(&Shaper { p: &p, family: table.family });
@@ -151,7 +152,7 @@ impl<'a> Teller<'a> {
                 let table = kernel::table(m.body);
                 // Older kernels don't tell it.
                 let how = Shown { handles: self.how.handles && table.handle != 0, ..self.how };
-                let line = |p: &Printer| table_line(&Printer { how, names: p.names }, &table);
+                let line = |p: &Printer| table_line(&Printer { how, ..*p }, &table);
                 self.tell(Did::Delete, "tables", &table, line, |s| s.table(&table));
                 self.state.tables.retain(|t| t.family != table.family || t.name != table.name);
             }
@@ -185,10 +186,10 @@ impl<'a> Teller<'a> {
                     // The rule that it stands behind, or in front of.
                     let next = m.body.get(4..).and_then(|b| crate::wire::Reader(b).u64(6));
                     let line = |p: &Printer| rule_line(p, &t, &chain, &raw, next);
-                    self.tell(did, "rules", &t, line, |s| s.rule(&t, &chain, &raw));
+                    self.tell(did, "rules", &t, line, |s| proof::json(s.p, &t, &chain, &raw));
                 } else {
-                    let line = |_: &Printer| format!("rule {} {chain} handle {}", of(&t), raw.handle);
-                    self.tell(Did::Delete, "rules", &t, line, |s| s.rule(&t, &chain, &raw));
+                    let line = |_: &Printer| format!("rule {} {} handle {}", of(&t), named(&chain), raw.handle);
+                    self.tell(Did::Delete, "rules", &t, line, |s| proof::json(s.p, &t, &chain, &raw));
                 }
                 let known = self.state.table_mut(family, &name).and_then(|t| t.chains.iter_mut().find(|c| c.name == chain));
                 if let Some(known) = known {
@@ -307,11 +308,11 @@ impl<'a> Teller<'a> {
         let t = self.table(family, table);
         let Some(head) = t.sets.iter().find(|s| s.name == set) else { return };
         let alone = Set { items, ..head.head() };
-        for mut elem in raise::elements(&t, &alone, None, 0) {
+        for mut elem in raise::elements(&t, &alone, None, 0, Form::Full) {
             // Nothing has been counted by an element that is new.
             elem.counters.clear();
             let elem = std::slice::from_ref(&elem);
-            let line = |p: &Printer| format!("element {} {set} {{ {} }}", of(&t), p.elem(&elem[0], true));
+            let line = |p: &Printer| format!("element {} {} {{ {} }}", of(&t), named(set), p.elem(&elem[0], true));
             let value = |s: &Shaper| {
                 json::one(
                     "element",
@@ -364,7 +365,7 @@ fn chain_line(p: &Printer, t: &Table, c: &Chain) -> String {
 }
 fn rule_line(p: &Printer, t: &Table, chain: &str, raw: &Raw, next: Option<u64>) -> String {
     let next = next.map(|n| format!("handle {n} ")).unwrap_or_default();
-    format!("rule {} {} {next}{}{}", of(t), named(chain), p.rule(&raise::rule(t, raw)), handle(p, raw.handle))
+    format!("rule {} {} {next}{}{}", of(t), named(chain), proof::text(p, t, raw), handle(p, raw.handle))
 }
 fn set_line(p: &Printer, t: &Table, set: &Set) -> String {
     let word = if set.is_map { "map" } else { "set" };
@@ -372,7 +373,7 @@ fn set_line(p: &Printer, t: &Table, set: &Set) -> String {
     format!("{word} {} {} {{{} {}; }} ", of(t), named(&set.name), handle(p, set.handle), lines.join("; "))
 }
 fn object_line(p: &Printer, t: &Table, object: &Object) -> String {
-    let plain = Printer { names: p.names, how: Shown { handles: false, ..p.how } };
+    let plain = Printer { how: Shown { handles: false, ..p.how }, ..*p };
     let block = plain.object(object);
     let mut lines: Vec<String> = block.lines().map(|l| l.trim().to_string()).collect();
     lines.pop();
@@ -395,7 +396,7 @@ fn object_line(p: &Printer, t: &Table, object: &Object) -> String {
     format!("{word} {} {} {{{}{text} }} ", of(t), named(&object.name), handle(p, object.handle))
 }
 fn flowtable_line(p: &Printer, t: &Table, f: &Flowtable) -> String {
-    let plain = Printer { names: p.names, how: Shown { handles: false, ..p.how } };
+    let plain = Printer { how: Shown { handles: false, ..p.how }, ..*p };
     let block = plain.flowtable(t, f);
     let lines: Vec<&str> = block.lines().skip(1).map(str::trim).filter(|l| *l != "}").collect();
     format!("flowtable {} {} {{{} {}; }}", of(t), named(&f.name), handle(p, f.handle), lines.join("; "))
@@ -461,7 +462,7 @@ fn packet(p: &Printer, family: u8, r: crate::wire::Reader) -> String {
     let mut out = String::new();
     for (word, attribute) in [("iif", 10), ("oif", 12)] {
         if let Some(index) = r.u32(attribute) {
-            let name = p.names.interface_name(index).map_or_else(|| index.to_string(), |n| format!("\"{n}\""));
+            let name = show(&types::IFACE_INDEX, index.into(), 32, p.names, p.how);
             let _ = write!(out, "{word} {name} ");
         }
     }
@@ -520,9 +521,9 @@ fn packet(p: &Printer, family: u8, r: crate::wire::Reader) -> String {
 /// or the policy that decided.
 fn trace(state: &State, how: Shown, body: &[u8]) -> String {
     let (family, r) = kernel::open(body);
-    let p = Printer { names: &state.names, how };
+    let p = state.printer(how);
     let (table, chain) = (r.text(1).unwrap_or_default(), r.text(2).unwrap_or_default());
-    let start = format!("trace id {:08x} {} {table} {chain}", r.u32(6).unwrap_or(0), family_word(family));
+    let start = format!("trace id {:08x} {} {} {}", r.u32(6).unwrap_or(0), family_word(family), named(&table), named(&chain));
     let mut out = String::new();
     if r.find(7).or(r.find(8)).is_some() {
         let _ = writeln!(out, "{start} packet: {}", packet(&p, family, r));
@@ -530,7 +531,7 @@ fn trace(state: &State, how: Shown, body: &[u8]) -> String {
     let verdict = r.nest(5).map(|v| {
         let code = v.u32(1).unwrap_or(0) as i32;
         match v.text(2) {
-            Some(to) => format!("{} {to}", kx::verdict_word(code)),
+            Some(to) => format!("{} {}", kx::verdict_word(code), named(&to)),
             None => kx::verdict_word(code).into(),
         }
     });
@@ -549,7 +550,7 @@ fn trace(state: &State, how: Shown, body: &[u8]) -> String {
             let t = state.table(family, &table);
             let raw = t.and_then(|t| t.chains.iter().find(|c| c.name == chain)?.raw.iter().find(|r| r.handle == handle));
             let rule = match (t, raw) {
-                (Some(t), Some(raw)) => p.rule(&raise::rule(t, raw)),
+                (Some(t), Some(raw)) => proof::text(&p, t, raw),
                 _ => format!("handle {handle}, which is not known"),
             };
             let _ = writeln!(out, "{start} rule {rule} (verdict {verdict})");

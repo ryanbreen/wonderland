@@ -1,4 +1,5 @@
 //! The data types that values have, their words, and the numbers behind them.
+use crate::lex::{self, quoted};
 use crate::names::{Names, CONNLABELS};
 use std::fmt::Write as _;
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -295,6 +296,9 @@ pub fn parse(ty: Ref, text: &str, bits: u32, names: &Names) -> Result<Value, Str
         return Ok(Value::Text(hex.map_or_else(|| text.into(), |n| n.to_string())));
     }
     let any = |n: u64| Ok(Value::Number(n.into()));
+    if let (true, Some(n)) = (ty.id == BOOLEAN.id, number(text)) {
+        return any(u64::from(n != 0));
+    }
     let ranged = |what: &str| match number(text) {
         Some(n) if n <= most(bits) => Ok(Value::Number(n)),
         Some(_) => {
@@ -491,34 +495,91 @@ pub struct Shown {
     pub numeric_time: bool,
     /// Words as numbers.
     pub numeric: bool,
+    /// Numbers for all that the system or a file has a name for, and words where a number says
+    /// something else.
+    pub nameless: bool,
 }
 
-/// A value as the listing writes it.
+/// Whether a text of the listing stands in quotes.
+enum Quotes {
+    No,
+    Always,
+    /// Where it would not be read as one word.
+    Needed,
+}
+
+/// The name that the system or a file has for a value. One that is read back as something else, or
+/// as nothing, is no name for it.
+fn name_of(ty: Ref, value: u128, bits: u32, names: &Names, how: Shown) -> Option<String> {
+    let id = value as u32;
+    let name = match ty.look {
+        _ if how.nameless => None,
+        Look::Protocol if !how.numeric_protocol => names.protocol_name(value as u8),
+        Look::Service if how.services => names.service_name(value as u16),
+        Look::Interface => names.interface_name(id).map(String::from),
+        Look::User if how.users => names.user_name(id),
+        Look::Group if how.users => names.group_name(id),
+        Look::Realm | Look::DeviceGroup | Look::Label | Look::Mark if !how.numeric => names.listed_name(ty.look, id),
+        Look::Cgroup => names.cgroup_name(value as u64),
+        _ => None,
+    }?;
+    // A label is shown by the number of its bit.
+    let is = if ty.look == Look::Label { bit(id).ok()? } else { value };
+    matches!(parse(ty, &name, bits, names), Ok(Value::Number(n)) if n == is).then_some(name)
+}
+
+/// A value as the listing writes it. Every name goes through here, and into quotes where it has to.
 pub fn show(ty: Ref, value: u128, bits: u32, names: &Names, how: Shown) -> String {
-    if ty.id == BOOLEAN.id && value != 0 && !how.numeric {
+    let (text, quotes) = told(ty, value, bits, names, how);
+    match quotes {
+        Quotes::Always => quoted(&text),
+        Quotes::Needed if !Names::is_protocol(&text) => lex::named(&text),
+        _ => text,
+    }
+}
+/// The same text for JSON, which has quotes of its own.
+pub fn plain(ty: Ref, value: u128, bits: u32, names: &Names, how: Shown) -> String {
+    told(ty, value, bits, names, how).0
+}
+fn told(ty: Ref, value: u128, bits: u32, names: &Names, how: Shown) -> (String, Quotes) {
+    if let Some(name) = name_of(ty, value, bits, names, how) {
+        return (name, if matches!(ty.look, Look::Protocol | Look::Mark) { Quotes::Needed } else { Quotes::Always });
+    }
+    let small = value as u64;
+    let host = match ty.look {
+        Look::Ip4 => named_host(names, how, Ipv4Addr::from(value as u32).into()),
+        Look::Ip6 => named_host(names, how, Ipv6Addr::from(value).into()),
+        _ => None,
+    };
+    if let Some(host) = host {
+        return (host, Quotes::Needed);
+    }
+    let quotes = match ty.look {
+        Look::Date | Look::Hour => Quotes::Always,
+        Look::Day if !how.numeric && small < 7 => Quotes::Always,
+        _ => Quotes::No,
+    };
+    (nameless(ty, value, bits, names, how), quotes)
+}
+/// A value with nothing but the words of its type.
+fn nameless(ty: Ref, value: u128, bits: u32, names: &Names, how: Shown) -> String {
+    if ty.id == BOOLEAN.id && (!how.numeric || how.nameless) {
         // The kernel's own answer may be any number.
-        return "exists".into();
+        return if value == 0 { "missing" } else { "exists" }.into();
     }
     if !how.numeric {
         if let Some(word) = u64::try_from(value).ok().and_then(|v| word_of(ty.words, v)) {
-            if ty.look == Look::Day {
-                return format!("\"{word}\"");
-            }
             return word.into();
         }
     }
     let small = value as u64;
     match ty.look {
-        Look::Decimal | Look::Text => value.to_string(),
         Look::Hex => format!("0x{value:x}"),
         Look::Wide => {
             let width = bits.div_ceil(8) as usize * 2;
             format!("0x{value:0width$x}")
         }
-        Look::Ip4 => {
-            let ip = Ipv4Addr::from(value as u32);
-            named_host(names, how, ip.into()).unwrap_or_else(|| ip.to_string())
-        }
+        Look::Ip4 => Ipv4Addr::from(value as u32).to_string(),
         Look::Ip6 => {
             let ip = Ipv6Addr::from(value);
             let shown = if let [0, 0, 0, 0, 0, 0, a, b] = ip.segments() {
@@ -530,34 +591,11 @@ pub fn show(ty: Ref, value: u128, bits: u32, names: &Names, how: Shown) -> Strin
             } else {
                 None
             };
-            named_host(names, how, ip.into()).unwrap_or_else(|| shown.unwrap_or_else(|| ip.to_string()))
+            shown.unwrap_or_else(|| ip.to_string())
         }
         Look::Mac => {
             let bytes: Vec<_> = value.to_be_bytes()[10..].iter().map(|b| format!("{b:02x}")).collect();
             bytes.join(":")
-        }
-        Look::Protocol => (!how.numeric_protocol)
-            .then(|| names.protocol_name(value as u8))
-            .flatten()
-            .unwrap_or_else(|| value.to_string()),
-        Look::Service => how
-            .services
-            .then(|| names.service_name(value as u16))
-            .flatten()
-            .map_or_else(|| value.to_string(), |n| format!("\"{n}\"")),
-        Look::Interface => {
-            names.interface_name(value as u32).map_or_else(|| value.to_string(), |n| format!("\"{n}\""))
-        }
-        Look::User | Look::Group => {
-            let id = value as u32;
-            let name = if !how.users {
-                None
-            } else if ty.look == Look::User {
-                names.user_name(id)
-            } else {
-                names.group_name(id)
-            };
-            name.map_or_else(|| value.to_string(), |n| format!("\"{n}\""))
         }
         Look::Class => match small {
             0 => "none".into(),
@@ -565,22 +603,10 @@ pub fn show(ty: Ref, value: u128, bits: u32, names: &Names, how: Shown) -> Strin
             n => format!("{:0x}:{:0x}", n >> 16, n & 0xffff),
         },
         Look::Span => show_span(small, how),
-        Look::Date => {
-            format!("\"{}\"", names.show_date(small))
-        }
-        Look::Hour => {
-            format!("\"{}\"", names.show_hour(small))
-        }
-        Look::Day => value.to_string(),
-        Look::Realm | Look::DeviceGroup | Look::Label => (!how.numeric)
-            .then(|| names.listed_name(ty.look, small as u32))
-            .flatten()
-            .map_or_else(|| value.to_string(), |n| format!("\"{n}\"")),
-        Look::Mark => (!how.numeric)
-            .then(|| names.listed_name(ty.look, small as u32))
-            .flatten()
-            .unwrap_or_else(|| format!("0x{value:08x}")),
-        Look::Cgroup => names.cgroup_name(small).map_or_else(|| value.to_string(), |n| format!("\"{n}\"")),
+        Look::Date => names.show_date(small),
+        Look::Hour => names.show_hour(small),
+        Look::Mark => format!("0x{value:08x}"),
+        _ => value.to_string(),
     }
 }
 

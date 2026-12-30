@@ -6,12 +6,14 @@ use crate::kx::{self, Kx};
 use crate::make::World;
 use crate::names::Names;
 use crate::parse::distance;
+use crate::print::Printer;
 use crate::proto::family_word;
 use crate::raise::{recall, Reader8};
-use crate::types::{self, numbered, INVALID};
+use crate::types::{self, numbered, Shown, INVALID};
 use crate::wire::{message, text, Message, Messages, Reader, Writer};
 use crate::link::Link;
 use bu_sys::netcfg::Netlink;
+use std::cell::Cell;
 use std::io::{Error, ErrorKind, Result};
 
 /// Whether this system's kernel can have rules.
@@ -386,11 +388,16 @@ pub struct State {
     pub next: (u32, u32),
     /// The number that the kernel gives a ruleset, which changes with it.
     pub generation: u32,
+    /// How many rules were shown that no text can say again.
+    pub lost: Cell<usize>,
 }
 
 impl State {
     pub fn new() -> Self {
-        Self { names: Names::default(), tables: Vec::new(), channel: None, only_looks: false, next: (0, 0), generation: 0 }
+        Self { names: Names::default(), tables: Vec::new(), channel: None, only_looks: false, next: (0, 0), generation: 0, lost: Cell::new(0) }
+    }
+    pub fn printer(&self, how: Shown) -> Printer<'_> {
+        Printer { names: &self.names, how, lost: &self.lost }
     }
     /// Whether nothing may be changed from now on.
     pub fn only_look(&mut self, only: bool) {

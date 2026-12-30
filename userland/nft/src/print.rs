@@ -5,13 +5,17 @@ use crate::lex::{exactly, named, quoted};
 use crate::names::Names;
 use crate::parse::timeout_states;
 use crate::proto::{self, family_word};
-use crate::raise;
+use crate::proof;
+use crate::raise::{self, Form};
 use crate::types::{self, show, Look, show_span, Shown};
+use std::cell::Cell;
 use std::fmt::Write as _;
 
 pub struct Printer<'a> {
     pub names: &'a Names,
     pub how: Shown,
+    /// How many rules were shown that no text can say again.
+    pub lost: &'a Cell<usize>,
 }
 
 /// The names of priorities, and where they mean something.
@@ -283,7 +287,7 @@ impl Printer<'_> {
 
     /// The same without what counters have counted.
     fn stateless(&self) -> Self {
-        Self { names: self.names, how: Shown { stateless: true, ..self.how } }
+        Self { how: Shown { stateless: true, ..self.how }, ..*self }
     }
 
     pub fn stmt(&self, stmt: &Stmt) -> String {
@@ -587,7 +591,7 @@ impl Printer<'_> {
         self.block(&format!("{} {}", object_word(object.thing.kind()), named(&object.name)), object.handle, &lines)
     }
     fn protocol(&self, n: u8) -> String {
-        self.names.protocol_name(n).unwrap_or_else(|| n.to_string())
+        show(&types::INET_PROTO, n.into(), 8, self.names, Shown::default())
     }
     fn block(&self, head: &str, handle: u64, lines: &[String]) -> String {
         let mut out = format!("\t{head} {{{}\n", self.handle(handle));
@@ -633,8 +637,7 @@ impl Printer<'_> {
             }
         }
         for raw in &chain.raw {
-            let rule = raise::rule(table, raw);
-            lines.push(self.rule(&rule) + &self.handle(raw.handle));
+            lines.push(proof::text(self, table, raw) + &self.handle(raw.handle));
         }
         self.block(&format!("chain {}", named(&chain.name)), chain.handle, &lines)
     }
@@ -693,7 +696,7 @@ impl Printer<'_> {
         lines
     }
     pub fn set(&self, table: &Table, set: &Set) -> String {
-        let elems = if self.how.terse { Vec::new() } else { raise::elements(table, set, None, 0) };
+        let elems = if self.how.terse { Vec::new() } else { raise::elements(table, set, None, 0, Form::Full) };
         self.set_with(set, &elems)
     }
     pub fn set_with(&self, set: &Set, elems: &[Elem]) -> String {
@@ -808,6 +811,8 @@ fn exthdr(x: &Exthdr) -> String {
             _ => format!("exthdr {}", x.kind),
         },
         proto::TCP_OPTION => match (name, field) {
+            // No word asks for the first byte of an option.
+            (Some(_), Some("kind")) => format!("tcp option @{},0,8", x.kind),
             (Some(name), Some(field)) if !x.present => format!("tcp option {name} {field}"),
             (Some(name), _) if x.present => format!("tcp option {name}"),
             _ if x.present => format!("tcp option {}", x.kind),

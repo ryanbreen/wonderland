@@ -89,319 +89,316 @@ table inet rules-inet1 { # handle 1
 		ip saddr != 1.2.3.0/24 accept # handle 34
 		ip saddr 1.2.3.4-1.2.3.9 accept # handle 35
 		ip saddr { 1.2.3.4, 10.0.0.0/8 } accept # handle 37
-		ip saddr 1.2.3.0/24 accept # handle 38
-		ip saddr & 0.0.0.255 == 0.0.0.1 accept # handle 39
-		ip saddr 1.2.3.251 # handle 40
-		ip saddr | 0.0.0.255 == 1.2.3.255 # handle 41
-		ip6 saddr ::1 # handle 42
-		ip6 saddr fe80::/10 accept # handle 43
-		ip6 saddr fe80::/64 accept # handle 44
-		ip6 saddr fe80::1-fe80::5 accept # handle 45
-		ip protocol tcp # handle 46
-		ip protocol tcp tcp dport 22 # handle 47
-		ip protocol { tcp, udp } th dport 53 # handle 49
-		ip version 4 # handle 50
-		ip hdrlength 5 # handle 51
-		ip dscp cs1 # handle 52
-		ip dscp set cs1 # handle 53
-		ip dscp 0x05 # handle 54
-		ip dscp { cs1, af11 } accept # handle 56
-		ip ecn ect0 # handle 57
-		ip ecn set ce # handle 58
-		ip length 100 # handle 59
-		ip length 100-200 # handle 60
-		ip frag-off & 0x1fff != 0x0 # handle 61
-		ip frag-off 0x5 # handle 62
-		ip ttl 5 # handle 63
-		ip ttl set 5 # handle 64
-		ip ttl { 1, 5-9 } # handle 66
-		ip checksum 5 # handle 67
-		ip saddr set 1.2.3.4 # handle 68
-		ip6 version 6 # handle 69
-		ip6 dscp cs1 # handle 70
-		ip6 dscp set cs1 # handle 71
-		ip6 ecn ce # handle 72
-		ip6 flowlabel 5 # handle 73
-		ip6 flowlabel set 5 # handle 74
-		ip6 length 5 # handle 75
-		ip6 nexthdr tcp # handle 76
-		ip6 nexthdr tcp tcp dport 1 # handle 77
-		ip6 hoplimit 5 # handle 78
-		ip6 daddr set ::1 # handle 79
-		icmp type echo-request # handle 80
-		icmp type echo-request icmp id 5 # handle 81
-		icmp type { echo-reply, echo-request } icmp id 5 # handle 83
-		icmp type { echo-reply, echo-request } icmp sequence 5 # handle 85
-		icmp mtu 1500 # handle 86
-		icmp gateway 5 # handle 87
+		ip saddr & 0.0.0.255 == 0.0.0.1 accept # handle 38
+		ip saddr 1.2.3.251 # handle 39
+		ip saddr | 0.0.0.255 == 1.2.3.255 # handle 40
+		ip6 saddr ::1 # handle 41
+		ip6 saddr fe80::/10 accept # handle 42
+		ip6 saddr fe80::/64 accept # handle 43
+		ip6 saddr fe80::1-fe80::5 accept # handle 44
+		ip protocol tcp # handle 45
+		ip protocol tcp tcp dport 22 # handle 46
+		ip protocol { tcp, udp } th dport 53 # handle 48
+		ip version 4 # handle 49
+		ip hdrlength 5 # handle 50
+		ip dscp cs1 # handle 51
+		ip dscp set cs1 # handle 52
+		ip dscp 0x05 # handle 53
+		ip dscp { cs1, af11 } accept # handle 55
+		ip ecn ect0 # handle 56
+		ip ecn set ce # handle 57
+		ip length 100 # handle 58
+		ip length 100-200 # handle 59
+		ip frag-off & 0x1fff != 0x0 # handle 60
+		ip frag-off 0x5 # handle 61
+		ip ttl 5 # handle 62
+		ip ttl set 5 # handle 63
+		ip ttl { 1, 5-9 } # handle 65
+		ip checksum 5 # handle 66
+		ip saddr set 1.2.3.4 # handle 67
+		ip6 version 6 # handle 68
+		ip6 dscp cs1 # handle 69
+		ip6 dscp set cs1 # handle 70
+		ip6 ecn ce # handle 71
+		ip6 flowlabel 5 # handle 72
+		ip6 flowlabel set 5 # handle 73
+		ip6 length 5 # handle 74
+		ip6 nexthdr tcp # handle 75
+		ip6 nexthdr tcp tcp dport 1 # handle 76
+		ip6 hoplimit 5 # handle 77
+		ip6 daddr set ::1 # handle 78
+		icmp type echo-request # handle 79
+		icmp type echo-request icmp id 5 # handle 80
+		icmp type { echo-reply, echo-request } icmp id 5 # handle 82
+		icmp type { echo-reply, echo-request } icmp sequence 5 # handle 84
+		icmp mtu 1500 # handle 85
+		icmp gateway 5 # handle 86
+		icmp code 3 # handle 87
 		icmp code 3 # handle 88
-		icmp code 3 # handle 89
-		icmp type destination-unreachable icmp code 4 # handle 90
-		icmp type { echo-reply, echo-request } # handle 92
-		icmp checksum 5 # handle 93
-		icmpv6 type echo-request # handle 94
-		icmpv6 type { echo-request, echo-reply } icmpv6 id 5 # handle 96
-		icmpv6 mtu 1500 # handle 97
-		icmpv6 code 0 # handle 98
-		icmpv6 type nd-neighbor-solicit icmpv6 taddr ::1 # handle 99
-		icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect } icmpv6 taddr ::1 # handle 101
-		icmpv6 daddr ::1 # handle 102
-		icmpv6 max-delay 5 # handle 103
-		meta nfproto ipv4 igmp type membership-query # handle 104
-		meta nfproto ipv4 igmp mrt 5 # handle 105
-		tcp flags syn # handle 106
-		tcp flags syn,ack # handle 107
+		icmp type destination-unreachable icmp code 4 # handle 89
+		icmp type { echo-reply, echo-request } # handle 91
+		icmp checksum 5 # handle 92
+		icmpv6 type echo-request # handle 93
+		icmpv6 type { echo-request, echo-reply } icmpv6 id 5 # handle 95
+		icmpv6 mtu 1500 # handle 96
+		icmpv6 code 0 # handle 97
+		icmpv6 type nd-neighbor-solicit icmpv6 taddr ::1 # handle 98
+		icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect } icmpv6 taddr ::1 # handle 100
+		icmpv6 daddr ::1 # handle 101
+		icmpv6 max-delay 5 # handle 102
+		meta nfproto ipv4 igmp type membership-query # handle 103
+		meta nfproto ipv4 igmp mrt 5 # handle 104
+		tcp flags syn # handle 105
+		tcp flags syn,ack # handle 106
+		tcp flags & (syn | ack) == syn # handle 107
 		tcp flags & (syn | ack) == syn # handle 108
-		tcp flags & (syn | ack) == syn # handle 109
-		tcp flags & (syn | ack) == syn | ack # handle 110
-		tcp flags & syn == syn # handle 111
-		tcp flags syn # handle 112
-		tcp flags ! syn # handle 113
-		tcp flags syn,ack # handle 114
-		tcp flags ! syn # handle 115
-		tcp flags != syn # handle 116
-		tcp flags == syn # handle 117
-		tcp flags { syn, syn | ack } # handle 119
-		tcp flags & (fin | syn) == { fin, syn } # handle 121
-		tcp flags & (fin | syn | ack) == syn | ack # handle 122
-		tcp flags & (syn | ack) != syn # handle 123
-		tcp flags & (fin | syn) == fin | syn accept # handle 124
-		tcp doff 5 # handle 125
-		tcp doff 5-8 # handle 126
-		tcp reserved 1 # handle 127
-		tcp window 5 # handle 128
-		tcp sequence 5 # handle 129
-		tcp sport 5 tcp dport 7 # handle 130
-		tcp dport set 5 # handle 131
-		tcp dport 5 tcp dport set 7 # handle 132
-		udp dport 53 # handle 133
-		udp length 8-20 # handle 134
-		udp checksum set 0 # handle 135
-		udplite csumcov 5 # handle 136
-		sctp dport 5 # handle 137
-		sctp vtag 5 # handle 138
-		sctp chunk data exists # handle 139
-		sctp chunk data missing # handle 140
-		sctp chunk data tsn 5 # handle 141
-		sctp chunk init flags 5 # handle 142
-		dccp dport 5 # handle 143
-		dccp type request # handle 144
-		dccp type { request, response } # handle 146
-		ah spi 5 # handle 147
-		esp spi 5 # handle 148
-		comp cpi 5 # handle 149
-		comp flags 0x5 # handle 150
-		th dport 53 # handle 151
-		gre version 0 # handle 152
-		gre flags 5 # handle 153
-		gre protocol ip # handle 154
-		gre ip saddr 1.2.3.4 # handle 155
-		gre ip dscp cs1 # handle 156
-		udp dport 4789 vxlan vni 5 # handle 157
-		udp dport 4789 vxlan ip saddr 1.2.3.4 # handle 158
-		gretap ip saddr 1.2.3.4 # handle 159
-		gretap tcp dport 22 # handle 160
-		meta length 100 # handle 161
-		meta length 100-200 # handle 162
-		meta length > 100 # handle 163
-		meta length { 100, 200-300 } # handle 165
-		meta protocol ip # handle 166
-		meta protocol { ip, ip6 } # handle 168
-		meta protocol ip udp dport 5 # handle 169
-		meta nfproto ipv4 # handle 170
-		meta nfproto ipv4 tcp dport 5 # handle 171
-		ip saddr 1.2.3.4 # handle 172
-		meta protocol ip ip saddr 1.2.3.4 # handle 173
-		meta l4proto tcp # handle 174
-		tcp dport 22 # handle 175
-		meta l4proto { tcp, udp } th dport 53 # handle 177
-		meta l4proto tcp # handle 178
-		meta priority 0:5 # handle 179
-		meta priority 1:2 # handle 180
-		meta priority none # handle 181
-		meta priority root # handle 182
-		meta priority set 1:2 # handle 183
-		meta priority set 8765:4321 # handle 184
-		meta mark 0x00000005 # handle 185
-		meta mark 0x00000010 # handle 186
-		meta mark 0x00000005 # handle 187
+		tcp flags & (syn | ack) == syn | ack # handle 109
+		tcp flags & syn == syn # handle 110
+		tcp flags syn # handle 111
+		tcp flags ! syn # handle 112
+		tcp flags syn,ack # handle 113
+		tcp flags ! syn # handle 114
+		tcp flags != syn # handle 115
+		tcp flags == syn # handle 116
+		tcp flags { syn, syn | ack } # handle 118
+		tcp flags & (fin | syn) == { fin, syn } # handle 120
+		tcp flags & (fin | syn | ack) == syn | ack # handle 121
+		tcp flags & (syn | ack) != syn # handle 122
+		tcp flags & (fin | syn) == fin | syn accept # handle 123
+		tcp doff 5 # handle 124
+		tcp doff 5-8 # handle 125
+		tcp reserved 1 # handle 126
+		tcp window 5 # handle 127
+		tcp sequence 5 # handle 128
+		tcp sport 5 tcp dport 7 # handle 129
+		tcp dport set 5 # handle 130
+		tcp dport 5 tcp dport set 7 # handle 131
+		udp dport 53 # handle 132
+		udp length 8-20 # handle 133
+		udp checksum set 0 # handle 134
+		udplite csumcov 5 # handle 135
+		sctp dport 5 # handle 136
+		sctp vtag 5 # handle 137
+		sctp chunk data exists # handle 138
+		sctp chunk data missing # handle 139
+		sctp chunk data tsn 5 # handle 140
+		sctp chunk init flags 5 # handle 141
+		dccp dport 5 # handle 142
+		dccp type request # handle 143
+		dccp type { request, response } # handle 145
+		ah spi 5 # handle 146
+		esp spi 5 # handle 147
+		comp cpi 5 # handle 148
+		comp flags 0x5 # handle 149
+		th dport 53 # handle 150
+		gre version 0 # handle 151
+		gre flags 5 # handle 152
+		gre protocol ip # handle 153
+		gre ip saddr 1.2.3.4 # handle 154
+		gre ip dscp cs1 # handle 155
+		udp dport 4789 vxlan vni 5 # handle 156
+		udp dport 4789 vxlan ip saddr 1.2.3.4 # handle 157
+		gretap ip saddr 1.2.3.4 # handle 158
+		gretap tcp dport 22 # handle 159
+		meta length 100 # handle 160
+		meta length 100-200 # handle 161
+		meta length > 100 # handle 162
+		meta length { 100, 200-300 } # handle 164
+		meta protocol ip # handle 165
+		meta protocol { ip, ip6 } # handle 167
+		meta protocol ip udp dport 5 # handle 168
+		meta nfproto ipv4 # handle 169
+		meta nfproto ipv4 tcp dport 5 # handle 170
+		ip saddr 1.2.3.4 # handle 171
+		meta protocol ip ip saddr 1.2.3.4 # handle 172
+		meta l4proto tcp # handle 173
+		tcp dport 22 # handle 174
+		meta l4proto { tcp, udp } th dport 53 # handle 176
+		meta l4proto tcp # handle 177
+		meta priority 0:5 # handle 178
+		meta priority 1:2 # handle 179
+		meta priority none # handle 180
+		meta priority root # handle 181
+		meta priority set 1:2 # handle 182
+		meta priority set 8765:4321 # handle 183
+		meta mark 0x00000005 # handle 184
+		meta mark 0x00000010 # handle 185
+		meta mark 0x00000005 # handle 186
+		meta mark & 0x000000ff == 0x00000005 # handle 187
 		meta mark & 0x000000ff == 0x00000005 # handle 188
-		meta mark & 0x000000ff == 0x00000005 # handle 189
+		meta mark set 0x00000005 # handle 189
 		meta mark set 0x00000005 # handle 190
-		meta mark set 0x00000005 # handle 191
-		meta mark set meta mark | 0x00000005 # handle 192
-		meta mark set meta mark & 0x000000ff # handle 193
-		meta mark set meta mark ^ 0x00000005 # handle 194
-		meta mark set meta mark & 0x000000ff | 0x00000005 # handle 195
-		meta mark set meta mark & 0xffffff05 | 0x00000005 # handle 196
-		meta mark set ct mark # handle 197
-		meta mark set ct mark & 0x000000ff # handle 198
-		meta mark set tcp dport # handle 199
-		meta mark set ip saddr # handle 200
-		meta mark set ip dscp # handle 201
-		meta mark set ip dscp << 2 | 0x10 # handle 202
-		meta mark set meta mark << 8 # handle 203
-		meta mark set meta mark >> 8 # handle 204
-		ct mark set meta mark # handle 205
-		ct mark set meta mark & 0x000000ff # handle 206
-		ct mark set ct mark | 0x00000005 # handle 207
-		meta mark set tcp dport map { 1 : 0x00000002, 3 : 0x00000004 } # handle 209
-		meta mark { 0x00000001, 0x00000002 } # handle 211
-		meta mark 0x00000001-0x00000005 # handle 212
-		meta mark > 0x00000005 # handle 213
-		meta mark & 0x000000f0 == 0x00000010 # handle 214
-		meta mark & 0x000000f0 != 0x00000010 # handle 215
-		meta mark | 0x00000001 == 0x00000003 # handle 216
+		meta mark set meta mark | 0x00000005 # handle 191
+		meta mark set meta mark & 0x000000ff # handle 192
+		meta mark set meta mark ^ 0x00000005 # handle 193
+		meta mark set meta mark & 0x000000ff | 0x00000005 # handle 194
+		meta mark set meta mark & 0xffffff05 | 0x00000005 # handle 195
+		meta mark set ct mark # handle 196
+		meta mark set ct mark & 0x000000ff # handle 197
+		meta mark set tcp dport # handle 198
+		meta mark set ip saddr # handle 199
+		meta mark set ip dscp # handle 200
+		meta mark set ip dscp << 2 | 0x10 # handle 201
+		meta mark set meta mark << 8 # handle 202
+		meta mark set meta mark >> 8 # handle 203
+		ct mark set meta mark # handle 204
+		ct mark set meta mark & 0x000000ff # handle 205
+		ct mark set ct mark | 0x00000005 # handle 206
+		meta mark set tcp dport map { 1 : 0x00000002, 3 : 0x00000004 } # handle 208
+		meta mark { 0x00000001, 0x00000002 } # handle 210
+		meta mark 0x00000001-0x00000005 # handle 211
+		meta mark > 0x00000005 # handle 212
+		meta mark & 0x000000f0 == 0x00000010 # handle 213
+		meta mark & 0x000000f0 != 0x00000010 # handle 214
+		meta mark | 0x00000001 == 0x00000003 # handle 215
+		iif "lo" # handle 216
 		iif "lo" # handle 217
-		iif "lo" # handle 218
-		iif "lo" accept # handle 219
-		iif "lo" # handle 220
-		iif 99 # handle 221
-		iif != "lo" # handle 222
-		iif "lo" # handle 223
-		iifname "eth0" # handle 224
-		iifname "eth*" # handle 225
-		iifname "eth\*" # handle 226
-		iifname "eth0*" # handle 227
-		iifname != "eth*" # handle 228
-		iifname { "lo", "eth0" } # handle 230
-		iifname { "eth*", "lo" } # handle 232
+		iif "lo" accept # handle 218
+		iif "lo" # handle 219
+		iif 99 # handle 220
+		iif != "lo" # handle 221
+		iif "lo" # handle 222
+		iifname "eth0" # handle 223
+		iifname "eth*" # handle 224
+		iifname "eth\*" # handle 225
+		iifname "eth0*" # handle 226
+		iifname != "eth*" # handle 227
+		iifname { "lo", "eth0" } # handle 229
+		iifname { "eth*", "lo" } # handle 231
+		meta iiftype ether # handle 232
 		meta iiftype ether # handle 233
-		meta iiftype ether # handle 234
-		meta iiftype != loopback # handle 235
-		oif "lo" # handle 236
-		oifname "lo" # handle 237
-		meta oiftype ether # handle 238
+		meta iiftype != loopback # handle 234
+		oif "lo" # handle 235
+		oifname "lo" # handle 236
+		meta oiftype ether # handle 237
+		meta skuid 0 # handle 238
 		meta skuid 0 # handle 239
-		meta skuid 0 # handle 240
-		meta skuid 1000 # handle 241
-		meta skuid { 0, 5 } # handle 243
-		meta skuid > 5 # handle 244
-		meta skuid 1-5 # handle 245
-		meta skgid 0 # handle 246
-		meta skgid 1 # handle 247
+		meta skuid 1000 # handle 240
+		meta skuid { 0, 5 } # handle 242
+		meta skuid > 5 # handle 243
+		meta skuid 1-5 # handle 244
+		meta skgid 0 # handle 245
+		meta skgid 1 # handle 246
+		meta nftrace set 1 # handle 247
 		meta nftrace set 1 # handle 248
-		meta nftrace set 1 # handle 249
-		meta rtclassid "cosmos" # handle 250
-		meta rtclassid 5 # handle 251
-		meta pkttype broadcast # handle 252
-		meta pkttype { broadcast, multicast } # handle 254
-		meta pkttype host # handle 255
-		meta cpu 0 # handle 256
-		meta cpu 1-3 # handle 257
-		iifgroup "default" # handle 258
-		iifgroup 5 # handle 259
-		oifgroup 5 # handle 260
-		meta cgroup 5 # handle 261
-		meta random > 5 # handle 262
-		meta random & 1 == 0 # handle 263
-		meta ipsec exists # handle 264
-		meta ipsec missing # handle 265
-		meta ipsec exists # handle 266
-		meta iifkind "veth" # handle 267
-		meta oifkind { "tun", "veth" } # handle 269
-		meta time "2019-06-06 17:00:00" # handle 270
-		meta time "2019-06-06 00:00:00" # handle 271
-		meta time > "2019-06-06 17:00:00" # handle 272
-		meta time < "2021-01-01 00:00:00" # handle 273
-		meta time "2019-06-06 10:00:00"-"2019-06-10 14:00:00" # handle 274
-		meta hour "17:00" # handle 275
-		meta hour "17:00"-"19:00" # handle 276
-		meta hour "03:00:05"-"14:00" # handle 277
-		meta hour "00:00"-"00:00:05" # handle 278
-		meta day "Monday" # handle 279
-		meta day "Saturday" # handle 280
-		meta day 1-3 # handle 281
-		meta day { "Monday", "Friday" } # handle 283
-		meta sdif "lo" # handle 284
-		meta sdifname "lo" # handle 285
-		osf name "Linux" # handle 286
-		osf ttl skip name "Linux" # handle 287
-		osf ttl loose version "Linux:4.20" # handle 288
-		osf name { "Linux", "Windows" } # handle 290
-		fib daddr type local # handle 291
-		fib saddr . iif oif missing drop # handle 292
-		fib saddr . iif oif exists # handle 293
-		fib saddr oif 0 # handle 294
-		fib saddr oif "lo" # handle 295
-		fib daddr . iif type != { local, broadcast, multicast } drop # handle 297
-		fib daddr . mark type vmap { blackhole : drop, unreachable : drop } # handle 299
-		fib saddr oifname "lo" # handle 300
-		fib saddr . mark . iif oif "lo" # handle 301
-		fib saddr oif 0 # handle 302
-		rt classid 5 # handle 303
-		rt classid "cosmos" # handle 304
-		rt ip nexthop 1.2.3.4 # handle 305
-		rt ip6 nexthop ::1 # handle 306
-		rt ipsec exists # handle 307
-		numgen inc mod 2 0 # handle 308
-		numgen inc mod 2 vmap { 0 : accept, 1 : drop } # handle 310
-		numgen random mod 10 offset 5 7 # handle 311
-		meta mark set numgen inc mod 10 # handle 312
-		meta mark set numgen inc mod 10 offset 100 # handle 313
-		jhash ip saddr mod 2 0 # handle 314
-		meta mark set jhash ip saddr mod 4 # handle 315
-		meta mark set jhash ip saddr . tcp dport mod 4 seed 0xdeadbeef offset 100 # handle 316
-		meta mark set symhash mod 4 # handle 317
-		symhash mod 2 1 # handle 318
-		ct state new # handle 319
-		ct state established,related # handle 320
-		ct state { established, related } # handle 322
-		ct state established # handle 323
-		ct state != new # handle 324
-		ct state invalid drop # handle 325
-		ct state established,new # handle 326
-		ct state vmap { invalid : drop, established : accept, related : accept } # handle 328
-		ct state & new == new # handle 329
-		ct state ! new # handle 330
-		ct state & (established | new) == new # handle 331
-		ct state untracked # handle 332
-		ct state new # handle 333
-		ct state established,related # handle 334
-		ct direction original # handle 335
-		ct direction reply # handle 336
-		ct status assured # handle 337
-		ct status snat,dnat # handle 338
-		ct status & assured == assured # handle 339
-		ct mark 0x00000005 # handle 340
-		ct mark & 0x000000ff == 0x00000005 # handle 341
-		ct mark set 0x00000005 # handle 342
-		ct expiration 30s # handle 343
-		ct expiration 60s-3600s # handle 344
-		ct expiration > 1d2h # handle 345
-		ct helper "ftp" # handle 346
-		ct label 5 # handle 347
-		ct label { 1, 2 } # handle 349
-		ct label set 5 # handle 350
-		ct label set 127 # handle 351
-		ct id 5 # handle 352
-		ct zone 5 # handle 353
-		ct zone set 5 # handle 354
-		ct original zone 5 # handle 355
-		ct original zone set 5 # handle 356
-		ct zone set iif map { "lo" : 1 } # handle 358
-		ct event set new,related,destroy # handle 359
-		ct event set new # handle 360
-		ct original bytes > 5 # handle 361
-		ct bytes > 100000 # handle 362
-		ct packets 5 # handle 363
-		ct original packets < 5 # handle 364
-		ct reply avgpkt > 5 # handle 365
-		ct avgpkt 5 # handle 366
-		ct l3proto ipv4 # handle 367
-		ct l3proto ipv4 # handle 368
-		ct protocol tcp # handle 369
-		ct protocol tcp # handle 370
-		ct original proto-src 5 # handle 371
-		ct original proto-dst 22 # handle 372
-		ct original ip saddr 1.2.3.4 # handle 373
-		ct original ip saddr 1.2.3.0/24 # handle 374
-		ct reply ip daddr 1.2.3.4 # handle 375
-		ct original ip6 saddr ::1 # handle 376
-		ct protocol tcp ct original proto-dst 22 # handle 377
-		ct count 5 # handle 378
-		ct count over 5 # handle 379
-		ct count over 5 drop # handle 380
+		meta rtclassid "cosmos" # handle 249
+		meta rtclassid 5 # handle 250
+		meta pkttype broadcast # handle 251
+		meta pkttype { broadcast, multicast } # handle 253
+		meta pkttype host # handle 254
+		meta cpu 0 # handle 255
+		meta cpu 1-3 # handle 256
+		iifgroup "default" # handle 257
+		iifgroup 5 # handle 258
+		oifgroup 5 # handle 259
+		meta cgroup 5 # handle 260
+		meta random > 5 # handle 261
+		meta random & 1 == 0 # handle 262
+		meta ipsec exists # handle 263
+		meta ipsec missing # handle 264
+		meta ipsec exists # handle 265
+		meta iifkind "veth" # handle 266
+		meta oifkind { "tun", "veth" } # handle 268
+		meta time "2019-06-06 17:00:00" # handle 269
+		meta time "2019-06-06 00:00:00" # handle 270
+		meta time > "2019-06-06 17:00:00" # handle 271
+		meta time < "2021-01-01 00:00:00" # handle 272
+		meta time "2019-06-06 10:00:00"-"2019-06-10 14:00:00" # handle 273
+		meta hour "17:00" # handle 274
+		meta hour "17:00"-"19:00" # handle 275
+		meta hour "03:00:05"-"14:00" # handle 276
+		meta hour "00:00"-"00:00:05" # handle 277
+		meta day "Monday" # handle 278
+		meta day "Saturday" # handle 279
+		meta day 1-3 # handle 280
+		meta day { "Monday", "Friday" } # handle 282
+		meta sdif "lo" # handle 283
+		meta sdifname "lo" # handle 284
+		osf name "Linux" # handle 285
+		osf ttl skip name "Linux" # handle 286
+		osf ttl loose version "Linux:4.20" # handle 287
+		osf name { "Linux", "Windows" } # handle 289
+		fib daddr type local # handle 290
+		fib saddr oif 0 # handle 291
+		fib saddr oif "lo" # handle 292
+		fib daddr . iif type != { local, broadcast, multicast } drop # handle 294
+		fib daddr . mark type vmap { blackhole : drop, unreachable : drop } # handle 296
+		fib saddr oifname "lo" # handle 297
+		fib saddr . mark . iif oif "lo" # handle 298
+		fib saddr oif 0 # handle 299
+		rt classid 5 # handle 300
+		rt classid "cosmos" # handle 301
+		rt ip nexthop 1.2.3.4 # handle 302
+		rt ip6 nexthop ::1 # handle 303
+		rt ipsec exists # handle 304
+		numgen inc mod 2 0 # handle 305
+		numgen inc mod 2 vmap { 0 : accept, 1 : drop } # handle 307
+		numgen random mod 10 offset 5 7 # handle 308
+		meta mark set numgen inc mod 10 # handle 309
+		meta mark set numgen inc mod 10 offset 100 # handle 310
+		jhash ip saddr mod 2 0 # handle 311
+		meta mark set jhash ip saddr mod 4 # handle 312
+		meta mark set jhash ip saddr . tcp dport mod 4 seed 0xdeadbeef offset 100 # handle 313
+		meta mark set symhash mod 4 # handle 314
+		symhash mod 2 1 # handle 315
+		ct state new # handle 316
+		ct state established,related # handle 317
+		ct state { established, related } # handle 319
+		ct state established # handle 320
+		ct state != new # handle 321
+		ct state invalid drop # handle 322
+		ct state established,new # handle 323
+		ct state vmap { invalid : drop, established : accept, related : accept } # handle 325
+		ct state & new == new # handle 326
+		ct state ! new # handle 327
+		ct state & (established | new) == new # handle 328
+		ct state untracked # handle 329
+		ct state new # handle 330
+		ct state established,related # handle 331
+		ct direction original # handle 332
+		ct direction reply # handle 333
+		ct status assured # handle 334
+		ct status snat,dnat # handle 335
+		ct status & assured == assured # handle 336
+		ct mark 0x00000005 # handle 337
+		ct mark & 0x000000ff == 0x00000005 # handle 338
+		ct mark set 0x00000005 # handle 339
+		ct expiration 30s # handle 340
+		ct expiration 60s-3600s # handle 341
+		ct expiration > 1d2h # handle 342
+		ct helper "ftp" # handle 343
+		ct label 5 # handle 344
+		ct label { 1, 2 } # handle 346
+		ct label set 5 # handle 347
+		ct label set 127 # handle 348
+		ct id 5 # handle 349
+		ct zone 5 # handle 350
+		ct zone set 5 # handle 351
+		ct original zone 5 # handle 352
+		ct original zone set 5 # handle 353
+		ct zone set iif map { "lo" : 1 } # handle 355
+		ct event set new,related,destroy # handle 356
+		ct event set new # handle 357
+		ct original bytes > 5 # handle 358
+		ct bytes > 100000 # handle 359
+		ct packets 5 # handle 360
+		ct original packets < 5 # handle 361
+		ct reply avgpkt > 5 # handle 362
+		ct avgpkt 5 # handle 363
+		ct l3proto ipv4 # handle 364
+		ct l3proto ipv4 # handle 365
+		ct protocol tcp # handle 366
+		ct protocol tcp # handle 367
+		ct original proto-src 5 # handle 368
+		ct original proto-dst 22 # handle 369
+		ct original ip saddr 1.2.3.4 # handle 370
+		ct original ip saddr 1.2.3.0/24 # handle 371
+		ct reply ip daddr 1.2.3.4 # handle 372
+		ct original ip6 saddr ::1 # handle 373
+		ct protocol tcp ct original proto-dst 22 # handle 374
+		ct count 5 # handle 375
+		ct count over 5 # handle 376
+		ct count over 5 drop # handle 377
 	}
 }
 table inet rules-inet2 { # handle 2
@@ -798,272 +795,259 @@ table inet rules-inet3 { # handle 3
 
 	chain c { # handle 2
 		type filter hook input priority filter; policy accept;
-		ip saddr 1.2.3.4 tcp dport 5 # handle 17
-		meta l4proto tcp counter packets 0 bytes 0 tcp dport 5 # handle 18
-		meta l4proto tcp accept # handle 19
-		meta nfproto ipv4 counter packets 0 bytes 0 ip saddr 1.2.3.4 # handle 20
-		tcp dport 5 ip saddr 1.2.3.4 # handle 21
-		ip saddr 1.2.3.4 tcp dport 5 # handle 22
-		ip saddr 1.2.3.4 ip daddr 1.2.3.5 tcp sport 6 tcp dport 5 # handle 23
-		ip protocol tcp counter packets 0 bytes 0 tcp dport 5 # handle 24
-		ip protocol tcp ip saddr 1.2.3.4 tcp dport 5 # handle 25
-		tcp dport & 65280 == 4096 # handle 26
-		tcp dport & 61440 == 4096 # handle 27
-		tcp dport & 61440 == 4097 # handle 28
-		meta mark & 0xf0000000 == 0x10000000 # handle 29
-		ip saddr & 255.0.255.0 == 1.0.3.0 # handle 30
-		ip saddr != 1.2.0.0/16 # handle 31
-		ip saddr 1.2.3.0-1.2.3.255 # handle 32
-		ip saddr 1.2.3.0/31 # handle 33
-		ip saddr != 1.2.2.0/23 # handle 34
-		ip saddr 0.0.0.0/0 # handle 35
-		ip6 saddr fe80::/16 # handle 36
-		ip6 saddr ::/0 # handle 37
-		ip6 saddr fe80::/63 # handle 38
-		ip6 saddr { ::1, fe80::/63 } # handle 40
-		ip saddr { 1.2.3.0/24, 5.5.5.5-5.5.5.6 } # handle 42
-		ip saddr 1.2.3.1-1.2.3.254 # handle 43
-		tcp dport { 0-1023, 2048-4095 } # handle 45
-		ether saddr 00:11:22:33:44:55 ip saddr 1.2.3.4 # handle 46
-		ether saddr & ff:ff:ff:00:00:00 == 00:11:22:00:00:00 # handle 47
-		ether saddr 00:11:22:00:00:00/24 # handle 48
-		ether saddr 00:11:22:33:44:55 # handle 49
-		meta iiftype ether accept # handle 50
-		ether type ip tcp dport 5 # handle 51
-		vlan id 5 # handle 52
-		ether saddr 00:11:22:33:44:55 vlan id 5 # handle 53
-		vlan id 5 ip saddr 1.2.3.4 # handle 54
-		vlan id 5 vlan pcp 3 # handle 55
-		vlan id 5 vlan type ip # handle 56
-		icmp type echo-request icmp id 5 # handle 57
-		icmp type echo-reply icmp id 5 # handle 58
-		icmp type { echo-reply, echo-request } icmp id 5 # handle 60
-		icmp type { echo-reply, echo-request } icmp id 5 icmp sequence 6 # handle 62
-		icmp gateway 5 # handle 63
-		icmp gateway 5 # handle 64
-		icmp mtu 5 # handle 65
-		icmp mtu 5 # handle 66
-		icmp type destination-unreachable accept # handle 67
-		icmpv6 max-delay 5 # handle 68
-		icmpv6 daddr ::1 # handle 69
-		icmpv6 mtu 5 # handle 70
-		ip protocol icmp icmp type echo-request # handle 71
-		ip protocol icmp accept # handle 72
-		meta l4proto { icmp, ipv6-icmp } accept # handle 74
-		meta l4proto icmp accept # handle 75
-		icmp type echo-request # handle 76
-		ip saddr 1.2.3.4 icmp type echo-request # handle 77
-		tcp dport 5 reject with tcp reset # handle 78
-		meta l4proto tcp reject with tcp reset # handle 79
-		meta l4proto udp reject # handle 80
-		ip protocol tcp reject with tcp reset # handle 81
-		tcp flags syn tcp dport 5 # handle 82
-		tcp dport 5 tcp flags syn # handle 83
-		tcp flags ack # handle 84
-		tcp flags == 0x0 # handle 85
-		tcp flags 0x0 # handle 86
-		tcp flags ! fin,syn,rst,psh,ack,urg # handle 87
-		tcp flags & (fin | syn | rst | psh | ack | urg) < syn # handle 88
-		tcp flags != syn # handle 89
-		tcp flags ! syn,ack # handle 90
-		tcp flags { syn, ack } # handle 92
-		ct state != new # handle 93
-		ct state ! new # handle 94
-		ct state == new # handle 95
-		ct state != { established, new } # handle 97
-		ct state { established, new } # handle 99
-		ct state 0x100 # handle 100
-		ct status snat,dnat # handle 101
-		ct label 5 # handle 102
-		ct label 5,6 # handle 103
-		meta mark & 0x00000003 == 0x00000003 # handle 104
-		meta mark set meta mark | 0x00000010 # handle 105
-		meta mark set ct mark << 8 # handle 106
-		meta mark set ct mark >> 8 & 0xff # handle 107
-		meta mark set tcp dport # handle 108
-		meta mark set ip saddr & 0.0.0.255 # handle 109
-		meta mark set tcp dport << 16 # handle 110
-		meta mark set ip dscp # handle 111
-		meta priority set ip dscp map { cs1 : 1:1, cs2 : 1:2 } # handle 113
-		meta mark set numgen inc mod 2 # handle 114
-		meta mark set jhash ip saddr mod 2 offset 5 # handle 115
-		ct mark set jhash ip saddr . tcp dport mod 2 seed 0xabc # handle 116
-		ip dscp { cs1, cs2 } # handle 118
-		ip dscp vmap { cs1 : accept, cs2 : drop } # handle 120
-		ip dscp . ip saddr { cs1 . 1.2.3.4 } # handle 122
-		ip6 dscp { cs1, cs2 } # handle 124
-		ip6 dscp vmap { cs1 : accept, cs2 : drop } # handle 126
-		ip6 flowlabel { 5, 6 } # handle 128
-		ip version 4 # handle 129
-		ip version 4 ip hdrlength 5 # handle 130
-		tcp doff { 5, 6 } # handle 132
-		tcp doff 5 # handle 133
-		frag more-fragments 1 # handle 134
-		frag frag-off { 5, 6 } # handle 136
-		dccp type { request, response } # handle 138
-		dccp type request # handle 139
-		tcp option mptcp subtype { mp-join, dss } # handle 141
-		gre version 1 # handle 142
-		gre flags 1 # handle 143
-		gre protocol ip # handle 144
-		gre ip saddr 1.2.3.4 # handle 145
-		gre ip saddr 1.2.3.4 gre tcp dport 5 # handle 146
-		udp dport 4789 vxlan ip saddr 1.2.3.4 # handle 147
-		udp dport 4789 vxlan ip saddr 1.2.3.0/24 # handle 148
-		udp dport 4789 vxlan ip saddr { 1.2.3.4, 1.2.3.5 } # handle 150
-		udp dport 4789 vxlan tcp dport 5 # handle 151
-		udp dport 4789 vxlan icmp type echo-request # handle 152
-		udp dport 4789 vxlan vni 5 # handle 153
-		udp dport 4789 vxlan vni 5 vxlan flags 8 # handle 154
-		udp dport 4789 vxlan ether saddr 00:11:22:33:44:55 # handle 155
-		udp dport 4789 vxlan vlan id 5 # handle 156
-		udp dport 4789 vxlan ip saddr . vxlan ip daddr { 1.2.3.4 . 1.2.3.5 } # handle 158
-		gretap ip saddr 1.2.3.4 # handle 159
-		udp length 5 udp checksum 6 # handle 160
-		udp sport 5 udp dport 6 udp length 5 udp checksum 6 # handle 161
-		tcp sport 5 tcp dport 6 # handle 162
-		tcp sequence 5 tcp ackseq 6 # handle 163
-		ip saddr 1.2.3.4 ip daddr 5.6.7.8 tcp dport 5 # handle 164
-		ip saddr . ip daddr . tcp dport { 1.2.3.4 . 5.6.7.8 . 5 } # handle 166
-		ip6 saddr ::1 ip6 daddr ::2 # handle 167
-		ether daddr 00:11:22:33:44:56 ether saddr 00:11:22:33:44:55 # handle 168
-		ether saddr 00:11:22:33:44:55 ether type ip # handle 169
-		iifname . oifname { "eth0" . "eth1" } # handle 171
-		iifname . ip saddr { "eth*" . 1.2.3.4 } # handle 173
-		ip saddr . tcp dport vmap { 1.2.3.4 . 5 : accept, 1.2.3.5 . 6 : drop } # handle 175
-		ip saddr . tcp dport { 1.2.3.0/24 . 5-10, 1.2.4.4 . 6 } # handle 177
-		meta mark { 0x00000001-0x00000005, 0x00000007 } # handle 179
-		meta length 5-6 # handle 180
-		meta length { 5-6, 9 } # handle 182
-		meta skuid { 0-5, 7 } accept # handle 184
-		ct bytes > 100000 # handle 185
-		ct packets 5-6 # handle 186
-		ct expiration > 5s # handle 187
-		ct expiration { 5s, 10s } # handle 189
-		ip ttl set 5 # handle 190
-		ip ttl set 64 ip saddr set 1.2.3.4 # handle 191
-		ip dscp set cs1 # handle 192
-		ip6 dscp set cs1 # handle 193
-		ip6 hoplimit set 5 # handle 194
-		tcp dport set 5 # handle 195
-		tcp option maxseg size set 1400 # handle 196
-		ip ecn set ce # handle 197
-		tcp dport set tcp sport # handle 198
-		ip saddr set ip daddr # handle 199
-		ip saddr set ip daddr map { 1.2.3.4 : 1.2.3.5 } # handle 201
-		ip saddr set 1.2.3.4 udp checksum set 0 # handle 202
-		vlan id set 5 # handle 203
-		ether saddr set 00:11:22:33:44:55 # handle 204
-		@nh,0,8 set 0x5 # handle 205
-		@nh,8,16 set 0x5 # handle 206
-		fib saddr . iif oif missing drop # handle 207
-		fib daddr type { local, broadcast } accept # handle 209
-		fib daddr . iif type vmap { blackhole : drop, unreachable : drop, prohibit : jump other } # handle 211
-		limit rate over 10 mbytes/second burst 5 mbytes # handle 212
-		limit rate 10 bytes/second burst 100 bytes # handle 213
-		limit rate 10 kbytes/second burst 7 kbytes # handle 214
-		limit rate 5/hour burst 1 packets # handle 215
-		ct count over 5 # handle 216
-		ct count 5 # handle 217
-		ct count over 5 counter packets 0 bytes 0 # handle 218
-		ether daddr 00:11:22:33:44:56 ether saddr 00:11:22:33:44:55 ip saddr 1.2.3.4 # handle 219
-		tcp sport 6 tcp dport 5 ip saddr 1.2.3.4 # handle 220
-		ip saddr 1.2.3.4 tcp sport 6 tcp dport 5 # handle 221
-		ip saddr 1.2.3.4 tcp sport 1 tcp dport 2 ip daddr 1.2.3.5 ip ttl 3 ip protocol tcp # handle 222
-		tcp dport 5 counter packets 0 bytes 0 tcp sport 6 # handle 223
-		meta mark 0x00000001 tcp sport 6 tcp dport 5 # handle 224
-		tcp sport 5 tcp dport 6 meta mark 0x00000001 # handle 225
-		meta mark 0x00000001 icmp type destination-unreachable icmp code 0 # handle 226
-		tcp flags syn tcp sport 6 tcp dport 5 # handle 227
-		tcp flags syn meta mark 0x00000005 tcp sport 6 tcp dport 5 # handle 228
-		ether saddr 00:11:22:33:44:55 vlan id 5 meta mark 0x00000001 # handle 229
-		ip ttl 5 ip protocol tcp ip saddr 1.2.3.4 # handle 230
-		meta mark 0x00000001 ip ttl 5 ip protocol tcp ip checksum 7 meta mark 0x00000002 # handle 231
-		tcp dport 5 tcp dport 6 # handle 232
-		udp length 6 udp checksum 3 udp sport 4 udp dport 5 # handle 233
-		udp sport 4 udp dport 5 udp length 6 udp checksum 3 # handle 234
-		meta mark 0x00000001 ether daddr 00:11:22:33:44:56 ether saddr 00:11:22:33:44:55 ether type ip meta mark 0x00000002 # handle 235
-		tcp sport { 5, 6 } tcp sport 6 tcp dport 5 # handle 237
-		tcp sport != 6 tcp sport 6 tcp dport 5 # handle 238
-		ct state new tcp sport 6 tcp dport 5 # handle 239
-		tcp dport 5 log tcp sport 6 # handle 240
-		tcp dport 5 meta mark set 0x00000006 tcp sport 6 # handle 241
-		ip length 5 ip id 6 ip ttl 5 ip protocol tcp # handle 242
-		ip ttl 5 ip protocol tcp ip length 5 ip id 6 # handle 243
-		ip ttl 5 ip protocol tcp ip length 5 ip id 6 # handle 244
-		ip ttl 5 ip protocol tcp ip checksum 5 ip id 5 ip frag-off 0x5 # handle 245
-		ip length 1 ip id 5 ip frag-off 0x5 ip ttl 5 # handle 246
-		ip frag-off 0x5 ip ttl 5 ip length 1 ip id 5 # handle 247
-		ip ttl 5 ip id 5 ip frag-off 0x5 # handle 248
-		ip id 5 ip frag-off 0x5 ip ttl 5 # handle 249
-		tcp sport 1 tcp dport 2 tcp sequence 3 tcp ackseq 4 tcp window 5 tcp checksum 6 tcp urgptr 7 # handle 250
-		ether daddr 00:11:22:33:44:55 ether saddr 00:11:22:33:44:55 ether type ip # handle 251
-		meta mark set tcp dport & 255 # handle 252
-		meta mark set tcp dport | 16 # handle 253
-		meta mark set tcp dport & 255 | 16 # handle 254
-		meta mark set tcp dport & 4080 # handle 255
-		meta mark set ip dscp | cs2 # handle 256
-		meta mark set ip dscp & 0x03 # handle 257
-		meta mark set ip saddr | 0.0.0.1 # handle 258
-		meta mark set ip saddr ^ 0.0.0.1 # handle 259
-		meta mark set ip saddr >> 8 # handle 260
-		meta mark set ip saddr >> 8 & 0xff # handle 261
-		meta mark set ip saddr & 0.0.0.255 # handle 262
-		meta mark set ip saddr & 0.0.0.255 # handle 263
-		ct mark set ip saddr & 0.0.0.255 # handle 264
-		ct mark set ip saddr & 0.0.1.255 | 0.0.1.0 # handle 265
-		meta mark set th dport >> 1 | 0x1 # handle 266
-		meta mark set ip ttl & 15 # handle 267
-		meta mark set ip ttl | 256 # handle 268
-		meta mark set ip id & 3855 # handle 269
-		meta mark set udp length & 511 # handle 270
-		meta mark set ip6 dscp | 0x40 # handle 271
-		meta mark set ip dscp ^ lephb # handle 272
-		meta mark set meta length & 255 # handle 273
-		meta mark set ct mark & 0x000001ff | 0x00000100 # handle 274
-		meta mark set ip6 dscp # handle 275
-		meta mark set ip6 dscp << 2 # handle 276
-		ip6 dscp . tcp dport { 0x04 . 22 } # handle 278
-		vlan id . ip saddr { 5 . 1.2.3.4 } # handle 280
-		meta mark set vlan pcp # handle 281
-		meta mark set tcp doff # handle 282
-		meta mark set ip frag-off & 0x1fff # handle 283
-		meta mark set ether type # handle 284
-		meta mark set tcp dport map { 22 : 0x00000001, 80 : 0x00000002 } # handle 286
-		meta mark set vlan id map { 4 : 0x00000001, 8 : 0x00000002 } # handle 288
-		ct mark set ip6 dscp | cs2 # handle 289
-		tcp dport set tcp sport # handle 290
-		tcp dport set tcp sport & 255 # handle 291
-		ip dscp set ip dscp | cs2 # handle 292
-		ip saddr set ip daddr & 255.255.255.0 # handle 293
-		meta mark set meta mark | ip dscp # handle 294
-		ct mark set meta mark | 0x00000300 # handle 295
-		ct mark set meta mark & 0x000000ff # handle 296
-		ct mark set (meta mark & 0x0000ff00) >> 8 # handle 297
-		meta mark set (ip dscp | cs4) << 4 # handle 298
-		tcp dport & 255 == 5 # handle 299
-		tcp dport | 16 == 22 # handle 300
-		ip ttl & 15 == 3 # handle 301
-		ip dscp set ip dscp & cs6 # handle 302
-		ip dscp set ip dscp ^ lephb # handle 303
-		ip ecn set ip ecn | ect1 # handle 304
-		ip ttl set ip ttl & 240 # handle 305
-		ip ttl set ip ttl | 1 # handle 306
-		ip6 dscp set ip6 dscp | cs2 # handle 307
-		tcp dport set tcp dport | 1 # handle 308
-		tcp dport set tcp dport & 65520 # handle 309
-		tcp flags set tcp flags | syn # handle 310
-		tcp flags set tcp flags & (fin | syn | rst) # handle 311
-		ip saddr set tcp dport map { 22 : 1.2.3.4 } # handle 313
-		tcp option maxseg size set 1400 # handle 314
-		tcp option maxseg size set tcp option maxseg size # handle 315
-		meta priority set 1:5 # handle 316
-		ct zone set iif map { "lo" : 1 } # handle 318
-		ct event set new,related # handle 319
-		ct label set 5 # handle 320
-		ct mark set iifname map { "lo" : 0x00000001 } # handle 322
-		meta nftrace set 1 # handle 323
-		notrack # handle 324
+		meta l4proto tcp counter packets 0 bytes 0 tcp dport 5 # handle 17
+		meta l4proto tcp accept # handle 18
+		meta nfproto ipv4 counter packets 0 bytes 0 ip saddr 1.2.3.4 # handle 19
+		ip protocol tcp counter packets 0 bytes 0 tcp dport 5 # handle 20
+		ip protocol tcp ip saddr 1.2.3.4 tcp dport 5 # handle 21
+		tcp dport & 65280 == 4096 # handle 22
+		tcp dport & 61440 == 4096 # handle 23
+		tcp dport & 61440 == 4097 # handle 24
+		meta mark & 0xf0000000 == 0x10000000 # handle 25
+		ip saddr & 255.0.255.0 == 1.0.3.0 # handle 26
+		ip saddr 1.2.3.0-1.2.3.255 # handle 27
+		ip saddr 1.2.3.0/31 # handle 28
+		ip saddr != 1.2.2.0/23 # handle 29
+		ip saddr 0.0.0.0/0 # handle 30
+		ip6 saddr ::/0 # handle 31
+		ip6 saddr fe80::/63 # handle 32
+		ip6 saddr { ::1, fe80::/63 } # handle 34
+		ip saddr { 1.2.3.0/24, 5.5.5.5-5.5.5.6 } # handle 36
+		ip saddr 1.2.3.1-1.2.3.254 # handle 37
+		tcp dport { 0-1023, 2048-4095 } # handle 39
+		ether saddr 00:11:22:33:44:55 ip saddr 1.2.3.4 # handle 40
+		ether saddr & ff:ff:ff:00:00:00 == 00:11:22:00:00:00 # handle 41
+		ether saddr 00:11:22:00:00:00/24 # handle 42
+		ether saddr 00:11:22:33:44:55 # handle 43
+		meta iiftype ether accept # handle 44
+		ether type ip tcp dport 5 # handle 45
+		vlan id 5 # handle 46
+		ether saddr 00:11:22:33:44:55 vlan id 5 # handle 47
+		vlan id 5 ip saddr 1.2.3.4 # handle 48
+		vlan id 5 vlan pcp 3 # handle 49
+		vlan id 5 vlan type ip # handle 50
+		icmp type echo-request icmp id 5 # handle 51
+		icmp type echo-reply icmp id 5 # handle 52
+		icmp type { echo-reply, echo-request } icmp id 5 # handle 54
+		icmp type { echo-reply, echo-request } icmp id 5 icmp sequence 6 # handle 56
+		icmp gateway 5 # handle 57
+		icmp gateway 5 # handle 58
+		icmp mtu 5 # handle 59
+		icmp mtu 5 # handle 60
+		icmp type destination-unreachable accept # handle 61
+		icmpv6 max-delay 5 # handle 62
+		icmpv6 daddr ::1 # handle 63
+		icmpv6 mtu 5 # handle 64
+		ip protocol icmp icmp type echo-request # handle 65
+		ip protocol icmp accept # handle 66
+		meta l4proto { icmp, ipv6-icmp } accept # handle 68
+		meta l4proto icmp accept # handle 69
+		icmp type echo-request # handle 70
+		ip saddr 1.2.3.4 icmp type echo-request # handle 71
+		tcp dport 5 reject with tcp reset # handle 72
+		meta l4proto tcp reject with tcp reset # handle 73
+		meta l4proto udp reject # handle 74
+		ip protocol tcp reject with tcp reset # handle 75
+		tcp flags syn tcp dport 5 # handle 76
+		tcp dport 5 tcp flags syn # handle 77
+		tcp flags ack # handle 78
+		tcp flags == 0x0 # handle 79
+		tcp flags 0x0 # handle 80
+		tcp flags ! fin,syn,rst,psh,ack,urg # handle 81
+		tcp flags & (fin | syn | rst | psh | ack | urg) < syn # handle 82
+		tcp flags != syn # handle 83
+		tcp flags ! syn,ack # handle 84
+		tcp flags { syn, ack } # handle 86
+		ct state != new # handle 87
+		ct state ! new # handle 88
+		ct state == new # handle 89
+		ct state != { established, new } # handle 91
+		ct state { established, new } # handle 93
+		ct state 0x100 # handle 94
+		ct status snat,dnat # handle 95
+		ct label 5 # handle 96
+		ct label 5,6 # handle 97
+		meta mark & 0x00000003 == 0x00000003 # handle 98
+		meta mark set meta mark | 0x00000010 # handle 99
+		meta mark set ct mark << 8 # handle 100
+		meta mark set ct mark >> 8 & 0xff # handle 101
+		meta mark set tcp dport # handle 102
+		meta mark set ip saddr & 0.0.0.255 # handle 103
+		meta mark set tcp dport << 16 # handle 104
+		meta mark set ip dscp # handle 105
+		meta priority set ip dscp map { cs1 : 1:1, cs2 : 1:2 } # handle 107
+		meta mark set numgen inc mod 2 # handle 108
+		meta mark set jhash ip saddr mod 2 offset 5 # handle 109
+		ct mark set jhash ip saddr . tcp dport mod 2 seed 0xabc # handle 110
+		ip dscp { cs1, cs2 } # handle 112
+		ip dscp vmap { cs1 : accept, cs2 : drop } # handle 114
+		ip dscp . ip saddr { cs1 . 1.2.3.4 } # handle 116
+		ip6 dscp { cs1, cs2 } # handle 118
+		ip6 dscp vmap { cs1 : accept, cs2 : drop } # handle 120
+		ip6 flowlabel { 5, 6 } # handle 122
+		ip version 4 # handle 123
+		ip version 4 ip hdrlength 5 # handle 124
+		tcp doff { 5, 6 } # handle 126
+		tcp doff 5 # handle 127
+		frag more-fragments 1 # handle 128
+		frag frag-off { 5, 6 } # handle 130
+		dccp type { request, response } # handle 132
+		dccp type request # handle 133
+		tcp option mptcp subtype { mp-join, dss } # handle 135
+		gre version 1 # handle 136
+		gre flags 1 # handle 137
+		gre protocol ip # handle 138
+		gre ip saddr 1.2.3.4 # handle 139
+		gre ip saddr 1.2.3.4 gre tcp dport 5 # handle 140
+		udp dport 4789 vxlan ip saddr 1.2.3.4 # handle 141
+		udp dport 4789 vxlan ip saddr 1.2.3.0/24 # handle 142
+		udp dport 4789 vxlan ip saddr { 1.2.3.4, 1.2.3.5 } # handle 144
+		udp dport 4789 vxlan tcp dport 5 # handle 145
+		udp dport 4789 vxlan icmp type echo-request # handle 146
+		udp dport 4789 vxlan vni 5 # handle 147
+		udp dport 4789 vxlan vni 5 vxlan flags 8 # handle 148
+		udp dport 4789 vxlan ether saddr 00:11:22:33:44:55 # handle 149
+		udp dport 4789 vxlan vlan id 5 # handle 150
+		udp dport 4789 vxlan ip saddr . vxlan ip daddr { 1.2.3.4 . 1.2.3.5 } # handle 152
+		gretap ip saddr 1.2.3.4 # handle 153
+		udp length 5 udp checksum 6 # handle 154
+		udp sport 5 udp dport 6 udp length 5 udp checksum 6 # handle 155
+		tcp sport 5 tcp dport 6 # handle 156
+		tcp sequence 5 tcp ackseq 6 # handle 157
+		ip saddr 1.2.3.4 ip daddr 5.6.7.8 tcp dport 5 # handle 158
+		ip saddr . ip daddr . tcp dport { 1.2.3.4 . 5.6.7.8 . 5 } # handle 160
+		ip6 saddr ::1 ip6 daddr ::2 # handle 161
+		ether daddr 00:11:22:33:44:56 ether saddr 00:11:22:33:44:55 # handle 162
+		ether saddr 00:11:22:33:44:55 ether type ip # handle 163
+		iifname . oifname { "eth0" . "eth1" } # handle 165
+		iifname . ip saddr { "eth*" . 1.2.3.4 } # handle 167
+		ip saddr . tcp dport vmap { 1.2.3.4 . 5 : accept, 1.2.3.5 . 6 : drop } # handle 169
+		ip saddr . tcp dport { 1.2.3.0/24 . 5-10, 1.2.4.4 . 6 } # handle 171
+		meta mark { 0x00000001-0x00000005, 0x00000007 } # handle 173
+		meta length 5-6 # handle 174
+		meta length { 5-6, 9 } # handle 176
+		meta skuid { 0-5, 7 } accept # handle 178
+		ct bytes > 100000 # handle 179
+		ct packets 5-6 # handle 180
+		ct expiration > 5s # handle 181
+		ct expiration { 5s, 10s } # handle 183
+		ip ttl set 5 # handle 184
+		ip ttl set 64 ip saddr set 1.2.3.4 # handle 185
+		ip dscp set cs1 # handle 186
+		ip6 dscp set cs1 # handle 187
+		ip6 hoplimit set 5 # handle 188
+		tcp dport set 5 # handle 189
+		tcp option maxseg size set 1400 # handle 190
+		ip ecn set ce # handle 191
+		tcp dport set tcp sport # handle 192
+		ip saddr set ip daddr # handle 193
+		ip saddr set ip daddr map { 1.2.3.4 : 1.2.3.5 } # handle 195
+		ip saddr set 1.2.3.4 udp checksum set 0 # handle 196
+		vlan id set 5 # handle 197
+		ether saddr set 00:11:22:33:44:55 # handle 198
+		@nh,0,8 set 0x5 # handle 199
+		@nh,8,16 set 0x5 # handle 200
+		fib daddr type { local, broadcast } accept # handle 202
+		fib daddr . iif type vmap { blackhole : drop, unreachable : drop, prohibit : jump other } # handle 204
+		limit rate over 10 mbytes/second burst 5 mbytes # handle 205
+		limit rate 10 bytes/second burst 100 bytes # handle 206
+		limit rate 10 kbytes/second burst 7 kbytes # handle 207
+		limit rate 5/hour burst 1 packets # handle 208
+		ct count over 5 # handle 209
+		ct count 5 # handle 210
+		ct count over 5 counter packets 0 bytes 0 # handle 211
+		ether daddr 00:11:22:33:44:56 ether saddr 00:11:22:33:44:55 ip saddr 1.2.3.4 # handle 212
+		tcp sport 6 tcp dport 5 ip saddr 1.2.3.4 # handle 213
+		ip saddr 1.2.3.4 tcp sport 1 tcp dport 2 ip daddr 1.2.3.5 ip ttl 3 ip protocol tcp # handle 214
+		tcp dport 5 counter packets 0 bytes 0 tcp sport 6 # handle 215
+		tcp sport 5 tcp dport 6 meta mark 0x00000001 # handle 216
+		tcp flags syn tcp sport 6 tcp dport 5 # handle 217
+		tcp flags syn meta mark 0x00000005 tcp sport 6 tcp dport 5 # handle 218
+		ether saddr 00:11:22:33:44:55 vlan id 5 meta mark 0x00000001 # handle 219
+		ip ttl 5 ip protocol tcp ip saddr 1.2.3.4 # handle 220
+		tcp dport 5 tcp dport 6 # handle 221
+		udp length 6 udp checksum 3 udp sport 4 udp dport 5 # handle 222
+		udp sport 4 udp dport 5 udp length 6 udp checksum 3 # handle 223
+		tcp sport { 5, 6 } tcp sport 6 tcp dport 5 # handle 225
+		tcp sport != 6 tcp sport 6 tcp dport 5 # handle 226
+		tcp dport 5 log tcp sport 6 # handle 227
+		tcp dport 5 meta mark set 0x00000006 tcp sport 6 # handle 228
+		ip length 5 ip id 6 ip ttl 5 ip protocol tcp # handle 229
+		ip ttl 5 ip protocol tcp ip length 5 ip id 6 # handle 230
+		ip ttl 5 ip protocol tcp ip length 5 ip id 6 # handle 231
+		ip ttl 5 ip protocol tcp ip checksum 5 ip id 5 ip frag-off 0x5 # handle 232
+		ip length 1 ip id 5 ip frag-off 0x5 ip ttl 5 # handle 233
+		ip frag-off 0x5 ip ttl 5 ip length 1 ip id 5 # handle 234
+		ip ttl 5 ip id 5 ip frag-off 0x5 # handle 235
+		ip id 5 ip frag-off 0x5 ip ttl 5 # handle 236
+		tcp sport 1 tcp dport 2 tcp sequence 3 tcp ackseq 4 tcp window 5 tcp checksum 6 tcp urgptr 7 # handle 237
+		ether daddr 00:11:22:33:44:55 ether saddr 00:11:22:33:44:55 ether type ip # handle 238
+		meta mark set tcp dport & 255 # handle 239
+		meta mark set tcp dport | 16 # handle 240
+		meta mark set tcp dport & 255 | 16 # handle 241
+		meta mark set tcp dport & 4080 # handle 242
+		meta mark set ip dscp | cs2 # handle 243
+		meta mark set ip dscp & 0x03 # handle 244
+		meta mark set ip saddr | 0.0.0.1 # handle 245
+		meta mark set ip saddr ^ 0.0.0.1 # handle 246
+		meta mark set ip saddr >> 8 # handle 247
+		meta mark set ip saddr >> 8 & 0xff # handle 248
+		meta mark set ip saddr & 0.0.0.255 # handle 249
+		meta mark set ip saddr & 0.0.0.255 # handle 250
+		ct mark set ip saddr & 0.0.0.255 # handle 251
+		ct mark set ip saddr & 0.0.1.255 | 0.0.1.0 # handle 252
+		meta mark set th dport >> 1 | 0x1 # handle 253
+		meta mark set ip ttl & 15 # handle 254
+		meta mark set ip ttl | 256 # handle 255
+		meta mark set ip id & 3855 # handle 256
+		meta mark set udp length & 511 # handle 257
+		meta mark set ip6 dscp | 0x40 # handle 258
+		meta mark set ip dscp ^ lephb # handle 259
+		meta mark set meta length & 255 # handle 260
+		meta mark set ct mark & 0x000001ff | 0x00000100 # handle 261
+		meta mark set ip6 dscp # handle 262
+		meta mark set ip6 dscp << 2 # handle 263
+		ip6 dscp . tcp dport { 0x04 . 22 } # handle 265
+		vlan id . ip saddr { 5 . 1.2.3.4 } # handle 267
+		meta mark set vlan pcp # handle 268
+		meta mark set tcp doff # handle 269
+		meta mark set ip frag-off & 0x1fff # handle 270
+		meta mark set ether type # handle 271
+		meta mark set tcp dport map { 22 : 0x00000001, 80 : 0x00000002 } # handle 273
+		meta mark set vlan id map { 4 : 0x00000001, 8 : 0x00000002 } # handle 275
+		ct mark set ip6 dscp | cs2 # handle 276
+		tcp dport set tcp sport # handle 277
+		tcp dport set tcp sport & 255 # handle 278
+		ip dscp set ip dscp | cs2 # handle 279
+		ip saddr set ip daddr & 255.255.255.0 # handle 280
+		meta mark set meta mark | ip dscp # handle 281
+		ct mark set meta mark | 0x00000300 # handle 282
+		ct mark set meta mark & 0x000000ff # handle 283
+		ct mark set (meta mark & 0x0000ff00) >> 8 # handle 284
+		meta mark set (ip dscp | cs4) << 4 # handle 285
+		tcp dport & 255 == 5 # handle 286
+		tcp dport | 16 == 22 # handle 287
+		ip ttl & 15 == 3 # handle 288
+		ip dscp set ip dscp & cs6 # handle 289
+		ip dscp set ip dscp ^ lephb # handle 290
+		ip ecn set ip ecn | ect1 # handle 291
+		ip ttl set ip ttl & 240 # handle 292
+		ip ttl set ip ttl | 1 # handle 293
+		ip6 dscp set ip6 dscp | cs2 # handle 294
+		tcp dport set tcp dport | 1 # handle 295
+		tcp dport set tcp dport & 65520 # handle 296
+		tcp flags set tcp flags | syn # handle 297
+		tcp flags set tcp flags & (fin | syn | rst) # handle 298
+		ip saddr set tcp dport map { 22 : 1.2.3.4 } # handle 300
+		tcp option maxseg size set 1400 # handle 301
+		tcp option maxseg size set tcp option maxseg size # handle 302
+		meta priority set 1:5 # handle 303
+		ct zone set iif map { "lo" : 1 } # handle 305
+		ct event set new,related # handle 306
+		ct label set 5 # handle 307
+		ct mark set iifname map { "lo" : 0x00000001 } # handle 309
+		meta nftrace set 1 # handle 310
+		notrack # handle 311
 	}
 }
 table inet rules-tproxy { # handle 4
@@ -1165,54 +1149,50 @@ table ip rules-ip { # handle 5
 		tcp dport 22 # handle 4
 		ip protocol tcp # handle 5
 		tcp dport 22 # handle 6
-		tcp dport 22 # handle 7
-		icmp type echo-request # handle 8
-		icmp code 3 # handle 9
-		icmpv6 type echo-request # handle 10
-		igmp type membership-query # handle 11
-		ether saddr 00:11:22:33:44:55 # handle 12
-		ether type ip # handle 13
-		meta protocol ip # handle 14
-		meta protocol ip6 # handle 15
-		reject # handle 16
-		reject with icmp host-unreachable # handle 17
-		reject with tcp reset # handle 18
-		udp dport 5 reject # handle 19
-		udp dport 5 reject with icmp net-prohibited # handle 20
-		tcp dport 5 reject with tcp reset # handle 21
-		ip option rr exists # handle 22
-		rt ip nexthop 1.2.3.4 # handle 23
-		ct original ip saddr 1.2.3.4 # handle 24
-		ct original ip saddr 1.2.3.4 # handle 25
-		ct reply ip daddr 1.2.3.4 # handle 26
-		dup to 1.2.3.4 # handle 27
-		dup to 1.2.3.4 device "lo" # handle 28
-		dup to 1.2.3.4 device "eth0" # handle 29
-		dup to ip saddr map { 1.2.3.4 : 5.6.7.8 } # handle 31
-		gre ip6 saddr ::1 # handle 32
-		vlan id 5 # handle 33
-		ip saddr . ip daddr { 1.2.3.4 . 1.2.3.5 } # handle 35
-		fib saddr . iif oif missing # handle 36
-		fib daddr type local # handle 37
-		udp dport { 53, 5353 } counter packets 0 bytes 0 accept comment "dns" # handle 39
-		meta l4proto { tcp, udp } th dport { 53, 80 } accept # handle 42
-		ip saddr 1.2.3.4 ip daddr 5.6.7.8 # handle 43
-		ip daddr 1.2.3.4 ip saddr 5.6.7.8 # handle 44
-		ip saddr 1.2.3.4 ip daddr 5.6.7.8 ip protocol tcp # handle 45
-		ip ttl 5 ip protocol tcp # handle 46
-		ip saddr 1.2.3.0/24 ip daddr 5.6.7.8 # handle 47
-		ip id 5 ip frag-off 0x5 ip ttl 5 ip protocol tcp ip checksum 5 ip saddr 1.1.1.1 ip daddr 2.2.2.2 # handle 48
-		ip saddr 1.2.3.4 counter packets 0 bytes 0 ip daddr 5.6.7.8 # handle 49
-		ip length 5 ip id 6 # handle 50
-		ip dscp 0x05 ip length 6 # handle 51
-		tcp sport 5 tcp dport 7 tcp sequence 5 tcp ackseq 7 # handle 52
-		tcp sport 5 tcp dport != 7 # handle 53
-		tcp sport 5 tcp dport 7-9 # handle 54
-		tcp sport 5 tcp dport 7 tcp flags syn # handle 55
-		tcp sport 5 tcp dport 7 accept # handle 56
-		icmp type echo-request icmp code 0 icmp checksum 5 # handle 57
-		icmp type echo-request icmp code 0 # handle 58
-		ip saddr 1.2.3.4 tcp dport 5 # handle 59
+		icmp type echo-request # handle 7
+		icmp code 3 # handle 8
+		icmpv6 type echo-request # handle 9
+		igmp type membership-query # handle 10
+		ether saddr 00:11:22:33:44:55 # handle 11
+		ether type ip # handle 12
+		meta protocol ip # handle 13
+		meta protocol ip6 # handle 14
+		reject # handle 15
+		reject with icmp host-unreachable # handle 16
+		reject with tcp reset # handle 17
+		udp dport 5 reject # handle 18
+		udp dport 5 reject with icmp net-prohibited # handle 19
+		tcp dport 5 reject with tcp reset # handle 20
+		ip option rr exists # handle 21
+		rt ip nexthop 1.2.3.4 # handle 22
+		ct original ip saddr 1.2.3.4 # handle 23
+		dup to 1.2.3.4 # handle 24
+		dup to 1.2.3.4 device "lo" # handle 25
+		dup to 1.2.3.4 device "eth0" # handle 26
+		dup to ip saddr map { 1.2.3.4 : 5.6.7.8 } # handle 28
+		gre ip6 saddr ::1 # handle 29
+		vlan id 5 # handle 30
+		ip saddr . ip daddr { 1.2.3.4 . 1.2.3.5 } # handle 32
+		fib daddr type local # handle 33
+		udp dport { 53, 5353 } counter packets 0 bytes 0 accept comment "dns" # handle 35
+		meta l4proto { tcp, udp } th dport { 53, 80 } accept # handle 38
+		ip saddr 1.2.3.4 ip daddr 5.6.7.8 # handle 39
+		ip daddr 1.2.3.4 ip saddr 5.6.7.8 # handle 40
+		ip saddr 1.2.3.4 ip daddr 5.6.7.8 ip protocol tcp # handle 41
+		ip ttl 5 ip protocol tcp # handle 42
+		ip saddr 1.2.3.0/24 ip daddr 5.6.7.8 # handle 43
+		ip id 5 ip frag-off 0x5 ip ttl 5 ip protocol tcp ip checksum 5 ip saddr 1.1.1.1 ip daddr 2.2.2.2 # handle 44
+		ip saddr 1.2.3.4 counter packets 0 bytes 0 ip daddr 5.6.7.8 # handle 45
+		ip length 5 ip id 6 # handle 46
+		ip dscp 0x05 ip length 6 # handle 47
+		tcp sport 5 tcp dport 7 tcp sequence 5 tcp ackseq 7 # handle 48
+		tcp sport 5 tcp dport != 7 # handle 49
+		tcp sport 5 tcp dport 7-9 # handle 50
+		tcp sport 5 tcp dport 7 tcp flags syn # handle 51
+		tcp sport 5 tcp dport 7 accept # handle 52
+		icmp type echo-request icmp code 0 icmp checksum 5 # handle 53
+		icmp type echo-request icmp code 0 # handle 54
+		ip saddr 1.2.3.4 tcp dport 5 # handle 55
 	}
 }
 table ip6 rules-ip6 { # handle 6
@@ -1233,17 +1213,16 @@ table ip6 rules-ip6 { # handle 6
 		exthdr frag exists # handle 12
 		frag frag-off 5 # handle 13
 		rt ip6 nexthop ::1 # handle 14
-		ct original ip6 saddr ::1 # handle 15
-		dup to ::1 # handle 16
-		dup to ::1 device "lo" # handle 17
-		ip6 saddr ::1 ip6 daddr ::2 # handle 18
-		ip6 saddr fe80::/64 ip6 daddr ::2 # handle 19
-		ip6 daddr ::2 ip6 saddr fe80::/64 # handle 20
-		ip6 nexthdr tcp ip6 hoplimit 5 # handle 21
-		ip6 dscp 0x05 ip6 flowlabel 5 # handle 22
-		ip6 version 6 ip6 dscp 0x05 # handle 23
-		gre ip saddr 1.2.3.4 # handle 24
-		ip6 length 5 ip6 nexthdr tcp ip6 hoplimit 5 # handle 25
+		dup to ::1 # handle 15
+		dup to ::1 device "lo" # handle 16
+		ip6 saddr ::1 ip6 daddr ::2 # handle 17
+		ip6 saddr fe80::/64 ip6 daddr ::2 # handle 18
+		ip6 daddr ::2 ip6 saddr fe80::/64 # handle 19
+		ip6 nexthdr tcp ip6 hoplimit 5 # handle 20
+		ip6 dscp 0x05 ip6 flowlabel 5 # handle 21
+		ip6 version 6 ip6 dscp 0x05 # handle 22
+		gre ip saddr 1.2.3.4 # handle 23
+		ip6 length 5 ip6 nexthdr tcp ip6 hoplimit 5 # handle 24
 	}
 }
 table bridge rules-bridge { # handle 7

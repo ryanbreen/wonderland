@@ -4,8 +4,9 @@ use crate::kx::{self, Limit, Quota};
 use crate::parse::timeout_states;
 use crate::print::{amount, layer, synproxy, table_flags, Printer};
 use crate::proto::{self, family_word};
-use crate::raise;
-use crate::types::{self, show, Look};
+use crate::proof;
+use crate::raise::{self, Form};
+use crate::types::{self, plain, Look, Shown};
 
 /// A value, whose members keep their order.
 #[derive(Clone, Debug, PartialEq)]
@@ -116,15 +117,14 @@ impl Shaper<'_> {
             Look::Span => return seconds(value as u64),
             // An index that names nothing stays a word, as a name is.
             Look::Interface | Look::Realm => {
-                return text(show(ty, value, part.bits, self.p.names, self.p.how).trim_matches('"'));
+                return text(plain(ty, value, part.bits, self.p.names, self.p.how));
             }
             _ if ty.id == types::BOOLEAN.id => return Val::Bool(value != 0),
             _ => {}
         }
-        let shown = show(ty, value, part.bits, self.p.names, self.p.how);
-        let plain = shown.trim_matches('"');
-        let is_number = plain.starts_with("0x") || (!plain.is_empty() && plain.bytes().all(|b| b.is_ascii_digit()));
-        if is_number { n(value) } else { text(plain) }
+        let shown = plain(ty, value, part.bits, self.p.names, self.p.how);
+        let is_number = shown.starts_with("0x") || (!shown.is_empty() && shown.bytes().all(|b| b.is_ascii_digit()));
+        if is_number { n(value) } else { text(shown) }
     }
     /// A value that has several bits: each word, and a number for what no word has.
     fn bits(&self, value: u128, part: Part) -> Vec<Val> {
@@ -290,7 +290,11 @@ impl Shaper<'_> {
             m.push(("timeout", seconds(ms)));
         }
         if let Some(ms) = elem.expires {
+            // A program that reads this expects whole seconds, so the rest has a word of its own.
             m.push(("expires", n(ms / 1000)));
+            if ms % 1000 != 0 {
+                m.push(("expires_ms", n(ms)));
+            }
         }
         if let Some(comment) = &elem.comment {
             m.push(("comment", text(comment.clone())));
@@ -346,7 +350,7 @@ impl Shaper<'_> {
             },
             Act::Object(kind, name) => {
                 let name = match &name.node {
-                    Node::Symbol(word) => text(word.trim_matches('"')),
+                    Node::Symbol(word) => text(word.clone()),
                     _ => self.expr(name),
                 };
                 one(object_word(*kind), name)
@@ -470,7 +474,7 @@ impl Shaper<'_> {
     /// Statements of a set, which have not counted.
     fn plain(&self, with: &[Stmt]) -> Val {
         let how = types::Shown { stateless: true, ..self.p.how };
-        let p = Printer { names: self.p.names, how };
+        let p = Printer { how, ..*self.p };
         Val::List(with.iter().filter_map(|s| Shaper { p: &p, family: self.family }.stmt(s)).collect())
     }
     fn target(&self, target: &Target) -> Vec<(&'static str, Val)> {
@@ -536,8 +540,7 @@ impl Shaper<'_> {
         }
         one("chain", Val::Object(m))
     }
-    pub fn rule(&self, table: &Table, chain: &str, raw: &Raw) -> Val {
-        let rule = raise::rule(table, raw);
+    pub fn rule(&self, table: &Table, chain: &str, raw: &Raw, rule: &Rule) -> Val {
         let mut m = vec![
             ("family", text(family_word(table.family))),
             ("table", text(table.name.clone())),
@@ -551,7 +554,7 @@ impl Shaper<'_> {
     pub fn object(&self, table: &Table, object: &Object) -> Val {
         let mut m = Self::head(table, &object.name, object.handle);
         m.extend(object.comment.as_ref().map(|c| ("comment", text(c.clone()))));
-        let protocol = |p: u8| text(self.p.names.protocol_name(p).unwrap_or_else(|| p.to_string()));
+        let protocol = |p: u8| text(plain(&types::INET_PROTO, p.into(), 8, self.p.names, Shown::default()));
         match &object.thing {
             Thing::Counter { packets, bytes } => {
                 m.extend([("packets", n(*packets)), ("bytes", n(*bytes))]);
@@ -648,7 +651,7 @@ impl Shaper<'_> {
     }
     /// A set and its elements, where they are to be shown.
     pub fn whole_set(&self, table: &Table, set: &Set) -> Val {
-        let elems = if self.p.how.terse { Vec::new() } else { raise::elements(table, set, None, 0) };
+        let elems = if self.p.how.terse { Vec::new() } else { raise::elements(table, set, None, 0, Form::Full) };
         self.set(table, set, Some(&elems))
     }
     /// Everything of a table, with the rules after all that they can name.
@@ -663,7 +666,7 @@ impl Shaper<'_> {
         out
     }
     pub fn rules(&self, table: &Table, chain: &Chain) -> Vec<Val> {
-        chain.raw.iter().map(|r| self.rule(table, &chain.name, r)).collect()
+        chain.raw.iter().map(|r| proof::json(self.p, table, &chain.name, r)).collect()
     }
 }
 

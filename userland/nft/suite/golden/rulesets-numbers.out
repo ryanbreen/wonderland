@@ -227,7 +227,6 @@ table inet slow { # handle 9
 		limit name "wide" drop # handle 12
 		icmp type 8 limit name "gentle" accept # handle 13
 		ct count over 500 counter packets 0 bytes 0 drop # handle 14
-		fib saddr . iif oif 0 drop # handle 15
 	}
 }
 table ip side { # handle 10

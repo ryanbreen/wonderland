@@ -3,9 +3,10 @@ use crate::ast::*;
 use crate::elems::{ranges, split, Item, Shape, CATCH_ALL};
 use crate::json::Shaper;
 use crate::kernel::*;
+use crate::lex::named;
 use crate::make::Maker;
-use crate::print::Printer;
 use crate::proto::family_word;
+use crate::raise::Form;
 use crate::types::{self, Order, Shown};
 use bu_diag::file_error;
 use std::fmt::Write as _;
@@ -65,7 +66,7 @@ pub fn check(state: &State, task: &Task, whole: Span, is_alone: bool) -> Result<
 /// The text of a listing, from what the kernel had when the run began and what the commands before
 /// this one did to it.
 pub fn show(state: &State, how: Shown, verb: Verb, what: What, path: &Path) -> String {
-    let p = Printer { names: &state.names, how };
+    let p = state.printer(how);
     let mut out = String::new();
     let family = path.family.unwrap_or(0);
     let is_named = !path.name.text.is_empty();
@@ -77,7 +78,7 @@ pub fn show(state: &State, how: Shown, verb: Verb, what: What, path: &Path) -> S
         let plain = |s: &&Set| s.flags & ANONYMOUS == 0 && (!is_named || s.name == path.name.text);
         let blocks: Vec<String> = match what {
             What::Table if path.table.text.is_empty() => {
-                let _ = writeln!(out, "table {} {}", family_word(t.family), crate::lex::named(&t.name));
+                let _ = writeln!(out, "table {} {}", family_word(t.family), named(&t.name));
                 continue;
             }
             What::Table | What::Ruleset => {
@@ -139,7 +140,7 @@ pub fn show(state: &State, how: Shown, verb: Verb, what: What, path: &Path) -> S
 
 /// The same as JSON, where each thing stands alone and says what table it is in.
 pub fn json(state: &State, how: Shown, verb: Verb, what: What, path: &Path) -> String {
-    let p = Printer { names: &state.names, how };
+    let p = state.printer(how);
     let mut out = Vec::new();
     let family = path.family.unwrap_or(0);
     let is_named = !path.name.text.is_empty();
@@ -158,7 +159,7 @@ pub fn json(state: &State, how: Shown, verb: Verb, what: What, path: &Path) -> S
             What::Rule if verb == Verb::Reset && !is_named => out.extend(s.whole_table(t)),
             What::Rule if path.handle.is_some() => {
                 let only = |r: &&Raw| path.handle.is_some_and(|h| h.0 == r.handle);
-                out.extend(chains.flat_map(|c| c.raw.iter().filter(only).map(|r| s.rule(t, &c.name, r))));
+                out.extend(chains.flat_map(|c| c.raw.iter().filter(only).map(|r| crate::proof::json(&p, t, &c.name, r))));
             }
             What::Chain if !is_named => out.extend(chains.map(|c| s.chain(t, c))),
             What::Rule | What::Chain => {
@@ -225,14 +226,14 @@ pub fn elements(state: &mut State, how: Shown, verb: Verb, path: &Path, elems: &
             }
             let alone = Set { items: one, ..shown.head() };
             let t = state.table(family, &path.table.text).cloned().unwrap_or_default();
-            out.extend(crate::raise::elements(&t, &alone, None, 0));
+            out.extend(crate::raise::elements(&t, &alone, None, 0, Form::Full));
         }
     } else {
         let t = state.table(family, &path.table.text).cloned().unwrap_or_default();
-        out = crate::raise::elements(&t, &shown, None, 0);
+        out = crate::raise::elements(&t, &shown, None, 0, Form::Full);
     }
     shown.items.clear();
-    let p = Printer { names: &state.names, how };
+    let p = state.printer(how);
     let t = state.table(family, &path.table.text).cloned().unwrap_or_default();
     Ok(p.some(&t, vec![p.set_with(&shown, &out)]))
 }
@@ -268,13 +269,13 @@ pub fn hooks(state: &mut State, path: &Path) -> std::io::Result<String> {
                 if found.is_empty() {
                     continue;
                 }
-                let device = name.as_ref().map(|d| format!(" device {d}")).unwrap_or_default();
+                let device = name.as_ref().map(|d| format!(" device {}", named(d))).unwrap_or_default();
                 let _ = writeln!(blocks, "\thook {word}{device} {{");
                 for hook in found {
                     let n = hook.priority;
                     let sign = if n < 0 { '-' } else if n > 0 { '+' } else { ' ' };
                     let what = match &hook.chain {
-                        Some((family, table, chain)) => format!("chain {} {table} {chain}", family_word(*family)),
+                        Some((family, table, chain)) => format!("chain {} {} {}", family_word(*family), named(table), named(chain)),
                         None => hook.function.clone(),
                     };
                     let module = hook.module.map(|m| format!(" [{m}]")).unwrap_or_default();

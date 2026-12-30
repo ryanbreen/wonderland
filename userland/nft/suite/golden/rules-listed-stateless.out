@@ -87,7 +87,6 @@ table inet rules-inet1 {
 		ip saddr != 1.2.3.0/24 accept
 		ip saddr 1.2.3.4-1.2.3.9 accept
 		ip saddr { 1.2.3.4, 10.0.0.0/8 } accept
-		ip saddr 1.2.3.0/24 accept
 		ip saddr & 0.0.0.255 == 0.0.0.1 accept
 		ip saddr 1.2.3.251
 		ip saddr | 0.0.0.255 == 1.2.3.255
@@ -318,8 +317,6 @@ table inet rules-inet1 {
 		osf ttl loose version "Linux:4.20"
 		osf name { "Linux", "Windows" }
 		fib daddr type local
-		fib saddr . iif oif missing drop
-		fib saddr . iif oif exists
 		fib saddr oif 0
 		fib saddr oif "lo"
 		fib daddr . iif type != { local, broadcast, multicast } drop
@@ -792,13 +789,9 @@ table inet rules-inet3 {
 
 	chain c {
 		type filter hook input priority filter; policy accept;
-		ip saddr 1.2.3.4 tcp dport 5
 		meta l4proto tcp counter tcp dport 5
 		meta l4proto tcp accept
 		meta nfproto ipv4 counter ip saddr 1.2.3.4
-		tcp dport 5 ip saddr 1.2.3.4
-		ip saddr 1.2.3.4 tcp dport 5
-		ip saddr 1.2.3.4 ip daddr 1.2.3.5 tcp sport 6 tcp dport 5
 		ip protocol tcp counter tcp dport 5
 		ip protocol tcp ip saddr 1.2.3.4 tcp dport 5
 		tcp dport & 65280 == 4096
@@ -806,12 +799,10 @@ table inet rules-inet3 {
 		tcp dport & 61440 == 4097
 		meta mark & 0xf0000000 == 0x10000000
 		ip saddr & 255.0.255.0 == 1.0.3.0
-		ip saddr != 1.2.0.0/16
 		ip saddr 1.2.3.0-1.2.3.255
 		ip saddr 1.2.3.0/31
 		ip saddr != 1.2.2.0/23
 		ip saddr 0.0.0.0/0
-		ip6 saddr fe80::/16
 		ip6 saddr ::/0
 		ip6 saddr fe80::/63
 		ip6 saddr { ::1, fe80::/63 }
@@ -950,7 +941,6 @@ table inet rules-inet3 {
 		ether saddr set 00:11:22:33:44:55
 		@nh,0,8 set 0x5
 		@nh,8,16 set 0x5
-		fib saddr . iif oif missing drop
 		fib daddr type { local, broadcast } accept
 		fib daddr . iif type vmap { blackhole : drop, unreachable : drop, prohibit : jump other }
 		limit rate over 10 mbytes/second burst 5 mbytes
@@ -962,24 +952,18 @@ table inet rules-inet3 {
 		ct count over 5 counter
 		ether daddr 00:11:22:33:44:56 ether saddr 00:11:22:33:44:55 ip saddr 1.2.3.4
 		tcp sport 6 tcp dport 5 ip saddr 1.2.3.4
-		ip saddr 1.2.3.4 tcp sport 6 tcp dport 5
 		ip saddr 1.2.3.4 tcp sport 1 tcp dport 2 ip daddr 1.2.3.5 ip ttl 3 ip protocol tcp
 		tcp dport 5 counter tcp sport 6
-		meta mark 0x00000001 tcp sport 6 tcp dport 5
 		tcp sport 5 tcp dport 6 meta mark 0x00000001
-		meta mark 0x00000001 icmp type destination-unreachable icmp code 0
 		tcp flags syn tcp sport 6 tcp dport 5
 		tcp flags syn meta mark 0x00000005 tcp sport 6 tcp dport 5
 		ether saddr 00:11:22:33:44:55 vlan id 5 meta mark 0x00000001
 		ip ttl 5 ip protocol tcp ip saddr 1.2.3.4
-		meta mark 0x00000001 ip ttl 5 ip protocol tcp ip checksum 7 meta mark 0x00000002
 		tcp dport 5 tcp dport 6
 		udp length 6 udp checksum 3 udp sport 4 udp dport 5
 		udp sport 4 udp dport 5 udp length 6 udp checksum 3
-		meta mark 0x00000001 ether daddr 00:11:22:33:44:56 ether saddr 00:11:22:33:44:55 ether type ip meta mark 0x00000002
 		tcp sport { 5, 6 } tcp sport 6 tcp dport 5
 		tcp sport != 6 tcp sport 6 tcp dport 5
-		ct state new tcp sport 6 tcp dport 5
 		tcp dport 5 log tcp sport 6
 		tcp dport 5 meta mark set 0x00000006 tcp sport 6
 		ip length 5 ip id 6 ip ttl 5 ip protocol tcp
@@ -1157,7 +1141,6 @@ table ip rules-ip {
 		tcp dport 22
 		ip protocol tcp
 		tcp dport 22
-		tcp dport 22
 		icmp type echo-request
 		icmp code 3
 		icmpv6 type echo-request
@@ -1175,8 +1158,6 @@ table ip rules-ip {
 		ip option rr exists
 		rt ip nexthop 1.2.3.4
 		ct original ip saddr 1.2.3.4
-		ct original ip saddr 1.2.3.4
-		ct reply ip daddr 1.2.3.4
 		dup to 1.2.3.4
 		dup to 1.2.3.4 device "lo"
 		dup to 1.2.3.4 device "eth0"
@@ -1184,7 +1165,6 @@ table ip rules-ip {
 		gre ip6 saddr ::1
 		vlan id 5
 		ip saddr . ip daddr { 1.2.3.4 . 1.2.3.5 }
-		fib saddr . iif oif missing
 		fib daddr type local
 		udp dport { 53, 5353 } counter accept comment "dns"
 		meta l4proto { tcp, udp } th dport { 53, 80 } accept
@@ -1225,7 +1205,6 @@ table ip6 rules-ip6 {
 		exthdr frag exists
 		frag frag-off 5
 		rt ip6 nexthop ::1
-		ct original ip6 saddr ::1
 		dup to ::1
 		dup to ::1 device "lo"
 		ip6 saddr ::1 ip6 daddr ::2

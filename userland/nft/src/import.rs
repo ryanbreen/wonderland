@@ -5,7 +5,7 @@ use crate::kx::{Limit, Log, Quota};
 use crate::lex::{tokens, Tok};
 use crate::parse::{timeout_states, Parser, Source};
 use crate::proto::{self, family, Extra, Header};
-use crate::stmt::{extra_field, field_of, text_node, LEVELS};
+use crate::stmt::{extra_field, field_of, presence_of, text_node, LEVELS};
 use crate::types;
 use bu_json::Json;
 use std::cell::RefCell;
@@ -527,29 +527,27 @@ fn extra(word: &str, group: u32, inner: &J) -> R<Expr> {
     let m = Members::new(word, inner)?;
     let raw = |kind, field, at, bits| Node::Exthdr(Exthdr { extra: None, group, kind, field, at, bits, present: false });
     let node = if group == proto::DCCP_OPTION {
-        raw(need_small(&m, "type")?, None, 0, 8)
+        presence_of(None, group, need_small(&m, "type")?)
     } else if let Some(kind) = m.small("base")? {
         let (at, bits) = (need_small(&m, "offset")?, need_small(&m, "len")?);
         if group == proto::TCP_OPTION { crate::stmt::raw_option(kind, at, bits) } else { raw(kind, None, at, bits) }
     } else {
         let name = m.need("name")?;
         if let (J::Number(_), proto::TCP_OPTION) = (name, group) {
-            raw(need_small(&m, "name")?, Some(0), 0, 8)
+            presence_of(None, group, need_small(&m, "name")?)
         } else {
             let name = name.text("name")?;
             let Some(extra) = Extra::named(group, name) else { return bad(format!("Unknown {word} '{name}'.")) };
-            let at = match (m.text("field")?, m.number("offset")?) {
-                (None, _) if group == proto::TCP_OPTION => extra.field("kind").unwrap_or(0),
-                (None, _) => 0,
+            match (m.text("field")?, m.number("offset")?) {
+                (None, _) => presence_of(Some(extra), group, extra.kind),
                 (Some(field), offset) => {
                     let full = offset.map_or_else(|| field.to_string(), |n| format!("{field}[{n}]"));
                     match extra.field(&full) {
-                        Some(at) => at,
+                        Some(at) => extra_field(Some(extra), at),
                         None => return bad(format!("Unknown {name} field '{full}'.")),
                     }
                 }
-            };
-            extra_field(Some(extra), at)
+            }
         }
     };
     m.done()?;
@@ -585,6 +583,9 @@ fn element(json: &J) -> R<Elem> {
     let mut elem = Elem::new(value(m.need("val")?)?);
     elem.timeout = m.span("timeout")?;
     elem.expires = m.span("expires")?;
+    if let Some(ms) = m.number("expires_ms")? {
+        elem.expires = Some(ms);
+    }
     elem.comment = comment(&m)?;
     // What the element counts with stands beside its value, in the order of the set.
     for (name, inner) in m.all.iter().filter(|a| COUNTING.contains(&&a.0[..])) {
@@ -889,6 +890,13 @@ fn statements(json: &J) -> R<Vec<Stmt>> {
         let one = match (item, item.single()) {
             (_, Some((word, inner))) => statement(word, inner),
             (J::Object(_), _) => bad("Malformed object (too many properties)."),
+            // A listing has a jump to a chain without a name as text.
+            (J::Text(text), _) if text.starts_with("jump {") || text.starts_with("goto {") => {
+                match crate::proof::read(text).map(|rule| rule.stmts) {
+                    Some(mut stmts) if stmts.len() == 1 => Ok(stmts.remove(0)),
+                    _ => bad("Invalid jump to a chain without a name."),
+                }
+            }
             _ => bad(format!("Unexpected expr array element of type {}, expected object.", item.kind())),
         };
         out.push(one.within(|| format!("Parsing expr array at index {at} failed."))?);
@@ -1363,6 +1371,14 @@ pub fn commands(text: &[u8]) -> Option<std::result::Result<Vec<Command>, Vec<Tro
         Ok(out)
     };
     Some(all().map_err(|what| what.into_iter().map(|w| Trouble::new(Span::default(), w)).collect()))
+}
+
+/// The rule of one thing of a listing.
+pub fn one_rule(line: &str) -> Option<Rule> {
+    match command(&J::read(line.as_bytes())?).ok()?? {
+        Task::Rule(_, _, rule) => Some(rule),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

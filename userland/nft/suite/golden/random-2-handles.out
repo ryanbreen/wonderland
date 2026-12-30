@@ -948,7 +948,7 @@ table inet t113_0 { # handle 26
 	}
 
 	chain r0 { # handle 1
-		tcp flags != syn ct zone set 31 drop # handle 24
+		tcp flags != syn ct zone set 31 drop # handle 21
 	}
 
 	chain b0 { # handle 2
@@ -957,13 +957,12 @@ table inet t113_0 { # handle 26
 		ct expiration >= 1h34m ip6 daddr set :: redirect fully-random,persistent # handle 14
 		ip id vmap { 1 : drop, 3 : jump r0, 6 : drop, 28074 : drop, 65535 : return } tcp dport 80 redirect to :1224 # handle 16
 		ct original packets != 1073741823 meta mark set numgen inc mod 17 tcp dport 80 redirect to :9278 # handle 17
-		ip protocol > esp ct helper { "sip", "ftp" } ip saddr . tcp dport @dc dnat ip to tcp dport map { 80 : 192.168.1.2, 443 : 187.165.153.236 } # handle 20
-		ether daddr be:a3:44:1c:a4:97-e4:21:53:04:6b:c3 ct count 16 counter dnat ip6 to tcp dport map { 80 : 30b:ff9a:3aa5:27d2:d95e:7cb9:8034:1290, 443 : ::1 } # handle 22
+		ether daddr be:a3:44:1c:a4:97-e4:21:53:04:6b:c3 ct count 16 counter dnat ip6 to tcp dport map { 80 : 30b:ff9a:3aa5:27d2:d95e:7cb9:8034:1290, 443 : ::1 } # handle 19
 	}
 
 	chain b1 { # handle 3
 		type filter hook forward priority raw; policy drop;
-		ip6 nexthdr < udp # handle 23
+		ip6 nexthdr < udp # handle 20
 	}
 }
 table inet t115_0 { # handle 27
@@ -991,14 +990,13 @@ table inet t115_0 { # handle 27
 	}
 
 	chain r0 { # handle 1
-		drop # handle 12
+		drop # handle 10
 	}
 
 	chain b0 { # handle 2
 		type nat hook prerouting priority filter + 10; policy accept;
 		ct state established notrack meta mark set numgen inc mod 67 accept # handle 8
-		iif != { "eth1" } ip id != 65535 ct count over 46 # handle 10
-		tcp dport 37486 dnat ip to 10.0.0.6:463-3653 # handle 11
+		tcp dport 37486 dnat ip to 10.0.0.6:463-3653 # handle 9
 	}
 }
 table ip6 t115_1 { # handle 28

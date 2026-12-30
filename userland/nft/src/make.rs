@@ -59,6 +59,8 @@ pub struct Maker<'a> {
     compared: Vec<(u32, u32, Span)>,
     transport_at: Span,
     stmt_at: Span,
+    /// The rule has written to the packet, so a check of it stays where it is needed.
+    wrote: bool,
     /// Fields stand for their types alone, as after `typeof`: no header has to be there.
     pub is_free: bool,
     /// The bits that the constants of a value may have, where it goes to a longer place.
@@ -122,6 +124,7 @@ impl<'a> Maker<'a> {
             compared: Vec::new(),
             transport_at: Span::default(),
             stmt_at: Span::default(),
+            wrote: false,
             is_free: false,
             room: 0,
             made: Vec::new(),
@@ -137,6 +140,7 @@ impl<'a> Maker<'a> {
         self.steps = Vec::new();
         self.breaks = vec![0];
         self.compared.clear();
+        self.wrote = false;
         let mut end: Option<Span> = None;
         for stmt in &rule.stmts {
             if let Some(end) = end {
@@ -245,35 +249,28 @@ impl<'a> Maker<'a> {
     }
 
     fn need_link(&mut self, header: &'static Header, at: Span, tunnel: Option<&'static Header>) -> Result<()> {
-        let is_bridge = self.family == 7 || tunnel.is_some();
-        if !is_bridge && self.layers(tunnel).no_ether {
+        if self.layers(tunnel).no_link() {
             let what = format!("conflicting link layer protocols specified: unknown vs. {}", header.name);
             return Err(Trouble::new(at, what));
         }
-        if !is_bridge && !self.layers(tunnel).sure_link() {
+        if !self.layers(tunnel).has_link() {
             self.check(Kx::Meta(Way::To(1), IIFTYPE), 1u16.to_ne_bytes().to_vec(), tunnel);
-            self.layers(tunnel).link = true;
-            self.layers(tunnel).open.link = false;
+            self.layers(tunnel).is_ethernet();
         }
         Ok(())
     }
     fn need_vlan(&mut self, at: Span, tunnel: Option<&'static Header>) -> Result<()> {
         self.need_link(&VLAN, at, tunnel)?;
-        if !self.layers(tunnel).sure_ether().is_some_and(is_vlan) {
+        if !self.layers(tunnel).has_tag() {
             self.agrees(proto::LINK, 96, at, tunnel)?;
             self.check_ether(12, VLAN.key, tunnel);
-            self.is_ether(VLAN.key, tunnel);
+            self.layers(tunnel).is_tagged();
         }
         Ok(())
     }
-    /// The type of Ethernet is checked.
-    fn is_ether(&mut self, key: u32, tunnel: Option<&'static Header>) {
-        let layers = self.layers(tunnel);
-        layers.ether = Some(key);
-        layers.open.ether = false;
-    }
     fn need_net(&mut self, header: &'static Header, at: Span, by_type: bool, tunnel: Option<&'static Header>) -> Result<()> {
         let family = self.family;
+        let family_of_rule = family;
         let layers = self.layers(tunnel).clone();
         if let Some(known) = layers.other_net(header) {
             let what = format!("conflicting network layer protocols specified: {} vs. {}", known.name, header.name);
@@ -282,19 +279,17 @@ impl<'a> Maker<'a> {
         if layers.sure_net().is_some() {
             return Ok(());
         }
-        if family != 7 && tunnel.is_none() && layers.no_ether {
+        if family != 7 && tunnel.is_none() && layers.no_link() {
             return Err(Trouble::new(at, format!("conflicting protocols specified: unknown vs. {}", header.name)));
         }
         let is_bridge = tunnel.is_some() || family == 7;
-        match layers.check_of(family, header, by_type, tunnel) {
+        let check = layers.check_of(family, header, by_type, tunnel);
+        match check {
             Check::Tagged => {
                 if !by_type {
                     self.agrees(proto::LINK, 128, at, tunnel)?;
                 }
                 self.check_ether(16, header.key, tunnel);
-                let layers = self.layers(tunnel);
-                layers.tagged = Some(header.key);
-                layers.open.tagged = false;
             }
             Check::Protocol => {
                 let key = (header.key as u16).to_be_bytes().to_vec();
@@ -310,7 +305,6 @@ impl<'a> Maker<'a> {
                 }
                 self.check_ether(12, header.key, tunnel);
                 self.compared.push((proto::LINK, 96, at));
-                self.is_ether(header.key, tunnel);
             }
             Check::Family => {
                 let family = match header.id {
@@ -324,8 +318,7 @@ impl<'a> Maker<'a> {
                 self.check(Kx::Meta(Way::To(1), NFPROTO), vec![family], tunnel);
             }
         }
-        self.layers(tunnel).net = Some(header);
-        self.layers(tunnel).open.net = false;
+        self.layers(tunnel).is_checked(if is_bridge { 7 } else { family_of_rule }, header, check);
         self.net_at = at;
         Ok(())
     }
@@ -339,12 +332,8 @@ impl<'a> Maker<'a> {
         }
         let layers = self.layers(tunnel).clone();
         let name = |n: u32| Header::transport(n).map_or("unknown", |h| h.name);
-        let is_several = layers.named.len() > 1 || layers.open.transport;
-        if let (Some(other), true) = (layers.named.iter().find(|n| **n != header.key), is_several) {
-            return Err(Trouble::new(at, format!("conflicting protocols specified: {} vs. {}", name(*other), header.name)));
-        }
         if let Some(known) = layers.other_transport(header.key) {
-            let what = if layers.open.transport { "protocols" } else { "transport layer protocols" };
+            let what = if layers.has_several_transports() { "protocols" } else { "transport layer protocols" };
             return Err(Trouble::new(at, format!("conflicting {what} specified: {} vs. {}", name(known), header.name)));
         }
         if layers.sure_transport().is_some() {
@@ -364,9 +353,7 @@ impl<'a> Maker<'a> {
             })?;
         }
         self.check(Kx::Meta(Way::To(1), L4PROTO), vec![header.key as u8], tunnel);
-        self.layers(tunnel).transport = Transport::Is(header.key);
-        self.layers(tunnel).open.transport = false;
-        self.layers(tunnel).named.push(header.key);
+        self.layers(tunnel).is_transport(header.key);
         self.transport_at = at;
         Ok(())
     }
@@ -393,13 +380,14 @@ impl<'a> Maker<'a> {
         if types.is_empty() {
             return Ok(());
         }
-        if let Some(known) = &self.layers(p.tunnel).icmp {
-            if known.are_all(types) {
-                return Ok(());
-            }
-            if !known.is_open && !known.list.iter().any(|t| types.contains(t)) {
+        let known = self.layers(p.tunnel).icmp.clone();
+        if are_all(&known, types) {
+            return Ok(());
+        }
+        if let Some(first) = known.first() {
+            if !known.iter().any(|t| types.iter().any(|n| u32::from(*n) == *t)) {
                 // An answer counts as its request.
-                let has = match known.list[0] {
+                let has = match *first {
                     0 if header == &ICMP => 8,
                     129 if header != &ICMP => 128,
                     n => n,
@@ -414,7 +402,7 @@ impl<'a> Maker<'a> {
         done
     }
     fn need_types(&mut self, p: &Payload, header: &'static Header, types: &'static [u8]) -> Result<()> {
-        self.layers(p.tunnel).icmp = Some(Types { list: types.to_vec(), is_open: false, is_check: true });
+        self.layers(p.tunnel).icmp = types.iter().map(|n| u32::from(*n)).collect();
         let load = Kx::Payload { reg: 1, base: proto::TRANSPORT, offset: 0, len: 1 };
         if let [one] = types {
             self.check(load, vec![*one], p.tunnel);
@@ -452,6 +440,9 @@ impl<'a> Maker<'a> {
     }
     /// Make a check that stands before everything else in the rule.
     fn first(&mut self, make: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
+        if self.wrote {
+            return make(self);
+        }
         let from = self.steps.len();
         make(self)?;
         let count = self.steps.len() - from;
@@ -463,10 +454,10 @@ impl<'a> Maker<'a> {
         if tunnel == &GRE || tunnel == &GRETAP {
             return self.need_transport(&GRE, at, None);
         }
-        match self.layers.transport {
-            Transport::Is(_) => self.need_transport(&UDP, at, None),
-            _ => Err(Trouble::new(at, "no transport protocol specified")),
+        if !self.layers.asks_transport {
+            return Err(Trouble::new(at, "no transport protocol specified"));
         }
+        self.need_transport(&UDP, at, None)
     }
 
     /// Remember what a comparison says about the headers.
@@ -476,24 +467,23 @@ impl<'a> Maker<'a> {
             _ => None,
         };
         let family = if tunnel.is_some() { 7 } else { self.family };
-        let before = (self.layers.net, self.layers.transport);
-        let (values, are_all): (Vec<u32>, bool) = match &right.node {
-            Node::Number(n) => (vec![*n as u32], true),
+        let before = (self.layers.sure_net(), self.layers.sure_transport());
+        self.layers(tunnel).asks(left);
+        let values: Vec<u32> = match &right.node {
+            Node::Number(n) => vec![*n as u32],
             Node::Set(elems) if left.ty.0.len() == 1 => {
-                let values = elems.iter().filter_map(|e| elems::key(self, &e.key, &left.ty).ok()?.number());
-                let values: Vec<u32> = values.map(|n| n as u32).collect();
-                let are_all = values.len() == elems.len();
-                (values, are_all)
+                let values = elems.iter().map(|e| elems::key(self, &e.key, &left.ty).ok()?.number().map(|n| n as u32));
+                values.collect::<Option<_>>().unwrap_or_default()
             }
-            // Nothing is known of what a set with a name holds.
-            Node::Named(_) if matches!(left.node, Node::Meta(_)) => (vec![u32::MAX], false),
-            _ => return,
+            _ => Vec::new(),
         };
-        self.layers(tunnel).learn(family, left, &values, are_all);
-        if self.layers.net != before.0 {
+        if !values.is_empty() {
+            self.layers(tunnel).learn(family, left, &values);
+        }
+        if self.layers.sure_net() != before.0 {
             self.net_at = self.stmt_at;
         }
-        if self.layers.transport != before.1 {
+        if self.layers.sure_transport() != before.1 {
             self.transport_at = self.stmt_at;
         }
     }
@@ -613,11 +603,12 @@ impl<'a> Maker<'a> {
                     return Err(Trouble::new(e.at, what));
                 }
                 out.ty = a.ty.clone();
-                // What moves bits works on a number of this machine, with all bytes that were read.
-                if by && a.part().len() < room(&a) {
-                    out.ty = Ty::one(&types::HOST_INTEGER, room(&a) as u32 * 8);
-                } else if by && a.part().len() > 1 && order_of(a.part()) == Order::Big && a.ty.0.len() == 1 {
-                    out.ty = Ty::one(&types::HOST_INTEGER, a.part().bits);
+                // What moves bits works on all bytes that were read, as a number of this machine, and
+                // any of their bits may be set then.
+                if by && a.ty.0.len() == 1 {
+                    let bits = room(&a) as u32 * 8;
+                    let is_turned = bits > 8 && order_of(a.part()) == Order::Big || a.part().len() < room(&a);
+                    out.ty = Ty::one(if is_turned { &types::HOST_INTEGER } else { a.part().ty }, bits);
                 }
                 out.node = Node::Binary(*op, Box::new(a), Box::new(b));
             }
@@ -956,13 +947,14 @@ impl<'a> Maker<'a> {
     fn look_in(&mut self, rel: Rel, left: &Expr, name: &str, right: &Expr) -> Result<()> {
         let set = self.named_set(name, right)?;
         self.same_type(left, &set.key, right)?;
+        fits(left, &set.key, name, right)?;
         self.load_ordered(left, 0, set.flags & INTERVAL != 0);
         if rel != Rel::Implicit && rel != Rel::Eq && rel != Rel::Ne {
             let what = format!("Binary operation ({}) is undefined for set lookups", rel.sign());
             return Err(Trouble::new(left.at, what));
         }
         self.put(Kx::Lookup { set: name.into(), set_id: 0, reg: 1, dreg: None, not: rel == Rel::Ne });
-        self.learn(left, right);
+        self.layers.asks(left);
         Ok(())
     }
     fn named_set(&self, name: &str, e: &Expr) -> Result<Set> {
@@ -1115,10 +1107,10 @@ impl<'a> Maker<'a> {
                 }
             }
         }
-        if let Node::Payload(Payload { header: Some(_), base, at, tunnel: None, .. }) = left.node {
+        if let (0, Node::Payload(Payload { header: Some(_), base, at, tunnel: None, .. })) = (op, &left.node) {
             // The header of a VLAN follows the two addresses and the type of Ethernet.
             let skip = if matches!(left.node, Node::Payload(Payload { header: Some((h, _)), .. }) if h == &VLAN) { 112 } else { 0 };
-            self.compared.push((base, at + skip, self.stmt_at));
+            self.compared.push((*base, at + skip, self.stmt_at));
         }
         let part = left.part();
         let order = order_of(part);
@@ -1229,6 +1221,7 @@ impl<'a> Maker<'a> {
                         set.key.about(), key.ty.about());
                     return Err(Trouble::with(target.at, key.at, what));
                 }
+                fits(&key, &set.key, name, target)?;
                 self.load_ordered(&key, from, set.flags & INTERVAL != 0);
                 self.put(Kx::Lookup { set: name.clone(), set_id: 0, reg: register(from), dreg: Some(to), not: false });
             }
@@ -1258,6 +1251,7 @@ impl<'a> Maker<'a> {
                             if set.object == 0 {
                                 return Err(Trouble::new(target.at, "Expression is not a map"));
                             }
+                            fits(&key, &set.key, name, target)?;
                             self.load_ordered(&key, 0, set.flags & INTERVAL != 0);
                             (name.clone(), 0)
                         }
@@ -1344,6 +1338,7 @@ impl<'a> Maker<'a> {
                     return self.act(&Act::Object(SECMARK, value.clone()));
                 }
                 self.assign(to, value)?;
+                self.forget(to);
             }
             Act::Dynset { op, set, key, data, timeout, with } => {
                 let Node::Named(name) = &set.node else { return Ok(()) };
@@ -1382,6 +1377,7 @@ impl<'a> Maker<'a> {
             Act::Reset(e) => {
                 if let Node::Exthdr(x) = &e.node {
                     self.put(Kx::ExthdrReset(x.kind));
+                    self.forget(e);
                 }
             }
             other => {
@@ -1413,6 +1409,14 @@ impl<'a> Maker<'a> {
             return Err(Trouble::new(key.at, format!("existing set '{name}' has size {held}, meter has {size}")));
         }
         Ok(Some(set))
+    }
+    /// This was written, so what the rule knew of it no longer holds.
+    fn forget(&mut self, to: &Expr) {
+        if let Some(base) = written(to) {
+            self.wrote = true;
+            self.layers.forget(base, self.family);
+            self.compared.retain(|c| c.0 < base);
+        }
     }
     /// The first letters of the statement.
     fn at_word(&self, letters: u32) -> Span {
@@ -1494,10 +1498,11 @@ impl<'a> Maker<'a> {
                 if self.layers.other_transport(6).is_some() {
                     return Err(Trouble::with(at, self.transport_at, "you cannot use tcp reset with this protocol"));
                 }
-                match self.layers.transport {
-                    // A set allows more than this.
-                    Transport::Is(_) => self.need_transport(&proto::TCP, at, None)?,
-                    Transport::Unknown => self.first(|m| m.need_transport(&proto::TCP, at, None))?,
+                // A set allows more than this.
+                if self.layers.asks_transport {
+                    self.need_transport(&proto::TCP, at, None)?;
+                } else {
+                    self.first(|m| m.need_transport(&proto::TCP, at, None))?;
                 }
                 (1, 0)
             }
@@ -1626,7 +1631,7 @@ impl<'a> Maker<'a> {
         let word_at = self.at_word(word.len() as u32);
         let gives_port = |e: &Expr| matches!(&e.node, Node::Map(_, t) if matches!(&t.node, Node::Set(es)
             if es.iter().any(|e| e.data.as_ref().is_some_and(|d| matches!(d.node, Node::Concat(_))))));
-        let port_known = |m: &Self| !matches!(m.layers.transport, Transport::Unknown);
+        let port_known = |m: &Self| m.layers.asks_transport;
         if let Some(port) = &target.port {
             let is_map = matches!(port.node, Node::Map(..));
             if !port_known(self) && !is_map {
@@ -1787,9 +1792,8 @@ impl<'a> Maker<'a> {
 
     fn tproxy(&mut self, target: &Target) -> Result<()> {
         let at = self.at;
-        match self.layers.transport {
-            Transport::Is(_) => {}
-            Transport::Unknown => return Err(Trouble::new(at, "Transparent proxy support requires transport protocol match")),
+        if !self.layers.asks_transport {
+            return Err(Trouble::new(at, "Transparent proxy support requires transport protocol match"));
         }
         let mut family = target.family.unwrap_or(if self.family == 1 { 0 } else { self.family });
         if let (Some(net), 0) = (self.layers.sure_net(), family) {
@@ -1882,7 +1886,7 @@ impl<'a> Maker<'a> {
                 self.argument(value, &ty, 1)?;
                 self.at = at;
                 let (offset, len) = place(p.at, p.bits);
-                self.put(write(p, offset + skip(p), len));
+                self.put(payload_set(p, offset + skip(p), len, 1));
             }
             Node::Exthdr(x) => {
                 self.argument(value, &ty, 1)?;
@@ -1937,7 +1941,7 @@ impl<'a> Maker<'a> {
             return Err(Trouble::new(value.at, "payload statement for this expression is not supported"));
         }
         self.at = at;
-        self.put(write(p, offset + skip, len));
+        self.put(payload_set(p, offset + skip, len, 1));
         Ok(())
     }
 
@@ -1945,6 +1949,7 @@ impl<'a> Maker<'a> {
     fn dynset(&mut self, op: u32, name: &str, set_id: u32, set: &Set, key: &Expr, data: Option<&Expr>, timeout: Option<u64>, with: &[Stmt], at: &Expr) -> Result<()> {
         let key = self.key_for(key, Some(&set.key))?;
         self.same_type(&key, &set.key, at)?;
+        fits(&key, &set.key, name, at)?;
         let mut to = None;
         let value = match (data, &set.data) {
             (Some(value), Some(ty)) => Some((value, ty.clone())),
@@ -1956,6 +1961,9 @@ impl<'a> Maker<'a> {
             Some((value, _)) if !value.is_constant() && !matches!(value.node, Node::Map(..)) => Some(self.field(value)?),
             _ => None,
         };
+        if let (Some(field), Some(ty)) = (&field, &set.data) {
+            fits(field, ty, name, at)?;
+        }
         self.load_ordered(&key, 0, set.flags & INTERVAL != 0);
         if let Some((value, ty)) = value {
             // The value follows the parts of the key. A key of one part has whole registers.
@@ -1977,6 +1985,24 @@ impl<'a> Maker<'a> {
         self.put(Kx::Dynset(Dynset { set: name.into(), set_id, op, key: 1, data: to, timeout, exprs }));
         Ok(())
     }
+}
+
+/// A value whose bits were moved may be larger than its field, or have more bytes. No element of a
+/// set with a name says such a value where the type of the set is narrower.
+fn fits(value: &Expr, wanted: &Ty, name: &str, at: &Expr) -> Result<()> {
+    fn goes_left(e: &Expr) -> bool {
+        matches!(&e.node, Node::Binary(op, a, _) if *op == Op::Left || goes_left(a))
+    }
+    let parts = if let Node::Concat(parts) = &value.node { &parts[..] } else { std::slice::from_ref(value) };
+    for (part, wanted) in parts.iter().zip(&wanted.0) {
+        let has = part.part();
+        let is_narrower = goes_left(part) && has.bits > wanted.bits || has.len() > wanted.len();
+        if moves(part) && is_narrower {
+            let what = format!("The shifted value has {} bits, and @{name} takes values of {} bits", has.bits, wanted.bits);
+            return Err(Trouble::with(part.at, at.at, what));
+        }
+    }
+    Ok(())
 }
 
 /// The step that a statement is by itself.
@@ -2083,7 +2109,7 @@ fn constants(e: &Expr) -> Vec<(Op, u128)> {
 
 /// Whether a header that is written has a checksum to keep right.
 fn has_sum(p: &Payload) -> bool {
-    p.base == proto::INNER || matches!(write(p, 0, 0), Kx::PayloadSet { sum, .. } if sum != 0)
+    p.base == proto::INNER || matches!(payload_set(p, 0, 0, 1), Kx::PayloadSet { sum, .. } if sum != 0)
 }
 /// The bytes before a tag in the header of its frame.
 fn skip(p: &Payload) -> u32 {
@@ -2091,7 +2117,7 @@ fn skip(p: &Payload) -> u32 {
 }
 
 /// The step that writes a register to the packet, with what the checksum needs.
-fn write(p: &Payload, offset: u32, len: u32) -> Kx {
+pub fn payload_set(p: &Payload, offset: u32, len: u32, reg: u32) -> Kx {
     let (sum, sum_at) = match p.header {
         Some((h, _)) if h == &IP => (1, 10),
         Some((h, _)) => match h.id {
@@ -2107,7 +2133,7 @@ fn write(p: &Payload, offset: u32, len: u32) -> Kx {
         Some((h, f)) => u32::from(matches!((h.id, h.fields[f].name), (12 | 13, "saddr" | "daddr" | "length" | "protocol" | "nexthdr")) || h == &UDP),
         None => u32::from(p.base == proto::INNER),
     };
-    Kx::PayloadSet { reg: 1, base: p.base, offset, len, sum, sum_at, flags }
+    Kx::PayloadSet { reg, base: p.base, offset, len, sum, sum_at, flags }
 }
 
 /// `exists` and `missing` ask whether a header or a route is there at all.

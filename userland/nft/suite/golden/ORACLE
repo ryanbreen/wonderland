@@ -27,8 +27,12 @@ change-policy	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af
 change-read-back	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
 change-rename	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
 change-replace	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
-change-reset-counters	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
-change-reset-rules	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
+change-reset-after-list	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft list chain inet t side ; reset rules chain inet t c manual: a plain list is read before a reset	nftables 1.1.3-1
+change-reset-beside	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -f rules.nft manual: a reset stands beside lists only	nftables 1.1.3-1
+change-reset-counters	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft reset counters manual: a plain list is read before a reset	nftables 1.1.3-1
+change-reset-monitor	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft reset counters ; monitor rules manual: a reset stands beside lists only	nftables 1.1.3-1
+change-reset-range	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft reset element inet t ports { 80-100 } manual: a range is looked for in full before a reset	nftables 1.1.3-1
+change-reset-rules	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft reset rules inet t manual: a plain list is read before a reset	nftables 1.1.3-1
 change-server	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
 expression-1	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
 expression-10	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
@@ -104,13 +108,18 @@ own-dscp	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c
 own-families	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -c --debug=netlink -f families.nft manual: what the rules mean is compared where the packet has it	nftables 1.1.3-1
 own-get-absent	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -f rules.nft manual: one mistake sends nothing	nftables 1.1.3-1
 own-get-mistake	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -f rules.nft manual: one mistake sends nothing	nftables 1.1.3-1
+own-interface	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft list ruleset manual: a name that quotes cannot hold is a number	nftables 1.1.3-1
 own-kept	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -c --debug=netlink -f kept.nft manual: a list has every match that decides something	nftables 1.1.3-1
+own-knows	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -c --debug=netlink -f knows.nft manual: what the rules mean is compared where the packet has it	nftables 1.1.3-1
 own-listed-json	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -j list ruleset manual: a list has every match that decides something	nftables 1.1.3-1
 own-listed-numbers	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -n list ruleset manual: a list has every match that decides something	nftables 1.1.3-1
 own-listed-text	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft list ruleset manual: a list has every match that decides something	nftables 1.1.3-1
+own-longer	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -c --debug=netlink -f longer.nft manual: a list that would make another rule is written out	nftables 1.1.3-1
+own-lost	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft list ruleset manual: a rule that no text says is marked	nftables 1.1.3-1
 own-messages	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -c --debug=netlink -f messages.nft manual: what the rules mean is compared where the packet has it	nftables 1.1.3-1
 own-name	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -c add table ip "a b" manual: ours reads every name in quotes	nftables 1.1.3-1
 own-names	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -c --debug=netlink -f names.nft manual: ours reads every name in quotes	nftables 1.1.3-1
+own-narrow	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -f rules.nft manual: a set that is too narrow is refused	nftables 1.1.3-1
 own-protocols	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -c --debug=netlink -f protocols.nft manual: what the rules mean is compared where the packet has it	nftables 1.1.3-1
 own-reset-counters	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -c reset counters manual: -c changes nothing	nftables 1.1.3-1
 own-reset-rules	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -c reset rules inet t manual: -c changes nothing	nftables 1.1.3-1

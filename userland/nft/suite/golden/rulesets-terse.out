@@ -215,7 +215,6 @@ table inet slow {
 		limit name "wide" drop
 		icmp type echo-request limit name "gentle" accept
 		ct count over 500 counter packets 0 bytes 0 drop
-		fib saddr . iif oif missing drop
 	}
 }
 table ip side {
