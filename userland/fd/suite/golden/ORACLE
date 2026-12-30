@@ -92,3 +92,6 @@ dot-group	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b28
 says-hidden	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd ^\.s	fd-find 10.2.0-1+b5; manual: the message is in our own words
 says-hidden-glob	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd -g .*	fd-find 10.2.0-1+b5; manual: the message is in our own words
 says-apart	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd --prune -S+1k	fd-find 10.2.0-1+b5; manual: the message is in our own words
+deep-empty	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd	fd-find 10.2.0-1+b5
+deep-size	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd	fd-find 10.2.0-1+b5
+deep-one-thread	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 fd	fd-find 10.2.0-1+b5

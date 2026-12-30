@@ -1,7 +1,7 @@
 //! What is shown of the lines that were found.
 use super::{
     color::{Paint, PLAIN},
-    matcher::Finder,
+    matcher::{Captures, Finder},
     options::{Mode, Options},
 };
 use bu_bytes::{find_byte, find_last_byte};
@@ -77,6 +77,8 @@ pub struct Lines<'a> {
     pub offset: u64,
     /// The matches, if they were looked for.
     pub hits: &'a [Range<usize>],
+    /// The groups of each, by their places in the text, if -r is there.
+    pub groups: &'a [Captures],
     pub is_match: bool,
 }
 
@@ -440,10 +442,9 @@ impl Look<'_> {
         let mut text = Vec::new();
         let mut hits = Vec::new();
         let mut at = 0;
-        for hit in lines.hits {
+        for (hit, groups) in lines.hits.iter().zip(lines.groups) {
             text.extend_from_slice(&whole[at..hit.start]);
             let start = text.len();
-            let groups = finder.captures(around, base + hit.start).unwrap_or_default();
             for part in parts {
                 let group = match part {
                     Part::Text(plain) => {

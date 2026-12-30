@@ -197,6 +197,8 @@ struct Shared<'a> {
     /// come.
     streams: AtomicBool,
     count: AtomicUsize,
+    /// Some folder could not be opened again, so that something may be missing.
+    lost: AtomicBool,
     output: Mutex<Option<io::Error>>,
 }
 
@@ -349,6 +351,10 @@ impl Visit for Finder<'_> {
         let path = if path.is_empty() { b"." } else { path };
         let shown = String::from_utf8_lossy(path);
         match trouble {
+            Trouble::Lost(error) => {
+                self.shared.lost.store(true, Relaxed);
+                bu_sys::eprintln!("fd: {shown}: {}", reason(&error));
+            }
             _ if !self.shared.o.errors => {}
             Trouble::Words(words) | Trouble::Above(words) => bu_sys::eprintln!("fd: {words}"),
             Trouble::Io(error) => bu_sys::eprintln!("fd: {shown}: {}", reason(&error)),
@@ -619,6 +625,7 @@ fn run(o: Options, start: Instant) -> Result<bool, options::Trouble> {
         terminal,
         streams: AtomicBool::new(false),
         count: AtomicUsize::new(0),
+        lost: AtomicBool::new(false),
         output: Mutex::new(None),
         o: &o,
     };
@@ -630,6 +637,7 @@ fn run(o: Options, start: Instant) -> Result<bool, options::Trouble> {
     }
     drop(send);
     let separator = o.separator.as_deref();
+    let whole = || !shared.lost.load(Relaxed);
     if !each.is_empty() {
         let receive = Mutex::new(receive);
         let runners = o.threads.unwrap_or(cores);
@@ -639,19 +647,20 @@ fn run(o: Options, start: Instant) -> Result<bool, options::Trouble> {
                 walk.run(&roots, finders);
             }
         };
-        return Ok(std::thread::scope(|scope| {
+        let good = std::thread::scope(|scope| {
             // Without a thread of its own the search comes first.
             if std::thread::Builder::new().spawn_scoped(scope, search).is_err() {
                 search();
             }
             command::each(&each, &receive, separator, runners)
-        }));
+        });
+        return Ok(good && whole());
     }
     finders = walk.run(&roots, finders);
     if commands {
         drop(finders);
         let paths: Vec<Vec<u8>> = receive.into_iter().collect();
-        return Ok(command::batch(&batch, paths, separator, o.batch_size));
+        return Ok(command::batch(&batch, paths, separator, o.batch_size) && whole());
     }
     finish(&shared, &mut finders);
     drop(finders);
@@ -661,5 +670,8 @@ fn run(o: Options, start: Instant) -> Result<bool, options::Trouble> {
         }
         return Ok(false);
     }
-    Ok(!o.quiet || shared.count.load(Relaxed) > 0)
+    Ok(match o.quiet {
+        true => shared.count.load(Relaxed) > 0,
+        false => whole(),
+    })
 }

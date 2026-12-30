@@ -1,7 +1,10 @@
 //! Files with a glob on each line, as gitignore(5) describes them, and which of them hold where.
 use super::glob::{Error, Globs, Syntax};
+use bu_sys::Entry;
 use std::{
     ffi::OsStr,
+    fs::File,
+    io::{self, Read},
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     sync::Arc,
@@ -164,25 +167,43 @@ impl Seen {
     }
 }
 
-/// The folder with what all work trees of a repository share, for the `.git` at PATH.
-fn shared(git: PathBuf) -> PathBuf {
-    let Ok(text) = std::fs::read(&git) else {
+/// All of a file with rules at NAME in FOLDER, which DIR is if it is open.
+fn text(dir: Option<&File>, folder: &Path, name: &Path) -> io::Result<Vec<u8>> {
+    let whole;
+    let name = match dir {
+        Some(_) => name,
+        None => {
+            whole = folder.join(name);
+            &whole
+        }
+    };
+    let mut text = Vec::new();
+    Entry { parent: dir, name }.open_read(true, false)?.read_to_end(&mut text)?;
+    Ok(text)
+}
+
+/// The folder with what all work trees of a repository share, from the one that `.git` is in.
+fn shared(read: &dyn Fn(&Path) -> io::Result<Vec<u8>>) -> PathBuf {
+    let git = PathBuf::from(".git");
+    let Ok(text) = read(&git) else {
         return git;
     };
     let line = |text: &[u8]| text.split(|&b| b == b'\n').next().unwrap_or(b"").to_vec();
     let Some(to) = line(&text).strip_prefix(b"gitdir: ").map(<[u8]>::to_vec) else {
         return git;
     };
-    let own = git.parent().unwrap_or(Path::new("")).join(OsStr::from_bytes(&to));
-    match std::fs::read(own.join("commondir")) {
+    let own = PathBuf::from(OsStr::from_bytes(&to));
+    match read(&own.join("commondir")) {
         Ok(text) => own.join(OsStr::from_bytes(&line(&text))),
         Err(_) => own,
     }
 }
 
 impl Level {
-    /// The level of FOLDER, or none if it has nothing that counts. SAY gets what is wrong.
+    /// The level of FOLDER, or none if it has nothing that counts. If DIR is there, it is that
+    /// folder, and all is read from it. SAY gets what is wrong.
     fn read(
+        dir: Option<&File>,
         folder: &Path,
         seen: Seen,
         which: &Which,
@@ -196,16 +217,18 @@ impl Level {
         if !(git || root || own.is_some() || seen.plain && which.plain) {
             return None;
         }
-        let mut rules = |path: PathBuf, wanted: bool| {
+        let read = |name: &Path| text(dir, folder, name);
+        let mut rules = |name: &Path, wanted: bool| {
             if !wanted {
                 return Rules::default();
             }
-            let Ok(text) = std::fs::read(&path) else {
+            let Ok(text) = read(name) else {
                 return Rules::default();
             };
             let (rules, wrong) = Rules::read(&text, which.icase);
             if !wrong.is_empty() {
-                let place = path.display();
+                let place = folder.join(name);
+                let place = place.display();
                 say(format!("{place}: {}", wrong.join(&format!("\n{place}: "))));
             }
             rules
@@ -214,27 +237,28 @@ impl Level {
             base,
             root,
             within: root || above.is_some_and(|above| above.within),
-            own: rules(folder.join(own.unwrap_or("")), own.is_some()),
-            plain: rules(folder.join(".ignore"), seen.plain && which.plain),
-            git: rules(folder.join(".gitignore"), git),
+            own: rules(Path::new(own.unwrap_or("")), own.is_some()),
+            plain: rules(Path::new(".ignore"), seen.plain && which.plain),
+            git: rules(Path::new(".gitignore"), git),
             exclude: match root && which.exclude {
-                true => rules(shared(folder.join(".git")).join("info/exclude"), true),
+                true => rules(&shared(&read).join("info/exclude"), true),
                 false => Rules::default(),
             },
             above: above.cloned(),
         }))
     }
 
-    /// The level of a folder in the walk, whose names in the path from its start begin at BASE.
+    /// The level of a folder in the walk, which DIR is and messages call FOLDER. Its names in the
+    /// path from its start begin at BASE.
     pub fn below(
         above: Option<&Arc<Self>>,
-        folder: &Path,
+        (dir, folder): (&File, &Path),
         base: usize,
         seen: Seen,
         which: &Which,
         say: &mut dyn FnMut(String),
     ) -> Option<Arc<Self>> {
-        Self::read(folder, seen, which, above, Base::Inside(base), say)
+        Self::read(Some(dir), folder, seen, which, above, Base::Inside(base), say)
             .or_else(|| above.cloned())
     }
 
@@ -247,7 +271,8 @@ impl Level {
             let names = start.strip_prefix(folder).unwrap_or(Path::new(""));
             let mut names = names.as_os_str().as_bytes().to_vec();
             names.push(b'/');
-            let next = Self::read(folder, seen, which, level.as_ref(), Base::Above(names), say);
+            let next =
+                Self::read(None, folder, seen, which, level.as_ref(), Base::Above(names), say);
             level = next.or(level);
         }
         if !which.parents {

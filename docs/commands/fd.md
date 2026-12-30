@@ -4,7 +4,7 @@
 
 Find files by name.
 
-Compared with **fd 10.2.0**, the version in Debian 13, in 80 of its [94 test cases](../../userland/fd/suite).
+Compared with **fd 10.2.0**, the version in Debian 13, in 83 of its [97 test cases](../../userland/fd/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

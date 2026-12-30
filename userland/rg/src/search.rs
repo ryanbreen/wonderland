@@ -2,7 +2,7 @@
 use super::{
     ahead::{self, Want},
     decode,
-    matcher::Finder,
+    matcher::{Captures, Finder},
     options::{Binary, Encoding, Mode, Options},
     output::Writer,
     print::{json_begin, json_lines, line_before, shows_lines, Lines, Look, Stats},
@@ -11,12 +11,11 @@ use super::{
 use bu_bytes::{count_byte, find_byte, find_last_byte};
 use bu_ignore::walk::{Found, Kind, Next, Trouble, Visit};
 use std::{
-    ffi::OsStr,
     fs::File,
     io::{self, Read, Seek, SeekFrom},
     ops::{ControlFlow, Range},
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
-    sync::atomic::Ordering,
+    os::unix::fs::MetadataExt,
+    sync::{atomic::Ordering, Arc},
     time::Instant,
 };
 
@@ -24,8 +23,6 @@ use std::{
 const BLOCK: usize = 1 << 16;
 /// The mark of an encoding has no more bytes.
 const MARK: usize = 3;
-/// Every system takes a path that is shorter.
-const LONG: usize = 1000;
 
 /// How the end of the search in a file came.
 type Flow = Result<ControlFlow<()>, String>;
@@ -75,7 +72,7 @@ struct State {
     /// Where the last line got an end that the file does not have.
     capped: Option<usize>,
     /// What one match over the ends of lines left.
-    next: Option<Range<usize>>,
+    next: Option<(Range<usize>, Captures)>,
     last: Option<usize>,
     done: bool,
     /// The file has a match, if it can be read to its end.
@@ -88,11 +85,14 @@ pub struct Worker<'a> {
     pub writer: Writer<'a>,
     buffer: Vec<u8>,
     hits: Vec<Range<usize>>,
+    /// The groups of each, for -r.
+    groups: Vec<Captures>,
     state: State,
     /// Another program makes the text, and its end tells whether that went well.
     made: bool,
-    /// The file may be what standard output goes to. Its first match tells.
+    /// The file may be what standard output goes to. Its first match asks.
     unsure: bool,
+    asked: Option<Arc<File>>,
     pub stats: Stats,
 }
 
@@ -104,9 +104,11 @@ impl<'a> Worker<'a> {
             writer,
             buffer: vec![0; BLOCK],
             hits: Vec::new(),
+            groups: Vec::new(),
             state: State::default(),
             made: false,
             unsure: false,
+            asked: None,
             stats: Stats::default(),
         }
     }
@@ -132,7 +134,7 @@ impl<'a> Worker<'a> {
         };
         // What was found in a tree is not looked for where it is written to.
         let unsure = found.depth > 0 && self.shared.output.is_some();
-        let late = unsure && self.asks_late(found.path);
+        let late = unsure && self.asks_late();
         if unsure && !late && self.is_output(&file).is_some() {
             return;
         }
@@ -148,15 +150,15 @@ impl<'a> Worker<'a> {
         if let Err(message) = self.input(file, Some(found.path), found.depth == 0) {
             self.fail(&message);
         }
-        self.unsure = false;
+        (self.unsure, self.asked) = (false, None);
     }
 
-    /// Whether the file PATH does nothing before its first match, so that only then it needs to be
+    /// Whether a file does nothing before its first match, so that only then it needs to be
     /// known if it is the output. That is much faster for files without one.
-    fn asks_late(&self, path: &[u8]) -> bool {
+    fn asks_late(&self) -> bool {
         let o = self.o();
         let calm = !self.shared.counts && !self.shared.multiline && !o.passthru && !o.zip && o.pre.is_none();
-        calm && matches!(o.mode, Mode::Standard | Mode::With) && path.len() < LONG
+        calm && matches!(o.mode, Mode::Standard | Mode::With)
     }
 
     /// How long FILE is, if it is what standard output goes to.
@@ -178,7 +180,7 @@ impl<'a> Worker<'a> {
         result
     }
 
-    fn source(&mut self, mut file: File, own: Option<&[u8]>, named: bool) -> Result<(), String> {
+    fn source(&mut self, file: File, own: Option<&[u8]>, named: bool) -> Result<(), String> {
         let o = self.o();
         let path = own.unwrap_or(b"<stdin>");
         let wrong = |error: io::Error| format!("{}: {}", String::from_utf8_lossy(path), reason(&error));
@@ -202,6 +204,10 @@ impl<'a> Worker<'a> {
             let mut reader = decode::open(packed, file).map_err(wrong)?;
             return self.coded(&mut reader, path, nul(false));
         }
+        let mut file = Arc::new(file);
+        if self.unsure {
+            self.asked = Some(Arc::clone(&file));
+        }
         let nul = nul(named && own.is_some() && self.shared.mapped);
         if let Some(length) = named.then(|| self.is_output(&file)).flatten() {
             // It grows with each line that is shown.
@@ -209,8 +215,8 @@ impl<'a> Worker<'a> {
             return self.coded(&mut file.take(length.saturating_sub(start)), path, nul);
         }
         if nul != Nul::Quit && nul != Nul::Tell {
-            if let Some(start) = self.divides(&mut file) {
-                if self.parts(&mut file, start, path, nul)? {
+            if let Some(start) = self.divides(&file) {
+                if self.parts(&file, start, path, nul)? {
                     return Ok(());
                 }
             }
@@ -220,7 +226,7 @@ impl<'a> Worker<'a> {
 
     /// Where in FILE its text starts, if many threads search parts of it: it is large and the
     /// only one.
-    fn divides(&self, file: &mut File) -> Option<u64> {
+    fn divides(&self, mut file: &File) -> Option<u64> {
         let o = self.o();
         let shared = self.shared;
         let lines = o.invert || o.passthru || o.stop || o.before > 0 || o.after > 0;
@@ -241,7 +247,7 @@ impl<'a> Worker<'a> {
 
     /// Search FILE from START on by parts, of which other threads have found the lines. Without
     /// any other thread nothing was done.
-    fn parts(&mut self, file: &mut File, start: u64, path: &[u8], nul: Nul) -> Result<bool, String> {
+    fn parts(&mut self, mut file: &File, start: u64, path: &[u8], nul: Nul) -> Result<bool, String> {
         let shared = self.shared;
         let o = self.o();
         self.state = State {
@@ -283,6 +289,9 @@ impl<'a> Worker<'a> {
                         return Ok(false);
                     }
                 }
+                if let Some(error) = &part.error {
+                    return Err(error.clone());
+                }
                 self.state.row = row + part.rows as u64;
                 line.clear();
                 line.extend_from_slice(&data[part.whole.end..]);
@@ -319,9 +328,10 @@ impl<'a> Worker<'a> {
     fn coded<R: Read>(&mut self, reader: &mut R, path: &[u8], nul: Nul) -> Result<(), String> {
         let wrong = |error: io::Error| format!("{}: {}", String::from_utf8_lossy(path), reason(&error));
         let o = self.o();
-        // What can be the mark of an encoding can come in pieces.
+        // What can be the mark of an encoding can come in pieces. Nothing else is waited for.
+        let marks = [&b"\xef\xbb\xbf"[..], b"\xff\xfe", b"\xfe\xff"];
         let mut head = 0;
-        while head < MARK {
+        while marks.iter().any(|mark| head < mark.len() && mark.starts_with(&self.buffer[..head])) {
             match read(reader, &mut self.buffer[head..BLOCK]).map_err(wrong)? {
                 0 => break,
                 n => head += n,
@@ -349,12 +359,6 @@ impl<'a> Worker<'a> {
         let nul = if charset.is_some() && nul == Nul::Look { Nul::Tell } else { nul };
         match charset {
             Some((set, mark)) if !matches!(set, bu_locale::charset::Charset::Utf8) => {
-                while head < BLOCK {
-                    match read(reader, &mut self.buffer[head..BLOCK]).map_err(wrong)? {
-                        0 => break,
-                        n => head += n,
-                    }
-                }
                 let head = self.buffer[mark..head].to_vec();
                 let mut reader = decode::Recoded::new(reader, head, set);
                 let head = read(&mut reader, &mut self.buffer[..BLOCK]).map_err(wrong)?;
@@ -434,7 +438,8 @@ impl<'a> Worker<'a> {
         nul: Nul,
         searched: &mut u64,
     ) -> Result<(), String> {
-        let wrong = |error: io::Error| format!("{}: {}", String::from_utf8_lossy(path), reason(&error));
+        let failed = |error: String| format!("{}: {error}", String::from_utf8_lossy(path));
+        let wrong = |error: io::Error| failed(reason(&error));
         let end = self.shared.look.end;
         let before = self.o().before;
         // The bytes in memory, and how many of them were searched.
@@ -482,7 +487,7 @@ impl<'a> Worker<'a> {
                 self.state.capped = Some(filled);
             }
             if upto > from {
-                if self.lines(&buffer[..upto], from, path, nul)?.is_break() {
+                if self.lines(&buffer[..upto], from, path, nul).map_err(failed)?.is_break() {
                     return Ok(());
                 }
                 from = upto;
@@ -535,9 +540,9 @@ impl<'a> Worker<'a> {
         nul: Nul,
         searched: &mut u64,
     ) -> Result<(), String> {
-        let wrong = |error: io::Error| format!("{}: {}", String::from_utf8_lossy(path), reason(&error));
+        let failed = |error: String| format!("{}: {error}", String::from_utf8_lossy(path));
         buffer.truncate(head);
-        reader.read_to_end(buffer).map_err(wrong)?;
+        reader.read_to_end(buffer).map_err(|error| failed(reason(&error)))?;
         *searched = buffer.len() as u64;
         if nul != Nul::Text {
             let look = match nul {
@@ -555,7 +560,7 @@ impl<'a> Worker<'a> {
         if buffer.is_empty() {
             return Ok(());
         }
-        self.lines(buffer, 0, path, nul).map(drop)
+        self.lines(buffer, 0, path, nul).map_err(failed).map(drop)
     }
 
     /// Search the lines of BLOCK from FROM on.
@@ -630,15 +635,20 @@ impl<'a> Worker<'a> {
     /// one's. ENDED says that there is one.
     fn note(&mut self, text: &[u8], ended: bool) -> Result<(), String> {
         self.hits.clear();
+        self.groups.clear();
+        let asked = self.shared.look.replace.is_some();
         let (mut from, mut last) = (0, None);
         // Behind a last line that has no end is no place for a match.
         let most = text.len() + usize::from(ended);
-        while let Some(hit) = self.finder.next(text, from, last)? {
+        while let Some((hit, groups)) = self.finder.next(text, from, last, asked)? {
             (from, last) = (hit.end, Some(hit.end));
             if hit.start >= most {
                 break;
             }
             self.hits.push(hit);
+            if asked {
+                self.groups.push(groups);
+            }
             if from > text.len() {
                 break;
             }
@@ -649,6 +659,8 @@ impl<'a> Worker<'a> {
     /// The next lines that matches over the ends of lines have parts of.
     fn next_group(&mut self, text: &[u8]) -> Result<Option<Range<usize>>, String> {
         self.hits.clear();
+        self.groups.clear();
+        let asked = self.shared.look.replace.is_some();
         let line_end = self.shared.look.end;
         let mut group: Option<Range<usize>> = None;
         loop {
@@ -657,12 +669,12 @@ impl<'a> Worker<'a> {
                 None if self.state.done => None,
                 None => {
                     let from = self.state.last.unwrap_or(0);
-                    let hit = self.finder.find(text, from)?;
+                    let hit = self.finder.search(text, from, asked)?;
                     // There is no line behind the last one.
-                    hit.filter(|hit| hit.start < text.len() || !text.ends_with(&[line_end]))
+                    hit.filter(|(hit, _)| hit.start < text.len() || !text.ends_with(&[line_end]))
                 }
             };
-            let Some(hit) = hit else {
+            let Some((hit, groups)) = hit else {
                 self.state.done = true;
                 break;
             };
@@ -677,13 +689,16 @@ impl<'a> Worker<'a> {
                 None => group = Some(start..end),
                 Some(group) if start <= group.end => group.end = group.end.max(end),
                 Some(_) => {
-                    self.state.next = Some(hit);
+                    self.state.next = Some((hit, groups));
                     break;
                 }
             }
             // An empty match right behind another is none, but its line is shown.
             if hit.start < text.len() && !(hit.is_empty() && behind) {
                 self.hits.push(hit);
+                if asked {
+                    self.groups.push(groups);
+                }
             }
         }
         if let Some(group) = &group {
@@ -784,6 +799,7 @@ impl<'a> Worker<'a> {
             number: self.state.row,
             offset: start,
             hits,
+            groups: &self.groups,
             is_match,
         };
         match o.mode {
@@ -798,11 +814,8 @@ impl<'a> Worker<'a> {
     /// LINES have a match, or with -v none.
     fn hit(&mut self, block: &[u8], lines: Range<usize>, path: &[u8], nul: Nul) -> Flow {
         let o = self.o();
-        if std::mem::take(&mut self.unsure) {
-            let data = std::fs::metadata(OsStr::from_bytes(path));
-            if data.is_ok_and(|data| self.shared.output == Some((data.dev(), data.ino()))) {
-                return STOP;
-            }
+        if self.asked.take().is_some_and(|file| self.is_output(&file).is_some()) {
+            return STOP;
         }
         if !shows_lines(o.mode) && nul == Nul::Quit && self.sees_nul(block, lines.clone(), nul) {
             return STOP;
@@ -1059,6 +1072,8 @@ impl Visit for Worker<'_> {
             return Next::Go;
         }
         if input {
+            // All lines that come are for the first who asks, however often the user named them.
+            let _alone = self.shared.input.lock();
             let file = bu_sys::stdin_file().map_err(|error| error.to_string());
             if let Err(message) = file.and_then(|file| self.input(file, None, true)) {
                 self.fail(&message);

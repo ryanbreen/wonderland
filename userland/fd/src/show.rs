@@ -80,7 +80,7 @@ impl Palette {
         let ask = || facts.or_else(|| Facts::of(found)).map_or((0, 0), |f| (f.mode, f.links));
         let kind = match found.kind {
             Kind::Link => {
-                let broken = || std::fs::metadata(std::path::Path::new(found.whole())).is_err();
+                let broken = || found.entry().status_through().is_err();
                 if set("or") && broken() { "or" } else { "ln" }
             }
             Kind::Folder => match ask().0 {

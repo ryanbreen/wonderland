@@ -192,3 +192,6 @@ order-of-paths	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e57781
 order-reversed	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 rg	ripgrep 14.1.1-1+b4
 none-searched	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 rg	ripgrep 14.1.1-1+b4
 says-none-searched	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 rg hit -g *.none	ripgrep 14.1.1-1+b4; manual: the message is in our own words
+replace-kept-start	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 rg	ripgrep 14.1.1-1+b4
+replace-kept-start-only	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 rg	ripgrep 14.1.1-1+b4
+replace-kept-start-multiline	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 rg	ripgrep 14.1.1-1+b4

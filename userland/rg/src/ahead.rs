@@ -44,6 +44,8 @@ pub struct Part {
     /// The whole lines, behind the end of a line that starts in a part before.
     pub whole: Range<usize>,
     pub hits: Vec<Hit>,
+    /// What went wrong in a line behind these, after which nothing was looked for.
+    pub error: Option<String>,
     /// How many whole lines there are, and how many of them have a match.
     pub rows: usize,
     pub count: Option<usize>,
@@ -67,7 +69,7 @@ impl Part {
     fn search(&mut self, finder: &Finder, want: Want) -> Result<(), String> {
         let end = want.end;
         self.hits.clear();
-        (self.rows, self.count) = (0, None);
+        (self.rows, self.count, self.error) = (0, None, None);
         let data = &self.data[..self.len];
         self.whole = match (find_byte(data, end), find_last_byte(data, end)) {
             (Some(first), Some(last)) => first + 1..last + 1,
@@ -93,8 +95,13 @@ impl Part {
             self.rows
         };
         while at < block.len() {
-            let Some(line) = finder.line(block, at)? else {
-                break;
+            let line = match finder.line(block, at) {
+                Ok(Some(line)) => line,
+                Ok(None) => break,
+                Err(error) => {
+                    self.error = Some(error);
+                    break;
+                }
             };
             at = line.end + 1;
             self.hits.push(Hit {

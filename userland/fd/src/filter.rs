@@ -1,11 +1,6 @@
 //! What a file has to be, besides its name.
 use bu_ignore::walk::{Found, Kind};
-use bu_sys::Entry;
-use std::{
-    ffi::OsStr,
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
-    path::Path,
-};
+use bu_sys::Status;
 
 const FILE: u8 = 1;
 const FOLDER: u8 = 2;
@@ -148,31 +143,36 @@ impl Facts {
         if found.link {
             return Self::beyond(found);
         }
-        let entry = Entry {
-            parent: found.dir,
-            name: Path::new(found.name()),
-        };
-        let status = entry.status().ok()?;
-        Some(Self {
+        Some(found.entry().status().ok()?.into())
+    }
+    fn beyond(found: &Found) -> Option<Self> {
+        Some(found.entry().status_through().ok()?.into())
+    }
+}
+
+impl From<Status> for Facts {
+    fn from(status: Status) -> Self {
+        Self {
             mode: status.st_mode,
             links: status.st_nlink,
             size: status.st_size as u64,
             uid: status.st_uid,
             gid: status.st_gid,
             time: (status.st_mtime, status.st_mtime_nsec as u32),
-        })
+        }
     }
-    fn beyond(found: &Found) -> Option<Self> {
-        let data = std::fs::metadata(OsStr::from_bytes(found.path)).ok()?;
-        Some(Self {
-            mode: data.mode(),
-            links: data.nlink(),
-            size: data.size(),
-            uid: data.uid(),
-            gid: data.gid(),
-            time: (data.mtime(), data.mtime_nsec() as u32),
+}
+
+/// Whether FOUND is a folder with nothing in it.
+fn is_empty(found: &Found) -> bool {
+    let mut empty = true;
+    let read = found.entry().open_read(true, true).and_then(|dir| {
+        bu_sys::visit_names(&dir, |name, _, _| {
+            empty = name == "." || name == "..";
+            Ok(empty)
         })
-    }
+    });
+    read.is_ok() && empty
 }
 
 pub struct Filter<'a> {
@@ -210,7 +210,7 @@ impl Filter<'_> {
 
     /// Whether it is all else that is wanted.
     pub fn rest(&self, found: &Found, facts: &mut Option<Facts>) -> bool {
-        if self.kinds.runs && bu_sys::check_access(found.path, 1).is_err() {
+        if self.kinds.runs && !found.entry().allows(1) {
             return false;
         }
         let timed = self.after.is_some() || self.before.is_some();
@@ -227,9 +227,7 @@ impl Filter<'_> {
             }
         }
         if self.kinds.empty && found.kind != Kind::File {
-            let path = Path::new(OsStr::from_bytes(found.path));
-            let empty = || std::fs::read_dir(path).is_ok_and(|mut all| all.next().is_none());
-            if found.kind != Kind::Folder || !empty() {
+            if found.kind != Kind::Folder || !is_empty(found) {
                 return false;
             }
         }

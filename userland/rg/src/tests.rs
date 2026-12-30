@@ -52,7 +52,7 @@ fn pattern(dice: &mut Dice, plain: bool) -> String {
 fn hits(finder: &Finder, line: &[u8]) -> Vec<Range<usize>> {
     let mut all: Vec<Range<usize>> = Vec::new();
     let mut from = 0;
-    while let Some(hit) = finder.next(line, from, all.last().map(|hit| hit.end)).unwrap() {
+    while let Some((hit, _)) = finder.next(line, from, all.last().map(|hit| hit.end), false).unwrap() {
         from = hit.end;
         all.push(hit);
     }

@@ -2119,6 +2119,43 @@
       ],
       "source": "manual",
       "fixture": "rules"
+    },
+    {
+      "id": "replace-kept-start",
+      "argv": [
+        "-P",
+        "-r",
+        "[$1]",
+        "id=\\K([0-9]+)",
+        "ids"
+      ],
+      "source": "gnu",
+      "fixture": "ids"
+    },
+    {
+      "id": "replace-kept-start-only",
+      "argv": [
+        "-P",
+        "-o",
+        "-r",
+        "$2:$1",
+        "id=\\K([0-9])(?= (id))",
+        "ids"
+      ],
+      "source": "gnu",
+      "fixture": "ids"
+    },
+    {
+      "id": "replace-kept-start-multiline",
+      "argv": [
+        "-UP",
+        "-r",
+        "[$1]",
+        "id=\\K([0-9]+)",
+        "ids"
+      ],
+      "source": "gnu",
+      "fixture": "ids"
     }
   ]
 }

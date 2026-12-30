@@ -1,5 +1,5 @@
 //! Inputs that are not the text itself: compressed, in another encoding, or made by a program.
-use bu_locale::charset::{Charset, Decoder};
+use bu_locale::charset::{Charset, Decoder, Error};
 use std::{
     ffi::OsStr,
     fs::File,
@@ -54,6 +54,8 @@ pub struct Recoded<R> {
     decoder: Decoder,
     raw: Vec<u8>,
     done: usize,
+    /// Nothing can be made of what was read so far.
+    stuck: bool,
     ready: Vec<u8>,
     given: usize,
     ended: bool,
@@ -65,6 +67,7 @@ impl<R: Read> Recoded<R> {
         Self {
             from,
             decoder: Decoder::new(charset),
+            stuck: head.is_empty(),
             raw: head,
             done: 0,
             ready: Vec::new(),
@@ -74,26 +77,26 @@ impl<R: Read> Recoded<R> {
     }
 
     fn fill(&mut self) -> io::Result<()> {
-        self.raw.drain(..self.done);
-        self.done = 0;
-        let old = self.raw.len();
-        // What was given at the start is enough for once.
-        if old < 64 && !self.ended {
-            self.raw.resize(1 << 16, 0);
+        if self.stuck && !self.ended {
+            let old = self.raw.len();
+            self.raw.resize(old + (1 << 16), 0);
             let n = self.from.read(&mut self.raw[old..]);
             self.raw.truncate(old + *n.as_ref().unwrap_or(&0));
             self.ended = n? == 0;
         }
         self.ready.clear();
         self.given = 0;
+        self.done = 0;
         let mut text = String::new();
         while self.done < self.raw.len() {
             let rest = &self.raw[self.done..];
-            // A character may go on in what is not read yet.
-            if rest.len() < 16 && !self.ended {
+            // A character may go on in what is not read yet, but not over the end of a line.
+            let near = !self.ended && rest.len() < 16;
+            if near && !self.decoder.is_plain() && !rest.contains(&b'\n') {
                 break;
             }
             match self.decoder.next(rest) {
+                Err(Error::Short) if near => break,
                 Ok((c, width)) => {
                     text.extend(c);
                     if width == 0 && c.is_none() {
@@ -108,6 +111,8 @@ impl<R: Read> Recoded<R> {
             }
         }
         self.done = self.done.min(self.raw.len());
+        self.stuck = self.done == 0;
+        self.raw.drain(..self.done);
         self.ready = text.into_bytes();
         Ok(())
     }
@@ -116,7 +121,7 @@ impl<R: Read> Recoded<R> {
 impl<R: Read> Read for Recoded<R> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         while self.given == self.ready.len() {
-            if self.ended && self.done >= self.raw.len() {
+            if self.ended && self.raw.is_empty() {
                 return Ok(0);
             }
             self.fill()?;
@@ -251,7 +256,11 @@ impl Prepared {
         let errors = child.stderr.take();
         let errors = std::thread::Builder::new().spawn(move || {
             let mut text = Vec::new();
-            errors.map(|mut errors| errors.read_to_end(&mut text));
+            if let Some(mut errors) = errors {
+                // The start of them tells what is wrong, and the program is to get rid of the rest.
+                let _ = errors.by_ref().take(1 << 16).read_to_end(&mut text);
+                let _ = io::copy(&mut errors, &mut io::sink());
+            }
             text
         });
         if errors.is_err() {

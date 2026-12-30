@@ -37,7 +37,7 @@ impl Kind {
 
 /// Something in a tree.
 pub struct Found<'a> {
-    /// The open folder that it is in, if there is one.
+    /// The open folder that it is in. None for what the user named, which is found by its path.
     pub dir: Option<&'a File>,
     /// As the user named the tree, and from there on.
     pub path: &'a [u8],
@@ -57,22 +57,49 @@ impl Found<'_> {
     pub fn is_input(&self) -> bool {
         self.depth == 0 && self.kind == Kind::File && self.path == b"-"
     }
-    /// The whole path.
-    pub fn whole(&self) -> &OsStr {
-        OsStr::from_bytes(self.path)
+    /// Where it is. Whoever looks at it does so with this, and never by its path.
+    pub fn entry(&self) -> Entry<'_> {
+        Entry {
+            parent: self.dir,
+            name: Path::new(match self.dir {
+                Some(_) => self.name(),
+                None => OsStr::from_bytes(self.path),
+            }),
+        }
     }
     /// Open it for reading.
     pub fn open(&self) -> io::Result<File> {
-        let name = match self.dir {
-            Some(_) => self.name(),
-            None => OsStr::from_bytes(self.path),
-        };
-        Entry {
-            parent: self.dir,
-            name: Path::new(name),
-        }
-        .open_read(true, false)
+        self.entry().open_read(true, false)
     }
+}
+
+/// The folder that NAMES lead to from the open one, by one after the other: each is looked for
+/// in the folder above it, and the whole path can be longer than the system takes.
+fn descend(mut dir: Arc<File>, names: &[u8], follow: bool) -> io::Result<Arc<File>> {
+    for name in names.split(|&b| b == b'/').filter(|name| !name.is_empty()) {
+        let entry = Entry {
+            parent: Some(&dir),
+            name: Path::new(OsStr::from_bytes(name)),
+        };
+        dir = Arc::new(entry.open_read(follow, true)?);
+    }
+    Ok(dir)
+}
+
+/// Open the folder that the file at PATH is in, which a walk found DEPTH levels below its start.
+pub fn folder_of(path: &[u8], depth: usize, follow: bool) -> io::Result<Arc<File>> {
+    let mut names = path.len();
+    let mut name = names;
+    for i in 0..depth {
+        names = path[..names.saturating_sub(1)].iter().rposition(|&b| b == b'/').map_or(0, |i| i + 1);
+        name = if i == 0 { names } else { name };
+    }
+    let start = if names == 0 { b"." } else { &path[..names] };
+    let start = Entry {
+        parent: None,
+        name: Path::new(OsStr::from_bytes(start)),
+    };
+    descend(Arc::new(start.open_read(true, true)?), &path[names..name], follow)
 }
 
 /// What to do next.
@@ -87,6 +114,8 @@ pub enum Next {
 #[derive(Debug)]
 pub enum Trouble {
     Io(io::Error),
+    /// A folder that was read before could not be opened again for what is in it.
+    Lost(io::Error),
     /// A link leads to this folder, which it is in.
     Loop(Vec<u8>),
     /// Something else, in words, about no path of its own.
@@ -98,7 +127,7 @@ pub enum Trouble {
 impl fmt::Display for Trouble {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Io(error) => error.fmt(f),
+            Self::Io(error) | Self::Lost(error) => error.fmt(f),
             Self::Loop(path) => write!(f, "points to an ancestor {}", String::from_utf8_lossy(path)),
             Self::Words(words) | Self::Above(words) => f.write_str(words),
         }
@@ -159,10 +188,27 @@ struct Place {
     level: Option<Arc<Level>>,
     way: Option<Arc<Way>>,
     device: u64,
-    /// Folders from this depth on are opened by their whole path, so that only so many are open.
+    /// The folder itself or the last above it that stays open, and where the names below that
+    /// start in the path. None above the start of the tree.
+    near: Option<(Arc<File>, usize)>,
+    /// No folder from this depth on stays open.
     deep: usize,
     /// The user's file for all repositories.
     global: Arc<Rules>,
+}
+
+impl Place {
+    /// Its path without the slash at the end.
+    fn shown(&self) -> &[u8] {
+        self.path.strip_suffix(b"/").unwrap_or(&self.path)
+    }
+
+    fn open(&self, follow: bool) -> io::Result<Option<Arc<File>>> {
+        let Some((near, at)) = &self.near else {
+            return Ok(None);
+        };
+        descend(Arc::clone(near), &self.path[*at..], follow).map(Some)
+    }
 }
 
 /// PATH from the current folder on, if it is spelled so.
@@ -191,9 +237,9 @@ struct Child {
 enum Job {
     /// A path that the user named.
     Root(Vec<u8>),
-    /// A folder to read, in the open one.
-    Folder(Option<Arc<File>>, Arc<Place>, Box<Child>),
-    Files(Option<Arc<File>>, Arc<Place>, Vec<Child>),
+    /// A folder to read.
+    Folder(Arc<Place>, Box<Child>),
+    Files(Arc<Place>, Vec<Child>),
 }
 
 /// What holds for all roots.
@@ -211,8 +257,13 @@ struct Queue {
 
 /// As many files are one job.
 const BATCH: usize = 64;
-/// All threads together keep about as many folders open.
+/// All threads together keep about as many folders open, if that is a quarter of what they may.
 const OPEN: usize = 96;
+
+fn most_open() -> usize {
+    let most = bu_sys::shell::limit(bu_sys::shell::Limit::Files).map(|limits| limits[0]);
+    most.ok().flatten().map_or(OPEN, |most| OPEN.min(most as usize / 4))
+}
 
 impl Walk {
     /// Go through the trees at ROOTS with the VISITORS, each on a thread of its own.
@@ -226,7 +277,7 @@ impl Walk {
         };
         let setting = Setting {
             home: std::env::current_dir().ok(),
-            deep: (OPEN / threads).clamp(1, 24),
+            deep: (most_open() / threads).clamp(1, 24),
         };
         if alone {
             let mut later = Vec::new();
@@ -361,11 +412,11 @@ impl Walk {
                     level,
                     way: None,
                     device: data.dev(),
+                    near: None,
                     deep: setting.deep,
                     global: Arc::new(global),
                 };
                 return Some(Job::Folder(
-                    None,
                     Arc::new(place),
                     Box::new(Child {
                         name: root.to_vec(),
@@ -389,8 +440,12 @@ impl Walk {
     ) {
         match job {
             Job::Root(root) => later.extend(self.start(&root, setting, visitor, stop)),
-            Job::Folder(dir, place, child) => self.folder(dir, place, *child, visitor, later, stop),
-            Job::Files(dir, place, files) => {
+            Job::Folder(place, child) => self.folder(place, *child, visitor, later, stop),
+            Job::Files(place, files) => {
+                let dir = match place.open(self.follow) {
+                    Ok(dir) => dir,
+                    Err(error) => return visitor.trouble(place.shown(), Trouble::Lost(error)),
+                };
                 let mut path = place.path.clone();
                 for child in files {
                     if stop.load(Ordering::Relaxed) {
@@ -431,7 +486,6 @@ impl Walk {
 
     fn folder<V: Visit>(
         &self,
-        parent: Option<Arc<File>>,
         outer: Arc<Place>,
         child: Child,
         visitor: &mut V,
@@ -444,6 +498,10 @@ impl Walk {
         let named = match own.is_empty() {
             true => Path::new("."),
             false => Path::new(OsStr::from_bytes(&own)),
+        };
+        let parent = match outer.open(self.follow) {
+            Ok(parent) => parent,
+            Err(error) => return visitor.trouble(outer.shown(), Trouble::Lost(error)),
         };
         let at = Entry {
             parent: parent.as_deref(),
@@ -507,12 +565,18 @@ impl Walk {
             }
             _ => named,
         };
-        let level = Level::below(outer.level.as_ref(), named, base, seen, &self.which, &mut say);
+        let dir = (&*file, named);
+        let level = Level::below(outer.level.as_ref(), dir, base, seen, &self.which, &mut say);
+        let depth = outer.depth + usize::from(!start);
         let place = Arc::new(Place {
+            near: match depth < outer.deep {
+                true => Some((Arc::clone(&file), path.len())),
+                false => outer.near.clone(),
+            },
             path,
             skip: outer.skip,
             home: Arc::clone(&outer.home),
-            depth: outer.depth + usize::from(!start),
+            depth,
             level,
             way,
             device: outer.device,
@@ -525,7 +589,6 @@ impl Walk {
             all.sort_by(|a, b| a.name.cmp(&b.name));
         }
         let into = self.most.is_none_or(|most| place.depth + 1 < most);
-        let keep = (place.depth < place.deep).then(|| Arc::clone(&file));
         let mut files = Vec::new();
         for child in all {
             if stop.load(Ordering::Relaxed) {
@@ -534,7 +597,7 @@ impl Walk {
             if child.kind == Kind::Folder {
                 if self.sorted && !files.is_empty() {
                     let files = std::mem::take(&mut files);
-                    later.push(Job::Files(keep.clone(), Arc::clone(&place), files));
+                    later.push(Job::Files(Arc::clone(&place), files));
                 }
                 let next = match self.sorted {
                     // It shows itself when its turn comes.
@@ -542,25 +605,25 @@ impl Walk {
                     false => self.visit(Some(&file), &place, &child, &mut path, visitor, stop),
                 };
                 if self.sorted {
-                    later.push(Job::Files(keep.clone(), Arc::clone(&place), vec![Child {
+                    later.push(Job::Files(Arc::clone(&place), vec![Child {
                         name: child.name.clone(),
                         ..child
                     }]));
                 }
                 if next == Next::Go && into {
-                    later.push(Job::Folder(keep.clone(), Arc::clone(&place), Box::new(child)));
+                    later.push(Job::Folder(Arc::clone(&place), Box::new(child)));
                 }
             } else {
                 files.push(child);
                 if files.len() == BATCH {
                     let files = std::mem::take(&mut files);
-                    later.push(Job::Files(keep.clone(), Arc::clone(&place), files));
+                    later.push(Job::Files(Arc::clone(&place), files));
                 }
             }
         }
         if self.sorted {
             if !files.is_empty() {
-                later.push(Job::Files(keep, place, files));
+                later.push(Job::Files(place, files));
             }
             return;
         }
@@ -595,10 +658,10 @@ impl Walk {
         }
         let is_link = child.kind == Kind::Link;
         if is_link && self.follow {
-            match std::fs::metadata(OsStr::from_bytes(path)) {
-                Ok(data) => {
-                    (child.kind, child.link) = (Kind::of(data.mode()), true);
-                    let id = (data.dev(), data.ino());
+            match entry.status_through() {
+                Ok(status) => {
+                    (child.kind, child.link) = (Kind::of(status.st_mode), true);
+                    let id = (status.st_dev, status.st_ino);
                     let mut above = place.way.as_deref();
                     while let Some(one) = above {
                         if one.id == id {

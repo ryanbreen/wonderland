@@ -415,8 +415,8 @@ bytes.
 .PP
 A few rare cases differ from the original, whose version is in the first row: how \-U counts lines with \-v, where ^
 and \eb hold after an earlier match with \-U, whether a word ends at a byte that is not UTF\-8, what \-P matches at
-the end of a line with \-\-crlf, an empty match beside a CR, an empty match that \eK leaves, how many bytes \-\-stats
-counts with \-m or in a binary file, what is shown of a damaged packed file before its error, and which lines \-B,
+the end of a line with \-\-crlf, an empty match beside a CR, a CR that ends a file, an empty match that \eK leaves,
+how many bytes \-\-stats counts with \-m or in a binary file, what is shown of a damaged packed file before its error, and which lines \-B,
 \-C, and \-\-passthru show beside the NUL of a binary file. An error in a pattern with \-P comes without its place.
 When the reader of a pipe leaves, rg ends with status 0. A pattern in an ignore file above the PATH counts as
 gitignore(5) says, however the PATH is written.

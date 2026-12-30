@@ -16,7 +16,7 @@ mod types;
 use bu_diag::Diagnostics;
 use bu_ignore::{
     rules::{Rules, Which},
-    walk::{below, Trouble, Walk, Wanted},
+    walk::{below, folder_of, Trouble, Walk, Wanted},
 };
 use matcher::Plan;
 use options::{Mode, Options, Order, Special, When};
@@ -32,7 +32,10 @@ use std::{
     },
     path::PathBuf,
     process::ExitCode,
-    sync::atomic::{AtomicBool, AtomicU64, Ordering},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Mutex,
+    },
     time::Instant,
 };
 
@@ -68,6 +71,8 @@ pub(crate) struct Shared<'a> {
     pre_only: bool,
     /// The current folder.
     home: Vec<u8>,
+    /// Who reads standard input holds this.
+    input: Mutex<()>,
     /// The file that standard output goes to.
     output: Option<(u64, u64)>,
     /// One thread does it all.
@@ -101,7 +106,7 @@ impl Shared<'_> {
                 self.failed.store(true, Ordering::Relaxed);
                 self.trouble(b"", Trouble::Words(words));
             }
-            Trouble::Io(error) => {
+            Trouble::Io(error) | Trouble::Lost(error) => {
                 let path = format!("{}{path}", self.here);
                 let reason = reason(&error);
                 self.fail(&match self.alone {
@@ -451,6 +456,7 @@ fn run(args: Vec<OsString>, start: Instant) -> Result<ExitCode, String> {
         pre_globs,
         pre_only,
         home,
+        input: Mutex::new(()),
         output: output_file(),
         alone: threads == 1,
         here: if paths == [b""] { "./" } else { "" },
@@ -517,19 +523,26 @@ fn run(args: Vec<OsString>, start: Instant) -> Result<ExitCode, String> {
 struct Collect<'a, 'b> {
     shared: &'a Shared<'b>,
     order: Order,
-    all: Vec<(Option<std::time::SystemTime>, Vec<u8>, usize)>,
+    /// The time of each file, in seconds and nanoseconds, its path, and how deep it is.
+    all: Vec<(Option<(i64, i64)>, Vec<u8>, usize)>,
 }
 impl bu_ignore::walk::Visit for Collect<'_, '_> {
     fn found(&mut self, found: &bu_ignore::walk::Found) -> bu_ignore::walk::Next {
         use bu_ignore::walk::Kind;
         if found.kind == Kind::File || found.depth == 0 && found.kind != Kind::Folder {
-            let data = std::fs::metadata(OsStr::from_bytes(found.path)).ok().filter(|_| !found.is_input());
-            let time = data.and_then(|data| match self.order {
+            let status = || found.entry().status_through().ok();
+            let time = match self.order {
+                _ if found.is_input() => None,
                 Order::Path => None,
-                Order::Modified => data.modified().ok(),
-                Order::Accessed => data.accessed().ok(),
-                Order::Created => data.created().ok(),
-            });
+                Order::Modified => status().map(|s| (s.st_mtime, s.st_mtime_nsec)),
+                Order::Accessed => status().map(|s| (s.st_atime, s.st_atime_nsec)),
+                Order::Created => {
+                    let data = found.open().and_then(|file| file.metadata());
+                    let time = data.and_then(|data| data.created()).ok();
+                    let time = time.and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok());
+                    time.map(|time| (time.as_secs() as i64, time.subsec_nanos().into()))
+                }
+            };
             self.all.push((time, found.path.to_vec(), found.depth));
         }
         bu_ignore::walk::Next::Go
@@ -567,10 +580,21 @@ fn sorted(
             _ => (a.0.is_none(), a.0).cmp(&(b.0.is_none(), b.0)),
         }
     });
+    // The folder of the last file, which is often that of the next one.
+    let mut last = (Vec::new(), None);
     for (_, path, depth) in all {
-        let name = path.iter().rposition(|&b| b == b'/').map_or(0, |i| i + 1);
+        let name = path.iter().rposition(|&b| b == b'/').filter(|_| depth > 0).map_or(0, |i| i + 1);
+        if depth > 0 && (last.1.is_none() || last.0 != path[..name]) {
+            last = match folder_of(&path, depth, walk.follow) {
+                Ok(dir) => (path[..name].to_vec(), Some(dir)),
+                Err(error) => {
+                    shared.trouble(&path, Trouble::Lost(error));
+                    continue;
+                }
+            };
+        }
         let next = worker.found(&Found {
-            dir: None,
+            dir: last.1.as_deref().filter(|_| depth > 0),
             path: &path,
             name,
             kind: Kind::File,

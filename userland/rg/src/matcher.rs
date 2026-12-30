@@ -503,29 +503,52 @@ impl Finder {
     }
 
     /// The first match in TEXT, which is a line or all of a text, at FROM or later.
-    pub fn find(&self, text: &[u8], mut from: usize) -> Result<Option<Range<usize>>, String> {
+    pub fn find(&self, text: &[u8], from: usize) -> Result<Option<Range<usize>>, String> {
+        Ok(self.search(text, from, false)?.map(|found| found.0))
+    }
+
+    /// The same, with the places of its groups if they are ASKED for.
+    pub fn search(
+        &self,
+        text: &[u8],
+        mut from: usize,
+        asked: bool,
+    ) -> Result<Option<(Range<usize>, Captures)>, String> {
         let text = self.cut(text);
         if from > text.len() {
             return Ok(None);
         }
         while self.unicode && !Charset::Utf8.is_boundary(text, from) {
             if self.hollow {
-                return Ok(Some(from..from));
+                return Ok(Some((from..from, Captures::new())));
             }
             from += 1;
         }
-        match &self.kind {
-            Kind::Never => Ok(None),
-            Kind::Rust(_, all) => all.union().find_at_bytes(text, from).map_err(too_large),
+        // The start of a match says nothing of where the search for it began (\K, look-behind).
+        let found = match &self.kind {
+            Kind::Never => None,
+            Kind::Rust(_, all) => {
+                let found = all.union().find_at_bytes(text, from).map_err(too_large)?;
+                if asked && found.is_some() {
+                    let groups = all.union().captures_at_bytes(text, from).map_err(too_large)?;
+                    return Ok(found.zip(groups));
+                }
+                found
+            }
             Kind::Many(set) => {
                 let word = self.around == Around::Words;
-                Ok(set.find(text, from, word, self.around == Around::Lines))
+                set.find(text, from, word, self.around == Around::Lines)
             }
             Kind::Perl(regex) => {
-                let found = regex.find_at_bytes(text, from);
-                found.map_err(|error| format!("PCRE2: error matching: {error}"))
+                let wrong = |error| format!("PCRE2: error matching: {error}");
+                if asked {
+                    let groups = regex.captures_at_bytes(text, from).map_err(wrong)?;
+                    return Ok(groups.and_then(|groups| Some((groups[0].clone()?, groups))));
+                }
+                regex.find_at_bytes(text, from).map_err(wrong)?
             }
-        }
+        };
+        Ok(found.map(|found| (found, Captures::new())))
     }
 
     /// The match at or after END, where LAST is where the one before ended.
@@ -534,24 +557,14 @@ impl Finder {
         text: &[u8],
         from: usize,
         last: Option<usize>,
-    ) -> Result<Option<Range<usize>>, String> {
-        let found = self.find(text, from)?;
+        asked: bool,
+    ) -> Result<Option<(Range<usize>, Captures)>, String> {
+        let found = self.search(text, from, asked)?;
         match found {
-            Some(m) if m.is_empty() && Some(m.end) == last => {
-                self.find(text, m.end + 1)
+            Some((m, _)) if m.is_empty() && Some(m.end) == last => {
+                self.search(text, m.end + 1, asked)
             }
             found => Ok(found),
-        }
-    }
-
-    /// The groups of the match at FROM.
-    pub fn captures(&self, text: &[u8], from: usize) -> Option<Captures> {
-        let text = self.cut(text);
-        match &self.kind {
-            Kind::Never => None,
-            Kind::Rust(_, all) => all.union().captures_at_bytes(text, from).ok()?,
-            Kind::Many(_) => Some(vec![self.find(text, from).ok()?]),
-            Kind::Perl(regex) => regex.captures_at_bytes(text, from).ok()?,
         }
     }
 

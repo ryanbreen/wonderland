@@ -4,7 +4,7 @@
 
 Look for text in a tree of files.
 
-Compared with **ripgrep 14.1.1**, the version in Debian 13, in 188 of its [194 test cases](../../userland/rg/suite).
+Compared with **ripgrep 14.1.1**, the version in Debian 13, in 191 of its [197 test cases](../../userland/rg/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -459,7 +459,7 @@ Names and lines are shown as they are. `--json` is the form for programs.
 
 `--debug`, `--trace`, `--generate`, `--hostname-bin`, `--hyperlink-format`, and `--pcre2-unicode` are refused. `--mmap`, `--regex-size-limit`, and `--dfa-size-limit` are read and do nothing: files are read in blocks, and a pattern has fixed bounds, after which it is too large. \\p{Age}, and the edges of sentences and lines of Unicode, are not known. `--crlf` has no effect on \$ with `-U`. An edge of a word in Unicode cannot stand in a pattern with `(?-u)` bytes.
 
-A few rare cases differ from the original, whose version is in the first row: how `-U` counts lines with `-v`, where ^ and \\b hold after an earlier match with `-U`, whether a word ends at a byte that is not UTF-8, what `-P` matches at the end of a line with `--crlf`, an empty match beside a CR, an empty match that \\K leaves, how many bytes `--stats` counts with `-m` or in a binary file, what is shown of a damaged packed file before its error, and which lines `-B`, `-C`, and `--passthru` show beside the NUL of a binary file. An error in a pattern with `-P` comes without its place. When the reader of a pipe leaves, rg ends with status 0. A pattern in an ignore file above the PATH counts as gitignore(5) says, however the PATH is written.
+A few rare cases differ from the original, whose version is in the first row: how `-U` counts lines with `-v`, where ^ and \\b hold after an earlier match with `-U`, whether a word ends at a byte that is not UTF-8, what `-P` matches at the end of a line with `--crlf`, an empty match beside a CR, a CR that ends a file, an empty match that \\K leaves, how many bytes `--stats` counts with `-m` or in a binary file, what is shown of a damaged packed file before its error, and which lines `-B`, `-C`, and `--passthru` show beside the NUL of a binary file. An error in a pattern with `-P` comes without its place. When the reader of a pipe leaves, rg ends with status 0. A pattern in an ignore file above the PATH counts as gitignore(5) says, however the PATH is written.
 
 ## Related
 

@@ -990,6 +990,44 @@
       ],
       "source": "manual",
       "fixture": "links"
+    },
+    {
+      "id": "deep-empty",
+      "argv": [
+        "-j8",
+        "-tf",
+        "-te",
+        "^report$",
+        "tree",
+        "-X",
+        "echo",
+        "{}"
+      ],
+      "source": "gnu",
+      "fixture": "deep"
+    },
+    {
+      "id": "deep-size",
+      "argv": [
+        "-j8",
+        "-S4b",
+        "^report$",
+        "tree"
+      ],
+      "source": "gnu",
+      "fixture": "deep"
+    },
+    {
+      "id": "deep-one-thread",
+      "argv": [
+        "-j1",
+        "-tf",
+        "-te",
+        "^report$",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "deep"
     }
   ]
 }
