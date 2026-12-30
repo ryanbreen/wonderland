@@ -101,7 +101,7 @@ Those with an asterisk may be in a Match block.
   The signatures of the authorities that sshd takes, written like PubkeyAcceptedAlgorithms: ssh-ed25519, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, rsa-sha2-512, and rsa-sha2-256, and ssh-rsa when LIST names it.
 
 - **`ChannelTimeout TYPE=TIME ... *`**\
-  Close a channel of this type when nothing came or went for this long (default none). TYPE can have \* and ?. The types are session:shell, session:command, session:subsystem:NAME, direct-tcpip, `direct-streamlocal@openssh.com`, forwarded-tcpip, `forwarded-streamlocal@openssh.com`, agent-connection, and x11-connection. As in OpenSSH, session alone counts only before a program runs. global closes all channels once all of them have been silent for this long.
+  Close a channel of this type when nothing came or went for this long (default none). TYPE can have \* and ?. The types are session:shell, session:command, session:subsystem:NAME, direct-tcpip, `direct-streamlocal@openssh.com`, forwarded-tcpip, `forwarded-streamlocal@openssh.com`, agent-connection, and x11-connection. As in OpenSSH, session alone counts only before a program runs. global closes all channels once all of them have been silent for this long. The program of a session that is closed so goes on without a reader, or gets a hangup if it has a terminal, and the client gets no status.
 
 - **`ChrootDirectory DIRECTORY *`**\
   Make DIRECTORY the root directory of the sessions (default none). Each part of the path must belong to root and be writable by no one else, or the session does not start. A shell or command must be there with what it needs. internal-sftp needs nothing there. The paths of forwarded Unix sockets, and the socket of the client's agent, are in DIRECTORY too. The server must run as root.
@@ -116,7 +116,7 @@ Those with an asterisk may be in a Match block.
   With yes, sshd forwards nothing, whatever the other lines say.
 
 - **`ExposeAuthInfo yes|no *`**\
-  With yes, a session has in `SSH_USER_AUTH` the name of a file that says how its user logged in, with a line for each step (default no): publickey with the type and the key or certificate, password, or keyboard-interactive/pam. Only the user can read the file, and it goes away with the session.
+  With yes, a session has in `SSH_USER_AUTH` the name of a file that says how its user logged in, with a line for each step (default no): publickey with the type and the key or certificate, password, or keyboard-interactive/pam. Only the user can read the file, and it goes away with the session, or, after ChannelTimeout, with its program.
 
 - **`ForceCommand COMMAND *`**\
   Run COMMAND in place of what the client asks for (default none). Its shell gets the client's command in `SSH_ORIGINAL_COMMAND`. internal-sftp allows SFTP and nothing else, with the options of [sftp-server(8)](sftp-server.md) that follow it.
@@ -158,7 +158,7 @@ Those with an asterisk may be in a Match block.
   End a connection once N logins have been refused, with keys and passwords counted together (default 6).
 
 - **`MaxSessions N *`**\
-  How many shells, commands, and subsystems a connection may have at a time (default 10). With 0 there are only forwardings. One counts until its program has ended, also when the client closed it before.
+  How many shells, commands, and subsystems a connection may have at a time (default 10). With 0 there are only forwardings. One counts until its program has ended, also when the client or ChannelTimeout closed it before.
 
 - **`MaxStartups START[:RATE:FULL]`**\
   How many connections may be waiting to log in (default 10:30:100). Once START are, sshd turns away RATE percent of the new ones, more as their number grows, and all of them from FULL on. START alone turns away every one from there on.

@@ -1,6 +1,7 @@
 //! How a session ends, in each order of the end of its output, the end of its input, the client's
 //! close, and the end of the program, and when the client is gone. What is expected here is what
-//! OpenSSH's sshd 10.0 of Debian 13 does. `SSHD=/usr/sbin/sshd` runs the cases against that one.
+//! OpenSSH's sshd 10.0 of Debian 13 does, but for the cases in `ours`. `SSHD=/usr/sbin/sshd` with
+//! `--skip ours` runs them against that one.
 #![cfg(any(target_os = "linux", target_os = "freebsd"))]
 use bu_ssh::{
     number::{ASK, CLOSE, DATA, EOF, GLOBAL, GLOBAL_NO, GLOBAL_YES, NO, OPEN, OPENED, OPEN_NO},
@@ -158,6 +159,15 @@ impl Client {
         request.string(command.as_bytes());
         self.say(&request);
     }
+    fn terminal(&mut self, own: u32) {
+        let mut request = self.request(own, "pty-req");
+        request.string(b"vt100");
+        for number in [80, 24, 0, 0] {
+            request.number(number);
+        }
+        request.string(b"\0");
+        self.say(&request);
+    }
     fn close(&mut self, own: u32) {
         self.say(&self.message(CLOSE, own));
     }
@@ -218,11 +228,15 @@ impl Client {
     }
     /// Ask for a session, and wait for the answer.
     fn open(&mut self, own: u32) {
+        self.open_to(own, "session", &[]);
+    }
+    fn open_to(&mut self, own: u32, kind: &str, more: &[u8]) {
         let mut open = vec![OPEN];
-        open.string(b"session");
+        open.string(kind.as_bytes());
         for number in [own, 1 << 20, 32 << 10] {
             open.number(number);
         }
+        open.extend(more);
         self.said.remove(&own);
         self.say(&open);
         while !self.said.contains_key(&own) {
@@ -240,13 +254,7 @@ fn session(more: &str, typed: bool, script: &str, steps: &[Step]) -> (String, St
     client.open(0);
     assert_eq!(client.said.remove(&0).unwrap(), ["opened"]);
     if typed {
-        let mut request = client.request(0, "pty-req");
-        request.string(b"vt100");
-        for number in [80, 24, 0, 0] {
-            request.number(number);
-        }
-        request.string(b"\0");
-        client.say(&request);
+        client.terminal(0);
     }
     if !script.is_empty() {
         client.exec(0, &lab.script(script));
@@ -419,4 +427,104 @@ fn each_of_many_sessions_has_its_status() {
     }
     drop(client);
     server.wait().unwrap();
+}
+
+/// Where this server is stricter than the original.
+mod ours {
+    use super::*;
+
+    /// The program goes on without its channel. It keeps its place and the file that says how the
+    /// user logged in, and gives back both when it ends.
+    #[test]
+    fn a_session_counts_after_its_time_is_up() {
+        for typed in [false, true] {
+            let lab = Lab::new("MaxSessions 1\nChannelTimeout session:*=1\nExposeAuthInfo yes");
+            let (mut server, mut client) = lab.enter();
+            client.open(0);
+            if typed {
+                client.terminal(0);
+            }
+            let script = "trap '' HUP; echo out; GO; cat $SSH_USER_AUTH >TRACE";
+            client.exec(0, &lab.script(script));
+            client.see(0, "close");
+            assert!(client.heard(0, "out"));
+            client.close(0);
+            client.open(1);
+            assert!(client.heard(1, "refused"));
+            fs::write(lab.folder.join("go"), "").unwrap();
+            let end = Instant::now() + LATE;
+            while !client.heard(1, "opened") {
+                assert!(Instant::now() < end, "the session counts for ever");
+                client.open(1);
+            }
+            let trace = fs::read_to_string(lab.folder.join("trace")).unwrap();
+            assert!(trace.starts_with("publickey ssh-ed25519 "), "{trace}");
+            drop(client);
+            server.wait().unwrap();
+        }
+    }
+
+    /// The program still runs, but the client's display is out of its reach.
+    #[test]
+    fn the_display_goes_with_the_channel() {
+        // The server only looks whether xauth is there.
+        let lab = Lab::new("X11Forwarding yes\nXAuthLocation /usr/bin/true");
+        let (mut server, mut client) = lab.enter();
+        client.open(0);
+        let mut request = client.request(0, "x11-req");
+        request.push(0);
+        request.string(b"MIT-MAGIC-COOKIE-1");
+        request.string(b"0123456789abcdef0123456789abcdef");
+        request.number(0);
+        client.say(&request);
+        client.exec(0, &lab.script("echo $DISPLAY; echo out; GO"));
+        while !client.said[&0].iter().any(|one| one.ends_with("out")) {
+            client.hear();
+        }
+        let said = client.said[&0].join(" ");
+        let number = said.split_once("localhost:").unwrap().1;
+        let port = 6000 + number.split_once('.').unwrap().0.parse::<u16>().unwrap();
+        let reach = || TcpStream::connect((Ipv4Addr::LOCALHOST, port));
+        reach().unwrap();
+        client.close(0);
+        client.settle();
+        assert!(!client.heard(0, "close") && reach().is_err());
+        fs::write(lab.folder.join("go"), "").unwrap();
+        client.see(0, "close");
+        drop(client);
+        server.wait().unwrap();
+    }
+
+    /// A client that never closes its side of the channels gets no more of them at some point, and
+    /// again one when it has closed one.
+    #[test]
+    fn channels_that_the_client_does_not_close_have_a_limit() {
+        const MOST: u32 = 4096;
+        let lab = Lab::new("");
+        let (mut server, mut client) = lab.enter();
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let mut place = Vec::new();
+        for port in [listener.local_addr().unwrap().port(), 0] {
+            place.string(b"127.0.0.1");
+            place.number(port.into());
+        }
+        for own in 0..MOST {
+            client.open_to(own, "direct-tcpip", &place);
+            assert!(client.heard(own, "opened"), "{own}");
+            drop(listener.accept().unwrap());
+            client.say(&client.message(EOF, own));
+            client.see(own, "close");
+        }
+        client.open_to(MOST, "direct-tcpip", &place);
+        assert!(client.heard(MOST, "refused"));
+        client.open(MOST);
+        assert!(client.heard(MOST, "refused"));
+        client.close(7);
+        client.open(MOST);
+        assert!(client.heard(MOST, "opened"));
+        client.exec(MOST, "exit 3");
+        client.see(MOST, "status 3");
+        drop(client);
+        server.wait().unwrap();
+    }
 }

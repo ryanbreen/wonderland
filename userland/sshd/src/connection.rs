@@ -48,6 +48,10 @@ const SOON: Duration = Duration::from_millis(20);
 const LATER: Duration = Duration::from_secs(1);
 /// How long a program or a socket can take none of what is left for it in a closed channel.
 const SLOW: Duration = Duration::from_secs(600);
+/// How many channels can be closed here and have something left all the same: the client has yet to
+/// close them, or someone here has yet to take what it sent. A client closes its side as soon as it
+/// hears of it, so that it never has this many.
+const SHUT: usize = 4096;
 const SILENT: &str = "timeout, client not responding";
 /// The reasons of section 5.1 for a channel that is of no known kind, and for one that the system
 /// has no room for.
@@ -195,10 +199,14 @@ impl Channel {
         }
     }
     /// Nobody reads what comes from here any more. What the client sent before it closed the channel
-    /// goes on to whoever reads it here, but a terminal is gone at once, as after a hangup.
+    /// goes on to whoever reads it here, but a terminal is gone at once, as after a hangup, and so
+    /// is the display of the session.
     fn hang_up(&mut self) {
         self.outputs = [None, None];
-        let typed = self.session.as_mut().is_some_and(|s| s.terminal.take().is_some());
+        let typed = self.session.as_mut().is_some_and(|session| {
+            session.display = None;
+            session.terminal.take().is_some()
+        });
         if self.waiting.is_empty() || typed {
             self.input = None;
             self.waiting.clear();
@@ -239,6 +247,11 @@ pub struct Connection<'a> {
     line: Server<Line>,
     visit: &'a Visit<'a>,
     channels: BTreeMap<u32, Channel>,
+    /// The channels that only the client has yet to close, with the numbers that it has for them.
+    shut: BTreeMap<u32, u32>,
+    /// The programs that go on after the time of their channels was up, each with the file that
+    /// says how the user logged in.
+    adrift: BTreeMap<i32, Option<Steps<'a>>>,
     ears: Vec<Ear<'a>>,
     /// Where programs find the client's agent.
     agent: Option<PathBuf>,
@@ -270,6 +283,8 @@ impl<'a> Connection<'a> {
             line,
             visit,
             channels: BTreeMap::new(),
+            shut: BTreeMap::new(),
+            adrift: BTreeMap::new(),
             ears: Vec::new(),
             agent: None,
             steps: BTreeMap::new(),
@@ -298,6 +313,11 @@ impl<'a> Connection<'a> {
         let own = self.line.stream().as_fd();
         let more = (0..FILES).map(|_| own.try_clone_to_owned());
         more.collect::<io::Result<Vec<_>>>().map(drop)
+    }
+    /// Whether so many closed channels are left that there can be no new one.
+    fn full(&self) -> bool {
+        let closed = self.channels.values().filter(|channel| channel.closed);
+        self.shut.len() + closed.count() >= SHUT
     }
     /// The time of ChannelTimeout for a kind of channel, or for all of them.
     fn timeout(&self, kind: Option<&str>) -> Option<Duration> {
@@ -359,6 +379,20 @@ impl<'a> Connection<'a> {
             _ => return self.line.unknown(),
         }
         let own = fields.number()?;
+        if let Some(theirs) = self.shut.get(&own) {
+            match message[0] {
+                OPENED | OPEN_NO => return Err(WRONG),
+                CLOSE => drop(self.shut.remove(&own)),
+                ASK => {
+                    fields.string()?;
+                    if fields.flag()? {
+                        self.line.say(&channel_message(NO, *theirs))?;
+                    }
+                }
+                _ => {}
+            }
+            return Ok(());
+        }
         let channel = self.channels.get_mut(&own).ok_or(WRONG)?;
         match message[0] {
             OPENED => {
@@ -469,10 +503,16 @@ impl<'a> Connection<'a> {
         if let Err(error) = self.room() {
             return self.refuse(theirs, (SHORT, error_text(&error)));
         }
+        if self.full() {
+            return self.refuse(theirs, (SHORT, "too many channels are not closed yet".into()));
+        }
         let reached = match &*name {
             "session" => {
+                // A program that has ended by now does not count.
+                self.reap();
                 let sessions = self.channels.values().filter(|c| c.session.is_some());
-                if self.enough || sessions.count() >= self.visit.number("maxsessions") as usize {
+                let count = sessions.count() + self.adrift.len();
+                if self.enough || count >= self.visit.number("maxsessions") as usize {
                     return self.refuse(theirs, prohibited());
                 }
                 channel.session = Some(Session::default());
@@ -511,7 +551,7 @@ impl<'a> Connection<'a> {
     /// Keep a channel under the lowest number that is free.
     fn add(&mut self, channel: Channel) -> u32 {
         let own = (0..)
-            .find(|own| !self.channels.contains_key(own))
+            .find(|own| !self.channels.contains_key(own) && !self.shut.contains_key(own))
             .unwrap_or(0);
         self.channels.insert(own, channel);
         own
@@ -676,9 +716,9 @@ impl<'a> Connection<'a> {
                 .channels
                 .values_mut()
                 .filter_map(|c| c.session.as_mut());
-            if let Some(session) = sessions.find(|session| session.pid == Some(pid)) {
-                session.pid = None;
-                session.status = Some(status);
+            match sessions.find(|session| session.pid == Some(pid)) {
+                Some(session) => (session.pid, session.status) = (None, Some(status)),
+                None => drop(self.adrift.remove(&pid)),
             }
         }
     }
@@ -697,7 +737,7 @@ impl<'a> Connection<'a> {
         Ok(())
     }
 
-    /// Say what is due about each channel, and forget those that both sides have closed.
+    /// Say what is due about each channel, and keep only the numbers of one that is closed here.
     fn settle(&mut self) -> Result<()> {
         let mut gone = Vec::new();
         for (own, channel) in &mut self.channels {
@@ -749,12 +789,15 @@ impl<'a> Connection<'a> {
                 }
                 channel.close();
             }
-            if channel.closed && channel.left_alone && !channel.lingers() {
+            if channel.closed && !channel.lingers() {
                 gone.push(*own);
             }
         }
         for own in gone {
-            self.channels.remove(&own);
+            let channel = self.channels.remove(&own);
+            if let Some(channel) = channel.filter(|channel| !channel.left_alone) {
+                self.shut.insert(own, channel.theirs);
+            }
         }
         // What a session had to itself ends with it.
         let session = |own: &u32| self.channels.get(own)?.session.as_ref();
@@ -767,7 +810,7 @@ impl<'a> Connection<'a> {
             self.ears.retain(stays);
         }
         self.spent.clear();
-        match (self.channels.is_empty(), self.idle) {
+        match (self.channels.is_empty() && self.shut.is_empty(), self.idle) {
             (true, None) => self.idle = Some(Instant::now()),
             (false, Some(_)) => self.idle = None,
             _ => {}
@@ -814,6 +857,10 @@ impl<'a> Connection<'a> {
                 let user = &self.visit.account.name;
                 note!("sshd: closed channel {own} of '{user}': nothing came or went");
                 self.line.say(&channel.message(CLOSE))?;
+                // Its program goes on, and the session counts for as long as that.
+                if let Some(pid) = channel.session.as_ref().and_then(|session| session.pid) {
+                    self.adrift.insert(pid, self.steps.remove(own));
+                }
                 channel.closed = true;
                 channel.drop_all();
             }
@@ -869,7 +916,8 @@ impl<'a> Connection<'a> {
             ready.push(entry);
             tokens.push(token);
         };
-        for (at, ear) in self.ears.iter().enumerate() {
+        let full = self.full();
+        for (at, ear) in self.ears.iter().enumerate().filter(|_| !full) {
             add(Ready::new(ear.as_fd(), true, false), Token::Ear(at));
         }
         let room = self.line.waiting() < CROWDED;

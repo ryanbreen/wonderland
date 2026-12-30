@@ -56,7 +56,8 @@ A session ends when its program has ended and all of its output is sent, and the
 exit status or the name of the signal before that, also when the output ended first. When the client
 closes the session earlier, as one that shares its connection does, the program goes on without
 a reader for its output, or gets a hangup if it has a terminal, and the client still gets its status.
-When the connection is gone, sshd waits for no program.
+When the connection is gone, sshd waits for no program. The client has to
+close each channel too: with 4096 that sshd has closed and the client has not, it gets no new ones.
 .PP
 A session with a terminal gets a pseudoterminal owned by the account,
 and it is recorded in utmp, wtmp, and lastlog while it runs.
@@ -157,7 +158,8 @@ forwarding ends, as with OpenSSH. sshd makes no tunnels.
 For a client's display, sshd listens at port 6010, or at the next one that is free, and gives
 the programs DISPLAY and a cookie in ~/.Xauthority that is good for this one session. Other users of
 the machine reach the port too, but have no cookie, and the client turns them away. root can read the
-cookie. The display is there as long as its session. With AddressFamily inet or inet6, sshd also takes the port at the addresses
+cookie. The display is there until the session ends or the client closes it. As with OpenSSH,
+connections that programs have to it by then stay. With AddressFamily inet or inet6, sshd also takes the port at the addresses
 of the other family, and does not listen there. A program of another user cannot have it then, and so gets no cookie from a program that tries that address first. With OpenSSH's sshd it can.
 .SS authorized_keys
 The file, its folder, and those above have to be the user's or root's, and nobody else may write to them. A group may
