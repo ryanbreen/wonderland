@@ -11,6 +11,37 @@ use super::{
 
 const TEXT: &str = "E565: Not allowed to change text or change window";
 const HERE: &str = "E523: Not allowed here";
+pub(crate) const SANDBOX: &str = "E48: Not allowed in sandbox";
+const SANDBOX_NAMED: &str = "E48: Not allowed in sandbox:";
+
+/// The commands that :sandbox lets run: Vim's reference manual, sandbox. Measured with each one.
+const SANDBOXED: &[&str] = &[
+    "", "aboveleft", "ascii", "belowright", "botright", "break", "browse", "call", "catch",
+    "confirm", "const", "continue", "defer", "display", "echo", "echoerr", "echohl", "echomsg",
+    "echon", "else", "elseif", "endfor", "endif", "endtry", "endwhile", "eval", "execute",
+    "finally", "finish", "fold", "foldclose", "foldopen", "for", "function", "global", "hide",
+    "highlight", "if", "keepalt", "keepjumps", "keepmarks", "keeppatterns", "leftabove",
+    "legacy", "let", "lockmarks", "lockvar", "mark", "noautocmd", "nohlsearch", "normal",
+    "noswapfile", "oldfiles", "packadd", "packloadall", "perl", "print", "registers", "return",
+    "rightbelow", "runtime", "sandbox", "scriptnames", "set", "setglobal", "setlocal", "silent",
+    "source", "tab", "throw", "topleft", "try", "unlet", "unlockvar", "unsilent", "verbose",
+    "vertical", "vglobal", "while",
+];
+/// The functions that it does not.
+const UNTRUSTED: &[&str] = &[
+    "append", "appendbufline", "bufload", "chdir", "delete", "deletebufline", "feedkeys",
+    "filecopy", "histadd", "histdel", "mapset", "mkdir", "readblob", "rename", "setbufline", "setbufvar",
+    "setcharpos", "setenv", "setfperm", "setline", "setpos", "settabvar", "settabwinvar", "setwinvar",
+    "system", "systemlist", "timer_start", "writefile",
+];
+/// The options that nothing changes there, because a program or a file is behind them.
+const SECURE: &[&str] = &[
+    "backupdir", "bdir", "cdpath", "cd", "charconvert", "ccv", "directory", "dir", "equalprg",
+    "ep", "errorfile", "ef", "exrc", "ex", "formatprg", "fp", "grepprg", "gp", "helpfile", "hf",
+    "keywordprg", "kp", "makeef", "mef", "makeprg", "mp", "packpath", "pp", "path", "pa",
+    "runtimepath", "rtp", "secure", "shell", "sh", "undodir", "udir", "viminfo", "vi",
+    "viminfofile", "vif",
+];
 
 /// How much is locked. Each one has what is locked by those before it too.
 #[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
@@ -79,6 +110,47 @@ impl Editor {
             Keys => self.types_keys(),
             Options | Marks | Files | Keyboard | Outside => self.not_drawing(),
         }
+    }
+    /// Run a command in the sandbox: nothing it does can reach outside of the text.
+    pub(crate) fn sandboxed(
+        &mut self,
+        line: &[u8],
+        run: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<()> {
+        self.sandboxes += 1;
+        let whole = [b"sandbox ", line.trim_ascii_start()].concat();
+        let allowed = self.lets_run(line, &whole);
+        let result = allowed.and_then(|()| run(self));
+        self.sandboxes -= 1;
+        result
+    }
+    /// Fail if a command cannot run in the sandbox that is around it.
+    pub(crate) fn lets_run(&mut self, line: &[u8], whole: &[u8]) -> Result<()> {
+        if self.sandboxes == 0 {
+            return Ok(());
+        }
+        let name = super::script::full_name(line);
+        match SANDBOXED.iter().any(|known| known.as_bytes() == name) {
+            // One that nothing knows has a message of its own.
+            true => Ok(()),
+            false => Err(self.blame(whole, SANDBOX_NAMED)),
+        }
+    }
+    pub(crate) fn trusted(&self) -> Result<()> {
+        match self.sandboxes {
+            0 => Ok(()),
+            _ => Err(SANDBOX),
+        }
+    }
+    pub(crate) fn trusts_function(&self, name: &[u8]) -> Result<()> {
+        match UNTRUSTED.iter().any(|known| known.as_bytes() == name) {
+            true => self.trusted(),
+            false => Ok(()),
+        }
+    }
+    pub(crate) fn trusts_option(&self, name: &[u8]) -> Result<()> {
+        let change = self.sandboxes > 0 && SECURE.iter().any(|known| known.as_bytes() == name);
+        if change { Err(SANDBOX_NAMED) } else { Ok(()) }
     }
     /// Fail where the text, the file, and the windows have to stay.
     pub fn unlocked(&self) -> Result<()> {
@@ -250,7 +322,9 @@ impl Word {
             | Word::EchoError
             | Word::Execute
             | Word::Evaluate
+            | Word::Defer
             | Word::Call => Changes::Parts,
+            Word::ScriptNames => Changes::Nothing,
             // An option asks where it gets its value.
             Word::Let | Word::Constant | Word::Unlet => Changes::Parts,
             Word::Function

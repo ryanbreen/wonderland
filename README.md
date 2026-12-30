@@ -243,8 +243,9 @@ Some of these commands are big programs in their own right:
   colors the code of the common languages, takes the mouse, completes words, lines, and file
   names, indents C code, jumps to files, declarations, and tags, and types digraphs. It keeps
   the line ends of files from Windows, asks before it opens a file that another `vi` has open,
-  or writes over one that another program has changed, and runs your vimrc, with its functions,
-  loops, and key mappings.
+  or writes over one that another program has changed, and runs your vimrc in
+  [Vim's script language](docs/commands/vimscript.5.md), with its functions, loops,
+  dictionaries, and key mappings.
 - **`less`** shows only the lines that match a pattern, runs shell commands and your editor,
   keeps a history, and reads your own key bindings.
 - **`top`** has the original's fields, colors, filters, and four windows, and each of the
@@ -431,7 +432,7 @@ either, it isn't here.
 | Command | What it does not have |
 |---|---|
 | **Shells, editors, and documents** | |
-| [`vi`](docs/commands/vi.md) | Plug-ins, Select mode, and `:help`. |
+| [`vi`](docs/commands/vi.md) | Plug-ins, Vim9 script, Select mode, and `:help`. |
 | [`screen`](docs/commands/screen.md) | Windows for a serial line, and encodings other than UTF-8 and ISO 8859-1. |
 | [`nano`](docs/commands/nano.md) | Colors for the bars and linters. |
 | [`less`](docs/commands/less.md) | The keys that open links. |
@@ -754,12 +755,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 19,683 cases. bcapture records the 17,907 marked
+The suites' manifests hold 19,687 cases. bcapture records the 17,911 marked
 `"source":"gnu"`, and the 1,776 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 18,989 rows, for 624 commands: 18,847 name a pinned reference
+ORACLE files hold 18,993 rows, for 624 commands: 18,851 name a pinned reference
 program (997 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 730 of 19,683
+no reference (`none`): Breenix-only cases with no reference golden. 730 of 19,687
 cases have no ORACLE row (730 of the 1,776 marked `manual`).
 <!-- goldens: end -->
 

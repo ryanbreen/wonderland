@@ -41,9 +41,6 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     ),
     (super::script::NO_VARIABLE, "E108: No such variable", true),
     (super::script::NO_OPTION, "E113: Unknown option", true),
-    (super::script::NO_IF, "E580: :endif without :if", false),
-    (super::script::NO_IF_ELSE, "E581: :else without :if", false),
-    (super::script::MORE_ELSE, "E583: Multiple :else", false),
     (
         super::script::NO_FILE,
         "E168: :finish used outside of a sourced file",
@@ -152,11 +149,7 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         "E520: Not allowed in a modeline",
         true,
     ),
-    (
-        super::modelines::NOT_RUN,
-        super::modelines::NOT_RUN,
-        true,
-    ),
+    (super::modelines::NOT_RUN, super::modelines::NOT_RUN, true),
     (super::files::IGNORED, "E479: No match", false),
     (
         super::files::UNFIT,
@@ -509,11 +502,30 @@ pub(crate) fn clock(format: &[u8], time: Option<i64>) -> Vec<u8> {
     let zone = Zone::load(std::env::var("TZ").ok().as_deref());
     let time = time.or(i64::try_from(now()).ok());
     let time = time.and_then(|time| Timestamp::new(time, 0).ok());
-    let format = String::from_utf8_lossy(format);
-    match (time, zone) {
-        (Some(time), Ok(zone)) => zone.format(time, &format).unwrap_or_default().into_bytes(),
-        _ => Vec::new(),
+    let (Some(time), Ok(zone)) = (time, zone) else {
+        return Vec::new();
+    };
+    // Measured: a conversion that nothing knows stays as it is.
+    let mut out = Vec::new();
+    let mut rest = format;
+    while !rest.is_empty() {
+        let count = match rest {
+            [b'%', b'E' | b'O', _, ..] => 3,
+            [b'%', _, ..] => 2,
+            [_, rest @ ..] => 1 + rest.iter().take_while(|b| **b != b'%').count(),
+            [] => break,
+        };
+        let (part, tail) = rest.split_at(count);
+        rest = tail;
+        // The C library knows no quarters.
+        let known = part.len() > 1 && part[0] == b'%' && !part.ends_with(b"q");
+        let made = std::str::from_utf8(part).ok().filter(|_| known);
+        match made.and_then(|part| zone.format(time, part).ok()) {
+            Some(made) => out.extend(made.bytes()),
+            None => out.extend_from_slice(part),
+        }
     }
+    out
 }
 
 impl Editor {
@@ -591,6 +603,11 @@ impl Editor {
                 Some(thrown) => [b"E605: Exception not caught: ", &thrown.text[..]].concat(),
                 None => text,
             },
+            // The detail has a place of its own in these.
+            _ if error.contains("%s") => {
+                let (start, end) = error.split_once("%s").unwrap_or((error, ""));
+                [start.as_bytes(), detail, end.as_bytes()].concat()
+            }
             // What a script lacks is named after the message of that.
             _ if !named && error.ends_with(':') => [&text[..], b" ", detail].concat(),
             "Invalid register" => [b"E354: Invalid register name: '", detail, b"'"].concat(),

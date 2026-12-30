@@ -106,7 +106,7 @@ fn walk(
         return;
     }
     let Some(((part, wild), rest)) = parts.split_first() else {
-        if Path::new(OsStr::from_bytes(&before)).exists() {
+        if Path::new(OsStr::from_bytes(&before)).symlink_metadata().is_ok() {
             found.push(before);
         }
         return;
