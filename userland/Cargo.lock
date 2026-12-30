@@ -4187,6 +4187,7 @@ name = "mount"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-ext2",
  "bu-intarg",
  "bu-loop",
  "bu-mount",

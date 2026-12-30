@@ -74,6 +74,30 @@ pub fn has_device(kind: &OsStr) -> bool {
         && !known.lines().any(nodev)
 }
 
+/// Why Breenix does not write the ext2, ext3, or ext4 on a device, and what to do about it, in
+/// lines to go below what is said of it. Empty where the features are no reason.
+pub fn unwritten(source: &OsStr) -> String {
+    let read = |file| bu_ext2::beyond_ext2(&file);
+    // A device that takes no writes needs no other reason.
+    let open = fs::File::open(source).and_then(bu_ext2::writable);
+    let features = open.and_then(read).unwrap_or_default();
+    let shown = source.to_string_lossy();
+    if features == ["needs_recovery"] {
+        return format!(
+            "\n       The journal on {shown} has changes that are not in their place yet. e2fsck(8) \
+             writes them there, and then it can be written."
+        );
+    }
+    if features.is_empty() {
+        return String::new();
+    }
+    format!(
+        "\n       This system reads {shown}, but does not write a file system with: {}.\
+         \n       To write there, make a new one with mkfs.ext2 or mkfs.breenfs, which erases what is on it.",
+        features.join(", ")
+    )
+}
+
 /// Types whose source in fstab counts only as it is written there, as Debian's mount showed for
 /// each. Any other type has a path there that can lead through a symbolic link, also one that is
 /// unknown, and also most of those after fuse. in a type such as fuse.bindfs.
@@ -205,4 +229,34 @@ pub fn listed(source: &OsStr) -> Option<OsString> {
         .file()
         .filter(|_| device.flag("loop/autoclear", loopdev::AUTOCLEAR))?;
     Some(OsStr::from_bytes(&file).to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_keeps_an_ext4_from_being_written_is_named() {
+        let path = std::env::temp_dir().join(format!("mount-unwritten-{}", std::process::id()));
+        let why = |needed: u32, written: u32| {
+            let mut image = vec![0; 2048];
+            image[1024 + 56..][..2].copy_from_slice(&[0x53, 0xef]);
+            image[1024 + 76] = 1;
+            image[1024 + 96..][..4].copy_from_slice(&needed.to_le_bytes());
+            image[1024 + 100..][..4].copy_from_slice(&written.to_le_bytes());
+            fs::write(&path, image).unwrap();
+            unwritten(path.as_os_str())
+        };
+        assert_eq!(why(2, 3), "", "an ext2 or ext3 that was unmounted");
+        assert!(why(6, 3).contains("e2fsck(8)"), "an ext3 that was not");
+        // What mkfs.ext4 of e2fsprogs 1.47.2 makes.
+        let words = why(0x2c2, 0x46b);
+        let names = "extent, 64bit, flex_bg, huge_file, dir_nlink, extra_isize, metadata_csum.";
+        assert!(
+            words.contains(names) && words.contains("mkfs.breenfs"),
+            "{words}"
+        );
+        assert!(why(0, 0).contains("^filetype"));
+        fs::remove_file(path).unwrap();
+    }
 }
