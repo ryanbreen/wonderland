@@ -3,11 +3,9 @@ at random, against those of Debian's libpam. Runs in a container of Debian with 
 
     python3 names.py PAMTRY [HOW MANY] [SEED]
 
-Ours differ in some points on purpose. In access.conf the name of a user or a terminal is only
-itself, and not one with other letters, and for listfile the case of a host's name does not count:
-there Debian's get the rules that say the same to them. Not drawn are pam_wheel with deny and a group
-that is not there, for which ours refuses; the number of an own group without an entry, which counts
-in ours; and faillock for an account that shares its number, whose own name ours goes by."""
+Each side gets rules that mean the same to it, so the case of a letter in them can differ. Not drawn
+are a group that is not there for pam_wheel with deny, the number of an own group without an entry,
+and accounts that share a number for faillock."""
 import os, random, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from players import Debians, Log, Ours
