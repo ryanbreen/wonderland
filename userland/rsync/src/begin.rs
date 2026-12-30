@@ -1,5 +1,6 @@
 //! The start of a conversation: what both sides agree on, and what the client tells ahead of the list.
 use crate::{
+    debug::{self, tell},
     convert::{self, Convert},
     link::{In, Out},
     options::{Delete, Names, Options, Result},
@@ -61,7 +62,7 @@ pub fn convert(o: &mut Options) -> Result<()> {
 
 /// Say with -vv which character set the names of this side are in.
 pub fn tell_charset(o: &Options, role: &str, say: &Say) {
-    if let (Some(name), true) = (&o.iconv, o.verbose > 1) {
+    if let (Some(name), true) = (&o.iconv, o.debug.has(debug::ICONV, 1)) {
         let name = match name.split(|b| *b == b',').next().unwrap_or_default() {
             b"" | b"." => Shown(convert::locale_name().as_bytes()),
             name => Shown(name),
@@ -146,7 +147,9 @@ pub fn choose(o: &Options, a: &mut Agreed) {
 
 /// Agree on all that the conversation needs. O are this side's options. THEIRS is the version of a daemon, which has
 /// told it in its greeting.
-pub fn agree(o: &Options, server: bool, pull: bool, theirs: Option<i32>, out: &Out, from: &mut In) -> Result<Agreed> {
+/// SAY is there on the side that the user started.
+pub fn agree(o: &Options, say: Option<&Say>, pull: bool, theirs: Option<i32>, out: &Out, from: &mut In) -> Result<Agreed> {
+    let server = say.is_none();
     let mine = o.protocol.unwrap_or(NEWEST);
     let other = match theirs {
         Some(theirs) => theirs,
@@ -156,6 +159,9 @@ pub fn agree(o: &Options, server: bool, pull: bool, theirs: Option<i32>, out: &O
         }
     };
     let shared = mine.min(other);
+    if let Some(say) = say {
+        tell!(o, say, PROTO 1, "(Client) Protocol versions: remote={other}, negotiated={shared}");
+    }
     check_version(other, shared)?;
     let too_old = |least: i32, name: &str, place: &'static str| {
         let text = format!("{name} requires protocol {least} or higher (negotiated {shared}).");
@@ -211,12 +217,23 @@ pub fn agree(o: &Options, server: bool, pull: bool, theirs: Option<i32>, out: &O
                 Quit::saying(4, "compat.c(406)", text)
             })
         };
+        let told = say.filter(|_| o.debug.has(debug::NSTR, 1));
         if let Some(names) = &sums {
-            a.sum = Sum::named(&common(names, "checksum")?).unwrap_or(by_itself);
+            let name = common(names, "checksum")?;
+            told.iter().for_each(|say| say.line(format_args!("Client negotiated checksum: {name}")));
+            a.sum = Sum::named(&name).unwrap_or(by_itself);
             a.list_sum = a.sum;
         }
         if let Some(names) = &squeezes {
-            a.squeeze = Squeeze::named(&common(names, "compress")?).unwrap_or(Squeeze::Zlib);
+            let name = common(names, "compress")?;
+            a.squeeze = Squeeze::named(&name).unwrap_or(Squeeze::Zlib);
+            let own = match a.squeeze {
+                Squeeze::Zstd => 3,
+                Squeeze::Lz4 => 0,
+                _ => 6,
+            };
+            let level = o.compress_level.unwrap_or(own);
+            told.iter().for_each(|say| say.line(format_args!("Client negotiated compress: {name} (level {level})")));
         }
     }
     choose(o, &mut a);

@@ -907,6 +907,7 @@ impl Door<'_> {
         let verbose = u8::try_from(values.number("max verbosity").clamp(0, 255)).unwrap_or(0);
         o.verbose = o.verbose.min(verbose);
         o.info.cap(verbose);
+        o.debug.cap(verbose);
         // Only so does the client's status say that something is missing.
         o.errors = Errors::Client;
         if o.iconv.is_some() {

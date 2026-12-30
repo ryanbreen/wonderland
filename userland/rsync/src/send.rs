@@ -1,5 +1,6 @@
 //! The sender: it lists what there is, and answers the receiver's questions with data.
 use crate::{
+    debug::{self, tell},
     attrs,
     convert,
     delta::{self, Hits, Part, Sums, PIECE},
@@ -64,6 +65,8 @@ pub fn run(
     let counted = std::cell::RefCell::new(&mut stats);
     let mut source = Source::new(o, a, out, say, Box::new(|file| counted.borrow_mut().listed(file)));
     source.first(paths, names)?;
+    tell!(o, say, FLIST 3, "file list sent");
+    tell!(o, say, SEND 1, "send_files starting");
     if told && !parts {
         say.listed(source.count);
     }
@@ -139,6 +142,7 @@ impl Sender<'_, '_> {
         };
         let mut numbers = (0, 0);
         let mut rounds = 0;
+        let mut phase = 0;
         loop {
             self.source.more()?;
             let got = &mut self.got;
@@ -157,6 +161,10 @@ impl Sender<'_, '_> {
                 }
                 DONE => {
                     left -= 1;
+                    phase += 1;
+                    if phase < 3 {
+                        tell!(self.o, self.say, SEND 1, "send_files phase={phase}");
+                    }
                     if left == 1 && p >= 31 {
                         numbers = (self.out.wrote(), from.read());
                     }
@@ -199,12 +207,13 @@ impl Sender<'_, '_> {
                 }
             }
         }
+        tell!(self.o, self.say, SEND 1, "send files finished");
         self.out.flush()?;
         self.mail(from);
         Ok(numbers)
     }
     fn tell_hits(&self) {
-        if self.o.verbose > 1 {
+        if self.o.debug.has(debug::DELTASUM, 1) {
             let (Hits { matches, hits, alarms }, data) = (&self.hits, self.literal);
             self.say.line(format_args!("total: matches={matches}  hash_hits={hits}  false_alarms={alarms} data={data}"));
         }
@@ -418,12 +427,15 @@ impl Sender<'_, '_> {
             }
             values = Some(all.into_iter().map(Option::unwrap_or_default).collect::<Vec<_>>());
         }
-        let shown = self.report.is_some().then(|| {
+        let debugs = o.debug.has(debug::SEND, 1) || o.debug.has(debug::DELTASUM, 2);
+        let shown = (self.report.is_some() || debugs).then(|| {
             // With --files-from the folder of the source is left out.
             let prefix = &self.source.roots[usize::from(file.root)].shown;
             let prefix = prefix.strip_prefix(&self.source.base[..]).unwrap_or(prefix);
             shown_source(prefix, &name)
         });
+        let called = shown.as_deref().unwrap_or_default();
+        tell!(o, self.say, SEND 1, "send_files({}, {})", asked.index, Shown(called));
         // The sender says a path from the root as the user wrote it.
         let mut line_name = if file.has(mark::ROOTED) { [b"/", &name[..]].concat() } else { name.clone() };
         if file.is_folder() {
@@ -453,12 +465,19 @@ impl Sender<'_, '_> {
             return Ok(());
         }
         let head = from.get(|r| Head::read(r, a))?;
+        tell!(o, self.say, DELTASUM 3, "count={} n={} rem={}", head.count, head.block, head.rest);
         // What is only added to an old file is not compared, but for a second time.
         let adds = o.append > 0 && !file.has(mark::SENT);
         if adds {
             self.sums.head = head;
         } else {
             self.sums.read(from, head)?;
+            if o.debug.has(debug::DELTASUM, 3) {
+                for (n, sum) in self.sums.rolling().iter().enumerate() {
+                    let (len, at) = (head.length(n), n as u64 * head.block as u64);
+                    self.say.line(format_args!("chunk[{n}] len={len} offset={at} sum1={sum:08x}"));
+                }
+            }
         }
         let sums_size = from.read() - start.1;
         let root = &mut self.source.roots[usize::from(file.root)];
@@ -500,6 +519,8 @@ impl Sender<'_, '_> {
         self.out.only_record(o.only_batch);
         self.out.put(|w| head.write(w));
         let size = if look.is_file() { look.size } else { file.size }.unsigned_abs();
+        tell!(o, self.say, DELTASUM 2, "send_files mapped {0} of size {size}\ncalling match_sums {0}", Shown(called));
+        let before = self.hits;
         let packed = |e: io::Error| Quit::saying(12, "token.c(677)", format!("rsync: cannot pack data: {e}"));
         self.packer.start().map_err(packed)?;
         let mut sum = Running::whole(a);
@@ -522,6 +543,12 @@ impl Sender<'_, '_> {
             let text = format!("rsync: [sender] read errors mapping {}: {reason} ({number})\n", Full(&full));
             self.say.error(text.as_bytes());
         }
+        if o.debug.has(debug::DELTASUM, 2) {
+            let Hits { matches, hits, alarms } = self.hits;
+            let (matches, hits, alarms) = (matches - before.matches, hits - before.hits, alarms - before.alarms);
+            self.say.line(format_args!("sending file_sum\nfalse_alarms={alarms} hash_hits={hits} matches={matches}"));
+        }
+        tell!(o, self.say, SEND 1, "sender finished {}", Shown(called));
         let packer = &mut self.packer;
         self.out.put(|w| {
             packer.end(w);
@@ -623,6 +650,12 @@ impl Sender<'_, '_> {
         let (mut literal, mut matched) = (0, 0);
         let mut report = self.report.as_deref_mut();
         let say = self.say;
+        let aloud = self.o.debug.has(debug::DELTASUM, 2);
+        if aloud {
+            let block = self.sums.head.block;
+            say.line(format_args!("built hash table\nhash search b={block} len={size}"));
+        }
+        let mut last = 0;
         let mut tell = |part: Part<'_>| -> Result<(), Quit> {
             let result = match part {
                 Part::Bytes(bytes) => {
@@ -630,6 +663,11 @@ impl Sender<'_, '_> {
                     out.put(|w| packer.bytes(w, bytes))
                 }
                 Part::Block(n, bytes) => {
+                    if aloud {
+                        let (at, len) = (literal + matched, bytes.len());
+                        say.line(format_args!("match at {at} last_match={last} j={n} len={len} n={}", at - last));
+                        last = at + len as u64;
+                    }
                     matched += bytes.len() as u64;
                     out.put(|w| packer.block(w, n, bytes))
                 }
@@ -645,6 +683,9 @@ impl Sender<'_, '_> {
         // In place, a block can only be used as long as it was not written over.
         let in_place = self.o.inplace && !other;
         let result = delta::compare(data, &self.sums, self.a, in_place, sum, &mut self.hits, &mut tell)?;
+        if aloud {
+            say.line("done hash search");
+        }
         self.literal += literal;
         self.matched += matched;
         Ok(result.map(|()| literal + matched))

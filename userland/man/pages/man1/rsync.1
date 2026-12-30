@@ -288,6 +288,12 @@ those without a name. The first that matches counts.
 .BI \-\-chown= user : group
 Give all files to this user, group, or both.
 .TP
+.BI \-\-copy\-as= user\fR[\fI:group\fR]
+As root, become this user, and the group or the user's own groups, before any file is
+read or written. It holds for this computer, and
+.BI \-M\-\-copy\-as= user
+does the same on the other one. In a copy on one computer it holds for both sides.
+.TP
 .B \-\-devices
 As root, make devices.
 .TP
@@ -477,6 +483,16 @@ or 0 for nothing, as in
 .B progress2
 is one line for the whole copy.
 .B \-\-info=help
+lists the names.
+.TP
+.BI \-\-debug= flags
+Say what this side does, step by step, as in
+.BR \-\-debug=del2,filter .
+It takes names and levels as \-\-info does, and \-vv and more turn some of them on.
+.B \-\-debug=none
+keeps them out of what \-vv says. The other computer hears of \-vv, and not of this
+option, which \-M can tell it.
+.B \-\-debug=help
 lists the names.
 .TP
 .BR \-\-stderr=errors ", " \-\-stderr=all ", " \-\-stderr=client
@@ -984,9 +1000,9 @@ The size of \-\-max\-alloc.
 More patterns for \-C.
 .SH LIMITS
 .IP \(bu 2
-\-\-copy\-as, \-\-confine\-root, \-\-crtimes, and the flags of \-\-debug are refused.
+\-\-confine\-root and \-\-crtimes are refused.
 .IP \(bu 2
-There is no encryption to a daemon but that of \-e, and no rsync\-ssl.
+The flags ACL, BIND, HASH, and IO of \-\-debug are taken and say nothing.
 .IP \(bu 2
 Refused, where the original goes on or tries: an address with a port that is no
 number, a daemon that asks twice for a password, a line break in the name of a
@@ -1080,4 +1096,4 @@ not copied.
 .IP \(bu 2
 Sockets are made on Linux only.
 .SH SEE ALSO
-cp(1), scp(1), sftp(1), ssh(1), tar(1), rsyncd.conf(5)
+cp(1), rsync-ssl(1), scp(1), sftp(1), ssh(1), tar(1), rsyncd.conf(5)

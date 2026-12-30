@@ -1,0 +1,120 @@
+.TH RSYNC\-SSL 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+rsync\-ssl \- copy files to and from an rsync daemon behind TLS
+.SH SYNOPSIS
+.B rsync\-ssl
+.RB [ \-\-type=\fITYPE\fR ]
+.I argument
+\&...
+.SH DESCRIPTION
+Run
+.BR rsync (1)
+with the given arguments, and carry its connection in TLS. One of the
+arguments has to name a daemon, as in
+.IR host :: module
+or
+.BI rsync:// host / module\fR.
+.PP
+The port is 874 unless
+.BR \-\-port ,
+the URL, or
+.B RSYNC_SSL_PORT
+has another. The daemon itself knows no TLS, so a proxy such as
+.B teapot
+or
+.BR socat (1)
+answers there and passes the connection on to the daemon.
+.PP
+The certificate of the server has to be good, for the name of the host,
+and from an authority that the system trusts, or from one in
+.BR RSYNC_SSL_CA_CERT .
+.SH OPTIONS
+.TP
+.BI \-\-type= TYPE
+.BR openssl ,
+.BR gnutls ,
+or
+.BR stunnel .
+It has to be the first argument. All of them mean the TLS of this command,
+which starts no other program for it. With
+.BR stunnel ,
+.B RSYNC_SSL_CA_CERT
+has to be set.
+.TP
+.B \-\-help
+Show a summary, if it is the first argument.
+.TP
+.B \-\-version
+Show the version, if it is the first argument.
+.PP
+Every other argument goes to
+.BR rsync .
+.SH ENVIRONMENT
+.TP
+.B RSYNC_SSL_TYPE
+What
+.B \-\-type
+says otherwise.
+.TP
+.B RSYNC_SSL_PORT
+The port when nothing else names one.
+.TP
+.B RSYNC_SSL_CA_CERT
+A file with the certificates of the authorities to trust, in place of the
+system's. An empty value takes any server, so the connection is encrypted
+and nobody knows with whom.
+.TP
+.BR RSYNC_SSL_CERT ", " RSYNC_SSL_KEY
+A file with a certificate to show to the server, and one with its private
+key. Without the second, the key is in the first. A key with a password
+asks for it on the terminal.
+.TP
+.B RSYNC_SSL_SKIP_HOSTNAME_CHECK
+With the value 1, a good certificate for another name will do.
+.TP
+.B RSYNC_SSL_ALLOW_INSECURE_STUNNEL
+With the value 1, the type
+.B stunnel
+needs no
+.BR RSYNC_SSL_CA_CERT ,
+and takes any server without it.
+.SH EXIT STATUS
+.TP
+.B 1
+The arguments are wrong, or none of them names a daemon.
+.TP
+.BR 126 ", " 127
+.B rsync
+cannot be started, or is not there.
+.PP
+Otherwise it is that of
+.BR rsync .
+A server that is not to be trusted, or that is not there, gives 5.
+.SH EXAMPLES
+See which modules a daemon has:
+.PP
+.RS
+rsync\-ssl files.example.com::
+.RE
+.PP
+Copy a module from a server with an authority of its own:
+.PP
+.RS
+RSYNC_SSL_CA_CERT=ours.pem rsync\-ssl \-a files.example.com::photos/ photos/
+.RE
+.PP
+Answer for a daemon on the same computer:
+.PP
+.RS
+socat OPENSSL\-LISTEN:874,fork,reuseaddr,cert=server.pem,verify=0 TCP:127.0.0.1:873
+.RE
+.SH NOTES
+It gives itself to
+.B rsync
+as the remote shell, so an
+.B \-e
+among the arguments puts another one in its place, and no TLS. The
+versions are TLS 1.2 and 1.3.
+.SH SEE ALSO
+.BR rsync (1),
+.BR socat (1)

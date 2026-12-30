@@ -70,6 +70,7 @@ Attributes and special files:
       --usermap=MAP        change owners, as FROM:TO,...
       --groupmap=MAP       change groups, as FROM:TO,...
       --chown=USER:GROUP   give all files to USER and GROUP
+      --copy-as=USER[:GROUP]  as root, copy as this user
       --devices            keep device files (root only)
       --copy-devices       copy the contents of devices
       --write-devices      write into devices as if they were files
@@ -122,7 +123,7 @@ What is shown:
   -P                       --partial --progress
       --stats              show numbers at the end
       --info=FLAGS         choose what is said; --info=help lists it
-      --debug=FLAGS        only flags with 0; --debug=help lists them
+      --debug=FLAGS        say what is done, step by step; --debug=help lists it
       --stderr=e|a|c       which messages go to standard error
       --log-file=FILE      write into FILE what is done
       --log-file-format=FORMAT  in this form

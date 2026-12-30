@@ -1,5 +1,6 @@
 //! The other computer: how it is named, how its rsync is started, and which arguments that one gets.
 use crate::{
+    debug,
     link::{From, To},
     options::{Delete, Errors, Names, Options},
     say::{Quit, Say},
@@ -386,12 +387,25 @@ pub fn start(o: &Options, place: &Place, args: &Arguments, role: &str, say: &Say
     if o.secluded != Some(true) || place.daemon {
         command.extend(args.rest.iter().cloned());
     }
-    if o.verbose > 1 {
+    if o.debug.has(debug::CMD, 2) {
+        let none = || b"<NULL>".to_vec();
+        let shown = |word: Option<Vec<u8>>| say.name(&word.unwrap_or_else(none)).into_owned();
+        let mut line = [b"cmd=", &shown(o.rsh.clone())[..], b" machine=", &shown(Some(host.to_vec())), b" user="].concat();
+        line.extend([&shown(user.map(<[u8]>::to_vec))[..], b" path=", &shown(Some(place.path.clone())), b"\n"].concat());
+        for (n, word) in command.iter().enumerate() {
+            line.extend([format!("cmd[{n}]=").as_bytes(), &shown(Some(word.clone())), b" "].concat());
+        }
+        line.push(b'\n');
+        say.show(&line);
+    }
+    if o.debug.has(debug::CMD, 1) {
         // The number leaves the shell and the host out.
         let count = command.len();
         let line = [b"opening connection using:", &listed(&command, say)[..], format!("  ({count} args)\n").as_bytes()].concat();
         say.show(&line);
-        crate::begin::tell_charset(o, role, say);
+    }
+    crate::begin::tell_charset(o, role, say);
+    if o.debug.has(debug::CMD, 1) {
         if o.secluded == Some(true) && !place.daemon {
             let count = format!("  ({} args)\n", args.rest.len());
             say.show(&[b"protected args:", &listed(&args.rest, say)[..], count.as_bytes()].concat());

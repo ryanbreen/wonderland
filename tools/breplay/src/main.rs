@@ -185,6 +185,9 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         // The script that stands for a daemon.
         names.extend(["cat", "dd"]);
     }
+    if program == "rsync-ssl" {
+        names.extend(["rsync", "cat", "dd"]);
+    }
     if program == "make" {
         // What the recipes run. The scripts of the cases also run make itself, by its name.
         names.extend([
@@ -315,7 +318,7 @@ fn path_shell(program: &str, case: &Case) -> bool {
         // The cases run sh for what it says, and the sessions start in it.
         || program == "bsh"
         // The scripts that stand for ssh and for a daemon, and start the other end from PATH.
-        || program == "rsync"
+        || matches!(program, "rsync" | "rsync-ssl")
             && (case.argv.iter().any(|a| a.as_bytes().starts_with(b"sh ")) || case.env.contains_key("RSYNC_CONNECT_PROG"))
         || matches!(
             (program, case.id.as_str()),

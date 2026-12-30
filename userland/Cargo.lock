@@ -5454,6 +5454,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsync-ssl"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-inet",
+ "bu-sys",
+ "bu-tls",
+]
+
+[[package]]
 name = "rtcwake"
 version = "0.1.0"
 dependencies = [
