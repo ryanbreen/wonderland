@@ -1136,4 +1136,5 @@ Commands of our own, with no counterpart package.
 - [`sudoers`](sudoers.5.md): The sudo policy
 - [`sysstat`](sysstat.5.md): Settings of the daily activity files
 - [`teapot.conf`](teapot.conf.5.md): Settings of the web server teapot, which are those of nginx.conf
+- [`vimscript`](vimscript.5.md): The script language of [vi(1)](vi.md)
 - [`watchdog.conf`](watchdog.conf.5.md): The settings of watchdog

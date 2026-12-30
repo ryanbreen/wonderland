@@ -419,6 +419,7 @@ impl Buffer {
             self.lines = side.text;
             self.dot = side.dot;
             self.version = side.version;
+            self.ticks += 1;
             self.partial = side.partial;
         } else {
             self.pending.dot = dot;
@@ -618,6 +619,7 @@ impl Buffer {
     fn reverse(&mut self, mut change: Change) -> Change {
         std::mem::swap(&mut self.dot, &mut change.dot);
         std::mem::swap(&mut self.version, &mut change.version);
+        self.ticks += 1;
         std::mem::swap(&mut self.partial, &mut change.partial);
         std::mem::swap(&mut self.lossy, &mut change.lossy);
         if let Some(ends) = &mut change.selection {

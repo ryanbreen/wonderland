@@ -138,10 +138,10 @@ impl Visual {
     /// An expression was typed after Ctrl-R or a quotation mark, and =.
     pub(crate) fn take_expression(&mut self, line: Vec<u8>, out: &mut dyn io::Write) -> Result<()> {
         if !line.is_empty() {
-            self.expression = line;
+            self.expression = (line, self.editor.is_boxed());
         }
         self.leave_expression();
-        let line = std::mem::take(&mut self.expression);
+        let (line, boxed) = std::mem::take(&mut self.expression);
         let mut text = Vec::new();
         // Vim's reference manual, c_CTRL-R_=: the text cannot change meanwhile.
         let stays = self.asking.is_some();
@@ -154,14 +154,15 @@ impl Visual {
             self.place();
         }
         let result = self.run_unseen(|editor| {
-            text = editor.text_made(&line, stays, out)?;
+            // Without a new one the last one runs again, maybe outside of the sandbox.
+            text = editor.run_stored(boxed, |editor| editor.text_made(&line, stays, out))?;
             Ok(())
         });
         self.editor.buffer.set_apart(false);
         if inserts {
             self.editor.buffer.hold(held);
         }
-        self.expression = line;
+        self.expression = (line, boxed);
         if let Err(error) = result {
             if self.asking.is_none() && !self.inserting {
                 return Err(error);
@@ -284,6 +285,8 @@ impl Visual {
             lines: self.end(),
             place: (self.pos.row, self.pos.col),
             cell: self.cursor_cell(),
+            folder: self.editor.folder.clone(),
+            page_folder: self.editor.page_folder.clone(),
             ..Default::default()
         }
     }
@@ -301,6 +304,7 @@ impl Visual {
             top,
             bottom: top + height.max(1) - 1,
             place: (row, col),
+            folder: window.folder().clone(),
             ..Default::default()
         }
     }

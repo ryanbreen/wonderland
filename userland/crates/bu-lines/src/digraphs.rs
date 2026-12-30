@@ -2,7 +2,7 @@
 //!
 //! The pairs are the mnemonics of RFC 1345, and those that Vim's reference manual adds
 //! (digraph.txt). What they are was checked against the list that Debian's vi prints.
-use super::{Editor, Result, WRITE};
+use super::{texts::about, value::Value, Editor, Result, WRITE};
 use bu_bytes::{ByteSlice, Unit};
 use std::io::Write;
 
@@ -330,7 +330,38 @@ fn table() -> impl Iterator<Item = std::result::Result<([char; 2], char), &'stat
 #[derive(Default)]
 pub(crate) struct Digraphs(Vec<([char; 2], char)>);
 
+const NO_PAIRS: &str = "E1216: digraph_setlist() argument must be a list of lists with two items";
+
+/// The two characters of a digraph that a script gives.
+fn pair_in(value: &Value) -> Result<[char; 2]> {
+    let text = value.text()?;
+    let known = String::from_utf8_lossy(&text);
+    let mut all = known.chars();
+    let (Some(a), Some(b), None) = (all.next(), all.next(), all.next()) else {
+        return Err(about(text, "E1214: Digraph must be just two characters:"));
+    };
+    match a == '\x1b' || b == '\x1b' {
+        true => Err("Escape not allowed in digraph"),
+        false => Ok([a, b]),
+    }
+}
+fn character_in(value: &Value) -> Result<char> {
+    let text = value.text()?;
+    let known = String::from_utf8_lossy(&text);
+    let mut all = known.chars();
+    match (all.next(), all.next()) {
+        (Some(c), None) => Ok(c),
+        _ => Err(about(text, "E1215: Digraph must be one character:")),
+    }
+}
+
 impl Digraphs {
+    fn set(&mut self, pair: [char; 2], c: char) {
+        match self.0.iter_mut().find(|(known, _)| *known == pair) {
+            Some((_, old)) => *old = c,
+            None => self.0.push((pair, c)),
+        }
+    }
     fn exact(&self, pair: [char; 2]) -> Option<char> {
         let own = self.0.iter().find(|(known, _)| *known == pair).copied();
         let known = own.or_else(|| table().flatten().find(|(known, _)| *known == pair));
@@ -411,17 +442,61 @@ impl Editor {
             let number = rest[..digits].parse().ok().and_then(char::from_u32);
             let c = number.ok_or("Number expected")?;
             rest = rest[digits..].trim_start();
-            match self
-                .digraphs
-                .0
-                .iter_mut()
-                .find(|(known, _)| *known == [a, b])
-            {
-                Some((_, old)) => *old = c,
-                None => self.digraphs.0.push(([a, b], c)),
-            }
+            self.digraphs.set([a, b], c);
         }
         Ok(())
+    }
+    /// The functions of scripts for them.
+    pub(crate) fn on_digraphs(
+        &mut self,
+        name: &[u8],
+        given: &[Value],
+        _: &mut dyn Write,
+    ) -> Result<Option<Value>> {
+        let truth = Value::from_truth(true);
+        Ok(Some(match name {
+            b"digraph_get" => {
+                let [a, b] = pair_in(&given[0])?;
+                // Measured: two that stand for nothing give the second one.
+                Value::Text(self.digraph(a, b).unwrap_or(b).to_string().into_bytes())
+            }
+            b"digraph_set" => {
+                let one = (pair_in(&given[0])?, character_in(&given[1])?);
+                self.digraphs.set(one.0, one.1);
+                truth
+            }
+            b"digraph_setlist" => {
+                let Value::List(list) = &given[0] else {
+                    return Err(NO_PAIRS);
+                };
+                for item in list.items.borrow().iter() {
+                    let Value::List(item) = item else {
+                        return Err(NO_PAIRS);
+                    };
+                    let [pair, c] = &item.items.borrow()[..] else {
+                        return Err(NO_PAIRS);
+                    };
+                    let one = (pair_in(pair)?, character_in(c)?);
+                    self.digraphs.set(one.0, one.1);
+                }
+                truth
+            }
+            b"digraph_getlist" => {
+                let whole = given.first().is_some_and(Value::is_something);
+                let own = self.digraphs.0.iter().copied();
+                let changed = |pair| self.digraphs.0.iter().any(|(known, _)| *known == pair);
+                let known = table()
+                    .flatten()
+                    .filter(|(pair, _)| whole && !changed(*pair));
+                let shown = known.chain(own).map(|([a, b], c)| {
+                    let texts = [format!("{a}{b}"), c.to_string()];
+                    let texts = texts.map(|text| Value::Text(text.into_bytes()));
+                    texts.to_vec().into()
+                });
+                shown.collect::<Vec<Value>>().into()
+            }
+            _ => return Ok(None),
+        }))
     }
 
     fn list_digraphs(&mut self, headings: bool, out: &mut dyn Write) -> Result<()> {
