@@ -359,7 +359,16 @@ impl<'a> Reader<'a> {
             let text = if name.is_empty() || depth >= DEEPEST { Ok(None) } else { bytes(&other) };
             let mut inner = Stacks::default();
             match text {
-                Ok(Some(text)) => self.file(&other, &text, Some(kind), &mut inner, depth + 1)?,
+                Ok(Some(text)) => {
+                    // What cannot be read whole in there says no, and the other kinds go on.
+                    if let Err(why) = self.file(&other, &text, Some(kind), &mut inner, depth + 1) {
+                        if self.count > MOST_RULES {
+                            return Err(why);
+                        }
+                        self.said.push(why.0);
+                        inner.0[kind as usize].push(Step::Rule(Rule::damaged()));
+                    }
+                }
                 missing => {
                     let why = missing.err().map_or("there is no such file".into(), |e| bu_diag::file_error(&e));
                     self.said.push(format!("{at}: cannot include {}: {why}", name.escape_ascii()));
