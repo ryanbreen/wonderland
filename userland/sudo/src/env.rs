@@ -242,6 +242,18 @@ pub fn build(
     Ok(env)
 }
 
+/// Whether a variable has the caller's value and keeps it.
+pub fn keeper<'a>(request: &Request, defaults: &'a Defaults) -> impl Fn(&OsStr) -> bool + 'a {
+    let reset = request.shell == Some(Shell::Login) || (defaults.env_reset && !request.preserve);
+    move |name| {
+        let (own, bytes) = (std::env::var_os(name), name.as_bytes());
+        own.is_some_and(|value| match reset {
+            true => defaults.keeps(bytes, value.as_bytes()),
+            false => !listed(defaults.env_delete.iter().map(Vec::as_slice), bytes, b""),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

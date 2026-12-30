@@ -11,7 +11,7 @@ use bu_pam::{Code, Ended, Flags, Handle, Secret, Talk};
 use bu_sys::{shell, SignalSet};
 use std::{
     cell::{Cell, RefCell},
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     io::{self, Write},
     os::unix::ffi::OsStringExt,
     time::Duration,
@@ -188,12 +188,12 @@ impl<'a> Opened<'a> {
         account.groups = bu_sys::privilege::groups().map_err(broken)?;
         Ok(opened)
     }
-    /// The variables that the modules set for the session. Over some of su's login shell, su
-    /// has its own.
-    pub fn add_variables(&self, env: &mut Env, over: bool) {
+    /// Add the variables that the modules set for the session. `over` says which of them take
+    /// the place of one that is there.
+    pub fn add_variables(&self, env: &mut Env, over: impl Fn(&OsStr) -> bool) {
         for (name, value) in self.parts.borrow().0.variables() {
             let (name, value) = (OsString::from_vec(name.clone()), OsString::from_vec(value.clone()));
-            if over || !env.contains_key(&name) {
+            if !env.contains_key(&name) || over(&name) {
                 env.insert(name, value);
             }
         }
