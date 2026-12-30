@@ -7,7 +7,7 @@ mod admin;
 mod contents;
 mod crc;
 mod make;
-pub use admin::{admin, feature, history, mount_options, now, spelled};
+pub use admin::{admin, beyond_ext2, feature, history, mount_options, now, spelled};
 pub use admin::{check, visible, Damaged, Event, Halt, Mode, Problem, Report, Request, Undo};
 use bu_uuid::Uuid;
 pub use contents::{contents, unread};
