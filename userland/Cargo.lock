@@ -455,6 +455,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-boxes"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-locale",
+ "bu-screen",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-brotli"
 version = "0.1.0"
 dependencies = [
@@ -2132,6 +2142,17 @@ dependencies = [
  "bu-opt",
  "bu-quote",
  "bu-sys",
+]
+
+[[package]]
+name = "dialog"
+version = "0.1.0"
+dependencies = [
+ "bu-boxes",
+ "bu-diag",
+ "bu-nls",
+ "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -7132,6 +7153,15 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-sys",
+]
+
+[[package]]
+name = "whiptail"
+version = "0.1.0"
+dependencies = [
+ "bu-boxes",
+ "bu-diag",
  "bu-sys",
 ]
 

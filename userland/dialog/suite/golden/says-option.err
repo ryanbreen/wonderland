@@ -1,0 +1,2 @@
+{prog}: unrecognized option '--no-such-option'
+Try '{prog} --help' for more information.

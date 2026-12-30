@@ -229,8 +229,9 @@ answers on a kernel without SELinux, and bcapture records them: chcon's
 refusal to write a context (`failed to change context of ...: Operation
 not permitted`), since that attribute needs CAP_SYS_ADMIN, and runcon's
 exit status 125 after its own diagnostic. bcapture also records iptunnel's
-exit status 255 after a diagnostic, which stands for a refused tunnel, and
-swapon's and swapoff's, which stands for an area they could not use. In a
+exit status 255 after a diagnostic, which stands for a refused tunnel,
+swapon's and swapoff's, which stands for an area they could not use, and that
+of dialog and whiptail, which stands for the Escape key. In a
 `BTEST_UNPRIVILEGED`
 case, bcapture records the privilege refusals of four network
 commands, which are the behavior those cases pin: nameif's `cannot change

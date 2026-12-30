@@ -1,0 +1,2 @@
+{prog}: option '--menu' requires at least 4 arguments
+Try '{prog} --help' for more information.

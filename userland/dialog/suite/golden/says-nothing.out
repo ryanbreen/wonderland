@@ -1,0 +1,121 @@
+Usage: dialog [OPTION]... BOX ARGUMENT... [[--and-widget] [OPTION]... BOX ARGUMENT...]...
+Show boxes on the terminal. The answer is the exit status, and a text on standard error.
+
+Boxes:
+  --msgbox TEXT HEIGHT WIDTH            a message, until OK
+  --infobox TEXT HEIGHT WIDTH           a message, without waiting
+  --yesno TEXT HEIGHT WIDTH             a question for Yes or No
+  --inputbox TEXT HEIGHT WIDTH [INIT]   a line of text
+  --passwordbox TEXT HEIGHT WIDTH [INIT]
+                                        a line of text that is not shown
+  --textbox FILE HEIGHT WIDTH           what a file says
+  --menu TEXT HEIGHT WIDTH LIST-HEIGHT [TAG ITEM]...
+                                        one of several items
+  --inputmenu TEXT HEIGHT WIDTH LIST-HEIGHT [TAG ITEM]...
+                                        the same, and an item can be renamed
+  --checklist TEXT HEIGHT WIDTH LIST-HEIGHT [TAG ITEM STATUS]...
+                                        any of several items. STATUS is on or off
+  --radiolist TEXT HEIGHT WIDTH LIST-HEIGHT [TAG ITEM STATUS]...
+                                        one of several items that has a mark
+  --buildlist TEXT HEIGHT WIDTH LIST-HEIGHT [TAG ITEM STATUS]...
+                                        items that move between two lists
+  --treeview TEXT HEIGHT WIDTH LIST-HEIGHT [TAG ITEM STATUS DEPTH]...
+                                        one item of a tree
+  --form TEXT HEIGHT WIDTH FORM-HEIGHT [LABEL Y X ITEM Y X FLEN ILEN]...
+                                        several lines of text
+  --passwordform TEXT HEIGHT WIDTH FORM-HEIGHT [LABEL Y X ITEM Y X FLEN ILEN]...
+                                        several lines that are not shown
+  --mixedform TEXT HEIGHT WIDTH FORM-HEIGHT [LABEL Y X ITEM Y X FLEN ILEN TYPE]...
+                                        both. TYPE 1 is not shown, and 2 is read only
+  --gauge TEXT HEIGHT WIDTH [PERCENT]   how far a job is, from standard input
+  --mixedgauge TEXT HEIGHT WIDTH PERCENT [TAG STATE]...
+                                        how far a job and its parts are
+  --pause TEXT HEIGHT WIDTH SECONDS     a message for some seconds
+  --rangebox TEXT HEIGHT WIDTH LEAST MOST START
+                                        a number
+  --calendar TEXT HEIGHT WIDTH [DAY MONTH YEAR]
+                                        a date
+  --timebox TEXT HEIGHT [WIDTH HOUR MINUTE SECOND]
+                                        a time
+  --fselect PATH HEIGHT WIDTH           a file
+  --dselect PATH HEIGHT WIDTH           a directory
+  --editbox FILE HEIGHT WIDTH           a text that starts as a copy of the file
+  --tailbox FILE HEIGHT WIDTH           the end of a file that grows
+  --tailboxbg FILE HEIGHT WIDTH         the same, behind the boxes that follow
+  --progressbox [TEXT] HEIGHT WIDTH     standard input, as it comes
+  --programbox [TEXT] HEIGHT WIDTH      the same, with OK at its end
+  --prgbox [TEXT] COMMAND HEIGHT WIDTH  the output of a command
+
+A height or a width of 0 is chosen so that the text fits, and -1 is the size of the screen.
+
+Options for the next box:
+  --backtitle TEXT        show a text in the first row of the screen
+  --title TEXT            show a text in the frame of the box
+  --hline TEXT            show a text in the lower line of the frame
+  --begin Y X             the place of the box, counted from 0
+  --aspect N              columns for each row, when both sizes are 0 (default: 9)
+  --ok-label TEXT, --cancel-label TEXT, --yes-label TEXT, --no-label TEXT,
+  --extra-label TEXT, --help-label TEXT, --exit-label TEXT
+                          the texts of the buttons
+  --extra-button, --help-button
+                          show one more button
+  --no-ok, --no-cancel    leave a button out
+  --defaultno             start on No or Cancel
+  --default-button NAME   start on ok, yes, cancel, no, help, or extra
+  --default-item TAG      start a list or a form on this item
+  --visit-items           let Tab stop at the list too
+  --no-tags, --no-items   do not show the tags, or have no items
+  --no-hot-list           letters do not choose items
+  --item-help             each item has one more argument, which the last row shows
+  --help-status           write the answer of the box with Help too
+  --help-tags             write the tag with Help, and not the help of the item
+  --column-separator S    the items have columns, with S between them
+  --reorder               write a build list as it was built
+  --scrollbar             show how far a list is scrolled
+  --colors                \Z and one of 0-7bBrRuUn change the text
+  --color-mode 2          the same in a text box and in the output of programs
+  --cr-wrap, --no-collapse, --no-nl-expand, --trim
+                          what happens to the blanks of a text
+  --tab-correct, --tab-len N
+                          the columns of a tab in a text box
+  --max-input N           the most bytes of a line that is typed (default: 2048)
+  --insecure              show a star for each character of a password
+  --quoted, --single-quoted
+                          quote an answer for a shell
+  --separate-output       write each tag on its own line
+  --output-separator S    write S between the parts of an answer
+  --date-format F, --time-format F
+                          the date or time of the answer, as in strftime(3)
+  --week-start DAY, --iso-week
+                          how a calendar counts weeks
+  --hfile FILE            show this file with F1
+  --timeout SECONDS       end a box that nobody answers
+  --sleep SECONDS         wait after the box
+  --clear                 remove the box before the next one
+  --keep-window           repaint the box at the end
+  --last-key              write the number of the last key
+  --print-size            write the size of the box
+  --no-shadow, --no-lines, --ascii-lines, --no-mouse, --cursor-off-label
+                          how the box looks and listens
+
+Options for the program:
+  --stdout, --stderr, --output-fd FD
+                          where the answer goes (default: standard error)
+  --input-fd FD           where the keys come from
+  --separate-widget S     write S between the answers of two boxes (default: a tab)
+  --erase-on-exit         clear the screen at the end
+  --file FILE             read more arguments from a file
+  --args                  write the arguments to standard error
+  --ignore                do not mind options that are not known
+  --create-rc FILE        write a file for DIALOGRC with the colors
+  --print-maxsize, --print-version, --print-text-size TEXT [HEIGHT [WIDTH]],
+  --print-text-only TEXT [HEIGHT [WIDTH]]
+                          write this, and show no box
+  --help                  show this help and exit
+  --version               show the version and exit
+
+Most options about yes or no also exist without and with 'no-', to turn them off again.
+
+Exit status: 0 for OK and Yes, 1 for Cancel and No, 2 for Help, 3 for Extra, and 255 for Escape
+and an error. DIALOG_OK, DIALOG_CANCEL, DIALOG_HELP, DIALOG_EXTRA, DIALOG_ITEM_HELP,
+DIALOG_TIMEOUT, DIALOG_ESC, and DIALOG_ERROR in the environment change these numbers.

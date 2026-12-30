@@ -9,7 +9,7 @@ Compared with **tcpdump 4.99.5**, the version in Debian 13, in 58 of its [61 tes
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> See [Limits](#limits) for what is missing or different.
+> **What's missing:** The details of many protocols, such as BGP, Kerberos, OSPF, and SCTP. Decrypting ESP (`-E`). [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Expressions](#expressions) · [Exit status](#exit-status) · [Environment](#environment) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 

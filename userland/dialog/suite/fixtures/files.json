@@ -1,0 +1,65 @@
+{
+  "entries": [
+    {
+      "path": "bare.txt",
+      "kind": "file",
+      "text": "abc"
+    },
+    {
+      "path": "colors.rc",
+      "kind": "file",
+      "text": "# Another color for each part.\nuse_shadow = ON\ninputbox_color = (RED,GREEN,OFF)\nmenubox_color = (RED,CYAN,OFF)\nmenubox_border_color = (BLUE,CYAN,OFF)\nmenubox_border2_color = (YELLOW,CYAN,OFF)\nborder_color = (MAGENTA,WHITE,OFF)\nborder2_color = (CYAN,WHITE,OFF)\ndialog_color = (BLACK,YELLOW,OFF)\nsearchbox_color = (RED,MAGENTA,OFF)\nsearchbox_border_color = (BLUE,MAGENTA,OFF)\nsearchbox_border2_color = (YELLOW,MAGENTA,OFF)\nsearchbox_title_color = (WHITE,MAGENTA,OFF)\ntag_color = (GREEN,BLACK,OFF)\ntag_key_color = (WHITE,BLACK,OFF)\nitem_color = (YELLOW,BLACK,OFF)\ncheck_color = (CYAN,BLACK,OFF)\nposition_indicator_color = (WHITE,RED,OFF)\nuarrow_color = (BLACK,RED,OFF)\ndarrow_color = (YELLOW,RED,OFF)\ngauge_color = (GREEN,RED,OFF)\nform_text_color = (GREEN,BLUE,OFF)\nform_item_readonly_color = (RED,BLUE,OFF)\nform_active_text_color = (WHITE,BLUE,OFF)\ntag_selected_color = (MAGENTA,BLACK,OFF)\ntag_key_selected_color = (RED,BLACK,OFF)\nitem_selected_color = (BLUE,BLACK,OFF)\ncheck_selected_color = (WHITE,BLACK,OFF)\nitemhelp_color = (GREEN,MAGENTA,OFF)\n"
+    },
+    {
+      "path": "keys.rc",
+      "kind": "file",
+      "text": "bindkey * F5 LEAVE\nbindkey yesno ^N FIELD_NEXT\n"
+    },
+    {
+      "path": "lines.txt",
+      "kind": "file",
+      "text": "1 line 1 with words that go on and on, to the right of what a window shows, up to here 1\n2 line 2 with words that go on and on, to the right of what a window shows, up to here 2\n3 line 3 with words that go on and on, to the right of what a window shows, up to here 3\n4 line 4 with words that go on and on, to the right of what a window shows, up to here 4\n5 line 5 with words that go on and on, to the right of what a window shows, up to here 5\n6 line 6 with words that go on and on, to the right of what a window shows, up to here 6\n7 line 7 with words that go on and on, to the right of what a window shows, up to here 7\n8 line 8 with words that go on and on, to the right of what a window shows, up to here 8\n9 line 9 with words that go on and on, to the right of what a window shows, up to here 9\n10 line 10 with words that go on and on, to the right of what a window shows, up to here 10\n11 line 11 with words that go on and on, to the right of what a window shows, up to here 11\n12 line 12 with words that go on and on, to the right of what a window shows, up to here 12\n13 line 13 with words that go on and on, to the right of what a window shows, up to here 13\n14 line 14 with words that go on and on, to the right of what a window shows, up to here 14\n15 line 15 with words that go on and on, to the right of what a window shows, up to here 15\n16 line 16 with words that go on and on, to the right of what a window shows, up to here 16\n17 line 17 with words that go on and on, to the right of what a window shows, up to here 17\n18 line 18 with words that go on and on, to the right of what a window shows, up to here 18\n19 line 19 with words that go on and on, to the right of what a window shows, up to here 19\n20 line 20 with words that go on and on, to the right of what a window shows, up to here 20\n21 line 21 with words that go on and on, to the right of what a window shows, up to here 21\n22 line 22 with words that go on and on, to the right of what a window shows, up to here 22\n23 line 23 with words that go on and on, to the right of what a window shows, up to here 23\n24 line 24 with words that go on and on, to the right of what a window shows, up to here 24\n25 line 25 with words that go on and on, to the right of what a window shows, up to here 25\n26 line 26 with words that go on and on, to the right of what a window shows, up to here 26\n27 line 27 with words that go on and on, to the right of what a window shows, up to here 27\n28 line 28 with words that go on and on, to the right of what a window shows, up to here 28\n29 line 29 with words that go on and on, to the right of what a window shows, up to here 29\n30 line 30 with words that go on and on, to the right of what a window shows, up to here 30\n"
+    },
+    {
+      "path": "tabs.txt",
+      "kind": "file",
+      "text": "one\ttab\nshort\n\nlast without newline"
+    },
+    {
+      "path": "place",
+      "kind": "directory"
+    },
+    {
+      "path": "place/.dot",
+      "kind": "file",
+      "text": "x\n"
+    },
+    {
+      "path": "place/alpha",
+      "kind": "file",
+      "text": "x\n"
+    },
+    {
+      "path": "place/be ta",
+      "kind": "file",
+      "text": "x\n"
+    },
+    {
+      "path": "place/beta",
+      "kind": "file",
+      "text": "x\n"
+    },
+    {
+      "path": "place/.hid",
+      "kind": "directory"
+    },
+    {
+      "path": "place/other",
+      "kind": "directory"
+    },
+    {
+      "path": "place/sub",
+      "kind": "directory"
+    }
+  ]
+}

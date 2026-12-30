@@ -210,6 +210,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends gpg gpgv gpg-ag
     && dpkg-query -W -f='${Package}\t${Version}\n' gpg gpgv libgcrypt20 >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
 
+# dialog and whiptail, each with the library that draws its boxes.
+RUN apt-get update && apt-get install -y --no-install-recommends dialog whiptail \
+    && dpkg-query -W -f='${Package}\t${Version}\n' dialog whiptail >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
+
 # nft. Its cases have a network of their own, so nothing changes the rules of a host.
 RUN apt-get update && apt-get install -y --no-install-recommends nftables=1.1.3-1 \
     && dpkg-query -W -f='${Package}\t${Version}\n' nftables libnftables1 libnftnl11 >> /usr/share/bcapture-versions \

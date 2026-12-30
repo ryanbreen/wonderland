@@ -1,0 +1,116 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:4:bf:81:0:0:0:7f:15:1:0:1:0:11:13:0:0:12:f:17:0:0:0:0
+screen 24x80 cursor 9 31 visible true
+style 1 1 blank Color { r: 30, g: 30, b: 40 }
+style 2 1 blank Color { r: 30, g: 30, b: 40 }
+style 3 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+6|                    ┌──────────────────────────────────────┐
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|                    │ a                                    │
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|                    │                                      │
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|                    │         one   First item   ↑         │
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 9 31 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 9 48 blank Color { r: 30, g: 30, b: 40 }
+style 9 50 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|                    │         two   Second item  ▮         │
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|                    │         three Third        ↓         │
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|                    │                                      │
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|                    │                                      │
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|                    │                                      │
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|                    │                                      │
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|                    │                                      │
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|                    │       <Ok>           <Cancel>        │
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|                    │                                      │
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|                    └──────────────────────────────────────┘
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+style 24 1 blank Color { r: 30, g: 30, b: 40 }
+during 24x80 400:4:bf:81:0:0:0:7f:15:1:0:1:0:11:13:0:0:12:f:17:0:0:0:0
+screen 24x80 cursor 10 31 visible true
+style 1 1 blank Color { r: 30, g: 30, b: 40 }
+style 2 1 blank Color { r: 30, g: 30, b: 40 }
+style 3 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+6|                    ┌──────────────────────────────────────┐
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|                    │ a                                    │
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|                    │                                      │
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|                    │         one   First item   ↑         │
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|                    │         two   Second item  ▮         │
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 31 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, true, false, true)
+style 10 48 blank Color { r: 30, g: 30, b: 40 }
+style 10 50 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|                    │         three Third        ↓         │
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|                    │                                      │
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|                    │                                      │
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|                    │                                      │
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|                    │                                      │
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|                    │                                      │
+style 16 1 blank Color { r: 30, g: 30, b: 40 }
+style 16 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|                    │       <Ok>           <Cancel>        │
+style 17 1 blank Color { r: 30, g: 30, b: 40 }
+style 17 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|                    │                                      │
+style 18 1 blank Color { r: 30, g: 30, b: 40 }
+style 18 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|                    └──────────────────────────────────────┘
+style 19 1 blank Color { r: 30, g: 30, b: 40 }
+style 19 21 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 20 1 blank Color { r: 30, g: 30, b: 40 }
+style 21 1 blank Color { r: 30, g: 30, b: 40 }
+style 22 1 blank Color { r: 30, g: 30, b: 40 }
+style 23 1 blank Color { r: 30, g: 30, b: 40 }
+style 24 1 blank Color { r: 30, g: 30, b: 40 }
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

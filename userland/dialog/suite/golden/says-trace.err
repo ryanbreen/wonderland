@@ -1,0 +1,2 @@
+{prog}: option '--trace' is not supported: it would write each key, and with it passwords, into a file
+Try '{prog} --help' for more information.
