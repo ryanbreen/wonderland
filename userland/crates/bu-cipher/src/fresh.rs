@@ -166,17 +166,20 @@ fn is_strong<const N: usize>(raw: &[u8]) -> bool {
         power == last || power == one && left == twos
     })
 }
+/// The same in the smallest numbers that have room for so many bits, up to 4096.
+fn strong(bits: usize, raw: &[u8]) -> bool {
+    match bits {
+        ..=1024 => is_strong::<16>(raw),
+        ..=1536 => is_strong::<24>(raw),
+        ..=2048 => is_strong::<32>(raw),
+        _ => is_strong::<64>(raw),
+    }
+}
 /// A prime of this many bits, whose two highest are set, so that the product of two has
 /// twice as many bits.
 fn prime(bits: usize, exponent: u64) -> io::Result<Natural> {
     let one = Natural::from(1u64);
     let small = small_primes();
-    let strong = |raw: &[u8]| match bits {
-        ..=1024 => is_strong::<16>(raw),
-        ..=1536 => is_strong::<24>(raw),
-        ..=2048 => is_strong::<32>(raw),
-        _ => is_strong::<64>(raw),
-    };
     loop {
         let mut raw = random::<512>()?[..bits.div_ceil(8)].to_vec();
         raw[0] &= 255 >> (raw.len() * 8 - bits);
@@ -193,10 +196,52 @@ fn prime(bits: usize, exponent: u64) -> io::Result<Natural> {
         };
         if !has_factor(found.limbs(), &small)
             && alone(found.sub(&one))
-            && strong(&bytes(&found))
+            && strong(bits, &bytes(&found))
             && found.passes_lucas()
         {
             return Ok(found);
+        }
+    }
+}
+
+/// Whether a number of up to 4096 bits is a prime. Up to 64 bits the answer is sure, and above
+/// that no number is known that gets the wrong one.
+pub fn is_prime(raw: &[u8]) -> Option<bool> {
+    let own = number(raw);
+    let bits = own.bits();
+    if bits > 4096 {
+        return None;
+    }
+    if let Some(small) = own.to_u64().filter(|own| *own < 1 << 13) {
+        let mut below = (2..).take_while(|d| d * d <= small);
+        return Some(small > 1 && below.all(|d| small % d != 0));
+    }
+    let is_strong = own.is_odd() && strong(bits, &bytes(&own));
+    Some(is_strong && (bits <= 64 || own.passes_lucas()))
+}
+/// A random prime of 2 to 4096 bits, whose two highest are set. A safe one, of at least 6 bits,
+/// is one more than twice another prime.
+pub fn new_prime(bits: usize, safe: bool) -> io::Result<Vec<u8>> {
+    if !(if safe { 6 } else { 2 }..=4096).contains(&bits) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let one = Natural::from(1u64);
+    // The other prime of a safe one has one bit less.
+    let bits = if safe { bits - 1 } else { bits };
+    let small = small_primes();
+    loop {
+        let mut raw = random::<512>()?[..bits.div_ceil(8)].to_vec();
+        raw[0] &= 255 >> (raw.len() * 8 - bits);
+        let highest = Natural::from(3u64).shl(bits - 2);
+        let half = number(&raw).combine(&highest, |a, b| a | b).combine(&one, |a, b| a | b);
+        let whole = half.shl(1).add(&one);
+        let bad = |own: &Natural| bits > 16 && has_factor(own.limbs(), &small);
+        if bad(&half) || safe && bad(&whole) {
+            continue;
+        }
+        let good = |own: &Natural| is_prime(&bytes(own)) == Some(true);
+        if good(&half) && (!safe || good(&whole)) {
+            return Ok(bytes(if safe { &whole } else { &half }));
         }
     }
 }
@@ -263,6 +308,30 @@ impl Rsa {
             q: parts.q.to_vec(),
             qi: parts.inverse.to_vec(),
         })
+    }
+    /// Whether the numbers belong together: two primes, their product, and an exponent that undoes
+    /// the other one (RFC 8017 section 3.2).
+    pub fn is_sound(&self) -> bool {
+        let one = Natural::from(1u64);
+        let [n, e, d, p, q, qi] =
+            [&self.n, &self.e, &self.d, &self.p, &self.q, &self.qi].map(|own| number(own));
+        if p <= one || q <= one || e <= one || p.mul(&q) != n {
+            return false;
+        }
+        let undone = |prime: &Natural| {
+            let less = prime.sub(&one);
+            e.mul(&d).div_rem(&less).1 == one.div_rem(&less).1
+        };
+        let prime = |own: &Natural| {
+            let is_odd = own.limbs()[0] & 1 == 1;
+            let fits = (32..=4096).contains(&own.bits());
+            is_odd && fits && strong(own.bits(), &bytes(own)) && own.passes_lucas()
+        };
+        undone(&p)
+            && undone(&q)
+            && qi.mul(&q).div_rem(&p).1 == one
+            && prime(&p)
+            && prime(&q)
     }
     /// RSAPrivateKey (RFC 8017 appendix A.1.2).
     pub fn der(&self) -> Vec<u8> {
@@ -348,6 +417,16 @@ mod tests {
         assert_eq!(made.e, [3]);
         signs(&made.der(), Algorithm::Pkcs1(256));
         assert!(Rsa::with(1024, 1).is_err() && Rsa::with(1024, 4).is_err());
+        assert!(made.is_sound());
+        // One wrong number is enough.
+        let wrong = |change: fn(&mut Rsa)| {
+            let mut own = made.clone();
+            change(&mut own);
+            !own.is_sound()
+        };
+        assert!(wrong(|own| own.d[5] ^= 1) && wrong(|own| own.qi[5] ^= 1));
+        assert!(wrong(|own| own.n[5] ^= 1) && wrong(|own| own.p = vec![1]));
+        assert!(wrong(|own| own.e.clear()) && wrong(|own| own.q = own.p.clone()));
     }
 
     /// 2^127 - 1 and 2^255 - 19 are primes, as is 2^64 - 2^32 + 1, which is one after 32 twos.
@@ -368,5 +447,19 @@ mod tests {
         assert_eq!(small.iter().map(|(_, group)| group.len()).sum::<usize>(), 1027);
         assert!(!has_factor(other.limbs(), &small));
         assert!(has_factor(less(127, 1).mul_small(8191).limbs(), &small));
+        for (own, good) in [(0u64, false), (1, false), (2, true), (4, false), (8191, true),
+            (8193, false), (65537, true), (3_215_031_751, false), (u64::MAX - 58, true)] {
+            assert_eq!(is_prime(&own.to_be_bytes()), Some(good), "{own}");
+        }
+        assert_eq!(is_prime(&[255; 513]), None);
+        for bits in [2, 3, 13, 17, 64, 65, 200] {
+            let made = number(&new_prime(bits, false).unwrap());
+            assert!(made.bits() == bits && made.bit(bits - 2), "{bits}");
+        }
+        for bits in [6, 20, 130] {
+            let made = number(&new_prime(bits, true).unwrap());
+            assert!(made.bits() == bits && is_prime(&bytes(&made.shr(1))) == Some(true));
+        }
+        assert!(new_prime(1, false).is_err() && new_prime(5, true).is_err());
     }
 }

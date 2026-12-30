@@ -229,6 +229,8 @@ fn a_header_alone_refuses_a_record() {
             status: None,
             scheme: None,
             path: Vec::new(),
+            asked: None,
+            field: 0,
             short: false,
         };
         let mut client = Client::new(stream, keys(), keys(), met);

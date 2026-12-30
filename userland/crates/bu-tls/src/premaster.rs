@@ -31,6 +31,16 @@ impl<'a> Theirs<'a> {
             Self::Field(_) | Self::Password(_) => 0,
         }
     }
+    /// The bits of a field, or 0 for a curve.
+    pub(super) fn field(&self) -> usize {
+        match self {
+            Self::Field([modulus, ..]) => {
+                let zeros = modulus.first().map_or(0, |b| b.leading_zeros() as usize);
+                modulus.len() * 8 - zeros
+            }
+            _ => 0,
+        }
+    }
     /// What the client answers, and the secret.
     pub(super) fn answer(&self, settings: &Settings) -> io::Result<(Vec<u8>, Vec<u8>)> {
         match *self {
@@ -39,9 +49,7 @@ impl<'a> Theirs<'a> {
                 Ok((sized(1, &own.public(group)?), own.shared(group, key)?))
             }
             Self::Field([modulus, base, key]) => {
-                let bits = modulus.len() * 8;
-                let zeros = modulus.first().map_or(0, |b| b.leading_zeros() as usize);
-                if bits - zeros < if settings.short { 1024 } else { 2048 } {
+                if self.field() < if settings.short { 1024 } else { 2048 } {
                     return Err(Fault::Field.into());
                 }
                 let bad = || invalid("invalid Diffie-Hellman parameters");

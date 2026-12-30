@@ -1,6 +1,6 @@
 //! A private key and its certificates in one file (PKCS #12, RFC 7292).
 use super::cert::Der;
-use super::locked::{self, Cipher, Opened, Shut};
+use super::locked::{self, Cipher, Hash, Opened, Shut};
 use bu_cipher::der::{self, sequence};
 use std::borrow::Cow;
 
@@ -281,23 +281,50 @@ fn open(
     Ok(())
 }
 impl Package {
+    /// All bags in their order.
+    pub fn bags(&self) -> impl Iterator<Item = &Bag> {
+        self.safes.iter().flat_map(|safe| &safe.bags)
+    }
     /// The raw bytes of what has such a content.
     pub(super) fn having(&self, content: impl Fn(Content) -> bool) -> Vec<Vec<u8>> {
-        let bags = self.safes.iter().flat_map(|safe| &safe.bags);
-        let own = bags.filter(|bag| content(bag.content));
+        let own = self.bags().filter(|bag| content(bag.content));
         own.map(|bag| bag.raw.clone()).collect()
     }
 }
 
-/// How a new package is encrypted. Without a cipher a part of it is open.
+/// How a part of a new package is encrypted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scheme {
+    /// With PBES2, as private keys are.
+    Usual(Cipher),
+    /// In the way that packages alone have, for programs that know nothing newer: Triple DES or
+    /// RC2.
+    Older(Cipher),
+}
+impl Scheme {
+    fn seal(self, raw: &[u8], how: &How, wide: &[u8]) -> std::io::Result<(Vec<u8>, Vec<u8>)> {
+        match self {
+            Self::Usual(cipher) => locked::seal_with(raw, how.password, how.rounds, cipher),
+            Self::Older(cipher) => locked::seal_as_package(raw, wide, how.rounds, cipher),
+        }
+    }
+}
+/// The code that protects a new package.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Seal {
+    pub hash: Hash,
+    pub rounds: u32,
+    /// The bytes of the salt, up to 64.
+    pub salt: usize,
+}
+/// How a new package is encrypted. Without a scheme a part of it is open.
 pub struct How<'a> {
     pub password: &'a [u8],
-    pub certificates: Option<Cipher>,
-    pub keys: Option<Cipher>,
-    /// The rounds of hashing for the ciphers, and for the code that protects the package, if it has
-    /// one.
+    pub certificates: Option<Scheme>,
+    pub keys: Option<Scheme>,
+    /// The rounds of hashing for the ciphers.
     pub rounds: u32,
-    pub mac: Option<u32>,
+    pub mac: Option<Seal>,
 }
 /// Something for a new package, with the name that a person sees, and the bytes that tell which
 /// certificate goes with which key.
@@ -333,6 +360,7 @@ impl New {
 /// Write a package: the certificates in one part, and the private keys (PrivateKeyInfo) in another.
 pub fn write(certificates: &[New], keys: &[New], how: &How) -> std::io::Result<Vec<u8>> {
     let oid = |oid| der::value(6, oid);
+    let mut wide = locked::wide(how.password);
     let mut safes = Vec::new();
     if !certificates.is_empty() {
         let bags = certificates.iter().map(|own| {
@@ -342,7 +370,7 @@ pub fn write(certificates: &[New], keys: &[New], how: &How) -> std::io::Result<V
         let bags = der::value(48, &bags.collect::<Vec<_>>().concat());
         safes.push(match how.certificates {
             Some(cipher) => {
-                let (scheme, data) = locked::seal_with(&bags, how.password, how.rounds, cipher)?;
+                let (scheme, data) = cipher.seal(&bags, how, &wide)?;
                 let data = sequence(&[&oid(DATA), &scheme, &der::value(0x80, &data)]);
                 let data = der::value(0xa0, &sequence(&[&der::integer(&[0]), &data]));
                 sequence(&[&oid(ENCRYPTED), &data])
@@ -355,7 +383,7 @@ pub fn write(certificates: &[New], keys: &[New], how: &How) -> std::io::Result<V
         for own in keys {
             bags.extend(match how.keys {
                 Some(cipher) => {
-                    let sealed = locked::seal_with(&own.raw, how.password, how.rounds, cipher)?;
+                    let sealed = cipher.seal(&own.raw, how, &wide)?;
                     own.bag(2, &sequence(&[&sealed.0, &der::value(4, &sealed.1)]))
                 }
                 None => own.bag(1, &own.raw),
@@ -365,9 +393,10 @@ pub fn write(certificates: &[New], keys: &[New], how: &How) -> std::io::Result<V
         safes.push(sequence(&[&oid(DATA), &der::value(0xa0, &bags)]));
     }
     let safes = der::value(48, &safes.concat());
-    let mut wide = locked::wide(how.password);
     let mac = match how.mac {
-        Some(rounds) => locked::seal_package(&safes, &wide, rounds)?,
+        Some(own) => {
+            locked::seal_package(&safes, &wide, own.hash, own.rounds, own.salt)?
+        },
         None => Vec::new(),
     };
     bu_sys::wipe(&mut wide);
@@ -385,14 +414,24 @@ fn both_ways() {
         id: name.map(|_| vec![1, 2]),
     };
     let certificates = [new(b"\x30\x00", Some("a \u{e9}")), new(b"\x30\x01\x05", None)];
-    let ciphers = [None, Some(Cipher::Aes(32)), Some(Cipher::Des3)];
+    let ciphers = [
+        None,
+        Some(Scheme::Usual(Cipher::Aes(32))),
+        Some(Scheme::Usual(Cipher::Des3)),
+        Some(Scheme::Older(Cipher::Des3)),
+        Some(Scheme::Older(Cipher::Rc2(5))),
+    ];
     for cipher in ciphers {
         let how = How {
             password: b"sesame",
             certificates: cipher,
             keys: cipher,
             rounds: 9,
-            mac: Some(9),
+            mac: Some(Seal {
+                hash: Hash::Sha2(256),
+                rounds: 9,
+                salt: 8,
+            }),
         };
         let raw = write(&certificates, &[new(&key, None)], &how).unwrap();
         let own = read(&raw, b"sesame").unwrap();

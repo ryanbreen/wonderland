@@ -24,6 +24,7 @@ mod num;
 pub mod pem;
 pub mod poly1305;
 pub mod private;
+pub mod rc2;
 pub mod rsa;
 pub mod signature;
 pub mod sntrup;

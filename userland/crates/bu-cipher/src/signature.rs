@@ -85,6 +85,18 @@ impl Key<'_> {
         }
     }
 }
+impl Key<'_> {
+    /// What an RSA key takes out of a signature, with its padding. None for another key, for one
+    /// whose numbers cannot be, and for a signature of another size.
+    pub fn recovered(&self, signature: &[u8]) -> Option<Vec<u8>> {
+        match self {
+            Self::Rsa(n, e) if sound(n, e) && signature.len() == n.len() && signature < n => {
+                Some(dh::public_power(n, signature, e))
+            }
+            _ => None,
+        }
+    }
+}
 /// The bits of a modulus without zeros in front.
 fn bits(n: &[u8]) -> usize {
     8 * n.len() - n.first().map_or(0, |first| first.leading_zeros() as usize)

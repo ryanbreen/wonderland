@@ -539,7 +539,7 @@ fn signatures(chain: &Chain, open: bool, question: &Question, events: &mut Vec<(
     let (own, known) = chain[last];
     // Of the last one, no one can tell who signed it.
     let unsigned = !(own.own_issuer() || known && question.partial);
-    if unsigned && last == 0 {
+    if unsigned && last == 0 && !question.partial {
         events.push((21, 0));
     }
     let skipped = unsigned && last > 0 && open;

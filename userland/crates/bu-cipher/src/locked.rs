@@ -3,7 +3,7 @@
 //! PEM format, with the ciphers that go with them. A file says how much work a
 //! password takes, which is limited here.
 use super::der::{integer, sequence, value, Der};
-use super::{aes::Aes, ct_eq, des::Triple};
+use super::{aes::Aes, ct_eq, des::Triple, rc2::Rc2};
 
 /// The most rounds of hashing. Common programs use up to 600,000.
 const ROUNDS: u32 = 10_000_000;
@@ -39,6 +39,7 @@ pub type Opened<T> = Result<T, Shut>;
 
 /// A hash.
 #[derive(Clone, Copy)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Hash {
     Md5,
     Sha1,
@@ -174,6 +175,8 @@ pub enum Cipher {
     /// AES, and the bytes of its key.
     Aes(usize),
     Des3,
+    /// RC2, and the bytes of its key, for packages (RFC 7292 appendix C) and nothing else.
+    Rc2(usize),
 }
 impl Cipher {
     const ALL: [Self; 4] = [Self::Aes(16), Self::Aes(24), Self::Aes(32), Self::Des3];
@@ -186,6 +189,7 @@ impl Cipher {
             Self::Aes(24) => b"\x60\x86\x48\x01\x65\x03\x04\x01\x16",
             Self::Aes(_) => b"\x60\x86\x48\x01\x65\x03\x04\x01\x2a",
             Self::Des3 => b"\x2a\x86\x48\x86\xf7\x0d\x03\x07",
+            Self::Rc2(_) => b"\x2a\x86\x48\x86\xf7\x0d\x03\x02",
         }
     }
     /// The name in a file of the older PEM format.
@@ -195,18 +199,19 @@ impl Cipher {
             Self::Aes(24) => "AES-192-CBC",
             Self::Aes(_) => "AES-256-CBC",
             Self::Des3 => "DES-EDE3-CBC",
+            Self::Rc2(_) => "RC2-CBC",
         }
     }
     fn key(self) -> usize {
         match self {
-            Self::Aes(size) => size,
+            Self::Aes(size) | Self::Rc2(size) => size,
             Self::Des3 => 24,
         }
     }
     fn block(self) -> usize {
         match self {
             Self::Aes(_) => 16,
-            Self::Des3 => 8,
+            Self::Des3 | Self::Rc2(_) => 8,
         }
     }
     /// The text without its padding (RFC 8018 section 6.1.1). Padding that does
@@ -226,6 +231,10 @@ impl Cipher {
             Self::Des3 => {
                 let des = Triple::new(key);
                 text.chunks_exact_mut(8).for_each(|b| des.decrypt(b));
+            }
+            Self::Rc2(size) => {
+                let rc2 = Rc2::new(key, 8 * size);
+                text.chunks_exact_mut(8).for_each(|b| rc2.decrypt(b));
             }
         }
         let before = iv.iter().chain(data);
@@ -275,6 +284,10 @@ impl Cipher {
                 let des = Triple::new(key);
                 run(&|block| des.encrypt(block));
             }
+            Self::Rc2(size) => {
+                let rc2 = Rc2::new(key, 8 * size);
+                run(&|block| rc2.encrypt(block));
+            }
         }
     }
 }
@@ -318,18 +331,48 @@ pub fn seal_with(
     let how = sequence(&[&how, &sequence(&[&kdf, &scheme])]);
     Ok((how, data))
 }
-/// The MacData of a package (RFC 7292 section 4) with SHA-256, whose salt has 8 bytes. `wide` is
-/// what the function of that name makes of the password.
-pub fn seal_package(data: &[u8], wide: &[u8], rounds: u32) -> std::io::Result<Vec<u8>> {
+/// The same in the way of PKCS #12 (RFC 7292 appendix C), for programs that know nothing newer:
+/// SHA-1, and Triple DES or RC2. `wide` is what the function of that name makes of the password.
+/// There is no way to write that it was AES.
+pub fn seal_as_package(
+    info: &[u8],
+    wide: &[u8],
+    rounds: u32,
+    cipher: Cipher,
+) -> std::io::Result<(Vec<u8>, Vec<u8>)> {
+    let kind = match cipher {
+        Cipher::Des3 => 3,
+        Cipher::Rc2(16) => 5,
+        Cipher::Rc2(5) => 6,
+        _ => return Err(std::io::ErrorKind::Unsupported.into()),
+    };
     let salt: [u8; 8] = super::random()?;
-    let hash = Hash::Sha2(256);
-    let mut key = hash.package(3, wide, &salt, rounds, 32);
+    let mut key = Hash::Sha1.package(1, wide, &salt, rounds, cipher.key());
+    let iv = Hash::Sha1.package(2, wide, &salt, rounds, 8);
+    let data = cipher.seal(&key, &iv, info);
+    bu_sys::wipe(&mut key);
+    let costs = sequence(&[&value(4, &salt), &integer(&rounds.to_be_bytes())]);
+    let how = value(6, &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 12, 1, kind]);
+    Ok((sequence(&[&how, &costs]), data))
+}
+/// The MacData of a package (RFC 7292 section 4), with a salt of up to 64 bytes. `wide` is what
+/// the function of that name makes of the password.
+pub fn seal_package(
+    data: &[u8],
+    wide: &[u8],
+    hash: Hash,
+    rounds: u32,
+    salt: usize,
+) -> std::io::Result<Vec<u8>> {
+    let own: [u8; 64] = super::random()?;
+    let salt = &own[..salt.min(64)];
+    let mut key = hash.package(3, wide, salt, rounds, hash.of(&[]).len());
     let mac = hash.mac(&key, &[data]);
     bu_sys::wipe(&mut key);
     let name = sequence(&[&value(6, hash.oid()), &value(5, &[])]);
     let info = sequence(&[&name, &value(4, &mac)]);
     let rounds = integer(&rounds.to_be_bytes());
-    Ok(sequence(&[&info, &value(4, &salt), &rounds]))
+    Ok(sequence(&[&info, &value(4, salt), &rounds]))
 }
 /// A file in the older PEM format, which `older` opens, with AES of 128 bits.
 pub fn seal_older(label: &str, raw: &[u8], password: &[u8]) -> std::io::Result<String> {
@@ -435,15 +478,22 @@ pub fn open(mut how: Der, data: &[u8], password: &[u8], wide: &[u8]) -> Opened<V
             let key = derived(&mut kdf, password, Some(cipher.key()))?;
             cipher.open(&key, iv, data)
         }
-        // SHA-1 with Triple DES, of three keys or of two.
-        [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 12, 1, kind @ 3..=4] => {
+        // SHA-1 with Triple DES, of three keys or of two, and with RC2 of 128 bits or of 40.
+        [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 12, 1, kind @ 3..=6] => {
             let salt = rest.read(4).ok_or(Shut::Broken)?;
             let rounds = rounds(rest.number())?;
-            let size = if *kind == 3 { 24 } else { 16 };
+            let (cipher, size) = match kind {
+                3 => (Cipher::Des3, 24),
+                4 => (Cipher::Des3, 16),
+                5 => (Cipher::Rc2(16), 16),
+                _ => (Cipher::Rc2(5), 5),
+            };
             let mut key = Hash::Sha1.package(1, wide, salt, rounds, size);
-            key.extend_from_within(..24 - size);
+            key.extend_from_within(..cipher.key() - size);
             let iv = Hash::Sha1.package(2, wide, salt, rounds, 8);
-            Cipher::Des3.open(&key, &iv, data)
+            let own = cipher.open(&key, &iv, data);
+            bu_sys::wipe(&mut key);
+            own
         }
         _ => Err(Shut::Unsupported),
     }
@@ -615,7 +665,7 @@ mod tests {
             let body = crate::pem::texts(text.as_bytes())[0].1;
             assert_eq!(older(body, b"sesame"), Ok(key.clone()));
         }
-        let mac = seal_package(b"text", &wide(b"sesame"), 9).unwrap();
+        let mac = seal_package(b"text", &wide(b"sesame"), Hash::Sha2(256), 9, 8).unwrap();
         for (text, fits) in [(b"text", true), (b"next", false)] {
             let mac = Der::sequence(&mac).unwrap();
             assert_eq!(sealed(mac, text, b"", &wide(b"sesame")), Ok(fits));

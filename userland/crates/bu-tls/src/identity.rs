@@ -83,14 +83,27 @@ impl Identity {
                 .filter_map(|(_, raw)| raw)
                 .collect()
         };
+        let key = || {
+            Private::read(key, ask).map_err(|why| match why {
+                Unread::Form => IdentityError::Key,
+                Unread::Encrypted => IdentityError::Encrypted,
+            })
+        };
+        Self::of(chain, key)
+    }
+    /// One of a key and its certificates, that of the key first.
+    pub fn new(chain: Vec<Vec<u8>>, key: Private) -> std::result::Result<Self, IdentityError> {
+        Self::of(chain, || Ok(key))
+    }
+    fn of(
+        chain: Vec<Vec<u8>>,
+        key: impl FnOnce() -> std::result::Result<Private, IdentityError>,
+    ) -> std::result::Result<Self, IdentityError> {
         let size: usize = chain.iter().map(Vec::len).sum();
         let own = chain.first().and_then(|raw| leaf_key(raw));
         let own = own.filter(|_| chain.len() <= 12 && size <= 1 << 18);
         let own = own.ok_or(IdentityError::Certificate)?;
-        let key = Private::read(key, ask).map_err(|why| match why {
-            Unread::Form => IdentityError::Key,
-            Unread::Encrypted => IdentityError::Encrypted,
-        })?;
+        let key = key()?;
         if !key.fits(own) {
             return Err(IdentityError::Mismatch);
         }
