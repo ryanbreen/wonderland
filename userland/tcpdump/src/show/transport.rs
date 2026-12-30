@@ -577,15 +577,11 @@ impl Show {
             }
         }
         let loud = if h.is_six() { 1 } else { 2 };
-        if self.opt.verbose >= loud
-            && !self.opt.no_sums
-            && !h.fragment
-            && p.d.len() >= p.len.min(stated)
-        {
+        if self.opt.verbose >= loud && !self.opt.no_sums && !h.fragment {
             let there = p.u16(6)?;
             if there == 0 && !h.is_six() {
                 self.o.s("[no cksum] ");
-            } else {
+            } else if p.d.len() >= p.len.min(stated) {
                 // A length that the packet does not have is no part of the sum.
                 let left = h.sum(17, p.limit(stated), stated.min(p.len));
                 if left == 0 {
@@ -599,7 +595,7 @@ impl Show {
                 }
             }
         }
-        if self.udp_data(from, to, data.limit(stated - 8))? {
+        if self.udp_data(from, to, data.limit(stated - 8), h)? {
             return Ok(());
         }
         self.o.s("UDP");
@@ -616,7 +612,7 @@ impl Show {
     }
 
     /// What the ports, or the user, say that a datagram holds. `false`: nothing that is decoded.
-    fn udp_data(&mut self, from: u16, to: u16, p: Part<'_>) -> Done<bool> {
+    fn udp_data(&mut self, from: u16, to: u16, p: Part<'_>, h: &Hosts) -> Done<bool> {
         if let Some(kind) = self.opt.kind {
             match kind {
                 Kind::Domain => self.dns(p, false)?,
@@ -643,6 +639,12 @@ impl Show {
             self.snmp(p)?;
         } else if has(514) {
             self.syslog(p)?;
+        } else if has(520) {
+            self.rip(p)?;
+        } else if has(521) {
+            self.ripng(p)?;
+        } else if has(1985) {
+            self.hsrp(p)?;
         } else if has(546) || has(547) {
             self.dhcp6(p)?;
         } else if [1645, 1646, 1700, 1812, 1813, 3799].into_iter().any(has) {
@@ -652,7 +654,9 @@ impl Show {
         } else if has(8472) {
             self.vxlan(p, "OTV")?;
         } else if has(4500) {
-            self.esp_in_udp(p)?;
+            self.esp_in_udp(p, h)?;
+        } else if has(88) || has(750) {
+            self.kerberos(p)?;
         } else if has(5060) {
             self.lines(&app::Text::SIP, p)?;
         } else {

@@ -3,8 +3,10 @@
 //! that ends the line with the name of the protocol, as in `[|tcp]`.
 mod app;
 mod bgp;
+mod dccp;
 mod dhcp;
 mod dns;
+mod esp;
 mod icmp;
 mod ip;
 mod lan;
@@ -12,12 +14,15 @@ mod link;
 mod names;
 mod ospf;
 mod radius;
+mod route;
+mod sctp;
 mod snmp;
 mod stamp;
 mod transport;
 mod tunnel;
 mod wifi;
 
+pub use esp::Keys;
 pub use link::known as link_is_known;
 
 pub use names::Lookup;
@@ -170,6 +175,9 @@ pub struct Show {
     lookup: Lookup,
     talks: HashMap<Talk, (u32, u32)>,
     calls: app::Calls,
+    keys: Keys,
+    /// Why no other packet can be shown: the status of the program, and what it says.
+    pub fatal: Option<(u8, String)>,
     count: u64,
     /// The length of the link header, once it is known.
     header: Option<usize>,
@@ -184,7 +192,7 @@ pub struct Show {
 const DEEPEST: u16 = 256;
 
 impl Show {
-    pub fn new(opt: Options, stamp: Stamp, lookup: Lookup) -> Self {
+    pub fn new(opt: Options, stamp: Stamp, lookup: Lookup, keys: Keys) -> Self {
         Show {
             o: Out::default(),
             opt,
@@ -193,6 +201,8 @@ impl Show {
             lookup,
             talks: HashMap::new(),
             calls: app::Calls::default(),
+            keys,
+            fatal: None,
             count: 0,
             header: None,
             broken: false,
@@ -293,6 +303,13 @@ impl Show {
         let done = go(self);
         self.depth -= 1;
         done
+    }
+
+    /// A field of text that zeros fill up.
+    fn word(&mut self, bytes: &[u8]) {
+        for byte in bytes.iter().take_while(|b| **b != 0) {
+            self.o.safe(*byte);
+        }
     }
 
     fn cut(&mut self) {

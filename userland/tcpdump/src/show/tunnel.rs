@@ -117,7 +117,7 @@ impl Show {
     }
 
     /// What port 4500 carries through a translator of addresses.
-    pub(super) fn esp_in_udp(&mut self, p: Part<'_>) -> Done {
+    pub(super) fn esp_in_udp(&mut self, p: Part<'_>, h: &ip::Hosts) -> Done {
         self.proto = "isakmp";
         if p.u8(0)? == 0xff && p.len == 1 {
             self.o.s("isakmp-nat-keep-alive");
@@ -128,7 +128,7 @@ impl Show {
             return Ok(());
         }
         self.o.s("UDP-encap: ");
-        self.esp(p)
+        self.esp(p, h, 0)
     }
 
     /// PPP over Ethernet, in its discovery and then in its session.

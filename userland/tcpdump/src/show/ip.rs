@@ -582,10 +582,20 @@ impl Show {
             41 => self.nested(p, true),
             6 => self.tcp(p, h, shown),
             17 => self.udp(p, h, shown),
+            33 => self.dccp(p, h, shown),
             47 => self.gre(p),
-            50 => self.esp(p),
+            50 => self.esp(p, h, hops),
             51 => self.ah(p, h, hops),
             89 => self.ospf(p, h.is_six()),
+            108 => {
+                // What is compressed (RFC 3173) is not decompressed.
+                self.proto = "ipcomp";
+                p.need(4)?;
+                say!(self, "IPComp(cpi=0x{:04x})", p.u16(2)?);
+                Ok(())
+            }
+            112 => self.vrrp(p, h, hops),
+            132 => self.sctp(p, h, shown),
             58 if h.is_six() => self.icmp6(p, h),
             58 => {
                 self.o.s("[ICMPv6 requires IPv6]");
@@ -612,21 +622,7 @@ impl Show {
     }
 
     /// The Encapsulating Security Payload (RFC 4303). What it carries is secret.
-    pub(super) fn esp(&mut self, p: Part<'_>) -> Done {
-        self.proto = "esp";
-        if p.len < 8 {
-            return Err(Cut);
-        }
-        p.need(8)?;
-        say!(
-            self,
-            "ESP(spi=0x{:08x},seq=0x{:x}), length {}",
-            p.u32(0)?,
-            p.u32(4)?,
-            p.len
-        );
-        Ok(())
-    }
+
     /// The Authentication Header (RFC 4302), and what it covers.
     fn ah(&mut self, p: Part<'_>, h: &Hosts, hops: u8) -> Done {
         self.proto = "ah";
@@ -808,7 +804,7 @@ impl Show {
 
 /// These show the addresses together with their ports.
 fn has_ports(protocol: u8) -> bool {
-    matches!(protocol, 6 | 17)
+    matches!(protocol, 6 | 17 | 33 | 132)
 }
 /// The length of an extension header that has to be there.
 fn extension(p: Part<'_>) -> Done<usize> {
