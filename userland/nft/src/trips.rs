@@ -48,7 +48,7 @@ const PARTS: &[&str] = &[
     "meta mark set 5", "meta mark set ip dscp << 2", "meta mark set meta mark & 0xff | 0x100", "ct mark set meta mark", "meta mark set ct mark >> 8 & 0xff", "meta mark set tcp dport map { 22 : 1, 80 : 2 }", "meta mark set tcp dport map @numbers",
     "tcp option maxseg size set 1360", "meta priority set 1:2", "counter", "log prefix \"a: \"", "limit rate 5/second", "last", "queue flags bypass to 1",
 ];
-const ENDS: &[&str] = &["accept", "drop", "reject", "reject with tcp reset", "reject with icmp port-unreachable", "reject with icmpx admin-prohibited", "jump other", "counter"];
+const ENDS: &[&str] = &["accept", "drop", "reject", "reject with tcp reset", "reject with icmp port-unreachable", "reject with icmpv6 no-route", "reject with icmpx port-unreachable", "reject with icmpx admin-prohibited", "jump other", "counter"];
 
 /// The ruleset that some commands make, if all of them are possible.
 fn made(commands: &[Command]) -> Option<State> {

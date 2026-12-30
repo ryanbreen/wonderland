@@ -1,0 +1,41 @@
+--- bash -rc "enable -f basename basename; echo \$?; enable -d basename; echo \$?"
+bash: line 1: enable: restricted
+1
+bash: line 1: enable: restricted
+1
+[0]
+--- bash -c "enable -f basename basename; set -r; basename /a/b; enable -d basename; echo \$?"
+b
+bash: line 1: enable: restricted
+1
+[0]
+--- bash --posix -c "enable -f basename basename; echo \$?; basename() { echo f; }; basename a/b; enable -f nofile x 2>/dev/null; echo here"
+0
+f
+here
+[0]
+--- bash -ec "enable -f nofile x 2>/dev/null || echo or; enable -f nofile x 2>/dev/null; echo not here"; echo $?
+or
+1
+[0]
+--- set -o posix; enable -f basename basename; basename a/b; enable -d basename; set +o posix
+b
+[0]
+--- enable -f sleep sleep; enable -f cat cat; enable -f basename basename; umask 027; cd /; exec 7<>/dev/null; sleep 0; basename a >/dev/null; cat </dev/null; umask; pwd; echo x >&7; echo $?
+0027
+/
+0
+[0]
+--- trap "echo usr1" USR1; { command sleep 0.3; kill -USR1 $$; } & sleep 60; echo $?; wait; trap - USR1
+usr1
+0
+[0]
+--- trap "echo exit" EXIT; trap - EXIT; f() { sleep 0; local r=$?; cat nofile; return $r; }; f; echo $?
+cat: cannot open nofile: No such file or directory
+0
+[0]
+--- printf "1\n2\n3\n" | { read -r a; cat; echo "$a"; }
+2
+3
+1
+[0]

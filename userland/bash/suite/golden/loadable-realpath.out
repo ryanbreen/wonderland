@@ -1,0 +1,63 @@
+--- realpath
+realpath: usage: realpath [-a varname] [-cqsv] pathname [pathname...]
+[2]
+--- realpath .; realpath f; realpath l d ./d//e/../e le/.. d/.. f/ f/. f/..
+.
+./f
+./f
+./d
+./d/e
+./d
+.
+./f
+./f
+.
+[0]
+--- realpath nofile f nod/x
+main: line 1: realpath: nofile: cannot resolve: No such file or directory
+./f
+main: line 1: realpath: nod/x: cannot resolve: No such file or directory
+[1]
+--- realpath ""
+main: line 1: realpath: : cannot resolve: No such file or directory
+[1]
+--- realpath dang; realpath loop; realpath f/x
+main: line 1: realpath: dang: cannot resolve: No such file or directory
+main: line 1: realpath: loop: cannot resolve: Too many levels of symbolic links
+main: line 1: realpath: f/x: cannot resolve: Not a directory
+[1]
+--- realpath -q f; realpath -q nofile
+[1]
+--- realpath -v f nofile l
+f -> ./f
+main: line 1: realpath: nofile: cannot resolve: No such file or directory
+l -> ./f
+[1]
+--- realpath -a R f nofile l; echo "${R[@]}"; realpath -a R -q d; echo "${R[@]}"
+./f
+main: line 1: realpath: nofile: cannot resolve: No such file or directory
+./f
+./f ./f
+./d
+[0]
+--- realpath -a R nofile; echo "${#R[@]}"
+main: line 1: realpath: nofile: cannot resolve: No such file or directory
+0
+[0]
+--- readonly Q=1; realpath -a Q f
+main: line 1: realpath: Q: cannot unset: readonly variable
+[1]
+--- realpath -a 1x f
+main: line 1: realpath: `1x': not a valid identifier
+[1]
+--- realpath -a
+main: line 1: realpath: -a: option requires an argument
+realpath: usage: realpath [-a varname] [-cqsv] pathname [pathname...]
+[2]
+--- realpath -x
+main: line 1: realpath: -x: invalid option
+realpath: usage: realpath [-a varname] [-cqsv] pathname [pathname...]
+[2]
+--- realpath -- f
+./f
+[0]

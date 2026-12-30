@@ -1,0 +1,98 @@
+--- rm -r d/.; rm -rf d/sub/..; rm -r d/sub/./; rm -r dl/.; (cd d; rm -rf . ..); echo d/* d/sub/*
+main: line 1: rm: d/.: the folders . and .. stay
+main: line 1: rm: d/sub/..: the folders . and .. stay
+main: line 1: rm: d/sub/./: the folders . and .. stay
+main: line 1: rm: dl/.: the folders . and .. stay
+main: line 1: rm: .: the folders . and .. stay
+main: line 1: rm: ..: the folders . and .. stay
+d/sub d/sub/deep d/sub/file
+[0]
+--- rm -r . d/sub/deep; echo d/sub/*
+main: line 1: rm: .: the folders . and .. stay
+d/sub/file
+[0]
+--- ln -sf only only; ln -sf ./only only; ln -sf k/../only only; cat only
+main: line 1: ln: `only' and `only' are the same file
+main: line 1: ln: `./only' and `only' are the same file
+main: line 1: ln: `k/../only' and `only' are the same file
+text
+[0]
+--- ln -f alias only; ln -sf alias only; cat only
+main: line 1: ln: `alias' and `only' are the same file
+main: line 1: ln: `alias' and `only' are the same file
+text
+[0]
+--- ln -f hard name; ln -sf hard name; cat hard name; ln -sf name hard; cat hard
+two
+two
+main: line 1: ln: `name' and `hard' are the same file
+two
+[0]
+--- ln -sf ../only k/link; cat k/link; ln -sf ../only k; cat k/only
+text
+text
+[0]
+--- ln -f only plain; cat plain; ln -sf only dangle; cat dangle; echo * k/*
+text
+text
+alias d dangle dl hard k name only plain k/link k/only
+[0]
+--- ln -n only plain dl; ln -sh only plain dl; ln -s only plain dl/; echo d/*
+main: line 1: ln: dl: Not a directory
+main: line 1: ln: dl: Not a directory
+d/only d/plain d/sub
+[0]
+--- mkdir -p -m 700 k/new/last; stat -A s k/new/last; echo ${s[perms]}
+0700
+[0]
+--- R; realpath -a f /; stat -A f /; asort f; asort -i f a; declare -p a
+main: line 1: realpath: `a[1]': not a valid identifier
+main: line 1: stat: `a[1]': not a valid identifier
+main: line 1: stat: f: cannot create variable
+main: line 1: asort: f: Not an array
+main: line 1: asort: `a[1]': not a valid identifier
+declare -a a=([0]="keep" [1]="first" [2]="second")
+[0]
+--- declare -A m=([a]=1); b=(z y); asort -i m b; declare -p m
+declare -a m=([0]="1" [1]="0")
+[0]
+--- readonly ro=1; accept -b 127.0.0.1 -t 1 -v ro 45671; accept -b 127.0.0.1 -t 1 -r ro 45671; declare -p ro
+main: line 1: accept: ro: not a variable without attributes
+main: line 1: accept: ro: not a variable without attributes
+declare -r ro="1"
+[0]
+--- accept -b 127.0.0.1 -t 1 -v v -r v 45671; accept -b 127.0.0.1 -t 1 -r ACCEPT_FD 45671; accept -b 127.0.0.1 -v 1x 45671
+main: line 1: accept: v: the descriptor and the address need two variables
+main: line 1: accept: ACCEPT_FD: the descriptor and the address need two variables
+main: line 1: accept: `1x': not a valid identifier
+[1]
+--- a=(x y); declare -n n=v e="a[@]"; declare -i i; for name in n e i a; do accept -b 127.0.0.1 -t 1 -v $name 45671; accept -b 127.0.0.1 -t 1 -r $name 45671; done; declare -p a
+main: line 1: accept: n: not a variable without attributes
+main: line 1: accept: n: not a variable without attributes
+main: line 1: accept: e: not a variable without attributes
+main: line 1: accept: e: not a variable without attributes
+main: line 1: accept: i: not a variable without attributes
+main: line 1: accept: i: not a variable without attributes
+main: line 1: accept: a: not a variable without attributes
+main: line 1: accept: a: not a variable without attributes
+declare -a a=([0]="x" [1]="y")
+[0]
+--- fdflags -s +cloexec 0; : </dev/null; fdflags 0
+0:cloexec
+[0]
+text
+action
+action
+text
+0
+text
+text
+action
+0
+text
+text
+0
+text
+0
+text
+trap -- '' SIGINT

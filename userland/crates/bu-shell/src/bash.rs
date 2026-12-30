@@ -4,7 +4,7 @@
 use crate::{
     arith,
     ast::{Bytes, Command},
-    builtins::{all_known, letters, number, table, usage, write_first, write_out},
+    builtins::{all_known, letters, number, read_options, table, usage, write_first, write_out},
     exec::Lookup,
     options, quote,
     shell::{Flow, Opt, Shell, Unwind, Value, Variable},
@@ -45,6 +45,10 @@ const VERSION: [&str; 5] = ["5", "2", "37", "1", "release"];
 
 /// The same as `BASH_VERSION` has it.
 pub const RELEASE: &str = "5.2.37(1)-release";
+
+/// Where scripts look for the files of `enable -f`.
+const LOADABLES: &[u8] =
+    b"/usr/local/lib/bash:/usr/lib/bash:/opt/local/lib/bash:/usr/pkg/lib/bash:/opt/pkg/lib/bash:.";
 
 /// `HOSTTYPE`, `OSTYPE`, and `MACHTYPE` as bash writes them.
 fn machine() -> [String; 3] {
@@ -161,6 +165,9 @@ impl Shell {
         }
         if !self.variables.contains_key(&b"TERM"[..]) {
             self.set_default("TERM", b"dumb");
+        }
+        if !self.variables.contains_key(&b"BASH_LOADABLES_PATH"[..]) {
+            self.set_default("BASH_LOADABLES_PATH", LOADABLES);
         }
         if !self.variables.contains_key(&b"SHELL"[..]) {
             let own = bu_sys::accounts::user_by_id(real).map(|user| user.shell);
@@ -383,25 +390,44 @@ pub fn builtin(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     Ok(shell.status)
 }
 
-/// `enable`: turn built-ins on and off.
+/// `enable`: turn built-ins on and off. With `-f` the shell takes its own built-in of that name,
+/// whatever file is named, because it loads no compiled files.
 pub fn enable(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let synopsis = "[-a] [-dnps] [-f filename] [name ...]";
-    let (letters, names) = match letters(shell, args, b"adfnps", synopsis) {
+    let (options, names) = match read_options(shell, args, b"adf:nps", synopsis) {
         Ok(found) => found,
         Err(status) => return Ok(status),
     };
-    let has = |letter| letters.contains(&letter);
+    let has = |letter| options.iter().any(|(own, _)| *own == letter);
     if (has(b'f') || has(b'd') || !names.is_empty() && !has(b'n')) && shell.refuses(b"enable") {
         return Ok(1);
     }
-    if has(b'f') {
-        shell.error(b"enable: -f: cannot load a built-in from a file, which is not supported");
-        return Ok(1);
+    if has(b'f') && !has(b'p') && !names.is_empty() {
+        let mut found = false;
+        for name in names {
+            let mut own = shell.program.loadables.iter();
+            if let Some(own) = own.find(|own| own.builtin.name.as_bytes() == name) {
+                let special = &mut shell
+                    .loaded
+                    .entry(own.builtin.name)
+                    .or_insert((own, false))
+                    .1;
+                *special |= has(b's');
+                shell.disabled.remove(name);
+                found = true;
+            } else {
+                let reason = "this shell has no such built-in to turn on, and loads no files";
+                shell.error_about(&[b"enable: ", &name[..]].concat(), reason);
+            }
+        }
+        return Ok((!found).into());
     }
     let mut status = 0;
-    if names.is_empty() {
+    if names.is_empty() || has(b'p') {
         let mut text = String::new();
-        for (name, special) in table() {
+        let mut all = table();
+        all.extend(shell.loaded.iter().map(|(name, own)| (*name, own.1)));
+        for (name, special) in all {
             let off = shell.disabled.contains(name.as_bytes());
             if (has(b'a') || off == has(b'n')) && (special || !has(b's')) {
                 let start = if off { "enable -n" } else { "enable" };
@@ -414,6 +440,11 @@ pub fn enable(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let reason = if all_known(name, shell).is_none() {
             "not a shell builtin"
         } else if has(b'd') {
+            let own = std::str::from_utf8(name).ok();
+            if own.is_some_and(|name| shell.loaded.remove(name).is_some()) {
+                shell.disabled.remove(name);
+                continue;
+            }
             "not dynamically loaded"
         } else {
             if has(b'n') {

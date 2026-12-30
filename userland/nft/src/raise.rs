@@ -1130,7 +1130,8 @@ impl Raiser<'_> {
                 }
                 Refusal::Reset
             }
-            (2, 1) => Refusal::Default,
+            // Behind a check of the protocol, "reject" alone is one of that protocol's messages.
+            (2, 1) if self.form == Form::Short => Refusal::Default,
             (2, code) => Refusal::Icmp("icmpx", number(u128::from(code), &Ty::one(&types::ICMPX_CODE, 8))),
             (_, code) => {
                 // Beside a type of Ethernet that is neither, the check of the packet's protocol says it.

@@ -48,6 +48,15 @@ fn login_owner(
     }
 }
 
+/// The user that the terminal of this process belongs to since the login.
+pub fn login() -> Option<u32> {
+    (0..=2).find_map(|fd| {
+        let terminal = session::terminal_name(fd);
+        let terminal = terminal.as_ref().map(std::ffi::OsStr::new);
+        login_owner(terminal, || session::terminal_owner(fd))
+    })
+}
+
 #[test]
 fn login_requires_a_terminal_granted_to_the_account() {
     assert_eq!(login_owner(Some("console".as_ref()), || Some(0)), None);
@@ -126,15 +135,7 @@ pub fn run_with_args(
     // Why nobody can say that an account is not there.
     let unknown = |why: &std::io::Error| format!(": {}", bu_diag::file_error(why));
     let login = if name == "logname" {
-        let owner = (0..=2).find_map(|fd| {
-            login_owner(
-                session::terminal_name(fd)
-                    .as_ref()
-                    .map(std::ffi::OsStr::new),
-                || session::terminal_owner(fd),
-            )
-        });
-        match owner.map(|uid| (uid, name_of(uid, true))) {
+        match login().map(|uid| (uid, name_of(uid, true))) {
             Some((uid, Ok(Some(_)))) => Some(uid),
             Some((_, Err(why))) => return diag.error(format!("no login name{}", unknown(&why)), 1),
             _ => return diag.error("no login name", 1),

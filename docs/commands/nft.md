@@ -4,7 +4,7 @@
 
 Set, show, and change the rules of the firewall.
 
-Compared with **nftables 1.1.3**, the version in Debian 13, in 488 of its [510 test cases](../../userland/nft/suite).
+Compared with **nftables 1.1.3**, the version in Debian 13, in 486 of its [519 test cases](../../userland/nft/suite).
 
 **Where it works:** Linux: yes · macOS: only checks files (`-c`) · FreeBSD: only checks files (`-c`) · Breenix: yes, without objects and some statements
 
@@ -191,7 +191,7 @@ FAMILY is ip (the default), ip6, inet (ip and ip6 together), arp, bridge, or net
   Show what the kernel runs at each hook, in order
 
 - **reset counters|quotas|rules|counter|quota|rule|set|map|element ...**\
-  Show counts, and set them to zero
+  Show counts, and set them to zero. Beside a reset only other resets and lists can stand, and nothing is set to zero after a mistake in any of them
 
 - **describe EXPRESSION|TYPE**\
   Show the type of an expression and the names of its values
@@ -217,13 +217,13 @@ FAMILY is ip (the default), ip6, inet (ip and ip6 together), arp, bridge, or net
   fib (what the routing table says), rt, socket, osf, ipsec, numgen, jhash, symhash, and `"@th,16,16"` for bits at a place
 
 - **`Checks`**\
-  A field is read only in a packet that has its header: "tcp dport 22" checks first that the packet is TCP. This check is left out only behind a match that lets nothing else through, such as "meta l4proto tcp". Behind "meta l4proto { tcp, udp }" it is made
+  A field is read only in a packet that has its header: "tcp dport 22" checks first that the packet is TCP. This check is left out only behind a match that lets nothing else through: a field that has one value, such as "meta l4proto tcp", or a list in braces in which every value fits. A set with a name, a range, "!=", and a field with & or a shift say nothing here. Once "ether type", "ip protocol", or another field that says what comes next is written, what was said about the headers from there on no longer counts
 
 - **`Values`**\
   A value, a range (1024-65535), a prefix (192.0.2.0/24), or a set in braces, "!=" in front for all others, and \<, >, \<=, and >=. A dot joins fields: "ip saddr . tcp dport { 192.0.2.1 . 22 }". `@NAME` is a set with a name. For flags, "tcp flags syn / syn,ack" looks only at those after the slash
 
 - **`Bits`**\
-  &, |, ^, \<\<, and >> work on a field before it is compared: "tcp dport & 0xff00 == 0x1f00". A value that no shift to the left can give, such as "meta mark \<\< 1 == 3", is a mistake
+  &, |, ^, \<\<, and >> work on a field before it is compared: "tcp dport & 0xff00 == 0x1f00". A value that no shift to the left can give, such as "meta mark \<\< 1 == 3", is a mistake. A shifted value can have more bits than its field, so a set with a name whose type is too narrow for it is refused
 
 ## Statements
 
@@ -249,13 +249,15 @@ FAMILY is ip (the default), ip6, inet (ip and ip6 together), arp, bridge, or net
 
 A file has a command on each line, or with a semicolon after it, and comments after #. A backslash continues a line. A block such as "table inet filter { ... }" adds everything in it. "define NAME = VALUE" makes `$NAME`, redefine and undefine change it, and 'include "FILE"' reads another file, or all that fit a pattern such as `"/etc/nftables.d/*.nft"`. Files can include each other 16 deep.
 
-A name that is a word of the language, or has other signs than letters, digits, and `_` in it, stands in quotes: 'table ip "drop"'. Text in single quotes may have double quotes in it, and `$NAME` is not replaced there. Lists are written the same way, so they can be read again.
+A name that is a word of the language, or has other signs than letters, digits, and `_` in it, stands in quotes: 'table ip "drop"'. Text in single quotes may have double quotes in it, and `$NAME` is not replaced there. Lists are written the same way, so they can be read again. A name that cannot be written so stands as its number.
 
-With `-j`, "add" puts a rule at the end of its chain, also when the rule has a handle. "insert" and "index" give it another place.
+Every rule of a list is read back before it is shown, and must make the steps that the kernel has. Where a short form does not, the list has each match written out, so it can be longer than what was typed: "ip protocol tcp tcp dport 22". A rule that no form gives again has the remark "this rule cannot be written back" in square brackets. `"-f"` refuses it, and the exit status is 1.
+
+With `-j`, "add" puts a rule at the end of its chain, also when the rule has a handle. "insert" and "index" give it another place. An element's time left is "expires", in whole seconds, and where that is not all of it, `"expires_ms"` has it in milliseconds.
 
 ## Exit status
 
-0, or 1 after an error. An error shows its line and column, and the marks below the line stand under the words that it is about.
+0, or 1 after an error or a list with a rule that cannot be written back. An error shows its line and column, and the marks below the line stand under the words that it is about.
 
 ## Limits
 

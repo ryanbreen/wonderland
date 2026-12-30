@@ -258,13 +258,13 @@ fn mount_name(path: &Path, link: bool) -> Option<std::ffi::OsString> {
 }
 
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
-use bu_sys::device::{major, minor};
+pub use bu_sys::device::{major, minor};
 #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
-fn major(dev: u64) -> u64 {
+pub fn major(dev: u64) -> u64 {
     ((dev >> 8) & 0xfff) | ((dev >> 32) & 0xfffff000)
 }
 #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
-fn minor(dev: u64) -> u64 {
+pub fn minor(dev: u64) -> u64 {
     (dev & 0xff) | ((dev >> 12) & 0xffffff00)
 }
 

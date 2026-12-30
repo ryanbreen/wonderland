@@ -116,26 +116,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         .unwrap_or_else(|| "/tmp".into())
         .into();
     }
-    const LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-    let mut token = String::with_capacity(count);
-    let mut random = [0u8; 64];
-    while token.len() < count {
-        let n = match bu_sys::random_bytes(&mut random) {
-            Ok(0) | Err(_) => return diag.error("cannot obtain random bytes", 1),
-            Ok(n) => n,
-        };
-        // Only use complete groups of alphabet indices for an even distribution.
-        for &byte in &random[..n] {
-            if usize::from(byte) < 256 / LETTERS.len() * LETTERS.len() {
-                token.push(LETTERS[usize::from(byte) % LETTERS.len()] as char);
-                if token.len() == count {
-                    break;
-                }
-            }
-        }
-    }
+    let Ok(token) = letters(count) else {
+        return diag.error("cannot obtain random bytes", 1);
+    };
     let path = base.join(std::ffi::OsStr::from_bytes(
-        &[prefix, token.as_bytes(), suffix].concat(),
+        &[prefix, &token, suffix].concat(),
     ));
     let result = if dry {
         if path.symlink_metadata().is_ok() {
@@ -174,4 +159,25 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             )
         }
     }
+}
+
+/// Letters and digits for a new name. The `mktemp` that bash has as a built-in uses them too.
+pub fn letters(count: usize) -> std::io::Result<Vec<u8>> {
+    const LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    let mut token = Vec::with_capacity(count);
+    let mut random = [0u8; 64];
+    while token.len() < count {
+        let n = bu_sys::random_bytes(&mut random)?;
+        if n == 0 {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
+        // Only use complete groups of alphabet indices for an even distribution.
+        let fair = random[..n]
+            .iter()
+            .map(|&byte| usize::from(byte))
+            .filter(|byte| *byte < 256 / LETTERS.len() * LETTERS.len());
+        let left = count - token.len();
+        token.extend(fair.take(left).map(|byte| LETTERS[byte % LETTERS.len()]));
+    }
+    Ok(token)
 }
