@@ -7,6 +7,8 @@
 #                                page, or replace them. !-x takes one away. A word without a dash can stand
 #                                anywhere, and `-:kind` is a dash with a word of that kind. @commands
 #                                are those under COMMANDS in the page.
+# with     NAMES  OPTIONS  KINDS  the kinds of the operands of commands after one of these options: grep -e takes
+#                                the pattern, and then all operands are files. The last such option counts.
 #
 # without  NAMES  OPTIONS        what options.tsv lists and the command does not take
 #
@@ -71,21 +73,27 @@ command	complete,compgen,compopt		-D -E -I
 command	complete		-p -r
 command	complete,compgen		-a -b -c -d -e -f -g -j -k -s -u -v -W:- -G:- -X:- -P:- -S:- -F:function -C:command
 command	complete,compgen		-A:alias,arrayvar,binding,builtin,command,directory,disabled,enabled,export,file,function,group,helptopic,hostname,job,keyword,running,service,setopt,shopt,signal,stopped,user,variable
-command	declare,typeset,local	variable	-a -A -f:function -F:function -g -i -I -l -n -p -r -t -u -x
-command	export	export	-f:function -n -p
-command	readonly	export	-a -A -f:function -p
-command	unset	variable|function	-f:function -v:variable -n:variable
+command	declare,typeset,local	variable	-a -A -f -F -g -i -I -l -n -p -r -t -u -x
+command	export	export	-f -n -p
+command	readonly	export	-a -A -f -p
+command	unset	variable|function	-f -v -n
+with	declare,typeset,local	-f,-F	function
+with	export,readonly,unset	-f	function
+with	unset	-v,-n	variable
 command	enable	builtin	-a -d -n -p -s -f:file
 command	echo	file	!--help !--version
-command	hash	program	-r -l -d:program -t:program -p:file
+command	hash	program	-r -l -d -t -p:file
 command	help	topic	-d -m -s
 command	history	-	-c -d:- -a -n -r -w -p -s
+with	history	-a,-n,-r,-w	file
 command	fc	-	-e:command -l -n -r -s
 command	mapfile,readarray	variable	-d:- -n:- -O:- -s:- -t -u:- -C:command -c:-
 command	read	variable	-a:variable -d:- -e -E -i:- -n:- -N:- -p:- -r -s -t:- -u:-
 command	set	-	-o:setopt +o:setopt -a -b -e -f -h -k -m -n -p -t -u -v -x -B -C -E -H -P -T --
-command	shopt	shopt	-s:shopt -u:shopt -p:shopt -q:shopt -o:setopt
-command	trap	- signal	-l -p:signal -P:signal
+command	shopt	shopt	-s -u -p -q -o
+with	shopt	-o	setopt
+command	trap	- signal	-l -p -P
+with	trap	-p,-P	signal
 command	type	name	-a -f -p -P -t
 command	ulimit	-	-S -H -a -b -c -d -e -f -i -k -l -m -n -p -q -r -s -t -u -v -x -P -R -T
 command	umask	-	-p -S
@@ -93,7 +101,8 @@ command	return,exit,logout,shift,let,times,suspend,break,continue,:,true,false,y
 command	source,.	file	-p:-
 
 # ---- Processes.
-command	kill	pid|job	-l:signal -L:signal -n:signal -:signal
+command	kill	pid|job	-l -L -n:signal -:signal
+with	kill	-l,-L	signal
 command	killall	process	-:signal
 command	pkill	process	-:signal
 command	pgrep,pidwait	process
@@ -101,14 +110,22 @@ command	pidof,pslog	process
 command	killall5	-
 command	skill,snice	pid	-:signal
 command	pmap,pwdx,peekfd,prtstat,waitpid	pid
-command	renice	pid
+command	renice	- pid
+with	renice	-n,--priority,--relative,-p,--pid	pid
+with	renice	-u,--user	user
+with	renice	-g,--pgrp	-
 command	ps	-	-u:+user --user:+user -U:+user --User:+user -G:+group --Group:+group -p:+pid --pid:+pid --ppid:+pid -C:+process
 command	pstree	pid|user
 command	top,htop,free,uptime,vmstat,iostat,mpstat,pidstat,slabtop,tload	-
 command	w	user
 command	lsof	file
-command	taskset	- command
-command	nice,ionice,chrt,nohup,setsid,time,stdbuf,watch,xargs,strace,sudo,runuser,env,unshare,nsenter,setpriv,ts,catchsegv,setarch	command
+command	taskset,chrt	- command
+with	taskset,chrt,ionice	-p,--pid	pid
+command	nice,ionice,nohup,setsid,time,stdbuf,watch,xargs,strace,sudo,env,unshare,nsenter,setpriv,catchsegv,setarch	command
+command	runuser	user
+with	runuser	-u,--user	command
+with	sudo	-e,--edit	file
+command	ts	-
 command	timeout	- command
 command	flock	file command
 command	chroot	dir command
@@ -119,9 +136,12 @@ command	start-stop-daemon	command
 # ---- Users and permissions.
 command	chown	owner file
 command	chgrp	group file
+with	chown,chgrp,chmod	--reference	file
 command	chmod	a+r,a+x,go-rwx,go-w,u+rw,u+x,+x file
-command	su,passwd,id,groups,chage,chfn,chsh,userdel,deluser,usermod,finger,pinky,lslogins,last,lastb,crontab	user
-command	sudo		-l:command
+command	su,passwd,id,groups,chage,chfn,chsh,userdel,deluser,usermod,finger,pinky,lslogins,last,lastb	user
+command	crontab	file	-u:user --user=user
+with	crontab	-e,--edit,-l,--list,-r,--remove	-
+command	sudo		-l
 command	groupdel,delgroup,groupmod,gpasswd,newgrp,sg	group
 command	adduser,addgroup	user group
 command	useradd,groupadd,whoami,logname,users,tty,hostid,nproc,arch,uname,sync	-
@@ -137,6 +157,7 @@ command	ls,dir,vdir		--format=across,commas,horizontal,long,single-column,verbos
 command	ls,dir,vdir		--indicator-style=none,slash,file-type,classify --sort=none,name,size,time,version,extension,width --time=atime,access,use,ctime,status,mtime,modification,birth,creation
 command	ls,dir,vdir		--quoting-style=quoting
 command	ls,dir,vdir,du		--time-style=full-iso,long-iso,iso,locale
+with	install	-d,--directory	dir
 command	cp,mv,ln,install		--backup?none,off,numbered,t,existing,nil,simple,never
 command	cp		--preserve?+attribute --no-preserve=+attribute
 command	cp,mv		--update?all,none,none-fail,older
@@ -152,8 +173,13 @@ command	df		-t:filesystem --type=filesystem -x:filesystem --exclude-type=filesys
 command	stat		--cached=always,never,default
 command	grep,egrep,fgrep	- file	--binary-files=binary,text,without-match -d:read,skip,recurse --directories=read,skip,recurse -D:read,skip --devices=read,skip
 command	grep,egrep,fgrep		--exclude-from=file
-command	zgrep,bzgrep,xzgrep,lzgrep,zstdgrep	- file
+command	zgrep,zegrep,zfgrep,bzgrep,bzegrep,bzfgrep,xzgrep,xzegrep,xzfgrep,lzgrep,lzegrep,lzfgrep,zstdgrep	- file
+with	grep,egrep,fgrep,zgrep,zegrep,zfgrep,bzgrep,bzegrep,bzfgrep,xzgrep,xzegrep,xzfgrep,lzgrep,lzegrep,lzfgrep,zstdgrep	-e,--regexp,-f,--file	file
 command	sed,awk,gawk,jq	- file
+command	sed		-e:- --expression=-
+with	sed	-e,--expression,-f,--file	file
+with	awk,gawk	-e,--source,-f,--file,-E,--exec	file
+with	jq	-f,--from-file	file
 command	tr,expr,seq,sleep,printf,date,cal,basename,factor	-
 command	basename	file
 command	date		--iso-8601?hours,minutes,date,seconds,ns --rfc-3339=date,seconds,ns
@@ -173,7 +199,8 @@ command	md5sum,sha1sum,sha224sum,sha256sum,sha384sum,sha512sum,b2sum,cksum,od,ba
 
 # ---- Pages, the network, and disks.
 command	man,whatis	page|section page
-command	man		-s:section -S:section -P:command --pager=command -M:dir --manpath=dir -l:file --local-file:file
+command	man		-s:section -S:section -P:command --pager=command -M:dir --manpath=dir -l --local-file
+with	man	-l,--local-file	file
 command	which,whereis	program
 command	ssh,scp,sftp		-o:sshoption
 command	ssh	account command	-J:account -W:- -O:check,forward,cancel,exit,stop -Q:cipher,cipher-auth,mac,kex,key,key-ca-sign,key-cert,key-plain,key-sig,protocol-version,sig
@@ -182,6 +209,7 @@ command	sftp	account	-S:program -J:account
 command	rsync	remote
 command	ssh-copy-id,ssh-keyscan,ping,ping6,traceroute,tracepath,host,dig,nslookup,nc,telnet,ftp,tftp,whois,arping,clockdiff	host
 command	ssh-keygen	-	-t:ed25519,ecdsa,rsa,ed25519-sk,ecdsa-sk
+with	nc	-U	file
 command	curl,wget	-
 command	curl		-b:file --cookie:file
 command	curl		-X:method --request:method -H:-
@@ -190,8 +218,10 @@ command	hostname,domainname,dnsdomainname	-
 command	mount	fstab|device|dir dir	-t:filesystem --types=filesystem
 command	mount		-o:+mountoption
 command	mount		--options=+mountoption
+with	mount	-B,--bind,-R,--rbind,-M,--move	dir
 command	umount	mount	-t:filesystem --types=filesystem
 command	mountpoint	dir
+with	mountpoint	-x,--devno	device|file
 command	lsblk,blkid,fdisk,sfdisk,cfdisk,partx,wipefs,swapon,swapoff,fsck,mkswap,blockdev,hexedit	device|file
 command	ip	-	-n:- -netns:- -family:inet,inet6,link,mpls,bridge
 command	ip address,ip addrlabel,ip link,ip maddress,ip monitor,ip mroute,ip mrule,ip neigh,ip netconf,ip netns,ip nexthop,ip ntable	-
@@ -236,6 +266,8 @@ command	tmux load-buffer,tmux save-buffer,tmux source-file	file
 command	tmux new-session,tmux new-window,tmux split-window,tmux respawn-pane,tmux respawn-window,tmux pipe-pane,tmux run-shell	command
 command	screen	-	-S:-
 command	bash,psh,bsh,sh	file
+command	sh		-c
+with	bash,psh,sh	-c	program|file file
 command	bash		-o:setopt +o:setopt -O:shopt +O:shopt
 
 # ---- Options of tools/breplay/options.tsv that our commands refuse.

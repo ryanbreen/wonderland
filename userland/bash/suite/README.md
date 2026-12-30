@@ -264,6 +264,7 @@ At a terminal:
   are, from the manual pages. The reference has files there until a file of rules is read. The
   `manual` cases whose names start with `words` show it. In them, scripts of the fixture stand
   for ssh, tar, and tmux, and names of files, hosts, targets, and members try to run a command.
+  So do a `tar` and an `ssh` in the current folder, which is in `PATH` there.
 - With `-o filenames`, a `$` in a name is always quoted. So it is after a variable, as in
   `$dir/`, as long as `complete_fullquote` is on. The reference then leaves the `$` alone at
   either setting, and the line names another file.

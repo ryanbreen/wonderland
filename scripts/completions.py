@@ -10,8 +10,9 @@ The other spellings of an option, and whether it takes a value, come from tools/
 What neither of them says is in userland/crates/bu-complete/own.tsv, whose first lines describe it.
 
 The table has a line for each command, sorted by bytes: NAME, tab, the kinds of its operands, tab, and
-its options. The last kind is also the one of all later operands. An option ends with a mark if it
-takes a value, and the kind of the value follows:
+its options. The last kind is also the one of all later operands. After another tab come the kinds
+that the operands have after some options, as `-e,-f>file`, with semicolons between such groups.
+An option ends with a mark if it takes a value, and the kind of the value follows:
 
     --all       no value
     -f:file     the value is the next word, or the rest of this one
@@ -134,6 +135,7 @@ class Own:
 
     def __init__(self):
         self.values, self.commands, self.kinds, self.lists, self.without = {}, {}, set(), {}, set()
+        self.after = {}
         for row in rows(CRATE / "own.tsv"):
             what, names, *rest = row
             if what == "kind":
@@ -148,6 +150,9 @@ class Own:
                 self.kinds.add(names)
             elif what == "without":
                 self.without.update((name, option) for name in names.split(",") for option in rest[0].split())
+            elif what == "with":
+                for name in names.split(","):
+                    self.after.setdefault(name, []).append((rest[0].split(","), rest[1]))
             elif what == "command":
                 operands, options = (rest + ["", ""])[:2]
                 for name in names.split(","):
@@ -225,13 +230,21 @@ def table(guessed=None):
             option, mark, kind = TOKEN.fullmatch(token).groups()
             words[option] = (mark or "") + (kind or "")
         order = sorted(words, key=lambda option: (option.lstrip("-").lower(), option))
-        for kind in [*operands.split(), *(word.lstrip(MARKS) for word in words.values())]:
+        after = own.after.pop(name, [])
+        for option in (option for options, _ in after for option in options):
+            if option not in words:
+                raise SystemExit(f"own.tsv: {name} has no {option}")
+        others = [kind for _, kinds in after for kind in kinds.split()]
+        for kind in [*operands.split(), *others, *(word.lstrip(MARKS) for word in words.values())]:
             for part in kind.split("|"):
                 if part and "," not in part and part != "-" and part.lstrip("+") not in own.kinds:
                     raise SystemExit(f"{name}: unknown kind {part}")
-        result[name] = f"{operands}\t{' '.join(option + words[option] for option in order)}"
+        after = ";".join(f"{','.join(options)}>{kinds}" for options, kinds in after)
+        result[name] = f"{operands}\t{' '.join(option + words[option] for option in order)}\t{after}"
     if own.without:
         raise SystemExit(f"own.tsv: no such options: {sorted(own.without)}")
+    if own.after:
+        raise SystemExit(f"own.tsv: no such commands: {sorted(own.after)}")
     result.update({f"@{name}": f"{words}\t" for name, words in own.lists.items()})
     for name, program in links.items():
         while program in links:

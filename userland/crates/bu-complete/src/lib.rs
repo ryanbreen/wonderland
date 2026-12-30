@@ -8,6 +8,7 @@ pub mod sources;
 mod table;
 
 use std::collections::VecDeque;
+pub use table::commands;
 use table::{children, row, Token};
 
 type Bytes = Vec<u8>;
@@ -99,6 +100,7 @@ struct Rules {
     operands: &'static str,
     /// The options, those of the inner command first.
     options: Vec<&'static str>,
+    after: &'static str,
     /// How many operands there were.
     count: usize,
 }
@@ -110,6 +112,7 @@ impl Rules {
             name: name.to_vec(),
             operands: row.operands,
             options: vec![row.options],
+            after: row.after,
             count: 0,
         })
     }
@@ -142,8 +145,22 @@ impl Rules {
         };
         self.operands = row.operands;
         self.options.insert(0, row.options);
+        self.after = row.after;
         self.count = 0;
         true
+    }
+
+    /// Note an option of the line. After some, the operands are of other kinds: `grep -e` has its
+    /// pattern already.
+    fn note(&mut self, want: &mut Want, name: &str, value: Bytes) {
+        for group in self.after.split(';') {
+            if let Some((options, kinds)) = group.split_once('>') {
+                if options.split(',').any(|option| option == name) {
+                    self.operands = kinds;
+                }
+            }
+        }
+        want.given.push((name.into(), value));
     }
 
     /// The kind of the next operand.
@@ -180,7 +197,7 @@ pub fn want(name: &[u8], words: &[Bytes], word: &[u8]) -> Option<Want> {
     let old_tar = name == b"tar";
     for (at, own) in words.iter().enumerate() {
         if let Some((option, _)) = values.pop_front() {
-            want.given.push((option.into(), own.clone()));
+            rules.note(&mut want, option, own.clone());
             continue;
         }
         if !ended && own == b"--" {
@@ -193,7 +210,7 @@ pub fn want(name: &[u8], words: &[Bytes], word: &[u8]) -> Option<Want> {
             for &b in own {
                 match rules.find(&[b'-', b]) {
                     Some(token) if token.mark == b':' => values.push_back((token.name, token.kind)),
-                    Some(token) => want.given.push((token.name.into(), Bytes::new())),
+                    Some(token) => rules.note(&mut want, token.name, Bytes::new()),
                     None => {}
                 }
             }
@@ -204,13 +221,13 @@ pub fn want(name: &[u8], words: &[Bytes], word: &[u8]) -> Option<Want> {
             if let Some(token) = rules.find(own) {
                 match token.mark {
                     b':' | b'=' => values.push_back((token.name, token.kind)),
-                    _ => want.given.push((own.clone(), Bytes::new())),
+                    _ => rules.note(&mut want, token.name, Bytes::new()),
                 }
                 continue;
             }
-            if let Some(token) = equals.and_then(|at| rules.find(&own[..at])) {
-                want.given
-                    .push((token.name.into(), own[own.len().min(equals? + 1)..].into()));
+            let named = equals.and_then(|at| Some((rules.find(&own[..at])?, at + 1)));
+            if let Some((token, at)) = named {
+                rules.note(&mut want, token.name, own[at..].into());
                 continue;
             }
         }
@@ -221,7 +238,7 @@ pub fn want(name: &[u8], words: &[Bytes], word: &[u8]) -> Option<Want> {
                     None if token.mark == b':' => values.push_back((token.name, token.kind)),
                     _ => {
                         let value = attached.map_or(Bytes::new(), |at| own[at + 1..].into());
-                        want.given.push((token.name.into(), value));
+                        rules.note(&mut want, token.name, value);
                     }
                 }
             }
@@ -367,6 +384,39 @@ mod tests {
             ("systemctl start s", 0, "unit"),
             ("systemctl --now enable s", 0, "unitfile"),
             ("ls --nothing=a", 0, ""),
+            // The first operand is another one after some options.
+            ("grep a", 0, "-"),
+            ("grep x a", 0, "file"),
+            ("grep -e x a", 0, "file"),
+            ("grep -ie x a", 0, "file"),
+            ("grep --regexp=x a", 0, "file"),
+            ("grep -f x a", 0, "file"),
+            ("zgrep -e x a", 0, "file"),
+            ("sed s/a/b/ a", 0, "file"),
+            ("sed -e a", 0, "-"),
+            ("sed -n -e s/a/b/ a", 0, "file"),
+            ("sed --expression=p a", 0, "file"),
+            ("awk -f x a", 0, "file"),
+            ("gawk -v a=1 -f x a", 0, "file"),
+            ("jq -f x", 0, "file"),
+            ("sudo -e a", 0, "file"),
+            ("sudo -u root -e a", 0, "file"),
+            ("sudo -l a", 0, "command"),
+            ("runuser a", 0, "user"),
+            ("runuser -u root a", 0, "command"),
+            ("chown --reference=x a", 0, "file"),
+            ("chmod --reference x a", 0, "file"),
+            ("taskset -p a", 0, "pid"),
+            ("chrt 5 a", 0, "command"),
+            ("renice 5 a", 0, "pid"),
+            ("renice -n 5 -u a", 0, "user"),
+            ("bash -c a", 0, "program|file"),
+            ("unset -f a", 0, "function"),
+            ("unset -f a b", 0, "function"),
+            ("trap -p E", 0, "signal"),
+            ("shopt -so a", 0, "setopt"),
+            ("mount --bind a", 0, "dir"),
+            ("nc -U a", 0, "file"),
         ];
         for (line, at, kind) in cases {
             let want = ask(line);
@@ -414,6 +464,41 @@ mod tests {
             ("xargs -0 rm -", 1),
         ] {
             assert_eq!(ask(line).command, Some(at), "{line}");
+        }
+    }
+
+    #[test]
+    fn no_word_is_too_odd() {
+        let words: [&[u8]; 15] = [
+            b"",
+            b"-",
+            b"--",
+            b"+",
+            b"=",
+            b":",
+            b",",
+            b"@",
+            b"-=",
+            b"a=",
+            b"[",
+            b"\xff",
+            b"-\xc3",
+            b"--\xff=\xfe",
+            b"\n",
+        ];
+        for command in super::commands() {
+            let mut own = command.split(' ').map(|word| word.as_bytes().to_vec());
+            let name = own.next().unwrap_or_default();
+            let own: Vec<_> = own.collect();
+            for first in [&b""[..], b"-", b"-\xff"] {
+                for last in words {
+                    let before = [&own[..], &[first.to_vec()]].concat();
+                    for before in [&own[..], &before[..]] {
+                        let want = want(&name, before, last).unwrap_or_default();
+                        assert!(want.at <= last.len(), "{command} {first:?} {last:?}");
+                    }
+                }
+            }
         }
     }
 

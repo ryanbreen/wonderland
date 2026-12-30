@@ -1136,7 +1136,12 @@ and the members of an archive for
 and
 .B rsync
 take the hosts of .ssh/config and .ssh/known_hosts. After HOST: the last two take the files of
-that host, if ssh gets there without a password. After
+that host, if ssh gets there without a password and with your own settings: with an option
+such as
+.B \-F
+or
+.BR \-e ,
+which names a file of settings or a program, there are none. After
 .BR sudo ,
 .BR env ,
 .BR xargs ,
@@ -1144,7 +1149,10 @@ and others like them, the words are those of the command that they run. Where no
 a file does.
 .PP
 None of this runs text that comes from a file, a host, or a program, and a Makefile is only
-read. If a disk, a host, or a program has not answered after half a second, there are no words.
+read. A program that finds words, such as
+.BR tar ,
+comes only from the folders of PATH that start with a slash. If a disk, a host, or a program has
+not answered after half a second, there are no words.
 The rules of
 .B complete
 come first, and

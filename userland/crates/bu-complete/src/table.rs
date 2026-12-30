@@ -8,6 +8,9 @@ pub struct Row {
     /// The kinds of the operands, with blanks between them.
     pub operands: &'static str,
     pub options: &'static str,
+    /// The kinds of the operands after some of the options, as `-e,-f>file`, with semicolons
+    /// between such groups.
+    pub after: &'static str,
 }
 
 /// An option, and what follows it.
@@ -82,11 +85,18 @@ pub fn row(name: &[u8]) -> Option<Row> {
                 return Some(Row {
                     operands,
                     options: fields.next().unwrap_or_default(),
+                    after: fields.next().unwrap_or_default(),
                 })
             }
         }
     }
     None
+}
+
+/// The names of all commands, as they stand in a line.
+pub fn commands() -> impl Iterator<Item = &'static str> {
+    let names = TABLE.lines().filter_map(|line| line.split('\t').next());
+    names.filter(|name| !name.starts_with('@'))
 }
 
 /// The words that can come next after the start of a name, which ends with a blank.
