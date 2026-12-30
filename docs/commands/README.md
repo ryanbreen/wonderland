@@ -988,6 +988,7 @@ Commands of our own, with no counterpart package.
 - [`fixtured`](fixtured.md): Serve canned network replies for tests
 - [`htop`](htop.md): Watch and manage processes on one screen
 - [`jq`](jq.md): Filter, change, and format JSON
+- [`make`](make.md): Bring files up to date by the rules of a makefile
 - [`rsync`](rsync.md): Make files the same in two places, and send only what differs
 - [`screen`](screen.md): Run programs in windows that stay when the terminal goes away
 - [`strace`](strace.md): Show the system calls and the signals of a program
