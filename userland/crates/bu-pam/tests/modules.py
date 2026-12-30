@@ -1,12 +1,12 @@
 """Each module against the one of that name in Debian's libpam. A case is a set of files, the
 rules of the service t, and a list of calls, which both sides play from the same start; the
 answers, what the user is shown, the variables, and the files that are left have to be the same.
-Runs in a container of Debian with python3 and openssl, as its root:
+Runs in a container of Debian with python3, as its root:
 
     python3 modules.py PAMTRY [PART OF A NAME]...
 
 With --show it prints what Debian's say, for a new case."""
-import os, re, shutil, subprocess, sys, time
+import ctypes, os, re, shutil, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from players import Debians, Log, Ours
 
@@ -16,8 +16,9 @@ TODAY = int(time.time()) // 86400
 
 
 def hashed(password, salt="saltsalt"):
-    done = subprocess.run(["openssl", "passwd", "-6", "-salt", salt, "-stdin"], input=password.encode(), stdout=subprocess.PIPE, check=True)
-    return done.stdout.decode().strip()
+    crypt = ctypes.CDLL("libcrypt.so.1").crypt
+    crypt.restype, crypt.argtypes = ctypes.c_char_p, [ctypes.c_char_p] * 2
+    return crypt(password.encode(), f"$6${salt}$".encode()).decode()
 
 
 GOOD, OLD = hashed("good-secret"), hashed("old-secret")
