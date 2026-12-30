@@ -246,9 +246,9 @@ impl Raiser<'_> {
             Kx::Range { reg, not, from, to } => {
                 let (left, _) = self.one(*reg)?;
                 let is_moved = shift_of(&left) != 0;
-                let left = self.masked(left, [from, to].map(|b| value_of(b, Order::Big)));
+                let (left, shift) = self.masked(left, [from, to].map(|b| value_of(b, Order::Big)));
                 let left = self.whole(left);
-                let shift = if is_moved { 0 } else { shift_of(&left) };
+                let shift = if is_moved { 0 } else { shift };
                 let ends = [from, to].map(|b| number(value_of(b, Order::Big) >> shift, &left.ty));
                 let [a, b] = ends;
                 let right = Expr::typed(Node::Range(Box::new(a), Box::new(b)), left.ty.clone());
@@ -575,22 +575,31 @@ impl Raiser<'_> {
     }
     /// A name for the bits that a mask leaves, where the values that they are compared with have
     /// no others. If they do, the mask and its bytes stay as they are, or the rule would change.
-    fn masked(&self, e: Expr, values: impl IntoIterator<Item = u128>) -> Expr {
-        let bare = match &e.node {
-            Node::Binary(Op::And, a, mask) => match (&a.node, mask.number()) {
-                (Node::Payload(Payload { header: None, bits, .. }), Some(m)) => self.narrow(a, m).map(|f| (a, m, *bits, f)),
-                _ => None,
-            },
+    /// How far the bits are from the right end is returned with their name.
+    fn masked(&self, e: Expr, values: impl IntoIterator<Item = u128>) -> (Expr, u32) {
+        let (base, steps) = steps_of(&e);
+        let is_bare = matches!(base.node, Node::Payload(Payload { header: None, .. }) | Node::Exthdr(Exthdr { field: None, .. }));
+        let field = match steps.first() {
+            Some((Op::And, mask)) if is_bare => self.narrow(base, *mask),
             _ => None,
         };
-        let Some((a, mask, bits, field)) = bare else { return self.named(e) };
+        let Some(field) = field else {
+            let shift = if steps.is_empty() { shift_of(&e) } else { 0 };
+            return (self.named(e), shift);
+        };
         let (shift, most) = (shift_of(&field), types::most(field.part().bits));
-        if values.into_iter().all(|n| n & types::most(shift) == 0 && n >> shift <= most) {
-            return self.named(e);
+        let fits = |n: u128| n & types::most(shift) == 0 && n >> shift <= most;
+        let of = |base: Expr, steps: &[(Op, u128)], shift: u32| {
+            let ty = base.ty.clone();
+            steps.iter().fold(base, |e, (op, n)| {
+                Expr::typed(Node::Binary(*op, Box::new(e), Box::new(number(n >> shift, &ty))), ty.clone())
+            })
+        };
+        if values.into_iter().all(fits) && steps[1..].iter().all(|s| fits(s.1)) {
+            return (of(field, &steps[1..], shift), shift);
         }
-        let ty = Ty::one(&types::HEXADECIMAL, bits);
-        let a = Expr { ty: ty.clone(), ..(**a).clone() };
-        Expr::typed(Node::Binary(Op::And, Box::new(a), Box::new(number(mask, &ty))), ty)
+        let ty = Ty::one(&types::HEXADECIMAL, base.part().bits);
+        (of(Expr { ty, ..base.clone() }, &steps, 0), 0)
     }
     /// The field, or the bits of the packet, that a mask leaves of some bytes.
     fn narrow(&self, base: &Expr, mask: u128) -> Option<Expr> {
@@ -780,19 +789,10 @@ impl Raiser<'_> {
             self.inner.transport = Transport::Is(value_of(value, Order::Big) as u32);
             return Some(());
         }
-        let mut shift = match &left.node {
-            Node::Binary(Op::And, a, mask) => {
-                mask.number().and_then(|m| self.narrow(a, m)).map_or(0, |f| shift_of(&f))
-            }
-            node => shift_of(&Expr::typed(node.clone(), Ty::default())),
-        };
         let order = if op > 1 && !matches!(left.node, Node::Binary(..)) { Order::Big } else { order };
         let n = value_of(value, if op > 1 { Order::Big } else { order });
-        let left = self.masked(left, [n]);
+        let (left, shift) = self.masked(left, [n]);
         let left = self.whole(left);
-        if matches!(left.node, Node::Binary(..)) {
-            shift = 0;
-        }
         let part = left.part();
         if part.ty.is_text() {
             return self.text(rel, left, value);
@@ -912,7 +912,7 @@ impl Raiser<'_> {
                         PROTOCOL if matches!(family, 5 | 7) && is_net(value) && !is_bare => {
                             pending.net = net(Check::Protocol);
                         }
-                        IIFTYPE if value == 1 && !was_bare => pending.link = Some(at),
+                        IIFTYPE if value == 1 && !was_bare && !before.sure_link() => pending.link = Some(at),
                         _ => {}
                     },
                     _ => {}
@@ -950,33 +950,21 @@ impl Raiser<'_> {
     }
     /// A key and the set that it is looked up in, as its name or as its elements.
     fn sides(&mut self, set: &Set, reg: u32) -> Option<(Expr, Expr)> {
-        let mut shift = match (&set.key.0[..], self.at(reg)?) {
-            ([_], Held::Value(e, _)) => match &e.node {
-                Node::Binary(Op::And, a, mask) => {
-                    mask.number().and_then(|m| self.narrow(a, m)).map_or(0, |f| shift_of(&f))
-                }
-                // A field that shares its bytes has been moved to their right end already.
-                _ => 0,
-            },
-            _ => 0,
-        };
         let is_nameless = set.flags & ANONYMOUS != 0;
-        let left = match self.at(reg)?.clone() {
-            Held::Value(e, turned) if shift > 0 && is_nameless => {
+        let (left, shift) = match self.at(reg)?.clone() {
+            // A field that shares its bytes may have been moved to their right end already.
+            Held::Value(e, turned) if set.key.0.len() == 1 && is_nameless && matches!(e.node, Node::Binary(..)) => {
                 let order = if set.flags & INTERVAL != 0 { Order::Big } else { turned.unwrap_or_else(|| order_of(e.part())) };
                 // The end of a range is the first value behind it.
                 let values = set.items.iter().filter(|i| i.flags & CATCH_ALL == 0).map(|i| {
                     let n = value_of(&i.key, order);
                     if i.flags & END != 0 && n != 0 { n - 1 } else { n }
                 });
-                let e = self.masked(e, values);
-                self.whole(e)
+                let (e, shift) = self.masked(e, values);
+                (self.whole(e), shift)
             }
-            _ => self.gather(reg, set.key.len(), &set.key)?,
+            _ => (self.gather(reg, set.key.len(), &set.key)?, 0),
         };
-        if matches!(left.node, Node::Binary(..)) {
-            shift = 0;
-        }
         if set.flags & ANONYMOUS == 0 {
             return Some((left, Expr::typed(Node::Named(set.name.clone()), set.key.clone())));
         }
@@ -1090,6 +1078,18 @@ fn kept(e: &Expr, raw: &Payload) -> Option<(u128, u128)> {
     }
     let same = matches!(&e.node, Node::Payload(p) if (p.base, p.at, p.bits) == (raw.base, raw.at, raw.bits));
     (same && (keep != whole || flip != 0)).then_some((keep, flip))
+}
+
+/// The constants that change a value one after the other, and what is under them.
+fn steps_of(e: &Expr) -> (&Expr, Vec<(Op, u128)>) {
+    if let Node::Binary(op @ (Op::And | Op::Or | Op::Xor), a, b) = &e.node {
+        if let Some(n) = b.number() {
+            let (base, mut steps) = steps_of(a);
+            steps.push((*op, n));
+            return (base, steps);
+        }
+    }
+    (e, Vec::new())
 }
 
 /// Where the ones of a mask begin, counted from its left end, and how many there are in a row.

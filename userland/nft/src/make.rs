@@ -442,13 +442,14 @@ impl<'a> Maker<'a> {
             _ => Ok(()),
         }
     }
-    /// Make the check of the network protocol before everything else in the rule. The type behind
-    /// the tag of a VLAN is only looked at after the tag.
+    /// Make the check of the network protocol before everything else in the rule. A type in the
+    /// header of Ethernet, or behind the tag of a VLAN, is looked at where that header is known.
     fn first_net(&mut self, header: &'static Header, at: Span, by_type: bool) -> Result<()> {
-        if self.layers.check_of(self.family, header, by_type, None) == Check::Tagged {
-            return self.need_net(header, at, by_type, None);
+        match self.layers.check_of(self.family, header, by_type, None) {
+            Check::Tagged => self.need_net(header, at, by_type, None),
+            Check::Ether if self.family != 7 => self.need_net(header, at, by_type, None),
+            _ => self.first(|m| m.need_net(header, at, by_type, None)),
         }
-        self.first(|m| m.need_net(header, at, by_type, None))
     }
     /// Make a check that stands before everything else in the rule.
     fn first(&mut self, make: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
@@ -1088,13 +1089,9 @@ impl<'a> Maker<'a> {
         // What only flips bits is done to the constant instead. Moved bits stay: some fall off the
         // end, so the field may have other values than the one that is moved back.
         if is_equal {
-            while let Node::Binary(Op::Xor, a, b) = &left.node {
-                let Some(by) = b.number() else { break };
-                if Self::masks(a).is_some() {
-                    break;
-                }
-                n ^= by;
-                left = a;
+            if let Some((base, change)) = Self::masks(left).filter(|(e, c)| c.keeps_all(e.part().bits)) {
+                n ^= change.xor;
+                left = base;
             }
             if let Node::Binary(Op::Left, _, by) = &left.node {
                 let by = by.number().unwrap_or(0) as u32;
