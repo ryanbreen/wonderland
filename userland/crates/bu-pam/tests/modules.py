@@ -97,6 +97,9 @@ def tree(paths):
                 found.append(f"{each}: not there")
                 continue
             text = open(each, "rb").read() if os.path.isfile(each) else b""
+            if each == "/etc/shadow":
+                rows = BASE[each].encode().split(b"\n")
+                text = b"\n".join(row for row in text.split(b"\n") if row not in rows)
             if each.startswith("/run/faillock/"):
                 text = b" ".join(text[at + 0:at + 52].rstrip(b"\0") + text[at + 52:at + 56].hex().encode() for at in range(0, len(text), 64))
             text = re.sub(rb"\$(6|y)\$[^:,\n]*", lambda m: b"$" + m[1] + b"$" + (b"good" if m[0] == GOOD.encode() else b"other"), text)
