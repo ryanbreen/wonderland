@@ -22,6 +22,8 @@ const LINUX: bool = cfg!(any(target_os = "linux", target_os = "breenix"));
 const HEAD: usize = if LINUX { 8 } else { 4 };
 const NUMBER: usize = if cfg!(target_os = "macos") { 12 } else { 16 };
 const LENGTH: usize = NUMBER + 4;
+/// FreeBSD drops the file when the room is shorter than its padded record, which leaves room for a second number.
+const ROOM: usize = if cfg!(target_os = "freebsd") { size_of::<Control>() } else { LENGTH };
 
 fn control(fd: i32) -> Control {
     let mut bytes = [0; 24];
@@ -40,8 +42,18 @@ fn number(held: &Control) -> Option<i32> {
     (*held == control(fd)).then_some(fd)
 }
 
-/// Call sendmsg(2) or recvmsg(2) with this data and control data.
-fn message(data: (*mut u8, usize), control: &mut Control, call: impl FnOnce(*mut Header) -> isize) -> io::Result<usize> {
+/// The two numbers in the control data, if somebody sent a second file in the room that is for one.
+#[cfg(target_os = "freebsd")]
+fn two(held: &Control) -> Option<[i32; 2]> {
+    let mut one = control(0);
+    one[0] += (ROOM - LENGTH) as u64;
+    let numbers = held[2].to_ne_bytes();
+    let number = |at: usize| i32::from_ne_bytes(std::array::from_fn(|b| numbers[at + b]));
+    (held[..2] == one[..2]).then(|| [number(0), number(4)])
+}
+
+/// Call sendmsg(2) or recvmsg(2) with this data and this much control data.
+fn message(data: (*mut u8, usize), control: &mut Control, room: usize, call: impl FnOnce(*mut Header) -> isize) -> io::Result<usize> {
     let mut vector = Vector { base: data.0, len: data.1 };
     let mut header = Header {
         name: null_mut(),
@@ -49,8 +61,7 @@ fn message(data: (*mut u8, usize), control: &mut Control, call: impl FnOnce(*mut
         vectors: &mut vector,
         vectors_len: 1,
         control: control.as_mut_ptr(),
-        // With room for no more than one, no other file comes in.
-        control_len: LENGTH as _,
+        control_len: room as _,
         flags: 0,
     };
     usize::try_from(call(&mut header)).map_err(|_| io::Error::last_os_error())
@@ -60,7 +71,7 @@ fn message(data: (*mut u8, usize), control: &mut Control, call: impl FnOnce(*mut
 pub fn send_file(socket: &UnixStream, byte: u8, file: BorrowedFd<'_>) -> io::Result<()> {
     let mut data = [byte];
     // SAFETY: the header and all that it points at live through the call, which only reads them. The file is open.
-    let sent = message((data.as_mut_ptr(), 1), &mut control(file.as_raw_fd()), |header| unsafe { sendmsg(socket.as_raw_fd(), header, 0) })?;
+    let sent = message((data.as_mut_ptr(), 1), &mut control(file.as_raw_fd()), LENGTH, |header| unsafe { sendmsg(socket.as_raw_fd(), header, 0) })?;
     if sent == 1 { Ok(()) } else { Err(io::ErrorKind::WriteZero.into()) }
 }
 
@@ -68,8 +79,22 @@ pub fn send_file(socket: &UnixStream, byte: u8, file: BorrowedFd<'_>) -> io::Res
 /// This takes no lock and no memory.
 pub fn receive_file(socket: &UnixStream, buffer: &mut [u8]) -> io::Result<(usize, Option<File>)> {
     let mut held: Control = [0; 3];
+    // With room for no more than one, no other file comes in, except on FreeBSD.
     // SAFETY: the header and all that it points at live through the call. The kernel writes at most the lengths that it gives.
-    let count = message((buffer.as_mut_ptr(), buffer.len()), &mut held, |header| unsafe { recvmsg(socket.as_raw_fd(), header, 0) })?;
+    let count = message((buffer.as_mut_ptr(), buffer.len()), &mut held, ROOM, |header| unsafe { recvmsg(socket.as_raw_fd(), header, 0) })?;
+    // No document gives the padding a value.
+    #[cfg(target_os = "freebsd")]
+    {
+        held[1] &= 0xffff_ffff;
+    }
+    #[cfg(target_os = "freebsd")]
+    if let Some(numbers) = two(&held) {
+        for fd in numbers {
+            // SAFETY: the kernel has just made both numbers for this process, and nothing else owns them.
+            drop(unsafe { File::from_raw_fd(fd) });
+        }
+        return Ok((count, None));
+    }
     let Some(fd) = number(&held) else { return Ok((count, None)) };
     // SAFETY: the kernel has just made this number for this process, and nothing else owns it.
     let file = unsafe { File::from_raw_fd(fd) };
@@ -105,5 +130,23 @@ mod tests {
         assert_eq!(said, "through");
         drop(ours);
         assert_eq!(receive_file(&theirs, &mut buffer).unwrap().0, 0);
+    }
+
+    #[cfg(target_os = "freebsd")]
+    #[test]
+    fn two_files_at_once_are_both_closed() {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let (mut far, near) = UnixStream::pair().unwrap();
+        let fd = near.as_raw_fd();
+        let mut both = control(fd);
+        both[0] += 4;
+        both[2] |= (fd as u64) << 32;
+        // SAFETY: the header and all that it points at live through the call, and the file is open.
+        let sent = message((&mut b'x', 1), &mut both, ROOM, |header| unsafe { sendmsg(ours.as_raw_fd(), header, 0) });
+        assert_eq!(sent.unwrap(), 1);
+        drop(near);
+        let (count, file) = receive_file(&theirs, &mut [0; 8]).unwrap();
+        assert!(count == 1 && file.is_none());
+        assert_eq!(far.read(&mut [0; 8]).unwrap(), 0);
     }
 }

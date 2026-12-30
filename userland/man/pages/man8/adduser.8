@@ -162,3 +162,6 @@ On Linux, an ID or a name is taken too if another source of /etc/nsswitch.conf h
 directory. If one cannot be asked, adduser says so in one warning and goes on, so the name or the ID can
 be another account's too. id(1) says how each source is asked,
 and when one cannot be. With \-R only the files of that tree count.
+.PP
+On FreeBSD adduser changes /etc/master.passwd, and pwd_mkdb(8) makes the databases of it. passwd(1) says more under HOSTS.
+The shell of a new account is /bin/sh, unless something else is asked for.

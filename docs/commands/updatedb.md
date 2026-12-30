@@ -6,6 +6,8 @@ Write the database of path names that locate reads.
 
 Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 14 of its [16 test cases](../../userland/updatedb/suite).
 
+[Where it works](#where-it-works) says how the systems differ.
+
 ## Usage
 
 ```
@@ -64,6 +66,14 @@ When the search cannot start, for example because the user is unknown or an opti
 With a `-regextype` whose groups have no backslashes, such as posix-extended, Debian's updatedb leaves out none of the `--prunepaths`. This one leaves them out.
 
 Debian's updatedb takes a \* in a list as a pattern for file names, starts [su(1)](su.md) for the user of `--localuser`, which asks others than root for a password, and adds what a command of `-exec` prints to the database. This one prints that to standard output.
+
+## Where it works
+
+FreeBSD and macOS have no `/var/cache/locate` at first, and updatedb makes it, with the mode 0755. FreeBSD's own database, `/var/db/locate.database`, is of another form, and locate here does not read it. updatedb looks for the files itself, and starts no [find(1)](find.md).
+
+On FreeBSD the database of root has only what the user nobody can see, as FreeBSD's own has. A child process of updatedb takes on the user ID and the groups of nobody for good, searches, and hands the names to its parent, which writes the database. This is the default of both `--localuser` and `--netuser` there when root runs updatedb. If root names another user, only root can read the database.
+
+On Linux, as with Debian's updatedb, on macOS, and on Breenix with `--output`, root searches as root when `--localuser` names nobody else, and everyone can read the database. So it shows the names in directories that are closed to others. Write `--localuser=nobody` to leave those out.
 
 ## Related
 

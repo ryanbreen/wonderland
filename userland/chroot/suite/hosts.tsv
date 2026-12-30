@@ -18,6 +18,7 @@ unknown-user	unsupported	privileged
 unknown-group	unsupported	privileged
 uid-without-group	unsupported	privileged
 user-and-group	unsupported	privileged
+user-and-group	stdout	freebsd
 gid-alone	unsupported	privileged
 unknown-groups	unsupported	privileged
 empty-names	unsupported	privileged

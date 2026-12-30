@@ -206,13 +206,22 @@ fn run(n: &mut Net, a: Args, w: &mut dyn Write) -> Result<()> {
     if o.has("masquerade") {
         return Err(unsupported("ip_masquerade"));
     }
-    // FreeBSD's kernel tells of sockets, and not of the rest in a way that Linux's words fit.
+    // FreeBSD's kernel does not tell of these in a way that Linux's words fit.
     if cfg!(target_os = "freebsd") && !n.fixture() {
-        let rest = ["route", "interfaces", "statistics", "groups", "timers"];
-        if let Some(what) = rest.iter().find(|s| o.has(s)) {
+        if let Some(what) = ["groups", "timers"].iter().find(|s| o.has(s)) {
             return Err(unsupported(&format!("--{what}")));
         }
+        if o.has("statistics") && o.family("inet6") {
+            return Err(unsupported("--statistics --inet6"));
+        }
+        if o.has("interfaces") && o.extend > 0 {
+            return Err(unsupported("--interfaces --extend"));
+        }
+        if o.has("route") && o.has("cache") {
+            return Err(unsupported("--route --cache"));
+        }
     }
+    n.take_host_tables();
     if o.has("statistics") {
         return stats::print(n, &o, w);
     }

@@ -4,7 +4,9 @@
 
 Settings of the SSH server.
 
-**On this page:** [Examples](#examples) · [Description](#description) · [Settings that sshd carries out](#settings-that-sshd-carries-out) · [Lines that get a warning](#lines-that-get-a-warning) · [Lines that stop the start](#lines-that-stop-the-start) · [Files](#files) · [Related](#related)
+[Where it works](#where-it-works) says how the systems differ.
+
+**On this page:** [Examples](#examples) · [Description](#description) · [Settings that sshd carries out](#settings-that-sshd-carries-out) · [Lines that get a warning](#lines-that-get-a-warning) · [Lines that stop the start](#lines-that-stop-the-start) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)
 
 ## Examples
 
@@ -273,7 +275,7 @@ HostbasedAcceptedAlgorithms and PubkeyAuthOptions restrict what sshd never does,
 ## Lines that get a warning
 
 - **`UsePAM yes`**, **`PAMServiceName`**\
-  There is no PAM. sshd makes its own checks of an account and its password, as [login(1)](login.md) does, and so has what `pam_unix`, `pam_limits`, `pam_env`, and `pam_nologin` do. All that UsePAM yes changes is that keyboard-interactive asks for the password, and `-T` prints usepam yes then.
+  There is no PAM. sshd makes its own checks of an account and its password, as [login(1)](login.md) does, and so has what `pam_unix`, `pam_limits`, `pam_env`, and `pam_nologin` do. All that UsePAM yes changes is that keyboard-interactive asks for the password, and `-T` prints usepam yes then. On FreeBSD only UsePAM no lets sshd start.
 
 - **`PermitTunnel yes`**\
   sshd makes no tunnels.
@@ -290,12 +292,18 @@ HostbasedAcceptedAlgorithms and PubkeyAuthOptions restrict what sshd never does,
 
 - **`IPQoS`**, **`ModuliFile`**, **`SecurityKeyProvider`**, **`SshdSessionPath`**, **`SshdAuthPath`**
 
+- **`UseBlocklist yes`**\
+  Only FreeBSD's sshd has this keyword, and only there is it known. sshd tells blocklistd(8) nothing.
+
 - **`StrictModes no`**\
   sshd always checks the modes and owners of key files.
 
 sshd also warns about the keywords that OpenSSH calls deprecated or unsupported, such as UsePrivilegeSeparation, and leaves Protocol out without a word.
 
 ## Lines that stop the start
+
+- **`UsePAM yes`**, **`on FreeBSD`**\
+  sshd does not ask PAM, so the rules in `/etc/pam.d/sshd` would not be applied. A configuration without a UsePAM line stops the start there too, because the system's own sshd then asks PAM. Write UsePAM no, and PasswordAuthentication yes if users log in with passwords.
 
 - **`HostKeyAlgorithms`**\
   A list without any algorithm that sshd has. The message names those.
@@ -309,6 +317,10 @@ sshd also warns about the keywords that OpenSSH calls deprecated or unsupported,
   Options that [sftp-server(8)](sftp-server.md) refuses.
 
 An unknown keyword, a value that is not one, and a Match block with a keyword that is for the whole server stop the start too, as in OpenSSH.
+
+## Where it works
+
+On FreeBSD some defaults are other ones, as the sshd of that system has them: PasswordAuthentication no, PermitRootLogin no, PidFile `/var/run/sshd.pid`, and XAuthLocation `/usr/local/bin/xauth`. sshd starts only with the line UsePAM no, and then the rules in `/etc/pam.d/sshd` are not applied, and only PasswordAuthentication yes lets users in with a password. [sshd(8)](sshd.md) says more under [Where it works](#where-it-works).
 
 ## Files
 

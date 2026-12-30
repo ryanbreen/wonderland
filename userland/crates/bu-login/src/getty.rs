@@ -419,7 +419,7 @@ fn run(name: &str, parsed: &Parsed, logs: &mut Logs) -> Result<(), Vec<u8>> {
         Stop::Failed(why) => why.into_bytes(),
         _ => b"terminal: modes not set".to_vec(),
     })?;
-    let program = value(parsed, "login-program").unwrap_or(OsStr::new("/bin/login"));
+    let program = value(parsed, "login-program").unwrap_or(OsStr::new(crate::LOGIN));
     let mut command = Command::new(program);
     command
         .args(login_arguments(parsed, name.as_deref()))
@@ -847,7 +847,7 @@ impl Dialog<'_> {
 
     /// Without a login program a prompt would only lead to an error.
     fn wait_for_program(&self) -> Result<(), Stop> {
-        let program = value(self.parsed, "login-program").unwrap_or(OsStr::new("/bin/login"));
+        let program = value(self.parsed, "login-program").unwrap_or(OsStr::new(crate::LOGIN));
         let ready = || {
             std::fs::metadata(program)
                 .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
@@ -913,7 +913,9 @@ fn login_arguments(parsed: &Parsed, name: Option<&[u8]>) -> Vec<OsString> {
         if let Some(host) = value(parsed, "host") {
             args.extend(["-h".into(), host.to_owned()]);
         }
-        if has(parsed, "nohostname") {
+        // FreeBSD's own login has no -H, and its prompt never names the host.
+        let own = cfg!(target_os = "freebsd") && !has(parsed, "login-program");
+        if has(parsed, "nohostname") && !own {
             args.push("-H".into());
         }
     }
@@ -968,7 +970,9 @@ mod tests {
             login(&["-o", "-p -- x\\u", "-E", "-H", "h"], Some(b"ua")),
             words(&["-h", "h", "-p", "--", "xua"])
         );
-        assert_eq!(login(&["-E", "--nohostname"], None), words(&["-H"]));
+        assert_eq!(login(&["-E", "--nohostname", "-l", "/bin/login"], None), words(&["-H"]));
+        let own: &[&str] = if cfg!(target_os = "freebsd") { &[] } else { &["-H"] };
+        assert_eq!(login(&["-E", "--nohostname"], None), words(own));
     }
 
     #[test]

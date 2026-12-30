@@ -50,5 +50,7 @@ These options of the original are missing, and are refused:
 \-E, \-l, \-n, \-S, \-U, \-X, and \-\-accept\-env.
 There is no authentication or encryption of the Telnet connection itself.
 The original writes the diagnostics of \-D to a file instead of the client.
+.SH HOSTS
+On FreeBSD telnetd starts /usr/bin/login, which must be root's own.
 .SH SEE ALSO
 login(1), inetd(8), utmp(5)

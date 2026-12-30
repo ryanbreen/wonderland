@@ -124,6 +124,8 @@ On Linux, the accounts of other sources of `/etc/nsswitch.conf` count too, such 
 
 On macOS the accounts are not in `/etc/passwd`, so deluser refuses there with status 82, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
+On FreeBSD deluser changes `/etc/master.passwd`, and pwd\_mkdb(8) makes the databases of it. [passwd(1)](passwd.md) says more under [Where it works](#where-it-works). The tables of cron are in `/var/cron/tabs` there.
+
 ## Related
 
 [deluser.conf(5)](deluser.conf.5.md), [delgroup(8)](delgroup.md), [adduser(8)](adduser.md), [userdel(8)](userdel.md)

@@ -84,7 +84,7 @@ With more than one *area*, or with areas and `-a`, the status is the bitwise OR 
 
 ## Notes
 
-A kernel without swap support answers “`Function not implemented`”, which swapoff reports for each area.
+A kernel without swap support answers “`Function not implemented`”, which swapoff reports for each area. FreeBSD's own [swapon(8)](swapon.md) and swapoff(8) are for its areas: this swapoff cannot use them.
 
 ## Related
 

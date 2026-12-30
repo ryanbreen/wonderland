@@ -124,6 +124,13 @@ fn next_record(input: &mut dyn Read) -> Option<Record> {
         return Some(Record::from_apple(apple));
     }
     input.read_exact(rest).ok()?;
+    // One of FreeBSD is longer.
+    if bu_acct::begins_freebsd(&raw) {
+        let mut whole = [0; bu_acct::FREEBSD_RECORD];
+        whole[..raw.len()].copy_from_slice(&raw);
+        input.read_exact(&mut whole[raw.len()..]).ok()?;
+        return Some(Record::from_freebsd(&whole));
+    }
     Some(Record::parse(&raw))
 }
 
@@ -188,7 +195,7 @@ pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
         let value = option.value.unwrap_or_default();
         match option.name {
             "help" => {
-                let _ = out.write_all(HELP.as_bytes());
+                let _ = out.write_all(bu_acct::help(HELP).as_bytes());
                 return 0;
             }
             "version" => {

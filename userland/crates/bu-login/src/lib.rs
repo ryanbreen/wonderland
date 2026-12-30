@@ -18,6 +18,9 @@ pub mod sulogin;
 pub mod taps;
 pub mod vlock;
 
+/// The system's login program, which agetty and telnetd start.
+pub const LOGIN: &str = if cfg!(target_os = "freebsd") { "/usr/bin/login" } else { "/bin/login" };
+
 /// termios(3) flags that bu_sys::terminal does not name, in the Linux layout
 /// that Breenix shares and the BSD layout of macOS and FreeBSD.
 #[cfg(any(target_os = "linux", target_os = "breenix"))]

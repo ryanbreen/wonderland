@@ -1,13 +1,23 @@
 summary	unsupported	privileged
+summary	freebsd-unsupported	host lacks the facility
 list	unsupported	privileged
+list	freebsd-unsupported	host lacks the facility
 show	unsupported	privileged
+show	freebsd-unsupported	host lacks the facility
 show-columns	unsupported	privileged
+show-columns	freebsd-unsupported	host lacks the facility
 show-raw	unsupported	privileged
+show-raw	freebsd-unsupported	host lacks the facility
 show-every	unsupported	privileged
+show-every	freebsd-unsupported	host lacks the facility
 summary-none	unsupported	privileged
+summary-none	freebsd-unsupported	host lacks the facility
 show-none	unsupported	privileged
+show-none	freebsd-unsupported	host lacks the facility
 all-skipped	unsupported	privileged
+all-skipped	freebsd-unsupported	host lacks the facility
 all-verbose	unsupported	privileged
+all-verbose	freebsd-unsupported	host lacks the facility
 all-gone	unsupported	privileged
 all-ifexists	unsupported	privileged
 gone	run	unprivileged

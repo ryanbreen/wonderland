@@ -5,3 +5,4 @@ upper	unsupported	privileged
 double-dash	unsupported	privileged
 missing	unsupported	privileged
 directory	unsupported	privileged
+on	stdout	freebsd

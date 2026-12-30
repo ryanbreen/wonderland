@@ -6,6 +6,8 @@ Turn process accounting on or off.
 
 Compared with **GNU Accounting Utilities 6.6.4**, the version in Debian 13, in all of its [7 test cases](../../userland/accton/suite).
 
+[Where it works](#where-it-works) says how the systems differ.
+
 ## Examples
 
 Start to record each process that ends.
@@ -25,6 +27,10 @@ With on, start writing a version 3 record for each process that exits to `/var/l
 ## Exit status
 
 0 on success, otherwise the system error number the kernel returned.
+
+## Where it works
+
+On FreeBSD on writes to `/var/account/acct`, in the form of that system. `accounting_enable` in rc.conf(5) starts it with the system.
 
 ## Related
 

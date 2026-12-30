@@ -6,6 +6,8 @@ Conduct a remote terminal login.
 
 Compared with **GNU Inetutils 2.6**, the version in Debian 13, in all of its [2 test cases](../../userland/telnetd/suite).
 
+[Where it works](#where-it-works) says how the systems differ.
+
 > [!NOTE]
 > **Limits:** These options of the original are missing, and are refused: `-E`, `-l`, `-n`, `-S`, `-U`, `-X`, and `--accept-env`. There is no authentication or encryption of the Telnet connection itself. The original writes the diagnostics of `-D` to a file instead of the client.
 
@@ -41,6 +43,10 @@ The server starts `/bin/login` on a pseudoterminal with the peer address for the
 ## Terminal
 
 The initial exchange allows one second for terminal type, speed, and environment replies. Only a terminal name of up to 40 safe ASCII characters can supply TERM. A window size update takes effect throughout the session. The relay uses 4096-byte reads and discards suboptions longer than 512 bytes.
+
+## Where it works
+
+On FreeBSD telnetd starts `/usr/bin/login`, which must be root's own.
 
 ## Related
 

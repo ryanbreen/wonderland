@@ -267,7 +267,12 @@ fn run(parsed: Parsed) -> io::Result<ExitCode> {
         apply(offset, end - offset)
     }?;
     if verbose {
-        let bytes = done.get();
+        let mut bytes = done.get();
+        // Zeros take the place of data alone, and there is none after the end of the file.
+        if !holes && action == Some("punch-hole") {
+            let len = file.metadata()?.len();
+            bytes = end.min(len) - offset.min(len);
+        }
         let what = match action {
             Some("dig-holes") => "converted to sparse holes",
             Some("punch-hole") if holes => "hole created",

@@ -339,6 +339,7 @@ mod tests {
             let n = Net {
                 root: "/nonexistent".into(),
                 replay: None,
+                host_tables: false,
             };
             let (mut long, mut short) = (vec![], vec![]);
             details(&n, b"d0", &link, None, &mut long).unwrap();

@@ -6,6 +6,8 @@
 use std::{fs, os::unix::fs::MetadataExt, path::Path};
 
 /// How a file is reached, to ask for its access list.
+// The other systems never ask.
+#[cfg_attr(not(any(target_os = "linux", target_os = "breenix")), allow(dead_code))]
 enum At<'a> {
     Path(&'a Path),
     File(&'a fs::File),
@@ -35,10 +37,8 @@ mod known {
     pub(super) fn is_alone(_: u32) -> bool {
         false
     }
-    pub(super) fn is_plain(at: &super::At) -> bool {
-        match at {
-            super::At::Path(_) | super::At::File(_) => false,
-        }
+    pub(super) fn is_plain(_: &super::At) -> bool {
+        false
     }
 }
 

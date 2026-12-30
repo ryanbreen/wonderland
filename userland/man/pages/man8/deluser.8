@@ -121,3 +121,6 @@ that tree count.
 On macOS the accounts are not in /etc/passwd, so deluser refuses there with status 82,
 unless \-R names another tree.
 Apple's tools for accounts are dscl(1) and sysadminctl(8).
+.PP
+On FreeBSD deluser changes /etc/master.passwd, and pwd_mkdb(8) makes the databases of it. passwd(1) says more under HOSTS.
+The tables of cron are in /var/cron/tabs there.

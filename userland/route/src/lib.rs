@@ -129,6 +129,7 @@ fn run(n: &mut Net, a: Args, w: &mut dyn Write) -> Result<()> {
         };
         return change::change(n, add, inet6, &words);
     }
+    n.take_host_tables();
     let ask = bu_dns::names::asker(NAME_WAIT);
     let names = if numeric {
         Names::numeric()

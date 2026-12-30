@@ -44,4 +44,6 @@ A new gshadow has the group and the mode of the other of shadow and gshadow. Wit
 
 On macOS the accounts are not in `/etc/passwd`, so grpconv refuses there with status 1, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
+FreeBSD keeps no hash in `/etc/passwd`, and has neither shadow(5) nor gshadow(5), so grpconv refuses there.
+
 [Manual page](../../userland/man/pages/man8/grpconv.8) · [All commands](README.md)

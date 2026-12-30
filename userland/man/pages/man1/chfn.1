@@ -49,3 +49,5 @@ This command has had no outside audit. Outside Breenix, do not install it set\-u
 On macOS the accounts are not in /etc/passwd, so chfn refuses there with status 1,
 unless \-R names another tree.
 Apple's tools for accounts are dscl(1) and sysadminctl(8).
+.PP
+On FreeBSD chfn changes /etc/master.passwd, and pwd_mkdb(8) makes the databases of it. passwd(1) says more under HOSTS.

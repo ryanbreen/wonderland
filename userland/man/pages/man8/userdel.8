@@ -54,3 +54,5 @@ goes with \-r too, with status 0. \-f removes the group all the same, and the ho
 no source that answered has an account that shares it. id(1)
 says how each source is asked. A directory, such as ldap, sss, or nis, need not list all of its
 accounts, so it counts here as one that cannot be asked. With \-R or \-P only the files of that tree count.
+.PP
+On FreeBSD userdel changes /etc/master.passwd, and pwd_mkdb(8) makes the databases of it. passwd(1) says more under HOSTS.

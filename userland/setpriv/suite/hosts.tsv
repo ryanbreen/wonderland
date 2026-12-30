@@ -4,14 +4,21 @@ groups	unsupported	privileged
 keep-groups	unsupported	privileged
 init-groups	unsupported	privileged
 real-and-effective	unsupported	privileged
+real-and-effective	freebsd-unsupported	host lacks the facility
 real-group	unsupported	privileged
+real-group	freebsd-unsupported	host lacks the facility
 user-name	unsupported	privileged
 reset-env	unsupported	privileged
 no-new-privs	unsupported	privileged
+no-new-privs	freebsd-unsupported	host lacks the facility
 bounding-set	unsupported	privileged
+bounding-set	freebsd-unsupported	host lacks the facility
 inheritable	unsupported	privileged
+inheritable	freebsd-unsupported	host lacks the facility
 inheritable-one	unsupported	privileged
+inheritable-one	freebsd-unsupported	host lacks the facility
 ambient	unsupported	privileged
+ambient	freebsd-unsupported	host lacks the facility
 exit-status	unsupported	privileged
 no-arguments	run	unprivileged
 groups-required	run	unprivileged

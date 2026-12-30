@@ -112,7 +112,8 @@ Show the version and exit.
 .SH NOTES
 A kernel without swap support answers
 .RB \(lq "Function not implemented" \(rq,
-which swapon reports for each area.
+which swapon reports for each area. FreeBSD's own swapon(8) and swapoff(8) are for its areas:
+this swapon cannot use them.
 .SH EXAMPLES
 Prepare a swap file, and use it with a priority.
 .EX

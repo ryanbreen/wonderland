@@ -488,7 +488,9 @@ impl Removed {
     fn finish(self, work: &Work) -> Done {
         let Work { tool, policy, root, .. } = *work;
         let row = &self.row;
-        let table = Path::new("/var/spool/cron/crontabs").join(path(&row[0]));
+        // As bu-cron has them.
+        let tables = if cfg!(target_os = "freebsd") { "/var/cron/tabs" } else { "/var/spool/cron/crontabs" };
+        let table = Path::new(tables).join(path(&row[0]));
         // What protects a file is looked at again, because the account is gone only now.
         let load = |removal: Option<&edit::Removal>| {
             let mut names: Vec<_> = removal.into_iter().flat_map(edit::Removal::places).map(|(_, name)| name).collect();

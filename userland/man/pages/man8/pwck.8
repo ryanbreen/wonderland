@@ -59,3 +59,6 @@ Apple's tools for accounts are dscl(1) and sysadminctl(8).
 On Linux, a name also counts as known if another source of /etc/nsswitch.conf has it, such as a
 directory. If one cannot be asked, pwck says so in the place of its question whether to remove
 the member or the line. id(1) says how each source is asked, and when one cannot be.
+.PP
+On FreeBSD pwck refuses to look at the accounts of the system, because pwd_mkdb(8) \-C checks master.passwd(5). It takes files of
+the form of passwd(5) and shadow(5) as operands.

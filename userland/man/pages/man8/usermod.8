@@ -133,3 +133,7 @@ On Linux, an ID or a name is taken too if another source of /etc/nsswitch.conf h
 directory. If one cannot be asked, usermod says so in one warning and goes on, so the name or the ID can
 be another account's too. id(1) says how each source is asked,
 and when one cannot be. With \-R or \-P only the files of that tree count.
+.PP
+On FreeBSD usermod changes /etc/master.passwd, and pwd_mkdb(8) makes the databases of it. passwd(1) says more under HOSTS.
+\-L puts *LOCKED* before the hash, which stops a login with a key too. \-f is refused, because the file has no field for it.
+With \-l the account keeps its class and the times of the fields change and expire.

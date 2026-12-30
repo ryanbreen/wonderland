@@ -1,55 +1,55 @@
 //! sshd(8), the SSH server.
 //!
-//! The command line and sshd_config(5) are read on macOS, Linux, and
-//! Breenix, and `-t` checks them and the host keys there. Linux and Breenix
-//! serve connections (`server.rs`); elsewhere sshd stops after the check
-//! with a diagnostic.
+//! The command line and sshd_config(5) are read on macOS, Linux, FreeBSD, and
+//! Breenix, and `-t` checks them and the host keys there. Linux, FreeBSD, and
+//! Breenix serve connections (`server.rs`); elsewhere sshd stops after the
+//! check with a diagnostic.
 #![forbid(unsafe_code)]
 
 
 use bu_ssh::patterns;
 
-#[cfg(any(target_os = "linux", target_os = "breenix", test))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix", test))]
 mod access;
-#[cfg(any(target_os = "linux", target_os = "breenix"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
 mod command;
 mod config;
-#[cfg(any(target_os = "linux", target_os = "breenix"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
 mod connection;
-#[cfg(any(target_os = "linux", target_os = "breenix", test))]
-#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix", test))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 mod door;
 mod file;
-#[cfg(any(target_os = "linux", target_os = "breenix"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
 mod forward;
-#[cfg(any(target_os = "linux", target_os = "breenix", test))]
-#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix", test))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 mod grant;
-#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code, unused_macros, unused_imports))]
+#[cfg_attr(target_os = "macos", allow(dead_code, unused_macros, unused_imports))]
 mod journal;
 mod keys;
 mod keywords;
-#[cfg(any(target_os = "linux", target_os = "breenix"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
 mod login;
-#[cfg(any(target_os = "linux", target_os = "breenix"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
 mod password;
 #[cfg(any(target_os = "breenix", test))]
 mod peer;
-#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 mod penalty;
-#[cfg(any(target_os = "linux", target_os = "breenix", test))]
-#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix", test))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 mod pid;
-#[cfg(any(target_os = "linux", target_os = "breenix"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
 mod server;
-#[cfg(any(target_os = "linux", target_os = "breenix"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
 mod session;
 mod show;
-#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 mod steps;
-#[cfg(any(target_os = "linux", target_os = "breenix"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
 mod terminal;
-#[cfg(any(target_os = "linux", target_os = "breenix", test))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix", test))]
 mod visit;
 
 use bu_ssh::{log::Level, system};
@@ -91,10 +91,13 @@ KbdInteractiveAuthentication no in the configuration leave only the keys.
   -u COLUMNS     record names of clients up to this length, and addresses
                  instead of longer ones; 0 records addresses only
   -V             show the version and exit
+      --only-port=PORT
+                 listen on PORT alone, also at an address that the
+                 configuration has with another port
       --help     show this help and exit
       --version  show the version and exit
 
-Linux and Breenix can serve connections. Elsewhere, use -t, -T, or -G.
+Linux, FreeBSD, and Breenix can serve connections. Elsewhere, use -t, -T, or -G.
 ";
 
 /// -q: the log says nothing.
@@ -151,7 +154,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Ok(config::Request::Sftp(args)) => {
             return sftp_worker(sftp_server::read(&args, &own_name()))
         }
-        #[cfg(any(target_os = "linux", target_os = "breenix"))]
+        #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
         Ok(config::Request::ConfinedSftp(args)) => return session::confined_sftp(&args),
         Err(Exit(status)) => return ExitCode::from(status),
     };
@@ -203,15 +206,15 @@ fn run(mut settings: Settings) -> Result<(), Exit> {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "breenix"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
 fn serve(settings: Settings, keys: keys::Loaded) -> Result<(), Exit> {
     server::run(settings, keys)
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+#[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "breenix")))]
 fn serve(_: Settings, _: keys::Loaded) -> Result<(), Exit> {
     Err(report(
-        &[b"sshd: serving SSH connections needs Linux or Breenix; only -t, -T, and -G run on this system"],
+        &[b"sshd: serving SSH connections needs Linux, FreeBSD, or Breenix; only -t, -T, and -G run on this system"],
         1,
     ))
 }

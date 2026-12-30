@@ -149,7 +149,8 @@ impl Client {
                         until(&mut input, b"WILL ECHO SGA")?;
                         until(&mut input, b"login: ")?;
                         client.write_all(b"!\r\n")?;
-                        until(&mut input, b"Password: ")?;
+                        // FreeBSD's own login says whose it is, and leaves the space out.
+                        until(&mut input, b"Password")?;
                         client.write_all(b"-\r\n")?;
                         until(&mut input, b"Login incorrect")?;
                     }

@@ -6,7 +6,7 @@ Serve FTP file transfers.
 
 Compared with **GNU Inetutils 2.6**, the version in Debian 13, in all of its [5 test cases](../../userland/ftpd/suite).
 
-**Where it works:** Linux: yes · macOS: only anonymous clients · FreeBSD: only anonymous clients · Breenix: yes
+**Where it works:** Linux: yes · macOS: only anonymous clients · FreeBSD: yes, without PAM · Breenix: yes
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -168,7 +168,7 @@ Both ends of a data connection have to be the two hosts that talk already.
 
 ## Limits
 
-On macOS and FreeBSD, ftpd serves only the anonymous account, because their passwords are not in files that it reads. It answers every other name with 530.
+On macOS, ftpd serves only the anonymous account, because the passwords there are not in files that it reads. It answers every other name with 530. On FreeBSD it checks passwords in `/etc/master.passwd`, as [login(1)](login.md) says under HOSTS, and has no PAM.
 
 A yescrypt password needs another program, `/usr/libexec/yescrypt-hash`, as [passwd(5)](passwd.5.md) tells. Without it, such a login is refused, and the log says why.
 
