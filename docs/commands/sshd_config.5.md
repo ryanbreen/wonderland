@@ -158,7 +158,7 @@ Those with an asterisk may be in a Match block.
   End a connection once N logins have been refused, with keys and passwords counted together (default 6).
 
 - **`MaxSessions N *`**\
-  How many shells, commands, and subsystems a connection may have at a time (default 10). With 0 there are only forwardings.
+  How many shells, commands, and subsystems a connection may have at a time (default 10). With 0 there are only forwardings. One counts until its program has ended, also when the client closed it before.
 
 - **`MaxStartups START[:RATE:FULL]`**\
   How many connections may be waiting to log in (default 10:30:100). Once START are, sshd turns away RATE percent of the new ones, more as their number grows, and all of them from FULL on. START alone turns away every one from there on.

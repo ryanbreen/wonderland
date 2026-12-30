@@ -243,7 +243,8 @@ End a connection once N logins have been refused, with keys and passwords counte
 .TP
 .B MaxSessions N *
 How many shells, commands, and subsystems a connection may have at a time (default
-10). With 0 there are only forwardings.
+10). With 0 there are only forwardings. One counts until its program has ended, also when the
+client closed it before.
 .TP
 .B MaxStartups START[:RATE:FULL]
 How many connections may be waiting to log in (default 10:30:100).

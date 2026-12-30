@@ -194,15 +194,20 @@ impl Channel {
             None => self.quiet && self.ended && self.waiting.is_empty(),
         }
     }
-    /// Let go of all but what the client sent before it closed the channel, which goes on to
-    /// whoever reads it here. A terminal is gone at once, as after a hangup.
+    /// Nobody reads what comes from here any more. What the client sent before it closed the channel
+    /// goes on to whoever reads it here, but a terminal is gone at once, as after a hangup.
+    fn hang_up(&mut self) {
+        self.outputs = [None, None];
+        let typed = self.session.as_mut().is_some_and(|s| s.terminal.take().is_some());
+        if self.waiting.is_empty() || typed {
+            self.input = None;
+            self.waiting.clear();
+        }
+    }
     fn close(&mut self) {
         self.closed = true;
-        let typed = self.session.as_ref().is_some_and(|s| s.terminal.is_some());
-        if self.waiting.is_empty() || typed {
-            self.drop_all();
-        }
-        (self.outputs, self.session) = ([None, None], None);
+        self.hang_up();
+        self.session = None;
         self.state = State::Open;
         self.at = Instant::now();
     }
@@ -391,11 +396,15 @@ impl<'a> Connection<'a> {
                 }
             }
             EOF => channel.ended = true,
-            CLOSE => channel.left_alone = true,
+            CLOSE => {
+                (channel.ended, channel.left_alone) = (true, true);
+                channel.at = Instant::now();
+            }
             ASK => {
                 let kind = fields.string()?;
                 let wanted = fields.flag()?;
-                let done = !channel.closed && self.ask(own, kind, fields)?;
+                let over = channel.closed || channel.left_alone;
+                let done = !over && self.ask(own, kind, fields)?;
                 if wanted {
                     let channel = self.channels.get(&own).ok_or(WRONG)?;
                     let answer = channel.message(if done { YES } else { NO });
@@ -698,6 +707,10 @@ impl<'a> Connection<'a> {
                 }
                 continue;
             }
+            // A program that still runs keeps its session, and the client gets to know how it ends.
+            if channel.left_alone && !channel.closed {
+                channel.hang_up();
+            }
             if channel.used >= ROOM / 2 && !channel.ended && !channel.closed {
                 let mut message = channel.message(WINDOW);
                 message.number(channel.used);
@@ -718,7 +731,7 @@ impl<'a> Connection<'a> {
             let begun = session
                 .as_ref()
                 .is_none_or(|s| s.pid.is_some() || s.status.is_some());
-            if silent && begun && !channel.quiet && !channel.closed {
+            if silent && begun && !channel.quiet && !channel.closed && !channel.left_alone {
                 self.line.say(&channel_message(EOF, channel.theirs))?;
                 channel.quiet = true;
             }
@@ -728,7 +741,8 @@ impl<'a> Connection<'a> {
                     session.told = true;
                 }
             }
-            if !channel.closed && (channel.left_alone || channel.over()) {
+            let runs = session.is_some_and(|session| session.pid.is_some());
+            if !channel.closed && (channel.left_alone && !runs || channel.over()) {
                 self.line.say(&channel.message(CLOSE))?;
                 if let Some(user) = channel.session.as_ref().map(|_| &self.visit.account.name) {
                     note!("sshd: session ended for user '{user}'");
@@ -834,8 +848,10 @@ impl<'a> Connection<'a> {
                 .as_ref()
                 .is_some_and(|session| session.pid.is_some())
             {
+                // One that goes on long after its output is not about to end.
                 let silent = channel.outputs.iter().all(Option::is_none);
-                all.push(Some(if silent { SOON } else { LATER }));
+                let soon = silent && channel.at.elapsed() < LATER;
+                all.push(Some(if soon { SOON } else { LATER }));
             }
         }
         all.into_iter().flatten().min()
@@ -986,6 +1002,7 @@ impl<'a> Connection<'a> {
                 // A terminal says so with an error when no program has it any more.
                 Ok(0) | Err(_) => {
                     channel.outputs[at] = None;
+                    channel.at = Instant::now();
                     break;
                 }
                 Ok(size) => size,
