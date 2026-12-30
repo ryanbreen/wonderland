@@ -152,6 +152,9 @@ pub(crate) enum Colors {
 }
 
 pub(crate) const SCRIPT: &str = "This command of Vim's script language is not here";
+/// The newer script language, and a file that is in it.
+pub(crate) const VIM9: &str = "Vim9 script is not here";
+const VIM9_FILE: &str = "Vim9 script is not here: nothing more of this file runs";
 /// Measured: what Vim says without the language.
 pub(crate) const LANGUAGE: &str = "E319: Sorry, the command is not available in this version";
 pub(crate) const OWN_SYNTAX: &str = "Rules of your own for the colors are not here";
@@ -336,10 +339,13 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("doautocmd", 2, More::Events(Events::Do)),
     ("doautoall", 7, More::Refused(SCRIPT)),
     ("delcommand", 4, More::Events(Events::NotOwn)),
-    ("sandbox", 3, More::Refused(SCRIPT)),
-    ("scriptversion", 7, More::Refused(SCRIPT)),
-    ("vim9cmd", 4, More::Refused(SCRIPT)),
-    ("vim9script", 5, More::Refused(SCRIPT)),
+    ("sandbox", 3, More::Before(Modifier::Sandbox)),
+    ("scriptversion", 7, More::Nothing),
+    ("scriptnames", 3, More::Scripted),
+    ("defer", 4, More::Scripted),
+    ("def", 3, More::Refused(VIM9)),
+    ("vim9cmd", 4, More::Refused(VIM9)),
+    ("vim9script", 5, More::Refused(VIM9_FILE)),
     ("setfiletype", 4, More::Events(Events::Type)),
     (
         "split",
@@ -471,8 +477,9 @@ pub(crate) fn goes_by_line(mut s: &[u8]) -> bool {
 pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
     let n = s.iter().take_while(|b| b.is_ascii_alphabetic()).count();
     // python3 has a digit, and k takes the name of a mark without a blank.
-    let n = if s.starts_with(b"py") {
-        n + s[n..].iter().take_while(|b| b.is_ascii_digit()).count()
+    let n = if s.starts_with(b"py") || s.starts_with(b"vim9") {
+        let n = n + s[n..].iter().take_while(|b| b.is_ascii_digit()).count();
+        n + s[n..].iter().take_while(|b| b.is_ascii_alphabetic()).count()
     } else {
         n
     };
@@ -1564,7 +1571,10 @@ impl Editor {
             More::Nothing => {}
             // They are off already.
             More::Refused(PLUGINS) if args.rsplit(|b| *b == b' ').next() == Some(b"off") => {}
-            More::Refused(why) => return Err(why),
+            More::Refused(why) => {
+                self.ended |= why == VIM9_FILE && !self.sources.is_empty();
+                return Err(why);
+            }
         }
         Ok(())
     }

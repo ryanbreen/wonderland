@@ -647,53 +647,68 @@ pub fn parent_id() -> u32 {
     std::os::unix::process::parent_id()
 }
 
-/// User and system seconds of this process, then of its reaped children.
-pub fn times() -> io::Result<[f64; 4]> {
+const RUSAGE_SELF: i32 = 0;
+const RUSAGE_CHILDREN: i32 = -1;
+
+// getrusage(2). A timeval is two 64-bit words, and macOS pads the second,
+// which child_usage checks for the same record from wait4(2).
+#[repr(C)]
+#[derive(Default)]
+struct Time {
+    sec: i64,
+    usec: [i32; 2],
+}
+#[repr(C)]
+#[derive(Default)]
+struct Record {
+    times: [Time; 2],
+    /// The highest memory, and other counters.
+    rest: [i64; 14],
+    /// What musl's header adds to the record.
+    #[cfg(target_os = "linux")]
+    reserved: [i64; 16],
+}
+
+fn usage(who: i32) -> io::Result<Record> {
     #[cfg(not(target_os = "breenix"))]
     extern "C" {
         fn getrusage(who: i32, usage: *mut Record) -> i32;
     }
-    // getrusage(2). A timeval is two 64-bit words, and macOS pads the second,
-    // which child_usage checks for the same record from wait4(2).
-    #[repr(C)]
-    #[derive(Default)]
-    struct Time {
-        sec: i64,
-        usec: [i32; 2],
+    let mut record = Record::default();
+    #[cfg(not(target_os = "breenix"))]
+    // SAFETY: getrusage(2) writes one record to the exclusive local. Std
+    // does not report CPU time.
+    check(unsafe { getrusage(who, &mut record) })?;
+    // Our C library defines getrusage(2) only for the hosted toolchain.
+    #[cfg(target_os = "breenix")]
+    {
+        use libbreenix::{raw, syscall::nr};
+        let usage: *mut Record = &mut record;
+        // SAFETY: as above, with the arguments in the kernel's registers.
+        let status = unsafe { raw::syscall2(nr::GETRUSAGE, who as u64, usage as u64) } as i64;
+        if status < 0 {
+            return Err(io::Error::from_raw_os_error(-status as i32));
+        }
     }
-    #[repr(C)]
-    #[derive(Default)]
-    struct Record {
-        times: [Time; 2],
-        rest: [i64; 14],
-        /// What musl's header adds to the record.
-        #[cfg(target_os = "linux")]
-        reserved: [i64; 16],
-    }
-    const RUSAGE_SELF: i32 = 0;
-    const RUSAGE_CHILDREN: i32 = -1;
+    Ok(record)
+}
+
+/// The most memory that this process had so far, in bytes.
+pub fn peak_memory() -> io::Result<u64> {
+    let [highest, ..] = usage(RUSAGE_SELF)?.rest;
+    // getrusage(2): macOS counts bytes, and the others KiB.
+    let unit = if cfg!(target_os = "macos") { 1 } else { 1024 };
+    Ok((highest.max(0) as u64).saturating_mul(unit))
+}
+
+/// User and system seconds of this process, then of its reaped children.
+pub fn times() -> io::Result<[f64; 4]> {
     let mut seconds = [0.0; 4];
     for (who, out) in [RUSAGE_SELF, RUSAGE_CHILDREN]
         .into_iter()
         .zip(seconds.chunks_mut(2))
     {
-        let mut record = Record::default();
-        #[cfg(not(target_os = "breenix"))]
-        // SAFETY: getrusage(2) writes one record to the exclusive local. Std
-        // does not report CPU time.
-        check(unsafe { getrusage(who, &mut record) })?;
-        // Our C library defines getrusage(2) only for the hosted toolchain.
-        #[cfg(target_os = "breenix")]
-        {
-            use libbreenix::{raw, syscall::nr};
-            let usage: *mut Record = &mut record;
-            // SAFETY: as above, with the arguments in the kernel's registers.
-            let status = unsafe { raw::syscall2(nr::GETRUSAGE, who as u64, usage as u64) } as i64;
-            if status < 0 {
-                return Err(io::Error::from_raw_os_error(-status as i32));
-            }
-        }
-        for (out, Time { sec, usec }) in out.iter_mut().zip(record.times) {
+        for (out, Time { sec, usec }) in out.iter_mut().zip(usage(who)?.times) {
             // Microseconds are below one million, and the targets are little-endian, so the low half holds them.
             *out = sec as f64 + f64::from(usec[0]) / 1e6;
         }

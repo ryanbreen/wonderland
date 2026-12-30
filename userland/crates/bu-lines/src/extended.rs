@@ -262,7 +262,10 @@ impl Editor {
         &self.last_command
     }
     pub fn remember_command(&mut self, line: &[u8]) {
-        self.last_command = line.to_vec();
+        // @: runs it again, and one that a script of the sandbox typed would run outside.
+        if self.sandboxes == 0 {
+            self.last_command = line.to_vec();
+        }
     }
     pub fn open_mode(&self) -> bool {
         self.open_mode

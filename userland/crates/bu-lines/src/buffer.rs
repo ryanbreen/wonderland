@@ -58,6 +58,8 @@ pub struct Buffer {
     pub(crate) levels: Option<isize>,
     pub(crate) clock: u64,
     version: u64,
+    /// How often the text changed, also back to one that it was: b:changedtick.
+    ticks: u64,
     saved: u64,
     /// Nobody saves it, so that it is never one with changes that can be lost.
     pub(crate) passing: bool,
@@ -124,6 +126,10 @@ impl Buffer {
     }
     pub fn revision(&self) -> u64 {
         self.version
+    }
+    /// A number that only grows, with each change, each undo, and each redo.
+    pub(crate) fn ticks(&self) -> u64 {
+        self.ticks
     }
     pub fn modified(&self) -> bool {
         let (mut form, saved) = (self.form, self.saved_form);
@@ -237,8 +243,10 @@ impl Buffer {
         bytes
     }
     pub(crate) fn load(&mut self, data: impl Into<Vec<u8>>, partial: bool) {
+        let data = data.into();
         *self = Self {
             clock: self.clock,
+            ticks: self.ticks + u64::from(self.ticks > 0 || !data.is_empty()),
             levels: self.levels,
             keeps_end: self.keeps_end,
             before_binary: self.before_binary,
@@ -246,7 +254,7 @@ impl Buffer {
             ..Self::default()
         };
         let mut id = self.clock;
-        self.lines = Text::lines(data.into())
+        self.lines = Text::lines(data)
             .map(|text| {
                 id += 1;
                 Line { id, text }
@@ -528,6 +536,7 @@ impl Buffer {
     /// compares revisions sees what every command of a line did.
     pub(crate) fn alter(&mut self) {
         self.altered += 1;
+        self.ticks += 1;
         self.clock += 1;
         self.version = self.clock;
     }

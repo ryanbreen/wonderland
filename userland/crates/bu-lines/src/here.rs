@@ -140,23 +140,14 @@ impl Editor {
                 match (name, &source.file, source.row) {
                     // Measured: the command of an event has no line, and its file is the one
                     // that has the command.
-                    (b"stack>" | b"sfile>", ..) if self.sources.iter().any(|s| s.function) => {
-                        let mut place = self.chain();
-                        if name == b"stack>" {
-                            place.extend(format!("[{}]", source.row).bytes());
-                        }
-                        place
-                    }
+                    (b"sfile>", ..) if self.sources.iter().any(|s| s.function) => self.trace(),
                     (b"script>", ..) if source.function => {
                         let file = self.script.checked_sub(1);
                         let file = file.and_then(|at| self.scripts.get(at));
                         file.ok_or(NO_SCRIPT)?.clone()
                     }
-                    (b"stack>", _, 0) => source.name.clone(),
-                    (b"stack>", file, row) => {
-                        let file = file.as_ref().unwrap_or(&source.name);
-                        [file, format!("[{row}]").as_bytes()].concat()
-                    }
+                    (b"stack>", _, 0) => self.trace(),
+                    (b"stack>", _, row) => [self.trace(), format!("[{row}]").into_bytes()].concat(),
                     (b"sfile>" | b"script>", Some(file), _) => file.clone(),
                     // Measured: a variable such as VIMINIT has only this name.
                     (b"sfile>", None, 1..) => source.name.clone(),
