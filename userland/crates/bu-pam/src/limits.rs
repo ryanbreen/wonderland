@@ -3,9 +3,19 @@
 //! limits.conf(5) and pam_limits(8) of Linux-PAM 1.7.0 describe them. What the two
 //! leave open, such as which of two entries wins, was found by running Debian 13's
 //! su, runuser, login, sudo, and sshd over files that differ in one point each.
-use bu_accounts::{parse, Account, Database};
-use bu_sys::{accounts::class::{self, Depth}, process, shell, shell::Limit};
+use crate::modules::{drop_ins, Member, Wanted};
+use bu_accounts::Account;
+use bu_sys::{
+    accounts::{
+        class::{self, Depth},
+        database::{find_user, User},
+    },
+    process,
+    shell::{self, Limit},
+};
 use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
     ffi::{CString, OsStr},
     fs,
     io::{self, Read, Write},
@@ -39,12 +49,12 @@ enum Rank {
 }
 
 /// Whose sessions a limit for logins counts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Count {
     /// The user's.
     Own,
-    /// Those of all members of the group.
-    Members(u32),
+    /// Those of all members of the group, and of who may be one.
+    Members(Wanted),
     /// Those of all users.
     Users,
     /// Everything that logind(8) calls a session, for maxsyslogins.
@@ -62,8 +72,8 @@ struct Resource {
 /// The user of the session.
 struct Who<'a> {
     account: &'a Account,
-    /// The groups of the system.
-    groups: &'a [(Vec<u8>, u32)],
+    /// Whether the user is in a group. The second argument is the answer if that is not known.
+    is_in: &'a dyn Fn(&Wanted, bool) -> bool,
 }
 
 /// What the files say about one user.
@@ -183,21 +193,14 @@ fn resources() -> impl Iterator<Item = (&'static str, Limit, u64)> {
 fn resource(item: &[u8]) -> Option<(&'static str, Limit, u64)> {
     resources().find(|(name, ..)| item.eq_ignore_ascii_case(name.as_bytes()))
 }
-pub(super) fn name(limit: Limit) -> &'static str {
+pub fn name(limit: Limit) -> &'static str {
     resources().find(|(_, own, _)| *own == limit).map_or("", |(name, ..)| name)
 }
 
 impl Who<'_> {
-    fn is(&self, group: u32) -> bool {
-        group == self.account.gid || self.account.groups.contains(&group)
-    }
-    /// The number of a group that the user is in.
-    fn own_group(&self, name: &[u8]) -> Option<u32> {
-        let own = |(known, gid): &&(Vec<u8>, u32)| known == name && self.is(*gid);
-        self.groups.iter().find(own).map(|(_, gid)| *gid)
-    }
-    /// How a domain names the user, if it does.
-    fn matches(&self, domain: &[u8]) -> Result<Option<(Rank, Count)>, &'static str> {
+    /// How a domain names the user, if it does. `unsure` says whether it does where that is not
+    /// known.
+    fn matches(&self, domain: &[u8], unsure: bool) -> Result<Option<(Rank, Count)>, &'static str> {
         const INVALID: &str = "invalid range of IDs";
         let (kind, name) = match domain.split_first() {
             Some((sign @ (b'@' | b'%'), name)) => (*sign, name),
@@ -217,21 +220,22 @@ impl Who<'_> {
                 (None, None) => return Err(INVALID),
                 (Some(_), _) if kind == b'%' => return Err("% takes no range of groups"),
                 (None, Some(id)) if kind == 0 => own == id,
-                (None, Some(id)) => self.is(id),
+                (None, Some(id)) => (self.is_in)(&Wanted::Number(id), unsure),
                 (Some(least), most) => own >= least && most.is_none_or(|most| own <= most),
             };
             let found = match kind {
-                b'%' => (Rank::Together, Count::Members(most.unwrap_or_default())),
+                b'%' => (Rank::Together, Count::Members(Wanted::Number(most.unwrap_or_default()))),
                 b'@' => (Rank::Group, Count::Own),
                 _ => (Rank::User, Count::Own),
             };
             return Ok(named.then_some(found));
         }
+        let wanted = Wanted::Name(name.to_vec());
         Ok(match (kind, name) {
             (0, b"*") => Some((Rank::Everybody, Count::Own)),
             (b'%', b"") => Some((Rank::Total, Count::Users)),
-            (b'%', _) => self.own_group(name).map(|gid| (Rank::Together, Count::Members(gid))),
-            (b'@', _) => self.own_group(name).map(|_| (Rank::Group, Count::Own)),
+            (b'%', _) => (self.is_in)(&wanted, unsure).then_some((Rank::Together, Count::Members(wanted))),
+            (b'@', _) => (self.is_in)(&wanted, unsure).then_some((Rank::Group, Count::Own)),
             _ => (name == self.account.name.as_bytes()).then_some((Rank::User, Count::Own)),
         })
     }
@@ -241,6 +245,17 @@ impl Rules {
     /// What the files of this system say about an account, before a program changes
     /// the account's groups. Mistakes go to the system's log.
     pub fn read(program: &str, account: &Account) -> Self {
+        Self::gather(program, account, None).0
+    }
+    /// The same for who refuses the session if a file cannot be read. With `conf`, that is
+    /// the only file, and it has to be there.
+    pub fn strict(program: &str, account: &Account, conf: Option<&Path>) -> Result<Self, String> {
+        match Self::gather(program, account, conf) {
+            (rules, None) => Ok(rules),
+            (_, Some(wrong)) => Err(wrong),
+        }
+    }
+    fn gather(program: &str, account: &Account, conf: Option<&Path>) -> (Self, Option<String>) {
         let mut rules = Self {
             program: program.into(),
             user: account.name.clone(),
@@ -252,25 +267,48 @@ impl Rules {
             rules.class = Some(if whole { Depth::Session } else { Depth::Limits });
         }
         if !cfg!(any(target_os = "linux", target_os = "breenix")) {
-            return rules;
+            return (rules, None);
         }
-        let text = fs::read("/etc/group").unwrap_or_default();
-        let groups = text.split(|&b| b == b'\n').filter_map(parse::Group::parse);
-        let groups: Vec<_> = groups.map(|group| (group.fields[0].to_vec(), group.gid)).collect();
-        let who = Who { account, groups: &groups };
-        let more = fs::read_dir(DIRECTORY).into_iter().flatten().flatten();
-        let mut more: Vec<_> = more.map(|entry| entry.path()).collect();
-        more.retain(|path| {
-            let name = path.file_name().unwrap_or_default().as_bytes();
-            name.ends_with(b".conf") && !name.starts_with(b".")
-        });
-        more.sort();
-        for path in [PathBuf::from(FILE)].into_iter().chain(more) {
+        let user = User {
+            name: account.name.clone().into(),
+            uid: account.uid,
+            gid: account.gid,
+            gecos: Vec::new(),
+            home: Vec::new(),
+            shell: Vec::new(),
+        };
+        let member = Member::new(&user);
+        let unknown = RefCell::new(BTreeSet::new());
+        let is_in = |group: &Wanted, unsure: bool| {
+            member.is_in(group).unwrap_or_else(|why| {
+                unknown.borrow_mut().insert(bu_diag::file_error(&why).to_string());
+                unsure
+            })
+        };
+        let who = Who { account, is_in: &is_in };
+        let mut unread = None;
+        let more = match conf {
+            Some(conf) => vec![conf.into()],
+            None => {
+                let mut more = drop_ins(DIRECTORY).unwrap_or_else(|error| {
+                    let why = format!("{DIRECTORY}: {}", bu_diag::file_error(&error));
+                    rules.log(WRONG, &why);
+                    unread = Some(why);
+                    Vec::new()
+                });
+                more.retain(|path| !path.file_name().unwrap_or_default().as_bytes().starts_with(b"."));
+                more.insert(0, FILE.into());
+                more
+            }
+        };
+        for path in more {
             let text = match fs::read(&path) {
                 Ok(text) => text,
                 Err(error) => {
-                    if error.kind() != io::ErrorKind::NotFound {
-                        rules.log(WRONG, &format!("{}: {}", path.display(), bu_diag::file_error(&error)));
+                    if error.kind() != io::ErrorKind::NotFound || conf.is_some() {
+                        let why = format!("{}: {}", path.display(), bu_diag::file_error(&error));
+                        rules.log(WRONG, &why);
+                        unread.get_or_insert(why);
                     }
                     continue;
                 }
@@ -284,10 +322,13 @@ impl Rules {
                 break;
             }
         }
+        for why in unknown.take() {
+            rules.log(WRONG, &format!("cannot look up the groups of {}: {why}", account.name));
+        }
         if account.uid == 0 {
             rules.logins = None;
         }
-        rules
+        (rules, unread)
     }
 
     /// Take in the lines of a file. The answer is whether anything after them can still
@@ -308,7 +349,8 @@ impl Rules {
                 wrong(at + 1, "expected a domain, a type, an item, and a value".into());
                 continue;
             }
-            let (rank, count) = match who.matches(domain) {
+            // A limit holds for who may be in the group too, and a line that lifts them all does not.
+            let (rank, count) = match who.matches(domain, !alone) {
                 Ok(Some(found)) => found,
                 Ok(None) => continue,
                 Err(why) => {
@@ -354,7 +396,7 @@ impl Rules {
         if is("maxlogins") || is("maxsyslogins") {
             let most = if unlimited(value) { -1 } else { integer(value).ok_or_else(bad)? };
             let count = if is("maxlogins") { count } else { Count::All };
-            let stronger = self.logins.is_some_and(|(old, ..)| old > rank);
+            let stronger = self.logins.as_ref().is_some_and(|(old, ..)| *old > rank);
             if !stronger && !(shared && count == Count::All) {
                 self.logins = Some((rank, count, most));
             }
@@ -420,7 +462,7 @@ impl Rules {
     /// Whether the user may have one more session. The answer has the line for a user
     /// who may not, which the system's log has too.
     pub fn admit(&self) -> Result<(), String> {
-        let Some((_, count, most)) = self.logins.filter(|(.., most)| *most >= 0) else {
+        let Some((_, count, most)) = self.logins.as_ref().filter(|(.., most)| *most >= 0) else {
             return Ok(());
         };
         // Records that nobody can read must not lock everyone out.
@@ -428,11 +470,11 @@ impl Rules {
             let why = bu_diag::file_error(&error);
             self.log(WRONG, &format!("cannot count the logins of {}: {why}", self.user));
         });
-        let database = Database::read_for_login(Path::new("/")).ok();
-        let member = |user: &[u8], group: u32| {
-            let account = std::str::from_utf8(user).ok().zip(database.as_ref());
-            let account = account.and_then(|(name, all)| all.account(name));
-            account.is_some_and(|account| account.gid == group || account.groups.contains(&group))
+        // One user can have many sessions, and is looked up once.
+        let members = RefCell::new(BTreeMap::new());
+        let member = |name: &[u8], group: &Wanted| {
+            let is_in = || find_user(name).and_then(|user| user.map_or(Ok(false), |user| Member::new(&user).is_in(group)));
+            *members.borrow_mut().entry(name.to_vec()).or_insert_with(|| is_in().unwrap_or(true))
         };
         let counted = |record: &bu_utmp::Record, registered: bool| {
             (registered || lives(record.pid))
@@ -459,8 +501,8 @@ impl Rules {
         });
         let found = i64::try_from(found).unwrap_or(i64::MAX);
         // limits.conf(5): maxsyslogins is the first number that is still good.
-        let full = if count == Count::All { found > most } else { found >= most };
-        if most > 0 && !full {
+        let full = if *count == Count::All { found > *most } else { found >= *most };
+        if *most > 0 && !full {
             return Ok(());
         }
         self.log(REFUSED, &format!("too many logins (at most {most}) for {}", self.user));
@@ -581,11 +623,15 @@ mod tests {
             shell: "/bin/sh".into(),
             groups: vec![gid, 2001, 2002],
         };
-        let groups = [("dev", 2001), ("ops", 2002), ("other", 2003)];
-        let groups = groups.map(|(name, gid)| (name.as_bytes().to_vec(), gid));
+        let is_in = |group: &Wanted, unsure: bool| match group {
+            Wanted::Name(name) if name == b"away" => unsure,
+            Wanted::Name(name) => [&b"dev"[..], b"ops"].contains(&&name[..]),
+            Wanted::Number(gid) => account.groups.contains(gid),
+            Wanted::Found(_) => false,
+        };
         let mut rules = Rules::default();
         let mut wrong = 0;
-        let who = Who { account: &account, groups: &groups };
+        let who = Who { account: &account, is_in: &is_in };
         rules.add(text.replace(';', "\n").as_bytes(), &who, &mut |_, _| wrong += 1);
         (rules, wrong)
     }
@@ -604,6 +650,8 @@ mod tests {
             ("alice hard nofile 1;* - nofile 2", two(2, 1)),
             ("ALICE - nofile 1;* SOFT NoFile 0x10 # - 7", [Some(0), None]),
             ("alice - nofile 5;@dev -;", [None; 2]),
+            // A group of a source that is down: its limit holds, and its line without one lifts none.
+            ("* - nofile 1;@away - nofile 2;@away -", two(2, 2)),
             ("* - nofile 1;* -;% -", two(1, 1)),
             ("* - nofile -1", two(UNLIMITED, UNLIMITED)),
         ] {
@@ -639,7 +687,7 @@ mod tests {
         for (lines, expected) in [
             ("* - maxlogins 1;% - maxlogins 2", Some((Count::Users, 2))),
             ("@dev - maxlogins 1;%ops - maxlogins 2", Some((Count::Own, 1))),
-            ("%ops - maxlogins 1;% - maxlogins 2", Some((Count::Members(2002), 1))),
+            ("%ops - maxlogins 1;% - maxlogins 2", Some((Count::Members(Wanted::Name(b"ops".to_vec())), 1))),
             ("* - maxlogins 1;* - maxsyslogins 2", Some((Count::All, 2))),
             ("* - maxlogins 1;% - maxsyslogins 2", Some((Count::Own, 1))),
         ] {

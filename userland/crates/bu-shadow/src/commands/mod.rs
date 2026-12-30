@@ -362,6 +362,30 @@ pub fn first_password(login: &str, new: &Secret) -> ac::Result<()> {
     result.map_err(String::from)
 }
 
+/// Give an account a new password, whose hash the caller made. Who may do that, the
+/// caller found out. An entry that is not as the caller saw it, with the hash `old`, stays.
+pub fn store_hash(login: &str, old: Option<&[u8]>, new: &str) -> ac::Result<()> {
+    let root = Path::new("/");
+    trusted(root)?;
+    let mask = bu_sys::replace_umask(0o077);
+    let update = || {
+        let before = snapshot(root)?;
+        let mut db = before.clone();
+        let c = edit::Defaults::load(root)?;
+        let row = db.password(name(login.as_bytes())?, |user| undated(&c, user, b""))?;
+        if old.is_some_and(|old| old != db.passwords[row][1]) {
+            return Err("the entry changed in the meantime".into());
+        }
+        db.passwords[row][1] = new.into();
+        db.passwords[row][2] = change_day().to_string().into_bytes();
+        guarded(root, &before, |_| publish(root, &before, &db))
+    };
+    let result = update();
+    bu_sys::replace_umask(mask);
+    ac::audit(root, "passwd", login, result.is_ok());
+    result.map_err(String::from)
+}
+
 fn first_row(root: &Path, db: &mut Db, login: &str, new: &Secret) -> Result<()> {
     let c = edit::Defaults::load(root)?;
     let row = db.password(name(login.as_bytes())?, |user| aging(&c, user, b""))?;

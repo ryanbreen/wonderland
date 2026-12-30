@@ -11,7 +11,7 @@ The limits of sessions, for each user.
 >
 > [cron(8)](cron.md), and all programs that are not named above, do not read these files.
 >
-> Of the other files in `/etc/security`, no program reads any.
+> The modules of [pam.d(5)](pam.d.5.md) read other files in `/etc/security`, and [pam\_modules(8)](pam_modules.md) names them.
 
 **On this page:** [Examples](#examples) · [Description](#description) · [Domain](#domain) · [Type](#type) · [Item](#item) · [Which line counts](#which-line-counts) · [What the programs do](#what-the-programs-do) · [Counting logins](#counting-logins) · [Differences](#differences) · [Files](#files) · [Related](#related)
 
@@ -32,6 +32,8 @@ backup     -
 
 The lines of `/etc/security/limits.conf`, and of the files in `/etc/security/limits.d` whose names end in `.conf`, set the resource limits of a session, a priority, a root directory, and how many sessions there can be. [su(1)](su.md), [runuser(1)](runuser.md), [login(1)](login.md), [sudo(8)](sudo.md), and [sshd(8)](sshd.md) read them on Linux and Breenix when a session starts. What counts is the user that the session is for, not the one who asks.
 
+Where a system has rules in [pam.d(5)](pam.d.5.md), su, runuser, login, and sudo read these files only for a rule with `pam_limits`, which Debian's own rules have.
+
 A line has four fields with blanks between them:
 
 [Domain](#domain) [Type](#type) [Item](#item) VALUE
@@ -44,7 +46,7 @@ A number sign starts a comment. The case of a type and of an item does not matte
   The user of this name.
 
 - **`@GROUP`**\
-  Each user in the group, whether it is the primary group or another one.
+  Each user in the group, whether it is the primary group or another one, and whichever source of nsswitch.conf(5) has it.
 
 - **`*`**\
   Everybody.
@@ -57,6 +59,8 @@ A number sign starts a comment. The case of a type and of an item does not matte
 
 - **`%`**, **`%GROUP`**, **`%:GID`**\
   Only for maxlogins: all users together, or all members of the group together.
+
+If a source of groups cannot be asked, a limit for a group holds for each user who may be in it, and a line with a dash alone, as below, only for known members. The same goes for whose logins count for %GROUP.
 
 For root, only its name and the forms with a colon count. A line of a group and a dash alone, as below, is the exception: it holds for a root in that group too.
 
@@ -137,6 +141,6 @@ With a chroot, sshd looks up the hosts of a forwarding outside that directory, a
 
 ## Related
 
-[su(1)](su.md), [runuser(1)](runuser.md), [login(1)](login.md), [sudo(8)](sudo.md), [sudoers(5)](sudoers.5.md), [sshd(8)](sshd.md), [prlimit(1)](prlimit.md), utmp(5)
+[su(1)](su.md), [runuser(1)](runuser.md), [login(1)](login.md), [sudo(8)](sudo.md), [sudoers(5)](sudoers.5.md), [sshd(8)](sshd.md), [pam.d(5)](pam.d.5.md), [pam\_modules(8)](pam_modules.md), [prlimit(1)](prlimit.md), utmp(5)
 
 [Manual page](../../userland/man/pages/man5/limits.conf.5) · [All commands](README.md)

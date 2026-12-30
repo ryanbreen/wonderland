@@ -138,6 +138,7 @@ expiry	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	4	https://github.com/shadow
 expr	GNU Coreutils	9.7	coreutils 9.7-3	25	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 factor	GNU Coreutils	9.7	coreutils 9.7-3	4	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 fadvise	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	2	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
+faillock	Linux-PAM	1.7.0	libpam-modules-bin 1.7.0-5	11	https://github.com/linux-pam/linux-pam/releases	unknown	0	none	1.7.0	libpam-modules-bin 1.7.0-5	same
 faillog	shadow-utils	4.13.1	login 1:4.13.1+dfsg1-0+deb12u1	5	https://github.com/shadow-maint/shadow/releases	unknown	0	none	none	none	no package
 fallocate	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	10	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 false	GNU Coreutils	9.7	coreutils 9.7-3	3	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same

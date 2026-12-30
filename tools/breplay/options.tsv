@@ -583,6 +583,7 @@ pwunconv	-R	-R:,--root: -h,--help
 grpconv	-R	-R:,--root: -h,--help
 grpunconv	-R	-R:,--root: -h,--help
 expiry	-c -f	-c,--check -f,--force -R:,--root: -h,--help
+faillock	--dir --user --reset --legacy-output	--conf: --dir: --user: --reset --legacy-output --help --version
 faillog	-a -u -r -m -l -t	-a,--all -l:,--lock-secs: -m:,--maximum: -r,--reset -t:,--time: -u:,--user: -R:,--root: -h,--help
 lslogins	-l -g -o -u -r -e -c --noheadings	-a,--acc-expiration --btmp-file: -c,--colon-separate -e,--export -f,--failed -G,--supp-groups -g:,--groups: -L,--last -l:,--logins: -n,--newline --noheadings --notruncate -o:,--output: --output-all -p,--pwd -r,--raw -s,--system-accs --time-format: -u,--user-accs --wtmp-file: --lastlog-file: --lastlog2-file: -y,--shell -Z,--context -z,--print0 -R:,--root: -h,--help -V,--version
 logoutd	-R	-R:,--root: -h,--help

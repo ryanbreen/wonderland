@@ -1,0 +1,128 @@
+{
+ "format": 1,
+ "program": "faillock",
+ "binary": "faillock",
+ "cases": [
+  {
+   "id": "user",
+   "argv": [
+    "--dir",
+    "db",
+    "--user",
+    "root"
+   ],
+   "fixture": "tallies",
+   "source": "gnu"
+  },
+  {
+   "id": "all",
+   "argv": [
+    "--dir",
+    "db"
+   ],
+   "fixture": "tallies",
+   "source": "gnu"
+  },
+  {
+   "id": "empty",
+   "argv": [
+    "--dir",
+    "db",
+    "--user",
+    "nobody"
+   ],
+   "fixture": "tallies",
+   "source": "gnu"
+  },
+  {
+   "id": "no-file",
+   "argv": [
+    "--dir",
+    "none",
+    "--user",
+    "root"
+   ],
+   "fixture": "tallies",
+   "source": "gnu"
+  },
+  {
+   "id": "no-user",
+   "argv": [
+    "--dir",
+    "db",
+    "--user",
+    "nobody-here"
+   ],
+   "fixture": "tallies",
+   "source": "gnu"
+  },
+  {
+   "id": "no-folder",
+   "argv": [
+    "--dir",
+    "gone"
+   ],
+   "fixture": "tallies",
+   "source": "gnu"
+  },
+  {
+   "id": "damaged",
+   "argv": [
+    "--dir",
+    "odd",
+    "--user",
+    "root"
+   ],
+   "fixture": "tallies",
+   "source": "gnu"
+  },
+  {
+   "id": "one-line",
+   "argv": [
+    "--dir",
+    "db",
+    "--legacy-output"
+   ],
+   "fixture": "tallies",
+   "source": "gnu"
+  },
+  {
+   "id": "one-line-damaged",
+   "argv": [
+    "--dir",
+    "odd",
+    "--legacy-output"
+   ],
+   "fixture": "tallies",
+   "source": "gnu"
+  },
+  {
+   "id": "reset-user",
+   "argv": [
+    "--dir",
+    "db",
+    "--user",
+    "root",
+    "--reset"
+   ],
+   "fixture": "tallies",
+   "source": "gnu",
+   "tree": [
+    "db"
+   ]
+  },
+  {
+   "id": "reset-all",
+   "argv": [
+    "--dir",
+    "db",
+    "--reset"
+   ],
+   "fixture": "tallies",
+   "source": "gnu",
+   "tree": [
+    "db"
+   ]
+  }
+ ]
+}

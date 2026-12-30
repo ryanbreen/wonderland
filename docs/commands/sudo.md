@@ -9,16 +9,12 @@ Compared with **sudo 1.9.16p2**, the version in Debian 13, in 19 of its [34 test
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: yes, without PAM · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** PAM. The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian).
->
-> **Limits:** A caller whose account has no password is asked for one, and refused. Debian's sudo runs the command.
->
-> A command of which there is no record at all does not run. The original runs it when the log file cannot be written and there is no syslogd.
+> **What's missing:** Modules of PAM other than [our own](pam_modules.md), such as those for a second factor or a directory server. Where a rule requires one, nobody gets in. The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian). [Limits](#limits) has more.
 
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Terminals](#terminals) · [Environment](#environment) · [Records](#records) · [Files](#files) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Terminals](#terminals) · [Environment](#environment) · [Rules of pam](#rules-of-pam) · [Records](#records) · [Files](#files) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -157,6 +153,14 @@ A caller whose account has expired, or whose password is past its grace period, 
 
 `-r` (role) and `-t` (type) are for SELinux, and are not options here.
 
+## Limits
+
+A caller whose account has no password is asked for one, and refused. Debian's sudo runs the command. With rules in [pam.d(5)](pam.d.5.md), `pam_unix` lets such a caller in with nullok, as there.
+
+A command does not run if the rules refuse the credentials or the session. SIGINT at the question for the password ends sudo by that signal.
+
+A command of which there is no record at all does not run. The original runs it when the log file cannot be written and there is no syslogd.
+
 ## Terminals
 
 With the policy's `use_pty` setting, and when the caller has a terminal, the command runs on a new pseudo-terminal that belongs to the target user. It starts with the size and the modes of the caller's terminal, and follows a change of the size. Its standard streams that were terminals are the new one. A pipe or a file goes to the command as it is.
@@ -177,6 +181,8 @@ The command gets a fresh environment. HOME, LOGNAME, MAIL, SHELL, and USER descr
 
 sudo adds `SUDO_COMMAND`, `SUDO_GID`, `SUDO_HOME`, `SUDO_TTY`, `SUDO_UID`, and `SUDO_USER`.
 
+The modules of the rules in [pam.d(5)](pam.d.5.md) add variables too. They do not change what is said above: HOME, LOGNAME, MAIL, SHELL, USER, and the six names with `SUDO_` stay as they are, and so do the PATH of `secure_path` and the variables that the caller may keep. A module's value counts for more than that of `env_file`, and than that of a `VAR=VALUE` word.
+
 - **`COLUMNS`**\
   The width for `-l` where there is no terminal.
 
@@ -191,6 +197,12 @@ sudo adds `SUDO_COMMAND`, `SUDO_GID`, `SUDO_HOME`, `SUDO_TTY`, `SUDO_UID`, and `
 
 - **`SUDO_PS1`**\
   PS1 for the command, if the rule lets the caller choose variables.
+
+## Rules of pam
+
+Where a Linux or Breenix system has the folder `/etc/pam.d` or `/usr/lib/pam.d`, or the file `/etc/pam.conf`, sudo asks the rules in [pam.d(5)](pam.d.5.md) for the password, whether the account may be used, and what the session of the command gets, such as its limits, groups, and umask. The service is sudo, and sudo-i with `-i`. [sudoers(5)](sudoers.5.md) can name other services, and leave out the account (`pam_acct_mgmt`), the credentials (`pam_setcred`), and the session (`pam_session`). Unless it has `!pam_silent`, the modules show no texts but their questions.
+
+sudo then stays behind the command, closes the session when that ends, and ends as it did. The rules do not say which commands a user may run: that is for [sudoers(5)](sudoers.5.md) alone.
 
 ## Records
 
@@ -211,7 +223,10 @@ If the policy logs the session, with `log_output` for example, the record has th
   A line "Path askpass FILE" names the program for `-A`, and the last such line counts. sudo takes nothing else from this file: it has no plugins and no debug files, and it does not say that it left such a line out. A file that is not root's own, or that others can write, does not count, with a message.
 
 - **`/etc/security/limits.conf`**, **`/etc/security/limits.d/*.conf`**\
-  The limits of the user who runs the command, and how many sessions there can be. With too many, sudo says so and ends with 1. The settings `rlimit_` of the policy count for more. See [limits.conf(5)](limits.conf.5.md).
+  The limits of the user who runs the command, and how many sessions there can be. With too many, sudo says so and ends with 1. The settings `rlimit_` of the policy count for more. See [limits.conf(5)](limits.conf.5.md). With rules in [pam.d(5)](pam.d.5.md), these files count only where a rule has `pam_limits`.
+
+- **`/etc/pam.d/sudo`**, **`/etc/pam.d/sudo-i`**\
+  The rules, if this system has any. See [Rules of pam](#rules-of-pam).
 
 - **`/run/sudo/sessions`**\
   The remembered authentications. They do not survive a restart.
@@ -236,10 +251,10 @@ The status of the command. If a signal ended the command, as at the end of its t
 
 On macOS sudo refuses at the start with status 1. Passwords and sessions belong to Apple's own login system there. Use Apple's sudo(8).
 
-On FreeBSD sudo reads its rules from `/etc/sudoers`, as elsewhere, and not from the folder of the sudo that comes from the ports. It asks for the caller's password in `/etc/master.passwd`, as [su(1)](su.md) says under [Where it works](#where-it-works). A caller whom pw(8) has locked, or whose account is over, is refused, also where a rule has NOPASSWD. There is no PAM, so nothing in `/etc/pam.d` counts. The command gets the limits, the priority, and the class of its user in login.conf(5).
+On FreeBSD sudo reads its rules from `/etc/sudoers`, as elsewhere, and not from the folder of the sudo that comes from the ports. It asks for the caller's password in `/etc/master.passwd`, as [su(1)](su.md) says under [Where it works](#where-it-works). A caller whom pw(8) has locked, or whose account is over, is refused, also where a rule has NOPASSWD. sudo does not ask PAM there, so nothing in `/etc/pam.d` counts. The command gets the limits, the priority, and the class of its user in login.conf(5).
 
 ## Related
 
-[sudoers(5)](sudoers.5.md), [limits.conf(5)](limits.conf.5.md), [sudoedit(8)](sudoedit.md), [sudoreplay(8)](sudoreplay.md), [visudo(8)](visudo.md), [su(1)](su.md), [passwd(5)](passwd.5.md)
+[sudoers(5)](sudoers.5.md), [pam.d(5)](pam.d.5.md), [pam\_modules(8)](pam_modules.md), [limits.conf(5)](limits.conf.5.md), [sudoedit(8)](sudoedit.md), [sudoreplay(8)](sudoreplay.md), [visudo(8)](visudo.md), [su(1)](su.md), [passwd(5)](passwd.5.md)
 
 [Manual page](../../userland/man/pages/man8/sudo.8) · [All commands](README.md)

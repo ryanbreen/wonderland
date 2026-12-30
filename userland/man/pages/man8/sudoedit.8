@@ -86,6 +86,9 @@ The status of the editor, or 1 if sudoedit refuses, if it can open none of the f
 .TP
 .I /etc/security/limits.conf, /etc/security/limits.d/*.conf
 The editor runs with the limits that these files give the user whose files it edits. If that user has too many logins, sudoedit says so and ends with 1. See limits.conf(5).
+.TP
+.I /etc/pam.d/sudo
+The rules for the password, the account, and the session of the editor, if this system has any, as in sudo(8). See pam.d(5).
 .SH EXAMPLES
 .TP
 .B sudoedit /etc/hosts

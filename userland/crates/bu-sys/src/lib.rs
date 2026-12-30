@@ -47,6 +47,7 @@ pub use file_status::{birth_time, known, Known};
 pub mod handlers;
 pub mod heap;
 pub mod helper;
+pub mod keyring;
 pub mod hoard;
 #[cfg(all(feature = "faults", target_os = "linux"))]
 mod faults;
