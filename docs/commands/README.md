@@ -318,7 +318,7 @@ Shell archives and uuencoding.
 
 ## Shell, editors, pagers, and manuals
 
-[psh](#psh) · [GNU Bash](#gnu-bash) · [Vim](#vim) · [GNU nano](#gnu-nano) · [GNU ed](#gnu-ed) · [hexedit](#hexedit) · [GNU less](#gnu-less) · [man-db](#man-db) · [GNU groff](#gnu-groff) · [GNU Texinfo](#gnu-texinfo)
+[psh](#psh) · [GNU Bash](#gnu-bash) · [Vim](#vim) · [GNU nano](#gnu-nano) · [GNU ed](#gnu-ed) · [hexedit](#hexedit) · [dialog](#dialog) · [newt](#newt) · [GNU less](#gnu-less) · [man-db](#man-db) · [GNU groff](#gnu-groff) · [GNU Texinfo](#gnu-texinfo)
 
 ### psh
 
@@ -350,6 +350,18 @@ Wonderland's own POSIX shell, with no counterpart package.
 ### hexedit
 
 - [`hexedit`](hexedit.md): Edit bytes in a file or a device
+
+### dialog
+
+Boxes for shell scripts.
+
+- [`dialog`](dialog.md): Ask questions in boxes on the terminal, from a shell script
+
+### newt
+
+Simpler boxes for shell scripts.
+
+- [`whiptail`](whiptail.md): Ask questions in boxes on the terminal, from a shell script
 
 ### GNU less
 

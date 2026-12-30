@@ -120,6 +120,8 @@ project	fbset	https://tracker.debian.org/pkg/fbset	fbset
 project	beep	https://github.com/spkr-beep/beep/releases	beep
 project	htop	https://github.com/htop-dev/htop/releases	htop
 project	ncdu	https://dev.yorhel.nl/ncdu	ncdu
+project	dialog	https://invisible-island.net/dialog/dialog.html	dialog
+project	newt	https://pagure.io/newt	whiptail
 project	jq	https://github.com/jqlang/jq/releases	jq
 project	GNU screen	https://ftp.gnu.org/gnu/screen/	screen
 project	strace	https://github.com/strace/strace/releases	strace
@@ -167,6 +169,7 @@ own	atrm	unknown-option help version
 own	batch	unknown-option help version
 own	chvt	switch bad-byte extra chvt-switches chvt-waits chvt-bad-number
 own	deallocvt	release unused busy bad-number
+own	dialog	help version print-version create-rc says-nothing says-option says-trace says-no-kill says-missing says-no-terminal
 own	dnsdomainname	refuse
 own	dumpkeys	long compose
 own	fbset	info show mode database timing unknown
@@ -205,6 +208,7 @@ own	syslogd	inet
 own	top	help geometry once keys
 own	uptime	operand
 own	watchdog	stop
+own	whiptail	help version says-nothing says-missing says-number says-huge says-two says-file says-no-terminal
 absent	addpart delpart	Fedora 43. Debian 13's util-linux packages do not have it.
 absent	irqtop	Fedora Rawhide. Debian 13's util-linux packages do not have it, and its `irqtop` package is another program.
 absent	getino	Debian testing (forky). It is new in util-linux 2.42.
