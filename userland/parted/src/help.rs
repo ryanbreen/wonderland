@@ -39,7 +39,7 @@ pub const COMMANDS: [Command; 19] = [
         "mkpart",
         "NAME|TYPE [FS] START END",
         "make a partition",
-        "On a gpt disk the first word is the name of the partition. On an msdos disk it is primary,\nextended, or logical. FS only chooses the type of the partition: make the file system with\nmkfs(8).",
+        "On a gpt disk the first word is the name of the partition. On an msdos disk it is primary,\nextended, or logical. FS only chooses the type of the partition: make the file system with\nmkfs(1).",
     ),
     command("name", "N NAME", "name partition N of a gpt disk", "Quote a name with blanks twice on the command line of a shell."),
     command(
