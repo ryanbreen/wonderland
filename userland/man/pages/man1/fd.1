@@ -1,0 +1,263 @@
+.TH FD 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+fd \- find files by name
+.SH SYNOPSIS
+.B fd
+[\fIOPTION\fP]... [\fIPATTERN\fP [\fIPATH\fP]...]
+.br
+.B fd
+[\fIOPTION\fP]... [\fIPATTERN\fP [\fIPATH\fP]...] \-x \fICOMMAND\fP...
+.SH DESCRIPTION
+Show the files and folders below each PATH, or below the current folder, with PATTERN somewhere in their names. Without
+a PATTERN, or with one that is empty or a dot, show all.
+.PP
+PATTERN is a regular expression, as rg(1) describes it. If it has a capital letter, it minds the case, and otherwise
+not. Hidden files, and what .gitignore names, are passed over. Several threads work at once.
+.PP
+A folder is shown with a slash at the end. When all is found in a tenth of a second, it comes in order, and otherwise as
+the threads find it.
+.PP
+fdfind is a second name of the same program, the one that Debian gives it.
+.SH OPTIONS
+.SS What PATTERN is
+.TP
+.B \-\-regex
+PATTERN is a regular expression. This is the default.
+.TP
+.B \-g, \-\-glob
+PATTERN is a glob, which has to match the whole name.
+.TP
+.B \-F, \-\-fixed\-strings
+PATTERN is plain text. The same as \-\-literal.
+.TP
+.B \-\-and=PATTERN
+Show only names that this PATTERN matches as well. More than one can be given.
+.TP
+.B \-i, \-\-ignore\-case
+Letters match in either case.
+.TP
+.B \-s, \-\-case\-sensitive
+Letters match only as they are.
+.TP
+.B \-p, \-\-full\-path
+Match PATTERN against the whole absolute path, and not only the name.
+.SS Where to look
+.TP
+.B \-H, \-\-hidden
+Take in hidden files and folders.
+.TP
+.B \-I, \-\-no\-ignore
+Read no ignore files at all.
+.TP
+.B \-\-no\-ignore\-vcs
+Do not read .gitignore and the other files of git.
+.TP
+.B \-\-no\-ignore\-parent
+Do not read the ignore files of folders above the PATH.
+.TP
+.B \-\-no\-global\-ignore\-file
+Do not read the file fd/ignore in the folder for settings, which is $XDG_CONFIG_HOME or ~/.config.
+.TP
+.B \-\-no\-require\-git
+Heed .gitignore outside a repository too.
+.TP
+.B \-u, \-\-unrestricted
+The same as \-H \-I.
+.TP
+.B \-\-ignore\-file=FILE
+Read what is ignored from FILE too.
+.TP
+.B \-E, \-\-exclude=GLOB
+Pass over what GLOB matches, as a line of .gitignore would. A slash in it makes it count from each PATH.
+.TP
+.B \-L, \-\-follow
+Follow links.
+.TP
+.B \-\-one\-file\-system
+Stay on the file system of each PATH. The same as \-\-xdev and \-\-mount.
+.TP
+.B \-d, \-\-max\-depth=N
+Go no more than N folders down.
+.TP
+.B \-\-min\-depth=N
+Show nothing that is less than N folders down.
+.TP
+.B \-\-exact\-depth=N
+Show only what is N folders down.
+.TP
+.B \-\-prune
+Do not look into a folder that matches.
+.TP
+.B \-\-base\-directory=DIR
+Start in DIR and not in the current folder.
+.TP
+.B \-\-search\-path=PATH
+Look in PATH, and in no PATH after the PATTERN. More than one can be given.
+.SS What to show
+.TP
+.B \-t, \-\-type=TYPE
+Show only files (f), folders (d), links (l), sockets (s), pipes (p), block devices (b), character devices (c), files
+that can be run (x), or files and folders with nothing in them (e). The words file, directory, symlink, socket, pipe,
+block\-device, char\-device, executable, and empty mean the same. More than one can be given.
+.TP
+.B \-e, \-\-extension=EXT
+Show names that end with a dot and EXT, in either case of letters. More than one can be given.
+.TP
+.B \-S, \-\-size=SIZE
+Show files of SIZE: with + at least, with \- at most, and otherwise exactly. The unit has to be there: b, k, m, g, or t,
+or for powers of 1024 ki, mi, gi, or ti.
+.TP
+.B \-\-changed\-within=TIME
+Show what was changed after TIME: a length up to now, such as 2weeks or "1h 30min", a date, a date with a time, or @ and
+the seconds since 1970.
+.TP
+.B \-\-changed\-before=TIME
+Show what was changed before TIME.
+.TP
+.B \-o, \-\-owner=USER:GROUP
+Show what belongs to USER and GROUP, by name or number. One of them can be left out, and a ! before one means anybody
+else.
+.SS What to do with it
+.TP
+.B \-x, \-\-exec COMMAND [;]
+Run COMMAND for each, many at once.
+.TP
+.B \-X, \-\-exec\-batch COMMAND [;]
+Run COMMAND once with all.
+.TP
+.B \-\-batch\-size=N
+No more than N in one run of \-X.
+.TP
+.B \-l, \-\-list\-details
+Run ls \-l for all.
+.TP
+.B \-\-format=TEXT
+Show TEXT for each.
+.SS How to show it
+.TP
+.B \-a, \-\-absolute\-path
+Show absolute paths.
+.TP
+.B \-0, \-\-print0
+End each with a NUL and not with an LF.
+.TP
+.B \-c, \-\-color=WHEN
+WHEN is auto, for a terminal only, always, or never. LS_COLORS says which colors.
+.TP
+.B \-\-strip\-cwd\-prefix[=WHEN]
+Say whether ./ is left out before what is in the current folder: always, never, or auto, which leaves it out but for
+\-0, \-x, \-X, and \-l. Without WHEN, it is always.
+.TP
+.B \-\-path\-separator=TEXT
+Put this in the place of each slash.
+.TP
+.B \-\-max\-results=N
+Stop after N.
+.TP
+.B \-1, \-\-max\-one\-result
+Stop after one.
+.TP
+.B \-q, \-\-quiet
+Show nothing. The exit status says whether there is anything.
+.TP
+.B \-\-show\-errors
+Tell which folders cannot be read.
+.TP
+.B \-j, \-\-threads=N
+Work with N threads. The default is one for each processor, and at most 8. With \-x, that many commands run at once.
+.TP
+.B \-\-max\-buffer\-time=MS
+Hold back what is found for MS milliseconds, 100 without the option. If all is found by then, it is shown in order. What
+comes later is shown at once.
+.TP
+.B \-h, \-\-help
+Show this help.
+.TP
+.B \-V, \-\-version
+Show the version.
+.SH TEXT OF A COMMAND
+In the arguments of \-x and \-X, and in the TEXT of \-\-format, these stand for a result, here for src/a.tar.gz:
+.TP
+.B {}
+The path, src/a.tar.gz
+.TP
+.B {/}
+The name, a.tar.gz
+.TP
+.B {//}
+The folder, src
+.TP
+.B {.}
+The path without the last extension, src/a.tar
+.TP
+.B {/.}
+The name without it, a.tar
+.TP
+.B {{ }}
+Braces.
+.PP
+A COMMAND goes to the end of the line, or to an argument ; on its own, which the shell needs as \e; or ';'. After that,
+more options can follow, and a second \-x, which runs after the first for each result. If a command fails, the ones
+after it do not run for that result. The output of a command stays together. \-X puts all results in place of its one
+argument with a placeholder, as many as a command line can hold, and the text beside the placeholder stands around each
+of them.
+.SH FILES THAT ARE PASSED OVER
+Names that start with a dot, without \-H, and what these files name, without \-I: .fdignore, .ignore, and .gitignore in
+each folder from the top of the repository on, .git/info/exclude, the global ignore file of git, and fd/ignore in the
+folder for settings. rg(1) says how they are read. Those of git count only in a repository, or with
+\-\-no\-require\-git.
+.PP
+A link is shown as a link. With \-L it counts as what it leads to, and one that leads nowhere is shown still. A link
+that leads to a folder above it is told, and not followed.
+.SH ENVIRONMENT
+.TP
+.B LS_COLORS
+The colors, in the form of dircolors(1). Without it, they are those of ls(1).
+.TP
+.B NO_COLOR
+If it is set and not empty, there are no colors but those of \-\-color=always.
+.TP
+.B HOME, XDG_CONFIG_HOME
+Where fd/ignore and the settings of git are.
+.TP
+.B TZ
+The zone for the times of \-\-changed\-within and \-\-changed\-before.
+.SH EXIT STATUS
+0 if all went well, also if nothing was found. 1 if something failed, if a command of \-x or \-X did, or if \-q found
+nothing. 2 for wrong options.
+.SH NOTES
+Names are shown as they are, also those with control characters or an LF in them. In a script, use \-0 with xargs \-0,
+or \-x.
+.PP
+A tree can change while fd reads it. What is gone when fd gets there is not shown, and is no error.
+.SH LIMITS
+\-\-hyperlink and \-\-gen\-completions are refused. The completions for bash are part of bash here.
+.PP
+These differ from the original, whose version is in the first row: without LS_COLORS, the colors are the few of ls(1); a
+name that is not UTF\-8 goes to a terminal as it is; a GLOB of \-E with a slash counts from each PATH when there are
+several; a pattern in an ignore file above the PATH counts as gitignore(5) says, however the PATH is written; and
+messages are in our own words.
+.SH EXAMPLES
+.TP
+.B fd net
+Everything with net in its name.
+.TP
+.B fd \-e rs \-e toml . src
+Files by extension, in one folder.
+.TP
+.B fd '^test_.*\e.py$'
+Files by a regular expression.
+.TP
+.B fd \-g '*.jpg' \-x convert {} {.}.png
+Convert pictures, as many at once as there are processors.
+.TP
+.B fd \-H '^\e.DS_Store$' \-tf \-X rm
+Delete files of one name, hidden ones too.
+.TP
+.B fd \-tf \-S +100m \-\-changed\-within 1week \-l
+Large files of this week, with their sizes.
+.TP
+.B fd \-0 \-e log | xargs \-0 gzip
+Give names to another program, whatever is in them.
+.SH SEE ALSO
+find(1), rg(1), locate(1), xargs(1), dircolors(1)

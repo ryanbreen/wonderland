@@ -16,7 +16,7 @@ Each command has a page with its options, and with examples and what it lacks wh
 
 ## Files, text, and everyday commands
 
-[GNU Coreutils](#gnu-coreutils) · [GNU Grep](#gnu-grep) · [GNU sed](#gnu-sed) · [GNU Awk](#gnu-awk) · [GNU Findutils](#gnu-findutils) · [GNU Diffutils](#gnu-diffutils) · [GNU patch](#gnu-patch) · [GNU bc](#gnu-bc) · [GNU M4](#gnu-m4) · [GNU which](#gnu-which) · [GNU Time](#gnu-time) · [file](#file) · [tree](#tree) · [ncdu](#ncdu) · [pv](#pv) · [moreutils](#moreutils) · [dos2unix](#dos2unix)
+[GNU Coreutils](#gnu-coreutils) · [GNU Grep](#gnu-grep) · [GNU sed](#gnu-sed) · [GNU Awk](#gnu-awk) · [GNU Findutils](#gnu-findutils) · [ripgrep](#ripgrep) · [fd](#fd) · [GNU Diffutils](#gnu-diffutils) · [GNU patch](#gnu-patch) · [GNU bc](#gnu-bc) · [GNU M4](#gnu-m4) · [GNU which](#gnu-which) · [GNU Time](#gnu-time) · [file](#file) · [tree](#tree) · [ncdu](#ncdu) · [pv](#pv) · [moreutils](#moreutils) · [dos2unix](#dos2unix)
 
 ### GNU Coreutils
 
@@ -149,6 +149,19 @@ Files, text, checksums, and the rest of the basics.
 - [`locate`](locate.md): Find indexed names by substring, shell pattern, or regular expression
 - [`updatedb`](updatedb.md): Write the database of path names that locate reads
 - [`xargs`](xargs.md): Run a command with batches of input arguments
+
+### ripgrep
+
+Searches a tree of source.
+
+- [`rg`](rg.md): Look for text in a tree of files
+
+### fd
+
+Finds files by name.
+
+- [`fd`](fd.md): Find files by name
+- [`fdfind`](fd.md): Find files by name
 
 ### GNU Diffutils
 

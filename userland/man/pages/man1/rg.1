@@ -1,0 +1,439 @@
+.TH RG 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+rg \- look for text in a tree of files
+.SH SYNOPSIS
+.B rg
+[\fIOPTION\fP]... \fIPATTERN\fP [\fIPATH\fP]...
+.br
+.B rg
+[\fIOPTION\fP]... \-\-files [\fIPATH\fP]...
+.SH DESCRIPTION
+Show the lines that PATTERN matches, in each file PATH and in all files of each folder PATH. Without a PATH, search the
+current folder, or standard input if it is a file or a pipe. \- is standard input.
+.PP
+rg knows what belongs to a project: it passes over what .gitignore names, hidden files, and binary files. Several
+threads work at once. On a terminal, the lines of a file stand below its name, with numbers and colors. In a pipe or a
+file, each line starts with the name when more than one file is searched, as grep(1) has it.
+.SH OPTIONS
+Of options that say the opposite, the last one counts.
+.SS What to look for
+.TP
+.B \-e, \-\-regexp=PATTERN
+Look for PATTERN. With more than one, a line matches if one of them does. A PATTERN here can start with \-.
+.TP
+.B \-f, \-\-file=FILE
+Look for each line of FILE as a pattern. \- is standard input.
+.TP
+.B \-F, \-\-fixed\-strings
+Patterns are plain texts.
+.TP
+.B \-i, \-\-ignore\-case
+Letters match in either case.
+.TP
+.B \-s, \-\-case\-sensitive
+Letters match only as they are (the default).
+.TP
+.B \-S, \-\-smart\-case
+As \-i, unless a pattern has a capital letter.
+.TP
+.B \-w, \-\-word\-regexp
+Take only matches with no part of a word on either side.
+.TP
+.B \-x, \-\-line\-regexp
+Take only matches that are a whole line.
+.TP
+.B \-v, \-\-invert\-match
+Look for lines without a match.
+.TP
+.B \-U, \-\-multiline
+A match can go over the ends of lines.
+.TP
+.B \-\-multiline\-dotall
+With \-U, a . matches the end of a line too.
+.TP
+.B \-P, \-\-pcre2
+Patterns as Perl has them, with look\-around and references to groups. PATTERN SYNTAX says more.
+.TP
+.B \-\-engine=ENGINE
+default is the engine of its own, pcre2 the one of \-P, and auto takes \-P only for a pattern that needs it.
+.TP
+.B \-\-auto\-hybrid\-regex
+The same as \-\-engine=auto.
+.TP
+.B \-\-no\-unicode
+Classes and case are those of ASCII alone.
+.TP
+.B \-\-crlf
+Take CR LF as the end of a line too, so that $ matches before it.
+.TP
+.B \-\-null\-data
+Take NUL as the end of a line, and not LF.
+.TP
+.B \-\-stop\-on\-nonmatch
+Leave a file at the first line without a match after one with a match.
+.TP
+.B \-m, \-\-max\-count=N
+Leave a file after N lines with a match. 0 finds nothing.
+.TP
+.B \-\-regex\-size\-limit=N, \-\-dfa\-size\-limit=N
+These are read and do nothing.
+.SS Where to look
+.TP
+.B \-g, \-\-glob=GLOB
+Search only files that match GLOB, or with ! before it no files that do. Of more than one, the last that matches counts.
+.TP
+.B \-\-iglob=GLOB
+As \-g, in either case of letters.
+.TP
+.B \-\-glob\-case\-insensitive
+Take every \-g as an \-\-iglob.
+.TP
+.B \-t, \-\-type=TYPE
+Search only files of TYPE. With all, search only files of any known type. \-\-type\-list shows the types.
+.TP
+.B \-T, \-\-type\-not=TYPE
+Search no files of TYPE.
+.TP
+.B \-\-type\-add=TYPE:GLOB
+Add GLOB to TYPE for this run, or make a new type. TYPE:include:OTHER,... adds the globs of other types.
+.TP
+.B \-\-type\-clear=TYPE
+Take all globs away from TYPE for this run.
+.TP
+.B \-\-type\-list
+Show the types and their globs.
+.TP
+.B \-\-files
+Show the files that would be searched.
+.TP
+.B \-d, \-\-max\-depth=N
+Go no more than N folders down.
+.TP
+.B \-\-max\-filesize=SIZE
+Pass over files with more than SIZE bytes. SIZE can end with K, M, or G, for 1024 bytes and its powers.
+.TP
+.B \-\-one\-file\-system
+Stay on the file system of each PATH.
+.TP
+.B \-L, \-\-follow
+Follow links.
+.TP
+.B \-., \-\-hidden
+Search hidden files too.
+.TP
+.B \-\-no\-ignore
+Read no ignore files at all.
+.TP
+.B \-\-no\-ignore\-dot
+Do not read .ignore and .rgignore.
+.TP
+.B \-\-no\-ignore\-exclude
+Do not read .git/info/exclude.
+.TP
+.B \-\-no\-ignore\-files
+Do not read the files of \-\-ignore\-file.
+.TP
+.B \-\-no\-ignore\-global
+Do not read the global ignore file of git.
+.TP
+.B \-\-no\-ignore\-parent
+Do not read the ignore files of folders above the PATH.
+.TP
+.B \-\-no\-ignore\-vcs
+Do not read .gitignore and the other files of git.
+.TP
+.B \-\-no\-require\-git
+Heed .gitignore outside a repository too.
+.TP
+.B \-\-ignore\-file=FILE
+Read FILE as if it were a .gitignore.
+.TP
+.B \-\-ignore\-file\-case\-insensitive
+Match the lines of ignore files in either case of letters.
+.TP
+.B \-u, \-\-unrestricted
+Pass over less: once, the same as \-\-no\-ignore; twice, \-\-hidden too; three times, \-\-binary too.
+.TP
+.B \-\-binary
+Search binary files, and end each with a message at its first match. FILES THAT ARE SEARCHED says what is binary.
+.TP
+.B \-a, \-\-text
+Search binary files as if they were text.
+.TP
+.B \-E, \-\-encoding=NAME
+The files have the encoding NAME, such as latin1, utf\-16le, shift_jis, or euc\-kr. auto, the default, looks for the
+mark of UTF\-8 or UTF\-16 at the start of a file, and none searches the bytes as they are.
+.TP
+.B \-z, \-\-search\-zip
+Search what is in gz, bz2, xz, lz4, lzma, br, zst, and Z files.
+.TP
+.B \-\-pre=COMMAND
+Run COMMAND with the path of each file as its argument and the file as its input, and search what it prints. It is no
+shell command, but a program.
+.TP
+.B \-\-pre\-glob=GLOB
+Run the COMMAND of \-\-pre only for files that match GLOB, and search the others as they are.
+.SS What to show
+.TP
+.B \-A, \-\-after\-context=N
+Show N lines after each match too.
+.TP
+.B \-B, \-\-before\-context=N
+Show N lines before each match too.
+.TP
+.B \-C, \-\-context=N
+Show N lines before and after each match too.
+.TP
+.B \-\-passthru
+Show all lines. Matches still have their colors.
+.TP
+.B \-o, \-\-only\-matching
+Show only what matched, each match on its own line.
+.TP
+.B \-r, \-\-replace=TEXT
+Show TEXT in place of each match. $1 or ${1} is the first group, $name or ${name} a named one, $0 the match, and $$ a
+dollar sign. A name is as long as it can be, so $1x is the group 1x. No file changes.
+.TP
+.B \-c, \-\-count
+Show for each file how many lines match, and not the lines.
+.TP
+.B \-\-count\-matches
+Show for each file how many matches it has.
+.TP
+.B \-\-include\-zero
+With \-c, show files without a match too.
+.TP
+.B \-l, \-\-files\-with\-matches
+Show only the names of files with a match.
+.TP
+.B \-\-files\-without\-match
+Show only the names of files without a match.
+.TP
+.B \-q, \-\-quiet
+Show nothing, and stop at the first match. The exit status tells.
+.TP
+.B \-n, \-\-line\-number
+Show the numbers of lines. On a terminal this is the default.
+.TP
+.B \-N, \-\-no\-line\-number
+Show no numbers of lines.
+.TP
+.B \-\-column
+Show the column of the first match of each line, counted in bytes from 1.
+.TP
+.B \-b, \-\-byte\-offset
+Show where each line is in its file, counted in bytes from 0. With \-o, where each match is.
+.TP
+.B \-H, \-\-with\-filename
+Show the name of the file at each line. For more than one file this is the default.
+.TP
+.B \-I, \-\-no\-filename
+Show no names of files.
+.TP
+.B \-\-heading
+Show the name of a file once, above its lines. On a terminal this is the default.
+.TP
+.B \-\-no\-heading
+Show the name at each line.
+.TP
+.B \-\-vimgrep
+Show a line for each match, with the name, the line, and the column, as editors read it.
+.TP
+.B \-\-json
+Write messages in JSON, one on each line: begin, match, context, end, and summary. Text that is not UTF\-8 stands there
+in base64.
+.TP
+.B \-\-stats
+Show at the end how much was searched and found.
+.TP
+.B \-\-trim
+Leave out the blanks at the start of lines.
+.TP
+.B \-M, \-\-max\-columns=N
+Show no line that is longer than N bytes, but only that there is one.
+.TP
+.B \-\-max\-columns\-preview
+With \-M, show the start of a long line.
+.TP
+.B \-0, \-\-null
+Write a NUL after each name of a file, for xargs \-0.
+.TP
+.B \-\-color=WHEN
+WHEN is auto, for a terminal only, always, never, or ansi, which is the same as always.
+.TP
+.B \-\-colors=PART:STYLE
+Set the colors of a PART: path, line, column, or match. STYLE is fg: or bg: with a color, by name, by number from 0 to
+255, or as three numbers with commas, or style: with bold, intense, underline, or no in front of one of them. none takes
+all away. An example is match:fg:magenta.
+.TP
+.B \-p, \-\-pretty
+The same as \-\-color=always \-\-heading \-n.
+.TP
+.B \-\-context\-separator=TEXT
+Show TEXT between groups of lines, in place of \-\-.
+.TP
+.B \-\-no\-context\-separator
+Show nothing there.
+.TP
+.B \-\-field\-match\-separator=TEXT, \-\-field\-context\-separator=TEXT
+Show TEXT after names and numbers, in place of : for matches and \- for the lines around them.
+.TP
+.B \-\-path\-separator=C
+Show the character C in place of each slash of a name.
+.TP
+.B \-\-sort=ORDER
+Show the files by path, modified, accessed, or created. Then one thread does it all. none is the default, and the order
+is that in which the threads end.
+.TP
+.B \-\-sortr=ORDER
+As \-\-sort, from the last to the first.
+.TP
+.B \-\-no\-messages
+Do not say which files cannot be read.
+.TP
+.B \-\-no\-ignore\-messages
+Do not say what is wrong in ignore files.
+.SS Other
+.TP
+.B \-j, \-\-threads=N
+Use N threads. With 0, the default, there is one for each processor, and at most 8.
+.TP
+.B \-\-line\-buffered
+Write each line at once.
+.TP
+.B \-\-block\-buffered
+Write much at once.
+.TP
+.B \-\-mmap, \-\-no\-mmap
+These are read and do nothing.
+.TP
+.B \-\-no\-config
+Do not read the file of settings.
+.TP
+.B \-\-pcre2\-version
+Say what matches the patterns of \-P.
+.TP
+.B \-h, \-\-help
+Show this help.
+.TP
+.B \-V, \-\-version
+Show the version.
+.SH FILES THAT ARE SEARCHED
+A file that is named on the command line is always searched. In a folder, these are left out:
+.TP
+.B Ignored files
+A line of an ignore file is a glob, as gitignore(5) describes it. With a slash at the end it is for folders only, with
+another slash it counts from the folder of the file, ** is any number of folders, and with ! before it, it takes a file
+in again. The last line that matches counts. Files deeper in the tree count more than those above them, up to the folder
+with .git. In one folder, .rgignore counts more than .ignore, and that more than .gitignore. After them come
+\&.git/info/exclude, and the file that core.excludesFile names in the settings of git, or ~/.config/git/ignore. Those of
+git count only in a repository, or with \-\-no\-require\-git.
+.TP
+.B Hidden files
+Names that start with a dot, unless an ignore file takes them in with a !.
+.TP
+.B Other files
+Those that \-g and \-t leave out. A \-g that matches counts more than any ignore file.
+.TP
+.B Links
+What a link leads to is searched only with \-L. A link that leads to a folder above it is told, and not followed.
+.TP
+.B Binary files
+A file with a NUL byte is binary. When rg meets one, it leaves the file, and if there was a match before, a line says
+so. \-\-binary goes on to the first match. For a file named on the command line, that is the default. \-a takes it as
+text.
+.PP
+A file with the mark of UTF\-16 is searched as text.
+.SH PATTERN SYNTAX
+Patterns are regular expressions, and the time that they need grows only with the length of the text. The first
+alternative that matches counts, not the longest.
+.TP
+.B . \e. ^ $
+Any character but the end of the line, a dot, and the start and the end of a line.
+.TP
+.B [a\-z] [^a\-z] [[:alpha:]] [a\-z&&[^b]] [\ew\-\-\ed] [a\-c~~b\-d]
+Classes, and what is in both, in the first only, or in one of them.
+.TP
+.B \ed \es \ew \eD \eS \eW
+Digits, blanks, letters of words, and what is not one of them, in all of Unicode.
+.TP
+.B \epL \ep{Greek} \ep{sc=Greek} \eP{Lu}
+Characters by category, script, or property of Unicode, and all others.
+.TP
+.B x* x+ x? x{2} x{2,} x{2,5}
+Repeated, and as much as possible. With ? after it, as little as possible.
+.TP
+.B (x) (?:x) (?P<name>x) (?<name>x) x|y
+A group, one without a number, a named one, and alternatives.
+.TP
+.B (?i) (?i:x) (?m) (?s) (?R) (?U) (?x) (?\-u)
+Flags, from here on or for one group: either case, ^ and $ at each line, . for the end of a line too, CR LF as the end
+of lines, * and *? the other way round, blanks and # comments in the pattern, and bytes in place of characters.
+.TP
+.B \eb \eB \eb{start} \eb{end} \eb{start\-half} \eb{end\-half} \eA \ez
+The edge of a word, no edge, the start and the end of a word, half of them, and the start and the end of the text.
+.TP
+.B \et \en \er \ex7F \ex{10FFFF} \eu007F
+Characters by name and by number. \en needs \-U.
+.PP
+With \-P there are also (?=x), (?!x), (?<=x), (?<!x), \e1, (?>x), and what else pcre2 of Wonderland's grep \-P knows.
+Such a pattern can need very much time for some texts, so rg gives up and says so after a fixed number of steps.
+.SH ENVIRONMENT
+.TP
+.B RIPGREP_CONFIG_PATH
+A file with one argument on each line, such as \-\-smart\-case or \-\-glob=!*.min.js. They come before those of the
+command line. Empty lines and those that start with # are passed over.
+.TP
+.B HOME, XDG_CONFIG_HOME
+Where the settings of git and its global ignore file are.
+.TP
+.B TERM, NO_COLOR
+Without a TERM, with TERM=dumb, or if NO_COLOR is set, there are no colors but those of \-\-color=always.
+.SH EXIT STATUS
+0 if there was a match, 1 if there was none, and 2 if something went wrong. With \-q, a match counts more than an error.
+.SH NOTES
+With more than one thread, the order of the files can differ from run to run. The lines of a file stay together.
+.PP
+A file of 8 MB or more that is searched alone is divided among the threads, unless an option such as \-C, \-v, \-U, or
+\-\-json needs it in one piece.
+.PP
+Names and lines are shown as they are. \-\-json is the form for programs.
+.SH LIMITS
+\-\-debug, \-\-trace, \-\-generate, \-\-hostname\-bin, \-\-hyperlink\-format, and \-\-pcre2\-unicode are refused.
+\-\-mmap, \-\-regex\-size\-limit, and \-\-dfa\-size\-limit are read and do nothing: files are read in blocks, and a
+pattern has fixed bounds, after which it is too large. \ep{Age}, and the edges of sentences and lines of Unicode, are
+not known. \-\-crlf has no effect on $ with \-U. An edge of a word in Unicode cannot stand in a pattern with (?\-u)
+bytes.
+.PP
+A few rare cases differ from the original, whose version is in the first row: how \-U counts lines with \-v, where ^ and
+\eb hold after an earlier match with \-U, whether a word ends at a byte that is not UTF\-8, how many bytes \-\-stats
+counts with \-m, what is shown of a damaged packed file before its error, and which lines \-B shows in a binary file. An
+error in a pattern with \-P comes without its place. When the reader of a pipe leaves, rg ends with status 0. A pattern
+in an ignore file above the PATH counts as gitignore(5) says, however the PATH is written.
+.SH EXAMPLES
+.TP
+.B rg TODO
+Every TODO of the project.
+.TP
+.B rg \-tpy \-w 'def (get|set)_\ew+' src
+Functions by name, in Python files only.
+.TP
+.B rg \-l old_name | xargs sed \-i 's/\ebold_name\eb/new_name/g'
+Rename something in all files that have it.
+.TP
+.B rg \-or '$2 $1' '(\ew+), (\ew+)' names
+Show only two groups, the other way round.
+.TP
+.B rg \-uu password /etc
+Look into hidden and ignored files too.
+.TP
+.B rg \-\-files \-g '*.md' \-g '!docs/**'
+List files, and search none.
+.TP
+.B rg \-zi error /var/log
+Search packed logs as well.
+.TP
+.B make 2>&1 | rg \-\-passthru \-i warning
+Show all, with some words in color.
+.SH SEE ALSO
+grep(1), fd(1), find(1), sed(1), xargs(1)
