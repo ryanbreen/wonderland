@@ -1,0 +1,6 @@
+.gitignore
+a.txt
+b.rs
+bin
+sub/.gitignore
+sub/deep/b.txt

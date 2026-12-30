@@ -1,0 +1,6 @@
+{prog}: WARNING: running with faked system time: 2026-02-01 00:00:00
+[GNUPG:] KEY_CONSIDERED 7B3BBD634B500EC137E499635113F79AF6A80249 2
+[GNUPG:] BEGIN_SIGNING H10
+{prog}: signing failed: Bad passphrase
+[GNUPG:] FAILURE sign 67108875
+{prog}: signing failed: Bad passphrase

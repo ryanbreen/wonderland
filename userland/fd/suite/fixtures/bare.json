@@ -1,0 +1,11 @@
+{"entries": [
+  {"path": ".gitignore", "kind": "file", "text": "*.log\n/sub/*.txt\n"},
+  {"path": ".ignore", "kind": "file", "text": "x\n"},
+  {"path": "a.log", "kind": "file"},
+  {"path": "x", "kind": "file"},
+  {"path": "y", "kind": "file"},
+  {"path": "sub", "kind": "directory"},
+  {"path": "sub/b.log", "kind": "file"},
+  {"path": "sub/c.txt", "kind": "file"},
+  {"path": "sub/d", "kind": "file"}
+]}

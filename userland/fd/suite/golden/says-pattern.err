@@ -1,0 +1,6 @@
+{prog}: regex parse error:
+    a(b
+     ^
+error: unclosed group
+
+With --fixed-strings a pattern is plain text, and with --glob it is a glob.

@@ -148,6 +148,8 @@ fn run(args: impl Iterator<Item = OsString>, con: &Console) -> std::result::Resu
         shows: Shows::default(),
         signers: Vec::new(),
         kinds,
+        most: None,
+        secrets: None,
     };
     if let Err(e) = check(&checker, &operands, output, special) {
         con.error(format_args!("verify signatures failed: {}", e.text));

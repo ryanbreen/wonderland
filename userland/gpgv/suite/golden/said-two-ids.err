@@ -1,0 +1,5 @@
+{prog}: Signature made Sun Feb  1 00:00:00 2026 UTC
+{prog}:                using EDDSA key 252EDAC257BE1F7025C54B2618E56B07414D1588
+{prog}:                issuer "two@example.org"
+{prog}: the signature names two keys
+{prog}: BAD signature from "Two Example <two@example.org>"

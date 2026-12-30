@@ -1,0 +1,5 @@
+{prog}: WARNING: what is behind the compressed data is left out
+{prog}: Signature made Sun Feb  1 00:00:00 2026 UTC
+{prog}:                using EDDSA key D00F1D38CC170743EBC77C3FCBD19273CD038447
+{prog}:                issuer "ann@example.org"
+{prog}: Good signature from "Ann Example <ann@example.org>"

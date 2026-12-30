@@ -24,8 +24,9 @@ fn pieces(from: &mut dyn Read, mut to: impl FnMut(&[u8]) -> Result<()>) -> Resul
     }
 }
 impl Gpg {
-    fn usage(&self, text: &str) -> Failure {
+    pub fn usage(&self, text: &str) -> Failure {
         self.con.plain(format_args!("usage: gpg [options] {text}"));
+        self.con.status("FAILURE gpg-exit 33554433");
         Failure::new("", crate::STOPPED)
     }
     /// The one file of a command, and the name of the result with this at its end.

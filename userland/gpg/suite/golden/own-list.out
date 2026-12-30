@@ -1,0 +1,24 @@
+sec   ed25519 2026-01-10 [SC]
+      D00F1D38CC170743EBC77C3FCBD19273CD038447
+uid           [ultimate] Ann Example <ann@example.org>
+ssb   cv25519 2026-01-10 [E]
+
+sec   rsa2048 2026-01-10 [SC]
+      7B3BBD634B500EC137E499635113F79AF6A80249
+uid           [ultimate] Bob Example <bob@example.org>
+ssb   rsa2048 2026-01-10 [E]
+
+sec   ed25519 2026-01-10 [SC] [expired: 2026-01-20]
+      1EB33BF098302E900620B57BE3459E807A1B50C9
+uid           [ expired] Old Example <old@example.org>
+
+sec   ed25519 2026-01-10 [SC] [revoked: 2026-01-10]
+      5ECE455D02D4B4517420C2D2F9C0D90F5B83CEF1
+uid           [ revoked] Gone Example <gone@example.org>
+
+sec   ed25519 2026-01-10 [SC]
+      252EDAC257BE1F7025C54B2618E56B07414D1588
+uid           [ultimate] Two Example <two@example.org>
+uid           [ultimate] Second <second@example.org>
+ssb   cv25519 2026-01-10 [E]
+

@@ -8,6 +8,7 @@ use bu_pgp::{
     packet::{tag, Bytes, Content, Header, OnePass, Packets, Size},
     say::{day, hex, shown, Failure, Result},
     signature::{subs, Notation, Signature, Sub},
+    verify::Opening,
 };
 use std::ffi::OsString;
 
@@ -134,7 +135,10 @@ impl Gpg {
             self.dies(format_args!("can't open '{name}': {}", e.text))
         })?;
         let mut packets = Packets::new(from, true);
-        let (mut any, mut encrypted) = (false, false);
+        let checker = self.checker();
+        let mut any = false;
+        let mut opening = Opening::default();
+        let mut sealed = None;
         loop {
             let next = packets.next();
             packets
@@ -153,8 +157,22 @@ impl Gpg {
                 continue;
             };
             any = true;
-            encrypted |= matches!(next.header.tag, tag::ENCRYPTED | tag::PROTECTED | tag::AEAD);
+            let own = next.header.tag;
+            if let tag::ENCRYPTED | tag::PROTECTED | tag::AEAD = own {
+                self.encrypted(&next.header, &mut packets);
+                self.con.flush();
+                let opening = std::mem::take(&mut opening);
+                sealed = checker.opens(own, &mut packets, opening)?;
+                if sealed.is_none() {
+                    break;
+                }
+                continue;
+            }
             self.packet(&next.header, &next.content, &mut packets)?;
+            if let tag::SESSION_KEY | tag::PASSPHRASE = own {
+                self.con.flush();
+                checker.key_packet(&next, &mut opening)?;
+            }
             if packets.is_cut() {
                 self.con.flush();
                 self.con.error("the input ends within this packet");
@@ -163,15 +181,11 @@ impl Gpg {
         if !any {
             return Err(Failure::new("No data", 58));
         }
-        if encrypted {
-            self.con.flush();
-            self.con.error(
-                "what is encrypted is not shown: it needs a private key, and this gpg has none yet",
-            );
-        }
+        self.con.flush();
+        checker.sealed(sealed.as_ref(), &mut packets, None);
         Ok(())
     }
-    fn packet(&self, head: &Header, content: &Content, packets: &mut Packets) -> Result<()> {
+    fn front(&self, head: &Header) {
         let con = &self.con;
         let (size, more) = match head.size {
             Size::Known(own) => (own, ""),
@@ -187,6 +201,10 @@ impl Gpg {
             "# off={} ctb={:02x} tag={} hlen={} plen={size}{more}{new}",
             head.offset, head.first, head.tag, head.length
         ));
+    }
+    fn packet(&self, head: &Header, content: &Content, packets: &mut Packets) -> Result<()> {
+        let con = &self.con;
+        self.front(head);
         let (Content::Bytes(raw) | Content::Cut(raw)) = content else {
             return self.stream(head, packets);
         };
@@ -247,8 +265,18 @@ impl Gpg {
                     return Ok(());
                 }
                 let (kind, hash) = (rest[0], rest[1]);
+                let gone = match kind {
+                    0 => 2,
+                    3 => 11,
+                    _ => 10,
+                };
+                let own = rest.len().saturating_sub(gone);
+                let own = match own {
+                    0 => String::new(),
+                    own => format!(", encrypted seskey {own} bytes"),
+                };
                 con.line(format!(
-                    ":symkey enc packet: version {version}, cipher {cipher}, aead {aead}, s2k {kind}, hash {hash}"
+                    ":symkey enc packet: version {version}, cipher {cipher}, aead {aead}, s2k {kind}, hash {hash}{own}"
                 ));
                 if let (1 | 3, Some(salt)) = (kind, rest.get(2..10)) {
                     let count = rest.get(10).filter(|_| kind == 3).map(|own| {
@@ -341,28 +369,26 @@ impl Gpg {
                 ));
                 Ok(())
             }
-            own => {
-                let (raw, _) = packets.bytes(4)?;
-                let name = if own == tag::AEAD {
-                    "aead encrypted"
-                } else {
-                    "encrypted data"
-                };
-                con.line(format!(":{name} packet:"));
-                let size = match head.size {
-                    Size::Known(all) => all.to_string(),
-                    _ => "unknown".into(),
-                };
-                con.line(format!("\tlength: {size}"));
-                match (own, &raw[..]) {
-                    (tag::PROTECTED, _) => con.line("\tmdc_method: 2"),
-                    (tag::AEAD, [_, cipher, mode, chunk]) => {
-                        con.line(format!("\tcipher={cipher} aead={mode} cb={chunk}"));
-                    }
-                    _ => {}
-                }
-                Ok(())
-            }
+            _ => Ok(()),
+        }
+    }
+    fn encrypted(&self, head: &Header, packets: &mut Packets) {
+        let con = &self.con;
+        self.front(head);
+        match (head.tag, packets.ahead(4)) {
+            (tag::AEAD, [_, cipher, mode, chunk]) => con.line(format!(
+                ":aead encrypted packet: cipher={cipher} aead={mode} cb={chunk}"
+            )),
+            (tag::AEAD, _) => con.line(":aead encrypted packet:"),
+            _ => con.line(":encrypted data packet:"),
+        }
+        let size = match head.size {
+            Size::Known(all) => all.to_string(),
+            _ => "unknown".into(),
+        };
+        con.line(format!("\tlength: {size}"));
+        if head.tag == tag::PROTECTED {
+            con.line("\tmdc_method: 2");
         }
     }
     /// A number, whole where somebody wants to see everything.

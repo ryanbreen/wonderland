@@ -1,4 +1,4 @@
-//! Camellia with keys of 128 and 256 bits (RFC 3713), for old suites of TLS. As with AES, no
+//! Camellia with keys of 128, 192, and 256 bits (RFC 3713), for old suites of TLS. As with AES, no
 //! address and no branch depends on a secret.
 use super::aes;
 
@@ -122,7 +122,7 @@ pub struct Camellia {
     open: Keys,
 }
 impl Camellia {
-    /// The key schedule (section 2.2) for a key of 16 or 32 bytes.
+    /// The key schedule (section 2.2) for a key of 16, 24, or 32 bytes.
     pub fn new(key: &[u8]) -> Self {
         const SIGMA: [u64; 6] = [
             0xa09e_667f_3bcc_908b,
@@ -132,11 +132,16 @@ impl Camellia {
             0x10e5_27fa_de68_2d1d,
             0xb056_88c2_b3e6_c1fd,
         ];
-        let half = |at: usize| {
-            let own = key.get(at..at + 16).and_then(|own| own.try_into().ok());
-            own.map_or(0, u128::from_be_bytes)
+        let word = |at: usize| {
+            let own = key.get(at..at + 8).and_then(|own| own.try_into().ok());
+            own.map(u64::from_be_bytes)
         };
-        let (kl, kr) = (half(0), half(16));
+        // The half that a key of 24 bytes lacks is the one before it with every bit turned.
+        let third = word(16).unwrap_or(0);
+        let fourth = word(24).unwrap_or(if key.len() == 24 { !third } else { 0 });
+        let both = |high: u64, low: u64| u128::from(high) << 64 | u128::from(low);
+        let kl = both(word(0).unwrap_or(0), word(8).unwrap_or(0));
+        let kr = both(third, fourth);
         // Two rounds with constants for keys.
         let rounds = |both: u128, at: usize| {
             let one = |word: u64, key: u64| {
@@ -217,6 +222,7 @@ fn published_vectors() {
     let text = crate::bytes("0123456789abcdeffedcba9876543210");
     for (more, want) in [
         ("", "67673138549669730857065648eabe43"),
+        ("0011223344556677", "b4993401b3e996f84ee5cee7d79b09b9"),
         (
             "00112233445566778899aabbccddeeff",
             "9acc237dff16d76c20ef7c919e3a7509",

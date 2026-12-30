@@ -3,11 +3,11 @@ use super::{
     properties::{NAMES, SETS},
 };
 use bu_bytes::Charset;
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// The characters that have a property, as ranges in order.
 #[derive(Clone)]
-pub struct Property(Rc<[(u32, u32)]>);
+pub struct Property(Arc<[(u32, u32)]>);
 impl Property {
     /// By a name that is in lower case and has no space, hyphen, or underscore. A script has
     /// `sc:` or `scx:` in front, and a class of direction `bc:`.
@@ -31,6 +31,10 @@ impl Property {
             ranges.push((start, at));
         }
         Some(Self(ranges.into()))
+    }
+    /// Its characters, as the first of each range and the one after its last.
+    pub fn ranges(&self) -> &[(u32, u32)] {
+        &self.0
     }
     pub fn has(&self, c: char) -> bool {
         let c = c as u32;
@@ -154,6 +158,24 @@ pub enum Fold {
     /// All, but none of ASCII with one that is not.
     Restricted,
     All,
+}
+
+/// The other characters that are C without regard to case, by the simple mappings of Unicode.
+pub fn others(c: char) -> impl Iterator<Item = char> {
+    let next = |n: u32| {
+        let at = FOLDS.binary_search_by_key(&n, |pair| pair.0).ok()?;
+        Some(FOLDS[at].1)
+    };
+    let mut n = c as u32;
+    std::iter::from_fn(move || {
+        n = next(n).filter(|&n| n != c as u32)?;
+        char::from_u32(n)
+    })
+}
+
+/// The characters that have a case, as pairs with the next in the cycle of their cases.
+pub fn cased() -> &'static [(u32, u32)] {
+    FOLDS
 }
 
 pub fn equal(a: char, b: char, fold: Fold) -> bool {

@@ -8,8 +8,8 @@ use std::ops::Range;
 type Result<T> = std::result::Result<T, Error>;
 
 /// What an assertion requires of the position it is tested at.
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Assert {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Assert {
     LineStart,
     LineEnd,
     WordBoundary,
@@ -70,6 +70,12 @@ pub(crate) struct Prog {
     pub(crate) newline: bool,
     /// Whether a negated bracket excludes a line break.
     pub(crate) sets_stop: bool,
+    /// The first way to match is the one that counts, and not the longest.
+    pub(crate) first: bool,
+    /// The cases of letters, if they are not those of GNU's programs.
+    pub(crate) cases: Option<super::tree::Cases>,
+    /// The sets hold every case of their letters.
+    pub(crate) closed: bool,
     /// The ASCII characters that each instruction takes, once a search has asked.
     pub(crate) masks: std::sync::OnceLock<Vec<u128>>,
 }
@@ -125,7 +131,7 @@ const PENDING: u32 = u32::MAX;
 /// Set in the group of a `Reset` while its code is a copy.
 const COPIED: u32 = 1 << 31;
 const DUP_MAX: u32 = 32767;
-const MAX_INSTS: usize = 1 << 18;
+pub(super) const MAX_INSTS: usize = 1 << 18;
 
 #[test]
 fn ere_braces_require_a_complete_interval() {
@@ -910,6 +916,9 @@ pub(super) fn parse(pattern: &[u8], options: Options, separator: bool) -> Result
             latin1_icase: options.latin1_icase,
             newline: options.newline,
             sets_stop: options.newline && !options.newline_in_sets,
+            first: false,
+            cases: None,
+            closed: false,
             masks: std::sync::OnceLock::new(),
         },
         groups: 0,

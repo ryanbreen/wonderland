@@ -1,13 +1,18 @@
-//! gpg(1) for everything that needs public keys only: check signatures, keep keys, and turn armor
-//! into bytes and back. Written from the manual page, the RFCs, and what the program of Debian
-//! prints. What needs a private key is refused by name.
+//! gpg(1): encrypt, sign, and check, keep public and private keys, and turn armor into bytes and
+//! back. Written from the manual page, the RFCs, and what the program of Debian prints. It reads the
+//! private keys itself, without an agent. What needs an agent, a card, or a server is refused by
+//! name.
 #![forbid(unsafe_code)]
 
 mod ask;
+mod certify;
+mod change;
 mod delete;
 mod edit;
+mod encrypt;
 mod export;
 mod filter;
+mod generate;
 mod home;
 mod import;
 mod list;
@@ -15,15 +20,23 @@ mod misc;
 mod options;
 mod owner;
 mod packets;
+mod pass;
+mod people;
 mod read;
+mod signing;
+mod unlock;
+mod vouch;
 
 use bu_pgp::{
     keyblock::Rules,
     ring::Rings,
-    say::{Console, Failure, Result},
+    say::{shown, Console, Failure, Result},
+    store::Store,
     trust::Trust,
     verify::Checker,
 };
+use bu_secret::Secret;
+use bu_sys::shell::{set_limit, Limit};
 use options::Settings;
 use std::{cell::RefCell, ffi::OsString, process::ExitCode};
 
@@ -36,6 +49,9 @@ struct Gpg {
     /// The keyring that takes new keys, by its place.
     takes: Option<usize>,
     trust: RefCell<Trust>,
+    /// The private keys, and the passphrases that opened some of them in this run.
+    store: Store,
+    words: RefCell<Vec<Secret>>,
     /// Where the answers to questions come from, once there was one.
     answers: RefCell<Option<Box<dyn std::io::Read + Send>>>,
 }
@@ -48,14 +64,30 @@ fn stop(con: &Console, text: impl std::fmt::Display) -> Failure {
 }
 
 pub fn main(args: std::env::ArgsOs) -> ExitCode {
+    // A core file would have the passphrases and the private keys in it.
+    let _ = set_limit(Limit::Core, [Some(0); 2]);
     let con = Console::new("gpg");
     let (set, operands) = match options::read(args.skip(1), &con) {
         Ok(own) => own,
         Err(why) => {
-            con.log(why);
+            if why == options::CONFLICT {
+                con.log(why);
+                con.status("FAILURE gpg-exit 33554433");
+                return ExitCode::from(2);
+            }
+            con.status("FAILURE option-parser 33554433");
+            // An empty one was told already.
+            if !why.is_empty() {
+                con.log(why);
+            }
             return ExitCode::from(2);
         }
     };
+    if let Some(why) = set.wrong {
+        con.log(why);
+        con.status("FAILURE option-postprocessing 33554433");
+        return ExitCode::from(2);
+    }
     if set.about(&con) {
         return ExitCode::from(con.code());
     }
@@ -66,7 +98,7 @@ fn run(con: Console, set: Settings, operands: &[OsString]) -> u8 {
         .iter()
         .filter(|own| own.as_encoded_bytes().starts_with(b"--"))
     {
-        let own = bu_pgp::say::shown(own.as_encoded_bytes());
+        let own = shown(own.as_encoded_bytes());
         con.log(format_args!("Note: '{own}' is not considered an option"));
     }
     let mut rules = Rules::new(true);
@@ -78,10 +110,12 @@ fn run(con: Console, set: Settings, operands: &[OsString]) -> u8 {
         rules.weak.clear();
     }
     rules.weak.extend(&set.weak);
-    let (rings, trust, takes) = match home::open(&con, &set) {
+    let (rings, mut trust, takes) = match home::open(&con, &set) {
         Ok(own) => own,
         Err(_) => return 2,
     };
+    trust.look_for_foreign(&rings, &rules);
+    let store = Store::new(&set.home);
     let mut gpg = Gpg {
         con,
         set,
@@ -89,6 +123,8 @@ fn run(con: Console, set: Settings, operands: &[OsString]) -> u8 {
         rings,
         takes,
         trust: RefCell::new(trust),
+        store,
+        words: RefCell::new(Vec::new()),
         answers: RefCell::new(None),
     };
     let done = gpg.command(operands);
@@ -101,11 +137,18 @@ fn run(con: Console, set: Settings, operands: &[OsString]) -> u8 {
         }
         gpg.con.set_failed();
         if let Some((word, text)) = gpg.about(operands) {
+            let log = || gpg.con.log(format_args!("{text}: {}", e.text));
+            let first = word == "verify";
+            if first {
+                log();
+            }
             if !word.is_empty() {
                 gpg.con.status(format!("FAILURE {word} {}", e.code));
                 told = true;
             }
-            gpg.con.log(format_args!("{text}: {}", e.text));
+            if !first {
+                log();
+            }
         } else if !e.text.is_empty() {
             gpg.con.log(e.text);
         }
@@ -119,17 +162,36 @@ fn run(con: Console, set: Settings, operands: &[OsString]) -> u8 {
 
 impl Gpg {
     /// What a command calls its failure: the word for a script, and the text for a person.
-    fn about(&self, _: &[OsString]) -> Option<(&'static str, &'static str)> {
-        Some(match self.set.command {
-            "verify" if self.set.many => ("", "verify files failed"),
+    fn about(&self, operands: &[OsString]) -> Option<(&'static str, String)> {
+        let name = operands.first().map(|own| shown(own.as_encoded_bytes()));
+        let name = name.filter(|own| own != "-");
+        let name = name.unwrap_or_else(|| "[stdin]".into());
+        let (word, text) = match self.set.command {
+            "verify" if self.set.many => ("verify", "verify files failed"),
             "verify" => ("verify", "verify signatures failed"),
             "decrypt" => ("decrypt", "decrypt_message failed"),
             "" => ("", "processing message failed"),
             "list-packets" => ("", "processing message failed"),
             "dearmor" => ("", "dearmoring failed"),
             "enarmor" => ("", "enarmoring failed"),
-            "export" => ("", "key export failed"),
+            "export" | "export-secret-keys" | "export-secret-subkeys" => ("", "key export failed"),
+            "symmetric" => ("symencrypt", "symmetric encryption"),
+            "encrypt" | "encrypt-symmetric" => ("encrypt", "encryption"),
+            "store" => ("store", "storing"),
+            "sign" => ("sign", "signing failed"),
+            "clear-sign" => ("sign", "clear-sign"),
+            "sign-encrypt" | "sign-encrypt-symmetric" => ("sign-encrypt", "sign+encrypt"),
+            "sign-symmetric" => ("sign-symencrypt", "sign+symmetric"),
             _ => return None,
+        };
+        // These tell which file it was.
+        Some(match self.set.command {
+            "symmetric" => (word, format!("{text} of '{name}' failed")),
+            "store" => (word, format!("{text} '{name}' failed")),
+            own if own.starts_with("encrypt") || own.starts_with("sign-") || own == "clear-sign" => {
+                (word, format!("{name}: {text} failed"))
+            }
+            _ => (word, text.into()),
         })
     }
     fn command(&mut self, operands: &[OsString]) -> Result<()> {
@@ -140,7 +202,26 @@ impl Gpg {
             "enarmor" => self.enarmor(operands),
             "list-keys" | "list-sigs" | "check-sigs" | "list-secret-keys" => self.list(operands),
             "show-keys" | "import" => self.import(operands),
-            "export" => self.export(operands),
+            "export" | "export-secret-keys" | "export-secret-subkeys" => self.export(operands),
+            "generate-key" | "full-generate-key" => self.generate(operands),
+            "quick-generate-key" => self.quick_generate(operands),
+            "quick-add-key" => self.quick_add_key(operands),
+            "quick-add-uid" => self.quick_add_name(operands),
+            "quick-set-primary-uid" => self.quick_first_name(operands),
+            "quick-revoke-uid" => self.quick_end_name(operands),
+            "quick-set-expire" => self.quick_expire(operands),
+            "quick-update-pref" => self.quick_likes(operands),
+            "quick-sign-key" | "quick-lsign-key" => self.quick_vouch(operands),
+            "sign-key" | "lsign-key" => self.vouch_for(operands),
+            "quick-revoke-sig" => self.quick_take_back(operands),
+            "change-passphrase" => self.change_passphrase(operands),
+            "generate-revocation" => self.revocation_of(operands),
+            "symmetric" | "sign-symmetric" => self.symmetric(operands),
+            "encrypt" | "encrypt-symmetric" | "sign-encrypt" | "sign-encrypt-symmetric" => {
+                self.encrypt(operands)
+            }
+            "sign" | "store" => self.sign(operands),
+            "clear-sign" => self.clear_sign(operands),
             "delete-keys" | "delete-secret-keys" | "delete-secret-and-public-keys" => {
                 self.delete(operands)
             }
@@ -155,7 +236,7 @@ impl Gpg {
             "list-config" => self.config(operands),
             own => {
                 let text = format!(
-                    "--{own} is not here: this gpg checks signatures and keeps public keys, {}",
+                    "--{own} is not here: this gpg makes keys, encrypts, signs, and checks, {}",
                     options::why(own)
                 );
                 Err(Failure::general()).inspect_err(|_: &Failure| self.con.log(text))
@@ -177,6 +258,8 @@ impl Gpg {
             shows: self.set.verify,
             signers: self.set.signers.clone(),
             kinds: self.set.kinds.clone(),
+            most: self.set.most,
+            secrets: Some(self),
         }
     }
 }

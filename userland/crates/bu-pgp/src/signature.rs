@@ -245,6 +245,22 @@ impl Signature {
     pub fn long_id(&self) -> String {
         hex(&self.issuer_id())
     }
+    /// The key ID of who made it, as far as the signature covers that. Any other word for it only
+    /// helps to find a key.
+    pub fn signer_id(&self) -> [u8; 8] {
+        let of = |own: Option<&[u8]>| own.and_then(|own| own.try_into().ok());
+        let print = self.issuer().and_then(|own| match own.len() {
+            32 => of(own.get(..8)),
+            size => of(own.get(size - 8..)),
+        });
+        print.unwrap_or_else(|| self.issuer_id())
+    }
+    /// Whether it names another key as well.
+    pub fn names_two(&self) -> bool {
+        let id = self.signer_id();
+        let mut all = self.all_subs().filter(|own| own.kind == sub::ISSUER);
+        all.any(|own| own.body.len() == 8 && own.body != id)
+    }
     pub fn notations(&self) -> impl Iterator<Item = Notation<'_>> {
         let own = self.subs().filter(|own| own.kind == sub::NOTATION);
         own.filter_map(notation)
@@ -320,7 +336,23 @@ pub fn mailbox(name: &[u8]) -> Option<Vec<u8>> {
         |b: &u8| b.is_ascii_whitespace() || b.is_ascii_control() || b"<>\"(),;:\\".contains(b);
     let good = at > 0 && at + 1 < own.len() && !own.iter().any(odd);
     let single = own.iter().filter(|b| **b == b'@').count() == 1;
-    let dots =
-        !own.windows(2).any(|own| own == b"..") && !own.ends_with(b".") && own[at + 1] != b'.';
+    let dots = !own.windows(2).any(|own| own == b"..") && !own.ends_with(b".");
+    let dots = dots && !own[at + 1..].starts_with(b".");
     (good && single && dots).then(|| own.to_ascii_lowercase())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mailbox;
+
+    #[test]
+    fn a_word_that_is_no_address_has_none() {
+        let words = "@ a@ @a < <> a<b@> a<b@c a@.b a@b. a@b@c a@b..c";
+        for own in words.split(' ').chain([""]) {
+            assert_eq!(mailbox(own.as_bytes()), None, "{own}");
+        }
+        for own in ["Ann@Example.org", "Ann <ann@example.org>"] {
+            assert_eq!(mailbox(own.as_bytes()).unwrap(), b"ann@example.org");
+        }
+    }
 }

@@ -88,6 +88,13 @@ pub fn less_times(modulus: &[u8], a: &[u8], b: &[u8], c: &[u8]) -> Vec<u8> {
     }
     fitted!(sized(modulus, a, b, c))
 }
+/// a * b modulo a public odd number that is above each of them.
+pub fn product(modulus: &[u8], a: &[u8], b: &[u8]) -> Vec<u8> {
+    let mut less = less_times(modulus, &[], a, b);
+    let own = less_times(modulus, &[], &less, &[1]);
+    bu_sys::wipe(&mut less);
+    own
+}
 
 /// A private exponent in a group.
 pub struct Secret {

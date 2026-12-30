@@ -1,0 +1,221 @@
+//! A large file, read and searched in parts by many threads, which find the lines with a match.
+//! What is to be said of them is left to one thread, which gets the parts in their order.
+use super::matcher::{Finder, Plan};
+use bu_bytes::{count_byte, find_byte, find_last_byte};
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io,
+    ops::Range,
+    os::unix::fs::FileExt,
+    sync::{Condvar, Mutex, MutexGuard, PoisonError},
+};
+
+/// As many bytes are a part. They fit into the cache of a core.
+pub const PART: usize = 1 << 19;
+/// No smaller file is worth the threads.
+pub const LEAST: u64 = 1 << 23;
+
+/// What is to be known of the lines.
+#[derive(Debug, Clone, Copy)]
+pub struct Want {
+    /// What ends one.
+    pub end: u8,
+    /// How many there are before each match.
+    pub rows: bool,
+    /// Only how many have a match.
+    pub count: bool,
+    /// Where the text starts in the file, and as many bytes are a part.
+    pub start: u64,
+    pub part: usize,
+}
+
+/// A line with a match, with what ends it, and how many lines of the part are before it.
+pub struct Hit {
+    pub line: Range<usize>,
+    pub row: usize,
+}
+
+/// Bytes of the file, and what was found in the whole lines of them.
+#[derive(Default)]
+pub struct Part {
+    pub data: Vec<u8>,
+    pub len: usize,
+    /// The whole lines, behind the end of a line that starts in a part before.
+    pub whole: Range<usize>,
+    pub hits: Vec<Hit>,
+    /// What went wrong in a line behind these, after which nothing was looked for.
+    pub error: Option<String>,
+    /// How many whole lines there are, and how many of them have a match.
+    pub rows: usize,
+    pub count: Option<usize>,
+}
+
+impl Part {
+    fn read(&mut self, file: &File, size: usize, at: u64) -> io::Result<()> {
+        self.data.resize(size, 0);
+        self.len = 0;
+        while self.len < size {
+            match file.read_at(&mut self.data[self.len..], at + self.len as u64) {
+                Ok(0) => break,
+                Ok(n) => self.len += n,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    fn search(&mut self, finder: &Finder, want: Want) -> Result<(), String> {
+        let end = want.end;
+        self.hits.clear();
+        (self.rows, self.count, self.error) = (0, None, None);
+        let data = &self.data[..self.len];
+        self.whole = match (find_byte(data, end), find_last_byte(data, end)) {
+            (Some(first), Some(last)) => first + 1..last + 1,
+            _ => 0..0,
+        };
+        let block = &data[..self.whole.end];
+        let mut at = self.whole.start;
+        if at == block.len() {
+            return Ok(());
+        }
+        if want.count {
+            self.count = finder.count(&block[at..])?;
+            if self.count.is_some() {
+                return Ok(());
+            }
+        }
+        let mut counted = at;
+        let mut rows = |upto: usize| {
+            if want.rows {
+                self.rows += count_byte(&block[counted..upto], end);
+                counted = upto;
+            }
+            self.rows
+        };
+        while at < block.len() {
+            let line = match finder.line(block, at) {
+                Ok(Some(line)) => line,
+                Ok(None) => break,
+                Err(error) => {
+                    self.error = Some(error);
+                    break;
+                }
+            };
+            at = line.end + 1;
+            self.hits.push(Hit {
+                row: rows(line.start),
+                line: line.start..at,
+            });
+        }
+        rows(block.len());
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct State {
+    done: BTreeMap<u64, Result<Part, String>>,
+    /// Parts that can be filled again.
+    free: Vec<Part>,
+    /// The next part to read, and the next one to be taken.
+    next: u64,
+    taken: u64,
+    stop: bool,
+}
+
+#[derive(Default)]
+struct Queue {
+    state: Mutex<State>,
+    ready: Condvar,
+    room: Condvar,
+}
+
+impl Queue {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn work(&self, file: &File, finder: Result<Finder, String>, want: Want, most: u64) {
+        let mut state = self.lock();
+        loop {
+            while !state.stop && state.next >= state.taken + most {
+                state = self.room.wait(state).unwrap_or_else(PoisonError::into_inner);
+            }
+            if state.stop {
+                return;
+            }
+            let index = state.next;
+            state.next += 1;
+            let mut part = state.free.pop().unwrap_or_default();
+            drop(state);
+            let at = want.start + index * want.part as u64;
+            let done = part.read(file, want.part, at).map_err(|error| super::reason(&error));
+            let done = done.and_then(|()| part.search(finder.as_ref().map_err(Clone::clone)?, want));
+            state = self.lock();
+            state.done.insert(index, done.map(|()| part));
+            if index == state.taken {
+                self.ready.notify_one();
+            }
+        }
+    }
+
+    fn stop(&self) {
+        self.lock().stop = true;
+        self.room.notify_all();
+    }
+}
+
+/// Give the parts of FILE to TAKE, with where they are in the text, until it says that it is
+/// enough. The last one is not full. How many bytes were given is told.
+pub fn search(
+    file: &File,
+    plan: &Plan,
+    want: Want,
+    threads: usize,
+    mut take: impl FnMut(u64, &Part) -> Result<bool, String>,
+) -> Result<Option<u64>, String> {
+    let queue = Queue::default();
+    std::thread::scope(|scope| {
+        let work = || queue.work(file, plan.finder(), want, threads as u64 * 2);
+        let start = |_: &usize| std::thread::Builder::new().spawn_scoped(scope, work).is_ok();
+        if (0..threads).take_while(start).count() == 0 {
+            return Ok(None);
+        }
+        let mut result = Ok(None);
+        let mut given = 0;
+        for index in 0.. {
+            let mut state = queue.lock();
+            let part = loop {
+                if let Some(part) = state.done.remove(&index) {
+                    break part;
+                }
+                state = queue.ready.wait(state).unwrap_or_else(PoisonError::into_inner);
+            };
+            state.taken = index + 1;
+            drop(state);
+            queue.room.notify_one();
+            let more = part.and_then(|part| {
+                let more = take(index * want.part as u64, &part)?;
+                let last = part.len < want.part;
+                given += part.len as u64;
+                queue.lock().free.push(part);
+                Ok(more && !last)
+            });
+            match more {
+                Ok(true) => {}
+                Ok(false) => {
+                    result = Ok(Some(given));
+                    break;
+                }
+                Err(error) => {
+                    result = Err(error);
+                    break;
+                }
+            }
+        }
+        queue.stop();
+        result
+    })
+}

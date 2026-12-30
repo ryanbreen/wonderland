@@ -3,7 +3,7 @@ use crate::{stop, Gpg};
 use bu_pgp::{
     files::{self, Target},
     packet::{tag, Literal, Packets},
-    say::{shown, Failure, Result},
+    say::{percent, shown, Failure, Result},
     verify::Task,
 };
 use std::{
@@ -39,16 +39,17 @@ impl Gpg {
             } else {
                 "--decrypt "
             };
-            con.plain(format_args!("usage: gpg [options] {own}[filename]"));
-            return Err(Failure::new("", crate::STOPPED));
+            return Err(self.usage(&format!("{own}[filename]")));
         }
         let from = files::input(first, self.set.special).map_err(|e| {
             let name = shown(first.as_encoded_bytes());
-            if verifies {
+            if !self.set.command.is_empty() {
                 con.log(format_args!("can't open '{name}': {}", e.text));
                 return e;
             }
-            stop(con, format_args!("can't open '{name}': {}", e.text))
+            let own = stop(con, format_args!("can't open '{name}': {}", e.text));
+            con.status("FAILURE gpg-exit 33554433");
+            own
         })?;
         let mut packets = Packets::new(from, true);
         if operands.len() > 1 {
@@ -68,15 +69,27 @@ impl Gpg {
     fn each(&self, operands: &[OsString]) -> Result<()> {
         let mut worst = Ok(());
         let mut one = |name: &OsStr| {
+            let kind = if self.set.command == "verify" { 1 } else { 3 };
+            let safe = percent(name.as_encoded_bytes(), "+");
+            let tell = |word: &str| {
+                let word = format!("{word} {kind} ").into_bytes();
+                self.con.status([&word[..], &safe].concat());
+            };
+            tell("FILE_START");
             let done = files::input(name, self.set.special);
             let done = done.inspect_err(|e| {
                 let name = shown(name.as_encoded_bytes());
                 self.con
                     .error(format_args!("can't open '{name}': {}", e.text));
+                tell("FILE_ERROR");
             });
+            let opened = done.is_ok();
             let done = done.and_then(|from| self.message(&mut Packets::new(from, true), name));
             if done.is_err() {
                 self.con.set_failed();
+            }
+            if opened {
+                self.con.status("FILE_DONE");
             }
             if worst.is_ok() {
                 worst = done;
@@ -132,7 +145,8 @@ impl Gpg {
                     }
                 }),
             };
-            let own = self.output(usual).map_err(|e| match e.code {
+            let own = self.place(usual).and_then(|own| self.target(&own));
+            let own = own.map_err(|e| match e.code {
                 crate::STOPPED => e,
                 _ => Failure::general(),
             });

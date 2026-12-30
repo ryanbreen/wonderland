@@ -12,6 +12,7 @@ bu-crc = { path = "../bu-crc" }
 bu-diag = { path = "../bu-diag" }
 bu-flate = { path = "../bu-flate" }
 bu-hash = { path = "../bu-hash" }
+bu-secret = { path = "../bu-secret" }
 bu-sys = { path = "../bu-sys" }
 bu-time = { path = "../bu-time" }
 

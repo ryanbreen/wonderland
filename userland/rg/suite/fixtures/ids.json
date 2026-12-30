@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "ids",
+      "kind": "file",
+      "text": "id=1\nskip\nid=2 id=3\n"
+    }
+  ]
+}

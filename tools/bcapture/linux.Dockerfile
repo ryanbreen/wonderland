@@ -219,3 +219,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends dialog whiptail
 RUN apt-get update && apt-get install -y --no-install-recommends nftables=1.1.3-1 \
     && dpkg-query -W -f='${Package}\t${Version}\n' nftables libnftables1 libnftnl11 >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# ripgrep and fd, which Debian calls fdfind. The cases name it fd, as our program is named.
+RUN apt-get update && apt-get install -y --no-install-recommends ripgrep fd-find \
+    && ln -s fdfind /usr/bin/fd \
+    && dpkg-query -W -f='${Package}\t${Version}\n' ripgrep fd-find >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*

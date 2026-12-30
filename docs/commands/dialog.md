@@ -4,7 +4,7 @@
 
 Ask questions in boxes on the terminal, from a shell script.
 
-Compared with **dialog 1.3-20250116**, the version in Debian 13, in 142 of its [154 test cases](../../userland/dialog/suite).
+Compared with **dialog 1.3-20250116**, the version in Debian 13, in 144 of its [154 test cases](../../userland/dialog/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

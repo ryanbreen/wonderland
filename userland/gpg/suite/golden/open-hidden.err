@@ -1,0 +1,5 @@
+{prog}: encrypted with ECDH key, ID 0000000000000000
+{prog}: encrypted with nistp256 key, ID 9DB1533EF252ADB2, created 2026-01-10
+      "Cy Example <cy@example.org>"
+{prog}: anonymous recipient; trying secret key B832CDD1F85BC6EB ...
+{prog}: okay, we are the anonymous recipient.

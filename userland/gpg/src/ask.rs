@@ -4,6 +4,7 @@ use bu_pgp::{
     files::{self, Target},
     say::{shown, Failure, Result},
 };
+use bu_secret::Secret;
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
@@ -17,19 +18,13 @@ impl Gpg {
     pub fn ask(&self, kind: &str, word: &str, text: &str) -> Result<Option<OsString>> {
         let con = &self.con;
         con.flush();
-        if let Some(from) = &self.set.commands {
+        if self.set.commands.is_some() {
             con.status(format!("{kind} {word}"));
-            // The next answer is the one behind this one.
-            let mut answers = self.answers.borrow_mut();
-            let from = match &mut *answers {
-                Some(own) => own,
-                None => answers.insert(files::input(from, true)?),
-            };
-            let line = line(&mut **from)?;
+            let line = self.answer()?;
             if line.is_some() {
                 con.status("GOT_IT");
             }
-            return Ok(line);
+            return Ok(line.map(trimmed));
         }
         if con.batch.get() {
             return Err(stop(con, "Sorry, we are in batchmode - can't get input"));
@@ -46,7 +41,17 @@ impl Gpg {
             stop(con, format_args!("cannot open '/dev/tty': {why}"))
         })?;
         terminal.write_all(text.as_bytes())?;
-        line(&mut terminal)
+        Ok(line(&mut terminal)?.map(trimmed))
+    }
+    /// The next line of the script that answers. The one after that is for the next question.
+    pub fn answer(&self) -> Result<Option<Secret>> {
+        let mut answers = self.answers.borrow_mut();
+        let from = match (&mut *answers, &self.set.commands) {
+            (Some(own), _) => own,
+            (None, Some(name)) => answers.insert(files::input(name, true)?),
+            _ => return Ok(None),
+        };
+        line(&mut **from)
     }
     /// A question that yes or no answers. No answer is no. Where --yes may answer it, whoever asks
     /// looks for that.
@@ -107,8 +112,9 @@ impl Gpg {
     }
 }
 /// A line, byte by byte, so that whoever reads next finds the rest.
-fn line(from: &mut dyn Read) -> Result<Option<OsString>> {
-    let mut own = Vec::new();
+pub fn line(from: &mut dyn Read) -> Result<Option<Secret>> {
+    // It may be a secret, of which no copy stays where it does not grow.
+    let mut own = Vec::with_capacity(bu_secret::MOST);
     let mut byte = [0];
     loop {
         match from.read(&mut byte) {
@@ -120,6 +126,8 @@ fn line(from: &mut dyn Read) -> Result<Option<OsString>> {
             Err(e) => return Err(e.into()),
         }
     }
-    let own = own.trim_ascii().to_vec();
-    Ok(Some(OsString::from_vec(own)))
+    Ok(Some(Secret(own)))
+}
+fn trimmed(own: Secret) -> OsString {
+    OsString::from_vec(own.trim_ascii().to_vec())
 }

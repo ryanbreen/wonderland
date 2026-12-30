@@ -1,0 +1,3 @@
+{prog}: WARNING: running with faked system time: 2026-02-01 00:00:00
+{prog}: nobody@: skipped: No public key
+{prog}: mine.txt: encryption failed: No public key

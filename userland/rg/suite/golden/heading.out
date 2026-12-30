@@ -1,0 +1,21 @@
+./a.txt
+1:needle one
+
+./b.rs
+6:needle
+
+./keep.log
+1:needle
+
+./only-fd
+1:needle
+
+./sub/build/x.C
+1:needle
+
+./sub/build.log
+1:needle
+
+./sub/deep/b.txt
+1:needle
+2:needle needle

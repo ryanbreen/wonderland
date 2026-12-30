@@ -1,1 +1,0 @@
-{prog}: --clear-sign is not here: this gpg checks signatures and keeps public keys, and has no private keys and no passphrases yet
