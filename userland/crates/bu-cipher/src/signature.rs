@@ -162,7 +162,7 @@ pub fn filled(info: &[u8], size: usize) -> Vec<u8> {
 }
 
 /// Apply MGF1 (RFC 8017 section B.2.1) to a block.
-fn mask(bits: usize, seed: &[u8], block: &mut [u8]) {
+pub(crate) fn mask(bits: usize, seed: &[u8], block: &mut [u8]) {
     for (i, part) in block.chunks_mut(bits / 8).enumerate() {
         let pad = hash(bits, &[seed, &(i as u32).to_be_bytes()]);
         for (byte, mask) in part.iter_mut().zip(pad) {

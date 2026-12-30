@@ -99,7 +99,7 @@ pub fn dump(raw: &[u8], width: usize, indent: usize) -> String {
         for at in 0..width {
             match own.get(at) {
                 Some(byte) => {
-                    let end = if at == 7 && own.len() > 8 { '-' } else { ' ' };
+                    let end = if at == 7 { '-' } else { ' ' };
                     let _ = write!(out, "{byte:02x}{end}");
                 }
                 None => out.push_str("   "),
@@ -238,7 +238,7 @@ fn extension(out: &mut Vec<u8>, own: &Extension, indent: usize, unknown: u32) {
                 out.extend(dump(own.value, 13, indent).bytes());
                 out.push(b'\n');
             }
-            EXT_PARSE => match super::asn1parse::listed(own.value) {
+            EXT_PARSE => match super::asn1parse::listed(own.value, true) {
                 Some(text) => {
                     out.extend(text);
                     out.push(b'\n');

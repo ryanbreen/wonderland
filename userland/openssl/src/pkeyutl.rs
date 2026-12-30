@@ -314,7 +314,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
     };
     let mut out = Out::open("pkeyutl", own.value("out"))?;
     if own.has("asn1parse") {
-        match asn1parse::listed(&result) {
+        match asn1parse::listed(&result, true) {
             Some(own) => out.add(own),
             None => return fail("The result is no ASN.1"),
         }

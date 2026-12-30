@@ -1,6 +1,8 @@
 //! Files from a stranger that are damaged, or made to do harm: none ends the program, runs on, or
 //! takes much memory. They are the files of the suite, as text and as DER.
-use super::{args::Format, asn1parse, config::Config, ext, keys, text, text::Parts, trust};
+use super::{
+    args::Format, asn1parse, ca, config::Config, ext, keys, spkac, text, text::Parts, trust,
+};
 use bu_case::Fixture;
 use bu_cipher::{pem, private::Private};
 use bu_damage::run;
@@ -11,7 +13,11 @@ use std::fs;
 const MEMORY: usize = 1 << 20;
 
 fn files(names: &[&str]) -> Vec<Vec<u8>> {
-    let all = Fixture::parse(include_str!("../suite/fixtures/pki.json")).unwrap();
+    of(include_str!("../suite/fixtures/pki.json"), names)
+}
+/// Files of one of the suite's sets.
+pub fn of(all: &str, names: &[&str]) -> Vec<Vec<u8>> {
+    let all = Fixture::parse(all).unwrap();
     let dir = std::env::temp_dir().join(format!(
         "openssl-damaged-{}-{}",
         std::process::id(),
@@ -78,7 +84,7 @@ fn damaged_certificates() {
             }
             examine(&own, &good[7..8], &good[10..11]);
         }
-        asn1parse::listed(raw);
+        asn1parse::listed(raw, true);
     });
 }
 #[test]
@@ -94,6 +100,31 @@ fn damaged_requests_and_lists() {
             if let Some(own) = Listing::read(&own) {
                 text::listing(&own, Parts::default().look);
             }
+        }
+    });
+}
+#[test]
+fn damaged_office() {
+    let good = of(
+        include_str!("../suite/fixtures/office.json"),
+        &["index.txt", "user.spk"],
+    );
+    run("databases", 2000, MEMORY, &good[..1], |raw| {
+        let raw = String::from_utf8_lossy(raw);
+        for line in raw.lines() {
+            ca::Revoked::read(line.split('\t').nth(2).unwrap_or_default());
+        }
+        if let Ok(own) = ca::Book::parse(&raw) {
+            assert!(own.len() <= raw.lines().count());
+        }
+    });
+    let text = String::from_utf8_lossy(&good[1]);
+    let text = text.split_once("SPKAC=").unwrap().1;
+    let good = [spkac::bytes(text).unwrap()];
+    assert!(spkac::Own::read(&good[0]).is_some());
+    run("keys of a form", 800, MEMORY, &good, |raw| {
+        if let Some(own) = spkac::Own::read(raw) {
+            own.signed.made_by(own.info);
         }
     });
 }
@@ -256,7 +287,7 @@ fn files_that_are_made_to_harm() {
         View::read(raw);
         Request::read(raw);
         Listing::read(raw);
-        asn1parse::listed(raw);
+        asn1parse::listed(raw, true);
         keys::blocks(raw, None, &[b"CERTIFICATE"]);
         let _ = keys::from(raw, None, None, Some(&Secret(b"x".to_vec())), "key");
         let _ = bu_tls::pkcs12::read(raw, b"x");

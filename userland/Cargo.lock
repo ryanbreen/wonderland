@@ -4754,6 +4754,7 @@ dependencies = [
  "bu-crypt",
  "bu-damage",
  "bu-diag",
+ "bu-flate",
  "bu-hash",
  "bu-inet",
  "bu-num",

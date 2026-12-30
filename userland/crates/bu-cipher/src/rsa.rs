@@ -1,9 +1,14 @@
 //! RSA signatures and decryption with a private key (RFC 8017), with its primes where they are
 //! there. The time depends only on the size of the key.
 use super::{
+    ct_eq,
     dh::{power, public_power},
+    hash,
     num::{product, Field, Num},
+    random,
+    signature::{mask, sound},
 };
+use std::io;
 
 /// A modulus and the two exponents, as big-endian bytes.
 pub struct Private {
@@ -123,6 +128,84 @@ impl Private {
         own
     }
 }
+/// How RSAES-OAEP pads (RFC 8017 section 7.1): the bits of its hash, and of the one that makes its
+/// masks, as `hash` takes them, and a label.
+#[derive(Clone, Copy)]
+pub struct Oaep<'a> {
+    pub hash: usize,
+    pub mask: usize,
+    pub label: &'a [u8],
+}
+/// Encrypt a message with padding of type 2 (section 7.2.1) for a public key, whose numbers are
+/// big-endian bytes without zeros in front. None if they are not those of a key, or if the message
+/// is too long for it.
+pub fn seal(n: &[u8], e: &[u8], message: &[u8]) -> io::Result<Option<Vec<u8>>> {
+    if !sound(n, e) || message.len() + 11 > n.len() {
+        return Ok(None);
+    }
+    let fill = n.len() - 3 - message.len();
+    let mut whole = Vec::with_capacity(n.len());
+    whole.extend([0, 2]);
+    while whole.len() < 2 + fill {
+        let more = random::<64>()?;
+        let left = 2 + fill - whole.len();
+        whole.extend(more.iter().filter(|b| **b != 0).take(left));
+    }
+    whole.push(0);
+    whole.extend(message);
+    let sealed = public_power(n, &whole, e);
+    bu_sys::wipe(&mut whole);
+    Ok(Some(sealed))
+}
+/// The same with RSAES-OAEP.
+pub fn seal_oaep(n: &[u8], e: &[u8], message: &[u8], how: Oaep) -> io::Result<Option<Vec<u8>>> {
+    let size = how.hash / 8;
+    if !sound(n, e) || message.len() + 2 * size + 2 > n.len() {
+        return Ok(None);
+    }
+    let mut whole = vec![0; n.len()];
+    let (seed, block) = whole[1..].split_at_mut(size);
+    seed.copy_from_slice(&random::<64>()?[..size]);
+    block[..size].copy_from_slice(&hash(how.hash, how.label));
+    let start = block.len() - message.len();
+    block[start - 1] = 1;
+    block[start..].copy_from_slice(message);
+    mask(how.mask, seed, block);
+    mask(how.mask, block, seed);
+    let sealed = public_power(n, &whole, e);
+    bu_sys::wipe(&mut whole);
+    Ok(Some(sealed))
+}
+impl Private {
+    /// What is in a message that is encrypted with RSAES-OAEP (section 7.1.2). Every fault looks
+    /// the same.
+    pub fn open_oaep(&self, message: &[u8], how: Oaep) -> Option<Vec<u8>> {
+        let (length, size) = (self.n.len(), how.hash / 8);
+        if message.len() != length || message >= &self.n || length < 2 * size + 2 {
+            return None;
+        }
+        let mut whole = self.sign(message);
+        let (first, rest) = whole.split_at_mut(1);
+        let (seed, block) = rest.split_at_mut(size);
+        mask(how.mask, block, seed);
+        mask(how.mask, seed, block);
+        let label = ct_eq(&block[..size], &hash(how.hash, how.label));
+        // Where the one behind the zeros is, and whether anything else stands there, found
+        // without a branch.
+        let (mut at, mut found, mut other) = (0, 0, 0);
+        for (i, b) in block.iter().enumerate().skip(size) {
+            let b = std::hint::black_box(*b);
+            let one = usize::from(b == 1) & (1 - found);
+            other |= usize::from(b != 0) & (1 - found) & (1 - one);
+            at |= i * one;
+            found |= one;
+        }
+        let right = (first[0] == 0) & label & (found == 1) & (other == 0);
+        let own = right.then(|| block[at + 1..].to_vec());
+        bu_sys::wipe(&mut whole);
+        own
+    }
+}
 /// The exponent modulo one less than a prime.
 fn shortened<const N: usize>(prime: &[u8], d: &[u8]) -> Vec<u8> {
     // Nothing but additions has an even modulus.
@@ -206,5 +289,21 @@ fn primes_change_no_signature() {
         };
         assert_eq!(padded(2, 8), Some(vec![7; n.len() - 11]));
         assert!(padded(2, 7).is_none() && padded(1, 8).is_none() && own.decrypt(n).is_none());
+        let text = [&[1, 0, 1][..], &[9; 21]].concat();
+        let sealed = seal(n, &[1, 0, 1], &text).unwrap().unwrap();
+        assert_eq!(own.decrypt(&sealed), Some(text.clone()));
+        assert_eq!(seal(n, &[1, 0, 1], &vec![1; n.len() - 10]).unwrap(), None);
+        for (hash, mask, label) in [(160, 160, &b""[..]), (256, 512, b"label")] {
+            let how = Oaep { hash, mask, label };
+            for text in [&text[..], &[], &vec![0; n.len() - 2 * hash / 8 - 2]] {
+                let sealed = seal_oaep(n, &[1, 0, 1], text, how).unwrap().unwrap();
+                assert_eq!(own.open_oaep(&sealed, how).as_deref(), Some(text));
+                let other = Oaep { label: b"x", ..how };
+                assert!(own.open_oaep(&sealed, other).is_none());
+                assert!(own.open_oaep(&sealed[1..], how).is_none());
+            }
+            let long = vec![0; n.len() - 2 * hash / 8 - 1];
+            assert!(seal_oaep(n, &[1, 0, 1], &long, how).unwrap().is_none());
+        }
     }
 }

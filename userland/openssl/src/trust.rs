@@ -179,6 +179,8 @@ pub struct Trust {
     pub trusted: Vec<Vec<u8>>,
     pub others: Vec<Vec<u8>>,
     revoked: Option<Revocations>,
+    /// The lists that this has.
+    raws: Vec<Vec<u8>>,
     lists: Lists,
     now: Option<i64>,
     pub partial: bool,
@@ -246,7 +248,8 @@ impl Trust {
         Ok(Self {
             trusted: all,
             others: more,
-            revoked: Revocations::of(raws),
+            revoked: Revocations::of(raws.clone()),
+            raws,
             lists: match own.has("crl_check_all") {
                 true => Lists::All,
                 false if own.has("crl_check") => Lists::First,
@@ -279,6 +282,7 @@ impl Trust {
             trusted: stores(own)?,
             others: others.transpose()?.unwrap_or_default(),
             revoked: None,
+            raws: Vec::new(),
             lists: Lists::None,
             now: Some(make::now()),
             partial: false,
@@ -290,6 +294,13 @@ impl Trust {
             mail: None,
             address: None,
         })
+    }
+    /// Take these lists of revoked certificates too.
+    pub fn revoke(&mut self, more: &[&[u8]]) {
+        if !more.is_empty() {
+            self.raws.extend(more.iter().map(|own| own.to_vec()));
+            self.revoked = Revocations::of(self.raws.clone());
+        }
     }
     pub fn examine(&self, raw: &[u8]) -> Option<x509::Answer> {
         let question = Question {

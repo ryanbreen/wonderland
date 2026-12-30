@@ -34,9 +34,13 @@ pub fn source(path: Option<&OsStr>) -> io::Result<Box<dyn Read>> {
 /// All of a file, or of standard input. There is room for a key at first, so that no piece of it
 /// stays behind in memory that was too small.
 pub fn read(path: Option<&OsStr>) -> io::Result<Vec<u8>> {
+    read_most(path, LIMIT)
+}
+/// The same up to so many bytes.
+pub fn read_most(path: Option<&OsStr>, limit: u64) -> io::Result<Vec<u8>> {
     let mut raw = Vec::with_capacity(1 << 16);
-    source(path)?.take(LIMIT + 1).read_to_end(&mut raw)?;
-    match raw.len() as u64 > LIMIT {
+    source(path)?.take(limit + 1).read_to_end(&mut raw)?;
+    match raw.len() as u64 > limit {
         true => Err(io::ErrorKind::FileTooLarge.into()),
         false => Ok(raw),
     }

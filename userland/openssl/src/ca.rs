@@ -229,7 +229,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
 
 /// A line of the database.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Entry {
+pub struct Entry {
     /// V for one that counts, R for one that is revoked, and E for one that has ended.
     kind: String,
     /// The times as a certificate has them, without the tag.
@@ -242,13 +242,13 @@ struct Entry {
 }
 /// The database, and whether two certificates that count can have one subject.
 #[derive(Default)]
-struct Book {
+pub struct Book {
     entries: Vec<Entry>,
     unique: bool,
 }
 impl Book {
     /// Six fields in each line with tabs between them. A backslash goes ahead of a tab in one.
-    fn parse(text: &str) -> std::result::Result<Vec<Entry>, String> {
+    pub fn parse(text: &str) -> std::result::Result<Vec<Entry>, String> {
         let mut out = Vec::new();
         for (at, line) in text.lines().enumerate() {
             if line.starts_with('#') || line.is_empty() {

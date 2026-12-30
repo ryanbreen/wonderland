@@ -60,13 +60,13 @@ const OPTIONS: &[Row] = &[
 ];
 
 /// The parts of one (the specification of the KEYGEN element).
-struct Own<'a> {
-    signed: Signed<'a>,
-    info: &'a [u8],
+pub struct Own<'a> {
+    pub signed: Signed<'a>,
+    pub info: &'a [u8],
     challenge: &'a [u8],
 }
 impl<'a> Own<'a> {
-    fn read(raw: &'a [u8]) -> Option<Self> {
+    pub fn read(raw: &'a [u8]) -> Option<Self> {
         let (signed, _) = Signed::read(raw)?;
         let mut text = Der::sequence(signed.text)?;
         let (info, _) = text.element(48)?;
@@ -80,7 +80,7 @@ impl<'a> Own<'a> {
     }
 }
 /// The bytes behind a name in a file of settings.
-fn bytes(text: &str) -> Option<Vec<u8>> {
+pub fn bytes(text: &str) -> Option<Vec<u8>> {
     let own: String = text.split_whitespace().collect();
     pem::decode(own.as_bytes())
 }
