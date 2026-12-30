@@ -144,3 +144,31 @@ pub fn bounded(input: impl Read) -> io::Result<Vec<u8>> {
     }
     Ok(data)
 }
+
+/// The tables of a folder by name, without the copies that editors and packages leave. A folder
+/// that cannot be read is told of on standard error.
+pub fn folder(root: &str) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let entries = match fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(e) => {
+            if e.kind() != io::ErrorKind::NotFound {
+                bu_sys::eprintln!("{root}: {}", bu_diag::file_error(&e));
+            }
+            return found;
+        }
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.as_encoded_bytes();
+        let copy = [&b"~"[..], b".rpmsave", b".rpmorig", b".rpmnew"];
+        if !matches!(name[0], b'.' | b'#')
+            && !copy.iter().any(|end| name.ends_with(end))
+            && entry.path().is_file()
+        {
+            found.push(entry.path())
+        }
+    }
+    found.sort();
+    found
+}

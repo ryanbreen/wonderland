@@ -1,0 +1,131 @@
+.TH JOURNALCTL 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+journalctl \- show the logs of the system in the order of their times
+.SH SYNOPSIS
+.B journalctl [OPTION]... [FIELD=VALUE]...
+.SH DESCRIPTION
+Breenix has no journal of systemd. Its logs are files in /var/log: the messages of the kernel in kernel.log, the output of each service in NAME.log, and what programs send to syslogd(8) in messages, syslog, and auth.log. This command reads them as one, in the order of their times, with the options and the formats of systemd's command. Logs that logrotate(8) rotated and packed are read in their order too.
+.PP
+Who may read a log is up to the mode of its file. The command says on standard error how many logs it may not read, and shows the others.
+.PP
+A message cannot act on the terminal. One that is not plain text appears as its size, as in [12B blob data]. With \-a it is written as it is, and on a terminal each control character is a backslash and three octal digits then. \-o cat does so in any case.
+.SH OPTIONS
+.SS Which messages
+.TP
+.B \-u, \-\-unit=NAME
+Of a service: its output, what init says of it, and what its program sent to syslogd. The option can come more than once, and NAME can be a pattern.
+.TP
+.B \-t, \-\-identifier=NAME, \-T, \-\-exclude\-identifier=NAME
+With this name before the text, or without it.
+.TP
+.B \-k, \-\-dmesg
+Of the kernel, since the system started.
+.TP
+.B \-b, \-\-boot[=WHICH]
+Since the system started. \-1 is the start before, 1 the first one that the logs know, and an ID is one of \-\-list\-boots. all takes the option back.
+.TP
+.B \-S, \-\-since=TIME, \-U, \-\-until=TIME
+Not older, and older than a time.
+.TP
+.B \-p, \-\-priority=LEVEL
+Of this level and the more urgent ones, or a range as in warning..err. The levels are emerg, alert, crit, err, warning, notice, info, and debug, or 0 to 7.
+.TP
+.B \-\-facility=NAME,...
+Of these facilities. help lists them.
+.TP
+.B \-g, \-\-grep=PATTERN, \-\-case\-sensitive[=BOOL]
+Whose text matches a pattern of Perl. A pattern without capitals matches both cases.
+.TP
+.B \-n, \-\-lines[=N]
+The last N messages, 10 without a number, the first ones with +N, or all.
+.TP
+.B FIELD=VALUE
+With this value in a field, as \-o json shows them. Two values for one field mean either, two fields mean both, and + between them means or.
+.SS How to show them
+.TP
+.B \-o, \-\-output=FORMAT
+short, short\-full, short\-iso, short\-iso\-precise, short\-precise, short\-unix, with\-unit, cat, which is the text alone, verbose, json, json\-pretty, json\-sse, or json\-seq.
+.TP
+.B \-\-output\-fields=NAME,...
+Only these fields in verbose and the forms of json.
+.TP
+.B \-r, \-\-reverse
+The newest first.
+.TP
+.B \-f, \-\-follow, \-\-no\-tail
+Show the last 10 messages, or all, and then wait for more. When a log is rotated, the command goes on in the new one.
+.TP
+.B \-e, \-\-pager\-end
+Begin at the end in the pager, with the last 1000 messages.
+.TP
+.B \-a, \-\-all
+Show texts in full that are long, or not plain.
+.TP
+.B \-l, \-\-full, \-\-no\-full
+Do not cut lines, or cut them at the width of the terminal.
+.TP
+.B \-\-utc
+Times in UTC.
+.TP
+.B \-\-no\-hostname
+Leave the name of the host out.
+.TP
+.B \-q, \-\-quiet
+Do not speak of logs that you may not read, and leave out the lines that are not messages.
+.TP
+.B \-\-no\-pager
+Do not use a pager. SYSTEMD_PAGER or PAGER names one, and it is less otherwise.
+.SS Instead of messages
+.TP
+.B \-\-list\-boots
+The starts of the system that the logs know, with the times of the first and the last message.
+.TP
+.B \-\-disk\-usage
+The size of the logs.
+.TP
+.B \-N, \-\-fields, \-F, \-\-field=NAME
+The names of all fields, or the values of one.
+.SS Which logs
+.TP
+.B \-D, \-\-directory=DIR
+The logs in this folder.
+.TP
+.B \-\-root=DIR
+The logs of the system below DIR.
+.TP
+.B \-\-system
+The logs of the system, the only ones here.
+.TP
+.B \-h, \-\-help, \-\-version
+Show the options, or the version.
+.SH TIMES
+A time is a date and a time as in 2026\-12\-30 18:17:16, one of them alone, now, today, yesterday, tomorrow, @ and the seconds since 1970, or a distance as in \-1h30min and '2 days ago'. A weekday may stand in front, and UTC, an offset, or the name of a time zone at the end.
+.SH LEVELS
+A line that a service prints has no level, and counts as info. A line of the kernel without a level counts as a warning, as in dmesg(1). Lines in the older form of syslog carry no level, so \-p leaves them out.
+.SH EXIT STATUS
+0, or 1 for an error, and with \-g if nothing matches.
+.SH LIMITS
+\-x is refused, because Breenix has no catalog of explanations. So are cursors, namespaces, \-\-vacuum\-size and its like, for which logrotate(8) is there, and the formats export, short\-monotonic, and short\-delta.
+.PP
+A log of a service has the time at which the line was read, to the millisecond. A log that a Breenix older than this command wrote has times only where the system started; its lines have the time of the one before.
+.SH HOSTS
+The command reads the logs of Breenix. On a system without its init, it says so and ends with status 1, except with \-D and \-\-root. It never reads a journal of systemd.
+.SH FILES
+/var/log, /etc/syslog.conf, /etc/logrotate.conf
+.SH EXAMPLES
+Follow the ssh server.
+.EX
+journalctl \-f \-u sshd
+.EE
+.PP
+Show what went wrong since the system started.
+.EX
+journalctl \-b \-p err
+.EE
+.PP
+Show the last hour of cron without the pager.
+.EX
+journalctl \-u cron \-\-since '1h ago' \-\-no\-pager
+.EE
+.SH SEE ALSO
+systemctl(1), dmesg(1), syslogd(8), logrotate(8), logger(1)
