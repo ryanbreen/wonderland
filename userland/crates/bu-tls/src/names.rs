@@ -336,11 +336,7 @@ pub fn about(id: u16) -> Option<About> {
     };
     Some(About {
         name,
-        standard: if modern {
-            name.to_string()
-        } else {
-            standard(suite)
-        },
+        standard: if modern { name.to_string() } else { standard(suite) },
         version: match suite.mac {
             _ if modern => "TLSv1.3",
             160 => first,

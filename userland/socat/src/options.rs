@@ -25,6 +25,12 @@ pub(super) const PTY: u32 = 1 << 17;
 pub(super) const SOCKS: u32 = 1 << 18;
 pub(super) const HTTP: u32 = 1 << 19;
 pub(super) const OPENSSL: u32 = 1 << 20;
+pub(super) const SCTP: u32 = 1 << 21;
+pub(super) const DCCP: u32 = 1 << 22;
+pub(super) const UDPLITE: u32 = 1 << 23;
+pub(super) const INTERFACE: u32 = 1 << 24;
+/// The protocols that have ports.
+const PORTS: u32 = TCP | UDP | SCTP | DCCP | UDPLITE;
 const ALL: u32 = u32::MAX;
 const IP: u32 = IP4 | IP6;
 
@@ -99,7 +105,15 @@ const TABLE: &[(&str, Kind, u32)] = &[
     ("sndbuf so-sndbuf", Count, SOCKET),
     ("rcvbuf so-rcvbuf", Count, SOCKET),
     ("bindtodevice if interface so-bindtodevice", Text, SOCKET),
-    ("setsockopt-int", Text, SOCKET),
+    ("type socktype so-type", Count, SOCKET),
+    ("protocol prototype so-protocol so-prototype", Count, SOCKET),
+    ("setsockopt sockopt", Text, SOCKET),
+    ("setsockopt-bin sockopt-bin", Text, SOCKET),
+    ("setsockopt-int sockopt-int", Text, SOCKET),
+    ("setsockopt-string sockopt-string", Text, SOCKET),
+    ("setsockopt-socket sockopt-sock", Text, SOCKET),
+    ("setsockopt-listen sockopt-listen", Text, SOCKET),
+    ("setsockopt-connected sockopt-conn", Text, SOCKET),
     ("backlog", Count, LISTEN),
     ("accept-timeout listen-timeout", Seconds, LISTEN),
     ("fork", Switch, CHILD),
@@ -128,13 +142,38 @@ const TABLE: &[(&str, Kind, u32)] = &[
         Number,
         IP,
     ),
-    ("sourceport sp", Text, TCP | UDP),
-    ("lowport", Switch, TCP | UDP),
+    ("sourceport sp", Text, PORTS),
+    ("lowport", Switch, PORTS),
     ("nodelay tcp-nodelay", Number, TCP),
     ("mss maxseg tcp-maxseg", Count, TCP),
     ("keepidle tcp-keepidle", Count, TCP),
     ("keepintvl tcp-keepintvl", Count, TCP),
     ("keepcnt tcp-keepcnt", Count, TCP),
+    ("sctp-nodelay", Number, SCTP),
+    ("sctp-maxseg", Count, SCTP),
+    ("dccp-set-ccid ccid", Count, DCCP),
+    ("udplite-send-cscov", Count, UDPLITE),
+    ("udplite-recv-cscov", Count, UDPLITE),
+    ("retrieve-vlan", Switch, INTERFACE),
+    ("tun-device", Text, INTERFACE),
+    ("tun-name", Text, INTERFACE),
+    ("tun-type", Text, INTERFACE),
+    ("iff-no-pi no-pi tun-no-pi", Switch, INTERFACE),
+    ("iff-up up", Switch, INTERFACE),
+    ("iff-broadcast", Switch, INTERFACE),
+    ("iff-debug", Switch, INTERFACE),
+    ("iff-loopback loopback", Switch, INTERFACE),
+    ("iff-pointopoint pointopoint", Switch, INTERFACE),
+    ("iff-notrailers notrailers", Switch, INTERFACE),
+    ("iff-running running", Switch, INTERFACE),
+    ("iff-noarp noarp", Switch, INTERFACE),
+    ("iff-promisc promisc", Switch, INTERFACE),
+    ("iff-allmulti allmulti", Switch, INTERFACE),
+    ("iff-master master", Switch, INTERFACE),
+    ("iff-slave slave", Switch, INTERFACE),
+    ("iff-multicast multicast", Switch, INTERFACE),
+    ("iff-portsel portsel", Switch, INTERFACE),
+    ("iff-automedia automedia", Switch, INTERFACE),
     ("path", Text, EXEC),
     ("login dash", Switch, EXEC),
     ("shell", Text, SHELL),

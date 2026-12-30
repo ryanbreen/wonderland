@@ -332,7 +332,7 @@ fn take(
         Ok(Input::Data(size)) => size,
         Ok(Input::Nothing) => return Ok(false),
         Ok(Input::Refused(peer, option)) => {
-            super::socket::refuse(ctx, peer, option);
+            super::socket::refuse(ctx, &peer, option);
             return Ok(false);
         }
         Ok(Input::End) if lane.reader.follow && !lane.reader.ready() => {
@@ -353,6 +353,13 @@ fn take(
             ) =>
         {
             return Ok(false)
+        }
+        // Many servers close without a word, and what came is written. Only the log can say that
+        // someone else may have cut the rest off.
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
+            lane.ended = true;
+            ctx.log.say(Warning, bu_inet::reason(&e));
+            return Ok(true);
         }
         Err(e) => {
             return Err(fail(format!(

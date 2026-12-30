@@ -5980,6 +5980,7 @@ dependencies = [
  "bu-cipher",
  "bu-diag",
  "bu-inet",
+ "bu-netcfg",
  "bu-sys",
  "bu-syslog",
  "bu-time",

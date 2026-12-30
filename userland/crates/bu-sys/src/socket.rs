@@ -116,7 +116,8 @@ pub fn create_multipath(address: SocketAddr) -> io::Result<OwnedFd> {
     }
     create_for(address, Kind::Stream as i32, 262)
 }
-fn create_for(address: SocketAddr, kind: i32, protocol: i32) -> io::Result<OwnedFd> {
+/// A new socket for the family of ADDRESS, with the other numbers of socket(2).
+pub fn create_for(address: SocketAddr, kind: i32, protocol: i32) -> io::Result<OwnedFd> {
     let family = if address.is_ipv4() {
         2
     } else {

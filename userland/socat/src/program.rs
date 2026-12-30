@@ -119,11 +119,7 @@ pub(super) fn group_id(name: &[u8]) -> Result<u32> {
 /// Accounts and groups are looked up before `chroot`: what the new root holds does
 /// not decide who the user is. Returns the variables that describe the user.
 pub(super) fn take_identity(o: &Options) -> Result<Vec<(OsString, OsString)>> {
-    let become_user = o
-        .text("su")
-        .map(user)
-        .transpose()?
-        .map(|user| (user.group_ids(), user));
+    let become_user = o.text("su").map(user).transpose()?.map(|user| (user.group_ids(), user));
     let uid = o.text("setuid").map(user_id).transpose()?;
     let gid = o.text("setgid").map(group_id).transpose()?;
     if let Some(root) = o.text("chroot") {

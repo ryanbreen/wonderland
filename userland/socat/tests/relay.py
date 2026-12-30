@@ -6,6 +6,7 @@ import re
 import select
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,9 @@ import unittest
 # SOCAT can name another one, such as the original.
 SOCAT = os.environ.get("SOCAT") or Path(__file__).resolve().parents[2] / "target/debug/socat"
 HOST = socket.inet_ntoa(socket.INADDR_LOOPBACK.to_bytes(4, "big"))
+# Two certificates that say who they are themselves: of one.test, and of someone else.
+KEYS = Path(__file__).resolve().parents[2] / "batteries/web-server/input"
+ROOT = sys.platform == "linux" and os.geteuid() == 0
 
 
 def free_port(kind=socket.SOCK_STREAM):
@@ -398,6 +402,110 @@ class Relay(unittest.TestCase):
                 proc.communicate(b"hi", timeout=5)
                 self.assertEqual(sock.recvfrom(9), (b"hi", own))
             self.assertEqual((proc.returncode, os.path.exists(own)), (0, False))
+
+    def test_tls_listens(self):
+        port = free_port()
+        self.server(
+            f"OPENSSL-LISTEN:{port},bind={HOST},fork,cert={KEYS}/one.pem,key={KEYS}/one.key"
+            f",cafile={KEYS}/two.pem",
+            "SYSTEM:echo $SOCAT_OPENSSL_X509_SUBJECT; cat",
+        )
+        known = ssl.create_default_context(cafile=f"{KEYS}/one.pem")
+        for own, wanted in ((None, None), ("one", None), ("two", b"CN = *.two.test\nhello")):
+            if own:
+                known.load_cert_chain(f"{KEYS}/{own}.pem", f"{KEYS}/{own}.key")
+            with self.subTest(own=own):
+                plain = connect(socket.AF_INET, (HOST, port))
+                plain.settimeout(5)
+                got = None
+                try:
+                    with known.wrap_socket(plain, server_hostname="one.test") as sock:
+                        sock.sendall(b"hello")
+                        got = b""
+                        while len(got) < len(wanted or b"x"):
+                            got += sock.recv(99) or self.fail("no answer")
+                except (ssl.SSLError, ConnectionError):
+                    got = None
+                self.assertEqual(got, wanted)
+
+    def test_tls_connects(self):
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(f"{KEYS}/one.pem", f"{KEYS}/one.key")
+        with listener(socket.AF_INET, (HOST, 0)) as server:
+            for options, code in (
+                ("cafile={0}/one.pem,cn=one.test", 0),
+                ("cafile={0}/one.pem", 1),
+                ("cafile={0}/two.pem,cn=one.test", 255),
+                ("verify=0", 0),
+            ):
+                with self.subTest(options=options):
+                    address = f"OPENSSL:{HOST}:{server.getsockname()[1]},"
+                    proc = subprocess.Popen(
+                        [SOCAT, "-t5", "-", address + options.format(KEYS)],
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    )
+                    with server.accept()[0] as plain:
+                        plain.settimeout(5)
+                        try:
+                            with context.wrap_socket(plain, server_side=True) as sock:
+                                if code == 0:
+                                    proc.stdin.write(b"ask")
+                                    proc.stdin.flush()
+                                    self.assertEqual(sock.recv(9), b"ask")
+                                    # The end of the input does not hold the answer up.
+                                    proc.stdin.close()
+                                    self.assertEqual(sock.recv(9), b"")
+                                    sock.sendall(b"reply")
+                                else:
+                                    self.assertEqual(sock.recv(9), b"")
+                        except (ssl.SSLError, ConnectionError):
+                            self.assertNotEqual(code, 0)
+                    self.assertEqual(proc.wait(timeout=5), code)
+                    self.assertEqual(proc.stdout.read(), b"" if code else b"reply")
+                    if code == 0:
+                        # The server has closed without a word.
+                        self.assertIn(b"the connection ended before TLS did", proc.stderr.read())
+                    for file in (proc.stdin, proc.stdout, proc.stderr):
+                        file.close()
+
+    def test_addresses_that_are_bytes(self):
+        port = free_port()
+        where = f"x{port:04x} x{socket.inet_aton(HOST).hex()} x{bytes(8).hex()}"
+        self.server(f"SOCKET-LISTEN:2:6:{where},fork", "SYSTEM:echo $SOCAT_PEERADDR; cat")
+        got = ask(connect(socket.AF_INET, (HOST, port)), b"hello")
+        self.assertEqual(got, f"{HOST}\nhello".encode())
+        self.assertEqual(run("-", f"SOCKET-CONNECT:2:6:{where}", data=b"x")[:2],
+                         (0, f"{HOST}\nx".encode()))
+        self.assertEqual(run("-", "SOCKET-CONNECT:2:6:x123")[0], 1)
+        with listener(socket.AF_INET, (HOST, 0)) as own:
+            proc = subprocess.Popen(
+                [SOCAT, "-t5", f"ACCEPT-FD:{own.fileno()}", "EXEC:cat"], pass_fds=[own.fileno()]
+            )
+            self.assertEqual(ask(connect(socket.AF_INET, own.getsockname()), b"on"), b"on")
+            self.assertEqual(proc.wait(timeout=5), 0)
+
+    @unittest.skipUnless(ROOT, "needs the rights of root on Linux")
+    def test_other_protocols(self):
+        port = free_port()
+        for name in ("SCTP", "UDPLITE"):
+            with self.subTest(name=name):
+                self.server(f"{name}4-LISTEN:{port},bind={HOST}", "SYSTEM:read a; echo got $a")
+                time.sleep(0.3)
+                # SCTP has no connection that is open one way only.
+                got = run("-t1", "-T1", "-", f"{name}4:{HOST}:{port},shut-none", data=b"one\n")
+                self.assertEqual(got[:2], (0, b"got one\n"), got)
+        # A packet to this machine itself comes back, without the header of IPv4.
+        for address in (f"IP4-DATAGRAM:{HOST}:253", "IP6-SENDTO:[::1]:253"):
+            with self.subTest(address=address):
+                self.assertEqual(run("-t.3", "-", address, data=b"packet"), (0, b"packet", []))
+        with self.subTest("a network interface"):
+            wanted = bytes(12) + b"\x88\xb5frame"
+            proc = subprocess.Popen(
+                [SOCAT, "-u", "-T.5", "INTERFACE:lo", "-"], stdout=subprocess.PIPE
+            )
+            time.sleep(0.2)
+            self.assertEqual(run("-u", "-", "INTERFACE:lo", data=wanted), (0, b"", []))
+            self.assertIn(wanted, proc.communicate(timeout=5)[0])
 
     def child(self, *args):
         proc = subprocess.Popen([SOCAT, "-T3", *args], stdin=subprocess.DEVNULL)

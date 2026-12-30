@@ -1,6 +1,7 @@
 //! Relay between two addresses. See socat(1), OPTIONS and ADDRESS TYPES.
 #![forbid(unsafe_code)]
 mod address;
+mod any;
 mod channel;
 mod lex;
 mod log;

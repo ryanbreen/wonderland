@@ -124,6 +124,63 @@ two forms, and the four of datagrams below, exist for UDP.
 Exchange packets with one address, answer the sender of one packet, only
 receive, or use a broadcast or multicast address.
 .TP
+.BR SCTP:\fIhost\fR:\fIport\fR ", " SCTP-LISTEN ", " DCCP ", " DCCP-LISTEN ", " UDPLITE
+The same with another protocol, where the system has it: the forms of TCP for
+SCTP and DCCP, and those of UDP for UDPLITE. SCTP cannot end one direction
+alone, so an answer to the end of the data needs
+.BR shut-none .
+.TP
+.BR OPENSSL:\fIhost\fR:\fIport\fR ", " OPENSSL-LISTEN:\fIport\fR
+Connect or accept with TLS, version 1.2 or 1.3. A client checks the
+certificate of the server and its name, and a server the certificate of the
+client, against
+.BR cafile " or " capath .
+.B verify=0
+takes any, or none. A listener needs a
+.BR cert .
+.TP
+.BR IP-SENDTO:\fIhost\fR:\fIprotocol\fR ", " IP-DATAGRAM ", " IP-RECVFROM:\fIprotocol\fR ", " IP-RECV
+Exchange raw IP packets of the protocol with this number, as with UDP. IP4 and
+IP6 choose the version. A packet arrives without its header, and is sent
+without one unless the number is 255. This needs the rights of root.
+.TP
+.BR INTERFACE:\fIname\fR
+Exchange whole frames of a network interface, with the headers of its link.
+Frames that this machine sends do not show. With
+.B type=2
+they come and go without the header, and
+.B retrieve-vlan
+puts the tag of a VLAN back into a frame.
+.TP
+.BR TUN ", " TUN:\fIaddress\fR/\fIbits\fR
+Make a network interface whose packets are the data of this address. Options:
+.BR iff-up ,
+without which it carries nothing,
+.BR tun-name ,
+.B tun-type=tap
+for whole frames,
+.BR iff-no-pi ,
+.BR tun-device ,
+and the flags of
+.BR netdevice (7),
+such as
+.BR iff-promisc .
+.TP
+.BR SOCKET-CONNECT:\fIdomain\fR:\fIprotocol\fR:\fIaddress\fR ", " SOCKET-LISTEN
+Use a stream socket of any family, by its numbers. The address is what comes
+after the family in the address of
+.BR bind (2),
+as data (below).
+.TP
+.BR SOCKET-SENDTO:\fIdomain\fR:\fItype\fR:\fIprotocol\fR:\fIaddress\fR ", " SOCKET-DATAGRAM ", " SOCKET-RECV ", " SOCKET-RECVFROM
+Use a socket for packets of any family in the same way.
+.TP
+.BR VSOCK-CONNECT:\fIcid\fR:\fIport\fR ", " VSOCK-LISTEN:\fIport\fR
+Connect a virtual machine and its host.
+.TP
+.BR ACCEPT-FD:\fInumber\fR
+Accept a client of a socket that is open already and listens.
+.TP
 .BR UNIX-CONNECT:\fIfile\fR ", " UNIX-LISTEN ", " UNIX-CLIENT
 Use a local socket. UNIX-SENDTO, UNIX-RECVFROM, and UNIX-RECV are those of
 packets. The same names with ABSTRACT use Linux names without a file.
@@ -172,22 +229,62 @@ Set the mode and owner of what is made, or when it is removed.
 .BR su=\fIuser\fR ", " setuid ", " setgid ", " chroot ", " chdir
 Change what the process may do after opening the address. A \fIuser\fR of digits
 alone is a user ID. The accounts and groups are those outside of the new root.
+.TP
+.BR cafile=\fIfile\fR ", " capath=\fIdirectory\fR ", " cert=\fIfile\fR ", " key=\fIfile\fR
+Name the authorities to trust, and the certificate and the key of this side for
+TLS. The key can be in the file of the certificate.
+.TP
+.BR verify ", " commonname=\fIname\fR ", " snihost=\fIname\fR ", " no-sni
+Choose whether TLS checks the other side, which name it must have, and which
+one the greeting asks for.
+.TP
+.BR min-version ", " max-version ", " cipher=\fIlist\fR ", " maxfraglen=\fIn\fR ", " maxsendfrag=\fIn\fR
+Choose the versions and ciphers of TLS, and the length of its records.
+.TP
+.BR sctp-nodelay ", " sctp-maxseg=\fIn\fR ", " ccid=\fIn\fR ", " udplite-send-cscov=\fIn\fR ", " udplite-recv-cscov=\fIn\fR
+Set options of SCTP, DCCP, and UDP-Lite.
+.TP
+.BR type=\fIn\fR ", " protocol=\fIn\fR ", " setsockopt=\fIlevel\fR:\fIoption\fR:\fIdata\fR
+Choose the type or the protocol of a socket, or set one of its options by
+number. setsockopt-int takes an integer, setsockopt-string a text,
+setsockopt-listen is for a socket that listens, and setsockopt-connected for a
+connection.
 .PP
 .B \-hh
 lists every option, with its other names.
+.SS Data
+Some addresses and options are bytes, written as a letter for the type and its
+value: x and pairs of hexadecimal digits; i, s, l, and b for a decimal integer of
+the size of a C int, short, long, or char, and the same in capitals without a
+sign; or characters in quotes. White space can part more values of the same type.
 .SH ENVIRONMENT
 A program run by EXEC, SYSTEM, or SHELL gets SOCAT_PEERADDR,
 SOCAT_PEERPORT, SOCAT_SOCKADDR, SOCAT_SOCKPORT, SOCAT_PID, SOCAT_PPID, and
 SOCAT_VERSION. The last one names the version compared with, 1.8.0.3.
+.PP
+With TLS it also gets SOCAT_OPENSSL_CIPHER, SOCAT_OPENSSL_PROTO_VERSION, and,
+when the other side has a certificate, SOCAT_OPENSSL_X509_SUBJECT,
+SOCAT_OPENSSL_X509_ISSUER, and one variable for each part of the subject, such
+as SOCAT_OPENSSL_X509_COMMONNAME.
 .SH "EXIT STATUS"
 0 after a transfer, 1 after an error, and 128 plus its number after a
 signal. A program that fails gives 1, or its own status with nofork.
 .SH NOTES
-TLS, SCTP, DCCP, UDP-Lite, raw IP, SOCKET-, TUN, INTERFACE, VSOCK, POSIXMQ,
-READLINE, and a SOCKS5 listener are not supported. Neither are \-g, \-s, a
+DTLS (OPENSSL-DTLS-CLIENT and OPENSSL-DTLS-SERVER), POSIXMQ, READLINE, and a
+SOCKS5 listener are not supported. Neither are \-g, \-s, a
 mask after \-S, bind with UNIX-CONNECT, and the options for file locks,
 TCP wrappers, network namespaces, name servers, and other terminal
-settings. They are refused, never ignored.
+settings. They are refused, never ignored. INTERFACE, TUN, and VSOCK are for
+Linux.
+.PP
+TLS has no versions before 1.2, and no ciphers without encryption or without a
+certificate. A certificate that has a list of names is not also known by its
+common name. When the other side closes the connection before it ends TLS,
+which someone in between can also do, a warning says so.
+.PP
+The value of a socket option that is set by number has at most four bytes, but
+for the few whose longer value is known to be plain data. A number in data has
+to fit into its type, and a tun-name into 15 characters.
 .PP
 With
 .BR pipes ,
@@ -195,12 +292,11 @@ a program sees the end of its input at once. The reference leaves the
 pipe open until \-t runs out. SIGPIPE keeps its usual action in a program,
 which the reference leaves ignored.
 .PP
-Where the reference can lose data, this socat does not follow it. An address
-that has to be read fails before it opens if it can only be written, as with
-CREATE; the reference empties the file first. PIPE does not write to a file
-that is not a named pipe, and trunc does not empty a file that is only read.
-When a program that only takes data fails, or the shell of SHELL is missing,
-so does this socat; the reference exits with 0.
+An address that has to be read fails before it opens if it can only be written,
+as with CREATE, so the file stays as it is. PIPE does not write to a file that
+is not a named pipe, and trunc does not empty a file that is only read. When a
+program that only takes data fails, or the shell of SHELL is missing, so does
+this socat.
 .PP
 IPv6 listeners also take IPv4 clients where the system is set up so. The
 option ipv6only turns them away.
@@ -218,6 +314,12 @@ socat UNIX-LISTEN:control,fork EXEC:./handler
 Save the standard input to a file.
 .EX
 socat \-u STDIN OPEN:record,creat,trunc
+.EE
+.PP
+Serve a program with TLS, and talk to it.
+.EX
+socat OPENSSL-LISTEN:4433,fork,cert=server.pem,verify=0 EXEC:./handler
+socat \- OPENSSL:server:4433,cafile=authority.pem
 .EE
 .PP
 Make a terminal that talks to a Unix socket.

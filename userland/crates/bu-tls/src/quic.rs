@@ -390,12 +390,7 @@ impl<'a> Client<'a> {
         let (tx, rx) = schedule.application(log);
         self.diary.application(schedule, &tx, &rx, log);
         let requested = self.requested.take();
-        let own = answers(
-            log,
-            requested.as_ref(),
-            self.settings.identity,
-            &schedule.client,
-        )?;
+        let own = answers(log, requested.as_ref(), self.settings.identity, &schedule.client)?;
         let session = Session {
             version: Version::Tls13,
             suite: tx.suite,

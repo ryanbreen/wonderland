@@ -397,7 +397,9 @@ pub fn write(certificates: &[New], keys: &[New], how: &How) -> std::io::Result<V
     }
     let safes = der::value(48, &safes.concat());
     let mac = match how.mac {
-        Some(own) => locked::seal_package(&safes, &wide, own.hash, own.rounds, own.salt)?,
+        Some(own) => {
+            locked::seal_package(&safes, &wide, own.hash, own.rounds, own.salt)?
+        },
         None => Vec::new(),
     };
     bu_sys::wipe(&mut wide);
@@ -414,10 +416,7 @@ fn both_ways() {
         name: name.map(Into::into),
         id: name.map(|_| vec![1, 2]),
     };
-    let certificates = [
-        new(b"\x30\x00", Some("a \u{e9}")),
-        new(b"\x30\x01\x05", None),
-    ];
+    let certificates = [new(b"\x30\x00", Some("a \u{e9}")), new(b"\x30\x01\x05", None)];
     let ciphers = [
         None,
         Some(Scheme::Usual(Cipher::Aes(32))),
@@ -442,16 +441,10 @@ fn both_ways() {
         let shape: Vec<_> = own.safes.iter().map(|safe| safe.bags.len()).collect();
         assert_eq!(shape, [2, 1]);
         let one = &own.safes[0].bags[0];
-        assert_eq!(
-            (one.content, &one.raw[..]),
-            (Content::Certificate, &b"\x30\x00"[..])
-        );
+        assert_eq!((one.content, &one.raw[..]), (Content::Certificate, &b"\x30\x00"[..]));
         let name = (NAME.to_vec(), b"\x1e\x06\0a\0 \0\xe9".to_vec());
         // The shorter one goes first.
-        assert_eq!(
-            one.attributes,
-            [(ID.to_vec(), b"\x04\x02\x01\x02".to_vec()), name]
-        );
+        assert_eq!(one.attributes, [(ID.to_vec(), b"\x04\x02\x01\x02".to_vec()), name]);
         assert_eq!(own.safes[1].bags[0].raw, key);
         assert!(is(&raw) && !is(&raw[1..]) && !is(&key));
         assert!(matches!(read(&raw, b"Sesame"), Err(Shut::Seal)));

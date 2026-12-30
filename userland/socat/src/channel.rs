@@ -1,7 +1,8 @@
 //! The two ends of a transfer: where each reads and writes, what happens to
 //! the data on the way, and how each hears that the other has finished.
-use super::{log::*, options::Options, secure::Secure, socket::Guard};
+use super::{any::Sieve, log::*, options::Options, secure::Secure, socket::Guard};
 use bu_inet::Cidr;
+use bu_sys::any_socket::{self, Place};
 use std::{
     cell::RefCell,
     fs::File,
@@ -19,16 +20,39 @@ pub(super) enum Peer {
     Udp(SocketAddr),
     /// The path of a UNIX socket.
     Unix(super::socket::Local),
+    Any(Place),
 }
 pub(super) enum Datagram {
     Udp(UdpSocket),
     Unix(UnixDatagram),
+    /// A raw socket, whose packets come with their header under IPv4.
+    Raw(UdpSocket),
+    /// A socket of another family, and whether a VLAN tag goes back into the packet.
+    Any { fd: OwnedFd, tagged: bool },
+}
+/// Take the header of IPv4 (RFC 791, section 3.1) out of a packet.
+pub(super) fn beheaded(buf: &mut [u8], size: usize) -> usize {
+    let head = buf.first().map_or(0, |b| usize::from(b & 15) * 4);
+    let head = head.clamp(20, 60).min(size);
+    buf.copy_within(head..size, 0);
+    size - head
+}
+/// Put a VLAN tag behind the two addresses of a frame.
+fn tag(buf: &mut [u8], size: usize, tag: [u8; 4]) -> usize {
+    if size < 12 || size + 4 > buf.len() {
+        return size;
+    }
+    buf.copy_within(12..size, 16);
+    buf[12..16].copy_from_slice(&tag);
+    size + 4
 }
 impl Datagram {
     pub fn fd(&self) -> BorrowedFd<'_> {
         match self {
             Self::Udp(s) => s.as_fd(),
             Self::Unix(s) => s.as_fd(),
+            Self::Raw(s) => s.as_fd(),
+            Self::Any { fd, .. } => fd.as_fd(),
         }
     }
     pub fn receive(&self, buf: &mut [u8]) -> io::Result<(usize, Option<Peer>)> {
@@ -37,12 +61,29 @@ impl Datagram {
             Self::Unix(s) => s
                 .recv_from(buf)
                 .map(|(n, from)| (n, super::socket::Local::of(&from).map(Peer::Unix))),
+            Self::Raw(s) => {
+                let (size, from) = s.recv_from(buf)?;
+                let size = if from.is_ipv4() { beheaded(buf, size) } else { size };
+                Ok((size, Some(Peer::Udp(from))))
+            }
+            Self::Any { fd, tagged } => {
+                let (size, from, vlan) = any_socket::receive(fd.as_fd(), buf)?;
+                let size = match vlan.filter(|_| *tagged) {
+                    Some(vlan) => tag(buf, size, vlan),
+                    None => size,
+                };
+                Ok((size, Some(Peer::Any(from))))
+            }
         }
     }
     fn send(&self, data: &[u8], to: Option<&Peer>) -> io::Result<usize> {
         match (self, to) {
-            (Self::Udp(s), Some(Peer::Udp(to))) => s.send_to(data, to),
-            (Self::Udp(s), _) => s.send(data),
+            (Self::Udp(s) | Self::Raw(s), Some(Peer::Udp(to))) => s.send_to(data, to),
+            (Self::Udp(s) | Self::Raw(s), _) => s.send(data),
+            (Self::Any { fd, .. }, Some(Peer::Any(to))) => {
+                any_socket::send(fd.as_fd(), data, Some(to))
+            }
+            (Self::Any { fd, .. }, _) => any_socket::send(fd.as_fd(), data, None),
             (Self::Unix(s), Some(Peer::Unix(to))) => s.send_to_addr(data, &to.address()?),
             (Self::Unix(s), _) => s.send(data),
         }
@@ -50,11 +91,15 @@ impl Datagram {
 }
 
 /// The peers whose packets count.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum Filter {
     Any,
     Only(SocketAddr),
     Guard(Guard),
+    Place(Place),
+    Sieve(Sieve),
+    /// Everyone's but this machine's own, on an interface.
+    Arriving,
 }
 /// Whether ADDRESS is in RANGE. An IPv6 socket shows an IPv4 peer as a mapped
 /// address, which counts as the IPv4 one.
@@ -149,8 +194,8 @@ pub(super) enum Input {
     End,
     /// Nothing for this transfer.
     Nothing,
-    /// A packet that an option turns away, and the option.
-    Refused(SocketAddr, &'static str),
+    /// A packet that an option turns away: who sent it, and the option.
+    Refused(String, &'static str),
 }
 impl Reader {
     pub fn new(way: Way) -> Self {
@@ -213,7 +258,15 @@ impl Reader {
                     (Filter::Only(a), Some(Peer::Udp(b))) if a == b => {}
                     (Filter::Guard(guard), Some(Peer::Udp(peer))) => {
                         if let Some(option) = guard.refusal(*peer) {
-                            return Ok(Input::Refused(*peer, option));
+                            return Ok(Input::Refused(super::socket::shown(*peer), option));
+                        }
+                    }
+                    (Filter::Place(a), Some(Peer::Any(b))) if a == b => {}
+                    (Filter::Arriving, Some(Peer::Any(from))) if !super::any::is_outgoing(from) => {
+                    }
+                    (Filter::Sieve(sieve), Some(Peer::Any(peer))) => {
+                        if let Some(option) = sieve.refusal(peer) {
+                            return Ok(Input::Refused(super::any::shown(peer), option));
                         }
                     }
                     _ => return Ok(Input::Nothing),
@@ -417,7 +470,7 @@ impl End {
 
 #[cfg(test)]
 mod tests {
-    use super::{within, Line};
+    use super::{beheaded, tag, within, Line};
     use bu_inet::Cidr;
 
     // The bytes that socat 1.8.0.3 writes for these.
@@ -431,6 +484,21 @@ mod tests {
             Line::Cr.convert(Line::CrNl, b"a\rb\nc\r\nd"),
             b"a\r\nb\nc\r\n\nd"
         );
+    }
+
+    #[test]
+    fn headers_and_tags_of_packets() {
+        let mut packet = [0u8; 30];
+        packet[0] = 0x46;
+        packet[24..27].copy_from_slice(b"abc");
+        assert_eq!((beheaded(&mut packet, 27), &packet[..3]), (3, &b"abc"[..]));
+        // What the first byte says cannot be more than there is.
+        packet[0] = 0x4f;
+        assert_eq!((beheaded(&mut packet, 21), beheaded(&mut packet, 0)), (0, 0));
+        let mut frame = *b"receiversendertype....";
+        assert_eq!(tag(&mut frame, 18, *b"VLAN"), 22);
+        assert_eq!(&frame, b"receiversendVLANertype");
+        assert_eq!(tag(&mut frame, 20, *b"VLAN"), 20);
     }
 
     #[test]

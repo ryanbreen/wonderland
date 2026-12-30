@@ -21,10 +21,7 @@ impl Revocations {
     }
     /// Those of these lists, each in DER, that can be read. None without any.
     pub fn of(lists: Vec<Vec<u8>>) -> Option<Self> {
-        let lists: Vec<_> = lists
-            .into_iter()
-            .filter(|raw| List::parse(raw).is_some())
-            .collect();
+        let lists: Vec<_> = lists.into_iter().filter(|raw| List::parse(raw).is_some()).collect();
         (!lists.is_empty()).then_some(Self(lists))
     }
     /// Whether the lists of `issuer` leave out this certificate, which it
