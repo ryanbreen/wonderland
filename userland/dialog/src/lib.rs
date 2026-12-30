@@ -34,7 +34,7 @@ const NAME: bu_diag::Diagnostics<'static> = bu_diag::Diagnostics("dialog");
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let failed = |message: &str, hint: &str| {
         let message = bu_boxes::text::visible(message.as_bytes());
-        eprintln!("dialog: {message}{hint}");
+        bu_sys::eprintln!("dialog: {message}{hint}");
         ExitCode::from(status("DIALOG_ERROR", 255))
     };
     let arguments: Vec<OsString> = argv.skip(1).collect();
@@ -157,7 +157,7 @@ fn run(whole: Whole, config: &Config) -> Result<u8, String> {
     }
     stage.close(None);
     if end == End::Timeout {
-        eprintln!("dialog: nobody answered in time");
+        bu_sys::eprintln!("dialog: nobody answered in time");
     }
     write(&mut answers, &answer.text)?;
     Ok(status)

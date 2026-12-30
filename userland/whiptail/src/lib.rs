@@ -31,9 +31,11 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Err((message, status)) => {
             let message = bu_boxes::text::visible(message.as_bytes());
             if status == ERROR {
-                eprintln!("whiptail: {message}\nTry 'whiptail --help' for more information.");
+                bu_sys::eprintln!(
+                    "whiptail: {message}\nTry 'whiptail --help' for more information."
+                );
             } else {
-                eprintln!("{message}");
+                bu_sys::eprintln!("{message}");
             }
             return ExitCode::from(status);
         }
@@ -41,7 +43,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match run(wanted) {
         Ok(status) => ExitCode::from(status),
         Err(message) => {
-            eprintln!("whiptail: {}", bu_boxes::text::visible(message.as_bytes()));
+            bu_sys::eprintln!("whiptail: {}", bu_boxes::text::visible(message.as_bytes()));
             ExitCode::from(ERROR)
         }
     }

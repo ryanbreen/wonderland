@@ -525,7 +525,7 @@ fn expand(arguments: Vec<Vec<u8>>) -> Result<VecDeque<Token>, String> {
             b"--args" => {
                 for (i, argument) in from.iter().enumerate() {
                     let shown = bu_boxes::text::visible(argument);
-                    eprintln!("dialog: argument {}: {shown}", i + 1);
+                    bu_sys::eprintln!("dialog: argument {}: {shown}", i + 1);
                 }
             }
             _ => to.push_back((argument, false)),
