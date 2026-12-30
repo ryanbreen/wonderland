@@ -30,8 +30,8 @@ retry=NUMBER (1), use_authtok, authtok_type=WORD, enforce_for_root, file=FILE, a
 .TP
 .BR pam_faillock.so " (auth, account)"
 Locks an account for a while after failed attempts.
-.BR faillock (8)
-describes it and its file.
+.BR faillock.conf (5)
+describes its settings and its rules, and faillock(8) shows what it counted.
 .TP
 .BR pam_faildelay.so " (auth)"
 A refusal takes about this long: delay=MICROSECONDS, or else the seconds of FAIL_DELAY in /etc/login.defs. An hour is the most.
@@ -148,4 +148,4 @@ A new password is not held against a dictionary.
 .I /etc/security
 access.conf, faillock.conf, group.conf, limits.conf, pam_env.conf, pwhistory.conf, time.conf, and opasswd.
 .SH SEE ALSO
-pam.d(5), faillock(8), limits.conf(5), passwd(5), su(1), login(1), sudo(8)
+pam.d(5), faillock.conf(5), faillock(8), limits.conf(5), passwd(5), su(1), login(1), sudo(8)

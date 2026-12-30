@@ -400,7 +400,7 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 655 names, 627 have been compared
+  (trixie) today, and we'll follow it as it moves. Of 656 names, 628 have been compared
   only with Debian stable's version, 19 with a different version in some or all cases, and
   6 with no original yet. The last three are `bsh`, `psh`, and
   `tones`, which have no original.
@@ -746,12 +746,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 18,683 cases. bcapture records the 17,013 marked
+The suites' manifests hold 18,694 cases. bcapture records the 17,024 marked
 `"source":"gnu"`, and the 1,670 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 17,989 rows, for 620 commands: 17,847 name a pinned reference
+ORACLE files hold 18,000 rows, for 621 commands: 17,858 name a pinned reference
 program (891 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 730 of 18,683
+no reference (`none`): Breenix-only cases with no reference golden. 730 of 18,694
 cases have no ORACLE row (730 of the 1,670 marked `manual`).
 <!-- goldens: end -->
 

@@ -2,14 +2,16 @@
 
 # faillock
 
-Failed logins, and the locks that they lead to.
+Show failed logins, and end the locks that they lead to.
 
 Compared with **Linux-PAM 1.7.0**, the version in Debian 13, in all of its [11 test cases](../../userland/faillock/suite).
+
+[Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Rules](#rules) · [Settings](#settings) · [Exit status](#exit-status) · [Files](#files) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Exit status](#exit-status) · [Files](#files) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -26,9 +28,9 @@ faillock --user alice --reset
 faillock [--conf FILE] [--dir DIRECTORY] [--user USER] [--reset]
 ```
 
-The module `pam_faillock` counts the failed logins of each user, and locks the account for a while when there are too many. faillock shows what it counted, and with `--reset` it ends a lock. Without `--user` it does so for every user with a file.
+The module `pam_faillock` counts the failed logins of each user, and locks the account for a while when there are too many. faillock shows what it counted, and with `--reset` it ends a lock. Without `--user` it does so for every user with a file. [faillock.conf(5)](faillock.conf.5.md) says how many failures lock an account, and for how long, and has rules to copy.
 
-The attempts are in a folder with a file for each user, `/run/faillock` by default, in the format of Debian 13. The folder does not survive a restart unless the settings name another one. Only root can clear a file that is not their own, and a user can read their own.
+The attempts are in a folder with a file for each user, `/run/faillock` by default, in the format of Debian 13. The folder does not survive a restart unless the settings name another one. A user can read and clear their own file, and root can do so for everybody.
 
 Each line has the time, the kind of the source (TTY for a terminal, RHOST for another host, and SVC for a service), the source, and V if the attempt still counts, or I if it does not.
 
@@ -63,58 +65,6 @@ A character of a source that could control a terminal is shown as a question mar
 
 The files that [faillog(8)](faillog.md) and tally programs use are others, and this program does not read them.
 
-## Rules
-
-The module stands in the rules of [pam.d(5)](pam.d.5.md) in three ways. preauth, in front of the password, refuses an account that is locked. authfail, behind it, counts a failure. authsucc, for a password that was right, forgets the failures, unless the account is locked. As a rule of the type account the module forgets them too.
-
-```
-auth     required                    pam_faillock.so preauth
-auth     [success=1 default=ignore]  pam_unix.so
-auth     [default=die]               pam_faillock.so authfail
-auth     required                    pam_faillock.so authsucc
-account  required                    pam_unix.so
-```
-
-## Settings
-
-`/etc/security/faillock.conf` has a setting on each line, and the argument of a rule counts for more. A # starts a comment.
-
-- **`deny = NUMBER`**\
-  How many failures lock an account (3). 0 locks nobody.
-
-- **`fail_interval = SECONDS`**\
-  Only failures within this time count together (900).
-
-- **`unlock_time = SECONDS`**\
-  How long a lock lasts (600). With 0 or never, only faillock `--reset` ends it.
-
-- **`even_deny_root`**\
-  Lock root too.
-
-- **`root_unlock_time = SECONDS`**\
-  How long a lock of root lasts. The default is `unlock_time`.
-
-- **`admin_group = GROUP`**\
-  The members of GROUP count as root.
-
-- **`dir = DIRECTORY`**\
-  The folder with the files.
-
-- **`silent`**\
-  Do not tell the user about a lock.
-
-- **`audit`**\
-  Write the name of an unknown user to the log.
-
-- **`no_log_info`**\
-  Do not write to the log that an account is locked.
-
-- **`local_users_only`**\
-  Count only for the users in `/etc/passwd`.
-
-- **`nodelay`**\
-  Do not wait after a failure.
-
 ## Exit status
 
 0, 1 for a wrong option or a user who does not exist, 2 if the folder cannot be read, or 3 for a file that cannot be read or written.
@@ -127,8 +77,12 @@ account  required                    pam_unix.so
 - **`/etc/security/faillock.conf`**\
   The settings.
 
+## Where it works
+
+On macOS and FreeBSD no program counts attempts in this way, so there is something to show only for a folder from another system, with `--dir`.
+
 ## Related
 
-[pam.d(5)](pam.d.5.md), [pam\_modules(8)](pam_modules.md), [faillog(8)](faillog.md), [login(1)](login.md), [su(1)](su.md)
+[faillock.conf(5)](faillock.conf.5.md), [pam.d(5)](pam.d.5.md), [pam\_modules(8)](pam_modules.md), [faillog(8)](faillog.md), [login(1)](login.md), [su(1)](su.md)
 
 [Manual page](../../userland/man/pages/man8/faillock.8) · [All commands](README.md)

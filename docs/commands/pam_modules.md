@@ -34,7 +34,7 @@ Netgroups are not known. A rule for one in access.conf, time.conf, or group.conf
   Keeps a user from taking one of the last 10 passwords again. The hashes are in `/etc/security/opasswd`. It takes `remember=NUMBER`, `retry=NUMBER` (1), `use_authtok`, `authtok_type=WORD`, `enforce_for_root`, `file=FILE`, and `conf=FILE`. The same words are in `/etc/security/pwhistory.conf`, a line for each.
 
 - **`pam_faillock.so (auth, account)`**\
-  Locks an account for a while after failed attempts. [faillock(8)](faillock.md) describes it and its file.
+  Locks an account for a while after failed attempts. [faillock.conf(5)](faillock.conf.5.md) describes its settings and its rules, and [faillock(8)](faillock.md) shows what it counted.
 
 - **`pam_faildelay.so (auth)`**\
   A refusal takes about this long: `delay=MICROSECONDS`, or else the seconds of `FAIL_DELAY` in `/etc/login.defs`. An hour is the most.
@@ -130,6 +130,6 @@ Netgroups are not known. A rule for one in access.conf, time.conf, or group.conf
 
 ## Related
 
-[pam.d(5)](pam.d.5.md), [faillock(8)](faillock.md), [limits.conf(5)](limits.conf.5.md), [passwd(5)](passwd.5.md), [su(1)](su.md), [login(1)](login.md), [sudo(8)](sudo.md)
+[pam.d(5)](pam.d.5.md), [faillock.conf(5)](faillock.conf.5.md), [faillock(8)](faillock.md), [limits.conf(5)](limits.conf.5.md), [passwd(5)](passwd.5.md), [su(1)](su.md), [login(1)](login.md), [sudo(8)](sudo.md)
 
 [Manual page](../../userland/man/pages/man8/pam_modules.8) · [All commands](README.md)

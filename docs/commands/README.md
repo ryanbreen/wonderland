@@ -654,7 +654,7 @@ Accounts, groups, and passwords.
 
 ### Linux-PAM
 
-- [`faillock`](faillock.md): Failed logins, and the locks that they lead to
+- [`faillock`](faillock.md): Show failed logins, and end the locks that they lead to
 
 ### cron
 
@@ -1103,6 +1103,7 @@ Commands of our own, with no counterpart package.
 - [`adduser.conf`](adduser.conf.5.md): The settings of adduser, addgroup, deluser, and delgroup
 - [`at.allow`](at.allow.5.md): Who may use at and batch
 - [`deluser.conf`](deluser.conf.5.md): The settings of deluser and delgroup
+- [`faillock.conf`](faillock.conf.5.md): How many failed logins lock an account, and for how long
 - [`inetd.conf`](inetd.conf.5.md): Network service definitions
 - [`interfaces`](interfaces.5.md): Network interfaces for ifup and ifdown
 - [`limits.conf`](limits.conf.5.md): The limits of sessions, for each user
