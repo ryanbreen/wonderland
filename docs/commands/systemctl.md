@@ -4,7 +4,7 @@
 
 Show and control the services of Breenix.
 
-Compared with **systemd 257.13**, the version in Debian 13, in 41 of its [43 test cases](../../userland/systemctl/suite).
+Compared with **systemd 257.13**, the version in Debian 13, in 42 of its [43 test cases](../../userland/systemctl/suite).
 
 **[Where it works](#where-it-works):** Linux: no · macOS: no · FreeBSD: no · Breenix: yes
 
