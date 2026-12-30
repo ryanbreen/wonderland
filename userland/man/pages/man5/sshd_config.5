@@ -212,7 +212,7 @@ adds to the conditions of the block.
 .TP
 .B KbdInteractiveAuthentication yes|no *
 Whether clients can use the method keyboard\-interactive (default yes). As in OpenSSH, it asks
-something only with UsePAM yes: for the password, and for a new one when the old one is too old.
+something only with UsePAM yes: for the password, and for a new one when the old one is too old. On a system with rules in pam.d(5), their modules ask.
 Without that, nobody logs in with it, whatever this line says.
 .TP
 .B ListenAddress ADDRESS[:PORT]
@@ -253,6 +253,9 @@ How many connections may be waiting to log in (default 10:30:100).
 Once START are, sshd turns away RATE percent of the new ones, more as their
 number grows, and all of them from FULL on. START alone turns away every
 one from there on.
+.TP
+.B PAMServiceName NAME *
+The service whose rules count with UsePAM yes (default sshd).
 .TP
 .B PasswordAuthentication yes|no *
 Whether a client can send a password (default yes). sshd(8) says how it is checked. no keeps
@@ -416,6 +419,9 @@ for an address belongs in Match Address. utmp(5) and "Last login" have the name,
 sshd allows.
 The log keeps the address. A name service that does not answer makes logins slow.
 .TP
+.B UsePAM yes|no
+Whether the rules of pam.d(5) decide who gets in, beside sshd's own checks (default no). sshd(8) says how, under "With the rules of PAM".
+.TP
 .B VersionAddendum TEXT|none
 Text after the version that sshd tells each client (default none).
 .TP
@@ -458,10 +464,9 @@ always hold: there are no logins by host, and none with the keys of security dev
 as keys or as authorities.
 .SH LINES THAT GET A WARNING
 .TP
-.BR UsePAM " yes, " PAMServiceName
-There is no PAM. sshd makes its own checks of an account and its password, as login(1) does,
-and so has what pam_unix, pam_limits, pam_env, and pam_nologin do. All that UsePAM yes changes
-is that keyboard\-interactive asks for the password, and \-T prints usepam yes then. On FreeBSD only UsePAM no lets sshd start.
+.BR UsePAM " yes, " PAMServiceName ", without rules"
+On a system without the rules of pam.d(5), sshd makes its own checks of an account and its password, as login(1) does. All that UsePAM yes changes there
+is that keyboard\-interactive asks for the password.
 .TP
 .BR PermitTunnel " yes"
 sshd makes no tunnels.

@@ -9,7 +9,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 44 of its [45 tes
 **[Where it works](#where-it-works):** Linux: yes · macOS: only checks its settings · FreeBSD: yes, without PAM · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes need [another program](../../README.md#passwords-of-debian). `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
+> **What's missing:** Logins with security keys, modules of PAM other than [our own](pam_modules.md), and tunnels. The yescrypt hashes that Debian's `passwd` makes need [another program](../../README.md#passwords-of-debian). `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
 
 > [!WARNING]
 > This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
@@ -54,13 +54,21 @@ sshd accepts SSH version 2 connections. As the account that logged in, it runs s
 
 A login takes a public key, a certificate, or a password, and AuthenticationMethods can ask for several of them, one after the other. With a key, the client must prove that it holds an Ed25519, ECDSA, or RSA key listed in the account's `~/.ssh/authorized_keys`, in the files that AuthorizedKeysFile names, or by AuthorizedKeysCommand, or one with a certificate of an authority that these lines or TrustedUserCAKeys name. There are no keys of security devices. root logs in with a key and not with a password, unless PermitRootLogin says something else.
 
-The client can send a password, or with UsePAM yes be asked for it by the method keyboard-interactive, and sshd holds it against the hash in shadow(5), as [login(1)](login.md) does. There is no PAM. A wrong password takes `FAIL_DELAY` seconds, as login.defs(5) says, and at least half a second. The answer is the same, and takes as long, when there is no such user, when the user may not log in, or when the account is locked or has no password. An account without a password is open only with PermitEmptyPasswords yes. An account whose password is locked still logs in with a key.
+The client can send a password, or with UsePAM yes be asked for it by the method keyboard-interactive, and sshd holds it against the hash in shadow(5), as [login(1)](login.md) does. A wrong password takes `FAIL_DELAY` seconds, as login.defs(5) says, and at least half a second. The answer is the same, and takes as long, when there is no such user, when the user may not log in, or when the account is locked or has no password. An account without a password is open only with PermitEmptyPasswords yes. An account whose password is locked still logs in with a key.
 
 Nobody logs in to an expired account, or to one whose password has been too old for longer than shadow(5) allows. When a password has only become too old, keyboard-interactive asks for a new one. After the methods password and publickey, the session changes the password with [passwd(1)](passwd.md) and ends: it needs a terminal for that, and forwards nothing.
 
 The shell of the account must be a program, or nobody logs in to it. `/etc/shells` does not matter. While `/etc/nologin` exists, only root logs in, and the clients of others show its text.
 
 `To take no passwords,` as before a machine is open to the Internet, write PasswordAuthentication no in the configuration, and KbdInteractiveAuthentication no if it has UsePAM yes. Without a configuration, passwords count.
+
+### With the rules of PAM
+
+With UsePAM yes, on a Linux or Breenix system that has rules, those in `/etc/pam.d/sshd` count too. See [pam.d(5)](pam.d.5.md). PAMServiceName names the file of another service. The modules check a password in place of what the text above says, and with keyboard-interactive they ask their own questions, such as for a new password. They say whether the account may be used, also when a key logged in. They open a session, as root and before anything runs for the user, and it is closed after the last channel, also when the client goes away. The groups, the limits, the umask, and the variables that they set are those of the session.
+
+sshd's own checks stay. A user whom it refuses does not get in, whatever the modules say, so `/etc/nologin`, a shell that is no program, an expired account, and DenyUsers hold as before. The modules are asked all the same, and get a password that is nobody's, so that the client cannot tell why.
+
+If the file of rules is damaged, or asks for a module that is not here, nobody logs in, with a key either. So keep a session open while you change it. [pam.d(5)](pam.d.5.md) names the ways back. Without UsePAM yes, and on a system without rules, no module is asked.
 
 A command request runs as the account's shell with `-c` and the client's command string, byte for byte; a command containing a NUL byte is refused with status 1. A program begins with the usual action for every signal, and with none held back.
 
@@ -228,14 +236,17 @@ Breenix's sshd takes two more options, which its own tests use. Other systems re
 
 `/etc/ssh/sshd_config`, `/etc/ssh/ssh_host_ed25519_key`, `/etc/ssh/ssh_host_ecdsa_key`, `/etc/ssh/ssh_host_rsa_key`, `~/.ssh/authorized_keys`, `~/.ssh/environment`, `~/.ssh/rc`, `/etc/ssh/sshrc`, `/etc/passwd`, `/etc/shadow`, `/etc/login.defs`, `/etc/nologin`, `/etc/environment`, `/etc/default/locale`, `/var/log/auth.log`
 
+- **`/etc/pam.d/sshd`**\
+  The rules, with UsePAM yes. See [pam.d(5)](pam.d.5.md).
+
 - **`/etc/security/limits.conf`**, **`/etc/security/limits.d/*.conf`**\
-  The limits of each connection, also of one that only forwards ports, and how many sessions the user can have. A client with too many reads so on its standard output, and the session ends with the status 254. So does one whose priority or root directory cannot be set. Neither can forward anything, and sshd says in its log why. With another root directory from there, ChrootDirectory is a path in it, and so are those of forwarded Unix sockets and of the socket of the client's agent. SFTP starts there only if nobody but root can change that directory. Only a server that runs as root reads the files. See [limits.conf(5)](limits.conf.5.md).
+  The limits of each connection, also of one that only forwards ports, and how many sessions the user can have. A client with too many reads so on its standard output, and the session ends with the status 254. So does one whose priority or root directory cannot be set. Neither can forward anything, and sshd says in its log why. With another root directory from there, ChrootDirectory is a path in it, and so are those of forwarded Unix sockets and of the socket of the client's agent. SFTP starts there only if nobody but root can change that directory. Only a server that runs as root reads the files, and with the rules of PAM only `pam_limits` does. See [limits.conf(5)](limits.conf.5.md).
 
 ## Where it works
 
 On FreeBSD sshd takes keys and passwords, and it checks accounts and passwords in `/etc/master.passwd`, as [login(1)](login.md) says under [Where it works](#where-it-works). An account that pw(8) has locked, or whose time is over, is refused, with a key too. The class of the user in login.conf(5) sets the limits, the priority, the umask, and the environment, and says when and from where a user can log in. Sessions are recorded in utmpx(5).
 
-`sshd starts there only with UsePAM no, and then the rules in /etc/pam.d/sshd are not applied.` This sshd does not ask PAM, there or elsewhere. FreeBSD's own sshd does, also when its configuration has no UsePAM line. So a second factor or another rule that is set in `/etc/pam.d`, or in `/etc/login.access`, and that keeps somebody out there, does not hold for this server. With UsePAM yes, without the line, and without a configuration, sshd does not start, and `-t`, `-T`, and `-G` fail with the same message and the status 255. Write UsePAM no if no such rule matters, and PasswordAuthentication yes if users log in with passwords. The system's sshd reads the same `/etc/ssh/sshd_config` and would stop asking PAM too, so while it runs, leave that file alone and give this server `-o UsePAM=no`.
+`sshd starts there only with UsePAM no, and then the rules in /etc/pam.d/sshd are not applied.` This sshd does not ask PAM there. FreeBSD's own sshd does, also when its configuration has no UsePAM line. So a second factor or another rule that is set in `/etc/pam.d`, or in `/etc/login.access`, and that keeps somebody out there, does not hold for this server. With UsePAM yes, without the line, and without a configuration, sshd does not start, and `-t`, `-T`, and `-G` fail with the same message and the status 255. Write UsePAM no if no such rule matters, and PasswordAuthentication yes if users log in with passwords. The system's sshd reads the same `/etc/ssh/sshd_config` and would stop asking PAM too, so while it runs, leave that file alone and give this server `-o UsePAM=no`.
 
 The other defaults are those of the system's sshd: PasswordAuthentication and PermitRootLogin are no, XAuthLocation is `/usr/local/bin/xauth`, and PidFile is `/var/run/sshd.pid`.
 
@@ -243,11 +254,13 @@ The file sshd/rc.d/wonderland\_sshd of Wonderland's sources starts it with rc(8)
 
 ## Limits
 
-sshd has no PAM, and so no other way to check a password than shadow(5). It checks hashes of SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, and NT. For the yescrypt (`$y$`) that Debian's passwd writes, it needs another program, `/usr/libexec/yescrypt-hash`. With any other hash, the login is refused and the log says why. [passwd(5)](passwd.5.md) says more.
+The modules of [pam.d(5)](pam.d.5.md) are those of [pam\_modules(8)](pam_modules.md), and no others. Without them sshd has no other way to check a password than shadow(5). It checks hashes of SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, and NT. For the yescrypt (`$y$`) that Debian's passwd writes, it needs another program, `/usr/libexec/yescrypt-hash`. With any other hash, the login is refused and the log says why. [passwd(5)](passwd.5.md) says more.
 
 The answer to a wrong password waits for `FAIL_DELAY`, or for the check of the password if that takes longer. Then, as on a slow machine with a short `FAIL_DELAY` and a very long password, the time can tell that there is an account with an old and fast kind of hash.
 
-The checks of an account are the same with and without UsePAM. OpenSSH's sshd without it lets a key in to an account whose password is too old. This one refuses the login when the password has been too old for longer than shadow(5) allows, and otherwise has the session change the password first. When an account has expired, or `/etc/nologin` keeps it out, the connection ends at once. OpenSSH's with PAM does that too after a key or the method password, but keyboard-interactive asks again there.
+The checks of an account are the same with and without UsePAM. OpenSSH's sshd without it lets a key in to an account whose password is too old. This one refuses the login when the password has been too old for longer than shadow(5) allows, and otherwise has the session change the password first. When an account has expired, or `/etc/nologin` keeps it out, the connection ends at once. OpenSSH's with PAM does that too after a key or the method password, but keyboard-interactive asks again there. The same goes for an account that a module refuses.
+
+With UsePAM yes, a client has as many tries with keyboard-interactive as MaxAuthTries and the modules leave it. When a module says that there were too many, no method takes a password any more. Where [limits.conf(5)](limits.conf.5.md) names another root directory for a user, the SFTP server inside sshd does not start with these rules, but [sftp-server(8)](sftp-server.md) does.
 
 A client that sends a new password together with the old one is refused. OpenSSH's sends one only when a server asks for it, and neither this server nor OpenSSH's does.
 

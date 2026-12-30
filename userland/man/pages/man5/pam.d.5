@@ -2,7 +2,7 @@
 .SH NAME
 pam.d \- the rules for who gets in, and for what a session gets
 .SH DESCRIPTION
-On Linux and Breenix, su(1), runuser(1), login(1), sudo(8), and sudoedit(8) ask the rules of the system, mostly those in /etc/pam.d, who
+On Linux and Breenix, su(1), runuser(1), login(1), sudo(8), sudoedit(8), passwd(1), chsh(1), chfn(1), cron(8), crond(8), atd(8), and sshd(8) with UsePAM yes ask the rules of the system, mostly those in /etc/pam.d, who
 gets in, whether an account may be used now, and what happens when a session starts and ends. They have the
 form of the files of PAM on other systems, so the files that a Debian system has work as they are.
 .PP
@@ -22,6 +22,11 @@ su                 su, or su\-l with \-\-login
 runuser            runuser, or runuser\-l with \-\-login
 login              login, or remote with \-h
 sudo, sudoedit     sudo, or sudo\-i with \-i (sudoers(5) can change both)
+passwd             passwd, and only the type password
+chsh, chfn         the name of the command, and only auth and account
+cron, crond        cron, without auth
+atd                atd, without auth
+sshd               sshd, or the PAMServiceName of sshd_config(5)
 .fi
 .PP
 The rules of a service are in the file of its name in /etc/pam.d, or else in /usr/lib/pam.d. The name is always taken in small letters, for the file and for what the modules see. The file
@@ -51,7 +56,7 @@ Whether the account may be used now: whether it has expired, for example, or whe
 What happens when a session starts, and once more when it ends.
 .TP
 .B password
-How a new password is chosen. These rules run when an old password has run out.
+How a new password is chosen. These rules run with passwd(1), and when an old password has run out.
 .PP
 A dash in front of a type, as in \-session, says that the module may be missing on some systems. The log then does not name it. It still answers module_unknown.
 .PP
@@ -115,6 +120,14 @@ that they took when the session began, and when the user was asked.
 .SH WHEN RULES ARE DAMAGED
 Nobody gets in by a mistake in these files, and that includes root with su. So keep a root shell open while you change them, and try the change in another one.
 .PP
+.B The ways back
+are the programs that never read these files. sulogin(8) asks for the password of root, holds it against shadow(5), and starts a shell. On Linux it is the login of the emergency mode, which
+systemd.unit=emergency.target on the kernel's command line starts. On any system, a terminal can have it in place of login(1), with a line for init such as
+.B agetty \-\-skip\-login \-\-login\-program /sbin/sulogin tty6
+that is there before it is needed. sshd with UsePAM no does not read them, and lets root in with a key. In that shell, repair the file, or move it away: then the rules of
+.I other
+count, and without the whole folder /etc/pam.d, /usr/lib/pam.d, and /etc/pam.conf each program decides by itself.
+.PP
 A service has no rules at all, and the program ends with "Critical error \- immediate abort", if the file is there and cannot be read, is no
 regular file, is larger than 1 MiB, has a byte that is zero, ends in the middle of a line that goes on, names with @include a file that is
 not there, names itself, or has more than 10,000 rules. Files can name others 15 deep.
@@ -127,6 +140,8 @@ end as it did. If they get a signal themselves, they end the program first. Only
 .PP
 The umask, the groups, the limits, and the variables of a session are those that its rules leave. FAIL_DELAY and UMASK in
 /etc/login.defs count only where a rule has pam_faildelay or pam_umask, /etc/environment only with pam_env, and limits.conf(5) only with pam_limits.
+.PP
+sshd keeps the session of a connection open until its last channel is closed, and cron and atd that of a job until its shell has ended. Nobody is there to answer a question of the modules of cron and atd, so a module that asks one says no.
 .SH FILES
 .TP
 .I /etc/pam.d, /usr/lib/pam.d
@@ -170,6 +185,6 @@ auth  [default=die]  pam_faillock.so authfail
 auth  required  pam_faillock.so authsucc
 .fi
 .SH LIMITS
-sshd(8), passwd(1), chsh(1), chfn(1), cron(8), atd(8), sulogin(8), vlock(1), and ftpd(8) do not read these files. They check passwords and accounts themselves, as their pages say.
+sulogin(8), vlock(1), ftpd(8), chpasswd(8), newusers(8), and gpasswd(1) do not read these files. They check passwords and accounts themselves, as their pages say.
 .SH SEE ALSO
-pam_modules(8), faillock(8), limits.conf(5), su(1), runuser(1), login(1), sudo(8), sudoers(5)
+pam_modules(8), faillock(8), pwquality.conf(5), limits.conf(5), su(1), runuser(1), login(1), sudo(8), sudoers(5), passwd(1), sshd(8), cron(8), atd(8), sulogin(8)

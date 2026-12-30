@@ -9,7 +9,7 @@ Compared with **at 3.2.5**, the version in Debian 13, in 4 of its [11 test cases
 **[Where it works](#where-it-works):** Linux: yes · macOS: only a folder of your own (`--spool`) · FreeBSD: only a folder of your own (`--spool`) · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** PAM, so `/etc/security/limits.conf` does not reach a job. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not put it in place of the system's own.
@@ -43,6 +43,8 @@ atd [-l LOAD] [-b SECONDS] [-dfs] [--spool DIR]
 Wait in the background, and run each job of [at(1)](at.md) when its time comes, and each job of [batch(1)](batch.md) when the system has little to do. [at(1)](at.md) wakes atd, so it does not look at the folder again and again. Between jobs it sleeps.
 
 Each job runs as its owner, with the groups that the owner has now, with `/bin/sh`, and with nothing from atd but its input and a file for what it prints. When it ends, that output is mailed as the owner through `/usr/sbin/sendmail`.
+
+On a Linux or Breenix system with rules in [pam.d(5)](pam.d.5.md), those of the service atd are asked first, and they need no password. A job whose owner they refuse does not run and stays, and the log says why. atd tries it again when it gets the signal HUP, and when it starts again. They open a session, which is closed when the job's shell has ended, and the limits and the umask that they set are for the job.
 
 The log has a line for each start. atd writes it to the system log with the facility cron.
 
@@ -98,7 +100,7 @@ While the load of the system cannot be read, jobs of [batch(1)](batch.md) wait, 
 
 What a program in the background of a job prints after the job's shell has ended is not mailed, as with the original.
 
-A job has the limits of resources that atd has, as jobs of [cron(8)](cron.md) have those of cron. `/etc/security/limits.conf` and PAM do not count.
+A job has the limits of resources that atd has, or those that the modules of [pam.d(5)](pam.d.5.md) set. As with the original, the variables and the groups of the modules do not reach it. The modules run as root, so in their lines in the log the session is opened by the user ID 0.
 
 ## Files
 
@@ -107,6 +109,9 @@ A job has the limits of resources that atd has, as jobs of [cron(8)](cron.md) ha
 
 - **`/var/spool/cron/atjobs/.batch`**\
   The time of the last start of a job of [batch(1)](batch.md).
+
+- **`/etc/pam.d/atd`**\
+  The rules, if this system has any. See [pam.d(5)](pam.d.5.md).
 
 - **`/run/atd.pid`**\
   The process ID, on Linux and Breenix. It is locked too, for the atd of another system that knows only this file.
@@ -121,6 +126,6 @@ On Breenix atd runs as a service. On macOS and FreeBSD, use `--spool`.
 
 ## Related
 
-[at(1)](at.md), [batch(1)](batch.md), [mail(1)](mail.md), [at.allow(5)](at.allow.5.md), [cron(8)](cron.md), [sendmail(8)](sendmail.md)
+[at(1)](at.md), [batch(1)](batch.md), [mail(1)](mail.md), [at.allow(5)](at.allow.5.md), [cron(8)](cron.md), [sendmail(8)](sendmail.md), [pam.d(5)](pam.d.5.md), [pam\_modules(8)](pam_modules.md)
 
 [Manual page](../../userland/man/pages/man8/atd.8) · [All commands](README.md)

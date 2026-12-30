@@ -12,6 +12,11 @@ jobs it sleeps.
 Each job runs as its owner, with the groups that the owner has now, with /bin/sh, and with nothing from atd but
 its input and a file for what it prints. When it ends, that output is mailed as the owner through /usr/sbin/sendmail.
 .PP
+On a Linux or Breenix system with rules in
+.BR pam.d (5),
+those of the service atd are asked first, and they need no password. A job whose owner they refuse does not run and stays, and the log says why. atd tries it again when it gets the signal HUP, and when it starts again.
+They open a session, which is closed when the job's shell has ended, and the limits and the umask that they set are for the job.
+.PP
 The log has a line for each start. atd writes it to the system log with the facility cron.
 .SS When something goes wrong
 A job is removed only when its shell has started and ended, and sendmail has taken its output.
@@ -72,6 +77,9 @@ folder, and a second one ends.
 .I /var/spool/cron/atjobs/.batch
 The time of the last start of a job of batch(1).
 .TP
+.I /etc/pam.d/atd
+The rules, if this system has any. See pam.d(5).
+.TP
 .I /run/atd.pid
 The process ID, on Linux and Breenix. It is locked too, for the atd of another system that knows only this file.
 .SH EXIT STATUS
@@ -87,8 +95,8 @@ While the load of the system cannot be read, jobs of batch(1) wait, and the log 
 .PP
 What a program in the background of a job prints after the job's shell has ended is not mailed, as with the original.
 .PP
-A job has the limits of resources that atd has, as jobs of cron(8) have those of cron. /etc/security/limits.conf and PAM do
-not count.
+A job has the limits of resources that atd has, or those that the modules of pam.d(5) set. As with the original, the variables and the groups of the modules do not reach it.
+The modules run as root, so in their lines in the log the session is opened by the user ID 0.
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not put it in place of the system's own.
 .PP
@@ -111,4 +119,4 @@ Start the daemon by hand, and look at its log.
 atd \-d
 .EE
 .SH SEE ALSO
-at(1), batch(1), mail(1), at.allow(5), cron(8), sendmail(8)
+at(1), batch(1), mail(1), at.allow(5), cron(8), sendmail(8), pam.d(5), pam_modules(8)
