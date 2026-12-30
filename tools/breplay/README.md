@@ -114,6 +114,8 @@ all before it starts.
 | strace | on Linux, calls, which makes the system calls that its arguments name. It is an example of bu-sys: build it with `-p bu-sys --example calls` |
 | timeout, taskset, flock, xargs | echo, true, or false as named in the arguments, and echo and sleep for flock's `wait` |
 | time | true, false, or sleep as named in the arguments |
+| fd | echo, false, or printf as named in the arguments |
+| rg | cat for `pre` |
 | socat | cat for the cases that run it, and sleep for `system-stop` and `system-second` |
 | chroot | id, pwd, or touch as named in the arguments, and psh for `shell` |
 | stdbuf | echo or printenv as named in the arguments |

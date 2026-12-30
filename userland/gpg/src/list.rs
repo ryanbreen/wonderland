@@ -18,10 +18,17 @@ use std::ffi::OsString;
 pub enum From {
     /// A keyring, where the owner may trust it.
     Ring,
+    /// The same, for the private keys that belong to it.
+    Own,
     /// A file, where nobody knows yet. True for a private key, whose private part is not here.
     File(bool),
     /// The same without anything about its names.
     Bare(bool),
+}
+impl From {
+    fn is_ring(self) -> bool {
+        matches!(self, Self::Ring | Self::Own)
+    }
 }
 /// What became of the signatures that were checked.
 #[derive(Default)]
@@ -56,27 +63,44 @@ const PROGRAMS: [(u8, char); 4] = [
     (AUTHENTICATES, 'a'),
 ];
 
+/// What ends a key ends its parts as well.
+fn with_the_whole(state: &State, now: u64) -> State {
+    let mut state = state.clone();
+    let whole = &state.primary;
+    for own in &mut state.subkeys {
+        if own.revoked.is_none() {
+            own.revoked.clone_from(&whole.revoked);
+        }
+        if whole.is_expired(now) && own.expires.is_none_or(|own| Some(own) > whole.expires) {
+            own.expires = whole.expires;
+        }
+    }
+    state
+}
+
 impl Gpg {
     /// The names of a command line that has to name a key.
     pub fn who(&self, own: &OsString) -> Result<Who> {
         Who::read(own.as_encoded_bytes())
     }
     pub fn list(&mut self, operands: &[OsString]) -> Result<()> {
-        if self.set.command == "list-secret-keys" {
-            // There are none, which is only worth a word where one was asked for.
-            if !operands.is_empty() {
-                self.con.status("ERROR keylist.getkey 17");
-                self.con.error("error reading key: No secret key");
-            }
-            return Ok(());
+        let secret = self.set.command == "list-secret-keys";
+        let from = if secret { From::Own } else { From::Ring };
+        let none = || Failure::new("No secret key", 17);
+        if secret && !self.rings.keys().any(|own| self.has_private(own)) {
+            // That there are none is only worth a word where one was asked for.
+            return match operands.is_empty() {
+                true => Ok(()),
+                false => self.unread(&none()),
+            };
         }
         let look = (
             self.set.command == "check-sigs" || self.set.sig_check,
-            self.set.command != "list-keys",
+            matches!(self.set.command, "list-sigs" | "check-sigs"),
         );
         self.need_trust()?;
         let mut count = Count::default();
-        if self.set.colons {
+        if self.set.colons && !secret {
             let trust = self.trust.borrow();
             let old = if trust.is_stale(self.rules.now) {
                 "o"
@@ -107,6 +131,9 @@ impl Gpg {
                 if !whos.is_empty() && !whos.iter().any(|own| own.fits(block).is_some()) {
                     continue;
                 }
+                if secret && !self.has_private(block) {
+                    continue;
+                }
                 any = true;
                 if !self.set.colons && !self.set.lists.mailboxes {
                     let head = match self.set.lists.ring {
@@ -125,7 +152,7 @@ impl Gpg {
                 } else {
                     self.checker().look(block, 0)
                 };
-                self.show(block, &state, From::Ring, sigs, &mut count);
+                self.show(block, &state, from, sigs, &mut count);
                 if !self.set.colons && !self.set.lists.mailboxes {
                     self.con.line("");
                 }
@@ -135,7 +162,8 @@ impl Gpg {
             self.rings.complain(&self.con);
         }
         if !whos.is_empty() && !any {
-            return self.unread(&Failure::no_key());
+            let why = if secret { none() } else { Failure::no_key() };
+            return self.unread(&why);
         }
         if look.0 && !self.set.colons {
             self.con.flush();
@@ -204,6 +232,7 @@ impl Gpg {
         if let Some((block, state)) = main_first(block, state) {
             return self.show(&block, &state, from, sigs, count);
         }
+        let state = &with_the_whole(state, self.rules.now);
         if self.set.colons {
             self.for_programs(block, state, from, sigs);
         } else if self.set.lists.mailboxes {
@@ -299,8 +328,10 @@ impl Gpg {
         count: &mut Count,
     ) {
         let con = &self.con;
-        let words = match from {
+        let words = |key: &PublicKey| match from {
             From::File(true) | From::Bare(true) => ["sec#", "ssb#"],
+            From::Own if self.store.has(key) => ["sec", "ssb"],
+            From::Own => ["sec#", "ssb#"],
             _ => ["pub", "sub"],
         };
         let print = |key: &PublicKey, front: bool| {
@@ -319,7 +350,7 @@ impl Gpg {
                 con.line(format!("      Keygrip = {}", hex(&own)));
             }
         };
-        con.line(self.head(words[0], &block.primary, &state.primary));
+        con.line(self.head(words(&block.primary)[0], &block.primary, &state.primary));
         print(&block.primary, true);
         grip(&block.primary);
         for (own, secret) in &state.revokers {
@@ -349,7 +380,7 @@ impl Gpg {
             let own = &state.users[at];
             let back = own.revoked.is_some();
             let hidden = (back || own.expired) && !self.set.lists.users;
-            if hidden && (from == From::Ring || self.set.imports.show) {
+            if hidden && (from.is_ring() || self.set.imports.show) {
                 continue;
             }
             let word = match from {
@@ -361,10 +392,10 @@ impl Gpg {
                 _ if back => Some("[ revoked]"),
                 _ if own.expired => Some("[ expired]"),
                 From::File(_) => None,
-                From::Ring if !self.set.lists.validity => None,
-                From::Ring if state.primary.revoked.is_some() => Some("[ revoked]"),
-                From::Ring if state.primary.is_expired(now) => Some("[ expired]"),
-                From::Ring => Some(match self.trust.borrow().name(block, at) {
+                _ if !self.set.lists.validity => None,
+                _ if state.primary.revoked.is_some() => Some("[ revoked]"),
+                _ if state.primary.is_expired(now) => Some("[ expired]"),
+                _ => Some(match self.trust.borrow().name(block, at) {
                     level::MARGINAL => "[marginal]",
                     level::FULL => "[  full  ]",
                     level::ULTIMATE => "[ultimate]",
@@ -381,7 +412,7 @@ impl Gpg {
             let own = &state.subkeys[at];
             let gone = own.revoked.is_some() || own.is_expired(now) || !own.valid;
             let hidden = match from {
-                From::Ring => gone && !self.set.lists.subkeys,
+                From::Ring | From::Own => gone && !self.set.lists.subkeys,
                 From::File(_) => {
                     gone && self.set.imports.show && !self.set.lists.subkeys || !own.valid
                 }
@@ -390,7 +421,7 @@ impl Gpg {
             if hidden {
                 continue;
             }
-            con.line(self.head(words[1], &subkey.key, own));
+            con.line(self.head(words(&subkey.key)[1], &subkey.key, own));
             if self.set.prints > 1 || self.set.sub_prints {
                 print(&subkey.key, false);
             }
@@ -615,8 +646,15 @@ impl Gpg {
             () => letter(valid),
         };
         let words = match from {
-            From::File(true) => ["sec", "ssb"],
+            From::File(true) | From::Own => ["sec", "ssb"],
             _ => ["pub", "sub"],
+        };
+        // Whether the private part is there.
+        let token = |key: &PublicKey| match (from, self.store.has(key)) {
+            (From::Own, false) => "#",
+            (From::Own, true) => "+",
+            (From::Ring, true) if self.set.with_secret => "+",
+            _ => "",
         };
         let mut usage = letters(state.primary.usage, PROGRAMS);
         if state.primary.revoked.is_none() && !state.primary.is_expired(now) {
@@ -637,7 +675,9 @@ impl Gpg {
         };
         let more = |key: &PublicKey| {
             con.line(format!("fpr:::::::::{}:", key.hex()));
-            if let (true, Some(own)) = (self.set.grips, key.keygrip()) {
+            let secret = from == From::Own || self.set.with_secret && self.store.has(key);
+            let grips = self.set.grips || secret;
+            if let (true, Some(own)) = (grips, key.keygrip()) {
                 con.line(format!("grp:::::::::{}:", hex(&own)));
             }
             if self.set.key_data {
@@ -654,7 +694,7 @@ impl Gpg {
             }
         };
         con.line(format!(
-            "{}:{}:{}:{}:{}:{}:{}::{}:::{usage}:::::{}:{}::0:",
+            "{}:{}:{}:{}:{}:{}:{}::{}:::{usage}:::{}::{}:{}::0:",
             words[0],
             of(&state.primary),
             key.size(),
@@ -663,6 +703,7 @@ impl Gpg {
             key.created,
             told(state.primary.expires),
             letter(owner & 15),
+            token(key),
             curve(key),
             fits(key)
         ));
@@ -717,7 +758,7 @@ impl Gpg {
             let own = &state.subkeys[at];
             let key = &subkey.key;
             con.line(format!(
-                "{}:{}:{}:{}:{}:{}:{}:::::{}:::::{}:{}:",
+                "{}:{}:{}:{}:{}:{}:{}:::::{}:::{}::{}:{}:",
                 words[1],
                 if own.valid { of(own) } else { 'i' },
                 key.size(),
@@ -726,6 +767,7 @@ impl Gpg {
                 key.created,
                 told(own.expires),
                 letters(own.usage, PROGRAMS),
+                token(key),
                 curve(key),
                 fits(key)
             ));

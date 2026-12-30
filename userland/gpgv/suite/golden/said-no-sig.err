@@ -1,0 +1,5 @@
+{prog}: no signature found
+{prog}: the message announces a signature by EDDSA key CBD19273CD038447, which is not there
+{prog}: the signature could not be verified.
+Please remember that the signature file (.sig or .asc)
+should be the first file given on the command line.

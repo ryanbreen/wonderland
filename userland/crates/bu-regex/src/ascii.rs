@@ -12,8 +12,12 @@ pub(super) enum Scan {
 
 impl Scan {
     pub(super) fn new(p: &Prog) -> Option<Self> {
-        Run::new(p)
-            .map(Self::Run)
+        let run = Run::new(p).map(Self::Run);
+        // The others look for the longest match.
+        if p.first {
+            return run;
+        }
+        run
             .or_else(|| Delimited::new(p).map(Self::Delimited))
             .or_else(|| Choices::new(p).map(Self::Choices))
     }

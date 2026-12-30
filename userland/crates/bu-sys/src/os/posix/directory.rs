@@ -113,8 +113,7 @@ impl Entry<'_> {
     }
 
     /// The status of what a final link leads to.
-    #[cfg(target_os = "macos")]
-    pub(crate) fn status_through(&self) -> io::Result<Status> {
+    pub fn status_through(&self) -> io::Result<Status> {
         let (dir, name) = self.parts()?;
         Self::look_up(dir, &name, 0)
     }
@@ -412,10 +411,14 @@ impl Entry<'_> {
     }
 
     pub fn is_writable(&self) -> bool {
+        self.allows(abi::W_OK)
+    }
+
+    /// Whether access(2) allows MODE for what a final link leads to.
+    pub fn allows(&self, mode: u32) -> bool {
         self.parts().is_ok_and(|(dir, name)| {
-            // This follows the final link.
             // SAFETY: faccessat(2) only reads the terminated name, which outlives the call.
-            unsafe { faccessat(dir, name.as_ptr(), abi::W_OK as i32, 0) == 0 }
+            unsafe { faccessat(dir, name.as_ptr(), mode as i32, 0) == 0 }
         })
     }
 

@@ -1,0 +1,15 @@
+a.list
+[33ma.txt[0m
+[38;5;208mb.rs[0m
+bin
+keep.log
+[1;36mlink[0m
+only-rg
+[1;34msub[0m[1;34m/[0m
+[1;34msub/[0m[1;34mbuild[0m[1;34m/[0m
+[1;34msub/build/[0mx.C
+[1;34msub/[0mbuild.log
+[1;34msub/[0m[1;34mdeep[0m[1;34m/[0m
+[1;34msub/deep/[0m[33mb.txt[0m
+[1;34msub/deep/[0m[1;32mrun[0m
+[1;34msub/[0m[1;36mup[0m

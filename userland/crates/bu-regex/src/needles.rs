@@ -79,11 +79,11 @@ impl Run {
     }
 
     /// Add C in any case. The cases of another length go to APART.
-    fn letter(&mut self, c: char, apart: &mut Vec<char>) {
+    fn letter(&mut self, p: &Prog, c: char, apart: &mut Vec<char>) {
         let mut bytes = c.to_string().into_bytes();
         let mut masks = vec![0; bytes.len()];
         let mut same = 0;
-        for other in super::cases(c) {
+        for other in p.cases(c) {
             if other.len_utf8() != c.len_utf8() {
                 apart.push(other);
                 continue;
@@ -613,7 +613,7 @@ fn search(p: &Prog, lo: usize, hi: usize, depth: usize, apart: &mut Vec<char>) -
                 Some(Unit::Scalar('\n')) => return None,
                 Some(Unit::Invalid(b)) => run.push(b, false),
                 Some(Unit::Scalar(c)) if p.icase && p.charset == Charset::Utf8 => {
-                    run.letter(c, apart);
+                    run.letter(p, c, apart);
                 }
                 Some(Unit::Scalar(c)) if c.is_ascii() || !p.icase => {
                     for b in c.encode_utf8(&mut [0; 4]).bytes() {

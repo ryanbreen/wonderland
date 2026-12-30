@@ -8,10 +8,13 @@ use bu_pgp::{
     algorithm, files,
     keyblock::{joined, merged, Keyblock, News, Part, User, Verdict, Why},
     packet::Packets,
-    ring::{Blocks, Entry, Found, Stored},
+    private,
+    ring::{Behind, Blocks, Entry, Found, Stored},
     say::{quoted, shown, Console, Failure, Result},
     signature::Signature,
+    store,
 };
+use bu_secret::Secret;
 use std::{ffi::OsString, os::unix::ffi::OsStrExt};
 
 /// What became of all the keys.
@@ -26,6 +29,8 @@ struct Count {
     sigs: usize,
     revocations: usize,
     private: usize,
+    new_private: usize,
+    old_private: usize,
     skipped: usize,
     old: usize,
 }
@@ -40,6 +45,8 @@ impl Count {
         self.sigs += own.sigs;
         self.revocations += own.revocations;
         self.private += own.private;
+        self.new_private += own.new_private;
+        self.old_private += own.old_private;
         self.skipped += own.skipped;
         self.old += own.old;
     }
@@ -143,6 +150,8 @@ impl Gpg {
             ("new signatures", count.sigs),
             ("new key revocations", count.revocations),
             ("secret keys read", count.private),
+            ("secret keys imported", count.new_private),
+            ("secret keys unchanged", count.old_private),
         ];
         for (label, own) in rows.iter().filter(|own| own.1 > 0) {
             con.info(format_args!("{label:>22}: {own}"));
@@ -158,8 +167,8 @@ impl Gpg {
             count.sigs,
             count.revocations,
             count.private,
-            0,
-            0,
+            count.new_private,
+            count.old_private,
             count.skipped,
             0,
             count.old,
@@ -245,7 +254,7 @@ impl Gpg {
                 self.checker().renew();
             }
             match next {
-                Found::Key(own, secret) => self.show_file(&own, secret),
+                Found::Key(own, secret) => self.show_file(&own, secret.is_some()),
                 Found::Revocation(own) => self.show_revocation(&own),
             }
         }
@@ -295,7 +304,7 @@ impl Gpg {
     fn add(
         &mut self,
         mut block: Keyblock,
-        secret: bool,
+        secret: Option<Vec<Behind>>,
         filters: &[Option<Filter>; 2],
         batch: &mut Batch,
     ) -> Result<()> {
@@ -309,7 +318,7 @@ impl Gpg {
             count.skipped += 1;
             return Ok(());
         }
-        count.private += usize::from(secret);
+        count.private += usize::from(secret.is_some());
         if self.con.verbose.get() > 0 {
             let (kind, made) = (
                 block.primary.kind(),
@@ -339,7 +348,7 @@ impl Gpg {
             return Ok(());
         }
         if self.set.imports.show {
-            self.show_file(&block, secret);
+            self.show_file(&block, secret.is_some());
         }
         if self.set.imports.export {
             batch.through.push(block);
@@ -360,6 +369,7 @@ impl Gpg {
             let state = self.checker().look(&block, 0);
             let name = block.name(&state);
             let hex = block.primary.hex();
+            let entry_block = block.clone();
             let new = match Stored::new(block, self.rings.0[at].kind) {
                 Ok(own) => own,
                 Err(e) => return self.refused(&id, &e),
@@ -382,7 +392,7 @@ impl Gpg {
             self.con.status(format!("IMPORTED {id} {}", shown(&name)));
             self.con.status(format!("IMPORT_OK 1 {hex}"));
             self.con.claim(None);
-            return self.public_only(&id, secret);
+            return self.put_away(at, entry_block, secret, batch);
         };
         let Entry::Key(own) = &self.rings.0[ring].entries[entry] else {
             return Err(Failure::general());
@@ -401,11 +411,13 @@ impl Gpg {
             + 8 * usize::from(news.subkeys > 0);
         if flags == 0 {
             self.con.claim(Some(ring));
-            self.con
-                .info(format_args!("key {id}: \"{name}\" not changed"));
             self.con.status(format!("IMPORT_OK 0 {hex}"));
             self.con.claim(None);
             self.checker().look(&whole, 0);
+            self.con.claim(Some(ring));
+            self.con
+                .info(format_args!("key {id}: \"{name}\" not changed"));
+            self.con.claim(None);
             batch.rings[ring].count.same += 1;
         } else if self.changed(ring, entry, &whole, batch)? {
             self.con.claim(Some(ring));
@@ -431,7 +443,7 @@ impl Gpg {
             self.con.status(format!("IMPORT_OK {flags} {hex}"));
             self.con.claim(None);
         }
-        self.public_only(&id, secret)
+        self.put_away(ring, whole, secret, batch)
     }
     /// Put a key with new parts in the place of the old one. False where this cannot be, which is
     /// told.
@@ -462,12 +474,56 @@ impl Gpg {
             .error(format_args!("key {id}: {} - skipped", why.text));
         Ok(())
     }
-    /// Nobody may believe that a private key was put away here.
-    fn public_only(&self, id: &str, secret: bool) -> Result<()> {
-        if secret {
-            self.con.error(format_args!(
-                "key {id}: its private part is left out: this gpg keeps public keys only"
-            ));
+    /// Put the private parts of a key into their files. What is there stays as it is.
+    fn put_away(
+        &self,
+        ring: usize,
+        block: Keyblock,
+        secret: Option<Vec<Behind>>,
+        batch: &mut Batch,
+    ) -> Result<()> {
+        let Some(secret) = secret else { return Ok(()) };
+        let id = block.primary.long_id();
+        let (mut new, mut old) = (false, false);
+        for own in &secret {
+            // A subkey that its key does not answer for is not there any more.
+            let key = &own.key;
+            if !block.keys().any(|one| one.fingerprint == key.fingerprint) {
+                continue;
+            }
+            let raw = private::Part::read(key, &own.raw).and_then(|part| match part {
+                private::Part::Open(own) => store::guarded(&own, b"").map(Some),
+                private::Part::Locked(own) => store::kept(key, &own).map(Some),
+                private::Part::Missing => Ok(None),
+                private::Part::Card => Err(Failure::new("the key is in a card", 84)),
+            });
+            let done = raw.and_then(|raw| {
+                let put = |raw: Secret| self.store.put(key, &raw, None, false);
+                raw.map(put).transpose()
+            });
+            match done {
+                Ok(None) => {}
+                Ok(Some(true)) => new = true,
+                Ok(Some(false)) => old = true,
+                Err(e) => self.con.error(format_args!(
+                    "key {id}: private part of {}: {} - skipped",
+                    key.long_id(),
+                    e.text
+                )),
+            }
+        }
+        let count = &mut batch.rings[ring].count;
+        count.new_private += usize::from(new);
+        count.old_private += usize::from(old);
+        if new || old {
+            self.checker().look(&block, 0);
+            self.con.claim(Some(ring));
+            self.con
+                .info(format_args!("key {id}: secret key imported"));
+            let flags = 16 + usize::from(new);
+            let hex = block.primary.hex();
+            self.con.status(format!("IMPORT_OK {flags} {hex}"));
+            self.con.claim(None);
         }
         Ok(())
     }
@@ -668,7 +724,7 @@ impl Gpg {
                 .for_each(|own| own.tell(&self.con));
             match next? {
                 None => return Ok(()),
-                Some(Found::Key(own, secret)) => self.show_bare(&own, secret),
+                Some(Found::Key(own, secret)) => self.show_bare(&own, secret.is_some()),
                 Some(Found::Revocation(own)) => self.show_revocation(&own),
             }
         }

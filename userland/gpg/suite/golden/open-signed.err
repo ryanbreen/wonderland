@@ -1,0 +1,6 @@
+{prog}: encrypted with nistp256 key, ID 9DB1533EF252ADB2, created 2026-01-10
+      "Cy Example <cy@example.org>"
+{prog}: Signature made Sat Jan 10 00:00:00 2026 UTC
+{prog}:                using EDDSA key D00F1D38CC170743EBC77C3FCBD19273CD038447
+{prog}:                issuer "ann@example.org"
+{prog}: Good signature from "Ann Example <ann@example.org>" [ultimate]

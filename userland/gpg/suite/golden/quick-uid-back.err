@@ -1,0 +1,6 @@
+{prog}: WARNING: running with faked system time: 2026-02-01 00:00:00
+{prog}: checking the trustdb
+{prog}: Note: ultimately trusted key E3459E807A1B50C9 expired
+{prog}: marginals needed: 3  completes needed: 1  trust model: pgp
+{prog}: Note: ultimately trusted key E3459E807A1B50C9 expired
+{prog}: depth: 0  valid:   4  signed:   0  trust: 0-, 0q, 0n, 0m, 0f, 4u

@@ -1,0 +1,10 @@
+{prog}: Signature made Sun Feb  1 00:00:00 2026 UTC
+{prog}:                using EDDSA key 252EDAC257BE1F7025C54B2618E56B07414D1588
+{prog}:                issuer "two@example.org"
+{prog}: Good signature from "Two Example <two@example.org>" [unknown]
+{prog}:                 aka "Second <second@example.org>" [unknown]
+{prog}: WARNING: Using untrusted key!
+{prog}: Signature made Sun Feb  1 00:00:00 2026 UTC
+{prog}:                using EDDSA key D00F1D38CC170743EBC77C3FCBD19273CD038447
+{prog}:                issuer "ann@example.org"
+{prog}: BAD signature from "Ann Example <ann@example.org>" [unknown]

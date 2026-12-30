@@ -7,7 +7,7 @@ use std::ops::Range;
 pub struct Union {
     pub(super) regex: Regex,
     /// A search of many lines at a time can start with these.
-    needles: Option<Needles>,
+    pub(super) needles: Option<Needles>,
 }
 
 /// The line of BLOCK that PLACE is in or at the end of, where FROM is where that

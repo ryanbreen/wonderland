@@ -1,0 +1,2 @@
+{prog}: '--size' cannot be used with '--prune'
+Try '{prog} --help' for more information.

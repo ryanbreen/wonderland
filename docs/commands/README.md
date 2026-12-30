@@ -16,7 +16,7 @@ Each command has a page with its options, and with examples and what it lacks wh
 
 ## Files, text, and everyday commands
 
-[GNU Coreutils](#gnu-coreutils) · [GNU Grep](#gnu-grep) · [GNU sed](#gnu-sed) · [GNU Awk](#gnu-awk) · [GNU Findutils](#gnu-findutils) · [GNU Diffutils](#gnu-diffutils) · [GNU patch](#gnu-patch) · [GNU bc](#gnu-bc) · [GNU M4](#gnu-m4) · [GNU which](#gnu-which) · [GNU Time](#gnu-time) · [file](#file) · [jq](#jq) · [tree](#tree) · [ncdu](#ncdu) · [pv](#pv) · [moreutils](#moreutils) · [dos2unix](#dos2unix)
+[GNU Coreutils](#gnu-coreutils) · [GNU Grep](#gnu-grep) · [GNU sed](#gnu-sed) · [GNU Awk](#gnu-awk) · [GNU Findutils](#gnu-findutils) · [ripgrep](#ripgrep) · [fd](#fd) · [GNU Diffutils](#gnu-diffutils) · [GNU patch](#gnu-patch) · [GNU bc](#gnu-bc) · [GNU M4](#gnu-m4) · [GNU which](#gnu-which) · [GNU Time](#gnu-time) · [file](#file) · [jq](#jq) · [tree](#tree) · [ncdu](#ncdu) · [pv](#pv) · [moreutils](#moreutils) · [dos2unix](#dos2unix)
 
 ### GNU Coreutils
 
@@ -149,6 +149,19 @@ Files, text, checksums, and the rest of the basics.
 - [`locate`](locate.md): Find indexed names by substring, shell pattern, or regular expression
 - [`updatedb`](updatedb.md): Write the database of path names that locate reads
 - [`xargs`](xargs.md): Run a command with batches of input arguments
+
+### ripgrep
+
+Searches a tree of source.
+
+- [`rg`](rg.md): Look for text in a tree of files
+
+### fd
+
+Finds files by name.
+
+- [`fd`](fd.md): Find files by name
+- [`fdfind`](fd.md): Find files by name
 
 ### GNU Diffutils
 
@@ -799,9 +812,9 @@ Locales, time zones, and system queries.
 
 ### GnuPG
 
-Signatures and public keys; making keys, signing, and encrypting are still to come.
+Keys, encryption, and signatures; the agent and keyservers are still to come.
 
-- [`gpg`](gpg.md): Check OpenPGP signatures, and keep the public keys for it
+- [`gpg`](gpg.md): Encrypt, sign, and check files with OpenPGP keys
 - [`gpgv`](gpgv.md): Check OpenPGP signatures with a keyring of trusted keys
 
 ### OpenSSL

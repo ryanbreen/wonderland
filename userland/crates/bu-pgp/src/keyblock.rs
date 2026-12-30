@@ -279,6 +279,8 @@ pub struct KeyState {
     pub cross: Cross,
     /// The binding signature, by its place.
     pub own: Option<usize>,
+    /// How many signatures of the primary key over it hold.
+    pub signed: usize,
 }
 impl KeyState {
     pub fn is_expired(&self, now: u64) -> bool {
@@ -308,6 +310,24 @@ fn flags(sig: &Signature) -> Option<u8> {
 /// Something that finds the key of a fingerprint.
 pub type Finder<'a> = &'a dyn Fn(&[u8]) -> Option<PublicKey>;
 
+impl State {
+    /// Tell a script which key was looked at.
+    pub fn tell(&self, block: &Keyblock, rules: &Rules, answer: u8, con: &Console) {
+        // Told for each signature of an expired key that had to be checked for this: those of the
+        // primary key over its subkeys, and those of the subkeys that sign over the primary key.
+        let expired = |own: &KeyState| own.expires.filter(|own| *own <= rules.now);
+        for own in &self.subkeys {
+            let first = expired(&self.primary).into_iter();
+            let first = first.flat_map(|at| std::iter::repeat_n(at, own.signed));
+            let second = expired(own).filter(|_| !matches!(own.cross, Cross::Missing));
+            for at in first.chain(second) {
+                con.status(format!("KEYEXPIRED {at}"));
+            }
+        }
+        let own = block.primary.hex();
+        con.status(format!("KEY_CONSIDERED {own} {answer}"));
+    }
+}
 impl Keyblock {
     /// A key from its packets. What belongs to no key is left out.
     pub fn new(primary: PublicKey) -> Self {
@@ -518,6 +538,7 @@ impl Keyblock {
             expires,
             cross: Cross::Good,
             own: None,
+            signed: 0,
         };
         let subkeys = self.subkeys.iter();
         let subkeys = subkeys.map(|own| self.bound(own, rules, con)).collect();
@@ -534,6 +555,7 @@ impl Keyblock {
     fn bound(&self, subkey: &Subkey, rules: &Rules, con: &Console) -> KeyState {
         let mut own: Option<usize> = None;
         let mut revoked = None;
+        let mut signed = 0;
         for (at, sig) in subkey.sigs.iter().enumerate() {
             let last = own.map_or(0, |own| subkey.sigs[own].created);
             let counts = match sig.class {
@@ -547,6 +569,7 @@ impl Keyblock {
             if self.over_subkey(&subkey.key, sig, &self.primary, rules, con) != Verdict::Good {
                 continue;
             }
+            signed += 1;
             match sig.class {
                 0x18 => own = Some(at),
                 _ => revoked = Some(Revocation::of(sig, false)),
@@ -569,6 +592,7 @@ impl Keyblock {
             usage,
             cross: sig.map_or(Cross::Missing, |own| self.crossed(&subkey.key, own, rules)),
             own,
+            signed,
         }
     }
     /// The signature of the subkey over its key, within the binding one. Without it, a key could
@@ -594,19 +618,23 @@ impl Keyblock {
     }
     /// All of it as packets.
     pub fn write(&self, out: &mut Vec<u8>) {
+        self.write_with(&|own, primary, out| own.write(primary, out), out);
+    }
+    /// The same where `key` writes the packets of the keys, of which the first one is the primary.
+    pub fn write_with(&self, key: &dyn Fn(&PublicKey, bool, &mut Vec<u8>), out: &mut Vec<u8>) {
         let all = |sigs: &[Signature], out: &mut Vec<u8>| {
             for sig in sigs {
                 written(tag::SIGNATURE, &sig.body, out);
             }
         };
-        self.primary.write(true, out);
+        key(&self.primary, true, out);
         all(&self.direct, out);
         for own in &self.users {
             own.write(out);
             all(&own.sigs, out);
         }
         for own in &self.subkeys {
-            own.key.write(false, out);
+            key(&own.key, false, out);
             all(&own.sigs, out);
         }
     }

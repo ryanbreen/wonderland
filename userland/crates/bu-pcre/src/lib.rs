@@ -8,7 +8,7 @@ use bu_bytes::Charset;
 use std::{cell::Cell, fmt, ops::Range, sync::OnceLock};
 
 mod behind;
-mod class;
+pub mod class;
 mod folds;
 mod outline;
 mod parse;

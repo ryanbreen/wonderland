@@ -214,3 +214,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends gpg gpgv gpg-ag
 RUN apt-get update && apt-get install -y --no-install-recommends dialog whiptail \
     && dpkg-query -W -f='${Package}\t${Version}\n' dialog whiptail >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# ripgrep and fd, which Debian calls fdfind. The cases name it fd, as our program is named.
+RUN apt-get update && apt-get install -y --no-install-recommends ripgrep fd-find \
+    && ln -s fdfind /usr/bin/fd \
+    && dpkg-query -W -f='${Package}\t${Version}\n' ripgrep fd-find >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*

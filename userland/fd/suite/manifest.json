@@ -1,0 +1,1033 @@
+{
+  "format": 1,
+  "program": "fd",
+  "binary": "fd",
+  "cases": [
+    {
+      "id": "all",
+      "argv": [
+        "-j2"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "name",
+      "argv": [
+        "-j2",
+        "b"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "none",
+      "argv": [
+        "-j2",
+        "nothing"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "smart-case",
+      "argv": [
+        "-j2",
+        "c$"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "capital",
+      "argv": [
+        "-j2",
+        "C$"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "ignore-case",
+      "argv": [
+        "-j2",
+        "-i",
+        "C$"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "case-sensitive",
+      "argv": [
+        "-j2",
+        "-s",
+        "c$"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "pattern",
+      "argv": [
+        "-j2",
+        "^[a-k].*g$"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "fixed",
+      "argv": [
+        "-j2",
+        "-F",
+        ".txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "and",
+      "argv": [
+        "-j2",
+        "b",
+        "--and",
+        "log"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "glob",
+      "argv": [
+        "-j2",
+        "-g",
+        "*.{txt,rs}"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "glob-path",
+      "argv": [
+        "-j2",
+        "-pg",
+        "**/deep/*.txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "full-path",
+      "argv": [
+        "-j2",
+        "-p",
+        "deep/b"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "folder",
+      "argv": [
+        "-j2",
+        ".",
+        "sub/deep"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "folders",
+      "argv": [
+        "-j2",
+        ".",
+        "sub/deep",
+        "./build"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "search-path",
+      "argv": [
+        "-j2",
+        "--search-path",
+        "sub/deep"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "hidden",
+      "argv": [
+        "-j2",
+        "-H"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "no-ignore",
+      "argv": [
+        "-j2",
+        "-I"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "unrestricted",
+      "argv": [
+        "-j2",
+        "-u"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "no-ignore-vcs",
+      "argv": [
+        "-j2",
+        "--no-ignore-vcs"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "no-ignore-parent",
+      "argv": [
+        "-j2",
+        "--no-ignore-parent",
+        ".",
+        "sub/deep"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "type-file",
+      "argv": [
+        "-j2",
+        "-tf"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "type-folder",
+      "argv": [
+        "-j2",
+        "-td"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "type-link",
+      "argv": [
+        "-j2",
+        "-tl"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "type-empty",
+      "argv": [
+        "-j2",
+        "-te",
+        "-u"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "types",
+      "argv": [
+        "-j2",
+        "-t",
+        "d",
+        "-t",
+        "symlink"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "follow",
+      "argv": [
+        "-j2",
+        "-L",
+        ".",
+        "link"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "extension",
+      "argv": [
+        "-j2",
+        "-e",
+        "txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "extensions",
+      "argv": [
+        "-j2",
+        "-e",
+        ".TXT",
+        "-e",
+        "rs"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "size-least",
+      "argv": [
+        "-j2",
+        "-u",
+        "-S",
+        "+15b"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "size-most",
+      "argv": [
+        "-j2",
+        "-u",
+        "-S",
+        "-7b"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "size-same",
+      "argv": [
+        "-j2",
+        "-S",
+        "7b"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "depth",
+      "argv": [
+        "-j2",
+        "-d",
+        "1"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "min-depth",
+      "argv": [
+        "-j2",
+        "--min-depth",
+        "3"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "exact-depth",
+      "argv": [
+        "-j2",
+        "--exact-depth",
+        "2"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "prune",
+      "argv": [
+        "-j2",
+        "--prune",
+        "deep|b"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "exclude",
+      "argv": [
+        "-j2",
+        "-E",
+        "*.txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "exclude-folder",
+      "argv": [
+        "-j2",
+        "-E",
+        "sub/deep",
+        "-E",
+        "/a.txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "print0",
+      "argv": [
+        "-j2",
+        "-0",
+        "txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "separator",
+      "argv": [
+        "-j2",
+        "--path-separator",
+        " > ",
+        "b"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "strip",
+      "argv": [
+        "-j2",
+        "--strip-cwd-prefix",
+        "-0",
+        "txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "no-strip",
+      "argv": [
+        "-j2",
+        "--strip-cwd-prefix=never",
+        "txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "format",
+      "argv": [
+        "-j2",
+        "--format",
+        "{} {/} {//} {.} {/.} {{}}",
+        "b"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "format-separator",
+      "argv": [
+        "-j2",
+        "--format",
+        "{//}",
+        "--path-separator",
+        ":",
+        "b.txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "exec",
+      "argv": [
+        "-j1",
+        "b",
+        "sub/deep",
+        "-x",
+        "echo",
+        "{/}",
+        "in",
+        "{//}"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "exec-each",
+      "argv": [
+        "-j2",
+        "b.txt",
+        "-x",
+        "printf",
+        "%s;"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "exec-two",
+      "argv": [
+        "-j2",
+        "b.txt",
+        "-x",
+        "echo",
+        "one",
+        ";",
+        "-x",
+        "echo",
+        "two",
+        "{.}"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "exec-fails",
+      "argv": [
+        "-j2",
+        "b.txt",
+        "-x",
+        "false"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "exec-then",
+      "argv": [
+        "-j2",
+        "-x",
+        "echo",
+        "a",
+        ";",
+        "b.txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "batch",
+      "argv": [
+        "-j2",
+        "-tf",
+        ".",
+        "sub/deep",
+        "-X",
+        "echo",
+        "all:"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "batch-around",
+      "argv": [
+        "-j2",
+        "txt",
+        "-X",
+        "echo",
+        "<{}>",
+        "end"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "batch-size",
+      "argv": [
+        "-j2",
+        "--batch-size",
+        "1",
+        "txt",
+        "-X",
+        "echo"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "batch-fails",
+      "argv": [
+        "-j2",
+        "txt",
+        "-X",
+        "false"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "batch-none",
+      "argv": [
+        "-j2",
+        "nothing",
+        "-X",
+        "echo"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "colors",
+      "argv": [
+        "-j2",
+        "-c",
+        "always"
+      ],
+      "source": "gnu",
+      "fixture": "tree",
+      "env": {
+        "LS_COLORS": "di=01;34:ln=01;36:ex=01;32:*.txt=33:*.rs=38;5;208:or=31;1"
+      }
+    },
+    {
+      "id": "colors-path",
+      "argv": [
+        "-j2",
+        "-c",
+        "always",
+        "txt",
+        "./sub"
+      ],
+      "source": "gnu",
+      "fixture": "tree",
+      "env": {
+        "LS_COLORS": "di=01;34:ln=01;36:ex=01;32:*.txt=33:*.rs=38;5;208:or=31;1"
+      }
+    },
+    {
+      "id": "colors-none",
+      "argv": [
+        "-j2",
+        "-c",
+        "never",
+        "txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree",
+      "env": {
+        "LS_COLORS": "di=01;34:ln=01;36:ex=01;32:*.txt=33:*.rs=38;5;208:or=31;1"
+      }
+    },
+    {
+      "id": "quiet",
+      "argv": [
+        "-j2",
+        "-q",
+        "txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "quiet-none",
+      "argv": [
+        "-j2",
+        "-q",
+        "nothing"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "one",
+      "argv": [
+        "-j2",
+        "-1",
+        "b.txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "most",
+      "argv": [
+        "-j2",
+        "--max-results",
+        "9",
+        "txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "within",
+      "argv": [
+        "-j2",
+        "--changed-within",
+        "2100-01-01"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "before",
+      "argv": [
+        "-j2",
+        "--changed-before",
+        "2100-01-01",
+        "txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "owner",
+      "argv": [
+        "-j2",
+        "--owner",
+        "!4242",
+        "txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "base",
+      "argv": [
+        "-j2",
+        "--base-directory",
+        "sub/deep"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "ignore-file",
+      "argv": [
+        "-j2",
+        "--ignore-file",
+        "a.list"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "no-git",
+      "argv": [
+        "-j2"
+      ],
+      "source": "gnu",
+      "fixture": "bare"
+    },
+    {
+      "id": "no-require-git",
+      "argv": [
+        "-j2",
+        "--no-require-git"
+      ],
+      "source": "gnu",
+      "fixture": "bare"
+    },
+    {
+      "id": "one-system",
+      "argv": [
+        "-j2",
+        "--one-file-system",
+        "txt"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "list-stops",
+      "argv": [
+        "-j1",
+        "-tl",
+        "-L"
+      ],
+      "source": "gnu",
+      "fixture": "tree"
+    },
+    {
+      "id": "help",
+      "argv": [
+        "--help"
+      ],
+      "source": "manual",
+      "fixture": "file"
+    },
+    {
+      "id": "version",
+      "argv": [
+        "--version"
+      ],
+      "source": "manual",
+      "fixture": "file"
+    },
+    {
+      "id": "says-option",
+      "argv": [
+        "--nonsense"
+      ],
+      "source": "manual",
+      "fixture": "file"
+    },
+    {
+      "id": "says-pattern",
+      "argv": [
+        "a(b"
+      ],
+      "source": "manual",
+      "fixture": "file"
+    },
+    {
+      "id": "says-slash",
+      "argv": [
+        "folder/"
+      ],
+      "source": "manual",
+      "fixture": "file"
+    },
+    {
+      "id": "says-size",
+      "argv": [
+        "-S",
+        "3x"
+      ],
+      "source": "manual",
+      "fixture": "file"
+    },
+    {
+      "id": "says-folder",
+      "argv": [
+        ".",
+        "missing"
+      ],
+      "source": "manual",
+      "fixture": "file"
+    },
+    {
+      "id": "says-time",
+      "argv": [
+        "--changed-within",
+        "soon"
+      ],
+      "source": "manual",
+      "fixture": "file"
+    },
+    {
+      "id": "says-command",
+      "argv": [
+        "-j1",
+        "file",
+        "-x",
+        "missing-command"
+      ],
+      "source": "manual",
+      "fixture": "file"
+    },
+    {
+      "id": "refuses-hyperlink",
+      "argv": [
+        "--hyperlink"
+      ],
+      "source": "manual",
+      "fixture": "file"
+    },
+    {
+      "id": "refuses-gen-completions",
+      "argv": [
+        "--gen-completions",
+        "bash"
+      ],
+      "source": "manual",
+      "fixture": "file"
+    },
+    {
+      "id": "dangling",
+      "argv": [
+        "-j1",
+        "-L",
+        "",
+        "tree"
+      ],
+      "source": "gnu",
+      "fixture": "links"
+    },
+    {
+      "id": "dangling-hidden",
+      "argv": [
+        "-j2",
+        "-L",
+        "-H",
+        "-E",
+        "*.tmp",
+        "",
+        "tree"
+      ],
+      "source": "gnu",
+      "fixture": "links"
+    },
+    {
+      "id": "dangling-depth",
+      "argv": [
+        "-j2",
+        "-L",
+        "--min-depth=1",
+        "",
+        "tree"
+      ],
+      "source": "gnu",
+      "fixture": "links"
+    },
+    {
+      "id": "exec-dash",
+      "argv": [
+        "-j1",
+        "-e",
+        "txt",
+        "-x",
+        "echo",
+        "{.}",
+        "{}",
+        "{/}",
+        "{/.}"
+      ],
+      "source": "gnu",
+      "fixture": "links"
+    },
+    {
+      "id": "root-dots",
+      "argv": [
+        "-j2",
+        "",
+        "./."
+      ],
+      "source": "gnu",
+      "fixture": "links"
+    },
+    {
+      "id": "root-slashes",
+      "argv": [
+        "-j2",
+        "",
+        ".//",
+        "-E",
+        "/tree"
+      ],
+      "source": "gnu",
+      "fixture": "links"
+    },
+    {
+      "id": "rules-global",
+      "argv": [
+        "-j1",
+        "x"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "env": {
+        "XDG_CONFIG_HOME": "conf"
+      }
+    },
+    {
+      "id": "rules-global-spelled",
+      "argv": [
+        "-j2",
+        "x",
+        "./sub",
+        "cache"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "env": {
+        "XDG_CONFIG_HOME": "conf"
+      }
+    },
+    {
+      "id": "dot-hidden",
+      "argv": [
+        "-j2",
+        "-H",
+        "^\\.s"
+      ],
+      "source": "gnu",
+      "fixture": "links"
+    },
+    {
+      "id": "dot-group",
+      "argv": [
+        "-j2",
+        "^(\\.s|c)",
+        "tree"
+      ],
+      "source": "gnu",
+      "fixture": "links"
+    },
+    {
+      "id": "says-hidden",
+      "argv": [
+        "^\\.s"
+      ],
+      "source": "manual",
+      "fixture": "links"
+    },
+    {
+      "id": "says-hidden-glob",
+      "argv": [
+        "-g",
+        ".*"
+      ],
+      "source": "manual",
+      "fixture": "links"
+    },
+    {
+      "id": "says-apart",
+      "argv": [
+        "--prune",
+        "-S+1k"
+      ],
+      "source": "manual",
+      "fixture": "links"
+    },
+    {
+      "id": "deep-empty",
+      "argv": [
+        "-j8",
+        "-tf",
+        "-te",
+        "^report$",
+        "tree",
+        "-X",
+        "echo",
+        "{}"
+      ],
+      "source": "gnu",
+      "fixture": "deep"
+    },
+    {
+      "id": "deep-size",
+      "argv": [
+        "-j8",
+        "-S4b",
+        "^report$",
+        "tree"
+      ],
+      "source": "gnu",
+      "fixture": "deep"
+    },
+    {
+      "id": "deep-one-thread",
+      "argv": [
+        "-j1",
+        "-tf",
+        "-te",
+        "^report$",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "deep"
+    }
+  ]
+}

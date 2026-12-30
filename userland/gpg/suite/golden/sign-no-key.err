@@ -1,0 +1,5 @@
+{prog}: WARNING: running with faked system time: 2026-02-01 00:00:00
+{prog}: no default secret key: No secret key
+[GNUPG:] NO_SGNR 0
+[GNUPG:] FAILURE sign 17
+{prog}: signing failed: No secret key

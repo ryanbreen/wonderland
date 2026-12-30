@@ -1,0 +1,26 @@
+[package]
+name = "rg"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+bu-brotli = { path = "../crates/bu-brotli" }
+bu-bytes = { path = "../crates/bu-bytes" }
+bu-bzip2 = { path = "../crates/bu-bzip2" }
+bu-diag = { path = "../crates/bu-diag" }
+bu-flate = { path = "../crates/bu-flate" }
+bu-ignore = { path = "../crates/bu-ignore" }
+bu-locale = { path = "../crates/bu-locale" }
+bu-lz4 = { path = "../crates/bu-lz4" }
+bu-lzw = { path = "../crates/bu-lzw" }
+bu-pattern = { path = "../crates/bu-pattern" }
+bu-pcre = { path = "../crates/bu-pcre" }
+bu-regex = { path = "../crates/bu-regex" }
+bu-sys = { path = "../crates/bu-sys" }
+bu-xz = { path = "../crates/bu-xz" }
+bu-zstd = { path = "../crates/bu-zstd" }
+
+[lints]
+workspace = true

@@ -8,10 +8,12 @@ mod candidates;
 mod capture;
 mod compile;
 mod dfa;
+pub mod literals;
 mod needles;
 mod prefix;
 mod scanner;
 mod separator;
+pub mod tree;
 mod union;
 mod windows;
 pub use prefix::{count_byte, find_byte};
@@ -32,6 +34,8 @@ pub enum WordEdges {
     Grep,
     /// Only ASCII forms words. Charset::Bytes always has this rule.
     Ascii,
+    /// The characters that a syntax read elsewhere has in words. Malformed bytes are in none.
+    Of(tree::Words),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -443,8 +447,11 @@ struct Context {
 impl WordEdges {
     fn boundary_word(self, unit: Unit) -> bool {
         match unit {
-            Unit::Scalar(c) => word(c),
-            Unit::Invalid(b) => self != Self::Ascii && word(char::from(b)),
+            Unit::Scalar(c) => match self {
+                Self::Of(words) => words.0(c),
+                _ => word(c),
+            },
+            Unit::Invalid(b) => matches!(self, Self::Sed | Self::Grep) && word(char::from(b)),
         }
     }
 }
@@ -488,6 +495,12 @@ impl Context {
             }
         }
     }
+}
+
+/// Whether C is in one of RUNS, which are in order.
+fn within(runs: &[(char, char)], c: char) -> bool {
+    let after = runs.partition_point(|&(_, end)| end < c);
+    runs.get(after).is_some_and(|&(start, _)| start <= c)
 }
 
 // Keep one input scalar per transition. Expanding mappings such as ß
@@ -575,7 +588,20 @@ fn every_case_of_a_letter_is_known() {
 
 impl Prog {
     fn same(&self, a: char, b: char) -> bool {
-        a == b || self.icase && fold(a) == fold(b)
+        a == b || self.icase && self.fold(a) == self.fold(b)
+    }
+    fn folding(&self) -> fn(char) -> char {
+        self.cases.map_or(fold, |cases| cases.fold)
+    }
+    fn fold(&self, c: char) -> char {
+        self.folding()(c)
+    }
+    /// Every character that stands for C without regard to case, C included.
+    fn cases(&self, c: char) -> Vec<char> {
+        match self.cases {
+            Some(cases) => (cases.all)(c),
+            None => cases(c).collect(),
+        }
     }
 
     fn same_byte(&self, a: u8, b: u8) -> bool {
@@ -590,7 +616,7 @@ impl Prog {
 
     /// Whether INST takes all characters outside ASCII, or none. A no can be wrong.
     fn alike(&self, inst: Inst) -> bool {
-        let plain = |c: char| c.is_ascii() && (!self.icase || cases(c).all(|c| c.is_ascii()));
+        let plain = |c: char| c.is_ascii() && (!self.icase || self.cases(c).iter().all(char::is_ascii));
         match inst {
             Inst::Rune(unit) => unit.scalar().is_none_or(plain),
             Inst::Word(_) | Inst::Space(_) => false,
@@ -607,7 +633,7 @@ impl Prog {
                 let mut items = self.brackets[i as usize].items.iter();
                 items.all(|item| match *item {
                     Item::Scalar(c) => plain(c),
-                    Item::Range(_, end) => end.is_ascii() && !self.icase,
+                    Item::Range(_, end) => end.is_ascii() && (!self.icase || self.closed),
                     _ => false,
                 })
             }
@@ -645,6 +671,7 @@ impl Prog {
                                     || latin1
                                         && (test(fold(c)) || test(single(c.to_uppercase(), c)))
                             }
+                            Item::Runs(ref runs) => within(runs, c),
                             _ => false,
                         });
                         hit != set.negate
@@ -667,20 +694,20 @@ impl Prog {
                 if b.negate && self.sets_stop && c == '\n' {
                     return false;
                 }
+                let icase = self.icase && !self.closed;
                 let hit = b.items.iter().any(|item| {
                     if let Item::Runs(runs) = item {
                         // The ends of the range were folded in the same way.
-                        let c = if self.icase { upper(c) } else { c };
-                        let after = runs.partition_point(|&(_, end)| end < c);
-                        return runs.get(after).is_some_and(|&(start, _)| start <= c);
+                        let c = if icase { upper(c) } else { c };
+                        return within(runs, c);
                     }
                     let test = |ch: char| match *item {
                         Item::Invalid(_) | Item::Runs(_) => false,
                         Item::Class(class) => class.matches(ch),
-                        Item::Scalar(s) | Item::Equivalent(s) => self.same(s, ch),
+                        Item::Scalar(s) | Item::Equivalent(s) => s == ch || icase && self.same(s, ch),
                         Item::Range(lo, hi) => (lo..=hi).contains(&ch),
                     };
-                    test(c) || self.icase && (test(fold(c)) || test(single(c.to_uppercase(), c)))
+                    test(c) || icase && (test(fold(c)) || test(single(c.to_uppercase(), c)))
                 });
                 hit != b.negate
             }

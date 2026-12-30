@@ -1,0 +1,5 @@
+{prog}: AES256.CFB encrypted data
+{prog}: encrypted with 1 passphrase
+{prog}: the message announces a signature by EDDSA key 18E56B07414D1588, which is not there
+{prog}: number of one-pass packets does not match number of signature packets
+{prog}: can't handle this ambiguous signature data

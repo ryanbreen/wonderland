@@ -1,4 +1,5 @@
-//! --export: keys as packets, in armor, or as records for the domain name system.
+//! --export, --export-secret-keys, and --export-secret-subkeys: keys as packets, in armor, or as
+//! records for the domain name system.
 use crate::{
     filter::{of_key, of_user, Filter},
     Gpg,
@@ -6,11 +7,15 @@ use crate::{
 use bu_pgp::{
     algorithm::Hash,
     armor::Writer,
+    key::PublicKey,
     keyblock::{Keyblock, State, Verdict},
-    say::{shown, Console, Result},
+    packet::{tag, written},
+    private,
+    say::{hex, shown, Console, Result},
     signature::{mailbox, sub, Signature},
 };
-use std::ffi::OsString;
+use bu_secret::Secret;
+use std::{collections::HashMap, ffi::OsString};
 
 /// Whether a signature is for one place only.
 pub fn is_local(sig: &Signature) -> bool {
@@ -70,6 +75,9 @@ pub fn clean(gpg: &Gpg, block: &mut Keyblock, state: &State, minimal: bool) {
     });
 }
 
+/// The bodies of the packets with private keys, by the fingerprints of the keys.
+type Privates = HashMap<Vec<u8>, Secret>;
+
 impl Gpg {
     pub fn export(&mut self, operands: &[OsString]) -> Result<()> {
         let mut whos = Vec::new();
@@ -85,17 +93,99 @@ impl Gpg {
                 blocks.push(block.clone());
             }
         }
-        self.write_out(blocks)
+        if self.set.command == "export" {
+            return self.write_out(blocks);
+        }
+        let count = blocks.len();
+        let mut privates = Privates::new();
+        let mut secret = 0;
+        let mut whole = Vec::new();
+        for block in blocks {
+            if !self.has_private(&block) {
+                continue;
+            }
+            self.checker().look(&block, 0);
+            secret += 1;
+            if let Some(own) = self.packets_of(&block)? {
+                privates.extend(own);
+                whole.push(block);
+            }
+        }
+        self.written_out(whole, Some(privates), [count, secret])
+    }
+    /// The packets for the private parts of a key. None if one of them could not be had, which is
+    /// told.
+    fn packets_of(&self, block: &Keyblock) -> Result<Option<Privates>> {
+        let only_subkeys = self.set.command == "export-secret-subkeys";
+        let mut all = Privates::new();
+        let mut any_fault = false;
+        for key in block.keys() {
+            let is_primary = key.fingerprint == block.primary.fingerprint;
+            let left_out = is_primary && only_subkeys || !self.store.has(key);
+            let own = match left_out {
+                true => Ok(private::empty(key)),
+                false => self.unlocked(block, key).and_then(|(own, word)| {
+                    own.packet(Some(&word), bu_pgp::store::COUNT)
+                }),
+            };
+            match own {
+                Ok(own) => {
+                    all.insert(key.fingerprint.clone(), Secret(own));
+                }
+                Err(e) if e.code == crate::STOPPED => return Err(e),
+                Err(e) => {
+                    let grip = key.keygrip().map(|own| hex(&own)).unwrap_or_default();
+                    self.con.error(format_args!(
+                        "key {grip}: the private key could not be read: {} - skipped",
+                        e.text
+                    ));
+                    self.con
+                        .status(format!("ERROR export_keys.secret {}", e.code));
+                    any_fault = true;
+                    // Whoever does not want to answer is not asked for the next one.
+                    if e.code & 0xffff == 99 {
+                        break;
+                    }
+                }
+            }
+        }
+        Ok((!any_fault).then_some(all))
     }
     /// Give keys away, as the options say.
     pub fn write_out(&self, blocks: Vec<Keyblock>) -> Result<()> {
+        let count = blocks.len();
+        self.written_out(blocks, None, [count, 0])
+    }
+    /// The same with the private parts, if there are any. The numbers are those of the keys that
+    /// were asked for, and of those with a private part.
+    fn written_out(
+        &self,
+        blocks: Vec<Keyblock>,
+        privates: Option<Privates>,
+        [count, secret]: [usize; 2],
+    ) -> Result<()> {
         let set = &self.set.exports;
         let [users, subkeys] = Filter::read(&self.set.export_filters, ["keep-uid", "drop-subkey"])
             .map_err(|e| self.dies(e.text))?;
         // Whoever asks is asked before anything else happens.
         let place = self.place(None)?;
-        let count = blocks.len();
-        let mut raw = Vec::new();
+        let done = blocks.len();
+        let all = privates.iter().flat_map(HashMap::values);
+        let size: usize = all.map(|own| own.len() + 8).sum();
+        // Without a passphrase, the numbers of a private key stand in these bytes, so they are
+        // never copied to a larger place.
+        let mut raw = Secret(Vec::with_capacity(if size > 0 { size + 65536 } else { 0 }));
+        let key = |own: &PublicKey, primary: bool, out: &mut Vec<u8>| {
+            let body = privates.as_ref().and_then(|all| all.get(&own.fingerprint));
+            let tag = match primary {
+                true => tag::SECRET_KEY,
+                false => tag::SECRET_SUBKEY,
+            };
+            match body {
+                Some(own) => written(tag, own, out),
+                None => own.write(primary, out),
+            }
+        };
         let mut names = Vec::new();
         for mut block in blocks {
             let state = self.state(&block);
@@ -143,12 +233,22 @@ impl Gpg {
                 block.subkeys.iter_mut().for_each(|own| keep(&mut own.sigs));
             }
             let from = raw.len();
-            block.write(&mut raw);
+            if privates.is_some() {
+                let mut size = Vec::new();
+                block.write(&mut size);
+                let more = size.len() + 65536;
+                if raw.0.capacity() - from < more {
+                    let mut larger = Secret(Vec::with_capacity(2 * (from + more)));
+                    larger.0.extend(&raw[..]);
+                    raw = larger;
+                }
+            }
+            block.write_with(&key, &mut raw.0);
             names.push((block, from..raw.len()));
         }
         if raw.is_empty() {
             self.con.log("WARNING: nothing exported");
-            self.con.status("EXPORT_RES 0 0 0");
+            self.con.status(format!("EXPORT_RES {count} {secret} 0"));
             return Ok(());
         }
         let told = || {
@@ -158,15 +258,19 @@ impl Gpg {
                 }
             }
         };
-        let mut out = Vec::new();
+        let mut out = Secret(Vec::with_capacity(raw.len() * 3 / 2 + 4096));
         if set.dane {
             for (block, at) in &names {
-                self.records(block, &raw[at.clone()], &mut out);
+                self.records(block, &raw[at.clone()], &mut out.0);
             }
         } else if self.set.armor == Some(true) {
-            let mut own = Writer::new("PUBLIC KEY BLOCK", &self.headers(), &mut out);
-            own.add(&raw, &mut out);
-            own.finish(&mut out);
+            let kind = match &privates {
+                Some(_) => "PRIVATE KEY BLOCK",
+                None => "PUBLIC KEY BLOCK",
+            };
+            let mut own = Writer::new(kind, &self.headers(), &mut out.0);
+            own.add(&raw, &mut out.0);
+            own.finish(&mut out.0);
         } else {
             out = raw;
         }
@@ -180,7 +284,8 @@ impl Gpg {
         if is_file {
             told();
         }
-        self.con.status(format!("EXPORT_RES {count} 0 {count}"));
+        self.con
+            .status(format!("EXPORT_RES {count} {secret} {done}"));
         Ok(())
     }
     /// A key as the records of RFC 7929, one for each address.
