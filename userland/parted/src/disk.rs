@@ -456,10 +456,10 @@ fn used(table: &Table, logical: bool) -> Vec<Free> {
     used
 }
 
-/// Whether a device is a disk of its own, for a list of them.
+/// Whether a device is a disk of its own, for a list of them. Breenix names its disks disk0 and on.
 pub fn is_disk(name: &str) -> bool {
     let start = |start: &&str| name.starts_with(*start);
-    ["sd", "hd", "vd", "xvd", "nvme", "mmcblk", "md", "dm-"].iter().any(|s| start(&s))
+    ["sd", "hd", "vd", "xvd", "nvme", "mmcblk", "md", "dm-", "disk"].iter().any(|s| start(&s))
 }
 
 /// The disks of the system.
