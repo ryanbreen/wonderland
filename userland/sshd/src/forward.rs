@@ -5,7 +5,7 @@ use crate::{
     door::{hold, listen},
     grant,
     journal::{fault, note},
-    session::{self, Visit},
+    session::Visit,
 };
 use bu_accounts::Account;
 use bu_ssh::wire::{Fields, Put};
@@ -119,7 +119,7 @@ pub fn apart(
 ) -> io::Result<()> {
     let pid = match shell::fork()? {
         Fork::Parent(pid) => pid,
-        Fork::Child => exit(match session::enter(&visit.account, root, visit.rules.as_ref()) {
+        Fork::Child => exit(match visit.enter(root) {
             Ok(_) => match what() {
                 Ok(()) => 0,
                 Err(error) => error.raw_os_error().unwrap_or(FAULT),

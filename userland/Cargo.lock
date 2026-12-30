@@ -151,6 +151,7 @@ version = "0.1.0"
 dependencies = [
  "bu-at",
  "bu-diag",
+ "bu-login",
  "bu-opt",
  "bu-proc",
  "bu-sys",
@@ -1771,6 +1772,7 @@ dependencies = [
 name = "chfn"
 version = "0.1.1"
 dependencies = [
+ "bu-login",
  "bu-shadow",
 ]
 
@@ -1859,6 +1861,7 @@ dependencies = [
 name = "chsh"
 version = "0.1.1"
 dependencies = [
+ "bu-login",
  "bu-shadow",
 ]
 
@@ -2019,6 +2022,7 @@ version = "0.1.1"
 dependencies = [
  "bu-cron",
  "bu-diag",
+ "bu-login",
  "bu-opt",
  "bu-sys",
  "bu-syslog",
@@ -4877,6 +4881,7 @@ dependencies = [
 name = "passwd"
 version = "0.1.1"
 dependencies = [
+ "bu-login",
  "bu-shadow",
 ]
 
@@ -6105,6 +6110,7 @@ dependencies = [
  "bu-dns",
  "bu-inet",
  "bu-login",
+ "bu-pam",
  "bu-shadow",
  "bu-ssh",
  "bu-sys",

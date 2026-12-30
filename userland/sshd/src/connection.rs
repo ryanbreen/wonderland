@@ -341,6 +341,9 @@ impl<'a> Connection<'a> {
         let ended = signal::Sigaction::counted();
         signal::sigaction(signal::SIGCHLD, Some(&ended), None)?;
         loop {
+            if self.visit.opened.as_ref().is_some_and(|opened| opened.is_over()) {
+                return self.leave("a signal ends it");
+            }
             // What has come counts before the time that a channel had for it.
             let all = self.messages()?;
             self.time(all)?;
@@ -901,6 +904,8 @@ impl<'a> Connection<'a> {
                 all.push(Some(if soon { SOON } else { LATER }));
             }
         }
+        // A signal that ends the connection can come just before the wait too.
+        all.push(self.visit.opened.as_ref().map(|_| LATER));
         all.into_iter().flatten().min()
     }
 

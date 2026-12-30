@@ -264,7 +264,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
         Some(b"--version") if args.len() == 1 => return Ok(Request::Version),
         Some(b"--sftp-server") => return Ok(Request::Sftp(args[1..].to_vec())),
         #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
-        Some(b"--confined-sftp-server") => return Ok(Request::ConfinedSftp(args)),
+        Some(b"--confined-sftp-server" | b"--opened-sftp-server") => return Ok(Request::ConfinedSftp(args)),
         _ => {}
     }
     let mut settings = Settings {

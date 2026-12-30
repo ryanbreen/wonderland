@@ -622,8 +622,12 @@ impl Config {
             _ => every.first().copied(),
         }
     }
-    /// Whether UsePAM is yes. There is no PAM, and the line is one of those with a warning, which do
-    /// not count elsewhere, but keyboard-interactive is there only with it (`steps.rs`).
+    /// Whether the modules of pam.d(5) decide.
+    pub fn uses_pam(&self) -> bool {
+        self.asks_for_pam() && bu_login::pam::governs()
+    }
+    /// Whether UsePAM is yes. On a system without rules the line is one of those with a warning,
+    /// which do not count elsewhere, but keyboard-interactive is there only with it (`steps.rs`).
     pub fn asks_for_pam(&self) -> bool {
         let mut lines = self.lines.iter().filter(|line| line.keyword.name == "usepam");
         lines.next().map_or(cfg!(target_os = "freebsd"), |line| line.values[0] == b"yes")
