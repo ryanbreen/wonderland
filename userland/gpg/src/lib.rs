@@ -6,6 +6,7 @@
 mod ask;
 mod delete;
 mod edit;
+mod encrypt;
 mod export;
 mod filter;
 mod home;
@@ -15,15 +16,17 @@ mod misc;
 mod options;
 mod owner;
 mod packets;
+mod pass;
 mod read;
 
 use bu_pgp::{
     keyblock::Rules,
     ring::Rings,
-    say::{Console, Failure, Result},
+    say::{shown, Console, Failure, Result},
     trust::Trust,
     verify::Checker,
 };
+use bu_sys::shell::{set_limit, Limit};
 use options::Settings;
 use std::{cell::RefCell, ffi::OsString, process::ExitCode};
 
@@ -48,14 +51,22 @@ fn stop(con: &Console, text: impl std::fmt::Display) -> Failure {
 }
 
 pub fn main(args: std::env::ArgsOs) -> ExitCode {
+    // A core file would have the passphrases and the private keys in it.
+    let _ = set_limit(Limit::Core, [Some(0); 2]);
     let con = Console::new("gpg");
     let (set, operands) = match options::read(args.skip(1), &con) {
         Ok(own) => own,
         Err(why) => {
+            con.status("FAILURE option-parser 33554433");
             con.log(why);
             return ExitCode::from(2);
         }
     };
+    if let Some(why) = set.wrong {
+        con.log(why);
+        con.status("FAILURE option-postprocessing 33554433");
+        return ExitCode::from(2);
+    }
     if set.about(&con) {
         return ExitCode::from(con.code());
     }
@@ -66,7 +77,7 @@ fn run(con: Console, set: Settings, operands: &[OsString]) -> u8 {
         .iter()
         .filter(|own| own.as_encoded_bytes().starts_with(b"--"))
     {
-        let own = bu_pgp::say::shown(own.as_encoded_bytes());
+        let own = shown(own.as_encoded_bytes());
         con.log(format_args!("Note: '{own}' is not considered an option"));
     }
     let mut rules = Rules::new(true);
@@ -101,11 +112,18 @@ fn run(con: Console, set: Settings, operands: &[OsString]) -> u8 {
         }
         gpg.con.set_failed();
         if let Some((word, text)) = gpg.about(operands) {
+            let log = || gpg.con.log(format_args!("{text}: {}", e.text));
+            let first = word == "verify";
+            if first {
+                log();
+            }
             if !word.is_empty() {
                 gpg.con.status(format!("FAILURE {word} {}", e.code));
                 told = true;
             }
-            gpg.con.log(format_args!("{text}: {}", e.text));
+            if !first {
+                log();
+            }
         } else if !e.text.is_empty() {
             gpg.con.log(e.text);
         }
@@ -119,9 +137,12 @@ fn run(con: Console, set: Settings, operands: &[OsString]) -> u8 {
 
 impl Gpg {
     /// What a command calls its failure: the word for a script, and the text for a person.
-    fn about(&self, _: &[OsString]) -> Option<(&'static str, &'static str)> {
-        Some(match self.set.command {
-            "verify" if self.set.many => ("", "verify files failed"),
+    fn about(&self, operands: &[OsString]) -> Option<(&'static str, String)> {
+        let name = operands.first().map(|own| shown(own.as_encoded_bytes()));
+        let name = name.filter(|own| own != "-");
+        let name = name.unwrap_or_else(|| "[stdin]".into());
+        let (word, text) = match self.set.command {
+            "verify" if self.set.many => ("verify", "verify files failed"),
             "verify" => ("verify", "verify signatures failed"),
             "decrypt" => ("decrypt", "decrypt_message failed"),
             "" => ("", "processing message failed"),
@@ -129,7 +150,13 @@ impl Gpg {
             "dearmor" => ("", "dearmoring failed"),
             "enarmor" => ("", "enarmoring failed"),
             "export" => ("", "key export failed"),
+            "symmetric" => ("symencrypt", "symmetric encryption"),
             _ => return None,
+        };
+        // These tell which file it was.
+        Some(match word {
+            "symencrypt" => (word, format!("{text} of '{name}' failed")),
+            _ => (word, text.into()),
         })
     }
     fn command(&mut self, operands: &[OsString]) -> Result<()> {
@@ -141,6 +168,7 @@ impl Gpg {
             "list-keys" | "list-sigs" | "check-sigs" | "list-secret-keys" => self.list(operands),
             "show-keys" | "import" => self.import(operands),
             "export" => self.export(operands),
+            "symmetric" => self.symmetric(operands),
             "delete-keys" | "delete-secret-keys" | "delete-secret-and-public-keys" => {
                 self.delete(operands)
             }
@@ -177,6 +205,7 @@ impl Gpg {
             shows: self.set.verify,
             signers: self.set.signers.clone(),
             kinds: self.set.kinds.clone(),
+            secrets: Some(self),
         }
     }
 }

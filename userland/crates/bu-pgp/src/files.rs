@@ -39,7 +39,7 @@ pub fn input(path: &OsStr, counts: bool) -> Result<Box<dyn Read + Send>> {
     Ok(Box::new(file))
 }
 /// Where a result goes. A file has it under its name only when this is told that it is whole.
-pub trait Target: Write {
+pub trait Target: Write + Send {
     fn finish(&mut self) -> io::Result<()> {
         self.flush()
     }

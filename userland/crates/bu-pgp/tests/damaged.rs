@@ -2,6 +2,10 @@
 //! nothing that is not signed passes for it. The good input is that of gpgv's and gpg's suites.
 use bu_damage::run;
 use bu_pgp::{
+    algorithm::Hash,
+    cipher::{Cipher, Stretch},
+    decrypt::{Locked, Secrets, SessionKey},
+    encrypt::{encrypted, Data, Form, Packed},
     files::Target,
     key::PublicKey,
     keyblock::Rules,
@@ -12,11 +16,12 @@ use bu_pgp::{
     trust::Trust,
     verify::{Checker, Shows, Task},
 };
+use bu_secret::Secret;
 use std::{
-    cell::RefCell,
+    cell::Cell,
     io::{Cursor, Read, Write},
     path::PathBuf,
-    rc::Rc,
+    sync::{Arc, Mutex},
 };
 
 /// A file of a suite, by the name of its fixture.
@@ -75,6 +80,7 @@ impl Drop for Folder {
 struct Desk {
     rings: Rings,
     rules: Rules,
+    word: Word,
 }
 impl Desk {
     fn new(name: &str, ring: &[u8]) -> Self {
@@ -84,6 +90,7 @@ impl Desk {
         Self {
             rings: Rings(vec![Ring::open(&path).unwrap()]),
             rules: Rules::new(false),
+            word: Word::default(),
         }
     }
     fn holds(&self, work: impl FnOnce(&Checker) -> Result<()>) -> bool {
@@ -97,30 +104,49 @@ impl Desk {
             shows: Shows::default(),
             signers: Vec::new(),
             kinds: Vec::new(),
+            secrets: Some(&self.word),
         };
         work(&checker).is_ok() && con.code() == 0
     }
     fn detached(&self, sig: &[u8], data: &[u8]) -> bool {
         self.holds(|own| own.detached(&mut packets(sig), &mut || Ok(vec![reader(data)])))
     }
-    /// The text of a message, if somebody signed it.
-    fn text(&self, raw: &[u8]) -> Option<Vec<u8>> {
-        let text = Rc::new(RefCell::new(Vec::new()));
+    /// The text of a message, if nothing is wrong with it.
+    fn text(&self, raw: &[u8], read: bool) -> Option<Vec<u8>> {
+        let text = Sink(Arc::default());
         let to = text.clone();
         let mut out = move |_: &Literal| -> Result<Option<Box<dyn Target>>> {
-            Ok(Some(Box::new(Sink(to.clone()))))
+            Ok(Some(Box::new(to.clone())))
         };
         let none = || Err(Failure::general());
-        let good = self
-            .holds(|own| own.message(&mut packets(raw), Task::Verify(&mut out), &mut || none()));
-        good.then(|| text.take())
+        let good = self.holds(|own| {
+            let task = match read {
+                true => Task::Read(&mut out),
+                false => Task::Verify(&mut out),
+            };
+            own.message(&mut packets(raw), task, &mut || none())
+        });
+        good.then(|| std::mem::take(&mut *text.0.lock().unwrap()))
     }
 }
-struct Sink(Rc<RefCell<Vec<u8>>>);
+/// The passphrase of every message here, and whether anybody asked for it.
+#[derive(Default)]
+struct Word(Cell<bool>);
+impl Secrets for Word {
+    fn passphrase(&self) -> Result<Option<Secret>> {
+        self.0.set(true);
+        Ok(Some(Secret(b"abc".to_vec())))
+    }
+    fn takes_unprotected(&self) -> bool {
+        false
+    }
+}
+#[derive(Clone)]
+struct Sink(Arc<Mutex<Vec<u8>>>);
 impl Target for Sink {}
 impl Write for Sink {
     fn write(&mut self, own: &[u8]) -> std::io::Result<usize> {
-        self.0.borrow_mut().extend(own);
+        self.0.lock().unwrap().extend(own);
         Ok(own.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
@@ -247,16 +273,78 @@ fn damaged_messages() {
     let good: Vec<Vec<u8>> = names.iter().map(|own| message(own)).collect();
     let texts: Vec<Vec<u8>> = good
         .iter()
-        .map(|own| desk.text(own).expect("a good message"))
+        .map(|own| desk.text(own, false).expect("a good message"))
         .collect();
     assert!(texts.iter().all(|own| own.starts_with(b"The cat sat")));
     let mut passed = 0u32;
     run("messages", 30_000, 8 << 20, &good, |raw| {
-        if let Some(own) = desk.text(raw) {
+        if let Some(own) = desk.text(raw, false) {
             passed += 1;
             assert!(texts.contains(&own), "{}", own.escape_ascii());
         }
     });
+}
+/// A message that is encrypted with the passphrase of the tests.
+fn locked(text: &[u8], cipher: u8, form: Form, packing: u8, own_key: bool) -> Vec<u8> {
+    let (cipher, all) = (Cipher(cipher), Sink(Arc::default()));
+    let stretch = Stretch::new(1, Hash(8), 0).unwrap();
+    let key = own_key.then(|| SessionKey::random(cipher).unwrap());
+    let (mut head, parts) = (Vec::new(), form != Form::Digest);
+    let key = Locked::write(cipher, &stretch, b"abc", key.as_ref(), parts, &mut head).unwrap();
+    let mut to: Box<dyn Target> = Box::new(all.clone());
+    to.write_all(&head).unwrap();
+    let mut to = encrypted(&key, form, to).unwrap();
+    if packing > 0 {
+        to = Box::new(Packed::new(packing, 6, to).unwrap());
+    }
+    let literal = Literal {
+        mode: b'b',
+        name: b"cat".to_vec(),
+        time: 1,
+        head: Vec::new(),
+    };
+    let mut data = Data::new(&literal, None, to).unwrap();
+    data.write_all(text).unwrap();
+    data.end().unwrap().finish().unwrap();
+    let own = all.0.lock().unwrap().clone();
+    own
+}
+/// Whatever becomes of an encrypted message on its way: what passes for whole is what was written.
+#[test]
+fn a_million_damaged_secrets() {
+    let desk = Desk::new("secrets", &message("ring.gpg"));
+    let text = b"The cat sat on the mat, and saw a hat. ".repeat(5);
+    let good = [
+        locked(&text, 9, Form::Digest, 0, false),
+        locked(&text, 3, Form::Digest, 0, true),
+        locked(&text, 9, Form::Parts(0), 0, false),
+        locked(&text, 7, Form::Parts(16), 0, true),
+    ];
+    let mut passed = 0u32;
+    let mut look = |raw: &[u8]| {
+        desk.word.0.set(false);
+        let own = desk.text(raw, true);
+        // Something else took the place of the encrypted packet, and nobody says that it was one.
+        if let Some(own) = own.filter(|_| desk.word.0.get()) {
+            passed += 1;
+            assert_eq!(own, text);
+        }
+    };
+    run("secrets", 1_000_000, 8 << 20, &good, &mut look);
+    let packed = [1, 2, 3].map(|own| locked(&text, 9, Form::Digest, own, false));
+    run("packed secrets", 20_000, 32 << 20, &packed, &mut look);
+    assert!((7..200_000).contains(&passed), "{passed}");
+    // Every single bit counts, but for those of how the key packet is told from others.
+    for good in &good {
+        for bit in 16..good.len() * 8 {
+            let mut own = good.clone();
+            own[bit / 8] ^= 1 << (bit % 8);
+            assert_eq!(desk.text(&own, true), None, "bit {bit}");
+        }
+        for size in 0..good.len() {
+            assert_eq!(desk.text(&good[..size], true), None, "{size} bytes");
+        }
+    }
 }
 /// Each bit of a signature, and each byte of what it is about.
 #[test]

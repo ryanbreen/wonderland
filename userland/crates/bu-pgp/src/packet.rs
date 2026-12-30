@@ -3,11 +3,11 @@
 //! are in no more than [`DEPTH`] others.
 use crate::{
     armor::{Armor, Clear, Line, Note, Notes},
+    pipe::{pipe, Giver, Taker},
     say::{Failure, Result},
 };
 use std::{
     io::{self, BufRead, Read, Write},
-    sync::mpsc::{sync_channel, Receiver, SyncSender},
     thread,
 };
 
@@ -164,6 +164,8 @@ impl Input {
 struct Inside {
     input: Input,
     rest: Rest,
+    /// Tells of anything behind the packet, where that has no good reason to be there.
+    alone: Option<Notes>,
 }
 impl Inside {
     /// Read what is behind the packet, which is of no use, but may tell that the input is damaged.
@@ -172,6 +174,11 @@ impl Inside {
             let size = self.input.below.reader().fill_buf()?.len();
             if size == 0 {
                 return Ok(());
+            }
+            if let Some(notes) = self.alone.take() {
+                notes.add(Note::Error(
+                    "WARNING: what is behind the encrypted data is left out".into(),
+                ));
             }
             self.input.consume(size);
         }
@@ -194,24 +201,96 @@ impl Read for Inside {
         copied(self, to)
     }
 }
-fn copied(from: &mut impl BufRead, to: &mut [u8]) -> io::Result<usize> {
+pub(crate) fn copied(from: &mut impl BufRead, to: &mut [u8]) -> io::Result<usize> {
     let own = from.fill_buf()?;
     let size = own.len().min(to.len());
     to[..size].copy_from_slice(&own[..size]);
     from.consume(size);
     Ok(size)
 }
+/// How much a thread gives at once.
+const LARGE: usize = 1 << 17;
+/// A reader that a thread reads ahead of whoever needs the bytes, once there are many of them.
+pub(crate) struct Ahead {
+    own: Option<Box<dyn BufRead + Send>>,
+    seen: usize,
+    later: Option<Unpacked>,
+}
+impl Ahead {
+    pub fn new(own: Box<dyn BufRead + Send>) -> Self {
+        Self {
+            own: Some(own),
+            seen: 0,
+            later: None,
+        }
+    }
+    fn begin(&mut self) -> io::Result<()> {
+        let Some(mut from) = self.own.take() else {
+            return Ok(());
+        };
+        let (mut to, pieces) = pipe(6, LARGE);
+        let work = move || loop {
+            let mut piece = to.piece();
+            let next = match from.fill_buf() {
+                Ok([]) => return,
+                Ok(own) => {
+                    piece.extend(&own[..own.len().min(LARGE)]);
+                    Ok(piece)
+                }
+                Err(e) => Err(e),
+            };
+            let size = next.as_ref().map_or(0, Vec::len);
+            if !to.give(next) || size == 0 {
+                return;
+            }
+            from.consume(size);
+        };
+        thread::Builder::new().spawn(work)?;
+        self.later = Some(Unpacked {
+            from: pieces,
+            piece: Vec::new(),
+            at: 0,
+        });
+        Ok(())
+    }
+}
+impl BufRead for Ahead {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        if self.seen >= 1 << 20 {
+            self.begin()?;
+        }
+        match (&mut self.own, &mut self.later) {
+            (Some(own), _) => own.fill_buf(),
+            (_, Some(own)) => own.fill_buf(),
+            _ => Ok(&[]),
+        }
+    }
+    fn consume(&mut self, size: usize) {
+        self.seen = self.seen.saturating_add(size);
+        match (&mut self.own, &mut self.later) {
+            (Some(own), _) => own.consume(size),
+            (_, Some(own)) => own.consume(size),
+            _ => {}
+        }
+    }
+}
+impl Read for Ahead {
+    fn read(&mut self, to: &mut [u8]) -> io::Result<usize> {
+        copied(self, to)
+    }
+}
 /// What a thread unpacks, piece by piece.
 struct Unpacked {
-    from: Receiver<io::Result<Vec<u8>>>,
+    from: Taker,
     piece: Vec<u8>,
     at: usize,
 }
 impl BufRead for Unpacked {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
         while self.at == self.piece.len() {
-            let Ok(next) = self.from.recv() else { break };
-            self.piece = next?;
+            let Some(next) = self.from.take() else { break };
+            let old = std::mem::replace(&mut self.piece, next?);
+            self.from.done(old);
             self.at = 0;
         }
         Ok(&self.piece[self.at..])
@@ -228,30 +307,30 @@ impl Read for Unpacked {
 /// The other end of it. Without anybody who takes the pieces, there is an error, which ends the
 /// thread.
 struct Pieces {
-    to: SyncSender<io::Result<Vec<u8>>>,
+    to: Giver,
     piece: Vec<u8>,
 }
 impl Write for Pieces {
     fn write(&mut self, raw: &[u8]) -> io::Result<usize> {
         self.piece.extend(raw);
-        if self.piece.len() >= 1 << 17 {
+        if self.piece.len() >= LARGE {
             self.flush()?;
         }
         Ok(raw.len())
     }
     fn flush(&mut self) -> io::Result<()> {
-        let piece = std::mem::take(&mut self.piece);
-        let sent = self.to.send(Ok(piece));
-        sent.map_err(|_| io::ErrorKind::BrokenPipe.into())
+        if !self.to.give(Ok(std::mem::take(&mut self.piece))) {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        self.piece = self.to.piece();
+        Ok(())
     }
 }
 fn unpack(mut from: Inside, algorithm: u8, notes: Notes) -> io::Result<Unpacked> {
-    let (to, pieces) = sync_channel(8);
+    let (mut to, pieces) = pipe(8, LARGE + LARGE / 2);
     let work = move || {
-        let mut out = Pieces {
-            to,
-            piece: Vec::new(),
-        };
+        let piece = to.piece();
+        let mut out = Pieces { to, piece };
         let mut work = bu_flate::Work::default();
         let done = match algorithm {
             3 => {
@@ -280,11 +359,11 @@ fn unpack(mut from: Inside, algorithm: u8, notes: Notes) -> io::Result<Unpacked>
         if let Err((name, why)) = done {
             notes.add(Note::Error(format!("{name} problem: {why}")));
             notes.add(Note::Status("ERROR zlib.inflate 33554521"));
-            let _ = out.to.send(Err(Failure::bad_data().into()));
-        } else {
-            // The end of the thread tells the end of the packets, so this comes first.
-            let _ = io::copy(&mut from, &mut io::sink());
+            out.to.give(Err(Failure::bad_data().into()));
         }
+        // The end of the thread tells the end of the packets, so this comes first. Only at its end
+        // is it known whether encrypted data are whole.
+        let _ = io::copy(&mut from, &mut io::sink());
     };
     thread::Builder::new().spawn(work)?;
     Ok(Unpacked {
@@ -519,7 +598,11 @@ impl Packets {
             return Err(Failure::invalid_packet());
         };
         let offset = input.offset;
-        let inside = Inside { input, rest };
+        let inside = Inside {
+            input,
+            rest,
+            alone: None,
+        };
         let below: Box<dyn BufRead + Send> = match algorithm {
             0 => Box::new(inside),
             _ => Box::new(unpack(inside, algorithm, self.notes.clone())?),
@@ -529,6 +612,42 @@ impl Packets {
             offset,
         });
         Ok(())
+    }
+    /// Go on with the packets in one that is encrypted, which `opens` makes a reader of. It says as
+    /// well how many bytes are in front of them.
+    pub fn enter_with(
+        &mut self,
+        opens: impl FnOnce(Box<dyn BufRead + Send>) -> Result<(Box<dyn BufRead + Send>, usize)>,
+    ) -> Result<()> {
+        let (Some(input), Some(rest)) = (self.input.take(), self.rest.take()) else {
+            return Err(Failure::invalid_packet());
+        };
+        let offset = input.offset;
+        let inside = Inside {
+            input,
+            rest,
+            alone: Some(self.notes.clone()),
+        };
+        let (own, gone) = opens(Box::new(inside))?;
+        self.input = Some(Input {
+            below: Below::Deep(Box::new(Ahead::new(own))),
+            offset: offset + gone as u64,
+        });
+        Ok(())
+    }
+    /// The next bytes of the packet, which stay the next ones. Fewer where they are not at hand.
+    pub fn ahead(&mut self, most: usize) -> &[u8] {
+        let (Some(input), Some(rest)) = (&mut self.input, &mut self.rest) else {
+            return &[];
+        };
+        let own = input.some(rest).unwrap_or(&[]);
+        &own[..own.len().min(most)]
+    }
+    /// Read the input to its end, whatever is in it.
+    pub fn drain(&mut self) {
+        self.held = None;
+        let Some(input) = &mut self.input else { return };
+        let _ = io::copy(input.below.reader(), &mut io::sink());
     }
 }
 

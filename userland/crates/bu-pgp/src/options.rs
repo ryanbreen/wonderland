@@ -67,6 +67,15 @@ pub fn parse(
     args: impl Iterator<Item = OsString>,
 ) -> Result<(Vec<Given>, Vec<OsString>), String> {
     let mut given = Vec::new();
+    let operands = parse_into(table, args, &mut given)?;
+    Ok((given, operands))
+}
+/// The same for whoever wants to know what came before a mistake.
+pub fn parse_into(
+    table: &[Known],
+    args: impl Iterator<Item = OsString>,
+    given: &mut Vec<Given>,
+) -> Result<Vec<OsString>, String> {
     let mut rest = args.peekable();
     while let Some(word) = rest.next_if(|own| own.len() > 1 && starts(own, b"-")) {
         if word == "--" {
@@ -115,7 +124,7 @@ pub fn parse(
             given.push(Given { name, value });
         }
     }
-    Ok((given, rest.collect()))
+    Ok(rest.collect())
 }
 fn starts(own: &OsStr, with: &[u8]) -> bool {
     own.as_encoded_bytes().starts_with(with)

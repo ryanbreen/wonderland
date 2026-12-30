@@ -1,12 +1,15 @@
 //! The options of the command line and of gpg.conf, and what they set.
+use crate::{encrypt::For, pass::Mode};
 use bu_pgp::{
     algorithm::Hash,
+    cipher::Cipher,
     files,
-    options::{command, file, flag, number, parse, value, Given, Known},
+    options::{command, file, flag, number, parse_into, value, Given, Known},
     say::{shown, Console},
     trust::Model,
     verify::Shows,
 };
+use bu_secret::Secret;
 use std::{ffi::OsString, path::PathBuf};
 
 /// What this program does, and the options that change it.
@@ -34,6 +37,7 @@ const OWN: &[Known] = &[
     command("check-sig"),
     command("check-signatures"),
     command("list-secret-keys").or('K'),
+    command("symmetric").or('c'),
     command("fingerprint"),
     command("export"),
     command("delete-keys"),
@@ -137,6 +141,42 @@ const OWN: &[Known] = &[
     flag("with-secret"),
     flag("with-sig-list"),
     flag("with-sig-check"),
+    flag("force-ocb"),
+    flag("force-aead"),
+    flag("ignore-mdc-error"),
+    flag("rfc2440"),
+    flag("rfc4880"),
+    flag("rfc4880bis"),
+    flag("openpgp"),
+    flag("gnupg"),
+    flag("pgp6"),
+    flag("pgp7"),
+    flag("pgp8"),
+    flag("no-compress"),
+    flag("for-your-eyes-only"),
+    flag("no-for-your-eyes-only"),
+    flag("allow-old-cipher-algos"),
+    flag("textmode").or('t'),
+    flag("no-textmode"),
+    value("bzip2-compress-level"),
+    value("chunk-size"),
+    value("cipher-algo"),
+    value("compliance"),
+    value("compress-algo"),
+    value("compression-algo"),
+    value("compress-level").or('z'),
+    value("passphrase"),
+    value("passphrase-fd"),
+    value("passphrase-file"),
+    value("passphrase-repeat"),
+    value("personal-cipher-preferences"),
+    value("personal-compress-preferences"),
+    value("pinentry-mode"),
+    value("s2k-cipher-algo"),
+    value("s2k-count"),
+    value("s2k-digest-algo"),
+    value("s2k-mode"),
+    value("set-filename"),
 ];
 /// What needs a private key, or a secret that a person knows.
 const SECRET: &[Known] = &[
@@ -146,7 +186,6 @@ const SECRET: &[Known] = &[
     command("detach-sign").or('b'),
     command("encrypt").or('e'),
     command("encrypt-files"),
-    command("symmetric").or('c'),
     command("store"),
     command("generate-key"),
     command("gen-key"),
@@ -226,7 +265,6 @@ const IDLE: &[&str] = &[
     "bzip2-decompress-lowmem",
     "compress-keys",
     "compress-sigs",
-    "no-compress",
     "default-recipient-self",
     "no-default-recipient",
     "disable-ccid",
@@ -241,18 +279,14 @@ const IDLE: &[&str] = &[
     "no-expert",
     "force-mdc",
     "no-force-mdc",
-    "force-ocb",
-    "force-aead",
     "force-v3-sigs",
     "no-force-v3-sigs",
     "force-v4-certs",
     "no-force-v4-certs",
     "full-timestrings",
-    "gnupg",
     "no-greeting",
     "no-groups",
     "ignore-crc-error",
-    "ignore-mdc-error",
     "ignore-valid-from",
     "include-key-block",
     "no-include-key-block",
@@ -262,23 +296,14 @@ const IDLE: &[&str] = &[
     "lock-never",
     "lock-once",
     "no-mdc-warning",
-    "openpgp",
-    "pgp6",
-    "pgp7",
-    "pgp8",
     "preserve-permissions",
     "no-random-seed-file",
     "require-secmem",
     "no-require-secmem",
-    "rfc2440",
-    "rfc4880",
-    "rfc4880bis",
     "no-secmem-warning",
     "no-show-photos",
     "no-sig-cache",
     "no-symkey-cache",
-    "textmode",
-    "no-textmode",
     "throw-keyids",
     "no-throw-keyids",
     "try-all-secrets",
@@ -288,23 +313,17 @@ const IDLE: &[&str] = &[
     "utf8-strings",
     "no-utf8-strings",
     "no-escape-from-lines",
-    "no-for-your-eyes-only",
     "no-mangle-dos-filenames",
 ];
 const IDLE_WITH: &[&str] = &[
     "aead-algo",
     "agent-program",
     "auto-key-locate",
-    "bzip2-compress-level",
     "cert-digest-algo",
     "cert-notation",
     "cert-policy-url",
     "charset",
-    "cipher-algo",
     "compatibility-flags",
-    "compliance",
-    "compress-algo",
-    "compress-level",
     "debug",
     "debug-level",
     "default-cert-expire",
@@ -330,26 +349,14 @@ const IDLE_WITH: &[&str] = &[
     "lc-ctype",
     "lc-messages",
     "local-user",
-    "passphrase",
-    "passphrase-fd",
-    "passphrase-file",
-    "passphrase-repeat",
     "personal-aead-preferences",
-    "personal-cipher-preferences",
-    "personal-compress-preferences",
     "personal-digest-preferences",
     "photo-viewer",
-    "pinentry-mode",
     "recipient",
     "recipient-file",
     "request-origin",
-    "s2k-cipher-algo",
-    "s2k-count",
-    "s2k-digest-algo",
-    "s2k-mode",
     "secret-keyring",
     "sender",
-    "set-filename",
     "set-notation",
     "set-policy-url",
     "sig-keyserver-url",
@@ -368,7 +375,6 @@ fn table() -> Vec<Known> {
     all.extend(IDLE.iter().map(|own| {
         let own = flag(own);
         match own.name {
-            "textmode" => own.or('t'),
             "interactive" => own.or('i'),
             _ => own,
         }
@@ -381,7 +387,6 @@ fn table() -> Vec<Known> {
             "hidden-recipient" => own.or('R'),
             "recipient-file" => own.or('f'),
             "set-notation" => own.or('N'),
-            "compress-level" => own.or('z'),
             _ => own,
         }
     }));
@@ -551,9 +556,40 @@ pub struct Settings {
     pub exports: Exports,
     pub import_filters: Vec<String>,
     pub export_filters: Vec<String>,
+    pub passphrase: Option<Secret>,
+    pub pinentry: Mode,
+    pub repeat: u8,
+    pub standard: For,
+    pub cipher: Option<Cipher>,
+    pub ciphers: Vec<Cipher>,
+    pub allows_old: bool,
+    pub s2k_mode: u8,
+    pub s2k_count: u8,
+    pub s2k_hash: Option<Hash>,
+    pub s2k_cipher: Option<Cipher>,
+    /// How data are compressed: by the number of the algorithm, and how hard.
+    pub packing: Option<u8>,
+    pub packings: Vec<u8>,
+    pub level: Option<u8>,
+    pub bzip2_level: Option<u8>,
+    /// Data in parts with a tag each, and how large these are.
+    pub parts: bool,
+    pub part_size: u8,
+    pub text: bool,
+    pub set_name: Option<OsString>,
+    pub eyes_only: bool,
+    pub takes_unprotected: bool,
+    /// Why the options cannot stand as they are.
+    pub wrong: Option<&'static str>,
 }
 
 type Told<T> = Result<T, String>;
+/// How data are compressed, by its name or as `Z1`.
+fn packing(own: &str) -> Option<u8> {
+    let own = own.to_ascii_lowercase();
+    let names = [["none", "uncompressed", "z0"], ["zip", "z1", "zip"], ["zlib", "z2", "zlib"], ["bzip2", "z3", "bzip2"]];
+    names.iter().position(|all| all.contains(&&own[..])).map(|own| own as u8)
+}
 /// A name of an option within a list, what it does, and its switch.
 type Switch<'a> = (&'static str, &'static str, Option<&'a mut bool>);
 /// Set the switches that a list names. True where it asks for help instead.
@@ -594,10 +630,26 @@ pub fn read(
     con: &Console,
 ) -> Told<(Settings, Vec<OsString>)> {
     let table = table();
-    let (given, operands) = parse(&table, args)?;
+    let mut given = Vec::new();
+    let operands = parse_into(&table, args, &mut given);
+    // A script learns of a mistake wherever it is.
+    let tells = |own: &&Given| {
+        matches!(
+            own.name,
+            "status-fd" | "status-file" | "logger-fd" | "logger-file" | "log-file"
+        )
+    };
+    for own in given.iter().filter(tells) {
+        files::channel(own.name, &own.value, con)?;
+    }
+    let operands = operands?;
     let mut set = Settings {
         checks_trust: true,
         crossed: true,
+        repeat: 1,
+        s2k_mode: 3,
+        s2k_count: 255,
+        part_size: 16,
         ..Settings::default()
     };
     let of = |name: &str| given.iter().rev().find(|own| own.name == name);
@@ -632,6 +684,9 @@ pub fn read(
         .iter()
         .filter(|own| own.name != "homedir" && own.name != "options")
     {
+        if tells(&own) && !given.iter().any(|own| tells(&own)) {
+            files::channel(own.name, &own.value, con)?;
+        }
         set.take(own, con)?;
     }
     set.always_trusted = set.trusted.len();
@@ -653,6 +708,12 @@ pub fn read(
     Ok((set, operands))
 }
 impl Settings {
+    /// Keep the first value that is not one, which is told when all options are known.
+    fn takes_right<T>(&mut self, own: Option<T>, text: &'static str) {
+        if own.is_none() {
+            self.wrong.get_or_insert(text);
+        }
+    }
     /// Take a command. There is only one for each run.
     fn choose(&mut self, name: &'static str) -> Told<()> {
         let own = plain(name);
@@ -691,9 +752,6 @@ impl Settings {
             "quiet" => con.quiet.set(true),
             "verbose" => con.verbose.set(con.verbose.get().saturating_add(1)),
             "no-verbose" => con.verbose.set(0),
-            "status-fd" | "status-file" | "logger-fd" | "logger-file" | "log-file" => {
-                files::channel(own.name, value, con)?;
-            }
             "command-fd" | "command-file" => {
                 let bad = || format!("{} is invalid: Bad file descriptor", own.name);
                 let by_number = own.name == "command-fd";
@@ -822,6 +880,124 @@ impl Settings {
             "export-options" => return self.export_options(&text(), con),
             "import-filter" => self.import_filters.push(text()),
             "export-filter" => self.export_filters.push(text()),
+            "passphrase" => self.passphrase = Some(Secret(value.as_encoded_bytes().to_vec())),
+            "passphrase-fd" => {
+                let own = crate::pass::first_line(format!("-&{}", number(value)).as_ref(), true);
+                let bad = |_| "Fatal: passphrase-fd is invalid: Bad file descriptor".to_owned();
+                self.passphrase = Some(own.map_err(bad)?);
+            }
+            "passphrase-file" => {
+                let name = files::expanded(value);
+                let own = crate::pass::first_line(name.as_os_str(), false);
+                self.passphrase = Some(own.map_err(|e| {
+                    let name = shown(value.as_encoded_bytes());
+                    format!("can't open '{name}': {}", e.text)
+                })?);
+            }
+            "passphrase-repeat" => self.repeat = small(),
+            "pinentry-mode" => {
+                self.pinentry = match &text()[..] {
+                    "ask" | "default" => Mode::Ask,
+                    "loopback" => Mode::Loopback,
+                    "cancel" => Mode::Cancel,
+                    "error" => Mode::Error,
+                    _ => {
+                        let own = shown(value.as_encoded_bytes());
+                        return Err(format!("invalid pinentry mode '{own}'"));
+                    }
+                }
+            }
+            "gnupg" | "openpgp" | "rfc4880bis" => self.standard = For::All,
+            "rfc4880" => self.standard = For::Rfc4880,
+            "rfc2440" => self.standard = For::Rfc2440,
+            "pgp6" | "pgp7" => self.standard = For::Pgp7,
+            "pgp8" => self.standard = For::Pgp8,
+            "compliance" => {
+                self.standard = match &text()[..] {
+                    "gnupg" | "openpgp" | "rfc4880bis" => For::All,
+                    "rfc4880" => For::Rfc4880,
+                    "rfc2440" => For::Rfc2440,
+                    "pgp6" | "pgp7" => For::Pgp7,
+                    "pgp8" => For::Pgp8,
+                    _ => {
+                        let own = shown(value.as_encoded_bytes());
+                        return Err(format!(
+                            "invalid value for option '--compliance': '{own}'"
+                        ));
+                    }
+                }
+            }
+            "cipher-algo" | "s2k-cipher-algo" => {
+                let cipher = Cipher::named(value.as_encoded_bytes());
+                self.takes_right(cipher, "selected cipher algorithm is invalid");
+                match own.name {
+                    "cipher-algo" => self.cipher = cipher,
+                    _ => self.s2k_cipher = cipher,
+                }
+            }
+            "s2k-digest-algo" => {
+                let own = Hash::named(value.as_encoded_bytes()).filter(|own| own.0 != 3);
+                self.takes_right(own, "selected digest algorithm is invalid");
+                self.s2k_hash = own;
+            }
+            "s2k-mode" => {
+                self.s2k_mode = small();
+                match self.s2k_mode {
+                    0 => con.info("Note: simple S2K mode (0) is strongly discouraged"),
+                    1 | 3 => {}
+                    _ => self.takes_right(None::<u8>, "invalid S2K mode; must be 0, 1 or 3"),
+                }
+            }
+            "s2k-count" => {
+                let own = u32::try_from(number(value)).ok();
+                let own = own.filter(|own| *own <= bu_pgp::cipher::bytes(255));
+                let own = own.ok_or("invalid argument for option \"--s2k-count\"")?;
+                // The least and what is below it stand for nothing better than the usual one.
+                self.s2k_count = match own {
+                    0..=1024 => 255,
+                    own => bu_pgp::cipher::count(own),
+                };
+            }
+            "personal-cipher-preferences" => {
+                let words = text();
+                let words = words.split([',', ' ']).filter(|own| !own.is_empty());
+                let all: Option<Vec<_>> = words.map(|own| Cipher::named(own.as_bytes())).collect();
+                self.takes_right(all.as_ref(), "invalid personal cipher preferences");
+                self.ciphers = all.unwrap_or_default();
+                self.ciphers.retain(|own| own.key().is_some());
+            }
+            "personal-compress-preferences" => {
+                let words = text();
+                let words = words.split([',', ' ']).filter(|own| !own.is_empty());
+                let all: Option<Vec<_>> = words.map(packing).collect();
+                self.takes_right(all.as_ref(), "invalid personal compress preferences");
+                self.packings = all.unwrap_or_default();
+            }
+            "compress-algo" | "compression-algo" => {
+                self.packing = packing(&text());
+                self.takes_right(self.packing, "selected compression algorithm is invalid");
+            }
+            "no-compress" => self.packing = Some(0),
+            "compress-level" => {
+                self.level = (number(value) >= 0).then(small);
+                self.bzip2_level = self.level;
+            }
+            "bzip2-compress-level" => self.bzip2_level = (number(value) >= 0).then(small),
+            "force-ocb" | "force-aead" => self.parts = true,
+            "chunk-size" => {
+                let own = number(value).clamp(6, 22);
+                if own != number(value) {
+                    con.log(format_args!("chunk size invalid - using {own}"));
+                }
+                self.part_size = own as u8 - 6;
+            }
+            "textmode" => self.text = true,
+            "no-textmode" => self.text = false,
+            "set-filename" => self.set_name = Some(value.clone()),
+            "for-your-eyes-only" => self.eyes_only = true,
+            "no-for-your-eyes-only" => self.eyes_only = false,
+            "allow-old-cipher-algos" => self.allows_old = true,
+            "ignore-mdc-error" => self.takes_unprotected = true,
             _ => {}
         }
         Ok(false)

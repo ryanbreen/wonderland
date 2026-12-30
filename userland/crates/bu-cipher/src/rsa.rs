@@ -1,4 +1,4 @@
-//! RSA signatures with a private key (RFC 8017 section 5.2.1), with its primes where they are
+//! RSA signatures and decryption with a private key (RFC 8017), with its primes where they are
 //! there. The time depends only on the size of the key.
 use super::{
     dh::{power, public_power},
@@ -100,6 +100,28 @@ impl Private {
         let quick = quick.filter(right);
         quick.unwrap_or_else(|| power(&self.n, encoded, &self.d))
     }
+    /// What is in a message that is encrypted with padding of type 2 (RFC 8017 section 7.2.2).
+    /// Every fault looks the same.
+    pub fn decrypt(&self, message: &[u8]) -> Option<Vec<u8>> {
+        let zeros = message.iter().take_while(|b| **b == 0).count();
+        let message = &message[zeros..];
+        let size = self.n.len();
+        if (message.len(), message) >= (size, &self.n) {
+            return None;
+        }
+        let mut whole = self.sign(&[&vec![0; size - message.len()][..], message].concat());
+        // Where the first zero behind the first two bytes is, found without a branch.
+        let (mut end, mut found) = (0, 0);
+        for (i, b) in whole.iter().enumerate().skip(2) {
+            let zero = usize::from(std::hint::black_box(*b) == 0) & (1 - found);
+            end |= i * zero;
+            found |= zero;
+        }
+        let right = (whole[0] == 0) & (whole[1] == 2) & (found == 1) & (end >= 10);
+        let own = right.then(|| whole[end + 1..].to_vec());
+        bu_sys::wipe(&mut whole);
+        own
+    }
 }
 /// The exponent modulo one less than a prime.
 fn shortened<const N: usize>(prime: &[u8], d: &[u8]) -> Vec<u8> {
@@ -176,5 +198,13 @@ fn primes_change_no_signature() {
             }
         }
         assert!(key().with(&p[1..], q, inverse).quick().is_none());
+        let own = key().with(p, q, inverse);
+        let padded = |kind: u8, fill: usize| {
+            let mut whole = vec![7; n.len()];
+            (whole[0], whole[1], whole[2 + fill]) = (0, kind, 0);
+            own.decrypt(&public_power(n, &whole, &[1, 0, 1]))
+        };
+        assert_eq!(padded(2, 8), Some(vec![7; n.len() - 11]));
+        assert!(padded(2, 7).is_none() && padded(1, 8).is_none() && own.decrypt(n).is_none());
     }
 }

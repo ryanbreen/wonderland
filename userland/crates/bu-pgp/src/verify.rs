@@ -5,6 +5,8 @@
 use crate::{
     algorithm::{self, Hash},
     armor::{Clear, Line, Note},
+    beside::Beside,
+    decrypt::{self, End, Form, Locked, Outcome, Secrets, SessionKey},
     files::{self, Target},
     keyblock::{
         concluded, grouped, reason, reject, times_fit, Cross, KeyState, Keyblock, Rules, State,
@@ -17,6 +19,7 @@ use crate::{
     trust::{level, word, Model, Trust},
 };
 use bu_hash::Digest;
+use bu_secret::Secret;
 use std::{
     cell::RefCell,
     ffi::OsString,
@@ -61,6 +64,8 @@ pub struct Checker<'a> {
     /// Who must have signed, and with what kind of key.
     pub signers: Vec<Vec<u8>>,
     pub kinds: Vec<String>,
+    /// None for the program that has no private keys and asks nobody.
+    pub secrets: Option<&'a dyn Secrets>,
 }
 /// The longest line of a text, without its last byte, whose signature can be good.
 const LINE: usize = 19_993;
@@ -70,7 +75,7 @@ struct Hasher {
     hash: Hash,
     /// Whether all ends of lines count alike. None for text that is that way already.
     text: Option<bool>,
-    digest: Box<dyn Digest>,
+    digest: Beside,
     /// The last byte was a carriage return.
     held: bool,
     /// How much of a line there was so far, how many carriage returns are at the end of this, and
@@ -86,7 +91,7 @@ impl Hasher {
         Some(Self {
             hash,
             text,
-            digest: hash.start()?,
+            digest: Beside::new(hash.start()?),
             held: false,
             line: 0,
             returns: 0,
@@ -162,6 +167,12 @@ impl Signed {
             own.update(raw);
         }
     }
+    /// All data were there.
+    fn settle(&mut self) {
+        for own in &mut self.hashers {
+            own.digest.settle();
+        }
+    }
     /// The digest that a signature should have made. An error is one with another hash than was
     /// announced.
     fn digest(&self, sig: &Signature) -> Option<Vec<u8>> {
@@ -211,6 +222,18 @@ struct Message {
     any: bool,
     /// Where its text went, unless this went wrong.
     to: Option<Box<dyn Target>>,
+    /// How the encrypted data end that it is in.
+    sealed: Option<Outcome>,
+    opening: Option<Opening>,
+}
+/// The keys of an encrypted message, as far as its packets and the user gave them.
+#[derive(Default)]
+pub struct Opening {
+    to: Vec<([u8; 8], u8)>,
+    keys: Vec<SessionKey>,
+    words: usize,
+    /// None before anybody asked for the passphrase, and nothing in it where nobody answered.
+    word: Option<Option<Secret>>,
 }
 
 impl Checker<'_> {
@@ -384,6 +407,7 @@ impl Checker<'_> {
                 }
             }
         }
+        signed.settle();
         if signed.hashers.iter().any(|own| own.long) {
             self.con
                 .log("can't handle text lines longer than 19995 characters");
@@ -445,7 +469,8 @@ impl Checker<'_> {
                 }
                 continue;
             };
-            own.any = true;
+            // What a keyring says of itself is nothing that a message has.
+            own.any |= next.header.tag != tag::TRUST;
             match self.packet(next, packets, &mut own, &mut task, &mut deep) {
                 Ok(false) => {}
                 Ok(true) => break,
@@ -454,10 +479,17 @@ impl Checker<'_> {
                     end = Err(e);
                     break;
                 }
-                own => return own.map(drop),
+                Err(e) => {
+                    self.sealed(own.sealed.as_ref(), packets, Some(&e));
+                    return Err(e);
+                }
             }
         }
         self.told(packets);
+        if let Some(opening) = own.opening.take() {
+            // Keys without anything that they could open.
+            self.opens(0, packets, opening)?;
+        }
         // The end of the input can show that nothing in it counts.
         broken |= packets.notes.is_wrong();
         if !own.any {
@@ -490,7 +522,8 @@ impl Checker<'_> {
             self.con
                 .log("WARNING: there is text outside of the message, which nobody signed");
         }
-        if !(packets.is_whole() && is_read) {
+        let fits = self.sealed(own.sealed.as_ref(), packets, None);
+        if !(packets.is_whole() && is_read && fits) {
             if !self.con.is_failed() {
                 self.con.error("the input ends before its data does");
             }
@@ -565,6 +598,7 @@ impl Checker<'_> {
                 let before = own.sigs.iter().map(|own| (own.hash, Some(own.is_text())));
                 let mut signed = Signed::new(passes.chain(before), &about.head);
                 let gone = self.literal(&about, next.header.size, packets, &mut signed, task);
+                signed.settle();
                 own.signed = Some(signed);
                 if let Err(e) = gone.map(|to| own.to = to) {
                     if e.text.is_empty() {
@@ -596,8 +630,17 @@ impl Checker<'_> {
                 if matches!(task, Task::Verify(_)) {
                     return Err(self.unexpected());
                 }
-                self.encrypted(next, packets)?;
-                return Ok(true);
+                if matches!(next.header.tag, tag::SESSION_KEY | tag::PASSPHRASE) {
+                    let opening = own.opening.get_or_insert_default();
+                    self.key_packet(&next, opening)?;
+                    return Ok(false);
+                }
+                if own.sealed.is_some() || own.signed.is_some() {
+                    return Err(self.unexpected());
+                }
+                let opening = own.opening.take().unwrap_or_default();
+                own.sealed = self.opens(next.header.tag, packets, opening)?;
+                return Ok(own.sealed.is_none());
             }
             tag::PUBLIC_KEY
             | tag::SECRET_KEY
@@ -605,6 +648,11 @@ impl Checker<'_> {
             | tag::SECRET_SUBKEY
             | tag::USER_ID
             | tag::ATTRIBUTE => return Err(self.unexpected()),
+            tag::MARKER if !matches!(&next.content, Content::Bytes(raw) if raw == b"PGP") => {
+                self.con.error("invalid marker packet");
+                self.con.status("NODATA 3");
+                return Ok(true);
+            }
             _ => {}
         }
         Ok(false)
@@ -623,6 +671,11 @@ impl Checker<'_> {
                 .info("Note: sender requested \"for-your-eyes-only\"");
         }
         let verifies = matches!(task, Task::Verify(_));
+        if !verifies && !about.name.is_empty() {
+            let name = shown(&about.name);
+            self.con
+                .verbose(format_args!("original file name='{name}'"));
+        }
         let (Task::Verify(out) | Task::Read(out)) = task;
         let mut to = verifies.then(|| out(about));
         if let None | Some(Ok(Some(_))) = &to {
@@ -759,6 +812,7 @@ impl Checker<'_> {
             }
         }
         own.fits = true;
+        signed.settle();
         own.signed = Some(signed);
         Ok(true)
     }
@@ -781,36 +835,47 @@ impl Checker<'_> {
             }
         }
     }
-    /// A message for somebody whose private key nobody here has.
-    fn encrypted(&self, first: Packet, packets: &mut Packets) -> Result<()> {
-        let mut to: Vec<([u8; 8], u8)> = Vec::new();
-        let mut words = 0;
-        let mut next = Some(first);
-        while let Some(own) = next {
-            let raw = match (&own.content, own.header.tag) {
-                (Content::Bytes(raw), tag::SESSION_KEY | tag::PASSPHRASE) => raw,
-                (_, tag::MARKER) => &Vec::new(),
-                _ => break,
-            };
-            match (own.header.tag, &raw[..]) {
-                (tag::SESSION_KEY, [3, own @ ..]) if own.len() > 8 && to.len() < 1000 => {
-                    let id: [u8; 8] = std::array::from_fn(|at| own[at]);
-                    self.con.status(format!("ENC_TO {} {} 0", hex(&id), own[8]));
-                    to.push((id, own[8]));
-                }
-                (tag::PASSPHRASE, _) => words += 1,
-                _ => {}
+    /// A packet that has the key of a message in it, for somebody.
+    pub fn key_packet(&self, own: &Packet, opening: &mut Opening) -> Result<()> {
+        let raw = match &own.content {
+            Content::Bytes(raw) => &raw[..],
+            _ => return Ok(()),
+        };
+        match (own.header.tag, raw) {
+            (tag::SESSION_KEY, [3, own @ ..]) if own.len() > 8 && opening.to.len() < 1000 => {
+                let id: [u8; 8] = std::array::from_fn(|at| own[at]);
+                self.con
+                    .status(format!("ENC_TO {} {} 0", hex(&id), own[8]));
+                opening.to.push((id, own[8]));
             }
-            next = packets.next()?;
-            self.told(packets);
+            // Each of them takes time, so nobody gets many looked at.
+            (tag::PASSPHRASE, _) if opening.words < 16 => {
+                opening.words += 1;
+                self.word(raw, opening)?;
+            }
+            _ => {}
         }
+        Ok(())
+    }
+    /// Go on with what is in the encrypted packet that comes now. None where nobody here can, which
+    /// is told.
+    pub fn opens(
+        &self,
+        tag: u8,
+        packets: &mut Packets,
+        opening: Opening,
+    ) -> Result<Option<Outcome>> {
+        let con = self.con;
+        let Opening {
+            to, keys, words, ..
+        } = opening;
         for (id, algorithm) in to.iter().rev() {
             let id = hex(id);
             let found = self.rings.find(&Who::Id(
                 crate::say::unhex(id.as_bytes()).unwrap_or_default(),
             ));
             let Some((block, at)) = found else {
-                self.con.info(format_args!(
+                con.info(format_args!(
                     "encrypted with {} key, ID {id}",
                     algorithm::name(*algorithm)
                 ));
@@ -818,39 +883,162 @@ impl Checker<'_> {
             };
             let state = self.look(block, 0);
             if let Some(key) = block.keys().nth(at) {
-                self.con.info(format_args!(
+                con.info(format_args!(
                     "encrypted with {} key, ID {id}, created {}",
                     key.kind(),
                     crate::say::day(key.created.into())
                 ));
                 let name = quoted(&block.name(&state));
-                if !self.con.quiet.get() {
-                    self.con.plain(format_args!("      \"{name}\""));
+                if !con.quiet.get() {
+                    con.plain(format_args!("      \"{name}\""));
                 }
             }
         }
         for (id, _) in to.iter().rev() {
-            self.con.status(format!("NO_SECKEY {}", hex(id)));
+            con.status(format!("NO_SECKEY {}", hex(id)));
         }
         if words > 0 {
             let s = if words == 1 { "" } else { "s" };
-            self.con
-                .info(format_args!("encrypted with {words} passphrase{s}"));
+            con.info(format_args!("encrypted with {words} passphrase{s}"));
         }
         if !to.is_empty() {
-            self.con.status("ERROR pkdecrypt_failed 33554449");
-            self.con.log("public key decryption failed: No secret key");
+            con.status("ERROR pkdecrypt_failed 33554449");
+            con.log("public key decryption failed: No secret key");
         }
-        self.con.status("BEGIN_DECRYPTION");
-        self.con.status("DECRYPTION_FAILED");
-        self.con.error(match to.is_empty() {
-            false => "decryption failed: No secret key",
-            true => {
-                "decryption failed: this program has no private keys and asks for no passphrase"
+        con.status("BEGIN_DECRYPTION");
+        let fails = |why: &str| {
+            con.status("DECRYPTION_FAILED");
+            con.error(format_args!("decryption failed: {why}"));
+            con.status("END_DECRYPTION");
+            Ok(None)
+        };
+        let form = match tag {
+            tag::ENCRYPTED => Form::Plain,
+            tag::PROTECTED => Form::Digest,
+            tag::AEAD => Form::Parts,
+            _ => return fails("Invalid packet"),
+        };
+        let bad_word = || con.status("ERROR symkey_decrypt.maybe_error 11_BAD_PASSPHRASE");
+        let Some(cipher) = keys.first().map(|own: &SessionKey| own.cipher) else {
+            if words > 0 {
+                bad_word();
+                return fails("Bad session key");
             }
-        });
-        self.con.status("END_DECRYPTION");
+            return fails("No secret key");
+        };
+        let (digest, parts) = match form {
+            Form::Plain => (0, 0),
+            Form::Digest => (2, 0),
+            Form::Parts => (0, 2),
+        };
+        con.status(format!("DECRYPTION_INFO {digest} {} {parts}", cipher.0));
+        if form == Form::Parts {
+            con.verbose(format_args!("{}.OCB encrypted data", cipher.name()));
+        }
+        let outcome = Outcome::default();
+        let (shared, notes) = (outcome.clone(), packets.notes.clone());
+        let opens = |from| decrypt::open(from, form, &keys, shared, notes);
+        if let Err(e) = packets.enter_with(opens) {
+            self.told(packets);
+            if words > 0 && e.text == "Bad session key" {
+                bad_word();
+            }
+            return fails(&e.text);
+        }
+        Ok(Some(outcome))
+    }
+    /// A packet for whoever knows the passphrase, which is asked for once.
+    fn word(&self, raw: &[u8], opening: &mut Opening) -> Result<()> {
+        let con = self.con;
+        let own = match Locked::read(raw) {
+            Ok(own) => own,
+            Err(why) => {
+                con.error(why);
+                con.log("invalid symkey encrypted packet");
+                return Ok(());
+            }
+        };
+        let name = own.cipher.name();
+        let mode = if own.mode == 0 { "CFB" } else { "OCB" };
+        let what = if own.has_key() { "session key" } else { "data" };
+        con.info(format_args!("{name}.{mode} encrypted {what}"));
+        let (cipher, how) = (own.cipher.0, &own.stretch);
+        con.status(format!(
+            "NEED_PASSPHRASE_SYM {cipher} {} {}",
+            how.mode, how.hash.0
+        ));
+        if opening.word.is_none() {
+            opening.word = Some(match self.secrets {
+                Some(own) => own.passphrase()?,
+                None => None,
+            });
+        }
+        let Some(Some(word)) = &opening.word else {
+            return Ok(());
+        };
+        match own.open(word) {
+            Ok(own) => opening.keys.push(own),
+            Err(e) => {
+                let text = "decryption of the symmetrically encrypted session key failed";
+                con.log(format_args!("{text}: {}", e.text));
+                if e.code == 10 {
+                    con.status("ERROR symkey_decrypt.maybe_error 11_BAD_PASSPHRASE");
+                }
+            }
+        }
         Ok(())
+    }
+    /// Tell whether the data of an encrypted message were as somebody wrote them. False where they
+    /// do not count.
+    pub fn sealed(
+        &self,
+        outcome: Option<&Outcome>,
+        packets: &mut Packets,
+        why: Option<&Failure>,
+    ) -> bool {
+        let Some(outcome) = outcome else {
+            return true;
+        };
+        let con = self.con;
+        packets.drain();
+        self.told(packets);
+        let end = outcome.get();
+        let takes = self.secrets.is_some_and(|own| own.takes_unprotected());
+        let fits = end == End::Good || end == End::Unknown && takes;
+        match end {
+            _ if why.is_some() => {}
+            End::Good => {
+                con.status("DECRYPTION_OKAY");
+                con.status("GOODMDC");
+            }
+            End::Unknown => {
+                if takes {
+                    con.status("DECRYPTION_OKAY");
+                }
+                con.log("WARNING: message was not integrity protected");
+                if !takes {
+                    con.info("(--ignore-mdc-error takes it nevertheless)");
+                    con.error("decryption forced to fail!");
+                }
+            }
+            End::Changed => {
+                con.error("WARNING: encrypted message has been manipulated!");
+                con.status("BADMDC");
+            }
+            End::Open | End::Cut => con.set_failed(),
+        }
+        if !fits || why.is_some() {
+            con.status("DECRYPTION_FAILED");
+        }
+        let cut = matches!(end, End::Open | End::Cut);
+        let why = why.map(|own| &own.text[..]);
+        if let Some(why) = why.or(cut.then_some("Invalid packet")) {
+            if !why.is_empty() {
+                con.error(format_args!("decryption failed: {why}"));
+            }
+        }
+        con.status("END_DECRYPTION");
+        fits
     }
 
     /// What can be believed of a key, told to a script as well.
