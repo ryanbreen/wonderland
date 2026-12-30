@@ -12,4 +12,5 @@ pub mod names;
 pub mod output;
 
 pub mod source;
+pub mod tbl;
 pub mod troff;

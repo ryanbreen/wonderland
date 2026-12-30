@@ -6468,6 +6468,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tbl"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
+]
+
+[[package]]
 name = "tcpdump"
 version = "0.1.0"
 dependencies = [

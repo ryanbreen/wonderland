@@ -65,6 +65,10 @@ impl Device {
         }
     }
 
+    pub fn is_terminal(self) -> bool {
+        matches!(self, Self::Utf8 | Self::Latin1 | Self::Ascii)
+    }
+
     pub fn named(name: &str) -> Option<Self> {
         Some(match name {
             "utf8" => Self::Utf8,
@@ -402,6 +406,17 @@ pub fn nroff(
     troff.conclude()
 }
 
+/// Other names of a typesetter's fonts.
+const FONT_NAMES: [(&str, &str); 7] = [
+    ("C", "CR"),
+    ("CW", "CR"),
+    ("CO", "CI"),
+    ("CX", "CBI"),
+    ("H", "HR"),
+    ("HO", "HI"),
+    ("HX", "HBI"),
+];
+
 impl<'a> Troff<'a> {
     /// Set the page for the paper that the string `paper` names, on its side with an
     /// `l` after the name.
@@ -498,7 +513,10 @@ impl<'a> Troff<'a> {
             man: None,
             mdoc: None,
             choosing: settings.man && settings.mandoc,
-            font_names: HashMap::new(),
+            font_names: match dev.tty {
+                true => HashMap::new(),
+                false => FONT_NAMES.iter().map(|(n, f)| ((*n).into(), (*f).into())).collect(),
+            },
             mounts: look::mounts(settings.device),
 
             lean: false,
@@ -759,6 +777,9 @@ impl<'a> Troff<'a> {
 
     /// The constant-width names that both sets of macros give a terminal's fonts.
     fn manual_fonts(&mut self) {
+        if !self.dev.tty {
+            return;
+        }
         for (name, font) in [
             ("CW", "R"),
             ("CR", "R"),

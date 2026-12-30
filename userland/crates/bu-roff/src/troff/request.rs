@@ -372,7 +372,8 @@ impl Troff<'_> {
 
     fn dispatch(&mut self) {
         let name = self.bare_word();
-        if name == "TS" && self.settings.tables {
+        // tbl(1) of this project leaves a terminal's tables to this formatter.
+        if name == "TS" && self.settings.tables || name == "tbl*set" && self.dev.tty {
             if !self.ended() {
                 self.arguments();
             }

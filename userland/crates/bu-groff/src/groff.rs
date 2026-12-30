@@ -352,7 +352,12 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
         encoding: options.texts("K").pop(),
         fallback: options.texts("D").pop(),
     };
-    let stages = filters::ORDER.iter().filter(|(letters, _)| options.has(letters));
+    // The formatter sets the tables of a terminal itself.
+    plan.settings.tables = options.has("t") && device.is_terminal();
+    let tables = plan.settings.tables;
+    let stages = filters::ORDER
+        .iter()
+        .filter(|(letters, _)| options.has(letters) && !(tables && *letters == "t"));
     let mut complete = true;
     for (_, filter) in stages {
         complete &= filter(&context, &mut documents, &mut io::stderr());

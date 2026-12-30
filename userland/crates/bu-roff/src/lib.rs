@@ -6,6 +6,7 @@ pub mod fonts;
 mod glyphs;
 mod hyphen;
 pub mod paper;
+pub mod tables;
 mod troff;
 
 use bu_bytes::ByteSlice;

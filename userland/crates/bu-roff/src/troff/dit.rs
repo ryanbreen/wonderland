@@ -1,5 +1,6 @@
 //! Output in the language of groff_out(5), which the drivers of the devices read.
 use super::{
+    faces::NAMELESS,
     layout::{Glyph, Shape, Style},
     look::{Mount, Paint},
     Device, Font, Node, Troff, POINT,
@@ -252,6 +253,11 @@ impl Troff<'_> {
     fn write_glyph(&mut self, glyph: &Glyph, h: i64, v: i64, still: bool) {
         let mut chars = glyph.text.chars();
         let single = chars.next().filter(|c| *c != '\0' && chars.next().is_none());
+        // The formatter's own lines have no name, so their number is one.
+        if let Some(c) = single.filter(|c| glyph.id == NAMELESS && !c.is_ascii()) {
+            let named = Glyph { text: format!("u{:04X}", c as u32).into(), ..glyph.clone() };
+            return self.write_glyph(&named, h, v, still);
+        }
         if let Some(c) = single.filter(|_| !still) {
             if !self.page.word.is_empty()
                 && self.page.at == Some((h, v))

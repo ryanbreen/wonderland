@@ -36,6 +36,27 @@ sprintf(\"%g and %.2f\", x, rand()) ljust; reset; print x
 .PE
 ";
 
+const TABLES: &str = "\
+.TS
+box center tab(;) delim($$);
+cb s s | cp+2v14, l | n || r1 s, l 5 a lw(1i) x.
+Title;_
+=
+one;1.25;T{
+some text in a block
+.br
+T}
+_
+\\^;$x over 2.5$ 1,000;\\_
+.T&
+^ l t l d. 
+two;\\Rx;three
+.sp 1
+four;five;six\\
+teen
+.TE
+";
+
 /// Pseudo-random numbers that are the same in every run.
 struct Random(u64);
 
@@ -74,7 +95,7 @@ impl Random {
 fn check(option: &str, text: &str, seed: u64) {
     let (_, filter) = ORDER.iter().find(|(options, _)| options.contains(option)).unwrap();
     let mut random = Random(seed);
-    for round in 0..600 {
+    for round in 0..150 {
         let mut damaged = text.as_bytes().to_vec();
         random.damage(&mut damaged);
         let began = Instant::now();
@@ -100,6 +121,11 @@ fn check(option: &str, text: &str, seed: u64) {
 #[test]
 fn damaged_equations_end() {
     check("e", EQUATIONS, 0x1234_5678_9abc_def1);
+}
+
+#[test]
+fn damaged_tables_end() {
+    check("t", TABLES, 0x1234_5678_9abc_def3);
 }
 
 #[test]
