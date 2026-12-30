@@ -534,11 +534,16 @@ fn bash_eval(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 
 /// What `printf` made and did not write yet.
 #[derive(Default)]
-struct Made(RefCell<Bytes>);
+struct Made {
+    text: RefCell<Bytes>,
+    /// How many bytes that was, with those that are written.
+    count: Cell<usize>,
+}
 
 impl io::Write for &Made {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        self.0.borrow_mut().write(data)
+        self.count.set(self.count.get() + data.len());
+        self.text.borrow_mut().write(data)
     }
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
@@ -580,6 +585,8 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         return Ok(usage(shell, "printf", SYNOPSIS));
     }
     let (made, written) = (Made::default(), Cell::new(0));
+    // The variables of `%n`, and where this pass over the format started.
+    let (counts, start) = (RefCell::new(Vec::new()), Cell::new(0));
     let run = |shell: &Shell, words: Vec<OsString>| {
         let time = |seconds: i64, format: &str| {
             let seconds = match seconds {
@@ -591,7 +598,7 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         };
         let report = |message: &str| {
             // Whole lines come before the message, and the rest after it.
-            let mut text = made.0.borrow_mut();
+            let mut text = made.text.borrow_mut();
             let end = text.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
             if end > 0 && target.is_none() {
                 let lines: Bytes = text.drain(..end).collect();
@@ -600,6 +607,20 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             }
             shell.error_about(b"printf", message);
         };
+        let count = |name: Option<&[u8]>| {
+            let Some(name) = name else {
+                start.set(made.count.get());
+                return true;
+            };
+            if is_name(name) {
+                let count = made.count.get() - start.get();
+                counts.borrow_mut().push((name.to_vec(), count));
+                return true;
+            }
+            let name = String::from_utf8_lossy(name);
+            report(&format!("`{name}': not a valid identifier"));
+            false
+        };
         let own = printf::Shell {
             charset: shell.charset(),
             numbers: shell.numbers(),
@@ -607,6 +628,7 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             bash: Some(printf::Bash {
                 time: &time,
                 report: &report,
+                count: &count,
             }),
         };
         printf::text(&mut &made, &words[0], &words[1..], &own)
@@ -614,7 +636,11 @@ fn bash_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let words = words.iter().cloned().map(OsString::from_vec).collect();
     let valid = run(shell, words);
     let status = i32::from(!valid).max(written.get());
-    let text = made.0.into_inner();
+    for (name, count) in counts.into_inner() {
+        // As in the original, a variable that cannot change leaves the status alone.
+        shell.try_assign(&name, count.to_string().into())?;
+    }
+    let text = made.text.into_inner();
     let Some(target) = target else {
         return Ok(write_out(shell, b"printf", &text)?.max(status));
     };

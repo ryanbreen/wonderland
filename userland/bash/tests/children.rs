@@ -243,3 +243,21 @@ fn a_stop_typed_at_once_reaches_the_job() {
     typed.until("exit\r\n");
     assert!(typed.shell.wait().unwrap().success());
 }
+
+/// The terminal forgets the keys before Ctrl-C, also one that it has just told the shell of.
+/// The shell then sees Ctrl-C at once, and not with the next key.
+#[test]
+fn ctrl_c_right_after_a_key_shows_at_once() {
+    let mut typed = Typed::start();
+    for turn in 0..200 {
+        typed.keys("a");
+        // A sleep is too long for this.
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_nanos(turn * 500) {}
+        typed.keys("\x03");
+        typed.until("ready> ");
+    }
+    typed.keys("exit 0\r");
+    typed.until("exit\r\n");
+    assert!(typed.shell.wait().unwrap().success());
+}

@@ -48,7 +48,7 @@ The live database requires root. An update takes `.pwd.lock` and the files passw
 ## Files
 
 - **`/var/log/auth.log`**\
-  One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the record cannot be written, groupadd warns, and its exit status is still that of the change.
+  One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the file cannot be written, as on a full disk, [syslogd(8)](syslogd.md) gets the record, and groupadd warns. Its exit status is still that of the change.
 
 ## Where it works
 

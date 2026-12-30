@@ -1,0 +1,7 @@
+{prog}: line 2: printf: `m[2]': not a valid identifier
+{prog}: line 2: declare: m: not found
+{prog}: line 2: printf: `k[a b]': not a valid identifier
+{prog}: line 10: printf: `1x': not a valid identifier
+{prog}: line 10: printf: `a b': not a valid identifier
+{prog}: line 11: printf: 5x: invalid number
+{prog}: line 11: z: readonly variable

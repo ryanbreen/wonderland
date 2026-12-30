@@ -151,6 +151,8 @@ PS1 for the command, if the rule lets the caller choose variables.
 .SH RECORDS
 sudo writes a record of each command and each refusal to the authentication log, with the path of the file that runs. syslogd(8) gets one too, as do the log file and the mail of the settings in sudoers(5), except in two cases. If \-n forbids the question for the password, they get one only if a rule allows the command, and none for \-l and \-v. If a rule allows it, but there is no terminal for the question, or no answer, only the mail has that.
 .PP
+If the authentication log cannot be written, as on a full disk, sudo says so in one line, and the command runs, as in the original. The record then goes to syslogd, with the facility authpriv, also with !syslog and !log_allowed, and to the messages of the kernel, which are in memory. dmesg(1) shows those. A command whose record none of the three takes does not run. The settings ignore_logfile_errors and ignore_iolog_errors in sudoers(5) decide about the other log files.
+.PP
 These other records have the command as the caller named it, or with the directory as the rule names it: /bin/ls for /usr/bin/ls, if the rule has /bin/ls or /bin/l*. If the command runs in another directory than the caller's, a relative path becomes the whole one, where the original keeps it.
 .PP
 If the policy logs the session, with log_output for example, the record has the ID of that log as TSID, which sudoreplay(8) takes. When a refusal has been mailed, sudo says that the incident has been reported to the administrator.
@@ -172,7 +174,7 @@ The remembered authentications. They do not survive a restart.
 One empty file for each user who has had the lecture, named by the user ID.
 .TP
 .I /var/log/auth.log
-One record for each command and each refusal. A missing file is created with mode 0640. A command whose record cannot be written does not run.
+One record for each command and each refusal. A missing file is created with mode 0640. RECORDS says what happens when it cannot be written.
 .TP
 .I /var/log/sudo\-io
 The logs of sessions, for sudoreplay(8).
@@ -193,6 +195,8 @@ Work in root's login shell.
 Let root's shell, not the caller's, open the output file.
 .SH LIMITS
 A caller whose account has no password is asked for one, and refused. Debian's sudo runs the command.
+.PP
+A command of which there is no record at all does not run. The original runs it when the log file cannot be written and there is no syslogd.
 .SH HOSTS
 On macOS sudo refuses at the start with status 1. Passwords and sessions belong to
 Apple's own login system there. Use Apple's sudo(8).

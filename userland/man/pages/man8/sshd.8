@@ -63,7 +63,8 @@ A session with a terminal gets a pseudoterminal owned by the account,
 and it is recorded in utmp, wtmp, and lastlog while it runs.
 Each wrong password is recorded in btmp, and so is a connection that ends without a key the
 account authorizes. Each login has a line in /var/log/auth.log, and so has each wrong password,
-with the user and the reason, such as a hash that sshd cannot check.
+with the user and the reason, such as a hash that sshd cannot check. If that file cannot be written,
+syslogd(8) gets the line.
 .PP
 The log goes to syslogd(8), with the facility of SyslogFacility. On Breenix, a server that runs with
 \-D writes it to standard error, which the system keeps. It has each login, and for each one that
