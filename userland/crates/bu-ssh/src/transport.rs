@@ -3,7 +3,7 @@
 //! (draft-ietf-sshm-strict-kex) no packet can be added or lost before the first
 //! keys.
 use super::{
-    certificate::{Certificate, MARK},
+    certificate::{plain, Certificate},
     cipher::{self, Cipher, MACS, MOST},
     host::{self, Kind},
     log::{self, Level},
@@ -717,13 +717,13 @@ impl<S: Read + Write> Transport<S> {
         let shared = secret.shared(theirs)?;
         let hash = self.told(agreed, begun, key, &group, [&half, theirs], &shared);
         // A certificate comes in place of the key when both sides agreed on one.
-        match agreed.host.strip_suffix(MARK) {
-            Some(plain) => {
-                let certificate = Certificate::read(key)?;
-                host::check(&certificate.key, plain.as_bytes(), &hash, signature)?;
-            }
-            None => host::check(key, agreed.host.as_bytes(), &hash, signature)?,
-        }
+        let algorithm = agreed.host.as_bytes();
+        let certificate = match plain(algorithm) == algorithm {
+            true => None,
+            false => Some(Certificate::read(key)?),
+        };
+        let own = certificate.as_ref().map_or(key, |own| &own.key);
+        host::check(own, plain(algorithm), &hash, signature)?;
         if self.session.is_empty() {
             self.host = key.to_vec();
         } else if self.host != key {

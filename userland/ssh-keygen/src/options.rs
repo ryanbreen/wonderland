@@ -12,6 +12,8 @@ pub enum Task {
     Version,
     /// Make a key.
     Make,
+    /// Save the keys that a security key keeps.
+    Download,
     /// Make the keys of a host that are missing.
     Hosts,
     Find(String),
@@ -67,6 +69,8 @@ pub struct Options {
     pub revoked: Option<PathBuf>,
     pub adds: bool,
     pub generic: bool,
+    /// Where security keys are.
+    pub provider: Option<Vec<u8>>,
     pub quiet: bool,
     pub loud: bool,
     /// -l and -H beside another task.
@@ -116,7 +120,7 @@ const VALUED: &[u8] = b"CDEFIMNOPRVYZabfmnrstwz";
 const PLAIN: &[u8] = b"ABHKLQUXceghiklopquvy";
 /// Options of the original that are missing here, and what they are for.
 const MISSING: [(&[u8], &str); 2] = [
-    (b"DKw", "keys in hardware"),
+    (b"D", "keys in smart cards"),
     (b"M", "primes for a key exchange"),
 ];
 
@@ -128,11 +132,8 @@ fn kind(name: &[u8]) -> Result<Kind> {
         b"ed25519" => Kind::Ed25519,
         b"ecdsa" => Kind::P256,
         b"rsa" | b"rsa-sha2-256" | b"rsa-sha2-512" => Kind::Rsa,
-        name if name.windows(3).any(|part| part == b"-sk" || part == b"sk-") => {
-            return Err(fatal(&format!(
-                "keys in hardware are not supported: {text}"
-            )));
-        }
+        b"ed25519-sk" => Kind::SkEd25519,
+        b"ecdsa-sk" => Kind::SkP256,
         name => match Kind::named(name) {
             Some(kind) => kind,
             None => return Err(fatal(&format!("unknown key type {text}"))),
@@ -183,6 +184,7 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
         revoked: None,
         adds: false,
         generic: false,
+        provider: None,
         quiet: false,
         loud: false,
         prints: false,
@@ -292,6 +294,7 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
             }
             b't' => options.kind = Some((kind(one.value)?, text())),
             b'v' => level += 1,
+            b'w' => options.provider = Some(own),
             b'Y' => signature = Some(one.value),
             b'Z' => {
                 // A file without a cipher would hold the key as it is.
@@ -364,11 +367,21 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
         () if has(b'c') => Task::Comment,
         () if has(b'r') => Task::Records(host),
         () if has(b'A') => Task::Hosts,
+        () if has(b'K') => Task::Download,
         () => Task::Make,
     };
-    let extras = matches!(options.task, Task::Records(_) | Task::Certify);
+    let hard = options
+        .kind
+        .as_ref()
+        .is_some_and(|(kind, _)| kind.is_hard());
+    let extras = match options.task {
+        Task::Records(_) | Task::Certify => true,
+        Task::Make => hard,
+        _ => false,
+    };
     if !extras && !options.extras.is_empty() {
-        return Err(fatal("-O is not supported without -r, -s, or -Y"));
+        let text = "-O is not supported without -r, -s, -Y, or a key of a security key";
+        return Err(fatal(text));
     }
     if options.adds && !has(b'k') {
         return Err(fatal("-u is not supported without -k"));

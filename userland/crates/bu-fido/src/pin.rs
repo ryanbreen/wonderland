@@ -25,7 +25,9 @@ pub fn point(point: &[u8], algorithm: i64) -> Value {
 pub fn uncompressed(key: &Value) -> Option<Vec<u8>> {
     let half = |at: i64| key.at(at)?.bytes().filter(|own| own.len() == 32);
     let fits = [(1, 2), (-1, 1)];
-    let fits = fits.iter().all(|(at, own)| key.at(*at).and_then(Value::number) == Some(*own));
+    let fits = fits
+        .iter()
+        .all(|(at, own)| key.at(*at).and_then(Value::number) == Some(*own));
     let (x, y) = (half(-2)?, half(-3)?);
     // One that is not on the curve is none: its first half has another second one there.
     let point = ec::Name::P256.whole(&[&[2 + (y[31] & 1)], x].concat())?;

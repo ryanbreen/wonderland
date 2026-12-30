@@ -36,15 +36,7 @@ fn main() -> io::Result<()> {
     let door = UnixListener::bind(&place)?;
     say("ready\n")?;
     loop {
-        let (mut socket, _) = door.accept()?;
-        let mut report = [0; REPORT];
-        while socket.read_exact(&mut report).is_ok() {
-            for own in key.take(&report) {
-                if socket.write_all(&own).is_err() {
-                    break;
-                }
-            }
-        }
+        key.answer(door.accept()?.0);
     }
 }
 fn say(text: &str) -> io::Result<()> {
@@ -72,7 +64,10 @@ fn device(key: &mut StandIn) -> io::Result<()> {
     let size = (DESCRIPTOR.len() as u16).to_ne_bytes();
     // The maker, the product, the version, and the country.
     let numbers = [1u32, 1, 1, 0].map(u32::to_ne_bytes).concat();
-    hid.write_all(&event(CREATE, &[&name, &size, &[USB, 0], &numbers, DESCRIPTOR]))?;
+    hid.write_all(&event(
+        CREATE,
+        &[&name, &size, &[USB, 0], &numbers, DESCRIPTOR],
+    ))?;
     say("ready\n")?;
     let mut buffer = vec![0; 4 + 276 + DATA];
     loop {

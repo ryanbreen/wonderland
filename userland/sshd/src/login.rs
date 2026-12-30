@@ -591,8 +591,12 @@ impl<'a> Gate<'a> {
         // The key signs under its own name, also when a certificate comes with it.
         let certificate = Certificate::read(key).ok();
         let own = certificate.as_ref().map_or(key, |c| &c.key);
-        if !serve::signed(own, plain(algorithm), &told, signature) {
+        let Ok(proof) = serve::signed(own, plain(algorithm), &told, signature) else {
             return Ok(Answer::Bad("a wrong signature".into()));
+        };
+        let wanted = self.config.values("pubkeyauthoptions", Some(&asker.to));
+        if let Some(why) = grant.unproven(proof, wanted.map_or(&[], Vec::as_slice)) {
+            return Ok(Answer::Bad(why));
         }
         self.used.push(own.to_vec());
         self.shown = key.to_vec();

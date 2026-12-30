@@ -4,7 +4,7 @@
 use crate::{file::Connection, patterns};
 use bu_ssh::certificate::{value, Certificate};
 use bu_ssh::config::{port_number, shown};
-use bu_ssh::granted;
+use bu_ssh::{granted, Proof};
 use std::net::IpAddr;
 
 /// HOST:PORT, where a `*` stands for any host or port.
@@ -86,6 +86,10 @@ pub struct Grant {
     /// these names are good.
     pub authority: bool,
     pub principals: Option<Vec<u8>>,
+    /// What a security key has to prove with its signature: that somebody touched it, and that it
+    /// knew who that was. A touch is wanted unless something says that none is needed.
+    pub touch: bool,
+    pub verify: bool,
 }
 impl Default for Grant {
     fn default() -> Self {
@@ -104,10 +108,19 @@ impl Default for Grant {
             also: None,
             authority: false,
             principals: None,
+            touch: true,
+            verify: false,
         }
     }
 }
 impl Grant {
+    /// One with nothing beside the certificate, which alone says whether its key has to be touched.
+    pub fn of_certificate() -> Self {
+        Self {
+            touch: false,
+            ..Self::default()
+        }
+    }
     /// Whether a forwarding may go to this place, or listen there.
     pub fn permits(&self, listens: bool, host: &[u8], port: u16) -> bool {
         let places = if listens { &self.listens } else { &self.opens };
@@ -194,8 +207,7 @@ impl Grant {
                         return Err("the certificate is not for this address".into());
                     }
                 }
-                // It is about security keys, which do not log in here.
-                b"verify-required" if data.is_empty() => {}
+                b"verify-required" if data.is_empty() => self.verify = true,
                 b"verify-required" => return Err(wrong("malformed data for")),
                 name => {
                     let name = shown(name);
@@ -226,7 +238,23 @@ impl Grant {
         self.agent &= gives(b"permit-agent-forwarding");
         self.display &= gives(b"permit-X11-forwarding");
         self.rc &= gives(b"permit-user-rc");
+        self.touch |= !gives(b"no-touch-required");
         Ok(self)
+    }
+    /// Why the signature is not enough, by what the security key says of its user in it. `wanted`
+    /// is what PubkeyAuthOptions has for all keys. One that no security key made has no proof, and
+    /// needs none.
+    pub fn unproven(&self, proof: Option<Proof>, wanted: &[Vec<u8>]) -> Option<String> {
+        let proof = proof?;
+        let all = |name: &[u8]| wanted.iter().any(|own| own == name);
+        let mut why = Vec::new();
+        if (self.touch || all(b"touch-required")) && !proof.touched {
+            why.push("user presence (authenticator touch) requirement not met");
+        }
+        if (self.verify || all(b"verify-required")) && !proof.verified {
+            why.push("user verification requirement not met");
+        }
+        (!why.is_empty()).then(|| why.join("; "))
     }
     /// The options at the start of a line. None when one of them is unknown or wrong: a key
     /// whose limits are not known is no key.
@@ -250,8 +278,8 @@ impl Grant {
                 (b"user-rc", None) => this.rc = true,
                 (b"no-user-rc", None) => this.rc = false,
                 (b"cert-authority", None) => this.authority = true,
-                // The keys that these are about, of security keys, do not log in.
-                (b"no-touch-required" | b"verify-required", None) => {}
+                (b"no-touch-required", None) => this.touch = false,
+                (b"verify-required", None) => this.verify = true,
                 (b"command", Some(value)) if this.command.is_none() => this.command = Some(value),
                 (b"from", Some(value))
                     if this.from.is_none() && patterns::networks_hold(&value) =>
@@ -321,6 +349,64 @@ mod tests {
         assert!(grant("restrict,X11-forwarding").display);
         let both = grant("pty").along(grant("no-X11-forwarding"));
         assert!(!both.unwrap().display);
+    }
+
+    /// As the original decides, in the lines, the certificates, and PubkeyAuthOptions.
+    #[test]
+    fn a_security_key_proves_what_the_configuration_wants() {
+        let authority = [0; 40];
+        let certificate = |limits: &[&'static [u8]], extensions: &[&'static [u8]]| {
+            let mut own = Certificate::new(b"key", &authority);
+            let bare = |all: &[&'static [u8]]| all.iter().map(|name| (*name, &b""[..])).collect();
+            (own.limits, own.extensions) = (bare(limits), bare(extensions));
+            own
+        };
+        // Whether one without a touch, one with it, and one with a known user get in.
+        let takes = |own: &Grant, wanted: &[&[u8]]| {
+            let wanted: Vec<_> = wanted.iter().map(|own| own.to_vec()).collect();
+            [(false, false), (true, false), (true, true)].map(|(touched, verified)| {
+                own.unproven(Some(Proof { touched, verified }), &wanted)
+                    .is_none()
+            })
+        };
+        let (soft, usual, strict) = ([true; 3], [false, true, true], [false, false, true]);
+        let read = |line: &str| match line {
+            "" => Grant::default(),
+            line => grant(line),
+        };
+        for (line, want) in [
+            ("", usual),
+            ("no-touch-required", soft),
+            ("verify-required", strict),
+            ("no-touch-required,verify-required", strict),
+        ] {
+            assert_eq!(takes(&read(line), &[]), want, "{line}");
+            assert_eq!(takes(&read(line), &[b"none"]), want, "{line}");
+            assert!(!takes(&read(line), &[b"touch-required"])[0], "{line}");
+            assert_eq!(takes(&read(line), &[b"verify-required"]), strict, "{line}");
+            // Other keys have nothing to prove.
+            assert!(read(line)
+                .unproven(None, &[b"verify-required".to_vec()])
+                .is_none());
+        }
+        let none = certificate(&[], &[]);
+        let light = certificate(&[], &[b"no-touch-required"]);
+        let heavy = certificate(&[b"verify-required"], &[b"no-touch-required"]);
+        for (own, line, want) in [
+            // The authority in a line has to allow it as well as the certificate.
+            (&none, Some("no-touch-required"), usual),
+            (&light, Some(""), usual),
+            (&light, Some("no-touch-required"), soft),
+            (&light, Some("verify-required"), strict),
+            (&heavy, Some("no-touch-required"), strict),
+            (&none, None, usual),
+            (&light, None, soft),
+            (&heavy, None, strict),
+        ] {
+            let base = line.map_or_else(Grant::of_certificate, read);
+            let left = base.within(own, None).unwrap();
+            assert_eq!(takes(&left, &[]), want, "{line:?}");
+        }
     }
 
     #[test]

@@ -7,7 +7,7 @@ use super::{
     scp, sftp,
     transport::Transport,
     wire::Put,
-    Key, Login, Offer, Result, Unproven,
+    Key, Login, Offer, Unproven,
 };
 use bu_damage::run;
 use std::{
@@ -206,7 +206,7 @@ fn damaged_keys_of_hosts() {
         good.extend(key.sign(algorithm, b"text").unwrap());
         run("SSH keys", count, 1 << 18, &[good], |bytes| {
             let mut fields = super::wire::Fields(bytes);
-            let checked: Result<()> = fields
+            let checked = fields
                 .string()
                 .and_then(|key| host::check(key, algorithm.as_bytes(), b"text", fields.0));
             let _ = checked;

@@ -3,11 +3,15 @@
 //! programs of others need it, and it is always touched at once unless a test says else.
 use super::{
     cbor::Value,
-    hid::{command::*, reports, Part, Report, EVERYONE},
+    hid::{command::*, reports, Part, Report, EVERYONE, REPORT},
     pin::{digest, point, stamp, uncompressed, Shared, Way},
     token::{order, permission, status, Public, EDDSA, ES256, HAS_KEY, HAS_MORE},
 };
 use bu_cipher::{der, ec, edwards, hash, hmac, random};
+use std::{
+    io::{Read, Write},
+    os::unix::net::UnixStream,
+};
 
 /// The descriptor of section 11.2.8.2 in the form of HID 1.11, section 6.2.2.
 pub const DESCRIPTOR: &[u8] = &[
@@ -81,6 +85,19 @@ impl StandIn {
             rest: Vec::new(),
         }
     }
+    /// Answer whoever is at the other end of a socket, until they leave.
+    pub fn answer(&mut self, mut socket: UnixStream) {
+        let mut report = [0; REPORT];
+        while socket.read_exact(&mut report).is_ok() {
+            if self
+                .take(&report)
+                .iter()
+                .any(|own| socket.write_all(own).is_err())
+            {
+                return;
+            }
+        }
+    }
     /// What the key says to a report.
     pub fn take(&mut self, report: &Report) -> Vec<Report> {
         let channel: [u8; 4] = report[..4].try_into().expect("four bytes");
@@ -135,7 +152,9 @@ impl StandIn {
         };
         let about = match about {
             [] => Some(Value::Nothing),
-            _ => Value::read(about).filter(|(_, rest)| rest.is_empty()).map(|(own, _)| own),
+            _ => Value::read(about)
+                .filter(|(_, rest)| rest.is_empty())
+                .map(|(own, _)| own),
         };
         // All that comes is in the one form of section 8.
         let about = about.filter(|own| *own == Value::Nothing || own.write() == message[1..]);
@@ -182,7 +201,11 @@ impl StandIn {
             true => &["FIDO_2_0", "FIDO_2_1_PRE"],
             false => &["FIDO_2_0", "FIDO_2_1"],
         };
-        let ways = if self.old { vec![1.into()] } else { vec![2.into(), 1.into()] };
+        let ways = if self.old {
+            vec![1.into()]
+        } else {
+            vec![2.into(), 1.into()]
+        };
         Value::numbered(vec![
             (1, texts(versions)),
             (2, texts(&["credProtect"])),
@@ -208,7 +231,10 @@ impl StandIn {
         }
         let way = self.way(about.at(1))?;
         if order == Some(2) {
-            return Ok(Value::numbered(vec![(1, point(&self.exchange.public(), -25))]));
+            return Ok(Value::numbered(vec![(
+                1,
+                point(&self.exchange.public(), -25),
+            )]));
         }
         let peer = uncompressed(part(3)?).ok_or(PARAMETER)?;
         let shared = Shared::new(way, &*self.exchange, &peer).ok_or(PARAMETER)?;
@@ -268,7 +294,14 @@ impl StandIn {
         }
     }
     /// Whether the command came with a ticket, which has to be good then.
-    fn verified(&self, about: &Value, at: i64, text: &[u8], right: u8, name: Option<&str>) -> Result<bool, u8> {
+    fn verified(
+        &self,
+        about: &Value,
+        at: i64,
+        text: &[u8],
+        right: u8,
+        name: Option<&str>,
+    ) -> Result<bool, u8> {
         let Some(stamped) = about.at(at) else {
             return Ok(false);
         };
@@ -315,7 +348,10 @@ impl StandIn {
         let challenge = part(1)?.bytes().ok_or(FORM)?;
         let name = part(2)?.get("id").and_then(Value::text).ok_or(FORM)?;
         let user = part(3)?;
-        let known = part(4)?.list().iter().find_map(|own| own.get("alg")?.number());
+        let known = part(4)?
+            .list()
+            .iter()
+            .find_map(|own| own.get("alg")?.number());
         let edwards = match known {
             Some(EDDSA) => true,
             Some(ES256) => false,
@@ -335,7 +371,10 @@ impl StandIn {
         if !self.touched {
             return Err(status::NOT_TOUCHED);
         }
-        let level = about.at(6).and_then(|own| own.get("credProtect")).and_then(Value::number);
+        let level = about
+            .at(6)
+            .and_then(|own| own.get("credProtect"))
+            .and_then(Value::number);
         let mut nonce: [u8; 16] = random().map_err(|_| 0x7f)?;
         if self.fixed {
             nonce = [self.count as u8; 16];
@@ -364,7 +403,8 @@ impl StandIn {
             statement.push(("x5c", Value::List(vec![self.certificate[..].into()])));
         }
         if kept {
-            self.kept.retain(|own| own.application != name || own.user.get("id") != user.get("id"));
+            self.kept
+                .retain(|own| own.application != name || own.user.get("id") != user.get("id"));
             self.kept.push(Resident {
                 application: name.into(),
                 user: user.clone(),
@@ -385,14 +425,17 @@ impl StandIn {
         let handles: Vec<Vec<u8>> = match about.at(3) {
             Some(own) => {
                 let all = own.list().iter();
-                all.filter_map(|own| Some(own.get("id")?.bytes()?.to_vec())).collect()
+                all.filter_map(|own| Some(own.get("id")?.bytes()?.to_vec()))
+                    .collect()
             }
             None => {
                 let all = self.kept.iter().filter(|own| own.application == name);
                 all.map(|own| own.handle.clone()).collect()
             }
         };
-        let mut found = handles.iter().filter_map(|own| Some((own, self.key(name, own)?)));
+        let mut found = handles
+            .iter()
+            .filter_map(|own| Some((own, self.key(name, own)?)));
         let found = found.find(|(_, (_, level, _))| *level < 3 || verified);
         let (handle, (edwards, _, secret)) = found.ok_or(status::NO_CREDENTIALS)?;
         let up = wants(about, 5, "up").unwrap_or(true);
@@ -412,7 +455,11 @@ impl StandIn {
     fn list(&mut self, about: &Value) -> Answer {
         let order = about.at(1).and_then(Value::number).ok_or(MISSING)?;
         let more = about.at(2);
-        let text = [&[order as u8][..], &more.map(Value::write).unwrap_or_default()].concat();
+        let text = [
+            &[order as u8][..],
+            &more.map(Value::write).unwrap_or_default(),
+        ]
+        .concat();
         let next = |all: &mut Vec<Value>| match all.is_empty() {
             true => Err(0x30),
             false => Ok(all.remove(0)),
@@ -442,9 +489,17 @@ impl StandIn {
                 }
             }
             4 => {
-                let wanted = more.and_then(|own| own.at(1)).and_then(Value::bytes).ok_or(MISSING)?;
-                for own in self.kept.iter().filter(|own| digest(&own.application) == wanted) {
-                    let (edwards, level, secret) = self.key(&own.application, &own.handle).ok_or(0x7f)?;
+                let wanted = more
+                    .and_then(|own| own.at(1))
+                    .and_then(Value::bytes)
+                    .ok_or(MISSING)?;
+                for own in self
+                    .kept
+                    .iter()
+                    .filter(|own| digest(&own.application) == wanted)
+                {
+                    let (edwards, level, secret) =
+                        self.key(&own.application, &own.handle).ok_or(0x7f)?;
                     let public = Self::public(edwards, &secret).ok_or(0x7f)?;
                     let handle = vec![("id", own.handle[..].into()), ("type", "public-key".into())];
                     all.push(vec![
@@ -456,7 +511,9 @@ impl StandIn {
                 }
             }
             6 => {
-                let handle = more.and_then(|own| own.at(2)?.get("id")?.bytes()).ok_or(MISSING)?;
+                let handle = more
+                    .and_then(|own| own.at(2)?.get("id")?.bytes())
+                    .ok_or(MISSING)?;
                 let before = self.kept.len();
                 self.kept.retain(|own| own.handle != handle);
                 return match self.kept.len() < before {
@@ -467,7 +524,9 @@ impl StandIn {
             _ => return Err(0x3e),
         }
         let count = all.len() as i64;
-        all.first_mut().ok_or(status::NO_CREDENTIALS)?.push((order / 2 * 4 + 1, count.into()));
+        all.first_mut()
+            .ok_or(status::NO_CREDENTIALS)?
+            .push((order / 2 * 4 + 1, count.into()));
         self.rest = all.into_iter().map(Value::numbered).collect();
         next(&mut self.rest)
     }

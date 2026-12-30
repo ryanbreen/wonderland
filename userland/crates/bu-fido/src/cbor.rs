@@ -60,11 +60,17 @@ fn head(out: &mut Vec<u8>, kind: u8, number: u64) {
 impl Value {
     /// A map with these numbers as its keys.
     pub fn numbered(parts: Vec<(i64, Value)>) -> Self {
-        Map(parts.into_iter().map(|(key, own)| (key.into(), own)).collect())
+        Map(parts
+            .into_iter()
+            .map(|(key, own)| (key.into(), own))
+            .collect())
     }
     /// A map with these texts as its keys.
     pub fn named(parts: Vec<(&str, Value)>) -> Self {
-        Map(parts.into_iter().map(|(key, own)| (key.into(), own)).collect())
+        Map(parts
+            .into_iter()
+            .map(|(key, own)| (key.into(), own))
+            .collect())
     }
     /// The first value of these bytes, and what is behind it.
     pub fn read(bytes: &[u8]) -> Option<(Self, &[u8])> {
@@ -241,7 +247,16 @@ fn examples_of_the_standards() {
         f9e40ddf9f341b3dc9ba860af7e0ca7ca7e9eecd0084d19c";
     assert_eq!(read(key).unwrap().at(3), Some(&Number(-7)));
     // Too short, a text that is none, no length, a tag, a fraction, and a size that nothing has.
-    for hex in ["", "19", "61ff", "9fff", "c001", "f90000", "9bffffffffffffffff", "8201"] {
+    for hex in [
+        "",
+        "19",
+        "61ff",
+        "9fff",
+        "c001",
+        "f90000",
+        "9bffffffffffffffff",
+        "8201",
+    ] {
         assert_eq!(Value::read(&super::bytes(hex)), None, "{hex}");
     }
     assert_eq!(Value::read(&[0x81; 5000]), None);
@@ -258,7 +273,10 @@ fn examples_of_the_standards() {
 fn damaged_values() {
     let good = Value::numbered(vec![
         (1, List(vec![Number(300), Flag(true), Nothing])),
-        (2, Value::named(vec![("id", Bytes(vec![7; 40])), ("type", "key".into())])),
+        (
+            2,
+            Value::named(vec![("id", Bytes(vec![7; 40])), ("type", "key".into())]),
+        ),
     ]);
     bu_damage::run("values", 40_000, 20_000, &[good.write()], |bytes| {
         if let Some((own, _)) = Value::read(bytes) {

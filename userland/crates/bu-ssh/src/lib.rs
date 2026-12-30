@@ -24,6 +24,7 @@ pub mod file;
 #[cfg(any(test, feature = "fixture"))]
 pub mod fixture;
 pub mod granted;
+pub mod hard;
 mod host;
 mod kex;
 pub mod key;
@@ -51,7 +52,7 @@ pub mod wire;
 
 pub use agent::Agent;
 pub use channel::Session;
-pub use host::{is_signed, is_signed_by, kind, rsa_bits, Kind};
+pub use host::{is_signed, is_signed_by, kind, rsa_bits, Kind, Proof};
 pub use key::{Key, Shut};
 pub use known::{Known, Verdict};
 pub use line::Line;

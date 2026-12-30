@@ -108,6 +108,23 @@ pub fn confirm(prompt: &str) -> bool {
 fn allows(answer: Option<Vec<u8>>) -> bool {
     answer.is_some_and(|answer| answer.is_empty() || answer.eq_ignore_ascii_case(b"yes"))
 }
+/// What the user has to know for as long as this is there, such as that a security key waits for a
+/// touch. It is on standard error, or in the window of the program that asks.
+pub struct Notice {
+    _window: Option<Question>,
+}
+impl Notice {
+    pub fn new(text: &str) -> Self {
+        let wish = env::var_os("SSH_ASKPASS_REQUIRE").unwrap_or_default();
+        let terminal = || File::options().write(true).open("/dev/tty").is_ok();
+        let program = program().filter(|_| wish == "force" || wish == "prefer" || !terminal());
+        let window = program.and_then(|own| Question::of(&own, text, Some("none")));
+        if window.is_none() {
+            crate::log::error(text);
+        }
+        Self { _window: window }
+    }
+}
 /// The answer of a program, which shows the prompt in its own way.
 fn other(program: &OsString, prompt: &str) -> Option<Vec<u8>> {
     Question::of(program, prompt, None)?.wait()

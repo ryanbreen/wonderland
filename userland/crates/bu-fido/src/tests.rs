@@ -1,7 +1,7 @@
 use super::{
     fixture::StandIn,
     hid::{command, reports, Pipe, Report},
-    status, permission, Failure, Public, Signed, Token, Wish,
+    permission, status, Failure, Public, Signed, Token, Wish,
 };
 use bu_cipher::{ec, edwards, hash, signature::ecdsa_signature};
 use std::{cell::RefCell, collections::VecDeque, io, rc::Rc, time::Duration};
@@ -14,7 +14,10 @@ impl Pipe for Wire {
         Ok(())
     }
     fn receive(&mut self, _: Duration) -> io::Result<Option<Report>> {
-        self.1.pop_front().map(Some).ok_or(io::ErrorKind::UnexpectedEof.into())
+        self.1
+            .pop_front()
+            .map(Some)
+            .ok_or(io::ErrorKind::UnexpectedEof.into())
     }
 }
 fn open(key: &Rc<RefCell<StandIn>>) -> (Token<Wire>, Rc<RefCell<u32>>) {
@@ -38,7 +41,13 @@ fn wish(edwards: bool) -> Wish<'static> {
 /// Whether a signature is good (WebAuthn, section 6.5.5 for its form).
 fn good(public: &Public, signed: &Signed, digest: &[u8]) -> bool {
     let name = hash(256, b"ssh:");
-    let text = [&name[..], &[signed.flags], &signed.count.to_be_bytes(), digest].concat();
+    let text = [
+        &name[..],
+        &[signed.flags],
+        &signed.count.to_be_bytes(),
+        digest,
+    ]
+    .concat();
     match public {
         Public::Ed25519(own) => edwards::Name::Ed25519.verify(own, &text, &signed.signature),
         Public::P256(own) => {
@@ -63,13 +72,17 @@ fn a_key_signs_for_its_application_alone() {
         let made = token.make(&wish(edwards), None).unwrap();
         assert_eq!(made.flags, 0x41);
         let digest = hash(256, b"text");
-        let signed = token.sign("ssh:", &digest, &made.handle, true, None).unwrap();
+        let signed = token
+            .sign("ssh:", &digest, &made.handle, true, None)
+            .unwrap();
         assert_eq!(signed.flags, 1);
         assert!(good(&made.public, &signed, &digest));
         assert!(!good(&made.public, &signed, &hash(256, b"test")));
         // The question whether the key is here needs no touch, and no answer to it is a login.
         let before = *waits.borrow();
-        let asked = token.sign("ssh:", &digest, &made.handle, false, None).unwrap();
+        let asked = token
+            .sign("ssh:", &digest, &made.handle, false, None)
+            .unwrap();
         assert_eq!((asked.flags, *waits.borrow()), (0, before));
         let other = token.sign("ssh:x", &digest, &made.handle, true, None);
         assert_eq!(status(other), status::NO_CREDENTIALS);
@@ -89,7 +102,9 @@ fn a_pin_opens_what_needs_it() {
         assert_eq!(status(token.make(&wish(true), None)), status::PIN_NEEDED);
         let bad = token.ticket(Some(b"1235"), permission::MAKE, Some("ssh:"));
         assert_eq!(status(bad.map(drop)), status::PIN_WRONG);
-        let ticket = token.ticket(Some(b"1234"), permission::MAKE, Some("ssh:")).unwrap();
+        let ticket = token
+            .ticket(Some(b"1234"), permission::MAKE, Some("ssh:"))
+            .unwrap();
         let wish = Wish {
             kept: true,
             verified: true,
@@ -105,8 +120,12 @@ fn a_pin_opens_what_needs_it() {
             let other = token.sign("ssh:", &digest, &made.handle, true, Some(&ticket));
             assert_eq!(status(other), status::PIN_REFUSED);
         }
-        let ticket = token.ticket(Some(b"1234"), permission::SIGN, Some("ssh:")).unwrap();
-        let signed = token.sign("ssh:", &digest, &made.handle, true, Some(&ticket)).unwrap();
+        let ticket = token
+            .ticket(Some(b"1234"), permission::SIGN, Some("ssh:"))
+            .unwrap();
+        let signed = token
+            .sign("ssh:", &digest, &made.handle, true, Some(&ticket))
+            .unwrap();
         assert_eq!(signed.flags, 5);
         assert!(good(&made.public, &signed, &digest));
 
@@ -122,8 +141,15 @@ fn a_pin_opens_what_needs_it() {
         }
         let ticket = token.ticket(Some(b"1234"), permission::LIST, None).unwrap();
         let kept = token.kept(&ticket, |own| own.starts_with("ssh:")).unwrap();
-        let kept: Vec<_> = kept.iter().map(|own| (&own.application[..], &own.user[..], own.protection)).collect();
-        let want = [("ssh:", &b"one"[..], 3), ("ssh:", b"two", 2), ("ssh:b", b"one", 2)];
+        let kept: Vec<_> = kept
+            .iter()
+            .map(|own| (&own.application[..], &own.user[..], own.protection))
+            .collect();
+        let want = [
+            ("ssh:", &b"one"[..], 3),
+            ("ssh:", b"two", 2),
+            ("ssh:b", b"one", 2),
+        ];
         assert_eq!(kept, want);
     }
 }
@@ -143,7 +169,8 @@ impl Pipe for Script {
     fn receive(&mut self, _: Duration) -> io::Result<Option<Report>> {
         self.1 += 1;
         let own = self.0.get(self.1 - 1);
-        own.map(|own| Some(*own)).ok_or(io::ErrorKind::UnexpectedEof.into())
+        own.map(|own| Some(*own))
+            .ok_or(io::ErrorKind::UnexpectedEof.into())
     }
 }
 #[test]

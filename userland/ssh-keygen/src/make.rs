@@ -1,6 +1,6 @@
 //! New keys, and what puts a key into its files.
 use crate::{
-    beside, fatal, named, new_passphrase,
+    asked_for, beside, fatal, hard, named,
     options::{Form, Options, Task},
     print, shown, why, Exit, Result, Secret,
 };
@@ -37,7 +37,7 @@ fn kind(options: &Options) -> Result<(Kind, usize)> {
         Kind::Rsa if bits > 8192 => {
             return Err(fatal("Invalid RSA key length: maximum is 8192 bits"));
         }
-        Kind::Rsa | Kind::Ed25519 => (kind, bits),
+        Kind::Rsa | Kind::Ed25519 | Kind::SkEd25519 | Kind::SkP256 => (kind, bits),
         // The name of one curve says how long the key is.
         _ if !name.eq_ignore_ascii_case("ecdsa") => (kind, bits),
         _ => match bits {
@@ -67,7 +67,13 @@ pub fn one(options: &Options) -> Result<()> {
         let name = options.kind.as_ref().map_or("ed25519", |(_, name)| name);
         print(&format!("Generating public/private {name} key pair.\n"))?;
     }
-    let key = made(kind)?;
+    if kind.0.is_hard() {
+        return hard::make(options, kind.0, |key| keep(options, &key));
+    }
+    keep(options, &made(kind)?)
+}
+/// Put a new key into its files.
+fn keep(options: &Options, key: &Key) -> Result<()> {
     let file = match &options.file {
         Some(file) => file.clone(),
         None => named(options, "Enter file in which to save the key")?,
@@ -87,7 +93,6 @@ pub fn one(options: &Options) -> Result<()> {
         }
     }
     let public = beside(&file, ".pub");
-    let there = |file: &Path| file.symlink_metadata().is_ok();
     let fresh = !there(&file);
     // The private half of a FILE.pub alone can be in an agent, or on another computer.
     let lost = [(&file, !fresh), (&public, fresh && there(&public))];
@@ -105,7 +110,7 @@ pub fn one(options: &Options) -> Result<()> {
         }
     };
     let comment = comment(options);
-    save(options, options.form, &key, &comment, secret, &file, fresh)?;
+    save(options, options.form, key, &comment, secret, &file, fresh)?;
     write_public(key.public(), &comment, &public, true)?;
     if options.quiet {
         return Ok(());
@@ -120,6 +125,10 @@ pub fn one(options: &Options) -> Result<()> {
         options.print.art(key.public()),
     ))
 }
+/// Whether something has this name.
+pub fn there(file: &Path) -> bool {
+    file.symlink_metadata().is_ok()
+}
 /// Ask whether a file that is there may be lost. No answer is no.
 pub fn overwrite(file: &Path) -> Result<bool> {
     let name = file.display();
@@ -128,22 +137,6 @@ pub fn overwrite(file: &Path) -> Result<bool> {
     let first = answer.first();
     Ok(first.is_some_and(|b| b.eq_ignore_ascii_case(&b'y')))
 }
-/// Ask twice for the passphrase of a new key, until both answers are the same.
-fn asked_for(file: &Path) -> Result<Secret> {
-    let prompt = format!(
-        "Enter passphrase for \"{}\" (empty for no passphrase): ",
-        file.display()
-    );
-    let mut bare = true;
-    loop {
-        if let Some(secret) = new_passphrase(&prompt, bare)? {
-            return Ok(secret);
-        }
-        bare = false;
-        print("Passphrases do not match.  Try again.\n")?;
-    }
-}
-
 /// Put a private key into its file. A `fresh` one is not there yet, and if it is by now, it stays:
 /// nobody was asked about that one.
 pub fn save(
@@ -157,7 +150,10 @@ pub fn save(
 ) -> Result<()> {
     let put = |text: Secret| match fresh {
         true => own::create(file, &text, 0o600),
-        false => write(file, &text, 0o600, matches!(options.task, Task::Make)),
+        false => {
+            let takes = matches!(options.task, Task::Make | Task::Download);
+            write(file, &text, 0o600, takes)
+        }
     };
     let done = text(options, form, key, note, secret)
         .and_then(|text| put(text).map_err(|error| why(&error)));
@@ -175,9 +171,9 @@ fn text(
 ) -> std::result::Result<Secret, String> {
     let none = || "it has no such form".to_owned();
     let said = |error: io::Error| why(&error);
-    // PEM never had a place for a key of Ed25519 in the original.
+    // PEM never had a place for a key of Ed25519 in the original, nor for one in a security key.
     let form = match key.kind() {
-        Kind::Ed25519 => Form::Usual,
+        Kind::Ed25519 | Kind::SkEd25519 | Kind::SkP256 => Form::Usual,
         _ => form,
     };
     let text = match form {
@@ -194,7 +190,8 @@ fn text(
             return Err("passphrase is too short (minimum five characters)".into());
         }
         Form::Pkcs8 => {
-            let raw = Secret(key.private().info().ok_or_else(none)?);
+            let raw = key.private().and_then(|own| own.info());
+            let raw = Secret(raw.ok_or_else(none)?);
             Some(match secret.is_empty() {
                 true => pem::encode("PRIVATE KEY", &raw),
                 false => {
@@ -204,7 +201,8 @@ fn text(
             })
         }
         Form::Pem => {
-            let (label, raw) = key.private().older().ok_or_else(none)?;
+            let own = key.private().and_then(|own| own.older());
+            let (label, raw) = own.ok_or_else(none)?;
             let raw = Secret(raw);
             Some(match secret.is_empty() {
                 true => pem::encode(label, &raw),

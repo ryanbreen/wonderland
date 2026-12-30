@@ -139,7 +139,7 @@ fn each_way_to_agree() {
             }
         }
     }
-    for kind in Kind::ALL {
+    for kind in Kind::ALL.into_iter().filter(|kind| !kind.is_hard()) {
         ways.push(Offer {
             hosts: vec![kind],
             ..Offer::default()

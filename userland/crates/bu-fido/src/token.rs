@@ -110,7 +110,8 @@ impl Info {
     fn read(own: &Value) -> Self {
         let texts = |at: i64| -> Vec<String> {
             let all = own.at(at).map_or(&[][..], Value::list).iter();
-            all.filter_map(|own| own.text().map(str::to_string)).collect()
+            all.filter_map(|own| own.text().map(str::to_string))
+                .collect()
         };
         let options = match own.at(4) {
             Some(Value::Map(all)) => {
@@ -270,11 +271,17 @@ impl<P: Pipe> Token<P> {
             return Ok(Value::Nothing);
         }
         let own = Value::read(own).filter(|(_, rest)| rest.is_empty());
-        own.map(|(own, _)| own).ok_or(Failure::Wrong("an answer without its form"))
+        own.map(|(own, _)| own)
+            .ok_or(Failure::Wrong("an answer without its form"))
     }
     /// Get a ticket with the PIN, or without one where the key knows its user by itself. An older key
     /// gives one for all, whatever is asked for.
-    pub fn ticket(&mut self, pin: Option<&[u8]>, rights: u8, application: Option<&str>) -> Result<Ticket> {
+    pub fn ticket(
+        &mut self,
+        pin: Option<&[u8]>,
+        rights: u8,
+        application: Option<&str>,
+    ) -> Result<Ticket> {
         const AGREE: i64 = 2;
         const BY_PIN_BEFORE: i64 = 5;
         const BY_USER: i64 = 6;
@@ -304,12 +311,17 @@ impl<P: Pipe> Token<P> {
             bu_sys::wipe(&mut digest);
         }
         let new = self.info.option("pinUvAuthToken") == Some(true);
-        about.push((2, match (pin, new) {
-            (Some(_), false) => BY_PIN_BEFORE.into(),
-            (Some(_), true) => BY_PIN.into(),
-            (None, true) => BY_USER.into(),
-            (None, false) => return Err(Failure::Unable("ticket for its own way to know the user")),
-        }));
+        about.push((
+            2,
+            match (pin, new) {
+                (Some(_), false) => BY_PIN_BEFORE.into(),
+                (Some(_), true) => BY_PIN.into(),
+                (None, true) => BY_USER.into(),
+                (None, false) => {
+                    return Err(Failure::Unable("ticket for its own way to know the user"))
+                }
+            },
+        ));
         if new {
             about.push((9, i64::from(rights).into()));
             about.extend(application.map(|own| (10, own.into())));
@@ -330,9 +342,16 @@ impl<P: Pipe> Token<P> {
     /// Make a key. The user touches the security key for that.
     pub fn make(&mut self, wish: &Wish, ticket: Option<&Ticket>) -> Result<Made> {
         let algorithm = if wish.edwards { EDDSA } else { ES256 };
-        let kind = Value::named(vec![("alg", algorithm.into()), ("type", "public-key".into())]);
+        let kind = Value::named(vec![
+            ("alg", algorithm.into()),
+            ("type", "public-key".into()),
+        ]);
         let name: Value = wish.user_name.into();
-        let user = vec![("id", wish.user.into()), ("name", name.clone()), ("displayName", name)];
+        let user = vec![
+            ("id", wish.user.into()),
+            ("name", name.clone()),
+            ("displayName", name),
+        ];
         let mut about = vec![
             (1, wish.challenge.into()),
             (2, Value::named(vec![("id", wish.application.into())])),
@@ -363,7 +382,8 @@ impl<P: Pipe> Token<P> {
             let statement = answer.at(3);
             let part = |name: &str| statement.and_then(|own| own.get(name));
             let certificate = part("x5c").and_then(|own| own.list().first());
-            let bytes = |own: Option<&Value>| own.and_then(Value::bytes).unwrap_or_default().to_vec();
+            let bytes =
+                |own: Option<&Value>| own.and_then(Value::bytes).unwrap_or_default().to_vec();
             Some(Made {
                 public: Public::read(&Value::read(rest)?.0)?,
                 handle: handle.to_vec(),
@@ -412,76 +432,105 @@ impl<P: Pipe> Token<P> {
         };
         signed().ok_or(Failure::Wrong("no signature"))
     }
+    /// The number of the command for lists.
+    fn lister(&self) -> Result<u8> {
+        match () {
+            () if self.info.option("credMgmt") == Some(true) => Ok(order::KEPT),
+            () if self.info.option("credentialMgmtPreview") == Some(true) => Ok(order::KEPT_BEFORE),
+            () => Err(Failure::Unable("list of its keys")),
+        }
+    }
     /// All keys that it keeps for applications that `wanted` takes.
     pub fn kept(&mut self, ticket: &Ticket, wanted: impl Fn(&str) -> bool) -> Result<Vec<Kept>> {
-        /// No security key has room for so many.
-        const MANY: i64 = 10_000;
-        let order = match () {
-            () if self.info.option("credMgmt") == Some(true) => order::KEPT,
-            () if self.info.option("credentialMgmtPreview") == Some(true) => order::KEPT_BEFORE,
-            () => return Err(Failure::Unable("list of its keys")),
-        };
-        let begin = |number: u8, more: Option<Value>| {
-            let text = more.as_ref().map(Value::write).unwrap_or_default();
-            let mut about = vec![(1, i64::from(number).into())];
-            about.extend(more.map(|own| (2, own)));
-            let text = [&[number][..], &text].concat();
-            about.push((3, (ticket.way as i64).into()));
-            about.push((4, ticket.stamp(&text)));
-            Value::numbered(about)
-        };
-        let next = |number: i64| Value::numbered(vec![(1, number.into())]);
-        let count = |own: &Value, at: i64| own.at(at).and_then(Value::number).unwrap_or(1).min(MANY);
         // First whom they are for, and then the keys for each of these.
-        let mut answer = match self.ask(order, Some(begin(2, None))) {
+        let order = self.lister()?;
+        let mut answer = match self.ask(order, Some(listed(ticket, 2, None))) {
             Err(Failure::Status(status::NO_CREDENTIALS)) => return Ok(Vec::new()),
             answer => answer?,
         };
         let mut all = Vec::new();
         let mut left = count(&answer, 5);
         while left > 0 {
-            let name = answer.at(3).and_then(|own| own.get("id")).and_then(Value::text);
+            let name = answer
+                .at(3)
+                .and_then(|own| own.get("id"))
+                .and_then(Value::text);
             let digest = answer.at(4).and_then(Value::bytes);
-            all.extend(name.zip(digest).map(|(name, own)| (name.to_string(), own.to_vec())));
+            all.extend(
+                name.zip(digest)
+                    .map(|(name, own)| (name.to_string(), own.to_vec())),
+            );
             left -= 1;
             if left > 0 {
-                answer = self.ask(order, Some(next(3)))?;
+                answer = self.ask(order, Some(further(3)))?;
             }
         }
         let mut found = Vec::new();
         for (application, digest) in all {
             // The name can be cut short. Its hash is whole.
-            if !wanted(&application) || hash(256, application.as_bytes()) != digest {
-                continue;
-            }
-            let about = Value::numbered(vec![(1, digest[..].into())]);
-            let mut answer = match self.ask(order, Some(begin(4, Some(about)))) {
-                Err(Failure::Status(status::NO_CREDENTIALS)) => continue,
-                answer => answer?,
-            };
-            let mut left = count(&answer, 9);
-            while left > 0 {
-                let own = || {
-                    let user = answer.at(6);
-                    let part = |name: &str| user.and_then(|own| own.get(name));
-                    Some(Kept {
-                        application: application.clone(),
-                        user: part("id").and_then(Value::bytes).unwrap_or_default().to_vec(),
-                        user_name: part("name").and_then(Value::text).unwrap_or_default().into(),
-                        handle: handle(answer.at(7)?)?,
-                        public: Public::read(answer.at(8)?)?,
-                        protection: answer.at(10).and_then(Value::number).unwrap_or(1),
-                    })
-                };
-                found.extend(own());
-                left -= 1;
-                if left > 0 {
-                    answer = self.ask(order, Some(next(5)))?;
-                }
+            if wanted(&application) && hash(256, application.as_bytes()) == digest {
+                found.extend(self.kept_for(ticket, &application)?);
             }
         }
         Ok(found)
     }
+    /// The keys that it keeps for one application.
+    pub fn kept_for(&mut self, ticket: &Ticket, application: &str) -> Result<Vec<Kept>> {
+        let order = self.lister()?;
+        let digest = hash(256, application.as_bytes());
+        let about = Value::numbered(vec![(1, digest[..].into())]);
+        let mut answer = match self.ask(order, Some(listed(ticket, 4, Some(about)))) {
+            Err(Failure::Status(status::NO_CREDENTIALS)) => return Ok(Vec::new()),
+            answer => answer?,
+        };
+        let mut found = Vec::new();
+        let mut left = count(&answer, 9);
+        while left > 0 {
+            let own = || {
+                let user = answer.at(6);
+                let part = |name: &str| user.and_then(|own| own.get(name));
+                Some(Kept {
+                    application: application.into(),
+                    user: part("id")
+                        .and_then(Value::bytes)
+                        .unwrap_or_default()
+                        .to_vec(),
+                    user_name: part("name")
+                        .and_then(Value::text)
+                        .unwrap_or_default()
+                        .into(),
+                    handle: handle(answer.at(7)?)?,
+                    public: Public::read(answer.at(8)?)?,
+                    protection: answer.at(10).and_then(Value::number).unwrap_or(1),
+                })
+            };
+            found.extend(own());
+            left -= 1;
+            if left > 0 {
+                answer = self.ask(order, Some(further(5)))?;
+            }
+        }
+        Ok(found)
+    }
+}
+/// The start of a list, which needs the ticket.
+fn listed(ticket: &Ticket, number: u8, more: Option<Value>) -> Value {
+    let text = more.as_ref().map(Value::write).unwrap_or_default();
+    let mut about = vec![(1, i64::from(number).into())];
+    about.extend(more.map(|own| (2, own)));
+    let text = [&[number][..], &text].concat();
+    about.push((3, (ticket.way as i64).into()));
+    about.push((4, ticket.stamp(&text)));
+    Value::numbered(about)
+}
+/// The question for what comes next in it.
+fn further(number: i64) -> Value {
+    Value::numbered(vec![(1, number.into())])
+}
+/// How much a list has. No security key has room for so many.
+fn count(own: &Value, at: i64) -> i64 {
+    const MANY: i64 = 10_000;
+    own.at(at).and_then(Value::number).unwrap_or(1).min(MANY)
 }
 /// The flags and the count at the start of what a key says about this application, and the rest.
 fn head<'a>(data: &'a [u8], application: &str) -> Option<(u8, u32, &'a [u8])> {

@@ -1,8 +1,8 @@
 //! The side of a server: the other half of each key exchange, and the messages above the
 //! transport, which come and go without waiting once a user is logged in.
 use super::{
-    certificate,
-    host::{self, Kind},
+    certificate, hard,
+    host::{self, Kind, Proof},
     kex,
     transport::{
         number::{GROUP, GROUP_INIT, GROUP_REQUEST, KEX_INIT},
@@ -59,6 +59,11 @@ impl Signer {
         /// An agent that says nothing has to be over before the time for the login is.
         const PATIENCE: Duration = Duration::from_secs(30);
         match self {
+            // Nobody is there who could name a PIN, but somebody can be there to touch it.
+            Self::Own(key) if key.hard().is_some() => {
+                let made = hard::sign(key, &hard::Place::Any, message, &mut hard::Nobody);
+                made.map_err(|why| std::io::Error::other(why.to_string()).into())
+            }
             Self::Own(key) => key.sign(algorithm, message),
             Self::Agent(socket, _, public) => {
                 let line = UnixStream::connect(&**socket)?;
@@ -140,9 +145,15 @@ pub fn algorithms(key: &Signer) -> &'static [&'static str] {
 pub fn certified(key: &Signer) -> &'static [&'static str] {
     certificate::algorithms(key.kind())
 }
-/// Whether a user made this signature with the key, by this algorithm.
-pub fn signed(key: &[u8], algorithm: &[u8], message: &[u8], signature: &[u8]) -> bool {
-    host::check(key, algorithm, message, signature).is_ok()
+/// Whether a user made this signature with the key, by this algorithm. One of a security key comes
+/// with what it says about the user, which can be nothing.
+pub fn signed(
+    key: &[u8],
+    algorithm: &[u8],
+    message: &[u8],
+    signature: &[u8],
+) -> Result<Option<Proof>> {
+    host::check(key, algorithm, message, signature)
 }
 /// Whether signatures of this name are known here, with a certificate or without one.
 pub fn known(algorithm: &[u8]) -> bool {
@@ -189,8 +200,8 @@ pub(crate) fn answer<S: Read + Write>(
     reply.string(&own.shown);
     reply.string(&ours);
     // The signature has the plain name, also when the key came with a certificate.
-    let algorithm = agreed.host.strip_suffix(certificate::MARK);
-    let algorithm = algorithm.unwrap_or(agreed.host);
+    let algorithm = certificate::plain(agreed.host.as_bytes());
+    let algorithm = std::str::from_utf8(algorithm).map_err(|_| ODD)?;
     reply.string(&own.key.sign(algorithm, &hash)?);
     line.say(&reply)?;
     Ok(Made { shared, hash })
