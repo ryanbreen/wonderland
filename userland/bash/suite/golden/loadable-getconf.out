@@ -1,0 +1,29 @@
+--- getconf
+getconf: usage: getconf -[ah] or getconf [-v spec] sysvar or getconf [-v spec] pathvar pathname
+[2]
+--- getconf -x
+main: line 1: getconf: -x: invalid option
+getconf: usage: getconf -[ah] or getconf [-v spec] sysvar or getconf [-v spec] pathvar pathname
+[2]
+--- getconf NOSUCH
+main: line 1: getconf: NOSUCH: unknown variable
+[1]
+--- getconf INT_MAX; getconf INT_MIN; getconf UCHAR_MAX; getconf SHRT_MAX; getconf CHAR_BIT; getconf -v POSIX_V7_LP64_OFF64 UINT_MAX
+2147483647
+-2147483648
+255
+32767
+8
+4294967295
+[0]
+--- [ "$(getconf ARG_MAX)" -gt 4096 ]; echo $?; [ "$(getconf PAGESIZE)" = "$(getconf PAGE_SIZE)" ]; echo $?
+0
+0
+[0]
+--- getconf ARG_MAX /
+getconf: usage: getconf -[ah] or getconf [-v spec] sysvar or getconf [-v spec] pathvar pathname
+[2]
+--- getconf -h >/dev/null; echo $?; n=0; while read -r a b; do [ "$a" = INT_MAX ] && n=$b; done < <(getconf -a 2>/dev/null); echo $n
+2
+2147483647
+[0]

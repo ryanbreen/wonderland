@@ -17,7 +17,7 @@ pub struct Topic {
     text: &'static str,
 }
 
-const fn topic(
+pub const fn topic(
     name: &'static str,
     line: &'static str,
     short: &'static str,
@@ -106,7 +106,7 @@ const COMPLETE_KINDS: &str = "\
 ";
 
 /// The subjects in the order in which they are listed.
-pub static TOPICS: [Topic; 76] = [
+static TOPICS: [Topic; 76] = [
     topic("%", "job_spec [&]", "Bring a job to the front.", "\
 A job by its number, as %1, or by the start of its command, as %vi. With & at the
 end it goes on in the background. It is the same as fg or bg with the job.
@@ -647,6 +647,18 @@ A redirection after it is for all of them. No subshell runs them.
 The status is that of the last command."),
 ];
 
+/// The topics of this shell in order, with those of the built-ins that `enable -f` turned on.
+pub fn topics(shell: &Shell) -> Vec<&'static Topic> {
+    let mut all: Vec<_> = TOPICS.iter().collect();
+    for (own, _) in shell.loaded.values() {
+        let name = own.builtin.name;
+        all.retain(|topic| topic.name != name);
+        let place = all.iter().position(|topic| topic.name > name);
+        all.insert(place.unwrap_or(all.len()), &own.topic);
+    }
+    all
+}
+
 impl Topic {
     fn line(&self) -> &str {
         if self.line.is_empty() {
@@ -698,7 +710,12 @@ pub fn for_builtin(shell: &Shell, name: &[u8]) -> Option<Flow<i32>> {
     {
         return None;
     }
-    let topic = TOPICS.iter().find(|topic| topic.name.as_bytes() == name)?;
+    let loaded = std::str::from_utf8(name).ok();
+    let loaded = loaded.and_then(|name| shell.loaded.get(name));
+    let topic = match loaded {
+        Some((own, _)) => Some(&own.topic).filter(|_| own.explains),
+        None => TOPICS.iter().find(|topic| topic.name.as_bytes() == name),
+    }?;
     let text = format!("{}: {}\n{}", topic.name, topic.line(), topic.body());
     // It is not what was asked of the command, so the status is that of usage.
     Some(write_out(shell, name, text.as_bytes()).map(|status| status.max(2)))
@@ -727,9 +744,10 @@ fn list(shell: &Shell) -> String {
             format!("{star}{line}")
         }
     };
-    let (left, right) = TOPICS.split_at(TOPICS.len().div_ceil(2));
+    let topics = topics(shell);
+    let (left, right) = topics.split_at(topics.len().div_ceil(2));
     for (i, topic) in left.iter().enumerate() {
-        let second = right.get(i).map(cell).unwrap_or_default();
+        let second = right.get(i).map(|topic| cell(topic)).unwrap_or_default();
         text += format!("{:<half$}{second}", cell(topic)).trim_end();
         text.push('\n');
     }
@@ -758,17 +776,19 @@ pub fn help(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         text = format!("Subjects like `{}':\n\n", words.join("' or `"));
     }
     let mut found = false;
+    let topics = topics(shell);
     for word in patterns {
         let exact = |topic: &&Topic| topic.name.as_bytes() == &word[..];
         let pattern = Pattern::plain(word, shell.charset());
         let matches = |topic: &&Topic| pattern.matches(topic.name.as_bytes());
         let begins = |topic: &&Topic| topic.name.as_bytes().starts_with(word);
-        let mut chosen: Vec<_> = TOPICS.iter().filter(exact).collect();
+        let own = || topics.iter().copied();
+        let mut chosen: Vec<_> = own().filter(exact).collect();
         if chosen.is_empty() {
-            chosen = TOPICS.iter().filter(matches).collect();
+            chosen = own().filter(matches).collect();
         }
         if chosen.is_empty() {
-            chosen = TOPICS.iter().filter(begins).collect();
+            chosen = own().filter(begins).collect();
         }
         found |= !chosen.is_empty();
         for topic in chosen {

@@ -1,0 +1,57 @@
+--- sleep
+sleep: usage: sleep seconds[.fraction]
+[2]
+--- sleep 0; sleep 0.05; sleep .05; sleep 0.05s; sleep 0h0m0s; sleep -- 0; sleep +0; sleep 0m0h; sleep .
+[0]
+--- sleep ""
+[0]
+--- sleep -1
+sleep: usage: sleep seconds[.fraction]
+[2]
+--- sleep 1e-1
+main: line 1: sleep: 1e-1: bad sleep interval
+[1]
+--- sleep x
+main: line 1: sleep: x: bad sleep interval
+[1]
+--- sleep 0.1x
+main: line 1: sleep: 0.1x: bad sleep interval
+[1]
+--- sleep 0 0
+sleep: usage: sleep seconds[.fraction]
+[2]
+--- sleep "0 "
+main: line 1: sleep: 0 : bad sleep interval
+[1]
+--- s=${EPOCHREALTIME/[.,]/}; sleep 0.2; e=${EPOCHREALTIME/[.,]/}; ((e - s >= 200000))
+[0]
+--- strftime
+strftime: usage: strftime format [seconds]
+[2]
+--- strftime "%Y-%m-%d%t%H:%M:%S|%A %B|%c|%x|%X|%p|%s|%e|%j|%U|%%|%n|" 12345678
+1970-05-23	21:21:18|Saturday May|Sat May 23 21:21:18 1970|05/23/70|21:21:18|PM|12345678|23|143|20|%|
+|
+[0]
+--- strftime %F 0 1; strftime "" 0; strftime x 0; strftime -- %F 0; strftime %F 0x10; strftime %F " 5"
+1970-01-01
+
+x
+1970-01-01
+main: line 1: strftime: 0x10: invalid hex number
+1970-01-01
+[0]
+--- strftime %F x
+main: line 1: strftime: x: invalid number
+[1]
+--- strftime %F -1
+main: line 1: strftime: -1: invalid number
+[1]
+--- strftime %F 08
+1970-01-01
+[0]
+--- strftime -x
+main: line 1: strftime: -x: invalid option
+strftime: usage: strftime format [seconds]
+[2]
+--- a=$(strftime %s); ((EPOCHSECONDS - a < 5))
+[0]

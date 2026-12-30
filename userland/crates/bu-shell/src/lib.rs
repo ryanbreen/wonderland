@@ -36,6 +36,7 @@ mod input;
 mod interactive;
 mod jobs;
 mod joined;
+pub mod loadable;
 mod mail;
 mod offers;
 mod operations;
@@ -62,6 +63,8 @@ pub struct Program {
     pub help: &'static str,
     /// Whether it has the language of bash.
     pub bash: bool,
+    /// What `enable -f` can turn on, which psh does not have.
+    pub loadables: &'static [loadable::Loadable],
 }
 
 pub fn main(program: &'static Program, argv: impl Iterator<Item = OsString>) -> ExitCode {
@@ -108,6 +111,7 @@ fn print(shell: &Shell, what: Print) -> i32 {
         version,
         help,
         bash,
+        ..
     } = shell.program;
     let text = match what {
         Print::Help => (*help).to_owned(),

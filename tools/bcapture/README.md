@@ -358,6 +358,12 @@ ID in `BCAPTURE_LINUX_IMAGE`.
 
     docker build -t breenix-bcapture-getino -f getino.Dockerfile .
 
+The cases of bash whose names start with `loadable` need the loadable built-ins of the
+reference. `bash-loadables.Dockerfile` adds them, compiled, to the Linux image. Build that
+one first, then capture with `--linux` and the new image's ID in `BCAPTURE_LINUX_IMAGE`.
+
+    docker build -t breenix-bcapture-bash-loadables -f bash-loadables.Dockerfile .
+
 Capture od, basenc, base32, and base64 on Linux. For cases that seek,
 supply a named fixture file because Docker pipes standard input. For wc,
 the wrapper restores regular-file stdin so column widths match replay. It

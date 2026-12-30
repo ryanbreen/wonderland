@@ -18,7 +18,7 @@ pub fn set(mode: &[u8]) -> Result<(), Vec<u8>> {
             .filter(|&m| m <= 0o7777)
             .ok_or_else(|| [mode, b": octal number out of range"].concat())
     } else {
-        apply(mode, !current() & 0o777).map(|allowed| !allowed & 0o777)
+        apply(mode, !current() & 0o777, true).map(|allowed| !allowed & 0o777)
     };
     bu_sys::replace_umask(next? & 0o777);
     Ok(())
@@ -35,8 +35,9 @@ pub fn symbolic(mask: u32) -> String {
     [class('u', 6), class('g', 3), class('o', 0)].join(",")
 }
 
-/// Apply `who op permissions` clauses to the allowed permissions.
-fn apply(mode: &[u8], mut allowed: u32) -> Result<u32, Vec<u8>> {
+/// Apply `who op permissions` clauses to permissions. With `more`, they can have other letters
+/// than `r`, `w`, and `x`. An error is a message.
+pub fn apply(mode: &[u8], mut allowed: u32, more: bool) -> Result<u32, Vec<u8>> {
     let invalid = |b: Option<&u8>, what: &str| {
         let found = b.map_or(&[][..], std::slice::from_ref);
         Err([
@@ -74,6 +75,9 @@ fn apply(mode: &[u8], mut allowed: u32) -> Result<u32, Vec<u8>> {
                     b'r' => 0o444,
                     b'w' => 0o222,
                     b'x' => 0o111,
+                    b'X' | b's' | b't' | b'u' | b'g' | b'o' if !more => {
+                        return invalid(Some(&b), "character")
+                    }
                     b'X' if before & 0o111 != 0 => 0o111,
                     // These have no meaning for a file mode mask.
                     b'X' | b's' | b't' => 0,

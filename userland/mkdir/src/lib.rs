@@ -70,21 +70,14 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut status = ExitCode::SUCCESS;
     for file in files {
         let path = Path::new(file);
-        let mut chain = vec![path];
-        if parents {
-            chain.extend(
-                path.ancestors()
-                    .skip(1)
-                    .take_while(|p| !p.as_os_str().is_empty() && !p.is_dir()),
-            )
-        }
-        for p in chain.into_iter().rev() {
+        let chain = if parents { chain(path) } else { vec![path] };
+        for p in chain {
             // Without a mode, the system applies the umask, because it does not for a
             // default access control list of the parent.
             let (bits, umask) = match mode {
                 Some(mode) if p == path => (mode, 0),
                 _ if p == path => (Made::plain(0o777), mask),
-                _ => (Made::plain(0o777), mask & !0o300),
+                _ => (Made::plain(0o777), mask_before(mask)),
             };
             bu_sys::replace_umask(umask);
             let asked = mode.is_some() && p == path;
@@ -140,6 +133,22 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 }
 use chown::{unmade, Fresh, Made};
 use std::{fs, io, os::unix::fs::*, path::Path};
+
+/// A directory after those before it that are not there, for `-p`. The `mkdir` that bash has as a
+/// built-in makes them with this too.
+pub fn chain(path: &Path) -> Vec<&Path> {
+    let before = path.ancestors().skip(1);
+    let before = before.take_while(|p| !p.as_os_str().is_empty() && !p.is_dir());
+    let mut chain: Vec<_> = before.collect();
+    chain.reverse();
+    chain.push(path);
+    chain
+}
+
+/// The umask for those before it, which the user can always write to and search.
+pub fn mask_before(mask: u32) -> u32 {
+    mask & !0o300
+}
 
 /// Directory creation can discard special bits, and leaves out what a default access
 /// control list of the parent does not give. Add them through a descriptor, so that a link
