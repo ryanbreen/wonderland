@@ -53,7 +53,7 @@ pub struct Builtin {
     pub run: fn(&mut Shell, &[Bytes]) -> Flow<i32>,
 }
 
-const fn special(name: &'static str, run: fn(&mut Shell, &[Bytes]) -> Flow<i32>) -> Builtin {
+pub const fn special(name: &'static str, run: fn(&mut Shell, &[Bytes]) -> Flow<i32>) -> Builtin {
     Builtin {
         name,
         special: true,
@@ -221,8 +221,11 @@ pub fn known(name: &[u8], shell: &Shell) -> Option<&'static Builtin> {
 pub fn all_known(name: &[u8], shell: &Shell) -> Option<&'static Builtin> {
     if !shell.loaded.is_empty() {
         let name = std::str::from_utf8(name).ok();
-        if let Some(own) = name.and_then(|name| shell.loaded.get(name)) {
-            return Some(&own.builtin);
+        if let Some((own, special)) = name.and_then(|name| shell.loaded.get(name)) {
+            return Some(match special {
+                true => &own.special,
+                false => &own.builtin,
+            });
         }
     }
     let own = BY_NAME[0].get(name).filter(|_| shell.bash);

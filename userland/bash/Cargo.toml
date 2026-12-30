@@ -17,6 +17,10 @@ bu-sys = { path = "../crates/bu-sys" }
 bu-walk = { path = "../crates/bu-walk" }
 getconf = { path = "../getconf" }
 id = { path = "../id" }
+ln = { path = "../ln" }
+mkdir = { path = "../mkdir" }
+mktemp = { path = "../mktemp" }
+rm = { path = "../rm" }
 seq = { path = "../seq" }
 stat = { path = "../stat" }
 

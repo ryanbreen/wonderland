@@ -23,6 +23,8 @@ pub use crate::{
 /// A built-in that `enable -f` turns on.
 pub struct Loadable {
     pub(crate) builtin: Builtin,
+    /// The same as a special built-in.
+    pub(crate) special: Builtin,
     pub(crate) topic: Topic,
     /// Whether `--help` shows the topic. Otherwise it is an operand.
     pub(crate) explains: bool,
@@ -38,6 +40,7 @@ pub const fn loadable(
 ) -> Loadable {
     Loadable {
         builtin: crate::builtins::regular(name, run),
+        special: crate::builtins::special(name, run),
         topic: topic(name, line, short, text),
         explains: true,
     }
@@ -109,7 +112,7 @@ pub fn open(shell: &mut Shell, name: &[u8], flags: u32) -> Flow<io::Result<Owned
 /// The status after the end of the output, with a message about an error.
 pub fn finish(shell: &Shell, name: &[u8], result: io::Result<()>) -> i32 {
     let Err(error) = result else { return 0 };
-    if let Some(number) = shell.traps.interrupting() {
+    if let Some(number) = shell.traps.interrupting_work() {
         // The shell is silent about SIGPIPE too, which ends it.
         return 128 + number;
     }
@@ -155,25 +158,103 @@ impl Write for Output<'_> {
     }
 }
 
-/// Give a variable these elements and no others, whatever it was before. False after a message.
-pub fn put_list(shell: &mut Shell, name: &[u8], elements: Vec<Bytes>) -> Flow<bool> {
-    let name = shell.follow(name).0;
-    if !shell.can_change(&name) {
+/// The variable that a built-in gives a whole array, by its own name. None after a message: the
+/// name can be wrong, or lead to one element.
+pub fn whole(shell: &mut Shell, command: &str, name: &[u8]) -> Option<Bytes> {
+    if !shell.check_name(command, name) {
+        return None;
+    }
+    let (own, element) = shell.follow(name);
+    if let Some(element) = element {
+        shell.check_name(command, &[&own[..], b"[", &element, b"]"].concat());
+        return None;
+    }
+    Some(own)
+}
+
+/// What an array was before it gets new elements.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Old {
+    /// Its attributes stay, and an associative one does not change.
+    Kept,
+    /// It counts as unset.
+    Gone,
+}
+
+/// Whether `put_list` can work, for a built-in that has to know before. False after a message.
+pub fn can_put_list(shell: &mut Shell, command: &str, name: &[u8], old: Old) -> Flow<bool> {
+    let Some(own) = whole(shell, command, name) else {
+        return Ok(false);
+    };
+    if old == Old::Kept && shell.is_map(&own) {
+        let subject = [command.as_bytes(), b": ", name].concat();
+        shell.error_about(&subject, "not an indexed array");
+        return Ok(false);
+    }
+    if !shell.can_change(&own) {
         shell.pass_error()?;
         return Ok(false);
     }
-    let variable = shell.variable(&name);
-    variable.reference = false;
-    variable.bare = false;
-    variable.value = Value::List((0..).zip(elements).collect());
-    shell.notice(&name);
     Ok(true)
+}
+
+/// Give a variable these elements and no others. False after a message.
+pub fn put_list(
+    shell: &mut Shell,
+    command: &str,
+    name: &[u8],
+    elements: Vec<Bytes>,
+    old: Old,
+) -> Flow<bool> {
+    if !can_put_list(shell, command, name, old)? {
+        return Ok(false);
+    }
+    let own = shell.follow(name).0;
+    if old == Old::Gone {
+        let variable = shell.variable(&own);
+        variable.value = Value::Unset;
+        (variable.integer, variable.letters) = (false, None);
+    }
+    let item = |value| Item {
+        subscript: None,
+        append: false,
+        value,
+    };
+    let status = shell.status;
+    let result = shell.put_array(&own, elements.into_iter().map(item).collect(), false);
+    shell.went_on(result, status)
+}
+
+/// Unset a variable, or the element that a name leads to. False after a message.
+pub fn unset(shell: &mut Shell, command: &str, name: &[u8]) -> Flow<bool> {
+    let words = [command.as_bytes(), b"-v", b"--", name].map(Bytes::from);
+    match crate::declare::unset(shell, &words) {
+        Ok(status) => Ok(status == 0),
+        Err(Unwind::Abort) => Ok(false),
+        Err(unwind) => Err(unwind),
+    }
+}
+
+/// Whether two names lead to one variable, or to one element.
+pub fn are_same(shell: &Shell, one: &[u8], other: &[u8]) -> bool {
+    let place = |name| {
+        let (own, element) = shell.follow(name);
+        (own, element.unwrap_or_else(|| b"0".to_vec()))
+    };
+    place(one) == place(other)
 }
 
 /// Add to the elements of an associative array, which the variable becomes. False after a
 /// message.
-pub fn put_map(shell: &mut Shell, name: &[u8], elements: Vec<(&str, Bytes)>) -> Flow<bool> {
-    let name = shell.follow(name).0;
+pub fn put_map(
+    shell: &mut Shell,
+    command: &str,
+    name: &[u8],
+    elements: Vec<(&str, Bytes)>,
+) -> Flow<bool> {
+    let Some(name) = whole(shell, command, name) else {
+        return Ok(false);
+    };
     if !shell.can_change(&name) {
         shell.pass_error()?;
         return Ok(false);
@@ -212,8 +293,8 @@ pub fn run_program(shell: &mut Shell, words: Vec<Bytes>) -> Flow<i32> {
     Ok(shell.status)
 }
 
-/// Let the interrupt key pass this process, or let it act again. Gives what was before.
-pub fn ignore_interrupt(shell: &mut Shell, on: bool) -> bool {
+/// Let the interrupt key pass this process, or let it act again.
+pub fn ignore_interrupt(shell: &mut Shell, on: bool) {
     shell.traps.ignore_interrupt(on)
 }
 

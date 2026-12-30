@@ -46,7 +46,7 @@ fn sleep(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     // A signal that comes right before a wait does not end it, so that none is long.
     const LONGEST: Duration = Duration::from_secs(1);
     loop {
-        if let Some(number) = shell.traps.interrupting() {
+        if let Some(number) = shell.traps.interrupting_work() {
             // The shell runs the action.
             let acts = shell.traps.has(number);
             return Ok(if acts { 0 } else { stopped(shell) });

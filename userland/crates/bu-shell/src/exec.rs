@@ -1436,7 +1436,9 @@ impl Shell {
         body: &Rc<Command>,
         source: &std::cell::RefCell<Bytes>,
     ) -> Flow {
-        let special = builtins::find(name).is_some_and(|b| b.special) && !self.lenient();
+        let special = builtins::find(name).is_some_and(|b| b.special)
+            || builtins::known(name, self).is_some_and(|b| b.special);
+        let special = special && !self.lenient();
         if special {
             self.error(&[b"`", &name[..], b"': is a special builtin"].concat());
         }
@@ -2326,7 +2328,15 @@ impl Shell {
         self.outside &= matches!(run, Run::File);
         match run {
             Run::Function(function) => self.call(&function, words.to_vec()),
-            Run::Builtin(builtin) => self.run_builtin(builtin, words),
+            Run::Builtin(builtin) => {
+                self.run_builtin(builtin, words)?;
+                // One of `enable -f` does not know that it is a special one.
+                let wrong = special && self.status == 2 && self.loaded.contains_key(builtin.name);
+                match wrong && !self.lenient() {
+                    true => Err(Unwind::Abort),
+                    false => Ok(()),
+                }
+            }
             Run::File => self.run_program(words, command, scope, later, tail),
         }
     }

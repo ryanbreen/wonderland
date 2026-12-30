@@ -102,6 +102,7 @@ impl Shell {
             self.saved.push(Saved {
                 fd: number,
                 copy: None,
+                closes: false,
                 traced: false,
             });
         }
@@ -208,6 +209,7 @@ impl Shell {
                     self.saved.push(Saved {
                         fd,
                         copy: None,
+                        closes: false,
                         traced: false,
                     });
                     sys::replace(from, fd)
@@ -558,13 +560,14 @@ impl Shell {
             *own = copy(fd)?;
             sys::close(fd);
         }
-        let copy = match sys::access(fd) {
-            Ok(_) => Some(copy(fd)?),
-            Err(_) => None,
+        let (copy, closes) = match sys::flags(fd) {
+            Ok((_, closes)) => (Some(copy(fd)?), closes),
+            Err(_) => (None, false),
         };
         self.saved.push(Saved {
             fd,
             copy,
+            closes,
             traced: false,
         });
         Ok(())
@@ -577,6 +580,9 @@ impl Shell {
             match saved.copy {
                 Some(copy) => {
                     let _ = sys::replace(copy, saved.fd);
+                    if saved.closes {
+                        let _ = bu_sys::launch::inherit(saved.fd, true);
+                    }
                     sys::close(copy);
                 }
                 None => sys::close(saved.fd),

@@ -650,7 +650,7 @@ The status is that of the last command."),
 /// The topics of this shell in order, with those of the built-ins that `enable -f` turned on.
 pub fn topics(shell: &Shell) -> Vec<&'static Topic> {
     let mut all: Vec<_> = TOPICS.iter().collect();
-    for own in shell.loaded.values() {
+    for (own, _) in shell.loaded.values() {
         let name = own.builtin.name;
         all.retain(|topic| topic.name != name);
         let place = all.iter().position(|topic| topic.name > name);
@@ -713,7 +713,7 @@ pub fn for_builtin(shell: &Shell, name: &[u8]) -> Option<Flow<i32>> {
     let loaded = std::str::from_utf8(name).ok();
     let loaded = loaded.and_then(|name| shell.loaded.get(name));
     let topic = match loaded {
-        Some(own) => Some(&own.topic).filter(|_| own.explains),
+        Some((own, _)) => Some(&own.topic).filter(|_| own.explains),
         None => TOPICS.iter().find(|topic| topic.name.as_bytes() == name),
     }?;
     let text = format!("{}: {}\n{}", topic.name, topic.line(), topic.body());

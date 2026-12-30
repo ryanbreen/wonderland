@@ -549,7 +549,9 @@ only the special ones.
 .B enable \-f FILE NAME...
 Turn on a built-in that is not on at the start, as the part
 .B MORE BUILT-INS
-below has them. FILE can be any name, and nothing reads it.
+below has them. FILE can be any name, and nothing reads it. With
+.B \-s
+too, they count as special built-ins in POSIX mode.
 .B "enable \-d"
 turns them off again, and a restricted shell refuses both.
 .TP
@@ -794,7 +796,10 @@ Make and remove files.
 gives the name to a variable. With
 .BR \-i ,
 .B rm
-leaves the work to /bin/rm, and it never removes the root directory.
+leaves the work to /bin/rm, and it never removes the root directory, or a folder that is named
+as . or .. at the end of a path.
+.B "ln \-f"
+keeps a file whose new link would only lead back to itself.
 .TP
 .BR stat ", " finfo ", " fdflags
 .B stat
@@ -803,7 +808,7 @@ puts what the system knows of a file in the associative array
 .B finfo
 prints it, and
 .B fdflags
-shows and sets the flags of open files.
+shows and sets the flags of open files, which stay after a redirection of one command.
 .TP
 .BR asort ", " csv ", " dsv
 Sort an array, and take a line apart at commas or at another character.
@@ -816,7 +821,9 @@ Tell about the system and the user.
 .TP
 .BR accept ", " push ", " setpgid ", " sleep ", " sync ", " true ", " false
 .B accept
-waits for a connection and gives its descriptor to a variable, and
+waits for a connection and gives its descriptor to a variable.
+.B sleep
+ends when a signal comes that has an action, and
 .B push
 starts a copy of the shell.
 .PP
@@ -1346,7 +1353,8 @@ The commands of Wonderland are static and load no compiled files, so
 does not read the file that it names, and turns on a built-in of this program in its place. For
 a name that is not in
 .BR "MORE BUILT-INS" ,
-such as that of a plug-in of your own, it gives an error and the status 1, and the shell goes on.
+such as that of a plug-in of your own, it gives an error, and the shell goes on. The status is 1
+if none of the names was there.
 .B BASH_LOADABLES_PATH
 has its usual value, for scripts that look at it, and changes nothing.
 .PP
@@ -1575,8 +1583,15 @@ a failed write is always an error,
 go on after the action of a trap,
 .BR "ln \-n" " and " "ln \-h"
 work,
+.B "tee \-i"
+ignores Ctrl\-C also at a prompt and with a trap for INT,
 .B "ln \-f"
 keeps a file that would be linked to itself,
+.B "rm \-r"
+keeps ., .., and what is in them,
+.B accept
+needs two variables for the descriptor and the address, a list goes to a whole array and never
+to one element,
 .B "realpath \-s"
 looks at no file,
 .B strftime

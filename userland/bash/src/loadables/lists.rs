@@ -3,7 +3,7 @@ use super::{fail, failed, has, is_stop, options, stopped, value};
 use bu_bytes::Unit;
 use bu_num::Quad;
 use bu_shell::loadable::{
-    finish, loadable, open, put, put_list, take, usage, Bytes, Flow, Key, Loadable, Shell, Value,
+    can_put_list, finish, loadable, open, put, put_list, take, usage, Bytes, Flow, Key, Loadable, Old, Shell,
 };
 use bu_sys::shell::O_RDONLY;
 use std::{
@@ -46,26 +46,24 @@ fn asort(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             Key::Name(name) => name,
         });
         let found = found.collect();
-        return Ok((!put_list(shell, &names[0], found)?).into());
+        return Ok((!put_list(shell, "asort", &names[0], found, Old::Gone)?).into());
     }
     for name in names {
         let Some(sorted) = sort(shell, name, numeric, turned) else {
             continue;
         };
-        let own = shell.follow(name).0;
-        if !shell.can_change(&own) {
-            shell.pass_error()?;
+        let sorted = sorted.into_iter().map(|(_, value)| value).collect();
+        if !put_list(shell, "asort", name, sorted, Old::Gone)? {
             return Ok(1);
         }
-        let sorted = (0..).zip(sorted).map(|(place, (_, value))| (place, value));
-        shell.variable(&own).value = Value::List(sorted.collect());
     }
     Ok(0)
 }
 
 /// The keys and the values of an array in their order.
 fn sort(shell: &Shell, name: &[u8], numeric: bool, turned: bool) -> Option<Vec<(Key, Bytes)>> {
-    if shell.with_variable(name, |own| own.is_array()) != Some(true) {
+    let is_array = shell.with_variable(name, |own| own.is_array()) == Some(true);
+    if !is_array || shell.follow(name).1.is_some() {
         fail(shell, &[b"asort: ", name, b": Not an array"]);
         return None;
     }
@@ -125,7 +123,7 @@ fn csv(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         delimiters: b",".to_vec(),
         ..Default::default()
     };
-    Ok((!put_list(shell, array, how.split(text))?).into())
+    Ok((!put_list(shell, "csv", array, how.split(text), Old::Kept)?).into())
 }
 
 /// The first operand, or none after a message.
@@ -179,7 +177,7 @@ fn dsv(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         greedy: has(&options, b'g'),
         keeps: has(&options, b'p'),
     };
-    Ok((!put_list(shell, array, how.split(text))?).into())
+    Ok((!put_list(shell, "dsv", array, how.split(text), Old::Kept)?).into())
 }
 
 /// How a line is taken apart.
@@ -275,8 +273,8 @@ pub const CUT: Loadable = loadable(
     "LIST has numbers from 1 on and ranges such as 2-4, 2-, and -4, with commas\n\
      between them. Without a FILE, and for one that is -, this reads standard input.\n\n\
      Options:\n\
-    \x20 -a NAME  Print nothing, and put the parts in the indexed array NAME, those of a\n\
-    \x20          line in place of those of the line before\n\
+    \x20 -a NAME  Print nothing, and put the parts in the indexed array NAME. Those of each\n\
+    \x20          line go over the first ones there, so more of a longer line stay\n\
     \x20 -b LIST  Take these bytes\n\
     \x20 -c LIST  Take these characters\n\
     \x20 -d CHAR  The character between the fields, instead of a tab\n\
@@ -313,12 +311,7 @@ fn cut(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         Err(message) => return Ok(fail(shell, &[b"cut: ", &message])),
     };
     if let Some(name) = array {
-        if shell.is_map(name) {
-            return Ok(fail(shell, &[b"cut: ", name, b": not an indexed array"]));
-        }
-        let own = shell.follow(name).0;
-        if !shell.can_change(&own) {
-            shell.pass_error()?;
+        if !can_put_list(shell, "cut", name, Old::Kept)? {
             return Ok(1);
         }
     }
@@ -354,7 +347,7 @@ fn cut(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
     }
     if let (Some(name), Some(fields)) = (array, cutter.fields) {
-        if !put_list(shell, name, fields)? {
+        if !put_list(shell, "cut", name, fields, Old::Kept)? {
             return Ok(1);
         }
     }

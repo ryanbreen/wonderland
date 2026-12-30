@@ -253,6 +253,10 @@ dependencies = [
  "bu-walk",
  "getconf",
  "id",
+ "ln",
+ "mkdir",
+ "mktemp",
+ "rm",
  "seq",
  "stat",
 ]

@@ -237,7 +237,7 @@ Those of [psh(1)](psh.md), and `bind`, `builtin`, `caller`, `compgen`, `complete
   `-n` turns a built-in off, so that a file of that name runs, and a name alone turns it on again. Without names, show the built-ins that are on, with `-n` those that are off, with `-a` both, and with `-s` only the special ones.
 
 - **`enable -f FILE NAME...`**\
-  Turn on a built-in that is not on at the start, as the part [More built-ins](#more-built-ins) below has them. FILE can be any name, and nothing reads it. `enable -d` turns them off again, and a restricted shell refuses both.
+  Turn on a built-in that is not on at the start, as the part [More built-ins](#more-built-ins) below has them. FILE can be any name, and nothing reads it. With `-s` too, they count as special built-ins in POSIX mode. `enable -d` turns them off again, and a restricted shell refuses both.
 
 - **`fc [-e EDITOR] [-lnr] [FIRST] [LAST]`**, **`fc -s [OLD=NEW] [COMMAND]`**\
   As in [psh(1)](psh.md), over the history of this shell. Without `-e`, the editor is that of the variable `FCEDIT` or `EDITOR`, or else the command `editor` or `vi`.
@@ -307,10 +307,10 @@ Those of [psh(1)](psh.md), and `bind`, `builtin`, `caller`, `compgen`, `complete
   Copy text, or parts of it. `cut -a` puts them in an array.
 
 - **`ln`**, **`mkdir`**, **`mkfifo`**, **`mktemp`**, **`rm`**, **`rmdir`**, **`unlink`**\
-  Make and remove files. `mktemp -v` gives the name to a variable. With `-i`, `rm` leaves the work to `/bin/rm`, and it never removes the root directory.
+  Make and remove files. `mktemp -v` gives the name to a variable. With `-i`, `rm` leaves the work to `/bin/rm`, and it never removes the root directory, or a folder that is named as `.` or `..`. `ln -f` keeps a file whose new link would only lead back to itself.
 
 - **`stat`**, **`finfo`**, **`fdflags`**\
-  `stat` puts what the system knows of a file in the associative array `STAT`. `finfo` prints it, and `fdflags` shows and sets the flags of open files.
+  `stat` puts what the system knows of a file in the associative array `STAT`. `finfo` prints it, and `fdflags` shows and sets the flags of open files, which stay after a redirection of one command.
 
 - **`asort`**, **`csv`**, **`dsv`**\
   Sort an array, and take a line apart at commas or at another character.
@@ -322,7 +322,7 @@ Those of [psh(1)](psh.md), and `bind`, `builtin`, `caller`, `compgen`, `complete
   Tell about the system and the user.
 
 - **`accept`**, **`push`**, **`setpgid`**, **`sleep`**, **`sync`**, **`true`**, **`false`**\
-  `accept` waits for a connection and gives its descriptor to a variable, and `push` starts a copy of the shell.
+  `accept` waits for a connection and gives its descriptor to a variable. `sleep` ends when a signal comes that has an action, and `push` starts a copy of the shell.
 
 ```
 enable -f csv csv; enable -f basename basename
@@ -578,7 +578,7 @@ complete -F greet say
 
 These parts of bash are not there. An option that is not there gives an error, and a command that is not there is not found.
 
-The commands of Wonderland are static and load no compiled files, so `enable -f` does not read the file that it names, and turns on a built-in of this program in its place. For a name that is not in [More built-ins](#more-built-ins), such as that of a plug-in of your own, it gives an error and the status 1, and the shell goes on. `BASH_LOADABLES_PATH` has its usual value, for scripts that look at it, and changes nothing.
+The commands of Wonderland are static and load no compiled files, so `enable -f` does not read the file that it names, and turns on a built-in of this program in its place. For a name that is not in [More built-ins](#more-built-ins), such as that of a plug-in of your own, it gives an error, and the shell goes on. The status is 1 if none of the names was there. `BASH_LOADABLES_PATH` has its usual value, for scripts that look at it, and changes nothing.
 
 Different from bash:
 
@@ -630,7 +630,7 @@ Different from bash:
 - The original shortens the history file as soon as a startup file sets `HISTFILESIZE` or turns the history on, so `HISTFILESIZE=0` before `HISTFILE=/dev/null` empties the default one. This shell deliberately shortens nothing until the startup is over, and leaves a file whole that `HISTFILE` no longer names, so that no old commands are lost.
 - When `history -w` or a limit writes a history file that has two hard links, the text goes into the file itself, which keeps its links and its permissions. The original puts a new file in its place, which only its owner can read, and the other name keeps the old lines.
 - `Ctrl-Z` does not stop \$( ), as in the original. There, a command after `exec` or in ( ) inside \$( ) still stops, and no prompt comes back. Here it goes on, and `Ctrl-C` also ends one that has stopped itself.
-- Among the built-ins of `enable -f`, a failed write is always an error, `cat` and `tee` go on after the action of a trap, `ln -n` and `ln -h` work, `ln -f` keeps a file that would be linked to itself, `realpath -s` looks at no file, `strftime` goes by TZ from its first use on, and `seq` counts in decimal, so that no step is rounded.
+- Among the built-ins of `enable -f`, a failed write is always an error, `cat` and `tee` go on after the action of a trap, `ln -n` and `ln -h` work, `tee -i` ignores `Ctrl-C` also at a prompt and with a trap for INT, `ln -f` keeps a file that would be linked to itself, `rm -r` keeps `.`, `..`, and what is in them, `accept` needs two variables for the descriptor and the address, a list goes to a whole array and never to one element, `realpath -s` looks at no file, `strftime` goes by TZ from its first use on, and `seq` counts in decimal, so that no step is rounded.
 
 ## Exit status
 

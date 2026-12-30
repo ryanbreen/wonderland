@@ -1,6 +1,8 @@
 //! `basename`, `dirname`, `pathchk`, and `realpath`.
 use super::{fail, failed, has, line, options, path, value};
-use bu_shell::loadable::{loadable, put_list, usage, write_out, Bytes, Flow, Loadable, Shell};
+use bu_shell::loadable::{
+    loadable, put_list, usage, whole, write_out, Bytes, Flow, Loadable, Old, Shell,
+};
 use std::{io, os::unix::ffi::OsStringExt, path::PathBuf};
 
 pub const BASENAME: Loadable = loadable(
@@ -177,10 +179,9 @@ fn realpath(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let array = value(&options, b'a');
     if let Some(name) = array {
-        if !shell.check_name("realpath", name) {
+        let Some(own) = whole(shell, "realpath", name) else {
             return Ok(1);
-        }
-        let own = shell.follow(name).0;
+        };
         if shell.with_variable(&own, |own| own.readonly) == Some(true) {
             return Ok(fail(
                 shell,
@@ -220,7 +221,7 @@ fn realpath(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         found.push(whole);
     }
     if let Some(name) = array {
-        if !put_list(shell, name, found)? {
+        if !put_list(shell, "realpath", name, found, Old::Gone)? {
             status = 1;
         }
     }

@@ -233,11 +233,17 @@ In the built-ins of `enable -f`:
   gives. After `enable -d true`, the `true` that is always there is back.
 - `compgen -c` lists a built-in that is turned on once.
 - A write that fails gives a message and 1, also where the reference is silent, and `cat` and
-  `tee` go on after the action of a trap.
-- `rm` refuses `/`. The reason it gives for a folder that keeps something is that of what stays in
+  `tee` go on after the action of a trap. `tee -i` ignores the interrupt key also at a prompt
+  and with a trap for INT.
+- A built-in of `enable -s -f` counts before a function in POSIX mode, and `type` says so.
+- A redirection of descriptor 0, 1, or 2 for one command puts its flags back too, as that of any
+  other does.
+- `rm` refuses `/`, and a folder named as `.` or `..` at the end of a path, before it removes
+  anything there. The reason it gives for a folder that keeps something is that of what stays in
   it. The question of `rm -i` comes from `/bin/rm`, under that name.
-- `ln -n` and `ln -h` work, `ln -f` keeps a file that would be linked to itself or whose new link
-  would be on another device, and the message for a folder that is not there has a reason.
+- `ln -n` and `ln -h` work, and refuse a link where several files go. `ln -f` keeps a file that
+  would be linked to itself, the only copy that a new symbolic link would lead to, and one whose
+  new link would be on another device, and the message for a folder that is not there has a reason.
 - `realpath -s` looks at no file, and with `-c` it tells of a path where nothing is.
 - `id USER` lists the groups of the user and gives 0.
 - `getconf NAME PATH` works. `getconf -a` has another order, and says `undefined` for a name
@@ -251,7 +257,9 @@ In the built-ins of `enable -f`:
 - `dsv` takes the first character of DELIMS, also one of several bytes.
 - `finfo` shows a set-user-ID bit without the right to run as `S`, and `fdflags` without a number
   lists all that are open.
-- `accept` closes the connection when it cannot give it to its variable.
+- `accept` checks its variables before it listens: the descriptor and the address need two, and
+  a read-only one stays. It closes the connection when it cannot give it to its variable.
+- `realpath -a`, `stat -A`, and `asort` take no reference to one element as the name of an array.
 - `printenv` lists the variables in order.
 - The copy that `push` starts in a file of `.` ends at once, as in a script.
 

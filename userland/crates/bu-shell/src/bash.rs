@@ -407,7 +407,12 @@ pub fn enable(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         for name in names {
             let mut own = shell.program.loadables.iter();
             if let Some(own) = own.find(|own| own.builtin.name.as_bytes() == name) {
-                shell.loaded.insert(own.builtin.name, own);
+                let special = &mut shell
+                    .loaded
+                    .entry(own.builtin.name)
+                    .or_insert((own, false))
+                    .1;
+                *special |= has(b's');
                 shell.disabled.remove(name);
                 found = true;
             } else {
@@ -421,8 +426,7 @@ pub fn enable(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if names.is_empty() || has(b'p') {
         let mut text = String::new();
         let mut all = table();
-        // The original counts those that it loaded as special ones.
-        all.extend(shell.loaded.keys().map(|name| (*name, true)));
+        all.extend(shell.loaded.iter().map(|(name, own)| (*name, own.1)));
         for (name, special) in all {
             let off = shell.disabled.contains(name.as_bytes());
             if (has(b'a') || off == has(b'n')) && (special || !has(b's')) {

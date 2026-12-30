@@ -1,6 +1,8 @@
 //! `accept`: one connection that comes to a port.
 use super::{fail, failed, options, stopped, value};
-use bu_shell::loadable::{give, loadable, number, usage, Bytes, Flow, Loadable, Shell};
+use bu_shell::loadable::{
+    are_same, give, loadable, number, unset, usage, Bytes, Flow, Loadable, Shell,
+};
 use bu_sys::{
     screen::poll_input,
     socket::{self, Kind, Setting},
@@ -24,7 +26,7 @@ pub const ACCEPT: Loadable = loadable(
     \x20 -b ADDRESS  Take connections only at this IPv4 address of the machine\n\
     \x20 -r NAME     Give this variable the address where the connection comes from\n\
     \x20 -t SECONDS  Wait no longer, and unset the variables then\n\
-    \x20 -v NAME     Use this variable instead of ACCEPT_FD\n\n\
+    \x20 -v NAME     Use this variable instead of ACCEPT_FD, and another one than for -r\n\n\
      Exit status:\n\
      0, or not 0 if no connection came, or an option or the port is wrong.\n",
 );
@@ -59,6 +61,21 @@ fn accept(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let name = value(&options, b'v').unwrap_or(b"ACCEPT_FD");
     let remote = value(&options, b'r');
+    // Before a connection, which would be lost.
+    for name in [Some(name), remote].into_iter().flatten() {
+        if !shell.check_name("accept", name) {
+            return Ok(1);
+        }
+        let own = shell.follow(name).0;
+        if !shell.can_change(&own) {
+            shell.pass_error()?;
+            return Ok(1);
+        }
+    }
+    if let Some(remote) = remote.filter(|remote| are_same(shell, name, remote)) {
+        let reason = b": the descriptor and the address need two variables";
+        return Ok(fail(shell, &[b"accept: ", remote, reason]));
+    }
     let listener = match listen(SocketAddr::from((address, port))) {
         Ok(listener) => listener,
         Err((what, error)) => return Ok(failed(shell, &[b"accept: ", what], &error)),
@@ -66,7 +83,7 @@ fn accept(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let end = limit.map(|limit| Instant::now().checked_add(limit));
     const LONGEST: Duration = Duration::from_secs(1);
     let (stream, from) = loop {
-        if let Some(number) = shell.traps.interrupting() {
+        if let Some(number) = shell.traps.interrupting_work() {
             if !shell.traps.has(number) {
                 return Ok(stopped(shell));
             }
@@ -82,7 +99,7 @@ fn accept(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         match poll_input(Some(listener.as_fd()), wait) {
             Ok(false) if left.is_some_and(|left| left <= wait) => {
                 for name in [Some(name), remote].into_iter().flatten() {
-                    shell.remove_variable(name);
+                    unset(shell, "accept", name)?;
                 }
                 return Ok(1);
             }
@@ -110,7 +127,7 @@ fn accept(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let texts = [(Some(name), given.to_string()), (remote, from)];
     for (name, text) in texts {
         let Some(name) = name else { continue };
-        if !shell.check_name("accept", name) || !shell.try_assign(name, text.into())? {
+        if !shell.try_assign(name, text.into())? {
             // Nobody else would know of it.
             bu_sys::shell::close(given);
             return Ok(1);

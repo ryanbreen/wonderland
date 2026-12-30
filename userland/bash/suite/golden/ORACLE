@@ -312,6 +312,12 @@ loadable-descriptors	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3b
 loadable-getconf	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
 loadable-ours	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash manual: bash < loadable-ours.in; the reference loads the file that is named and nothing else, and has no -n and -h for ln	bash 5.2.37-2+b10
 loadable-lines	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-arrays	sha256:60cd1ed752b269124c10c194069c9efb0c9fd619ff21f051231d8b1fc53bcee4 bash	bash 5.2.37-2+b10
+loadable-special	sha256:60cd1ed752b269124c10c194069c9efb0c9fd619ff21f051231d8b1fc53bcee4 bash	bash 5.2.37-2+b10
+loadable-signals	sha256:60cd1ed752b269124c10c194069c9efb0c9fd619ff21f051231d8b1fc53bcee4 bash	bash 5.2.37-2+b10
+loadable-flags	sha256:60cd1ed752b269124c10c194069c9efb0c9fd619ff21f051231d8b1fc53bcee4 bash	bash 5.2.37-2+b10
+loadable-safe	sha256:60cd1ed752b269124c10c194069c9efb0c9fd619ff21f051231d8b1fc53bcee4 bash manual: bash < loadable-safe.in; what our own built-ins keep, refuse, and do after a signal	bash 5.2.37-2+b10
+loadable-keys	sha256:60cd1ed752b269124c10c194069c9efb0c9fd619ff21f051231d8b1fc53bcee4 bash manual: tee -i of ours goes on after the interrupt key at a prompt	bash 5.2.37-2+b10
 words-options	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: after TAB, options, their values, signals, and settings; the reference offers files there without a file of rules	bash 5.2.37-2+b10
 words-of-commands	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: after TAB, the words of a command that another one runs; the reference offers files there without a file of rules	bash 5.2.37-2+b10
 words-hosts	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: after TAB, hosts of ssh and files on them; the reference offers files there without a file of rules	bash 5.2.37-2+b10

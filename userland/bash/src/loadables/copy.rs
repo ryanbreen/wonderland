@@ -63,7 +63,7 @@ fn cat(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                 }
             };
             if let Err(error) = put(shell, &room[..count], 1)? {
-                if shell.traps.interrupting().is_some() {
+                if shell.traps.interrupting_work().is_some() {
                     return Ok(stopped(shell));
                 }
                 tell(shell, &[b"cat: write error: ", reason(&error).as_bytes()]);
@@ -218,9 +218,9 @@ fn tee(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if !has(&options, b'i') {
         return spread(shell, to, status);
     }
-    let old = ignore_interrupt(shell, true);
+    ignore_interrupt(shell, true);
     let result = spread(shell, to, status);
-    ignore_interrupt(shell, old);
+    ignore_interrupt(shell, false);
     result
 }
 
@@ -244,7 +244,7 @@ fn spread(shell: &mut Shell, mut to: Vec<(Option<OwnedFd>, &[u8])>, first: i32) 
                 place += 1;
                 continue;
             };
-            if shell.traps.interrupting().is_some() {
+            if shell.traps.interrupting_work().is_some() {
                 return Ok(stopped(shell));
             }
             // The others still get the text.

@@ -259,6 +259,8 @@ fn catalog_entry(text: &[u8]) -> Bytes {
 pub struct Saved {
     pub fd: i32,
     pub copy: Option<i32>,
+    /// Whether exec closes it, as `fdflags` can have it.
+    pub closes: bool,
     /// Whether the trace went there when a redirection closed it.
     pub traced: bool,
 }
@@ -452,8 +454,8 @@ pub struct Shell {
     pub directories: Vec<Bytes>,
     /// The built-ins that `enable -n` took away.
     pub disabled: BTreeSet<Bytes>,
-    /// The built-ins that `enable -f` turned on.
-    pub loaded: BTreeMap<&'static str, &'static Loadable>,
+    /// The built-ins that `enable -f` turned on, and whether `-s` made them special ones.
+    pub loaded: BTreeMap<&'static str, (&'static Loadable, bool)>,
     /// Where in `saved` the redirections of a command start for which the shell
     /// itself writes to the standard error from before them: a trace of `psh`,
     /// or how a process of the command died.

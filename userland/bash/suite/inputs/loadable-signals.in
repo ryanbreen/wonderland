@@ -1,0 +1,10 @@
+t() { echo "--- $*"; eval "$*"; echo "[$?]"; }
+exec 2>&1
+enable -f sleep sleep
+t '(sleep 0.4; kill -WINCH $$) & SECONDS=0; sleep 2; echo $? $((SECONDS >= 2)); wait'
+trap 'echo winch' WINCH
+t '(sleep 0.4; kill -WINCH $$) & SECONDS=0; sleep 5; echo $? $((SECONDS < 4)); wait'
+trap 'echo usr1' USR1
+t '(sleep 0.4; kill -USR1 $$) & SECONDS=0; sleep 5; echo $? $((SECONDS < 4)); wait'
+trap 'echo child' CHLD
+t '(sleep 0.4) & SECONDS=0; sleep 2; echo $? $((SECONDS >= 2)); wait'

@@ -130,7 +130,7 @@ fn stat(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         ("rdev", status.st_rdev.to_string().into()),
         ("name", name.clone()),
     ];
-    if put_map(shell, array, elements)? {
+    if put_map(shell, "stat", array, elements)? {
         return Ok(0);
     }
     shell.error_about(&[b"stat: ", array].concat(), "cannot create variable");

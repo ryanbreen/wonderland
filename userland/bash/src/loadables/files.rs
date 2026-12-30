@@ -1,14 +1,11 @@
 //! What makes and removes files: `ln`, `mkdir`, `mkfifo`, `mktemp`, `rm`, `rmdir`, and `unlink`.
-use super::{fail, failed, has, names::last_part, options, path, stopped, value};
-use bu_shell::loadable::{loadable, run_program, usage, write_out, Bytes, Flow, Loadable, Shell};
-use bu_sys::{Child, Entry};
-use std::{
-    ffi::OsString,
-    fs::File,
-    io,
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
-    path::{Path, PathBuf},
+use super::{fail, failed, has, options, path, stopped, value};
+use bu_shell::loadable::{
+    loadable, run_program, usage, write_out, Bytes, Flow, Loadable, Shell, Unwind,
 };
+use bu_sys::Entry;
+use rm::removal::{self, Problem, Remover};
+use std::{io, os::unix::ffi::OsStrExt, path::Path};
 
 fn entry(name: &[u8]) -> Entry<'_> {
     Entry {
@@ -93,23 +90,18 @@ fn refuse(shell: &Shell, name: &[u8], error: &io::Error) -> i32 {
     )
 }
 
-/// Make a directory and those before it, which the user can always write to and search.
+/// Make a directory and those before it.
 fn make_all(shell: &Shell, name: &[u8], mode: u32) -> bool {
-    let whole = name.len() - name.iter().rev().take_while(|&&b| b == b'/').count();
-    let mut start = 0;
-    while start < whole {
-        start += name[start..].iter().take_while(|&&b| b == b'/').count();
-        let part = name[start..].iter().take_while(|&&b| b != b'/').count();
-        start += part;
-        let folder = &name[..start];
-        let made = if start < whole {
+    for folder in mkdir::chain(path(name)) {
+        let folder = folder.as_os_str().as_bytes();
+        let made = if folder == name {
+            entry(folder).create_directory(mode)
+        } else {
             let mask = bu_jobs::umask::current();
-            bu_sys::replace_umask(mask & !0o300);
+            bu_sys::replace_umask(mkdir::mask_before(mask));
             let made = entry(folder).create_directory(0o777);
             bu_sys::replace_umask(mask);
             made
-        } else {
-            entry(folder).create_directory(mode)
         };
         let Err(error) = made else { continue };
         match std::fs::metadata(path(folder)) {
@@ -124,10 +116,6 @@ fn make_all(shell: &Shell, name: &[u8], mode: u32) -> bool {
                 return false;
             }
         }
-    }
-    if whole == 0 && !name.starts_with(b"/") {
-        refuse(shell, name, &io::ErrorKind::NotFound.into());
-        return false;
     }
     true
 }
@@ -237,6 +225,8 @@ fn ln(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let slash = name.iter().rposition(|&b| b == b'/');
         name[slash.map_or(0, |slash| slash + 1)..].to_vec()
     };
+    let stays =
+        |target: &[u8]| (has(&options, b'n') || has(&options, b'h')) && path(target).is_symlink();
     match words {
         [] => Ok(usage(shell, "ln", LINE)),
         [one] => {
@@ -245,8 +235,7 @@ fn ln(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
         [one, target] => {
             let mut new = target.clone();
-            let stays = (has(&options, b'n') || has(&options, b'h')) && path(target).is_symlink();
-            if !stays && path(target).is_dir() {
+            if !stays(target) && path(target).is_dir() {
                 if !new.ends_with(b"/") {
                     new.push(b'/');
                 }
@@ -257,6 +246,10 @@ fn ln(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         [all @ .., target] => {
             match std::fs::metadata(path(target)) {
                 Err(error) => return Ok(failed(shell, &[b"ln: ", target], &error)),
+                Ok(_) if stays(target) => {
+                    let error = io::ErrorKind::NotADirectory.into();
+                    return Ok(failed(shell, &[b"ln: ", target], &error));
+                }
                 Ok(status) if !status.is_dir() => return Ok(usage(shell, "ln", LINE)),
                 Ok(_) => {}
             }
@@ -272,19 +265,6 @@ fn ln(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
 }
 
-/// The folder of a name, as the system knows it, and the last part.
-fn place(name: &Path) -> Option<((u64, u64), Bytes)> {
-    let last = last_part(name.as_os_str().as_encoded_bytes()).to_vec();
-    let folder = name.parent()?;
-    let folder = if folder.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        folder
-    };
-    let status = std::fs::metadata(folder).ok()?;
-    Some(((status.dev(), status.ino()), last))
-}
-
 fn link(shell: &Shell, from: &[u8], new: &[u8], symbolic: bool, force: bool) -> i32 {
     if !symbolic {
         // A link to a file can get another name itself, but one to nothing or to a folder not.
@@ -296,40 +276,45 @@ fn link(shell: &Shell, from: &[u8], new: &[u8], symbolic: bool, force: bool) -> 
             Ok(_) => {}
         }
     }
-    let make = || {
+    let create = |to: &Path| {
+        let to = Entry {
+            parent: None,
+            name: to,
+        };
         if symbolic {
-            entry(new).symlink(path(from).as_os_str())
+            to.symlink(path(from).as_os_str())
         } else {
-            entry(from).link_to(&entry(new))
+            entry(from).link_to(&to)
         }
     };
-    let mut made = make();
+    let to = path(new);
+    let mut made = create(to);
     let there = made
         .as_ref()
         .is_err_and(|error| error.kind() == io::ErrorKind::AlreadyExists);
     if there && force {
-        // What a link names is found from the folder of the link.
-        let named = if symbolic {
-            path(new).parent().map(|folder| folder.join(path(from)))
-        } else {
-            Some(PathBuf::from(path(from)))
+        let unlinked =
+            |error: &io::Error| failed(shell, &[b"ln: ", new, b": cannot unlink"], error);
+        let old = match std::fs::symlink_metadata(to) {
+            Ok(old) if old.is_dir() => return unlinked(&io::ErrorKind::IsADirectory.into()),
+            Ok(old) => old,
+            Err(error) => return unlinked(&error),
         };
-        let own = place(path(new));
-        if own.is_some() && named.and_then(|named| place(&named)) == own {
+        // What a symbolic link names is found from the folder of the link. The other name of one
+        // leads there too.
+        let folder = to.parent().filter(|_| symbolic).unwrap_or(Path::new(""));
+        let leads = symbolic || path(from).is_symlink();
+        if ln::replace::loses(&folder.join(path(from)), to, &old, leads) {
             return fail(
                 shell,
                 &[b"ln: `", from, b"' and `", new, b"' are the same file"],
             );
         }
-        let other = |name| std::fs::symlink_metadata(path(name)).map(|status| status.dev());
-        if !symbolic && other(from).ok() != other(new).ok() {
-            // Another device cannot have the link, so the file there stays.
-            made = Err(io::ErrorKind::CrossesDevices.into());
-        } else {
-            if let Err(error) = entry(new).remove(false) {
-                return failed(shell, &[b"ln: ", new, b": cannot unlink"], &error);
+        made = ln::replace::staged(to, create, |temp| std::fs::rename(temp, to));
+        if let Err(error) = &made {
+            if error.kind() == io::ErrorKind::PermissionDenied {
+                return unlinked(error);
             }
-            made = make();
         }
     }
     match made {
@@ -412,18 +397,9 @@ fn mktemp(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 }
 
 fn make_temporary(template: &[u8], directory: bool, dry: bool) -> Option<Bytes> {
-    const LETTERS: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     let start = template.strip_suffix(b"XXXXXX")?;
     for _ in 0..1000 {
-        let mut name = start.to_vec();
-        while name.len() < template.len() {
-            let mut random = [0; 16];
-            let count = bu_sys::random_bytes(&mut random).ok().filter(|&n| n > 0)?;
-            // The numbers behind the last whole round would favor some letters.
-            let fair = random[..count].iter().filter(|&&b| b < 248);
-            let left = template.len() - name.len();
-            name.extend(fair.take(left).map(|&b| LETTERS[usize::from(b % 62)]));
-        }
+        let name = [start, &mktemp::letters(6).ok()?].concat();
         let made = if dry {
             match std::fs::symlink_metadata(path(&name)) {
                 Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
@@ -454,14 +430,14 @@ pub const RM: Loadable = loadable(
     "rm [-rf] file ...",
     "Remove files.",
     "Nothing is asked, also not about a file that nobody can write to. The root\n\
-     directory always stays.\n\n\
+     directory always stays, and so does a FILE that ends in . or .. as a name.\n\n\
      Options:\n\
     \x20 -f  Write no messages, and end well also if a FILE is not there\n\
     \x20 -i  Leave everything to /bin/rm, which asks\n\
     \x20 -r  Remove directories, and first what they contain\n\
     \x20 -R  The same as -r\n\n\
      Exit status:\n\
-     0 if each FILE is gone, and not 0 if not. With -f, 0.\n",
+     0 if each FILE is gone, and not 0 if not. With -f, 0 but for those that always stay.\n",
 );
 
 fn rm(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
@@ -479,182 +455,79 @@ fn rm(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         return Ok((!force).into());
     }
     let mut remover = Remover {
-        shell,
-        silent: force,
+        host: Work {
+            shell,
+            silent: force,
+            failed: false,
+            refused: false,
+        },
+        ask: if force { "force" } else { "never" },
+        guard: false,
         recursive: has(&options, b'r') || has(&options, b'R'),
-        failed: false,
-        refused: false,
+        dir: false,
+        one_file_system: false,
+        keeps_mounts: false,
+        through_links: false,
+        root: removal::root().ok(),
     };
     for name in names {
-        if !remover.operand(name)? {
-            return Ok(stopped(remover.shell));
+        match remover.operand(path(name).as_os_str()) {
+            Ok(()) => {}
+            Err(End::Stopped) => return Ok(stopped(remover.host.shell)),
+            Err(End::Unwound(unwind)) => return Err(unwind),
         }
     }
-    Ok((remover.refused || remover.failed && !force).into())
+    let Work {
+        failed, refused, ..
+    } = remover.host;
+    Ok((refused || failed && !force).into())
 }
 
-struct Remover<'a> {
+/// Removing in the process of the shell.
+struct Work<'a> {
     shell: &'a mut Shell,
     silent: bool,
-    recursive: bool,
     failed: bool,
-    /// An operand is the root directory.
+    /// An operand is the root directory, or a folder that the work goes on in.
     refused: bool,
 }
 
-/// A directory whose files are being removed.
-struct Level {
-    /// Its name in the directory above.
-    name: OsString,
-    /// The length of its path.
-    length: usize,
-    id: (u64, u64),
-    children: std::vec::IntoIter<Child>,
-    /// Why something in it stays.
-    kept: Option<io::Error>,
+/// What ends the work: a signal, or the action of one.
+enum End {
+    Stopped,
+    Unwound(Unwind),
 }
 
-/// An open directory with its number and the names in it.
-type Opened = (File, (u64, u64), Vec<Child>);
-
-impl Remover<'_> {
-    fn report(&mut self, name: &[u8], error: &io::Error) {
-        self.failed = true;
-        if !self.silent {
-            failed(self.shell, &[b"rm: ", name], error);
+impl removal::Host for Work<'_> {
+    type End = End;
+    fn goes_on(&mut self) -> Result<(), End> {
+        match self.shell.works_on() {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(End::Stopped),
+            Err(unwind) => Err(End::Unwound(unwind)),
         }
     }
-
-    /// Remove a file, or a directory with what it contains. No link is followed. Only the
-    /// deepest directory is open. The way up is the name `..` in it, and must lead to the
-    /// directory from before. False if a signal ends the work.
-    fn operand(&mut self, operand: &[u8]) -> Flow<bool> {
-        let bare = operand.iter().rposition(|&b| b != b'/');
-        let bare = &operand[..bare.map_or(0, |last| last + 1)];
-        // A slash behind a link would lead to the directory that it names.
-        if bare.len() < operand.len() && path(bare).is_symlink() {
-            self.report(operand, &io::ErrorKind::NotADirectory.into());
-            return Ok(true);
-        }
-        let mut whole = operand.to_vec();
-        let mut name = path(operand).as_os_str().to_owned();
-        let mut levels: Vec<Level> = Vec::new();
-        let mut open: Option<File> = None;
-        let mut plain = false;
-        loop {
-            let here = Entry {
-                parent: open.as_ref(),
-                name: Path::new(&name),
-            };
-            let entered = if plain {
-                here.remove(false).map(|()| None)
-            } else {
-                self.enter(&here)
-            };
-            match entered {
-                Ok(None) => {}
-                Ok(Some((dir, id, children))) => {
-                    levels.push(Level {
-                        name,
-                        length: whole.len(),
-                        id,
-                        children: children.into_iter(),
-                        kept: None,
-                    });
-                    open = Some(dir);
+    fn failed(&mut self, name: &Path, why: &Problem) {
+        let start = [b"rm: ", name.as_os_str().as_bytes()];
+        let reason: &[u8] = match why {
+            Problem::System(error) => {
+                self.failed = true;
+                if !self.silent {
+                    failed(self.shell, &start, error);
                 }
-                Err(error) => {
-                    self.report(&whole, &error);
-                    if let Some(level) = levels.last_mut() {
-                        level.kept = Some(error);
-                    }
-                }
+                return;
             }
-            // Go on with the next file, and leave each directory that has no more.
-            loop {
-                if !self.shell.works_on()? {
-                    return Ok(false);
-                }
-                let Some(level) = levels.last_mut() else {
-                    return Ok(true);
-                };
-                whole.truncate(level.length);
-                if let Some(child) = level.children.next() {
-                    if !whole.ends_with(b"/") {
-                        whole.push(b'/');
-                    }
-                    whole.extend_from_slice(child.name.as_bytes());
-                    plain = !matches!(child.kind, 0 | bu_sys::S_IFDIR);
-                    name = child.name;
-                    break;
-                }
-                let Some(done) = levels.pop() else {
-                    return Ok(true);
-                };
-                open = match (levels.last(), open.take()) {
-                    (Some(above), Some(dir)) => {
-                        let up = Entry {
-                            parent: Some(&dir),
-                            name: Path::new(".."),
-                        };
-                        let above = up.open_directory().and_then(|dir| {
-                            bu_walk::verify_directory(&dir, above.id).map(|()| dir)
-                        });
-                        match above {
-                            Ok(dir) => Some(dir),
-                            Err(error) => {
-                                self.report(&whole, &error);
-                                return Ok(true);
-                            }
-                        }
-                    }
-                    _ => None,
-                };
-                let here = Entry {
-                    parent: open.as_ref(),
-                    name: Path::new(&done.name),
-                };
-                // The reason for what stays in a directory is that for the directory too.
-                let removed = match done.kept {
-                    Some(error) => Err(error),
-                    None => here.remove(true),
-                };
-                if let Err(error) = removed {
-                    self.report(&whole, &error);
-                    if let Some(level) = levels.last_mut() {
-                        level.kept = Some(error);
-                    }
-                }
-            }
-        }
-    }
-
-    /// Remove one file, or open a directory that has some.
-    fn enter(&mut self, here: &Entry) -> io::Result<Option<Opened>> {
-        let status = here.status()?;
-        if !status.is_dir() {
-            return here.remove(false).map(|()| None);
-        }
-        if !self.recursive {
-            return Err(io::ErrorKind::IsADirectory.into());
-        }
-        let id = (status.st_dev, status.st_ino);
-        let root = std::fs::metadata("/")?;
-        if id == (root.dev(), root.ino()) {
-            fail(self.shell, &[b"rm: the root directory stays"]);
-            self.refused = true;
-            return Ok(None);
-        }
-        let dir = match here.open_directory() {
-            Ok(dir) => dir,
-            // Nobody has to read an empty one to remove it.
-            Err(error) => return here.remove(true).map(|()| None).map_err(|_| error),
+            Problem::Root => b": the root directory stays",
+            Problem::Dots => b": the folders . and .. stay",
+            _ => b": it stays",
         };
-        bu_walk::verify_directory(&dir, id)?;
-        let children = bu_sys::children(&dir)?;
-        if children.is_empty() {
-            return here.remove(true).map(|()| None);
+        self.refused = true;
+        fail(self.shell, &[start[0], start[1], reason]);
+    }
+    /// The reason for what stays in a directory is that for the directory too.
+    fn stays(&mut self, name: &Path, why: &Problem) {
+        if let Problem::System(_) = why {
+            self.failed(name, why);
         }
-        Ok(Some((dir, id, children)))
     }
 }

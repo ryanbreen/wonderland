@@ -110,6 +110,8 @@ pub struct Traps {
     pub pseudo: bool,
     /// The ones of those whose action runs.
     busy: Vec<i32>,
+    /// The interrupt key does nothing for now, whatever its action.
+    deaf: bool,
 }
 
 /// The name of a condition without its prefix. A real-time signal is named
@@ -224,6 +226,7 @@ impl Default for Traps {
             held: false,
             pseudo: false,
             busy: Vec::new(),
+            deaf: false,
         }
     }
 }
@@ -239,11 +242,10 @@ impl Traps {
         }
     }
 
-    /// Ignore the interrupt key for a while, or no longer. Gives what was before.
-    pub fn ignore_interrupt(&mut self, on: bool) -> bool {
-        let old = std::mem::replace(&mut self.states[SIGINT as usize].muted, on);
+    /// Ignore the interrupt key for a while, or no longer, whatever it does else.
+    pub fn ignore_interrupt(&mut self, on: bool) {
+        self.deaf = on;
         self.apply(SIGINT);
-        old
     }
 
     /// Whether this process must live until its commands end, to run an
@@ -312,6 +314,9 @@ impl Traps {
     }
 
     fn wanted(&mut self, number: i32) -> Action {
+        if self.deaf && number == SIGINT {
+            return Action::Ignore;
+        }
         match self.actions.get(&number) {
             Some(action) if !action.is_empty() => return Action::Catch,
             // A shell that ignored this one could not wait for its children.
@@ -711,6 +716,13 @@ impl Traps {
             .find(|number| ![SIGCHLD, SIGWINCH].contains(number))
     }
 
+    /// A signal that interrupts a built-in of `enable -f`. A new size of the window does so only
+    /// with an action.
+    pub fn interrupting_work(&self) -> Option<i32> {
+        self.pending()
+            .find(|&number| number != SIGCHLD && (number != SIGWINCH || self.has(number)))
+    }
+
     /// A signal that the reading of a command does not leave for later: that
     /// of a key, or one without an action.
     pub fn interrupting_line(&self) -> Option<i32> {
@@ -801,7 +813,7 @@ impl Shell {
     /// Whether a built-in of `enable -f` goes on. If a signal came that has an action, that runs
     /// first. One without an action ends the built-in.
     pub fn works_on(&mut self) -> Flow<bool> {
-        let Some(number) = self.traps.interrupting() else {
+        let Some(number) = self.traps.interrupting_work() else {
             return Ok(true);
         };
         let acts = self.traps.has(number);
