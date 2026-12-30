@@ -25,7 +25,7 @@ use bu_ssh::{
 use std::{
     cell::Cell,
     ffi::OsStr,
-    io::{self, Write},
+    io::{self, Read, Write},
     os::unix::{ffi::OsStrExt, net::UnixStream},
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -51,10 +51,46 @@ const RANGELESS: Error = (
     "The server does not tell the size of the file, and this range needs it",
 );
 
+/// What a session goes over, with the socket below it.
+struct Road {
+    cable: Cable,
+    line: Connection,
+}
+impl Read for Road {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.cable.read(bytes)
+    }
+}
+impl Write for Road {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.cable.write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.cable.flush()
+    }
+}
+impl bu_ssh::Stream for Road {
+    fn read_now(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.line.glance(true);
+        let read = self.cable.read(bytes);
+        self.line.glance(false);
+        read
+    }
+    fn write_now(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self.line.watch(false, true, None)?.0 {
+            true => self.cable.dash(bytes),
+            false => Err(io::ErrorKind::WouldBlock.into()),
+        }
+    }
+    fn either(&mut self, read: bool) -> io::Result<()> {
+        self.line.either(read)
+    }
+}
+
 /// What a session is used for.
 enum Talk {
-    Sftp(Box<Sftp<Session<Cable>>>),
-    Scp(Box<Session<Cable>>),
+    Sftp(Box<Sftp<Session<Road>>>),
+    Scp(Box<Session<Road>>),
 }
 /// The connection of a session, which can serve several transfers.
 pub(crate) struct Kept {
@@ -201,7 +237,11 @@ fn found(this: &mut Try, url: &Url, name: &str) -> Result<(Kept, bool)> {
     let (address, port) = &line.remote;
     let address = String::from_utf8_lossy(address);
     trace::info(&format!("Connected to {host} ({address}) port {port}"));
-    let session = enter(this, url, cable.clone(), &key.login)?;
+    let road = Road {
+        cable: cable.clone(),
+        line: line.clone(),
+    };
+    let session = enter(this, url, road, &key.login)?;
     let mut talk = match name {
         "sftp" => {
             let sftp = Sftp::new(session).map_err(|error| match error {
@@ -248,9 +288,9 @@ fn home(rest: &str) -> Option<PathBuf> {
 fn enter(
     this: &Try,
     url: &Url,
-    cable: Cable,
+    road: Road,
     (user, password): &(Vec<u8>, Vec<u8>),
-) -> Result<Session<Cable>> {
+) -> Result<Session<Road>> {
     let opts = this.opts;
     trace::info(&format!("User: '{}'", String::from_utf8_lossy(user)));
     let host = String::from_utf8_lossy(&url.host).into_owned();
@@ -289,7 +329,7 @@ fn enter(
         offer.hosts = [kinds, others].concat();
     }
     offer.packed = opts.has("compressed-ssh");
-    let session = Unproven::open(cable, offer).map_err(|error| ended(UNOPENED, error))?;
+    let session = Unproven::open(road, offer).map_err(|error| ended(UNOPENED, error))?;
     let key = session.key();
     let verdict = known.map(|known| known.check(host, url.port, key));
     trusted(opts, key, sums, verdict)?;
@@ -438,7 +478,7 @@ fn private(opts: &Options) -> std::result::Result<Key, (String, bool)> {
 }
 /// Log in with a key, a password, a key of the agent, or the answer to what the
 /// server asks, in this order.
-fn prove(this: &Try, login: &mut Login<Cable>, password: &[u8]) -> Result<()> {
+fn prove(this: &Try, login: &mut Login<Road>, password: &[u8]) -> Result<()> {
     let mut why = None;
     if login.offers(Method::Key) {
         match private(this.opts) {
@@ -481,7 +521,7 @@ fn prove(this: &Try, login: &mut Login<Cable>, password: &[u8]) -> Result<()> {
     }
 }
 /// Log in with one of the keys that the agent of the user has.
-fn agent(this: &Try, login: &mut Login<Cable>) -> Result<()> {
+fn agent(this: &Try, login: &mut Login<Road>) -> Result<()> {
     let path = std::env::var_os("SSH_AUTH_SOCK").filter(|path| !path.is_empty());
     let stream = path.and_then(|path| UnixStream::connect(Path::new(&path)).ok());
     let Some(stream) = stream else {
@@ -590,7 +630,7 @@ pub(crate) fn ssh(this: &mut Try, url: &Url, name: &str) -> Result<()> {
 /// command that it cannot get twice.
 fn files(
     this: &mut Try,
-    sftp: &mut Sftp<Session<Cable>>,
+    sftp: &mut Sftp<Session<Road>>,
     line: &Connection,
     path: &[u8],
     heard: &mut bool,
@@ -657,7 +697,7 @@ fn word(text: &[u8]) -> Option<(Vec<u8>, &[u8])> {
     }
 }
 /// Do what a command of -Q says.
-fn quote(this: &mut Try, sftp: &mut Sftp<Session<Cable>>, path: &[u8], text: &[u8]) -> Result<()> {
+fn quote(this: &mut Try, sftp: &mut Sftp<Session<Road>>, path: &[u8], text: &[u8]) -> Result<()> {
     let fail = |text: String| Err(message(21, text));
     // A star lets the command fail.
     let (free, text) = match text.strip_prefix(b"*") {
@@ -854,7 +894,7 @@ fn receive(this: &mut Try, mut piece: impl FnMut() -> Result<Vec<u8>>) -> Result
     this.info.size = written.get();
     result.map(|()| written.get())
 }
-fn download(this: &mut Try, sftp: &mut Sftp<Session<Cable>>, path: &[u8]) -> Result<()> {
+fn download(this: &mut Try, sftp: &mut Sftp<Session<Road>>, path: &[u8]) -> Result<()> {
     const WHAT: &str = "Could not open remote file for reading";
     let offset = match this.sink.how {
         How::Resume(offset) => offset,
@@ -940,7 +980,7 @@ fn download(this: &mut Try, sftp: &mut Sftp<Session<Cable>>, path: &[u8]) -> Res
     }
     this.sink.finish()
 }
-fn list(this: &mut Try, sftp: &mut Sftp<Session<Cable>>, path: &[u8]) -> Result<()> {
+fn list(this: &mut Try, sftp: &mut Sftp<Session<Road>>, path: &[u8]) -> Result<()> {
     const WHAT: &str = "Could not open directory for reading";
     let names = this.opts.has("list-only");
     let handle = sftp.open_dir(path).map_err(|error| refused(WHAT, error))?;
@@ -1035,7 +1075,7 @@ fn mode(opts: &Options) -> u32 {
 }
 fn upload(
     this: &mut Try,
-    sftp: &mut Sftp<Session<Cable>>,
+    sftp: &mut Sftp<Session<Road>>,
     line: &Connection,
     path: &[u8],
 ) -> Result<()> {
@@ -1128,12 +1168,7 @@ fn upload(
 }
 
 /// One transfer with scp. The original has no use for most options here.
-fn copy(
-    this: &mut Try,
-    session: &mut Session<Cable>,
-    line: &Connection,
-    path: &[u8],
-) -> Result<()> {
+fn copy(this: &mut Try, session: &mut Session<Road>, line: &Connection, path: &[u8]) -> Result<()> {
     let opts = this.opts;
     let failed = |error, other: Error| match error {
         scp::Failed::Ssh(error) => broken(error),

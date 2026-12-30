@@ -227,7 +227,7 @@ Those with an asterisk may be in a Match block.
   Refuse smaller RSA keys, of users, of the host, and of authorities, which OpenSSH takes at any size (default 1024).
 
 - **`RevokedKeys FILE *`**\
-  Refuse the keys in FILE, and the certificates that authorities among them signed (default none). FILE has one key on each line, where a certificate stands for its key, or is a key revocation list as ssh-keygen `-k` makes it, which can also name certificates by serial number and by name, and keys by their hashes. When FILE cannot be read, a line is not a key, or a list is damaged, every key is refused.
+  Refuse the keys in FILE, and the certificates that authorities among them signed (default none). FILE has one key on each line, where a certificate stands for its key, or is a key revocation list as ssh-keygen `-k` makes it, which can also name certificates by serial number and by name, and keys by their hashes. When FILE cannot be read, a line is not a key, or a list is damaged, every key is refused. An empty text file, or one with comments alone, revokes nothing, while a revocation list that is cut off, even after its first bytes, is damaged.
 
 - **`SetEnv NAME=VALUE ... *`**\
   Variables for the sessions. They take the place of others with the same name, but for `SSH_CLIENT`, `SSH_CONNECTION`, `SSH_TTY`, and `SSH_ORIGINAL_COMMAND`.

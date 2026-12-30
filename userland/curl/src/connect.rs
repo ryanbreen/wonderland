@@ -426,6 +426,15 @@ impl Connection {
             _ => Ok((both[0].ready, both[1].ready)),
         }
     }
+    /// Wait for room to write, or for something to read if `read` asks for that, or until the
+    /// least speed has to be looked at.
+    pub(crate) fn either(&self, read: bool) -> io::Result<()> {
+        let time = self.patience()?;
+        match wait_ready(&mut [Ready::new(self.socket.fd(), read, true)], time) {
+            Err(e) if e.kind() != io::ErrorKind::Interrupted => Err(e),
+            _ => Ok(()),
+        }
+    }
     /// Let reads take only what is there already, or wait again.
     pub(crate) fn glance(&self, on: bool) {
         self.glance.set(on);
@@ -1694,8 +1703,23 @@ pub(crate) trait Stream: Read + Write {
     fn holds(&mut self) -> bool {
         false
     }
+    /// Write as much as goes out without a wait, where the socket has room. Room is at least 2 KB
+    /// everywhere, and what TLS or a tunnel makes of a piece of this size fits into that.
+    fn dash(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        const PIECE: usize = 1900;
+        self.write(&bytes[..bytes.len().min(PIECE)])
+    }
 }
 impl Stream for Connection {
+    fn dash(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.remaining()?;
+        self.socket.set_nonblocking(true)?;
+        let written = self.socket.write(bytes);
+        self.socket.set_nonblocking(false)?;
+        let written = written?;
+        self.tally(written as u64)?;
+        Ok(written)
+    }
     fn quiet(&mut self) -> bool {
         self.read(&mut [0]).is_err_and(|e| e.kind() == WouldBlock)
     }
@@ -1738,6 +1762,9 @@ impl Write for Cable {
     }
 }
 impl Stream for Cable {
+    fn dash(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        held(&self.0).dash(bytes)
+    }
     fn quiet(&mut self) -> bool {
         held(&self.0).quiet()
     }

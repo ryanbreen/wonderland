@@ -1,5 +1,5 @@
 //! The keys that are plugged in, and the way to one of them.
-use super::hid::{Pipe, Report, REPORT};
+use super::hid::{Pipe, Report, REPORT, SILENCE};
 use bu_sys::accounts::session::{wait_ready, Ready};
 use std::{
     fs::{self, File},
@@ -9,7 +9,7 @@ use std::{
         unix::{fs::FileTypeExt, net::UnixStream},
     },
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// Whether the descriptor of a device's reports (HID 1.11, section 6.2.2) says that it is a security
@@ -54,13 +54,30 @@ pub const HERE: bool = cfg!(target_os = "linux");
 /// An open key: a file of /dev, or a socket behind which a program acts as one.
 pub enum Device {
     File(File),
-    Socket(UnixStream),
+    Socket(Socket),
+}
+pub struct Socket {
+    stream: UnixStream,
+    /// What came of a report, and how much of it that is.
+    report: Report,
+    came: usize,
+}
+impl Socket {
+    fn new(stream: UnixStream) -> io::Result<Self> {
+        // Whoever does not read has as long as one who does not write.
+        stream.set_write_timeout(Some(SILENCE))?;
+        Ok(Self {
+            stream,
+            report: [0; REPORT],
+            came: 0,
+        })
+    }
 }
 impl Device {
     pub fn open(path: &Path) -> io::Result<Self> {
         let kind = fs::metadata(path)?.file_type();
         if kind.is_socket() {
-            return UnixStream::connect(path).map(Self::Socket);
+            return Socket::new(UnixStream::connect(path)?).map(Self::Socket);
         }
         // Nothing else in the file system takes reports.
         if !kind.is_char_device() {
@@ -72,7 +89,7 @@ impl Device {
     fn fd(&self) -> BorrowedFd<'_> {
         match self {
             Self::File(own) => own.as_fd(),
-            Self::Socket(own) => own.as_fd(),
+            Self::Socket(own) => own.stream.as_fd(),
         }
     }
 }
@@ -85,29 +102,61 @@ impl Pipe for Device {
                 out[1..].copy_from_slice(report);
                 own.write_all(&out)
             }
-            Self::Socket(own) => own.write_all(report),
+            Self::Socket(own) => own.stream.write_all(report),
         }
     }
     fn receive(&mut self, wait: Duration) -> io::Result<Option<Report>> {
-        let mut report = [0; REPORT];
-        let mut ready = [Ready::new(self.fd(), true, false)];
-        match wait_ready(&mut ready, Some(wait)) {
-            Ok(0) => return Ok(None),
-            Err(error) if error.kind() == ErrorKind::Interrupted => return Ok(None),
-            done => done?,
-        };
-        match self {
-            // A device gives one report for each call, and a shorter one is none of a key.
-            Self::File(own) => match own.read(&mut report)? {
-                REPORT => {}
-                _ => return Err(ErrorKind::InvalidData.into()),
-            },
-            Self::Socket(own) => own.read_exact(&mut report)?,
+        let since = Instant::now();
+        loop {
+            // A socket can give a report in pieces, and this is the time for all of them.
+            let mut ready = [Ready::new(self.fd(), true, false)];
+            match wait_ready(&mut ready, Some(wait.saturating_sub(since.elapsed()))) {
+                Ok(0) => return Ok(None),
+                Err(error) if error.kind() == ErrorKind::Interrupted => return Ok(None),
+                done => done?,
+            };
+            match self {
+                // A device gives one report for each call, and a shorter one is none of a key.
+                Self::File(own) => {
+                    let mut report = [0; REPORT];
+                    return match own.read(&mut report)? {
+                        REPORT => Ok(Some(report)),
+                        _ => Err(ErrorKind::InvalidData.into()),
+                    };
+                }
+                Self::Socket(own) => {
+                    match own.stream.read(&mut own.report[own.came..])? {
+                        0 => return Err(ErrorKind::UnexpectedEof.into()),
+                        size => own.came += size,
+                    }
+                    if own.came == REPORT {
+                        own.came = 0;
+                        return Ok(Some(own.report));
+                    }
+                }
+            }
         }
-        Ok(Some(report))
     }
 }
 
+#[test]
+fn a_report_in_pieces_has_the_time_of_a_whole_one() {
+    let (own, mut other) = UnixStream::pair().unwrap();
+    let mut device = Device::Socket(Socket::new(own).unwrap());
+    let soon = Duration::from_millis(50);
+    let since = Instant::now();
+    other.write_all(&[7]).unwrap();
+    assert!(device.receive(soon).unwrap().is_none());
+    other.write_all(&[7; 40]).unwrap();
+    assert!(device.receive(soon).unwrap().is_none());
+    assert!(since.elapsed() < Duration::from_secs(20));
+    // Nothing of it is lost, and nothing of the next one is in it.
+    other.write_all(&[[7; 23], [8; 23]].concat()).unwrap();
+    assert_eq!(device.receive(soon).unwrap(), Some([7; REPORT]));
+    assert!(device.receive(soon).unwrap().is_none());
+    drop(other);
+    assert!(device.receive(soon).is_err());
+}
 #[test]
 fn a_key_is_known_by_its_descriptor() {
     // The example of section 11.2.8.2.

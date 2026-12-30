@@ -9,15 +9,13 @@ use super::{
     host::{self, Kind},
     log::{self, Level},
     kex::{self, Common, Lists, Secret, EXCHANGES, SIZES},
+    link::later,
     serve::Signer,
     wire::{names, Fields, Put},
-    Error, Result,
+    Error, Result, Stream,
 };
 use bu_flate::{Packer, Unpacker, Work};
-use std::{
-    collections::VecDeque,
-    io::{Read, Write},
-};
+use std::collections::VecDeque;
 
 pub mod number {
     //! The numbers of the messages here.
@@ -63,6 +61,8 @@ const FULL: usize = 256 * 1024;
 /// What the other side can send at most between our lists for new keys and its own.
 /// The windows allow half of it, and each message counts for what it takes here.
 const HELD: usize = 16 << 20;
+/// The room for what comes from the stream: a packet, and a part of what follows it.
+const ROOM: usize = MOST + (64 << 10);
 
 /// What a client asks for.
 pub struct Offer {
@@ -168,7 +168,7 @@ pub(crate) struct Transport<S> {
 
 /// A server that said its name.
 pub struct Greeted<S>(Transport<S>);
-impl<S: Read + Write> Greeted<S> {
+impl<S: Stream> Greeted<S> {
     /// Begin a session over a stream.
     pub fn open(stream: S, offer: Offer) -> Result<Self> {
         let mut this = Transport::new(stream, offer);
@@ -193,7 +193,7 @@ impl<S: Read + Write> Greeted<S> {
 /// A server that has a key, and signed the exchange with it. Whether that key is
 /// the right one is for the caller to say.
 pub struct Unproven<S>(Transport<S>);
-impl<S: Read + Write> Unproven<S> {
+impl<S: Stream> Unproven<S> {
     /// Begin a session over a stream, and agree on keys.
     pub fn open(stream: S, offer: Offer) -> Result<Self> {
         Greeted::open(stream, offer)?.agree()
@@ -212,7 +212,7 @@ impl<S: Read + Write> Unproven<S> {
     }
 }
 
-impl<S: Read + Write> Transport<S> {
+impl<S: Stream> Transport<S> {
     pub(crate) fn new(stream: S, offer: Offer) -> Self {
         let mut version = VERSION.to_vec();
         if !offer.addendum.is_empty() {
@@ -221,7 +221,7 @@ impl<S: Read + Write> Transport<S> {
         }
         Self {
             stream,
-            room: vec![0; MOST + (64 << 10)],
+            room: vec![0; ROOM],
             from: 0,
             to: 0,
             out: Vec::new(),
@@ -253,8 +253,11 @@ impl<S: Read + Write> Transport<S> {
     }
     /// Read more, after what waits is out.
     fn more(&mut self) -> Result<()> {
-        self.flush()?;
-        self.fill(S::read)
+        // What came during that can be all that comes for now.
+        match self.drain()? {
+            true => Ok(()),
+            false => self.fill(S::read),
+        }
     }
     /// Read once, as `read` does it.
     pub(crate) fn fill(
@@ -266,6 +269,10 @@ impl<S: Read + Write> Transport<S> {
             self.to -= self.from;
             self.from = 0;
         }
+        // Only `drain` reads on when a whole packet is there.
+        if self.to == self.room.len() {
+            self.room.resize(2 * self.to, 0);
+        }
         match read(&mut self.stream, &mut self.room[self.to..])? {
             0 => Err(Error::Cut),
             n => {
@@ -274,14 +281,45 @@ impl<S: Read + Write> Transport<S> {
             }
         }
     }
+    /// Read once what there is. The answer is whether there was something.
+    pub(crate) fn glance(&mut self) -> Result<bool> {
+        match self.fill(S::read_now) {
+            Err(Error::Io(e)) if later(&e) => Ok(false),
+            done => done.map(|()| true),
+        }
+    }
     pub(crate) fn flush(&mut self) -> Result<()> {
+        self.drain().map(drop)
+    }
+    /// Write all that waits. The other side can be doing the same, and then takes nothing until this
+    /// one reads. So this reads too, up to a limit, and leaves what came to whoever asks for the
+    /// next packet. The answer is whether something came.
+    fn drain(&mut self) -> Result<bool> {
+        let mut came = false;
+        while self.gone < self.out.len() {
+            match self.stream.write_now(&self.out[self.gone..]) {
+                Ok(0) => return Err(Error::Cut),
+                Ok(n) => {
+                    self.gone += n;
+                    continue;
+                }
+                Err(e) if later(&e) => {}
+                Err(e) => return Err(e.into()),
+            }
+            // Nobody has any window before the login.
+            let most = if self.inside { self.most } else { ROOM };
+            let more = self.to - self.from < most;
+            match more && self.glance()? {
+                true => came = true,
+                false => self.stream.either(more)?,
+            }
+        }
         if !self.out.is_empty() {
-            self.stream.write_all(&self.out[self.gone..])?;
             self.stream.flush()?;
             self.out.clear();
             self.gone = 0;
         }
-        Ok(())
+        Ok(came)
     }
     /// Exchange the names of both sides (section 4.2).
     pub(crate) fn greet(&mut self) -> Result<()> {
@@ -380,6 +418,8 @@ impl<S: Read + Write> Transport<S> {
                 self.from += size;
                 if self.from == self.to {
                     (self.from, self.to) = (0, 0);
+                    self.room.truncate(ROOM);
+                    self.room.shrink_to_fit();
                 }
                 if payload.is_empty() {
                     return Err(Error::SHORT);

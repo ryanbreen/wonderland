@@ -6088,6 +6088,7 @@ version = "0.1.0"
 dependencies = [
  "bu-cipher",
  "bu-diag",
+ "bu-fido",
  "bu-hash",
  "bu-ssh",
  "bu-sys",

@@ -1,7 +1,7 @@
 //! Keys that a security key makes, and those that it keeps.
 use crate::{
     asked_for, beside, fatal,
-    make::{overwrite, save, there, write_public},
+    make::{self, overwrite, save, there, write_public},
     options::Options,
     print, shown, why, Exit, Result,
 };
@@ -10,7 +10,7 @@ use bu_ssh::{
     config::shown as plain,
     hard::{self, Person, Place, Problem, User, Wish, KEPT, TOUCH, TRIES, VERIFY},
     key::title,
-    log, own, Key, Kind,
+    log, own, Kind,
 };
 use std::{fs, path::PathBuf};
 
@@ -106,9 +106,18 @@ fn failed(what: &str, why: &Problem) -> Exit {
     fatal(&format!("{what}: {why}"))
 }
 
-/// Make a key, and hand it to `next`, before what its maker says of it gets into a file.
-pub fn make(options: &Options, kind: Kind, next: impl FnOnce(Key) -> Result<()>) -> Result<()> {
+/// Make a key, and put it and what its maker says of it into files. A new key can take the place of
+/// one that the security key has, so all questions about the files come first, and so does what can
+/// go wrong with them.
+pub fn make(options: &Options, kind: Kind) -> Result<()> {
     let extras = Extras::read(options)?;
+    let files = make::place(options)?;
+    if let Some(file) = extras.statement.as_ref().filter(|file| there(file)) {
+        if !overwrite(file)? {
+            return Err(Exit(1));
+        }
+    }
+    make::rehearse(options, &files)?;
     if !options.quiet {
         print("You may need to touch your authenticator to authorize key generation.\n")?;
     }
@@ -129,13 +138,10 @@ pub fn make(options: &Options, kind: Kind, next: impl FnOnce(Key) -> Result<()>)
         Problem::There => Exit(1),
         why => failed("Key enrollment failed", &why),
     })?;
-    next(key)?;
+    make::keep(options, &files, &key)?;
     let Some(file) = extras.statement else {
         return Ok(());
     };
-    if there(&file) && !overwrite(&file)? {
-        return Err(Exit(1));
-    }
     let name = file.display();
     own::renew(&file, &said, 0o600)
         .map_err(|error| fatal(&format!("Unable to write \"{name}\": {}", why(&error))))?;

@@ -99,7 +99,7 @@ impl From<io::Error> for Broken {
 }
 
 /// How long a key may say nothing. While it works, it says that ten times in a second.
-const SILENCE: Duration = Duration::from_secs(3);
+pub(crate) const SILENCE: Duration = Duration::from_secs(3);
 /// How long others may use the key before this gives up.
 const BUSY: Duration = Duration::from_secs(5);
 

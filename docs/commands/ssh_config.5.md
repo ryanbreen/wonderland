@@ -228,7 +228,7 @@ Lines before the first Host or Match are for every host. After one, they are for
   Refuse RSA keys with fewer bits. It is 1024 otherwise.
 
 - **`RevokedHostKeys`**\
-  A file with keys that count no longer: public keys, one in a line, or a list that ssh-keygen `-k` of OpenSSH makes. When it cannot be read, no host is trusted.
+  A file with keys that count no longer: public keys, one in a line, or a key revocation list as [ssh-keygen(1)](ssh-keygen.md) `-k` makes it. When it cannot be read, a line is not a key, or a list is damaged, no host is trusted. An empty text file revokes nothing.
 
 - **`UpdateHostKeys`**\
   Once logged in, write down other keys that the server proves to have, and take out those that it has no more. yes, no, or ask. ask is for a shell on a terminal, and does nothing with a command or BatchMode. It is yes, and no when UserKnownHostsFile names files.

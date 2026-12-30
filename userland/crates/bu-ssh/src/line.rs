@@ -53,8 +53,8 @@ impl Line {
     pub fn moved(&self) -> (u64, u64) {
         (self.moved[0], self.moved[1])
     }
-    fn wait(&self, read: bool) -> io::Result<()> {
-        let mut ready = [Ready::new(self.socket.as_fd(), read, !read)];
+    fn wait(&self, read: bool, write: bool) -> io::Result<()> {
+        let mut ready = [Ready::new(self.socket.as_fd(), read, write)];
         let left = match self.end.get() {
             None => None,
             Some(end) => match end.checked_duration_since(Instant::now()) {
@@ -96,7 +96,7 @@ impl Line {
                 return Err(ErrorKind::TimedOut.into());
             }
             match call() {
-                Err(e) if e.kind() == ErrorKind::WouldBlock => self.wait(read)?,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => self.wait(read, !read)?,
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 done => return done,
             }
@@ -140,5 +140,8 @@ impl crate::Stream for Line {
         let count = self.socket.write(bytes)?;
         self.moved[0] += count as u64;
         Ok(count)
+    }
+    fn either(&mut self, read: bool) -> io::Result<()> {
+        self.wait(read, true)
     }
 }

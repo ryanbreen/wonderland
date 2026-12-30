@@ -152,6 +152,8 @@ The other options look at a key that is there, change it, sign with it, or look 
 
 A security key is a small device that you plug in, which makes signatures when somebody touches it. A key of the kind ed25519-sk or ecdsa-sk has its private half in the device, which never gives it away. The private file only tells the device which key it is, so a thief needs the device too. Such a key logs in, signs files, and can be an authority, as each other key. This works on Linux with devices for FIDO2 on USB. Your user has to be able to write to the `/dev/hidraw` file of the device, as systemd arranges it for whoever sits at the computer.
 
+A new key can take the place of one that the security key keeps. So ssh-keygen asks about its files and their passphrase first, and sees whether it can write there, before the device hears of the new key. Then comes the question about the key in the device. If the file cannot be written after all, the new key goes into FILE.new beside it, and ssh-keygen names that file and ends with status 1.
+
 - **`-K`**\
   Save the keys that the security key keeps for SSH into files in this folder, such as `id_ed25519_sk_rk`. It asks for the PIN.
 

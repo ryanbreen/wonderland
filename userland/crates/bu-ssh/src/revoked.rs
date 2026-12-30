@@ -98,19 +98,23 @@ fn walk<'a>(list: &'a [u8], each: &mut dyn FnMut(Entry<'a>)) -> Result<(u64, u64
     while !fields.0.is_empty() {
         let kind = fields.byte()?;
         let mut part = Fields(fields.string()?);
-        if kind == CERTIFICATES {
-            certificates(part, each)?;
-            continue;
-        }
+        // An unknown part is damage even when nothing is in it.
+        let (size, entry): (_, fn(&'a [u8]) -> Entry<'a>) = match kind {
+            CERTIFICATES => {
+                certificates(part, each)?;
+                continue;
+            }
+            KEYS => (None, Entry::Key),
+            SHA1 => (Some(20), Entry::Sha1),
+            SHA256 => (Some(32), Entry::Sha256),
+            _ => return Err(Error::Wrong("an unknown part")),
+        };
         while !part.0.is_empty() {
             let own = part.string()?;
-            each(match (kind, own.len()) {
-                (KEYS, _) => Entry::Key(own),
-                (SHA1, 20) => Entry::Sha1(own),
-                (SHA256, 32) => Entry::Sha256(own),
-                (SHA1 | SHA256, _) => return Err(Error::Wrong("a hash of another size")),
-                _ => return Err(Error::Wrong("an unknown part")),
-            });
+            if size.is_some_and(|size| own.len() != size) {
+                return Err(Error::Wrong("a hash of another size"));
+            }
+            each(entry(own));
         }
     }
     Ok((number, time, comment))
@@ -131,6 +135,9 @@ fn certificates<'a>(mut part: Fields<'a>, each: &mut dyn FnMut(Entry<'a>)) -> Re
             }
             RANGE => {
                 let (first, last) = (own.long()?, own.long()?);
+                if first > last {
+                    return Err(Error::Wrong("a range that ends before it begins"));
+                }
                 each(Entry::Serials(authority, first, last));
             }
             // A number whose bits stand for the serials from the first one on.
@@ -217,11 +224,7 @@ impl List {
             Entry::Key(key) => drop(own.keys.insert(key.to_vec())),
             Entry::Sha1(hash) => drop(own.sha1.insert(hash.to_vec())),
             Entry::Sha256(hash) => drop(own.sha256.insert(hash.to_vec())),
-            Entry::Serials(authority, first, last) => {
-                if first <= last {
-                    own.of(authority).take(first, last);
-                }
-            }
+            Entry::Serials(authority, first, last) => own.of(authority).take(first, last),
             Entry::Name(authority, name) => {
                 own.of(authority).names.insert(name.to_vec());
             }
@@ -417,10 +420,49 @@ mod tests {
                 let _ = holds(&list[..end], &key, Some(&ok));
             }
             let most = &list[..list.len() - 1];
-            assert_eq!(holds(most, &key, None).is_err(), true, "{name}");
+            assert!(holds(most, &key, None).is_err(), "{name}");
         }
     }
 
+    /// Debian's sshd and `ssh-keygen -Q` take and refuse the same ones, but for a part 0x39 with an
+    /// extension that they may skip.
+    #[test]
+    fn a_damaged_list_is_refused_however_little_is_in_it() {
+        let (key, whole) = (made("u_ed25519"), made("krl-other"));
+        let with = |kind, data: &[u8]| {
+            let mut list = whole.clone();
+            section(&mut list, kind, data);
+            let fine = holds(&list, &key, None).is_ok();
+            assert_eq!(List::read(&list).unwrap().is_ok(), fine);
+            fine
+        };
+        let known = [KEYS, SHA1, SHA256];
+        for kind in (0..=u8::MAX).filter(|kind| *kind != CERTIFICATES) {
+            assert_eq!(with(kind, b""), known.contains(&kind), "{kind}");
+            assert!(!with(kind, b"abcd"), "{kind}");
+        }
+        assert!(!with(CERTIFICATES, b""));
+        let certificates = |kind, data: &[u8]| {
+            let mut part = Vec::new();
+            part.string(b"");
+            part.string(b"");
+            section(&mut part, kind, data);
+            with(CERTIFICATES, &part)
+        };
+        for kind in 0..=u8::MAX {
+            let fine = [SERIALS, NAMES].contains(&kind);
+            assert_eq!(certificates(kind, b""), fine, "{kind}");
+        }
+        let range = |first: u64, last: u64| [first.to_be_bytes(), last.to_be_bytes()].concat();
+        assert!(certificates(RANGE, &range(5, 5)) && !certificates(RANGE, &range(6, 5)));
+        // A text without a line revokes nothing. One that is a part of the mark is no such text.
+        for text in ["", "\n", "# one\n\n# two\n"] {
+            assert_eq!(holds(text.as_bytes(), &key, None), Ok(false));
+        }
+        for end in 1..=MARK.len() {
+            assert!(holds(&MARK[..end], &key, None).is_err());
+        }
+    }
     #[test]
     fn a_list_comes_back_from_what_is_written() {
         // Numbers with all kinds of gaps, from a generator of Lehmer's.

@@ -9,7 +9,7 @@ use super::{
         Transport,
     },
     wire::{names, Fields, Put},
-    Agent, Error, Key, Link, Result, Session,
+    Agent, Error, Key, Link, Result, Session, Stream,
 };
 use std::io::{Read, Write};
 
@@ -84,7 +84,7 @@ pub struct Asked<'a> {
     /// Each question, and whether the answer may show while the user types it.
     pub prompts: Vec<(&'a [u8], bool)>,
 }
-impl<S: Read + Write> Login<S> {
+impl<S: Stream> Login<S> {
     pub(crate) fn new(line: Transport<S>) -> Self {
         Self {
             line,

@@ -14,7 +14,6 @@ use super::{
 };
 use bu_cipher::dh;
 use std::{
-    io::{Read, Write},
     os::unix::net::UnixStream,
     path::PathBuf,
     sync::Arc,
@@ -164,7 +163,7 @@ pub fn known(algorithm: &[u8]) -> bool {
 }
 
 /// The half of an exchange that is the server's (RFC 4253 section 8).
-pub(crate) fn answer<S: Read + Write>(
+pub(crate) fn answer<S: Stream>(
     line: &mut Transport<S>,
     agreed: &Agreed,
     begun: [&[u8]; 2],

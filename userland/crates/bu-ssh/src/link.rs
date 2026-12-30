@@ -21,8 +21,11 @@ pub mod number {
 
 /// A connection that can also be read and written without waiting. `Read` and `Write` wait.
 pub trait Stream: Read + Write {
+    /// These two fail with `WouldBlock` where the others wait.
     fn read_now(&mut self, bytes: &mut [u8]) -> io::Result<usize>;
     fn write_now(&mut self, bytes: &[u8]) -> io::Result<usize>;
+    /// Wait until there is room to write, or something to read if `read` asks for that.
+    fn either(&mut self, read: bool) -> io::Result<()>;
 }
 
 /// A connection with the other side.
@@ -50,10 +53,7 @@ impl<S: Stream> Link<S> {
     }
     /// Read once what there is. The answer is whether there was something.
     pub fn fill(&mut self) -> Result<bool> {
-        match self.0.fill(S::read_now) {
-            Err(Error::Io(e)) if later(&e) => Ok(false),
-            done => done.map(|()| true),
-        }
+        self.0.glance()
     }
     /// The next message of those that have come. Only an exchange of keys waits.
     pub fn come(&mut self) -> Result<Option<Vec<u8>>> {
@@ -111,7 +111,7 @@ impl<S: Stream> Link<S> {
         self.0.exchange(None)
     }
 }
-fn later(error: &io::Error) -> bool {
+pub(crate) fn later(error: &io::Error) -> bool {
     matches!(
         error.kind(),
         io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
