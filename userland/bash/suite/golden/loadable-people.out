@@ -1,0 +1,68 @@
+--- [ "$(id -u)" = $EUID ]; echo $?; [ "$(id -ur)" = $UID ]; echo $?; [ $gid = ${GROUPS[0]} ]; echo $?; [ -n "$system" -a -n "$machine" ]
+0
+0
+0
+[0]
+--- [[ $(id) == "uid=$UID"* ]]; echo $?; [[ " $(id -G) " == *" $gid "* ]]; echo $?
+0
+0
+[0]
+--- id root root
+id: usage: id [user]
+	id -G [-n] [user]
+	id -g [-nr] [user]
+	id -u [-nr] [user]
+[2]
+--- id -n
+id: usage: id [user]
+	id -G [-n] [user]
+	id -g [-nr] [user]
+	id -u [-nr] [user]
+[2]
+--- id -r
+id: usage: id [user]
+	id -G [-n] [user]
+	id -g [-nr] [user]
+	id -u [-nr] [user]
+[2]
+--- id -ug
+id: usage: id [user]
+	id -G [-n] [user]
+	id -g [-nr] [user]
+	id -u [-nr] [user]
+[2]
+--- id -x
+main: line 1: id: -x: invalid option
+id: usage: id [user]
+	id -G [-n] [user]
+	id -g [-nr] [user]
+	id -u [-nr] [user]
+[2]
+--- whoami a
+whoami: usage: whoami
+[2]
+--- whoami -x
+main: line 1: whoami: -x: invalid option
+whoami: usage: whoami
+[2]
+--- logname -x
+main: line 1: logname: -x: invalid option
+logname: usage: logname
+[2]
+--- tty </dev/null; tty -s </dev/null; echo $?; tty -s a </dev/null
+not a tty
+1
+[1]
+--- tty -x
+main: line 1: tty: -x: invalid option
+tty: usage: tty [-s]
+[2]
+--- [ "$(uname -ms)" = "$system $machine" ]; echo $?; [[ $(uname -a) == "$system "*"$machine"* ]]; echo $?
+0
+0
+[0]
+--- [ "$(uname -p)" = "$machine" ]
+[0]
+--- uname a
+uname: usage: uname [-amnrsv]
+[2]

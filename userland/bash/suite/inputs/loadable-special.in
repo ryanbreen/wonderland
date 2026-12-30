@@ -1,0 +1,18 @@
+t() { echo "--- $*"; (eval "$*"); echo "[$?]"; }
+exec 2>&1
+f() { basename() { echo function; }; }
+t 'enable -f basename basename nosuch 2>/dev/null; echo $?; type -t basename'
+t 'enable -f basename nosuch 2>/dev/null; echo $?'
+t 'enable -f basename basename; [[ $(enable -s) == *basename* ]]'
+t 'enable -s -f basename basename; [[ $(enable -s) == *basename* ]]'
+t 'f; enable -f basename basename; set -o posix; basename a/b'
+t 'f; enable -s -f basename basename; basename a/b; set -o posix; basename a/b; [[ $(type -a basename) == *special* ]]'
+t 'enable -s -f basename basename; X=1 basename /a; echo "X=$X"; set -o posix; X=1 basename /a; echo "X=$X"'
+t 'enable -f basename basename; set -o posix; X=1 basename /a; echo "X=$X"; basename -x; basename /a >/nowhere/x; echo on'
+t 'enable -s -f basename basename; set -o posix; basename /a >/nowhere/x; echo on'
+t 'enable -s -f basename basename; set -o posix; basename -x; echo on'
+t 'enable -s -f basename basename; set -o posix; basename() { echo function; }; echo on'
+t 'enable -s -f basename basename; set -o posix; type basename; command -V basename'
+t 'f; enable -s -f basename basename; enable -f basename basename; set -o posix; basename a/b'
+t 'f; enable -f basename basename; enable -s -f basename basename; set -o posix; basename a/b'
+t 'f; enable -s -f basename basename; enable -d basename; enable -f basename basename; set -o posix; basename a/b'

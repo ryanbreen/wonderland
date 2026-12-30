@@ -1,10 +1,10 @@
 //! What stays in the folder of the keys from one command to the next, and with several at once.
+mod home;
+use home::Home;
 use std::{
     fs,
-    io::Write,
     os::unix::fs::{chown, MetadataExt, PermissionsExt},
-    path::PathBuf,
-    process::{Command, Stdio},
+    process::Command,
 };
 
 const ROSA: &str = "12B8B959A0BF51311A5859978708C95D1069F331";
@@ -12,66 +12,14 @@ const NAMES: [&str; 8] = [
     "rosa", "sub", "two", "expired", "goldi", "nistp256", "subexp", "subrev",
 ];
 
-struct Home(PathBuf);
-impl Home {
-    fn new(name: &str) -> Self {
-        let own = std::env::temp_dir().join(format!("gpg-{name}-{}", std::process::id()));
-        fs::create_dir(&own).unwrap();
-        Self(own.canonicalize().unwrap())
-    }
-    /// The status, what it wrote, and what it said.
-    fn run(&self, args: &str, input: &[u8]) -> (i32, String, String) {
-        let mut own = Command::new(env!("CARGO_BIN_EXE_gpg"));
-        own.args(args.split_ascii_whitespace()).current_dir(&self.0);
-        own.env("HOME", &self.0)
-            .env_remove("GNUPGHOME")
-            .env("LC_ALL", "C");
-        own.stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut own = own.spawn().unwrap();
-        // Who asks for nothing may be gone already.
-        let _ = own.stdin.take().unwrap().write_all(input);
-        let own = own.wait_with_output().unwrap();
-        let text = |own| String::from_utf8(own).unwrap();
-        (
-            own.status.code().unwrap(),
-            text(own.stdout),
-            text(own.stderr),
-        )
-    }
-    fn good(&self, args: &str, input: &[u8]) -> String {
-        let (code, out, err) = self.run(args, input);
-        assert_eq!(code, 0, "{args}: {err}");
-        out
-    }
-    fn path(&self, name: &str) -> PathBuf {
-        self.0.join(".gnupg").join(name)
-    }
-    fn read(&self, name: &str) -> Vec<u8> {
-        fs::read(self.path(name)).unwrap()
-    }
-    /// Which of the names in the keyring have this letter for their validity.
-    fn valid(&self, args: &str, letter: &str) -> String {
-        let list = self.good(&format!("--with-colons {args} -k"), b"");
-        let rows = list.lines().filter_map(|own| {
-            let own: Vec<_> = own.split(':').collect();
-            (own[0] == "uid" && own[1] == letter).then(|| own[9].split(['<', '>']).nth(1).unwrap())
-        });
-        rows.collect::<Vec<_>>().join(" ")
-    }
-    fn mode(&self, name: &str) -> u32 {
-        fs::metadata(self.0.join(name))
-            .unwrap()
-            .permissions()
-            .mode()
-            & 0o777
-    }
-}
-impl Drop for Home {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+/// Which of the names in the keyring have this letter for their validity.
+fn valid(home: &Home, args: &str, letter: &str) -> String {
+    let list = home.good(&format!("--with-colons {args} -k"), b"");
+    let rows = list.lines().filter_map(|own| {
+        let own: Vec<_> = own.split(':').collect();
+        (own[0] == "uid" && own[1] == letter).then(|| own[9].split(['<', '>']).nth(1).unwrap())
+    });
+    rows.collect::<Vec<_>>().join(" ")
 }
 /// A key of the suite.
 fn key(name: &str) -> Vec<u8> {
@@ -339,13 +287,13 @@ fn the_levels_of_one_command() {
     let home = Home::new("once");
     home.good("--import", &[key("rosa"), odd("twoR.key")].concat());
     assert_eq!(
-        home.valid(&format!("--trusted-key {ROSA}"), "u"),
+        valid(&home, &format!("--trusted-key {ROSA}"), "u"),
         "rosa@example.org"
     );
-    assert_eq!(home.valid("", "u"), "");
-    assert_eq!(home.valid("", "f"), "");
+    assert_eq!(valid(&home, "", "u"), "");
+    assert_eq!(valid(&home, "", "f"), "");
     home.good("--quick-set-ownertrust rosa@ ultimate", b"");
-    assert_eq!(home.valid("", "f"), "two@example.org");
+    assert_eq!(valid(&home, "", "f"), "two@example.org");
     home.good("--quick-set-ownertrust rosa@ never", b"");
     let list = home.good("--with-colons --show-keys", &key("rosa"));
     assert!(!list.contains("\nuid:u:"), "{list}");
@@ -360,14 +308,14 @@ fn names_and_who_vouches_for_them() {
     let levels = |own: u32| format!("{ROSA}:6:\n{two}:{own}:\n");
     home.good("--import-ownertrust", levels(5).as_bytes());
     assert_eq!(
-        home.valid("", "f"),
+        valid(&home, "", "f"),
         "two@example.org sub2@example.org sub@example.org"
     );
     // One owner with marginal trust, whose key is there twice, is still one.
     fs::write(home.0.join("extra.gpg"), odd("twoR.key")).unwrap();
     home.good("--import-ownertrust", levels(4).as_bytes());
     let args = "--marginals-needed 2 --keyring ./extra.gpg";
-    assert_eq!(home.valid(args, "m"), "sub2@example.org");
+    assert_eq!(valid(&home, args, "m"), "sub2@example.org");
 }
 /// Nothing is told as done that is not, and an error while the trust is saved is told.
 #[test]
@@ -415,4 +363,70 @@ fn a_key_of_ones_own_is_not_deleted() {
     fs::write(home.path(&format!("private-keys-v1.d/{grip}.key")), "x").unwrap();
     assert_eq!(home.run("--batch --yes --delete-keys rosa@", b"").0, 2);
     assert_eq!(prints(&home.good("--with-colons -k", b"")), 1);
+}
+/// A private subkey among the packets of an old keyring is not deleted with its public key.
+#[test]
+fn a_private_part_in_an_old_keyring() {
+    let home = Home::new("private");
+    // The public subkey becomes a private one by its first byte alone.
+    let mut raw = key("sub");
+    let begins = |own: &[u8]| matches!(own, [0xb8, _, 4] | [0xb9, _, _, 4]);
+    let at = (0..raw.len() - 4).find(|at| begins(&raw[*at..at + 3]) || begins(&raw[*at..at + 4]));
+    let at = at.unwrap();
+    raw[at] = 0x9c | raw[at] & 3;
+    fs::create_dir(home.path("")).unwrap();
+    fs::set_permissions(home.path(""), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(home.path("pubring.gpg"), &raw).unwrap();
+    let (code, out, err) = home.run("--batch --yes --status-fd 1 --delete-keys sub@", b"");
+    assert_eq!(code, 2, "{err}");
+    assert!(out.contains("DELETE_PROBLEM 2"), "{out}");
+    assert_eq!(home.read("pubring.gpg"), raw);
+}
+/// A file with two names stays whole where the disk has no room for what should go into it.
+#[test]
+fn a_file_with_two_names() {
+    let home = Home::new("names2");
+    let path = home.0.join("one");
+    let old = vec![7; 900];
+    fs::write(&path, &old).unwrap();
+    fs::hard_link(&path, home.0.join("other")).unwrap();
+    fs::write(home.0.join("in"), [3; 300]).unwrap();
+    let run = |limit: &str| {
+        let line = format!("trap '' XFSZ; {limit} exec \"$0\" --yes -o one --enarmor in");
+        let mut own = Command::new("sh");
+        own.args(["-c", &line, env!("CARGO_BIN_EXE_gpg")]);
+        own.current_dir(&home.0).env("HOME", &home.0);
+        own.output().unwrap()
+    };
+    // A block has 512 bytes for one shell, and 1024 for another.
+    let own = run("ulimit -f 1;");
+    assert_eq!(own.status.code(), Some(2), "{own:?}");
+    assert_eq!(fs::read(&path).unwrap(), old);
+    assert!(run("").status.success());
+    let new = fs::read(home.0.join("other")).unwrap();
+    assert!(new.starts_with(b"-----BEGIN") && new.ends_with(b"-----\n") && new.len() < 900);
+}
+/// Armor that ends too early is never told to be whole.
+#[test]
+fn armor_without_its_end() {
+    let home = Home::new("cut");
+    fs::write(home.0.join("in"), [3; 100]).unwrap();
+    home.good("-o whole --enarmor in", b"");
+    let whole = fs::read(home.0.join("whole")).unwrap();
+    let sum = whole.iter().rposition(|own| *own == b'=').unwrap();
+    let cases = [
+        (sum, 2, "premature eof (no CRC)"),
+        (sum + 1, 2, "premature eof (no CRC)"),
+        (sum + 3, 2, "premature eof (in CRC)"),
+        (sum + 5, 2, "premature eof (in CRC)"),
+        (sum + 6, 0, ""),
+        (whole.len() - 6, 0, ""),
+    ];
+    for (size, status, says) in cases {
+        let (code, _, err) = home.run("--batch --yes -o out --dearmor", &whole[..size]);
+        assert!(code == status && err.contains(says), "{size}: {code} {err}");
+        let is_there = fs::read(home.0.join("out")).is_ok_and(|own| own == [3; 100]);
+        assert_eq!(is_there, !says.contains("in CRC"), "{size}");
+        let _ = fs::remove_file(home.0.join("out"));
+    }
 }

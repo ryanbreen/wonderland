@@ -1,0 +1,14 @@
+t() { echo "--- $*"; eval "$*"; echo "[$?]"; }
+exec 2>&1
+enable -f fdflags fdflags
+exec 3>out
+t 'fdflags -s +cloexec 3; fdflags 3'
+t ': 3>other; fdflags 3'
+t ': 3>&-; fdflags 3'
+t '{ fdflags 3; } 3>other; fdflags 3'
+t 'f() { fdflags 3; }; f 3>other; fdflags 3'
+t 'read -r x 3</dev/null <<<text; echo $x; fdflags 3'
+t 'eval ": 3>other"; fdflags 3'
+t 'echo text >&3; cat out other'
+t 'fdflags -s -cloexec 3; : 3>other; fdflags 3'
+t 'fdflags -s +cloexec 3; exec 3>other; fdflags 3'

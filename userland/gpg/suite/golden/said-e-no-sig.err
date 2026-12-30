@@ -1,0 +1,4 @@
+{prog}: AES256.CFB encrypted data
+{prog}: encrypted with 1 passphrase
+{prog}: no signature found
+{prog}: the message announces a signature by EDDSA key CBD19273CD038447, which is not there

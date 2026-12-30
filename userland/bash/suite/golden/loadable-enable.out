@@ -1,0 +1,213 @@
+--- enable -f basename
+enable .
+enable :
+enable [
+enable alias
+enable bg
+enable bind
+enable break
+enable builtin
+enable caller
+enable cd
+enable command
+enable compgen
+enable complete
+enable compopt
+enable continue
+enable declare
+enable dirs
+enable disown
+enable echo
+enable enable
+enable eval
+enable exec
+enable exit
+enable export
+enable false
+enable fc
+enable fg
+enable getopts
+enable hash
+enable help
+enable history
+enable jobs
+enable kill
+enable let
+enable local
+enable logout
+enable mapfile
+enable popd
+enable printf
+enable pushd
+enable pwd
+enable read
+enable readarray
+enable readonly
+enable return
+enable set
+enable shift
+enable shopt
+enable source
+enable suspend
+enable test
+enable times
+enable trap
+enable true
+enable type
+enable typeset
+enable ulimit
+enable umask
+enable unalias
+enable unset
+enable wait
+[0]
+--- enable -f
+main: line 1: enable: -f: option requires an argument
+enable: usage: enable [-a] [-dnps] [-f filename] [name ...]
+[2]
+--- enable -f basename basename; type basename; command -v basename; command -V basename; type -t basename
+basename is a shell builtin
+basename
+basename is a shell builtin
+builtin
+[0]
+--- enable -d basename; [ "$(type -t basename)" = builtin ]
+[1]
+--- enable -d basename
+main: line 1: enable: basename: not a shell builtin
+[1]
+--- enable -d echo nosuch
+main: line 1: enable: echo: not dynamically loaded
+main: line 1: enable: nosuch: not a shell builtin
+[1]
+--- enable -d
+enable .
+enable :
+enable [
+enable alias
+enable bg
+enable bind
+enable break
+enable builtin
+enable caller
+enable cd
+enable command
+enable compgen
+enable complete
+enable compopt
+enable continue
+enable declare
+enable dirs
+enable disown
+enable echo
+enable enable
+enable eval
+enable exec
+enable exit
+enable export
+enable false
+enable fc
+enable fg
+enable getopts
+enable hash
+enable help
+enable history
+enable jobs
+enable kill
+enable let
+enable local
+enable logout
+enable mapfile
+enable popd
+enable printf
+enable pushd
+enable pwd
+enable read
+enable readarray
+enable readonly
+enable return
+enable set
+enable shift
+enable shopt
+enable source
+enable suspend
+enable test
+enable times
+enable trap
+enable true
+enable type
+enable typeset
+enable ulimit
+enable umask
+enable unalias
+enable unset
+enable wait
+[0]
+--- enable -nf basename basename; enable -a | while read -r l; do [[ $l == *name ]] && echo "$l"; done; enable -d basename
+enable basename
+[0]
+--- enable -f basename basename; enable -n basename; enable -n; compgen -b basen; compgen -A enabled basen; compgen -A disabled basen; enable basename; compgen -A enabled basen; compgen -A helptopic basen; enable -d basename; compgen -b basen
+enable -n basename
+basename
+basename
+basename
+basename
+[1]
+--- enable -f basename basename; basename() { echo function "$@"; }; basename /a/b; command basename /a/b; builtin basename /a/b; unset -f basename; basename /a/b; enable -d basename; builtin basename /a/b
+function /a/b
+b
+b
+b
+main: line 1: builtin: basename: not a shell builtin
+[1]
+--- enable -f basename basename; (basename /a/b.c .c; enable -d basename; builtin basename x); type -t basename; x=$(basename /q/r/); echo "$x"; bash -c "builtin basename x"; enable -d basename
+b
+main: line 1: builtin: basename: not a shell builtin
+builtin
+r
+bash: line 1: builtin: basename: not a shell builtin
+[0]
+--- enable -f basename basename; basename a/b | cat; X=1 basename a/b; basename a/b <&-; basename /a/b >out; cat out; (PATH=; basename /t/r; command basename /t/s; command -v basename); enable -d basename
+b
+b
+b
+b
+r
+s
+basename
+[0]
+--- enable -f basename nosuch basename 2>/dev/null; type -t basename; enable -d basename nosuch
+builtin
+main: line 1: enable: nosuch: not a shell builtin
+[1]
+--- enable -f truefalse true false; true --help; echo $?; false; echo $?; true x
+0
+1
+[0]
+--- enable -f basename basename 2>/dev/null || basename() { echo "${1##*/}"; }; basename /x/y; enable -d basename
+y
+[0]
+--- enable -f nosuchfile nosuch 2>/dev/null || echo go on
+go on
+[0]
+--- enable -fbasename basename; enable -d -- basename
+[0]
+--- enable -p -f basename basename | while read -r l; do [[ $l == *name ]] && echo "$l"; done; builtin basename x
+main: line 1: builtin: basename: not a shell builtin
+[1]
+--- enable -z
+main: line 1: enable: -z: invalid option
+enable: usage: enable [-a] [-dnps] [-f filename] [name ...]
+[2]
+--- enable -f sleep sleep; set -x; sleep 0; set +x; trap "echo ERR" ERR; sleep x; trap - ERR; sleep 0 & wait $!; echo $?
+++ sleep 0
+++ set +x
+main: line 1: sleep: x: bad sleep interval
+ERR
+0
+[0]
+--- enable -f sleep sleep; help sleep >/dev/null; echo $?; enable -f basename basename; basename --help >/dev/null; echo $?; enable -d sleep; builtin sleep 0
+0
+2
+main: line 1: builtin: sleep: not a shell builtin
+[1]

@@ -54,6 +54,10 @@ impl Notes {
     pub fn set_cut(&self) {
         self.0.cut.store(true, Ordering::Release);
     }
+    /// The input ends where the checksum of its data should be.
+    fn ends(&self, at: &str) {
+        self.add(Note::Error(format!("premature eof ({at})")));
+    }
     /// The data is not what its checksum is for.
     pub fn is_wrong(&self) -> bool {
         self.0.wrong.load(Ordering::Acquire)
@@ -500,14 +504,25 @@ impl Armor {
         self.mode = Mode::Around;
         let whole =
             |own: &[u8]| own.len() > 3 && own[..4].iter().all(|b| DIGITS[usize::from(*b)] < 64);
-        while let Some(line) = self.line()? {
+        loop {
+            let Some(line) = self.line()? else {
+                self.notes.ends("no CRC");
+                break;
+            };
             let own = trimmed(&line);
+            let is_last = !line.ends_with(b"\n") && line.len() < LINE;
             // What is left of the line with the last digits.
             let sum = checksum(own, self.count);
             if own.starts_with(b"--") {
                 break;
             }
             match sum {
+                // The input ends within the checksum, or right behind it.
+                Some(sum) if is_last && !sum.is_empty() => {
+                    self.notes.ends("in CRC");
+                    self.fail();
+                    break;
+                }
                 Some(sum) if whole(sum) => {
                     let told = sum[..4]
                         .iter()

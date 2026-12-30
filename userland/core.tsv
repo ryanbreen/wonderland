@@ -703,6 +703,7 @@ crates/bu-roff
 crates/bu-run
 crates/bu-sched
 crates/bu-screen
+crates/bu-secret
 crates/bu-shadow
 crates/bu-ssh
 crates/bu-subid

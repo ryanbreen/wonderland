@@ -1,0 +1,6 @@
+[GNUPG:] KEYEXPIRED 1768867200
+[GNUPG:] KEY_CONSIDERED 1EB33BF098302E900620B57BE3459E807A1B50C9 3
+{prog}: skipped "old@": Unusable secret key
+[GNUPG:] INV_SGNR 9 old@
+[GNUPG:] FAILURE sign 54
+{prog}: signing failed: Unusable secret key

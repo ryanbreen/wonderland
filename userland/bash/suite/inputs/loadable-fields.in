@@ -1,0 +1,27 @@
+t() { echo "--- $*"; eval "$*"; echo "[$?]"; }
+exec 2>&1
+for n in csv dsv; do enable -f $n $n; done
+t csv
+t 'csv a,b,c; declare -p CSV'
+t 'csv -a X "a,\"b c\",,\"d\"\"e\",f\"g,"; declare -p X; csv -a X ""; declare -p X'
+t 'csv ","; declare -p CSV; csv "a, b ,c "; declare -p CSV; csv "\"a,b"; declare -p CSV; csv "\"a\"b,c"; declare -p CSV; csv " \"a\",c"; declare -p CSV'
+t "csv \$'a,b\r\nc,d\n'; declare -p CSV; csv \$'\"a\nb\",c'; declare -p CSV"
+t 'csv "\"\""; declare -p CSV; csv "\"\"\"\""; declare -p CSV; csv "a\\,b"; declare -p CSV; csv a b; declare -p CSV'
+t 'csv -a 1x a'
+t 'readonly RO=1; csv -a RO a'
+t 'OLD=(1 2 3); csv -a OLD x; declare -p OLD; SC=1; csv -a SC x,y; declare -p SC'
+t 'csv -a'
+t 'csv -x'
+t 'csv -- -a,b; declare -p CSV'
+t dsv
+t 'dsv a,b,c; declare -p DSV; dsv -d: a:b:c; declare -p DSV; dsv -d: -a X a:b::c:; declare -p X'
+t 'dsv -d: -g ":a:b::c:"; declare -p DSV; dsv -d: -g ":::"; declare -p DSV; dsv -d: ""; declare -p DSV'
+t 'dsv -d: -p "a:\"b:c\":d\"\"e"; declare -p DSV; dsv -d: "a:\"b:c\":d\"\"e:\"f\"\"g\""; declare -p DSV'
+t "dsv -d: -S 'a:\"b\\\"c\\n\\\$\\\\d\":'\\''e:f\"g'\\'':h\\:i'; declare -p DSV"
+t "dsv -d: -Sp 'a:\"b\\\"c\\n\\\$\\\\d\":'\\''e:f\"g'\\'':h\\:i'; declare -p DSV"
+t "dsv -d: 'x\"a:b\"y:z'\\''q:w'\\''v'; declare -p DSV"
+t 'dsv -d " " -g "  a  b c "; declare -p DSV'
+t 'dsv -d "\"" "a\"b"; declare -p DSV; dsv -g -d "\"" "\"\"a\"\"b\""; declare -p DSV'
+t 'dsv "a,\"\",b"; declare -p DSV; dsv -p "a,\"\",b"; declare -p DSV; dsv -g "a,\"\",b"; declare -p DSV; dsv -gp "a,\"\",b"; declare -p DSV'
+t 'dsv -x'
+t 'dsv -a 1x a'

@@ -13,7 +13,7 @@ pub use sha::{hidden, Repeated};
 pub use sha3::Shake;
 pub use sum::{Bsd, Sysv};
 
-pub trait Digest {
+pub trait Digest: Send {
     /// Feed the next bytes. An empty slice has no effect.
     fn update(&mut self, data: &[u8]);
     /// Consume the state and return raw digest bytes (big-endian for CRCs).

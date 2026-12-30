@@ -1,0 +1,12 @@
+# off=0 ctb=8c tag=3 hlen=2 plen=77
+:symkey enc packet: version 5, cipher 9, aead 2, s2k 3, hash 10, encrypted seskey 63 bytes
+	salt F057DB6DF4AFB123, count 65011712 (255)
+# off=79 ctb=d4 tag=20 hlen=2 plen=93 new-ctb
+:aead encrypted packet: cipher=9 aead=2 cb=16
+	length: 93
+# off=100 ctb=a3 tag=8 hlen=1 plen=0 indeterminate
+:compressed packet: algo=1
+# off=102 ctb=ac tag=11 hlen=2 plen=36
+:literal data packet:
+	mode b (62), created 1768003200, name="m.txt",
+	raw data: 25 bytes

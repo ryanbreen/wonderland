@@ -1,0 +1,5 @@
+{prog}: encrypted with cv25519 key, ID B832CDD1F85BC6EB, created 2026-01-10
+      "Ann Example <ann@example.org>"
+{prog}: problem reading source (4 bytes remaining)
+{prog}: handle plaintext failed: Unknown system error
+{prog}: decryption failed: Invalid packet

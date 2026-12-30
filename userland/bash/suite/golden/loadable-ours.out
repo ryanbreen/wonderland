@@ -1,0 +1,56 @@
+--- enable -f /nowhere/basename.so basename dirname; type -t basename dirname; enable -d basename dirname
+builtin
+builtin
+[0]
+--- enable -f ./plugin.so plugin || echo go on; type -t plugin
+main: line 1: enable: plugin: this shell has no such built-in to turn on, and loads no files
+go on
+[1]
+--- enable -f /usr/lib/bash/basename nosuch basename; type -t basename nosuch
+main: line 1: enable: nosuch: this shell has no such built-in to turn on, and loads no files
+builtin
+[1]
+--- enable -f x true ln getconf realpath mkdir; enable -d true; type -t true; true; echo $?
+builtin
+0
+[0]
+--- ln -sfn e l; [ l -ef e ]; echo $?; ln -s a l; [ -L e/a ]; echo $?
+0
+0
+[0]
+--- ln -f a a; echo "$(<a)"
+main: line 1: ln: `a' and `a' are the same file
+a
+[0]
+--- ln nof nof2 a d; echo $? d/*
+main: line 1: ln: nof: No such file or directory
+main: line 1: ln: nof2: No such file or directory
+1 d/a
+[0]
+--- getconf NAME_MAX; [ "$(getconf NAME_MAX .)" -ge 14 ]
+getconf: usage: getconf -[ah] or getconf [-v spec] sysvar or getconf [-v spec] pathvar pathname
+[0]
+--- getconf NAME_MAX nofile
+main: line 1: getconf: nofile: No such file or directory
+[1]
+--- p=$(realpath -s nod/../a); [ "$p" = "$(pwd -P)/a" ]
+[0]
+--- getconf INT_MAX >&-
+main: line 1: getconf: write error: Bad file descriptor
+[1]
+--- help ln
+ln: ln [-fhns] file1 [file2] OR ln [-fhns] file ... directory
+    Give files another name.
+    
+    With one FILE, its new name is in the current folder. If the last operand is a
+    directory, the new names are there.
+    
+    Options:
+      -f  Remove a file that has the new name first
+      -h  Do not follow a link to a directory as the last operand
+      -n  The same as -h
+      -s  Make symbolic links
+    
+    Exit status:
+    0 if each link was made, and not 0 if not.
+[0]

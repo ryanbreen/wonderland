@@ -242,8 +242,23 @@ dependencies = [
 name = "bash"
 version = "0.1.0"
 dependencies = [
+ "bu-bytes",
+ "bu-diag",
+ "bu-fmt",
+ "bu-jobs",
+ "bu-nls",
+ "bu-num",
  "bu-shell",
  "bu-sys",
+ "bu-walk",
+ "getconf",
+ "id",
+ "ln",
+ "mkdir",
+ "mktemp",
+ "rm",
+ "seq",
+ "stat",
 ]
 
 [[package]]
@@ -1176,6 +1191,7 @@ dependencies = [
  "bu-diag",
  "bu-flate",
  "bu-hash",
+ "bu-secret",
  "bu-sys",
  "bu-time",
 ]
@@ -1304,6 +1320,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-secret"
+version = "0.1.0"
+dependencies = [
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-service"
 version = "0.1.0"
 dependencies = [
@@ -1387,6 +1410,7 @@ dependencies = [
  "bu-hash",
  "bu-inet",
  "bu-netcfg",
+ "bu-secret",
  "bu-sys",
  "bu-syslog",
 ]
@@ -3032,8 +3056,10 @@ dependencies = [
 name = "gpg"
 version = "0.1.0"
 dependencies = [
+ "bu-cipher",
  "bu-diag",
  "bu-pgp",
+ "bu-secret",
  "bu-sys",
  "libbreenix",
 ]

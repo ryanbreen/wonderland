@@ -599,7 +599,13 @@ impl Shell {
             Own::EpochSeconds => text(now().as_secs().to_string()),
             Own::Functions => list(self.call_names()),
             Own::Groups => {
-                let groups = bu_sys::privilege::groups().unwrap_or_default();
+                let mut groups = bu_sys::privilege::groups().unwrap_or_default();
+                // Measured: the shell's own group comes first, also when the system leaves it out.
+                let own = bu_sys::real_gid();
+                match groups.iter().position(|&group| group == own) {
+                    Some(place) => groups.swap(0, place),
+                    None => groups.insert(0, own),
+                }
                 list(groups.iter().map(|g| g.to_string().into()).collect())
             }
             Own::HistoryNumber => text(
@@ -962,13 +968,17 @@ impl Shell {
 
     /// Give a name reference its target, in the letters that `-u` and the like
     /// ask for.
-    pub fn put_target(&mut self, name: &[u8], target: Bytes) {
+    pub fn put_target(&mut self, name: &[u8], target: Bytes) -> Flow {
+        if !self.can_change(name) {
+            return Err(self.abort());
+        }
         let charset = self.charset();
         let variable = self.variable(name);
         variable.value = Value::Text(match variable.letters {
             Some(letters) => operations::with_letters(&target, letters, charset),
             None => target,
         });
+        Ok(())
     }
 
     /// Set a variable. An assignment to a read-only one ends a script.
@@ -1001,8 +1011,7 @@ impl Shell {
             let (target, subscript) = self.follow(name);
             if subscript.is_none() && target == name {
                 // It has no target yet, and this is it.
-                self.put_target(name, value);
-                return Ok(());
+                return self.put_target(name, value);
             }
             let place = self.place(name, None)?;
             return self.put(&place, value, false);

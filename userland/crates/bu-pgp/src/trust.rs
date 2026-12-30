@@ -141,6 +141,8 @@ pub struct Trust {
     /// What this run found out, which the file may not have.
     web: Option<Web>,
     pub is_there: bool,
+    /// The file has a key as one's own that this run does not take for that.
+    foreign: bool,
 }
 fn bad() -> Failure {
     Failure::new("trustdb: invalid", 0)
@@ -174,6 +176,7 @@ impl Trust {
             order: Vec::new(),
             web: None,
             is_there: false,
+            foreign: false,
         };
         match std::fs::read(&own.path) {
             Ok(raw) => own.fill(raw)?,
@@ -200,10 +203,27 @@ impl Trust {
             own.names.iter().map(move |own| (own.level, is_own))
         });
         // A name can only be one's own where the key is.
-        let foreign = names.any(|own| own == (level::ULTIMATE, false));
+        self.foreign = names.any(|own| own == (level::ULTIMATE, false));
         let mine = self.trusted.iter().chain(&self.lent);
         let missing = mine.clone().any(|own| !self.has_mine(own));
-        if foreign || missing || self.raw[5..8] != self.wanted {
+        if missing || self.raw[5..8] != self.wanted {
+            self.next = 1;
+        }
+    }
+    /// Whether a key that was one's own is there and is no longer, for a reason of its own or not:
+    /// a revoked one keeps the word that it had, and nobody goes by that.
+    pub fn look_for_foreign(&mut self, rings: &Rings, rules: &Rules) {
+        if !std::mem::take(&mut self.foreign) {
+            return;
+        }
+        let find = |own: &[u8]| rings.key(own);
+        let counts = |block: &Keyblock| {
+            let key = cut(&block.primary.fingerprint);
+            let row = self.rows.get(&key).filter(|own| !self.is_own(&key, own.owner));
+            row.is_some_and(|own| own.names.iter().any(|own| own.level == level::ULTIMATE))
+                && block.state(rules, &find, &Console::silent()).primary.revoked.is_none()
+        };
+        if rings.keys().any(counts) {
             self.next = 1;
         }
     }
@@ -615,6 +635,19 @@ impl Trust {
         if !self.has_ultimate() {
             con.info("no ultimately trusted keys found");
             return web;
+        }
+        let owners: Vec<_> = self.owners().filter(|own| own.1 & 15 == level::ULTIMATE).collect();
+        for (print, _) in owners.iter().rev() {
+            let mut keys = rings.keys();
+            let Some(own) = keys.find(|own| cut(&own.primary.fingerprint) == **print) else {
+                continue;
+            };
+            let state = own.state(rules, &|own| rings.key(own), &quiet);
+            state.tell(own, rules, 0, con);
+            if state.primary.is_expired(rules.now) {
+                let id = own.primary.long_id();
+                con.info(format_args!("Note: ultimately trusted key {id} expired"));
+            }
         }
         con.info(format_args!(
             "marginals needed: {}  completes needed: {}  trust model: {}",

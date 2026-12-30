@@ -1,0 +1,35 @@
+t() { echo "--- $*"; eval "$*"; echo "[$?]"; }
+exec 2>&1
+for n in mkdir rmdir mkfifo stat; do enable -f $n $n; done
+p() { for f; do if stat -A S "$f"; then echo "$f ${S[perms]} ${S[type]} ${S[nlink]}"; fi; done; }
+: >f; umask 022
+t mkdir
+t 'mkdir d d2; p d d2'
+t 'mkdir d'
+t 'mkdir d3 d d4; p d3 d4'
+t 'mkdir x/y'
+t 'mkdir -p x/y/z x; p x x/y x/y/z; mkdir -p x/y'
+t 'mkdir -p f'
+t 'mkdir -m 700 m1; mkdir -m go-rwx m2; mkdir -m a=rx m3; mkdir -m =r m4; mkdir -m u=rwx,go=w m5; mkdir -m -w m6; mkdir -m o= m7; p m?'
+t 'mkdir -m xx m8'
+t 'mkdir -m 9 m8'
+t 'mkdir -m 77777 m8'
+t 'mkdir -m u+s m9'
+t 'mkdir -m'
+t 'mkdir -pm 700 n1/n2/n3; p n1 n1/n2 n1/n2/n3; mkdir -pm 750 n1/n2/n3; p n1/n2/n3'
+t 'umask 077; mkdir o1; mkdir -p o2/o3; mkdir -m 755 o4; mkdir -p -m 755 o5/o6; p o1 o2 o2/o3 o4 o5 o5/o6; umask; umask 022'
+t 'mkdir ""'
+t 'mkdir -- -d; p -- -d'
+t 'mkdir -v v'
+t rmdir
+t 'rmdir d; p d'
+t 'rmdir f nod x d2; p d2'
+t 'rmdir -- -d'
+t 'rmdir -p x/y'
+t mkfifo
+t 'mkfifo a; p a; mkfifo a'
+t 'mkfifo -m 600 b c; mkfifo -m u=rw,go= d9; p b c d9'
+t 'umask 077; mkfifo j; mkfifo -m go+r l; umask 022; p j l'
+t 'mkfifo -m zz g'
+t 'mkfifo -m'
+t 'mkfifo nodir/x f k; p k'

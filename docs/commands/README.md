@@ -816,9 +816,9 @@ Locales, time zones, and system queries.
 
 ### GnuPG
 
-Signatures and public keys; making keys, signing, and encrypting are still to come.
+Keys, encryption, and signatures; the agent and keyservers are still to come.
 
-- [`gpg`](gpg.md): Check OpenPGP signatures, and keep the public keys for it
+- [`gpg`](gpg.md): Encrypt, sign, and check files with OpenPGP keys
 - [`gpgv`](gpgv.md): Check OpenPGP signatures with a keyring of trusted keys
 
 ### OpenSSL

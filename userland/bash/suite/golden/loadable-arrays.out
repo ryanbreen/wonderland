@@ -1,0 +1,65 @@
+--- R; csv -a f red,blue; declare -p a
+main: line 1: csv: `a[1]': not a valid identifier
+declare -a a=([0]="keep" [1]="first" [2]="second")
+[0]
+--- R; dsv -a f red,blue; declare -p a
+main: line 1: dsv: `a[1]': not a valid identifier
+declare -a a=([0]="keep" [1]="first" [2]="second")
+[0]
+--- R; cut -a f -d, -f1,2 <<<red,blue; declare -p a
+main: line 1: cut: `a[1]': not a valid identifier
+declare -a a=([0]="keep" [1]="first" [2]="second")
+[0]
+--- csv -a "a[1]" x,y; declare -p a
+main: line 1: csv: `a[1]': not a valid identifier
+main: line 1: declare: a: not found
+[1]
+--- declare -n f=b; csv -a f x,y; declare -p b
+declare -a b=([0]="x" [1]="y")
+[0]
+--- row=(o l d e r); csv -a row x,y; declare -p row
+declare -a row=([0]="x" [1]="y")
+[0]
+--- row=(o l d e r); csv -a row ""; declare -p row
+declare -a row=()
+[0]
+--- row=(o l d e r); cut -a row -d, -f1-3 </dev/null; declare -p row
+declare -a row=()
+[0]
+--- declare -i num=(1 2 3); csv -a num 1+1,2+2; declare -p num
+declare -ai num=([0]="2" [1]="4")
+[0]
+--- declare -u up; csv -a up a,b; cut -a up -d, -f1- <<<c,d; declare -p up
+declare -au up=([0]="C" [1]="D")
+[0]
+--- declare -A m=([a]=1); csv -a m x,y; dsv -a m x,y; cut -a m -d, -f1 <<<x,y; declare -p m
+main: line 1: csv: m: not an indexed array
+main: line 1: dsv: m: not an indexed array
+main: line 1: cut: m: not an indexed array
+declare -A m=([a]="1" )
+[0]
+--- declare -A m=([a]=1); realpath -a m /; declare -p m
+/
+declare -a m=([0]="/")
+[0]
+--- declare -i num=(1); realpath -a num /; declare -p num
+/
+declare -a num=([0]="/")
+[0]
+--- declare -A st=([a]=1 [size]=2); stat -A st /; echo ${st[a]}; echo ${#st[@]}
+1
+17
+[0]
+--- readonly ro=(a b); csv -a ro x,y; dsv -a ro x,y; cut -a ro -d, -f1 <<<x,y; asort ro; stat -A ro /; declare -p ro
+main: line 1: ro: readonly variable
+main: line 1: ro: readonly variable
+main: line 1: ro: readonly variable
+main: line 1: ro: readonly variable
+main: line 1: ro: readonly variable
+main: line 1: stat: ro: cannot create variable
+declare -ar ro=([0]="a" [1]="b")
+[0]
+--- f() { local a=(1 2); csv -a a x; declare -p a; csv -a new p; }; f; declare -p new
+declare -a a=([0]="x")
+declare -a new=([0]="p")
+[0]

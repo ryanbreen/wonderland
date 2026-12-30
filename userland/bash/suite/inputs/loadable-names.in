@@ -1,0 +1,20 @@
+t() { echo "--- $*"; eval "$*"; echo "[$?]"; }
+exec 2>&1
+for n in basename dirname pathchk mkdir; do enable -f $n $n; done
+t basename
+t 'basename ""; basename "" x; basename a b c; basename /; basename //; basename ///a///'
+t 'basename a/b.c .c; basename .c .c; basename a/b.c b.c; basename / /; basename -- -a; basename -- a.c .c'
+t 'basename -a a b'
+t 'basename a/. .; basename a//b// b'
+t dirname
+t 'dirname ""; dirname a; dirname /a; dirname //a; dirname ///a; dirname //a/b; dirname a//b; dirname a//b///; dirname /; dirname ///; dirname a/; dirname -- -a/b; dirname ./a; dirname /a/b/c/'
+t 'dirname a b'
+t 'dirname -z a'
+t pathchk
+t 'pathchk -x'
+t 'pathchk a ""  a_b.c-9 -- -a'
+t 'pathchk "a b"; pathchk "a*" é; pathchk -p a:b'
+t 'pathchk 123456789012345; pathchk 12345678901234 x/123456789012345/y'
+: >f; mkdir -p d/e; big=$(printf 'a/%.0s' {1..150})
+t 'pathchk f/x; pathchk d/e/f/g/h nodir/x'
+t 'pathchk $big'

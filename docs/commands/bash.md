@@ -4,12 +4,12 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 298 of its [300 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 325 of its [327 test cases](../../userland/bash/suite).
 
 > [!NOTE]
-> **What's missing:** `enable -f`, which loads a built-in from a file. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Variables](#variables) · [Expansions](#expansions) · [Commands](#commands) · [Redirections](#redirections) · [Built-in commands](#built-in-commands) · [Compatibility levels](#compatibility-levels) · [Restricted shell](#restricted-shell) · [Startup files](#startup-files) · [Prompt](#prompt) · [Editing the line](#editing-the-line) · [Keys and inputrc](#keys-and-inputrc) · [History](#history) · [Completion](#completion) · [Limits](#limits) · [Exit status](#exit-status) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Variables](#variables) · [Expansions](#expansions) · [Commands](#commands) · [Redirections](#redirections) · [Built-in commands](#built-in-commands) · [More built-ins](#more-built-ins) · [Compatibility levels](#compatibility-levels) · [Restricted shell](#restricted-shell) · [Startup files](#startup-files) · [Prompt](#prompt) · [Editing the line](#editing-the-line) · [Keys and inputrc](#keys-and-inputrc) · [History](#history) · [Completion](#completion) · [Limits](#limits) · [Exit status](#exit-status) · [Related](#related)
 
 ## Examples
 
@@ -236,6 +236,9 @@ Those of [psh(1)](psh.md), and `bind`, `builtin`, `caller`, `compgen`, `complete
 - **`enable [-a] [-nps] [NAME]...`**\
   `-n` turns a built-in off, so that a file of that name runs, and a name alone turns it on again. Without names, show the built-ins that are on, with `-n` those that are off, with `-a` both, and with `-s` only the special ones.
 
+- **`enable -f FILE NAME...`**\
+  Turn on a built-in that is not on at the start, as the part [More built-ins](#more-built-ins) below has them. FILE can be any name, and nothing reads it. With `-s` too, they count as special built-ins in POSIX mode. `enable -d` turns them off again, and a restricted shell refuses both.
+
 - **`fc [-e EDITOR] [-lnr] [FIRST] [LAST]`**, **`fc -s [OLD=NEW] [COMMAND]`**\
   As in [psh(1)](psh.md), over the history of this shell. Without `-e`, the editor is that of the variable `FCEDIT` or `EDITOR`, or else the command `editor` or `vi`.
 
@@ -292,6 +295,39 @@ Those of [psh(1)](psh.md), and `bind`, `builtin`, `caller`, `compgen`, `complete
   `-n` waits for the first of the jobs that ends, or of all, and gives its status, or 127 if there is none. The commands of \<( ) and >( ) are no jobs, so they need their number and no `-n`. A job whose end `jobs` has shown can still be waited for once, until the shell starts another process. Without an operand, `wait` waits for them too, unless a redirection of a program or of a subshell started them. `-p` puts the number of the process that the status is of into a variable, and leaves it unset if there is no such process or a signal ended the wait. An element of an array keeps its value then. With job control, `-f` waits until a job ends, and not until it stops.
 
 `export -f` gives a function to the bash commands that the shell starts. A shell takes a function from its environment only if the text is that one function.
+
+## More built-ins
+
+`enable -f` turns these on. They do in the shell what a program would do, so a loop over them starts no program. Their options are those of the loadable built-ins of Bash 5.2, which are fewer than those of the commands with the same names. `help` and the name shows them. The action of a trap waits until the built-in is complete. `sleep` and `accept` end early for it, but `sleep` not for CHLD.
+
+- **`basename`**, **`dirname`**, **`pathchk`**, **`realpath`**\
+  Work with paths.
+
+- **`cat`**, **`head`**, **`tee`**, **`cut`**\
+  Copy text, or parts of it. `cut -a` puts them in an array.
+
+- **`ln`**, **`mkdir`**, **`mkfifo`**, **`mktemp`**, **`rm`**, **`rmdir`**, **`unlink`**\
+  Make and remove files. `mktemp -v` gives the name to a variable. With `-i`, `rm` leaves the work to `/bin/rm`, and it never removes the root directory, or a folder that is named as . or .. at the end of a path. `ln -f` replaces the file that it is told to replace, unless that is the last name of the file that the link is to.
+
+- **`stat`**, **`finfo`**, **`fdflags`**\
+  `stat` puts what the system knows of a file in the associative array `STAT`. `finfo` prints it, and `fdflags` shows and sets the flags of open files, which stay after a redirection of one command.
+
+- **`asort`**, **`csv`**, **`dsv`**\
+  Sort an array, and take a line apart at commas or at another character.
+
+- **`print`**, **`printenv`**, **`seq`**, **`strftime`**\
+  Print words, variables, numbers, and times.
+
+- **`getconf`**, **`id`**, **`logname`**, **`tty`**, **`uname`**, **`whoami`**\
+  Tell about the system and the user.
+
+- **`accept`**, **`push`**, **`setpgid`**, **`sleep`**, **`sync`**, **`true`**, **`false`**\
+  `accept` waits for a connection and gives its descriptor to a variable, which has to be one without attributes such as `-i`, `-n`, or `-a`. `push` starts a copy of the shell.
+
+```
+enable -f csv csv; enable -f basename basename
+while IFS= read -r line; do csv "$line"; basename "${CSV[1]}"; done <list.csv
+```
 
 ## Compatibility levels
 
@@ -542,9 +578,7 @@ complete -F greet say
 
 These parts of bash are not there. An option that is not there gives an error, and a command that is not there is not found.
 
-Commands: `enable -f`, which reads a built-in from a file. The manual of the original does not say what such a file must have.
-
-Variables: `BASH_LOADABLES_PATH`.
+The commands of Wonderland are static and load no compiled files, so `enable -f` does not read the file that it names, and turns on a built-in of this program in its place. For a name that is not in [More built-ins](#more-built-ins), such as that of a plug-in of your own, it gives an error, and the shell goes on. The status is 1 if none of the names was there. `BASH_LOADABLES_PATH` has its usual value, for scripts that look at it, and changes nothing.
 
 Different from bash:
 
@@ -596,6 +630,7 @@ Different from bash:
 - The original shortens the history file as soon as a startup file sets `HISTFILESIZE` or turns the history on, so `HISTFILESIZE=0` before `HISTFILE=/dev/null` empties the default one. This shell deliberately shortens nothing until the startup is over, and leaves a file whole that `HISTFILE` no longer names, so that no old commands are lost.
 - When `history -w` or a limit writes a history file that has two hard links, the text goes into the file itself, which keeps its links and its permissions. The original puts a new file in its place, which only its owner can read, and the other name keeps the old lines.
 - `Ctrl-Z` does not stop \$( ), as in the original. There, a command after `exec` or in ( ) inside \$( ) still stops, and no prompt comes back. Here it goes on, and `Ctrl-C` also ends one that has stopped itself.
+- Among the built-ins of `enable -f`, a failed write is always an error, `cat` and `tee` go on after a signal that has an action, `ln -n` and `ln -h` work, `tee -i` ignores `Ctrl-C` also at a prompt and with a trap for INT, `ln -f` keeps the last name of the file that the link is to, `rm -r` keeps ., .., and what is in them, `accept` needs two variables without attributes for the descriptor and the address, a list goes to a whole array and never to one element, `realpath -s` looks at no file, `strftime` goes by TZ from its first use on, and `seq` counts in decimal, so that no step is rounded.
 
 ## Exit status
 

@@ -1,0 +1,18 @@
+t() { echo "--- $*"; eval "$*"; echo "[$?]"; }
+exec 2>&1
+for n in mktemp stat; do enable -f $n $n; done
+X() { local l; while IFS= read -r l; do [[ $l =~ ^(.*)[[:alnum:]]{6}$ ]] && l=${BASH_REMATCH[1]}RANDOM; echo "$l"; done; }
+t 'mktemp a.XXXXXX | X; for f in a.*; do stat -A S $f; echo ${S[perms]} ${S[size]} ${S[type]}; done'
+t 'mktemp -d d.XXXXXX | X; for f in d.*; do stat -A S $f; echo ${S[perms]} ${S[type]}; done'
+t 'mktemp -u u.XXXXXX | X; compgen -G "u.*"'
+t 'TMPDIR=. mktemp | X; TMPDIR=. mktemp -t pre | X'
+t 'mktemp -v V v.XXXXXX | X; mktemp -v V v.XXXXXX >/dev/null; echo $V | X; [ -f "$V" ]; echo $?'
+t 'mktemp -v V p.XXXXXX q.XXXXXX | X; compgen -G "[pq].*" | X'
+t 'mktemp -v 1x v.XXXXXX'
+t 'readonly RO; mktemp -v RO r.XXXXXX; compgen -G "r.*"'
+t 'mktemp nox'
+t 'mktemp aXXXXXXb'
+t 'mktemp -q nodir/aXXXXXX'
+t 'mktemp nodir/aXXXXXX 2>&1 | while read -r l; do echo "${l/a??????:/aRANDOM:}"; done'
+t 'mktemp -x'
+t 'mktemp -v'
