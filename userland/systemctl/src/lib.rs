@@ -386,7 +386,7 @@ fn options<'a>(args: &'a [OsString]) -> Result<(Options, Vec<&'a OsStr>), Wrong>
                 "no" | "false" | "0" | "off" => o.legend = false,
                 _ => {
                     return says(format!(
-                        "Failed to parse argument to --legend=: {}.",
+                        "Failed to parse boolean argument to --legend: {}.",
                         safe(&value)
                     ))
                 }

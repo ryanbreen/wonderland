@@ -202,8 +202,8 @@ pub fn is(options: &Options, system: &System, verb: &str, names: &[&str]) -> u8 
     }
     match verb {
         _ if good => 0,
-        "is-active" => 3,
         _ if !some => 4,
+        "is-active" => 3,
         _ => 1,
     }
 }

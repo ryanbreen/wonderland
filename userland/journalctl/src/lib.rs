@@ -525,6 +525,12 @@ fn options(args: &[OsString]) -> Result<Options, Wrong> {
     if o.end && o.lines.is_none() {
         o.lines = Some(Lines::Last(1000));
     }
+    if let (Do::Values(_), Some(word)) = (&o.what, parsed.operands.first()) {
+        return says(format!(
+            "Extraneous arguments starting with '{}'",
+            safe(&word.to_string_lossy())
+        ));
+    }
     for word in &parsed.operands {
         let word = word.to_string_lossy();
         if word == "+" {

@@ -115,6 +115,9 @@ Without `/etc/syslog.conf` and with nothing in the directory, everything goes to
 - **`/FILE`**\
   Add the lines to a file. It is made, with the mode 0640, when the rules are read. With a dash in front, `-S` does not hold for it. In every destination, a control character of a message appears as `^X`, except for a tab and the byte 127, which reach the file unchanged, as in the original. A line end or a zero byte inside a message appears as a blank.
 
+- **`/FILE;RFC5424`**\
+  Write whole messages in the form of RFC 5424: the facility and the level as a number, the time with its zone and fractions of a second, the host, the program, and its process ID. [journalctl(1)](journalctl.md) reads this form. Repeated messages are all written. sysklogd has this option too.
+
 - **`|PIPE`**\
   Write the lines to a named pipe. A line for which there is no pipe, no reader, or no room is lost. Nothing is said about a pipe that is missing or that nobody reads, as with `/dev/xconsole` before xconsole starts.
 

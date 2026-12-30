@@ -1,0 +1,6 @@
+UNIT FILE     STATE    PRESET
+batch.service disabled enabled
+sshd.service  enabled  enabled
+web.service   enabled  enabled
+
+3 unit files listed.

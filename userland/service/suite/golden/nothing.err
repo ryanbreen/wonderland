@@ -1,0 +1,11 @@
+Usage: service NAME COMMAND
+       service NAME --full-restart
+       service --status-all
+Control a service of Breenix's init, as systemctl(1) does.
+
+COMMAND is start, stop, restart, status, reload, force-reload, or try-restart.
+
+      --full-restart  stop the service, and then start it
+      --status-all    every service, with + for those that run
+  -h, --help
+      --version

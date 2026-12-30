@@ -76,7 +76,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         [name, rest @ ..] => (*name, rest.first().copied().unwrap_or_default()),
         [] => return ExitCode::FAILURE,
     };
-    if system.find(name).is_none() {
+    // systemctl says that a service is not there, with the status that belongs to the verb.
+    if system.find(name).is_none() && verb != "--full-restart" && !VERBS.contains(&verb) {
         bu_sys::eprintln!("{}: unrecognized service", safe(name));
         return ExitCode::FAILURE;
     }

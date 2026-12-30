@@ -1,0 +1,41 @@
+enabled	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+disabled	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+one-enabled	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+enabled-quiet	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+enabled-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+files	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+files-pattern	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+files-state	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+files-bare	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+files-none	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+cat	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl --root=. cat web; the table of services of Breenix stands for the unit files	systemd 257.13-1~deb13u1
+cat-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl --root=. cat nosuch; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
+enable	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl --root=. enable batch; the list of disabled services of Breenix	systemd 257.13-1~deb13u1
+enable-again	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl --root=. enable web; the list of disabled services of Breenix	systemd 257.13-1~deb13u1
+disable	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl --root=. disable sshd web; the list of disabled services of Breenix	systemd 257.13-1~deb13u1
+enable-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl --root=. enable web nosuch; Debian's says the same; ours changes nothing when one name is wrong	systemd 257.13-1~deb13u1
+alias	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl --root=. is-enabled ssh; Debian calls it ssh, and Breenix sshd	systemd 257.13-1~deb13u1
+path	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl --root=. enable ../web; a name is never a path	systemd 257.13-1~deb13u1
+root-start	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl --root=. start web; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1
+verb-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+option-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+option-short-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+option-value	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+start-nothing	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+cat-nothing	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+type-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+types	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+lines-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+output-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+legend-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+timestamp-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+user	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl --user status; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1
+mask	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl mask web; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1
+edit	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl edit web; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1
+active-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl is-active nosuch; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
+failed-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl is-failed nosuch; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
+status-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl status nosuch; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
+start-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl start nosuch; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
+stop-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl stop nosuch; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
+reload-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl reload nosuch; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
+show-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl show -p LoadState --value nosuch; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
