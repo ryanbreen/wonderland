@@ -4,7 +4,7 @@
 
 Check the caller’s password age.
 
-Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [3 test cases](../../userland/expiry/suite).
+Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [4 test cases](../../userland/expiry/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

@@ -4,7 +4,7 @@
 
 Change the public profile fields.
 
-Compared with **shadow-utils 4.17.5**, the version in Debian 13, in 14 of its [15 test cases](../../userland/chfn/suite).
+Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [15 test cases](../../userland/chfn/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

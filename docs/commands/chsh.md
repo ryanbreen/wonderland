@@ -4,7 +4,7 @@
 
 Select a login shell.
 
-Compared with **shadow-utils 4.17.5** in 7 and with **util-linux 2.41.6** in 1 of its [9 test cases](../../userland/chsh/suite).
+Compared with **shadow-utils 4.17.5** in 8 and with **util-linux 2.41.6** in 1 of its [9 test cases](../../userland/chsh/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

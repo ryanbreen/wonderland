@@ -4,7 +4,7 @@
 
 Detach mounted filesystems.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 14 of its [19 test cases](../../userland/umount/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 16 of its [19 test cases](../../userland/umount/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
