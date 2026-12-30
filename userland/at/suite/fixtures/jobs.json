@@ -1,0 +1,33 @@
+{
+ "entries": [
+  {
+   "path": "spool",
+   "kind": "directory",
+   "mode": "0700"
+  },
+  {
+   "path": "spool/a00001020d4a10",
+   "kind": "file",
+   "mode": "0700",
+   "text": "#!/bin/sh\n# atrun uid=1000 gid=1000\n# mail ann 0\numask 22\nHOME=/home/ann; export HOME\ncd /home/ann || {\n\t echo 'Execution directory inaccessible' >&2\n\t exit 1\n}\necho one\n"
+  },
+  {
+   "path": "spool/c000020209ad78",
+   "kind": "file",
+   "mode": "0700",
+   "text": "#!/bin/sh\n# atrun uid=1000 gid=1000\n# mail ann 0\numask 22\necho two\n"
+  },
+  {
+   "path": "spool/B000030212fdbf",
+   "kind": "file",
+   "mode": "0700",
+   "text": "#!/bin/sh\n# atrun uid=1000 gid=1000\n# mail ann 0\numask 22\necho three\n"
+  },
+  {
+   "path": "spool/a000040209a180",
+   "kind": "file",
+   "mode": "0500",
+   "text": "#!/bin/sh\n# atrun uid=1000 gid=1000\n# mail ann 0\numask 22\necho four\n"
+  }
+ ]
+}

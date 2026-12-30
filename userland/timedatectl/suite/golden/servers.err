@@ -1,0 +1,1 @@
+{prog}: no ntp-servers: edit /etc/breenix/sntp-servers, and then use 'systemctl restart ntp'

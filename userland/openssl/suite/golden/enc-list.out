@@ -1,0 +1,21 @@
+Supported ciphers:
+-aes-128-cbc               -aes-128-cfb               -aes-128-cfb1             
+-aes-128-cfb8              -aes-128-ctr               -aes-128-ecb              
+-aes-128-ofb               -aes-192-cbc               -aes-192-cfb              
+-aes-192-cfb1              -aes-192-cfb8              -aes-192-ctr              
+-aes-192-ecb               -aes-192-ofb               -aes-256-cbc              
+-aes-256-cfb               -aes-256-cfb1              -aes-256-cfb8             
+-aes-256-ctr               -aes-256-ecb               -aes-256-ofb              
+-aes128                    -aes192                    -aes256                   
+-camellia-128-cbc          -camellia-128-cfb          -camellia-128-cfb1        
+-camellia-128-cfb8         -camellia-128-ctr          -camellia-128-ecb         
+-camellia-128-ofb          -camellia-192-cbc          -camellia-192-cfb         
+-camellia-192-cfb1         -camellia-192-cfb8         -camellia-192-ctr         
+-camellia-192-ecb          -camellia-192-ofb          -camellia-256-cbc         
+-camellia-256-cfb          -camellia-256-cfb1         -camellia-256-cfb8        
+-camellia-256-ctr          -camellia-256-ecb          -camellia-256-ofb         
+-camellia128               -camellia192               -camellia256              
+-chacha20                  -des-ede                   -des-ede-cbc              
+-des-ede-cfb               -des-ede-ofb               -des-ede3                 
+-des-ede3-cbc              -des-ede3-cfb              -des-ede3-ofb             
+-des3                      

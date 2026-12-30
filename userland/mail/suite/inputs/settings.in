@@ -1,0 +1,10 @@
+alias
+set
+set crt=5 foo="a b" bar='c d'
+set
+unset foo
+alias team dan
+alias team
+source more
+alias more
+x

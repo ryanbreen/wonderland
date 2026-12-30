@@ -1,0 +1,38 @@
+"box": 4 messages 2 new 3 unread
+shell
+!
+again
+!
+!echo again
+again
+!
+From ben@example.org Mon Dec 28 09:15:00 2026
+Date: Mon, 28 Dec 2026 09:15:00 -0500
+From: Ben Blue <ben@example.org>
+To: ann@example.org
+Subject: The first message
+Message-Id: <1@example.org>
+Status: R
+
+Hello Ann,
+
+this is the first message.
+>From here on it goes on.
+Ben
+
+From dan@example.net Tue Dec 29 11:00:00 2026
+Date: Tue, 29 Dec 2026 11:00:00 -0500
+From: "Dan D. Dell" <dan@example.net>
+Reply-To: office@example.net
+To: ann
+Message-Id: <3@example.net>
+Status: RO
+
+No subject here.
+two
+three
+four
+five
+six
+seven
+

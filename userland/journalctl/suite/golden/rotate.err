@@ -1,0 +1,1 @@
+{prog}: no --rotate: syslogd and blogd begin new logs and remove old ones by themselves

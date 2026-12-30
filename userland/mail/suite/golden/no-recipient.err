@@ -1,0 +1,1 @@
+{prog}: You must specify to-addr recipients when using -s, -c, -b, or -r

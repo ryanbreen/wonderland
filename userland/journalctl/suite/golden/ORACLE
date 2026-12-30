@@ -1,0 +1,84 @@
+unit	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+unit-suffix	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+unit-pattern	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+two-units	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+last	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+last-joined	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+first	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+all-lines	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+none	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+reverse	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+identifier	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+not-identifier	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+priority	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+priority-range	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+priority-number	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+facility	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+kernel	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+this-start	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+earlier-start	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+first-start	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+start-by-id	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+no-start	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+no-start-by-id	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+no-start-name	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+grep	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+grep-capital	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+grep-none	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+grep-end	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+grep-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+since	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+between	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+seconds	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+since-garbage	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+until-garbage	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+since-after-until	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+format-short-full	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+format-short-iso	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+format-short-iso-precise	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+format-short-precise	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+format-short-unix	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+format-cat	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+format-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+utc	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+no-host	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+control	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+control-all	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+control-cat	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+no-text	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+match	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+match-either	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+match-both	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+match-or	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+match-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+unit-none	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+unit-none-quiet	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+lines-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+priority-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+facility-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+follow-reverse	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+option-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+option-short-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+option-value	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+field-operand	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+empty-folder	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+no-folder	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+explain	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs -x; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1
+field-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs _EXE=x; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1
+starts	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs --list-boots; the layout of Debian's; the reference sorts its records by the index of its journal	systemd 257.13-1~deb13u1
+rotate	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs --rotate; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1
+field	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs -F PRIORITY; the original gives the values in no fixed order	systemd 257.13-1~deb13u1
+json-pretty	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs -n 1 -t sshd -o json-pretty --output-fields=MESSAGE; the fields that our logs have; the original adds its cursor	systemd 257.13-1~deb13u1
+json	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl manual: journalctl -D logs -n 1 -t sshd -o json; the fields that our logs have; the order of the fields is free in the original	systemd 257.13-1~deb13u1
+since-start	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+back-all	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+back-boot	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+back-last	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+back-reverse	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+back-first	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+sender-unit	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+sender-tag	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+sender-match	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+sender-user	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+sender-says	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1
+sender-unit-field	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 journalctl	systemd 257.13-1~deb13u1

@@ -4,7 +4,7 @@
 
 Limit how long a command runs.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 5 of its [9 test cases](../../userland/timeout/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 6 of its [10 test cases](../../userland/timeout/suite).
 
 ## Examples
 

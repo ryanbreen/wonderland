@@ -14,6 +14,10 @@ ar
 arch
 arp
 arping
+at
+atd
+atq
+atrm
 attr
 awk
 b2sum
@@ -23,6 +27,7 @@ base64
 basename
 basenc
 bash
+batch
 bc
 beep
 bits
@@ -195,6 +200,7 @@ hexedit
 host
 hostid
 hostname
+hostnamectl
 htop
 hugetop
 hwclock
@@ -221,6 +227,7 @@ iptunnel
 irqtop
 isosize
 join
+journalctl
 jq
 kbd_mode
 kbdinfo
@@ -243,6 +250,7 @@ ln
 loadkeys
 loadunimap
 locale
+localectl
 localedef
 locate
 logger
@@ -255,6 +263,7 @@ look
 losetup
 ls
 lsattr
+lsb_release
 lsblk
 lsclocks
 lscpu
@@ -281,6 +290,7 @@ lzmainfo
 lzmore
 lzop
 m4
+mail
 man
 man-recode
 manconv
@@ -337,6 +347,7 @@ numfmt
 objcopy
 objdump
 od
+openssl
 openvt
 partprobe
 partx
@@ -417,6 +428,7 @@ sdiff
 sed
 sendmail
 seq
+service
 setarch
 setfacl
 setfattr
@@ -479,6 +491,7 @@ switch_root
 sync
 sysctl
 syslogd
+systemctl
 tabs
 tac
 tail
@@ -495,6 +508,7 @@ tftp
 tftpd
 tic
 time
+timedatectl
 timeout
 tload
 tmux

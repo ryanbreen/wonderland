@@ -1,0 +1,24 @@
+.TH AT.ALLOW 5 "December 2026" "Wonderland" "File Formats"
+.SH NAME
+at.allow \- who may use at and batch
+.SH DESCRIPTION
+The files /etc/at.allow and /etc/at.deny say who may use at(1), batch(1), atq(1), and atrm(1).
+Each line has the name of one account. Blanks around it do not count.
+.PP
+When /etc/at.allow exists, only the accounts in it may, and /etc/at.deny is not read. Otherwise, when
+/etc/at.deny exists, every account that is not in it may. An empty /etc/at.deny lets everybody.
+Without both files, only root may.
+.PP
+Root always may. A list that cannot be read lets nobody but root.
+.SH EXAMPLES
+Let everybody use at.
+.EX
+touch /etc/at.deny
+.EE
+.PP
+Let only ann and ben use it.
+.EX
+printf 'ann\enben\en' > /etc/at.allow
+.EE
+.SH SEE ALSO
+at(1), atd(8)

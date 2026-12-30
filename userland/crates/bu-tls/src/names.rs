@@ -295,6 +295,63 @@ fn standard(suite: &Suite) -> String {
     };
     format!("TLS_{by}_WITH_{cipher}_{mode}_{hash}")
 }
+/// The signature schemes that go out without a list, the preferred one first.
+pub fn usual_schemes() -> &'static [u16] {
+    &super::hello::SCHEMES
+}
+/// What a list of suites tells of one.
+pub struct About {
+    pub name: &'static str,
+    /// The name that its RFC gives it.
+    pub standard: String,
+    /// The first version that has it, by the name of the oldest list that had it.
+    pub version: &'static str,
+    pub exchange: &'static str,
+    pub signed: &'static str,
+    pub cipher: String,
+    /// The digest of its records, or AEAD where the cipher does that.
+    pub mac: String,
+}
+pub fn about(id: u16) -> Option<About> {
+    let (name, version, _) = SUITES.iter().find(|(.., own)| *own == id)?;
+    let modern = *version == Version::Tls13;
+    let suite = MODERN.iter().chain(&OLDER).find(|own| own.id == id)?;
+    let (exchange, signed, first) = match suite.by {
+        By::Apart => ("any", "any", ""),
+        By::Ecdsa => ("ECDH", "ECDSA", "TLSv1"),
+        By::Curve => ("ECDH", "RSA", "TLSv1"),
+        By::Field => ("DH", "RSA", "SSLv3"),
+        By::Rsa => ("RSA", "RSA", "SSLv3"),
+        By::PasswordRsa => ("SRP", "RSA", "SSLv3"),
+        By::Password => ("SRP", "SRP", "SSLv3"),
+    };
+    let bits = 8 * suite.kind.key();
+    let kind = match suite.kind {
+        Kind::ChaCha => "CHACHA20/POLY1305",
+        own if own.camellia() => "CAMELLIA",
+        own if own.tag() == 8 => "AESCCM8",
+        own if own.ccm() => "AESCCM",
+        _ if suite.mac == 0 => "AESGCM",
+        _ => "AES",
+    };
+    Some(About {
+        name,
+        standard: if modern { name.to_string() } else { standard(suite) },
+        version: match suite.mac {
+            _ if modern => "TLSv1.3",
+            160 => first,
+            _ => "TLSv1.2",
+        },
+        exchange,
+        signed,
+        cipher: format!("{kind}({bits})"),
+        mac: match suite.mac {
+            0 => "AEAD".into(),
+            160 => "SHA1".into(),
+            own => format!("SHA{own}"),
+        },
+    })
+}
 /// Whether a word of a cipher list, such as AES128 or ECDSA+AESGCM, takes in
 /// a TLS 1.2 suite.
 fn covers(word: &str, suite: &Suite, name: &str) -> bool {

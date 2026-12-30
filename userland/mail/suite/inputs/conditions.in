@@ -1,0 +1,11 @@
+if r
+set one
+else
+set two
+endif
+if s
+set three
+endif
+set
+echo two  words
+x

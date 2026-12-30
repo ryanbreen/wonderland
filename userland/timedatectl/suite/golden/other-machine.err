@@ -1,0 +1,1 @@
+{prog}: no --host: use ssh(1) to run it on another machine

@@ -1,0 +1,6 @@
+Usage: batch
+Read commands from standard input, and run them with /bin/sh when the system has little to do.
+
+  --spool DIR    use a folder of your own, without any right
+  -h, --help     show this help
+  -V, --version  show the version

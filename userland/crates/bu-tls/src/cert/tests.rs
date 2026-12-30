@@ -523,6 +523,50 @@ fn crossed_authorities() {
     }
 }
 
+/// Of two authorities with one name, the one whose key made the signature counts, for a
+/// connection and for the verify command. An authority that asks for a policy, as a critical
+/// extension, is refused by both, since nothing follows policies.
+#[test]
+fn one_name_for_two() {
+    let text = include_str!("../../tests/data/names.pem");
+    let mut all = Vec::new();
+    import(text.as_bytes(), false, &mut all);
+    let [below, twin, other, asked, asks] = &all[..] else {
+        panic!("not five certificates");
+    };
+    let now = 1_800_000_000;
+    let alone: &[&Vec<u8>] = &[below];
+    for (chain, trusted, verdict) in [
+        (alone, vec![twin, other], None),
+        (alone, vec![other, twin], None),
+        (alone, vec![other], Some(7)),
+        (&[asked, asks], vec![other, twin], Some(34)),
+    ] {
+        let chain: Vec<_> = chain.iter().map(|own| own.to_vec()).collect();
+        let trusted: Vec<_> = trusted.into_iter().cloned().collect();
+        let found = path::judge(&chain, &trusted, None, &usual(now));
+        assert_eq!(found.is_ok(), verdict.is_none());
+        let question = super::examine::Question {
+            trusted: &trusted,
+            others: &chain[1..],
+            revoked: None,
+            lists: super::examine::Lists::None,
+            now: Some(now),
+            partial: false,
+            depth: None,
+            level: 0,
+            purpose: None,
+            lenient: false,
+            hosts: &[],
+            mail: None,
+            address: None,
+        };
+        let answer = super::examine::examine(&chain[0], &question).unwrap();
+        let first = answer.events.iter().map(|own| own.0).find(|code| *code != 0);
+        assert_eq!(first, verdict);
+    }
+}
+
 /// tests/data/generate.sh made these with openssl(1ssl), which signed each
 /// certificate with its own key.
 #[test]

@@ -2,6 +2,7 @@
 //! come after it, and then writes how many there were.
 use crate::{bad, forward::Forward};
 use bu_sys::errno::ENXIO;
+use bu_sys::sender::Sender;
 use bu_syslog::Rule;
 use std::{
     ffi::OsStr,
@@ -28,6 +29,8 @@ pub struct Message {
     pub body: Vec<u8>,
     /// Another host sent it, or it is about this program's start. It goes to no other host.
     pub stays: bool,
+    /// Who of this host sent it, if the kernel says so.
+    pub sender: Option<Sender>,
 }
 
 struct Output {
@@ -475,6 +478,7 @@ mod tests {
             host: b"here".to_vec(),
             body: b"job: same".to_vec(),
             stays: false,
+            sender: None,
         }
     }
 

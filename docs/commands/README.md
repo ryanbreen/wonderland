@@ -377,7 +377,7 @@ Manual pages, their index, and their search.
 
 ## Processes, users, and the running system
 
-[util-linux](#util-linux) · [ncal](#ncal) · [procps](#procps) · [psmisc](#psmisc) · [lsof](#lsof) · [sysstat](#sysstat) · [shadow-utils](#shadow-utils) · [adduser](#adduser) · [sudo](#sudo) · [cron](#cron) · [cronie](#cronie) · [anacron](#anacron) · [logrotate](#logrotate) · [sysvinit](#sysvinit) · [GNU Accounting Utilities](#gnu-accounting-utilities) · [sysklogd](#sysklogd) · [dpkg](#dpkg) · [debianutils](#debianutils) · [watchdog](#watchdog) · [adjtimex](#adjtimex) · [GNU C Library](#gnu-c-library) · [GNU gettext](#gnu-gettext)
+[util-linux](#util-linux) · [ncal](#ncal) · [procps](#procps) · [psmisc](#psmisc) · [lsof](#lsof) · [sysstat](#sysstat) · [shadow-utils](#shadow-utils) · [adduser](#adduser) · [sudo](#sudo) · [cron](#cron) · [cronie](#cronie) · [anacron](#anacron) · [at](#at) · [logrotate](#logrotate) · [sysvinit](#sysvinit) · [systemd](#systemd) · [init-system-helpers](#init-system-helpers) · [lsb-release](#lsb-release) · [GNU Accounting Utilities](#gnu-accounting-utilities) · [sysklogd](#sysklogd) · [dpkg](#dpkg) · [debianutils](#debianutils) · [watchdog](#watchdog) · [adjtimex](#adjtimex) · [GNU C Library](#gnu-c-library) · [GNU gettext](#gnu-gettext)
 
 ### util-linux
 
@@ -620,6 +620,16 @@ Accounts, groups, and passwords.
 
 - [`anacron`](anacron.md): Run overdue periodic jobs
 
+### at
+
+Jobs that run once.
+
+- [`at`](at.md): Run commands once, at a later time
+- [`atd`](atd.md): Run the jobs of at and batch when they are due
+- [`atq`](atq.md): List the jobs that wait for their time
+- [`atrm`](atrm.md): Remove jobs that wait for their time
+- [`batch`](batch.md): Run commands when the system has little to do
+
 ### logrotate
 
 - [`logrotate`](logrotate.md): Rotate, compress, and mail logs
@@ -634,6 +644,24 @@ Accounts, groups, and passwords.
 - [`runlevel`](runlevel.md): Report the last run level change
 - [`shutdown`](shutdown.md): Announce and schedule a system transition
 - [`telinit`](telinit.md): Ask init for another run level
+
+### systemd
+
+Services, logs, the clock, and names, for the init of Breenix.
+
+- [`hostnamectl`](hostnamectl.md): Show and set the name of the machine
+- [`journalctl`](journalctl.md): Show the logs of the system in the order in which they were written
+- [`localectl`](localectl.md): Show and set the locale that sessions begin with
+- [`systemctl`](systemctl.md): Show and control the services of Breenix
+- [`timedatectl`](timedatectl.md): Show and set the clock, the time zone, and network time
+
+### init-system-helpers
+
+- [`service`](service.md): Control a service with the older words
+
+### lsb-release
+
+- [`lsb_release`](lsb_release.md): Show which system this is
 
 ### GNU Accounting Utilities
 
@@ -690,7 +718,7 @@ Locales, time zones, and system queries.
 
 ## Networking
 
-[curl](#curl) · [GNU Wget](#gnu-wget) · [nginx](#nginx) · [Certbot](#certbot) · [OpenSSH](#openssh) · [iproute2](#iproute2) · [net-tools](#net-tools) · [iputils](#iputils) · [traceroute](#traceroute) · [wtmpdb](#wtmpdb) · [GNU Inetutils](#gnu-inetutils) · [BIND 9](#bind-9) · [whois](#whois) · [OpenBSD netcat](#openbsd-netcat) · [socat](#socat) · [tftp-hpa](#tftp-hpa) · [hostname](#hostname) · [ifupdown](#ifupdown) · [ipcalc-ng](#ipcalc-ng) · [NTPsec](#ntpsec) · [rdate](#rdate) · [Sendmail](#sendmail)
+[curl](#curl) · [GNU Wget](#gnu-wget) · [nginx](#nginx) · [Certbot](#certbot) · [OpenSSH](#openssh) · [iproute2](#iproute2) · [net-tools](#net-tools) · [iputils](#iputils) · [traceroute](#traceroute) · [wtmpdb](#wtmpdb) · [GNU Inetutils](#gnu-inetutils) · [BIND 9](#bind-9) · [whois](#whois) · [OpenBSD netcat](#openbsd-netcat) · [socat](#socat) · [tftp-hpa](#tftp-hpa) · [hostname](#hostname) · [ifupdown](#ifupdown) · [ipcalc-ng](#ipcalc-ng) · [NTPsec](#ntpsec) · [rdate](#rdate) · [Sendmail](#sendmail) · [bsd-mailx](#bsd-mailx)
 
 ### curl
 
@@ -820,6 +848,12 @@ DNS lookups.
 ### Sendmail
 
 - [`sendmail`](sendmail.md): Send a prepared message, or run and list the mail queue
+
+### bsd-mailx
+
+Reading and writing mail.
+
+- [`mail`](mail.md): Send messages, and read the ones that came
 
 ## Binaries, file systems, and hardware
 
@@ -988,6 +1022,7 @@ Commands of our own, with no counterpart package.
 - [`fixtured`](fixtured.md): Serve canned network replies for tests
 - [`htop`](htop.md): Watch and manage processes on one screen
 - [`jq`](jq.md): Filter, change, and format JSON
+- [`openssl`](openssl.md): Make, show, and check keys and certificates, and try servers with TLS
 - [`rsync`](rsync.md): Make files the same in two places, and send only what differs
 - [`screen`](screen.md): Run programs in windows that stay when the terminal goes away
 - [`strace`](strace.md): Show the system calls and the signals of a program
@@ -997,6 +1032,7 @@ Commands of our own, with no counterpart package.
 ## Files that the commands read
 
 - [`adduser.conf`](adduser.conf.5.md): The settings of adduser, addgroup, deluser, and delgroup
+- [`at.allow`](at.allow.5.md): Who may use at and batch
 - [`deluser.conf`](deluser.conf.5.md): The settings of deluser and delgroup
 - [`inetd.conf`](inetd.conf.5.md): Network service definitions
 - [`interfaces`](interfaces.5.md): Network interfaces for ifup and ifdown

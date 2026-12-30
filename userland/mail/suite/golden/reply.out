@@ -1,0 +1,32 @@
+"box": 4 messages 2 new 3 unread
+& To: ann@example.org ben@example.org
+Subject: Re: The first message
+MIME-Version: 1.0
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: 8bit
+
+sendmail -i -t
+To: ann@example.org, ben@example.org
+Subject: Re: The first message
+MIME-Version: 1.0
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: 8bit
+In-Reply-To: <1@example.org>
+
+Thanks.
+& To: eve
+Subject: Re: A second one, with a subject that is much longer than the line of a list of messages can hold
+MIME-Version: 1.0
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: 8bit
+
+sendmail -i -t
+To: eve
+Subject: Re: A second one, with a subject that is much longer than the line of a list of messages can hold
+MIME-Version: 1.0
+Content-Type: text/plain; charset="UTF-8"
+Content-Transfer-Encoding: 8bit
+In-Reply-To: <2@example.org>
+
+Yes.
+& 

@@ -55,7 +55,7 @@ fn damaged_answers_about_certificates() {
         .map(|(_, body)| bu_cipher::pem::decode(body).unwrap())
         .collect();
     run("lists", 800, 1 << 18, &good, |bytes| {
-        if let Some(lists) = Revocations::of(bytes.to_vec()) {
+        if let Some(lists) = Revocations::of(vec![bytes.to_vec()]) {
             let _ = path::judge(&chain, &root, Some(&lists), &tests::usual(NOW));
         }
     });

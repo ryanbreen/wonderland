@@ -91,6 +91,9 @@ pub enum Trust<'a> {
     /// No one needs to. The server still proves that it has the key of the
     /// certificate it shows.
     Anyone,
+    /// The caller looks at the certificates that the server shows, with its own first, and an
+    /// error of it ends the handshake.
+    Shown(&'a dyn Fn(&[Vec<u8>]) -> io::Result<()>),
     /// These, for a client that looks at all that is wrong before it sends
     /// anything, and may go on. The doubts go here, unless a session goes on,
     /// which shows no certificate. Only authorities vouch for a server then, and
@@ -244,6 +247,7 @@ pub(super) struct Jury<'a> {
 }
 enum Who<'a> {
     Anyone,
+    Caller(&'a dyn Fn(&[Vec<u8>]) -> io::Result<()>),
     /// macOS answers for itself, and elsewhere files name the authorities.
     #[cfg(target_os = "macos")]
     System,
@@ -271,6 +275,7 @@ impl<'a> Jury<'a> {
             Trust::System => Self::system(doubt.is_some())?,
             Trust::Only(named) => Who::Named(named),
             Trust::Anyone => Who::Anyone,
+            Trust::Shown(look) => Who::Caller(look),
             Trust::Noted(..) => return Err(io::Error::other("one trust inside another")),
         };
         Ok(Self {
@@ -307,6 +312,10 @@ impl<'a> Jury<'a> {
         let revoked = self.revoked.as_ref().or(self.lists);
         let judge = match &self.who {
             Who::Anyone => Judge::Anyone,
+            Who::Caller(look) => {
+                look(chain)?;
+                Judge::Anyone
+            }
             #[cfg(target_os = "macos")]
             Who::System => Judge::System(revoked),
             Who::Named(own) => Judge::Roots(own, revoked),
@@ -583,7 +592,7 @@ impl<S: Read + Write> Client<S> {
             keys.say(&mut out, &end)?;
             hs.log.extend(end);
         }
-        for own in answers(&mut hs.log, requested, settings.identity, &keys.client)? {
+        for own in answers(&mut hs.log, requested.as_ref(), settings.identity, &keys.client)? {
             keys.client.say(&mut out, &own)?;
         }
         stream.write_all(&out)?;
@@ -611,6 +620,8 @@ impl<S: Read + Write> Client<S> {
                 status,
                 scheme,
                 path,
+                asked: requested,
+                field: 0,
                 short: settings.short,
             },
             early: if taken { ahead } else { 0 },
@@ -622,7 +633,7 @@ impl<S: Read + Write> Client<S> {
         stream: &mut S,
         hs: &mut Handshake,
         keys: &mut Traffic,
-        requested: &mut Option<Vec<u8>>,
+        requested: &mut Option<Asked>,
         host: &[u8],
         settings: &Settings<'_>,
         jury: &Jury<'_>,
@@ -944,7 +955,7 @@ pub(super) fn proven(
 /// that the server asked for, if it did, and Finished.
 pub(super) fn answers(
     log: &mut Vec<u8>,
-    requested: Option<Vec<u8>>,
+    requested: Option<&Asked>,
     identity: Option<&Identity>,
     keys: &Traffic,
 ) -> io::Result<Vec<Vec<u8>>> {
@@ -953,8 +964,8 @@ pub(super) fn answers(
         log.extend(&own);
         out.push(own);
     };
-    if let Some(schemes) = requested {
-        let signer = identity.and_then(|own| Some((own, own.scheme(&schemes, true)?)));
+    if let Some(asked) = requested {
+        let signer = identity.and_then(|own| Some((own, own.scheme(&asked.schemes, true)?)));
         let list = signer.map(|(own, _)| &own.chain[..]).unwrap_or_default();
         let list: Vec<u8> = list
             .iter()
@@ -971,13 +982,32 @@ pub(super) fn answers(
     Ok(out)
 }
 
-/// The signature schemes of a TLS 1.3 CertificateRequest, which has an empty
-/// context here (RFC 8446 section 4.3.2).
-pub(super) fn request(mut body: &[u8]) -> io::Result<Vec<u8>> {
+/// What a server says when it asks for a certificate.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Asked {
+    /// The kinds of certificates by their numbers in RFC 5246 section 7.4.4, before TLS 1.3.
+    pub kinds: Vec<u8>,
+    /// The signature schemes, two bytes for each.
+    pub schemes: Vec<u8>,
+    /// The names of the authorities that it takes, in DER.
+    pub names: Vec<Vec<u8>>,
+}
+/// The names of a list of authorities.
+pub(crate) fn authorities(mut list: &[u8]) -> io::Result<Vec<Vec<u8>>> {
+    let mut names = Vec::new();
+    while !list.is_empty() {
+        names.push(vector(&mut list, 2)?.to_vec());
+    }
+    Ok(names)
+}
+/// A TLS 1.3 CertificateRequest, which has an empty context here (RFC 8446 sections 4.3.2 and
+/// 4.2.4).
+pub(super) fn request(mut body: &[u8]) -> io::Result<Asked> {
     ensure(vector(&mut body, 1)?.is_empty())?;
     let mut extensions = vector(&mut body, 2)?;
     ensure(body.is_empty())?;
     let mut schemes = None;
+    let mut names = Vec::new();
     while !extensions.is_empty() {
         let kind = number(&mut extensions, 2)?;
         let mut data = vector(&mut extensions, 2)?;
@@ -986,8 +1016,17 @@ pub(super) fn request(mut body: &[u8]) -> io::Result<Vec<u8>> {
             ensure(schemes.is_none() && data.is_empty())?;
             schemes = Some(list.to_vec());
         }
+        if kind == 47 {
+            names = authorities(vector(&mut data, 2)?)?;
+        }
     }
-    schemes.ok_or_else(|| invalid("a certificate request without signature schemes"))
+    let schemes = schemes
+        .ok_or_else(|| invalid("a certificate request without signature schemes"))?;
+    Ok(Asked {
+        kinds: Vec::new(),
+        schemes,
+        names,
+    })
 }
 
 impl<S: Read + Write> Read for Client<S> {

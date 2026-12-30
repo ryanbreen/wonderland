@@ -5,7 +5,7 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **605 commands.** 602 stand in for programs from 91 existing packages. The other three are
+- **612 commands.** 609 stand in for programs from 94 existing packages. The other three are
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
@@ -105,8 +105,12 @@ the project's test tools and shared libraries.
 | **cron** | 2 | [`cron`](docs/commands/cron.md) [`crontab`](docs/commands/crontab.md) |
 | **cronie** | 2 | [`crond`](docs/commands/crond.md) [`cronnext`](docs/commands/cronnext.md) |
 | **anacron** | 1 | [`anacron`](docs/commands/anacron.md) |
+| **at**<br>jobs that run once | 5 | [`at`](docs/commands/at.md) [`atd`](docs/commands/atd.md) [`atq`](docs/commands/atq.md) [`atrm`](docs/commands/atrm.md) [`batch`](docs/commands/batch.md) |
 | **logrotate** | 1 | [`logrotate`](docs/commands/logrotate.md) |
 | **sysvinit** | 8 | [`halt`](docs/commands/halt.md) [`killall5`](docs/commands/killall5.md) [`pidof`](docs/commands/pidof.md) [`poweroff`](docs/commands/poweroff.md) [`reboot`](docs/commands/reboot.md) [`runlevel`](docs/commands/runlevel.md) [`shutdown`](docs/commands/shutdown.md) [`telinit`](docs/commands/telinit.md) |
+| **systemd**<br>services, logs, the clock, and names, for the init of Breenix | 5 | [`hostnamectl`](docs/commands/hostnamectl.md) [`journalctl`](docs/commands/journalctl.md) [`localectl`](docs/commands/localectl.md) [`systemctl`](docs/commands/systemctl.md) [`timedatectl`](docs/commands/timedatectl.md) |
+| **init-system-helpers** | 1 | [`service`](docs/commands/service.md) |
+| **lsb-release** | 1 | [`lsb_release`](docs/commands/lsb_release.md) |
 | **GNU Accounting Utilities**<br>login and process accounting | 6 | [`ac`](docs/commands/ac.md) [`accton`](docs/commands/accton.md) [`dump-acct`](docs/commands/dump-acct.md) [`dump-utmp`](docs/commands/dump-utmp.md) [`lastcomm`](docs/commands/lastcomm.md) [`sa`](docs/commands/sa.md) |
 | **sysklogd**<br>kernel log | 1 | [`klogd`](docs/commands/klogd.md) |
 | **dpkg** | 1 | [`start-stop-daemon`](docs/commands/start-stop-daemon.md) |
@@ -142,6 +146,7 @@ the project's test tools and shared libraries.
 | **NTPsec** | 1 | [`ntpd`](docs/commands/ntpd.md) |
 | **rdate** | 1 | [`rdate`](docs/commands/rdate.md) |
 | **Sendmail** | 1 | [`sendmail`](docs/commands/sendmail.md) |
+| **bsd-mailx**<br>reading and writing mail | 1 | [`mail`](docs/commands/mail.md) |
 
 ### Binaries, file systems, and hardware
 
@@ -279,6 +284,10 @@ their own right:
 - **`sendmail`** delivers mail to the mailboxes of this host that its caller can write,
   follows aliases and `.forward` files, and queues what a relay does not take. It signs in to
   the relay over TLS.
+- **`mail`** sends messages through `sendmail`, and reads the ones that came. A message cannot
+  drive your terminal, because its control characters are shown as text. **`at`** and
+  **`batch`** save commands for later, and **`atd`** runs each job as its owner and sends what
+  it prints by mail.
 - **`socat`** joins TCP, UDP, and Unix sockets, files, programs, terminals, and proxies, and
   can serve many clients at once.
 - **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, logical partitions
@@ -397,6 +406,7 @@ either, it isn't here.
 | [`teapot`](docs/commands/teapot.md), our nginx | Mail and streams. It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. A relay that takes only TLS from the start, as on port 465. Without a login, the certificate of the relay is not checked. |
+| [`mail`](docs/commands/mail.md) | Attachments and the other parts of MIME, encoded text among them. It shows a message as it came. |
 | [`ip`](docs/commands/ip.md) | MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
 | [`ntpd`](docs/commands/ntpd.md) | Reference clocks, such as a GPS receiver, and Network Time Security (NTS). |
 | [`socat`](docs/commands/socat.md) | TLS, SCTP, raw IP, and network interfaces. |
@@ -416,6 +426,8 @@ either, it isn't here.
 | [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
 | [`c++filt`](docs/commands/c++filt.md) | C++ names with parameter packs or `decltype`, and the newer names of Rust. It leaves them as they are. |
 | [`cron`](docs/commands/cron.md) | PAM, so neither `/etc/environment` nor `/etc/security/limits.conf` reaches a job. |
+| [`at`](docs/commands/at.md), [`atd`](docs/commands/atd.md) | PAM, so `/etc/security/limits.conf` does not reach a job. |
+| [`systemctl`](docs/commands/systemctl.md), [`journalctl`](docs/commands/journalctl.md) | Unit files, `mask`, `edit`, and the files of systemd's journal. They speak for the init and the logs of Breenix, and say so on any other system. |
 | [`top`](docs/commands/top.md) | The display by memory node. |
 | [`infocmp`](docs/commands/infocmp.md) | Comparing two sources (`-F`), and explaining the strings that start and reset a terminal (`-i`). |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
@@ -434,7 +446,9 @@ either, it isn't here.
 | [`passwd`](docs/commands/passwd.md), [`useradd`](docs/commands/useradd.md) | yes | only other trees (`-R`) | yes | yes |
 | [`logoutd`](docs/commands/logoutd.md) | yes | only other trees (`-R`) | only other trees (`-R`) | yes |
 | [`sshd`](docs/commands/sshd.md) | yes | only checks its settings | yes, without PAM | yes |
+| [`at`](docs/commands/at.md), [`atq`](docs/commands/atq.md), [`atrm`](docs/commands/atrm.md), [`batch`](docs/commands/batch.md), [`atd`](docs/commands/atd.md) | yes | only a folder of your own (`--spool`) | only a folder of your own (`--spool`) | yes |
 | [`shutdown`](docs/commands/shutdown.md), [`reboot`](docs/commands/reboot.md), [`halt`](docs/commands/halt.md), [`poweroff`](docs/commands/poweroff.md), [`telinit`](docs/commands/telinit.md) | yes | no | no | yes |
+| [`systemctl`](docs/commands/systemctl.md), [`journalctl`](docs/commands/journalctl.md), [`service`](docs/commands/service.md), [`timedatectl`](docs/commands/timedatectl.md), [`hostnamectl`](docs/commands/hostnamectl.md), [`localectl`](docs/commands/localectl.md) | no | no | no | yes |
 | [`lsusb`](docs/commands/lsusb.md) | yes | no | no | yes |
 | [`watchdog`](docs/commands/watchdog.md) | yes | only without a restart (`-q`) | only without a restart (`-q`) | yes |
 | [`ftpd`](docs/commands/ftpd.md) | yes | only anonymous clients | yes, without PAM | yes |
@@ -682,13 +696,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 16,758 cases. bcapture records the 15,415 marked
-`"source":"gnu"`, and the 1,343 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 16,069 rows, for 599 commands: 15,927 name a pinned reference
-program (569 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 17,299 cases. bcapture records the 15,762 marked
+`"source":"gnu"`, and the 1,537 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 16,605 rows, for 613 commands: 16,463 name a pinned reference
+program (758 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 725 of 16,758
-cases have no ORACLE row (725 of the 1,343 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 730 of 17,299
+cases have no ORACLE row (730 of the 1,537 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

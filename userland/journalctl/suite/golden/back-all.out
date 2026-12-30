@@ -1,0 +1,9 @@
+Dec 28 23:21:00 here sshd[41]: Accepted publickey for ann
+-- Boot 22222222222222222222222222222222 --
+Dec 30 00:20:00 here kernel: Memory: 512 MiB
+Dec 30 00:20:05 here sshd[52]: Accepted publickey for bob
+Dec 30 00:20:06 here web: before the clock was set back
+Dec 29 22:20:10 here app[60]: after the clock was set back
+Dec 29 22:20:11 here sshd[90]: Accepted publickey for mallory
+Dec 29 22:20:12 here web: still here
+Dec 29 22:20:13 here CRON[95]: (ann) CMD (date)

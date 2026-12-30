@@ -1,0 +1,122 @@
+{
+ "format": 1,
+ "program": "atd",
+ "binary": "atd",
+ "cases": [
+  {
+   "id": "run",
+   "argv": [
+    "-s",
+    "--spool",
+    "spool"
+   ],
+   "source": "manual",
+   "fixture": "due",
+   "tree": [
+    "spool"
+   ]
+  },
+  {
+   "id": "run-left-over",
+   "argv": [
+    "-s",
+    "-l",
+    "1000",
+    "-b",
+    "1",
+    "--spool",
+    "spool"
+   ],
+   "source": "manual",
+   "fixture": "left",
+   "tree": [
+    "spool"
+   ]
+  },
+  {
+   "id": "run-one-batch-job",
+   "argv": [
+    "-s",
+    "-l",
+    "100000",
+    "--spool",
+    "spool"
+   ],
+   "source": "manual",
+   "fixture": "batch"
+  },
+  {
+   "id": "refuse-writable",
+   "argv": [
+    "-s",
+    "--spool",
+    "spool"
+   ],
+   "source": "manual",
+   "fixture": "writable"
+  },
+  {
+   "id": "refuse-damaged",
+   "argv": [
+    "-s",
+    "--spool",
+    "spool"
+   ],
+   "source": "manual",
+   "fixture": "damaged"
+  },
+  {
+   "id": "open-folder",
+   "argv": [
+    "-s",
+    "--spool",
+    "spool"
+   ],
+   "source": "manual",
+   "fixture": "open"
+  },
+  {
+   "id": "bad-load",
+   "argv": [
+    "-l",
+    "x",
+    "--spool",
+    "spool"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "bad-interval",
+   "argv": [
+    "-b",
+    "x",
+    "--spool",
+    "spool"
+   ],
+   "source": "manual",
+   "fixture": "empty"
+  },
+  {
+   "id": "unknown-option",
+   "argv": [
+    "-z"
+   ],
+   "source": "manual"
+  },
+  {
+   "id": "help",
+   "argv": [
+    "--help"
+   ],
+   "source": "manual"
+  },
+  {
+   "id": "version",
+   "argv": [
+    "-V"
+   ],
+   "source": "manual"
+  }
+ ]
+}

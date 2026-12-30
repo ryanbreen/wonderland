@@ -1,0 +1,171 @@
+//! The openssl command (openssl(1ssl) and the pages of its commands), written from the manual
+//! pages, the RFCs, and what the command of Debian prints. The cryptography, certificates, and TLS
+//! are those of bu-cipher, bu-hash, and bu-tls.
+#![forbid(unsafe_code)]
+
+mod args;
+mod asn1parse;
+mod base64;
+mod ciphers;
+mod config;
+mod crl;
+#[cfg(test)]
+mod damaged;
+mod dgst;
+mod digests;
+mod enc;
+mod ext;
+mod files;
+mod generate;
+mod info;
+mod keygen;
+mod keys;
+mod keytool;
+mod make;
+mod names;
+mod passwd;
+mod pkcs12;
+mod pkeyutl;
+mod req;
+mod s_client;
+mod s_server;
+mod text;
+mod tls;
+mod trust;
+mod verify;
+mod x509;
+
+use std::{ffi::OsString, process::ExitCode};
+
+/// Why a command ends early: a line for standard error, if there is anything left to say, and the
+/// exit status.
+#[derive(Debug)]
+pub struct Fault {
+    text: String,
+    status: u8,
+}
+pub type Result<T> = std::result::Result<T, Fault>;
+fn fault(text: impl Into<String>) -> Fault {
+    Fault {
+        text: text.into(),
+        status: 1,
+    }
+}
+fn fail<T>(text: impl Into<String>) -> Result<T> {
+    Err(fault(text))
+}
+fn help(usage: &str, about: &str, tables: &[&[args::Row]]) -> Result<()> {
+    let mut out = files::Out::standard();
+    out.add(args::help(usage, about, tables));
+    out.close()
+}
+
+type Run = fn(&[OsString]) -> Result<()>;
+/// The commands, in the order of a list.
+const COMMANDS: [(&str, Run); 26] = [
+    ("asn1parse", asn1parse::main),
+    ("ciphers", info::ciphers),
+    ("crl", crl::main),
+    ("dgst", dgst::main),
+    ("ec", keytool::ec),
+    ("ecparam", keytool::ecparam),
+    ("enc", enc::main),
+    ("genpkey", keygen::genpkey),
+    ("genrsa", keygen::genrsa),
+    ("help", info::help),
+    ("list", info::list),
+    ("passwd", passwd::main),
+    ("pkcs12", pkcs12::main),
+    ("pkcs8", keytool::pkcs8),
+    ("pkey", keytool::pkey),
+    ("pkeyutl", pkeyutl::main),
+    ("prime", info::prime),
+    ("rand", info::rand),
+    ("req", req::main),
+    ("rsa", keytool::rsa),
+    ("s_client", s_client::main),
+    ("s_server", s_server::main),
+    ("speed", speed),
+    ("verify", verify::main),
+    ("version", info::version),
+    ("x509", x509::main),
+];
+/// Those of the original that are missing here.
+const MISSING: [&str; 27] = [
+    "ca",
+    "cmp",
+    "cms",
+    "crl2pkcs7",
+    "dhparam",
+    "dsa",
+    "dsaparam",
+    "engine",
+    "errstr",
+    "fipsinstall",
+    "gendsa",
+    "info",
+    "kdf",
+    "mac",
+    "nseq",
+    "ocsp",
+    "pkcs7",
+    "pkeyparam",
+    "rehash",
+    "rsautl",
+    "s_time",
+    "sess_id",
+    "skeyutl",
+    "smime",
+    "spkac",
+    "srp",
+    "storeutl",
+];
+fn speed(_: &[OsString]) -> Result<()> {
+    fail("speed: This command is not built")
+}
+
+pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
+    let args: Vec<OsString> = args.skip(1).collect();
+    match run(&args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(own) => {
+            if !own.text.is_empty() {
+                bu_sys::eprintln!("{}", own.text);
+            }
+            ExitCode::from(own.status)
+        }
+    }
+}
+fn run(args: &[OsString]) -> Result<()> {
+    let name = args
+        .first()
+        .map(|own| own.to_string_lossy())
+        .unwrap_or("help".into());
+    let rest = args.get(1..).unwrap_or_default();
+    // The first word can be an option for the two that have to answer to any program.
+    let name = match &name[..] {
+        "-help" | "--help" | "-h" => "help",
+        "-version" | "--version" | "-v" => {
+            let mut out = files::Out::standard();
+            out.line(bu_diag::version_line("openssl", env!("CARGO_PKG_VERSION")));
+            return out.close();
+        }
+        own => own,
+    };
+    if let Some((_, own)) = COMMANDS.iter().find(|own| own.0 == name) {
+        return own(rest);
+    }
+    if digests::is(name) {
+        return dgst::named(name, rest);
+    }
+    if name == "base64" || ciphers::is(name) {
+        return enc::named(name, rest);
+    }
+    if MISSING.contains(&name) || ["ts", "zlib", "brotli", "zstd"].contains(&name) {
+        return fail(format!("{name}: This command is not built"));
+    }
+    let shown = String::from_utf8_lossy(&bu_tls::printable(name.as_bytes())).into_owned();
+    fail(format!(
+        "Invalid command '{shown}'; type \"help\" for a list."
+    ))
+}

@@ -1,0 +1,17 @@
+[package]
+name = "bu-service"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+bu-diag = { path = "../bu-diag" }
+bu-opt = { path = "../bu-opt" }
+bu-proc = { path = "../bu-proc" }
+bu-quote = { path = "../bu-quote" }
+bu-sys = { path = "../bu-sys" }
+bu-time = { path = "../bu-time" }
+
+[lints]
+workspace = true

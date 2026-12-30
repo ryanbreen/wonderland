@@ -1,0 +1,29 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 1 visible true
+1|Message contains:
+2|To: carl
+3|Bcc: dan
+4|MIME-Version: 1.0
+5|Content-Type: text/plain; charset="UTF-8"
+6|Content-Transfer-Encoding: 8bit
+8|See:
+9|        From eve Mon Dec 28 10:20:30 2026
+10|        Date: Mon, 28 Dec 2026 10:20:30 -0500
+11|        From: eve
+12|        To: ann, ben@example.org
+13|        Cc: Carl <carl@example.org>, ann@example.org
+14|        Subject: A second one, with a subject that is much longer than the line
+15|of a list of messages can hold
+16|        Message-Id: <2@example.org>
+17|        Status: RO
+19|        Second text.
+21|(continue)
+22|~x
+23|& x
