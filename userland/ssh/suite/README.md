@@ -13,5 +13,6 @@ A case cannot reach a server. `side_by_side.py` runs whole sessions, by hand and
 container: it makes a server, accounts, and keys for the test, and prints what a user sees.
 Its transcripts with Debian's ssh and with ours are to be the same. The scene `passphrases` needs
 [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) in `/usr/local/bin`, owned by root, and `displays`
-needs Debian's xvfb, xauth, and x11-utils. The unit tests of
+needs Debian's xvfb, xauth, and x11-utils. The scene `tunnels` needs /dev/net/tun and iproute2, and the right to make
+network devices, so it does nothing in most containers. The unit tests of
 `ssh` hold the rules of trust in hosts, the configuration file, and the escape keys.

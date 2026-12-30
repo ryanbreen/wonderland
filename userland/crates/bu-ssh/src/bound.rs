@@ -100,14 +100,16 @@ pub struct Route {
 impl Route {
     /// The route of `[HOST>][USER@]HOST`, with the keys that the known hosts have for it.
     pub fn named(text: &str, known: &[Line]) -> std::result::Result<Self, String> {
-        let bad = |what: &str| Err(format!("Invalid key destination constraint \"{what}\""));
         let hop = |text: &str| -> std::result::Result<Hop, String> {
             let (user, name) = match text.rsplit_once('@') {
                 Some((user, name)) => (user, name),
                 None => ("", text),
             };
             if name.is_empty() {
-                return bad(&format!("{text}: it names no host"));
+                let why = "does not specify user or host";
+                return Err(format!(
+                    "Invalid key destination constraint \"{text}\": {why}"
+                ));
             }
             // A key that is revoked for the host is none of its keys, wherever it stands.
             let lines = known.iter().filter(|line| line.names(name));

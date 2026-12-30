@@ -88,7 +88,13 @@ fn connect(plan: &Plan) -> Result<u8, Exit> {
     if let Some(order) = &plan.order {
         return share::order(plan, order);
     }
-    match share::join(plan)? {
+    let joined = share::join(plan)?;
+    if !matches!(joined, Joined::Alone) && Layer::named(settings.word("tunnel")).is_some() {
+        log::info(
+            "A session on a shared connection makes no tunnel: only the master can have one.",
+        );
+    }
+    match joined {
         Joined::Alone => {}
         Joined::Road(pipe) => {
             if let Some(status) = Client::shared(plan, pipe) {

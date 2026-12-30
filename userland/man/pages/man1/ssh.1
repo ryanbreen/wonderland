@@ -23,6 +23,7 @@ ssh \- log in on another computer, and run commands there
 .RB [ \-R " FORWARD" ]
 .RB [ \-S " PATH" ]
 .RB [ \-W " HOST:PORT" ]
+.RB [ \-w " TUNNEL" ]
 [USER@]HOST [COMMAND [ARGUMENT...]]
 .br
 .B ssh \-Q
@@ -55,9 +56,14 @@ StrictHostKeyChecking, which says what happens without a question.
 ssh tries what the server allows, in this order: keys, questions of the server (keyboard-interactive), and a
 password.
 .PP
-The keys are those of your agent (see ssh\-agent(1)), when SSH_AUTH_SOCK names one, and the files ~/.ssh/id_rsa, ~/.ssh/id_ecdsa, and
-~/.ssh/id_ed25519, or those that \-i and IdentityFile name. A file has to be yours alone: when others can
+The keys are those of your agent (see ssh\-agent(1)), when SSH_AUTH_SOCK names one, and the files ~/.ssh/id_rsa, ~/.ssh/id_ecdsa,
+~/.ssh/id_ecdsa_sk, ~/.ssh/id_ed25519, and ~/.ssh/id_ed25519_sk, or those that \-i and IdentityFile name. A file has to be yours alone: when others can
 read it, it is not used. A certificate for a key is in the file with the same name and \-cert.pub at its end.
+.PP
+A key whose kind ends in \-sk is in a security key, and its file only tells which one. ssh says so when you have to touch the device, and asks
+for its PIN when the key needs it. This works on Linux. ssh\-keygen(1) makes such keys.
+.PP
+ssh tells the agent which server it is connected to, for keys that ssh\-add(1) limits to some hosts.
 .PP
 A passphrase, a password, and the answer to a question come from the terminal and are not shown there. No option takes
 one. Without a terminal, or as SSH_ASKPASS_REQUIRE says, the program that SSH_ASKPASS names asks for
@@ -98,7 +104,7 @@ Send one ~.
 Several runs of ssh can share one connection. Only the first one logs in, and the others begin at once. \-M makes ssh a master, which
 listens at the socket of \-S or ControlPath. Another ssh with the same path uses its connection, and makes one of its own when no
 master is there. With ControlMaster auto in ssh_config(5), each ssh does what is right by itself, and with ControlPersist the
-connection stays in the background after the first session.
+connection stays in the background after the first session. The other ssh, or the master, can also be that of OpenSSH.
 .PP
 Whoever can use the socket can act as you on the server, without a login. Only you can connect to it. Put it in a folder that nobody
 else can write to, with %C in its name, so that each server and user has one of its own.
@@ -131,6 +137,15 @@ to connect to:
 .PP
 A SOCKET is the path of a Unix socket. An IPv6 address needs [ and ] around it. Without ADDRESS, only programs on the
 same computer can connect. An empty ADDRESS or * lets everyone connect.
+.SS Tunnels
+\-w makes a network device here and another one on the server, and carries packets between them, so that whole networks can reach each other.
+It works on Linux, and between ssh and the sshd of OpenSSH, FreeBSD, and others too. The server needs PermitTunnel in sshd_config(5). At both ends, making the
+device takes root, or a device that root has made for the user before, as with ip tuntap add dev tun3 mode tun user una.
+.PP
+ssh and sshd give the devices no addresses. Do that with ip(8) when they are there, as under EXAMPLES. The devices are gone when the connection
+ends, except those that were there before. ssh stays until then, also when the command has ended.
+.PP
+Tunnel ethernet in ssh_config(5) carries whole Ethernet frames, between devices with the names tap0, tap1, and so on, that a bridge can take in.
 .SH OPTIONS
 .TP
 .BR \-4 ", " \-6
@@ -274,6 +289,10 @@ each packet of the protocol. They are the levels DEBUG, DEBUG2, and DEBUG3 of Lo
 .BI \-W " HOST:PORT"
 Connect the standard input and output with HOST from the server, and run no command.
 .TP
+.BI \-w " LOCAL[:REMOTE]"
+Make a tunnel between the device tunLOCAL here and tunREMOTE on the server. Each is a number, or any for the next free one, which counts for REMOTE when it
+is missing. It is TunnelDevice and Tunnel point\-to\-point in one, but Tunnel ethernet before it stays.
+.TP
 .BR \-X ", " \-Y
 Let programs with windows, which run on the server, use your display (X11 forwarding). The server puts a display of its own into DISPLAY for them. It needs X11Forwarding
 yes in sshd_config(5) and xauth(1) there, and here DISPLAY and xauth(1). When the server says no, ssh says so and goes on without.
@@ -335,7 +354,7 @@ The settings, as ssh_config(5) describes them.
 .B ~/.ssh/known_hosts, /etc/ssh/ssh_known_hosts
 The keys of servers.
 .TP
-.B ~/.ssh/id_rsa, ~/.ssh/id_ecdsa, ~/.ssh/id_ed25519
+.B ~/.ssh/id_rsa, ~/.ssh/id_ecdsa, ~/.ssh/id_ecdsa_sk, ~/.ssh/id_ed25519, ~/.ssh/id_ed25519_sk
 Your keys. The public one of each has .pub at the end of its name.
 .SH EXAMPLES
 Log in as una on port 2222.
@@ -375,21 +394,26 @@ ssh \-S ~/.ssh/%C web.example.com uptime
 ssh \-S ~/.ssh/%C web.example.com 'df \-h /'
 ssh \-S ~/.ssh/%C \-O exit web.example.com
 .EE
+.PP
+Reach the network 10.1.0.0/24 behind a server, as root at both ends. With \-f, the prompt is there once the tunnel is.
+.EX
+ssh \-f \-w 0:0 root@gate.example.com 'ip addr add 10.9.0.2 peer 10.9.0.1 dev tun0; ip link set tun0 up; sleep 5'
+ip addr add 10.9.0.1 peer 10.9.0.2 dev tun0
+ip link set tun0 up
+ip route add 10.1.0.0/24 via 10.9.0.2
+.EE
 .SH LIMITS
 This is missing. Each of these options ends ssh with an error that says so.
 .IP \(bu 2
 \-O proxy
 .IP \(bu 2
-Logins with Kerberos (\-K), keys of a token or a smart card (\-I), and tunnels (\-w).
+Logins with Kerberos (\-K), and keys of a token or a smart card (\-I).
 .PP
 These are missing too:
 .IP \(bu 2
-Keys of security devices (ed25519\-sk and ecdsa\-sk).
+Security keys and tunnels on macOS, FreeBSD, and Breenix. There ssh says that it has no way to them. An agent on another computer can have the security key.
 .IP \(bu 2
-Keys that
-.B ssh\-add \-h
-of OpenSSH limits to some hosts. ssh does not tell the agent which host it is connected to, so the agent refuses to
-sign.
+Security keys that know only U2F, which came before FIDO2, and those over NFC and Bluetooth.
 .IP \(bu 2
 The keywords that ssh_config(5) names under LIMITS.
 .PP
@@ -397,8 +421,9 @@ It differs from the original here:
 .IP \(bu 2
 A key in OpenSSH's format whose passphrase counts for more than 10000 rounds (ssh\-keygen \-a) is refused. The usual number is 24.
 .IP \(bu 2
-This ssh and the one of OpenSSH cannot share a connection with each other. When the other one listens at the socket, ssh says so and
-makes a connection of its own.
+SecurityKeyProvider and SSH_SK_PROVIDER name a device or a socket, and not a library, which would run in ssh and see what it sees.
+.IP \(bu 2
+A tunnel is made only on a connection to a host whose key is known, and \-w on a shared connection says that it has no effect.
 .IP \(bu 2
 With ControlMaster auto, the original deletes a file that is where the socket should be, whatever it is. ssh deletes only a socket
 at which nobody listens.
@@ -442,8 +467,6 @@ it, and someone who gives you an address could add options with it.
 .IP \(bu 2
 A ProxyJump for all hosts leaves out the host that ssh connects to. When hosts lead back to each other by ProxyJump or
 ProxyCommand, ssh ends with an error after 32 of them. The original starts more programs without an end in both cases.
-.IP \(bu 2
-\-G shows a list of algorithms without those that ssh lacks, which are the ones for security devices.
 .IP \(bu 2
 When a server wants a new password, the end of the input (ctrl\-D) in place of that password ends the request. The original then sends an
 empty one, although it says that this is how to quit.

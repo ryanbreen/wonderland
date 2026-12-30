@@ -4,10 +4,10 @@
 
 Make, show, change, convert, and certify keys for SSH, and sign files.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 41 of its [44 test cases](../../userland/ssh-keygen/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 41 of its [49 test cases](../../userland/ssh-keygen/suite).
 
 > [!NOTE]
-> **What's missing:** Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. [Limits](#limits) has more.
+> **What's missing:** Keys on smart cards. New keys in security keys, and signatures with them, work on Linux only. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. [Limits](#limits) has more.
 
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
@@ -86,7 +86,8 @@ ssh-keygen -Q -f revoked id_ed25519-cert.pub
 
 ```
 ssh-keygen [-q] [-t KIND] [-b BITS] [-C COMMENT] [-f FILE] [-N PASSPHRASE] [-m FORM]
-           [-a ROUNDS] [-Z CIPHER]
+           [-a ROUNDS] [-Z CIPHER] [-O OPTION] [-w PATH]
+ssh-keygen -K [-w PATH]
 ssh-keygen -A [-f FOLDER]
 ssh-keygen -p [-f FILE] [-P OLD] [-N NEW] [-m FORM] [-a ROUNDS] [-Z CIPHER]
 ssh-keygen -c [-f FILE] [-P PASSPHRASE] [-C COMMENT] [-a ROUNDS] [-Z CIPHER]
@@ -118,7 +119,7 @@ The other options look at a key that is there, change it, sign with it, or look 
 ### New keys
 
 - **`-t KIND`**\
-  ed25519, which is usual, ecdsa, or rsa. rsa-sha2-256 and rsa-sha2-512 are the same as rsa.
+  ed25519, which is usual, ecdsa, or rsa, or ed25519-sk or ecdsa-sk for a key in a security key. rsa-sha2-256 and rsa-sha2-512 are the same as rsa.
 
 - **`-b BITS`**\
   The size. For ecdsa it chooses the curve: 256, which is usual, 384, or 521. For rsa it is from 1024 to 8192, and 3072 is usual. A key of ed25519 has only one size.
@@ -146,6 +147,43 @@ The other options look at a key that is there, change it, sign with it, or look 
 
 - **`-q`**\
   Say nothing.
+
+### Keys in security keys
+
+A security key is a small device that you plug in, which makes signatures when somebody touches it. A key of the kind ed25519-sk or ecdsa-sk has its private half in the device, which never gives it away. The private file only tells the device which key it is, so a thief needs the device too. Such a key logs in, signs files, and can be an authority, as each other key. This works on Linux with devices for FIDO2 on USB. Your user has to be able to write to the `/dev/hidraw` file of the device, as systemd arranges it for whoever sits at the computer.
+
+- **`-K`**\
+  Save the keys that the security key keeps for SSH into files in this folder, such as `id_ed25519_sk_rk`. It asks for the PIN.
+
+- **`-w PATH`**\
+  The security key, if it is not the one that is plugged in: the path of a device, or the socket of a program that acts as one. `SSH_SK_PROVIDER` can name it too.
+
+- **`-O OPTION`**\
+  For a new key of these kinds:
+
+  - **`resident`**\
+    Let the security key keep the key, so that `-K` of this program and of [ssh-add(1)](ssh-add.md) find it on another computer. Whoever has the device and its PIN can do that too.
+
+  - **`verify-required`**\
+    Ask for the PIN for each signature.
+
+  - **`no-touch-required`**\
+    Sign without a touch. Servers refuse such a signature, except where a line of `authorized_keys` has no-touch-required.
+
+  - **`application=NAME`**\
+    What the key is for. It begins with ssh:, which is also the usual one. A security key keeps one key of each kind for an application and a user.
+
+  - **`user=NAME`**\
+    The user that a resident key belongs to, for several of them.
+
+  - **`device=PATH`**\
+    The same as `-w`.
+
+  - **`challenge=FILE`**\
+    What the maker's certificate of the device is to sign: the bytes of FILE, and not a number by chance.
+
+  - **`write-attestation=FILE`**\
+    Save what the device says about itself, for those who want to check which device made the key.
 
 ### Keys that are there
 
@@ -232,7 +270,7 @@ A certificate is a public key that an authority has signed, which is a key itsel
     Take the certificate only from these addresses and networks, such as 192.0.2.7,2001:db8::/32.
 
   - **`verify-required`**, **`no-touch-required`**\
-    For security keys, which this ssh does not have.
+    For a key in a security key: servers want its PIN for each login, or let it log in without a touch.
 
   - **`critical:NAME=VALUE`**, **`extension:NAME=VALUE`**\
     Something else, with or without a value. A server that does not know NAME refuses the certificate for critical, and ignores extension.
@@ -376,6 +414,9 @@ The options are these:
 - **`PATH`**\
   The folders where ssh-keygen looks for bcrypt-pbkdf.
 
+- **`SSH_SK_PROVIDER`**\
+  The security key, as with `-w`.
+
 ## Files
 
 - **`~/.ssh/id_ed25519`**, **`~/.ssh/id_ecdsa`**, **`~/.ssh/id_rsa`**\
@@ -392,10 +433,10 @@ The options are these:
 This is missing. Each of these options ends ssh-keygen with an error that says so.
 
 - Primes for a key exchange (`-M`).
-- Keys in hardware: security keys (ed25519-sk, ecdsa-sk, `-K`, and `-w`), and tokens and smart cards (`-D`).
-- `-O` without `-r`, `-s`, or `-Y`, and `-U` without `-s` or `-Y` sign.
-- Signatures of files by security keys. `-Y` does not check them either.
-- Certificates of security keys. `-L` does not show them either.
+- Keys of tokens and smart cards (`-D`).
+- `-O` without a task that it is about, and `-U` without `-s` or `-Y` sign.
+
+Security keys work on Linux only, and not when they know only U2F, which came before FIDO2, or are reached over NFC or Bluetooth. `-w` takes no library, which would run in ssh-keygen and see the keys. The signatures and certificates of such keys are checked and shown on all systems.
 
 These differ from the original on purpose, because a key or a file could get lost, or a bad key could pass:
 
