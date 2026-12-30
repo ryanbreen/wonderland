@@ -42,7 +42,7 @@ def reset(rules, files):
     shutil.copytree("/t/pam.d", "/etc/pam.d")
     put("/etc/pam.d/other", "auth required pam_deny.so\naccount required pam_deny.so\nsession required pam_deny.so\npassword required pam_deny.so\n")
     put("/t/show", SHOW, 0o755)
-    put("/etc/sudoers", "Defaults !lecture\nroot ALL=(ALL:ALL) ALL\nann ALL=(ALL:ALL) ALL\nbob ALL=(ALL) NOPASSWD: ALL\n", 0o440)
+    put("/etc/sudoers", "Defaults !lecture\n@includedir /etc/sudoers.d\nroot ALL=(ALL:ALL) ALL\nann ALL=(ALL:ALL) ALL\nbob ALL=(ALL) NOPASSWD: ALL\n", 0o440)
     for path in ("/etc/environment", "/etc/security/limits.conf", "/etc/security/group.conf", "/etc/security/opasswd", "/etc/default/locale", "/etc/motd", "/etc/security/access.conf", "/etc/security/time.conf"):
         put(path, "")
     for path in ("/run/faillock", "/run/sudo", "/run/motd.dynamic", "/etc/nologin", "/var/mail/ann", "/var/log/lastlog", "/var/lib/lastlog/lastlog2.db"):
@@ -53,8 +53,10 @@ def reset(rules, files):
                 os.unlink(f"/etc/pam.d/{name}")
             else:
                 put(f"/etc/pam.d/{name}", text)
+    shutil.rmtree("/etc/sudoers.d", ignore_errors=True)
+    os.makedirs("/etc/sudoers.d")
     for path, text in files.items():
-        put(path, text)
+        put(path, text, 0o440 if "sudoers" in path else 0o644)
 
 
 def play(argv, uid, steps, env):
@@ -80,8 +82,12 @@ def play(argv, uid, steps, env):
     os.close(slave)
     said, seen, status, steps, ends = b"", 0, None, list(steps), time.time() + 25
     while time.time() < ends:
-        if steps and steps[0][0].encode() in said[seen:]:
-            wanted, what = steps.pop(0)
+        # A step can wait for one of two texts, with an answer for each.
+        step = steps[0] if steps else ()
+        ready = [(text, what) for text, what in zip(step[::2], step[1::2]) if text.encode() in said[seen:]]
+        if ready:
+            wanted, what = ready[0]
+            steps.pop(0)
             seen = said.index(wanted.encode(), seen) + len(wanted)
             time.sleep(0.15)
             if isinstance(what, int):
@@ -179,11 +185,12 @@ for program, argv, uid in (("su", ["su", "bob", "-c", "id"], 1000), ("su by root
     for part, words in (("auth=success", "auth_err perm_denied user_unknown maxtries abort authinfo_unavail cred_insufficient"), ("cred=success", "cred_err cred_unavail"), ("acct=success", "perm_denied acct_expired authtok_expired new_authtok_reqd user_unknown auth_err"), ("open_session=success", "session_err perm_denied"), ("close_session=success", "session_err")):
         for word in words.split():
             text = TRACE.replace(part, part.split("=")[0] + "=" + word)
-            steps = (("$ ", "exit\n"),) if program.startswith("login") else ()
+            steps = (("$ ", "exit\n", "login: ", "\x04"),) if program.startswith("login") else ()
             case(f"{program} {part.split('=')[0]} {word}", argv, uid, steps, {SERVICES: text})
-    case(f"{program} chauthtok refused", argv, uid, (), {SERVICES: TRACE.replace("acct=success", "acct=new_authtok_reqd").replace(" chauthtok=success", " chauthtok=authtok_err")})
+    steps = (("$ ", "exit\n", "login: ", "\x04"),) if program.startswith("login") else ()
+    case(f"{program} chauthtok refused", argv, uid, steps, {SERVICES: TRACE.replace("acct=success", "acct=new_authtok_reqd").replace(" chauthtok=success", " chauthtok=authtok_err")})
     for name, text in (("no rules", None), ("damaged", TRACE + "auth required\n"), ("unknown module", "auth required pam_nope.so\n" + TRACE), ("missing include", "@include nowhere\n" + TRACE), ("empty", ""), ("a folder's worth", "session required pam_nope.so\n" + TRACE)):
-        case(f"{program} {name}", argv, uid, (), {SERVICES if text is not None else SERVICES[:-6]: text})
+        case(f"{program} {name}", argv, uid, steps, {SERVICES if text is not None else SERVICES[:-6]: text})
 
 # The packaged rules, as they are.
 SECRET = ("assword", "good-secret\n")
@@ -207,6 +214,14 @@ for name, argv, uid, steps, files in (
     ("login limits", ["login", "-f", "ann"], 0, (("$ ", "ulimit -n\n"), ("$ ", "exit\n")), {"/etc/security/limits.conf": "ann - nofile 77\n"}), ("login too many", ["login", "-f", "ann"], 0, (), {"/etc/security/limits.conf": "ann - maxlogins 0\n"}),
 ):
     case("packaged " + name, argv, uid, steps, files=files)
+MORE = {"/etc/environment": "AA=1\nPATH=/x:/bin:/usr/bin\nHOME=/home\nMAIL=/x\nTERM=vt100\n"}
+case("packaged su too many", ["su", "bob", "-c", "id"], 0, (), files={"/etc/security/limits.conf": "bob - maxlogins 0\n"})
+case("packaged su login mail", ["su", "-", "bob"], 0, (("$ ", "exit\n"),), files={"/var/mail/bob": "From x\n"})
+case("packaged login environment", ["login", "-f", "ann"], 0, (("$ ", "env | sort\n"), ("$ ", "exit\n")), files=MORE)
+case("packaged sudo login environment", ["sudo", "-i", "-u", "ann", "env"], 1001, (), files=MORE)
+case("packaged sudo too many", ["sudo", "-u", "ann", "id"], 1001, (), files={"/etc/security/limits.conf": "ann - maxlogins 0\n"})
+case("packaged sudo must", ["sudo", "id"], 1004, (("assword", "good-secret\n"),), files={"/etc/sudoers.d/must": "must ALL=ALL\n"})
+case("packaged sudo gone", ["sudo", "id"], 1003, (("assword", "good-secret\n"),), files={"/etc/sudoers.d/must": "gone ALL=ALL\n"})
 EXTRA = {"su": "auth sufficient pam_rootok.so\nauth required pam_deny.so\nauth optional pam_group.so\nsession required pam_permit.so\naccount required pam_permit.so\n"}
 case("groups of the rules", ["su", "bob", "-c", "id"], 0, (), {"su": "auth optional pam_group.so\n" + EXTRA["su"]}, {"/etc/security/group.conf": "su;*;bob;Al0000-2400;more\n"})
 case("groups of the rules and of the call", ["su", "-G", "extra", "bob", "-c", "id"], 0, (), {"su": "auth optional pam_group.so\n" + EXTRA["su"]}, {"/etc/security/group.conf": "su;*;bob;Al0000-2400;more\n"})
@@ -259,4 +274,5 @@ def main():
     print(f"{many} cases, {wrong} differ")
 
 
-main()
+if __name__ == "__main__":
+    main()

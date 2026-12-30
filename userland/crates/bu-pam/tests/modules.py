@@ -402,6 +402,11 @@ for args in ("hello", "hello %u on %t from %H as %U at %s", "a  b", "%%x%n", "fi
 case("echo without items", "auth required pam_echo.so [%u|%t|%H|%U|%s]", "call a", "ann")
 
 case("debug", "auth required pam_debug.so auth=user_unknown cred=cred_err\naccount required pam_debug.so acct=acct_expired\nsession required pam_debug.so open_session=session_err close_session=perm_denied\npassword required pam_debug.so prechauthtok=success chauthtok=authtok_err", "call a;call c;call d;call m;call o;call x;call k", "ann")
+case("debug silent", "auth required pam_debug.so\nsession required pam_debug.so", "call a silent;call o silent", "ann")
+case("exec silent", "auth required pam_exec.so stdout /w0/s\nsession required pam_exec.so /none", "call a silent;call o silent", "ann", files={"/w0/s": SH}, before="chmod 755 /w0/s")
+case("limits too many silent", "session required pam_limits.so", "call o silent", "ann", files={"/etc/security/limits.conf": "ann - maxlogins 0\n"})
+case("unix account silent", "account required pam_unix.so", "call m silent", "gone")
+case("unix password silent", "password required pam_unix.so", word("good-secret") + "call k silent", "ann", uid=1000)
 for args in ("auth=nope", "nope", "auth=user_unknown auth=success", "auth=SUCCESS", "auth=", "prechauthtok=try_again"):
     case(f"debug {args}", f"auth required pam_debug.so {args}\npassword required pam_debug.so {args}", "call a;call c;call k", "ann")
 
