@@ -1,0 +1,468 @@
+//! Finds a pattern rule for a file that has no recipe, and puts the suffix rules among them.
+use crate::{
+    builtin,
+    files::{Dep, FileId, Line, Recipe, Rule},
+    reader::{directory_for, fill_behind, quoted_words, search_path},
+    text::{is_space, split_directory, words, Pattern, Str},
+    vars::{Automatic, Frame},
+    Make, Res,
+};
+use std::rc::Rc;
+
+/// The rule that a search found, with the rules for the files in between.
+pub struct Match {
+    rule: usize,
+    target: usize,
+    stem: Str,
+    directory: Str,
+    needs: Vec<Need>,
+}
+struct Need {
+    name: Str,
+    plain: bool,
+    order: bool,
+    wait: bool,
+    through: Option<Box<Match>>,
+}
+
+/// Which rules can match a name, by the last character of their patterns.
+#[derive(Default)]
+pub struct Index {
+    ends: Vec<Vec<usize>>,
+    /// Those that end in the `%`.
+    open: Vec<usize>,
+    /// How many rules it has. More of them need a new one.
+    rules: usize,
+}
+
+fn builtin_recipe(text: &str) -> Rc<Recipe> {
+    let lines = text.split('\n').map(|line| Line { text: line.as_bytes().into(), number: 0 }).collect();
+    Rc::new(Recipe { file: None, lines, prefix: b'\t' })
+}
+
+impl Make {
+    /// After the makefiles: turn the suffix rules into pattern rules, and add the ones that
+    /// everybody has.
+    pub fn finish_rules(&mut self) {
+        let suffixes: Vec<Str> = match self.names.get(&b".SUFFIXES"[..]).copied() {
+            Some(file) => {
+                let mut deps = Vec::new();
+                for item in &self.files[file].items {
+                    if let crate::files::Added::Deps(some) = &item.added {
+                        deps.extend(some.iter().map(|dep| self.files[dep.file].name.clone()));
+                    }
+                }
+                deps
+            }
+            None => Vec::new(),
+        };
+        self.suffixes = suffixes.clone();
+        let places: crate::text::Map<Str, usize> = suffixes.iter().enumerate().rev().map(|(at, name)| (name.clone(), at)).collect();
+        // Each is the places of its suffixes, where nothing comes before the first one.
+        let mut found: Vec<(usize, usize, Rc<Recipe>)> = Vec::new();
+        let mut plain = Vec::new();
+        for file in self.files.iter().filter(|file| file.name.starts_with(b".")) {
+            let Some(recipe) = &file.recipe else { continue };
+            let whole = places.get(&file.name).map(|&from| (from, 0));
+            let mut pairs = (1..file.name.len()).filter(|&at| file.name[at] == b'.').filter_map(|at| {
+                let (&from, &to) = (places.get(&file.name[..at])?, places.get(&file.name[at..])?);
+                Some((from, to + 1))
+            });
+            let Some((from, to)) = whole.or_else(|| pairs.next()) else { continue };
+            if !file.items.iter().all(|item| matches!(&item.added, crate::files::Added::Deps(deps) if deps.is_empty())) {
+                // For POSIX it is a rule for a file with this name, and nothing else.
+                if self.posix {
+                    plain.push((from, to));
+                    continue;
+                }
+                let place = recipe.place(recipe.first_line());
+                self.say_at(Some(&place), b"warning: ignoring prerequisites on suffix rule definition");
+            }
+            found.push((from, to, recipe.clone()));
+        }
+        let own: crate::text::Set<(usize, usize)> = found.iter().map(|&(from, to, _)| (from, to)).chain(plain).collect();
+        if !self.options.no_builtin_rules {
+            for (from, to, recipe) in builtin::SUFFIX_RULES {
+                let Some(&start) = places.get(from.as_bytes()) else { continue };
+                let end = if to.is_empty() { Some(0) } else { places.get(to.as_bytes()).map(|at| at + 1) };
+                let Some(end) = end else { continue };
+                if !own.contains(&(start, end)) {
+                    found.push((start, end, builtin_recipe(recipe)));
+                }
+            }
+        }
+        found.sort_by_key(|&(from, to, _)| (from, to));
+        let mut found = found.into_iter().peekable();
+        let simple = |target: Vec<u8>, dep: Option<Vec<u8>>, recipe: Option<Rc<Recipe>>| Rule {
+            targets: vec![(target.as_slice().into(), Pattern::new(&target))],
+            deps: dep.into_iter().map(|dep| crate::files::RuleDep { text: dep.into(), plain: false, order: false, wait: false }).collect(),
+            later: None,
+            recipe,
+            terminal: false,
+            busy: false,
+        };
+        for (at, suffix) in suffixes.iter().enumerate() {
+            let named = [b"%", &suffix[..]].concat();
+            // It has no recipe, and says that such a name is of a kind of its own.
+            self.add_rule(simple(named.clone(), None, None), false);
+            while let Some((_, to, recipe)) = found.next_if(|&(from, ..)| from == at) {
+                let target = match to {
+                    0 => b"%".to_vec(),
+                    to if *suffixes[to - 1] == *b".a" => {
+                        self.add_rule(simple(b"(%.o)".to_vec(), Some(named.clone()), Some(recipe.clone())), false);
+                        [b"%", &suffixes[to - 1][..]].concat()
+                    }
+                    to => [b"%", &suffixes[to - 1][..]].concat(),
+                };
+                self.add_rule(simple(target, Some(named.clone()), Some(recipe)), false);
+            }
+        }
+        if !self.options.no_builtin_rules {
+            for (target, terminal, deps, recipe) in builtin::PATTERN_RULES {
+                let deps = self.rule_deps(deps.as_bytes());
+                let mut rule = simple(target.into(), None, Some(builtin_recipe(recipe)));
+                rule.terminal = terminal;
+                rule.deps = deps;
+                self.add_rule(rule, false);
+            }
+        }
+    }
+
+    /// Look in the search paths for a file that is not where its name says.
+    pub fn search_paths(&mut self, name: &[u8]) -> Option<Str> {
+        if name.starts_with(b"/") || (self.vpaths.is_empty() && self.general_path.is_empty()) {
+            return None;
+        }
+        let directories: Vec<Str> = self
+            .vpaths
+            .iter()
+            .filter(|(_, pattern, _)| pattern.matches(name))
+            .flat_map(|(_, _, directories)| directories.iter().cloned())
+            .chain(self.general_path.iter().cloned())
+            .collect();
+        for directory in directories {
+            let path = [&directory[..], name].join(&b'/');
+            if self.tree.exists(&path) {
+                return Some(path.into());
+            }
+        }
+        None
+    }
+
+    /// Find the file that `-lNAME` stands for.
+    pub fn library(&mut self, name: &[u8]) -> Option<Str> {
+        let base = name.strip_prefix(b"-l")?;
+        let patterns = self.expand_name(b".LIBPATTERNS").unwrap_or_default();
+        for pattern in words(&patterns) {
+            let pattern = Pattern::new(pattern);
+            if pattern.is_plain() {
+                continue;
+            }
+            let mut file = Vec::new();
+            pattern.fill(base, &mut file);
+            if self.tree.exists(&file) {
+                return Some(file.into());
+            }
+            if let Some(path) = self.search_paths(&file) {
+                return Some(path);
+            }
+            for directory in [&b"/lib/"[..], b"/usr/lib/", b"/usr/local/lib/"] {
+                let path = [directory, &file].concat();
+                if self.tree.exists(&path) {
+                    return Some(path.into());
+                }
+            }
+        }
+        None
+    }
+
+    /// The general search path, from the variable `VPATH`.
+    pub fn read_general_path(&mut self) -> Res<()> {
+        let value = self.expand_name(b"VPATH")?;
+        self.general_path = search_path(&value);
+        let value = self.expand_name(b"GPATH")?;
+        self.kept_path = value.split(|&byte| byte == b':' || is_space(byte)).filter(|name| !name.is_empty()).map(Str::from).collect();
+        Ok(())
+    }
+
+    fn index_rules(&mut self) {
+        if self.index.rules == self.rules.len() && !self.index.ends.is_empty() {
+            return;
+        }
+        let mut index = Index { ends: vec![Vec::new(); 256], open: Vec::new(), rules: self.rules.len() };
+        for (at, rule) in self.rules.iter().enumerate() {
+            for (_, pattern) in &rule.targets {
+                let list = match pattern.after.as_ref().and_then(|after| after.last()) {
+                    Some(&last) => &mut index.ends[usize::from(last)],
+                    None => &mut index.open,
+                };
+                if list.last() != Some(&at) {
+                    list.push(at);
+                }
+            }
+        }
+        self.index = index;
+    }
+
+    /// Give a file the recipe and the prerequisites of a pattern rule that fits.
+    pub fn search_rule(&mut self, file: FileId, depth: u32) -> Res<bool> {
+        self.index_rules();
+        let name = self.files[file].path().clone();
+        let name = if self.files[file].found.is_some() { self.files[file].name.clone() } else { name };
+        self.debug(depth, 'i', || [b"Looking for an implicit rule for '", &name[..], b"'."].concat());
+        let mut found = self.find_rule(&name, depth, 0)?;
+        if found.is_none() {
+            if let Some((library, member)) = crate::archive::parts(&name) {
+                let member = [b"(", member, b")"].concat();
+                self.archive = Some(library.into());
+                let again = self.find_rule(&member, depth, 0);
+                self.archive = None;
+                found = again?;
+            }
+        }
+        match found {
+            Some(found) => {
+                self.debug(depth, 'i', || self.found_text(&found, &name));
+                self.apply(file, found);
+                Ok(true)
+            }
+            None => {
+                self.debug(depth, 'i', || [b"No implicit rule found for '", &name[..], b"'."].concat());
+                Ok(false)
+            }
+        }
+    }
+
+    fn found_text(&self, found: &Match, name: &[u8]) -> Vec<u8> {
+        [b"Found implicit rule '", &self.rule_text(found.rule)[..], b"' for '", name, b"'."].concat()
+    }
+
+    /// A rule as the makefile would have it, without its recipe.
+    pub fn rule_text(&self, at: usize) -> Vec<u8> {
+        let rule = &self.rules[at];
+        let mut out = Vec::new();
+        for (at, (text, _)) in rule.targets.iter().enumerate() {
+            if at > 0 {
+                out.push(b' ');
+            }
+            out.extend_from_slice(text);
+        }
+        out.extend_from_slice(if rule.terminal { b"::" } else { b":" });
+        if let Some(later) = &rule.later {
+            out.push(b' ');
+            out.extend_from_slice(later);
+        }
+        for dep in rule.deps.iter().filter(|dep| !dep.order) {
+            out.push(b' ');
+            out.extend_from_slice(&dep.text);
+        }
+        let mut orders = rule.deps.iter().filter(|dep| dep.order).peekable();
+        if orders.peek().is_some() {
+            out.extend_from_slice(b" |");
+        }
+        for dep in orders {
+            out.push(b' ');
+            out.extend_from_slice(&dep.text);
+        }
+        out
+    }
+
+    fn find_rule(&mut self, name: &[u8], depth: u32, inside: u32) -> Res<Option<Match>> {
+        let depth = depth + 1;
+        // The length of the stem, the rule, and which of its targets fits.
+        let mut candidates: Vec<(usize, usize, usize)> = Vec::new();
+        let mut special = false;
+        let last = name.last().map_or(0, |&last| usize::from(last));
+        if inside > 0 && self.options.debug.implicit {
+            for at in 0..self.rules.len() {
+                if self.rules[at].busy {
+                    self.debug(depth, 'i', || [b"Avoiding implicit rule recursion for rule '", &self.rule_text(at)[..], b"'."].concat());
+                }
+            }
+        }
+        for &at in self.index.ends[last].iter().chain(&self.index.open) {
+            let rule = &self.rules[at];
+            if rule.busy || (rule.terminal && inside > 0 && rule.targets.iter().any(|target| target.0[..] == *b"%")) {
+                continue;
+            }
+            for (which, (text, pattern)) in rule.targets.iter().enumerate() {
+                let (directory, base) = directory_for(text, name);
+                let Some(stem) = pattern.stem(base) else { continue };
+                if stem.is_empty() {
+                    continue;
+                }
+                if text[..] != *b"%" {
+                    special = true;
+                }
+                if rule.recipe.is_some() {
+                    candidates.push((stem.len() + directory.len(), at, which));
+                }
+            }
+        }
+        if special {
+            candidates.retain(|&(_, at, which)| self.rules[at].terminal || self.rules[at].targets[which].0[..] != *b"%");
+        }
+        if candidates.is_empty() {
+            return Ok(None);
+        }
+        candidates.sort_unstable();
+        for harder in [false, true] {
+            if harder {
+                self.debug(depth, 'i', || b"Trying harder.".to_vec());
+            }
+            for &(_, at, which) in &candidates {
+                if harder && self.rules[at].terminal {
+                    continue;
+                }
+                if let Some(found) = self.try_rule(name, at, which, harder, depth, inside)? {
+                    return Ok(Some(found));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    fn try_rule(&mut self, name: &[u8], at: usize, which: usize, harder: bool, depth: u32, inside: u32) -> Res<Option<Match>> {
+        let rule = &self.rules[at];
+        let (text, pattern) = &rule.targets[which];
+        let (directory, base) = directory_for(text, name);
+        let stem: Str = pattern.stem(base).unwrap_or(b"").into();
+        let directory: Str = directory.into();
+        self.debug(depth, 'i', || [b"Trying pattern rule '", &self.rule_text(at)[..], b"' with stem '", &stem[..], b"'."].concat());
+        let mut needs: Vec<Need> = Vec::new();
+        if let Some(later) = rule.later.clone() {
+            let whole = [&directory[..], &stem[..]].concat();
+            let empty = Automatic::default();
+            let (at, percent) = self.archive_names(name);
+            let automatic = Automatic { at, percent, star: whole.into(), ..empty };
+            self.frames.push(Frame::Target(Box::new(automatic), None));
+            let text = self.expand(&later);
+            self.frames.pop();
+            let (mut order, mut wait) = (false, false);
+            for word in quoted_words(&text?) {
+                match &word[..] {
+                    b"|" => order = true,
+                    b".WAIT" => wait = true,
+                    _ => {
+                        let name = fill_behind(&word, &directory, &stem);
+                        let plain = Pattern::new(&word).is_plain();
+                        needs.push(Need { name: crate::text::without_dot(&name).into(), plain, order, wait: std::mem::take(&mut wait), through: None });
+                    }
+                }
+            }
+        } else {
+            for dep in &rule.deps {
+                let name = fill_behind(&dep.text, &directory, &stem);
+                needs.push(Need { name: name.into(), plain: dep.plain, order: dep.order, wait: dep.wait, through: None });
+            }
+        }
+        for place in 0..needs.len() {
+            let need = needs[place].name.clone();
+            self.debug(depth, 'i', || [b"Trying implicit prerequisite '", &need[..], b"'."].concat());
+            let known = self.names.get(&need).is_some_and(|&file| {
+                let flags = self.files[file].flags;
+                flags.target || flags.mentioned
+            });
+            if known || self.tree.exists(&need) || self.search_paths(&need).is_some() || self.library(&need).is_some() {
+                self.debug(depth, 'i', || [b"Found '", &need[..], b"'."].concat());
+                continue;
+            }
+            if !harder {
+                self.debug(depth, 'i', || [b"Not found '", &need[..], b"'."].concat());
+                return Ok(None);
+            }
+            self.debug(depth, 'i', || [b"Looking for a rule with intermediate file '", &need[..], b"'."].concat());
+            self.rules[at].busy = true;
+            let through = self.find_rule(&need, depth, inside + 1);
+            self.rules[at].busy = false;
+            let through = through?;
+            let shown = if through.is_some() { "" } else { "No implicit rule found for '" };
+            self.debug(depth, 'i', || match &through {
+                Some(found) => self.found_text(found, &need),
+                None => [shown.as_bytes(), &need[..], b"'."].concat(),
+            });
+            let Some(through) = through else {
+                self.debug(depth, 'i', || {
+                    [b"Rejecting rule '", &self.rule_text(at)[..], b"' due to impossible prerequisite '", &need[..], b"'."].concat()
+                });
+                return Ok(None);
+            };
+            needs[place].through = Some(Box::new(through));
+        }
+        Ok(Some(Match { rule: at, target: which, stem, directory, needs }))
+    }
+
+    /// `$@` and `$%` for a name.
+    fn archive_names(&self, name: &[u8]) -> (Str, Str) {
+        if let (Some(library), Some(member)) = (&self.archive, name.strip_prefix(b"(").and_then(|name| name.strip_suffix(b")"))) {
+            return (library.clone(), member.into());
+        }
+        match crate::archive::parts(name) {
+            Some((library, member)) => (library.into(), member.into()),
+            None => (name.into(), Str::from(&b""[..])),
+        }
+    }
+
+    /// Put what a search found into the file, and into those in between.
+    fn apply(&mut self, file: FileId, found: Match) {
+        let mut deps = Vec::with_capacity(found.needs.len());
+        for need in found.needs {
+            let dep = self.file(&need.name);
+            if let Some(through) = need.through {
+                let file = &mut self.files[dep];
+                file.flags.searched = true;
+                file.flags.mentioned |= need.plain;
+                file.flags.settled |= file.items.is_empty();
+                if self.files[dep].recipe.is_none() {
+                    self.apply(dep, *through);
+                }
+                let flags = &mut self.files[dep].flags;
+                flags.intermediate |= !flags.mentioned && !flags.target && !flags.not_intermediate && !self.none_intermediate;
+                flags.secondary |= self.all_secondary;
+            }
+            deps.push(Dep { file: dep, order: need.order, wait: need.wait, newer: false, hidden: false });
+        }
+        let rule = &self.rules[found.rule];
+        let recipe = rule.recipe.clone();
+        let pattern = rule.targets[found.target].0.clone();
+        let mut peers = Vec::new();
+        if rule.targets.len() > 1 {
+            for (at, (text, pattern)) in rule.targets.iter().enumerate().filter(|&(at, _)| at != found.target) {
+                debug_assert!(at != found.target);
+                let mut name = if text.contains(&b'/') { Vec::new() } else { found.directory.to_vec() };
+                pattern.fill(&found.stem, &mut name);
+                peers.push(name);
+            }
+        }
+        let stem: Str = [&found.directory[..], &found.stem[..]].concat().into();
+        for name in peers {
+            let peer = self.file(&name);
+            self.files[file].peers.push(peer);
+            self.files[file].flags.peered = true;
+            if self.files[peer].recipe.is_none() {
+                self.files[peer].peers.push(file);
+                self.files[peer].flags.peered = true;
+            }
+        }
+        // A file has the marks that special targets give to the pattern of its rule.
+        let (precious, kept) = (self.precious_patterns.contains(&pattern), self.not_intermediate_patterns.contains(&pattern));
+        let file = &mut self.files[file];
+        file.flags.precious |= precious;
+        file.flags.not_intermediate |= kept;
+        deps.append(&mut file.deps);
+        file.deps = deps;
+        file.recipe = recipe;
+        file.stem = Some(stem);
+        file.pattern = Some(pattern);
+    }
+
+    /// The stem of a target that an explicit rule makes: its name without a known suffix.
+    pub fn plain_stem(&self, name: &[u8]) -> Str {
+        let base = split_directory(name).1.len();
+        let known = |suffix: &&Str| suffix.len() < base && name.ends_with(suffix);
+        if let Some(suffix) = self.suffixes.iter().find(known) {
+            return name[..name.len() - suffix.len()].into();
+        }
+        Str::from(&b""[..])
+    }
+}

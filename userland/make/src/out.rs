@@ -1,0 +1,193 @@
+//! What make itself writes: messages, and the lines of recipes. With -O they go to the job that
+//! they belong to, and come out with its output.
+use crate::{Make, Place};
+use std::{
+    cell::{Cell, RefCell},
+    fs::File,
+    io::{self, Read, Seek, SeekFrom, Write},
+    os::unix::{ffi::OsStringExt, fs::{MetadataExt, OpenOptionsExt}},
+    rc::Rc,
+};
+
+/// The files that hold the output of a job until it is done.
+pub struct Held {
+    pub out: File,
+    /// Its own file for errors, if these go elsewhere.
+    pub err: Option<File>,
+}
+impl Held {
+    /// New files that have no name any more.
+    pub fn new() -> io::Result<Self> {
+        let out = nameless()?;
+        let same = match (bu_sys::shell::duplicate_number(1), bu_sys::shell::duplicate_number(2)) {
+            (Ok(out), Ok(err)) => {
+                let (out, err) = (File::from(out).metadata()?, File::from(err).metadata()?);
+                (out.dev(), out.ino(), out.rdev()) == (err.dev(), err.ino(), err.rdev())
+            }
+            _ => true,
+        };
+        Ok(Self { out, err: if same { None } else { Some(nameless()?) } })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        let empty = |file: &File| file.metadata().is_ok_and(|data| data.len() == 0);
+        empty(&self.out) && self.err.as_ref().is_none_or(empty)
+    }
+}
+
+/// Make a file in the directory for temporary ones. Its name is one that nobody has yet.
+fn new_file(start: &str) -> io::Result<(File, Vec<u8>)> {
+    let directory = std::env::var_os("TMPDIR").filter(|name| !name.is_empty()).unwrap_or_else(|| "/tmp".into());
+    let mut last = io::ErrorKind::AlreadyExists.into();
+    for turn in 0..100 {
+        let mixed = (crate::tree::now() as u64 ^ (turn << 40)).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 24;
+        let name = std::path::Path::new(&directory).join(format!("{start}{}-{mixed:x}", std::process::id()));
+        let mut options = File::options();
+        options.read(true).append(true).create_new(true).mode(0o600);
+        match options.open(&name) {
+            Ok(file) => return Ok((file, name.into_os_string().into_vec())),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => last = error,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(last)
+}
+
+pub fn nameless() -> io::Result<File> {
+    let (file, name) = new_file("GmO")?;
+    std::fs::remove_file(crate::tree::path(&name))?;
+    Ok(file)
+}
+
+/// The file whose lock says which make may write now, as `--sync-mutex` names it.
+pub fn new_mutex() -> Option<Vec<u8>> {
+    let (_, name) = new_file("Gm").ok()?;
+    Some([b"fnm:", &name[..]].concat())
+}
+
+/// Standard output with its buffer. It is written before anything else can write there.
+#[derive(Default)]
+pub struct Out {
+    buffer: RefCell<Vec<u8>>,
+    trouble: RefCell<Option<io::Error>>,
+    pub held: RefCell<Option<Rc<Held>>>,
+    /// The line that names the directory, which goes in front of the first output.
+    pub first: RefCell<Option<Vec<u8>>>,
+    /// Whether that line was written.
+    pub entered: Cell<bool>,
+}
+impl Out {
+    pub fn write(&self, bytes: &[u8]) {
+        if let Some(held) = &*self.held.borrow() {
+            let _ = (&held.out).write_all(bytes);
+            return;
+        }
+        self.enter();
+        let mut buffer = self.buffer.borrow_mut();
+        buffer.extend_from_slice(bytes);
+        if buffer.len() > 1 << 15 {
+            drop(buffer);
+            self.flush();
+        }
+    }
+
+    /// Name the directory if that is still to be done.
+    pub fn enter(&self) {
+        if let Some(line) = self.first.take() {
+            self.entered.set(true);
+            self.buffer.borrow_mut().extend_from_slice(&line);
+        }
+    }
+
+    pub fn flush(&self) {
+        let mut buffer = self.buffer.borrow_mut();
+        if buffer.is_empty() {
+            return;
+        }
+        let mut to = bu_sys::stdout();
+        if let Err(error) = to.write_all(&buffer).and_then(|()| to.flush()) {
+            self.trouble.borrow_mut().get_or_insert(error);
+        }
+        buffer.clear();
+    }
+
+    pub fn error(&self, bytes: &[u8]) {
+        if let Some(held) = &*self.held.borrow() {
+            let _ = held.err.as_ref().unwrap_or(&held.out).write_all(bytes);
+            return;
+        }
+        self.enter();
+        self.flush();
+        let _ = bu_sys::messages().write_all(bytes);
+    }
+
+    /// The first failed write of the output.
+    pub fn take_trouble(&self) -> Option<io::Error> {
+        self.trouble.borrow_mut().take()
+    }
+
+    /// Write out what a job left in its files.
+    pub fn release(&self, held: &Held) {
+        let copy = |mut file: &File, to: &mut dyn Write| -> io::Result<()> {
+            let mut text = Vec::new();
+            file.seek(SeekFrom::Start(0))?;
+            file.read_to_end(&mut text)?;
+            to.write_all(&text)?;
+            to.flush()?;
+            file.set_len(0)?;
+            file.seek(SeekFrom::Start(0)).map(drop)
+        };
+        self.flush();
+        if let Err(error) = copy(&held.out, &mut bu_sys::stdout()) {
+            self.trouble.borrow_mut().get_or_insert(error);
+        }
+        if let Some(err) = &held.err {
+            let _ = copy(err, &mut bu_sys::messages());
+        }
+    }
+}
+
+impl Make {
+    /// `make: TEXT` on standard error.
+    pub fn say(&self, text: &[u8]) {
+        self.out.error(&[self.prefix.as_bytes(), text, b"\n"].concat());
+    }
+
+    /// `make: TEXT` on standard output.
+    pub fn tell(&self, text: &[u8]) {
+        self.out.write(&[self.prefix.as_bytes(), text, b"\n"].concat());
+    }
+
+    /// The same with a place in a makefile in front, if there is one.
+    pub fn say_at(&self, place: Option<&Place>, text: &[u8]) {
+        match place.filter(|place| !place.file.is_empty()) {
+            Some(place) if place.line == 0 => self.out.error(&[&place.file[..], b": ", text, b"\n"].concat()),
+            Some(place) => {
+                let line = format!(":{}: ", place.line);
+                self.out.error(&[&place.file[..], line.as_bytes(), text, b"\n"].concat());
+            }
+            None => self.say(text),
+        }
+    }
+
+    pub fn say_here(&self, text: &[u8]) {
+        self.say_at(self.place.as_ref(), text);
+    }
+
+    /// A line for -d, as deep as its target is.
+    pub fn debug(&self, depth: u32, kind: char, text: impl FnOnce() -> Vec<u8>) {
+        let debug = &self.options.debug;
+        let wanted = match kind {
+            'b' => debug.basic,
+            'v' => debug.verbose,
+            'i' => debug.implicit,
+            _ => debug.jobs,
+        };
+        if wanted {
+            let mut line = vec![b' '; depth as usize];
+            line.extend_from_slice(&text());
+            line.push(b'\n');
+            self.out.write(&line);
+        }
+    }
+}
