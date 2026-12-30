@@ -4,7 +4,7 @@
     python3 side_by_side.py SSH [SSHD] [SCENE ...] > transcript
 
 This runs by hand, as root, in a container that is used for nothing else, with Debian's
-openssh-server, openssh-client, and passwd: it makes two accounts, their keys, a server on port
+openssh-server, openssh-client, passwd, and rsync: it makes two accounts, their keys, a server on port
 2222 of the loopback interface, and an agent, all of which are for the tests alone. Run it once
 with /usr/bin/ssh and once with ours, and compare the two transcripts: they are to be the same.
 SSHD is the server, which is Debian's unless it is given.
@@ -731,6 +731,72 @@ def shares(lab):
         order("exit")
         print("  asked", asked.read_text())
     lab.run("-S", HOME / ("x" * 120), *TO, "echo long")
+
+
+@scene
+def statuses(lab):
+    """How a program ended is the status of ssh, also when its output ends first, and on a shared
+    connection."""
+    path = HOME / "shared"
+    use = ("-S", path)
+    lab.share("-M", *use, "-f", "-N", *TO)
+    silent = "echo out; exec >&- 2>&-; sleep 0.5; "
+    for way in ((), use):
+        for end in ("exit 7", "kill -TERM $$"):
+            lab.share(*way, *TO, silent + end)
+            lab.share(*way, "-n", *TO, silent + end)
+            lab.type(*way, "-t", *TO, silent + end)
+        # The program does not end with its input, or with its reader.
+        lab.share(*way, *TO, "cat; sleep 0.5; exit 9", input=b"in")
+        command = " ".join(f"'{word}'" for word in lab.words([*way, *TO, "yes 2>&-; sleep 0.5; exit 5"]))
+        done = subprocess.run(["bash", "-c", command + " | head -n 1; echo ${PIPESTATUS[0]}"], capture_output=True, timeout=30)
+        print("  read once", done.stdout, done.stderr)
+        wrong = 0
+        for turn in range(200 if way else 5):
+            wants = [(turn * 8 + n) % 251 for n in range(8)]
+            runs = [subprocess.Popen(lab.words([*way, *TO, f"echo {n}; exit {n}"]), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) for n in wants]
+            wrong += sum((run.communicate()[0], run.returncode) != (b"%d\n" % n, n) for n, run in zip(wants, runs))
+        print("  eight at once, wrong:", wrong)
+
+    # What copies files goes through the same connection.
+    tree = HOME / "tree"
+    shutil.rmtree(tree, ignore_errors=True)
+    for n in range(40):
+        file = tree / str(n % 4) / str(n)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(os.urandom(n * 5000))
+    own = ("-S", lab.ssh, "-o", f"ControlPath={path}", "-o", "ProxyCommand=false")
+    there = "una@127.0.0.1:"
+    way = " ".join(str(word) for word in (lab.ssh, *use, "-o", "ProxyCommand=false", "-p", PORT))
+    for name, words, text in (("scp", ("scp", "-qr", *own, "-P", PORT, tree, there + "scp"), b""),
+                              ("scp -O", ("scp", "-Oqr", *own, "-P", PORT, tree, there + "scp-O"), b""),
+                              ("sftp", ("sftp", "-q", *own, "-P", PORT, "-b", "-", "una@127.0.0.1"), f"put -r {tree} sftp\n".encode()),
+                              ("rsync", ("rsync", "-a", "-e", way, f"{tree}/", there + "rsync"), b""),
+                              ("scp of nothing", ("scp", "-q", *own, "-P", PORT, there + "absent", HOME), b""),
+                              ("sftp of nothing", ("sftp", "-q", *own, "-P", PORT, "-b", "-", "una@127.0.0.1"), b"get absent\n"),
+                              ("rsync of nothing", ("rsync", "-a", "-e", way, there + "absent", HOME), b"")):
+        done = subprocess.run([str(word) for word in words], input=text, capture_output=True, timeout=60)
+        copy = Path("/home/una", name.replace(" ", ""))
+        same = copy.exists() and subprocess.run(["diff", "-r", tree, copy]).returncode == 0
+        print(f"  {name}: {done.returncode}", "the same" if same else "nothing" if not copy.exists() else "another")
+    lab.share(*use, "-O", "exit", *TO)
+
+    # A server that closes a silent session says no status.
+    server = lab.serve(2223, "ChannelTimeout session:*=1")
+    lab.trust("127.0.0.1", port=2223)
+    to = ("-p", 2223, "-l", "una", "-i", KEYS / "ed25519", "127.0.0.1")
+    lab.share("-M", *use, "-f", "-N", *to)
+    for way in ((), use):
+        lab.share(*way, *to, "echo out; sleep 4; exit 3")
+        lab.type(*way, "-t", *to, "echo out; sleep 4; exit 3")
+    lab.share(*use, "-O", "exit", *to)
+    # The connection is gone in the middle.
+    lab.share("-M", *use, "-f", "-N", *to)
+    one = subprocess.Popen(lab.words([*use, *to, "echo out; sleep 1; exit 3"]), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+    text = one.stdout.readline()
+    for child in Path(f"/proc/{server.pid}/task/{server.pid}/children").read_text().split():
+        os.kill(int(child), signal.SIGKILL)
+    print("  cut", text, one.communicate()[0], one.returncode)
 
 
 # Says hello to the display of the session as a program would, with a cookie that is right or not,
