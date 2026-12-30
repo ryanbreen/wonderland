@@ -356,24 +356,25 @@ def many_sessions_and_their_rights():
         try:
             until((HOME / "mux").exists)
             runs = [subprocess.Popen(["ssh", *OPTIONS, *control, "-p", str(PORT), "una@127.0.0.1",
-                                      f"sleep 1; echo {n}; exit {n}"], stdout=subprocess.PIPE, text=True)
+                                      f"read go; echo {n}; exit {n}"],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
                     for n in range(8)]
-            time.sleep(0.5)
+            until(lambda: processes().count(" sh -c read go; echo") == 8)
             # What the user runs is the user's, and nothing of it is the child of another connection.
             rows = [row for row in (row.split(None, 3) for row in processes().splitlines()) if len(row) == 4]
-            own = [row for row in rows if row[3].startswith("sh -c sleep 1; echo")]
+            own = [row for row in rows if row[3].startswith("sh -c read go; echo")]
             assert len(own) == 8 and {row[0] for row in own} == {"una"}, rows
             parents = {row[2] for row in own}
             assert len(parents) == 1 and [row[2] for row in rows if row[1] in parents] == [str(server.process.pid)]
             for n, run in enumerate(runs):
-                assert (run.communicate(timeout=20)[0], run.returncode) == (f"{n}\n", n)
+                assert (run.communicate("\n", timeout=20)[0], run.returncode) == (f"{n}\n", n)
         finally:
             master.terminate()
             master.wait()
         # Neither a log, a key, nor a descriptor of the server is there for a session.
-        done = ssh("una", f"cat {HOME}/host; procstat -f $$ | awk 'NR > 1 {{ print $3 }}' | sort -u | tr '\\n' ' '")
+        done = ssh("una", f"cat {HOME}/host; procstat -h -f $$; true")
         assert "Permission denied" in done.stderr and "PRIVATE" not in done.stdout, done
-        assert done.stdout.split() == ["0", "1", "2", "cwd", "root", "text"], done
+        assert {line.split()[2] for line in done.stdout.splitlines()} == {"0", "1", "2", "cwd", "root", "text"}, done
         # Setting the IDs back fails.
         code = "import os\ntry:\n os.setuid(0)\nexcept OSError: print('no', os.getresuid(), os.getresgid())"
         uid, gid = [int(sh("id", option, "una").stdout) for option in ("-u", "-g")]
