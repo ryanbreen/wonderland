@@ -1,0 +1,20 @@
+touch no.a(x)
+make: touch: Archive 'no.a' does not exist
+touch bad(x)
+make: touch: 'bad' is not a valid archive
+make: Nothing to be done for 'z'.
+touch l.a(none)
+make: touch: Member 'none' does not exist in 'l.a'
+touch l.a(q)
+touch l.a(a-name-that-is-longer-than-sixteen.o)
+0
+q
+long
+Makefile
+a-name-that-is-longer-than-sixteen.o
+bad
+l.a
+q
+run
+steps
+z

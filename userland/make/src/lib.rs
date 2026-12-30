@@ -291,6 +291,11 @@ impl Make {
 
     fn run(&mut self, args: &[Vec<u8>]) -> Res<Status> {
         let mut goals = Words::default();
+        // This comes ahead of all else, and does not say how many makes there are above.
+        let name = self.prefix.split(['[', ':']).next().unwrap_or_default().to_owned();
+        for text in out::choose_directory() {
+            self.out.error(&[name.as_bytes(), b": ", &text, b"\n"].concat());
+        }
         self.read_all_options(args, &mut goals)?;
         if self.options.help {
             self.out.write(options::HELP.as_bytes());
@@ -692,6 +697,10 @@ impl Make {
             let pipe = self.options.jobserver_style.as_deref() == Some(b"pipe");
             match Server::new(jobs as usize - 1, pipe) {
                 Ok(server) => {
+                    if let Some((path, error)) = &server.refused {
+                        let reason = functions::bu_diag_reason(error);
+                        self.say(&[b"jobserver mkfifo: ", path.as_os_str().as_bytes(), b": ", reason.as_bytes()].concat());
+                    }
                     self.options.jobserver = Some(server.auth.clone());
                     self.server = Some(server);
                 }

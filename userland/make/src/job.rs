@@ -59,6 +59,8 @@ pub struct Job {
     skips: bool,
     /// Whether -n leaves out lines of it, which would have changed the target.
     pretends: bool,
+    /// Whether -t could not set the time.
+    refused: bool,
 }
 
 /// What a program gets as its environment.
@@ -227,6 +229,7 @@ impl Make {
             reads: false,
             skips: touches && recipe_skips,
             pretends: self.options.just_print && recipe_skips,
+            refused: false,
         };
         if touches && !job.commands.iter().any(|command| command.recursive) {
             job.commands.clear();
@@ -358,14 +361,19 @@ impl Make {
         if self.options.just_print {
             return Ok(());
         }
-        let opened = fs::OpenOptions::new().write(true).create(true).truncate(false).open(path(&name));
-        let done = opened.and_then(|file| {
-            let now = std::time::SystemTime::now();
-            file.set_times(fs::FileTimes::new().set_accessed(now).set_modified(now))
-        });
-        if let Err(error) = done {
-            let text = [b"touch: ", &name[..], b": ", bu_diag_reason(&error).as_bytes()].concat();
-            self.say(&text);
+        let done = if let Some((library, member)) = crate::archive::parts(&name) {
+            crate::archive::touch(library, member)
+        } else {
+            let about = |call: &[u8], error: io::Error| [call, &name[..], b": ", bu_diag_reason(&error).as_bytes()].concat();
+            let opened = fs::OpenOptions::new().write(true).create(true).truncate(false).open(path(&name));
+            opened.map_err(|error| about(b"open: ", error)).and_then(|file| {
+                let now = std::time::SystemTime::now();
+                file.set_times(fs::FileTimes::new().set_accessed(now).set_modified(now)).map_err(|error| about(b"", error))
+            })
+        };
+        if let Err(text) = done {
+            self.say(&[b"touch: ", &text[..]].concat());
+            job.refused = true;
         }
         self.tree.forget();
         Ok(())
@@ -467,7 +475,8 @@ impl Make {
                 self.touch(&mut job)?;
             }
         }
-        self.finish(job, Status::Good);
+        let status = if job.refused { Status::Failed } else { Status::Good };
+        self.finish(job, status);
         Ok(())
     }
 

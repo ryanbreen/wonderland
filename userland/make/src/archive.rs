@@ -5,7 +5,7 @@ use crate::{
 };
 use std::{
     fs::File,
-    io::{self, Read, Seek, SeekFrom},
+    io::{self, Read, Seek, SeekFrom, Write},
 };
 
 /// The archive and the member of a name, if it is one of these.
@@ -18,21 +18,56 @@ pub fn parts(name: &[u8]) -> Option<(&[u8], &[u8])> {
 
 /// The members of an archive with their times. Nothing means that the file is no archive.
 pub fn members(library: &[u8]) -> io::Result<Option<Map<Str, Time>>> {
-    let mut file = File::open(path(library))?;
+    let mut found = Map::default();
+    let archive = scan(&mut File::open(path(library))?, |name, time, _| {
+        let time = Time::try_from(time).unwrap_or(Time::MAX).saturating_mul(1_000_000_000);
+        found.entry(name.into()).or_insert(time);
+    })?;
+    Ok(archive.then_some(found))
+}
+
+/// Set the time of a member. What is wrong otherwise.
+pub fn touch(library: &[u8], member: &[u8]) -> Result<(), Vec<u8>> {
+    let about = |error: io::Error| [library, b": ", crate::functions::bu_diag_reason(&error).as_bytes()].concat();
+    let mut file = match File::options().read(true).write(true).open(path(library)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err([b"Archive '", library, b"' does not exist"].concat()),
+        opened => opened.map_err(about)?,
+    };
+    let mut place = None;
+    let archive = scan(&mut file, |name, _, at| {
+        if name == member {
+            place.get_or_insert(at);
+        }
+    });
+    if !archive.map_err(about)? {
+        return Err([b"'", library, b"' is not a valid archive"].concat());
+    }
+    let Some(place) = place else { return Err([b"Member '", member, b"' does not exist in '", library, b"'"].concat()) };
+    let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+    file.seek(SeekFrom::Start(place + 16)).and_then(|_| file.write_all(format!("{seconds:<12}").as_bytes())).map_err(about)
+}
+
+/// Call `each` with the name of each member, its time, and the place of its header. Whether the
+/// file is an archive.
+fn scan(mut file: &mut File, mut each: impl FnMut(&[u8], u64, u64)) -> io::Result<bool> {
     let mut magic = [0; 8];
     if file.read_exact(&mut magic).is_err() || (magic != *b"!<arch>\n" && magic != *b"!<thin>\n") {
-        return Ok(None);
+        return Ok(false);
     }
     let thin = magic == *b"!<thin>\n";
-    let mut found = Map::default();
     let mut long: Vec<u8> = Vec::new();
     let mut header = [0; 60];
-    while file.read_exact(&mut header).is_ok() {
+    loop {
+        let place = file.stream_position()?;
+        if file.read_exact(&mut header).is_err() {
+            return Ok(true);
+        }
         if header[58..] != *b"`\n" {
-            return Ok(None);
+            return Ok(false);
         }
         let number = |text: &[u8]| -> Option<u64> { std::str::from_utf8(text).ok()?.trim_end().parse().ok() };
-        let Some(mut size) = number(&header[48..58]) else { return Ok(None) };
+        let Some(mut size) = number(&header[48..58]) else { return Ok(false) };
+        let odd = size % 2;
         let time = number(&header[16..28]).unwrap_or(0);
         let raw = crate::text::trim_end(&header[..16]);
         let mut held = true;
@@ -65,14 +100,12 @@ pub fn members(library: &[u8]) -> io::Result<Option<Map<Str, Time>>> {
             Some(raw.strip_suffix(b"/").unwrap_or(raw).to_vec())
         };
         if let Some(name) = name.filter(|name| !name.starts_with(b"__.SYMDEF")) {
-            let time = Time::try_from(time).unwrap_or(Time::MAX).saturating_mul(1_000_000_000);
-            found.entry(name.into()).or_insert(time);
+            each(&name, time, place);
         }
         if held {
-            file.seek(SeekFrom::Current(i64::try_from(size + size % 2).unwrap_or(i64::MAX)))?;
+            file.seek(SeekFrom::Current(i64::try_from(size + odd).unwrap_or(i64::MAX)))?;
         }
     }
-    Ok(Some(found))
 }
 
 #[cfg(test)]

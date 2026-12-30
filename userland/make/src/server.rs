@@ -27,6 +27,8 @@ pub struct Server {
     numbers: Option<[i32; 2]>,
     /// The fifo, if this make has made it.
     own: Option<PathBuf>,
+    /// The fifo that could not be made, where a pipe took its place.
+    pub refused: Option<(PathBuf, io::Error)>,
     pub auth: Vec<u8>,
     poller: Poller,
 }
@@ -34,23 +36,29 @@ pub struct Server {
 impl Server {
     /// Make one with so many bytes.
     pub fn new(tokens: usize, pipe: bool) -> io::Result<Self> {
+        let mut refused = None;
         if !pipe {
-            let directory = std::env::var_os("TMPDIR").filter(|name| !name.is_empty()).unwrap_or_else(|| "/tmp".into());
-            let path = Path::new(&directory).join(format!("GMfifo{}", std::process::id()));
+            let mut path = crate::out::directory().to_owned();
+            path.push(format!("/GMfifo{}", std::process::id()));
+            let path = PathBuf::from(path);
             // Nobody else can have this name there: a new one is made, or none.
-            if bu_sys::make_node(&path, bu_sys::S_IFIFO | 0o600, 0).is_ok() {
-                let opened = Self::open_fifo(&path);
-                if opened.is_err() {
-                    let _ = fs::remove_file(&path);
+            match bu_sys::make_node(&path, bu_sys::S_IFIFO | 0o600, 0) {
+                Ok(()) => {
+                    let opened = Self::open_fifo(&path);
+                    if opened.is_err() {
+                        let _ = fs::remove_file(&path);
+                    }
+                    let mut server = opened?;
+                    server.own = Some(path);
+                    server.fill(tokens)?;
+                    return Ok(server);
                 }
-                let mut server = opened?;
-                server.own = Some(path);
-                server.fill(tokens)?;
-                return Ok(server);
+                Err(error) => refused = Some((path, error)),
             }
         }
         let (reader, writer) = io::pipe()?;
         let mut server = Self::with_pipe(OwnedFd::from(reader).into(), OwnedFd::from(writer).into())?;
+        server.refused = refused;
         server.fill(tokens)?;
         Ok(server)
     }
@@ -67,7 +75,7 @@ impl Server {
         let auth = [b"fifo:", path.as_os_str().as_bytes()].concat();
         let mut poller = Poller::new()?;
         poller.add(reader.as_fd(), 0, Interest::Read)?;
-        Ok(Self { reader, writer, at_once: true, numbers: None, own: None, auth, poller })
+        Ok(Self { reader, writer, at_once: true, numbers: None, own: None, refused: None, auth, poller })
     }
 
     fn with_pipe(reader: File, writer: File) -> io::Result<Self> {
@@ -90,7 +98,7 @@ impl Server {
             Err(_) => (reader, false),
         };
         poller.add(reader.as_fd(), 0, Interest::Read)?;
-        Ok(Self { reader, writer, at_once, numbers: Some(numbers), own: None, auth, poller })
+        Ok(Self { reader, writer, at_once, numbers: Some(numbers), own: None, refused: None, auth, poller })
     }
 
     /// Use the one that the make above names. An error with a text is worth a message.

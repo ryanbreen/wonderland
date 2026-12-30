@@ -3,10 +3,12 @@
 use crate::{Make, Place};
 use std::{
     cell::{Cell, RefCell},
+    ffi::{OsStr, OsString},
     fs::File,
     io::{self, Read, Seek, SeekFrom, Write},
-    os::unix::{ffi::OsStringExt, fs::{MetadataExt, OpenOptionsExt}},
+    os::unix::{ffi::{OsStrExt, OsStringExt}, fs::{MetadataExt, OpenOptionsExt}},
     rc::Rc,
+    sync::OnceLock,
 };
 
 /// The files that hold the output of a job until it is done.
@@ -35,13 +37,41 @@ impl Held {
     }
 }
 
+/// The directory for temporary files, once it is chosen.
+static DIRECTORY: OnceLock<OsString> = OnceLock::new();
+
+pub fn directory() -> &'static OsStr {
+    DIRECTORY.get().map_or(OsStr::new("/tmp"), |name| name)
+}
+
+/// Take the first directory for temporary files that is one. What there is to say about the others.
+pub fn choose_directory() -> Vec<Vec<u8>> {
+    let mut texts = Vec::new();
+    for variable in ["MAKE_TMPDIR", "TMPDIR"] {
+        let Some(name) = std::env::var_os(variable).filter(|name| !name.is_empty()) else { continue };
+        let reason = match std::fs::metadata(&name) {
+            Ok(data) if data.is_dir() => {
+                let _ = DIRECTORY.set(name);
+                return texts;
+            }
+            Ok(_) => "not a directory".to_owned(),
+            Err(error) => crate::functions::bu_diag_reason(&error),
+        };
+        texts.push([variable.as_bytes(), b" value ", name.as_bytes(), b": ", reason.as_bytes()].concat());
+    }
+    if !texts.is_empty() {
+        texts.push(b"using default temporary directory '/tmp'".to_vec());
+    }
+    texts
+}
+
 /// Make a file in the directory for temporary ones. Its name is one that nobody has yet.
 fn new_file(start: &str) -> io::Result<(File, Vec<u8>)> {
-    let directory = std::env::var_os("TMPDIR").filter(|name| !name.is_empty()).unwrap_or_else(|| "/tmp".into());
+    let directory = directory();
     let mut last = io::ErrorKind::AlreadyExists.into();
     for turn in 0..100 {
         let mixed = (crate::tree::now() as u64 ^ (turn << 40)).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 24;
-        let name = std::path::Path::new(&directory).join(format!("{start}{}-{mixed:x}", std::process::id()));
+        let name = std::path::Path::new(directory).join(format!("{start}{}-{mixed:x}", std::process::id()));
         let mut options = File::options();
         options.read(true).append(true).create_new(true).mode(0o600);
         match options.open(&name) {
