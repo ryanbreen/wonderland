@@ -11,5 +11,7 @@ Run @reboot entries at startup and check the tables at minute boundaries. The ta
 \-c DIR reads the private file DIR/crontab as the invoking account. In the background, a relative DIR keeps the daemon in the folder it was started in, and an absolute one lets it move to /. \-\-once with \-c runs only the startup entries, forwards output, and exits.
 .SH HOSTS
 On macOS put system tables into /etc/cron.d. cron(8) says more under HOSTS.
+.PP
+On FreeBSD the personal tables are in /var/cron/tabs, which the system's own cron runs too, so only one of the two should run.
 .SH SEE ALSO
 cron(8), crontab(1)

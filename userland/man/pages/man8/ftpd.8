@@ -259,8 +259,9 @@ sed \-i \-e '/^ftp$/d' \-e '/^anonymous$/d' /etc/ftpusers
 ftpd \-D \-A \-l
 .fi
 .SH LIMITS
-On macOS and FreeBSD, ftpd serves only the anonymous account, because their
-passwords are not in files that it reads. It answers every other name with 530.
+On macOS, ftpd serves only the anonymous account, because the passwords there are
+not in files that it reads. It answers every other name with 530. On FreeBSD it checks
+passwords in /etc/master.passwd, as login(1) says under HOSTS, and has no PAM.
 .PP
 A yescrypt password needs another program, /usr/libexec/yescrypt\-hash, as
 .BR passwd (5)

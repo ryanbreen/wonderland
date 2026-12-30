@@ -103,7 +103,7 @@ Only the superuser may start swapping. Before it asks the kernel, swapon reads t
 
 ## Notes
 
-A kernel without swap support answers “`Function not implemented`”, which swapon reports for each area.
+A kernel without swap support answers “`Function not implemented`”, which swapon reports for each area. FreeBSD's own swapon(8) and [swapoff(8)](swapoff.md) are for its areas: this swapon cannot use them.
 
 ## Related
 

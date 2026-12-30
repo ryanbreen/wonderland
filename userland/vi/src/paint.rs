@@ -132,23 +132,23 @@ impl Visual {
     /// to the most important mark.
     pub(crate) fn marked_on_screen(
         &self,
-        height: usize,
+        shown: &[usize],
         current: bool,
     ) -> Vec<(Look, Vec<Places>)> {
         let marks = self.editor.matches.iter();
         let mut found: Vec<_> = marks
             .map(|mark| {
                 let look = self.editor.colors.named(&mark.group);
-                (look, self.places_of(&mark.re, height, |_| true))
+                (look, self.places_of(&mark.re, shown, |_| true))
             })
             .collect();
         // Measured: only in the window with the cursor.
         if let Some(pair) = current.then(|| self.bracket_pair()).flatten() {
-            let mut places = vec![Places::new(); height];
+            let mut places = vec![Places::new(); shown.len()];
             for pos in pair {
                 let end = next(self.line(pos.row), pos.col);
-                if let Some(row) = places.get_mut(pos.row.wrapping_sub(self.top)) {
-                    row.push((pos.col, end));
+                if let Ok(at) = shown.binary_search(&pos.row) {
+                    places[at].push((pos.col, end));
                 }
             }
             found.push((self.look_of(Part::MatchParen), places));

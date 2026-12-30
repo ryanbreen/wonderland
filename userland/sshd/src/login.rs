@@ -13,7 +13,7 @@ use crate::{
 };
 use bu_accounts::{parse::PasswordAge, Account, Database};
 use bu_login::{
-    session::{self, LoginDefs, Status},
+    session::{self, LoginDefs, Status, NOLOGIN},
     su,
 };
 use bu_ssh::{
@@ -43,8 +43,6 @@ const KEY_FITS: u8 = 60;
 const REQUESTS: usize = 100;
 /// The shortest wait after a wrong password, also with FAIL_DELAY 0 in login.defs(5).
 const LEAST: Duration = Duration::from_millis(500);
-/// nologin(5).
-const NOLOGIN: &str = "/etc/nologin";
 
 /// The accounts. A server that is not root's knows no passwords, and lets in only the account that
 /// runs it.
@@ -399,13 +397,18 @@ impl<'a> Gate<'a> {
             }
             let shut = match &answer {
                 Err(why) if [su::EXPIRED, su::LAPSED].contains(&&**why) => {
-                    Some((format!("{}\n", su::CLOSED).into_bytes(), why.as_str()))
+                    Some((format!("{}\n", su::CLOSED).into_bytes(), why.clone()))
                 }
                 // The file says why nobody may log in now, such as before the system goes down.
                 // One that the server cannot read keeps them out all the same.
-                Ok((status, _)) if status.entry.account.uid != 0 && Path::new(NOLOGIN).exists() => {
+                Ok((status, _)) if !session::passes_nologin(&status.entry.account) && Path::new(NOLOGIN).exists() => {
                     let text = fs::read(NOLOGIN).unwrap_or_default();
-                    Some((text, "/etc/nologin exists"))
+                    Some((text, format!("{NOLOGIN} exists")))
+                }
+                Ok((status, _)) if bu_sys::user_ids().1 == 0 => {
+                    let from = self.ends.peer.ip().to_canonical().to_string();
+                    let why = session::barred(&status.entry.account, None, Some(&from));
+                    why.map(|why| (Vec::new(), why))
                 }
                 _ => None,
             };

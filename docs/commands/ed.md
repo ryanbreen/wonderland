@@ -39,14 +39,6 @@ Commands act on the current line unless given an address or range. Use \$ for th
 - **`-E`**\
   Use extended regular expressions.
 
-## Limits
-
-An equivalence class such as \[\[=a=]] has its one character alone. In the locale of a language, the original also takes that letter in the other case and with accents.
-
-A file that e cannot read leaves the buffer as it is, where the original empties it.
-
-w does not replace a file that is there and could not be read when it gave the buffer its name, not under another spelling of the name either, until e or r reads the file. The original replaces it. Write to another file, or add to this one with W.
-
 ## Commands
 
 Use a to add lines after the address, i to insert before it or c to replace the selected lines. Finish input with a line containing only a period. Use p to print, d to delete, and u to undo a change.
@@ -74,5 +66,15 @@ A FILE that is not there gives the buffer its name, and w writes it. The first c
 
 - **`LC_ALL`**, **`LC_COLLATE`**, **`LANG`**\
   The first one that is not empty names the locale whose sequence says what is in a range such as \[a-c], as [grep(1)](grep.md) says, but \[0-9] also has the other digits and fractions that are between those two there.
+
+## Limits
+
+An equivalence class such as \[\[=a=]] has its one character alone. In the locale of a language, the original also takes that letter in the other case and with accents.
+
+A file that e cannot read leaves the buffer as it is, where the original empties it.
+
+w does not replace a file that is there and could not be read when it gave the buffer its name, not under another spelling of the name either, until e or r reads the file. The original replaces it. Write to another file, or add to this one with W.
+
+w puts a new file in the place of the old one, with its owner, group, permissions, access control list, and extended attributes. Where that cannot be, as for a file with two names or in a folder where you cannot make files, it writes in place, and the old text is in a copy until the new one is on the disk. The copy is FILE\~, or FILE\~.NUMBER if there is one already, in the folder of the file, or in `/var/tmp` or `/tmp`, and only a crash or a kill leaves it there. If no copy can be made, w writes nothing. On FreeBSD access control lists are not kept.
 
 [Manual page](../../userland/man/pages/man1/ed.1) · [All commands](README.md)

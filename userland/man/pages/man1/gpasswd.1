@@ -43,3 +43,6 @@ This command has had no outside audit. Outside Breenix, do not install it set\-u
 On macOS the accounts are not in /etc/passwd, so gpasswd refuses there with status 1,
 unless \-Q names another tree.
 Apple's tools for accounts are dscl(1) and sysadminctl(8).
+.PP
+FreeBSD has no gshadow(5), so there are no administrators of a group and no passwords of one: gpasswd refuses \-A, \-r, \-R, and a new password. Root changes
+the members, and pw(8) keeps the same lock.

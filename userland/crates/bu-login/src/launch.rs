@@ -342,8 +342,9 @@ impl Start<'_> {
             watched.insert(signal);
         }
         watched.insert(Signal::CHLD);
-        // An inherited SIG_IGN would reap the child before its status is read.
-        signal::sigaction(SIGCHLD, Some(&Sigaction::default_action()), None)?;
+        // An inherited SIG_IGN would reap the child before its status is read, and with the
+        // default action FreeBSD discards the signal although it is blocked.
+        signal::sigaction(SIGCHLD, Some(&Sigaction::counted()), None)?;
         let saved = watched.block()?;
         let mut command = self.command();
         launch::new_session(&mut command, false);
@@ -432,6 +433,7 @@ fn stop(child: i32) -> io::Result<()> {
     let mut set = SignalSet::default();
     set.insert(Signal::CHLD);
     set.block()?;
+    signal::sigaction(SIGCHLD, Some(&Sigaction::counted()), None)?;
     signal::kill(child, SIGTERM)?;
     let end = Instant::now() + GRACE;
     while shell::wait(child, false, false)?.is_none() {

@@ -7,7 +7,7 @@ const TEXT: u8 = 2;
 const MACRO: u8 = 3;
 const RAW: u8 = 4;
 const CHAR: u8 = 5;
-const OFF: u8 = 6;
+pub(super) const OFF: u8 = 6;
 
 impl Scan<'_> {
     /// A word, by the table of a language. Returns its bytes and what the table says.
@@ -402,7 +402,7 @@ pub(super) const TEMPLATE: u8 = 20;
 pub(super) const HOLE: u8 = 21;
 pub(super) const BRACE: u8 = 22;
 /// A comment that describes the code after it.
-const DOC: u8 = 23;
+pub(super) const DOC: u8 = 23;
 
 pub(super) fn template(scan: &mut Scan, typed: bool) {
     while !scan.done() {

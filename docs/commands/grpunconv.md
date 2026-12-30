@@ -42,4 +42,6 @@ On Breenix, grpunconv refuses the running system with status 1, because other pr
 
 On macOS the accounts are not in `/etc/passwd`, so grpunconv refuses there with status 1, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
+FreeBSD keeps no hash in `/etc/passwd`, and has neither shadow(5) nor gshadow(5), so grpunconv refuses there.
+
 [Manual page](../../userland/man/pages/man8/grpunconv.8) · [All commands](README.md)

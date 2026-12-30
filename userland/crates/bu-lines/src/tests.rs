@@ -201,6 +201,22 @@ fn a_file_that_was_not_known_before_has_its_modeline() {
 }
 
 #[test]
+fn a_modeline_runs_no_expression() {
+    with_file("expression", b"one\n", |e, dir| {
+        run(e, "set modeline").unwrap();
+        for option in ["fde=1", "foldtext=1", "stl=x", "indentexpr="] {
+            fs::write(dir.join("b"), format!("# vim: {option} fdm=marker\n")).unwrap();
+            // The rest of the line does not count either.
+            run(e, format!("e {}", dir.join("b").display())).unwrap();
+            let values = ["foldmethod", "foldexpr", "foldtext", "statusline", "indentexpr"];
+            let values = values.map(|name| e.value(name).to_vec());
+            let default: [&[u8]; 5] = [b"manual", b"0", b"foldtext()", b"", b""];
+            assert_eq!(values, default, "{option}");
+        }
+    });
+}
+
+#[test]
 fn a_modeline_cannot_ask_for_more_colors_than_the_user() {
     with_file("columns", b"one\n", |e, dir| {
         run(e, "set modeline synmaxcol=200").unwrap();
@@ -234,7 +250,7 @@ fn what_comes_after_a_list_that_asks_waits_for_the_number() {
 }
 
 /// An editor with a file of its own in a new folder, which is there while the test runs.
-fn with_file(name: &str, text: &[u8], test: impl FnOnce(&mut Editor, &std::path::Path)) {
+pub(super) fn with_file(name: &str, text: &[u8], test: impl FnOnce(&mut Editor, &std::path::Path)) {
     let dir = std::env::temp_dir().join(format!("ex-{name}-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let dir = dir.canonicalize().unwrap();
@@ -524,7 +540,7 @@ fn failed_stage_and_linked_saves() {
     fs::write(&path, b"old").unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
     let original = fs::metadata(&path).unwrap();
-    let result = file::replace(&path, |f| {
+    let result = file::replace(&path, &Default::default(), |f| {
         f.write_all(b"partial")?;
         Err(io::ErrorKind::StorageFull.into())
     });
@@ -532,7 +548,7 @@ fn failed_stage_and_linked_saves() {
     assert_eq!(fs::read(&path).unwrap(), b"old");
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
     symlink("doc", &link).unwrap();
-    file::replace(&link, |f| f.write_all(b"saved")).unwrap();
+    file::replace(&link, &Default::default(), |f| f.write_all(b"saved")).unwrap();
     assert!(link.is_symlink());
     let saved = fs::metadata(&path).unwrap();
     assert_ne!(original.ino(), saved.ino());
@@ -541,7 +557,7 @@ fn failed_stage_and_linked_saves() {
         (saved.mode(), saved.uid(), saved.gid())
     );
     fs::hard_link(&path, dir.join("second")).unwrap();
-    file::replace(&path, |f| f.write_all(b"x")).unwrap();
+    file::replace(&path, &Default::default(), |f| f.write_all(b"x")).unwrap();
     assert_eq!(fs::read(dir.join("second")).unwrap(), b"x");
     assert_eq!(fs::metadata(&link).unwrap().ino(), saved.ino());
     fs::remove_dir_all(dir).unwrap();
@@ -576,12 +592,12 @@ fn writable_file_in_read_only_directory() {
     let path = dir.join("doc");
     fs::write(&path, b"original").unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
-    let failed = file::replace(&path, |f| {
+    let failed = file::replace(&path, &Default::default(), |f| {
         f.write_all(b"partial")?;
         Err(io::ErrorKind::StorageFull.into())
     });
     let after_failure = fs::read(&path).unwrap();
-    let saved = file::replace(&path, |f| f.write_all(b"new"));
+    let saved = file::replace(&path, &Default::default(), |f| f.write_all(b"new"));
     let contents = fs::read(&path).unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
     fs::remove_dir_all(dir).unwrap();
@@ -595,7 +611,7 @@ fn writable_file_in_read_only_directory() {
 fn stream_write_follows_a_device_link() {
     let path = std::env::temp_dir().join(format!("bu-stream-{}", std::process::id()));
     symlink("/dev/null", &path).unwrap();
-    let result = file::replace(&path, |f| f.write_all(b"data\n"));
+    let result = file::replace(&path, &Default::default(), |f| f.write_all(b"data\n"));
     assert!(path.is_symlink());
     fs::remove_file(path).unwrap();
     result.unwrap();
@@ -1437,30 +1453,27 @@ fn a_mapping_of_one_file_hides_the_one_for_all() {
 }
 
 #[test]
-fn an_option_that_is_not_here_is_refused_by_a_plain_message() {
+fn an_option_that_is_not_here_is_taken_and_a_wrong_one_is_refused() {
     let mut e = Editor::new(Options {
         ex: true,
         ..Default::default()
     });
     for (line, message) in [
         ("set nosuch", "E518: Unknown option: nosuch"),
-        ("set foldenable", "Folds are not here"),
         (
             "set background=gray",
             "E474: Invalid argument: background=gray",
         ),
+        ("set makeprg?", "E519: Option not supported: makeprg?"),
+        ("set makeprg", "E519: Option not supported: makeprg"),
+        ("set nomakeprg", "E474: Invalid argument: nomakeprg"),
+        ("set spell=3", "E474: Invalid argument: spell=3"),
+        // It would change what the text of a file means, or who can read it.
         (
-            "set loadplugins",
-            "Packages and runtime files of Vim are not here",
+            "set encoding=latin1",
+            "This option has one value here, and it cannot change: encoding=latin1",
         ),
-        (
-            "set makeprg=ninja",
-            "E519: Option not supported: makeprg=ninja",
-        ),
-        (
-            "set selection=old",
-            "This option has one value here, and it cannot change: selection=old",
-        ),
+        ("set key=x", "E519: Option not supported: key=x"),
         (
             "set shortmess=y",
             "E539: Illegal character <y>: shortmess=y",
@@ -1471,8 +1484,189 @@ fn an_option_that_is_not_here_is_refused_by_a_plain_message() {
         let said = e.explain(error);
         assert_eq!(String::from_utf8_lossy(&said), message);
     }
-    // The one value that an option has can be set.
-    run(&mut e, "set selection=inclusive nomodeline nospell").unwrap();
+    for line in [
+        "set makeprg=ninja\\ -v spell spl+=de nospell invspell spell! hh=3 lpl& efm< t_xy=a",
+        "set selection=exclusive winminheight=0 noemoji cpo-=C cpo+=J bh=hide enc=utf-8",
+        "setlocal vartabstop=4,8 omnifunc=F",
+        "let &grepprg = 'x' | let &l:spell = 1 | let &t_xy .= 'a' | let &columns = 90",
+        "set nomodeline",
+    ] {
+        run(&mut e, line).unwrap_or_else(|error| panic!("{line}: {error}"));
+    }
+    let known = "exists('&spell') exists('+spell') exists('+emoji') &spell &mp &t_xy &sel";
+    let known = known.replace(' ', ".' '.");
+    assert_eq!(printed(&mut e, &format!("echo {known}")), "0 0 1 0   inclusive\n");
+    // Of a list what is here stays. One value that is not here leaves the option as it is.
+    run(&mut e, "set signcolumn=yes").unwrap();
+    for (asked, stays) in [
+        ("virtualedit=block,onemore", "onemore"),
+        ("virtualedit=all", ""),
+        ("complete=.,kspell,w,t,k/a/b", ".,w"),
+        ("completeopt=menu,popup", "menu"),
+        ("wildmode=longest:lastused,lastused:full", "longest,full"),
+        ("formatoptions=croqwan", "roqcn"),
+        ("belloff=esc,error", ""),
+        ("signcolumn=number", "yes"),
+        ("foldmethod=diff", "manual"),
+        ("fillchars=stl:-,vert:x", "vert:x"),
+    ] {
+        run(&mut e, &format!("set {asked}")).unwrap();
+        let name = asked.split('=').next().unwrap();
+        let now = printed(&mut e, &format!("echo &{name}"));
+        assert_eq!(now.trim_end().len(), stays.len(), "{asked}: {now}");
+        assert!(name == "formatoptions" || now.trim_end() == stays, "{asked}: {now}");
+    }
+    // An event that never comes keeps its commands.
+    run(&mut e, "autocmd FocusGained * let g:seen = 1").unwrap();
+    run(&mut e, "doautocmd FocusGained").unwrap();
+    assert_eq!(printed(&mut e, "echo g:seen exists('##FocusGained')"), "1 0\n");
+    assert!(run(&mut e, "autocmd NoSuchEvent * echo").is_err());
+}
+
+#[test]
+fn an_option_for_all_can_have_a_value_of_one_file() {
+    with_file("own", b"one\n", |e, dir| {
+        let [name, other] = ["doc", "other"].map(|name| dir.join(name).display().to_string());
+        let shown = |e: &mut Editor| {
+            let all = "[&fp, &g:fp, &l:fp, &so, &g:so, &l:so, &ar, &l:ar]";
+            printed(e, &format!("echo {all}")).trim_end().replace("'", "")
+        };
+        for (line, now) in [
+            ("set formatprg=g so=1 hidden", "[g, g, , 1, 1, -1, 0, -1]"),
+            ("setlocal fp=a so=3 ar", "[a, g, a, 3, 1, 3, 1, 1]"),
+            ("setglobal fp=h so=2", "[a, h, a, 3, 2, 3, 1, 1]"),
+            ("e OTHER", "[h, h, , 2, 2, -1, 0, -1]"),
+            ("e OWN", "[a, h, a, 3, 2, 3, 1, 1]"),
+            // Measured: a text for all takes its own one away, and a number changes both.
+            ("set fp=k so=4 noar", "[k, k, , 4, 4, 4, 0, 0]"),
+            ("setlocal fp=a so< ar<", "[a, k, a, 4, 4, -1, 0, -1]"),
+            ("set fp<", "[k, k, , 4, 4, -1, 0, -1]"),
+            ("setlocal fp=a | setlocal fp=", "[k, k, , 4, 4, -1, 0, -1]"),
+            ("let &l:fp = 'b' | let &g:fp = 'c'", "[b, c, b, 4, 4, -1, 0, -1]"),
+        ] {
+            let line = line.replace("OTHER", &other).replace("OWN", &name);
+            run(e, &line).unwrap_or_else(|error| panic!("{line}: {error}"));
+            assert_eq!(shown(e), now, "{line}");
+        }
+        assert_eq!(printed(e, "setlocal ar? so?"), "--autoread\n  scrolloff=-1\n");
+        run(e, "set tags=a,b | setlocal tags=c | set tags+=d").unwrap();
+        assert_eq!(printed(e, "echo &tags"), "a,b,d\n");
+    });
+}
+
+#[test]
+fn backupcopy_says_whether_the_same_file_gets_the_text() {
+    use bu_sys::xattr::path::{get, set};
+    with_file("copied", b"old\n", |e, dir| {
+        let [path, link, second] = ["doc", "link", "second"].map(|name| dir.join(name));
+        let path = path.as_path();
+        // The option, and whether a file, one of two hard links, and a symbolic link stay.
+        for (value, stays) in [
+            ("yes", [true, true, true]),
+            ("auto", [false, true, true]),
+            ("no", [false, false, false]),
+            ("auto,breaksymlink", [false, true, false]),
+            ("yes,breakhardlink", [true, false, true]),
+        ] {
+            run(e, &format!("set backupcopy={value}")).unwrap();
+            for (at, stays) in stays.into_iter().enumerate() {
+                let case = format!("{value} {at}");
+                for old in [path, &link, &second] {
+                    let _ = fs::remove_file(old);
+                }
+                fs::write(path, b"old\n").unwrap();
+                fs::set_permissions(path, fs::Permissions::from_mode(0o751)).unwrap();
+                // Not every file system has them.
+                let marked = set(path, false, b"user.note", b"kept").is_ok();
+                let asked = if at == 2 { link.as_path() } else { path };
+                match at {
+                    1 => fs::hard_link(path, &second).unwrap(),
+                    2 => symlink(path, &link).unwrap(),
+                    _ => {}
+                }
+                let file = fs::File::open(path).unwrap();
+                run(e, &format!("e! {}", asked.display())).unwrap();
+                run(e, "1s/.*/new/ | w").unwrap();
+                let same = file.metadata().unwrap().ino() == fs::metadata(asked).unwrap().ino();
+                assert_eq!(same, stays, "{case}");
+                assert_eq!(asked.is_symlink(), at == 2 && stays, "{case}");
+                assert_eq!(fs::read(asked).unwrap(), b"new\n", "{case}");
+                assert_eq!(fs::metadata(asked).unwrap().mode() & 0o777, 0o751, "{case}");
+                let mut note = [0; 9];
+                let kept = get(asked, false, b"user.note", &mut note).is_ok_and(|n| n == 4);
+                assert_eq!(kept, marked, "{case}");
+            }
+        }
+    });
+}
+
+#[test]
+fn a_script_takes_the_newline_from_the_output_of_a_command() {
+    with_file("newline", b"", |e, _| {
+        for (text, expected) in [
+            (r"substitute(system('echo hi'), '\n$', '', '')", "hi\n"),
+            (r"substitute(system('echo a; echo b'), '\n', '-', 'g')", "a-b-\n"),
+            (r"string(split(system('echo a; echo b'), '\n'))", "['a', 'b']\n"),
+        ] {
+            assert_eq!(printed(e, &format!("echo {text}")), expected, "{text}");
+        }
+    });
+}
+
+/// A write that fails, or that somebody stops, leaves one whole version somewhere.
+#[test]
+fn the_old_text_is_in_a_copy_while_the_new_one_is_written_over_it() {
+    use file::{Old, Unsaved, Way};
+    with_file("over", b"old\n", |_, dir| {
+        let [doc, copy, taken] = ["doc", "doc~", "taken"].map(|name| dir.join(name));
+        let read = |path: &std::path::Path| fs::read_to_string(path).unwrap_or_default();
+        let way = |names: &[&std::path::Path], forced| Way {
+            over: Some(true),
+            old: Old::Copied(names.iter().map(|name| name.to_path_buf()).collect()),
+            forced,
+            ..Way::default()
+        };
+        let good = way(&[&dir.join("none/doc~"), &copy], false);
+        let written = file::replace(&doc, &good, |f| {
+            assert_eq!(read(&copy), "old\n");
+            f.write_all(b"new\n")
+        });
+        written.unwrap();
+        assert_eq!((&read(&doc)[..], copy.exists()), ("new\n", false));
+        // What has the name already stays.
+        fs::write(&taken, "other").unwrap();
+        let count = || fs::read_dir(dir).unwrap().count();
+        file::replace(&doc, &way(&[&taken], false), |f| {
+            assert_eq!((&read(&taken)[..], count()), ("other", 3));
+            f.write_all(b"newer\n")
+        })
+        .unwrap();
+        assert_eq!((&read(&taken)[..], count()), ("other", 2));
+        // The old text comes back. If it cannot, the copy stays, and the error names it.
+        let full = |f: &mut fs::File| {
+            f.write_all(b"half")?;
+            Err(io::ErrorKind::StorageFull.into())
+        };
+        let error = file::replace(&doc, &good, full).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+        assert_eq!((&read(&doc)[..], count()), ("newer\n", 2));
+        let lost = |f: &mut fs::File| {
+            full(f).unwrap_err();
+            *f = fs::File::open(&taken)?;
+            Err(io::ErrorKind::StorageFull.into())
+        };
+        let error = file::replace(&doc, &good, lost).unwrap_err();
+        assert!(matches!(Unsaved::of(&error), Some(Unsaved::Damaged(Some(at))) if *at == copy));
+        assert!(error.to_string().contains(&copy.display().to_string()));
+        assert_eq!(read(&copy), "newer\n");
+        // Without a copy nothing is written, unless :w! says so.
+        fs::write(&doc, "old\n").unwrap();
+        let none = dir.join("none/doc~");
+        let error = file::replace(&doc, &way(&[&none], false), |_| panic!()).unwrap_err();
+        assert!(matches!(Unsaved::of(&error), Some(Unsaved::NoCopy(_))));
+        file::replace(&doc, &way(&[&none], true), |f| f.write_all(b"new\n")).unwrap();
+        assert_eq!(read(&doc), "new\n");
+    });
 }
 
 #[test]

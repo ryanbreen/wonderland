@@ -1,39 +1,77 @@
 enable	unsupported	privileged
+enable	freebsd-unsupported	host lacks the facility
 enable-suffix	unsupported	privileged
+enable-suffix	freebsd-unsupported	host lacks the facility
 enable-part	unsupported	privileged
+enable-part	freebsd-unsupported	host lacks the facility
 disable	unsupported	privileged
+disable	freebsd-unsupported	host lacks the facility
 disable-verbose	unsupported	privileged
+disable-verbose	freebsd-unsupported	host lacks the facility
 disable-part	unsupported	privileged
+disable-part	freebsd-unsupported	host lacks the facility
 enable-none	unsupported	privileged
 range	unsupported	privileged
+range	freebsd-unsupported	host lacks the facility
 range-already	unsupported	privileged
+range-already	freebsd-unsupported	host lacks the facility
 range-missing	unsupported	privileged
+range-missing	freebsd-unsupported	host lacks the facility
 range-unaligned	unsupported	privileged
+range-unaligned	freebsd-unsupported	host lacks the facility
 range-backward	unsupported	privileged
+range-backward	freebsd-unsupported	host lacks the facility
 range-bare	unsupported	privileged
+range-bare	freebsd-unsupported	host lacks the facility
 range-bad	unsupported	privileged
+range-bad	freebsd-unsupported	host lacks the facility
 block	unsupported	privileged
+block	freebsd-unsupported	host lacks the facility
 blocks	unsupported	privileged
+blocks	freebsd-unsupported	host lacks the facility
 blocks-part	unsupported	privileged
+blocks-part	freebsd-unsupported	host lacks the facility
 blocks-backward	unsupported	privileged
+blocks-backward	freebsd-unsupported	host lacks the facility
 block-bad	unsupported	privileged
+block-bad	freebsd-unsupported	host lacks the facility
 blocks-three	unsupported	privileged
+blocks-three	freebsd-unsupported	host lacks the facility
 size-unaligned	unsupported	privileged
+size-unaligned	freebsd-unsupported	host lacks the facility
 size-bad	unsupported	privileged
+size-bad	freebsd-unsupported	host lacks the facility
 size-zero	unsupported	privileged
+size-zero	freebsd-unsupported	host lacks the facility
 size-range	unsupported	privileged
+size-range	freebsd-unsupported	host lacks the facility
 zone-kernel	unsupported	privileged
+zone-kernel	freebsd-unsupported	host lacks the facility
 zone-movable	unsupported	privileged
+zone-movable	freebsd-unsupported	host lacks the facility
 zone-mismatch	unsupported	privileged
+zone-mismatch	freebsd-unsupported	host lacks the facility
 zone-disable	unsupported	privileged
+zone-disable	freebsd-unsupported	host lacks the facility
 zone-unknown	unsupported	privileged
+zone-unknown	freebsd-unsupported	host lacks the facility
 zone-ignored	unsupported	privileged
+zone-ignored	freebsd-unsupported	host lacks the facility
 zone-default	unsupported	privileged
+zone-default	freebsd-unsupported	host lacks the facility
 no-zones	unsupported	privileged
+no-zones	freebsd-unsupported	host lacks the facility
 refused-range	unsupported	privileged
+refused-range	freebsd-unsupported	host lacks the facility
 refused-count	unsupported	privileged
+refused-count	freebsd-unsupported	host lacks the facility
 refused-all	unsupported	privileged
+refused-all	freebsd-unsupported	host lacks the facility
 both	unsupported	privileged
+both	freebsd-unsupported	host lacks the facility
 no-operand	unsupported	privileged
+no-operand	freebsd-unsupported	host lacks the facility
 no-action	unsupported	privileged
+no-action	freebsd-unsupported	host lacks the facility
 bad-option	unsupported	privileged
+bad-option	freebsd-unsupported	host lacks the facility

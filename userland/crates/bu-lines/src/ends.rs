@@ -292,6 +292,7 @@ fn takes_bars(command: More) -> bool {
             | More::Events(Events::Command | Events::Own)
             | More::Each(_)
             | More::EachWindow
+            | More::DoInFolds { .. }
             | More::Placed(_)
             | More::Beside
             | More::Tab(Tabs::Placed | Tabs::Each)

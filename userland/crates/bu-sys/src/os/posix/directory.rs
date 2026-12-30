@@ -45,7 +45,7 @@ extern "C" {
     fn readlinkat(dir: i32, path: *const c_char, out: *mut u8, len: usize) -> isize;
     fn renameat(from: i32, old: *const c_char, to: i32, new: *const c_char) -> i32;
     fn linkat(from: i32, old: *const c_char, to: i32, new: *const c_char, flags: i32) -> i32;
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     fn mkfifoat(dir: i32, path: *const c_char, mode: abi::Mode) -> i32;
     fn mknodat(dir: i32, path: *const c_char, mode: abi::Mode, device: abi::Device) -> i32;
 }
@@ -301,9 +301,10 @@ impl Entry<'_> {
     /// Create a special node. Permissions are subject to the umask.
     pub fn make_node(&self, mode: u32, device: u64) -> io::Result<()> {
         let (dir, name) = self.parts()?;
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         if mode & abi::S_IFMT == abi::S_IFIFO {
-            // macOS reserves mknodat(2) for root, even for a FIFO.
+            // macOS reserves mknodat(2) for root, even for a FIFO. FreeBSD's refuses the device
+            // number that stat(2) gives for one there.
             // SAFETY: mkfifoat(2) only reads the terminated name, which outlives the call.
             return checked(unsafe { mkfifoat(dir, name.as_ptr(), (mode & 0o7777) as abi::Mode) });
         }

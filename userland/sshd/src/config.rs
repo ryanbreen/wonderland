@@ -72,7 +72,7 @@ impl Startups {
     /// Whether to turn a connection away when `waiting` others have not logged
     /// in. Between the start and the full number, more and more of them are,
     /// by `chance`, a random number below 100.
-    #[cfg(any(target_os = "linux", target_os = "breenix", test))]
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix", test))]
     pub fn refuse(self, waiting: usize, chance: u32) -> bool {
         let waiting = u32::try_from(waiting).unwrap_or(u32::MAX);
         if waiting < self.start {
@@ -129,6 +129,8 @@ pub struct Settings {
     command_keys: Vec<PathBuf>,
     /// -p ports, which replace the Port lines.
     command_ports: Vec<u16>,
+    /// --only-port: the port at every address, whatever else says so.
+    only_port: Option<u16>,
     /// -o lines, which count before those of the file, and the lines that -g
     /// and -4 or -6 stand for before them.
     options: Vec<Vec<u8>>,
@@ -141,6 +143,9 @@ pub struct Settings {
 
 impl Settings {
     pub fn ports(&self) -> Vec<u16> {
+        if let Some(port) = self.only_port {
+            return vec![port];
+        }
         if !self.command_ports.is_empty() {
             return self.command_ports.clone();
         }
@@ -160,10 +165,13 @@ impl Settings {
         let mut found = Vec::new();
         for address in &addresses {
             let own = [address.port()];
-            for port in if own == [0] { &ports[..] } else { &own } {
+            for port in if own == [0] || self.only_port.is_some() { &ports[..] } else { &own } {
                 let mut address = *address;
                 address.set_port(*port);
-                found.push(address);
+                // Two lines may have differed in the port alone.
+                if self.only_port.is_none() || !found.contains(&address) {
+                    found.push(address);
+                }
             }
         }
         if addresses.is_empty() {
@@ -180,7 +188,7 @@ impl Settings {
         found
     }
     /// Whether nothing says where to listen, and a system need not have every address.
-    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
     pub fn listens_anywhere(&self) -> bool {
         self.config.family().is_none() && self.config.addresses().is_empty()
     }
@@ -203,7 +211,7 @@ pub enum Request {
     Help,
     Version,
     Sftp(Vec<Vec<u8>>),
-    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
     ConfinedSftp(Vec<Vec<u8>>),
 }
 
@@ -255,7 +263,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
         Some(b"--help") if args.len() == 1 => return Ok(Request::Help),
         Some(b"--version") if args.len() == 1 => return Ok(Request::Version),
         Some(b"--sftp-server") => return Ok(Request::Sftp(args[1..].to_vec())),
-        #[cfg(any(target_os = "linux", target_os = "breenix"))]
+        #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
         Some(b"--confined-sftp-server") => return Ok(Request::ConfinedSftp(args)),
         _ => {}
     }
@@ -271,6 +279,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
         file: None,
         command_keys: Vec::new(),
         command_ports: Vec::new(),
+        only_port: None,
         options: Vec::new(),
         connection: None,
         config: Config::default(),
@@ -320,6 +329,11 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
                 ));
             }
             break;
+        }
+        if let Some(value) = word.strip_prefix(b"--only-port=") {
+            let port = port_number(value).ok_or_else(|| report(&[b"Bad port number."], 1))?;
+            settings.only_port = Some(port);
+            continue;
         }
         if word.len() < 2 || word[0] != b'-' || word.starts_with(b"--") {
             if word.starts_with(b"--") {
@@ -502,10 +516,17 @@ pub mod tests {
         }
         settings
     }
+    /// Read a file, with the line after it that a start on FreeBSD needs.
+    fn whole(settings: &mut Settings, text: &str) -> Result<(), u8> {
+        settings.config.file(b"c", text.as_bytes())?;
+        if cfg!(target_os = "freebsd") {
+            settings.config.option(b"UsePAM no")?;
+        }
+        settings.config.finish()
+    }
     pub fn settings(args: &[&str], text: &str) -> Box<Settings> {
         let mut settings = parsed(args);
-        let done = settings.config.file(b"c", text.as_bytes());
-        done.and_then(|()| settings.config.finish()).unwrap();
+        whole(&mut settings, text).unwrap();
         settings
     }
     fn at(addresses: &[&str]) -> Vec<SocketAddr> {
@@ -626,16 +647,31 @@ pub mod tests {
             (&["-oUseDNS=yes"], "AllowUsers a@h\nMatch Host h\nBanner x", None),
         ] {
             let mut settings = parsed(args);
-            let done = settings.config.file(b"c", text.as_bytes());
-            let status = done.and_then(|()| settings.config.finish()).err();
+            let status = whole(&mut settings, text).err();
             assert_eq!(status, line.map(|_| 255), "{args:?} {text}");
             if let Some(line) = line {
                 let last = String::from_utf8(settings.config.said.pop().unwrap()).unwrap();
                 assert!(last.starts_with(&format!("c line {line}: ")), "{last}");
             }
         }
-        let quiet = settings(&["-oX11Forwarding=no"], "UsePAM yes\nX11Forwarding yes\n");
+        let quiet = settings(&["-oX11Forwarding=no"], "PermitTunnel yes\nX11Forwarding yes\n");
         assert_eq!(quiet.config.said.len(), 1);
+    }
+
+    /// Only on FreeBSD, where it takes a line to do without PAM, and only one that counts.
+    #[test]
+    fn a_configuration_that_asks_for_pam() {
+        let status = |args: &[&str], text: &str| {
+            let mut settings = parsed(args);
+            let done = settings.config.file(b"c", text.as_bytes());
+            done.and_then(|()| settings.config.finish()).err()
+        };
+        let stops = cfg!(target_os = "freebsd").then_some(255);
+        for text in ["UsePAM yes\nUsePAM no\n", "Port 22\n", "#UsePAM no\n", ""] {
+            assert_eq!(status(&[], text), stops, "{text}");
+            assert_eq!(status(&["-oUsePAM=no"], text), None, "{text}");
+        }
+        assert_eq!(status(&[], "Port 22\nUsePAM no\nUsePAM yes\n"), None);
     }
 
     #[test]
@@ -669,8 +705,10 @@ pub mod tests {
             );
         assert_eq!(shown(text), expected);
         // The first line counts, as for the questions of keyboard-interactive.
-        let pam = shown("UsePAM yes\nUsePAM no\n");
-        assert_eq!(pam, shown("").replace("usepam no", "usepam yes"));
+        if !cfg!(target_os = "freebsd") {
+            let pam = shown("UsePAM yes\nUsePAM no\n");
+            assert_eq!(pam, shown("").replace("usepam no", "usepam yes"));
+        }
         let none = shown("PubkeyAcceptedAlgorithms sk-*");
         assert!(none.contains("pubkeyacceptedalgorithms none\n"));
     }
@@ -679,8 +717,7 @@ pub mod tests {
     fn a_list_without_an_algorithm_stops_the_start() {
         let said = |args: &[&str], text: &str| {
             let mut settings = parsed(args);
-            let done = settings.config.file(b"c", text.as_bytes());
-            let done = done.and_then(|()| settings.config.finish());
+            let done = whole(&mut settings, text);
             done.err().and_then(|_| settings.config.said.pop())
         };
         for name in ["Ciphers", "MACs", "HostKeyAlgorithms"] {
@@ -720,6 +757,15 @@ pub mod tests {
             word.config.word("pubkeyacceptedalgorithms", Some(&bob)),
             b"none"
         );
+    }
+
+    #[test]
+    fn one_port_in_place_of_all_others() {
+        let text = "Port 22\nPort 23\nListenAddress 10.0.0.1:24\nListenAddress 10.0.0.1\nListenAddress [::1]:22\n";
+        let settings = settings(&["-p", "25", "--only-port=2222"], text);
+        let at = |text: &str| text.parse::<SocketAddr>().unwrap();
+        assert_eq!(settings.listen(), [at("10.0.0.1:2222"), at("[::1]:2222")]);
+        assert_eq!(settings.ports(), [2222]);
     }
 
     #[test]

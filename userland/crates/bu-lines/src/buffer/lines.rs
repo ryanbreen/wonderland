@@ -1,8 +1,9 @@
 //! The lines of a text, in blocks, so that a line that comes or goes moves only those of its
 //! block, and not all the lines after it.
-use super::{hunks::Hunks, Line};
+use super::{folds::Folds, hunks::Hunks, Line};
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     ops,
 };
 
@@ -26,6 +27,8 @@ pub(crate) struct Lines {
     pub since_copy: Hunks,
     /// And than when its colors were looked up.
     pub since_painted: RefCell<Hunks>,
+    /// The folds of each window that shows the text, or that did last. They go with the lines.
+    pub folds: Vec<Folds>,
 }
 
 impl Lines {
@@ -92,7 +95,53 @@ impl Lines {
     /// Put lines in the place of others, and return those. As Vec::splice.
     pub fn splice(&mut self, rows: ops::Range<usize>, insert: Vec<Line>) -> Vec<Line> {
         self.note(rows.start, rows.len(), insert.len());
-        self.exchange(rows, insert)
+        let (at, new) = (rows.start, insert.len());
+        let old = self.exchange(rows, insert);
+        if !self.folds.is_empty() {
+            self.move_folds(at, &old, new);
+        }
+        old
+    }
+    /// Lines came in the place of others. One that has the identity of another is that line with
+    /// another text.
+    fn move_folds(&mut self, at: usize, old: &[Line], new: usize) {
+        let ids: Vec<_> = self.range(at..at + new).map(|line| line.id).collect();
+        let mut folds = std::mem::take(&mut self.folds);
+        let same = |(old, id): (&Line, &u64)| old.id == *id;
+        if old.len() == new && old.iter().zip(&ids).all(same) {
+            for folds in &mut folds {
+                folds.change(at..at + new);
+            }
+            self.folds = folds;
+            return;
+        }
+        let known: HashMap<u64, usize> = ids.iter().enumerate().map(|(n, id)| (*id, n)).collect();
+        // How many of the lines that are here now have their place already.
+        let (mut done, mut gone) = (0, 0);
+        let mut turn = |row: usize, gone: usize, come: usize| {
+            for folds in &mut folds {
+                if gone > 0 {
+                    folds.remove(row..row + gone);
+                }
+                if come > 0 {
+                    folds.insert(row, come);
+                }
+            }
+        };
+        for line in old {
+            match known.get(&line.id).filter(|&&n| n >= done) {
+                Some(&n) => {
+                    turn(at + done, gone, n - done);
+                    (done, gone) = (n + 1, 0);
+                }
+                None => gone += 1,
+            }
+        }
+        turn(at + done, gone, new - done);
+        for folds in &mut folds {
+            folds.change(at..at + new);
+        }
+        self.folds = folds;
     }
     /// The same, but the text counts as the one that it was.
     pub fn exchange(&mut self, rows: ops::Range<usize>, insert: Vec<Line>) -> Vec<Line> {
@@ -214,6 +263,9 @@ impl ops::Index<usize> for Lines {
 impl ops::IndexMut<usize> for Lines {
     fn index_mut(&mut self, row: usize) -> &mut Line {
         self.note(row, 1, 1);
+        for folds in &mut self.folds {
+            folds.change(row..row + 1);
+        }
         let (block, at) = self.find(row);
         &mut self.blocks[block][at]
     }

@@ -1,0 +1,72 @@
+#!/bin/sh
+#
+# Start Wonderland's sshd on FreeBSD, on a port of its own beside the system's sshd.
+#
+#   install -m 755 wonderland_sshd /usr/local/etc/rc.d/
+#   sysrc wonderland_sshd_enable=YES
+#   service wonderland_sshd start
+#
+# This sshd does not ask PAM, so a rule in /etc/pam.d/sshd that keeps somebody out does not hold
+# for it. It starts only when its configuration says UsePAM no, which means that you know this.
+# The system's sshd reads /etc/ssh/sshd_config too, and would stop asking PAM with that line. So
+# leave the file as it is, and say it for this server alone:
+#
+#   sysrc wonderland_sshd_flags="-o UsePAM=no"
+#
+# If people log in with passwords, add -o PasswordAuthentication=yes there.
+# `service wonderland_sshd configtest` shows whether it can start. A restart and a reload test
+# the same first, and leave a server that runs alone if the answer is no.
+#
+# PROVIDE: wonderland_sshd
+# REQUIRE: LOGIN FILESYSTEMS
+# KEYWORD: shutdown
+#
+# These lines of rc.conf(5) change what it does:
+#
+#   wonderland_sshd_enable    YES to start it with the system. The default is NO.
+#   wonderland_sshd_program   The program. The default is /usr/local/wonderland/bin/sshd.
+#   wonderland_sshd_port      The port. The default is 2222. The ports in the configuration
+#                             do not count, and those of ListenAddress do not either.
+#   wonderland_sshd_config    The configuration. The default is /etc/ssh/sshd_config, so that
+#                             the same users can log in as at the system's sshd.
+#   wonderland_sshd_flags     More options of sshd(8).
+
+. /etc/rc.subr
+
+name="wonderland_sshd"
+desc="Wonderland's SSH server"
+rcvar="wonderland_sshd_enable"
+
+load_rc_config $name
+
+: ${wonderland_sshd_enable:="NO"}
+: ${wonderland_sshd_program:="/usr/local/wonderland/bin/sshd"}
+: ${wonderland_sshd_port:="2222"}
+: ${wonderland_sshd_config:="/etc/ssh/sshd_config"}
+
+command="${wonderland_sshd_program}"
+pidfile="/var/run/${name}.pid"
+required_files="${wonderland_sshd_config}"
+command_args="-f ${wonderland_sshd_config} --only-port=${wonderland_sshd_port} -o PidFile=${pidfile}"
+extra_commands="configtest reload"
+configtest_cmd="wonderland_sshd_check"
+start_precmd="wonderland_sshd_prepare"
+reload_precmd="wonderland_sshd_check"
+restart_precmd="wonderland_sshd_check"
+
+wonderland_sshd_check()
+{
+	"${command}" -t -q ${wonderland_sshd_flags} ${command_args} || {
+		"${command}" -t ${wonderland_sshd_flags} ${command_args}
+		return 1
+	}
+}
+
+# A system whose own sshd never ran has no host keys.
+wonderland_sshd_prepare()
+{
+	[ -f /etc/ssh/ssh_host_ed25519_key ] || /usr/bin/ssh-keygen -A || return 1
+	wonderland_sshd_check
+}
+
+run_rc_command "$1"

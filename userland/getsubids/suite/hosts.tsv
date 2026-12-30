@@ -1,14 +1,22 @@
 user	unsupported	privileged
+user	freebsd-unsupported	host lacks the facility
 group	unsupported	privileged
+group	freebsd-unsupported	host lacks the facility
 group-other	unsupported	privileged
+group-other	freebsd-unsupported	host lacks the facility
 by-uid	unsupported	privileged
+by-uid	freebsd-unsupported	host lacks the facility
 numeric	unsupported	privileged
+numeric	freebsd-unsupported	host lacks the facility
 numeric-unlisted	unsupported	privileged
 no-account	unsupported	privileged
+no-account	freebsd-unsupported	host lacks the facility
 absent	unsupported	privileged
 group-absent	unsupported	privileged
 fields	unsupported	privileged
+fields	freebsd-unsupported	host lacks the facility
 extra	unsupported	privileged
+extra	freebsd-unsupported	host lacks the facility
 group-no-user	run	unprivileged
 dash-user	unsupported	privileged
 double-dash	unsupported	privileged

@@ -60,6 +60,10 @@ pub(super) fn manage(root: &Path, db: &mut Db, a: &Args, uid: u32, group: &[u8])
     if modes > 1 {
         return Err(Kind::Combination.with("incompatible options"));
     }
+    // Neither administrators nor a password have a place there, so a change of them would be lost.
+    if bare && ac::master::used(root) && !(a.has("add") || a.has("delete") || a.has("members") && !a.has("administrators")) {
+        return Err("a group here has members only, and no administrators or password".into());
+    }
     if uid != 0 {
         let login = &caller(db, uid)?[0];
         let admins = &db.secrets.as_ref().ok_or("missing gshadow")?[j][2];

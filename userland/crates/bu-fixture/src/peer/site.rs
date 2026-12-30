@@ -403,6 +403,7 @@ pub(super) fn serve(stream: TcpStream, listener: TcpListener, port: u16) -> io::
             Some(stream) => stream,
             None => listener.accept()?.0,
         };
+        stream.set_nodelay(true)?;
         stream.set_read_timeout(Some(TIME))?;
         stream.set_write_timeout(Some(TIME))?;
         let Some(mut request) = Request::read(&stream)? else {

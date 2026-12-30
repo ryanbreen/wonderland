@@ -4,6 +4,8 @@ use super::{settings, settings::Scope, startup::Source, Editor, Result};
 use std::io::Write;
 
 pub(crate) const NOT_HERE: &str = "Not allowed in a modeline";
+pub(crate) const NOT_RUN: &str =
+    "E992: Not allowed in a modeline when 'modelineexpr' is off";
 
 /// The options in a line, each with what it is set to.
 fn asked(line: &[u8]) -> Option<Vec<Vec<u8>>> {
@@ -68,8 +70,8 @@ fn asked(line: &[u8]) -> Option<Vec<Vec<u8>>> {
 }
 
 impl Editor {
-    /// Set what the first and the last lines of the file ask for.
-    pub(crate) fn follow_modelines(&mut self, out: &mut dyn Write) -> Result<()> {
+    /// Set what the first and the last lines of the file ask for, or only what is of the window.
+    pub(crate) fn follow_modelines(&mut self, window: bool, out: &mut dyn Write) -> Result<()> {
         let count = self.num("modelines").min(100);
         if !self.flag("modeline") || !self.options.ex || count == 0 {
             return Ok(());
@@ -87,10 +89,13 @@ impl Editor {
                 ..Source::other(b"modelines")
             });
             for part in parts {
+                if window && !settings::is_of_window(&part) {
+                    continue;
+                }
                 let most = self.num("synmaxcol");
-                let result = match settings::is_local(&part) {
-                    true => self.set_options(Scope::Local, &part, out),
-                    false => Err(self.blame(&part, NOT_HERE)),
+                let result = match settings::refused_here(&part) {
+                    None => self.set_options(Scope::Local, &part, out),
+                    Some(error) => Err(self.blame(&part, error)),
                 };
                 // How much work the colors of a long line may be, the user says. 0 is no limit.
                 if self.num("synmaxcol").wrapping_sub(1) > most.wrapping_sub(1) {
@@ -98,7 +103,10 @@ impl Editor {
                     self.set_options(Scope::Local, back.as_bytes(), out)?;
                 }
                 if let Err(error) = result {
-                    let result = self.report(error, out);
+                    let result = match self.muted {
+                        Some(_) => self.pass_over(error, out),
+                        None => self.report(error, out),
+                    };
                     self.sources.pop();
                     return result;
                 }

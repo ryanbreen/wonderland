@@ -1,4 +1,5 @@
 lazy	unsupported	privileged
+lazy	freebsd-unsupported	host lacks the facility
 force	unsupported	privileged
 selected	unsupported	privileged
 by-type	unsupported	privileged

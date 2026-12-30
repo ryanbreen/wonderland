@@ -29,9 +29,13 @@ pager-lines	run	unprivileged
 follow-file	run	unprivileged
 clear	unsupported	privileged
 console	unsupported	privileged
+console	freebsd-unsupported	host lacks the facility
 follow	unsupported	privileged
+follow	freebsd-unsupported	host lacks the facility
 read-clear	unsupported	privileged
+read-clear	freebsd-unsupported	host lacks the facility
 cleared	unsupported	privileged
+cleared	freebsd-unsupported	host lacks the facility
 classic	refused-name	macos
 device	refused-name	macos
 filter	refused-name	macos

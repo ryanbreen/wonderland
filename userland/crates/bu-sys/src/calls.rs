@@ -84,11 +84,11 @@ pub(crate) mod number {
     pub const CAPSET: usize = 91;
     pub const UNSHARE: usize = 97;
     pub const PTRACE: usize = 117;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
     pub const GETRESUID: usize = 148;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
     pub const GETRESGID: usize = 150;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
     pub const GETGROUPS: usize = 158;
     pub const PRCTL: usize = 167;
     pub const MQ_OPEN: usize = 180;

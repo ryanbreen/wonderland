@@ -128,6 +128,9 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
             err.write_all(b"cfdisk: cannot open ")?;
             err.write_all(path.as_os_str().as_bytes())?;
             writeln!(err, ": {}", bu_diag::file_error(&e))?;
+            if parsed.operands.is_empty() && cfg!(any(target_os = "freebsd", target_os = "macos")) {
+                writeln!(err, "cfdisk: name the image file of a disk: it edits nothing else on this system")?;
+            }
             return Ok(ExitCode::FAILURE);
         }
     };

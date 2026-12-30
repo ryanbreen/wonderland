@@ -8,7 +8,7 @@ use super::{
     Log, Options,
 };
 use bu_accounts::{self as accounts, parse::PasswordAge, Account};
-use bu_login::session::{self, LoginDefs, Secret};
+use bu_login::session::{self, LoginDefs, Secret, NOLOGIN};
 use bu_sys::{
     shell::{self, Fork},
     signal::{self, Sigaction, SIGCHLD},
@@ -260,18 +260,19 @@ fn safe_root(account: &Account) -> Result<(), String> {
 }
 
 /// Whether this account may use FTP, whatever its password.
-fn admitted(status: &session::Status, defs: &LoginDefs) -> bool {
+fn admitted(status: &session::Status, defs: &LoginDefs, from: &str) -> bool {
     let account = &status.entry.account;
     let root = defs.root_login.unwrap_or(!cfg!(target_os = "breenix"));
     status.shell_listed
         && !status.expired
         && (account.uid != 0 || root)
         && !denied(&[account.name.as_bytes()])
+        && session::barred(account, None, Some(from)).is_none()
 }
 
 /// A refusal has the name for the log and the reason. That is only a name of the account
 /// files: what a client sends in its place may be a password.
-fn authenticate(name: &[u8], password: &Secret, defs: &LoginDefs) -> Result<Login, (String, String)> {
+fn authenticate(name: &[u8], password: &Secret, defs: &LoginDefs, from: &str) -> Result<Login, (String, String)> {
     let name = std::str::from_utf8(name).unwrap_or_default();
     let found = session::inspect(Path::new("/"), name);
     let shown = found
@@ -282,7 +283,7 @@ fn authenticate(name: &[u8], password: &Secret, defs: &LoginDefs) -> Result<Logi
     // at. Afterward, the time of the refusal would tell a right password.
     let found = found.and_then(|status| {
         let current = status.age == PasswordAge::Current;
-        let may = current && admitted(&status, defs) && bu_sys::user_ids() == (0, 0);
+        let may = current && admitted(&status, defs, from) && bu_sys::user_ids() == (0, 0);
         may.then_some(status).ok_or_else(|| "not admitted".into())
     });
     let status = bu_login::su::check(found, password).map_err(|why| {
@@ -376,9 +377,9 @@ fn converse(session: &mut Session) -> io::Result<u8> {
             .info(&[b"connection from ", &session.peer_name[..]].concat());
     }
     // An error other than a missing file closes the door too.
-    let closed = Path::new("/etc/nologin").try_exists().unwrap_or(true);
+    let closed = Path::new(NOLOGIN).try_exists().unwrap_or(true);
     if closed {
-        let mut reply = notice("530", "/etc/nologin").unwrap_or_default();
+        let mut reply = notice("530", NOLOGIN).unwrap_or_default();
         reply.extend(b"530 System not available.\r\n");
         session.reply(&reply)?;
         return Ok(0);
@@ -458,7 +459,7 @@ fn admit(session: &mut Session, defs: &LoginDefs, failures: &mut u32) -> io::Res
                 let result = if anonymous(&user) {
                     guest(&session.log).ok_or_else(|| (GUEST.to_owned(), "login".to_owned()))
                 } else {
-                    authenticate(&user, &password, defs)
+                    authenticate(&user, &password, defs, &session.peer.ip().to_string())
                 };
                 let (shown, why) = match result {
                     Ok(login) => return Ok(Some(login)),
@@ -503,7 +504,7 @@ fn greet(session: &Session, user: &[u8], defs: &LoginDefs) -> Vec<u8> {
             || std::str::from_utf8(user)
                 .ok()
                 .and_then(|user| session::inspect(Path::new("/"), user).ok())
-                .is_some_and(|status| admitted(&status, defs))
+                .is_some_and(|status| admitted(&status, defs, &session.peer.ip().to_string()))
     };
     if session.options.tell && !known {
         return say("530", &[b"User ", user, b" access denied."]);
@@ -622,7 +623,7 @@ fn supervise(session: &mut Session, login: Login) -> io::Result<(u8, Option<Vec<
     audit(&account.name, (!started).then_some("login"));
     record(session, |origin, store| {
         let _ = if started {
-            let _ = store.last_login(origin, account.uid);
+            let _ = store.last_login(origin, account.uid, account.name.as_bytes());
             store.started(origin, child as u32, account.name.as_bytes())
         } else {
             store.refused(origin, std::process::id(), account.name.as_bytes())

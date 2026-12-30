@@ -56,7 +56,7 @@ HEADERS = {
         linux/sockios.h linux/errqueue.h linux/kcmp.h linux/input.h linux/reboot.h linux/blkzoned.h linux/sched.h linux/ioprio.h linux/openat2.h
         linux/memfd.h linux/random.h linux/neighbour.h linux/magic.h linux/mount.h
         linux/sched/types.h linux/mman.h""",
-    "freebsd": """libutil.h sys/elf_common.h sys/auxv.h sys/acl.h sys/extattr.h sys/sysctl.h sys/user.h
+    "freebsd": """libutil.h login_cap.h sys/elf_common.h sys/auxv.h sys/acl.h sys/extattr.h sys/sysctl.h sys/user.h
         sys/cpuset.h sys/procctl.h sys/reboot.h sys/disk.h sys/event.h sys/consio.h sys/kbio.h
         net/if_dl.h net/if_types.h net/bpf.h net/route.h sys/rtprio.h pthread_np.h sys/ttycom.h""",
     "breenix": "",
@@ -175,7 +175,8 @@ macos/Entry: <utmpx user=ut_user id=ut_id line=ut_line pid=ut_pid kind=ut_type s
     micros=ut_tv.tv_usec padding=- host=ut_host
 freebsd/Entry: <utmpx kind=ut_type seconds=ut_tv.tv_sec micros=ut_tv.tv_usec
     id=ut_id pid=ut_pid user=ut_user line=ut_line
-    host=ut_host
+    host=ut_host spare=__ut_spare
+freebsd/Range: spacectl_range start=r_offset len=r_len
 cgroup.rs/Instruction: bpf_insn code registers=- offset=off value=imm
 privilege.rs/Instruction: sock_filter code jump_true=jt jump_false=jf value=k
 privilege.rs/Program: sock_fprog len filter

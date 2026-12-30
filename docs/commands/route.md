@@ -6,7 +6,7 @@ List the kernel's routes, or change one.
 
 Compared with **net-tools 2.10**, the version in Debian 13, in all of its [44 test cases](../../userland/route/suite).
 
-**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
+**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: only shows the routes · Breenix: yes
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -121,6 +121,8 @@ After `-net`, the length 32 is the mask of one address. The net-tools route drop
 ## Where it works
 
 On Linux the routes come from procfs, and changes go through the kernel's route requests. macOS has neither, so a live read or change there fails with "network configuration is not supported on this host".
+
+FreeBSD tells the routes, and route shows them. A change fails there with the same message. The system's `/sbin/route` makes changes.
 
 ## Related
 

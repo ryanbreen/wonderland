@@ -361,6 +361,11 @@ impl Caller {
             }
             return self.accept(&caller, &tty, request, status);
         }
+        // Before the password, and with the same answer whatever state the account is in.
+        if !session::may_become(root(), self.uid, &shown) {
+            refuse("not in wheel", true);
+            return Err(self.fail(&[b"Authentication failure"]));
+        }
         let (stdin, stderr) = (std::io::stdin(), std::io::stderr());
         let input = Input::with_output(stdin.as_fd(), stderr.as_fd(), None, &ENDING);
         let error = |e: std::io::Error| self.fail(&[bu_diag::file_error(&e).as_bytes()]);

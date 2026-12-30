@@ -19,3 +19,4 @@ command-bytes	unsupported	privileged
 no-set-id	run	unprivileged
 no-set-id	stderr	macos
 installed	unsupported	privileged
+installed	stderr	freebsd

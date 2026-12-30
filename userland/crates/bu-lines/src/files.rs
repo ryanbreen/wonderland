@@ -4,9 +4,10 @@ use super::{
     commands::words,
     diagnostic,
     encoding::Encoding,
-    file,
+    file::{self, Unsaved},
     format::{strip_crlf, Forced, Form},
     interrupted,
+    messages::DAMAGED,
     names::{Pattern, Rules},
     seen, Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, REFUSED, RESTRICTED, UNOPENED,
     UNREADABLE, WRITE,
@@ -1304,17 +1305,24 @@ impl Editor {
                             .open(path)
                             .and_then(|mut f| f.write_all(&bytes))
                     } else {
-                        if self.options.ex {
-                            let kept = self.back_up(path);
-                            kept.or_else(|why| if force { Ok(()) } else { Err(why) })?;
-                        }
-                        let replaced = file::replace(path, |f| f.write_all(&bytes));
+                        let way = self.way_to_save(path, force && self.options.ex)?;
+                        let replaced = file::replace(path, &way, |f| f.write_all(&bytes));
                         let closed = |e: &io::Error| e.kind() == io::ErrorKind::PermissionDenied;
-                        match replaced {
-                            Err(e) if force && self.options.ex && closed(&e) => {
-                                file::overrule(path, &bytes)
+                        let saved = match replaced {
+                            Err(e) if way.forced && closed(&e) => {
+                                file::overrule(path, &way, &bytes)
                             }
                             replaced => replaced,
+                        };
+                        match saved.as_ref().err().and_then(Unsaved::of) {
+                            Some(Unsaved::NoCopy(why)) if self.options.ex => {
+                                return Err(self.without_backup(path, &way, why));
+                            }
+                            Some(why @ Unsaved::Damaged(_)) if self.options.ex => {
+                                let text = format!("{} {why}", Self::quoted(&name));
+                                return Err(self.blame(text.as_bytes(), DAMAGED));
+                            }
+                            _ => saved,
                         }
                     };
                     result.map_err(|e| {
