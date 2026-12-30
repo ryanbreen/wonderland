@@ -664,10 +664,10 @@ impl<'a> Call<'a> {
     }
 }
 impl Call<'_> {
-    /// Add a record to the auth log, or give it to syslogd if the file cannot be written. The
-    /// caller hears of the file once. An error means that nothing has the record.
+    /// Add a record to the auth log. The caller hears once that the file cannot be written.
+    /// An error means that nothing has the record.
     fn log(&self, refused: Option<&str>) -> accounts::Result<()> {
-        let missed = bu_login::log_somewhere(&accounts::session::Record {
+        let record = accounts::session::Record {
             program: name(),
             user: &self.caller.account.name,
             target: &self.target,
@@ -675,9 +675,15 @@ impl Call<'_> {
             refused,
             // The log keeps printable ASCII only.
             cmd: &String::from_utf8_lossy(&self.command),
-        })?;
-        if let Some(why) = missed.filter(|_| !self.elsewhere.replace(true)) {
-            say(&[why.as_bytes()]);
+        };
+        let Err(missed) = accounts::log(root(), &record) else {
+            return Ok(());
+        };
+        if !missed.elsewhere {
+            return Err(format!("auth log: {missed}"));
+        }
+        if !self.elsewhere.replace(true) {
+            say(&[b"unable to write log file ", missed.why.as_bytes()]);
         }
         Ok(())
     }

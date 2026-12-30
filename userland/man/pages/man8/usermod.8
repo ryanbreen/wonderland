@@ -104,7 +104,7 @@ The subordinate IDs. A new login name does not change them, as in the original.
 The mailbox follows a new login name and a new user ID.
 .TP
 .I /var/log/auth.log
-One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the record cannot be written, usermod warns, and its exit status is still that of the change.
+One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the file cannot be written, as on a full disk, syslogd(8) gets the record, and usermod warns. Its exit status is still that of the change.
 .SH EXIT STATUS
 .TP
 .B 12

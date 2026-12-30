@@ -42,10 +42,9 @@ use bu_crypt::By;
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Write},
-    os::unix::{ffi::OsStrExt, net::UnixDatagram},
+    os::unix::ffi::OsStrExt,
     path::Path,
     process::ExitCode,
-    time::Duration,
 };
 
 /// Why a program that checks passwords does nothing on macOS.
@@ -131,7 +130,7 @@ fn log(
     tty: &str,
     refused: Option<&str>,
     cmd: &str,
-) -> accounts::Result<()> {
+) -> Result<(), accounts::Missed> {
     accounts::log(
         root(),
         &accounts::session::Record {
@@ -143,42 +142,6 @@ fn log(
             cmd,
         },
     )
-}
-
-/// How long syslogd may take to accept a record.
-const PATIENCE: Duration = Duration::from_secs(5);
-/// The facility authpriv, and the priority notice.
-const SECOND: u8 = 10 * 8 + 5;
-
-/// The same as `log`, for a command that has to be on record before it runs. If the file cannot
-/// be written, as on a full disk, syslogd gets the record. The answer is what to tell the user of
-/// the file, if there is something, and an error if nothing at all has the record.
-pub fn log_somewhere(record: &accounts::session::Record<'_>) -> Result<Option<String>, String> {
-    let Err(missed) = accounts::log_or_say(root(), record) else {
-        return Ok(None);
-    };
-    let told = tell_syslogd(record.program, missed.line.trim_end());
-    if told.is_ok() || missed.kept {
-        Ok(Some(format!("unable to write log file {}", missed.why)))
-    } else {
-        Err(format!("auth log: {}", missed.why))
-    }
-}
-
-fn tell_syslogd(program: &str, line: &str) -> io::Result<()> {
-    let stamp = bu_syslog::stamp(false)?;
-    let message = bu_syslog::Message {
-        pri: SECOND,
-        stamp: stamp.as_bytes(),
-        host: b"",
-        tag: program.as_bytes(),
-        pid: b"",
-        modern: false,
-    };
-    let message = message.encode(line.as_bytes());
-    let socket = UnixDatagram::unbound()?;
-    socket.set_write_timeout(Some(PATIENCE))?;
-    socket.send_to(&message, bu_syslog::SOCKET).map(drop)
 }
 
 /// Spend the time of the password checks that a refused attempt did not make.

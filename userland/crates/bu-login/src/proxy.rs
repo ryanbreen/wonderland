@@ -172,6 +172,7 @@ mod tests {
 
     const RELAY: &str = "PROXY_TEST_RELAY";
     const STOPPED: i32 = 70;
+    const TEST: &str = "proxy::tests::a_reader_that_leaves_ends_the_relay";
 
     /// `su --pty -c yes | head -1` from a caller that ignores SIGPIPE. This process
     /// is that caller, and the same test in a second process is su.
@@ -197,8 +198,11 @@ mod tests {
             });
         }
         let mut su = Command::new(std::env::current_exe().unwrap());
-        su.args(["--exact", "proxy::tests::a_reader_that_leaves_ends_the_relay"])
+        su.args(["--exact", TEST])
             .env(RELAY, "1")
+            // Where a test has a process to itself, as with --release, the harness would start a
+            // third one, and keep its output and its status. With this name it runs the test here.
+            .env("__RUST_TEST_INVOKE", TEST)
             .stdin(Stdio::null())
             .stdout(Stdio::piped());
         // Rust ignores the signal, and the child inherits that.

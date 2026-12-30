@@ -6,10 +6,11 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::net::UnixDatagram;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub type Result<T> = std::result::Result<T, String>;
 static WRITER: Mutex<()> = Mutex::new(());
@@ -801,28 +802,34 @@ fn create_log(path: &Path) -> std::io::Result<()> {
     file.set_permissions(fs::Permissions::from_mode(0o640))
 }
 
-/// Append `record` to `/var/log/auth.log` (fsynced) and send it to the
-/// root-only `/dev/kmsg` audit sink. Each field keeps only printable ASCII
-/// without `=`, so a record stays one line that cannot forge another field.
-/// Debian no longer installs the file, so a missing one is created.
-pub fn log(root: &Path, record: &crate::session::Record<'_>) -> Result<()> {
-    log_or_say(root, record).map_err(|missed| missed.why)
-}
-
 /// A record that the auth log does not have.
 #[derive(Debug)]
 pub struct Missed {
     /// The path of the log, and what is wrong.
     pub why: String,
-    /// The record, for another place.
-    pub line: String,
-    /// Whether `/dev/kmsg` has it. That is memory, which has room when no disk has any.
-    pub kept: bool,
+    /// Whether syslogd or `/dev/kmsg` has the record.
+    pub elsewhere: bool,
+}
+impl std::fmt::Display for Missed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.why)
+    }
 }
 
-/// The same as `log`, for a caller that knows what to do with a record that the file does not
-/// take, as on a full disk.
-pub fn log_or_say(
+/// How long syslogd may take to accept a record.
+const PATIENCE: Duration = Duration::from_secs(5);
+/// The facility authpriv, and the priority notice.
+const SECOND: u8 = 10 * 8 + 5;
+
+/// Append `record` to `/var/log/auth.log` (fsynced) and send it to the
+/// root-only `/dev/kmsg` audit sink. Each field keeps only printable ASCII
+/// without `=`, so a record stays one line that cannot forge another field.
+/// Debian no longer installs the file, so a missing one is created.
+///
+/// If the file cannot be written, as on a full disk, syslogd gets the record. This is the
+/// only way into the log, so that a refusal is on record as surely as a session. The error
+/// tells a program whether to go on, and what to tell its user.
+pub fn log(
     root: &Path,
     record: &crate::session::Record<'_>,
 ) -> std::result::Result<(), Missed> {
@@ -833,6 +840,7 @@ pub fn log_or_say(
         .write(true)
         .open(root.join("dev/kmsg"))
         .and_then(|mut kmsg| kmsg.write_all(line.as_bytes()));
+    // The kernel keeps it in memory, which has room when no disk has any.
     let kept = sent.is_ok();
     // Containers and other systems have no /dev/kmsg, or refuse writes to it.
     // The file has the record.
@@ -841,11 +849,30 @@ pub fn log_or_say(
     } else {
         Ok(())
     };
-    written.and(sent).map_err(|why| Missed {
-        why: format!("{}: {why}", path.display()),
-        line,
-        kept,
+    written.and(sent).map_err(|why| {
+        let told = tell_syslogd(root, record.program, line.trim_end());
+        Missed {
+            why: format!("{}: {why}", path.display()),
+            elsewhere: told.is_ok() || kept,
+        }
     })
+}
+
+fn tell_syslogd(root: &Path, program: &str, line: &str) -> std::io::Result<()> {
+    let stamp = bu_syslog::stamp(false)?;
+    let message = bu_syslog::Message {
+        pri: SECOND,
+        stamp: stamp.as_bytes(),
+        host: b"",
+        tag: program.as_bytes(),
+        pid: b"",
+        modern: false,
+    };
+    let message = message.encode(line.as_bytes());
+    let socket = UnixDatagram::unbound()?;
+    socket.set_write_timeout(Some(PATIENCE))?;
+    let place = root.join(bu_syslog::SOCKET.trim_start_matches('/'));
+    socket.send_to(&message, place).map(drop)
 }
 
 fn append(path: &Path, line: &str) -> Result<()> {

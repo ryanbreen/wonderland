@@ -2,7 +2,7 @@
 
 The first argument is a directory of Linux builds: login, su, runuser, agetty,
 sulogin, vlock, chpasswd, deluser, addgroup, delgroup, useradd, groupadd,
-userdel, pwconv, pwunconv, and sshd, with ssh and ssh-keygen of the system. The test replaces /etc/passwd, so it runs only where /.dockerenv exists. The container needs the
+userdel, pwconv, pwunconv, passwd, ftpd, and sshd, with ssh and ssh-keygen of the system. The test replaces /etc/passwd, so it runs only where /.dockerenv exists. The container needs the
 SYS_TTY_CONFIG and SYS_RESOURCE capabilities (vhangup, and raising a limit).
 """
 import fcntl
@@ -978,6 +978,91 @@ def test_missing_auth_log():
     done = run("su", "root", "-c", "id -u")
     assert done.stdout == "0\n" and done.stderr.startswith("su: unable to write log file /var/log/auth.log: "), done
     assert " su[" in Path("/dev/kmsg").read_text() and log() == before
+
+
+def test_refusals_without_an_auth_log():
+    """syslogd has the record of each refusal that the file does not take, and a refusal stays one."""
+    for old in ("/srv/refusals", "/srv/refusals.pub"):
+        Path(old).unlink(missing_ok=True)
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", "/srv/refusals"], check=True)
+    shutil.copy(BINS / "passwd", "/srv/passwd")
+    os.chmod("/srv/passwd", 0o4755)
+    put("/srv/refusals.conf", "Port 2225\nListenAddress 127.0.0.1\nHostKey /srv/refusals\nPidFile none\nPerSourcePenalties no\n")
+    put("/srv/wrong", "#!/bin/sh\necho wrong\n", 0o755)
+    device = Path("/dev/log")
+    device.unlink(missing_ok=True)
+    Path("/dev/kmsg").unlink()
+    Path("/var/log/auth.log").chmod(0o666)
+    before = log()
+    locked = b"Press Enter to unlock it."
+
+    def su():
+        seen = Terminal("/bin/su", "ua", uid=2001).password(b"wrong").end(1)
+        assert seen == b"Password: \r\nsu: Authentication failure\r\n", seen
+
+    def login():
+        Terminal("/bin/login", "ua").password(b"wrong").expect(b"Login incorrect").end(0)
+
+    def sulogin():
+        t = Terminal(BINS / "sulogin").password(b"wrong", b"continue): ").expect(b"Login incorrect")
+        t.expect(b"continue): ").send(b"\x04").end(0)
+
+    def vlock():
+        t = Terminal(BINS / "vlock", env={"USER": "ua"}).expect(locked).send(b"\n").password(b"wrong").expect(locked)
+        t.child.terminate()
+        t.end()
+
+    def passwd():
+        t = Terminal("/srv/passwd", uid=2001).password(b"wrong")
+        assert t.end() and t.child.returncode, t.seen
+
+    def ssh():
+        env = dict(os.environ, SSH_ASKPASS="/srv/wrong", SSH_ASKPASS_REQUIRE="force")
+        server = subprocess.Popen([BINS / "sshd", "-De", "-f", "/srv/refusals.conf"], stderr=subprocess.DEVNULL)
+        try:
+            options = ("StrictHostKeyChecking=no", "UserKnownHostsFile=/dev/null", "NumberOfPasswordPrompts=1",
+                       "PreferredAuthentications=password", "ConnectionAttempts=20", "Port=2225")
+            done = subprocess.run(["ssh", "-F", "none", *(f"-o{o}" for o in options), "ua@127.0.0.1", "id"], env=env,
+                                  capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
+            assert (done.returncode, done.stdout) == (255, b""), done
+        finally:
+            server.terminate()
+            server.wait(20)
+
+    def ftp():
+        server, client = socket.create_server(("127.0.0.1", 0)), socket.socket()
+        client.connect(server.getsockname())
+        line = server.accept()[0]
+        child = subprocess.Popen([BINS / "ftpd"], stdin=line, stdout=line, stderr=subprocess.DEVNULL)
+        with server, client, line, client.makefile("rwb", 0) as talk:
+            for said, code in ((b"", b"220"), (b"USER ua\r\n", b"331"), (b"PASS wrong\r\n", b"530")):
+                talk.write(said)
+                answer = talk.readline()
+                while answer[3:4] == b"-":
+                    answer = talk.readline()
+                assert answer.startswith(code), (said, answer)
+            talk.write(b"QUIT\r\n")
+        child.wait(20)
+
+    try:
+        # Without syslogd nothing has the record, and the answer is the same.
+        su()
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as heard:
+            heard.bind(str(device))
+            device.chmod(0o666)
+            heard.settimeout(20)
+            for refused, name, why in (
+                (su, "su", "password"), (login, "login", "password"), (sulogin, "sulogin", "password"),
+                (vlock, "vlock", "password"), (passwd, "passwd", "operation"), (ssh, "sshd", "password"), (ftp, "ftpd", "login"),
+            ):
+                refused()
+                # Programs have other messages for syslogd too.
+                while not (record := heard.recv(4096).decode()).startswith("<85>") or " result=" not in record:
+                    pass
+                assert f" {name}: " in record and f" result=refused:{why} " in record, (name, record)
+        assert log() == before
+    finally:
+        device.unlink(missing_ok=True)
 
 
 def test_interrupted_writer():

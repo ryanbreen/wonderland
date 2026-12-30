@@ -363,6 +363,7 @@ name = "bu-accounts"
 version = "0.1.0"
 dependencies = [
  "bu-sys",
+ "bu-syslog",
 ]
 
 [[package]]

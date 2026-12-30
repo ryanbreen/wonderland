@@ -8,11 +8,11 @@ use super::{
     input::{self, Held, Input, Stop},
     launch::{self, Env, Limits, Session, Start},
     limits::Rules,
-    log, log_somewhere, parse, renew, root,
+    log, parse, renew, root,
     session::{self, LoginDefs, Secret, Status},
     value, UNSUPPORTED,
 };
-use bu_accounts::{parse::PasswordAge, session::Record, Account};
+use bu_accounts::{parse::PasswordAge, Account};
 use bu_opt::{Arg, Parsed, Spec};
 use bu_sys::{
     shell::{self, Limit},
@@ -448,17 +448,12 @@ impl Caller {
             _ => account.shell.as_str().into(),
         };
         // Without a record there is no session.
-        let record = Record {
-            program: self.name,
-            user: caller,
-            target: &account.name,
-            tty,
-            refused: None,
-            cmd: &command,
-        };
-        let missed = log_somewhere(&record).map_err(|why| self.fail(&[why.as_bytes()]))?;
-        if let Some(why) = missed {
-            self.fail(&[why.as_bytes()]);
+        if let Err(missed) = log(self.name, caller, &account.name, tty, None, &command) {
+            let why = missed.why.as_bytes();
+            if !missed.elsewhere {
+                return Err(self.fail(&[b"auth log: ", why]));
+            }
+            self.fail(&[b"unable to write log file ", why]);
         }
         Ok(status)
     }
