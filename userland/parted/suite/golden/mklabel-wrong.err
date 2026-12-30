@@ -1,0 +1,2 @@
+{prog}: invalid token: foo
+Error: Expecting a disk label type.

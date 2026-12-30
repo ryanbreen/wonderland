@@ -157,7 +157,7 @@ the project's test tools and shared libraries.
 | **GNU Binutils**<br>object files and archives | 12 | [`addr2line`](docs/commands/addr2line.md) [`ar`](docs/commands/ar.md) [`c++filt`](docs/commands/c++filt.md) [`elfedit`](docs/commands/elfedit.md) [`nm`](docs/commands/nm.md) [`objcopy`](docs/commands/objcopy.md) [`objdump`](docs/commands/objdump.md) [`ranlib`](docs/commands/ranlib.md) [`readelf`](docs/commands/readelf.md) [`size`](docs/commands/size.md) [`strings`](docs/commands/strings.md) [`strip`](docs/commands/strip.md) |
 | **e2fsprogs**<br>Making, tuning, checking, and repairing ext2, ext3, and ext4 | 22 | [`badblocks`](docs/commands/badblocks.md) [`chattr`](docs/commands/chattr.md) [`debugfs`](docs/commands/debugfs.md) [`dumpe2fs`](docs/commands/dumpe2fs.md) [`e2freefrag`](docs/commands/e2freefrag.md) [`e2fsck`](docs/commands/e2fsck.md) [`e2image`](docs/commands/e2image.md) [`e2label`](docs/commands/e2label.md) [`e2undo`](docs/commands/e2undo.md) [`filefrag`](docs/commands/filefrag.md) [`fsck.ext2`](docs/commands/fsck.ext2.md) [`fsck.ext3`](docs/commands/fsck.ext3.md) [`fsck.ext4`](docs/commands/fsck.ext4.md) [`logsave`](docs/commands/logsave.md) [`lsattr`](docs/commands/lsattr.md) [`mke2fs`](docs/commands/mke2fs.md) [`mkfs.ext2`](docs/commands/mkfs.ext2.md) [`mkfs.ext3`](docs/commands/mkfs.ext3.md) [`mkfs.ext4`](docs/commands/mkfs.ext4.md) [`mklost+found`](docs/commands/mklost+found.md) [`resize2fs`](docs/commands/resize2fs.md) [`tune2fs`](docs/commands/tune2fs.md) |
 | **dosfstools**<br>FAT file systems | 10 | [`dosfsck`](docs/commands/dosfsck.md) [`dosfslabel`](docs/commands/dosfslabel.md) [`fatlabel`](docs/commands/fatlabel.md) [`fsck.fat`](docs/commands/fsck.fat.md) [`fsck.msdos`](docs/commands/fsck.msdos.md) [`fsck.vfat`](docs/commands/fsck.vfat.md) [`mkdosfs`](docs/commands/mkdosfs.md) [`mkfs.fat`](docs/commands/mkfs.fat.md) [`mkfs.msdos`](docs/commands/mkfs.msdos.md) [`mkfs.vfat`](docs/commands/mkfs.vfat.md) |
-| **GNU Parted** | 1 | [`partprobe`](docs/commands/partprobe.md) |
+| **GNU Parted** | 2 | [`parted`](docs/commands/parted.md) [`partprobe`](docs/commands/partprobe.md) |
 | **acl** | 3 | [`chacl`](docs/commands/chacl.md) [`getfacl`](docs/commands/getfacl.md) [`setfacl`](docs/commands/setfacl.md) |
 | **attr** | 3 | [`attr`](docs/commands/attr.md) [`getfattr`](docs/commands/getfattr.md) [`setfattr`](docs/commands/setfattr.md) |
 | **pciutils** | 1 | [`lspci`](docs/commands/lspci.md) |
@@ -296,8 +296,9 @@ their own right:
   included, on disks and in image files. While the extended partition has logical ones in it,
   they refuse to move it, to make it an ordinary one, or to cut off a logical one. When one
   copy of a GPT is damaged, they use the other. `sfdisk` can move a partition together with
-  its data. On Linux, `mount` mounts a disk image through a loop device that it sets up
-  itself.
+  its data. **`parted`** makes and changes partitions in the units that you give, aligned to
+  what the disk is fastest with. On Linux, `mount` mounts a disk image through a loop device
+  that it sets up itself.
 - **`mke2fs`** makes ext2, ext3, and ext4 file systems by `/etc/mke2fs.conf`, and fills them
   from a folder. **`tune2fs`** changes their settings. **`resize2fs`** makes them larger or
   smaller. **`dumpe2fs`** and **`debugfs`** read them, checksums and extents included.
@@ -424,6 +425,7 @@ either, it isn't here.
 | [`tune2fs`](docs/commands/tune2fs.md) | Checksums of metadata (`metadata_csum`) on or off, larger inodes (`-I`), and a journal on another device. |
 | [`blkid`](docs/commands/blkid.md) | Some file systems, such as ZFS, UDF, HFS+, and APFS, which it does not recognize. |
 | [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | SGI and Sun labels. |
+| [`parted`](docs/commands/parted.md) | Tables other than GPT and DOS, and the code that a computer starts from in the first sector of a DOS disk. |
 | **Programs and the system** | |
 | [`objdump`](docs/commands/objdump.md) | Disassembly for processors other than AArch64, and most SVE and SME instructions. 32-bit and big-endian files. |
 | [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
@@ -699,13 +701,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 18,273 cases. bcapture records the 16,685 marked
-`"source":"gnu"`, and the 1,588 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 17,579 rows, for 617 commands: 17,437 name a pinned reference
-program (809 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 18,418 cases. bcapture records the 16,804 marked
+`"source":"gnu"`, and the 1,614 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 17,724 rows, for 618 commands: 17,582 name a pinned reference
+program (835 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 730 of 18,273
-cases have no ORACLE row (730 of the 1,588 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 730 of 18,418
+cases have no ORACLE row (730 of the 1,614 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

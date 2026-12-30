@@ -933,6 +933,7 @@ FAT file systems.
 
 ### GNU Parted
 
+- [`parted`](parted.md): Partition a disk or an image file
 - [`partprobe`](partprobe.md): Refresh partition information
 
 ### acl

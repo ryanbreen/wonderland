@@ -6,8 +6,9 @@
 mod dos;
 pub use dos::ANOTHER;
 mod gpt;
-pub use gpt::CROWDED;
+pub use gpt::{CROWDED, DISPLACED};
 pub mod list;
+pub mod reader;
 pub mod types;
 pub mod units;
 use bu_crc::crc32;
@@ -118,6 +119,12 @@ pub struct Table {
     odd: bool,
     /// The second copy of a GPT is not at the end of the disk, which has grown.
     pub displaced: bool,
+    /// The protective entry in front of a GPT is marked as the one to boot from, which some
+    /// firmware wants.
+    pub pmbr_boot: bool,
+    /// The heads of the disk, and the sectors of a track, by which the entries of a DOS table
+    /// name cylinders, heads, and sectors.
+    pub geometry: [usize; 2],
     /// Why this DOS table, which stands in front of a GPT, cannot be changed.
     hidden: Option<&'static str>,
 }
@@ -160,6 +167,8 @@ impl Table {
             loaded: false,
             odd: false,
             displaced: false,
+            pmbr_boot: false,
+            geometry: dos::GEOMETRY,
             hidden: None,
         })
     }
@@ -366,16 +375,7 @@ impl Table {
     /// Give the kernel these partitions one by one, for a disk that it does not read
     /// again. What it refused comes back.
     pub fn inform(&self, f: &File) -> Result<Vec<bu_probe::Refused>> {
-        let span = |(i, p): (usize, &Partition)| {
-            // Of an extended partition, the kernel only has the first 1024 bytes, or one
-            // larger sector.
-            let size = match !self.gpt && i <= 4 && p.extended() {
-                true => p.size.min(1024_usize.div_ceil(self.sector)),
-                false => p.size,
-            };
-            (i as u32, [p.start, size].map(|n| (n * self.sector) as u64))
-        };
-        bu_probe::update(f, &self.parts().map(span).collect::<Vec<_>>())
+        bu_probe::update(f, &self.spans())
     }
     pub fn save(&self, f: &mut File) -> Result<()> {
         self.check(f)?;
@@ -385,7 +385,10 @@ impl Table {
         m[510..].copy_from_slice(&[85, 170]);
         if self.gpt {
             let id = Uuid::parse(self.id.as_bytes()).ok_or_else(invalid)?;
-            m[447..454].copy_from_slice(&[0, 2, 0, 238, 255, 255, 255]);
+            m[446..454].copy_from_slice(&[0, 0, 2, 0, 238, 255, 255, 255]);
+            if self.pmbr_boot {
+                m[446] = 128;
+            }
             put32(&mut m, 454, 1);
             let disk = bu_probe::size(f)? as usize / self.sector;
             put32(&mut m, 458, (disk - 1).min(u32::MAX as usize));
@@ -430,7 +433,7 @@ impl Table {
                 u32::from_str_radix(self.id.trim_start_matches("0x"), 16).map_err(|_| invalid())?;
             put32(&mut m, 440, id as usize);
             for (i, p) in self.parts().take_while(|(i, _)| *i <= 4) {
-                m[446 + (i - 1) * 16..][..16].copy_from_slice(&dos::entry(p, 0)?);
+                m[446 + (i - 1) * 16..][..16].copy_from_slice(&dos::entry(p, 0, self.geometry)?);
             }
             dos::save(f, self)?;
             for at in [n - 1, 1] {

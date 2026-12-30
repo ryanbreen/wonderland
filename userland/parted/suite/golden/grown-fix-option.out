@@ -1,0 +1,16 @@
+Fixing, due to --fix
+Model:  (file)
+Disk /work/disk: 640s
+Sector size (logical/physical): 512B/512B
+Partition Table: gpt
+Disk Flags: 
+
+Number  Start  End   Size  File system     Name        Flags
+        34s    39s   6s    Free Space
+ 1      40s    167s  128s  ext2            root
+        168s   199s  32s   Free Space
+ 2      200s   327s  128s  linux-swap(v1)  swap space  swap
+        328s   359s  32s   Free Space
+ 4      360s   399s  40s                   EFI         boot, legacy_boot, esp
+        400s   606s  207s  Free Space
+

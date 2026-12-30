@@ -1,0 +1,7 @@
+BYT;
+/work/disk:262kB:file:512:512:msdos::;
+1:4096B:36.9kB:32.8kB:::boot;
+2:41.0kB:229kB:188kB:::;
+5:51.2kB:117kB:65.5kB:ext2::;
+6:154kB:178kB:24.6kB:::swap;
+3:229kB:246kB:16.4kB:::;

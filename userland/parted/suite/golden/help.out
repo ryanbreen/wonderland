@@ -1,0 +1,33 @@
+Usage: parted [OPTIONS] [DISK [COMMAND [WORDS]]...]
+Show or change the partition table of a disk or an image file.
+Without a command, ask for commands. Each command writes its change at once.
+  -a, --align KIND   How to align new partitions: none, cylinder, minimal, or
+                     optimal, which is the default
+  -f, --fix          In a script, repair a table that does not use all of the disk
+  -j, --json         Show tables as JSON
+  -l, --list         Show the tables of all disks
+  -m, --machine      Show tables for a program, with colons between the fields
+  -s, --script       Never ask a question
+  -h, --help         Show this guide
+  -v, --version      Show the version
+A number with a minus counts from the end of the disk. Put -- before the first.
+Commands:
+  align-check min|opt N             tell whether partition N is aligned
+  help [COMMAND]                    list the commands, or explain one
+  mklabel gpt|msdos                 write a new, empty partition table
+  mktable gpt|msdos                 the same as mklabel
+  mkpart NAME|TYPE [FS] START END   make a partition
+  name N NAME                       name partition N of a gpt disk
+  print [devices|free|list|all|N]   show the partition table
+  quit                              leave
+  rescue START END                  find a file system that no partition has
+  resizepart N END                  move the end of partition N
+  rm N                              delete partition N
+  select DISK                       work on another disk
+  disk_set FLAG on|off              set or clear a flag of the disk
+  disk_toggle FLAG                  turn a flag of the disk over
+  set N FLAG on|off                 set or clear a flag of partition N
+  toggle N FLAG                     turn a flag of partition N over
+  type N ID                         set the type of partition N
+  unit UNIT                         show and read numbers in this unit
+  version                           show the version
