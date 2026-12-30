@@ -448,8 +448,13 @@ impl Caller {
             _ => account.shell.as_str().into(),
         };
         // Without a record there is no session.
-        log(self.name, caller, &account.name, tty, None, &command)
-            .map_err(|why| self.fail(&[b"auth log: ", why.as_bytes()]))?;
+        if let Err(missed) = log(self.name, caller, &account.name, tty, None, &command) {
+            let why = missed.why.as_bytes();
+            if !missed.elsewhere {
+                return Err(self.fail(&[b"auth log: ", why]));
+            }
+            self.fail(&[b"unable to write log file ", why]);
+        }
         Ok(status)
     }
 

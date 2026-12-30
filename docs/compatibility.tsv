@@ -27,7 +27,7 @@ base32	GNU Coreutils	9.7	coreutils 9.7-3	9	https://ftp.gnu.org/gnu/coreutils/	un
 base64	GNU Coreutils	9.7	coreutils 9.7-3	14	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 basename	GNU Coreutils	9.7	coreutils 9.7-3	6	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 basenc	GNU Coreutils	9.7	coreutils 9.7-3	18	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-bash	GNU Bash	5.2.37	bash 5.2.37-2+b10	297	https://ftp.gnu.org/gnu/bash/	5.2.37	0	freebsd 2 (unknown)	5.2.37	bash 5.2.37-2+b10	same
+bash	GNU Bash	5.2.37	bash 5.2.37-2+b10	298	https://ftp.gnu.org/gnu/bash/	5.2.37	0	freebsd 2 (unknown)	5.2.37	bash 5.2.37-2+b10	same
 batch	at	3.2.5	at 3.2.5-2.2	1	https://tracker.debian.org/pkg/at	unknown	3	none	3.2.5	at 3.2.5-2.2	same
 bc	GNU bc	1.07.1	bc 1.07.1-4+b1	60	https://ftp.gnu.org/gnu/bc/	unknown	0	none	1.07.1	bc 1.07.1-4+b1	same
 beep	beep	1.4.9	beep 1.4.9-1.1+b1	4	https://github.com/spkr-beep/beep/releases	unknown	0	none	1.4.9	beep 1.4.9-1.1+b1	same
@@ -410,7 +410,7 @@ pwd	GNU Coreutils	9.7	coreutils 9.7-3	4	https://ftp.gnu.org/gnu/coreutils/	unkno
 pwdx	procps	4.0.4	procps 2:4.0.4-9	3	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
 pwunconv	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	2	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 ranlib	GNU Binutils	2.44	binutils 2.44-3	10	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
-rbash	GNU Bash	5.2.37	bash 5.2.37-2+b10	297	https://ftp.gnu.org/gnu/bash/	5.2.37	0	freebsd 2 (unknown)	5.2.37	bash 5.2.37-2+b10	same
+rbash	GNU Bash	5.2.37	bash 5.2.37-2+b10	298	https://ftp.gnu.org/gnu/bash/	5.2.37	0	freebsd 2 (unknown)	5.2.37	bash 5.2.37-2+b10	same
 rdate	rdate	1.11	rdate 1:1.11-3+b1	17	https://github.com/resurrecting-open-source-projects/openrdate/tags	unknown	0	none	1.11	rdate 1:1.11-3+b1	same
 readelf	GNU Binutils	2.44	binutils 2.44-3	47	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 readlink	GNU Coreutils	9.7	coreutils 9.7-3	12	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same

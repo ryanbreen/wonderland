@@ -1,0 +1,11 @@
+echo "= names"; printf 'abc%n def%n\n' a b; echo "a=$a b=$b $?"
+printf 'x%nq\n' 'm[2]'; declare -p m; declare -A k; printf 'xyz%n\n' 'k[a b]'; declare -p k
+declare -a l=(1 2); printf 'abcd%n\n' l; declare -p l; declare -n r=target; printf 'abc%n\n' r; echo "$target"
+declare -i i; printf 'abc%n\n' i; declare -p i; f() { local q; printf 'ab%n\n' q; echo "$q"; }; f; echo "[$q]"
+echo "= bytes"; printf 'é%n\n' u; echo "$u"; printf '%s%hn%ln\n' q s t; echo "$s $t"
+printf '\101\n%n' o; echo "$o"; printf '%b%n\n' 'a\cb' p; echo; echo "[$p]"; printf '%(%Y)T%n\n' 0 y; echo "$y"
+printf -v v 'ab%n' w; echo "$v $w"; printf '%-3n|%.2n|%*n|\n' a b 4 c; echo "$a $b $c"
+echo "= again"; printf 'ab%n-' a b c; echo; echo "$a $b $c"; printf 'xyz%n%s\n' n T u; echo "$n $u"
+echo "= none"; printf '%n\n'; echo "$?"; printf '%n' ''; echo "$?"
+echo "= wrong"; printf '%n' '1x'; echo "$?"; printf 'ab%nc' 'a b'; echo " $?"
+printf 'a%n%d\n' z 5x; echo "$z $?"; readonly z; printf 'abc%n\n' z; echo "$z $?"

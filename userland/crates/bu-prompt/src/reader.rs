@@ -247,7 +247,9 @@ impl Reader {
             if signals.interrupted() {
                 let mut seen = false;
                 let pastes = drawing.editor.is_pasting();
-                let rest = after_signal(None, pastes, || std::mem::replace(&mut seen, true))?;
+                let rest = after_signal(&raw.modes, None, pastes, || {
+                    std::mem::replace(&mut seen, true)
+                })?;
                 signals.clear();
                 drawing.editor.drop_paste();
                 paste.clear();
@@ -284,7 +286,14 @@ impl Reader {
             let mut byte = [0];
             match bu_sys::shell::read(0, &mut byte) {
                 Ok(0) => break Typed::End,
-                Ok(_) => take(drawing.editor, &mut paste, byte[0], marks),
+                Ok(_) => {
+                    // The rows of a new size are not where the line was drawn.
+                    if window() != drawing.editor.size {
+                        drawing.editor.size = window();
+                        drawing.erase();
+                    }
+                    take(drawing.editor, &mut paste, byte[0], marks);
+                }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => return Err(error),
             }

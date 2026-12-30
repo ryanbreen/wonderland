@@ -33,7 +33,7 @@ A process whose first thread has ended while others go on still runs, and stops 
 The subordinate IDs, of which every range of the user is removed.
 .TP
 .I /var/log/auth.log
-One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the record cannot be written, userdel warns, and its exit status is still that of the change.
+One record for each change of the live accounts, and for each that fails. A missing file is created with mode 0640. If the file cannot be written, as on a full disk, syslogd(8) gets the record, and userdel warns. Its exit status is still that of the change.
 .SH EXIT STATUS
 .TP
 .B 12

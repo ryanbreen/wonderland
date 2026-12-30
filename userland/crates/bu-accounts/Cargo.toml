@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 bu-sys = { path = "../bu-sys" }
+bu-syslog = { path = "../bu-syslog" }
 
 [lints]
 workspace = true

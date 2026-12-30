@@ -153,6 +153,8 @@ fn a_new_width_keeps_the_rows_above_the_line() {
             terminal.feed(&std::mem::take(&mut out));
             terminal.resize(columns, 12);
             screen.erase(columns, &mut out);
+            // tmux keeps what such a clear screen takes from the first place, a second prompt.
+            assert!(!out.ends_with(b"\r\x1b[J"));
             screen.begin(shape(columns));
             screen.draw(b"$ ", line.as_bytes(), cursor, 0..0, &mut out);
             terminal.feed(&std::mem::take(&mut out));
