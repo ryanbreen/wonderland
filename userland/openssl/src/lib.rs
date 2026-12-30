@@ -66,12 +66,13 @@ fn help(usage: &str, about: &str, tables: &[&[args::Row]]) -> Result<()> {
 
 type Run = fn(&[OsString]) -> Result<()>;
 /// The commands, in the order of a list.
-const COMMANDS: [(&str, Run); 31] = [
+const COMMANDS: [(&str, Run); 34] = [
     ("asn1parse", asn1parse::main),
     ("ca", ca::main),
     ("ciphers", info::ciphers),
     ("cms", cms::cms),
     ("crl", crl::main),
+    ("crl2pkcs7", cms::crl2pkcs7),
     ("dgst", dgst::main),
     ("ec", keytool::ec),
     ("ecparam", keytool::ecparam),
@@ -80,9 +81,11 @@ const COMMANDS: [(&str, Run); 31] = [
     ("genrsa", keygen::genrsa),
     ("help", info::help),
     ("list", info::list),
+    ("nseq", cms::nseq),
     ("ocsp", ocsp::main),
     ("passwd", passwd::main),
     ("pkcs12", pkcs12::main),
+    ("pkcs7", cms::pkcs7),
     ("pkcs8", keytool::pkcs8),
     ("pkey", keytool::pkey),
     ("pkeyutl", pkeyutl::main),
@@ -100,9 +103,8 @@ const COMMANDS: [(&str, Run); 31] = [
     ("x509", x509::main),
 ];
 /// Those of the original that are missing here.
-const MISSING: [&str; 22] = [
+const MISSING: [&str; 19] = [
     "cmp",
-    "crl2pkcs7",
     "dhparam",
     "dsa",
     "dsaparam",
@@ -113,8 +115,6 @@ const MISSING: [&str; 22] = [
     "info",
     "kdf",
     "mac",
-    "nseq",
-    "pkcs7",
     "pkeyparam",
     "rehash",
     "rsautl",

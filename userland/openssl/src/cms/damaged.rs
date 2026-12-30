@@ -14,6 +14,7 @@ fn read(raw: &[u8], form: Format, dialect: Dialect, keys: &[Private], certificat
         return;
     };
     show::message(&own.raw, crate::names::USUAL);
+    show::older(&own.raw);
     if let Some(own) = own.signed() {
         for one in &own.signers {
             asked(one.signed);
@@ -114,6 +115,26 @@ fn damaged_messages() {
         });
     }
 }
+#[test]
+fn damaged_stores() {
+    let files = |names| damaged::of(include_str!("../../suite/fixtures/box.json"), names);
+    let ders = files(&["both-kinds.der", "encrypted.der", "digest.der", "one.der"]);
+    let pems = files(&["both.p7", "signed.p7", "seq.pem", "trusted.pem"]);
+    for (name, good, form) in [("ders", &ders, Format::Der), ("pems", &pems, Format::Pem)] {
+        run(name, 2500, MEMORY, good, |raw| {
+            if let Some(own) = Message::read(raw.to_vec(), form, Dialect::Smime) {
+                show::older(&own.raw);
+                show::message(&own.raw, crate::names::USUAL);
+            }
+            for own in store::certificates(raw).iter().flatten() {
+                store::sequenced(own);
+            }
+            for (_, own) in pem::blocks(raw) {
+                store::sequenced(&own.unwrap_or_default());
+            }
+        });
+    }
+}
 /// Elements in elements, lengths that lie, and parts in parts.
 #[test]
 fn messages_that_are_made_to_harm() {
@@ -134,6 +155,19 @@ fn messages_that_are_made_to_harm() {
         }
         mime::plain(raw);
         show::message(raw, crate::names::USUAL);
+        show::older(raw);
+    }
+    // What is signed is another message, as deep as they go.
+    let mut raw = info(signed::DATA, &value(4, b"text"));
+    for _ in 0..80 {
+        let empty = value(49, &[]);
+        raw = info(
+            signed::SIGNED,
+            &sequence(&[&value(2, &[1]), &empty, &raw, &empty]),
+        );
+        if let Some(own) = Message::read(raw.clone(), Format::Der, Dialect::Smime) {
+            assert!(show::older(&own.raw).1);
+        }
     }
     assert!(start.elapsed().as_secs() < 20);
 }

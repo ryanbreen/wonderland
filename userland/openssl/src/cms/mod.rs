@@ -7,6 +7,7 @@ mod mime;
 mod sealed;
 mod show;
 mod signed;
+mod store;
 
 use super::{
     args::{Any, Args, Asked, Flag, Form, Format, Rest, Row, Title, SOURCES},
@@ -34,6 +35,7 @@ use std::{
     ffi::{OsStr, OsString},
     path::Path,
 };
+pub use store::{crl2pkcs7, nseq, pkcs7};
 
 /// The most bytes of a message, which stands in memory.
 const LIMIT: u64 = 1 << 31;
@@ -380,6 +382,10 @@ fn holds(raw: &[u8], dialect: Dialect) -> Option<bool> {
     let Some(inside) = inside else {
         return Some(true);
     };
+    let newer = matches!(kind, sealed::AUTHENTICATED | COMPRESSED);
+    if dialect == Dialect::Smime && newer {
+        return Some(true);
+    }
     Some(match kind {
         signed::SIGNED => Signed::read(inside).is_some(),
         sealed::ENVELOPED | sealed::AUTHENTICATED => {
@@ -392,6 +398,7 @@ fn holds(raw: &[u8], dialect: Dialect) -> Option<bool> {
         sealed::ENCRYPTED => Sealed::encrypted(inside).is_some(),
         signed::DATA => Der(inside).read(4).is_some(),
         DIGESTED | COMPRESSED => holding(inside).is_some(),
+        store::BOTH => store::Both::read(inside).is_some(),
         _ => true,
     })
 }

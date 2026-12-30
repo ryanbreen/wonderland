@@ -1,18 +1,22 @@
-//! A message as people read it: each field of RFC 5652 with its name.
+//! A message as people read it: each field of RFC 5652, or of RFC 2315, with its name.
 use super::{
     super::{
         asn1parse,
-        names::{tag_name, Look},
+        names::{tag_name, Look, CAPITALS},
         text::{capitals, dump},
     },
-    ber, sealed, signed, COMPRESSED, DIGESTED,
+    ber, sealed, signed,
+    store::{self, Both},
+    COMPRESSED, DIGESTED,
 };
 use bu_cipher::der::Der;
-use bu_tls::x509::{self, dotted, integer, long, View};
+use bu_tls::x509::{self, dotted, integer, long, Extension, Listing, View};
 
 struct Page {
     out: Vec<u8>,
     look: Look,
+    /// With the names that RFC 2315 has.
+    older: bool,
 }
 /// A number that is not long as it is, and another one with hexadecimal digits.
 fn number(raw: &[u8]) -> String {
@@ -42,8 +46,35 @@ impl Page {
         self.out.push(b'\n');
     }
     fn bytes(&mut self, indent: usize, raw: &[u8]) {
-        let width = 16 - (indent - 4) / 4;
+        let width = 16usize.saturating_sub((indent - 4) / 4).max(1);
         self.out.extend(dump(raw, width, indent).bytes());
+    }
+    fn either(&self, older: &'static str, newer: &'static str) -> &'static str {
+        if self.older {
+            older
+        } else {
+            newer
+        }
+    }
+    /// The parts of a set, with an empty line between two of them.
+    fn each<T>(
+        &mut self,
+        at: usize,
+        (title, none): (&str, &str),
+        all: &[T],
+        show: impl Fn(&mut Self, &T) -> Option<()>,
+    ) -> Option<()> {
+        self.line(at, &format!("{title}:"));
+        if all.is_empty() {
+            self.line(at + 2, none);
+        }
+        for (count, one) in all.iter().enumerate() {
+            if count > 0 {
+                self.out.push(b'\n');
+            }
+            show(self, one)?;
+        }
+        Some(())
     }
     fn string(&mut self, indent: usize, title: &str, raw: &[u8]) {
         self.line(indent, &format!("{title}: "));
@@ -108,11 +139,55 @@ impl Page {
         self.line(indent, &format!("{title}: "));
         self.algorithm(indent + 2, own)
     }
+    fn extensions(&mut self, at: usize, all: &[Extension]) -> Option<()> {
+        self.each(at, ("extensions", "<ABSENT>"), all, |page, one| {
+            page.line(at + 4, &format!("object: {}", object(one.oid)));
+            let critical = if one.critical { "TRUE" } else { "FALSE" };
+            page.line(at + 4, &format!("critical: {critical}"));
+            page.string(at + 4, "value", one.value);
+            Some(())
+        })
+    }
+    /// Who signed a certificate or a list, and how.
+    fn hand(&mut self, at: usize, raw: &[u8]) -> Option<()> {
+        let mut whole = Der::sequence(raw)?;
+        whole.seq()?;
+        self.titled(at, "sig_alg", whole.seq()?)?;
+        self.bits(at, "signature", whole.read(3)?);
+        Some(())
+    }
+    fn time(&mut self, at: usize, title: &str, raw: &[u8]) -> Option<()> {
+        let time = x509::time(&mut Der(raw))?;
+        self.line(at, &format!("{title}: {time}"));
+        Some(())
+    }
+    fn list(&mut self, at: usize, raw: &[u8]) -> Option<()> {
+        let own = Listing::read(raw)?;
+        self.line(at, "crl: ");
+        let to = at + 2;
+        match own.version {
+            0 => self.line(to, "version: <ABSENT>"),
+            version => self.line(to, &format!("version: {version}")),
+        }
+        self.titled(to, "sig_alg", own.signed.algorithm)?;
+        self.name(to, "issuer", own.issuer);
+        self.time(to, "lastUpdate", own.from)?;
+        match own.until {
+            Some(raw) => self.time(to, "nextUpdate", raw)?,
+            None => self.line(to, "nextUpdate: <ABSENT>"),
+        }
+        self.each(to, ("revoked", "<ABSENT>"), &own.entries, |page, one| {
+            page.line(to + 4, &format!("serialNumber: {}", number(one.0)));
+            page.time(to + 4, "revocationDate", one.1)?;
+            page.extensions(to + 4, &one.2)
+        })?;
+        self.extensions(to, &own.extensions)?;
+        self.hand(at, raw)
+    }
     fn certificate(&mut self, at: usize, raw: &[u8]) -> Option<()> {
         let own = View::read(raw)?;
-        self.line(at, "d.certificate: ");
-        self.line(at + 2, "cert_info: ");
-        let to = at + 4;
+        self.line(at, "cert_info: ");
+        let to = at + 2;
         match own.version {
             0 => self.line(to, "version: <ABSENT>"),
             version => self.line(to, &format!("version: {version}")),
@@ -121,10 +196,8 @@ impl Page {
         self.titled(to, "signature", own.algorithm)?;
         self.name(to, "issuer", own.issuer);
         self.line(to, "validity: ");
-        for (title, raw) in [("notBefore", own.start), ("notAfter", own.end)] {
-            let time = x509::time(&mut Der(raw))?;
-            self.line(to + 2, &format!("{title}: {time}"));
-        }
+        self.time(to + 2, "notBefore", own.start)?;
+        self.time(to + 2, "notAfter", own.end)?;
         self.name(to, "subject", own.subject);
         self.line(to, &format!("key: {}X509_PUBKEY: ", " ".repeat(to)));
         let mut info = Der::sequence(own.info)?;
@@ -132,32 +205,17 @@ impl Page {
         self.bits(to + 2, "public_key", info.read(3)?);
         self.line(to, "issuerUID: <ABSENT>");
         self.line(to, "subjectUID: <ABSENT>");
-        self.line(to, "extensions:");
-        if own.extensions.is_empty() {
-            self.line(to + 2, "<ABSENT>");
-        }
-        for (count, one) in own.extensions.iter().enumerate() {
-            if count > 0 {
-                self.out.push(b'\n');
-            }
-            self.line(to + 4, &format!("object: {}", object(one.oid)));
-            let critical = if one.critical { "TRUE" } else { "FALSE" };
-            self.line(to + 4, &format!("critical: {critical}"));
-            self.string(to + 4, "value", one.value);
-        }
-        self.titled(at + 2, "sig_alg", own.signed.algorithm)?;
-        let mut whole = Der::sequence(raw)?;
-        whole.seq()?;
-        whole.seq()?;
-        self.bits(at + 2, "signature", whole.read(3)?);
-        Some(())
+        self.extensions(to, &own.extensions)?;
+        self.hand(at, raw)
     }
     fn who(&mut self, at: usize, own: &signed::Who) {
         match own {
             signed::Who::Issued(issuer, serial) => {
-                self.line(at, "d.issuerAndSerialNumber: ");
+                let title = self.either("issuer_and_serial", "d.issuerAndSerialNumber");
+                self.line(at, &format!("{title}: "));
                 self.name(at + 2, "issuer", issuer);
-                self.line(at + 2, &format!("serialNumber: {}", number(serial)));
+                let title = self.either("serial", "serialNumber");
+                self.line(at + 2, &format!("{title}: {}", number(serial)));
             }
             signed::Who::Key(id) => self.string(at, "d.subjectKeyIdentifier", id),
         }
@@ -200,63 +258,68 @@ impl Page {
         let mut own = Der::sequence(raw)?;
         let all = signed::Signed::read(raw)?;
         self.line(4, &format!("version: {}", number(own.read(2)?)));
-        self.line(4, "digestAlgorithms:");
-        for (count, one) in all.digests.iter().enumerate() {
-            if count > 0 {
-                self.out.push(b'\n');
-            }
-            self.algorithm(8, Der::sequence(one)?)?;
-        }
+        self.digests(4, &all.digests)?;
         own.read(49)?;
         self.content(4, own.seq()?)?;
-        self.line(4, "certificates:");
-        if all.certificates.is_empty() {
-            self.line(6, "<ABSENT>");
-        }
-        for (count, one) in all.certificates.iter().enumerate() {
-            if count > 0 {
-                self.out.push(b'\n');
+        self.kept(4, &all.certificates, &all.lists)?;
+        self.signers(4, &all.signers)
+    }
+    fn digests(&mut self, at: usize, all: &[&[u8]]) -> Option<()> {
+        let title = self.either("md_algs", "digestAlgorithms");
+        self.each(at, (title, "<EMPTY>"), all, |page, one| {
+            page.algorithm(at + 4, Der::sequence(one)?)
+        })
+    }
+    /// Certificates and lists.
+    fn kept(&mut self, at: usize, certificates: &[&[u8]], lists: &[&[u8]]) -> Option<()> {
+        let title = self.either("cert", "certificates");
+        self.each(at, (title, "<ABSENT>"), certificates, |page, one| {
+            if !page.older {
+                page.line(at + 2, "d.certificate: ");
             }
-            self.certificate(6, one)?;
-        }
-        self.line(4, "crls:");
-        if all.lists.is_empty() {
-            self.line(6, "<ABSENT>");
-        }
-        for one in &all.lists {
-            self.any(6, "d.crl: ", one)?;
-        }
-        self.line(4, "signerInfos:");
-        for (count, one) in all.signers.iter().enumerate() {
-            if count > 0 {
-                self.out.push(b'\n');
+            page.certificate(at + 4, one)
+        })?;
+        let title = self.either("crl", "crls");
+        self.each(at, (title, "<ABSENT>"), lists, |page, one| {
+            if !page.older {
+                page.line(at + 2, "d.crl: ");
             }
+            page.list(at + 4, one)
+        })
+    }
+    fn signers(&mut self, at: usize, all: &[signed::Signer]) -> Option<()> {
+        let title = self.either("signer_info", "signerInfos");
+        self.each(at, (title, "<EMPTY>"), all, |page, one| {
             let mut own = Der::sequence(one.raw)?;
-            self.line(8, &format!("version: {}", number(own.read(2)?)));
-            self.who(8, &one.who);
-            self.titled(8, "digestAlgorithm", one.digest)?;
-            self.attributes(8, "signedAttrs", one.signed)?;
-            self.titled(8, "signatureAlgorithm", one.algorithm)?;
-            self.string(8, "signature", one.signature);
+            let at = at + 4;
+            page.line(at, &format!("version: {}", number(own.read(2)?)));
+            page.who(at, &one.who);
+            page.titled(at, page.either("digest_alg", "digestAlgorithm"), one.digest)?;
+            page.attributes(at, page.either("auth_attr", "signedAttrs"), one.signed)?;
+            let title = page.either("digest_enc_alg", "signatureAlgorithm");
+            page.titled(at, title, one.algorithm)?;
+            page.string(at, page.either("enc_digest", "signature"), one.signature);
             signed::Who::read(&mut own)?;
             let mut last = None;
             while let Some(tag) = own.peek() {
                 last = Some(own.read(tag)?).filter(|_| tag == 0xa1);
             }
-            self.attributes(8, "unsignedAttrs", last)?;
-        }
-        Some(())
+            page.attributes(at, page.either("unauth_attr", "unsignedAttrs"), last)
+        })
     }
     /// EncryptedContentInfo.
     fn sealed(&mut self, at: usize, title: &str, mut own: Der) -> Option<()> {
         self.line(at, &format!("{title}: "));
-        self.line(at + 2, &format!("contentType: {}", object(own.oid()?)));
-        self.titled(at + 2, "contentEncryptionAlgorithm", own.seq()?)?;
+        let kind = self.either("content_type", "contentType");
+        self.line(at + 2, &format!("{kind}: {}", object(own.oid()?)));
+        let how = self.either("algorithm", "contentEncryptionAlgorithm");
+        self.titled(at + 2, how, own.seq()?)?;
+        let title = self.either("enc_data", "encryptedContent");
         match own.peek() {
-            None => self.line(at + 2, "encryptedContent: <ABSENT>"),
+            None => self.line(at + 2, &format!("{title}: <ABSENT>")),
             Some(_) => {
                 let raw = ber::joined(&mut own, 0x80)?;
-                self.string(at + 2, "encryptedContent", &raw);
+                self.string(at + 2, title, &raw);
             }
         }
         Some(())
@@ -443,12 +506,96 @@ impl Page {
         Some(())
     }
 }
+/// How RFC 2315 has it, where what is signed is another whole message.
+impl Page {
+    fn recipients(&mut self, at: usize, all: &[&[u8]]) -> Option<()> {
+        self.each(at, ("recipientinfo", "<EMPTY>"), all, |page, one| {
+            let mut own = Der::sequence(one)?;
+            page.line(at + 4, &format!("version: {}", number(own.read(2)?)));
+            let who = signed::Who::read(&mut own)?;
+            page.who(at + 4, &who);
+            page.titled(at + 4, "key_enc_algor", own.seq()?)?;
+            page.string(at + 4, "enc_key", own.read(4)?);
+            Some(())
+        })
+    }
+    fn nested(&mut self, at: usize, raw: &[u8]) -> Option<()> {
+        let (kind, inside) = signed::kind(raw)?;
+        self.line(at, &format!("type: {}", object(kind)));
+        let title = match kind {
+            signed::DATA => "d.data",
+            signed::SIGNED => "d.sign",
+            sealed::ENVELOPED => "d.enveloped",
+            store::BOTH => "d.signed_and_enveloped",
+            sealed::ENCRYPTED => "d.encrypted",
+            DIGESTED => "d.digest",
+            _ => "d.other",
+        };
+        let Some(inside) = inside else {
+            self.line(at, &format!("{title}: <ABSENT>"));
+            return Some(());
+        };
+        if title == "d.other" {
+            return self.any(at, "d.other: ", inside);
+        }
+        self.line(at, &format!("{title}: "));
+        let to = at + 2;
+        if kind == signed::DATA {
+            self.bytes(to, Der(inside).read(4)?);
+            return Some(());
+        }
+        let mut own = Der::sequence(inside)?;
+        self.line(to, &format!("version: {}", number(own.read(2)?)));
+        match kind {
+            signed::SIGNED => {
+                let all = signed::Signed::read(inside)?;
+                self.digests(to, &all.digests)?;
+                own.read(49)?;
+                self.line(to, "contents: ");
+                self.nested(to + 2, own.element(48)?.0)?;
+                self.kept(to, &all.certificates, &all.lists)?;
+                self.signers(to, &all.signers)
+            }
+            sealed::ENVELOPED => {
+                self.recipients(to, &signed::each(own.read(49)?)?)?;
+                self.sealed(to, "enc_data", own.seq()?)
+            }
+            store::BOTH => {
+                let all = Both::read(inside)?;
+                self.recipients(to, &all.recipients)?;
+                self.digests(to, &all.digests)?;
+                self.sealed(to, "enc_data", all.sealed)?;
+                self.kept(to, &all.certificates, &all.lists)?;
+                self.signers(to, &all.signers)
+            }
+            sealed::ENCRYPTED => self.sealed(to, "enc_data", own.seq()?),
+            _ => {
+                self.titled(to, "md", own.seq()?)?;
+                self.line(to, "contents: ");
+                self.nested(to + 2, own.element(48)?.0)?;
+                self.string(to, "digest", own.read(4)?);
+                Some(())
+            }
+        }
+    }
+}
 /// All of a message, which is in DER. What is damaged ends the text, and gives false.
 pub fn message(raw: &[u8], look: Look) -> (Vec<u8>, bool) {
     let mut page = Page {
         out: Vec::new(),
         look,
+        older: false,
     };
     let whole = page.whole(raw).is_some();
+    (page.out, whole)
+}
+/// The same with the names of PKCS #7.
+pub fn older(raw: &[u8]) -> (Vec<u8>, bool) {
+    let mut page = Page {
+        out: b"PKCS7: \n".to_vec(),
+        look: CAPITALS,
+        older: true,
+    };
+    let whole = page.nested(2, raw).is_some();
     (page.out, whole)
 }

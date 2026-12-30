@@ -1,0 +1,166 @@
+PKCS7: 
+  type: pkcs7-signedData (1.2.840.113549.1.7.2)
+  d.sign: 
+    version: 1
+    md_algs:
+        algorithm: sha256 (2.16.840.1.101.3.4.2.1)
+        parameter: NULL
+    contents: 
+      type: pkcs7-data (1.2.840.113549.1.7.1)
+      d.data: 
+        0000 - 68 65 6c 6c 6f 0d 0a                           hello..
+    cert:
+        cert_info: 
+          version: 2
+          serialNumber: 19
+          signature: 
+            algorithm: sha256WithRSAEncryption (1.2.840.113549.1.1.11)
+            parameter: NULL
+          issuer: O=Example, CN=Mail CA
+          validity: 
+            notBefore: Jan  1 00:00:00 2020 GMT
+            notAfter: Dec 31 23:59:59 2049 GMT
+          subject: O=Example, CN=eve/emailAddress=eve@example.org
+          key:           X509_PUBKEY: 
+            algor: 
+              algorithm: id-ecPublicKey (1.2.840.10045.2.1)
+              parameter: OBJECT:prime256v1 (1.2.840.10045.3.1.7)
+            public_key:  (0 unused bits)
+              0000 - 04 35 45 55 a5 59 26 92-08 a3 a8 33 c8 4c   .5EU.Y&....3.L
+              000e - ea 9a 08 ff 75 a9 39 8f-db 4d 6d c7 e0 49   ....u.9..Mm..I
+              001c - 0e 38 2e 2d 0f 6a 52 dd-4d 9d 16 b8 94 4d   .8.-.jR.M....M
+              002a - 25 cb 4c 9e d7 b6 25 83-7a 96 a6 05 56 d4   %.L...%.z...V.
+              0038 - db e2 cb 5b df ff 24 db-67                  ...[..$.g
+          issuerUID: <ABSENT>
+          subjectUID: <ABSENT>
+          extensions:
+              object: X509v3 Subject Alternative Name (2.5.29.17)
+              critical: FALSE
+              value: 
+                0000 - 30 11 81 0f 65 76 65 40-65 78 61 6d 70   0...eve@examp
+                000d - 6c 65 2e 6f 72 67                        le.org
+
+              object: X509v3 Extended Key Usage (2.5.29.37)
+              critical: FALSE
+              value: 
+                0000 - 30 0a 06 08 2b 06 01 05-05 07 03 04      0...+.......
+
+              object: X509v3 Subject Key Identifier (2.5.29.14)
+              critical: FALSE
+              value: 
+                0000 - 04 14 b6 bc 4b 06 da 9c-b2 61 6f 31 e2   ....K....ao1.
+                000d - 61 ed ce c8 49 5e 8b 0f-35               a...I^..5
+
+              object: X509v3 Authority Key Identifier (2.5.29.35)
+              critical: FALSE
+              value: 
+                0000 - 30 16 80 14 be 32 ab cb-45 6f ed f9 f0   0....2..Eo...
+                000d - c6 7a 0a 21 c1 22 91 37-15 1d f5         .z.!.".7...
+        sig_alg: 
+          algorithm: sha256WithRSAEncryption (1.2.840.113549.1.1.11)
+          parameter: NULL
+        signature:  (0 unused bits)
+          0000 - 14 2f 5e e1 6d eb a0 4c-12 e4 19 8e 89 d0 a6   ./^.m..L.......
+          000f - 05 6e 5b 86 f6 cc be 79-fd 17 20 00 5f 76 fc   .n[....y.. ._v.
+          001e - 11 71 bf d8 5b b7 6a bb-4d a2 3a 0e 9e f2 60   .q..[.j.M.:...`
+          002d - 4b 98 f2 6c b1 9b 19 79-6a 23 14 6c 1f 4b 3a   K..l...yj#.l.K:
+          003c - d7 96 10 94 32 dd 9b e7-a1 ac 8f 73 6a 05 90   ....2......sj..
+          004b - 09 68 5c 47 6c 5b a3 49-af bd 2e 5c ae b6 67   .h\Gl[.I...\..g
+          005a - 7d a7 6d fc e6 64 66 62-0d 9f d2 04 7a 15 98   }.m..dfb....z..
+          0069 - 66 36 14 89 4d af 88 36-b2 b5 8d 22 6d e5 64   f6..M..6..."m.d
+          0078 - f3 f4 16 a6 94 b6 95 73-b7 2b 56 d3 c3 53 16   .......s.+V..S.
+          0087 - a6 74 7d a0 ae c1 a6 a5-85 3a 9f 20 43 8e a0   .t}......:. C..
+          0096 - 66 05 3d 38 e1 d1 f5 d1-58 76 06 bd 07 9c 1f   f.=8....Xv.....
+          00a5 - 44 d4 09 47 3a 26 95 ca-18 7d 10 c0 f4 25 07   D..G:&...}...%.
+          00b4 - 4f 14 ed d3 20 37 20 ec-8b 5e 2a 1e f8 00 37   O... 7 ..^*...7
+          00c3 - 72 06 13 2a 75 00 17 4e-e1 1e 43 54 99 ea cc   r..*u..N..CT...
+          00d2 - f1 28 80 10 1b 86 11 74-34 e8 d3 24 51 7e aa   .(.....t4..$Q~.
+          00e1 - 97 52 b3 a8 13 83 c8 ab-a4 6c e1 7a 07 7c 41   .R.......l.z.|A
+          00f0 - 55 f4 1e b2 e1 7e e9 79-8f 64 89 12 05 b8 a4   U....~.y.d.....
+          00ff - 39                                             9
+    crl:
+      <ABSENT>
+    signer_info:
+        version: 1
+        issuer_and_serial: 
+          issuer: O=Example, CN=Mail CA
+          serial: 19
+        digest_alg: 
+          algorithm: sha256 (2.16.840.1.101.3.4.2.1)
+          parameter: NULL
+        auth_attr:
+            object: contentType (1.2.840.113549.1.9.3)
+            set:
+              OBJECT:pkcs7-data (1.2.840.113549.1.7.1)
+
+            object: signingTime (1.2.840.113549.1.9.5)
+            set:
+              UTCTIME:Dec 30 21:16:54 2026 GMT
+
+            object: messageDigest (1.2.840.113549.1.9.4)
+            set:
+              OCTET STRING:
+                0000 - cd 2e ca 35 35 74 1f 27-a8 ae 40 c3 1b   ...55t.'..@..
+                000d - 0c 41 d4 05 7a 7a 7b 91-2b 33 b9 ae d8   .A..zz{.+3...
+                001a - 64 85 d1 c8 46 76                        d...Fv
+
+            object: S/MIME Capabilities (1.2.840.113549.1.9.15)
+            set:
+              SEQUENCE:
+    0:d=0  hl=2 l= 106 cons: SEQUENCE          
+    2:d=1  hl=2 l=  11 cons:  SEQUENCE          
+    4:d=2  hl=2 l=   9 prim:   OBJECT            :aes-256-cbc
+   15:d=1  hl=2 l=  11 cons:  SEQUENCE          
+   17:d=2  hl=2 l=   9 prim:   OBJECT            :aes-192-cbc
+   28:d=1  hl=2 l=  11 cons:  SEQUENCE          
+   30:d=2  hl=2 l=   9 prim:   OBJECT            :aes-128-cbc
+   41:d=1  hl=2 l=  10 cons:  SEQUENCE          
+   43:d=2  hl=2 l=   8 prim:   OBJECT            :des-ede3-cbc
+   53:d=1  hl=2 l=  14 cons:  SEQUENCE          
+   55:d=2  hl=2 l=   8 prim:   OBJECT            :rc2-cbc
+   65:d=2  hl=2 l=   2 prim:   INTEGER           :80
+   69:d=1  hl=2 l=  13 cons:  SEQUENCE          
+   71:d=2  hl=2 l=   8 prim:   OBJECT            :rc2-cbc
+   81:d=2  hl=2 l=   1 prim:   INTEGER           :40
+   84:d=1  hl=2 l=   7 cons:  SEQUENCE          
+   86:d=2  hl=2 l=   5 prim:   OBJECT            :des-cbc
+   93:d=1  hl=2 l=  13 cons:  SEQUENCE          
+   95:d=2  hl=2 l=   8 prim:   OBJECT            :rc2-cbc
+  105:d=2  hl=2 l=   1 prim:   INTEGER           :28
+        digest_enc_alg: 
+          algorithm: ecdsa-with-SHA256 (1.2.840.10045.4.3.2)
+          parameter: <ABSENT>
+        enc_digest: 
+          0000 - 30 45 02 21 00 92 fd 7b-3f b6 31 ff 64 24 19   0E.!...{?.1.d$.
+          000f - aa 8f 64 36 b4 18 82 be-be 45 eb b3 f4 f7 ed   ..d6.....E.....
+          001e - 51 03 ef 5c 7c 76 d6 02-20 27 ad 35 cc 94 f3   Q..\|v.. '.5...
+          002d - 91 0e 9c 39 f1 6c 5b 40-c6 35 0d 0b c4 7d 62   ...9.l[@.5...}b
+          003c - ee d2 34 34 4e 46 d4 04-2c 9b 6e               ..44NF..,.n
+        unauth_attr:
+          <ABSENT>
+-----BEGIN PKCS7-----
+MIIETwYJKoZIhvcNAQcCoIIEQDCCBDwCAQExDzANBglghkgBZQMEAgEFADAWBgkq
+hkiG9w0BBwGgCQQHaGVsbG8NCqCCAoswggKHMIIBb6ADAgECAgETMA0GCSqGSIb3
+DQEBCwUAMCQxEDAOBgNVBAoMB0V4YW1wbGUxEDAOBgNVBAMMB01haWwgQ0EwHhcN
+MjAwMTAxMDAwMDAwWhcNNDkxMjMxMjM1OTU5WjBAMRAwDgYDVQQKDAdFeGFtcGxl
+MQwwCgYDVQQDDANldmUxHjAcBgkqhkiG9w0BCQEWD2V2ZUBleGFtcGxlLm9yZzBZ
+MBMGByqGSM49AgEGCCqGSM49AwEHA0IABDVFVaVZJpIIo6gzyEzqmgj/dak5j9tN
+bcfgSQ44Li0PalLdTZ0WuJRNJctMnte2JYN6lqYFVtTb4stb3/8k22ejczBxMBoG
+A1UdEQQTMBGBD2V2ZUBleGFtcGxlLm9yZzATBgNVHSUEDDAKBggrBgEFBQcDBDAd
+BgNVHQ4EFgQUtrxLBtqcsmFvMeJh7c7ISV6LDzUwHwYDVR0jBBgwFoAUvjKry0Vv
+7fnwxnoKIcEikTcVHfUwDQYJKoZIhvcNAQELBQADggEBABQvXuFt66BMEuQZjonQ
+pgVuW4b2zL55/RcgAF92/BFxv9hbt2q7TaI6Dp7yYEuY8myxmxl5aiMUbB9LOteW
+EJQy3ZvnoayPc2oFkAloXEdsW6NJr70uXK62Z32nbfzmZGZiDZ/SBHoVmGY2FIlN
+r4g2srWNIm3lZPP0FqaUtpVztytW08NTFqZ0faCuwaalhTqfIEOOoGYFPTjh0fXR
+WHYGvQecH0TUCUc6JpXKGH0QwPQlB08U7dMgNyDsi14qHvgAN3IGEyp1ABdO4R5D
+VJnqzPEogBAbhhF0NOjTJFF+qpdSs6gTg8irpGzhegd8QVX0HrLhful5j2SJEgW4
+pDkxggF9MIIBeQIBATApMCQxEDAOBgNVBAoMB0V4YW1wbGUxEDAOBgNVBAMMB01h
+aWwgQ0ECARMwDQYJYIZIAWUDBAIBBQCggeQwGAYJKoZIhvcNAQkDMQsGCSqGSIb3
+DQEHATAcBgkqhkiG9w0BCQUxDxcNMjYxMjMwMjExNjU0WjAvBgkqhkiG9w0BCQQx
+IgQgzS7KNTV0HyeorkDDGwxB1AV6enuRKzO5rthkhdHIRnYweQYJKoZIhvcNAQkP
+MWwwajALBglghkgBZQMEASowCwYJYIZIAWUDBAEWMAsGCWCGSAFlAwQBAjAKBggq
+hkiG9w0DBzAOBggqhkiG9w0DAgICAIAwDQYIKoZIhvcNAwICAUAwBwYFKw4DAgcw
+DQYIKoZIhvcNAwICASgwCgYIKoZIzj0EAwIERzBFAiEAkv17P7Yx/2QkGaqPZDa0
+GIK+vkXrs/T37VED71x8dtYCICetNcyU85EOnDnxbFtAxjUNC8R9Yu7SNDRORtQE
+LJtu
+-----END PKCS7-----

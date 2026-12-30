@@ -109,7 +109,7 @@ pub struct Signer<'a> {
     pub signature: &'a [u8],
 }
 impl<'a> Signer<'a> {
-    fn read(raw: &'a [u8]) -> Option<Self> {
+    pub fn read(raw: &'a [u8]) -> Option<Self> {
         let mut own = Der::sequence(raw)?;
         own.number()?;
         let signer = Self {
@@ -220,7 +220,7 @@ pub struct Signed<'a> {
     pub signers: Vec<Signer<'a>>,
 }
 /// Each element of a set.
-fn each(raw: &[u8]) -> Option<Vec<&[u8]>> {
+pub fn each(raw: &[u8]) -> Option<Vec<&[u8]>> {
     let mut own = Der(raw);
     let mut out = Vec::new();
     while let Some(tag) = own.peek() {
