@@ -3,14 +3,16 @@
 //! the key, as a list (see [`crate::sexp`]).
 //!
 //! A new file is whole and on the disk before it has its name, so a key is never half there, and
-//! an old one stays until the new one is.
+//! an old one stays until the new one is. Whoever writes has the lock of the folder from the time at
+//! which the old file is read until the new one has its place, so that gpg and its agent, and two
+//! threads of one of them, never undo what the other one did.
 use crate::{
     algorithm::{self, plain, Curve, Doing, Hash},
     cipher::{bytes, Cipher, Stretch},
     key::PublicKey,
     private::{Locked, Make, Private},
-    ring::beside,
-    say::{hex, now, Failure, Result},
+    ring::{beside, Lock},
+    say::{hex, now, unhex, Failure, Result},
     sexp::{atom, pair, Item},
 };
 use bu_cipher::{
@@ -32,6 +34,55 @@ use std::{
 
 pub struct Store {
     pub folder: PathBuf,
+}
+/// Where a new file may be written. The lines of an old one stay in it.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Over {
+    /// Only where no file is.
+    Nothing,
+    /// Only over an old one. Without that, somebody has deleted the key in the meantime.
+    Old,
+    Any,
+}
+/// A line of the file with the keys for ssh.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Listed {
+    pub grip: Vec<u8>,
+    /// The seconds that its passphrase is remembered.
+    pub life: Option<u32>,
+    /// Its user has to agree to each use.
+    pub confirm: bool,
+    pub is_off: bool,
+}
+impl Listed {
+    /// None for a line without a key.
+    pub fn read(line: &str) -> Option<Self> {
+        let line = line.trim();
+        let (is_off, line) = match line.strip_prefix('!') {
+            Some(own) => (true, own.trim_start()),
+            None => (false, line),
+        };
+        let mut words = line.split_ascii_whitespace();
+        let grip = unhex(words.next()?.as_bytes()).filter(|own| own.len() == 20)?;
+        let life = words.next().and_then(|own| own.parse().ok());
+        Some(Self {
+            grip,
+            life: life.filter(|own| *own > 0),
+            confirm: words.any(|own| own.eq_ignore_ascii_case("confirm")),
+            is_off,
+        })
+    }
+    /// All of them in the folder of a user. For a key with two lines, the first one counts.
+    pub fn all(home: &Path) -> impl Iterator<Item = Self> {
+        let own = std::fs::read(home.join("sshcontrol")).unwrap_or_default();
+        let mut all: Vec<Self> = Vec::new();
+        for one in String::from_utf8_lossy(&own).lines().filter_map(Self::read) {
+            if all.iter().all(|own| own.grip != one.grip) {
+                all.push(one);
+            }
+        }
+        all.into_iter()
+    }
 }
 /// A file with a private key, as far as it can be read without a passphrase.
 pub struct Kept {
@@ -184,10 +235,7 @@ pub fn dated(own: &Item, created: u32, encrypts: bool) -> Option<PublicKey> {
                 _ if encrypts => algorithm::ECDH,
                 _ => algorithm::ECDSA,
             };
-            let own_form = matches!(
-                own.does(),
-                Doing::Edwards(_) | Doing::X25519 | Doing::X448
-            );
+            let own_form = matches!(own.does(), Doing::Edwards(_) | Doing::X25519 | Doing::X448);
             let is_plain = own_form && point.len() % 2 == 0;
             // A number of its own form keeps its zeros behind a sign for that.
             let front = if is_plain { &b"\x40"[..] } else { b"" };
@@ -672,19 +720,42 @@ impl Store {
         all.sort_unstable();
         all
     }
-    /// Put a key into a file. Without `over`, one that is there stays, which gives false.
-    pub fn put(&self, key: &PublicKey, raw: &[u8], old: Option<&Kept>, over: bool) -> Result<bool> {
+    /// The lock for each change in the folder, which is made where there is none.
+    fn lock(&self) -> Result<Lock> {
+        if !self.folder.exists() {
+            let made = DirBuilder::new().mode(0o700).create(&self.folder);
+            made.or_else(|e| match e.kind() {
+                io::ErrorKind::AlreadyExists => Ok(()),
+                _ => Err(e),
+            })?;
+        }
+        Ok(Lock::folder(&self.folder)?)
+    }
+    /// The lines of an old file besides its key.
+    fn lines(&self, grip: &[u8]) -> Result<Option<Vec<Vec<u8>>>> {
+        let raw = self.raw(grip)?;
+        raw.map(|raw| Ok(Kept::split(&raw)?.0)).transpose()
+    }
+    /// Put a key into a file. This is false where `over` does not let it.
+    pub fn put(&self, key: &PublicKey, raw: &[u8], over: Over) -> Result<bool> {
         let grip = key.keygrip().ok_or_else(|| not("Unsupported algorithm"))?;
         let path = self.path(&grip);
-        if path.exists() && !over {
+        let _one = self.lock()?;
+        let is_there = path.exists();
+        if is_there && over == Over::Nothing || !is_there && over == Over::Old {
             return Ok(false);
         }
+        let old = match over {
+            // It takes the place of a broken one as well.
+            Over::Any => self.lines(&grip).unwrap_or_default(),
+            _ => self.lines(&grip)?,
+        };
         let scratch = self.ready(&path, key, raw, old)?;
-        if over {
+        if is_there {
             std::fs::rename(scratch.path(), &path)?;
             scratch.keep()?;
         } else {
-            // Another program may have been faster, and its file is as good.
+            // A program that knows nothing of the lock may have been faster, and its file is as good.
             match std::fs::hard_link(scratch.path(), &path) {
                 Ok(()) => {}
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
@@ -697,16 +768,31 @@ impl Store {
         self.settled();
         Ok(true)
     }
-    /// Give several keys, each with its old file, new ones. All of these are on the disk before the
-    /// first one takes its place. An error has with it how many did, which are the first ones.
-    pub fn change(
-        &self,
-        all: &[(&PublicKey, &[u8], &Kept)],
-    ) -> std::result::Result<(), (Failure, usize)> {
-        let ready = |(key, raw, old): &(&PublicKey, &[u8], &Kept)| {
+    /// Give a line of the file with this keygrip another value, or take it away. This is false
+    /// where there is no file.
+    pub fn set(&self, grip: &[u8], name: &str, value: Option<&[u8]>) -> Result<bool> {
+        let _one = self.lock()?;
+        let Some(raw) = self.raw(grip)? else {
+            return Ok(false);
+        };
+        let (mut lines, list) = Kept::split(&raw)?;
+        Kept::set(&mut lines, name, value);
+        let path = self.path(grip);
+        let scratch = self.written(&path, &lines, &form(&list))?;
+        std::fs::rename(scratch.path(), &path)?;
+        scratch.keep()?;
+        self.settled();
+        Ok(true)
+    }
+    /// Give several keys that have files new ones. All of these are on the disk before the first
+    /// one takes its place. An error has with it how many did, which are the first ones.
+    pub fn change(&self, all: &[(&PublicKey, &[u8])]) -> std::result::Result<(), (Failure, usize)> {
+        let _one = self.lock().map_err(|e| (e, 0))?;
+        let ready = |(key, raw): &(&PublicKey, &[u8])| {
             let grip = key.keygrip().ok_or_else(|| not("Unsupported algorithm"))?;
             let path = self.path(&grip);
-            self.sweep(&path);
+            let old = self.lines(&grip)?;
+            let old = old.ok_or_else(|| Failure::new("No secret key", 17))?;
             Ok((self.ready(&path, key, raw, Some(old))?, path))
         };
         let ready: Result<Vec<_>> = all.iter().map(ready).collect();
@@ -723,7 +809,8 @@ impl Store {
         self.settled();
         done
     }
-    /// Remove the new files for a key that programs left behind which were killed.
+    /// Remove the new files for a key that programs left behind which were killed: whoever has the
+    /// lock is the only one with such a file.
     fn sweep(&self, path: &Path) {
         let Some(name) = path.file_name() else { return };
         let front = [name.as_bytes(), b".new-"].concat();
@@ -740,31 +827,24 @@ impl Store {
         path: &Path,
         key: &PublicKey,
         raw: &[u8],
-        old: Option<&Kept>,
+        old: Option<Vec<Vec<u8>>>,
     ) -> Result<bu_sys::ScratchFile> {
-        if !self.folder.exists() {
-            let made = DirBuilder::new().mode(0o700).create(&self.folder);
-            made.or_else(|e| match e.kind() {
-                io::ErrorKind::AlreadyExists => Ok(()),
-                _ => Err(e),
-            })?;
-        }
-        let mut out = Secret(Vec::with_capacity(raw.len() + 4096));
-        match old {
-            Some(old) => old.lines.iter().for_each(|own| out.0.extend(own)),
-            None if key.created == 0 => {}
-            None => {
-                let made = crate::say::stamp(key.created.into());
-                out.0.extend(format!("Created: {made}\n").bytes());
-            }
-        }
+        let lines = old.unwrap_or_else(|| match key.created {
+            0 => Vec::new(),
+            own => vec![format!("Created: {}\n", crate::say::stamp(own.into())).into_bytes()],
+        });
+        self.written(path, &lines, raw)
+    }
+    fn written(&self, path: &Path, lines: &[Vec<u8>], raw: &[u8]) -> Result<bu_sys::ScratchFile> {
+        self.sweep(path);
+        // It never grows, so that no copy stays behind.
+        let size: usize = lines.iter().map(Vec::len).sum();
+        let mut out = Secret(Vec::with_capacity(size + raw.len() + 16));
+        lines.iter().for_each(|own| out.0.extend(own));
         out.0.extend(b"Key: ");
         out.0.extend(raw);
         out.0.push(b'\n');
-        let place = beside(path);
-        // One that a stopped program with the same number left behind.
-        let _ = std::fs::remove_file(&place);
-        let (scratch, mut file) = bu_sys::ScratchFile::create(place)?;
+        let (scratch, mut file) = bu_sys::ScratchFile::create(beside(path)?)?;
         file.write_all(&out)?;
         file.sync_all()?;
         Ok(scratch)
@@ -775,6 +855,10 @@ impl Store {
         grip.map_or(Ok(false), |grip| self.remove_file(&grip))
     }
     pub fn remove_file(&self, grip: &[u8]) -> Result<bool> {
+        if !self.path(grip).exists() {
+            return Ok(false);
+        }
+        let _one = self.lock()?;
         match std::fs::remove_file(self.path(grip)) {
             Ok(()) => {
                 self.settled();
@@ -812,14 +896,6 @@ impl Kept {
             form: Form::read(key, own)?,
         })
     }
-    /// A file with nothing in it yet but these lines.
-    pub fn fresh(lines: Vec<Vec<u8>>) -> Self {
-        Self {
-            lines,
-            remark: None,
-            form: Form::Card,
-        }
-    }
     fn is_named(line: &[u8], name: &str) -> bool {
         let end = line.iter().position(|b| *b == b':');
         end.is_some_and(|end| line[..end].eq_ignore_ascii_case(name.as_bytes()))
@@ -829,9 +905,7 @@ impl Kept {
         let line = self.lines.iter().find(|own| Self::is_named(own, name))?;
         Some(line[name.len() + 1..].trim_ascii())
     }
-    /// The same lines, but for this one, which is new or gone.
-    pub fn changed(&self, name: &str, value: Option<&[u8]>) -> Self {
-        let mut lines = self.lines.clone();
+    fn set(lines: &mut Vec<Vec<u8>>, name: &str, value: Option<&[u8]>) {
         let at = lines.iter().position(|own| Self::is_named(own, name));
         let new = value.map(|own| [name.as_bytes(), b": ", own, b"\n"].concat());
         match (at, new) {
@@ -839,7 +913,17 @@ impl Kept {
             (Some(at), None) => drop(lines.remove(at)),
             (None, new) => lines.extend(new),
         }
-        Self::fresh(lines)
+    }
+    /// Whether the user has to agree to each use of the key: `Confirm: yes`, or `restricted` for
+    /// uses by programs on other machines (`far`) alone. A word that is not known asks as well.
+    pub fn asks(&self, far: bool) -> bool {
+        let own = self.attribute("Confirm").unwrap_or_default();
+        let own = String::from_utf8_lossy(own).to_ascii_lowercase();
+        match &own[..] {
+            "" | "no" | "false" | "0" => false,
+            "restricted" => far,
+            _ => true,
+        }
     }
     /// The lines besides the key, and the list with the key.
     pub fn split(raw: &[u8]) -> Result<(Vec<Vec<u8>>, Item)> {
@@ -985,8 +1069,10 @@ Key: (protected-private-key (ecc (curve Ed25519)(flags eddsa)(q
         let (_, kept) = Kept::alone(&all[4]).unwrap();
         assert!(matches!(kept.form, Form::Open(_)));
         assert_eq!(kept.attribute("created"), Some(&b"20261231T025905"[..]));
-        let kept = kept.changed("Label", Some(b"x")).changed("Created", None);
-        assert_eq!(kept.lines, [b"Label: x\n"]);
+        let mut lines = kept.lines;
+        Kept::set(&mut lines, "Label", Some(b"x"));
+        Kept::set(&mut lines, "Created", None);
+        assert_eq!(lines, [b"Label: x\n"]);
         bu_damage::run("key files", 20_000, 1 << 20, &all, |raw| {
             let _ = Kept::alone(raw);
         });
@@ -1021,17 +1107,30 @@ Key: (protected-private-key (ecc (curve Ed25519)(flags eddsa)(q
                 assert!(all.all(|(a, b)| a[..] == b[..]), "{make:?}");
             };
             let open = guarded(&own, b"").unwrap();
-            assert!(store.put(&own.key, &open, None, false).unwrap());
-            assert!(!store.put(&own.key, b"other", None, false).unwrap());
+            assert!(!store.put(&own.key, &open, Over::Old).unwrap());
+            assert!(store.put(&own.key, &open, Over::Nothing).unwrap());
+            assert!(!store.put(&own.key, b"other", Over::Nothing).unwrap());
             let kept = store.read(&own.key).unwrap().unwrap();
             match &kept.form {
                 Form::Open(own) => same(own),
                 _ => panic!("{make:?}"),
             }
             let raw = guarded(&own, b"word").unwrap();
-            assert!(store.put(&own.key, &raw, Some(&kept), true).unwrap());
+            assert!(!kept.asks(true));
+            // One changes a line while another one changes the key.
+            std::thread::scope(|scope| {
+                let grip = own.key.keygrip().unwrap();
+                let store = &store;
+                scope.spawn(move || {
+                    for own in [&b"no"[..], b"restricted"] {
+                        assert!(store.set(&grip, "Confirm", Some(own)).unwrap());
+                    }
+                });
+                assert!(store.put(&own.key, &raw, Over::Any).unwrap());
+            });
             let kept = store.read(&own.key).unwrap().unwrap();
-            assert!(kept.lines.len() == 1 && kept.lines[0].starts_with(b"Created: "));
+            assert!(kept.lines.len() == 2 && kept.lines[0].starts_with(b"Created: "));
+            assert!(kept.asks(true) && !kept.asks(false));
             same(&kept.form.open(&own.key, b"word").unwrap().unwrap());
 
             let raw = own.packet(Some(b"word"), 0).unwrap();

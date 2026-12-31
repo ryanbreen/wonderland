@@ -66,7 +66,15 @@ A passphrase that it remembers is in memory that the system never writes to its 
 export GPG_TTY=$(tty)
 ```
 
-The question names the key and what it is for. After a wrong passphrase it comes again, three times in all. A new passphrase is asked for twice, and the agent warns of one that is short or has letters alone.
+The question names the key and what it is for. After a wrong passphrase it comes again, three times in all. A new passphrase is asked for twice, and the agent warns of one that is short or has letters alone. If gpg ends before you answer, the question goes away, and the terminal is as it was.
+
+A key can ask for more than its passphrase. With the line `Confirm: yes` in its file, the agent asks you to allow each signature and each message that it opens, also while it remembers the passphrase, and also for a key without one. With `Confirm: restricted`, it does so for programs on other computers alone. The word confirm in *sshcontrol* does the same as yes, for ssh and gpg alike. This sets the line:
+
+```sh
+gpg-connect-agent 'KEYATTR KEYGRIP Confirm: yes' /bye
+```
+
+Only you take it away, with such a command or in the file. A new passphrase leaves it there.
 
 ### Keys for ssh
 
@@ -77,7 +85,9 @@ gpg-connect-agent /bye
 export SSH_AUTH_SOCK=$(gpgconf --list-dirs agent-ssh-socket)
 ```
 
-[ssh-add(1)](ssh-add.md) gives it keys, which it keeps in files, locked with a passphrase that it asks for. So they are there after a restart as well. A key of gpg that may be used for logins works too, once its keygrip is a line in *sshcontrol*. `gpg --export-ssh-key` writes its public part for the other computer.
+The agent always answers ssh there, also without `--enable-ssh-support`, which only sets the variable.
+
+[ssh-add(1)](ssh-add.md) gives it keys, which it keeps in files, locked with a passphrase that it asks for. So they are there after a restart as well. With `-c`, you have to allow each use of the key, and no later ssh-add takes that back. A key of gpg that may be used for logins works too, once its keygrip is a line in *sshcontrol*. `gpg --export-ssh-key` writes its public part for the other computer.
 
 ssh does not tell the agent which terminal it runs on. This says that it is the present one:
 
@@ -130,7 +140,7 @@ All but the commands can stand in `gpg-agent.conf`, without their hyphens, one o
   Forget a passphrase so long after its last use. 600 is usual, and 0 remembers nothing.
 
 - **`--max-cache-ttl seconds`**\
-  Forget it so long after it was typed, however often it is used. 7200 is usual.
+  Forget it so long after it was typed, however often it is used, and also if it was typed for another key that has the same one. 7200 is usual.
 
 - **`--default-cache-ttl-ssh seconds`**, **`--max-cache-ttl-ssh seconds`**\
   The same for the keys of ssh, with 1800 and 7200.
@@ -187,13 +197,13 @@ All but the commands can stand in `gpg-agent.conf`, without their hyphens, one o
 ### Sockets
 
 - **`--enable-ssh-support`**\
-  Write the line that sets `SSH_AUTH_SOCK`, or set it for *command*.
+  Write the line that sets `SSH_AUTH_SOCK`, or set it for *command*. The agent answers ssh at its socket without this as well.
 
 - **`--ssh-fingerprint-digest name`**\
   The hash of the fingerprints in questions: sha256, which is usual, sha1, or md5.
 
 - **`--extra-socket name`**\
-  The socket to forward to other computers, or none for no such socket. Who comes by it can sign and open with your keys, but cannot see their list, export, change, or delete one, or end the agent.
+  The socket to forward to other computers, or none for no such socket. Who comes by it can sign and open with your keys, but cannot see their list, export, change, or delete one, or end the agent. Each question for such a program says that it comes from a remote site and names the key. It shows no text of that program, which cannot ask you for anything else either.
 
 - **`--browser-socket name`**\
   The same for a browser.
@@ -227,7 +237,7 @@ SIGHUP reads the options again and forgets all passphrases. SIGTERM ends the age
   A file for each private key, named by its keygrip. The original reads and writes the same files.
 
 - **`~/.gnupg/sshcontrol`**\
-  The keygrips of keys for ssh, with the seconds for which their passphrases stay, and the word confirm for a question before each use. An exclamation mark in front turns a line off.
+  The keygrips of keys for ssh, with the seconds for which their passphrases stay, and the word confirm for a question before each use, by gpg as well. An exclamation mark in front turns a line off for ssh.
 
 - **`~/.gnupg/trustlist.txt`**\
   The fingerprints of authorities that you trust, which gpgsm asks for. The line include-default takes those of `/etc/gnupg/trustlist.txt` as well, which count alone where your file is missing.
@@ -252,7 +262,8 @@ These differ from the original:
 - The agent remembers at most 512 passphrases, with at most 1024 bytes each, and one that is older makes room for a new one.
 - A log file is for you alone, and only messages with a time are in it.
 - `ssh-add -d` and `ssh-add -D` make the agent forget the passphrases of these keys as well.
-- Whoever comes by the socket for other computers gets no list of the keys.
+- Whoever comes by the socket for other computers gets no list of the keys, and no passphrase of a message with `GET_PASSPHRASE`. gpg on that computer asks for one itself.
+- The word confirm in *sshcontrol* counts for gpg as well, and a use for which both this and the file of the key want a question has one.
 - The words of the questions are our own.
 - On macOS and FreeBSD, root and a debugger of yours can read the memory of the agent. It writes no core dump there either.
 

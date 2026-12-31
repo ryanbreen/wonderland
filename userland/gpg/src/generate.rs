@@ -13,7 +13,7 @@ use bu_pgp::{
     private::{Holder, Make, Private},
     ring::{Entry, Stored, Who},
     say::{day, now, seconds, shown, unhex, Failure, Result},
-    store,
+    store::{self, Over},
 };
 use bu_secret::Secret;
 use std::{
@@ -252,7 +252,7 @@ impl Gpg {
     /// Put a new private key into its file.
     pub fn keep(&self, own: &Private, word: &[u8]) -> Result<()> {
         let raw = store::guarded(own, word)?;
-        match self.store.put(&own.key, &raw, None, false)? {
+        match self.store.put(&own.key, &raw, Over::Nothing)? {
             true => Ok(()),
             false => Err(Failure::new("File exists", 33_587_235)),
         }
@@ -378,8 +378,7 @@ impl Gpg {
         text.extend(BEHIND.bytes());
         text.extend(self.revocation_text(&sig.body));
         let path = folder.join(format!("{}.rev", block.primary.hex()));
-        let place = bu_pgp::ring::beside(&path);
-        let _ = std::fs::remove_file(&place);
+        let place = bu_pgp::ring::beside(&path)?;
         let (scratch, mut file) = bu_sys::ScratchFile::create(place.clone())?;
         file.write_all(&text)?;
         file.sync_all()?;

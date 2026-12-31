@@ -2,7 +2,7 @@
 //! 9987). A key stays in its file until the user removes that: this only forgets passphrases.
 use crate::{
     ask::{Client, Question, Use},
-    cache::Kind,
+    cache::{Kind, Typed},
     keys::Wish,
     Agent, Result,
 };
@@ -11,9 +11,9 @@ use bu_pgp::{
     algorithm::{self, plain, Doing, Hash},
     key::PublicKey,
     private::Private,
-    say::{hex, unhex},
+    say::hex,
     sexp::{atom, pair, Item},
-    store::known,
+    store::{known, Listed, Over},
 };
 use bu_secret::Secret;
 use bu_ssh::{
@@ -31,39 +31,21 @@ use std::{
 /// The longest message.
 const MOST: usize = 256 * 1024;
 
-/// A line of the file with the keys for ssh.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Entry {
-    pub grip: Vec<u8>,
-    /// The seconds that its passphrase is remembered.
-    pub life: Option<u32>,
-    pub confirm: bool,
-    pub is_off: bool,
+/// What a new word about the same key makes of a line. Nothing but an edit of the file takes a
+/// question away that the user wanted: ssh-add has no way to say that.
+fn joined(old: &Listed, new: &Listed) -> Listed {
+    Listed {
+        grip: old.grip.clone(),
+        life: new.life.or(old.life),
+        confirm: old.confirm || new.confirm,
+        is_off: false,
+    }
 }
-impl Entry {
-    /// None for a line without a key.
-    fn read(line: &str) -> Option<Self> {
-        let line = line.trim();
-        let (is_off, line) = match line.strip_prefix('!') {
-            Some(own) => (true, own.trim_start()),
-            None => (false, line),
-        };
-        let mut words = line.split_ascii_whitespace();
-        let grip = unhex(words.next()?.as_bytes()).filter(|own| own.len() == 20)?;
-        let life = words.next().and_then(|own| own.parse().ok());
-        Some(Self {
-            grip,
-            life: life.filter(|own| *own > 0),
-            confirm: words.any(|own| own.eq_ignore_ascii_case("confirm")),
-            is_off,
-        })
-    }
-    fn line(&self) -> String {
-        let off = if self.is_off { "!" } else { "" };
-        let confirm = if self.confirm { " confirm" } else { "" };
-        let life = self.life.unwrap_or(0);
-        format!("{off}{} {life}{confirm}\n", hex(&self.grip))
-    }
+fn line(own: &Listed) -> String {
+    let off = if own.is_off { "!" } else { "" };
+    let confirm = if own.confirm { " confirm" } else { "" };
+    let life = own.life.unwrap_or(0);
+    format!("{off}{} {life}{confirm}\n", hex(&own.grip))
 }
 const HEAD: &str = "\
 # The keys that ssh may use through gpg-agent, one in each line: the keygrip,
@@ -190,21 +172,13 @@ fn rank(own: &[u8]) -> Option<i32> {
 
 impl Agent {
     /// The entries of the file with the keys for ssh.
-    pub fn entries(&self) -> Vec<Entry> {
-        let own = std::fs::read(self.home.path.join("sshcontrol"));
-        let own = String::from_utf8_lossy(&own.unwrap_or_default()).into_owned();
-        let mut all: Vec<Entry> = Vec::new();
-        for one in own.lines().filter_map(Entry::read) {
-            if all.iter().all(|own| own.grip != one.grip) {
-                all.push(one);
-            }
-        }
-        all
+    pub fn entries(&self) -> Vec<Listed> {
+        Listed::all(&self.home.path).collect()
     }
     /// All keys for ssh in their order, each with its comment.
-    fn shown(&self) -> Vec<(Entry, PublicKey, Vec<u8>)> {
+    fn shown(&self) -> Vec<(Listed, PublicKey, Vec<u8>)> {
         let entries = self.entries();
-        let mut all: Vec<(i32, Entry)> = Vec::new();
+        let mut all: Vec<(i32, Listed)> = Vec::new();
         for own in &entries {
             if !own.is_off {
                 all.push((0, own.clone()));
@@ -221,15 +195,15 @@ impl Agent {
                 let grip = grip.clone();
                 all.push((
                     own,
-                    Entry {
+                    Listed {
                         grip,
-                        ..Entry::default()
+                        ..Listed::default()
                     },
                 ));
             }
         }
         all.sort_by_key(|own| own.0);
-        let whole = |(_, own): (i32, Entry)| {
+        let whole = |(_, own): (i32, Listed)| {
             let (key, kept) = self.found(&own.grip).ok()?;
             key.ssh()?;
             Some((own, key, kept.remark.unwrap_or_else(|| b"(none)".to_vec())))
@@ -243,7 +217,7 @@ impl Agent {
         own.unwrap_or(Print::USUAL)
     }
     /// Let ssh use a key, with these limits.
-    fn enlist(&self, new: &Entry, public: &[u8]) -> Result<()> {
+    fn enlist(&self, new: &Listed, public: &[u8]) -> Result<()> {
         let _one = self.lists.lock().unwrap_or_else(PoisonError::into_inner);
         let path = self.home.path.join("sshcontrol");
         let failed = |e: io::Error| Fault::system(AGENT, &e);
@@ -256,21 +230,18 @@ impl Agent {
             text.push(b'\n');
         }
         let is_it = |line: &[u8]| {
-            let own = Entry::read(&String::from_utf8_lossy(line));
+            let own = Listed::read(&String::from_utf8_lossy(line));
             own.filter(|own| own.grip == new.grip)
         };
         let old = text.split(|b| *b == b'\n').find_map(is_it);
         match old {
-            // The one that is there says the same, or more than ssh-add did.
-            Some(old) if !old.is_off && (old == *new || !new.confirm && new.life.is_none()) => {
-                return Ok(());
-            }
+            Some(old) if old == joined(&old, new) => return Ok(()),
             Some(_) => {
                 let lines = text.split_inclusive(|b| *b == b'\n');
                 text = lines
-                    .flat_map(|line| match is_it(line) {
-                        Some(_) => new.line().into_bytes(),
-                        None => line.to_vec(),
+                    .flat_map(|own| match is_it(own) {
+                        Some(old) => line(&joined(&old, new)).into_bytes(),
+                        None => own.to_vec(),
                     })
                     .collect();
             }
@@ -287,14 +258,13 @@ impl Agent {
                         self.time(),
                         of(md5),
                         of(sha),
-                        new.line()
+                        line(new)
                     )
                     .bytes(),
                 );
             }
         }
-        let place = bu_pgp::ring::beside(&path);
-        let _ = std::fs::remove_file(&place);
+        let place = bu_pgp::ring::beside(&path).map_err(failed)?;
         let (scratch, mut file) = bu_sys::ScratchFile::create(place).map_err(failed)?;
         let done = file.write_all(&text).and_then(|()| file.sync_all());
         done.and_then(|()| std::fs::rename(scratch.path(), &path))
@@ -317,7 +287,7 @@ impl Agent {
             return Err(Fault::new(AGENT, fault::NOT_SUPPORTED));
         }
         let grip = key.key.keygrip().ok_or_else(bad)?;
-        let entry = Entry {
+        let entry = Listed {
             life: limits.life.filter(|own| *own > 0),
             confirm: limits.confirm,
             is_off: false,
@@ -336,8 +306,9 @@ impl Agent {
                 ..Question::default()
             };
             let word = self.new_word(client, &question, Use::Key)?;
-            self.save(&key, &word, Some(comment.as_bytes()), None, false)?;
+            self.save(&key, &word, Some(comment.as_bytes()), Over::Nothing)?;
             let name = hex(&entry.grip);
+            let word = Typed::now(word);
             self.remember(Kind::Ssh, client.far, &name, &word, entry.life);
         }
         self.enlist(&entry, &public)
@@ -356,25 +327,15 @@ impl Agent {
         let (entry, _, comment) = all.find(|own| own.0.grip == grip).ok_or_else(none)?;
         let comment = String::from_utf8_lossy(&comment);
         let print = self.print().text(public);
-        if entry.confirm {
-            let about = format!(
-                "An ssh process requested the use of key\n  {print}\n  ({comment})\nDo you want to \
-                 allow this?"
-            );
-            let question = Question {
-                about: &about,
-                ok: "Allow",
-                cancel: "Deny",
-                ..Question::default()
-            };
-            self.agrees(client, &question)?;
-        }
+        let wants = format!("An ssh process requested the use of key\n  {print}\n  ({comment})");
         let about =
             format!("Please enter the passphrase for the ssh key\n  {print}\n  ({comment})");
         let own = self.open(
             client,
             &Wish {
                 about: &about,
+                uses: true,
+                wants: &wants,
                 ssh: Some(entry.life),
                 ..Wish::of(&grip)
             },
@@ -477,11 +438,16 @@ impl Agent {
 #[test]
 fn a_line_names_a_key() {
     let grip = "75B92D346CF94FC1FAD9FFE7BFA2AC55A920F2A2";
-    let own = Entry::read(&format!("  !{grip} 77 confirm")).unwrap();
+    let own = Listed::read(&format!("  !{grip} 77 confirm")).unwrap();
     assert!(own.is_off && own.confirm && own.life == Some(77));
-    assert_eq!(own.line(), format!("!{grip} 77 confirm\n"));
-    assert_eq!(Entry::read(grip).unwrap().line(), format!("{grip} 0\n"));
-    assert!(Entry::read("# x").is_none() && Entry::read("75B9").is_none());
+    assert_eq!(line(&own), format!("!{grip} 77 confirm\n"));
+    assert_eq!(line(&Listed::read(grip).unwrap()), format!("{grip} 0\n"));
+    assert!(Listed::read("# x").is_none() && Listed::read("75B9").is_none());
+    // ssh-add -c, -t 9, and nothing, one after the other and on a key that is off.
+    let of = |own: &str| Listed::read(&format!("{grip} {own}")).unwrap();
+    let all = [of("0 confirm"), of("9"), of("0")];
+    let last = all.iter().fold(own, |own, new| joined(&own, new));
+    assert_eq!(line(&last), format!("{grip} 9 confirm\n"));
 }
 /// The key of a line that ssh-keygen wrote for this test.
 #[test]

@@ -2,7 +2,7 @@
 //! and what becomes of a new passphrase.
 use crate::{
     ask::{Client, Question},
-    cache::Kind,
+    cache::{Kind, Typed},
     now, Agent, Result,
 };
 use bu_assuan::fault::{self, Fault, AGENT};
@@ -10,7 +10,7 @@ use bu_pgp::{
     key::PublicKey,
     private::Private,
     say::{hex, Failure},
-    store::{self, Form, Kept},
+    store::{self, Form, Kept, Over},
 };
 use bu_secret::Secret;
 use std::sync::PoisonError;
@@ -20,8 +20,13 @@ pub struct Wish<'a> {
     pub grip: &'a [u8],
     /// The name of a passphrase that was typed for the command before this one.
     pub nonce: &'a str,
-    /// What the user reads. Without it there is a text for all.
+    /// What the user reads. Without it there is a text for all, and so there is for a program on
+    /// another machine, whose words nobody can trust.
     pub about: &'a str,
+    /// The key signs or opens something, to which its user may have to agree each time.
+    pub uses: bool,
+    /// What the user reads then, up to the question itself. Without it there is a text for all.
+    pub wants: &'a str,
     pub signs: bool,
     /// The program does not want what is remembered for signatures.
     pub skips_cache: bool,
@@ -36,6 +41,8 @@ impl<'a> Wish<'a> {
             grip,
             nonce: "",
             about: "",
+            uses: false,
+            wants: "",
             signs: false,
             skips_cache: false,
             ssh: None,
@@ -48,7 +55,7 @@ pub struct Opened {
     pub key: Private,
     pub kept: Kept,
     /// The passphrase, or an empty one where there is none.
-    pub word: Secret,
+    pub word: Typed,
 }
 pub fn failed(own: Failure) -> Fault {
     let text = fault::text(own.code);
@@ -62,13 +69,20 @@ pub fn failed(own: Failure) -> Fault {
 }
 const ABOUT: &str =
     "Please enter your passphrase, so that the secret key can be unlocked for this session";
+/// A key in words that no program chose.
+fn named(name: &str, kept: &Kept) -> String {
+    let more = kept.attribute("Label").or(kept.remark.as_deref());
+    let more = more.filter(|own| !own.is_empty());
+    let more = more.map(|own| format!("\n  ({})", String::from_utf8_lossy(own)));
+    format!("\n  {name}{}", more.unwrap_or_default())
+}
 
 impl Agent {
     pub fn found(&self, grip: &[u8]) -> Result<(PublicKey, Kept)> {
         let own = self.store.find(grip).map_err(failed)?;
         own.ok_or(Fault::new(AGENT, fault::NO_SECRET))
     }
-    pub fn cached(&self, kind: Kind, far: bool, name: &str) -> Option<Secret> {
+    pub fn cached(&self, kind: Kind, far: bool, name: &str) -> Option<Typed> {
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
         cache.get(kind, far, name, now())
     }
@@ -77,7 +91,7 @@ impl Agent {
         cache.forget(kind, far, name);
     }
     /// Remember a passphrase for as long as the settings say, or for this long after its last use.
-    pub fn remember(&self, kind: Kind, far: bool, name: &str, word: &[u8], life: Option<u32>) {
+    pub fn remember(&self, kind: Kind, far: bool, name: &str, word: &Typed, life: Option<u32>) {
         let set = self.settings();
         let [usual, most] = match kind {
             Kind::Ssh => [("default-cache-ttl-ssh", 1800), ("max-cache-ttl-ssh", 7200)],
@@ -91,7 +105,7 @@ impl Agent {
             _ => [Some(life.unwrap_or(usual)), Some(most)],
         };
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        cache.put((kind, far, name), word, times, now());
+        cache.put((kind, far, name), word, times, [word.at, now()]);
         let locked = cache.state().1;
         drop(cache);
         if !locked
@@ -104,27 +118,46 @@ impl Agent {
         self.wake();
     }
     /// Remember a passphrase under a new random name, which nobody else can know.
-    pub fn nonce(&self, word: &[u8]) -> Result<String> {
+    pub fn nonce(&self, word: &Typed) -> Result<String> {
         let own = bu_cipher::random::<12>().map_err(|e| Fault::system(AGENT, &e))?;
         let own = hex(&own);
         self.remember(Kind::Nonce, false, &own, word, None);
         Ok(own)
     }
+    /// Whether the user has to agree to each use of a key, by its own file or by the list for ssh.
+    fn asks(&self, grip: &[u8], kept: &Kept, far: bool) -> bool {
+        let mut listed = self.entries().into_iter();
+        kept.asks(far) || listed.any(|own| own.grip == grip && own.confirm)
+    }
     /// Open a key.
     pub fn open(&self, client: &mut Client, wish: &Wish<'_>) -> Result<Opened> {
         let (key, kept) = self.found(wish.grip)?;
+        let name = hex(wish.grip);
+        if let Form::Card = kept.form {
+            return Err(Fault::new(AGENT, fault::NO_CARDS));
+        }
+        if wish.uses && self.asks(wish.grip, &kept, client.far) {
+            let wants = match wish.wants {
+                "" => format!("A program wants to use the key{}", named(&name, &kept)),
+                own => own.into(),
+            };
+            let about = format!("{wants}\nDo you want to allow this?");
+            let question = Question {
+                about: &about,
+                ok: "Allow",
+                cancel: "Deny",
+                ..Question::default()
+            };
+            self.agrees(client, &question)?;
+        }
         if let Form::Open(_) = &kept.form {
             let mut kept = kept;
             let Form::Open(key) = std::mem::replace(&mut kept.form, Form::Card) else {
                 return Err(Fault::new(AGENT, fault::INTERNAL));
             };
-            let word = Secret(Vec::new());
+            let word = Typed::now(Secret(Vec::new()));
             return Ok(Opened { key, kept, word });
         }
-        if let Form::Card = kept.form {
-            return Err(Fault::new(AGENT, fault::NO_CARDS));
-        }
-        let name = hex(wish.grip);
         let kind = if wish.ssh.is_some() {
             Kind::Ssh
         } else {
@@ -161,17 +194,14 @@ impl Agent {
                 }
             }
         }
-        let mut about = if wish.about.is_empty() {
-            ABOUT.into()
-        } else {
-            wish.about.to_owned()
+        let about = match wish.about {
+            _ if client.far => format!(
+                "Please enter the passphrase to use the key{}",
+                named(&name, &kept)
+            ),
+            "" => ABOUT.into(),
+            own => own.to_owned(),
         };
-        if client.far {
-            about = format!("Note: Request from a remote site.\n\n{about}");
-            if let Some(own) = kept.attribute("Label") {
-                about += &format!("\n({})", String::from_utf8_lossy(own));
-            }
-        }
         let letter = match kind {
             Kind::Ssh => 's',
             _ => 'n',
@@ -182,6 +212,7 @@ impl Agent {
             ..Question::default()
         };
         let (key, word) = self.right_word(client, &question, &try_)?;
+        let word = Typed::now(word);
         if !wish.anew {
             self.remember(kind, client.far, &name, &word, wish.ssh.flatten());
         }
@@ -194,7 +225,7 @@ impl Agent {
         about: &str,
         nonce: &str,
         opens: &dyn Fn(&[u8]) -> Result<Option<Private>>,
-    ) -> Result<(Private, Secret)> {
+    ) -> Result<(Private, Typed)> {
         let known = (!nonce.is_empty()).then(|| self.cached(Kind::Nonce, false, nonce));
         if let Some(word) = known.flatten() {
             if let Some(key) = opens(&word)? {
@@ -205,7 +236,8 @@ impl Agent {
             about: if about.is_empty() { ABOUT } else { about },
             ..Question::default()
         };
-        self.right_word(client, &question, opens)
+        let (key, word) = self.right_word(client, &question, opens)?;
+        Ok((key, Typed::now(word)))
     }
     /// Put a key into its file, under a passphrase or in the open.
     pub fn save(
@@ -213,11 +245,10 @@ impl Agent {
         key: &Private,
         word: &[u8],
         remark: Option<&[u8]>,
-        old: Option<&Kept>,
-        over: bool,
+        over: Over,
     ) -> Result<bool> {
         let raw = store::noted(key, word, remark).map_err(failed)?;
-        let done = self.store.put(&key.key, &raw, old, over).map_err(failed)?;
+        let done = self.store.put(&key.key, &raw, over).map_err(failed)?;
         self.count_key();
         Ok(done)
     }

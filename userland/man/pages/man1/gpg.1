@@ -772,15 +772,32 @@ The ways to the key of an address, one after the other:
 .B keyserver
 or the address of one,
 .B dane
-and
+(a record of the domain, which counts only if it is proven),
 .B cert
-(records of the domain),
+(another such record, or the place that it names),
 .B nodefault
 (not the keyring first), and
 .B clear
 (none of those before it).
 .B local,wkd
-is usual.
+is usual. A key from any of these is taken only if the address is in one of its valid user IDs.
+.IP
+A key by
+.B dane
+is taken only if the name server of
+.I /etc/resolv.conf
+says that it checked the answer by DNSSEC, and the options there have trust\-ad, which says that this server and the way to it can be trusted. Nothing proves a key by
+.BR cert :
+a changed answer of the domain name system can bring a wrong one with the right address.
+.IP
+No key gets any trust in this way. With the usual
+.BR "\-\-trust\-model pgp" ,
+gpg asks you before it encrypts to such a key, and refuses with
+.BR \-\-batch .
+With
+.B "\-\-trust\-model always"
+it uses the key at once, so do not combine this with
+.BR cert .
 .TP
 .B "\-\-auto\-key\-retrieve, \-\-no\-auto\-key\-retrieve"
 Get the key that a signature needs. The server then learns when you read a message, so this is off.
@@ -935,9 +952,14 @@ Options for servers in the same form:
 .BR no\-use\-tor ,
 .BR disable\-ipv4 ,
 .BR disable\-ipv6 ,
+.B disable\-http
+(nobody is asked without TLS),
+.BI "connect\-timeout " seconds\fR,
 and
-.BI "connect\-timeout " seconds\fR.
-If Tor runs on this machine, everything goes through it without a setting.
+.BI "resolver\-timeout " seconds
+(for the records of a domain).
+If Tor runs on this machine, everything goes through it without a setting, and records are not asked for. The options for LDAP, for the certificates of others, and for the log of dirmngr are read, and there is
+nothing here that they could change. All others are refused.
 .TP
 .I ~/.gnupg/gpg\-agent.conf
 Options for gpg\-agent(1), such as the time for which it remembers a passphrase.

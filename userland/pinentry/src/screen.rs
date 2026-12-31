@@ -4,7 +4,7 @@ use bu_sys::{
     accounts::session::{wait_ready, Ready},
     handlers::caught,
     signal::{self, sigaction, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM},
-    terminal::{lflag, TCSADRAIN, TCSAFLUSH},
+    terminal::{lflag, TCSAFLUSH, TCSANOW},
     Termios,
 };
 use std::{
@@ -48,12 +48,22 @@ impl<'a> Screen<'a> {
         asker: BorrowedFd<'a>,
         time: Option<Duration>,
     ) -> io::Result<Self> {
+        // First what can fail before anything is changed.
+        let old = bu_sys::terminal_attributes(terminal.as_fd())?;
         let seen = CAUGHT.map(caught);
         let mut before = [Sigaction::default(); 4];
         for (signal, before) in CAUGHT.into_iter().zip(&mut before) {
             sigaction(signal, Some(&Sigaction::counted()), Some(before))?;
         }
-        let old = bu_sys::terminal_attributes(terminal.as_fd())?;
+        // Whatever comes now, this puts all of it back.
+        let own = Self {
+            terminal,
+            asker,
+            old,
+            end: time.map(|own| Instant::now() + own),
+            seen,
+            before,
+        };
         let mut quiet = old;
         // Each key comes by itself, and Control-C is one of them.
         quiet.c_lflag &= !(lflag::ICANON
@@ -64,14 +74,7 @@ impl<'a> Screen<'a> {
             | lflag::ECHONL);
         // What was typed ahead of a question is no answer to it.
         bu_sys::set_terminal_attributes(terminal.as_fd(), TCSAFLUSH, &quiet)?;
-        Ok(Self {
-            terminal,
-            asker,
-            old,
-            end: time.map(|own| Instant::now() + own),
-            seen,
-            before,
-        })
+        Ok(own)
     }
     pub fn show(&self, text: &str) -> io::Result<()> {
         (&*self.terminal).write_all(text.as_bytes())
@@ -149,7 +152,7 @@ impl<'a> Screen<'a> {
                 self.show(&char::from(b).to_string())?;
             }
             self.show("\n")?;
-            let own = all.bytes().rposition(|own| own.eq_ignore_ascii_case(&b));
+            let own = all.bytes().position(|own| own.eq_ignore_ascii_case(&b));
             match own {
                 Some(own) => return Ok(own),
                 None => self.show("Invalid selection.\n")?,
@@ -170,7 +173,8 @@ impl<'a> Screen<'a> {
 }
 impl Drop for Screen<'_> {
     fn drop(&mut self) {
-        let _ = bu_sys::set_terminal_attributes(self.terminal.as_fd(), TCSADRAIN, &self.old);
+        // Without a wait for a terminal that shows nothing more: there may be little time.
+        let _ = bu_sys::set_terminal_attributes(self.terminal.as_fd(), TCSANOW, &self.old);
         let came = self.signal();
         for (signal, before) in CAUGHT.into_iter().zip(&self.before) {
             let _ = sigaction(signal, Some(before), None);

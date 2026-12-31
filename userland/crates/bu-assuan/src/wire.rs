@@ -32,6 +32,9 @@ impl<R: Read> Lines<R> {
     pub fn from(&self) -> &R {
         &self.from
     }
+    pub fn into_from(self) -> R {
+        self.from
+    }
     /// Whether a whole line is here already, for which nobody has to wait.
     pub fn has_line(&self) -> bool {
         self.room[self.start..self.end].contains(&b'\n')

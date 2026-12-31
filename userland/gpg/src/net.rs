@@ -55,7 +55,8 @@ pub fn is_nothing(e: &Failure) -> bool {
     e.code == NET + 58
 }
 
-/// The options of dirmngr.conf that change something here, and those for what gpg never asks.
+/// The options of dirmngr.conf that change something here, and those for what gpg never asks: the
+/// certificates of others, LDAP, and the log and the memory of a program that is not here.
 const TABLE: &[Known] = &[
     value("keyserver"),
     value("hkp-cacert"),
@@ -73,8 +74,6 @@ const TABLE: &[Known] = &[
     flag("quiet"),
     flag("no-greeting"),
     value("log-file"),
-    value("compatibility-flags"),
-    value("faked-system-time"),
     value("debug-level"),
     value("debug"),
     flag("debug-all"),
@@ -84,7 +83,6 @@ const TABLE: &[Known] = &[
     flag("disable-check-own-socket"),
     flag("force"),
     flag("standard-resolver"),
-    flag("recursive-resolver"),
     value("connect-quick-timeout"),
     value("listen-backlog"),
     flag("allow-version-check"),
@@ -298,6 +296,10 @@ pub struct Net {
     authorities: Option<Authorities>,
     through: Through,
     limit: Duration,
+    /// How long a question for a record may take.
+    patience: Duration,
+    /// Nobody is asked without TLS.
+    only_tls: bool,
     family: Family,
     /// The places of the services that were looked for already, by their names.
     known: RefCell<HashMap<String, Vec<(Vec<u8>, u16)>>>,
@@ -373,15 +375,20 @@ impl Net {
             (Some(false), None) => Through::Nobody,
             (None, None) => tor().map_or(Through::Nobody, Through::Tor),
         };
-        let seconds = last("connect-timeout").map_or(0, |own| number(own.as_ref().as_ref()));
+        let seconds = |name, usual| {
+            let own = last(name).map_or(0, |own| number(own.as_ref().as_ref()));
+            Duration::from_secs(match own {
+                1..=600 => own as u64,
+                _ => usual,
+            })
+        };
         Ok(Self {
             servers,
             authorities,
             through,
-            limit: Duration::from_secs(match seconds {
-                1..=600 => seconds as u64,
-                _ => 15,
-            }),
+            limit: seconds("connect-timeout", 15),
+            patience: seconds("resolver-timeout", 5),
+            only_tls: has("disable-http"),
             family: match (has("disable-ipv4"), has("disable-ipv6")) {
                 (true, false) => Family::V6,
                 (false, true) => Family::V4,
@@ -390,26 +397,35 @@ impl Net {
             known: RefCell::default(),
         })
     }
-    /// What the domain name system has of one kind for a name.
-    fn records(&self, name: &str, kind: u16) -> Vec<Vec<u8>> {
+    /// What the domain name system has of one kind for a name, and why nobody can say that it is
+    /// proven, if that is so: the resolver has to say that it checked the answer by DNSSEC, and the
+    /// settings of the system that it and the way to it can be trusted.
+    fn records(&self, name: &str, kind: u16) -> (Vec<Vec<u8>>, Option<&'static str>) {
+        const CHECKED: u16 = 0x20;
         // Whoever asks through Tor tells nobody else what the question is.
         if matches!(self.through, Through::Tor(_)) {
-            return Vec::new();
+            return (Vec::new(), None);
         }
         let system = Resolver::load(53);
         let mut client = Names {
             server: SocketAddr::from((Ipv4Addr::LOCALHOST, 53)),
-            timeout: self.limit.min(Duration::from_secs(5)),
+            timeout: self.patience,
             tcp: false,
             edns: true,
-            signed: false,
+            signed: true,
         };
         let reply = client.ask_servers(2, &system.servers, name.as_bytes(), kind, true);
-        let Ok(reply) = reply else { return Vec::new() };
+        let Ok(reply) = reply else {
+            return (Vec::new(), None);
+        };
+        let doubt = match reply.flags & CHECKED {
+            0 => Some("the resolver does not say that it was checked by DNSSEC"),
+            _ if !system.has("trust-ad") => Some("resolv.conf does not say trust-ad"),
+            _ => None,
+        };
         let own = reply.records.into_iter();
-        own.filter(|own| own.section == 0 && own.ty == kind)
-            .map(|own| own.raw)
-            .collect()
+        let own = own.filter(|own| own.section == 0 && own.ty == kind);
+        (own.map(|own| own.raw).collect(), doubt)
     }
     /// The places that offer a service in a domain (RFC 2782), the first choice first.
     fn places(&self, service: &str, domain: &[u8]) -> Vec<(Vec<u8>, u16)> {
@@ -423,6 +439,7 @@ impl Net {
         }
         let mut all: Vec<_> = self
             .records(&name, 33)
+            .0
             .iter()
             .filter_map(|own| place(own))
             .collect();
@@ -432,22 +449,27 @@ impl Net {
         self.known.borrow_mut().insert(name, all.clone());
         all
     }
-    /// Keys from a record with a key for a person (RFC 7929).
-    pub fn dane(&self, mail: &Mail) -> Result<Vec<u8>> {
+    /// Keys from a record with a key for a person (RFC 7929). Section 5 allows none that is not
+    /// proven.
+    pub fn dane(&self, con: &Console, mail: &Mail) -> Result<Vec<u8>> {
         let digest = Hash::SHA256.of(&[mail.local]);
         let hex = digest[..28].iter().map(|b| format!("{b:02x}"));
         let hex: String = hex.collect();
         let name = format!("{hex}._openpgpkey.{}", shown(&mail.domain));
-        let own = self.records(&name, 61).concat();
-        match own.is_empty() {
-            true => Err(Failure::new("Not found", NET + 27)),
-            false => Ok(own),
+        let (own, doubt) = self.records(&name, 61);
+        match doubt {
+            _ if own.is_empty() => {}
+            None => return Ok(own.concat()),
+            Some(why) => con.log(format_args!(
+                "the key in the domain name system is not used: {why}"
+            )),
         }
+        Err(Failure::new("Not found", NET + 27))
     }
     pub fn cert(&self, mail: &Mail) -> Result<Cert> {
         let local = String::from_utf8_lossy(mail.local);
         let name = format!("{local}.{}", shown(&mail.domain));
-        let own = self.records(&name, 37);
+        let own = self.records(&name, 37).0;
         let own = own.iter().find_map(|own| cert(own));
         own.ok_or_else(|| Failure::new("Not found", NET + 27))
     }
@@ -538,6 +560,12 @@ impl Net {
         let mut places = places;
         for _ in 0..=MOVES {
             let host = shown(&url.host);
+            if self.only_tls && url.scheme != Scheme::Https {
+                con.log(format_args!(
+                    "{host} is not asked without TLS, as dirmngr.conf says disable-http"
+                ));
+                return Err(Failure::new("Not supported", NET + 60));
+            }
             let got = self
                 .once(&url, body, places)
                 .map_err(|e| match Fault::of(&e) {

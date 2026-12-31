@@ -419,10 +419,9 @@ impl Conf<'_> {
         let old = self.text(part)?;
         let time = self.con.long_time(now());
         let new = changed(&old, part, all, &time);
-        let trial = bu_pgp::ring::beside(&path);
+        let trial = bu_pgp::ring::beside(&path).map_err(|e| failed(&path, &e))?;
         let write = || {
             let mut how = OpenOptions::new();
-            let _ = fs::remove_file(&trial);
             let file = how.write(true).create_new(true).mode(0o600).open(&trial);
             file.and_then(|mut own| own.write_all(&new).and_then(|()| own.sync_all()))
         };

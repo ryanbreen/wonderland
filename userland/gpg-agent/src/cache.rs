@@ -2,8 +2,26 @@
 //! core file gets.
 use bu_secret::Secret;
 use bu_sys::vault::Vault;
-use std::time::Duration;
+use std::{ops::Deref, time::Duration};
 
+/// A passphrase, and when somebody typed it. That goes with it to wherever it is lent, so that no
+/// copy lives on for longer than the first one may.
+pub struct Typed {
+    pub word: Secret,
+    pub at: Duration,
+}
+impl Typed {
+    pub fn now(word: Secret) -> Self {
+        let at = crate::now();
+        Self { word, at }
+    }
+}
+impl Deref for Typed {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        &self.word
+    }
+}
 /// What a name in the cache stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -25,7 +43,7 @@ struct Entry {
     kind: Kind,
     far: Far,
     name: String,
-    made: Duration,
+    typed: Duration,
     used: Duration,
     /// How long it stays after it was used, and how long at all.
     life: Option<u32>,
@@ -39,7 +57,7 @@ impl Entry {
         let until = |from: Duration, own: Option<u32>| {
             own.map(|own| from.saturating_add(Duration::from_secs(own.into())))
         };
-        let both = [until(self.used, self.life), until(self.made, self.most)];
+        let both = [until(self.used, self.life), until(self.typed, self.most)];
         both.into_iter().flatten().min()
     }
     fn is(&self, kind: Kind, far: Far, name: &str) -> bool {
@@ -72,7 +90,7 @@ impl Cache {
         (kind, far, name): (Kind, Far, &str),
         secret: &[u8],
         [life, most]: [Option<u32>; 2],
-        now: Duration,
+        [typed, now]: [Duration; 2],
     ) {
         self.forget(kind, far, name);
         if secret.len() > SLOT || life == Some(0) || most == Some(0) {
@@ -99,7 +117,7 @@ impl Cache {
             kind,
             far,
             name: name.into(),
-            made: now,
+            typed,
             used: now,
             life,
             most,
@@ -108,24 +126,28 @@ impl Cache {
         });
     }
     /// A secret, whose time begins again with this.
-    pub fn get(&mut self, kind: Kind, far: Far, name: &str, now: Duration) -> Option<Secret> {
+    pub fn get(&mut self, kind: Kind, far: Far, name: &str, now: Duration) -> Option<Typed> {
         self.expire(now);
-        let own = self
+        let at = self
             .entries
-            .iter_mut()
-            .find(|own| own.is(kind, far, name))?;
-        own.used = now;
-        let (slot, size) = (own.slot, own.size);
-        Some(Secret(self.room(slot)[..size].to_vec()))
+            .iter()
+            .position(|own| own.is(kind, far, name))?;
+        self.entries[at].used = now;
+        Some(self.copy(at))
+    }
+    fn copy(&mut self, at: usize) -> Typed {
+        let own = &self.entries[at];
+        let (slot, size, at) = (own.slot, own.size, own.typed);
+        let word = Secret(self.room(slot)[..size].to_vec());
+        Typed { word, at }
     }
     /// The secret of this kind that was used last. This is no use of it.
-    pub fn latest(&mut self, kind: Kind, far: Far, now: Duration) -> Option<Secret> {
+    pub fn latest(&mut self, kind: Kind, far: Far, now: Duration) -> Option<Typed> {
         self.expire(now);
-        let all = self.entries.iter();
-        let all = all.filter(|own| own.kind == kind && own.far == far);
-        let own = all.max_by_key(|own| own.used)?;
-        let (slot, size) = (own.slot, own.size);
-        Some(Secret(self.room(slot)[..size].to_vec()))
+        let all = self.entries.iter().enumerate();
+        let all = all.filter(|own| own.1.kind == kind && own.1.far == far);
+        let at = all.max_by_key(|own| own.1.used)?.0;
+        Some(self.copy(at))
     }
     pub fn has(&mut self, kind: Kind, far: Far, name: &str, now: Duration) -> bool {
         self.expire(now);
@@ -164,10 +186,18 @@ mod tests {
     const fn at(seconds: u64) -> Duration {
         Duration::from_secs(seconds)
     }
+    const fn both(seconds: u64) -> [Duration; 2] {
+        [at(seconds); 2]
+    }
     #[test]
     fn a_secret_has_its_time() {
         let mut own = Cache::default();
-        own.put((Kind::Key, false, "a"), b"one", [Some(10), Some(25)], at(0));
+        own.put(
+            (Kind::Key, false, "a"),
+            b"one",
+            [Some(10), Some(25)],
+            both(0),
+        );
         assert!(own.get(Kind::Key, true, "a", at(1)).is_none());
         assert!(own.get(Kind::Ssh, false, "a", at(1)).is_none());
         // Each use counts from the start again, up to the end of all.
@@ -176,14 +206,18 @@ mod tests {
             assert_eq!(&is[..], b"one");
         }
         assert_eq!(own.expire(at(24)), Some(at(1)));
-        own.put((Kind::Key, false, "b"), b"two", [Some(9), None], at(20));
+        own.put((Kind::Key, false, "b"), b"two", [Some(9), None], both(20));
         let is = own.latest(Kind::Key, false, at(24)).unwrap();
         assert_eq!(&is[..], b"one");
+        // What it is lent to ends with it, however late that was.
+        let times = [Some(10), Some(25)];
+        own.put((Kind::Key, false, "c"), &is, times, [is.at, at(24)]);
         own.forget(Kind::Key, false, "b");
         assert!(own.get(Kind::Key, false, "a", at(25)).is_none());
-        own.put((Kind::Key, false, "a"), b"one", [Some(0), None], at(0));
+        assert!(own.get(Kind::Key, false, "c", at(25)).is_none());
+        own.put((Kind::Key, false, "a"), b"one", [Some(0), None], both(0));
         assert_eq!(own.state().0, 0);
-        own.put((Kind::Key, false, "a"), b"one", [None, None], at(0));
+        own.put((Kind::Key, false, "a"), b"one", [None, None], both(0));
         assert_eq!(own.expire(at(1 << 30)), None);
     }
     /// A slot has nothing of what was in it, and none is in two hands.
@@ -197,7 +231,7 @@ mod tests {
                 (Kind::User, false, &at_.to_string()),
                 text.as_bytes(),
                 life,
-                at(at_ as u64 / 99),
+                both(at_ as u64 / 99),
             );
         }
         assert_eq!(own.state().0, MOST);
@@ -206,7 +240,7 @@ mod tests {
             let is = own.get(Kind::User, false, &at_.to_string(), now).unwrap();
             assert_eq!(&is[..], format!("secret {at_}").as_bytes());
         }
-        own.put((Kind::User, false, "9"), b"x", [None; 2], now);
+        own.put((Kind::User, false, "9"), b"x", [None; 2], [now; 2]);
         assert_eq!(&own.get(Kind::User, false, "9", now).unwrap()[..], b"x");
         own.expire(at(100));
         assert_eq!(own.state().0, 1);

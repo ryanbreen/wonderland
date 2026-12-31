@@ -2,7 +2,7 @@
 //! --fetch-keys, --locate-keys, and what a signature or a message needs on the way.
 use crate::{
     home,
-    import::{Count, Taking},
+    import::{bears, Count, Taking},
     net::{is_nothing, no_data, Cert, Mail, Net},
     options::{Imports, Way},
     Gpg,
@@ -485,9 +485,11 @@ impl Gpg {
     fn by_way(&mut self, way: &Way, raw: &[u8]) -> Result<Vec<Vec<u8>>> {
         let net = self.net()?;
         let mail = Mail::read(raw).ok_or_else(no_data)?;
+        // Whoever answers can send any key. One without the address is not the one for it.
         let mut taking = Taking {
             public: true,
             quiet: true,
+            mail: Some(raw.to_vec()),
             ..Taking::all(&Imports::default())
         };
         let target = || {
@@ -496,14 +498,15 @@ impl Gpg {
         };
         let con = &self.con;
         let from_server = |servers: &[String]| net.ask(con, servers, &target(), None);
+        let address = raw;
         let raw = match way {
             Way::Local | Way::NoLocal => return Err(Failure::no_key()),
             Way::Directory => {
                 // Whoever keeps the directory answers for the names of this domain, and no others.
-                taking.mail = Some(raw.to_vec());
+                taking.only_mail = true;
                 net.directory(con, &mail)?
             }
-            Way::Dane => net.dane(&mail)?,
+            Way::Dane => net.dane(con, &mail)?,
             Way::Cert => match net.cert(&mail)? {
                 Cert::Key(own) => own,
                 Cert::Elsewhere(print, page) => {
@@ -540,6 +543,11 @@ impl Gpg {
         let (done, mut prints) = self.taking(taking, |gpg| gpg.answered(raw, true));
         done?;
         prints.dedup();
+        // The keyring can know that the owner of a key took the name back.
+        prints.retain(|own| {
+            let found = self.rings.find(&Who::Id(own.clone()));
+            found.is_some_and(|(own, _)| bears(own, &self.state(own), address))
+        });
         Ok(prints)
     }
     /// Get a key for an address from others, in the first way that has one that will do.

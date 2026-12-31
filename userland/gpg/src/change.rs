@@ -151,6 +151,7 @@ impl Gpg {
             return self.with_subkey(block, &primary, &own, (created, usage, expires));
         }
         let (primary, old) = self.unlocked(block, &block.primary)?;
+        let primary = self.for_use(block, primary)?;
         let given = self.set.passphrase.is_some();
         let word = match given || old.is_empty() && self.con.batch.get() {
             // The passphrase of the key is that of its subkeys, unless somebody says another one.
@@ -162,7 +163,7 @@ impl Gpg {
             return Ok(own.key.hex());
         }
         self.keep(&own, &word)?;
-        self.with_subkey(block, &primary, &own, (created, usage, expires))
+        self.with_subkey(block, &*primary, &own, (created, usage, expires))
     }
     /// Bind a new private key to the primary one.
     fn with_subkey(
@@ -494,8 +495,8 @@ impl Gpg {
         // where one was asked for.
         let mut all = Vec::new();
         for key in block.keys() {
-            if let Some(kept) = self.store.read(key)? {
-                all.push((kept, self.unlocked(block, key)?.0));
+            if self.store.has(key) {
+                all.push(self.unlocked(block, key)?.0);
             }
         }
         let name = shown(&block.name(&self.state(block)));
@@ -503,14 +504,12 @@ impl Gpg {
         if self.set.dry_run {
             return Ok(());
         }
-        let raw = all.iter().map(|(_, own)| store::guarded(own, &word));
+        let raw = all.iter().map(|own| store::guarded(own, &word));
         let raw: Vec<_> = raw.collect::<Result<_>>()?;
         let new = all.iter().zip(&raw);
-        let new: Vec<_> = new
-            .map(|((kept, own), raw)| (&own.key, &raw[..], kept))
-            .collect();
+        let new: Vec<_> = new.map(|(own, raw)| (&own.key, &raw[..])).collect();
         self.store.change(&new).map_err(|(e, changed)| {
-            for (at, (_, own)) in all.iter().enumerate() {
+            for (at, own) in all.iter().enumerate() {
                 let word = if at < changed { "new" } else { "old" };
                 let id = own.key.long_id();
                 self.con

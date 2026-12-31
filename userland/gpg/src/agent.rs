@@ -5,7 +5,7 @@ use bu_assuan::{
     client::{Client, Heard, Reply},
     fault,
     place::{self, Home, Step},
-    wire::escaped,
+    wire::{escaped, plain as plain_text},
 };
 use bu_cipher::{aes::Aes, wrap};
 use bu_pgp::{
@@ -90,6 +90,11 @@ impl Said {
 }
 fn none() -> Failure {
     Failure::new(fault::text(fault::NO_AGENT), 2 << 24 | fault::NO_AGENT)
+}
+/// The user does not allow the use of a key.
+pub fn refused() -> Failure {
+    let code = fault::NOT_CONFIRMED;
+    Failure::new(fault::text(code), fault::AGENT << 24 | code)
 }
 fn odd() -> Failure {
     let code = fault::INVALID_RESPONSE;
@@ -197,6 +202,26 @@ impl Link {
                     match desk.secret(&prompt, is_new, 1) {
                         Ok(Some(own)) => Reply::Data(own),
                         Ok(None) => Reply::Cancel,
+                        Err(e) => {
+                            why = Some(e);
+                            Reply::Cancel
+                        }
+                    }
+                }
+                // The key wants its user to agree, and the agent has nobody who asks.
+                Heard::Inquire("CONFIRM", _) => {
+                    let mut text = Vec::new();
+                    if let Some(own) = notes.iter().rev().find(|own| own.0 == "SETDESC") {
+                        plain_text(own.1.as_bytes(), &mut text);
+                    }
+                    let lines = text.split(|b| *b == b'\n').map(shown);
+                    let text = lines.collect::<Vec<_>>().join("\n");
+                    match desk.allows(&text) {
+                        Ok(true) => Reply::Data(Secret(Vec::new())),
+                        Ok(false) => {
+                            why = Some(refused());
+                            Reply::Cancel
+                        }
                         Err(e) => {
                             why = Some(e);
                             Reply::Cancel
@@ -637,7 +662,15 @@ impl Gpg {
             prompt: prompt.into(),
             is_new,
             ..Call::default()
-        })?;
-        Ok(own.data)
+        });
+        match own {
+            Ok(own) => Ok(own.data),
+            // An agent on another machine asks its user for nothing but its keys.
+            Err(e) if e.code & 0xffff == fault::FORBIDDEN => {
+                let cancelled = || Failure::new("Operation cancelled", (2 << 24) + 99);
+                self.secret(prompt, is_new, 1)?.ok_or_else(cancelled)
+            }
+            Err(e) => Err(e),
+        }
     }
 }

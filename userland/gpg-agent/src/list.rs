@@ -4,11 +4,13 @@ use crate::{
     cache::Kind,
     now,
     session::{data, status, Words},
-    ssh::Entry,
     Agent, Result,
 };
 use bu_assuan::fault::{self, Fault, AGENT};
-use bu_pgp::{say::hex, store::Form};
+use bu_pgp::{
+    say::hex,
+    store::{Form, Listed},
+};
 use bu_ssh::key::Print;
 use std::sync::PoisonError;
 
@@ -55,7 +57,7 @@ fn line(
     agent: &Agent,
     far: bool,
     grip: &[u8],
-    entry: Option<&Entry>,
+    entry: Option<&Listed>,
     print: Option<Print>,
     need: &str,
 ) -> Option<String> {

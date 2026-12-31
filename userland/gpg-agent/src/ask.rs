@@ -3,6 +3,7 @@
 //! when the program that it was for does.
 use crate::{limits, Agent, Result};
 use bu_assuan::{
+    client::{Answer, Heard, Reply},
     fault::{self, Fault, AGENT, ASSUAN},
     place::{program, AGENT as SOCKET},
     talk::Talk,
@@ -10,14 +11,20 @@ use bu_assuan::{
     Client as Asked,
 };
 use bu_secret::Secret;
-use bu_sys::accounts::session::{wait_ready, Ready};
+use bu_sys::{
+    accounts::session::{wait_ready, Ready},
+    signal::{self, SIGKILL, SIGTERM},
+};
 use std::{
+    borrow::Cow,
     collections::BTreeMap,
     env,
     io::{self, ErrorKind, Read, Write},
     os::{fd::AsFd, unix::net::UnixStream},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::PoisonError,
+    thread,
+    time::{Duration, Instant},
 };
 
 /// The variables that say where a question can be asked.
@@ -95,6 +102,15 @@ pub struct Client {
     /// It came through a socket for programs elsewhere.
     pub far: bool,
 }
+impl Client {
+    /// What the user reads above a question for this program.
+    fn shown<'a>(&self, about: &'a str) -> Cow<'a, str> {
+        match self.far {
+            true => format!("Note: Request from a remote site.\n\n{about}").into(),
+            false => about.into(),
+        }
+    }
+}
 
 /// What a new passphrase is for.
 #[derive(Clone, Copy, PartialEq)]
@@ -132,12 +148,19 @@ impl Read for Watched {
                 Ready::new(self.from.as_fd(), true, false),
                 Ready::new(asker.as_fd(), false, false),
             ];
+            // macOS does not tell of the end of a socket of which nothing is to be read, so there it
+            // is looked at now and then.
+            let looks = cfg!(target_os = "macos");
+            let time = looks.then_some(Duration::from_millis(500));
             loop {
-                match wait_ready(&mut ready, None) {
+                match wait_ready(&mut ready, time) {
                     Err(e) if e.kind() == ErrorKind::Interrupted => {}
                     Err(e) => return Err(e),
                     Ok(_) if ready[0].ready => break,
                     Ok(_) if ready[1].ready => return Err(ErrorKind::BrokenPipe.into()),
+                    Ok(_) if looks && asker.peer_addr().is_err() => {
+                        return Err(ErrorKind::BrokenPipe.into())
+                    }
                     Ok(_) => {}
                 }
             }
@@ -145,24 +168,39 @@ impl Read for Watched {
         self.from.read(buf)
     }
 }
-/// A program that is waited for.
-struct Started(Child);
-impl Drop for Started {
-    fn drop(&mut self) {
-        let _ = self.0.wait();
+/// Wait for the end of a program whose input is closed. It may have a question on the screen still,
+/// and puts the terminal back when its input ends, or at SIGTERM. Only one that does neither is
+/// killed.
+fn ended(child: &mut Child) {
+    const EACH: Duration = Duration::from_secs(1);
+    for signal in [None, Some(SIGTERM), Some(SIGKILL)] {
+        if let Some(own) = signal {
+            // Nobody has waited for it yet, so the number is still its own.
+            let _ = signal::kill(child.id() as i32, own);
+        }
+        let end = Instant::now() + EACH;
+        let mut waits = Duration::from_millis(1);
+        while Instant::now() < end {
+            match child.try_wait() {
+                Ok(None) => thread::sleep(waits),
+                _ => return,
+            }
+            waits = (waits * 2).min(Duration::from_millis(20));
+        }
     }
+    let _ = child.wait();
 }
+/// The program that asks.
 struct Pin {
-    to: Asked<Watched, ChildStdin>,
-    /// Behind `to`, so that its input has ended before it is waited for: not every program ends at BYE.
-    child: Started,
+    /// None once it is to end.
+    to: Option<Asked<Watched, ChildStdin>>,
+    child: Child,
 }
 impl Drop for Pin {
     fn drop(&mut self) {
-        // One that is left alone has a question on the screen still.
-        if self.to.ask("BYE").is_err() {
-            let _ = self.child.0.kill();
-        }
+        // What it says at the end has a place to go until it is gone.
+        let _from = self.to.take().map(Asked::leave);
+        ended(&mut self.child);
     }
 }
 /// A text that fits into a line behind a command.
@@ -182,25 +220,43 @@ fn fitting(text: &str) -> String {
     own
 }
 impl Pin {
+    fn talk(
+        &mut self,
+        line: &str,
+        hear: &mut dyn FnMut(Heard<'_>) -> Result<Reply>,
+    ) -> Result<Answer> {
+        let gone = Fault::new(ASSUAN, fault::WRITE);
+        self.to.as_mut().ok_or(gone)?.talk(line, hear)
+    }
+    fn ask(&mut self, line: &str) -> Result<Answer> {
+        self.talk(line, &mut |_| Ok(Reply::Nothing))
+    }
     fn set(&mut self, word: &str, text: &str) -> Result<()> {
         match text {
             "" => Ok(()),
-            _ => self.to.ask(format!("{word} {}", fitting(text))).map(drop),
+            _ => self.ask(&format!("{word} {}", fitting(text))).map(drop),
         }
     }
     /// What some programs of this kind do not know.
     fn may(&mut self, line: &str) {
-        let _ = self.to.ask(line);
+        let _ = self.ask(line);
     }
     fn info(&mut self, what: &str) -> String {
-        let own = self.to.ask(format!("GETINFO {what}"));
+        let own = self.ask(&format!("GETINFO {what}"));
         let own = own.map(|own| String::from_utf8_lossy(&own.data).into_owned());
         own.unwrap_or_default()
     }
 }
 
 impl Agent {
-    /// Start the program that asks, and tell the one that needs the answer.
+    /// Have the one screen for the questions that this program asks, until it has ended.
+    fn on_screen<T>(&self, pin: Pin, asks: impl FnOnce(&mut Pin) -> Result<T>) -> Result<T> {
+        let _screen = self.screen.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut pin = pin;
+        asks(&mut pin)
+    }
+    /// Start the program that asks, and tell the one that needs the answer. Nothing is on the screen
+    /// yet, and nobody else waits for what that one says to it.
     fn pinentry(&self, client: &mut Client) -> Result<Pin> {
         let set = self.settings();
         let none = || Fault::new(AGENT, fault::NO_PINENTRY);
@@ -243,13 +299,12 @@ impl Agent {
         let to = match to {
             Ok(own) => own,
             Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                ended(&mut child);
                 self.log(format_args!("'{}' does not answer: {e}", path.display()));
                 return Err(none());
             }
         };
-        let child = Started(child);
+        let to = Some(to);
         let mut pin = Pin { to, child };
         pin.may(if set.switch("grab", "no-grab", false) {
             "OPTION grab"
@@ -306,7 +361,7 @@ impl Agent {
         if client.notify {
             let [flavor, version, place] =
                 ["flavor", "version", "ttyinfo"].map(|own| pin.info(own));
-            let id = pin.child.0.id();
+            let id = pin.child.id();
             if let Some(talk) = &mut client.talk {
                 let line = format!("PINENTRY_LAUNCHED {id} {flavor} {version} {place}");
                 // It is only told, so a client that does not know this may say so.
@@ -359,34 +414,35 @@ impl Agent {
             let word = Self::loopback(client, "PASSPHRASE")?;
             return Ok((opens(&word)?.ok_or(wrong)?, word));
         }
-        let _screen = self.screen.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut pin = self.pinentry(client)?;
-        match own.item {
-            Some((kind, name)) => pin.may(&format!("SETKEYINFO {kind}/{name}")),
-            None => pin.may("SETKEYINFO --clear"),
-        }
-        pin.set("SETDESC", own.about)?;
-        let prompt = if own.prompt.is_empty() {
-            "Passphrase:"
-        } else {
-            own.prompt
-        };
-        pin.set("SETPROMPT", prompt)?;
-        pin.set("SETERROR", own.error)?;
-        for turn in 2.. {
-            let word = self.typed(&mut pin, own.twice, prompt)?;
-            if let Some(own) = opens(&word)? {
-                return Ok((own, word));
+        let pin = self.pinentry(client)?;
+        self.on_screen(pin, |pin| {
+            match own.item {
+                Some((kind, name)) => pin.may(&format!("SETKEYINFO {kind}/{name}")),
+                None => pin.may("SETKEYINFO --clear"),
             }
-            if turn > TRIES {
-                break;
+            pin.set("SETDESC", &client.shown(own.about))?;
+            let prompt = if own.prompt.is_empty() {
+                "Passphrase:"
+            } else {
+                own.prompt
+            };
+            pin.set("SETPROMPT", prompt)?;
+            pin.set("SETERROR", own.error)?;
+            for turn in 2.. {
+                let word = self.typed(pin, own.twice, prompt)?;
+                if let Some(own) = opens(&word)? {
+                    return Ok((own, word));
+                }
+                if turn > TRIES {
+                    break;
+                }
+                pin.set(
+                    "SETERROR",
+                    &format!("Bad Passphrase (try {turn} of {TRIES})"),
+                )?;
             }
-            pin.set(
-                "SETERROR",
-                &format!("Bad Passphrase (try {turn} of {TRIES})"),
-            )?;
-        }
-        Err(wrong)
+            Err(wrong)
+        })
     }
     fn typed(&self, pin: &mut Pin, twice: bool, prompt: &str) -> Result<Secret> {
         const DIFFERS: &str = "does not match - try again";
@@ -397,11 +453,11 @@ impl Agent {
                 pin.may("SETREPEAT Repeat:");
             }
             let mut repeated = false;
-            let first = pin.to.talk("GETPIN", &mut |own| {
-                if let bu_assuan::client::Heard::Status("PIN_REPEATED", _) = own {
+            let first = pin.talk("GETPIN", &mut |own| {
+                if let Heard::Status("PIN_REPEATED", _) = own {
                     repeated = true;
                 }
-                Ok(bu_assuan::client::Reply::Nothing)
+                Ok(Reply::Nothing)
             });
             let first = self.told(first)?;
             if !twice || repeated || first.is_empty() {
@@ -409,7 +465,7 @@ impl Agent {
             }
             // It knows nothing of a second time.
             pin.set("SETPROMPT", "Repeat:")?;
-            let second = pin.to.ask("GETPIN");
+            let second = pin.ask("GETPIN");
             if self.told(second)?[..] == first[..] {
                 return Ok(first);
             }
@@ -418,7 +474,7 @@ impl Agent {
         }
     }
     /// What the program gave, or why it gave nothing.
-    fn told(&self, own: Result<bu_assuan::client::Answer>) -> Result<Secret> {
+    fn told(&self, own: Result<Answer>) -> Result<Secret> {
         match own {
             Ok(own) => Ok(own.data),
             // It is this side that went away, or the program broke.
@@ -432,13 +488,14 @@ impl Agent {
     /// Ask for a yes.
     pub fn agrees(&self, client: &mut Client, own: &Question<'_>) -> Result<()> {
         Self::answered(client.mode)?;
+        let about = client.shown(own.about);
         if client.mode == Mode::Loopback {
             // The program that has the passphrases asks its user itself.
             let none = || Fault::new(AGENT, fault::NO_PINENTRY);
             let talk = client.talk.as_mut().ok_or_else(none)?;
             let gone = |_| Fault::new(AGENT, fault::WRITE);
             for (word, text) in [
-                ("SETDESC", own.about),
+                ("SETDESC", &*about),
                 ("SETOK", own.ok),
                 (
                     "SETNOTOK",
@@ -455,21 +512,22 @@ impl Agent {
             }
             return talk.inquire("CONFIRM 1", 100).map(drop);
         }
-        let _screen = self.screen.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut pin = self.pinentry(client)?;
-        pin.set("SETDESC", own.about)?;
-        pin.set("SETOK", own.ok)?;
-        pin.set("SETCANCEL", own.cancel)?;
-        pin.set("SETNOTOK", own.no)?;
-        let done = pin.to.ask("CONFIRM");
-        self.told(done).map(drop)
+        let pin = self.pinentry(client)?;
+        self.on_screen(pin, |pin| {
+            pin.set("SETDESC", &about)?;
+            pin.set("SETOK", own.ok)?;
+            pin.set("SETCANCEL", own.cancel)?;
+            pin.set("SETNOTOK", own.no)?;
+            let done = pin.ask("CONFIRM");
+            self.told(done).map(drop)
+        })
     }
     /// Another program that remembers passphrases is to forget one.
     pub fn forgets(&self, client: &mut Client, item: (char, &str)) {
         if client.mode != Mode::Ask || self.settings().has("no-allow-external-cache") {
             return;
         }
-        let _screen = self.screen.lock().unwrap_or_else(PoisonError::into_inner);
+        // It shows nothing.
         if let Ok(mut pin) = self.pinentry(client) {
             pin.may(&format!("CLEARPASSPHRASE {}/{}", item.0, item.1));
         }

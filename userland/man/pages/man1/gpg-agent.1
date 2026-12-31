@@ -50,7 +50,22 @@ export GPG_TTY=$(tty)
 .EE
 .PP
 The question names the key and what it is for. After a wrong passphrase it comes again, three times in all. A new passphrase is asked for twice, and the
-agent warns of one that is short or has letters alone.
+agent warns of one that is short or has letters alone. If gpg ends before you answer, the question goes away, and the terminal is as it was.
+.PP
+A key can ask for more than its passphrase. With the line
+.B "Confirm: yes"
+in its file, the agent asks you to allow each signature and each message that it opens, also while it remembers the passphrase, and also for a
+key without one. With
+.BR "Confirm: restricted" ,
+it does so for programs on other computers alone. The word confirm in
+.I sshcontrol
+does the same as yes, for ssh and gpg alike. This sets the line:
+.PP
+.EX
+gpg\-connect\-agent 'KEYATTR KEYGRIP Confirm: yes' /bye
+.EE
+.PP
+Only you take it away, with such a command or in the file. A new passphrase leaves it there.
 .SS "Keys for ssh"
 ssh(1) can use the agent in place of ssh\-agent(1). It finds it by the variable SSH_AUTH_SOCK:
 .PP
@@ -59,7 +74,13 @@ gpg\-connect\-agent /bye
 export SSH_AUTH_SOCK=$(gpgconf \-\-list\-dirs agent\-ssh\-socket)
 .EE
 .PP
-ssh\-add(1) gives it keys, which it keeps in files, locked with a passphrase that it asks for. So they are there after a restart as well. A key
+The agent always answers ssh there, also without
+.BR \-\-enable\-ssh\-support ,
+which only sets the variable.
+.PP
+ssh\-add(1) gives it keys, which it keeps in files, locked with a passphrase that it asks for. So they are there after a restart as well. With
+.BR \-c ,
+you have to allow each use of the key, and no later ssh\-add takes that back. A key
 of gpg that may be used for logins works too, once its keygrip is a line in
 .IR sshcontrol .
 .B "gpg \-\-export\-ssh\-key"
@@ -122,7 +143,7 @@ Write more there, or less.
 Forget a passphrase so long after its last use. 600 is usual, and 0 remembers nothing.
 .TP
 .BI "\-\-max\-cache\-ttl " seconds
-Forget it so long after it was typed, however often it is used. 7200 is usual.
+Forget it so long after it was typed, however often it is used, and also if it was typed for another key that has the same one. 7200 is usual.
 .TP
 .BI "\-\-default\-cache\-ttl\-ssh " seconds "\fR, \fP\-\-max\-cache\-ttl\-ssh " seconds
 The same for the keys of ssh, with 1800 and 7200.
@@ -182,13 +203,15 @@ Ask nothing.
 .B \-\-enable\-ssh\-support
 Write the line that sets SSH_AUTH_SOCK, or set it for
 .IR command .
+The agent answers ssh at its socket without this as well.
 .TP
 .BI "\-\-ssh\-fingerprint\-digest " name
 The hash of the fingerprints in questions: sha256, which is usual, sha1, or md5.
 .TP
 .BI "\-\-extra\-socket " name
 The socket to forward to other computers, or none for no such socket. Who comes by it can sign and open with your keys, but cannot see their list, export, change, or
-delete one, or end the agent.
+delete one, or end the agent. Each question for such a program says that it comes from a remote site and names the key. It shows no text of that program, which cannot
+ask you for anything else either.
 .TP
 .BI "\-\-browser\-socket " name
 The same for a browser.
@@ -219,7 +242,7 @@ The options. A number sign begins a comment.
 A file for each private key, named by its keygrip. The original reads and writes the same files.
 .TP
 .I ~/.gnupg/sshcontrol
-The keygrips of keys for ssh, with the seconds for which their passphrases stay, and the word confirm for a question before each use. An exclamation mark in front turns a line off.
+The keygrips of keys for ssh, with the seconds for which their passphrases stay, and the word confirm for a question before each use, by gpg as well. An exclamation mark in front turns a line off for ssh.
 .TP
 .I ~/.gnupg/trustlist.txt
 The fingerprints of authorities that you trust, which gpgsm asks for. The line include\-default takes those of
@@ -269,7 +292,11 @@ and
 .B ssh\-add \-D
 make the agent forget the passphrases of these keys as well.
 .IP \(bu 2
-Whoever comes by the socket for other computers gets no list of the keys.
+Whoever comes by the socket for other computers gets no list of the keys, and no passphrase of a message with GET_PASSPHRASE. gpg on that computer asks for one itself.
+.IP \(bu 2
+The word confirm in
+.I sshcontrol
+counts for gpg as well, and a use for which both this and the file of the key want a question has one.
 .IP \(bu 2
 The words of the questions are our own.
 .IP \(bu 2

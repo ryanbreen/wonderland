@@ -119,6 +119,24 @@ fn a_server_gives_what_was_asked_for_and_no_more() {
     assert_eq!(keys(&home).len(), 2);
     assert!(keys(&home).contains(&eve[24..].to_owned()));
 
+    // The server has the key of another person for an address, which the keyring may have already.
+    let args = "--auto-key-locate local,keyserver --trust-model always -e -r una@example.net";
+    let (code, _, err) = home.raw(&server.args(args), b"x");
+    assert!(
+        code == 2 && err.contains("no valid user ID with the address"),
+        "{err}"
+    );
+    let stranger = Home::new("stranger");
+    assert_eq!(stranger.raw(&server.args(args), b"x").0, 2);
+    assert_eq!(keys(&stranger).len(), 0);
+
+    // Only servers with TLS.
+    server.heard();
+    fs::write(stranger.path("dirmngr.conf"), "disable-http\n").unwrap();
+    let args = format!("--receive-keys {una}");
+    let (code, _, err) = stranger.run(&server.args(&args), b"");
+    assert!(code == 2 && server.heard().is_empty(), "{err}");
+
     // Nobody is asked by a command that has no need of it, nor where that is not wanted.
     server.heard();
     home.good(&server.args("--auto-key-retrieve -k"), b"");

@@ -1,7 +1,8 @@
 //! The private part of a key, from its file, or in the hands of the agent where the file wants a
 //! passphrase.
-use crate::{pass::Mode, Gpg};
+use crate::{agent::refused, pass::Mode, Desk, Gpg};
 use bu_pgp::{
+    algorithm::Hash,
     decrypt::Search,
     key::PublicKey,
     keyblock::Keyblock,
@@ -9,10 +10,11 @@ use bu_pgp::{
     ring::Who,
     say::{day, hex, shown, Failure, Result},
     sealed::Sealed,
-    store::Form,
+    store::{Form, Kept, Listed},
     trust::letter,
 };
 use bu_secret::Secret;
+use std::rc::Rc;
 
 /// What a failure is called in the numbers of an agent.
 const AGENT: u32 = 4 << 24;
@@ -33,11 +35,60 @@ fn numbered(own: Failure) -> Failure {
     Failure::new(own.text, code + own.code)
 }
 
+/// A private key whose user wants to be asked for each use, where no agent does that.
+struct Asks {
+    desk: Rc<Desk>,
+    text: String,
+    own: Private,
+}
+impl Asks {
+    fn asked(&self) -> Result<&dyn Holder> {
+        match self.desk.allows(&self.text)? {
+            true => Ok(&self.own),
+            false => Err(refused()),
+        }
+    }
+}
+impl Holder for Asks {
+    fn key(&self) -> &PublicKey {
+        &self.own.key
+    }
+    fn sign(&self, hash: Hash, digest: &[u8]) -> Result<Vec<Vec<u8>>> {
+        self.asked()?.sign(hash, digest)
+    }
+    fn shared(&self, point: &[u8], wrapped: &[u8]) -> Result<Option<Secret>> {
+        self.asked()?.shared(point, wrapped)
+    }
+    fn opened(&self, numbers: &[Vec<u8>]) -> Result<Option<Secret>> {
+        self.asked()?.opened(numbers)
+    }
+}
+
 impl Gpg {
+    /// Whether the user of a key has to agree to each use, by its own file or by the list for ssh.
+    fn is_asked_for(&self, key: &PublicKey, kept: &Kept) -> bool {
+        let grip = key.keygrip().unwrap_or_default();
+        kept.asks(false) || Listed::all(&self.set.home).any(|own| own.confirm && own.grip == grip)
+    }
+    /// An opened private key for its use, which may ask first.
+    pub fn for_use(&self, block: &Keyblock, own: Private) -> Result<Box<dyn Holder>> {
+        let kept = self.store.read(&own.key)?;
+        if !kept.is_some_and(|kept| self.is_asked_for(&own.key, &kept)) {
+            return Ok(Box::new(own));
+        }
+        let name = shown(&block.name(&self.state(block)));
+        let text = format!(
+            "Allow the use of the key {} of \"{name}\"?",
+            own.key.long_id()
+        );
+        let desk = self.desk.clone();
+        Ok(Box::new(Asks { desk, text, own }))
+    }
     /// The private part of `key`, which belongs to `block`, or the agent that uses it.
     pub fn private(&self, block: &Keyblock, key: &PublicKey) -> Result<Box<dyn Holder>> {
         let there = match self.store.read(key) {
-            Ok(Some(own)) => match own.form {
+            Ok(Some(kept)) => match kept.form {
+                Form::Open(_) if self.is_asked_for(key, &kept) => self.agent_opens(key),
                 Form::Open(own) => return Ok(Box::new(own)),
                 Form::Card => return Err(in_card()),
                 _ => self.agent_opens(key),
@@ -54,7 +105,7 @@ impl Gpg {
             return Ok(Box::new(self.held(block, key)?));
         }
         let own = self.unlocked(block, key)?;
-        Ok(Box::new(own.0))
+        self.for_use(block, own.0)
     }
     /// The private part itself with the passphrase of its file, which is empty where it has none.
     pub fn unlocked(&self, block: &Keyblock, key: &PublicKey) -> Result<(Private, Secret)> {

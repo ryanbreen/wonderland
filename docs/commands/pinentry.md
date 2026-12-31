@@ -36,9 +36,9 @@ The question comes on the terminal that the other program names with OPTION ttyn
 export GPG_TTY=$(tty)
 ```
 
-Nothing is shown as you type. Enter ends the passphrase, Backspace takes away one character, `Ctrl-U` takes away all, and `Ctrl-C` gives up. A question with a choice shows a letter for each answer. Control characters in the text of a question are left out, so that it cannot change what the terminal shows.
+Nothing is shown as you type. Enter ends the passphrase, Backspace takes away one character, `Ctrl-U` takes away all, and `Ctrl-C` gives up. A question with a choice underlines a letter in each answer, and no two answers have the same one. Control characters in the text of a question are left out, so that it cannot change what the terminal shows.
 
-The passphrase is in no file, message, or argument, and its memory is overwritten afterwards. There is no core dump of this program, and on Linux and Breenix no other process of yours can read its memory. The terminal is as it was before when it ends, also after a signal.
+The passphrase is in no file, message, or argument, and its memory is overwritten afterwards. There is no core dump of this program, and on Linux and Breenix no other process of yours can read its memory. The terminal is as it was before when it ends, also after a signal, or when the other program goes away.
 
 ## Options
 
@@ -55,7 +55,7 @@ These are for windows, and have no effect here: `-a`, `--ttyalert`, `-c`, `--col
 
 ## Commands
 
-Texts have %0A for a new line and %25 for a percent sign. An underscore in the text of a button stands in front of its letter.
+Texts have %0A for a new line and %25 for a percent sign. An underscore in the text of a button stands in front of its letter. If another button has that letter, or there is no underscore, the next free letter or digit of the text counts, or else one that is put in front of it.
 
 - **`SETTITLE`**, **`SETDESC`**, **`SETPROMPT`**, **`SETERROR`**\
   The title, the text of the question, the word in front of the answer, and what was wrong with the last one.

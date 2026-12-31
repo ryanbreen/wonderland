@@ -69,6 +69,12 @@ impl<R: Read, W: Write> Client<R, W> {
         self.send(&own)?;
         self.answer(hear)
     }
+    /// Say goodbye, and close the way there without waiting for an answer. What the other side
+    /// still says can go to the way back.
+    pub fn leave(mut self) -> R {
+        let _ = self.send(b"BYE\n");
+        self.lines.into_from()
+    }
     fn send(&mut self, raw: &[u8]) -> Result<()> {
         let done = self.to.write_all(raw).and_then(|()| self.to.flush());
         done.map_err(lost(fault::WRITE))

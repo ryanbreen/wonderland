@@ -13,11 +13,15 @@ use std::{
 };
 
 const TEXT: &[u8] = b"The cat sat on the mat.\n";
-/// Asks nobody, says what is in a file beside it, and counts how often.
+/// Asks nobody, says what is in a file beside it, and counts how often. Without the file, it waits
+/// for an answer that never comes, and has something to do when its input ends.
 const PINENTRY: &str = r#"#!/bin/sh
 echo OK
 while read -r word rest; do case $word in
-    GETPIN) echo x >> "$0.count"; printf 'S PIN_REPEATED\nD %s\nOK\n' "$(cat "$0.word")";;
+    GETPIN) echo x >> "$0.count"
+        [ -e "$0.word" ] || { read -r rest; echo x > "$0.end"; exit; }
+        printf 'S PIN_REPEATED\nD %s\nOK\n' "$(cat "$0.word")";;
+    CONFIRM) echo x >> "$0.count"; cat "$0.yes" || echo 'ERR 83886194 Not confirmed';;
     GETINFO) printf 'D 1\nOK\n';;
     *) echo OK;;
 esac; done
@@ -161,6 +165,66 @@ fn a_key_goes_from_home_to_home() {
     );
     assert!(!has(&to.0 .0, b"correct horse"));
 }
+/// A key that wants its user to agree is used by nobody without that, whether there is an agent or
+/// not.
+fn a_key_asks_at_each_use() {
+    let lab = Lab::new("each");
+    lab.answers("correct horse 1");
+    lab.good("--quick-gen-key una@example.org", b"");
+    let folder = lab.0.path("private-keys-v1.d");
+    for own in fs::read_dir(folder).unwrap() {
+        let mut own = fs::File::options()
+            .append(true)
+            .open(own.unwrap().path())
+            .unwrap();
+        own.write_all(b"Confirm: yes\n").unwrap();
+    }
+    lab.count();
+    let (code, _, err) = lab.run("-s", TEXT);
+    assert_eq!((code, lab.count()), (2, 1), "{err}");
+    fs::write(lab.0 .0.join("ask.yes"), "OK\n").unwrap();
+    lab.good("-s", TEXT);
+    lab.good("-s", TEXT);
+    // The passphrase is typed for the first one alone.
+    assert_eq!(lab.count(), 3);
+
+    // With its passphrase, gpg opens the file itself.
+    let word = lab.0 .0.join("ask.word");
+    let given = format!(
+        "--pinentry-mode loopback --passphrase-file {} --command-fd 0 -s",
+        word.display()
+    );
+    let file = lab.0 .0.join("text");
+    fs::write(&file, TEXT).unwrap();
+    let args = format!("{given} -o - {}", file.display());
+    assert_eq!(lab.run(&args, b"n\n").0, 2);
+    assert_eq!(lab.run(&args, b"").0, 2);
+    let (code, _, err) = lab.run(&args, b"y\n");
+    assert_eq!(code, 0, "{err}");
+    let batch = args.replace("--command-fd 0", "--batch");
+    assert_eq!(lab.run(&batch, b"").0, 2);
+    assert_eq!(lab.count(), 0);
+}
+/// Whoever asks can go away with the question on the screen, which has to be put back.
+fn a_question_ends_by_itself() {
+    let lab = Lab::new("leaves");
+    lab.answers("correct horse 1");
+    lab.good("--quick-gen-key una@example.org", b"");
+    fs::remove_file(lab.0 .0.join("ask.word")).unwrap();
+    let mut socket = UnixStream::connect(lab.0.path("S.gpg-agent")).unwrap();
+    lab.count();
+    socket.write_all(b"GET_PASSPHRASE X X X X\n").unwrap();
+    let start = Instant::now();
+    let wait = |name: &str| {
+        while !lab.0 .0.join(name).exists() {
+            assert!(start.elapsed() < Duration::from_secs(60), "no {name}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    wait("ask.count");
+    drop(socket);
+    wait("ask.end");
+}
 /// It goes when its folder does, and nothing else has to end it.
 fn it_ends_with_its_home() {
     let lab = Lab::new("ends");
@@ -188,7 +252,9 @@ fn main() -> ExitCode {
         return gpg_agent::main(std::env::args_os());
     }
     let only = args.find(|own| !own.as_encoded_bytes().starts_with(b"-"));
-    let all: [(&str, fn()); 3] = [
+    let all: [(&str, fn()); 5] = [
+        ("a_key_asks_at_each_use", a_key_asks_at_each_use),
+        ("a_question_ends_by_itself", a_question_ends_by_itself),
         ("a_passphrase_is_typed_once", a_passphrase_is_typed_once),
         ("a_key_goes_from_home_to_home", a_key_goes_from_home_to_home),
         ("it_ends_with_its_home", it_ends_with_its_home),

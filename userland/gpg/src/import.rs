@@ -60,8 +60,10 @@ pub struct Taking {
     /// The keys that somebody was asked for, who may send others, and private ones, as well.
     pub wanted: Option<Vec<Who>>,
     pub public: bool,
-    /// Only names with this address are taken.
+    /// Only a key with this address in one of its names is taken.
     pub mail: Option<Vec<u8>>,
+    /// Its other names are not taken.
+    pub only_mail: bool,
     /// A script does not hear of each look at a key.
     pub quiet: bool,
     /// The keys that are in a keyring now.
@@ -74,6 +76,14 @@ impl Taking {
             ..Self::default()
         }
     }
+}
+/// Whether a key has a name with this address, which it signed and did not take back.
+pub fn bears(block: &Keyblock, state: &State, mail: &[u8]) -> bool {
+    let mut all = block.users.iter().zip(&state.users);
+    all.any(|(own, state)| {
+        let good = state.own.is_some() && state.revoked.is_none();
+        good && own.is_name && mailbox(&own.name).as_deref() == Some(mail)
+    })
 }
 /// How often there is something, in words.
 fn times(count: usize, one: &str) -> String {
@@ -387,10 +397,10 @@ impl Gpg {
         if self.is_foreign(&block, secret.is_some()) {
             return Ok(());
         }
-        if let Some(mail) = &self.taking.mail {
-            block
-                .users
-                .retain(|own| own.is_name && mailbox(&own.name).as_ref() == Some(mail));
+        if self.taking.only_mail {
+            let mail = &self.taking.mail;
+            let is_it = |own: &User| own.is_name && mailbox(&own.name) == *mail;
+            block.users.retain(is_it);
         }
         let id = block.primary.long_id();
         let print = block.primary.fingerprint.clone();
@@ -426,6 +436,17 @@ impl Gpg {
                 .log("this may be caused by a missing self-signature");
             count.nameless += 1;
             return Ok(());
+        }
+        // The names that are left are those that the key vouches for.
+        if let Some(mail) = &self.taking.mail {
+            if !bears(&block, &self.state(&block), mail) {
+                self.con.error(format_args!(
+                    "key {id}: not taken, as it has no valid user ID with the address '{}'",
+                    shown(mail)
+                ));
+                count.skipped += 1;
+                return Ok(());
+            }
         }
         if found.is_none() && self.taking.imports.merge_only {
             count.skipped += 1;
@@ -584,7 +605,7 @@ impl Gpg {
                 private::Part::Card => Err(Failure::new("the key is in a card", 84)),
             });
             let done = raw.and_then(|raw| {
-                let put = |raw: Secret| self.store.put(key, &raw, None, false);
+                let put = |raw: Secret| self.store.put(key, &raw, store::Over::Nothing);
                 raw.map(put).transpose()
             });
             match done {

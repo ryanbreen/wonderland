@@ -13,7 +13,7 @@ use std::{
     path::Path,
 };
 
-impl Gpg {
+impl Desk {
     /// The answer to a question, without the end of its line. None where there is no more input.
     pub fn ask(&self, kind: &str, word: &str, text: &str) -> Result<Option<OsString>> {
         let con = &self.con;
@@ -53,6 +53,14 @@ impl Gpg {
         let own = own.map(OsString::into_vec).unwrap_or_default();
         Ok(own.eq_ignore_ascii_case(b"y") || own.eq_ignore_ascii_case(b"yes"))
     }
+    /// Whether the user allows the use of a key that wants to be asked for. Only a person can, or a
+    /// script that answers in the place of one.
+    pub fn allows(&self, text: &str) -> Result<bool> {
+        let can = self.set.commands.is_some() || !(self.con.batch.get() || self.set.no_tty);
+        Ok(can && self.agrees("keyuse.okay", text)?)
+    }
+}
+impl Gpg {
     /// The file that a result goes to: the one that was asked for, or else this one. Nothing is
     /// written over without a yes.
     pub fn place(&self, usual: Option<OsString>) -> Result<OsString> {

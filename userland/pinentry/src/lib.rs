@@ -145,17 +145,39 @@ fn front(own: &str) -> String {
         false => format!("{own}: "),
     }
 }
-/// A choice with its letter underlined: the one behind a _, or else the first one.
-fn choice(own: &str) -> Option<(char, String)> {
-    let at = own.find('_').filter(|at| own.len() > at + 1);
-    let (before, rest) = match at {
-        Some(at) => (&own[..at], &own[at + 1..]),
-        None => own.split_at(own.find(|c: char| c.is_ascii_alphanumeric())?),
+/// A line for each choice, with its letter underlined, which is no other one's: the one behind a _,
+/// or else the first one of the text that is free, or one in front of the text.
+fn choices(all: &[&str]) -> Vec<(char, String)> {
+    let mut taken = Vec::new();
+    let mut free = |own: char| {
+        let own = own.to_ascii_lowercase();
+        let is_free = own.is_ascii_alphanumeric() && !taken.contains(&own);
+        if is_free {
+            taken.push(own);
+        }
+        is_free
     };
-    let letter = rest.chars().next()?;
-    let after = &rest[letter.len_utf8()..];
-    let line = format!("  {before}\x1b[4m{letter}\x1b[0m{after}\n");
-    Some((letter.to_ascii_lowercase(), line))
+    let marked = all.iter().map(|own| {
+        let at = own.find('_')?;
+        let is_free = own[at + 1..].starts_with(&mut free);
+        is_free.then_some(at + 1)
+    });
+    // The letters that somebody chose come first.
+    let marked: Vec<_> = marked.collect();
+    let lines = all.iter().zip(marked).map(|(own, at)| {
+        let at = at.or_else(|| own.find(&mut free));
+        let Some(at) = at else {
+            let letter = ('1'..='9').chain('a'..='z').find(|own| free(*own));
+            let letter = letter.unwrap_or('0');
+            return (letter, format!("  [\x1b[4m{letter}\x1b[0m] {own}\n"));
+        };
+        let (before, rest) = own.split_at(at);
+        let before = before.strip_suffix('_').unwrap_or(before);
+        let (letter, after) = rest.split_at(1);
+        let line = format!("  {before}\x1b[4m{letter}\x1b[0m{after}\n");
+        (rest.as_bytes()[0].to_ascii_lowercase().into(), line)
+    });
+    lines.collect()
 }
 
 impl Asks {
@@ -231,22 +253,21 @@ impl Asks {
             text += &Self::alarm(&error);
         }
         let all = [
-            (&ok[..], 0),
+            (ok, 0),
             (cancel, fault::CANCELLED),
             (&self.not_ok[..], fault::NOT_CONFIRMED),
         ];
         let count = if one_button { 1 } else { 3 };
-        let all = all.iter().take(count);
-        let all: Vec<_> = all
-            .filter_map(|(own, code)| Some((choice(own)?, *code)))
-            .collect();
-        all.iter().for_each(|own| text += &own.0 .1);
+        let all = all.iter().take(count).filter(|own| !own.0.is_empty());
+        let (texts, codes): (Vec<_>, Vec<_>) = all.copied().unzip();
+        let lines = choices(&texts);
+        lines.iter().for_each(|own| text += &own.1);
         screen.show(&text)?;
         if one_button {
             return Ok(screen.any_key()?);
         }
-        let letters: String = all.iter().map(|own| own.0 .0).collect();
-        match all[screen.letter(&letters)?].1 {
+        let letters: String = lines.iter().map(|own| own.0).collect();
+        match codes[screen.letter(&letters)?] {
             0 => Ok(()),
             code => Err(fault(code).into()),
         }
@@ -468,10 +489,12 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 
 #[test]
 fn a_choice_has_a_letter() {
-    let own = |text| choice(text).map(|own| own.0);
-    assert_eq!(own("_Yes, use it"), Some('y'));
-    assert_eq!(own("Do _not"), Some('n'));
-    assert_eq!(own("Take it"), Some('t'));
-    assert_eq!(own(""), None);
+    let own = |all: &[&str]| choices(all).iter().map(|own| own.0).collect::<String>();
+    assert_eq!(own(&["_Yes, use it", "Do _not", "Take it"]), "ynt");
+    // Those of the agent for a certificate that comes with a wrong fingerprint.
+    assert_eq!(own(&["Correct", "_Cancel", "Wrong"]), "ocw");
+    assert_eq!(own(&["_Same", "_Same", "\u{4e0d}", "_", "ss_"]), "sa123");
+    let line = &choices(&["Do _not", "no"])[1].1;
+    assert_eq!(line, "  n\x1b[4mo\x1b[0m\n");
     assert_eq!(shown(b"a%0D%0Ab%1B[2J%25"), "a\nb[2J%");
 }

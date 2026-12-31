@@ -393,7 +393,11 @@ A kind is `ed25519` or a curve of NIST or brainpool, such as `nistp256`, to sign
   What is taken from a server and what is given to it, with the words of `--import-options` and `--export-options`, and honor-keyserver-url. The word help lists them. Without a setting, signatures by others are left out of what a server sends (`self-sigs-only`), if it is not a key for an address that was looked for.
 
 - **`--auto-key-locate list`**, **`--no-auto-key-locate`**\
-  The ways to the key of an address, one after the other: `local` (the keyring), `wkd` (the directory of the mail domain), `keyserver` or the address of one, `dane` and `cert` (records of the domain), `nodefault` (not the keyring first), and `clear` (none of those before it). `local,wkd` is usual.
+  The ways to the key of an address, one after the other: `local` (the keyring), `wkd` (the directory of the mail domain), `keyserver` or the address of one, `dane` (a record of the domain, which counts only if it is proven), `cert` (another such record, or the place that it names), `nodefault` (not the keyring first), and `clear` (none of those before it). `local,wkd` is usual. A key from any of these is taken only if the address is in one of its valid user IDs.
+
+  A key by `dane` is taken only if the name server of `/etc/resolv.conf` says that it checked the answer by DNSSEC, and the options there have trust-ad, which says that this server and the way to it can be trusted. Nothing proves a key by `cert`: a changed answer of the domain name system can bring a wrong one with the right address.
+
+  No key gets any trust in this way. With the usual `--trust-model pgp`, gpg asks you before it encrypts to such a key, and refuses with `--batch`. With `--trust-model always` it uses the key at once, so do not combine this with `cert`.
 
 - **`--auto-key-retrieve`**, **`--no-auto-key-retrieve`**\
   Get the key that a signature needs. The server then learns when you read a message, so this is off.
@@ -702,7 +706,7 @@ The properties are `uid`, `mbox`, `primary`, `expired`, and `revoked` for a name
   Options without their two hyphens, one on each line. A number sign begins a comment.
 
 - **`~/.gnupg/dirmngr.conf`**\
-  Options for servers in the same form: `keyserver` *server* (several are asked one after the other), `hkp-cacert` *file* (the authorities that count for key servers with hkps), `http-proxy` *address*, `honor-http-proxy`, `use-tor`, `no-use-tor`, `disable-ipv4`, `disable-ipv6`, and `connect-timeout` *seconds*. If Tor runs on this machine, everything goes through it without a setting.
+  Options for servers in the same form: `keyserver` *server* (several are asked one after the other), `hkp-cacert` *file* (the authorities that count for key servers with hkps), `http-proxy` *address*, `honor-http-proxy`, `use-tor`, `no-use-tor`, `disable-ipv4`, `disable-ipv6`, `disable-http` (nobody is asked without TLS), `connect-timeout` *seconds*, and `resolver-timeout` *seconds* (for the records of a domain). If Tor runs on this machine, everything goes through it without a setting, and records are not asked for. The options for LDAP, for the certificates of others, and for the log of dirmngr are read, and there is nothing here that they could change. All others are refused.
 
 - **`~/.gnupg/gpg-agent.conf`**\
   Options for [gpg-agent(1)](gpg-agent.md), such as the time for which it remembers a passphrase.

@@ -2,7 +2,7 @@
 //! "Agent's Assuan Protocol", and what the agent of Debian says to HELP).
 use crate::{
     ask::{Client, Mode, Question, Use},
-    cache::Kind,
+    cache::{Kind, Typed},
     keys::{failed, Wish},
     list, Agent, Result, LIKE,
 };
@@ -18,7 +18,7 @@ use bu_pgp::{
     private::Make,
     say::{hex, seconds, unhex},
     sexp::{atom, pair, Item},
-    store::{self, Form, Kept, Loose},
+    store::{self, Form, Kept, Loose, Over},
 };
 use bu_secret::Secret;
 use std::sync::{atomic::Ordering, PoisonError};
@@ -70,8 +70,9 @@ const HELP: &[&str] = &[
     "GETINFO WHAT",
     "KEYATTR [--delete] GRIP NAME: [VALUE]",
 ];
-/// What a program elsewhere may do.
-const FOR_ALL: [&str; 16] = [
+/// What a program elsewhere may do: use the keys that it can name. Nothing here shows the user a text
+/// that it chose, or gives it what the user types.
+const FOR_ALL: [&str; 15] = [
     "GETINFO",
     "HAVEKEY",
     "KEYINFO",
@@ -81,7 +82,6 @@ const FOR_ALL: [&str; 16] = [
     "SETHASH",
     "PKSIGN",
     "PKDECRYPT",
-    "GET_PASSPHRASE",
     "ISTRUSTED",
     "SCD",
     "RESET",
@@ -584,6 +584,7 @@ impl Session {
             &Wish {
                 nonce: &nonce,
                 about: &about,
+                uses: true,
                 signs: true,
                 skips_cache: self.skips_cache,
                 ..Wish::of(&grip)
@@ -626,6 +627,7 @@ impl Session {
             client,
             &Wish {
                 about: &about,
+                uses: true,
                 ..Wish::of(&grip)
             },
         )?;
@@ -658,7 +660,7 @@ impl Session {
         data(client, &all)
     }
     /// The passphrase for a new key, and whether it came from somewhere else than its user.
-    fn fresh(agent: &Agent, client: &mut Client, words: &Words<'_>, nonce: &str) -> Result<Secret> {
+    fn fresh(agent: &Agent, client: &mut Client, words: &Words<'_>, nonce: &str) -> Result<Typed> {
         for name in [words.value("passwd-nonce"), nonce] {
             if name.is_empty() {
                 continue;
@@ -671,10 +673,11 @@ impl Session {
             about: "Please enter the passphrase to\nprotect your new key",
             ..Question::default()
         };
-        agent.new_word(client, &question, Use::Key)
+        let own = agent.new_word(client, &question, Use::Key)?;
+        Ok(Typed::now(own))
     }
     /// Tell the name under which the passphrase is for the next commands.
-    fn tell_nonce(agent: &Agent, client: &mut Client, old: &str, word: &[u8]) -> Result<()> {
+    fn tell_nonce(agent: &Agent, client: &mut Client, old: &str, word: &Typed) -> Result<()> {
         if word.is_empty() {
             return Ok(());
         }
@@ -694,8 +697,8 @@ impl Session {
         let created = time(words.value("timestamp"))?;
         let raw = inquire(client, "KEYPARAM", 1024, true)?;
         let word = match (words.has("no-protection"), words.has("inq-passwd")) {
-            (true, _) => Secret(Vec::new()),
-            (_, true) => inquire(client, "NEWPASSWD", 255, false)?,
+            (true, _) => Typed::now(Secret(Vec::new())),
+            (_, true) => Typed::now(inquire(client, "NEWPASSWD", 255, false)?),
             _ => Self::fresh(agent, client, &words, &nonce)?,
         };
         let make = made_of(&raw)?;
@@ -707,7 +710,7 @@ impl Session {
         let mut key = key;
         key.key.created = created;
         if !self.ephemeral {
-            agent.save(&key, &word, None, None, false)?;
+            agent.save(&key, &word, None, Over::Nothing)?;
         }
         let name = hex(&grip);
         if words.has("preset") {
@@ -769,6 +772,7 @@ impl Session {
                     (true, _) => agent.new_word(client, &question, Use::Other)?,
                     _ => agent.word(client, &question)?,
                 };
+                let own = Typed::now(own);
                 // A program that answered itself has it, and needs no other memory.
                 if id != "X" && client.mode != Mode::Loopback {
                     agent.remember(Kind::User, client.far, &id, &own, None);
@@ -809,6 +813,7 @@ impl Session {
                 return Err(own.with("passphrase is required"));
             }
         };
+        let own = Typed::now(own);
         let far = words.has("restricted");
         // It stays until the longest time for all is over.
         agent.remember(Kind::Key, far, &id, &own, Some(u32::MAX));
@@ -848,11 +853,13 @@ impl Session {
                     about: "Please enter the new passphrase",
                     ..Question::default()
                 };
-                agent.new_word(client, &question, Use::Key)?
+                Typed::now(agent.new_word(client, &question, Use::Key)?)
             }
         };
         let remark = own.kept.remark.as_deref();
-        agent.save(&own.key, &new, remark, Some(&own.kept), true)?;
+        if !agent.save(&own.key, &new, remark, Over::Old)? {
+            return Err(Fault::new(AGENT, fault::NO_SECRET));
+        }
         // The old one opens nothing any more.
         for kind in [Kind::Key, Kind::Ssh] {
             for far in [false, true] {
@@ -911,6 +918,7 @@ impl Session {
         let raw = Secret(wrap::unwrap(&with, &raw).ok_or(wrong)?);
         let list = Item::read(&raw).ok_or(Fault::new(1, fault::NOT_CANONICAL))?;
         let force = words.has("force");
+        let over = if force { Over::Any } else { Over::Nothing };
         let (mut key, part) = store::unpacked(&list).map_err(failed)?;
         key.created = created;
         let grip = key
@@ -921,10 +929,10 @@ impl Session {
             return taken();
         }
         let (own, word) = match part {
-            Loose::Open(own) => (own, Secret(Vec::new())),
+            Loose::Open(own) => (own, Typed::now(Secret(Vec::new()))),
             Loose::Locked(own) if words.has("unattended") => {
                 let raw = store::kept(&key, &own).map_err(failed)?;
-                let done = agent.store.put(&key, &raw, None, force).map_err(failed)?;
+                let done = agent.store.put(&key, &raw, over).map_err(failed)?;
                 agent.count_key();
                 return if done { Ok(()) } else { taken() };
             }
@@ -935,7 +943,7 @@ impl Session {
         };
         let mut own = own;
         own.key.created = created;
-        if !agent.save(&own, &word, None, None, force)? {
+        if !agent.save(&own, &word, None, over)? {
             return taken();
         }
         Self::tell_nonce(agent, client, &nonce, &word)
@@ -970,7 +978,7 @@ impl Session {
                                     Please enter a new passphrase to export it.",
                             ..Question::default()
                         };
-                        word = agent.new_word(client, &question, Use::Message)?;
+                        word = Typed::now(agent.new_word(client, &question, Use::Message)?);
                     }
                     store::packed(&own.key, &word)
                 }
@@ -1048,6 +1056,7 @@ impl Session {
                 out
             }
         };
+        let own = Typed::now(own);
         let time = Some(time.min(1 << 31) as u32).filter(|own| *own > 0);
         agent.remember(Kind::Value, false, &name, &own, time);
         Ok(())
@@ -1065,7 +1074,7 @@ impl Session {
         });
         let bare = bare.filter(|own| !own.eq_ignore_ascii_case("key"));
         let bare = bare.ok_or(Fault::new(AGENT, fault::PARAMETER))?;
-        let (key, kept) = agent.found(&grip)?;
+        let (_, kept) = agent.found(&grip)?;
         let value = words.next();
         if value.is_none() && !words.has("delete") {
             return match kept.attribute(bare) {
@@ -1073,16 +1082,11 @@ impl Session {
                 None => Ok(()),
             };
         }
-        let raw = agent.store.raw(&grip).map_err(failed)?;
-        let raw = raw.ok_or(Fault::new(AGENT, fault::NO_SECRET))?;
-        let list = Kept::split(&raw).map_err(failed)?.1;
-        let new = kept.changed(bare, value.filter(|_| !words.has("delete")));
-        let form = store::form(&list);
-        agent
-            .store
-            .put(&key, &form, Some(&new), true)
-            .map_err(failed)?;
-        Ok(())
+        let value = value.filter(|_| !words.has("delete"));
+        match agent.store.set(&grip, bare, value).map_err(failed)? {
+            true => Ok(()),
+            false => Err(Fault::new(AGENT, fault::NO_SECRET)),
+        }
     }
 }
 
@@ -1221,6 +1225,9 @@ mod tests {
     }
     /// What the agent answers to one who says all of this.
     fn told(agent: &Agent, raw: &[u8]) -> Vec<u8> {
+        told_to(agent, raw, false)
+    }
+    fn told_to(agent: &Agent, raw: &[u8], far: bool) -> Vec<u8> {
         let out = Out::default();
         let from = io::Cursor::new(raw.to_vec());
         let mut client = Client {
@@ -1229,7 +1236,7 @@ mod tests {
             front: Front::default(),
             mode: Mode::Ask,
             notify: false,
-            far: false,
+            far,
         };
         let _ = serve(agent, &mut client);
         let own = out.0.lock().unwrap().clone();
@@ -1258,6 +1265,42 @@ mod tests {
             made.ends_with("ERR 67108949 No pinentry <GPG Agent>\n"),
             "{made}"
         );
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+    #[test]
+    fn a_key_is_used_when_its_user_agrees() {
+        let home = std::env::temp_dir().join(format!("gpg-agent-yes-{}", std::process::id()));
+        let own = agent(&home);
+        let say = |raw: &str| String::from_utf8_lossy(&told(&own, raw.as_bytes())).into_owned();
+        // It has no passphrase, so nothing else would ask.
+        let made =
+            say("GENKEY --no-protection\nD (genkey(ecc(curve 7:Ed25519)(flags eddsa)))\nEND\n");
+        let grip = made.split("KEYGRIP ").nth(1).unwrap()[..40].to_owned();
+        let sign = format!("SIGKEY {grip}\nSETHASH 8 {}\nPKSIGN\n", "00".repeat(32));
+        let loopback = format!("OPTION pinentry-mode=loopback\n{sign}");
+        let signs = |raw: &str| say(raw).contains("sig-val");
+        let far = |raw: &str| told_to(&own, raw.as_bytes(), true);
+        let far = |raw: &str| String::from_utf8_lossy(&far(raw)).into_owned();
+        let has = |value: &str| {
+            let done = say(&format!("KEYATTR {grip} Confirm: {value}\n"));
+            assert!(!done.contains("ERR"), "{done}");
+        };
+        assert!(signs(&sign) && far(&sign).contains("sig-val"));
+        has("restricted");
+        assert!(signs(&sign) && far(&sign).contains("No pinentry"));
+        has("yes");
+        for _ in 0..2 {
+            assert!(!signs(&sign) && !signs(&format!("{loopback}CAN\n")));
+            assert!(signs(&format!("{loopback}END\n")));
+        }
+        has("no");
+        assert!(signs(&sign));
+        std::fs::write(home.join("sshcontrol"), format!("{grip} 0 confirm\n")).unwrap();
+        assert!(!signs(&sign));
+
+        // One on another machine gets no answer of the user for a text of its own.
+        let ask = "GET_PASSPHRASE --data X X X Your+word?\n";
+        assert!(far(ask).contains("Forbidden") && say(ask).contains("No pinentry"));
         std::fs::remove_dir_all(&home).unwrap();
     }
     #[test]
