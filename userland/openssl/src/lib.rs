@@ -32,6 +32,7 @@ mod params;
 mod passwd;
 mod pkcs12;
 mod pkeyutl;
+mod pss;
 mod rehash;
 mod req;
 mod s_client;

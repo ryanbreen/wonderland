@@ -2,7 +2,9 @@
 use super::{
     digests::{self, Kind},
     ext::{self, Own},
-    fail, fault, generate, keys, Result,
+    fail, fault, generate, keys,
+    pss::Wish,
+    Result,
 };
 use bu_cipher::{
     der::{self, sequence, value, Der},
@@ -162,28 +164,39 @@ pub fn request(
 #[derive(Clone, Copy, Default)]
 pub struct How {
     pub digest: Option<Kind>,
-    pub pss: bool,
+    /// Whether an RSA key makes a signature of RSASSA-PSS, and None when nothing is told.
+    pub pss: Option<bool>,
+    pub wish: Wish,
 }
 impl How {
     /// Take what -sigopt says.
     pub fn read(digest: Option<Kind>, options: &[std::borrow::Cow<str>]) -> Result<Self> {
-        let mut own = Self { digest, pss: false };
+        let mut own = Self {
+            digest,
+            ..Self::default()
+        };
         for text in options {
-            match &text[..] {
-                "rsa_padding_mode:pss" => own.pss = true,
-                "rsa_padding_mode:pkcs1" => own.pss = false,
-                // This is the length that a signature here always has.
-                "rsa_pss_saltlen:digest" | "rsa_pss_saltlen:-1" => {}
-                _ if text.starts_with("rsa_pss_saltlen:") => {
-                    return fail("A salt of another size than the digest is not built")
+            let taken = match &text[..] {
+                "rsa_padding_mode:pss" => {
+                    own.pss = Some(true);
+                    Some(())
                 }
-                _ => return fail(format!("parameter error \"{text}\"")),
+                "rsa_padding_mode:pkcs1" => {
+                    own.pss = Some(false);
+                    Some(())
+                }
+                own_text => own_text
+                    .split_once(':')
+                    .and_then(|(name, value)| own.wish.take(name, value)),
+            };
+            if taken.is_none() {
+                return fail(format!("parameter error \"{text}\""));
             }
         }
         Ok(own)
     }
     fn algorithm(self, key: &Private) -> Result<Algorithm> {
-        keys::algorithm(key, self.digest, self.pss)
+        keys::algorithm(key, &self)
     }
     /// The AlgorithmIdentifier of the signature.
     pub fn scheme(self, key: &Private) -> Result<Vec<u8>> {

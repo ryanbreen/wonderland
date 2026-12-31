@@ -3,6 +3,8 @@ use super::{
     args::Format,
     ciphers, digests, fail,
     files::{self, Out},
+    make,
+    pss::Wish,
     Result,
 };
 use bu_cipher::{
@@ -11,6 +13,7 @@ use bu_cipher::{
     locked::{self, Cipher},
     pem,
     private::{self, Private},
+    pss,
     quantum::Set,
     signature::Algorithm,
     x25519, x448,
@@ -24,8 +27,6 @@ use std::{ffi::OsStr, fmt::Write as _};
 
 /// The rounds of hashing for the password of a new key (openssl-pkcs8(1ssl)).
 pub const ROUNDS: u32 = 2048;
-/// A key that can do nothing but RSASSA-PSS (RFC 4055 section 1.2).
-const PSS: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0a";
 
 /// The labels of public keys, of certificates, and of requests.
 const PUBLIC: &[&[u8]] = &[b"PUBLIC KEY", b"RSA PUBLIC KEY"];
@@ -115,26 +116,11 @@ fn package(raw: &[u8], asked: &mut Asked) -> Result<Option<Package>> {
     let password = asked.get(Some("PKCS12 import pass phrase"))?;
     Ok(pkcs12::read(raw, &password.0).ok())
 }
-fn is_pss(raw: &[u8]) -> bool {
-    let read = || {
-        let mut own = Der::sequence(raw)?;
-        own.read(2)?;
-        own.seq()?.oid()
-    };
-    read() == Some(PSS)
-}
-/// A key from its bytes, once they are open.
-pub fn opened(raw: &[u8]) -> Result<Option<Private>> {
-    if is_pss(raw) {
-        return fail("A key that is for RSA-PSS alone is not built");
-    }
-    Ok(Private::der(raw))
-}
 /// Whether an AlgorithmIdentifier is one of a kind of key, or of a curve, that is not built.
 fn is_foreign(mut kind: Der) -> bool {
     match kind.oid() {
         Some(private::EC) => kind.oid().and_then(ec::Name::of).is_none(),
-        Some(private::RSA | private::X25519 | private::X448 | PSS) | None => false,
+        Some(private::RSA | private::X25519 | private::X448 | pss::OID) | None => false,
         Some(own) => edwards::Name::of(own).is_none() && field::Kind::of(own).is_none(),
     }
 }
@@ -215,19 +201,19 @@ fn found(raw: &[u8], form: Option<Format>, asked: &mut Asked) -> Result<Option<P
         if form == Some(Format::Pem) {
             return Ok(None);
         }
-        if let Some(own) = opened(raw)? {
+        if let Some(own) = Private::der(raw) {
             return Ok(Some(own));
         }
         // EncryptedPrivateKeyInfo begins with what tells how, and a package with a number.
         if Der::sequence(raw).and_then(Der::peek) == Some(48) {
             let own = unlock(raw, asked.get(None)?);
-            return own.map_or(Ok(None), |own| opened(&own.0));
+            return Ok(own.and_then(|own| Private::der(&own.0)));
         }
         let own = package(raw, asked)?;
         let keys = |own: &Content| matches!(own, Content::Key | Content::SealedKey);
         let bags = own.iter().flat_map(|own| own.bags());
         let first = bags.filter(|own| keys(&own.content)).take(1).next();
-        return first.map_or(Ok(None), |own| opened(&own.raw));
+        return Ok(first.and_then(|own| Private::der(&own.raw)));
     }
     if form == Some(Format::Der) {
         return Ok(None);
@@ -272,7 +258,7 @@ fn written_block(label: &[u8], body: &[u8], asked: &mut Asked) -> Result<Option<
         Err(locked::Shut::Unsupported) => return Ok(Some(None)),
         Err(_) => return Ok(None),
     };
-    Ok(match opened(&own.0)? {
+    Ok(match Private::der(&own.0) {
         None if is_foreign_private(&own.0) => Some(None),
         own => own.map(Some),
     })
@@ -313,7 +299,7 @@ pub fn things(raw: &[u8], path: &OsStr, password: Option<&Secret>) -> Result<(Ve
         };
         for own in package.bags() {
             match own.content {
-                Content::Key | Content::SealedKey => match opened(&own.raw)? {
+                Content::Key | Content::SealedKey => match Private::der(&own.raw) {
                     Some(own) => all.push(Thing::Private(own)),
                     None => shut += 1,
                 },
@@ -471,8 +457,10 @@ pub fn blocks(raw: &[u8], form: Option<Format>, labels: &[&[u8]]) -> Vec<Vec<u8>
 
 /// A public key, taken apart.
 pub enum Public<'a> {
-    /// The modulus, the exponent, and whether it is for RSASSA-PSS alone.
-    Rsa(&'a [u8], &'a [u8], bool),
+    /// The modulus and the exponent.
+    Rsa(&'a [u8], &'a [u8]),
+    /// The same for RSASSA-PSS alone, and what it may sign.
+    Pss(&'a [u8], &'a [u8], Option<pss::Terms>),
     Curve(ec::Name, &'a [u8]),
     Edwards(edwards::Name, &'a [u8]),
     Exchange(&'a [u8]),
@@ -490,11 +478,15 @@ impl<'a> Public<'a> {
         let key = own.aligned_bits()?;
         own.end()?;
         Some(match kind.oid()? {
-            oid @ (private::RSA | PSS) => {
+            oid @ (private::RSA | pss::OID) => {
                 let mut own = Der::sequence(key)?;
                 let (n, e) = (own.integer()?, own.integer()?);
                 own.end()?;
-                Self::Rsa(n, e, oid == PSS)
+                match (oid == pss::OID, kind.peek()) {
+                    (false, _) => Self::Rsa(n, e),
+                    (true, None) => Self::Pss(n, e, None),
+                    (true, Some(_)) => Self::Pss(n, e, Some(pss::Terms::read(kind.seq()?)?)),
+                }
             }
             private::EC => {
                 let name = ec::Name::of(kind.oid()?)?;
@@ -522,12 +514,12 @@ impl<'a> Public<'a> {
     pub fn text(&self) -> String {
         let mut out = String::new();
         match self {
-            Self::Rsa(n, e, alone) => {
+            Self::Rsa(n, e) | Self::Pss(n, e, _) => {
                 let _ = writeln!(out, "Public-Key: ({} bit)", bits(n));
                 number(&mut out, "Modulus", n);
                 number(&mut out, "Exponent", e);
-                if *alone {
-                    out += "No PSS parameter restrictions\n";
+                if let Self::Pss(_, _, only) = self {
+                    out += &super::pss::text(*only);
                 }
             }
             Self::Curve(name, point) => {
@@ -568,8 +560,8 @@ fn titles(set: Set) -> [&'static str; 2] {
 /// How messages call the kind of a public key.
 pub fn kind_name(info: &[u8]) -> &'static str {
     match Public::read(info) {
-        Some(Public::Rsa(_, _, false)) => "RSA",
-        Some(Public::Rsa(..)) => "RSA-PSS",
+        Some(Public::Rsa(..)) => "RSA",
+        Some(Public::Pss(..)) => "RSA-PSS",
         Some(Public::Curve(..)) => "EC",
         Some(Public::Edwards(name, _)) => edwards_name(name),
         Some(Public::Exchange(_)) => "X25519",
@@ -585,7 +577,7 @@ pub fn secret(raw: Vec<u8>) -> Secret {
 /// The modulus of an RSA key in a line of capitals.
 pub fn modulus(info: &[u8]) -> String {
     match Public::read(info) {
-        Some(Public::Rsa(own, ..)) => {
+        Some(Public::Rsa(own, ..) | Public::Pss(own, ..)) => {
             let zeros = own.iter().take_while(|b| **b == 0).count();
             format!("Modulus={}", super::text::capitals(&own[zeros..], ""))
         }
@@ -729,7 +721,7 @@ pub fn text(key: &Private, short: bool) -> Result<Shown> {
     let mut own = Shown(String::with_capacity(1 << 15));
     let out = &mut own.0;
     match key {
-        Private::Rsa(own) => {
+        Private::Rsa(own) | Private::Pss(own, _) => {
             let Some(own) = fresh::Rsa::of(own) else {
                 return fail("This RSA key has no primes to show");
             };
@@ -745,6 +737,9 @@ pub fn text(key: &Private, short: bool) -> Result<Shown> {
                 ("coefficient", &own.qi),
             ] {
                 number(out, title, raw);
+            }
+            if let Private::Pss(_, only) = key {
+                *out += &super::pss::text(*only);
             }
         }
         Private::Curve(name, own) => {
@@ -908,7 +903,8 @@ pub fn cipher(names: &[String]) -> Result<Option<Cipher>> {
 }
 
 /// How a key signs with a digest. Without one it is what the key wants, or SHA-256.
-pub fn algorithm(key: &Private, digest: Option<digests::Kind>, pss: bool) -> Result<Algorithm> {
+pub fn algorithm(key: &Private, how: &make::How) -> Result<Algorithm> {
+    let digest = how.digest;
     let bits = |own: Option<digests::Kind>| {
         let own = own.unwrap_or(digests::SHA256);
         match own.is_signed() {
@@ -917,8 +913,25 @@ pub fn algorithm(key: &Private, digest: Option<digests::Kind>, pss: bool) -> Res
         }
     };
     match key {
-        Private::Rsa(_) if pss => Ok(Algorithm::Pss(bits(digest)?)),
+        Private::Rsa(own) if how.pss == Some(true) => {
+            let terms = how.wish.terms(bits(digest)?, own.bits(), None);
+            let small = || super::fault("This key is too small for such a signature");
+            terms.map(Algorithm::Pss).ok_or_else(small)
+        }
+        Private::Rsa(_) if how.wish != Wish::default() => {
+            fail("A salt and a mask are for the option rsa_padding_mode:pss alone")
+        }
         Private::Rsa(_) => Ok(Algorithm::Pkcs1(bits(digest)?)),
+        Private::Pss(_, _) if how.pss == Some(false) => {
+            fail("parameter error \"rsa_padding_mode:pkcs1\"")
+        }
+        Private::Pss(own, only) => {
+            let digest = digest.map_or_else(|| super::pss::digest(*only), Ok)?;
+            let terms = how.wish.terms(bits(Some(digest))?, own.bits(), *only);
+            let fits = only.is_none_or(|only| how.wish.fits(only, true));
+            let terms = terms.filter(|_| fits).map(Algorithm::Pss);
+            terms.ok_or_else(|| super::fault("This key does not allow such a signature"))
+        }
         Private::Curve(..) => Ok(Algorithm::Ec(bits(digest)?)),
         Private::Edwards(name, _) => Ok(Algorithm::Edwards(*name)),
         Private::Field(own) if own.group.kind == field::Kind::Dsa => {

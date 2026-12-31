@@ -5,13 +5,14 @@ use super::{
     files::{self, Out, Outs},
     keys::{self, Save},
     params::{self, Parameters},
-    Result,
+    pss, Result,
 };
 use bu_cipher::{
     ec, edwards,
     field::{self, Group},
     fresh,
-    private::Private,
+    private::{self, Private},
+    pss::Terms,
     quantum::{self, Set},
     random,
 };
@@ -26,6 +27,8 @@ pub enum Plan {
     Rsa {
         bits: usize,
         exponent: u32,
+        /// Whether it is for RSASSA-PSS alone, and what it may sign then.
+        alone: Option<Option<Terms>>,
     },
     Curve(Option<ec::Name>),
     Edwards(edwards::Name),
@@ -156,6 +159,7 @@ impl Wanted {
 pub const RSA: Plan = Plan::Rsa {
     bits: 2048,
     exponent: 65537,
+    alone: None,
 };
 impl Plan {
     /// The kind that a name stands for, in any case. An error for one that is missing here, and
@@ -171,7 +175,12 @@ impl Plan {
             "dh" | "dhkeyagreement" => Self::field(field::Kind::Exchange),
             "dhx" | "x9.42 dh" => Self::field(field::Kind::Ordered),
             "dsa" | "dsaencryption" => Self::field(field::Kind::Dsa),
-            "rsa-pss" | "sm2" => return fail(format!("Keys of the kind {name} are not built")),
+            "rsa-pss" | "rsassapss" | "rsassa-pss" => Self::Rsa {
+                bits: 2048,
+                exponent: 65537,
+                alone: Some(None),
+            },
+            "sm2" => return fail(format!("Keys of the kind {name} are not built")),
             _ => match Set::named(name) {
                 Some(own) => Self::Quantum(own, None),
                 None => return Ok(None),
@@ -197,11 +206,12 @@ impl Plan {
         }
     }
     /// An RSA key of as many bits as a text says.
-    pub fn sized(text: &str) -> Result<Self> {
+    pub fn sized(text: &str, alone: bool) -> Result<Self> {
         match text.parse() {
             Ok(bits @ LEAST..) => Ok(Self::Rsa {
                 bits,
                 exponent: 65537,
+                alone: alone.then_some(None),
             }),
             _ => fail("Error setting keysize"),
         }
@@ -227,6 +237,10 @@ impl Plan {
                 }
             }
             (Self::Rsa { .. }, "rsa_keygen_primes") => return value == "2",
+            (Self::Rsa { alone, .. }, _) => {
+                let limits = alone.as_mut();
+                return limits.is_some_and(|own| pss::limit(own, name, value).is_some());
+            }
             (Self::Curve(curve), "ec_paramgen_curve" | "group") => {
                 *curve = keys::curve_named(value);
                 return curve.is_some();
@@ -248,7 +262,8 @@ impl Plan {
     /// How messages call it.
     pub fn name(&self) -> &'static str {
         match self {
-            Self::Rsa { .. } => "RSA",
+            Self::Rsa { alone: None, .. } => "RSA",
+            Self::Rsa { .. } => "RSA-PSS",
             Self::Curve(_) => "EC",
             Self::Edwards(edwards::Name::Ed25519) => "ED25519",
             Self::Edwards(_) => "ED448",
@@ -262,9 +277,17 @@ impl Plan {
     pub fn make(self, who: &str) -> Result<Private> {
         let stuck = |_| fault("The system gives no random numbers");
         Ok(match self {
-            Self::Rsa { bits, exponent } => {
+            Self::Rsa {
+                bits,
+                exponent,
+                alone,
+            } => {
                 check_bits(bits)?;
-                let raw = Secret(fresh::Rsa::with(bits, exponent).map_err(stuck)?.der());
+                let own = fresh::Rsa::with(bits, exponent).map_err(stuck)?;
+                let raw = Secret(match alone {
+                    None => own.der(),
+                    Some(limits) => private::alone(&own, limits),
+                });
                 Private::der(&raw.0).ok_or_else(|| fault("Error generating RSA key"))?
             }
             Self::Curve(None) => return fail("There is no curve"),
@@ -371,7 +394,12 @@ pub fn genrsa(args: &[OsString]) -> Result<()> {
     if own.has("verbose") {
         bu_sys::eprintln!("Generating RSA key with {bits} bits");
     }
-    let key = Plan::Rsa { bits, exponent }.make("genrsa")?;
+    let plan = Plan::Rsa {
+        bits,
+        exponent,
+        alone: None,
+    };
+    let key = plan.make("genrsa")?;
     if own.has("verbose") {
         bu_sys::eprintln!("e is {exponent} (0x{exponent:06x})");
     }
@@ -389,7 +417,7 @@ const GENPKEY: &[Row] = &[
     (
         "algorithm",
         Any("NAME"),
-        "make a key of this kind: RSA, EC, ED25519, ED448, X25519, X448, DSA, DH, DHX, ML-DSA-65, ML-KEM-768, SLH-DSA-SHA2-128s, or another size of the last three",
+        "make a key of this kind: RSA, RSA-PSS, EC, ED25519, ED448, X25519, X448, DSA, DH, DHX, ML-DSA-65, ML-KEM-768, SLH-DSA-SHA2-128s, or another size of the last three",
     ),
     (
         "pkeyopt",

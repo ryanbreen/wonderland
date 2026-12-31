@@ -32,6 +32,7 @@ pub mod ocb;
 pub mod pem;
 pub mod poly1305;
 pub mod private;
+pub mod pss;
 pub mod quantum;
 pub mod rc2;
 pub mod rsa;

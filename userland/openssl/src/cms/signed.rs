@@ -2,7 +2,9 @@
 //! attributes of S/MIME (RFC 8551 section 2.5) and of enhanced security (RFC 2634 and RFC 5035).
 use super::super::{
     digests::{self, Kind},
-    fail, fault, keys, make, Result,
+    fail, fault, keys,
+    make::{self, How},
+    Result,
 };
 use bu_cipher::{
     der::{self, sequence, value, Der},
@@ -142,15 +144,9 @@ impl<'a> Signer<'a> {
                 own if own == bu_cipher::field::Kind::Dsa.oid() => Algorithm::Dsa(digest.bits),
                 _ => x509::algorithm(self.algorithm)?,
             };
-            let bits = match algorithm {
-                Algorithm::Ec(bits)
-                | Algorithm::Pss(bits)
-                | Algorithm::Pkcs1(bits)
-                | Algorithm::Dsa(bits) => bits,
-                Algorithm::Edwards(_) | Algorithm::Quantum(_) => {
-                    let set = value(49, self.signed?);
-                    return Some(key.made(algorithm, &set, self.signature));
-                }
+            let Some(bits) = algorithm.bits() else {
+                let set = value(49, self.signed?);
+                return Some(key.made(algorithm, &set, self.signature));
             };
             if bits != digest.bits {
                 return None;
@@ -163,7 +159,11 @@ impl<'a> Signer<'a> {
                 }
                 None => digest_of_content,
             };
-            Some(key.made_digest(algorithm, hashed, self.signature, Salt::Of(bits / 8)))
+            let salt = match algorithm {
+                Algorithm::Pss(own) => Salt::Of(own.salt),
+                _ => Salt::ANY,
+            };
+            Some(key.made_digest(algorithm, hashed, self.signature, salt))
         };
         read().unwrap_or(false)
     }
@@ -285,7 +285,8 @@ pub struct Hand {
     pub certificate: Vec<u8>,
     pub key: Private,
     pub digest: Kind,
-    pub pss: bool,
+    /// The padding of an RSA key. Its digest does not count.
+    pub how: How,
 }
 /// What a signature says besides what it signs.
 #[derive(Clone, Default)]
@@ -366,7 +367,11 @@ impl Hand {
         more: Vec<Vec<u8>>,
     ) -> Result<Vec<u8>> {
         let view = View::read(&self.certificate).ok_or_else(|| fault(""))?;
-        let algorithm = keys::algorithm(&self.key, Some(self.digest), self.pss)?;
+        let how = How {
+            digest: Some(self.digest),
+            ..self.how
+        };
+        let algorithm = keys::algorithm(&self.key, &how)?;
         let scheme = match algorithm {
             Algorithm::Pkcs1(_) => Some(sequence(&[&value(6, RSA), &[5, 0]])),
             Algorithm::Edwards(_) | Algorithm::Quantum(_) => {
@@ -399,7 +404,7 @@ impl Hand {
             true => content.to_vec(),
             false => self.digest.of(&[&value(49, &set)]),
         };
-        let signature = self.key.sign_digest(algorithm, &hashed, None);
+        let signature = self.key.sign_digest(algorithm, &hashed);
         let signature = signature
             .map_err(|_| make::no_random())?
             .ok_or_else(|| fault("This key is too small for such a signature"))?;

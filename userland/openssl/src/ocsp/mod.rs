@@ -400,10 +400,7 @@ impl Session<'_> {
         let Some(view) = View::read(&certificate) else {
             return fail(failure);
         };
-        let how = How {
-            digest: None,
-            pss: false,
-        };
+        let how = How { ..How::default() };
         others.insert(0, certificate.clone());
         if own.has("no_certs") {
             others.clear();

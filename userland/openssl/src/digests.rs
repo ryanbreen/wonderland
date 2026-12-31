@@ -161,7 +161,7 @@ pub fn chosen(names: &[String]) -> super::Result<Option<Kind>> {
 /// How a signature with a hash is named where a certificate has it (RFC 4055, RFC 5758, and RFC
 /// 8410).
 pub fn scheme(algorithm: Algorithm) -> Option<Vec<u8>> {
-    use bu_cipher::der::{integer, sequence, value};
+    use bu_cipher::der::{sequence, value};
     let rsa = |last: u8| [b"\x2a\x86\x48\x86\xf7\x0d\x01\x01", &[last][..]].concat();
     let null = value(5, &[]);
     Some(match algorithm {
@@ -201,23 +201,9 @@ pub fn scheme(algorithm: Algorithm) -> Option<Vec<u8>> {
             };
             sequence(&[&value(6, &oid)])
         }
-        Algorithm::Pss(bits) => {
-            let last = match bits {
-                256 => 1,
-                384 => 2,
-                512 => 3,
-                _ => return None,
-            };
-            let hash = [b"\x60\x86\x48\x01\x65\x03\x04\x02", &[last][..]].concat();
-            let hash = sequence(&[&value(6, &hash), &null]);
-            let mask = sequence(&[&value(6, &rsa(8)), &hash]);
-            let salt = integer(&((bits / 8) as u32).to_be_bytes());
-            let more = [value(0xa0, &hash), value(0xa1, &mask), value(0xa2, &salt)];
-            sequence(&[
-                &value(6, &rsa(10)),
-                &sequence(&more.each_ref().map(|own| &own[..])),
-            ])
-        }
+        // MD5 has no name there.
+        Algorithm::Pss(own) if own.hash == 128 || own.mask == 128 => return None,
+        Algorithm::Pss(own) => sequence(&[&value(6, bu_cipher::pss::OID), &own.der()]),
         Algorithm::Edwards(name) => sequence(&[&value(6, name.oid())]),
         Algorithm::Quantum(set) => sequence(&[&value(6, set.oid())]),
     })

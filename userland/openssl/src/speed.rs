@@ -475,6 +475,7 @@ impl Keyed {
     fn plan(&self) -> Result<Plan> {
         Ok(match self.sort {
             Sort::Rsa(bits) => Plan::Rsa {
+                alone: None,
                 bits,
                 exponent: 65537,
             },
@@ -561,7 +562,7 @@ impl Keyed {
             _ => {
                 let sign = move |own: &Private| match algorithm {
                     Algorithm::Edwards(_) | Algorithm::Quantum(_) => own.sign(algorithm, &digest),
-                    _ => own.sign_digest(algorithm, &digest, None),
+                    _ => own.sign_digest(algorithm, &digest),
                 };
                 let made = sign(&own).ok().flatten();
                 let made = made.ok_or_else(|| fault("The key does not sign"))?;
@@ -575,7 +576,7 @@ impl Keyed {
                         Algorithm::Edwards(_) | Algorithm::Quantum(_) => {
                             key.verifies(algorithm, &digest, &made)
                         }
-                        _ => key.made_digest(algorithm, &digest, &made, Salt::Any),
+                        _ => key.made_digest(algorithm, &digest, &made, Salt::ANY),
                     }
                 }));
                 if self.table == Rsa {

@@ -7,7 +7,7 @@ use super::{
     keys::{self, Secret},
     mac,
     pkeyutl::{self, How, Kind},
-    Result,
+    pss, Result,
 };
 use bu_cipher::private::Private;
 use bu_hash::Digest;
@@ -183,7 +183,11 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
         None => matches!(task, Task::Sign(..)),
     };
     let form = own.last(&["c", "r"]).filter(|_| !binary);
-    let kind = chosen.unwrap_or(digests::SHA256);
+    let told = match &task {
+        Task::Sign(_, _, how) | Task::Check(_, _, how, _) => how.digest,
+        Task::Show => None,
+    };
+    let kind = chosen.or(told).unwrap_or(digests::SHA256);
     let mut size = kind.bits / 8;
     match own.number("xoflen") {
         Some(_) if !kind.is_long() => return fail("Length can only be specified for XOF"),
@@ -266,7 +270,7 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
         let raw = match &task {
             Task::Show => raw,
             Task::Sign(key, kind, how) => {
-                let signature = pkeyutl::sign(key, how.algorithm(kind), how, &raw, kind)?;
+                let signature = pkeyutl::sign(key, how.algorithm(kind), how, &raw)?;
                 signature.ok_or_else(|| fault("Error signing data"))?
             }
             Task::Check(info, kind, how, signature) => {
@@ -397,10 +401,14 @@ fn task(own: &Args, chosen: Option<digests::Kind>) -> Result<Task> {
         Kind::Exchange => return fail("Error setting context"),
         _ if kind.is_whole() && chosen.is_some() => return fail("Error setting context"),
         _ if kind.is_whole() => None,
+        Kind::Pss(_, only) if chosen.is_none() => Some(pss::digest(only)?),
         _ => chosen.or(Some(digests::SHA256)),
     };
+    if digest.is_some_and(|own| !kind.allows(own)) {
+        return fail("Error setting context");
+    }
     let bad = |text: &str| fault(format!("Signature parameter error \"{text}\""));
-    let how = How::read(&own.all("sigopt"), bad, &kind, digest)?;
+    let how = How::read(&own.all("sigopt"), bad, &kind, digest, own.has("sign"))?;
     if let (Some(key), true) = (key, own.has("sign")) {
         return Ok(Task::Sign(key, kind, how));
     }

@@ -18,6 +18,7 @@ pub mod view;
 use crate::{Doubts, Reason};
 pub(crate) use bu_cipher::der::Der;
 use bu_cipher::quantum::Set;
+use bu_cipher::pss::{self, Terms};
 pub(crate) use bu_cipher::signature::{Algorithm, Key};
 pub use describe::{printable, Card, Sheet};
 pub use name::Naming;
@@ -105,9 +106,12 @@ pub(crate) fn fitting(scheme: u16, key: &Key, modern: bool) -> Option<Algorithm>
         (0x303, Key::Ec(..)) if !modern => Algorithm::Ec(224),
         (0x807, Key::Edwards(Ed25519, _)) => Algorithm::Edwards(Ed25519),
         (0x808, Key::Edwards(Ed448, _)) => Algorithm::Edwards(Ed448),
-        (0x804, Key::Rsa(..)) | (0x809, Key::Pss(..)) => Algorithm::Pss(256),
-        (0x805, Key::Rsa(..)) | (0x80a, Key::Pss(..)) => Algorithm::Pss(384),
-        (0x806, Key::Rsa(..)) | (0x80b, Key::Pss(..)) => Algorithm::Pss(512),
+        (0x804, Key::Rsa(..)) => Algorithm::Pss(Terms::usual(256)),
+        (0x805, Key::Rsa(..)) => Algorithm::Pss(Terms::usual(384)),
+        (0x806, Key::Rsa(..)) => Algorithm::Pss(Terms::usual(512)),
+        (0x809, Key::Pss(_, _, only)) => Algorithm::Pss(limited(256, *only)?),
+        (0x80a, Key::Pss(_, _, only)) => Algorithm::Pss(limited(384, *only)?),
+        (0x80b, Key::Pss(_, _, only)) => Algorithm::Pss(limited(512, *only)?),
         // TLS 1.3 has no PKCS #1 v1.5.
         (0x301, Key::Rsa(..)) if !modern => Algorithm::Pkcs1(224),
         (0x401, Key::Rsa(..)) if !modern => Algorithm::Pkcs1(256),
@@ -116,6 +120,16 @@ pub(crate) fn fitting(scheme: u16, key: &Key, modern: bool) -> Option<Algorithm>
         _ if modern => return crate::lattice::fitting(scheme, key),
         _ => return None,
     })
+}
+/// What a scheme with this hash means for a key for RSASSA-PSS alone. The scheme has one hash for
+/// all, and the salt is as long, but a key that names a digest for the mask makes it with that one.
+fn limited(hash: usize, only: Option<Terms>) -> Option<Terms> {
+    let own = Terms::usual(hash);
+    let own = only.map_or(own, |only| Terms {
+        mask: only.mask,
+        ..own
+    });
+    only.is_none_or(|only| only.allow(own)).then_some(own)
 }
 /// The modulus and the exponent of a server's RSA key that can encrypt. An
 /// exponent of 1 would leave the text as it is, and no key has an even one (RFC
@@ -531,10 +545,10 @@ fn public_key(mut spki: Der<'_>) -> Option<Key<'_>> {
             let (n, e) = modulus(data)?;
             Some(Key::Rsa(n, e))
         }
-        b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0a" => {
+        pss::OID => {
             // Without parameters it is for each hash (RFC 4055 section 3.1).
             let only = match algorithm.peek() {
-                Some(_) => Some(pss_hash(algorithm.seq()?)?),
+                Some(_) => Some(Terms::read(algorithm.seq()?)?),
                 None => None,
             };
             algorithm.end()?;
@@ -571,37 +585,6 @@ fn modulus(raw: &[u8]) -> Option<(&[u8], &[u8])> {
     Some(own)
 }
 
-fn sha2(mut id: Der<'_>) -> Option<usize> {
-    let bits = match id
-        .oid()?
-        .strip_prefix(b"\x60\x86\x48\x01\x65\x03\x04\x02")?
-    {
-        [1] => 256,
-        [2] => 384,
-        [3] => 512,
-        _ => return None,
-    };
-    optional_null(id)?;
-    Some(bits)
-}
-/// The hash of RSASSA-PSS-params (RFC 8017 appendix A.2.3), which has to be that
-/// of the mask as well, and have a salt of its size.
-fn pss_hash(mut params: Der<'_>) -> Option<usize> {
-    let bits = sha2(Der::sequence(params.read(0xa0)?)?)?;
-    let mut mgf = Der::sequence(params.read(0xa1)?)?;
-    if mgf.oid()?.strip_prefix(RSA)? != [8] || sha2(mgf.seq()?)? != bits {
-        return None;
-    }
-    mgf.end()?;
-    let mut salt = Der(params.read(0xa2)?);
-    if salt.number()? as usize != bits / 8 {
-        return None;
-    }
-    salt.end()?;
-    params.end()?;
-    Some(bits)
-}
-
 /// The digest of a certificate that names the end of a connection (`tls-server-end-point` of
 /// RFC 5929 section 4.1). The certificate's own signature tells the hash.
 pub fn endpoint(certificate: &[u8]) -> Option<Vec<u8>> {
@@ -609,14 +592,8 @@ pub fn endpoint(certificate: &[u8]) -> Option<Vec<u8>> {
     parts.seq()?;
     let algorithm = parts.seq()?;
     let hash = match signature_algorithm(algorithm) {
-        Some(
-            Algorithm::Ec(bits)
-            | Algorithm::Pss(bits)
-            | Algorithm::Pkcs1(bits)
-            | Algorithm::Dsa(bits),
-        ) => bits,
-        // RFC 5929 names no hash for these.
-        Some(Algorithm::Edwards(_) | Algorithm::Quantum(_)) => return None,
+        // RFC 5929 names no hash for those that hash by themselves.
+        Some(own) => own.bits()?,
         // MD5 and SHA-1 count as SHA-256.
         None => match { algorithm }.oid()? {
             [own @ .., 4 | 5] if own == RSA => 256,
@@ -658,7 +635,10 @@ fn signature_algorithm(mut alg: Der<'_>) -> Option<Algorithm> {
         [10] => {
             let params = alg.seq()?;
             alg.end()?;
-            Some(Algorithm::Pss(pss_hash(params)?))
+            // One with SHA-1 or SHA-224 vouches for nothing. Which digest makes the mask, and how
+            // long the salt is, does not matter for that (RFC 8017 section 9.1).
+            let own = Terms::read(params).filter(|own| own.hash >= 256)?;
+            Some(Algorithm::Pss(own))
         }
         suffix => {
             optional_null(alg)?;

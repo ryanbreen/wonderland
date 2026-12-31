@@ -734,6 +734,18 @@
     {"id": "ts-unfit-query", "argv": ["ts", "-query", "-in", "one.tsq", "-text"], "source": "manual", "fixture": "unfit", "env": {"OPENSSL_CONF": "/dev/null"}},
     {"id": "ts-unfit-show", "argv": ["ts", "-reply", "-in", "one.tok", "-token_in", "-token_out", "-text"], "source": "manual", "fixture": "unfit", "env": {"OPENSSL_CONF": "/dev/null"}},
     {"id": "ts-unfit-verify", "argv": ["ts", "-verify", "-digest", "55", "-in", "one.tok", "-token_in", "-CAfile", "ca.pem"], "source": "manual", "fixture": "unfit", "env": {"OPENSSL_CONF": "/dev/null"}},
-    {"id": "rehash-zeros", "argv": ["rehash", "z"], "source": "gnu", "fixture": "unfit", "tree": ["z"]}
+    {"id": "rehash-zeros", "argv": ["rehash", "z"], "source": "gnu", "fixture": "unfit", "tree": ["z"]},
+    {"id": "pss-text", "argv": ["pkey", "-in", "limits.key", "-noout", "-text"], "source": "gnu", "fixture": "pss"},
+    {"id": "pss-public", "argv": ["pkey", "-in", "limits.key", "-pubout", "-outform", "PEM"], "source": "gnu", "fixture": "pss"},
+    {"id": "pss-older", "argv": ["pkey", "-in", "plain.key", "-traditional"], "source": "manual", "fixture": "pss"},
+    {"id": "pss-check", "argv": ["dgst", "-prverify", "limits.key", "-signature", "sig", "msg"], "source": "gnu", "fixture": "pss"},
+    {"id": "pss-check-other-digest", "argv": ["dgst", "-sha256", "-prverify", "limits.key", "-signature", "sig", "msg"], "source": "manual", "fixture": "pss"},
+    {"id": "pss-short-salt", "argv": ["dgst", "-sigopt", "rsa_pss_saltlen:10", "-sign", "limits.key", "msg"], "source": "manual", "fixture": "pss"},
+    {"id": "pss-pkcs1", "argv": ["pkeyutl", "-sign", "-inkey", "plain.key", "-in", "msg", "-pkeyopt", "rsa_padding_mode:pkcs1"], "source": "manual", "fixture": "pss"},
+    {"id": "pss-recover", "argv": ["pkeyutl", "-verifyrecover", "-inkey", "limits.key", "-in", "sig"], "source": "gnu", "fixture": "pss"},
+    {"id": "pss-encrypt", "argv": ["pkeyutl", "-encrypt", "-inkey", "plain.key", "-in", "msg"], "source": "manual", "fixture": "pss"},
+    {"id": "pss-certificate", "argv": ["x509", "-in", "limits.crt", "-noout", "-text"], "source": "gnu", "fixture": "pss"},
+    {"id": "pss-verify", "argv": ["verify", "-CAfile", "limits.crt", "limits.crt"], "source": "gnu", "fixture": "pss"},
+    {"id": "pss-bad-option", "argv": ["genpkey", "-algorithm", "RSA-PSS", "-pkeyopt", "rsa_padding_mode:pss"], "source": "manual", "fixture": "pss"}
   ]
 }

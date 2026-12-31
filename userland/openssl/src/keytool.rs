@@ -196,7 +196,7 @@ fn public_text(info: &[u8]) -> String {
 }
 fn is_sound(key: &Private) -> bool {
     match key {
-        Private::Rsa(own) => Rsa::of(own).is_some_and(|own| own.is_sound()),
+        Private::Rsa(own) | Private::Pss(own, _) => Rsa::of(own).is_some_and(|own| own.is_sound()),
         Private::Field(own) => own.group.flaw().is_none(),
         Private::Quantum(own) => own.is_good(),
         // The public half of the others comes from the private one here, so it fits.
@@ -226,9 +226,11 @@ pub fn rsa(args: &[OsString]) -> Result<()> {
     let (path, form) = (own.value("in"), own.told_form("inform"));
     let key = Key::read(is_public, path, form, first.as_ref())?;
     let info = key.info(None);
-    if !matches!(Public::read(&info), Some(Public::Rsa(..))) {
-        return fail("Not an RSA key");
-    }
+    let kind = match Public::read(&info) {
+        Some(Public::Rsa(..)) => "RSA",
+        Some(Public::Pss(..)) => "RSA-PSS",
+        _ => return fail("Not an RSA key"),
+    };
     let gives_public = own.has("pubout") || own.has("RSAPublicKey_out") || is_public;
     let mut out = Out::open("", own.value("out"))?;
     if own.has("text") {
@@ -264,7 +266,7 @@ pub fn rsa(args: &[OsString]) -> Result<()> {
             let mut inside = Der::sequence(&info).unwrap_or(Der(&[]));
             inside.seq();
             let raw = inside.aligned_bits().unwrap_or_default();
-            keys::put(&mut out, der, "RSA PUBLIC KEY", raw);
+            keys::put(&mut out, der, &format!("{kind} PUBLIC KEY"), raw);
         }
         _ => keys::put(&mut out, der, "PUBLIC KEY", &info),
     }
@@ -436,6 +438,8 @@ pub fn pkey(args: &[OsString]) -> Result<()> {
                     der,
                     older: if der {
                         keys::has_older(key)
+                    } else if matches!(key, Private::Pss(..)) && own.has("traditional") {
+                        return fail("unable to write key");
                     } else {
                         own.has("traditional")
                     },
@@ -617,16 +621,16 @@ pub fn pkcs8(args: &[OsString]) -> Result<()> {
             Err(_) => return fail("Error decrypting key"),
         }
     };
-    let Some(key) = keys::opened(&info.0)? else {
+    let Some(key) = Private::der(&info.0) else {
         return fail("Error converting key");
     };
     let mut save = Save {
         der,
-        older: own.has("traditional"),
+        older: own.has("traditional") && !matches!(key, Private::Pss(..)),
         ..Save::default()
     };
     // DER has always had the form of the kind here (openssl-pkcs8(1ssl), -traditional).
-    save.older |= der && key.older().is_some();
+    save.older |= der && keys::has_older(&key);
     out.secret(&save.bytes(&key)?.0);
     out.close()
 }

@@ -451,7 +451,7 @@ pub fn exchange(group: u16, field: usize) -> Option<String> {
 pub fn key(info: &[u8]) -> (String, usize) {
     use keys::Public;
     match Public::read(info) {
-        Some(Public::Rsa(n, ..)) => {
+        Some(Public::Rsa(n, ..) | Public::Pss(n, ..)) => {
             let bits = keys::bits(n);
             (format!("RSA, {bits} (bit)"), bits)
         }

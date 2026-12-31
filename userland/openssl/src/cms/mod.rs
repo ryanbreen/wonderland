@@ -15,7 +15,7 @@ use super::{
     digests::{self, Kind},
     fail, fault,
     files::{self, Out},
-    generate, keys, make,
+    generate, keys, make, pss,
     trust::{self, Trust},
     Fault, Result,
 };
@@ -715,9 +715,9 @@ impl<'a> Task<'a> {
     /// Those who sign.
     fn hands(&self) -> Result<Vec<Hand>> {
         let digest = match self.own.text("md") {
-            None => digests::SHA256,
+            None => None,
             Some(name) => match digests::chosen(&[name.to_string()]) {
-                Ok(Some(own)) => own,
+                Ok(Some(own)) => Some(own),
                 _ if digests::is(&name) => return Err(digests::chosen(&[name.into()]).unwrap_err()),
                 _ => {
                     let name = format!("Unknown option or message digest: {name}");
@@ -745,15 +745,24 @@ impl<'a> Task<'a> {
                 return end(3, "The private key does not belong to the certificate");
             }
             let options: Vec<_> = own.options.iter().map(|own| own.into()).collect();
-            let how = with(3, make::How::read(Some(digest), &options))?;
-            if how.pss && !matches!(key, Private::Rsa(_)) {
-                return end(3, "parameter error \"rsa_padding_mode:pss\"");
+            let how = with(3, make::How::read(digest, &options))?;
+            let digest = match (digest, &key) {
+                (Some(own), _) => own,
+                (None, Private::Pss(_, only)) => with(3, pss::digest(*only))?,
+                (None, _) => digests::SHA256,
+            };
+            match (&key, how.pss) {
+                (Private::Pss(..), _) if self.is_older() => {
+                    return end(3, "signing not supported for this key type");
+                }
+                (Private::Rsa(_), _) | (Private::Pss(..), _) | (_, None) => {}
+                _ => return end(3, "parameter error \"rsa_padding_mode\""),
             }
             Ok(Hand {
                 certificate,
                 key,
                 digest,
-                pss: how.pss,
+                how,
             })
         };
         pairs.iter().map(hand).collect()

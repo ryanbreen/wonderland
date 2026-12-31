@@ -570,7 +570,7 @@ impl Office {
                 certificate,
                 key,
                 digest,
-                pss: false,
+                how: make::How::default(),
             },
             chain,
             naming: (naming, yes("ess_cert_id_chain")?),

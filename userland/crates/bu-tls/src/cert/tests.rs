@@ -382,7 +382,7 @@ fn rsa_signatures_rfc7520() {
         ),
         (
             "eyJhbGciOiJQUzM4NCIsImtpZCI6ImJpbGJvLmJhZ2dpbnNAaG9iYml0b24uZXhhbXBsZSJ9.",
-            Algorithm::Pss(384),
+            Algorithm::Pss(Terms::usual(384)),
             pss,
         ),
     ] {

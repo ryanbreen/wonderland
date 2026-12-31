@@ -4,7 +4,7 @@
 
 Make, show, and check keys and certificates, and try servers with TLS.
 
-Compared with **OpenSSL 3.5.10**, the version in Debian 13, in all of its [731 test cases](../../userland/openssl/suite).
+Compared with **OpenSSL 3.5.10**, the version in Debian 13, in 731 of its [743 test cases](../../userland/openssl/suite).
 
 > [!NOTE]
 > **What's missing:** `cmp`, `engine`, `errstr`, `fipsinstall`, `s_time`, `sess_id`, `skeyutl`, and `srp`. Keys for SM2, keys for RSA-PSS alone, and connections that use ML-DSA. [Limits](#limits) has more.
@@ -126,7 +126,7 @@ openssl command [options] [argument]...
 
 Each task has a command of its own, such as `openssl req` for a certificate. The name of a digest or of a cipher is a command too: `openssl sha256` is `openssl dgst -sha256`, and `openssl aes-256-cbc` is `openssl enc -aes-256-cbc`. `openssl help` lists all of them, and `-help` after the name of a command its options.
 
-Keys are RSA of 1024 to 8192 bits, on the curves P-256, P-384, P-521, and brainpool (256, 384, and 512 bits, r1), Ed25519, Ed448, X25519, and X448, for DSA and Diffie-Hellman, and against quantum computers ML-KEM (FIPS 203), ML-DSA (FIPS 204), and SLH-DSA (FIPS 205).
+Keys are RSA of 1024 to 8192 bits, for every use or for RSASSA-PSS alone, on the curves P-256, P-384, P-521, and brainpool (256, 384, and 512 bits, r1), Ed25519, Ed448, X25519, and X448, for DSA and Diffie-Hellman, and against quantum computers ML-KEM (FIPS 203), ML-DSA (FIPS 204), and SLH-DSA (FIPS 205).
 
 ### Files
 
@@ -202,10 +202,10 @@ An exponent other than 3 and 65537 is made with `genpkey -pkeyopt rsa_keygen_pub
 Make a private key. The name of a cipher, such as `-aes256`, locks the file with a password.
 
 - **`-algorithm NAME`**\
-  Make a key of this kind: RSA, EC, ED25519, ED448, X25519, X448, DSA, DH, or DHX. Against quantum computers there are ML-KEM-512, 768, and 1024, ML-DSA-44, 65, and 87, and SLH-DSA-SHA2 or SLH-DSA-SHAKE with 128s, 128f, 192s, 192f, 256s, or 256f behind them.
+  Make a key of this kind: RSA, RSA-PSS, EC, ED25519, ED448, X25519, X448, DSA, DH, or DHX. Against quantum computers there are ML-KEM-512, 768, and 1024, ML-DSA-44, 65, and 87, and SLH-DSA-SHA2 or SLH-DSA-SHAKE with 128s, 128f, 192s, 192f, 256s, or 256f behind them.
 
 - **`-pkeyopt NAME:VALUE`**\
-  Set one of these. For RSA: `rsa_keygen_bits`, `rsa_keygen_pubexp`. For EC: `ec_paramgen_curve` or group. For DH and DHX: group (such as ffdhe2048, `modp_2048`, or `dh_2048_256`), `dh_paramgen_prime_len`, `dh_paramgen_subprime_len`, `dh_paramgen_generator`, `dh_paramgen_type`, `dh_rfc5114`, `priv_len`. For DSA: `dsa_paramgen_bits`, `dsa_paramgen_q_bits`, `dsa_paramgen_md`. For ML-KEM, ML-DSA, and SLH-DSA: hexseed, which everyone on the machine can see.
+  Set one of these. For RSA: `rsa_keygen_bits`, `rsa_keygen_pubexp`. For RSA-PSS those too, and `rsa_pss_keygen_md`, `rsa_pss_keygen_mgf1_md`, and `rsa_pss_keygen_saltlen`. Each of the last three limits what the key signs: to one digest, to one digest for the mask, and to salts of so many bytes or more. What is not told is then SHA-1, SHA-1, and 20. For EC: `ec_paramgen_curve` or group. For DH and DHX: group (such as ffdhe2048, `modp_2048`, or `dh_2048_256`), `dh_paramgen_prime_len`, `dh_paramgen_subprime_len`, `dh_paramgen_generator`, `dh_paramgen_type`, `dh_rfc5114`, `priv_len`. For DSA: `dsa_paramgen_bits`, `dsa_paramgen_q_bits`, `dsa_paramgen_md`. For ML-KEM, ML-DSA, and SLH-DSA: hexseed, which everyone on the machine can see.
 
 - **`-paramfile FILE`**\
   Make a key with the parameters in this file. They are tested first: the prime and the order have to be primes that belong together, the order of 160 bits or more, and the generator has to make a group of that order. Parameters for DH without an order need a prime, and a generator that makes more than a few numbers: its order is refused when all of its prime factors are below 8192. dhparam `-check` asks for a safe prime too.
@@ -652,6 +652,9 @@ Make or check the signature of a digest, or of a file with `-rawin`, encrypt a s
 - **`RSA`**\
   digest, `rsa_padding_mode` (pkcs1, pss, oaep, or none), `rsa_pss_saltlen`, `rsa_mgf1_md`, `rsa_oaep_md`, `rsa_oaep_label` in hexadecimal digits, and `rsa_pkcs1_implicit_rejection`. A text that does not open gives other bytes and no error with pkcs1, unless the last one is 0.
 
+- **`RSA-PSS`**\
+  digest, `rsa_pss_saltlen`, and `rsa_mgf1_md`, within the limits of the key.
+
 - **`EC`**, **`DSA`**\
   digest.
 
@@ -844,7 +847,7 @@ Without `-subj` the names are asked for, as the section `distinguished_name` of 
   The format of that: PEM, DER, or P12.
 
 - **`-newkey KIND`**\
-  Make a key: rsa, rsa:BITS, ec:FILE with the curve, or ed25519.
+  Make a key: rsa, rsa:BITS, rsa-pss, ec:FILE with the curve, or ed25519.
 
 - **`-pkeyopt NAME:VALUE`**\
   An option for the new key, as in genpkey.
@@ -3170,9 +3173,9 @@ subjectAltName = DNS:www.example.com, IP:192.0.2.7
 What is not here is refused with a line that says so, and never passed over.
 
 - These commands are missing: cmp, engine, errstr, fipsinstall, `s_time`, `sess_id`, skeyutl, and srp.
-- There are no SM2 keys, no keys for RSA-PSS alone, and no other curves, such as secp256k1.
+- There are no SM2 keys, and no other curves, such as secp256k1.
 - Of the digests, MD4, MDC2, and Whirlpool are missing, and of the ciphers single DES, RC2, RC4, Blowfish, CAST5, SEED, ARIA, and SM4. RSA, DSA, and EC keys sign with none of SHA-3, SM3, BLAKE2, and the short forms of SHA-512.
-- `cms` and `smime` take RSA, DSA, and EC certificates, and no others. They hold a message in memory, which can have 2 GiB, and salts for RSA-PSS are as long as the digest.
+- `cms` and `smime` take RSA, DSA, and EC certificates, and no others. They hold a message in memory, which can have 2 GiB.
 - `ocsp` does not judge the certificate of a server that it asks over TLS. The signature of the answer counts.
 - `kdf` has no HMAC-DRBG-KDF, PVKKDF, and PBKDF1, and `mac` none of the codes of BLAKE2.
 - `speed` has no `-primes`, `-mb`, and `-config`, and times nothing that is missing here.

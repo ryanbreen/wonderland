@@ -108,7 +108,7 @@ const OPTIONS: &[Row] = &[
     (
         "newkey",
         Any("KIND"),
-        "make a key: rsa, rsa:BITS, ec:FILE with the curve, or ed25519",
+        "make a key: rsa, rsa:BITS, rsa-pss, ec:FILE with the curve, or ed25519",
     ),
     (
         "pkeyopt",
@@ -484,9 +484,10 @@ impl<'a> Req<'a> {
         let bits = self
             .get("default_bits")
             .and_then(|own| own.trim().parse().ok());
-        let usual = Plan::Rsa {
+        let usual = |alone| Plan::Rsa {
             bits: bits.unwrap_or(2048),
             exponent: 65537,
+            alone,
         };
         let text = self.own.text("newkey").unwrap_or("rsa".into());
         let (name, rest) = match text.split_once(':') {
@@ -494,11 +495,11 @@ impl<'a> Req<'a> {
             None => (&text[..], None),
         };
         let mut plan = if !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()) {
-            Plan::sized(&text)?
-        } else if name == "rsa"
+            Plan::sized(&text, false)?
+        } else if ["rsa", "rsa-pss"].contains(&name)
             && rest.is_some_and(|own| own.starts_with(|c: char| c.is_ascii_digit()))
         {
-            Plan::sized(rest.unwrap_or_default())?
+            Plan::sized(rest.unwrap_or_default(), name == "rsa-pss")?
         } else {
             let file = |path: &str| match Path::new(path).exists() {
                 true => super::params::file(path.as_ref()).map(Plan::of),
@@ -506,7 +507,7 @@ impl<'a> Req<'a> {
             };
             match (Plan::named(name)?, rest) {
                 (_, Some(rest)) if name == "param" => file(rest)?,
-                (Some(Plan::Rsa { .. }), None) => usual,
+                (Some(Plan::Rsa { alone, .. }), None) => usual(alone),
                 (Some(own), None) => own,
                 (Some(own), Some(rest)) => match file(rest)? {
                     other if own.name() == other.name() => other,

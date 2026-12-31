@@ -159,7 +159,7 @@ fn damaged_keys() {
                 if let Private::Rsa(own) = &own {
                     bu_cipher::fresh::Rsa::of(own).map(|own| own.is_sound());
                 }
-                let how = keys::algorithm(&own, None, false);
+                let how = keys::algorithm(&own, &super::make::How::default());
                 let _ = how.and_then(|how| keys::sign(&own, how, b"text"));
             }
         }
@@ -289,7 +289,7 @@ fn damaged_groups() {
         }
         if let Ok(own) = keys::from(raw, None, None, None, "key") {
             let _ = keys::text(&own, true);
-            let how = keys::algorithm(&own, None, false);
+            let how = keys::algorithm(&own, &super::make::How::default());
             let _ = how.and_then(|how| keys::sign(&own, how, b"text"));
             for info in &theirs {
                 keys::shared(&own, info);

@@ -4,8 +4,8 @@ use super::{
     der::{self, Der},
     ec, edwards, field, fresh, hash, hmac, locked,
     pem::{decode, texts},
-    quantum, random, rsa,
-    signature::{pkcs1, pss, Algorithm, Key},
+    pss, quantum, random, rsa,
+    signature::{self, pkcs1, Algorithm, Key},
     x25519::x25519_basepoint,
     x448,
 };
@@ -20,6 +20,8 @@ pub enum Private {
     /// The same for X448.
     Longer([u8; 56]),
     Rsa(rsa::Private),
+    /// An RSA key for RSASSA-PSS alone, and what it may sign, if it says so.
+    Pss(rsa::Private, Option<pss::Terms>),
     /// A key for DSA or Diffie-Hellman.
     Field(field::Own),
     /// A key against quantum computers.
@@ -79,7 +81,7 @@ impl Private {
         Self::curve(own.or(oid)?, scalar)
     }
     /// RSAPrivateKey (RFC 8017 appendix A.1.2) with two primes.
-    fn pkcs1(raw: &[u8]) -> Option<Self> {
+    fn pkcs1(raw: &[u8]) -> Option<rsa::Private> {
         let mut seq = Der::sequence(raw)?;
         if seq.read(2)? != [0] {
             return None;
@@ -94,7 +96,7 @@ impl Private {
         {
             own = own.with(p, q, inverse);
         }
-        Some(Self::Rsa(own))
+        Some(own)
     }
     /// PrivateKeyInfo (RFC 5208 section 5).
     fn pkcs8(raw: &[u8]) -> Option<Self> {
@@ -106,8 +108,15 @@ impl Private {
         let key = seq.read(4)?;
         match algorithm.oid()? {
             EC => Self::sec1(key, Some(algorithm.oid()?)),
-            // The last byte tells a key for PSS alone from one for each use.
-            RSA | b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0a" => Self::pkcs1(key),
+            RSA => Self::pkcs1(key).map(Self::Rsa),
+            pss::OID => {
+                let terms = match algorithm.peek() {
+                    Some(_) => Some(pss::Terms::read(algorithm.seq()?)?),
+                    None => None,
+                };
+                algorithm.end()?;
+                Some(Self::Pss(Self::pkcs1(key)?, terms))
+            }
             oid if field::Kind::of(oid).is_some() => {
                 let group = field::Group::read(field::Kind::of(oid)?, algorithm.0)?;
                 let mut key = Der(key);
@@ -115,9 +124,10 @@ impl Private {
                 key.end()?;
                 Some(Self::Field(own))
             }
-            oid if quantum::Set::of(oid).is_some() => {
-                Some(Self::Quantum(quantum::Own::read(quantum::Set::of(oid)?, key)?))
-            }
+            oid if quantum::Set::of(oid).is_some() => Some(Self::Quantum(quantum::Own::read(
+                quantum::Set::of(oid)?,
+                key,
+            )?)),
             oid => {
                 // RFC 8410 section 7.
                 let mut key = Der(key);
@@ -137,7 +147,7 @@ impl Private {
     pub fn der(raw: &[u8]) -> Option<Self> {
         Self::pkcs8(raw)
             .or_else(|| Self::sec1(raw, None))
-            .or_else(|| Self::pkcs1(raw))
+            .or_else(|| Self::pkcs1(raw).map(Self::Rsa))
             .or_else(|| field::older(raw).map(Self::Field))
     }
     /// The first key of a file. Only PEM tells that a key has a password.
@@ -175,6 +185,7 @@ impl Private {
         match self {
             Self::Curve(name, key) => Some(("EC PRIVATE KEY", fresh::sec1(*name, &**key, true))),
             Self::Rsa(key) => Some(("RSA PRIVATE KEY", fresh::Rsa::of(key)?.der())),
+            Self::Pss(key, _) => Some(("RSA-PSS PRIVATE KEY", fresh::Rsa::of(key)?.der())),
             Self::Field(key) if key.group.kind == field::Kind::Dsa => {
                 Some(("DSA PRIVATE KEY", key.older()))
             }
@@ -190,6 +201,7 @@ impl Private {
         Some(match self {
             Self::Curve(name, key) => fresh::curve_info(*name, &**key),
             Self::Rsa(key) => fresh::Rsa::of(key)?.info(),
+            Self::Pss(key, limits) => alone(&fresh::Rsa::of(key)?, *limits),
             Self::Edwards(name, seed) => {
                 fresh::info(&[&der::value(6, name.oid())], der::value(4, seed))
             }
@@ -214,10 +226,10 @@ impl Private {
                 (group.kind.oid(), group.der(), der::integer(&own.public()))
             }
             Self::Quantum(own) => (own.set().oid(), Vec::new(), own.public().to_vec()),
-            Self::Rsa(key) => {
-                let (n, e) = key.public();
-                let e = der::integer(&e.to_be_bytes());
-                (RSA, vec![5, 0], der::sequence(&[&der::integer(n), &e]))
+            Self::Rsa(key) => (RSA, vec![5, 0], numbers(key)),
+            Self::Pss(key, terms) => {
+                let terms = terms.map_or(Vec::new(), pss::Terms::der);
+                (pss::OID, terms, numbers(key))
             }
         };
         let algorithm = der::sequence(&[&der::value(6, oid), &more]);
@@ -231,7 +243,7 @@ impl Private {
             (Self::Edwards(name, seed), Key::Edwards(other, point)) => {
                 *name == other && name.public(seed) == point
             }
-            (Self::Rsa(own), Key::Rsa(n, e) | Key::Pss(n, e, _)) => {
+            (Self::Rsa(own), Key::Rsa(n, e)) | (Self::Pss(own, _), Key::Pss(n, e, _)) => {
                 let (own, less) = own.public();
                 let less = less.to_be_bytes();
                 own == n && less.iter().skip_while(|b| **b == 0).eq(e)
@@ -255,51 +267,36 @@ impl Private {
                 Ok(Some(signature))
             }
             (Self::Quantum(own), _) => own.sign(message, &quantum::How::default()),
-            (
-                _,
-                Algorithm::Ec(bits)
-                | Algorithm::Pss(bits)
-                | Algorithm::Pkcs1(bits)
-                | Algorithm::Dsa(bits),
-            ) => self.sign_digest(algorithm, &hash(bits, message), None),
-            _ => Ok(None),
+            _ => match algorithm.bits() {
+                Some(bits) => self.sign_digest(algorithm, &hash(bits, message)),
+                None => Ok(None),
+            },
         }
     }
-    /// The signature of the digest of a message, for each algorithm that has one. RSASSA-PSS takes
-    /// a salt of so many bytes, or of as many as the digest has.
-    pub fn sign_digest(
-        &self,
-        algorithm: Algorithm,
-        digest: &[u8],
-        salt: Option<usize>,
-    ) -> io::Result<Option<Vec<u8>>> {
-        let signature = self.signature(algorithm, digest, salt);
+    /// The signature of the digest of a message, for each algorithm that has one.
+    pub fn sign_digest(&self, algorithm: Algorithm, digest: &[u8]) -> io::Result<Option<Vec<u8>>> {
+        let signature = self.signature(algorithm, digest);
         super::clear_stack();
         signature
     }
     #[inline(never)]
-    fn signature(
-        &self,
-        algorithm: Algorithm,
-        digest: &[u8],
-        salt: Option<usize>,
-    ) -> io::Result<Option<Vec<u8>>> {
+    fn signature(&self, algorithm: Algorithm, digest: &[u8]) -> io::Result<Option<Vec<u8>>> {
         Ok(match (self, algorithm) {
             (Self::Curve(_, key), Algorithm::Ec(bits)) => {
                 let pair = key.sign(digest, &|key: &[u8], text: &[u8]| hmac(bits, key, text));
                 pair.map(|(r, s)| der::sequence(&[&der::integer(&r), &der::integer(&s)]))
             }
-            (Self::Rsa(key), Algorithm::Pss(bits)) => {
-                let salt = salt.unwrap_or(bits / 8);
-                let room = (key.bits() - 1).div_ceil(8);
-                if room < bits / 8 + salt + 2 {
+            (Self::Pss(_, Some(only)), Algorithm::Pss(own)) if !only.allow(own) => None,
+            (Self::Rsa(key) | Self::Pss(key, _), Algorithm::Pss(own)) => {
+                if signature::room(key.bits(), own.hash).is_none_or(|most| own.salt > most) {
                     return Ok(None);
                 }
-                let mut own = Vec::new();
-                while own.len() < salt {
-                    own.extend(random::<64>()?);
+                let mut salt = Vec::new();
+                while salt.len() < own.salt {
+                    salt.extend(random::<64>()?);
                 }
-                Some(key.sign(&pss(bits, digest, &own[..salt], key.bits())))
+                let text = signature::pss(own, digest, &salt[..own.salt], key.bits());
+                Some(key.sign(&text))
             }
             (Self::Rsa(key), Algorithm::Pkcs1(bits)) => {
                 let size = key.bits().div_ceil(8);
@@ -324,6 +321,17 @@ impl Private {
     }
 }
 
+/// An RSA key as PrivateKeyInfo that is for RSASSA-PSS alone (RFC 4055 section 3.1).
+pub fn alone(key: &fresh::Rsa, limits: Option<pss::Terms>) -> Vec<u8> {
+    let limits = limits.map_or(Vec::new(), pss::Terms::der);
+    fresh::info(&[&der::value(6, pss::OID), &limits], key.der())
+}
+/// The modulus and the exponent of a key as RSAPublicKey (RFC 8017 appendix A.1.1).
+fn numbers(key: &rsa::Private) -> Vec<u8> {
+    let (n, e) = key.public();
+    der::sequence(&[&der::integer(n), &der::integer(&e.to_be_bytes())])
+}
+
 /// The first key of RFC 7748 section 6.1 in the form of RFC 8410: it is read, it is written the same
 /// way, and its public key is that of the vector.
 #[test]
@@ -336,7 +344,8 @@ fn key_that_signs_nothing() {
     assert!(own.older().is_none());
     assert_eq!(own.sign(Algorithm::Pkcs1(256), b"text").unwrap(), None);
     let public = own.public();
-    let point = "302a300506032b656e0321008520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a";
+    let point =
+        "302a300506032b656e0321008520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a";
     assert_eq!(public, super::bytes(point));
 }
 /// Salts of any size, which only a check for any or for that size takes.
@@ -350,12 +359,60 @@ fn salts_of_other_sizes() {
     let (n, e) = key.public();
     let (digest, e) = (hash(256, b"text"), e.to_be_bytes());
     let public = Key::Rsa(n, &e[1..]);
-    let how = Algorithm::Pss(256);
+    let usual = pss::Terms::usual(256);
+    let of = |salt| Algorithm::Pss(pss::Terms { salt, ..usual });
     for salt in [0, 20, 94] {
-        let signature = own.sign_digest(how, &digest, Some(salt)).unwrap().unwrap();
-        let made = |salt| public.made_digest(how, &digest, &signature, salt);
-        assert!(made(Salt::Any) && made(Salt::Of(salt)) && !made(Salt::Of(32)));
-        assert!(!public.made(how, b"text", &signature));
+        let signature = own.sign_digest(of(salt), &digest).unwrap().unwrap();
+        let made = |salt| public.made_digest(of(32), &digest, &signature, salt);
+        assert!(
+            made(Salt::From(salt))
+                && !made(Salt::From(salt + 1))
+                && made(Salt::Of(salt))
+                && !made(Salt::Of(32))
+        );
+        assert!(public.made(of(salt), b"text", &signature));
+        assert!(!public.made(of(32), b"text", &signature));
     }
-    assert_eq!(own.sign_digest(how, &digest, Some(95)).unwrap(), None);
+    assert_eq!(own.sign_digest(of(95), &digest).unwrap(), None);
+}
+/// A key for RSASSA-PSS alone keeps its numbers, and signs and checks nothing else.
+#[test]
+fn keys_with_limits() {
+    let raw = fresh::Rsa::new(1024).unwrap().der();
+    let only = pss::Terms {
+        mask: 160,
+        salt: 40,
+        ..pss::Terms::usual(256)
+    };
+    for terms in [None, Some(only)] {
+        let info = Private::Pss(Private::pkcs1(&raw).unwrap(), terms)
+            .info()
+            .unwrap();
+        let own = Private::der(&info).unwrap();
+        assert!(matches!(&own, Private::Pss(_, found) if *found == terms));
+        assert_eq!(own.info(), Some(info));
+        let Private::Pss(key, _) = &own else {
+            unreachable!()
+        };
+        let (n, e) = key.public();
+        let e = e.to_be_bytes();
+        let public = Key::Pss(n, &e[1..], terms);
+        assert!(own.fits(public) && !own.fits(Key::Rsa(n, &e[1..])));
+        let made = |how| own.sign(how, b"text").unwrap();
+        assert!(made(Algorithm::Pkcs1(256)).is_none());
+        let signature = made(Algorithm::Pss(only)).unwrap();
+        assert!(public.made(Algorithm::Pss(only), b"text", &signature));
+        for other in [
+            pss::Terms { salt: 39, ..only },
+            pss::Terms { mask: 256, ..only },
+            pss::Terms { hash: 384, ..only },
+        ] {
+            let other = Algorithm::Pss(other);
+            assert_eq!(made(other).is_some(), terms.is_none());
+            let own = Key::Rsa(n, &e[1..]);
+            if let Some(signature) = made(other) {
+                assert!(own.made(other, b"text", &signature));
+            }
+        }
+    }
 }

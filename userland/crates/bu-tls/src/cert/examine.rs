@@ -5,7 +5,10 @@
 use super::revoked::Revocations;
 use super::view::{key, View};
 use super::{signature_algorithm, Algorithm, Certificate, Der, Key};
-use bu_cipher::field;
+use bu_cipher::{
+    field,
+    pss::{self, Terms},
+};
 use std::net::IpAddr;
 
 /// What a certificate can be for.
@@ -205,6 +208,11 @@ impl View<'_> {
 /// How a certificate is signed, with the hashes that no one should use any more.
 pub fn algorithm(own: Der) -> Option<Algorithm> {
     signature_algorithm(own).or_else(|| match { own }.oid()? {
+        pss::OID => {
+            let mut own = own;
+            own.oid()?;
+            Terms::read(own.seq()?).map(Algorithm::Pss)
+        }
         b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x05" => Some(Algorithm::Pkcs1(160)),
         b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x04" => Some(Algorithm::Pkcs1(128)),
         b"\x2a\x86\x48\xce\x3d\x04\x01" => Some(Algorithm::Ec(160)),
@@ -426,21 +434,14 @@ fn levels(chain: &Chain, question: &Question, events: &mut Vec<(u8, usize)>) {
         // What the last one says about itself vouches for nothing.
         if at + 1 < chain.len() || at == 0 && !own.own_issuer() {
             let own = match algorithm(own.signed.algorithm) {
-                Some(
-                    Algorithm::Ec(bits)
-                    | Algorithm::Pss(bits)
-                    | Algorithm::Pkcs1(bits)
-                    | Algorithm::Dsa(bits),
-                ) => {
-                    // Two texts with one hash are found sooner than by chance for the older ones.
-                    match bits {
-                        128 => 39,
-                        160 => 63,
-                        bits => bits / 2,
-                    }
-                }
                 Some(Algorithm::Edwards(_)) => 128,
                 Some(Algorithm::Quantum(set)) => set.strength(),
+                // Two texts with one hash are found sooner than by chance for the older ones.
+                Some(own) => match own.bits().unwrap_or_default() {
+                    128 => 39,
+                    160 => 63,
+                    bits => bits / 2,
+                },
                 None => 0,
             };
             if own < need {

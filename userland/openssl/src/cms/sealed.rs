@@ -728,7 +728,7 @@ impl For {
                 let unnamed =
                     || fault("The certificate of a recipient has no identifier of its key");
                 match Public::read(view.info) {
-                    Some(Public::Rsa(n, e, false)) => {
+                    Some(Public::Rsa(n, e)) => {
                         let (how, sealed) = manner.padded(n, e, key)?;
                         let version = if *keyid { 2 } else { 0 };
                         let who = signed::who(&view, *keyid, 0x80).ok_or_else(unnamed)?;

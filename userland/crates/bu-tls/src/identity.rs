@@ -7,7 +7,7 @@ use super::*;
 use bu_cipher::{
     pem::blocks,
     private::{Ask, Private, Unread},
-    signature::{roomy, Algorithm, Key},
+    signature::{room, Algorithm, Key},
 };
 
 /// What a client answers with when a server asks for its certificate.
@@ -133,9 +133,10 @@ impl Identity {
     /// The same, with the key of the certificate at hand.
     fn fit(&self, scheme: u16, own: &Key, modern: bool) -> Option<Algorithm> {
         let algorithm = fitting(scheme, own, modern)?;
-        let fits = match (&self.key, algorithm, own) {
-            (_, Algorithm::Pss(bits), Key::Pss(_, _, Some(only))) if bits != *only => false,
-            (Private::Rsa(key), Algorithm::Pss(bits), _) => roomy(key.bits(), bits),
+        let fits = match (&self.key, algorithm) {
+            (Private::Rsa(key) | Private::Pss(key, _), Algorithm::Pss(own)) => {
+                room(key.bits(), own.hash).is_some_and(|most| own.salt <= most)
+            }
             _ => true,
         };
         fits.then_some(algorithm)
