@@ -2,6 +2,7 @@
 use crate::{
     place::{Free, Grain},
     show::plain,
+    start,
     talk::{Answer, Result, Stop, Talk},
     unit::Shape,
 };
@@ -21,6 +22,9 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+
+/// What parted leaves at the start of a disk that has no table.
+const NO_TABLE: &[u8] = b"GNU Parted Loopback 0";
 
 pub enum Label {
     /// No table, or none that this program can change.
@@ -442,9 +446,14 @@ impl Disk {
         Err(Stop::Changed)
     }
 
-    /// Write the table, and give its partitions to the kernel.
+    /// Write the table, and give its partitions to the kernel. A disk with a DOS table that has
+    /// nothing to start from gets it.
     pub fn write(&mut self, table: &mut Table, talk: &mut Talk) -> Result<()> {
-        self.commit(table, [Bytes::new(), Bytes::new()], false, talk)
+        let mut after = Bytes::new();
+        if table.is_dos() && self.bytes(0, 1)?.iter().take(start::ROOM).all(|b| *b == 0) {
+            after.push((0, start::code()));
+        }
+        self.commit(table, [Bytes::new(), after], false, talk)
     }
 
     /// Write the table with these other bytes before and after it, if the disk still has what
@@ -478,8 +487,9 @@ impl Disk {
         self.is_changed = true;
         self.put(&after, talk)?;
         // What counts from now on is what the disk has.
-        match self.look().map(|reading| reading.table) {
-            Ok(Some(new)) => *table = new,
+        match self.look() {
+            Ok(Reading { table: Some(new), .. }) => *table = new,
+            Ok(reading) if reading.is_marked => {}
             _ => return talk.error(format!("{} does not have the new table.", self.name())),
         }
         // The kernel drops no partition that is open here. The claim on the disk stays.
@@ -522,8 +532,16 @@ impl Disk {
     }
 
     /// Write a new table, and clear what the old one leaves, so that no one takes the disk for
-    /// what it was. IS_AGREED tells that the user knows of partitions in use.
-    pub fn write_new(&mut self, table: &mut Table, remains: &[bu_part::reader::Run], is_agreed: bool, talk: &mut Talk) -> Result<()> {
+    /// what it was. IS_LOOP asks for the text that stands for no table instead of this one, and
+    /// IS_AGREED tells that the user knows of partitions in use.
+    pub fn write_new(
+        &mut self,
+        table: &mut Table,
+        is_loop: bool,
+        remains: &[bu_part::reader::Run],
+        is_agreed: bool,
+        talk: &mut Talk,
+    ) -> Result<()> {
         if table.is_dos() || table.is_gpt() {
             self.count(table, None);
         }
@@ -533,7 +551,18 @@ impl Disk {
         let mut clear: Bytes = remains.iter().map(|[at, count]| (at * size, vec![0; (count * size) as usize])).collect();
         // The start goes last: until then, the first copy of a GPT is whole.
         clear.reverse();
-        self.commit(table, [clear, Bytes::new()], is_agreed, talk)
+        // What starts from the disk belongs to the table that was there.
+        let after = match table.scheme {
+            _ if is_loop => {
+                let mut sector = NO_TABLE.to_vec();
+                sector.resize(size as usize, 0);
+                vec![(0, sector)]
+            }
+            Scheme::Dos => vec![(0, start::code())],
+            Scheme::Gpt => vec![(0, vec![0; start::ROOM])],
+            _ => Bytes::new(),
+        };
+        self.commit(table, [clear, after], is_agreed, talk)
     }
 
     /// The file systems of the partitions, by their first sector.

@@ -93,9 +93,9 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
     if let Some(table) = &table {
         table.readable()?;
     }
-    let problems = table.iter().flat_map(|t| match t.is_gpt() {
-        true => Vec::new(),
-        false => t.problems(),
+    let problems = table.iter().flat_map(|t| match t.is_dos() {
+        true => t.problems(),
+        false => Vec::new(),
     });
     if let Some(problem) = problems.into_iter().next() {
         return Err(io::Error::other(problem));

@@ -436,8 +436,9 @@ impl Session {
         }
         self.forget();
         let disk = self.disk.as_mut().ok_or(Stop::Failed)?;
+        // A disk without a table has the kind loop.
         let scheme = Scheme::ALL.into_iter().find(|scheme| scheme.parted_name() == kind);
-        let Ok(mut table) = disk.new_table(scheme.ok_or(Stop::Failed)?) else {
+        let Ok(mut table) = disk.new_table(scheme.unwrap_or(Scheme::Dos)) else {
             let why = match disk.shape {
                 shape if kind == "atari" && shape.sectors > i32::MAX as u64 => "large",
                 shape if kind == "atari" && shape.sector != 512 => return self.talk.error("An atari table needs sectors of 512 bytes."),
@@ -445,10 +446,13 @@ impl Session {
             };
             return self.talk.error(format!("{shown} is too {why} for a table of the type {kind}."));
         };
-        let result = disk.write_new(&mut table, &remains, is_used, &mut self.talk);
+        let result = disk.write_new(&mut table, scheme.is_none(), &remains, is_used, &mut self.talk);
         self.changed |= disk.transport != "file" && disk.is_changed;
         result?;
-        self.label = Some(Label::Table(Box::new(table)));
+        self.label = Some(match scheme {
+            Some(_) => Label::Table(Box::new(table)),
+            None => Label::Loop(None),
+        });
         Ok(())
     }
 

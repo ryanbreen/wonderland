@@ -18,7 +18,7 @@ const fn command(
     Command { name, words, about, more }
 }
 
-pub const LABELS: [&str; 9] = ["amiga", "atari", "bsd", "dvh", "gpt", "mac", "msdos", "pc98", "sun"];
+pub const LABELS: [&str; 10] = ["amiga", "atari", "bsd", "dvh", "gpt", "loop", "mac", "msdos", "pc98", "sun"];
 
 pub const COMMANDS: [Command; 19] = [
     command(
@@ -32,7 +32,7 @@ pub const COMMANDS: [Command; 19] = [
         "mklabel",
         "KIND",
         "write a new, empty partition table",
-        "All partitions of the old table are gone then. KIND is gpt or msdos, or that of a computer\nthat is no PC: amiga, atari, bsd, dvh for SGI, mac, pc98, or sun.",
+        "All partitions of the old table are gone then. KIND is gpt or msdos, or that of a computer\nthat is no PC: amiga, atari, bsd, dvh for SGI, mac, pc98, or sun. loop is a disk without a table.",
     ),
     command("mktable", "KIND", "the same as mklabel", ""),
     command(
