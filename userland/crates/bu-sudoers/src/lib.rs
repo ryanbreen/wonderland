@@ -13,7 +13,6 @@ mod date;
 mod defaults;
 pub mod editor;
 mod load;
-mod netgroup;
 mod parse;
 pub mod root;
 mod rules;

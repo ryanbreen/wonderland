@@ -409,11 +409,9 @@ fn holds(call: &Call, user: &mut dyn FnMut() -> Option<User>, name: &[u8], [left
         b"notin" => !among(),
         b"ingroup" if left == b"user" => grouped() == Some(true),
         b"notingroup" if left == b"user" => grouped() == Some(false),
-        // Nobody here knows netgroups, so neither being in one nor being out of one is sure.
-        b"innetgr" | b"notinnetgr" => {
-            call.log(ERROR, "netgroups are not known here");
-            false
-        }
+        // If it is not known, neither being in one nor being out of one is sure.
+        b"innetgr" => in_netgroup(call, "innetgr", right, call.item(Item::RemoteHost), Some(name)) == Some(true),
+        b"notinnetgr" => in_netgroup(call, "notinnetgr", right, call.item(Item::RemoteHost), Some(name)) == Some(false),
         _ => return Err(Code::ServiceErr),
     })
 }

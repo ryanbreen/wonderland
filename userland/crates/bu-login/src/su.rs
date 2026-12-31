@@ -224,7 +224,7 @@ impl Caller {
         // Also with --preserve-environment, as the original has it.
         if let Some(opened) = &opened {
             // A login shell has HOME, PATH, and the like from su itself.
-            opened.add_variables(&mut env, |_, has| !has || !request.login);
+            opened.add_variables(&mut env, Some(account.uid), |_, _, has| !has || !request.login);
         } else if self.name == "su" {
             launch::add_system_variables(&mut env, account);
         }
@@ -380,13 +380,7 @@ impl Caller {
         let error = |e: std::io::Error| self.fail(&[bu_diag::file_error(&e).as_bytes()]);
         let stop = Held::set(&[SIGTSTP], Sigaction::ignore()).map_err(error)?;
         let ending = input.catch().map_err(error)?;
-        let mut talk = Speaker::new(move |hidden, prompt| {
-            if hidden {
-                return input.secret(prompt);
-            }
-            input.print(prompt);
-            input.line(MAX_ANSWER).map(Secret)
-        });
+        let mut talk = Speaker::new(move |hidden, prompt| pam::typed(&input, hidden, prompt));
         let mut code = Code::Success;
         if self.name == "su" {
             let flags = Flags::default();

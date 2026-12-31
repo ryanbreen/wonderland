@@ -2,18 +2,25 @@
 //! user for a module, and the session that the modules open, which is closed whatever
 //! ends the program in it. A system without such rules has none of this.
 use super::{
-    input::{self, Stop},
+    input::{self, Input, Stop},
     launch::{self, Env, Limits},
     root,
+    su::MAX_ANSWER,
 };
 use bu_accounts::Account;
-use bu_pam::{Code, Ended, Flags, Handle, Secret, Talk};
-use bu_sys::{shell, SignalSet};
+use bu_pam::{Code, Ended, Flags, Handle, Item, Secret, Talk};
+use bu_shadow::Question;
+use bu_sys::{
+    shell::{self, Fork},
+    signal::{self, Sigaction},
+    SignalSet,
+};
 use std::{
     cell::{Cell, RefCell},
     ffi::{OsStr, OsString},
     io::{self, Write},
-    os::unix::ffi::OsStringExt,
+    os::{fd::AsFd, unix::ffi::OsStringExt},
+    process::ExitStatus,
     time::Duration,
 };
 
@@ -92,6 +99,152 @@ impl Talk for Speaker<'_> {
     }
     fn wait(&mut self, time: Duration) {
         self.owed = time;
+    }
+}
+
+/// What ends a program that waits for an answer.
+const ENDING: [i32; 4] = [signal::SIGHUP, signal::SIGINT, signal::SIGQUIT, signal::SIGTERM];
+
+/// What the rules say to passwd(1), chsh(1), and chfn(1): nothing on a system without them.
+pub fn answer(question: Question) -> Option<Result<(), String>> {
+    if !governs() {
+        return None;
+    }
+    let (stdin, stderr) = (io::stdin(), io::stderr());
+    let input = Input::with_output(stdin.as_fd(), stderr.as_fd(), None, &ENDING);
+    let _ending = match input.catch() {
+        Ok(ending) => ending,
+        Err(error) => return Some(Err(bu_diag::file_error(&error))),
+    };
+    // The one line of passwd -s answers every question, and none is shown.
+    let mut line = matches!(question, Question::NewPassword { from_stdin: true, .. }).then(|| input.secret_line());
+    let ask = |hidden: bool, prompt: &[u8]| match &mut line {
+        Some(Ok(line)) => Ok(Secret(line.0.clone())),
+        Some(Err(Stop::Signal(signal))) => Err(Stop::Signal(*signal)),
+        Some(Err(_)) => Ok(Secret(Vec::new())),
+        None => typed(&input, hidden, prompt),
+    };
+    let mut talk = Speaker::new(ask);
+    let said = match question {
+        Question::MayUse { caller: None, .. } => return Some(Err("no account for caller".into())),
+        Question::MayUse { tool, caller: Some(caller) } => may_use(tool, caller, &mut talk),
+        Question::NewPassword { user, expired_only, silent, .. } => {
+            let flags = Flags { expired_only, silent, ..Flags::default() };
+            new_password(user, bu_sys::user_ids().0, flags, &mut talk)
+        }
+    };
+    let code = match said {
+        Code::Success => return Some(Ok(())),
+        code => code,
+    };
+    // What ends the program does so now, whatever it was asked.
+    if let Some(Stop::Signal(signal)) = talk.stopped() {
+        input::die(signal);
+    }
+    talk.wait_out();
+    Some(Err(code.text().into()))
+}
+/// Show a prompt, and read what is typed.
+pub fn typed(input: &Input, hidden: bool, prompt: &[u8]) -> Result<Secret, Stop> {
+    if hidden {
+        return input.secret(prompt);
+    }
+    input.print(prompt);
+    input.line(MAX_ANSWER).map(Secret)
+}
+fn may_use(tool: &str, caller: &[u8], talk: &mut Speaker) -> Code {
+    let mut handle = match Handle::start(tool, tool, Some(caller)) {
+        Ok(handle) => handle,
+        Err(code) => return code,
+    };
+    match handle.authenticate(talk, Flags::default()) {
+        Code::Success => handle.account(talk, Flags::default()),
+        code => code,
+    }
+}
+/// Have a user choose a new password by the rules of passwd(1). `caller` is the real user ID of
+/// whoever asks for it: only root needs no old one.
+pub fn new_password(user: &[u8], caller: u32, flags: Flags, talk: &mut Speaker) -> Code {
+    let mut handle = match Handle::start("passwd", "passwd", Some(user)) {
+        Ok(handle) => handle,
+        Err(code) => return code,
+    };
+    handle.called_by(caller);
+    handle.password(talk, flags)
+}
+
+/// The session of a job that a daemon starts for somebody. Nobody is there to answer a module or to
+/// read what it tells.
+pub struct Unattended {
+    pam: Handle,
+    /// The signals that waited before. All of them do until the session is closed.
+    mask: SignalSet,
+}
+struct Nobody;
+impl Talk for Nobody {
+    fn ask(&mut self, _: bool, _: &[u8]) -> Result<Secret, Ended> {
+        Err(Ended)
+    }
+    fn tell(&mut self, _: bool, _: &[u8]) {}
+}
+const SILENT: Flags = Flags { silent: true, no_empty: false, expired_only: false };
+impl Unattended {
+    /// Ask whether the account may run something now, for which it needs no password, and open the
+    /// session. The caller is root and has one thread. It gets the groups of the account, and the
+    /// groups, the mask, and the limits that the modules set, all of which are for the job.
+    pub fn open(program: &str, service: &str, terminal: Option<&str>, user: &[u8], groups: &[u32]) -> Result<Self, String> {
+        let mask = input::all_signals().block().map_err(|error| bu_diag::file_error(&error))?;
+        let done = Self::begin(program, service, terminal, user, groups);
+        if done.is_err() {
+            let _ = mask.restore();
+        }
+        done.map(|pam| Self { pam, mask })
+    }
+    fn begin(program: &str, service: &str, terminal: Option<&str>, user: &[u8], groups: &[u32]) -> Result<Handle, String> {
+        let good = |code: Code| match code {
+            Code::Success => Ok(()),
+            code => Err(String::from(code.text())),
+        };
+        let mut pam = Handle::start(program, service, Some(user)).map_err(|code| code.text())?;
+        pam.set(Item::Terminal, terminal.map(str::as_bytes));
+        good(pam.account(&mut Nobody, SILENT))?;
+        bu_sys::process::setgroups(groups).map_err(|error| bu_diag::file_error(&error))?;
+        good(pam.credentials(&mut Nobody, true, SILENT))?;
+        good(pam.open(&mut Nobody, SILENT)).inspect_err(|_| {
+            pam.credentials(&mut Nobody, false, SILENT);
+        })?;
+        Ok(pam)
+    }
+    /// The variables that the modules set for a job with this user ID.
+    pub fn variables(&self, user: u32) -> &[(Vec<u8>, Vec<u8>)] {
+        self.pam.variables(Some(user))
+    }
+    /// Run the job in a child, and close the session once that has ended.
+    pub fn run(mut self, job: impl FnOnce() -> u8) -> io::Result<ExitStatus> {
+        let status = apart(self.mask, job);
+        self.pam.close(&mut Nobody, SILENT);
+        self.pam.credentials(&mut Nobody, false, SILENT);
+        status
+    }
+}
+/// Do something in a child, in which only the signals of `mask` wait, and wait for its end. The
+/// caller has one thread.
+pub fn apart(mask: SignalSet, work: impl FnOnce() -> u8) -> io::Result<ExitStatus> {
+    // Whoever ignores it would get no status.
+    signal::sigaction(signal::SIGCHLD, Some(&Sigaction::default_action()), None)?;
+    let child = match shell::fork()? {
+        Fork::Child => {
+            let _ = mask.restore();
+            std::process::exit(work().into())
+        }
+        Fork::Parent(child) => child,
+    };
+    loop {
+        match shell::wait(child, true, false) {
+            Ok(Some((_, status))) => return Ok(status),
+            Err(error) if error.kind() != io::ErrorKind::Interrupted => return Err(error),
+            _ => {}
+        }
     }
 }
 
@@ -188,12 +341,14 @@ impl<'a> Opened<'a> {
         account.groups = bu_sys::privilege::groups().map_err(broken)?;
         Ok(opened)
     }
-    /// Add the variables that the modules set for the session. `wanted` says of each whether the
-    /// session takes it, and the second argument is whether it has one of that name.
-    pub fn add_variables(&self, env: &mut Env, wanted: impl Fn(&OsStr, bool) -> bool) {
-        for (name, value) in self.parts.borrow().0.variables() {
+    /// Add the variables that the modules set for the session. What a user wrote is among them only
+    /// for the user with this ID, if the program gets the rights of that user and no more. `wanted`
+    /// says of each name and value whether the session takes it, and the last argument is whether
+    /// it has one of that name.
+    pub fn add_variables(&self, env: &mut Env, user: Option<u32>, wanted: impl Fn(&OsStr, &OsStr, bool) -> bool) {
+        for (name, value) in self.parts.borrow().0.variables(user) {
             let (name, value) = (OsString::from_vec(name.clone()), OsString::from_vec(value.clone()));
-            if wanted(&name, env.contains_key(&name)) {
+            if wanted(&name, &value, env.contains_key(&name)) {
                 env.insert(name, value);
             }
         }

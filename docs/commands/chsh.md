@@ -19,6 +19,8 @@ chsh [OPTIONS] [LOGIN]
 
 Ordinary callers must authenticate with their password. [passwd(5)](passwd.5.md) says which hashes can be checked, and which program a yescrypt one needs. For them both shells must appear in `/etc/shells`. Root may set any absolute path, and gets a warning when it is not listed there, or is not a program. Root may also set an empty path, which means `/bin/sh`. The original lets root set a relative path, which login programs would look for in the home directory. This chsh refuses it.
 
+On a Linux or Breenix system with rules in [pam.d(5)](pam.d.5.md), those of the service chsh say who the caller is, and whether the account may be used, in place of the question for the password. They are asked for root too, and Debian's own let root in without a password. With `-R` they are not asked.
+
 Without `-s`, chsh shows the present shell, and asks for another. An empty line keeps the present one, and a line of blanks clears it. Only a process without elevated IDs may select an offline tree.
 
 ## Options

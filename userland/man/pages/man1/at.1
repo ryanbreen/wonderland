@@ -126,7 +126,7 @@ comes twice. In the second one, a time that is still to come is one of that hour
 .PP
 A job has at most 16 MiB. All jobs of one user that wait or run are at most 1000, with 64 MiB together. Root has no such bound.
 .PP
-Limits of resources that a login sets do not follow the job. It has those of atd(8).
+Limits of resources that a login sets do not follow the job. It has those of atd(8), or those that the rules of pam.d(5) set for the service atd.
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or
 set\-group\-ID, and do not put it in place of the system's own.
