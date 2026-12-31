@@ -69,7 +69,7 @@ List the symbols of each FILE, or of a.out.
   -l, --line-numbers          add the source file and line, from DWARF
   -t, --radix=d|o|x           print numbers in decimal, octal, or hexadecimal
       --ifunc-chars=CHARS     class letters for global and local indirect functions
-  -C, --demangle[=STYLE]      decode C++ names (auto, gnu-v3, or none)
+  -C, --demangle[=STYLE]      decode names (auto, gnu-v3, rust, or none)
       --no-demangle           keep names as they are (the default)
       --recurse-limit, --recursion-limit
                               limit how deeply -C decodes (the default)

@@ -60,7 +60,10 @@ What to read:
 
 How to write instructions:
   -M, --disassembler-options=WORD,...
-                           aliases, no-aliases, notes, or no-notes
+                           for AArch64: aliases, no-aliases, notes, or no-notes;
+                           for x86: att, intel, att-mnemonic, intel-mnemonic,
+                           suffix, x86-64, i386, i8086, addr64, addr32, addr16,
+                           data32, or data16
   -EB, -EL, --endian=big, --endian=little
                            the byte order of data between the instructions, which
                            are always little-endian
@@ -82,7 +85,7 @@ How to write instructions:
 
 Names and layout:
       --special-syms       show mapping symbols in the symbol table
-  -C, --demangle[=STYLE]   decode C++ names; STYLE is none, auto, or gnu-v3
+  -C, --demangle[=STYLE]   decode names; STYLE is none, auto, gnu-v3, or rust
       --no-demangle        show names as they are stored (the default)
       --recurse-limit, --recursion-limit
                            limit the nesting of decoded names (the default)

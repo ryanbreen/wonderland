@@ -1,0 +1,314 @@
+
+File: i386.so
+ELF Header:
+  Magic:   7f 45 4c 46 01 01 01 00 00 00 00 00 00 00 00 00 
+  Class:                             ELF32
+  Data:                              2's complement, little endian
+  Version:                           1 (current)
+  OS/ABI:                            UNIX - System V
+  ABI Version:                       0
+  Type:                              DYN (Shared object file)
+  Machine:                           Intel 80386
+  Version:                           0x1
+  Entry point address:               0x0
+  Start of program headers:          52 (bytes into file)
+  Start of section headers:          6020 (bytes into file)
+  Flags:                             0x0
+  Size of this header:               52 (bytes)
+  Size of program headers:           32 (bytes)
+  Number of program headers:         7
+  Size of section headers:           40 (bytes)
+  Number of section headers:         28
+  Section header string table index: 27
+
+Section Headers:
+  [Nr] Name              Type            Addr     Off    Size   ES Flg Lk Inf Al
+  [ 0]                   NULL            00000000 000000 000000 00      0   0  0
+  [ 1] .note.gnu.bu[...] NOTE            00000114 000114 000024 00   A  0   0  4
+  [ 2] .hash             HASH            00000138 000138 000028 04   A  4   0  4
+  [ 3] .gnu.hash         GNU_HASH        00000160 000160 000024 04   A  4   0  4
+  [ 4] .dynsym           DYNSYM          00000184 000184 000050 10   A  5   1  4
+  [ 5] .dynstr           STRTAB          000001d4 0001d4 000022 00   A  0   0  1
+  [ 6] .rel.dyn          REL             000001f8 0001f8 000010 08   A  4   0  4
+  [ 7] .rel.plt          REL             00000208 000208 000008 08  AI  4  14  4
+  [ 8] .plt              PROGBITS        00000210 000210 000020 04  AX  0   0 16
+  [ 9] .text             PROGBITS        00000230 000230 000086 00  AX  0   0  1
+  [10] .eh_frame_hdr     PROGBITS        000002b8 0002b8 000034 00   A  0   0  4
+  [11] .eh_frame         PROGBITS        000002ec 0002ec 0000bc 00   A  0   0  4
+  [12] .dynamic          DYNAMIC         00001f54 000f54 000098 08  WA  5   0  4
+  [13] .got              PROGBITS        00001fec 000fec 000008 04  WA  0   0  4
+  [14] .got.plt          PROGBITS        00001ff4 000ff4 000010 04  WA  0   0  4
+  [15] .data             PROGBITS        00002004 001004 000004 00  WA  0   0  4
+  [16] .bss              NOBITS          00002008 001008 000004 00  WA  0   0  4
+  [17] .comment          PROGBITS        00000000 001008 00001f 01  MS  0   0  1
+  [18] .debug_aranges    PROGBITS        00000000 001027 000020 00      0   0  1
+  [19] .debug_info       PROGBITS        00000000 001047 000178 00      0   0  1
+  [20] .debug_abbrev     PROGBITS        00000000 0011bf 000191 00      0   0  1
+  [21] .debug_line       PROGBITS        00000000 001350 0000ce 00      0   0  1
+  [22] .debug_str        PROGBITS        00000000 00141e 0000a3 01  MS  0   0  1
+  [23] .debug_line_str   PROGBITS        00000000 0014c1 00000a 01  MS  0   0  1
+  [24] .debug_loclists   PROGBITS        00000000 0014cb 00003b 00      0   0  1
+  [25] .symtab           SYMTAB          00000000 001508 0000e0 10     26  10  4
+  [26] .strtab           STRTAB          00000000 0015e8 000097 00      0   0  1
+  [27] .shstrtab         STRTAB          00000000 00167f 000103 00      0   0  1
+Key to Flags:
+  W (write), A (alloc), X (execute), M (merge), S (strings), I (info),
+  L (link order), O (extra OS processing required), G (group), T (TLS),
+  C (compressed), x (unknown), o (OS specific), E (exclude),
+  D (mbind), p (processor specific)
+
+There are no section groups in this file.
+
+Program Headers:
+  Type           Offset   VirtAddr   PhysAddr   FileSiz MemSiz  Flg Align
+  LOAD           0x000000 0x00000000 0x00000000 0x003a8 0x003a8 R E 0x1000
+  LOAD           0x000f54 0x00001f54 0x00001f54 0x000b4 0x000b8 RW  0x1000
+  DYNAMIC        0x000f54 0x00001f54 0x00001f54 0x00098 0x00098 RW  0x4
+  NOTE           0x000114 0x00000114 0x00000114 0x00024 0x00024 R   0x4
+  GNU_EH_FRAME   0x0002b8 0x000002b8 0x000002b8 0x00034 0x00034 R   0x4
+  GNU_STACK      0x000000 0x00000000 0x00000000 0x00000 0x00000 RW  0x10
+  GNU_RELRO      0x000f54 0x00001f54 0x00001f54 0x000ac 0x000ac R   0x1
+
+ Section to Segment mapping:
+  Segment Sections...
+   00     .note.gnu.build-id .hash .gnu.hash .dynsym .dynstr .rel.dyn .rel.plt .plt .text .eh_frame_hdr .eh_frame 
+   01     .dynamic .got .got.plt .data .bss 
+   02     .dynamic 
+   03     .note.gnu.build-id 
+   04     .eh_frame_hdr 
+   05     
+   06     .dynamic .got 
+
+Dynamic section at offset 0xf54 contains 14 entries:
+  Tag        Type                         Name/Value
+ 0x00000004 (HASH)                       0x138
+ 0x6ffffef5 (GNU_HASH)                   0x160
+ 0x00000005 (STRTAB)                     0x1d4
+ 0x00000006 (SYMTAB)                     0x184
+ 0x0000000a (STRSZ)                      34 (bytes)
+ 0x0000000b (SYMENT)                     16 (bytes)
+ 0x00000003 (PLTGOT)                     0x1ff4
+ 0x00000002 (PLTRELSZ)                   8 (bytes)
+ 0x00000014 (PLTREL)                     REL
+ 0x00000017 (JMPREL)                     0x208
+ 0x00000011 (REL)                        0x1f8
+ 0x00000012 (RELSZ)                      16 (bytes)
+ 0x00000013 (RELENT)                     8 (bytes)
+ 0x00000000 (NULL)                       0x0
+
+Relocation section '.rel.dyn' at offset 0x1f8 contains 2 entries:
+ Offset     Info    Type            Sym.Value  Sym. Name
+00001fec  00000206 R_386_GLOB_DAT    00000000   elsewhere
+00001ff0  00000406 R_386_GLOB_DAT    00002004   visible
+
+Relocation section '.rel.plt' at offset 0x208 contains 1 entry:
+ Offset     Info    Type            Sym.Value  Sym. Name
+00002000  00000107 R_386_JUMP_SLOT   00000000   call_out
+No processor specific unwind information to decode
+
+Symbol table '.dynsym' contains 5 entries:
+   Num:    Value  Size Type    Bind   Vis      Ndx Name
+     0: 00000000     0 NOTYPE  LOCAL  DEFAULT  UND 
+     1: 00000000     0 NOTYPE  GLOBAL DEFAULT  UND call_out
+     2: 00000000     0 NOTYPE  GLOBAL DEFAULT  UND elsewhere
+     3: 0000024f    95 FUNC    GLOBAL DEFAULT    9 entry
+     4: 00002004     4 OBJECT  GLOBAL DEFAULT   15 visible
+
+Symbol table '.symtab' contains 14 entries:
+   Num:    Value  Size Type    Bind   Vis      Ndx Name
+     0: 00000000     0 NOTYPE  LOCAL  DEFAULT  UND 
+     1: 00000000     0 FILE    LOCAL  DEFAULT  ABS lines.c
+     2: 00000230    31 FUNC    LOCAL  DEFAULT    9 helper
+     3: 00002008     4 OBJECT  LOCAL  DEFAULT   16 calls.0
+     4: 00000000     0 FILE    LOCAL  DEFAULT  ABS 
+     5: 00001f54     0 OBJECT  LOCAL  DEFAULT   12 _DYNAMIC
+     6: 000002ae     0 FUNC    LOCAL  DEFAULT    9 __x86.get_pc_thunk.ax
+     7: 000002b2     0 FUNC    LOCAL  DEFAULT    9 __x86.get_pc_thunk.dx
+     8: 000002b8     0 NOTYPE  LOCAL  DEFAULT   10 __GNU_EH_FRAME_HDR
+     9: 00001ff4     0 OBJECT  LOCAL  DEFAULT   14 _GLOBAL_OFFSET_TABLE_
+    10: 0000024f    95 FUNC    GLOBAL DEFAULT    9 entry
+    11: 00000000     0 NOTYPE  GLOBAL DEFAULT  UND call_out
+    12: 00000000     0 NOTYPE  GLOBAL DEFAULT  UND elsewhere
+    13: 00002004     4 OBJECT  GLOBAL DEFAULT   15 visible
+
+Histogram for bucket list length (total of 3 buckets):
+ Length  Number     % of total  Coverage
+      0  1          ( 33.3%)
+      1  1          ( 33.3%)     25.0%
+      2  0          (  0.0%)     25.0%
+      3  1          ( 33.3%)    100.0%
+
+Histogram for `.gnu.hash' bucket list length (total of 2 buckets):
+ Length  Number     % of total  Coverage
+      0  1          ( 50.0%)
+      1  0          (  0.0%)      0.0%
+      2  1          ( 50.0%)    100.0%
+
+No version information found in this file.
+
+Displaying notes found in: .note.gnu.build-id
+  Owner                Data size 	Description
+  GNU                  0x00000014	NT_GNU_BUILD_ID (unique build ID bitstring)
+    Build ID: 77e2f4156ff316bbcc2b0abcbb321e297768fe40
+
+File: i386.o
+ELF Header:
+  Magic:   7f 45 4c 46 01 01 01 00 00 00 00 00 00 00 00 00 
+  Class:                             ELF32
+  Data:                              2's complement, little endian
+  Version:                           1 (current)
+  OS/ABI:                            UNIX - System V
+  ABI Version:                       0
+  Type:                              REL (Relocatable file)
+  Machine:                           Intel 80386
+  Version:                           0x1
+  Entry point address:               0x0
+  Start of program headers:          0 (bytes into file)
+  Start of section headers:          2784 (bytes into file)
+  Flags:                             0x0
+  Size of this header:               52 (bytes)
+  Size of program headers:           0 (bytes)
+  Number of program headers:         0
+  Size of section headers:           40 (bytes)
+  Number of section headers:         26
+  Section header string table index: 25
+
+Section Headers:
+  [Nr] Name              Type            Addr     Off    Size   ES Flg Lk Inf Al
+  [ 0]                   NULL            00000000 000000 000000 00      0   0  0
+  [ 1] .group            GROUP           00000000 000034 000008 04     23  17  4
+  [ 2] .group            GROUP           00000000 00003c 000008 04     23  14  4
+  [ 3] .text             PROGBITS        00000000 000044 00007c 00  AX  0   0  1
+  [ 4] .rel.text         REL             00000000 00083c 000048 08   I 23   3  4
+  [ 5] .data             PROGBITS        00000000 0000c0 000004 00  WA  0   0  4
+  [ 6] .bss              NOBITS          00000000 0000c4 000004 00  WA  0   0  4
+  [ 7] .text.__x86.[...] PROGBITS        00000000 0000c4 000004 00 AXG  0   0  1
+  [ 8] .text.__x86.[...] PROGBITS        00000000 0000c8 000004 00 AXG  0   0  1
+  [ 9] .debug_info       PROGBITS        00000000 0000cc 000178 00      0   0  1
+  [10] .rel.debug_info   REL             00000000 000884 000108 08   I 23   9  4
+  [11] .debug_abbrev     PROGBITS        00000000 000244 000191 00      0   0  1
+  [12] .debug_loclists   PROGBITS        00000000 0003d5 00003b 00      0   0  1
+  [13] .debug_aranges    PROGBITS        00000000 000410 000020 00      0   0  1
+  [14] .rel.debug_a[...] REL             00000000 00098c 000010 08   I 23  13  4
+  [15] .debug_line       PROGBITS        00000000 000430 0000ce 00      0   0  1
+  [16] .rel.debug_line   REL             00000000 00099c 000020 08   I 23  15  4
+  [17] .debug_str        PROGBITS        00000000 0004fe 00009d 01  MS  0   0  1
+  [18] .debug_line_str   PROGBITS        00000000 00059b 00001c 01  MS  0   0  1
+  [19] .comment          PROGBITS        00000000 0005b7 000020 01  MS  0   0  1
+  [20] .note.GNU-stack   PROGBITS        00000000 0005d7 000000 00      0   0  1
+  [21] .eh_frame         PROGBITS        00000000 0005d8 000098 00   A  0   0  4
+  [22] .rel.eh_frame     REL             00000000 0009bc 000020 08   I 23  21  4
+  [23] .symtab           SYMTAB          00000000 000670 000150 10     24  14  4
+  [24] .strtab           STRTAB          00000000 0007c0 00007b 00      0   0  1
+  [25] .shstrtab         STRTAB          00000000 0009dc 000102 00      0   0  1
+Key to Flags:
+  W (write), A (alloc), X (execute), M (merge), S (strings), I (info),
+  L (link order), O (extra OS processing required), G (group), T (TLS),
+  C (compressed), x (unknown), o (OS specific), E (exclude),
+  D (mbind), p (processor specific)
+
+COMDAT group section [    1] `.group' [__x86.get_pc_thunk.ax] contains 1 sections:
+   [Index]    Name
+   [    7]   .text.__x86.get_pc_thunk.ax
+
+COMDAT group section [    2] `.group' [__x86.get_pc_thunk.dx] contains 1 sections:
+   [Index]    Name
+   [    8]   .text.__x86.get_pc_thunk.dx
+
+There are no program headers in this file.
+
+There is no dynamic section in this file.
+
+Relocation section '.rel.text' at offset 0x83c contains 9 entries:
+ Offset     Info    Type            Sym.Value  Sym. Name
+00000001  00000e02 R_386_PC32        00000000   __x86.get_pc_thunk.dx
+00000007  00000f0a R_386_GOTPC       00000000   _GLOBAL_OFFSET_TABLE_
+0000000f  00000309 R_386_GOTOFF      00000000   .bss
+00000018  00000309 R_386_GOTOFF      00000000   .bss
+00000027  00001102 R_386_PC32        00000000   __x86.get_pc_thunk.ax
+0000002c  00000f0a R_386_GOTPC       00000000   _GLOBAL_OFFSET_TABLE_
+0000003a  00001209 R_386_GOTOFF      00000000   visible
+00000067  0000132b R_386_GOT32X      00000000   elsewhere
+0000006e  00001404 R_386_PLT32       00000000   call_out
+
+Relocation section '.rel.debug_info' at offset 0x884 contains 33 entries:
+ Offset     Info    Type            Sym.Value  Sym. Name
+00000008  00000901 R_386_32          00000000   .debug_abbrev
+0000000d  00000c01 R_386_32          00000000   .debug_str
+00000012  00000d01 R_386_32          00000000   .debug_line_str
+00000016  00000d01 R_386_32          00000000   .debug_line_str
+0000001a  00000201 R_386_32          00000000   .text
+00000022  00000b01 R_386_32          00000000   .debug_line
+00000027  00000c01 R_386_32          00000000   .debug_str
+00000034  00001201 R_386_32          00000000   visible
+00000052  00000c01 R_386_32          00000000   .debug_str
+00000057  00000c01 R_386_32          00000000   .debug_str
+00000063  00000c01 R_386_32          00000000   .debug_str
+0000006f  00000c01 R_386_32          00000000   .debug_str
+00000085  00000c01 R_386_32          00000000   .debug_str
+00000090  00000201 R_386_32          00000000   .text
+000000ac  00000c01 R_386_32          00000000   .debug_str
+000000b7  00000a01 R_386_32          00000000   .debug_loclists
+000000bb  00000a01 R_386_32          00000000   .debug_loclists
+000000c0  00000201 R_386_32          00000000   .text
+000000d6  00000a01 R_386_32          00000000   .debug_loclists
+000000da  00000a01 R_386_32          00000000   .debug_loclists
+000000e3  00000201 R_386_32          00000000   .text
+000000e8  00000201 R_386_32          00000000   .text
+000000fc  00000a01 R_386_32          00000000   .debug_loclists
+00000100  00000a01 R_386_32          00000000   .debug_loclists
+00000106  00000201 R_386_32          00000000   .text
+00000117  00000201 R_386_32          00000000   .text
+00000121  00000c01 R_386_32          00000000   .debug_str
+0000012c  00000201 R_386_32          00000000   .text
+00000144  00000a01 R_386_32          00000000   .debug_loclists
+00000148  00000a01 R_386_32          00000000   .debug_loclists
+0000014d  00000c01 R_386_32          00000000   .debug_str
+0000015a  00000301 R_386_32          00000000   .bss
+00000160  00000c01 R_386_32          00000000   .debug_str
+
+Relocation section '.rel.debug_aranges' at offset 0x98c contains 2 entries:
+ Offset     Info    Type            Sym.Value  Sym. Name
+00000006  00000801 R_386_32          00000000   .debug_info
+00000010  00000201 R_386_32          00000000   .text
+
+Relocation section '.rel.debug_line' at offset 0x99c contains 4 entries:
+ Offset     Info    Type            Sym.Value  Sym. Name
+00000022  00000d01 R_386_32          00000000   .debug_line_str
+0000002c  00000d01 R_386_32          00000000   .debug_line_str
+00000031  00000d01 R_386_32          00000000   .debug_line_str
+0000003b  00000201 R_386_32          00000000   .text
+
+Relocation section '.rel.eh_frame' at offset 0x9bc contains 4 entries:
+ Offset     Info    Type            Sym.Value  Sym. Name
+00000020  00000202 R_386_PC32        00000000   .text
+00000034  00000202 R_386_PC32        00000000   .text
+00000078  00000602 R_386_PC32        00000000   .text.__x86.get_p[...]
+0000008c  00000702 R_386_PC32        00000000   .text.__x86.get_p[...]
+No processor specific unwind information to decode
+
+Symbol table '.symtab' contains 21 entries:
+   Num:    Value  Size Type    Bind   Vis      Ndx Name
+     0: 00000000     0 NOTYPE  LOCAL  DEFAULT  UND 
+     1: 00000000     0 FILE    LOCAL  DEFAULT  ABS lines.c
+     2: 00000000     0 SECTION LOCAL  DEFAULT    3 .text
+     3: 00000000     0 SECTION LOCAL  DEFAULT    6 .bss
+     4: 00000000    31 FUNC    LOCAL  DEFAULT    3 helper
+     5: 00000000     4 OBJECT  LOCAL  DEFAULT    6 calls.0
+     6: 00000000     0 SECTION LOCAL  DEFAULT    7 .text.__x86.get_[...]
+     7: 00000000     0 SECTION LOCAL  DEFAULT    8 .text.__x86.get_[...]
+     8: 00000000     0 SECTION LOCAL  DEFAULT    9 .debug_info
+     9: 00000000     0 SECTION LOCAL  DEFAULT   11 .debug_abbrev
+    10: 00000000     0 SECTION LOCAL  DEFAULT   12 .debug_loclists
+    11: 00000000     0 SECTION LOCAL  DEFAULT   15 .debug_line
+    12: 00000000     0 SECTION LOCAL  DEFAULT   17 .debug_str
+    13: 00000000     0 SECTION LOCAL  DEFAULT   18 .debug_line_str
+    14: 00000000     0 FUNC    GLOBAL HIDDEN     8 __x86.get_pc_thunk.dx
+    15: 00000000     0 NOTYPE  GLOBAL DEFAULT  UND _GLOBAL_OFFSET_TABLE_
+    16: 0000001f    93 FUNC    GLOBAL DEFAULT    3 entry
+    17: 00000000     0 FUNC    GLOBAL HIDDEN     7 __x86.get_pc_thunk.ax
+    18: 00000000     4 OBJECT  GLOBAL DEFAULT    5 visible
+    19: 00000000     0 NOTYPE  GLOBAL DEFAULT  UND elsewhere
+    20: 00000000     0 NOTYPE  GLOBAL DEFAULT  UND call_out
+
+No version information found in this file.

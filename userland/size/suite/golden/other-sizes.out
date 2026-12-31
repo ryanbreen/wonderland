@@ -1,0 +1,4 @@
+   text	   data	    bss	    dec	    hex	filename
+    201	      4	      4	    209	     d1	x64.o
+    656	    180	      4	    840	    348	i386.so
+    220	      4	      4	    228	     e4	big.o

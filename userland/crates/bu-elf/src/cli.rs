@@ -222,7 +222,7 @@ pub fn objects(
             bu_ar::Input::Object(mut f) => {
                 let mut bytes = Vec::new();
                 f.read_to_end(&mut bytes)?;
-                match Elf::parse(&bytes) {
+                match read(a, &bytes) {
                     Ok(elf) => show(&elf, file.as_bytes(), None, w),
                     Err(msg) => {
                         w.flush()?;
@@ -259,7 +259,7 @@ pub fn objects(
                     }
                 }
                 let mut failed = None;
-                archive.visit(|name, bytes, header| match Elf::parse(bytes) {
+                archive.visit(|name, bytes, header| match read(a, bytes) {
                     Ok(elf) => show(&elf, name, Some((file.as_bytes(), header)), w),
                     Err(msg) => {
                         if a.1 != "nm" {
@@ -279,6 +279,13 @@ pub fn objects(
             }
         }
     })
+}
+fn read<'a>(a: &Args, bytes: &'a [u8]) -> std::result::Result<Elf<'a>, &'static str> {
+    if a.1 == "readelf" {
+        Elf::parse(bytes)
+    } else {
+        Elf::object(bytes)
+    }
 }
 /// Why a file is not an object, in the reference's words. An error without a text has
 /// been reported. Only a file of its own has a size here.
@@ -317,8 +324,11 @@ fn files(a: &Args, mut visit: impl FnMut(&OsStr) -> Result) -> Result {
 }
 pub fn field(w: &mut dyn Write, s: &[u8], width: usize) -> Result {
     w.write_all(s)?;
-    for _ in s.len()..width {
-        w.write_all(b" ")?
+    let mut left = width.saturating_sub(s.len());
+    while left > 0 {
+        let n = left.min(16);
+        w.write_all(&[b' '; 16][..n])?;
+        left -= n
     }
     Ok(())
 }

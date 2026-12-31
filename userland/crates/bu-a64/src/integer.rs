@@ -18,7 +18,7 @@ fn mov(d: String, value: u64, wide: bool) -> Option<Inst> {
 }
 
 // Arm ARM, DecodeBitMasks for logical immediates. Replicate the rotated element.
-fn mask(w: Word) -> Option<u64> {
+pub(super) fn mask(w: Word) -> Option<u64> {
     let s = w.bits(10, 6);
     let t = (w.bits(22, 1) << 6) | (!s & 63);
     if t < 2 || (!w.wide() && t >= 64) {

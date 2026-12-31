@@ -110,6 +110,7 @@
         "in.o"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "other-machine", "source": "gnu", "argv": ["--output-osabi=FreeBSD", "--output-type=exec", "big.o", "i386.o"], "fixture": "other-code", "tree": ["i386.o", "big.o"]}
   ]
 }

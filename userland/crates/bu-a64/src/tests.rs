@@ -40,7 +40,6 @@ fn invalid_masks_and_unhandled_classes_are_distinct() {
     assert!(undefined(0x9200fc00));
     assert!(undefined(0x0000ffff));
     assert!(!undefined(0x0420e3e7));
-    assert!(decode(0x0420e3e7, 0, DEFAULT).is_none());
 }
 
 #[test]
@@ -54,14 +53,14 @@ fn sve_multiplications_take_their_element_from_the_encoding() {
     ] {
         let tokens = decode(word, 0, DEFAULT).unwrap().tokens;
         let words = tokens.iter().map(|t| match t {
-            Token::Text(_, text) => text.as_str(),
-            Token::Target(_) => "",
+            Token::Text(_, text) => &**text,
+            Token::Target(_) | Token::Note(_) => "",
         });
         assert_eq!(words.collect::<String>(), text);
     }
     // A BFloat16 has no negated form, and only half-words have a bfmul.
-    assert!(decode(0x65264ccb, 0, DEFAULT).is_none());
-    assert!(decode(0x64a82a0e, 0, DEFAULT).is_none());
+    assert!(undefined(0x65264ccb));
+    assert!(undefined(0x64a82a0e));
 }
 
 #[test]

@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-use bu_demangle::Options;
+use bu_demangle::{Options, Style};
 use bu_elf::{
     cli::{
         self, bad,
@@ -106,13 +106,19 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
         cli::complain("addr2line", path, &e);
         return Err(bad(""));
     }
-    let elf = Elf::parse(&bytes).map_err(bad)?;
-    let digits = elf.digits();
-    if let Some(style) = a.get("demangle") {
-        if !matches!(style, b"auto" | b"gnu-v3") {
-            return Err(bad("unsupported demangling style"));
+    let elf = match Elf::object(&bytes) {
+        Ok(elf) => elf,
+        Err(text) => {
+            cli::complain("addr2line", path, &bad(text));
+            return Err(bad(""));
         }
-    }
+    };
+    let digits = elf.digits();
+    let style = if a.has("demangle") {
+        bu_elf::names::style(a.get("demangle"))?
+    } else {
+        Style::Auto
+    };
     let section = a
         .get("section")
         .map(|name| {
@@ -153,6 +159,7 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
             ]),
             Some("no-recurse-limit" | "no-recursion-limit")
         ),
+        style,
         ..Options::default()
     };
     let mut show = |word: &[u8]| -> io::Result<()> {
@@ -172,9 +179,32 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
         let inside = !places.is_empty();
         let pc = pc.wrapping_sub(source.elf.spread(index));
         let relocatable = source.elf.kind == 1;
+        // Without a line, the symbol table still tells the function, and the file of a local one.
+        let symbol = inside.then(|| {
+            symbols
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| {
+                    s.shndx != 0
+                        && (!relocatable || usize::from(s.shndx) == index)
+                        && s.info & 15 == 2
+                        && pc >= s.value
+                        && (s.size == 0 || pc - s.value < s.size)
+                })
+                .max_by_key(|(_, s)| s.value)
+        });
+        let symbol = symbol.flatten();
+        let mut line_known = true;
         if frames.is_empty() {
+            line_known = symbol.is_none();
+            let file = symbol
+                .filter(|(_, s)| s.info >> 4 == 0)
+                .and_then(|(at, _)| {
+                    let before = symbols[..at].iter().rev();
+                    before.into_iter().find(|s| s.info & 15 == 4)
+                });
             frames.push(bu_dwarf::Frame {
-                file: b"??".to_vec(),
+                file: file.map_or(b"??".to_vec(), |s| s.name.to_vec()),
                 line: 0,
                 function: b"",
                 discriminator: 0,
@@ -191,18 +221,8 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
             }
             if a.has("functions") {
                 let mut name = frame.function;
-                if name.is_empty() && inside {
-                    name = symbols
-                        .iter()
-                        .filter(|s| {
-                            s.shndx != 0
-                                && (!relocatable || usize::from(s.shndx) == index)
-                                && s.info & 15 == 2
-                                && pc >= s.value
-                                && (s.size == 0 || pc - s.value < s.size)
-                        })
-                        .max_by_key(|s| s.value)
-                        .map_or(b"".as_slice(), |s| s.name);
+                if name.is_empty() {
+                    name = symbol.map_or(b"", |(_, s)| s.name)
                 }
                 if name.is_empty() {
                     out.write_all(b"??")?
@@ -218,7 +238,11 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
                 file = file.rsplit(|&b| b == b'/').next().unwrap_or(file)
             }
             out.write_all(file)?;
-            write!(out, ":{}", frame.line)?;
+            if line_known {
+                write!(out, ":{}", frame.line)?
+            } else {
+                write!(out, ":?")?
+            }
             if frame.discriminator != 0 {
                 write!(out, " (discriminator {})", frame.discriminator)?
             }

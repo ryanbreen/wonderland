@@ -77,6 +77,15 @@ pub fn string(b: &[u8], off: u64) -> Result<&[u8]> {
     Ok(&s[..s.iter().position(|x| *x == 0).ok_or(BAD)?])
 }
 impl<'a> Elf<'a> {
+    /// The file as an object: an object file has sections, and a core file has segments.
+    pub fn object(b: &'a [u8]) -> Result<Self> {
+        let elf = Self::parse(b)?;
+        match elf.kind {
+            1 if elf.shoff == 0 => Err(FORMAT),
+            4 if elf.programs.is_empty() => Err(FORMAT),
+            _ => Ok(elf),
+        }
+    }
     pub fn parse(b: &'a [u8]) -> Result<Self> {
         let l = Layout::of(b).ok_or(FORMAT)?;
         let header = l.file_header();

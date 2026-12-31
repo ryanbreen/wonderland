@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
-use bu_demangle::Options;
+use bu_demangle::{Options, Style};
+use bu_elf::cli;
 use bu_opt::{
     Arg::{Flag, Required},
     Spec,
@@ -7,7 +8,7 @@ use bu_opt::{
 use std::{
     ffi::OsString,
     io::{self, BufRead, Write},
-    os::unix::ffi::OsStrExt,
+    os::unix::ffi::{OsStrExt, OsStringExt},
     process::ExitCode,
 };
 
@@ -25,8 +26,9 @@ const TABLE: &[Spec] = &[
     Spec::new("version", Some('v'), Flag),
     Spec::new("help", Some('h'), Flag),
 ];
-const HELP: &str = "Usage: c++filt [-_nptirR] [-s auto|gnu-v3] [NAME ...]
-Decode C++ names, or filter standard input when no names are supplied.
+const HELP: &str = "Usage: c++filt [-_nptirR] [-s none|auto|gnu-v3|rust] [NAME ...]
+Decode the names of C++ and Rust, or filter standard input when no names are supplied.
+An operand @FILE is replaced with the words in FILE.
   -_  drop a leading underscore before decoding
   -n  use the name as given
   -p  omit parameter types
@@ -84,7 +86,7 @@ fn run(name: &str, args: &[OsString], out: &mut impl Write) -> io::Result<ExitCo
             "recurse-limit" | "recursion-limit" => options.extended = false,
             "format" => {
                 let style = opt.value.unwrap_or_default().as_bytes();
-                if !matches!(style, b"auto" | b"gnu-v3") {
+                let Some(style) = Style::named(style) else {
                     bu_sys::messages().lock().write_all(
                         &[
                             b"c++filt: unknown demangling style \x60".as_slice(),
@@ -94,7 +96,8 @@ fn run(name: &str, args: &[OsString], out: &mut impl Write) -> io::Result<ExitCo
                         .concat(),
                     )?;
                     return Ok(ExitCode::FAILURE);
-                }
+                };
+                options.style = style
             }
             "version" => {
                 writeln!(
@@ -132,7 +135,11 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
         _ => "cxxfilt",
     };
     let mut out = io::BufWriter::new(bu_sys::stdout());
-    match run(name, &argv.collect::<Vec<_>>(), &mut out)
+    let mut words = vec![];
+    let expanded = argv.try_for_each(|word| cli::expand(word.into_vec(), 0, &mut words));
+    let words: Vec<_> = words.into_iter().map(OsString::from_vec).collect();
+    match expanded
+        .and_then(|()| run(name, &words, &mut out))
         .and_then(|status| out.flush().map(|_| status))
     {
         Ok(status) => status,

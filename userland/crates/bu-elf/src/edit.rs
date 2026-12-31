@@ -164,7 +164,11 @@ fn convert(cmd: &str, args: &Args, data: &[u8], label: &[u8], dest: &[u8]) -> Re
         }
         return rewrite::from_binary(data, label, args, cmd == "strip", dest);
     }
-    let elf = Elf::parse(data).map_err(bad)?;
+    let elf = Elf::object(data).map_err(bad)?;
+    if elf.sections.is_empty() {
+        let text = b"' has no sections";
+        return Err(args.report(&[b"error: the input file '", label, text].concat()));
+    }
     let own = targets::of(&elf).name.as_bytes();
     if input.is_some_and(|t| t != own && !targets::generic(t, elf.layout)) {
         return Err(bad(crate::FORMAT));
@@ -252,7 +256,7 @@ fn process(cmd: &str, args: &Args, input: &[u8], dest: &[u8]) -> Result<bool> {
                     |file| {
                         archive.rewrite(file, args.deterministic, preserve, |name, bytes| {
                             let label = [input, b"(", name, b")"].concat();
-                            if Elf::parse(bytes).is_err() {
+                            if Elf::object(bytes).is_err() {
                                 // A member that is not an object is copied as it is.
                                 let text = b": Unable to recognise the format of file: ";
                                 let format = crate::FORMAT.as_bytes();

@@ -1,0 +1,5 @@
+0x0000000000000390: helper at ././lines.c:16
+0x00000000000003a8: entry at ././lines.c:21
+0x00000000000003c4: entry at ././lines.c:22
+0x00000000000003d0: entry at ././lines.c:23
+0x00000000000003f0: entry at ././lines.c:23 (discriminator 1)

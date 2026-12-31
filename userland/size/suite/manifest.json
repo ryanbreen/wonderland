@@ -66,9 +66,11 @@
       ],
       "fixture": "archive"
     },
-    {"id": "small-class", "argv": ["small.o"], "source": "manual", "fixture": "small-class"},
+    {"id": "small-class", "argv": ["small.o"], "source": "gnu", "fixture": "small-class"},
     {"id": "not-elf", "argv": ["text"], "fixture": "not-elf", "source": "gnu"},
     {"id": "wrong-target", "argv": ["--target=bogus", "text"], "fixture": "wrong-target", "source": "gnu"},
-    {"id": "other-target", "argv": ["--target=bogus", "symbol.o"], "fixture": "input", "source": "gnu"}
+    {"id": "other-target", "argv": ["--target=bogus", "symbol.o"], "fixture": "input", "source": "gnu"},
+    {"id": "other-sizes", "source": "gnu", "argv": ["x64.o", "i386.so", "big.o"], "fixture": "other-code"},
+    {"id": "other-sections", "source": "gnu", "argv": ["-A", "-x", "i386.o", "big.o"], "fixture": "other-code"}
   ]
 }

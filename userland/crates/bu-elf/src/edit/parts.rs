@@ -379,6 +379,42 @@ fn addresses(parts: &mut [Part], args: &Args, l: Layout) -> Result<()> {
     Ok(())
 }
 
+impl Part {
+    /// What the name of a new section says about it (the gABI's "Special Sections").
+    fn known(&mut self, to: Layout) {
+        let word = to.address_size() as u64;
+        let of = |stem: &[u8]| match self.name.strip_prefix(stem) {
+            Some(rest) => rest.is_empty() || rest[0] == b'.',
+            None => false,
+        };
+        let any = |stems: &[&[u8]]| stems.iter().any(|stem| of(stem));
+        let (kind, flags, entsize) = if self.name == b".note.GNU-stack" {
+            return;
+        } else if self.name.starts_with(b".note") {
+            (7, 0, 0)
+        } else if of(b".init_array") {
+            (14, 3, word)
+        } else if of(b".fini_array") {
+            (15, 3, word)
+        } else if of(b".preinit_array") {
+            (16, 3, word)
+        } else if any(&[b".text", b".init", b".fini", b".plt"]) {
+            (1, 6, 0)
+        } else if any(&[b".data", b".data1", b".got", b".persistent"]) {
+            (1, 3, 0)
+        } else if any(&[b".rodata", b".rodata1"]) {
+            (1, 2, 0)
+        } else if of(b".tdata") {
+            (1, 0x403, 0)
+        } else {
+            return;
+        };
+        self.kind = kind;
+        self.flags |= flags;
+        self.entsize = entsize;
+    }
+}
+
 /// Append the sections that `--add-section` and `--add-gnu-debuglink` ask for.
 fn append(parts: &mut Vec<Part>, args: &Args, to: Layout, dest: &[u8]) -> Result<()> {
     let mut add = |name: &[u8], data: Vec<u8>, align| {
@@ -501,6 +537,7 @@ pub(super) fn modify(
     dest: &[u8],
 ) -> Result<()> {
     contents(parts, args, from, to)?;
+    let old = parts.len();
     append(parts, args, to, dest)?;
     for spec in args.values("set-section-flags") {
         let (name, value) = pair(spec)?;
@@ -508,6 +545,9 @@ pub(super) fn modify(
             let place = [dest, b"[", &p.name[..], b"]: "].concat();
             p.set_flags(wanted(args, machine, value, &place)?)?
         }
+    }
+    for p in &mut parts[old..] {
+        p.known(to)
     }
     for spec in args.values("set-section-alignment") {
         let (name, value) = pair(spec)?;

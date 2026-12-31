@@ -1567,6 +1567,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-x86"
+version = "0.1.0"
+dependencies = [
+ "bu-a64",
+]
+
+[[package]]
 name = "bu-xattr"
 version = "0.1.0"
 dependencies = [
@@ -2121,6 +2128,7 @@ version = "0.1.1"
 dependencies = [
  "bu-demangle",
  "bu-diag",
+ "bu-elf",
  "bu-opt",
  "bu-sys",
 ]
@@ -4805,6 +4813,7 @@ dependencies = [
  "bu-dwarf",
  "bu-elf",
  "bu-sys",
+ "bu-x86",
 ]
 
 [[package]]

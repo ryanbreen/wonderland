@@ -98,7 +98,7 @@ impl<'a> Source<'a> {
                 discriminator: f.discriminator,
             };
         }
-        if now.function.is_empty() {
+        if now.function.is_empty() && !labels.dynamic {
             if let Some(l) = labels.function(address, section) {
                 now.function = l.name.clone()
             }

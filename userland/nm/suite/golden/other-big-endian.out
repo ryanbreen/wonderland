@@ -1,0 +1,42 @@
+
+
+Symbols from big.so:
+
+Name                  Value           Class        Type         Size             Line  Section
+
+_DYNAMIC            |0000000000001ea0|   a  |            OBJECT|                |     |*ABS*
+_GLOBAL_OFFSET_TABLE_|0000000000001fd0|   a  |            OBJECT|                |     |*ABS*
+__GNU_EH_FRAME_HDR  |0000000000000418|   r  |            NOTYPE|                |     |.eh_frame_hdr
+call_out            |                |   U  |            NOTYPE|                |     |*UND*
+calls.0             |000000000000200c|   b  |            OBJECT|0000000000000004|     |.bss
+elsewhere           |                |   U  |            NOTYPE|                |     |*UND*
+entry               |00000000000003a8|   T  |              FUNC|0000000000000070|     |.text
+helper              |0000000000000390|   t  |              FUNC|0000000000000018|     |.text
+visible             |0000000000002008|   D  |            OBJECT|0000000000000004|     |.data
+
+
+Symbols from other.a[i386.o]:
+
+Name                  Value   Class        Type         Size     Line  Section
+
+_GLOBAL_OFFSET_TABLE_|        |   U  |            NOTYPE|        |     |*UND*
+__x86.get_pc_thunk.ax|00000000|   T  |              FUNC|        |     |.text.__x86.get_pc_thunk.ax
+__x86.get_pc_thunk.dx|00000000|   T  |              FUNC|        |     |.text.__x86.get_pc_thunk.dx
+call_out            |        |   U  |            NOTYPE|        |     |*UND*
+calls.0             |00000000|   b  |            OBJECT|00000004|     |.bss
+elsewhere           |        |   U  |            NOTYPE|        |     |*UND*
+entry               |0000001f|   T  |              FUNC|0000005d|     |.text
+helper              |00000000|   t  |              FUNC|0000001f|     |.text
+visible             |00000000|   D  |            OBJECT|00000004|     |.data
+
+
+Symbols from other.a[big.o]:
+
+Name                  Value           Class        Type         Size             Line  Section
+
+call_out            |                |   U  |            NOTYPE|                |     |*UND*
+calls.0             |0000000000000000|   b  |            OBJECT|0000000000000004|     |.bss
+elsewhere           |                |   U  |            NOTYPE|                |     |*UND*
+entry               |0000000000000018|   T  |              FUNC|000000000000006c|     |.text
+helper              |0000000000000000|   t  |              FUNC|0000000000000018|     |.text
+visible             |0000000000000000|   D  |            OBJECT|0000000000000004|     |.data
