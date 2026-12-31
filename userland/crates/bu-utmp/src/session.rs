@@ -104,6 +104,17 @@ impl Store<'_> {
         close(&self.path(LIVE), &self.path(HISTORY), LOGIN_WAIT, here)
     }
 
+    /// The live rows of this line, for `put_back` when a login in a shell there has ended.
+    pub fn rows(&self, origin: &Origin<'_>) -> Vec<Record> {
+        let live = fs::read(self.path(LIVE)).and_then(|data| read(&data));
+        let is_here = |row: &Record| row.line == origin.line || row.id == id(origin.line);
+        live.unwrap_or_default().into_iter().filter(|row| !self.is_native() && is_here(row)).collect()
+    }
+    /// The same rows again.
+    pub fn put_back(&self, rows: &[Record]) -> io::Result<()> {
+        rows.iter().try_for_each(|row| update_within(&self.path(LIVE), row, LOGIN_WAIT))
+    }
+
     pub fn refused(&self, origin: &Origin<'_>, pid: u32, user: &[u8]) -> io::Result<()> {
         if self.is_native() {
             return Ok(());
