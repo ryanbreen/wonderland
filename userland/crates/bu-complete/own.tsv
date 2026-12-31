@@ -320,14 +320,13 @@ without	cron	-x
 without	e2fsck,fsck.ext3,fsck.ext2,fsck.ext4	-d -F -j
 without	fdisk	-n --noauto-pt --nocheck-collisions -C --cylinders -H --heads -S --sectors
 without	flock	-c --command
-without	infocmp	-F -i
 without	ipcalc	-g --geoinfo
 without	join	--first --second --also --empty --field --output --separator --only
 without	lastlog	-C --clear -S --set -a
 without	lessecho	-o -c -p -d -m -n -e -f
 without	lscpu	--arm-id --arm-model --annotate
 without	lsof	-A -C -D -J -j -k -m -z -Z
-without	lspci	-q -qq -Q -p -M -A -O -H1 -H2 -G
+without	lspci	-H1 -H2
 without	m4	-W --word-regexp
 without	mount	--beneath --exclusive
 without	mpstat	-U

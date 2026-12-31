@@ -4298,7 +4298,10 @@ dependencies = [
 name = "lspci"
 version = "0.1.5"
 dependencies = [
+ "bu-damage",
  "bu-diag",
+ "bu-dns",
+ "bu-flate",
  "bu-opt",
  "bu-sys",
 ]

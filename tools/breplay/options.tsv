@@ -463,7 +463,7 @@ killall	-9 -u -w -i -r -s	-e,--exact -I,--ignore-case -g,--process-group -i,--in
 loadkeys	@map -d	-a,--ascii -b,--bkeymap -c,--clearcompose -d,--default -h,--help -m,--mktable -p,--parse -q,--quiet -s,--clearstrings -u,--unicode -V,--version -C:,--console: -v,--verbose @map
 lscpu	-e -p	-a,--all -B,--bytes -b,--online -C?,--caches? -c,--offline -e?,--extended? -H,--list-columns --hierarchic? -J,--json --output-all -p?,--parse? -r,--raw -s:,--sysroot: -x,--hex -y,--physical --arm-id? --arm-model: --annotate? -h,--help -V,--version
 lsof	-i -p -u -n -P +D -t	-?,-h -a -A: -b -c: +c: -C +d: -d: +D: -D: +E -E +e: -e: +f? -f? -F? -g? -H -i? -J -j? -K: -k: -l +L? -L? +m? -m: +M -M -N -n -o? -O -p: -P -Q -R +r? -r? -s? -S? -t -T? -u: -U -v -V +w -w -x? -X -z? -Z?
-lspci	-v -nn -k	-m -mm -t -v -vv -vvv -k -x -xxx -xxxx -b -D -P -PP -n -nn -q -qq -Q -s: -d: -i: -p: -M -A: -O: -H1 -H2 -F: -G --version
+lspci	-A -F -M -O -i -k -nn -p -v	-m -mm -t -v -vv -vvv -k -x -xxx -xxxx -b -D -P -PP -n -nn -q -qq -Q -s: -d: -i: -p: -M -A: -O: -H1 -H2 -F: -G --version
 lsusb	-v -t	-v,--verbose -s: -d: -D: -t,--tree -V,--version
 openvt	-c -s -w	-c:,--console: -f,--force -e,--exec -s,--switch -u,--user -l,--login -v,--verbose -w,--wait -V,--version -h,--help
 pgrep	-f -u -x -l -a -n -o -P	-a,--list-full -A,--ignore-ancestors -c,--count -d:,--delimiter: -F:,--pidfile: -f,--full -g:,--pgroup: -G:,--group: -i,--ignore-case -l,--list-name -L,--logpidfile -n,--newest -o,--oldest -O:,--older: -p: -P:,--parent: -Q,--shell-quote -r:,--runstates: -s:,--session: -t:,--terminal: -u:,--euid: -U:,--uid: -v,--inverse -w,--lightweight -x,--exact --echo --queue: --cgroup: --env: --ns: --nslist: --quiet -V,--version -h,--help

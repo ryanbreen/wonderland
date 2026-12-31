@@ -1,0 +1,154 @@
+00:00.0 Ethernet controller: Example Works Example card (rev 01)
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Capabilities: [40] AGP version 3.7
+		Status: RQ=65 Iso+ ArqSz=0 Cal=4 SBA- ITACoh+ GART64+ HTrans- 64bit+ FW- AGP3- Rate=x1
+		Command: RQ=202 ArqSz=4 Cal=6 SBA- AGP- GART64+ 64bit+ FW+ Rate=x2
+
+00:01.0 Ethernet controller: Example Works Example card (rev 01)
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Capabilities: [40] PCI-X non-bridge device
+		Command: DPERE- ERO- RBC=2048 OST=4
+		Status: Dev=19:15.7 64bit+ 133MHz- SCD- USC+ DC=bridge DMMRBC=512 DMOST=8 DMCRS=256 RSCEM+ 266MHz+ 533MHz+
+
+00:02.0 PCI bridge: Example Works Example card (rev 01) (prog-if 00 [Normal decode])
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Bus: primary=00, secondary=00, subordinate=00, sec-latency=0
+	I/O behind bridge: 0000-0fff [size=4K] [16-bit]
+	Memory behind bridge: 00000000-000fffff [size=1M] [32-bit]
+	Prefetchable memory behind bridge: 00000000-000fffff [size=1M] [32-bit]
+	Secondary status: 66MHz- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- <SERR- <PERR-
+	BridgeCtl: Parity- SERR- NoISA- VGA- VGA16- MAbort- >Reset- FastB2B-
+		PriDiscTmr- SecDiscTmr- DiscTmrStat- DiscTmrSERREn-
+	Capabilities: [40] PCI-X bridge device
+		Secondary Status: 64bit+ 133MHz- SCD- USC- SCO- SRD- Freq=conv
+		Status: Dev=ff:06.5 64bit- 133MHz+ SCD+ USC- SCO+ SRD-
+		Upstream: Capacity=52202 CommitmentLimit=0
+		Downstream: Capacity=493 CommitmentLimit=112
+
+00:03.0 Ethernet controller: Example Works Example card (rev 01)
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Capabilities: [40] HyperTransport: Slave or Primary Interface
+		Command: BaseUnitID=0 UnitCnt=0 MastHost- DefDir- DUL-
+		Link Control 0: CFlE- CST- CFE- <LkFail- Init- EOC- TXO- <CRCErr=0 IsocEn- LSEn- ExtCTL- 64b-
+		Link Config 0: MLWI=32bit DwFcIn- MLWO=4bit DwFcOut+ LWI=N/C DwFcInEn+ LWO=N/C DwFcOutEn+
+		Link Control 1: CFlE+ CST- CFE- <LkFail+ Init+ EOC+ TXO- <CRCErr=1 IsocEn- LSEn- ExtCTL- 64b-
+		Link Config 1: MLWI=N/C DwFcIn+ MLWO=N/C DwFcOut+ LWI=16bit DwFcInEn- LWO=8bit DwFcOutEn-
+		Revision ID: 7.31
+		Link Frequency 0: 200MHz
+		Link Error 0: <Prot- <Ovfl- <EOC- CTLTm-
+		Link Frequency Capability 0: 200MHz- 300MHz+ 400MHz- 500MHz- 600MHz- 800MHz- 1.0GHz+ 1.2GHz- 1.4GHz- 1.6GHz- Vend-
+		Feature Capability: IsocFC+ LDTSTOP+ CRCTM+ ECTLT+ 64bA+ UIDRD+
+		Link Frequency 1: 200MHz
+		Link Error 1: <Prot- <Ovfl- <EOC- CTLTm-
+		Link Frequency Capability 1: 200MHz+ 300MHz- 400MHz- 500MHz- 600MHz- 800MHz- 1.0GHz- 1.2GHz- 1.4GHz- 1.6GHz- Vend-
+		Error Handling: PFlE+ OFlE- PFE- OFE- EOCFE- RFE- CRCFE- SERRFE- CF+ RE- PNFE- ONFE+ EOCNFE- RNFE+ CRCNFE- SERRNFE-
+		Prefetchable memory behind bridge Upper: 00-ff
+		Bus Number: 00
+
+00:04.0 Ethernet controller: Example Works Example card (rev 01)
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Capabilities: [40] HyperTransport: Host or Secondary Interface
+		Command: WarmRst+ DblEnd+ DevNum=27 ChainSide+ HostHide- Slave- <EOCErr- DUL-
+		Link Control: CFlE- CST+ CFE- <LkFail- Init+ EOC- TXO+ <CRCErr=1 IsocEn- LSEn- ExtCTL- 64b-
+		Link Config: MLWI=[6] DwFcIn+ MLWO=2bit DwFcOut- LWI=[6] DwFcInEn- LWO=2bit DwFcOutEn-
+		Revision ID: 5.18
+		Link Frequency: 300MHz
+		Link Error: <Prot- <Ovfl- <EOC- CTLTm-
+		Link Frequency Capability: 200MHz+ 300MHz- 400MHz- 500MHz- 600MHz- 800MHz- 1.0GHz- 1.2GHz- 1.4GHz- 1.6GHz- Vend-
+		Feature Capability: IsocFC- LDTSTOP- CRCTM- ECTLT- 64bA- UIDRD- ExtRS+ UCnfE+
+		Error Handling: PFlE+ OFlE- PFE- OFE- EOCFE- RFE- CRCFE- SERRFE- CF+ RE+ PNFE+ ONFE+ EOCNFE+ RNFE+ CRCNFE+ SERRNFE+
+		Prefetchable memory behind bridge Upper: 00-00
+
+00:05.0 Ethernet controller: Example Works Example card (rev 01)
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Capabilities: [40] HyperTransport: MSI Mapping Enable- Fixed-
+		Mapping Address Base: e100010000f00000
+
+00:06.0 Ethernet controller: Example Works Example card (rev 01)
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Capabilities: [40] Enhanced Allocation (EA): NumEntries=3
+		Entry 0: Enable- Writable+ EntrySize=2
+			 BAR Equivalent Indicator: VF-BAR 0
+			 PrimaryProperties: [f7]
+			 SecondaryProperties: [a9]
+			 Base: 4276193c
+			 MaxOffset: bb3659b3
+		Entry 1: Enable- Writable- EntrySize=3
+			 BAR Equivalent Indicator: BAR 0
+			 PrimaryProperties: memory space, non-prefetchable
+			 SecondaryProperties: entry unavailable for use, PrimaryProperties should be used
+			 Base: fff00100
+			 MaxOffset: ffffbaffffc90103
+		Entry 2: Enable+ Writable- EntrySize=2
+			 BAR Equivalent Indicator: expansion ROM
+			 PrimaryProperties: [d7]
+			 SecondaryProperties: [0a]
+			 Base: 765a9c54
+			 MaxOffset: 7bca1263
+
+00:07.0 PCI bridge: Example Works Example card (rev 01) (prog-if 00 [Normal decode])
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Bus: primary=00, secondary=00, subordinate=00, sec-latency=0
+	I/O behind bridge: 0000-0fff [size=4K] [16-bit]
+	Memory behind bridge: 00000000-000fffff [size=1M] [32-bit]
+	Prefetchable memory behind bridge: 00000000-000fffff [size=1M] [32-bit]
+	Secondary status: 66MHz- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- <SERR- <PERR-
+	BridgeCtl: Parity- SERR- NoISA- VGA- VGA16- MAbort- >Reset- FastB2B-
+		PriDiscTmr- SecDiscTmr- DiscTmrStat- DiscTmrSERREn-
+	Capabilities: [40] Enhanced Allocation (EA): NumEntries=3, secondary=111, subordinate=163
+		Entry 0: Enable+ Writable+ EntrySize=3
+			 BAR Equivalent Indicator: BAR 0
+			 PrimaryProperties: [67]
+			 SecondaryProperties: memory space, non-prefetchable
+			 Base: 101ff5a0000bc
+			 MaxOffset: 00ff0003
+		Entry 1: Enable+ Writable+ EntrySize=2
+			 BAR Equivalent Indicator: VF-BAR 2
+			 PrimaryProperties: [89]
+			 SecondaryProperties: [52]
+			 Base: 2c118618
+			 MaxOffset: 9995d527
+		Entry 2: Enable+ Writable+ EntrySize=2
+			 BAR Equivalent Indicator: BAR 3
+			 PrimaryProperties: [bf]
+			 SecondaryProperties: [6d]
+			 Base: 3c4bbbcc
+			 MaxOffset: 7d4a390f
+
+00:08.0 Ethernet controller: Device 1af4:1041 (rev 01)
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Capabilities: [40] Vendor Specific Information: VirtIO: CommonCfg
+		BAR=3 offset=00018000 size=00001000
+
+00:09.0 Ethernet controller: Device 1af4:1041 (rev 01)
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Capabilities: [40] Vendor Specific Information: VirtIO: Notify
+		BAR=4 offset=00013000 size=00038000 multiplier=00000004
+
+00:0a.0 Ethernet controller: Device 1af4:1041 (rev 01)
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Capabilities: [40] Vendor Specific Information: VirtIO: <unknown>
+		BAR=2 offset=000fd000 size=00019000
+

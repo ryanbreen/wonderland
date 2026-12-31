@@ -9,8 +9,9 @@ Report PCI functions in address order, one to a line: the address, the class,
 the vendor, the device, and the revision.
 .PP
 Names come from the system's own list, /usr/share/misc/pci.ids or
-/usr/share/hwdata/pci.ids. Wonderland does not include one. What the list does
-not name, or everything when there is no list, is shown by its numeric code.
+/usr/share/hwdata/pci.ids, each of which may be compressed with gzip. Wonderland
+does not include one. What the list does not name, or everything when there is no
+list, is shown by its numeric code, unless an earlier run with \-q kept its name.
 .SH OPTIONS
 .SS "What is shown"
 .TP
@@ -78,6 +79,16 @@ The older form of \-mm. With \-v, it calls the address Device instead of Slot.
 .TP
 .B \-t
 Draw the buses, bridges, and functions as a tree. With \-v, functions are named.
+.TP
+.B \-M
+Map the buses. Each function is listed as it is found, and each bridge with the
+buses that it leads to. A summary then says for every bus which bridge leads
+there and where its own bridges lead. A bridge that claims a bus that another
+one leads to already is marked
+.BR "overlap bug" ,
+and one that reaches outside the buses of the bridge above it
+.BR "crossing bug" .
+\-s and \-d choose what is listed.
 .SS "Which functions"
 .TP
 .BI \-s " [[[DOMAIN]:]BUS:][SLOT][.FUNCTION]"
@@ -96,9 +107,59 @@ everything behind a bridge that was chosen.
 Read names from FILE instead of the system's list. A FILE that cannot be read
 names nothing.
 .TP
+.B \-q
+Ask over the network for the names that the list does not have. The keepers of
+the list answer such questions through DNS, below pci.id.ucw.cz, so they and the
+name servers on the way learn the codes of those devices, and nothing else. What
+they answer is kept in a file, which later runs read also without \-q.
+.TP
+.B \-qq
+The same, but ask anew also for the names that were kept.
+.TP
+.B \-Q
+Ask also for the names that the list has, and prefer the answers.
+.TP
+.BI \-p " FILE"
+Read which modules could drive a function from FILE, a table of older kernels
+called modules.pcimap, instead of the kernel's list.
+.TP
 .BI \-F " FILE"
 List the functions in FILE, which holds what lspci \-x, \-xxx, or \-xxxx printed,
 perhaps on another machine.
+.TP
+.BI \-A " WAY"
+Choose how to read the functions:
+.BR linux\-sysfs ,
+the kernel's files in /sys/bus/pci;
+.BR linux\-proc ,
+those in /proc/bus/pci; or
+.BR dump ,
+a file that \-F or \-O dump.name= names. Without \-A, the registers come from
+/proc/bus/pci, and the rest from /sys/bus/pci. \-A help lists the ways.
+.TP
+.BI \-O " NAME=VALUE"
+Set a parameter:
+.B dump.name
+is the file to read,
+.B net.domain
+the domain to ask for names in,
+.B net.cache_name
+the file that keeps what was answered, and
+.B proc.path
+and
+.B sysfs.path
+the folders to read in place of /proc/bus/pci and /sys/bus/pci.
+.B hwdb.disable
+is accepted, and changes nothing, since names never come from the hardware
+database of udev. \-O help lists the parameters and what they are now.
+.TP
+.B \-G
+Say on standard error which files and folders are read.
+.SH ENVIRONMENT
+.TP
+.B XDG_CACHE_HOME
+The folder that has pci\-ids, the file of the names that \-q found. Without
+this, it is ~/.cache.
 .SH EXIT STATUS
 0, or 1 when an option, a file, or the PCI list of the kernel is bad.
 .SH EXAMPLES
@@ -126,26 +187,26 @@ Save all that a machine says, and read it later, also somewhere else.
 .EX
 lspci \-xxxx > machine.txt; lspci \-F machine.txt \-v
 .EE
+.PP
+Look up what the list does not name yet.
+.EX
+lspci \-q
+.EE
 .SH LIMITS
-With \-vv, only the first line of a PCI-X, HyperTransport, AGP, or Enhanced
-Allocation capability is shown, and not its registers. Extended capabilities that
-are only named, such as those for data link features and lane margins, are only
-named by the original too. Nothing is said when the kernel's list of modules is
-missing. A compressed list of names is not read.
+lspci reads the registers through the kernel alone, so it refuses the ways that go
+past it: \-H1, \-H2, and \-A with intel\-conf1, intel\-conf2, mmio\-conf1,
+mmio\-conf1\-ext, and ecam. \-M maps the buses that the kernel lists. Nothing is said when the
+kernel's list of modules is missing.
 .PP
-The options that ask for names over the network (\-q, \-qq, and \-Q), read a
-module map (\-p), scan the bus directly (\-M, \-H1, and \-H2), or choose and
-trace the way that the bus is read (\-A, \-O, and \-G) are not known.
-.PP
-With \-b or \-F, the original also lists the upper half of a 64-bit memory
-region as a region of its own. This one does not.
+A 64-bit memory region is one region, also with \-b and \-F, where the original gives its
+upper half a line of its own.
 .PP
 As the original does, lspci says 32\-bit of each memory window behind a bridge that the
 kernel lists, also of one above 4 GiB. \-b shows the width that the registers have.
 .PP
 In the product data, bytes that are not UTF\-8, and the control characters above 127, are
-shown by their numbers, such as \exff, so that no device can send commands to a terminal.
-The original writes those as they are.
+shown by their numbers, such as \exff, so that no device can send commands to a terminal. In a
+name from the network, a control character is shown as a question mark.
 .SH HOSTS
 lspci reads /proc/bus/pci, and on Linux also /sys/bus/pci and
 /lib/modules/RELEASE/modules.alias. Only root sees the capabilities. macOS has neither, so there

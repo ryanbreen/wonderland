@@ -1,0 +1,7 @@
+Parameters, and what they are now:
+  dump.name       the file that -A dump reads ()
+  hwdb.disable    accepted: names never come from the database of udev (1)
+  net.cache_name  the file that keeps the names from the network (~/.cache/pci-ids)
+  net.domain      the domain to ask for names in (example.org)
+  proc.path       the folder that -A linux-proc reads (/proc/bus/pci)
+  sysfs.path      the folder that -A linux-sysfs reads (/sys/bus/pci)
