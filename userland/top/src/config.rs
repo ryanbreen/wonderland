@@ -45,6 +45,7 @@ const ONE_CPU: u32 = 0x8000;
 const NUMBERS_RIGHT: u32 = 0x20000;
 const TEXT_RIGHT: u32 = 0x40000;
 const COORDINATES: u32 = 0x80000;
+const NODES: u32 = 0x40_0000;
 
 /// The file of a user: the older place if there is one, and else the newer.
 fn personal() -> Option<PathBuf> {
@@ -337,6 +338,7 @@ impl Window {
             (!self.numeric_left, NUMBERS_RIGHT),
             (self.text_right, TEXT_RIGHT),
             (self.coordinates, COORDINATES),
+            (self.nodes, NODES),
         ];
         let flags: u32 = flags.iter().filter(|f| f.0).map(|f| f.1).sum();
         let style = |now| STYLES.iter().position(|s| *s == now).unwrap_or(0);
@@ -411,6 +413,7 @@ impl Window {
         self.numeric_left = !set(NUMBERS_RIGHT);
         self.text_right = set(TEXT_RIGHT);
         self.coordinates = set(COORDINATES);
+        self.nodes = set(NODES);
         let count = |name| value::<usize>(line, name);
         self.order = count("sortindx").filter(|n| *n < FIELDS.len())?;
         self.limit = count("maxtasks").filter(|n| *n <= i32::MAX as usize)?;

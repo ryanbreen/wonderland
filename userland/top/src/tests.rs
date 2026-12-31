@@ -237,6 +237,55 @@ fn the_first_frame_is_of_recent_activity() {
 }
 
 #[test]
+fn a_memory_node_is_the_sum_of_its_processors() {
+    let system = System::new("nodes");
+    for (node, cpus) in [(0, &[0, 2][..]), (3, &[1])] {
+        for cpu in cpus {
+            let at = format!("sys/devices/system/node/node{node}/cpu{cpu}");
+            fs::create_dir_all(system.root.join(at)).unwrap();
+        }
+    }
+    let o = options(&[]);
+    let mut history = History::new(Proc::new(&system.root));
+    let cpus = |n: [[u64; 2]; 3]| {
+        let line =
+            |name: &str, [user, idle]: [u64; 2]| format!("{name} {user} 0 0 {idle} 0 0 0 0\n");
+        let all = [0, 1].map(|i| n.iter().map(|cpu| cpu[i]).sum());
+        let each = (0..3).map(|i| line(&format!("cpu{i}"), n[i]));
+        system.write("proc/stat", &(line("cpu", all) + &each.collect::<String>()));
+    };
+    cpus([[0, 0]; 3]);
+    history.read(&o).unwrap();
+    cpus([[10, 90], [80, 20], [30, 70]]);
+    let frame = history.read(&o).unwrap();
+    let mut top = Top { frame, history, o };
+    let shown = |top: &mut Top| {
+        let lines = top.lines(80);
+        let at = lines.iter().position(|l| l.starts_with(b"%")).unwrap();
+        let rows = lines[at..].iter().take_while(|l| l.starts_with(b"%"));
+        rows.map(|l| plain(l)[..14].to_owned()).collect::<Vec<_>>()
+    };
+    top.keys(b"2");
+    assert_eq!(
+        shown(&mut top),
+        ["%Cpu(s): 40.0 ", "%Node0 : 20.0 ", "%Node3 : 80.0 "]
+    );
+    top.keys(b"30\n");
+    assert_eq!(
+        shown(&mut top),
+        ["%Node0 : 20.0 ", "%Cpu0  : 10.0 ", "%Cpu2  : 30.0 "]
+    );
+    // A number between two nodes is none.
+    top.keys(b"31\n");
+    assert_eq!(shown(&mut top).len(), 3);
+    top.keys(b"2");
+    assert_eq!(
+        shown(&mut top),
+        ["%Cpu(s): 40.0 ", "%Node0 : 20.0 ", "%Node3 : 80.0 "]
+    );
+}
+
+#[test]
 fn keys_that_add_tasks_ask_for_a_new_baseline() {
     let system = System::new("selection");
     for (args, key) in [(&["-p7"][..], b"="), (&[], b"H")] {

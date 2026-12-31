@@ -46,6 +46,8 @@ pub(super) enum Ask {
     Group(u32),
     Delay,
     Limit,
+    /// The highest number of a memory node.
+    Node(usize),
     Locate,
     Width,
     Window,
@@ -196,6 +198,7 @@ impl Options {
                 "Maximum tasks = {}, change to (0 is unlimited) ",
                 self.limit
             ),
+            Ask::Node(last) => format!("expand which numa node (0-{last}) "),
             Ask::Locate | Ask::Find => "Locate string ".into(),
             Ask::Width => format!(
                 "width incr is {}, change to (0 default, -1 auto) ",
@@ -308,7 +311,7 @@ impl Options {
                 Ok(pid) => self.session.ask = pid.map(Ask::Nice),
                 Err(why) => return why,
             },
-            Ask::Nice(_) | Ask::Group(_) | Ask::Delay | Ask::Limit | Ask::Width
+            Ask::Nice(_) | Ask::Group(_) | Ask::Delay | Ask::Limit | Ask::Node(_) | Ask::Width
                 if text.is_empty() => {}
             Ask::Nice(pid) | Ask::Group(pid) => match number(text) {
                 Some(n) if ask == Ask::Nice(pid) => return Action::Nice(pid, n),
@@ -322,6 +325,16 @@ impl Options {
             Ask::Limit => match number::<i32>(text).map(usize::try_from) {
                 Some(Ok(n)) => self.limit = n,
                 Some(Err(_)) => return say("Invalid maximum"),
+                None => return integer(),
+            },
+            Ask::Node(last) => match number::<i32>(text).map(usize::try_from) {
+                Some(Ok(n)) if n <= last => {
+                    self.node = Some(n);
+                    self.nodes = true;
+                    self.cores = true;
+                    self.adjacent = 1;
+                }
+                Some(_) => return say("invalid numa node"),
                 None => return integer(),
             },
             Ask::Width => match number::<i32>(text) {
@@ -457,12 +470,27 @@ impl Options {
                 turn(&mut w.memory_style, &mut w.hide_memory);
             }
             b'1' => {
-                self.cores = !self.cores;
+                self.cores = self.nodes || !self.cores;
+                self.nodes = false;
                 self.adjacent = 1;
             }
-            b'2' | b'3' => return say("sorry, NUMA extensions unavailable"),
+            b'2' | b'3' => {
+                let nodes = frame.source.proc.memory_nodes();
+                let Some((&last, _)) = nodes.last_key_value() else {
+                    return say("sorry, NUMA extensions unavailable");
+                };
+                if b == b'3' {
+                    return self.ask(Ask::Node(last));
+                }
+                if self.node.take().is_none() {
+                    self.nodes = !self.nodes;
+                }
+                self.cores &= self.nodes;
+                self.adjacent = 1;
+            }
             b'4' => {
                 self.cores = true;
+                self.nodes = false;
                 let graphs = self.cpu_style != Style::Text || self.memory_style != Style::Text;
                 let most = match (graphs, size.1) {
                     (true, _) => 8,
@@ -475,7 +503,7 @@ impl Options {
                     1
                 };
             }
-            b'!' | b'5' if !self.cores => return say("wrong mode, command inactive"),
+            b'!' | b'5' if !self.cores || self.nodes => return say("wrong mode, command inactive"),
             b'!' => {
                 let most = 16.min(frame.cpus.len() - 1);
                 self.combine = if self.combine < most {
