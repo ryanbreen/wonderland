@@ -347,12 +347,13 @@ Some of these commands are big programs in their own right:
   and network interfaces, and can serve many clients at once.
 - **`nft`** sets the rules of the firewall of Linux and Breenix, a whole file at once or not at all, shows them
   as text or JSON, and follows a packet through them.
-- **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, logical partitions
+- **`fdisk`** and **`sfdisk`** edit DOS, GPT, Sun, SGI, and BSD partition tables, logical partitions
   included, on disks and in image files. While the extended partition has logical ones in it,
   they refuse to move it, to make it an ordinary one, or to cut off a logical one. When one
   copy of a GPT is damaged, they use the other. `sfdisk` can move a partition together with
   its data. **`parted`** makes and changes partitions in the units that you give, aligned to
-  what the disk is fastest with. On Linux, `mount` mounts a disk image through a loop device
+  what the disk is fastest with, also on the disks of an Amiga, an Atari, a Mac, or a PC-98, and it
+  gives a DOS disk the code that a PC starts from. On Linux, `mount` mounts a disk image through a loop device
   that it sets up itself.
 - **`mke2fs`** makes ext2, ext3, and ext4 file systems by `/etc/mke2fs.conf`, and fills them
   from a folder. **`tune2fs`** changes their settings. **`resize2fs`** makes them larger or
@@ -470,10 +471,6 @@ either, it isn't here.
 | [`teapot`](docs/commands/teapot.md), our nginx | Changing pictures (`image_filter`), XSLT, and Perl. TLS 1.1 and older. Going to a server with the client's own address (`transparent` in `proxy_bind`). It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for DNS providers other than Cloudflare, deSEC, Google, Infomaniak, and Route 53. Any server that takes updates (RFC 2136) works, and so does a hook of your own. Raising the time of HSTS in steps (`--auto-hsts`). |
 | [`sendmail`](docs/commands/sendmail.md) | Logins of clients at its mail server (`AUTH`), filters (milter), and what the rules and tables of `sendmail.cf` can change, other than `/etc/mail/access`. |
-| **Disks and file systems** | |
-| [`blkid`](docs/commands/blkid.md) | Some types, such as BitLocker, VMFS, and the arrays of those RAID controllers that have a format of their own, which it does not recognize. |
-| [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | SGI and Sun labels. |
-| [`parted`](docs/commands/parted.md) | Tables other than GPT and DOS, and the code that a computer starts from in the first sector of a DOS disk. |
 | **Programs and the system** | |
 | [`make`](docs/commands/make.md) | Modules that `load` adds, and Guile. |
 
@@ -744,13 +741,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 21,468 cases. bcapture records the 19,302 marked
-`"source":"gnu"`, and the 2,166 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 20,781 rows, for 643 commands: 20,639 name a pinned reference
-program (1,388 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 21,493 cases. bcapture records the 19,322 marked
+`"source":"gnu"`, and the 2,171 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 20,806 rows, for 643 commands: 20,664 name a pinned reference
+program (1,393 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 723 of 21,468
-cases have no ORACLE row (723 of the 2,166 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 723 of 21,493
+cases have no ORACLE row (723 of the 2,171 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

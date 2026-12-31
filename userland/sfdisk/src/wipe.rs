@@ -1,12 +1,12 @@
 //! What else a disk and its new partitions seem to hold: the signatures of file systems,
 //! RAID members, and swap areas, which --wipe and --wipe-partitions remove.
-use bu_part::{Partition, Table};
+use bu_part::{Besides, Partition, Scheme, Table};
 use bu_probe
 ::{Signature, Window};
 use std::{
     ffi::OsStr,
     fs::File,
-    io::{Error, Read, Result, Seek, SeekFrom, Write},
+    io::{Error, Result, Write},
 };
 
 /// When signatures are removed. `Auto` means for a user at a terminal.
@@ -71,7 +71,7 @@ pub struct Found {
     file: Option<File>,
     disk: Vec<Signature>,
     /// The kind of the table that was there.
-    old: Option<bool>,
+    old: Option<Scheme>,
     /// There was none, but one copy of a GPT is left.
     left: bool,
     /// The bytes of the partitions of that table, each from the first to the end.
@@ -82,15 +82,9 @@ pub struct Found {
     kept: Signed,
 }
 
-/// The signatures in SIZE bytes from START on, a disk or a partition.
-fn all(file: &File, start: u64, size: u64) -> Result<Vec<Signature>> {
-    let mut part = Window::new(file, start, size);
-    bu_probe::probe(&mut part)
-}
-
-/// The same of a partition, and without those of a table.
-fn probe(file: &File, t: &Table, p: &Partition) -> Result<Vec<Signature>> {
-    let mut found = all(file, bytes(t, p.start), bytes(t, p.size))?;
+/// The signatures in a partition, without those of a table.
+pub fn probe(file: &File, t: &Table, p: &Partition) -> Result<Vec<Signature>> {
+    let mut found = bu_probe::probe(&mut Window::partition(file, bytes(t, p.start), bytes(t, p.size)))?;
     found.retain(|s| !s.partition);
     Ok(found)
 }
@@ -98,21 +92,6 @@ fn probe(file: &File, t: &Table, p: &Partition) -> Result<Vec<Signature>> {
 /// This many sectors of the disk in bytes.
 fn bytes(t: &Table, sectors: usize) -> u64 {
     (sectors * t.sector) as u64
-}
-
-/// Zero these signatures, which are still there unless something else wrote to the disk.
-fn erase(mut file: &File, start: u64, signatures: &[&Signature]) -> Result<()> {
-    for s in signatures {
-        let at = SeekFrom::Start(start + s.offset);
-        let mut now = vec![0; s.bytes.len()];
-        file.seek(at)?;
-        file.read_exact(&mut now)?;
-        if now == s.bytes {
-            file.seek(at)?;
-            file.write_all(&vec![0; now.len()])?
-        }
-    }
-    Ok(())
 }
 
 /// Partitions with a signature: where each one starts, in bytes, and what is there.
@@ -138,7 +117,7 @@ fn answer(other: &mut Signed, side: &mut Signed, start: u64, found: Vec<Signatur
 
 impl Found {
     pub fn new(file: &File, old: Option<&Table>, manner: Manner) -> Result<Self> {
-        let mut disk = all(file, 0, bu_probe::size(file)? / 512 * 512)?;
+        let mut disk = bu_probe::probe(&mut Window::new(file, 0, bu_probe::size(file)? / 512 * 512))?;
         let left = old.is_none() && disk.iter().any(|s| s.partition && s.kind == "gpt");
         disk.retain(|s| !s.partition);
         Ok(Self {
@@ -146,7 +125,7 @@ impl Found {
             file: Some(file.try_clone()?),
             disk,
             left,
-            old: old.map(|t| t.gpt),
+            old: old.map(|t| t.scheme),
             held: old.map_or_else(Vec::new, |t| {
                 let place = |(_, p): (_, &Partition)| (bytes(t, p.start), bytes(t, p.start + p.size));
                 t.parts().map(place).collect()
@@ -183,7 +162,7 @@ impl Found {
     /// is `replaced` has none. A new table can also be of another kind than the one that was
     /// there. Only the first thing that is found is told, as in the original. The result is the
     /// number of warnings.
-    pub fn warn(&self, out: &mut dyn Write, new: Option<bool>, replaced: bool) -> Result<usize> {
+    pub fn warn(&self, out: &mut dyn Write, new: Option<Scheme>, replaced: bool) -> Result<usize> {
         let Manner { editor, quiet, .. } = self.manner;
         if quiet {
             return Ok(0);
@@ -212,8 +191,8 @@ impl Found {
         // A table of another kind goes, but for --wipe never.
         let never = self.manner.disk == Wipe::Never;
         let other = self.old.filter(|&old| new.is_some_and(|new| new != old));
-        match other.or(self.left.then_some(true)) {
-            Some(old) if editor || never => tell(if old { "gpt" } else { "dos" }, !never),
+        match other.or(self.left.then_some(Scheme::Gpt)) {
+            Some(old) if editor || never => tell(old.name(), !never),
             _ => Ok(0),
         }
     }
@@ -222,7 +201,7 @@ impl Found {
     /// warnings.
     pub fn label(&mut self, out: &mut dyn Write, new: &mut Table) -> Result<usize> {
         self.replace(new)?;
-        self.warn(out, Some(new.gpt), true)
+        self.warn(out, Some(new.scheme), true)
     }
 
     /// The same without a word, as for a script that the editor loads.
@@ -303,21 +282,25 @@ impl Found {
         Ok(())
     }
 
-    /// Remove what is to go, before the table is written.
-    pub fn remove(&self, t: &Table) -> Result<()> {
-        let Some(mut file) = self.file.as_ref() else {
-            return Ok(());
-        };
+    /// What is to go with this table, once it is on the disk.
+    pub fn besides(&self, t: &Table) -> Besides {
+        let mut besides = Besides::default();
+        if self.file.is_none() {
+            return besides;
+        }
+        let mut erase = |start: u64, s: &Signature| besides.marks.push((start + s.offset, s.bytes.clone()));
         if self.manner.removes() {
             // One in the boot code goes only with all of it, and only for a new table.
             let own = self.own(t.is_new()).filter(|s| s.offset >= BOOT as u64);
-            erase(file, 0, &own.collect::<Vec<_>>())?
+            own.for_each(|s| erase(0, s));
+        }
+        for (_, start, found) in self.lose(t) {
+            found.iter().for_each(|s| erase(start, s));
         }
         if t.is_new() && self.manner.clears_boot() {
-            file.rewind()?;
-            file.write_all(&[0; BOOT])?;
+            besides.start = Some(vec![0; BOOT]);
         }
-        self.lose(t).try_for_each(|(_, start, found)| erase(file, start, &found))
+        besides
     }
 }
 
@@ -325,6 +308,7 @@ impl Found {
 mod tests {
     use super::*;
     use bu_part::Partition;
+    use std::io::{Read, Seek, SeekFrom};
 
     /// A yes for the extended partition, and then a no for the logical one that ends with it.
     /// The original erases the signature.
@@ -341,7 +325,7 @@ mod tests {
         let magic = [0xfc, 0x4e, 0x2b, 0xa9, 0, 0, 0, 0, 90];
         file.seek(SeekFrom::Start(at)).unwrap();
         file.write_all(&magic).unwrap();
-        let mut t = Table::new(83968, false, 512).unwrap();
+        let mut t = Table::new(83968, Scheme::Dos, 512).unwrap();
         let new = |kind: &str, start, size| Partition {
             start,
             size,
@@ -365,7 +349,7 @@ mod tests {
                 let asked = found.partition(&mut Vec::new(), &t, n, |_, _| Ok(sure));
                 assert_eq!(asked.unwrap(), !sure);
             }
-            found.remove(&t).unwrap();
+            t.save_with(&mut file, &found.besides(&t)).unwrap();
             let mut now = [0; 9];
             file.seek(SeekFrom::Start(at)).unwrap();
             file.read_exact(&mut now).unwrap();

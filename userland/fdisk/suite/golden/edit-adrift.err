@@ -1,0 +1,3 @@
+Partition c of the BSD disklabel does not say where the others count from. Only types and the data of the drive can be changed.
+partition c of the BSD disk label is not clearly the partition that it is in, or the disk, so where the others start cannot be told; none can be made, moved, resized, or deleted
+partition c of the BSD disk label is not clearly the partition that it is in, or the disk, so where the others start cannot be told; none can be made, moved, resized, or deleted

@@ -1,0 +1,5 @@
+sun: PTTYPE="sun"
+dvh: PTTYPE="sgi"
+atari: PTTYPE="atari"
+aix: PTTYPE="aix"
+ultrix: PTTYPE="ultrix"

@@ -1,0 +1,2 @@
+Partition 9 starts at sector 0, where the SGI volume header is. Swap space and most file systems overwrite what is there.
+Partition 11 starts at sector 0, where the SGI volume header is. Swap space and most file systems overwrite what is there.

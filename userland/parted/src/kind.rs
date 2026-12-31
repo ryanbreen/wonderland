@@ -1,16 +1,26 @@
 //! The types of partitions, the flags that stand for them, and the file systems.
 use crate::words::find;
-use bu_part::{Partition, Table};
+use bu_part::{foreign, Part, Partition, Scheme, Table};
 
 /// How a table keeps a flag of a partition.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Keeps {
     /// The partition is of the first of these types.
     Type(&'static [&'static str]),
-    /// A bit of the attributes of a GPT entry.
+    /// A bit of the attributes of an entry.
     Bit(u32),
-    /// The mark of the partition to boot from in a DOS table.
+    /// The mark of the partition to boot from.
     Active,
+    /// Any of these bits of the attributes, of which the second ones are set.
+    Any(usize, usize),
+    /// The name of a partition of Linux on a Mac.
+    Name,
+    /// The number of the partition is in this field of an SGI volume header.
+    Mark(usize),
+    /// The name of the file is in the SGI volume header.
+    File,
+    /// Nowhere. The label has no flags, but scripts set these.
+    Nowhere,
     /// A type for a hidden file system, 0x10 above the usual one.
     Hidden,
     /// A type that says that sectors are counted, and not cylinders.
@@ -63,6 +73,25 @@ const DOS: [(&str, Keeps); 13] = [
     ("bls_boot", Type(&["ea"])),
 ];
 
+const SUN: [(&str, Keeps); 4] =
+    [("boot", Type(&["1"])), ("root", Type(&["2"])), ("raid", Type(&["fd"])), ("lvm", Type(&["8e"]))];
+const SGI: [(&str, Keeps); 3] = [("boot", File), ("root", Mark(foreign::ROOT)), ("swap", Mark(foreign::SWAP))];
+const BSD: [(&str, Keeps); 3] = [("boot", Nowhere), ("raid", Nowhere), ("lvm", Nowhere)];
+const MAC: [(&str, Keeps); 5] = [
+    ("boot", Type(&[foreign::BOOTSTRAP])),
+    ("root", Name),
+    ("swap", Name),
+    ("raid", Type(&["Linux_RAID"])),
+    ("lvm", Type(&["Linux_LVM"])),
+];
+const AMIGA: [(&str, Keeps); 4] = [("boot", Bit(0)), ("hidden", Bit(1)), ("raid", Bit(2)), ("lvm", Bit(3))];
+const ATARI: [(&str, Keeps); 1] = [("boot", Any(0xfe, foreign::START))];
+const PC98: [(&str, Keeps); 2] = [("boot", Active), ("hidden", Bit(0))];
+const _: () = assert!(foreign::HIDDEN == 1);
+
+/// The type of a file in the volume header of an SGI disk.
+pub const FILE: &str = "file";
+
 /// The types of a DOS table that can be hidden, and what they are then.
 const HIDDEN: [(&str, &str); 7] = [
     ("1", "11"),
@@ -78,10 +107,31 @@ const LBA: [(&str, &str); 3] = [("5", "f"), ("6", "e"), ("b", "c")];
 /// The other types with the flag "lba". That of a hidden file system stays as it is.
 const HIDDEN_LBA: [&str; 4] = ["16", "1b", "1c", "1e"];
 
-fn all(gpt: bool) -> &'static [(&'static str, Keeps)] {
-    match gpt {
-        true => &GPT,
-        false => &DOS,
+fn all(scheme: Scheme) -> &'static [(&'static str, Keeps)] {
+    match scheme {
+        Scheme::Gpt => &GPT,
+        Scheme::Dos => &DOS,
+        Scheme::Sun => &SUN,
+        Scheme::Sgi => &SGI,
+        Scheme::Bsd => &BSD,
+        Scheme::Mac => &MAC,
+        Scheme::Amiga => &AMIGA,
+        Scheme::Atari => &ATARI,
+        Scheme::Pc98 => &PC98,
+    }
+}
+
+/// The type of a partition for Linux.
+fn linux(scheme: Scheme) -> &'static str {
+    match scheme {
+        Scheme::Gpt => LINUX[1],
+        Scheme::Dos | Scheme::Sun => LINUX[0],
+        Scheme::Sgi => "3",
+        Scheme::Bsd => "8",
+        Scheme::Mac => "Apple_UNIX_SVR2",
+        Scheme::Amiga => "4c4e5800",
+        Scheme::Atari => "RAW",
+        Scheme::Pc98 => "2062",
     }
 }
 
@@ -90,18 +140,26 @@ fn pair(list: &'static [(&str, &str)], kind: &str) -> Option<(&'static str, &'st
 }
 
 /// The names of the flags that this partition can have.
-pub fn flags(gpt: bool, p: &Partition) -> impl Iterator<Item = &'static str> + '_ {
-    let can = move |keeps: &Keeps| match keeps {
-        Active => true,
+pub fn flags(table: &Table, i: usize) -> Vec<&'static str> {
+    let Some(Some(p)) = table.slots.get(i) else {
+        return Vec::new();
+    };
+    let can = |keeps: &Keeps| match keeps {
         Hidden => pair(&HIDDEN, &p.kind).is_some(),
         Lba => pair(&LBA, &p.kind).is_some() || HIDDEN_LBA.contains(&p.kind.as_str()),
-        _ => gpt || !p.extended(),
+        Type(_) => !table.is_dos() || table.part(i) != Part::Extended,
+        _ => true,
     };
-    all(gpt).iter().filter(move |(_, keeps)| can(keeps)).map(|(name, _)| *name)
+    all(table.scheme).iter().filter(|(_, keeps)| can(keeps)).map(|(name, _)| *name).collect()
 }
 
-fn has(p: &Partition, keeps: Keeps) -> bool {
+fn has(table: &Table, i: usize, p: &Partition, flag: &str, keeps: Keeps) -> bool {
     match keeps {
+        Any(bits, _) => p.attributes & bits != 0,
+        Name => p.kind == linux(Scheme::Mac) && p.name == flag,
+        Mark(which) => table.own.marks[which] == i,
+        File => table.part(i) == Part::Logical && p.attributes & foreign::BOOT_FILE != 0,
+        Nowhere => false,
         Type(kinds) => kinds.contains(&p.kind.as_str()),
         Bit(n) => p.attributes >> n & 1 == 1,
         Active => p.boot,
@@ -114,28 +172,38 @@ fn has(p: &Partition, keeps: Keeps) -> bool {
 }
 
 /// The flags that a partition has.
-pub fn flags_of(gpt: bool, p: &Partition) -> Vec<&'static str> {
-    let own = flags(gpt, p).filter(|name| is_set(gpt, p, name));
-    own.collect()
+pub fn flags_of(table: &Table, i: usize) -> Vec<&'static str> {
+    let mut own = flags(table, i);
+    own.retain(|name| is_set(table, i, name));
+    own
 }
 
-pub fn is_set(gpt: bool, p: &Partition, flag: &str) -> bool {
-    let found = all(gpt).iter().find(|(name, _)| *name == flag);
-    found.is_some_and(|(_, keeps)| has(p, *keeps))
+pub fn is_set(table: &Table, i: usize, flag: &str) -> bool {
+    let found = all(table.scheme).iter().find(|(name, _)| *name == flag);
+    let p = table.slots.get(i).and_then(Option::as_ref);
+    found.zip(p).is_some_and(|((_, keeps), p)| has(table, i, p, flag, *keeps))
 }
 
-/// Set or clear a flag of the partition in slot I.
-pub fn set(table: &mut Table, i: usize, flag: &str, on: bool) {
-    let gpt = table.gpt;
-    let Some((_, keeps)) = all(gpt).iter().find(|(name, _)| *name == flag) else {
-        return;
+/// Set or clear a flag of the partition in slot I. A message tells why that partition cannot
+/// have it.
+pub fn set(table: &mut Table, i: usize, flag: &str, on: bool) -> Result<(), &'static str> {
+    let scheme = table.scheme;
+    let Some((_, keeps)) = all(scheme).iter().find(|(name, _)| *name == flag) else {
+        return Ok(());
     };
-    // A DOS table has one partition to boot from.
-    if *keeps == Active && on {
-        table.slots.iter_mut().flatten().for_each(|p| p.boot = false);
+    // Some tables have one partition to boot from.
+    match *keeps {
+        Active if on && scheme == Scheme::Dos => table.slots.iter_mut().flatten().for_each(|p| p.boot = false),
+        File if table.part(i) != Part::Logical => return Err("Only logical partitions can be a boot file."),
+        File if on => table.slots.iter_mut().flatten().for_each(|p| p.attributes &= !foreign::BOOT_FILE),
+        Mark(_) if table.part(i) != Part::Primary => return Err("Only primary partitions can be a root or swap partition."),
+        Mark(which) if on => table.own.marks[which] = i,
+        Mark(which) if table.own.marks[which] == i => table.own.marks[which] = NO_MARK,
+        _ => {}
     }
+    let is_set = is_set(table, i, flag);
     let Some(p) = table.slots.get_mut(i).and_then(Option::as_mut) else {
-        return;
+        return Ok(());
     };
     let either = |list, off: &str| {
         let (usual, other) = pair(list, off)?;
@@ -143,8 +211,26 @@ pub fn set(table: &mut Table, i: usize, flag: &str, on: bool) {
     };
     let kind = match *keeps {
         Type(kinds) if on => Some(kinds[0]),
-        Type(_) if has(p, *keeps) => Some(LINUX[usize::from(gpt)]),
-        Type(_) => None,
+        Type(_) if is_set => Some(linux(scheme)),
+        Type(_) | Mark(_) | Nowhere => None,
+        Any(bits, own) => {
+            p.attributes = p.attributes & !bits | if on { own } else { 0 };
+            None
+        }
+        File => {
+            p.attributes = usize::from(on) * foreign::BOOT_FILE;
+            None
+        }
+        Name if on => {
+            p.name = flag.into();
+            Some(linux(scheme))
+        }
+        Name => {
+            if is_set {
+                p.name.clear();
+            }
+            None
+        }
         Bit(n) => {
             p.attributes = p.attributes & !(1 << n) | usize::from(on) << n;
             None
@@ -158,6 +244,38 @@ pub fn set(table: &mut Table, i: usize, flag: &str, on: bool) {
     };
     if let Some(kind) = kind {
         p.kind = kind.into();
+    }
+    Ok(())
+}
+
+/// What a volume header has for a partition that there is not.
+pub const NO_MARK: usize = 0xffff;
+
+/// Whether a partition stands for the whole disk by custom, and so is none for the user.
+pub fn is_whole(table: &Table, i: usize) -> bool {
+    let p = table.slots.get(i).and_then(Option::as_ref);
+    match table.scheme {
+        Scheme::Sun | Scheme::Sgi => p.is_some_and(|p| p.kind != "0" && table.stands_for_all(i, p)),
+        _ => false,
+    }
+}
+
+/// Whether the partitions of such a table have names, and whether they have types that the user
+/// chooses when making one.
+pub fn has_names(scheme: Scheme) -> bool {
+    matches!(scheme, Scheme::Gpt | Scheme::Mac | Scheme::Amiga | Scheme::Pc98)
+}
+pub fn has_parts(scheme: Scheme) -> bool {
+    matches!(scheme, Scheme::Dos | Scheme::Sgi | Scheme::Atari)
+}
+
+/// The bytes that a name can have, but for a GPT.
+pub fn room_for_name(scheme: Scheme) -> usize {
+    match scheme {
+        Scheme::Mac => 31,
+        Scheme::Amiga => 30,
+        Scheme::Pc98 => 16,
+        _ => 8,
     }
 }
 
@@ -225,26 +343,82 @@ pub fn system(word: &str) -> Option<&'static str> {
     Some(other.map_or(name, |(_, real)| *real))
 }
 
-/// The type of a partition for this file system.
-pub fn type_for(gpt: bool, system: Option<&str>) -> String {
-    let own = SYSTEMS.iter().find(|(name, _, _)| Some(*name) == system);
-    let kind = own.map(|(_, dos, guid)| if gpt { *guid } else { *dos });
-    let kind = kind.filter(|kind| !kind.is_empty());
-    kind.unwrap_or(LINUX[usize::from(gpt)]).into()
+/// The type of a partition of this many sectors for this file system.
+pub fn type_for(scheme: Scheme, system: Option<&str>, sectors: u64) -> String {
+    let usual = linux(scheme);
+    let Some(system) = system else {
+        return usual.into();
+    };
+    let own = SYSTEMS.iter().find(|(name, _, _)| *name == system).map_or(("", ""), |own| (own.1, own.2));
+    let swap = system.starts_with("linux-swap");
+    let kind = match scheme {
+        Scheme::Dos => own.0,
+        Scheme::Gpt => own.1,
+        Scheme::Sun if swap => "82",
+        Scheme::Bsd if swap => "1",
+        Scheme::Sgi if system == "xfs" => "a",
+        Scheme::Mac if system == "hfsx" => "Apple_HFSX",
+        Scheme::Mac if system.starts_with("hfs") => "Apple_HFS",
+        Scheme::Amiga => return dos_type(system),
+        Scheme::Atari => match system {
+            // GEM has 16 bits for sectors.
+            "fat16" if sectors >> 16 > 0 => "BGM",
+            "fat16" => "GEM",
+            "fat32" => "F32",
+            "hfs" | "hfs+" | "hfsx" => "MAC",
+            "ext2" | "hp-ufs" | "jfs" | "reiserfs" | "sun-ufs" | "xfs" => "LNX",
+            _ => "",
+        },
+        Scheme::Pc98 => match system {
+            "fat16" => "2011",
+            "fat32" => "2061",
+            "ntfs" => "2031",
+            _ => "",
+        },
+        _ => "",
+    };
+    if kind.is_empty() { usual.into() } else { kind.into() }
+}
+
+/// The four bytes by which AmigaOS knows a file system, in hexadecimal.
+fn dos_type(system: &str) -> String {
+    let affs = system.strip_prefix("affs").and_then(|n| n.parse::<u8>().ok());
+    let [a, b, c, d] = match system {
+        "ext2" => *b"LNX\0",
+        "fat16" => *b"FAT\0",
+        "fat32" => *b"FAT\x01",
+        "hfs" => *b"HFS\0",
+        "hp-ufs" => *b"HUFS",
+        "jfs" => *b"JFS\0",
+        "linux-swap(v0)" | "linux-swap(v1)" => *b"SWP\0",
+        "ntfs" => *b"NTFS",
+        "reiserfs" => *b"RFS\0",
+        "sun-ufs" => *b"SUFS",
+        "xfs" => *b"XFS\0",
+        _ => affs.map_or([0; 4], |n| [b'D', b'O', b'S', n]),
+    };
+    format!("{a:02x}{b:02x}{c:02x}{d:02x}")
 }
 
 /// The names of all flags.
-pub fn names() -> impl Iterator<Item = &'static str> {
-    let more = DOS.iter().filter(|(name, _)| !GPT.iter().any(|(own, _)| own == name));
-    GPT.iter().chain(more).map(|(name, _)| *name)
+pub fn names() -> Vec<&'static str> {
+    let mut names: Vec<_> = Scheme::ALL.into_iter().rev().flat_map(all).map(|(name, _)| *name).collect();
+    // Those of a GPT first, and each once.
+    names.sort_by_key(|name| GPT.iter().position(|(own, _)| own == name).unwrap_or(GPT.len()));
+    let mut seen = Vec::new();
+    names.retain(|name| !seen.contains(name) && { seen.push(*name); true });
+    names
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn table(gpt: bool, kind: &str) -> Table {
-        let mut table = Table::new(4096, gpt, 512).unwrap();
+    const DOS: Scheme = Scheme::Dos;
+    const GPT: Scheme = Scheme::Gpt;
+
+    fn table(scheme: Scheme, kind: &str) -> Table {
+        let mut table = Table::new(65536, scheme, 512).unwrap();
         table.slots[0] = Some(Partition {
             start: 100,
             size: 100,
@@ -259,36 +433,45 @@ mod tests {
     }
 
     /// Turn a flag on, and say what the type is then, and after it is turned off.
-    fn types(gpt: bool, kind: &str, flag: &str) -> [String; 2] {
-        let mut table = table(gpt, kind);
+    fn types(scheme: Scheme, kind: &str, flag: &str) -> [String; 2] {
+        let mut table = table(scheme, kind);
         [true, false].map(|on| {
-            set(&mut table, 0, flag, on);
-            let p = table.slots[0].as_ref().unwrap();
-            assert_eq!(is_set(gpt, p, flag), on, "{kind} {flag} {on}");
-            p.kind.clone()
+            set(&mut table, 0, flag, on).unwrap();
+            assert_eq!(is_set(&table, 0, flag), on, "{kind} {flag} {on}");
+            table.slots[0].as_ref().unwrap().kind.clone()
         })
     }
 
     #[test]
+    fn the_flags_of_other_tables_are_types_names_and_marks() {
+        assert_eq!(types(Scheme::Sun, "83", "root"), ["2", "83"]);
+        assert_eq!(types(Scheme::Mac, "Apple_HFS", "boot"), ["Apple_Bootstrap", "Apple_UNIX_SVR2"]);
+        assert_eq!(types(Scheme::Mac, "Apple_HFS", "root"), ["Apple_UNIX_SVR2"; 2]);
+        for (scheme, flag) in [(Scheme::Sgi, "swap"), (Scheme::Amiga, "raid"), (Scheme::Atari, "boot"), (Scheme::Pc98, "hidden")] {
+            types(scheme, linux(scheme), flag);
+        }
+        assert!(set(&mut table(Scheme::Sgi, "3"), 0, "boot", true).is_err());
+    }
+
+    #[test]
     fn a_flag_of_a_dos_partition_is_mostly_its_type() {
-        assert_eq!(types(false, "83", "lvm"), ["8e", "83"]);
-        assert_eq!(types(false, "b", "hidden"), ["1b", "b"]);
-        assert_eq!(types(false, "b", "lba"), ["c", "b"]);
-        assert_eq!(types(false, "83", "boot"), ["83", "83"]);
-        let table = table(false, "83");
-        let flags: Vec<_> = flags(false, table.slots[0].as_ref().unwrap()).collect();
+        assert_eq!(types(DOS, "83", "lvm"), ["8e", "83"]);
+        assert_eq!(types(DOS, "b", "hidden"), ["1b", "b"]);
+        assert_eq!(types(DOS, "b", "lba"), ["c", "b"]);
+        assert_eq!(types(DOS, "83", "boot"), ["83", "83"]);
+        let flags = flags(&table(DOS, "83"), 0);
         assert!(!flags.contains(&"hidden") && !flags.contains(&"lba") && flags.contains(&"boot"));
     }
 
     #[test]
     fn a_flag_of_a_gpt_partition_is_its_type_or_a_bit() {
-        assert_eq!(types(true, LINUX[1], "esp"), [ESP, LINUX[1]]);
-        let mut table = table(true, LINUX[1]);
+        assert_eq!(types(GPT, LINUX[1], "esp"), [ESP, LINUX[1]]);
+        let mut table = table(GPT, LINUX[1]);
         for flag in ["hidden", "legacy_boot", "no_automount", "swap"] {
-            set(&mut table, 0, flag, true);
+            set(&mut table, 0, flag, true).unwrap();
         }
         let p = table.slots[0].as_ref().unwrap();
         assert_eq!((p.attributes, p.kind.as_str()), (1 << 63 | 5, SWAP));
-        assert_eq!(flags_of(true, p), ["swap", "hidden", "legacy_boot", "no_automount"]);
+        assert_eq!(flags_of(&table, 0), ["swap", "hidden", "legacy_boot", "no_automount"]);
     }
 }
