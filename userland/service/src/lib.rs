@@ -33,7 +33,11 @@ const VERBS: &[&str] = &[
 ];
 
 fn control(verb: &str, name: &str) -> ExitCode {
-    let words = ["systemctl", verb, "--", name];
+    control_with(verb, &[], name)
+}
+
+fn control_with(verb: &str, more: &[&str], name: &str) -> ExitCode {
+    let words = [&["systemctl", verb], more, &["--", name]].concat();
     systemctl::main(words.iter().map(OsString::from))
 }
 

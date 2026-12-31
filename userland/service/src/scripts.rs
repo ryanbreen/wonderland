@@ -1,5 +1,5 @@
 //! The scripts of System V's init in /etc/init.d, and the units of systemd where that runs.
-use crate::{control, NAME};
+use crate::{control, control_with, NAME};
 use bu_service::safe;
 use std::{
     io::{self, Read},
@@ -173,7 +173,11 @@ pub fn run(name: &str, words: &[&str]) -> ExitCode {
             _ if restarts => return control("restart", name),
             "start" | "stop" | "status" | "restart" | "try-restart" => return control(verb, name),
             "reload" | "force-reload" if systemctl::can_reload(name) => {
-                return control("reload", name)
+                // As the original, it does not wait for a reload in a system that is not well,
+                // where a job may never end.
+                let waits = verb == "force-reload" || systemctl::all_well();
+                let more = if waits { &[][..] } else { &["--no-block"] };
+                return control_with("reload", more, name);
             }
             "force-reload" => return control("restart", name),
             // A unit that cannot reload may have a script that does.

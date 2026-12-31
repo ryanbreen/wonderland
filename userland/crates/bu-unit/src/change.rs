@@ -655,7 +655,10 @@ impl Units {
             if matches!(folder.place, Place::Transient | Place::Generated) {
                 continue;
             }
-            for name in self.names(&folder.path) {
+            // By name, so that every file system gives the same answer.
+            let mut there = self.names(&folder.path);
+            there.sort_unstable();
+            for name in there {
                 let Some(name) = Name::new(&name) else {
                     continue;
                 };

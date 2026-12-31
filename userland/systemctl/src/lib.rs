@@ -17,7 +17,7 @@ mod status;
 mod systemd;
 mod timers;
 
-pub use systemd::can_reload;
+pub use systemd::{all_well, can_reload};
 
 const NAME: &str = "systemctl";
 const HELP: &str = "\

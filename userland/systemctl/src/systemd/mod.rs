@@ -542,6 +542,14 @@ pub fn can_reload(unit: &str) -> bool {
     can.and_then(|can| can.truth()) == Some(true)
 }
 
+/// Whether the system has started, and nothing in it has failed.
+pub fn all_well() -> bool {
+    let state = manager::Manager::open(&Options::default())
+        .ok()
+        .and_then(|mut manager| manager.property("SystemState").ok());
+    state.is_some_and(|state| state.text() == Some("running"))
+}
+
 fn run(o: &Options, words: &[String]) -> Did<u8> {
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let (verb, words) = words
