@@ -575,8 +575,17 @@ impl Net {
     /// The number of a generic netlink family, or none when the kernel has no
     /// such family.
     pub fn family(&mut self, name: &[u8]) -> Result<Option<u16>> {
-        const GET_FAMILY: u8 = 3;
         const NUMBER: u16 = 1;
+        let Some(list) = self.about(name)? else {
+            return Ok(None);
+        };
+        let body = list.first().and_then(|m| m.body.get(4..));
+        let number = Attrs::parse(body.ok_or_else(invalid)?)?.u16(NUMBER);
+        number.ok_or_else(invalid).map(Some)
+    }
+    /// What the kernel says of a generic netlink family.
+    fn about(&mut self, name: &[u8]) -> Result<Option<Vec<Message>>> {
+        const GET_FAMILY: u8 = 3;
         const NAME: u16 = 2;
         let mut r = Request::new(CONTROL, 0, &[GET_FAMILY, 1, 0, 0]);
         r.name(NAME, name);
@@ -584,10 +593,25 @@ impl Net {
         if answer.error.as_ref().is_some_and(|e| e.errno == 2) {
             return Ok(None);
         }
-        let list = answer.check()?;
+        answer.check().map(Some)
+    }
+    /// The number of a multicast group of a generic netlink family, for
+    /// `listen`.
+    pub fn group(&mut self, family: &[u8], group: &[u8]) -> Result<Option<u32>> {
+        const GROUPS: u16 = 7;
+        const NAME: u16 = 1;
+        const NUMBER: u16 = 2;
+        let Some(list) = self.about(family)? else {
+            return Ok(None);
+        };
         let body = list.first().and_then(|m| m.body.get(4..));
-        let number = Attrs::parse(body.ok_or_else(invalid)?)?.u16(NUMBER);
-        number.ok_or_else(invalid).map(Some)
+        for (_, value) in Attrs::parse(body.ok_or_else(invalid)?)?.nest(GROUPS)?.0 {
+            let g = Attrs::parse(value)?;
+            if g.text(NAME) == Some(group) {
+                return g.u32(NUMBER).ok_or_else(invalid).map(Some);
+            }
+        }
+        Ok(None)
     }
     /// Send one request and read its whole answer.
     pub fn ask(&mut self, protocol: Netlink, request: Request) -> Result<Answer> {

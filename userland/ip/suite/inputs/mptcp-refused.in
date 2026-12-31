@@ -1,0 +1,6 @@
+mptcp endpoint add 10.1.0.2 port 80 subflow
+mptcp endpoint add 10.1.0.2 fullmesh signal
+mptcp endpoint delete id 0
+mptcp endpoint delete id 5 10.1.0.2
+mptcp endpoint change id 5 signal
+mptcp endpoint add zz

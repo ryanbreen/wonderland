@@ -1,0 +1,77 @@
+[ {
+        "ifindex": 11,
+        "ifname": "d0",
+        "protect": true,
+        "validate": "strict",
+        "sc": false,
+        "sa": false,
+        "encrypt": true,
+        "send_sci": true,
+        "end_station": false,
+        "scb": false,
+        "replay": false,
+        "cipher_suite": "GCM-AES-128",
+        "icv_length": 16,
+        "sci": "0x20000000001000b",
+        "encoding_sa": 0,
+        "OutPktsUntagged": 2001,
+        "InPktsUntagged": 2002,
+        "OutPktsTooLong": 2003,
+        "InPktsNoTag": 2004,
+        "InPktsBadTag": 2005,
+        "InPktsUnknownSCI": 2006,
+        "InPktsNoSCI": 2007,
+        "InPktsOverrun": 2008,
+        "OutPktsProtected": 1001,
+        "OutPktsEncrypted": 1002,
+        "OutOctetsProtected": 1003,
+        "OutOctetsEncrypted": 1004,
+        "sa_list": [ {
+                "an": 0,
+                "pn": 1024,
+                "active": true,
+                "key": "0102030405060708090a0b0c0d0e0f10",
+                "OutPktsProtected": 41,
+                "OutPktsEncrypted": 42
+            },{
+                "an": 1,
+                "pn": 1,
+                "active": false,
+                "key": "0102030405060708090a0b0c0d0e0f10"
+            } ],
+        "rx_sc": [ {
+                "sci": "0xc619528fe6a004d2",
+                "active": true,
+                "InOctetsValidated": 3001,
+                "InOctetsDecrypted": 3002,
+                "InPktsUnchecked": 3003,
+                "InPktsDelayed": 3004,
+                "InPktsOK": 3005,
+                "InPktsInvalid": 3006,
+                "InPktsLate": 3007,
+                "InPktsNotValid": 3008,
+                "InPktsNotUsingSA": 3009,
+                "InPktsUnusedSA": 3010,
+                "sa_list": [ {
+                        "an": 0,
+                        "pn": 1,
+                        "active": true,
+                        "key": "0102030405060708090a0b0c0d0e0f10",
+                        "InPktsOK": 51,
+                        "InPktsInvalid": 52,
+                        "InPktsNotValid": 53,
+                        "InPktsNotUsingSA": 54,
+                        "InPktsUnusedSA": 55
+                    },{
+                        "an": 3,
+                        "pn": 7,
+                        "active": false,
+                        "key": "0102030405060708090a0b0c0d0e0f10"
+                    } ]
+            },{
+                "sci": "0xc619528fe6a004d3",
+                "active": false,
+                "sa_list": [ ]
+            } ],
+        "offload": "off"
+    } ]

@@ -1,0 +1,21 @@
+[ {
+        "ifindex": 60,
+        "ifname": "a1",
+        "flags": [ "BROADCAST","MULTICAST" ],
+        "mtu": 1500,
+        "operstate": "DOWN",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "02:00:00:00:00:3c",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "linkinfo": {
+            "info_kind": "amt",
+            "info_data": {
+                "mode": "relay",
+                "gateway_port": 2268,
+                "relay_port": 2268,
+                "local": "10.1.0.2",
+                "max_tunnels": 128
+            }
+        }
+    } ]
