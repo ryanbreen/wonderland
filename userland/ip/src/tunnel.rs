@@ -8,21 +8,22 @@ use bu_netcfg::kernel::Attrs;
 use bu_netcfg::Result;
 
 /// The attributes that every kind has under its own numbers, or 0 for none.
-struct Numbers {
+#[derive(Clone, Copy)]
+pub struct Numbers {
     /// Whether the tunnel runs over IPv6.
-    six: bool,
-    link: u16,
-    local: u16,
-    remote: u16,
-    keys: [u16; 2],
-    mark: u16,
-    ttl: u16,
-    limit: u16,
-    flow: u16,
-    flags: u16,
-    external: u16,
+    pub six: bool,
+    pub link: u16,
+    pub local: u16,
+    pub remote: u16,
+    pub keys: [u16; 2],
+    pub mark: u16,
+    pub ttl: u16,
+    pub limit: u16,
+    pub flow: u16,
+    pub flags: u16,
+    pub external: u16,
     /// The type, the flags, and the two ports of FOU or GUE.
-    encap: [u16; 4],
+    pub encap: [u16; 4],
 }
 const GRE: Numbers = Numbers {
     six: false,
@@ -67,30 +68,36 @@ const VTI: Numbers = Numbers {
     encap: [0; 4],
 };
 /// IP6_TNL_F_*.
-const NO_LIMIT: u32 = 1;
-const INNER_CLASS: u32 = 2;
-const INNER_LABEL: u32 = 4;
-const INNER_MARK: u32 = 0x20;
+pub const NO_LIMIT: u32 = 1;
+pub const INNER_CLASS: u32 = 2;
+pub const INNER_LABEL: u32 = 4;
+pub const TAKE_DSCP: u32 = 0x10;
+pub const INNER_MARK: u32 = 0x20;
+pub const LOCAL_REMOTE: u32 = 0x40;
+
+/// The attributes of a kind of tunnel, or nothing for another link.
+pub fn numbers(kind: &[u8]) -> Option<Numbers> {
+    let base = match kind {
+        b"gre" | b"gretap" | b"erspan" | b"ip6gre" | b"ip6gretap" | b"ip6erspan" => GRE,
+        b"ipip" | b"sit" | b"ip6tnl" => IP,
+        b"vti" | b"vti6" => VTI,
+        _ => return None,
+    };
+    let six = kind.starts_with(b"ip6") || kind == b"vti6";
+    Some(Numbers { six, ..base })
+}
 
 /// The settings of a tunnel of this kind, or nothing if it is of another.
 pub fn shown(ip: &mut Ip, row: &mut Row, kind: &[u8], a: &Attrs) -> Result<Option<Fields>> {
-    let gre = matches!(
-        kind,
-        b"gre" | b"gretap" | b"erspan" | b"ip6gre" | b"ip6gretap" | b"ip6erspan"
-    );
-    let six = kind.starts_with(b"ip6") || kind == b"vti6";
-    let base = match kind {
-        _ if gre => GRE,
-        b"ipip" | b"sit" | b"ip6tnl" => IP,
-        b"vti" | b"vti6" => VTI,
-        _ => return Ok(None),
+    let Some(n) = numbers(kind) else {
+        return Ok(None);
     };
-    let n = Numbers { six, ..base };
+    let (gre, six) = (n.limit == GRE.limit, n.six);
     let mut json = vec![];
     if a.get(n.external).is_some() {
         put(row, &mut json, "external", "external", true)
     }
-    if base.ttl == IP.ttl {
+    if n.ttl == IP.ttl {
         let name = match (a.u8(9), six) {
             (Some(0), _) => Some("any"),
             (Some(4), false) => Some("ipip"),
@@ -170,14 +177,14 @@ pub fn shown(ip: &mut Ip, row: &mut Row, kind: &[u8], a: &Attrs) -> Result<Optio
     } else {
         keys(row, &mut json, &n, a, [true; 2])
     }
-    if base.ttl == IP.ttl && !six {
+    if n.ttl == IP.ttl && !six {
         if flag_bits(a, n.flags) & 1 != 0 {
             put(row, &mut json, "isatap", "isatap", true)
         }
         rapid(row, &mut json, a)
     }
     let flags = if six { flag_bits(a, n.flags) } else { 0 };
-    if gre && flags & 0x40 != 0 {
+    if gre && flags & LOCAL_REMOTE != 0 {
         local_remote(row, &mut json)
     }
     if flags & INNER_MARK != 0 {
@@ -210,7 +217,7 @@ fn end(ip: &Ip, n: &Numbers, value: Option<&[u8]>) -> Vec<u8> {
     }
 }
 /// A tunnel's flags. They have two bytes over IPv4, and four over IPv6.
-fn flag_bits(a: &Attrs, attr: u16) -> u32 {
+pub fn flag_bits(a: &Attrs, attr: u16) -> u32 {
     a.u32(attr)
         .or_else(|| a.u16(attr).map(u32::from))
         .unwrap_or(0)
@@ -272,14 +279,14 @@ fn class(row: &mut Row, json: &mut Fields, n: &Numbers, a: &Attrs) {
         let label = format!("0x{:05x}", flow & 0xfffff);
         put(row, json, "flowlabel", &format!("flowlabel {label}"), label)
     }
-    if flags & 0x10 != 0 {
+    if flags & TAKE_DSCP != 0 {
         put(row, json, "ip6_tnl_f_rcv_dscp_copy", "dscp inherit", true)
     }
     if n.limit == IP.limit {
         if flags & 8 != 0 {
             put(row, json, "ip6_tnl_f_mip6_dev", "mip6", true)
         }
-        if flags & 0x40 != 0 {
+        if flags & LOCAL_REMOTE != 0 {
             local_remote(row, json)
         }
     }

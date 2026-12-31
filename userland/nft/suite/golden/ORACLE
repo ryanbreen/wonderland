@@ -86,6 +86,9 @@ expression-7	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3
 expression-8	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
 expression-9	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
 help	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft --help manual: own words	nftables 1.1.3-1
+join-maps	sha256:2ccad98543070fc3f7a79e0c6784e4d4e49f1a2d5255c93cc172f433d4f930ab nft	nftables 1.1.3-1
+join-nat	sha256:2ccad98543070fc3f7a79e0c6784e4d4e49f1a2d5255c93cc172f433d4f930ab nft	nftables 1.1.3-1
+join-sets	sha256:2ccad98543070fc3f7a79e0c6784e4d4e49f1a2d5255c93cc172f433d4f930ab nft	nftables 1.1.3-1
 lines-all-the-rest-absent	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
 lines-block-there	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
 lines-create-in-braces	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
@@ -101,7 +104,6 @@ mistakes-odd	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3
 mistakes-other-protocol	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
 mistakes-sign	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft	nftables 1.1.3-1
 monitor-xml	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft monitor xml manual: ours prints no XML, and refuses it	nftables 1.1.3-1
-optimize	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -o -c -f - manual: ours joins no rules, and refuses the option	nftables 1.1.3-1
 option-wrong	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft --wrong manual: the usage text after the error is the reference's own	nftables 1.1.3-1
 own-bits	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -c --debug=netlink -f bits.nft manual: what the rules mean is compared where the packet has it	nftables 1.1.3-1
 own-dscp	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -c --debug=netlink -f dscp.nft manual: what the rules mean is compared where the packet has it	nftables 1.1.3-1
@@ -109,6 +111,7 @@ own-families	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3
 own-get-absent	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -f rules.nft manual: one mistake sends nothing	nftables 1.1.3-1
 own-get-mistake	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -f rules.nft manual: one mistake sends nothing	nftables 1.1.3-1
 own-interface	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft list ruleset manual: ours puts every name in quotes that needs them	nftables 1.1.3-1
+own-join	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -c -o --debug=netlink -f joined.nft manual: what a packet could meet in two rules is not joined	nftables 1.1.3-1
 own-kept	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -c --debug=netlink -f kept.nft manual: a list has every match that decides something	nftables 1.1.3-1
 own-knows	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -c --debug=netlink -f knows.nft manual: what the rules mean is compared where the packet has it	nftables 1.1.3-1
 own-listed-json	sha256:c6c0cf2c4328377a2e2641399ad4551555cee4cdf53fbf38124bb21a2af3877c nft -j list ruleset manual: a list has every match that decides something	nftables 1.1.3-1

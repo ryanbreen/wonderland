@@ -1,0 +1,28 @@
+[ {
+        "ifindex": 57,
+        "ifname": "m0",
+        "flags": [ "BROADCAST","MULTICAST" ],
+        "mtu": 1500,
+        "operstate": "DOWN",
+        "txqlen": 1000,
+        "link_type": "ether",
+        "address": "02:00:00:00:00:39",
+        "broadcast": "ff:ff:ff:ff:ff:ff",
+        "linkinfo": {
+            "info_kind": "macsec",
+            "info_data": {
+                "sci": "020000000001000b",
+                "protect": true,
+                "cipher_suite": "GCM-AES-128",
+                "icv_len": 16,
+                "encoding_sa": 1,
+                "validation": "strict",
+                "offload": "off",
+                "encrypt": true,
+                "inc_sci": true,
+                "es": false,
+                "scb": false,
+                "replay_protect": false
+            }
+        }
+    } ]

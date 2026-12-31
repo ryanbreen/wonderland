@@ -1,0 +1,8 @@
+l2tp add tunnel remote 10.1.0.9 local 10.1.0.2 tunnel_id 1 peer_tunnel_id 2 udp_sport 5000 udp_dport 6000
+l2tp add tunnel remote 10.1.0.9 local 10.1.0.2 tunnel_id 1 peer_tunnel_id 2 encap ip
+l2tp add tunnel remote 10.1.0.9 local 10.1.0.2 tunnel_id 1 peer_tunnel_id 2 encap udp udp_sport 5000 udp_dport 6000 udp_csum on
+l2tp add tunnel remote 2001:db8::9 local 2001:db8:1::2 tunnel_id 1 peer_tunnel_id 2 encap udp udp_sport 5000 udp_dport 6000 udp6_csum_tx off udp6_csum_rx off
+l2tp add session name foo tunnel_id 1 session_id 10 peer_session_id 20 cookie 01020304 peer_cookie 0102030405060708 seq both
+l2tp add session tunnel_id 1 session_id 10 peer_session_id 20 l2spec_type none seq send
+l2tp del session tunnel_id 1 session_id 10
+l2tp del tunnel tunnel_id 1

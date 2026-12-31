@@ -1,0 +1,9 @@
+link add t0 type gtp role sgsn
+link add t0 type gtp role ggsn hsize 1024 restart_count 5
+link add t0 type gtp role x
+link add t0 type bareudp dstport 6635 ethertype mpls_uc
+link add t0 type bareudp dstport 6635 ethertype ipv4 srcportmin 40000 multiproto
+link add t0 type bareudp dstport 5 ethertype zz
+link add t0 type amt discovery 10.1.0.9 mode gateway local 10.1.0.2 dev d0
+link add t0 type amt mode relay local 10.1.0.2 dev d0 relay_port 5 gateway_port 6 max_tunnels 7
+link add t0 type amt mode relay relay_port 99999

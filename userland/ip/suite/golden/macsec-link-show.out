@@ -1,0 +1,3 @@
+57: m0: <BROADCAST,MULTICAST> mtu 1500 state DOWN qlen 1000
+    link/ether 02:00:00:00:00:39 brd ff:ff:ff:ff:ff:ff
+    macsec sci 020000000001000b protect on cipher GCM-AES-128 icvlen 16 encodingsa 1 validate strict offload off encrypt on send_sci on end_station off scb off replay off 

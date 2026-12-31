@@ -295,3 +295,86 @@ fn what_ipsec_says_is_shown() {
     let hidden = want.replace("0x6162 (20 bits)", "<<Keys hidden>>");
     assert_eq!(shown(&root, "-s xfrm monitor nokeys", b""), hidden);
 }
+
+/// A fixture's file of the suite.
+fn fixture(name: &str) -> String {
+    let path = format!("{}/suite/fixtures/{name}.json", env!("CARGO_MANIFEST_DIR"));
+    let text = fs::read_to_string(path).unwrap();
+    let (_, rest) = text.split_once(r#""path":"kernel","text":""#).unwrap();
+    rest.split_once('"').unwrap().0.replace("\\n", "\n")
+}
+
+#[test]
+fn a_damaged_answer_ends_in_an_error_at_most() {
+    let mut seed = 0x2545_f491_4f6c_dd1du64;
+    let mut random = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed as usize
+    };
+    for (name, args) in [
+        ("macsec-show-stats", "-s macsec show"),
+        ("mptcp-endpoints", "mptcp endpoint show"),
+        ("mptcp-limits", "mptcp limits"),
+        ("l2tp-tunnels", "l2tp show tunnel"),
+        ("fou", "fou show"),
+        ("tunnels-show-gre", "-d link show g0"),
+        ("tunnels-show-gre", "-s tunnel show g0"),
+        ("tunnels-show-gre6", "-6 tunnel show g1"),
+        ("tunnels-show-erspan", "-d link show e0"),
+        ("tunnels-show-amt", "-d link show a0"),
+        ("macsec-link-show-xpn", "-d link show m1"),
+    ] {
+        let whole = fixture(name);
+        for round in 0..24 {
+            let mut text = whole.clone().into_bytes();
+            // The bytes of an answer after its header.
+            let starts: Vec<_> = whole.match_indices("\n< ").map(|(at, _)| at + 3).collect();
+            for _ in 0..1 + round % 4 {
+                let start = starts[random() % starts.len()];
+                let len = text[start..].iter().position(|&b| b == b'\n').unwrap();
+                if len > 40 {
+                    text[start + 32 + random() % (len - 32)] = b"0123456789abcdef"[random() % 16]
+                }
+            }
+            let root = root(
+                "damaged",
+                &[("kernel", std::str::from_utf8(&text).unwrap())],
+            );
+            let (out, err, status) = ip(&root, args, b"");
+            assert!(
+                matches!(status, Some(0 | 1 | 2 | 255)),
+                "{args}: {status:?} {err}"
+            );
+            assert!(
+                out.len() < 1 << 20 && !err.contains("panicked"),
+                "{args}: {err}"
+            );
+        }
+    }
+}
+
+/// A connection that begins, a flow that ends, a listener, and an event of a
+/// number without a name.
+const MPTCP: &str = "\
+5c0000002800000000000000000000000101000008000100faa1edfe050004000000000005000300000000000600020002000000080005000a010002080007000a0100090600090004d2000006000a00005000000500120001000000
+740000002800000000000000000000000b01000008000100faa1edfe060002000200000005000300010000000500040002000000080005000a010002080007000a0100090600090004d2000006000a000050000005000b000000000005000c006800000008001000010000000800110001000000
+2c0000002800000000000000000000000f0100000600020002000000060009001f900000080005000a010002
+1c0000002800000000000000000000006301000008000100faa1edfe
+";
+
+#[test]
+fn what_multipath_tcp_does_is_shown() {
+    let family = "> 16 24000000100005000100000000000000030100000d0002006d707463705f706d00000000\n\
+        < 88000000100002000100000000000000010100000d0002006d707463705f706d00000000060001002800000008000300010000000800040000000000080005000900000044000700200001000800020005000000120001006d707463705f706d5f636d6473000000200002000800020006000000140001006d707463705f706d5f6576656e747300\n< 240000000200000101000000000000000000000024000000100005000100000000000000\n";
+    let root = root("mptcp", &[("kernel", family), ("events", MPTCP)]);
+    let want = "\
+[         CREATED] token=feeda1fa remid=0 locid=0 saddr4=10.1.0.2 daddr4=10.1.0.9 sport=1234 dport=80
+[       SF_CLOSED] token=feeda1fa remid=2 locid=1 saddr4=10.1.0.2 daddr4=10.1.0.9 sport=1234 dport=80 \
+backup=0 error=104 reset_reason=1 reset_flags=0x1
+[LISTENER_CREATED] saddr4=10.1.0.2 sport=8080
+[UNKNOWN 99]
+";
+    assert_eq!(shown(&root, "mptcp monitor", b""), want);
+}

@@ -949,6 +949,9 @@ impl Parser {
         if event.is_none() && what.is_none() && self.tok().name() == "string" && !matches!(self.word(), "json" | "vm" | "xml") {
             return Err(Trouble::new(self.here(), format!("invalid event {}", self.word())));
         }
+        if self.is_word("xml") {
+            return Err(Trouble::new(self.here(), "monitor writes rules as text or as JSON: use `monitor json'"));
+        }
         // JSON for a virtual machine is JSON.
         if self.eat_word("vm") && !self.is_word("json") {
             return self.fail("json");

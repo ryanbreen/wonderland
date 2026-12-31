@@ -1,0 +1,5 @@
+Tunnel 1, encap UDP
+  From 10.1.0.2 to 10.1.0.9
+  Peer tunnel 2
+  UDP source / dest ports: 5000/6000
+  UDP checksum: enabled

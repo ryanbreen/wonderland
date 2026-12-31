@@ -15,8 +15,9 @@ by `{time}`, because it is another one each time.
 | `lines` | Mistakes over several lines, and those that are told only where there is no other |
 | `mistakes` | Comparisons that can't be |
 | `words` | `describe` |
+| `join` | Rules that `-o` joins into sets, maps of verdicts, and maps of addresses |
 | `change-*` | Commands that change what is there, one transaction each, some of which the kernel refuses in the middle |
-| `own`, `own-*`, `change-reset-*` | Sets, ranges, shifts, writes, and names in quotes, the lists of them after they were read again, and `reset`. These cases have the output of our program: what a match says for sure decides which checks a rule gets, a list has every check that its rule needs to be read back as the same, `-c` changes nothing, one mistake sends nothing, and a reset comes after a plain list and beside nothing but lists |
+| `own`, `own-*`, `change-reset-*` | Sets, ranges, shifts, writes, and names in quotes, the lists of them after they were read again, rules that `-o` joins in part or not at all, and `reset`. These cases have the output of our program: what a match says for sure decides which checks a rule gets, a list has every check that its rule needs to be read back as the same, `-c` changes nothing, one mistake sends nothing, and a reset comes after a plain list and beside nothing but lists |
 
 A replay asks no kernel. It answers nft with the messages that the kernel sent in the capture, which are in the file
 `kernel` of a fixture, and compares what nft sends with what it sent there.
@@ -28,4 +29,5 @@ it.
 
 `src/damage.rs` damages the kernel's messages, texts, and JSON by the thousand, and nothing may panic. `src/trips.rs` makes rules by
 the thousand from parts that say something about each other, with a fixed seed. Each is compiled, listed, and compiled again from the
-list, as text and as JSON, and must be the same steps.
+list, as text and as JSON, and must be the same steps. `src/join.rs` lets packets with every value meet
+rules and what `-o` makes of them, and the same must be done to each.

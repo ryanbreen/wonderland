@@ -9,6 +9,7 @@ mod describe;
 mod elems;
 mod event;
 mod import;
+mod join;
 mod json;
 mod kernel;
 mod kx;
@@ -57,6 +58,7 @@ What to do:
   -i, --interactive        read commands from the terminal
   -I, --includepath DIR    look for included files in DIR too
   -c, --check              check the commands, and change nothing
+  -o, --optimize           join rules that ask for the same things
 
 What to print:
   -a, --handle             the handle of each thing
@@ -118,6 +120,8 @@ struct Run {
     is_check: bool,
     echo: bool,
     json: bool,
+    /// Rules that ask the same become one.
+    joins: bool,
     shows_steps: bool,
     folders: Vec<String>,
     defines: Vec<String>,
@@ -163,10 +167,7 @@ pub fn main(args: std::env::ArgsOs) -> ExitCode {
             "interactive" => is_interactive = true,
             "includepath" => run.folders.push(value),
             "check" => run.is_check = true,
-            "optimize" => {
-                say("Error: -o/--optimize is not supported yet\n");
-                return ExitCode::FAILURE;
-            }
+            "optimize" => run.joins = true,
             "handle" => how.handles = true,
             "stateless" => how.stateless = true,
             "terse" => how.terse = true,
@@ -346,6 +347,16 @@ impl Run {
         self.fail(&parser.sources, &parser.troubles);
         if parser.troubles.len() == MOST {
             return ExitCode::FAILURE;
+        }
+        if self.joins && parser.troubles.is_empty() {
+            // The rules go to the output, and what they were made of is told beside it.
+            for joined in join::join(&state, &parser.sources, &mut parser.commands) {
+                say(&format!("Merging:\n{}into:\n\t", joined.from));
+                if let Err(e) = out(&joined.rule) {
+                    return bu_diag::Diagnostics("nft").finish(Err(e), 1);
+                }
+                say("\n");
+            }
         }
         self.go(&mut state, &parser.sources, &parser.commands, parser.troubles.len())
     }

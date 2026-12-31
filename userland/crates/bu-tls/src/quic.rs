@@ -389,6 +389,7 @@ impl<'a> Client<'a> {
         log.extend(raw);
         let (tx, rx) = schedule.application(log);
         self.diary.application(schedule, &tx, &rx, log);
+        let exporter = Some(Exporter::new(schedule, log));
         let requested = self.requested.take();
         let own = answers(log, requested.as_ref(), self.settings.identity, &schedule.client)?;
         let session = Session {
@@ -416,6 +417,7 @@ impl<'a> Client<'a> {
             asked: requested,
             field: 0,
             short: self.settings.short,
+            exporter,
         });
         events.push(Event::Send(Level::Handshake, own.concat()));
         events.push(pair(Level::Application, &tx, &rx));
