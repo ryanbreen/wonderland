@@ -58,6 +58,7 @@ Which system, and which units:
   -C, --capsule=NAME       the manager of a capsule, capsule@.service(5)
   -r, --recursive          with the lists, also the units of the containers
       --root=DIR           the unit files below DIR, without a manager
+      --image=FILE         the same in a disk image, which only root can mount
   -t, --type=TYPE          only units of this type, or in this state of loading
       --state=STATE        only units in this state; --failed is --state=failed
   -a, --all                also units that are not active, and empty properties
@@ -111,6 +112,6 @@ How to do it:
   -h, --help
       --version
 
-Refused, for there is --root for a file system that is mounted:
-      --image=FILE, --image-policy=TEXT
+Refused, for nothing here checks how an image is protected:
+      --image-policy=TEXT
 ";

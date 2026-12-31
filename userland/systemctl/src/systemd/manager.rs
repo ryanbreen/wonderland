@@ -374,10 +374,7 @@ impl Manager {
             self.call("ListUnitsByPatterns", body)
                 .map(|found| rows(&found))
         };
-        match found {
-            Ok(rows) => Ok(rows),
-            Err(e) => fail(format!("Failed to list units: {}", safe(&e.to_string()))),
-        }
+        found.or_else(|e| refused("Failed to list units", &e))
     }
 
     /// The names that words mean: first those of single units, and then those that patterns find
@@ -522,5 +519,6 @@ fn rows(found: &[Value]) -> Vec<Row> {
 
 /// Prints why the manager did not do a thing.
 pub fn refused<T>(what: impl std::fmt::Display, e: &Error) -> Did<T> {
+    init::tell(e);
     fail(format!("{what}: {}", safe(&e.to_string())))
 }

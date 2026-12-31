@@ -9,7 +9,7 @@ Compared with **systemd 257.13**, the version in Debian 13, in 104 of its [105 t
 **[Where it works](#where-it-works):** Linux: with systemd, and files with `--root` · macOS: only files (`--root`) · FreeBSD: only files (`--root`) · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** With systemd, disk images (`--image`). [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Commands that show](#commands-that-show) · [Commands that change](#commands-that-change) · [Commands for unit files](#commands-for-unit-files) · [Commands for the manager](#commands-for-the-manager) · [Commands for the system](#commands-for-the-system) · [Environment](#environment) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)
 
@@ -91,7 +91,10 @@ NAME is a unit, as cron.service or home.mount. A name without a type is a servic
   With reboot, poweroff, and halt, do not stop the services first, and given twice, do not even ask the manager. With enable, link, and others, put links in the place of links that lead elsewhere, and with edit `--full` a file in the place of a link.
 
 - **`--root=DIR`**\
-  Work on the unit files, or the table, of the system below DIR. Nothing there runs, so commands that need a manager are refused.
+  Work on the unit files, and with Breenix also the table and init's own targets, of the system below DIR. Nothing there runs, so commands that need a manager are refused. Links there lead to places below DIR.
+
+- **`--image=FILE`**\
+  The same for the unit files of a system in a disk image, for root: in the partition whose type says that it is the root, by the Discoverable Partitions Specification, or in the only file system that is there. The image is mounted where this command alone sees it, for reading unless the command changes something, and is let go when the command ends, however that comes.
 
 - **`-q`**, **`--quiet`**\
   Print less. The is- commands then only have a status.
@@ -158,7 +161,7 @@ NAME is a unit, as cron.service or home.mount. A name without a type is a servic
 
 ## Limits
 
-With systemd, `--image` and `--image-policy` are refused: mount the image, and use `--root`. When a container is asked, status leaves out the names of its processes, and list-unit-files what the vendor would have the units do.
+`--image` mounts the root alone, and no other partition of the image. One that is encrypted is refused, and so is `--image-policy`, because nothing here checks how an image is protected. When a container is asked, status leaves out the names of its processes, and list-unit-files what the vendor would have the units do.
 
 Where the service manager makes the links, it decides by itself which of them it replaces.
 
@@ -247,7 +250,7 @@ An init of Breenix without `/run/breenix/units.sock` has only the services of it
 On Linux these also work without systemd, as in a container or a chroot: they then make the links by themselves.
 
 - **`enable`**, **`disable`**, **`reenable NAME...`**\
-  Whether a unit starts with the system. enable and reenable also take the path of a unit file, and link it. With `--now` also start or stop it. On Breenix the names of disabled services of the table are in `/etc/breenix/disabled`.
+  Whether a unit starts with the system. enable and reenable also take the path of a unit file, and link it. With `--now` also start or stop it. A template is enabled as the instance of its DefaultInstance=, and is not started. With disable and `--now` all of its instances that run are stopped. On Breenix the names of disabled services of the table are in `/etc/breenix/disabled`. That list is for good, so `--runtime` with one of them is refused. A link in a folder of a target that leads to `/dev/null` takes a link of the vendor's away, and does not count as enabled.
 
 - **`mask`**, **`unmask NAME...`**\
   Have a unit not start at all, also not when another one asks for it.
@@ -259,16 +262,16 @@ On Linux these also work without systemd, as in a container or a chroot: they th
   Make a unit file from elsewhere known, without enabling it.
 
 - **`edit NAME...`**\
-  Change a unit in an editor. It opens a new drop-in, or with `--full` the whole file, with what is there now as comments. `--stdin` takes the text from standard input. The editor is the one of `SYSTEMD_EDITOR`, EDITOR, or VISUAL. Only you can read the draft. The new file keeps the owner, the group, and the rights of the one that it takes the place of. A new one, or one in the place of a link, is yours, and can be read by whoever can read the unit. When the file cannot be written, the draft stays, and its name is printed. `--full` of an instance makes a file for that instance alone.
+  Change a unit in an editor. It opens a new drop-in, or with `--full` the whole file, with what is there now as comments. `--stdin` takes the text from standard input. It is for the unit files of this system, so it is refused with `--host`, `--machine`, and `--capsule`. The editor is the one of `SYSTEMD_EDITOR`, EDITOR, or VISUAL. Only you can read the draft. The new file keeps the owner, the group, and the rights of the one that it takes the place of. A new one, or one in the place of a link, is yours, and can be read by whoever can read the unit. When the file cannot be written, the draft stays, and its name is printed. `--full` of an instance makes a file for that instance alone.
 
 - **`revert NAME...`**\
-  Undo what edit, set-property, and mask have done, down to what the vendor has.
+  Undo what edit, set-property, and mask have done, down to what the vendor has. In the folder of drop-ins only the files that end in `.conf` go, which are those that count. When there is another file in it, that one and the folder stay.
 
 - **`add-wants`**, **`add-requires TARGET NAME...`**\
   Have a target start these units too.
 
 - **`get-default`**, **`set-default TARGET`**\
-  The target that the system starts.
+  The target that the system starts. One that is masked is refused.
 
 ## Commands for the manager
 
@@ -287,7 +290,7 @@ On Linux these also work without systemd, as in a container or a chroot: they th
 ## Commands for the system
 
 - **`reboot`**, **`poweroff`**, **`halt`**, **`rescue`**, **`emergency`**, **`default`**\
-  Stop the services, and then restart the machine, turn it off, stop it, go to the maintenance level or to the smallest state, or come back to the usual one. [shutdown(8)](shutdown.md) can do so later, and tells the users.
+  Stop the services, and then restart the machine, turn it off, stop it, go to the maintenance level or to the smallest state, or come back to the usual one. [shutdown(8)](shutdown.md) can do so later, and tells the users. systemd: reboot takes a word for the boot loader. Breenix refuses it, because its init tells the boot loader nothing.
 
 - **`kexec`**, **`soft-reboot`**, **`exit`**, **`switch-root`**\
   systemd: start another kernel or only the programs anew, end the manager with a status, or go on in another root.
@@ -317,6 +320,9 @@ The other end of the system's bus has to be root, or the account messagebus or d
 
 - **`5`**\
   There is no such unit to start, stop, restart, or reload.
+
+- **`75`**\
+  On Breenix, init is busy or does not answer. The state of a unit is then unknown.
 
 ## Where it works
 

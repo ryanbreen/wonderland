@@ -21,7 +21,7 @@
     {"id": "disable", "argv": ["--root=.", "disable", "sshd", "web"], "source": "manual", "fixture": "system", "tree": ["etc/breenix/disabled"]},
     {"id": "enable-unknown", "argv": ["--root=.", "enable", "web", "nosuch"], "source": "manual", "fixture": "system", "tree": ["etc/breenix/disabled"]},
     {"id": "alias", "argv": ["--root=.", "is-enabled", "ssh"], "source": "manual", "fixture": "system"},
-    {"id": "path", "argv": ["--root=.", "enable", "../web"], "source": "manual", "fixture": "system", "tree": ["etc/breenix/disabled"]},
+    {"id": "path", "argv": ["--root=.", "enable", "/web.service"], "source": "manual", "fixture": "system", "tree": ["etc/breenix/disabled"]},
     {"id": "root-start", "argv": ["--root=.", "start", "web"], "source": "manual", "fixture": "system"},
     {"id": "verb-wrong", "argv": ["xyzzyxyzzyxyzzy"], "source": "gnu"},
     {"id": "option-wrong", "argv": ["--frob"], "source": "gnu"},

@@ -6,6 +6,10 @@ use std::{
     io::{self, Read, Write},
     os::unix::net::UnixStream,
     path::Path,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, PoisonError,
+    },
     time::Duration,
 };
 
@@ -68,19 +72,30 @@ pub fn words(line: &str) -> Vec<String> {
     words
 }
 
-/// The names in as many parts as requests need that begin with `head`.
-fn requests<S: AsRef<str>>(head: &str, names: &[S]) -> bu_dbus::Result<Vec<String>> {
+/// The names in as many parts as requests need. Each begins with `head`, and with the word that is
+/// meant for all of the names, as the target of add-wants.
+fn requests<S: AsRef<str>>(
+    head: &str,
+    first: Option<&str>,
+    names: &[S],
+) -> bu_dbus::Result<Vec<String>> {
     let wrong = || Error::Says("InvalidArgs".into(), "Invalid argument".into());
+    let mut start = format!("{head} --");
+    if let Some(first) = first {
+        start = start + " " + &quoted(first).ok_or_else(wrong)?;
+    }
+    if start.len() + 1 > LINE {
+        return Err(wrong());
+    }
     let mut all = Vec::new();
-    let mut line = format!("{head} --");
-    let empty = line.len();
+    let mut line = start.clone();
     for name in names {
         let word = quoted(name.as_ref()).ok_or_else(wrong)?;
-        if empty + word.len() + 2 > LINE {
+        if start.len() + word.len() + 2 > LINE {
             return Err(wrong());
         }
         if line.len() + word.len() + 2 > LINE {
-            all.push(std::mem::replace(&mut line, format!("{head} --")));
+            all.push(std::mem::replace(&mut line, start.clone()));
         }
         line = line + " " + &word;
     }
@@ -88,10 +103,54 @@ fn requests<S: AsRef<str>>(head: &str, names: &[S]) -> bu_dbus::Result<Vec<Strin
     Ok(all)
 }
 
-/// Sends one request, and gives the lines of the answer.
+/// The name of the error when init has not said anything about what was asked, and the exit status
+/// of a command that ends with it. No answer is not a state of a unit.
+pub const SILENT: &str = "NoAnswer";
+pub const NO_ANSWER: u8 = 75;
+/// Why init gave no answer. The rest of the command does not wait for it again.
+static LOST: Mutex<Option<String>> = Mutex::new(None);
+/// Whether that was printed.
+static TOLD: AtomicBool = AtomicBool::new(false);
+
+/// Why init gave no answer to something, if so.
+pub fn lost() -> Option<String> {
+    LOST.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+/// Whether nobody has printed that yet.
+pub fn untold() -> bool {
+    !TOLD.load(Ordering::Relaxed)
+}
+/// Notes that an error is printed.
+pub fn tell(e: &Error) {
+    if e.name() == SILENT {
+        TOLD.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Sends one request, and gives the lines of the answer. An init that is busy or silent is an error
+/// of its own.
 fn exchange(request: String, wait: bool) -> bu_dbus::Result<Vec<String>> {
+    if let Some(why) = lost() {
+        return Err(Error::Says(SILENT.into(), why));
+    }
+    let why = match turn(request, wait) {
+        Err(Error::Io(e))
+            if [io::ErrorKind::WouldBlock, io::ErrorKind::TimedOut].contains(&e.kind()) =>
+        {
+            format!("init did not answer in {} seconds", TURN.as_secs())
+        }
+        Err(Error::Io(e)) => format!("no answer from init: {}", bu_sys::errno::reason(&e)),
+        Err(Error::Says(_, why)) if why.starts_with("init is busy") => why,
+        other => return other,
+    };
+    *LOST.lock().unwrap_or_else(PoisonError::into_inner) = Some(why.clone());
+    Err(Error::Says(SILENT.into(), why))
+}
+
+fn turn(request: String, wait: bool) -> bu_dbus::Result<Vec<String>> {
     let mut stream = UnixStream::connect(SOCKET)?;
     stream.set_read_timeout((!wait).then_some(TURN))?;
+    stream.set_write_timeout(Some(TURN))?;
     // Init can say that it is busy, and close, before it has the request.
     match stream.write_all((request + "\n").as_bytes()) {
         Err(e) if e.kind() != io::ErrorKind::BrokenPipe => return Err(e.into()),
@@ -102,8 +161,18 @@ fn exchange(request: String, wait: bool) -> bu_dbus::Result<Vec<String>> {
 
 /// Asks for a thing, and gives the lines of the answer. `head` is a verb with its options.
 pub fn ask<S: AsRef<str>>(head: &str, names: &[S], wait: bool) -> bu_dbus::Result<Vec<String>> {
+    ask_for(head, None, names, wait)
+}
+
+/// The same with a word that is meant for all of the names.
+pub fn ask_for<S: AsRef<str>>(
+    head: &str,
+    first: Option<&str>,
+    names: &[S],
+    wait: bool,
+) -> bu_dbus::Result<Vec<String>> {
     let mut lines = Vec::new();
-    for request in requests(head, names)? {
+    for request in requests(head, first, names)? {
         lines.extend(exchange(request, wait)?);
     }
     Ok(lines)
@@ -161,7 +230,7 @@ fn all_done(lines: &[String]) -> bu_dbus::Result<()> {
 /// reason.
 pub fn show<S: AsRef<str>>(names: &[S]) -> bu_dbus::Result<Vec<bu_dbus::Result<Said>>> {
     let mut all = Vec::new();
-    for request in requests("show", names)? {
+    for request in requests("show", None, names)? {
         let lines = exchange(request, false)?;
         all.extend(lines.split(|line| line.is_empty()).map(|part| {
             match part.first().and_then(|line| refusal(&words(line))) {
@@ -697,8 +766,14 @@ fn enabled(name: &str) -> bu_dbus::Result<String> {
     }
     match own.get("UnitFileState") {
         "" => Err(missing()),
-        // A link to one of init's own targets, which have no file.
-        _ if own.get("Id") != name && !own.get("Id").is_empty() => Ok("alias".into()),
+        // A link to one of init's own targets, which have no file. Another name of a service of the
+        // table is no link, and has the state of the service.
+        _ if own.get("TableState").is_empty()
+            && own.get("Id") != name
+            && !own.get("Id").is_empty() =>
+        {
+            Ok("alias".into())
+        }
         state => Ok(state.into()),
     }
 }
@@ -770,11 +845,20 @@ fn words_come_back_as_they_were_sent() {
 #[test]
 fn a_request_is_never_longer_than_a_line() {
     let names: Vec<String> = (0..500).map(|n| format!("unit-{n}.service")).collect();
-    let sent = requests("show", &names).unwrap();
+    let sent = requests("show", None, &names).unwrap();
     assert!(sent.len() > 1 && sent.iter().all(|line| line.len() < LINE));
     let told: usize = sent.iter().map(|line| words(line).len() - 2).sum();
     assert_eq!(told, names.len());
-    assert!(requests("show", &["x".repeat(LINE)]).is_err());
+    assert!(requests("show", None, &["x".repeat(LINE)]).is_err());
+    // Each part names what all of them are for.
+    let sent = requests("add-wants", Some("a.target"), &names).unwrap();
+    assert!(sent.len() > 1 && sent.iter().all(|line| line.len() < LINE));
+    let first = |line: &String| words(line)[2] == "a.target";
+    assert!(sent.iter().all(first));
+    let told: usize = sent.iter().map(|line| words(line).len() - 3).sum();
+    assert_eq!(told, names.len());
+    let sent = requests::<&str>("set-default", Some("a.target"), &[]).unwrap();
+    assert_eq!(sent, ["set-default -- a.target"]);
 }
 
 #[test]

@@ -88,6 +88,11 @@ pub fn power(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
         return Ok(0);
     }
     if o.breenix() && is_stop(verb) {
+        if argument.is_some() {
+            return fail(format!(
+                "systemctl: no ARG for {verb}: init tells the boot loader nothing"
+            ));
+        }
         // Init ends the system by itself, and with --force without stopping what runs.
         return crate::act::down(&o.table()?, verb).or(Err(1));
     }

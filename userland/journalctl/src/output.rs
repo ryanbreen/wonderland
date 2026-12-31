@@ -246,31 +246,30 @@ fn follow<'a>(
         *last = Some(entry);
         io::Result::Ok(())
     };
-    match o.lines {
-        // The others are read too: what comes is after them.
-        Some(Lines::First(wanted) | Lines::Last(wanted))
-            if from.is_some() || matches!(o.lines, Some(Lines::First(_))) =>
-        {
-            let ask = Ask {
-                from,
-                ..ask(false, usize::MAX)
-            };
-            for (index, entry) in journal.read(ask)?.enumerate() {
-                if index < wanted {
-                    show(entry, &mut out)?;
-                }
-            }
-        }
-        _ => chosen(o, journal, ask, None)?.try_for_each(|entry| show(entry, &mut out))?,
+    if from.is_some() {
+        // All that came since then, whatever -n says: nobody would see the others.
+        let ask = Ask {
+            from,
+            ..ask(false, usize::MAX)
+        };
+        journal
+            .read(ask)?
+            .try_for_each(|entry| show(entry, &mut out))?;
+    } else {
+        chosen(o, journal, ask, None)?.try_for_each(|entry| show(entry, &mut out))?;
     }
     out.flush()?;
+    // Whoever ends this ends it at once, so the place is left after each step.
+    keep(o, last.take().as_ref())?;
     loop {
         tell(journal);
         std::thread::sleep(PAUSE);
         for entry in journal.more(&ask(false, 0))? {
-            show(entry, &mut out)?;
+            look.show(&mut out, &entry)?;
+            *last = Some(entry);
         }
         out.flush()?;
+        keep(o, last.take().as_ref())?;
     }
 }
 

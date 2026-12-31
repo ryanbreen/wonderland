@@ -291,13 +291,15 @@ fn set_zone(root: &Path, name: &str) -> io::Result<()> {
         return Err(bad());
     }
     let link = below(root, LOCALTIME);
-    let staged = link.with_file_name(".localtime.timedatectl");
+    let staged = link.with_file_name(format!(".localtime.{}", std::process::id()));
     match fs::remove_file(&staged) {
         Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
         _ => {}
     }
     std::os::unix::fs::symlink(Path::new(ZONES).join(name), &staged)?;
-    fs::rename(&staged, link)
+    fs::rename(&staged, link).inspect_err(|_| {
+        let _ = fs::remove_file(&staged);
+    })
 }
 
 fn truth(text: &str) -> Option<bool> {

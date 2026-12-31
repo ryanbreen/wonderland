@@ -139,11 +139,9 @@ impl Units {
     pub fn dropins(&self, name: &Name) -> Vec<PathBuf> {
         let mut found: HashMap<String, PathBuf> = HashMap::new();
         for dir in self.folders_of(&self.names_of(name), "d") {
-            for file in self.names(&dir) {
-                if file.ends_with(".conf") && !file.starts_with('.') {
-                    let path = dir.join(&file);
-                    found.entry(file).or_insert(path);
-                }
+            for file in self.added(&dir) {
+                let path = dir.join(&file);
+                found.entry(file).or_insert(path);
             }
         }
         let mut found: Vec<_> = found.into_iter().collect();

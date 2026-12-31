@@ -64,10 +64,10 @@ Show or set the locale that login programs give to each new session. On Linux sy
   Do not use a pager.
 
 - **`-H`**, **`--host=[USER@]HOST[:PORT]`**\
-  systemd: do it on another machine, over [ssh(1)](ssh.md). The lists are those of this one.
+  systemd: do it on another machine, over [ssh(1)](ssh.md). The lists come from files of this one, so they are refused.
 
 - **`-M`**, **`--machine=[USER@]NAME`**\
-  systemd: do it in a container that systemd-machined(8) lists, for root. The lists are those of this system.
+  systemd: do it in a container that systemd-machined(8) lists, for root. The lists come from files of this system, so they are refused.
 
 - **`--no-ask-password`**\
   Do not ask for a password. On Breenix nothing asks for one.

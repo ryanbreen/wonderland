@@ -103,12 +103,13 @@ pub fn messages(o: &Options, journal: &mut Journal) -> Result<u8, Error> {
         Some(cursor) => ask.from = From::Cursor(cursor.clone()),
         None => ask.from = o.since.map_or(From::End, From::Time),
     }
-    // From a cursor, the first ones are counted.
+    // From a cursor, the first ones are counted. With -f all of them are shown, for nobody would see the others.
     let last = match o.lines {
         Some(Lines::Last(most)) if start.is_none() && !o.reverse => Some(most),
         _ => None,
     };
     let left = match o.lines {
+        _ if o.follow && start.is_some() => usize::MAX,
         Some(Lines::Last(most) | Lines::First(most)) => most,
         _ => usize::MAX,
     };
@@ -125,7 +126,6 @@ pub fn messages(o: &Options, journal: &mut Journal) -> Result<u8, Error> {
         shown: 0,
         last: None,
     };
-    // With -f and `+N`, what comes is after all that is there.
     journal.ask(&ask);
     let skip = after;
     let mut next = |journal: &mut Journal| loop {
@@ -151,6 +151,9 @@ pub fn messages(o: &Options, journal: &mut Journal) -> Result<u8, Error> {
     }
     if o.follow {
         ask.until = None;
+        if let Some((path, cursor)) = o.cursor_file.as_ref().zip(tally.last.as_ref()) {
+            crate::cursors::store(path, cursor)?;
+        }
         follow(&sieve, &mut look, journal, &mut tally, &ask)?;
     }
     if let Some(path) = &o.cursor_file {

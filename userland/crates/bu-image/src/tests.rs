@@ -1,0 +1,93 @@
+use super::*;
+use bu_part::{random, Partition};
+use std::io::{Seek, SeekFrom, Write};
+
+const ESP: &str = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B";
+const DATA: &str = "0FC63DAF-8483-4772-8E79-3D69D8477DE4";
+const SECTORS: usize = 16384;
+
+fn kind(name: &str) -> &'static str {
+    types::GPT.iter().find(|(_, own)| *own == name).unwrap().0
+}
+
+/// An image with partitions of 1 MiB with these types, and what each begins with.
+fn image(name: &str, parts: &[(&str, &[u8], usize)]) -> File {
+    let path = std::env::temp_dir().join(format!("bu-image-{name}-{}", std::process::id()));
+    let mut open = fs::OpenOptions::new();
+    let open = open.read(true).write(true).create(true).truncate(true);
+    let mut file = open.open(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    file.set_len(SECTORS as u64 * 512).unwrap();
+    let mut table = Table::new(SECTORS, true, 512).unwrap();
+    for (slot, (kind, text, attributes)) in parts.iter().enumerate() {
+        let start = 2048 * (slot + 1);
+        table.slots[slot] = Some(Partition {
+            start,
+            size: 2048,
+            kind: (*kind).into(),
+            boot: false,
+            uuid: random().unwrap(),
+            name: String::new(),
+            attributes: *attributes,
+            entry: None,
+        });
+        file.seek(SeekFrom::Start(start as u64 * 512)).unwrap();
+        file.write_all(text).unwrap();
+    }
+    table.save(&mut file).unwrap();
+    file
+}
+
+#[test]
+fn the_root_is_found_by_its_type_or_as_the_only_file_system() {
+    let own = kind(match std::env::consts::ARCH {
+        "aarch64" => "Linux root (ARM-64)",
+        _ => "Linux root (x86-64)",
+    });
+    let mut rom = b"-rom1fs-\0\0\x02\0\0\0\0\0name\0\0\0\0".to_vec();
+    // The words of the start add up to nothing.
+    let words = rom
+        .chunks_exact(4)
+        .map(|word| u32::from_be_bytes(word.try_into().unwrap()));
+    let sum = words.fold(0u32, u32::wrapping_add);
+    rom[12..16].copy_from_slice(&sum.wrapping_neg().to_be_bytes());
+    let find = |parts: &[(&str, &[u8], usize)]| root(&mut image("root", parts));
+    let at = |slot: u64| {
+        Ok(Part {
+            start: slot << 20,
+            size: 1 << 20,
+            kind: "romfs",
+        })
+    };
+    assert_eq!(
+        find(&[
+            (ESP, &rom, 0),
+            (DATA, &rom, 0),
+            (own, &rom, 0),
+            (own, &rom, 0)
+        ]),
+        at(3)
+    );
+    assert_eq!(find(&[(ESP, b"", 0), (DATA, &rom, 0)]), at(2));
+    // Nobody is to use the first one by itself.
+    assert_eq!(find(&[(own, &rom, 1 << 63), (own, &rom, 0)]), at(2));
+    for (parts, why) in [
+        (&[(ESP, &rom[..], 0), (DATA, &rom, 0)][..], "several"),
+        (&[(own, b"", 0), (DATA, &rom, 0)], "its root partition"),
+        (
+            &[(own, b"LUKS\xba\xbe\0\x01", 0), (DATA, &rom, 0)],
+            "crypto_LUKS",
+        ),
+        (&[(DATA, b"", 0)], "no partition table or file system"),
+    ] {
+        let wrong = find(parts).unwrap_err();
+        assert!(wrong.contains(why), "{wrong}");
+    }
+    let mut file = image("whole", &[]);
+    file.rewind().unwrap();
+    file.write_all(&vec![0; SECTORS * 512]).unwrap();
+    assert!(root(&mut file).unwrap_err().contains("no partition table"));
+    file.rewind().unwrap();
+    file.write_all(&rom).unwrap();
+    assert_eq!(root(&mut file).unwrap().start, 0);
+}

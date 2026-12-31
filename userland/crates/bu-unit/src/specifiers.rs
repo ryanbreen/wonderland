@@ -1,5 +1,6 @@
 //! What the `%` words of unit files stand for, by "SPECIFIERS" of systemd.unit(5).
-use crate::{unescape, variable, Name};
+use crate::{unescape, variable, Name, FILE};
+use bu_sys::below::Below;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,9 +94,15 @@ pub fn resolve(text: &str, name: &Name, place: &Place) -> Result<String, Bad> {
     })
 }
 
+/// The text of a file of the system.
+fn read(root: &Path, file: &str) -> Option<String> {
+    let bytes = Below::new(root).ok()?.read(Path::new(file), FILE).ok()?;
+    String::from_utf8(bytes).ok()
+}
+
 /// The shell of an account.
 fn shell(root: &Path, uid: u32) -> Option<String> {
-    let table = std::fs::read_to_string(root.join("etc/passwd")).ok()?;
+    let table = read(root, "etc/passwd")?;
     let line = table.lines().find_map(|line| {
         let fields: Vec<_> = line.split(':').collect();
         let own = fields.get(2)?.parse() == Ok(uid);
@@ -142,7 +149,10 @@ fn basic(word: char, name: &Name, root: &Path, who: (u32, &str)) -> Result<Strin
             let host = system(1)?;
             host.split('.').next().unwrap_or_default().to_owned()
         }
-        'q' => match setting(root, "etc/machine-info", "PRETTY_HOSTNAME") {
+        'q' => match setting(
+            &read(root, "etc/machine-info").unwrap_or_default(),
+            "PRETTY_HOSTNAME",
+        ) {
             Some(pretty) if !pretty.is_empty() => pretty,
             _ => system(1)?,
         },
@@ -174,7 +184,7 @@ fn architecture() -> Result<String, Bad> {
 }
 
 fn machine(root: &Path) -> Option<String> {
-    let id = std::fs::read_to_string(root.join("etc/machine-id")).ok()?;
+    let id = read(root, "etc/machine-id")?;
     let id = id.trim();
     let fine = id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit());
     fine.then(|| id.to_owned())
@@ -183,15 +193,14 @@ fn machine(root: &Path) -> Option<String> {
 /// A field of os-release(5), or nothing.
 fn release(root: &Path, field: &str) -> String {
     let file = ["etc/os-release", "usr/lib/os-release"];
-    let there = file.iter().find(|file| root.join(file).exists());
+    let there = file.iter().find_map(|file| read(root, file));
     there
-        .and_then(|file| setting(root, file, field))
+        .and_then(|text| setting(&text, field))
         .unwrap_or_default()
 }
 
-/// The value of a line `KEY=VALUE` of a file.
-fn setting(root: &Path, file: &str, field: &str) -> Option<String> {
-    let text = std::fs::read_to_string(root.join(file)).ok()?;
+/// The value of a line `KEY=VALUE`.
+fn setting(text: &str, field: &str) -> Option<String> {
     let line = text.lines().rev().find_map(|line| {
         let (key, value) = line.split_once('=')?;
         (key == field).then_some(value)

@@ -97,6 +97,18 @@ fn run(args: &[OsString]) -> Result<(), ExitCode> {
             _ => {}
         }
     }
+    let here = match &place {
+        Place::Here => true,
+        Place::Machine(name) => matches!(bu_dbus::place::machine(name), Some((_, None))),
+        _ => false,
+    };
+    if line.verb.starts_with("list-") && !here {
+        // The names come from files, and locale1 has no message that asks for them.
+        return wrong(format!(
+            "{}: {} reads the files of this system: run it on the other one itself",
+            PROGRAM.name, line.verb
+        ));
+    }
     let word = |at: usize| Value::from(line.words.get(at).map_or("", String::as_str));
     let convert = Value::Bool(!has("no-convert"));
     let set = |member, what, mut body: Vec<Value>| {

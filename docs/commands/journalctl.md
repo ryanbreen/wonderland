@@ -9,7 +9,7 @@ Compared with **systemd 257.13**, the version in Debian 13, in 162 of its [163 t
 **[Where it works](#where-it-works):** Linux: yes · macOS: only files (`--file` and `-D`) · FreeBSD: only files (`--file` and `-D`) · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** With systemd, disk images (`--image`), and making and checking the seals of files (`--setup-keys` and `--verify-key`), because the published format leaves out how their keys are made. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Times](#times) · [Order](#order) · [Levels](#levels) · [Exit status](#exit-status) · [Limits](#limits) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)
 
@@ -88,7 +88,7 @@ A message cannot act on the terminal. One that is not plain text appears as its 
   From this message on, or from the one behind it. `--show-cursor` prints the cursor of the last message.
 
 - **`--cursor-file=FILE`**\
-  What came since the cursor in FILE, which then gets the last one. So each run of a script shows what is new.
+  What came since the cursor in FILE, which then gets the last one. So each run of a script shows what is new. With `-f` FILE gets it after each batch of messages.
 
 - **`FIELD=VALUE`**\
   With this value in a field, as `-o` json shows them. `_PID`, `_UID`, and `_SYSTEMD_UNIT` are of the sender as the kernel knows it, and `SYSLOG_IDENTIFIER` and `SYSLOG_PID` are what the message says. Two values for one field mean either, two fields mean both, and + between them means or.
@@ -111,7 +111,7 @@ A message cannot act on the terminal. One that is not plain text appears as its 
   The newest first.
 
 - **`-f`**, **`--follow`**, **`--no-tail`**\
-  Show the last 10 messages, or all, and then wait for more. The other options hold for those too. When a log is rotated, the command reads the old file to its end before it goes on with the new one, so it leaves none out.
+  Show the last 10 messages, or all, or with a cursor every message since that one, and then wait for more. The other options hold for those too. When a log is rotated, the command reads the old file to its end before it goes on with the new one, so it leaves none out.
 
 - **`-e`**, **`--pager-end`**\
   Begin at the end in the pager, with the last 1000 messages.
@@ -165,7 +165,7 @@ A message cannot act on the terminal. One that is not plain text appears as its 
 All of these are for root.
 
 - **`--rotate`**\
-  Begin new files. On Breenix each log in `/var/log` that is not empty gets one, and the last four old files of each stay.
+  Begin new files. On Breenix each log in `/var/log` that is not empty gets one, and the last four old files of each stay. When one of their names belongs to a file that is no log, the command says which one, and changes nothing.
 
 - **`--sync`**\
   systemd: have journald write all messages to the disk.
@@ -174,7 +174,7 @@ All of these are for root.
   systemd: move the journal from `/run` to `/var`, or write to `/run` again. The last does so only if `/var` is on another disk than /.
 
 - **`--vacuum-size=SIZE`**, **`--vacuum-files=N`**, **`--vacuum-time=TIME`**\
-  Remove the oldest files until the others take no more than SIZE, are no more than N, or began after TIME. Files that are still written to stay, so `--rotate` goes well with these.
+  Remove the oldest files until the others take no more than SIZE, are no more than N, or began after TIME. Files that are still written to stay, so `--rotate` goes well with these. A file with such a name that is no file of the journal stays too.
 
 ### Which logs
 
@@ -185,7 +185,10 @@ All of these are for root.
   systemd: these files of the journal.
 
 - **`--root=DIR`**\
-  The logs of the system below DIR.
+  The logs of the system below DIR. Links there lead to places below DIR.
+
+- **`--image=FILE`**\
+  The logs of a system in a disk image, for root: in the partition whose type says that it is the root, by the Discoverable Partitions Specification, or in the only file system that is there. The image is mounted where this command alone sees it, for reading unless the command changes something, and is let go when the command ends, however that comes.
 
 - **`-M`**, **`--machine=NAME`**\
   systemd: the journal of a container that systemd-machined(8) lists, for root. `.host` is this system.
@@ -194,7 +197,7 @@ All of these are for root.
   The logs of the system, the only ones on Breenix, or with systemd your own.
 
 - **`-m`**, **`--merge`**\
-  systemd: also what came from other systems. Without it, only the journal of the machine in `/etc/machine-id` is read and counted, with all that is below `/run`. `--vacuum-size` and its like then remove files of this machine alone, and with `-m` those of the others too. `-D` takes all that is in its folder.
+  systemd: also what came from other systems. Without it, only the journal of the machine in `/etc/machine-id` is read and counted, with all that is below `/run`. `--vacuum-size` and its like then remove files of this machine alone, and with `-m` those of the others too. A system without that ID has no files of its own to remove. `-D` takes all that is in its folder.
 
 - **`--namespace=NAME`**\
   systemd: the journal of a namespace, that and the usual one with +NAME, or all of them with '\*'.
@@ -222,11 +225,13 @@ This is about Breenix. A line that a service prints has no level, and counts as 
 
 ## Limits
 
-With systemd, nothing here makes or checks the seals of files, so `--setup-keys` and `--verify-key` are refused: the published format of the files does not say how the keys follow from one another, nor what a seal covers. `--verify` checks without a key that the seals are all there and in their order. `--image` is refused too: mount the image, and use `--root`.
+With systemd, nothing here makes or checks the seals of files, so `--setup-keys` and `--verify-key` are refused, because the published format of the files leaves out how the keys are made. `--verify` checks without a key that the seals are all there and in their order.
+
+`--image` mounts the root alone, and no other partition of the image. One that is encrypted is refused, and so is `--image-policy`, because nothing here checks how an image is protected.
 
 On Breenix, `-x` is refused, because there is no catalog of explanations. So are namespaces and the format short-delta. [syslogd(8)](syslogd.md) keeps the journal at no more than 64 MiB by itself.
 
-A cursor of Breenix names a message of the journal by its number, and a line of another log by the log, its time, and its place among those of that time. When that message is gone, the time counts.
+A cursor of Breenix names a message of the journal by its number, and a line of another log by the log, its time, and its place below the last mark of the time in the file. Each file begins with such a mark, so that no two messages have the same cursor. When that message is gone, the time counts.
 
 A line that a service prints has the time of the first one in the same second. A log that a Breenix older than this command wrote has times only where the system started; its lines have the time of the one before.
 

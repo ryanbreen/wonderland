@@ -101,17 +101,16 @@ struct Options {
     limits: keep::Limits,
 }
 
-fn table() -> Vec<Spec> {
+pub fn table() -> Vec<Spec> {
     let foreign = FOREIGN.iter().map(|(spec, _)| *spec);
     OPTIONS.iter().copied().chain(foreign).collect()
 }
 
 /// Whether a folder has files of systemd's journal, itself or for a machine.
 fn has_files(folder: &Path) -> bool {
-    let journal = |folder: &Path| {
-        let mut names = fs::read_dir(folder).into_iter().flatten().flatten();
-        names.any(|entry| {
-            let name = entry.file_name();
+    let journal = |folder: &bu_sys::below::Folder| {
+        let names = folder.names(&folder.path).unwrap_or_default();
+        names.iter().any(|name| {
             let name = name.to_string_lossy();
             name.ends_with(".journal") || name.ends_with(".journal~")
         })
@@ -122,7 +121,7 @@ fn has_files(folder: &Path) -> bool {
         ..Places::of("/")
     };
     let folders = places.folders().unwrap_or_default();
-    folders.iter().any(|folder| journal(folder))
+    folders.iter().any(journal)
 }
 
 /// Whether these arguments are about the journal of systemd, and not about the logs of Breenix.
@@ -262,10 +261,9 @@ fn options(args: &[OsString]) -> Did<Options> {
                 sources.push(option.name);
                 machine = Some(text());
             }
-            "image" | "image-policy" => {
+            "image-policy" => {
                 return fail(format!(
-                    "{NAME}: no --{}: mount the image, and use --root",
-                    option.name
+                    "{NAME}: no --image-policy: nothing here checks how an image is protected"
                 ))
             }
             "namespace" => {
@@ -471,6 +469,9 @@ fn options(args: &[OsString]) -> Did<Options> {
         return fail(
             "Please specify only one of --since=, --cursor=, --cursor-file=, and --after-cursor=.",
         );
+    }
+    if o.follow && matches!(o.lines, Some(Lines::First(_))) {
+        return fail(crate::FIRST);
     }
     if o.follow && o.reverse {
         return fail("Please specify either --reverse or --follow, not both.");

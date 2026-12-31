@@ -198,8 +198,9 @@ impl Writer {
     /// The greatest number that a file is known to have.
     fn last(&self, first: u64) -> u64 {
         let mut last = first;
-        if let Ok(mut file) = Source::open(&record::path(&self.folder, first)) {
-            let _ = file.lines(&mut |line, _| {
+        let path = record::path(&self.folder, first);
+        if let Ok(file) = File::open(&path) {
+            let _ = Source::new(file, &path).lines(&mut |line, _| {
                 last = last.max(Record::decode(line).map_or(0, |record| record.number));
                 true
             });

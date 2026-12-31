@@ -54,10 +54,10 @@ Show or change the clock, the time zone, and network time. On Linux systemd-time
   The same as properties for scripts.
 
 - **`ntp-servers INTERFACE SERVER...`**\
-  Set the time servers of an interface. systemd: they hold for an interface of systemd-networkd until it ends or the system starts again. On Breenix they are those of the system, in `/etc/breenix/sntp-servers`, and stay.
+  Set the time servers of an interface. systemd: they hold for an interface of systemd-networkd until it ends or the system starts again. On Breenix they stay, each interface has a list of its own in `/etc/breenix/sntp-servers`, and the servers of all lists, and others that the file names, are asked.
 
 - **`revert INTERFACE`**\
-  Take the time servers of the configuration again, and on Breenix those that the network names.
+  Take the time servers of the configuration again. On Breenix the list of this interface goes, and when that was the last one, those that the network names count.
 
 ## Options
 

@@ -2,10 +2,11 @@
 //! service and the kernel's messages, which blogd keeps in NAME.log with the time and the boot. Each log has an order of
 //! its own, which is never changed. Among the logs the time since the start of the system counts, which nobody can set.
 #![forbid(unsafe_code)]
+use bu_sys::below::Folder;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     fmt::Display,
-    fs::{self, File},
+    fs::File,
     io::{self, Read, Seek, SeekFrom},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
@@ -58,8 +59,10 @@ pub struct Entry {
     /// The service whose output it is, or whose process sent it.
     pub service: Option<Rc<str>>,
     pub text: Vec<u8>,
-    /// Which one it is of those of its log with the same time.
+    /// Which one it is of those of its log below the same mark of the time, and what that says of the time since the
+    /// start. Each file of a log begins with a new mark.
     nth: u32,
+    mark: Option<i64>,
 }
 
 /// A start of the system.
@@ -103,7 +106,7 @@ struct Tail {
 }
 
 pub struct Journal {
-    folder: PathBuf,
+    folder: Folder,
     /// The folder of the journal, if there is one.
     store: Option<PathBuf>,
     host: Rc<[u8]>,
@@ -178,13 +181,23 @@ fn service(log: &str) -> &str {
 }
 
 impl Source {
-    fn open(path: &Path) -> io::Result<Self> {
+    fn new(file: File, path: &Path) -> Self {
         let packed = path.extension().is_some_and(|end| end == "gz");
-        Ok(Self {
-            file: File::open(path)?,
+        Self {
+            file,
             unpacker: packed.then(bu_flate::GzipUnpacker::new),
             state: State::default(),
-        })
+        }
+    }
+
+    /// The first two lines. What is wrong with the file is told when it is read.
+    fn head(mut self) -> Vec<Vec<u8>> {
+        let mut found = Vec::new();
+        let _ = self.lines(&mut |line, _| {
+            found.push(line.to_vec());
+            found.len() < 2
+        });
+        found
     }
 
     fn inode(&self) -> u64 {
@@ -246,11 +259,44 @@ impl Source {
 impl Journal {
     /// The logs of a folder, and the journal in it or in its folder `journal`.
     pub fn open(folder: &Path) -> io::Result<Self> {
+        match folder == Path::new(LOGS) {
+            true => Self::of(Path::new("/")),
+            false => Self::start(Folder::new(folder, Path::new(""))?),
+        }
+    }
+
+    /// The logs of the system below a root.
+    pub fn of(root: &Path) -> io::Result<Self> {
+        Self::start(Folder::new(root, Path::new(LOGS))?)
+    }
+
+    /// Where the logs are.
+    pub fn folder(&self) -> &Folder {
+        &self.folder
+    }
+
+    fn source(&self, path: &Path) -> io::Result<Source> {
+        Ok(Source::new(self.folder.file(path)?, path))
+    }
+    fn head(&self, path: &Path) -> Vec<Vec<u8>> {
+        self.source(path).map_or(Vec::new(), Source::head)
+    }
+    fn inode(&self, path: &Path) -> Option<u64> {
+        let data = self.folder.file(path).and_then(|file| file.metadata());
+        data.ok().map(|data| data.ino())
+    }
+    fn numbers(&self, store: &Path) -> io::Result<Vec<u64>> {
+        self.folder
+            .names(store)
+            .map(|names| record::numbers(&names))
+    }
+
+    fn start(folder: Folder) -> io::Result<Self> {
         // Only here do the logs belong to this system.
-        let own = folder == Path::new(LOGS);
+        let own = folder.path == Path::new(LOGS);
         let name = own.then(bu_sys::system_fields).and_then(Result::ok);
         let mut journal = Self {
-            folder: folder.into(),
+            folder,
             store: None,
             host: name.map_or(Rc::from(&b""[..]), |name| name[1].as_bytes().into()),
             boots: Vec::new(),
@@ -286,11 +332,11 @@ impl Journal {
 
     /// The files of the journal, by their first numbers.
     fn stored(&mut self) -> io::Result<Vec<u64>> {
-        let mut store = self.folder.clone();
-        let mut files = record::files(&store)?;
+        let mut store = self.folder.path.clone();
+        let mut files = self.numbers(&store)?;
         if files.is_empty() {
             store.push("journal");
-            files = match record::files(&store) {
+            files = match self.numbers(&store) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(files),
                 Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
                     self.denied.push(store.clone());
@@ -300,8 +346,8 @@ impl Journal {
             };
         }
         for &first in &files {
-            self.size +=
-                fs::metadata(record::path(&store, first)).map_or(0, |meta| meta.blocks() * 512);
+            let data = self.folder.status(&record::path(&store, first));
+            self.size += data.map_or(0, |data| u64::try_from(data.st_blocks).unwrap_or(0) * 512);
             self.logs += 1;
         }
         self.store = Some(store);
@@ -310,7 +356,7 @@ impl Journal {
 
     /// The path of a file of the journal.
     fn path(&self, first: u64) -> PathBuf {
-        record::path(self.store.as_deref().unwrap_or(&self.folder), first)
+        record::path(self.store.as_deref().unwrap_or(&self.folder.path), first)
     }
 
     fn families(&mut self) -> io::Result<Vec<Family>> {
@@ -318,11 +364,9 @@ impl Journal {
         self.denied.clear();
         self.packed.clear();
         (self.size, self.logs) = (0, 0);
-        for entry in fs::read_dir(&self.folder)? {
-            let entry = entry?;
-            let name = entry.file_name();
+        for name in self.folder.names(&self.folder.path)? {
+            let path = self.folder.path.join(&name);
             let name = name.to_string_lossy();
-            let path = entry.path();
             let Some((family, age)) = place(&name) else {
                 let end = path.extension().and_then(|end| end.to_str()).unwrap_or("");
                 let stem = path.file_stem().and_then(|stem| stem.to_str());
@@ -331,26 +375,21 @@ impl Journal {
                 }
                 continue;
             };
-            let Ok(meta) = fs::metadata(&path) else {
-                continue;
-            };
-            if !meta.is_file() {
-                continue;
-            }
-            if let Err(e) = File::open(&path) {
-                if e.kind() == io::ErrorKind::PermissionDenied {
-                    self.denied.push(path);
+            let file = match self.folder.file(&path) {
+                Ok(file) => file,
+                Err(e) => {
+                    if e.kind() == io::ErrorKind::PermissionDenied {
+                        self.denied.push(path);
+                    }
+                    continue;
                 }
-                continue;
-            }
+            };
+            let size = file.metadata().map_or(0, |meta| meta.blocks() * 512);
             // Another program's NAME.log is not one of these.
-            if !head(&path)
-                .first()
-                .is_some_and(|line| line.starts_with(HEADER))
-            {
+            if !is_log(&Source::new(file, &path).head()) {
                 continue;
             }
-            self.size += meta.blocks() * 512;
+            self.size += size;
             self.logs += 1;
             found.entry(family.into()).or_default().push((age, path));
         }
@@ -379,7 +418,7 @@ impl Journal {
         for &first in files {
             let mut found = None;
             // What is wrong with the file is told when it is read.
-            if let Ok(mut source) = Source::open(&self.path(first)) {
+            if let Ok(mut source) = self.source(&self.path(first)) {
                 let _ = source.lines(&mut |line, _| {
                     found = Record::decode(line).map(|record| {
                         let start = record.at.zip(record.since).map(|(at, since)| at - since);
@@ -408,7 +447,7 @@ impl Journal {
             // still unknown after that was before all of those.
             let mut at = if index == 0 { self.boots.len() } else { 0 };
             for path in family.files.iter().rev() {
-                let head = head(path);
+                let head = self.head(path);
                 let Some(id) = head.first().and_then(|line| line::boot(line)) else {
                     continue;
                 };
@@ -533,7 +572,7 @@ impl Journal {
                         self.read_stored(&mut at, *after, &mut take);
                     }
                     Part::Output(path, _) => {
-                        if let Ok(mut source) = Source::open(path) {
+                        if let Ok(mut source) = self.source(path) {
                             self.read_output(&log.name, path, &mut source, &mut take);
                         }
                     }
@@ -573,7 +612,7 @@ impl Journal {
 
     /// The beginning of a file of the journal.
     fn begin(&self, first: u64) -> Tail {
-        let (source, why) = match Source::open(&self.path(first)) {
+        let (source, why) = match self.source(&self.path(first)) {
             Ok(source) => (Some(source), None),
             // It was one of the oldest, and went away. The numbers tell what is missing.
             Err(e) if e.kind() == io::ErrorKind::NotFound => (None, None),
@@ -681,6 +720,7 @@ impl Journal {
             service: record.service.map(Into::into),
             text: record.text.into(),
             nth: 0,
+            mark: None,
         })
     }
 
@@ -724,6 +764,7 @@ impl Journal {
             service: own.then(|| name.into()),
             text: text.to_vec(),
             nth: state.nth,
+            mark: state.since,
             ..Entry::default()
         })
     }
@@ -739,8 +780,7 @@ impl Journal {
         };
         // One that was rotated can have no new file yet.
         let mut names: BTreeSet<String> = self.places.keys().cloned().collect();
-        for entry in fs::read_dir(&self.folder)? {
-            let name = entry?.file_name();
+        for name in self.folder.names(&self.folder.path)? {
             if let Some((name, 0)) = name.to_str().and_then(place) {
                 names.insert(name.into());
             }
@@ -757,8 +797,8 @@ impl Journal {
     }
 
     fn more_output(&mut self, name: &str, take: Take<'_>) {
-        let path = self.folder.join(name);
-        let now = fs::metadata(&path).ok().map(|meta| meta.ino());
+        let path = self.folder.path.join(name);
+        let now = self.inode(&path);
         let old = self.places.remove(name).map(|mut old| {
             // Somebody emptied it.
             let size = old.file.metadata().map_or(0, |meta| meta.len());
@@ -770,11 +810,8 @@ impl Journal {
             old
         });
         let new = now.filter(|now| old.as_ref().is_none_or(|old| old.inode() != *now));
-        let new = new.filter(|_| {
-            let head = head(&path);
-            head.first().is_some_and(|line| line.starts_with(HEADER))
-        });
-        let Some(mut new) = new.and_then(|_| Source::open(&path).ok()) else {
+        let new = new.filter(|_| is_log(&self.head(&path)));
+        let Some(mut new) = new.and_then(|_| self.source(&path).ok()) else {
             self.places
                 .extend(old.map(|source| (name.to_owned(), source)));
             return;
@@ -785,13 +822,13 @@ impl Journal {
             all.retain(|family| family.name == name);
             let files = all.pop().map_or(Vec::new(), |family| family.files);
             let at = |source: &Source| {
-                let is = |path| fs::metadata(path).is_ok_and(|meta| meta.ino() == source.inode());
+                let is = |path: &PathBuf| self.inode(path) == Some(source.inode());
                 files.iter().position(is)
             };
             let from = at(&old).map_or(files.len(), |index| index + 1);
             let to = at(&new).unwrap_or(files.len());
             for path in files.get(from..to).unwrap_or_default() {
-                match Source::open(path) {
+                match self.source(path) {
                     Ok(mut source) => self.read_output(name, path, &mut source, take),
                     Err(e) => self.note(path, bu_sys::errno::reason(&e)),
                 }
@@ -802,10 +839,10 @@ impl Journal {
     }
 
     fn more_stored(&mut self, take: Take<'_>) {
-        let store = self.folder.join("journal");
-        let store = self.store.get_or_insert(store);
+        let store = self.folder.path.join("journal");
+        let store = self.store.get_or_insert(store).clone();
         // Without the folder there is the rest of the file that is open.
-        let files = record::files(store).unwrap_or_default();
+        let files = self.numbers(&store).unwrap_or_default();
         let mut at = self.tail.take();
         loop {
             let after = at.as_ref().map_or(0, |at| at.first + 1);
@@ -887,7 +924,7 @@ impl Walk<'_> {
                         self.journal.tail = Some(at);
                     }
                 }
-                Part::Output(path, live) => match Source::open(&path) {
+                Part::Output(path, live) => match self.journal.source(&path) {
                     Ok(mut source) => {
                         let journal = &mut self.journal;
                         journal.read_output(&log.name, &path, &mut source, &mut take);
@@ -943,16 +980,9 @@ impl Iterator for Walk<'_> {
     }
 }
 
-/// The first two lines of a log. What is wrong with it is told when it is read.
-fn head(path: &Path) -> Vec<Vec<u8>> {
-    let mut found = Vec::new();
-    if let Ok(mut source) = Source::open(path) {
-        let _ = source.lines(&mut |line, _| {
-            found.push(line.to_vec());
-            found.len() < 2
-        });
-    }
-    found
+/// Whether the first lines are those of a log that blogd or init keeps.
+fn is_log(head: &[Vec<u8>]) -> bool {
+    head.first().is_some_and(|line| line.starts_with(HEADER))
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ hostnamectl \- show and set the name of the machine
 .SH DESCRIPTION
 Show the name of the machine, the system, and its kernel, or set the name. On Linux systemd\-hostnamed answers, over D\-Bus, and on Breenix the command does it itself. What only systemd has is marked with "systemd" below.
 .PP
-There are up to three names. The static one is in /etc/hostname and lasts. The transient one is what the kernel has until the next start. The pretty one is for people, as "Ada's Laptop", and can have any letters.
+There are up to three names. The static one is in /etc/hostname and lasts. The comments of that file stay when the name changes. The transient one is what the kernel has until the next start. The pretty one is for people, as "Ada's Laptop", and can have any letters.
 .TP
 .B status
 The names, the ID of this start of the system, which journalctl \-\-list\-boots shows too, the system, the kernel, and the architecture. Also the kind of the machine, and what else is set. systemd: the ID of the machine and its hardware too. This is the command if there is none.

@@ -2,8 +2,9 @@
 //! in the text is nobody's business but ours: letters with values in hexadecimal, and `;` between them.
 //!
 //! A message of the journal is known by its number (`i`) and its boot (`b`). One of another log is known by the name of
-//! the log (`l`), the boot, the time that the log has for it (`m` from the start of the system, `t` from 1970), and its
-//! place among the messages with that time (`n`). The time helps when the message itself is gone.
+//! the log (`l`), the boot, the time that the log has for it (`m` from the start of the system, `t` from 1970), the mark
+//! of the time that it stands below (`f`) if the message has a time of its own, and its place below that mark (`n`). The
+//! time helps when the message itself is gone.
 use crate::Entry;
 use std::fmt::Write;
 
@@ -14,6 +15,7 @@ pub struct Cursor {
     pub(crate) boot: Option<String>,
     pub(crate) since: Option<i64>,
     pub(crate) at: Option<i64>,
+    mark: Option<i64>,
     nth: u32,
 }
 
@@ -50,7 +52,8 @@ impl Entry {
             add('b', boot);
         }
         // A time before 1970 or before the start is one that somebody set wrongly.
-        for (key, time) in [('m', self.since), ('t', self.at)] {
+        let mark = self.mark.filter(|_| self.mark != self.since);
+        for (key, time) in [('m', self.since), ('t', self.at), ('f', mark)] {
             if let Some(time) = time.filter(|time| *time >= 0) {
                 add(key, &format!("{time:x}"));
             }
@@ -79,6 +82,7 @@ impl Cursor {
                 }
                 "m" => cursor.since = Some(time()?),
                 "t" => cursor.at = Some(time()?),
+                "f" => cursor.mark = Some(time()?),
                 // One of systemd's journal has these too. Its time is of use here.
                 "s" | "x" => {}
                 _ => return None,
@@ -103,6 +107,7 @@ impl Cursor {
                     entry.number.is_none()
                         && *entry.tag == **log
                         && entry.nth == self.nth
+                        && self.mark.is_none_or(|mark| entry.mark == Some(mark))
                         && (time(entry.since), time(entry.at)) == (self.since, self.at)
                 }
             }

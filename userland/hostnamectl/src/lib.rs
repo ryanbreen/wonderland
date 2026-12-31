@@ -3,7 +3,7 @@
 mod systemd;
 use bu_json::Json;
 use bu_opt::{Arg, Spec};
-use bu_service::{change_settings, publish, safe, settings, Program, Release};
+use bu_service::{change_settings, rewrite, safe, settings, Program, Release};
 use std::{
     ffi::OsString,
     fs,
@@ -386,11 +386,7 @@ fn set(which: usize, value: &str) -> Result<(), String> {
         ));
     }
     let made = match which {
-        0 if value.is_empty() => match fs::remove_file(FILE) {
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
-            made => made,
-        },
-        0 => publish(Path::new(FILE), format!("{value}\n").as_bytes()),
+        0 => rewrite(Path::new(FILE), |old| Ok(named(old, value))),
         1 => {
             // Without one of its own, the kernel has the name of the file again.
             let fixed = Machine::fixed();
@@ -407,6 +403,44 @@ fn set(which: usize, value: &str) -> Result<(), String> {
         };
         format!("Could not set {what}: {why}")
     })
+}
+
+/// The file of the static name with another one, or with none. Its comments stay.
+fn named(old: &[u8], value: &str) -> Vec<u8> {
+    let mut new = Vec::new();
+    let mut value = Some(value).filter(|value| !value.is_empty());
+    let mut name = || {
+        value
+            .take()
+            .map_or(String::new(), |value| format!("{value}\n"))
+    };
+    for line in old.split_inclusive(|&b| b == b'\n') {
+        // The first of the others is the name, and none of them is one after it is gone.
+        if line.trim_ascii().is_empty() || line.trim_ascii_start().starts_with(b"#") {
+            new.extend(line);
+        } else {
+            new.extend(name().bytes());
+        }
+    }
+    let name = name();
+    if !name.is_empty() && new.last().is_some_and(|&b| b != b'\n') {
+        new.push(b'\n');
+    }
+    new.extend(name.bytes());
+    if new.trim_ascii().is_empty() {
+        new.clear();
+    }
+    new
+}
+
+#[test]
+fn the_comments_of_the_file_stay() {
+    let old = b"# rack 3 \xff\n\n old \nother\n# end";
+    assert_eq!(named(old, "new"), b"# rack 3 \xff\n\nnew\n# end");
+    assert_eq!(named(old, ""), b"# rack 3 \xff\n\n# end");
+    assert_eq!(named(b"# a", "new"), b"# a\nnew\n");
+    assert_eq!(named(b"", "new"), b"new\n");
+    assert_eq!(named(b"old\n\n", ""), b"");
 }
 
 /// Set the names that were asked for, or all of them.

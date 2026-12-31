@@ -36,7 +36,6 @@ pub const MORE: &[Spec] = &[
     Spec::new("host", Some('H'), Arg::Required),
     Spec::new("machine", Some('M'), Arg::Required),
     Spec::new("recursive", Some('r'), Arg::Flag),
-    Spec::new("image", None, Arg::Required),
     Spec::new("image-policy", None, Arg::Required),
     Spec::new("runtime", None, Arg::Flag),
     Spec::new("wait", None, Arg::Flag),
@@ -265,6 +264,9 @@ impl Options {
     fn allow(&self, verb: &str, on: On, words: &[&str]) -> Did<()> {
         let far = self.far();
         let host = matches!(self.place.machine, Machine::Far(At::Host(_)));
+        // The files of a user's own manager, of a capsule, and of a container are not where those
+        // of the caller are.
+        let other = matches!(self.place.machine, Machine::Far(_));
         if far && self.global() || host && self.user() {
             return fail("Cannot access user instance remotely.");
         }
@@ -277,7 +279,7 @@ impl Options {
             return fail("--global is not supported for this operation.");
         }
         match verb {
-            "edit" if far => fail("Cannot edit units remotely."),
+            "edit" if other => fail("Cannot edit units remotely."),
             "cat" if far => fail("Cannot remotely cat units."),
             "switch-root" if far => fail("Cannot switch root remotely."),
             "whoami" if far && words.is_empty() => {
@@ -539,10 +541,9 @@ fn parse(args: &[OsString]) -> Did<(Options, Vec<String>)> {
                 o.place.scope = Scope::User;
             }
             "recursive" => o.recursive = true,
-            "image" | "image-policy" => {
+            "image-policy" => {
                 return fail(format!(
-                    "{NAME}: no --{}: mount the image, and use --root",
-                    option.name
+                    "{NAME}: no --image-policy: nothing here checks how an image is protected"
                 ))
             }
             "runtime" => o.runtime = true,
@@ -734,58 +735,46 @@ const VERBS: &[(&str, usize, usize, On)] = &[
 ];
 const MANY: usize = usize::MAX;
 
-/// Whether this command speaks for systemd: on Linux, and for the files below another root that
-/// has no table of Breenix's init. An option that is wrong is told later.
+pub fn table() -> Vec<Spec> {
+    crate::OPTIONS.iter().chain(MORE).copied().collect()
+}
+
+/// Whether a command changes files of a system that does not run.
+pub fn writes(parsed: &bu_opt::Parsed<'_>) -> bool {
+    let reads = ["list-unit-files", "is-enabled", "get-default", "cat"];
+    let verb = parsed
+        .operands
+        .first()
+        .filter(|verb| reads.iter().all(|read| **verb != *read));
+    verb.is_some() && about_files(&parsed.operands)
+}
+
+/// Whether this command speaks for systemd: on Linux, and for the unit files below another root.
+/// An option that is wrong is told later.
 pub fn speaks(args: &[OsString]) -> bool {
-    let table: Vec<_> = crate::OPTIONS.iter().chain(MORE).copied().collect();
+    let table = table();
     let parsed = bu_opt::getopt_native(&table, args).ok();
     let root = parsed.as_ref().and_then(|parsed| {
         let mut roots = parsed.options.iter().rev().filter(|o| o.name == "root");
         roots.next().and_then(|root| root.value).map(PathBuf::from)
     });
     match root.filter(|root| !root.as_os_str().is_empty()) {
-        Some(root) if root.join("etc/breenix/services").exists() => {
-            parsed.is_some_and(|parsed| about_files(&root, &parsed.operands))
+        Some(root) if bu_service::System::is_below(&root) => {
+            parsed.is_some_and(|parsed| about_files(&parsed.operands))
         }
         Some(_) => true,
         None => init::here() || cfg!(target_os = "linux") && !bu_service::here(),
     }
 }
 
-/// Whether a command for the files of a Breenix below another root means unit files, and not the
-/// services of the table there, which goes before a file of the same name.
-fn about_files(root: &Path, operands: &[&OsStr]) -> bool {
-    let words: Vec<_> = operands.iter().map(|word| word.to_string_lossy()).collect();
-    let Some((verb, names)) = words.split_first() else {
+/// Whether a command for a Breenix below another root is about its files, which are unit files and
+/// the table of its init. The others tell what the table says.
+fn about_files(operands: &[&OsStr]) -> bool {
+    let Some(verb) = operands.first() else {
         return false;
     };
-    let old = [
-        "enable",
-        "disable",
-        "reenable",
-        "is-enabled",
-        "list-unit-files",
-    ];
-    let files = VERBS
-        .iter()
-        .any(|(known, _, _, on)| known == verb && *on == Files);
-    if !files || &**verb == "is-system-running" {
-        return false;
-    }
-    let units = bu_unit::Units::new(Some(root), Scope::System).ok();
-    let table = bu_service::System::read(root).ok();
-    let has = |word: &str| {
-        if table
-            .as_ref()
-            .is_some_and(|table| table.find(word).is_some())
-        {
-            return false;
-        }
-        let name = bu_unit::Name::new(&bu_unit::meant(word, "service").name);
-        name.zip(units.as_ref())
-            .is_some_and(|(name, units)| units.has(&name).unwrap_or(true))
-    };
-    !old.contains(&&**verb) || names.iter().any(|name| has(name))
+    let mut files = VERBS.iter().filter(|(.., on)| *on == Files);
+    files.any(|(known, ..)| *verb == *known && *known != "is-system-running")
 }
 
 /// Whether there is a service manager for unit files: Breenix's init, or systemd by sd_booted(3).
@@ -811,7 +800,14 @@ fn offline() -> bool {
 
 pub fn main(args: &[OsString]) -> u8 {
     let done = parse(args).and_then(|(options, words)| run(&options, &words));
-    done.unwrap_or_else(|status| status)
+    let status = done.unwrap_or_else(|status| status);
+    let Some(why) = init::lost() else {
+        return status;
+    };
+    if init::untold() {
+        bu_sys::eprintln!("{NAME}: this is not complete: {}", safe(&why));
+    }
+    init::NO_ANSWER
 }
 
 /// Whether a unit can take its settings again without a restart. False where nobody can tell.

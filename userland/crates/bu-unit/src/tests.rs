@@ -160,18 +160,69 @@ fn a_folder_that_became_a_link_is_not_gone_through() {
     let units = root.units();
     let outside = root.0.with_extension("outside");
     fs::create_dir_all(&outside).unwrap();
-    fs::create_dir_all(root.0.join("etc")).unwrap();
-    std::os::unix::fs::symlink(&outside, root.0.join("etc/systemd")).unwrap();
-    let top = units.top.as_ref().unwrap();
-    for make in [false, true] {
-        assert!(down(top, Path::new("etc/systemd/system"), make).is_err());
-        assert!(down(top, Path::new("etc/systemd"), make).is_err());
+    fs::write(outside.join("x.service"), "[Install]\nWantedBy=a.target\n").unwrap();
+    fs::create_dir_all(root.0.join("etc/systemd")).unwrap();
+    std::os::unix::fs::symlink(&outside, root.0.join("etc/systemd/system")).unwrap();
+    let made = units.mask(&["y.service"], How::default());
+    let read = units.contents(Path::new("/etc/systemd/system/x.service"));
+    let count = fs::read_dir(&outside).unwrap().count();
+    fs::remove_dir_all(&outside).unwrap();
+    assert!(count == 1 && read.is_err(), "{made:?}");
+}
+
+/// Nobody can have a call wait by what stands in the place of a unit.
+#[test]
+fn a_pipe_is_no_unit_file() {
+    let root = Root::new("pipe");
+    let path = root.0.join("etc/systemd/system/web.service.d");
+    fs::create_dir_all(&path).unwrap();
+    root.unit("web.service", "WantedBy=a.target");
+    let name = std::ffi::CString::new(path.join("1.conf").to_str().unwrap()).unwrap();
+    let at = At {
+        parent: None,
+        name: Path::new(name.to_str().unwrap()),
+    };
+    at.make_node(0o010_644, 0).unwrap();
+    let units = root.units();
+    assert!(units
+        .contents(Path::new("/etc/systemd/system/web.service.d/1.conf"))
+        .is_err());
+    assert_eq!(root.state("web.service"), "disabled");
+}
+
+#[test]
+fn a_link_to_null_does_not_enable() {
+    let root = Root::new("null");
+    root.unit("web.service", "WantedBy=a.target");
+    for (place, to) in [
+        ("etc", NULL),
+        ("run", "/usr/lib/systemd/system/web.service"),
+    ] {
+        let dir = root.0.join(place).join("systemd/system/a.target.wants");
+        fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink(to, dir.join("web.service")).unwrap();
     }
-    let empty = fs::read_dir(&outside).unwrap().next().is_none();
-    fs::remove_dir(&outside).unwrap();
-    assert!(empty);
-    assert!(down(top, Path::new("etc/units/system"), true).is_ok());
-    assert!(root.0.join("etc/units/system").is_dir());
+    assert_eq!(root.state("web.service"), "disabled");
+}
+
+/// What no unit reads is somebody's own.
+#[test]
+fn revert_leaves_what_is_not_read() {
+    let root = Root::new("revert");
+    root.unit("web.service", "WantedBy=a.target");
+    let dir = root.0.join("etc/systemd/system/web.service.d");
+    fs::create_dir_all(dir.join("old.conf")).unwrap();
+    for name in ["1.conf", ".1.conf.swp", "notes"] {
+        fs::write(dir.join(name), "[Unit]\n").unwrap();
+    }
+    let out = root.units().revert(&["web.service"]);
+    assert!(!out.failed() && out.changes.len() == 1, "{out:?}");
+    let mut left: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    left.sort();
+    assert_eq!(left, [".1.conf.swp", "notes", "old.conf"]);
 }
 
 /// Links from before /lib became one to /usr/lib.

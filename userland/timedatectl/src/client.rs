@@ -4,7 +4,9 @@ use bu_sys::klog::{adjtimex, Timex};
 use std::{fs, io, net::IpAddr, path::Path, time::Duration};
 
 /// The servers that the client asks. If it names none, those that DHCP tells of are asked.
+/// `ntp-servers` writes a line for each interface below a comment that names it.
 const SERVERS: &str = "/etc/breenix/sntp-servers";
+const MARK: &str = "# timedatectl ntp-servers ";
 const TOLD: &str = "/proc/net/pnp";
 /// How often it set the clock since the start, when, and with whose servers.
 const STATE: &str = "/run/breenix/ntp-state";
@@ -15,7 +17,9 @@ const MOST: usize = 8;
 
 #[derive(Default)]
 pub struct Client {
+    /// Those of the file, and those of them that were set for an interface.
     own: Vec<String>,
+    links: Vec<String>,
     told: Vec<String>,
     syncs: u64,
     clock: Option<Timex>,
@@ -26,8 +30,10 @@ impl Client {
         let text = |path| fs::read_to_string(path).unwrap_or_default();
         let state = text(STATE);
         let mut clock = Timex::default();
+        let servers = text(SERVERS);
         Self {
-            own: words(&text(SERVERS)),
+            own: words(&servers),
+            links: links(&servers),
             told: told(&text(TOLD)),
             syncs: state
                 .split_whitespace()
@@ -63,9 +69,20 @@ impl Client {
 
     pub fn properties(&self) -> Vec<(&'static str, String)> {
         let rate = self.clock.as_ref().map(|clock| clock.frequency.to_string());
+        let mut system = self.own.clone();
+        for link in &self.links {
+            if let Some(at) = system.iter().rposition(|name| name == link) {
+                system.remove(at);
+            }
+        }
+        let links = if self.links.is_empty() {
+            &self.told
+        } else {
+            &self.links
+        };
         vec![
-            ("LinkNTPServers", safe(&self.told.join(" "))),
-            ("SystemNTPServers", safe(&self.own.join(" "))),
+            ("LinkNTPServers", safe(&links.join(" "))),
+            ("SystemNTPServers", safe(&system.join(" "))),
             ("PollIntervalUSec", length(POLL, 1)),
             ("Frequency", rate.unwrap_or_default()),
         ]
@@ -96,6 +113,18 @@ fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Those that were set for an interface.
+fn links(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        if line.starts_with(MARK) {
+            found.extend(lines.next_if(|line| !is_comment(line)).map(words));
+        }
+    }
+    found.concat()
+}
+
 fn told(text: &str) -> Vec<String> {
     let servers = text
         .lines()
@@ -115,29 +144,41 @@ fn is_server(name: &str) -> bool {
     name.parse::<IpAddr>().is_ok() || (name.len() <= 253 && name.split('.').all(label))
 }
 
-/// The file with other servers. The comments of the old one stay.
-fn changed(old: &str, servers: &[String]) -> Result<String, String> {
+/// The file with other servers for one interface. All other lines stay.
+fn changed(old: &[u8], interface: &str, servers: &[String]) -> Result<Vec<u8>, String> {
     if let Some(bad) = servers.iter().find(|name| !is_server(name)) {
         return Err(format!("Invalid NTP server '{}'", safe(bad)));
     }
     if servers.len() > MOST {
         return Err(format!("at most {MOST} NTP servers"));
     }
-    let comments = old.lines().filter(|line| is_comment(line));
-    let lines = comments.chain(servers.iter().map(String::as_str));
-    Ok(lines.map(|line| format!("{line}\n")).collect())
+    let mark = format!("{MARK}{interface}\n");
+    let mut new = Vec::new();
+    let mut lines = old.split_inclusive(|&b| b == b'\n').peekable();
+    while let Some(line) = lines.next() {
+        if line == mark.as_bytes() {
+            lines.next_if(|line| !line.trim_ascii_start().starts_with(b"#"));
+        } else {
+            new.extend(line);
+        }
+    }
+    if !servers.is_empty() {
+        if new.last().is_some_and(|&b| b != b'\n') {
+            new.push(b'\n');
+        }
+        new.extend(format!("{mark}{}\n", servers.join(" ")).bytes());
+    }
+    Ok(new)
 }
 
-/// Have the client ask these servers, or the ones that DHCP tells of if there are none.
+/// Have the client ask these servers for an interface, beside those of the others and of the file. Without any, those of
+/// the interface go. The client asks the ones that DHCP tells of when none is left.
 pub fn set_servers(interface: &str, servers: &[String]) -> io::Result<()> {
     bu_sys::icmp6::interface_index(interface.as_bytes())
         .map_err(|_| io::Error::other(format!("no interface '{}'", safe(interface))))?;
-    let old = match fs::read_to_string(SERVERS) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-        old => old.unwrap_or_default(),
-    };
-    let text = changed(&old, servers).map_err(io::Error::other)?;
-    bu_service::publish(Path::new(SERVERS), text.as_bytes())
+    bu_service::rewrite(Path::new(SERVERS), |old| {
+        changed(old, interface, servers).map_err(io::Error::other)
+    })
 }
 
 #[cfg(test)]
@@ -145,24 +186,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn servers_take_the_place_of_servers() {
-        let old = "# ours\n a.example  b.example\n#c.example\n192.0.2.1\n";
+    fn each_interface_has_its_own_servers() {
+        let old = "# ours\n a.example  b.example\n#c.example\n192.0.2.1";
         assert_eq!(words(old), ["a.example", "b.example", "192.0.2.1"]);
-        let set = |names: &[&str]| {
-            changed(
-                old,
-                &names.iter().map(|&n| n.to_owned()).collect::<Vec<_>>(),
-            )
+        let set = |old: &str, link: &str, names: &[&str]| {
+            let names: Vec<_> = names.iter().map(|&name| name.to_owned()).collect();
+            changed(old.as_bytes(), link, &names).map(|new| String::from_utf8(new).unwrap())
         };
+        let one = set(old, "eth0", &["x", "2001:db8::1"]).unwrap();
         assert_eq!(
-            set(&["x", "2001:db8::1"]).unwrap(),
-            "# ours\n#c.example\nx\n2001:db8::1\n"
+            one,
+            format!("{old}\n# timedatectl ntp-servers eth0\nx 2001:db8::1\n")
         );
-        assert_eq!(set(&[]).unwrap(), "# ours\n#c.example\n");
+        let two = set(&one, "eth1", &["y"]).unwrap();
+        assert_eq!(links(&two), ["x", "2001:db8::1", "y"]);
+        assert_eq!(words(&two)[3..], links(&two));
+        let two = set(&two, "eth0", &["z"]).unwrap();
+        assert_eq!(links(&two), ["y", "z"]);
+        let two = set(&two, "eth0", &[]).unwrap();
+        assert_eq!(links(&two), ["y"]);
+        assert_eq!(set(&two, "eth1", &[]).unwrap(), format!("{old}\n"));
         for bad in ["", "a b", "#x", "a\nb", "-x", "a..b", "a_b"] {
-            assert!(set(&[bad]).is_err(), "{bad}");
+            assert!(set(old, "eth0", &[bad]).is_err(), "{bad}");
         }
-        assert!(set(&["x"; 9]).is_err());
+        assert!(set(old, "eth0", &["x"; 9]).is_err());
         assert_eq!(
             told("nameserver 192.0.2.3\nntpserver 192.0.2.4\n"),
             ["192.0.2.4"]

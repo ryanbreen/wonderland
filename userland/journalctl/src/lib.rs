@@ -76,6 +76,7 @@ The files of the logs, which only root can change:
 
   -D, --directory=DIR      the logs in this folder
       --root=DIR           the logs of the system below DIR
+      --image=FILE         the same in a disk image, which only root can mount
       --system             the logs of the system, the only ones here
   -h, --help
       --version
@@ -113,6 +114,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("field", Some('F'), Arg::Required),
     Spec::new("directory", Some('D'), Arg::Required),
     Spec::new("root", None, Arg::Required),
+    Spec::new("image", None, Arg::Required),
     Spec::new("cursor", Some('c'), Arg::Required),
     Spec::new("after-cursor", None, Arg::Required),
     Spec::new("cursor-file", None, Arg::Required),
@@ -155,12 +157,8 @@ const FOREIGN: &[(Spec, &str)] = &[
         "use -D with the folder of the logs",
     ),
     (
-        Spec::new("image", None, Arg::Required),
-        "use --root for a mounted system",
-    ),
-    (
         Spec::new("image-policy", None, Arg::Required),
-        "use --root for a mounted system",
+        "nothing here checks how an image is protected",
     ),
     (Spec::new("invocation", None, Arg::Required), RUNS),
     (Spec::short_only("I", 'I'), RUNS),
@@ -557,9 +555,12 @@ fn options(args: &[OsString]) -> Result<Options, Wrong> {
             }
             "directory" => o.folder = path(),
             "root" => o.root = path(),
-            // --system: there are no others.
+            // --system: there are no others. --image: it is mounted by now, and --root names it.
             _ => {}
         }
+    }
+    if o.follow && matches!(o.lines, Some(Lines::First(_))) {
+        return says(FIRST.into());
     }
     if o.follow && o.reverse {
         return says("Please specify either --reverse or --follow, not both.".into());
@@ -653,7 +654,19 @@ fn told(code: ExitCode) -> u8 {
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
-    let args = joined(argv.skip(1).collect());
+    let mut args = joined(argv.skip(1).collect());
+    // Only --vacuum-size and the like change something in it. It is mounted until this function ends.
+    let writes = |parsed: &bu_opt::Parsed<'_>| {
+        let mut options = parsed.options.iter();
+        options.any(|option| option.name.starts_with("vacuum-"))
+    };
+    let _image = match bu_image::given(&systemd::table(), &mut args, writes) {
+        Ok(image) => image,
+        Err(text) => {
+            bu_sys::eprintln!("{text}");
+            return ExitCode::FAILURE;
+        }
+    };
     let result = if systemd::speaks(&args) {
         systemd::main(&args)
     } else {
@@ -746,6 +759,9 @@ impl Options {
     }
 }
 
+/// Why -f takes no `-n +N`.
+const FIRST: &str = "--lines=+N is unsupported when --reverse or --follow is specified.";
+
 /// Why a call ends early.
 enum Failed {
     Says(Wrong),
@@ -764,18 +780,19 @@ impl From<io::Error> for Failed {
 
 fn run(mut o: Options) -> Result<u8, Failed> {
     let root = o.root.as_deref().unwrap_or(Path::new("/"));
-    let (folder, system) = match &o.folder {
-        Some(folder) => (folder.clone(), None),
+    let (folder, journal, system) = match &o.folder {
+        Some(folder) => (folder.clone(), Journal::open(folder), None),
         None if o.root.is_none() && !bu_service::here() => {
             bu_sys::eprintln!("{}", bu_service::stranger(NAME));
             return Ok(1);
         }
         None => (
             bu_service::below(root, bu_journal::LOGS),
+            Journal::of(root),
             Some(bu_service::System::read(root)?),
         ),
     };
-    let mut journal = match Journal::open(&folder) {
+    let mut journal = match journal {
         Ok(journal) => journal,
         Err(e) => {
             bu_sys::eprintln!(

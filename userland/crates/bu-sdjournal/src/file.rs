@@ -359,8 +359,17 @@ fn slot(at: u64) -> usize {
 }
 
 impl File {
+    /// A file that somebody names, by a link too.
     pub fn open(path: &Path) -> io::Result<Self> {
-        let disk = Disk::open(path)?;
+        // What is no file could have this wait for as long as it likes.
+        if !std::fs::metadata(path)?.is_file() {
+            return Err(wrong("not a regular file"));
+        }
+        Self::read(path, Disk::open(path)?)
+    }
+
+    /// One that is open already.
+    pub fn read(path: &Path, disk: Disk) -> io::Result<Self> {
         let data = disk.metadata()?;
         if !data.is_file() {
             return Err(wrong("not a regular file"));

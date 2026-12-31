@@ -1,6 +1,8 @@
 //! Lists of units, sockets, timers, paths, mounts on demand, jobs, and machines, and the short
 //! questions about units.
-use super::{manager::refused, manager::Manager, manager::Row, page, times, Did, Options};
+use super::{
+    init::SILENT, manager::refused, manager::Manager, manager::Row, page, times, Did, Options,
+};
 use crate::{list::table, safe};
 use bu_dbus::Value;
 use bu_json::Json;
@@ -802,22 +804,30 @@ pub fn machines(o: &Options, words: &[&str]) -> Did<u8> {
 
 /// is-active and is-failed: a word for each unit, and a status for scripts.
 pub fn is(o: &Options, words: &[&str], good: &[&str], bad: u8) -> Did<u8> {
+    // A manager that refuses a name has no such unit. One that does not answer has said nothing.
+    fn known<T>(found: bu_dbus::Result<T>) -> Did<Option<T>> {
+        match found {
+            Ok(found) => Ok(Some(found)),
+            Err(e @ bu_dbus::Error::Says(..)) if !["NoReply", SILENT].contains(&e.name()) => {
+                Ok(None)
+            }
+            Err(e) => refused("Failed to retrieve unit state", &e),
+        }
+    }
     let mut manager = Manager::open(o)?;
     let names = manager.names(o, words, "service")?;
     manager.look(&names);
     let mut any = false;
     let mut some = false;
     for name in names {
-        let path = manager.unit(&name);
-        let mut ask = |property: &str| match &path {
-            Ok(path) => {
-                let value = manager.get(path, property).ok();
-                value.and_then(|v| v.text().map(str::to_owned))
-            }
-            Err(_) => None,
+        let path = known(manager.unit(&name))?;
+        let mut ask = |property: &str| -> Did<Option<String>> {
+            let Some(path) = &path else { return Ok(None) };
+            let value = known(manager.get(path, property))?;
+            Ok(value.and_then(|v| v.text().map(str::to_owned)))
         };
-        let state = ask("ActiveState").unwrap_or("inactive".into());
-        some |= ask("LoadState").is_some_and(|load| load != "not-found");
+        let state = ask("ActiveState")?.unwrap_or("inactive".into());
+        some |= ask("LoadState")?.is_some_and(|load| load != "not-found");
         if !o.quiet {
             bu_sys::println!("{}", safe(&state));
         }

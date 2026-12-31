@@ -1,40 +1,64 @@
 //! The files of settings below /etc that a shell could read too: NAME=VALUE lines, as in machine-info(5) and
 //! vconsole.conf(5).
-use crate::{optional, publish, Release};
-use std::{fs, io, path::Path};
+use crate::{optional, rewrite, Release};
+use std::{io, path::Path};
 
 /// The settings of a file, or none if there is no such file.
 pub fn settings(path: &Path) -> io::Result<Release> {
     optional(path).map(|text| Release::parse(&text))
 }
 
-/// Change some of the settings of a file, where an empty value takes one away. All other lines stay. A file that has
-/// nothing left goes.
+/// Change some of the settings of a file, where an empty value takes one away. The bytes of all other lines stay. A
+/// file that has nothing left goes.
 pub fn change_settings(path: &Path, changes: &[(&str, &str)]) -> io::Result<()> {
-    let text = changed(&optional(path)?, changes);
-    if !text.is_empty() {
-        return publish(path, text.as_bytes());
-    }
-    match fs::remove_file(path) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
+    rewrite(path, |old| Ok(changed(old, changes)))
+}
+
+/// The lines of a text, each with its end.
+pub fn lines(text: &[u8]) -> impl Iterator<Item = &[u8]> {
+    text.split_inclusive(|&b| b == b'\n')
+}
+
+/// Ends the last line, so that another one can follow.
+pub fn end(text: &mut Vec<u8>) {
+    if text.last().is_some_and(|&b| b != b'\n') {
+        text.push(b'\n');
     }
 }
 
-fn changed(old: &str, changes: &[(&str, &str)]) -> String {
-    let mut lines: Vec<String> = old.lines().map(str::to_owned).collect();
+/// The name and the value of an assignment. A line can begin with blanks, and with `export`.
+pub fn assignment(line: &str) -> Option<(&str, &str)> {
+    let line = line.trim();
+    if line.starts_with('#') {
+        return None;
+    }
+    let (name, value) = line.split_once('=')?;
+    let name = name.strip_prefix("export ").unwrap_or(name).trim_start();
+    Some((name, value.trim()))
+}
+
+fn changed(old: &[u8], changes: &[(&str, &str)]) -> Vec<u8> {
+    let mut lines: Vec<Vec<u8>> = lines(old).map(<[u8]>::to_vec).collect();
     for (name, value) in changes {
-        let is = |line: &String| {
-            line.split_once('=')
-                .is_some_and(|(known, _)| known == *name)
+        let is = |line: &Vec<u8>| {
+            let line = String::from_utf8_lossy(line);
+            assignment(&line).is_some_and(|(known, _)| known == *name)
         };
-        let at = lines.iter().position(is).unwrap_or(lines.len());
-        lines.retain(|line| !is(line));
-        if !value.is_empty() {
-            lines.insert(at, format!("{name}={}", quoted(value)));
+        if value.is_empty() {
+            lines.retain(|line| !is(line));
+            continue;
+        }
+        let new = format!("{name}={}\n", quoted(value)).into_bytes();
+        // The last one is the one that counts.
+        match lines.iter().rposition(is) {
+            Some(at) => lines[at] = new,
+            None => {
+                lines.last_mut().into_iter().for_each(end);
+                lines.push(new);
+            }
         }
     }
-    lines.iter().map(|line| format!("{line}\n")).collect()
+    lines.concat()
 }
 
 /// A value as a shell reads it back.
@@ -55,13 +79,18 @@ fn quoted(value: &str) -> String {
 
 #[test]
 fn a_change_leaves_the_other_lines() {
-    let old = "# mine\nA=1\nB=\"x y\"\nA=2\n";
-    assert_eq!(changed(old, &[("A", "3")]), "# mine\nA=3\nB=\"x y\"\n");
+    let old = b"# mine \xff\nA=1\n B = \xe9\r\n  A=2\n#A=4\nlast";
+    assert_eq!(
+        changed(old, &[("A", "3")]),
+        b"# mine \xff\nA=1\n B = \xe9\r\nA=3\n#A=4\nlast"
+    );
     assert_eq!(
         changed(old, &[("A", ""), ("C", "a b")]),
-        "# mine\nB=\"x y\"\nC=\"a b\"\n"
+        b"# mine \xff\n B = \xe9\r\n#A=4\nlast\nC=\"a b\"\n"
     );
-    assert_eq!(changed("A=1\n", &[("A", "")]), "");
+    assert_eq!(changed(b"A=1\n", &[("A", "")]), b"");
+    let text = String::from_utf8_lossy(old);
+    assert_eq!(Release::parse(&text).get("A"), "2");
     for value in [
         "Lena's Box",
         "Rack \"3\", $HOME `x` \\ row",
@@ -70,7 +99,7 @@ fn a_change_leaves_the_other_lines() {
         "\\",
         "'",
     ] {
-        let text = changed("", &[("A", value)]);
+        let text = String::from_utf8(changed(b"", &[("A", value)])).unwrap();
         assert_eq!(Release::parse(&text).get("A"), value, "{text}");
     }
 }

@@ -593,10 +593,18 @@ impl Units {
             for folder in own {
                 let dir = folder.path.join(format!("{name}.d"));
                 if self.metadata(&dir).is_ok_and(|data| data.is_dir()) {
-                    for file in self.names(&dir) {
-                        self.remove(&mut out, &dir.join(file));
+                    for file in self.added(&dir) {
+                        let path = dir.join(file);
+                        if self.metadata(&path).is_ok_and(|data| !data.is_dir()) {
+                            self.remove(&mut out, &path);
+                        }
                     }
-                    self.remove(&mut out, &dir);
+                    // What is not read is somebody's own, and stays with its folder.
+                    match self.erase(&dir, true) {
+                        Ok(()) => out.changes.push(Change::Removed(self.shown(&dir))),
+                        Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => {}
+                        Err(e) => out.wrong(Problem::Io(Some(self.shown(&dir)), e)),
+                    }
                 }
                 let file = folder.path.join(name.as_str());
                 if vendor && self.metadata(&file).is_ok_and(|data| !data.is_dir()) {

@@ -907,6 +907,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-image"
+version = "0.1.0"
+dependencies = [
+ "bu-loop",
+ "bu-mount",
+ "bu-opt",
+ "bu-part",
+ "bu-probe",
+ "bu-quote",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-inet"
 version = "0.1.0"
 dependencies = [
@@ -3761,6 +3774,7 @@ dependencies = [
  "bu-dbus",
  "bu-diag",
  "bu-glob",
+ "bu-image",
  "bu-journal",
  "bu-json",
  "bu-opt",
@@ -6637,6 +6651,7 @@ dependencies = [
  "bu-dbus",
  "bu-diag",
  "bu-glob",
+ "bu-image",
  "bu-initctl",
  "bu-journal",
  "bu-json",

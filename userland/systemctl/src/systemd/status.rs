@@ -431,7 +431,7 @@ impl Shown<'_> {
         for (label, property) in [("Triggers", "Triggers"), ("TriggeredBy", "TriggeredBy")] {
             let mut lines = Vec::new();
             for name in own.words(property) {
-                let state = manager.active(name).unwrap_or("inactive".into());
+                let state = manager.active(name).unwrap_or("unknown".into());
                 // What is triggered has the same sign in every state.
                 let sign = match property {
                     "Triggers" => super::dot(),

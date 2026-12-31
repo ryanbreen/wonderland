@@ -1,23 +1,26 @@
 //! The services of Breenix: the table that init reads, the state that it publishes, and the requests
 //! that it takes. services(5) of Breenix describes the first, and its svc(8) shows the others.
 #![forbid(unsafe_code)]
+use bu_sys::below::Below;
 use std::{
     collections::BTreeSet,
     fs,
     io::{self, Read, Write},
-    os::unix::{fs::PermissionsExt, net::UnixStream},
+    os::unix::net::UnixStream,
     path::{Path, PathBuf},
     time::Duration,
 };
 
 mod owner;
 mod release;
+mod rewrite;
 mod settings;
 mod times;
 pub mod when;
 mod words;
 pub use owner::Owners;
 pub use release::Release;
+pub use rewrite::{publish, rewrite};
 pub use settings::{change_settings, settings};
 pub use times::{ago, left, length, now, span, stamp};
 pub use words::{safe, Program, Words};
@@ -175,31 +178,66 @@ pub fn here() -> bool {
     Path::new(SOCKET).exists() || Path::new(STATE).exists()
 }
 
-/// Write a file of the system that all may read. It holds the old text or the new one, and never a
-/// part.
-pub fn publish(path: &Path, text: &[u8]) -> io::Result<()> {
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let staged = path.with_file_name(format!(".{name}.new"));
-    let mut file = fs::File::create(&staged)?;
-    file.set_permissions(fs::Permissions::from_mode(0o644))?;
-    file.write_all(text)?;
-    file.sync_all()?;
-    fs::rename(staged, path)
-}
-
 /// The path of a file of the system below the root.
 pub fn below(root: &Path, path: &str) -> PathBuf {
     root.join(path.trim_start_matches('/'))
 }
 
-fn optional(path: &Path) -> io::Result<String> {
-    match fs::read(path) {
-        Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+/// What a file has, or nothing if there is none.
+fn found(read: io::Result<Vec<u8>>, path: &Path) -> io::Result<Vec<u8>> {
+    match read {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(io::Error::new(
             e.kind(),
             format!("{}: {}", path.display(), bu_sys::errno::reason(&e)),
         )),
+        read => read,
+    }
+}
+
+fn bytes(path: &Path) -> io::Result<Vec<u8>> {
+    found(fs::read(path), path)
+}
+
+fn optional(path: &Path) -> io::Result<String> {
+    bytes(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The files of a system, where those of another root can be somebody else's.
+enum Files {
+    Own,
+    Below(Below),
+}
+
+impl Files {
+    fn of(root: &Path) -> io::Result<Self> {
+        if root == Path::new("/") {
+            return Ok(Self::Own);
+        }
+        match Below::new(root) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::Own),
+            below => below.map(Self::Below),
+        }
+    }
+    fn text(&self, root: &Path, path: &str) -> io::Result<String> {
+        let Self::Below(files) = self else {
+            return optional(&below(root, path));
+        };
+        let read = files.read(Path::new(path), rewrite::MOST);
+        found(read, &below(root, path)).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    }
+    fn names(&self, root: &Path, path: &str) -> Vec<String> {
+        let names = match self {
+            Self::Below(files) => files.names(Path::new(path)).unwrap_or_default(),
+            Self::Own => match fs::read_dir(below(root, path)) {
+                Ok(more) => more.flatten().map(|entry| entry.file_name()).collect(),
+                Err(_) => Vec::new(),
+            },
+        };
+        let names = names.iter().map(|name| name.to_string_lossy().into_owned());
+        let mut names: Vec<_> = names.collect();
+        names.sort();
+        names
     }
 }
 
@@ -266,20 +304,22 @@ pub fn valid(name: &str) -> bool {
 }
 
 impl System {
+    /// Whether there is a table of init below a root.
+    pub fn is_below(root: &Path) -> bool {
+        Below::new(root).is_ok_and(|files| files.status(Path::new(TABLE)).is_ok())
+    }
+
     pub fn read(root: &Path) -> io::Result<Self> {
         let mut system = Self {
             root: root.into(),
             ..Self::default()
         };
+        let files = Files::of(root)?;
         let mut tables = vec![TABLE.to_owned()];
-        if let Ok(more) = fs::read_dir(below(root, RUNTIME)) {
-            let names = more.flatten().map(|entry| entry.file_name());
-            let mut names: Vec<_> = names.map(|n| n.to_string_lossy().into_owned()).collect();
-            names.sort();
-            tables.extend(names.iter().map(|name| format!("{RUNTIME}/{name}")));
-        }
+        let more = files.names(root, RUNTIME);
+        tables.extend(more.iter().map(|name| format!("{RUNTIME}/{name}")));
         for file in tables {
-            for (name, definition) in stanzas(&optional(&below(root, &file))?, &file) {
+            for (name, definition) in stanzas(&files.text(root, &file)?, &file) {
                 if system.exact(&name).is_none() {
                     let definition = Some(definition);
                     system.services.push(Service {
@@ -290,18 +330,12 @@ impl System {
                 }
             }
         }
-        system.state(&optional(&below(root, STATE))?);
-        let disabled = system.disabled()?;
+        system.state(&files.text(root, STATE)?);
+        let disabled = names(&files.text(root, DISABLED)?);
         for service in &mut system.services {
             service.enabled = !disabled.contains(&service.name);
         }
         Ok(system)
-    }
-
-    fn disabled(&self) -> io::Result<BTreeSet<String>> {
-        let text = optional(&below(&self.root, DISABLED))?;
-        let names = text.lines().map(str::trim).filter(|name| !name.is_empty());
-        Ok(names.map(str::to_owned).collect())
     }
 
     /// Take what init publishes, a line for each service with fields like pid=12.
@@ -393,19 +427,27 @@ impl System {
     /// Write which services of a folder of files do not start on their own. Init does it for a
     /// system that runs.
     pub fn enable(&self, name: &str, enabled: bool) -> io::Result<()> {
-        let mut names = self.disabled()?;
-        if enabled != names.contains(name) {
-            return Ok(());
-        }
-        if enabled {
-            names.remove(name);
-        } else {
-            names.insert(name.into());
-        }
-        let path = below(&self.root, DISABLED);
-        let text: String = names.iter().map(|name| format!("{name}\n")).collect();
-        publish(&path, text.as_bytes())
+        let change = |old: &[u8]| {
+            let is = |line: &[u8]| line.trim_ascii() == name.as_bytes();
+            let mut lines: Vec<_> = settings::lines(old).collect();
+            let there = lines.iter().any(|line| is(line));
+            if enabled {
+                lines.retain(|line| !is(line));
+            }
+            let mut new = lines.concat();
+            if !enabled && !there {
+                settings::end(&mut new);
+                new.extend(format!("{name}\n").bytes());
+            }
+            Ok(new)
+        };
+        rewrite::rewrite_below(&self.root, Path::new(DISABLED), change)
     }
+}
+
+fn names(text: &str) -> BTreeSet<String> {
+    let names = text.lines().map(str::trim).filter(|name| !name.is_empty());
+    names.map(str::to_owned).collect()
 }
 
 /// Ask init, and give its answer. Only for so long, if there is a limit: `None` is no answer yet. What the first line

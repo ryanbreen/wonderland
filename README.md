@@ -490,8 +490,6 @@ either, it isn't here.
 | **Programs and the system** | |
 | [`make`](docs/commands/make.md) | Modules that `load` adds, and Guile. |
 | [`crond`](docs/commands/crond.md) | Some options of cronie's, such as `-n`, `-s`, `-m`, and `-p`. |
-| [`systemctl`](docs/commands/systemctl.md) | With systemd, disk images (`--image`). |
-| [`journalctl`](docs/commands/journalctl.md) | With systemd, disk images (`--image`), and making and checking the seals of files (`--setup-keys` and `--verify-key`), because the published format leaves out how their keys are made. |
 | [`top`](docs/commands/top.md) | The display by memory node. |
 | [`htop`](docs/commands/htop.md) | Figures for the time spent waiting (`CPUD%`, `IOD%`, and `SWPD%`). |
 | [`strace`](docs/commands/strace.md) | The functions that lead to a call (`-k`), and what is in the structures of `bpf`, `io_uring`, and `perf_event_open`. |

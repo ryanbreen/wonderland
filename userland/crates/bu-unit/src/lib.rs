@@ -7,14 +7,17 @@ use std::{
     collections::{HashMap, HashSet},
     env,
     ffi::OsString,
-    fmt, fs,
-    io::{self, Read},
+    fmt, fs, io,
     os::unix::fs::PermissionsExt,
     path::{Component, Path, PathBuf},
     rc::Rc,
 };
 
-use bu_sys::{errno::ELOOP, Entry as At};
+use bu_sys::{
+    below::{self, Below},
+    errno::ELOOP,
+    Entry as At,
+};
 
 mod around;
 mod change;
@@ -198,7 +201,7 @@ enum Entry {
 pub struct Units {
     root: PathBuf,
     /// The same, open, if it is not the root of this system.
-    top: Option<fs::File>,
+    top: Option<Below>,
     folders: Vec<Folder>,
     /// Where links are made: for good, and until the next start.
     linked: Vec<(PathBuf, Place)>,
@@ -212,29 +215,6 @@ pub struct Units {
     also: HashSet<String>,
     /// What stands beside the files, until a link changes.
     around: RefCell<Option<around::Around>>,
-}
-
-/// The folder below an open one, by names alone. None of them may be a link: whoever can write there
-/// could put one in the way at any time, and it would lead out of the root.
-fn down(top: &fs::File, below: &Path, make: bool) -> io::Result<fs::File> {
-    let mut dir = top.try_clone()?;
-    for part in below {
-        let at = At {
-            parent: Some(&dir),
-            name: Path::new(part),
-        };
-        let next = match at.pin_directory_nofollow() {
-            Err(e) if make && e.kind() == io::ErrorKind::NotFound => {
-                match at.create_directory(0o777) {
-                    Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
-                    _ => at.pin_directory_nofollow(),
-                }
-            }
-            next => next,
-        }?;
-        dir = next;
-    }
-    Ok(dir)
 }
 
 /// Where a link in `dir` leads, without its dots.
@@ -355,11 +335,7 @@ impl Units {
         if scope == Scope::User && root != Path::new("/") {
             return Err(Problem::Argument);
         }
-        let top = At {
-            parent: None,
-            name: &root,
-        };
-        let top = (root != Path::new("/")).then(|| top.pin_directory_nofollow());
+        let top = (root != Path::new("/")).then(|| Below::new(&root));
         let top = top.transpose().map_err(|e| Problem::Io(None, e))?;
         let (kind, usual) = match scope {
             Scope::System => ("system", system_folders("system")),
@@ -487,25 +463,21 @@ impl Units {
     /// The open folder in which a path of the system is, and its name there, for a change. With
     /// `make`, folders that are missing are made.
     fn spot(&self, path: &Path, make: bool) -> io::Result<(fs::File, OsString)> {
-        let real = self.real(path, false)?;
-        let (Some(dir), Some(name)) = (real.parent(), real.file_name()) else {
+        if let Some(top) = &self.top {
+            return top.spot(path, make);
+        }
+        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
             return Err(io::ErrorKind::InvalidInput.into());
         };
-        let dir = match (&self.top, dir.strip_prefix(&self.root)) {
-            (Some(top), Ok(below)) => down(top, below, make)?,
-            _ => {
-                if make {
-                    // What fails here fails again with the folder, which then tells it.
-                    let _ = fs::create_dir_all(dir);
-                }
-                let dir = At {
-                    parent: None,
-                    name: dir,
-                };
-                dir.pin_directory()?
-            }
+        if make {
+            // What fails here fails again with the folder, which then tells it.
+            let _ = fs::create_dir_all(dir);
+        }
+        let dir = At {
+            parent: None,
+            name: dir,
         };
-        Ok((dir, name.to_owned()))
+        Ok((dir.pin_directory()?, name.to_owned()))
     }
 
     /// Removes an entry of a folder.
@@ -523,16 +495,15 @@ impl Units {
         fs::symlink_metadata(self.real(path, false)?)
     }
     fn contents(&self, path: &Path) -> io::Result<Vec<u8>> {
-        let mut file = fs::File::open(self.real(path, true)?)?;
-        if !file.metadata()?.is_file() {
-            return Err(io::ErrorKind::InvalidInput.into());
+        if let Some(top) = &self.top {
+            return top.read(path, FILE);
         }
-        let mut bytes = Vec::new();
-        file.by_ref().take(FILE + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > FILE {
-            return Err(io::ErrorKind::FileTooLarge.into());
-        }
-        Ok(bytes)
+        let real = self.real(path, true)?;
+        let at = At {
+            parent: None,
+            name: &real,
+        };
+        below::read_regular(below::open_regular(&at)?, FILE)
     }
     /// Whether a path is one of the folders, or leads to one, as /lib/systemd/system does.
     fn is_folder(&self, path: &Path) -> bool {
@@ -652,13 +623,20 @@ impl Units {
 
     /// The names in a folder, in the order in which the disk gives them.
     fn names(&self, dir: &Path) -> Vec<String> {
-        let Ok(found) = self.real(dir, true).and_then(fs::read_dir) else {
-            return Vec::new();
+        let found = match &self.top {
+            Some(top) => top.names(dir),
+            None => fs::read_dir(dir)
+                .map(|found| found.flatten().map(|entry| entry.file_name()).collect()),
         };
-        found
-            .flatten()
-            .filter_map(|entry| entry.file_name().into_string().ok())
-            .collect()
+        let found = found.unwrap_or_default().into_iter();
+        found.filter_map(|name| name.into_string().ok()).collect()
+    }
+
+    /// The files of a folder with drop-ins that are read.
+    fn added(&self, dir: &Path) -> Vec<String> {
+        let mut names = self.names(dir);
+        names.retain(|name| name.ends_with(".conf") && !name.starts_with('.'));
+        names
     }
 
     /// The `[Install]` section of a unit, with its drop-ins.
@@ -684,11 +662,9 @@ impl Units {
         for name in [Some(name.clone()), name.template()].into_iter().flatten() {
             for folder in &self.folders {
                 let dir = folder.path.join(format!("{name}.d"));
-                for file in self.names(&dir) {
-                    if file.ends_with(".conf") && !file.starts_with('.') {
-                        let path = dir.join(&file);
-                        found.entry(file).or_insert(path);
-                    }
+                for file in self.added(&dir) {
+                    let path = dir.join(&file);
+                    found.entry(file).or_insert(path);
                 }
             }
         }

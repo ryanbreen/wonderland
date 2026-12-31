@@ -317,6 +317,7 @@ fn refused(o: &Options, verb: &str, name: &str, e: &Error) -> u8 {
         bu_sys::eprintln!("{}", safe(&e.to_string()));
         return 1;
     }
+    init::tell(e);
     bu_sys::eprintln!("Failed to {verb} {name}: {}", safe(&e.to_string()));
     // What says all by itself needs no hint.
     let plain = ["NoSuchUnit", "UnitMasked", "JobTypeNotApplicable"].contains(&e.name());

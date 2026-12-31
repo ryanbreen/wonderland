@@ -346,9 +346,11 @@ impl Logs {
         look.colors = bu_page::colors();
         look.terminal = crate::list::terminal();
         look.width = bu_page::columns().filter(|_| !options.full && look.terminal);
-        let folder = bu_service::below(options.root(), bu_journal::LOGS);
-        let journal = Some(folder).filter(|folder| folder.is_dir() && options.lines != Some(0));
-        let journal = journal.map(|folder| Journal::open(&folder)).transpose()?;
+        let journal = match Journal::of(options.root()) {
+            _ if options.lines == Some(0) => None,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            journal => Some(journal?),
+        };
         let denied = journal
             .as_ref()
             .is_some_and(|journal| !journal.denied.is_empty());

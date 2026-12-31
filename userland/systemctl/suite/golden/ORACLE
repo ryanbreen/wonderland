@@ -15,7 +15,7 @@ enable-again	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488
 disable	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl --root=. disable sshd web; the list of disabled services of Breenix	systemd 257.13-1~deb13u1
 enable-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl --root=. enable web nosuch; Debian's says the same; ours changes nothing when one name is wrong	systemd 257.13-1~deb13u1
 alias	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl --root=. is-enabled ssh; Debian calls it ssh, and Breenix sshd	systemd 257.13-1~deb13u1
-path	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl --root=. enable ../web; a name is never a path	systemd 257.13-1~deb13u1
+path	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl --root=. enable /web.service; a path names a unit file, and no service of the table	systemd 257.13-1~deb13u1
 root-start	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl --root=. start web; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1
 verb-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
 option-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1

@@ -3,7 +3,7 @@
 mod systemd;
 use bu_keyboard::map::{builtin, Map, BUILTIN};
 use bu_opt::{Arg, Spec};
-use bu_service::{change_settings, publish, safe, settings as read_settings, Program};
+use bu_service::{change_settings, safe, settings as read_settings, Program, Release};
 use std::{
     collections::BTreeSet,
     ffi::OsString,
@@ -86,21 +86,9 @@ const NAMES: &[&str] = &[
 
 /// The variables of the file, in the order of `NAMES`.
 fn settings(text: &str) -> Vec<(&'static str, String)> {
-    let value = |name: &str| {
-        let lines = text
-            .lines()
-            .rev()
-            .map(|line| line.trim().trim_start_matches("export "));
-        let value = lines
-            .filter_map(|line| line.split_once('='))
-            .find(|(key, _)| *key == name)?
-            .1;
-        Some(value.trim_matches(['"', '\'']).to_owned()).filter(|value| !value.is_empty())
-    };
-    NAMES
-        .iter()
-        .filter_map(|name| Some((*name, value(name)?)))
-        .collect()
+    let set = Release::parse(text);
+    let pairs = NAMES.iter().map(|name| (*name, set.get(name).to_owned()));
+    pairs.filter(|(_, value)| !value.is_empty()).collect()
 }
 
 /// The common spelling of a locale: en_US.utf8 is en_US.UTF-8.
@@ -130,8 +118,11 @@ fn installed(folder: &Path) -> BTreeSet<String> {
     found
 }
 
-/// The new text of the file, or why there is none.
-fn changed(words: &[String], known: &BTreeSet<String>) -> Result<String, String> {
+/// All variables with their new values, or why there are none. One that is not named has none then.
+fn changed<'a>(
+    words: &'a [String],
+    known: &BTreeSet<String>,
+) -> Result<Vec<(&'static str, String)>, String> {
     let mut set = Vec::new();
     for word in words {
         let (name, value) = match word.split_once('=') {
@@ -162,13 +153,13 @@ fn changed(words: &[String], known: &BTreeSet<String>) -> Result<String, String>
                 safe(&value)
             ));
         }
-        set.push(format!("{name}={value}"));
+        set.push((name, value));
     }
-    let set = settings(&set.join("\n"));
-    Ok(set
-        .iter()
-        .map(|(name, value)| format!("{name}={value}\n"))
-        .collect())
+    let value = |name: &str| {
+        let last = set.iter().rev().find(|(known, _)| *known == name);
+        last.map_or(String::new(), |(_, value)| value.clone())
+    };
+    Ok(NAMES.iter().map(|name| (*name, value(name))).collect())
 }
 
 /// Keep the name of a keymap for each start, and load it now. No name is the keymap that the kernel begins with.
@@ -218,11 +209,12 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
     let text = match line.verb {
         "set-locale" => {
-            let text = match changed(&line.words, &installed(Path::new(INSTALLED))) {
-                Ok(text) => text,
+            let set = match changed(&line.words, &installed(Path::new(INSTALLED))) {
+                Ok(set) => set,
                 Err(why) => return wrong(format!("Failed to set locale: {why}")),
             };
-            return match publish(Path::new(FILE), text.as_bytes()) {
+            let set: Vec<_> = set.iter().map(|(name, value)| (*name, &**value)).collect();
+            return match change_settings(Path::new(FILE), &set) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) if e.kind() == ErrorKind::PermissionDenied => {
                     wrong("Failed to set locale: Access denied: only root can set it".into())
@@ -296,10 +288,11 @@ mod tests {
     fn locales_are_set_if_they_are_installed() {
         let known = BTreeSet::from(["C.UTF-8".to_owned(), "en_US.UTF-8".into()]);
         let set = |words: &[&str]| {
-            changed(
-                &words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>(),
-                &known,
-            )
+            let words: Vec<_> = words.iter().map(|w| (*w).to_owned()).collect();
+            let set = changed(&words, &known)?;
+            let some = set.iter().filter(|(_, value)| !value.is_empty());
+            let lines = some.map(|(name, value)| format!("{name}={value}\n"));
+            Ok::<String, String>(lines.collect())
         };
         assert_eq!(set(&["en_US.utf8"]).unwrap(), "LANG=en_US.UTF-8\n");
         assert_eq!(

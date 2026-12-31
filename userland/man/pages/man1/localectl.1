@@ -41,10 +41,10 @@ Nothing here is cut.
 Do not use a pager.
 .TP
 .B \-H, \-\-host=[USER@]HOST[:PORT]
-systemd: do it on another machine, over ssh(1). The lists are those of this one.
+systemd: do it on another machine, over ssh(1). The lists come from files of this one, so they are refused.
 .TP
 .B \-M, \-\-machine=[USER@]NAME
-systemd: do it in a container that systemd\-machined(8) lists, for root. The lists are those of this system.
+systemd: do it in a container that systemd\-machined(8) lists, for root. The lists come from files of this system, so they are refused.
 .TP
 .B \-\-no\-ask\-password
 Do not ask for a password. On Breenix nothing asks for one.

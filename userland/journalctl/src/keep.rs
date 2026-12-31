@@ -22,8 +22,10 @@ pub fn keep(o: &Options, journal: &mut Journal, folder: &Path) -> Result<u8, Fai
             let text = "--rotate is for the journal of the running system.";
             return Err(Wrong::Says(text.into()).into());
         }
-        // syslogd first: without its answer nothing has changed yet.
+        // What stands in the way is told before anything has changed. Then syslogd: without its answer nothing has
+        // changed yet either.
         let what = "rotate the journal";
+        journal.rows().map_err(|e| failed(what, &e))?;
         begin(journal).map_err(|e| failed(what, &e))?;
         journal.rotate().map_err(|e| failed(what, &e))?;
     }
@@ -31,7 +33,7 @@ pub fn keep(o: &Options, journal: &mut Journal, folder: &Path) -> Result<u8, Fai
         return Ok(0);
     }
     let old = journal.archived()?;
-    Ok(systemd::vacuum(&o.limits, old, folder, o.quiet))
+    Ok(systemd::vacuum(&o.limits, old, journal.folder(), o.quiet))
 }
 
 /// Has syslogd begin a new file, if it runs, and waits for that.

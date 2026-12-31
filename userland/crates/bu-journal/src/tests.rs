@@ -1,6 +1,6 @@
 use super::*;
 use bu_time::Zone;
-use std::io::Write;
+use std::{fs, io::Write};
 
 const B1: &str = "BREENIX-LOG 1 boot=aa-1 source=web limit=262144 archives=4\n";
 const B2: &str = "BREENIX-LOG 1 boot=bb-2 source=web limit=262144 archives=4\n";
@@ -712,6 +712,78 @@ fn old_files_are_known_and_the_oldest_is_first() {
     folder.put("web.log", &log(16));
     assert_eq!(journal.rotate().unwrap(), 1);
     assert_eq!(names(&mut journal).0.len(), 5, "the fifth one goes");
+}
+
+/// What has the name of an old file and is none stops the rotation of every log before anything has changed.
+#[test]
+fn a_rotation_touches_only_logs() {
+    let folder = Folder::new("foreign");
+    let log = format!("{B1}[time] 2026-12-30T10:00:00Z 5.000000\n[stdout] x\n");
+    for name in ["a.log", "a.log.1", "web.log", "web.log.1", "web.log.2"] {
+        folder.put(name, &log);
+    }
+    let names = || {
+        let all = fs::read_dir(&folder.0).unwrap().map(|entry| entry.unwrap());
+        let mut all: Vec<_> = all.map(|entry| entry.file_name()).collect();
+        all.sort();
+        all
+    };
+    let before = names();
+    let third = folder.0.join("web.log.3");
+    let refused = || {
+        let wrong = folder.journal().rotate().unwrap_err().to_string();
+        assert!(
+            wrong.ends_with("web.log.3 is not a log of this system"),
+            "{wrong}"
+        );
+        fs::remove_file(&third).unwrap();
+        assert_eq!(names(), before);
+    };
+    fs::write(&third, "a report of mine\n").unwrap();
+    refused();
+    std::os::unix::fs::symlink(folder.0.join("web.log.1"), &third).unwrap();
+    refused();
+    // Behind a gap nothing is in the way.
+    folder.put("web.log.4", "a report of mine\n");
+    assert_eq!(folder.journal().rotate().unwrap(), 2);
+    assert_eq!(
+        fs::read(folder.0.join("web.log.4")).unwrap(),
+        b"a report of mine\n"
+    );
+    // The oldest one goes only if it is a log.
+    folder.put("web.log", &log);
+    assert!(folder.journal().rotate().is_err());
+    // And no file goes as one of the journal that is none.
+    folder.stored(1, &["mine\n".into()]);
+    folder.stored(2, &[line(2, "aa-1", 5, 1_798_624_800, "two")]);
+    let (old, _) = folder.journal().archived().unwrap();
+    let store = folder.store();
+    assert!(old.iter().all(|old| !old.path.starts_with(&store)));
+}
+
+/// Two messages of init can come in one millisecond, one before a rotation and one after it.
+#[test]
+fn a_message_after_a_rotation_has_a_cursor_of_its_own() {
+    let folder = Folder::new("twice");
+    let log = |mark: &str, text: &str| {
+        format!("{B1}[time] 2026-12-30T10:00:00Z {mark}\n10 [init] {text}\n")
+    };
+    folder.put("init.log.1", &log("0.010100", "one"));
+    folder.put("init.log", &log("0.010700", "two"));
+    let mut journal = folder.journal();
+    let all = journal.read(ask(None, false, 9)).unwrap();
+    let all: Vec<_> = all.map(|entry| entry.cursor()).collect();
+    assert_eq!(all.len(), 2);
+    for (cursor, text) in all.iter().zip(["one", "two"]) {
+        let cursor = Cursor::read(cursor).unwrap();
+        let mut journal = folder.journal();
+        let ask = Ask {
+            from: Some((&cursor, true)),
+            ..ask(None, false, 1)
+        };
+        let found: Vec<_> = journal.read(ask).unwrap().collect();
+        assert_eq!(texts(&found), [text]);
+    }
 }
 
 /// No cursor makes a program crash.

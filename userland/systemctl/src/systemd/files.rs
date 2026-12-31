@@ -9,6 +9,7 @@ use super::{
 use crate::{list::table, safe};
 use bu_dbus::Value;
 use bu_json::Json;
+use bu_service::System;
 use bu_unit::{Change, How, Name, Outcome, Problem, Scope, State, Units};
 use std::{
     fs,
@@ -19,10 +20,65 @@ use std::{
 /// What takes over units that have a script of their own in /etc/init.d.
 const SYSV: &str = "/usr/lib/systemd/systemd-sysv-install";
 
+/// The targets that Breenix's init has itself, without a file.
+const TARGETS: [&str; 35] = [
+    "sysinit",
+    "basic",
+    "multi-user",
+    "graphical",
+    "rescue",
+    "emergency",
+    "network-pre",
+    "network",
+    "network-online",
+    "nss-lookup",
+    "nss-user-lookup",
+    "local-fs-pre",
+    "local-fs",
+    "remote-fs-pre",
+    "remote-fs",
+    "sockets",
+    "timers",
+    "paths",
+    "slices",
+    "swap",
+    "time-set",
+    "time-sync",
+    "getty",
+    "getty-pre",
+    "cryptsetup",
+    "integritysetup",
+    "printer",
+    "sound",
+    "shutdown",
+    "umount",
+    "final",
+    "reboot",
+    "poweroff",
+    "halt",
+    "exit",
+];
+
+/// The services in the table of the Breenix below --root, whose init has them and no file of the
+/// same name. Another system has none.
+fn in_table(o: &Options) -> Did<System> {
+    let Some(root) = o.root().filter(|root| System::is_below(root)) else {
+        return Ok(System::default());
+    };
+    System::read(root).or_else(|e| {
+        fail(format!(
+            "Failed to read the table of services: {}",
+            safe(&bu_sys::errno::reason(&e))
+        ))
+    })
+}
+
 fn units(o: &Options, what: &str) -> Did<Units> {
     // The files of a user are in no other system than this.
     let units = match (o.root(), o.place.scope) {
         (Some(_), Scope::User) => Err(Problem::Argument),
+        (Some(root), scope) if System::is_below(root) => Units::new(Some(root), scope)
+            .map(|units| units.also(TARGETS.map(|name| format!("{name}.target")))),
         (root, scope) => Units::new(root, scope),
     };
     units.or_else(|e| {
@@ -303,17 +359,13 @@ fn by_init(o: &Options, verb: &str, names: &[String], target: &str) -> bu_dbus::
     if verb.starts_with("preset") {
         head += &format!(" presets={}", preset_mode(o));
     }
-    // A target that stands first is meant for all of the names, which one request has to have.
-    let names = match verb {
-        "set-default" => vec![target.to_owned()],
-        "add-wants" | "add-requires" => [&[target.to_owned()], names].concat(),
-        _ => names.to_vec(),
-    };
+    // The target is meant for all of the names.
+    let target = Some(target).filter(|target| !target.is_empty());
     let mut outcome = Outcome {
         installable: true,
         changes: Vec::new(),
     };
-    for line in init::ask(&head, &names, true)? {
+    for line in init::ask_for(&head, target, names, true)? {
         let words = init::words(&line);
         if let Some(e) = init::refusal(&words) {
             return Err(e);
@@ -333,13 +385,7 @@ fn by_init(o: &Options, verb: &str, names: &[String], target: &str) -> bu_dbus::
                 continue;
             }
             [word @ ("enabled" | "disabled"), name] => {
-                if !o.quiet {
-                    let (word, starts) = match word {
-                        "enabled" => ("Enabled", "starts it"),
-                        _ => ("Disabled", "does not start it"),
-                    };
-                    bu_sys::eprintln!("{word} {}: init {starts} with the system.", safe(name));
-                }
+                switched(o, name, word == "enabled");
                 continue;
             }
             _ => continue,
@@ -347,6 +393,18 @@ fn by_init(o: &Options, verb: &str, names: &[String], target: &str) -> bu_dbus::
         outcome.changes.push(change);
     }
     Ok(outcome)
+}
+
+/// Tells what became of a service in the table of init.
+fn switched(o: &Options, name: &str, enabled: bool) {
+    if o.quiet {
+        return;
+    }
+    let (word, starts) = match enabled {
+        true => ("Enabled", "starts it"),
+        false => ("Disabled", "does not start it"),
+    };
+    bu_sys::eprintln!("{word} {}: init {starts} with the system.", safe(name));
 }
 
 fn hook(verb: &str) -> &'static str {
@@ -447,13 +505,36 @@ fn change(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
     if !o.now {
         return Ok(0);
     }
-    let names: Vec<_> = names.iter().map(|name| last(name).to_owned()).collect();
-    act::now(o, &mut manager, then, &names)
+    let mut single = Vec::new();
+    for name in &names {
+        let name = last(name);
+        let template = Name::new(name).filter(|name| name.is_template());
+        let Some((start, end)) = template.and(name.split_once('@')) else {
+            single.push(name.to_owned());
+            continue;
+        };
+        if verb == "enable" {
+            if !o.quiet {
+                bu_sys::eprintln!(
+                    "Template unit is not supported by enable --now, skipping: {}",
+                    safe(name)
+                );
+            }
+            continue;
+        }
+        // Those that were made from it.
+        let made = manager.units(&[], &[format!("{start}@*{end}")])?;
+        single.extend(made.into_iter().map(|row| row.name));
+    }
+    if single.is_empty() {
+        return Ok(0);
+    }
+    act::now(o, &mut manager, then, &single)
 }
 
 /// Tells which units a user has disabled that are enabled for every user.
 fn still<S: AsRef<str>>(o: &Options, verb: &str, names: &[S]) {
-    if verb != "disable" || !o.user() || o.quiet || o.no_warn {
+    if verb != "disable" || !o.user() || o.far() || o.quiet || o.no_warn {
         return;
     }
     let Ok(units) = Units::new(None, Scope::Global) else {
@@ -496,7 +577,27 @@ fn here(o: &Options, verb: &str, names: &[String], target: &str) -> Did<u8> {
         force: o.force > 0,
     };
     let names: Vec<&str> = names.iter().map(|name| &**name).collect();
+    let hangers = verb == "enable" || verb == "disable" || verb == "reenable";
+    let table = if hangers {
+        in_table(o)?
+    } else {
+        System::default()
+    };
+    let (own, names): (Vec<&str>, Vec<&str>) = names
+        .into_iter()
+        .partition(|name| table.find(name).is_some());
+    if o.runtime && !own.is_empty() {
+        return fail(format!(
+            "Failed to {what}: {} is in the table of init, which has no list for one run of the system. Leave --runtime out.",
+            safe(own[0])
+        ));
+    }
     let outcome = match verb {
+        // All of them are in the table.
+        _ if names.is_empty() && !own.is_empty() => Outcome {
+            installable: true,
+            changes: Vec::new(),
+        },
         "enable" => units.enable(&names, how),
         "disable" => units.disable(&names, how),
         "reenable" => units.reenable(&names, how),
@@ -520,7 +621,21 @@ fn here(o: &Options, verb: &str, names: &[String], target: &str) -> Did<u8> {
     if failed {
         return Err(1);
     }
-    let hangers = verb == "enable" || verb == "disable" || verb == "reenable";
+    for name in own {
+        let Some(service) = table.find(name) else {
+            continue;
+        };
+        let on = verb != "disable";
+        if let Err(e) = table.enable(&service.name, on) {
+            return fail(format!(
+                "Failed to {what}: {}",
+                safe(&bu_sys::errno::reason(&e))
+            ));
+        }
+        if service.enabled != on {
+            switched(o, &service.unit(), on);
+        }
+    }
     if hangers && !outcome.installable && !o.quiet && !o.no_warn && !outcome.removed() {
         bu_sys::eprintln!("{PLAIN}");
     }
@@ -599,11 +714,16 @@ fn are_enabled(o: &Options, words: &[&str]) -> Did<u8> {
     };
     let files = o.direct();
     let units = files.then(|| units(o, "get unit file state")).transpose()?;
+    let table = in_table(o)?;
     let mut manager = (!files && !names.is_empty())
         .then(|| Manager::open(o))
         .transpose()?;
     for name in &names {
         let state = match (&units, &mut manager) {
+            (Some(_), _) if table.find(name).is_some() => {
+                let service = table.find(name);
+                service.map_or("", bu_service::Service::enablement).into()
+            }
             (Some(units), _) => {
                 let state = match Name::new(name) {
                     Some(name) => units.state(&name),
@@ -620,7 +740,10 @@ fn are_enabled(o: &Options, words: &[&str]) -> Did<u8> {
                 Err(e) if ["FileNotFound", "NoSuchUnit", "NoSuchUnitFile"].contains(&e.name()) => {
                     State::NotFound.name().into()
                 }
-                Err(e) => return failed(name, &e),
+                Err(e) => {
+                    init::tell(&e);
+                    return failed(name, &e);
+                }
             },
             _ => break,
         };
@@ -673,7 +796,18 @@ fn list(o: &Options, words: &[&str]) -> Did<u8> {
     let mut found: Vec<(String, String, Option<String>)> = Vec::new();
     if o.direct() {
         let units = units(o, "get unit file list")?;
+        // Init starts each service of its table that nobody has disabled.
+        for service in in_table(o)?.services {
+            if service.definition.is_some() && fits(&service.unit()) {
+                let state = service.enablement().to_owned();
+                found.push((service.unit(), state, Some("enabled".into())));
+            }
+        }
+        let table = found.len();
         for (name, state, rule) in units.list(fits) {
+            if found[..table].iter().any(|(own, ..)| own == name.as_str()) {
+                continue;
+            }
             let rule = rule.map(|rule| rule.name().to_owned());
             found.push((name.to_string(), state.name().into(), rule));
         }
@@ -777,6 +911,14 @@ fn painted(
     out
 }
 
+/// A file that a manager names, which can be one that belongs to somebody else: no pipe that
+/// nobody writes to, and no more than a unit file can have.
+fn read(path: &Path) -> std::io::Result<Vec<u8>> {
+    const MOST: u64 = 16 << 20;
+    let below = bu_sys::below::Below::new(Path::new("/"))?;
+    below.read(path, MOST)
+}
+
 pub fn cat(o: &Options, words: &[&str]) -> Did<u8> {
     let mut manager = Manager::open(o)?;
     let names = manager.names(o, words, "service")?;
@@ -839,7 +981,7 @@ pub fn cat(o: &Options, words: &[&str]) -> Did<u8> {
             } else {
                 head + "\n"
             };
-            match fs::read(path) {
+            match read(Path::new(path)) {
                 Ok(file) => {
                     text += &String::from_utf8_lossy(&file);
                     if !text.ends_with('\n') {
