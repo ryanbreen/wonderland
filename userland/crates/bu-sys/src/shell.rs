@@ -775,3 +775,13 @@ pub fn set_limit(which: Limit, values: [Option<u64>; 2]) -> io::Result<()> {
 pub fn home_directory(name: &[u8]) -> Option<Vec<u8>> {
     Some(crate::accounts::user(name)?.home)
 }
+
+/// End this process at once, as a copy of a shell does. Nothing that std or the C library
+/// keeps for the end runs, so text that a buffer of theirs holds is lost.
+pub fn leave(status: i32) -> ! {
+    extern "C" {
+        fn _exit(status: i32) -> !;
+    }
+    // SAFETY: _exit(2) takes an integer, and runs nothing of the caller's.
+    unsafe { _exit(status) }
+}

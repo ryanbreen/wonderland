@@ -355,6 +355,7 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
         }
         input = Input::stdin(input.line + 1);
         input.own = true;
+        input.ran = true;
     }
 }
 

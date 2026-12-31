@@ -249,6 +249,11 @@ impl Shell {
 
     /// Say why there is no other process.
     pub fn cannot_fork(&mut self, error: &io::Error) -> Unwind {
+        if self.dash {
+            self.error(b"Cannot fork");
+            self.status = 2;
+            return Unwind::Abort;
+        }
         self.error_about(b"cannot fork", &file_error(error));
         self.status = 254;
         Unwind::Abort

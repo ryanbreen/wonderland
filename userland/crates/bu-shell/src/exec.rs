@@ -677,6 +677,9 @@ impl Shell {
         let commands = &pipeline.commands;
         let refused = self.announce(commands)?;
         self.line = self.line_of(commands[0].line);
+        if self.dash && foreground {
+            self.find_programs(commands);
+        }
         let text = pipeline.text.clone();
         let job = self.launch(commands.len(), text, foreground, &|shell, i| {
             // The words of a simple command there count as those of the shell.
@@ -691,6 +694,30 @@ impl Shell {
             self.line = self.line_of(last.line);
         }
         job
+    }
+
+    /// Find the programs that a pipeline of dash names before it starts, so that the shell
+    /// remembers them and not only the processes.
+    fn find_programs(&mut self, commands: &[Command]) {
+        for command in commands {
+            let words = match &command.kind {
+                Kind::Simple(simple) => &simple.words[..],
+                Kind::Brace(list) if command.redirects.is_empty() => {
+                    list.only_command().map_or(&[][..], |(_, words)| words)
+                }
+                _ => continue,
+            };
+            let Some(Argument::Word(word)) = words.first() else {
+                continue;
+            };
+            let [Part::Lit(name)] = &word.0[..] else {
+                continue;
+            };
+            let program = !name.is_empty() && !name.contains(&b'/');
+            if program && !self.functions.contains_key(name) && builtins::known(name, self).is_none() {
+                self.look_up(name);
+            }
+        }
     }
 
     /// Start processes that are joined by pipes. The last one writes to
@@ -781,6 +808,10 @@ impl Shell {
         let _ = run(self);
         self.run_exit_trap();
         self.close_ends(0);
+        // bash's commands may leave text in a buffer of std.
+        if self.dash {
+            sys::leave(self.status & 0xff);
+        }
         std::process::exit(self.status & 0xff)
     }
 
