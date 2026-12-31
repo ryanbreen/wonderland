@@ -1,0 +1,8 @@
+apfs: UUID="01020304-0506-0708-090a-0b0c0d0e0f10" BLOCK_SIZE="4096" TYPE="apfs"
+bcache: UUID="01020304-0506-0708-090a-0b0c0d0e0f10" BLOCK_SIZE="4096" TYPE="bcache"
+bfs: TYPE="bfs"
+cramfsl: LABEL="name" TYPE="cramfs"
+hfs: UUID="6095e009-5132-3fc5-87c2-d5a01745283e" LABEL="name" TYPE="hfs"
+romfs: LABEL="name" BLOCK_SIZE="1024" TYPE="romfs"
+ubifs: UUID="01020304-0506-0708-090a-0b0c0d0e0f10" TYPE="ubifs"
+vdo: UUID="01020304-0506-0708-090a-0b0c0d0e0f10" TYPE="vdo"

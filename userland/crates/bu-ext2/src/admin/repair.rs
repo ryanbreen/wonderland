@@ -75,7 +75,22 @@ pub(super) fn run(
     if p.operands.len() != 1 {
         return Err(Error::other("wrong number of operands"));
     }
-    match debug::run(disk, &mut f, &p, out)? {
+    let held = modify
+        && sign::take(&mut f, &disk, path).map_err(|e| open_failure(name, (path, None), e, out))?;
+    let mut disk = disk;
+    if held {
+        // Another host can have changed it until now.
+        disk = match debug::open(&mut f, &p, path, out) {
+            Ok(disk) => disk,
+            Err(e) => return sign::release(&mut f, path).and(Err(e)),
+        };
+    }
+    let mut done = debug::run(disk, &mut f, &p, out);
+    if held {
+        let released = sign::release(&mut f, path);
+        done = done.and_then(|status| released.map(|()| status));
+    }
+    match done? {
         0 => Ok(()),
         status => Err(reported(Vec::new(), status)),
     }

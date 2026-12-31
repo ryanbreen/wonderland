@@ -20,6 +20,8 @@ pub fn system(file: &File, start: u64, size: u64) -> io::Result<Option<&'static 
                 kind @ ("xfs" | "ext4" | "ext3" | "ext2" | "ntfs" | "btrfs" | "f2fs" | "breenfs"),
                 _,
             ) => Some(kind),
+            ("hfsplus", _) => Some(if s.bytes == *b"HX" { "hfsx" } else { "hfs+" }),
+            (kind @ ("hfs" | "jfs" | "nilfs2" | "reiserfs" | "udf"), _) => Some(kind),
             _ => None,
         });
     if known.is_some() || !found.is_empty() {

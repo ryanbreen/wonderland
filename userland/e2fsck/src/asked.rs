@@ -31,12 +31,15 @@ pub struct Asked {
     pub extended: Extended,
     /// The file for what blocks held before they are written.
     pub log: Option<OsString>,
+    /// The device that has the journal to itself.
+    pub journal: Option<std::path::PathBuf>,
 }
 /// What -E asks for.
 #[derive(Default)]
 pub struct Extended {
     pub replay: bool,
     pub discard: bool,
+    pub unshare: bool,
     pub convert: bool,
     fixes: bool,
 }
@@ -92,6 +95,7 @@ impl Extended {
                     None => wrong = Some(String::new()),
                 },
                 "journal_only" => self.replay = true,
+                "unshare_blocks" => self.unshare = true,
                 "discard" => self.discard = true,
                 "nodiscard" => self.discard = false,
                 "bmap2extent" => self.convert = true,
@@ -101,13 +105,11 @@ impl Extended {
                         "the extended option {name} is not supported"
                     )))
                 }
-                // Only repairs are made without being asked for, and these three say
-                // how the original keeps its counts, or are about features whose
-                // volumes are refused.
+                // Only repairs are made without being asked for, these say how the
+                // original keeps its counts, and no name is held to an encoding.
                 "no_optimize_extents"
                 | "inode_count_fullmap"
                 | "no_inode_count_fullmap"
-                | "unshare_blocks"
                 | "check_encoding" => {}
                 _ => wrong = Some(format!("Unknown extended option: {word}\n")),
             }
@@ -134,6 +136,7 @@ impl Asked {
             times: 0,
             extended: Extended::default(),
             log: None,
+            journal: None,
         };
         let (mut keep, mut tests, mut list, mut anew) = (false, 0, None, false);
         for o in &p.options {
@@ -194,6 +197,10 @@ impl Asked {
                 }
                 "z" => {
                     asked.log = Some(value.into());
+                    continue;
+                }
+                "j" => {
+                    asked.journal = Some(value.into());
                     continue;
                 }
                 "r" => continue,

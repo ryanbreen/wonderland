@@ -79,6 +79,9 @@
     },
     {"id": "grow", "argv": ["-p", "-z", "saved", "disk", "12M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "fixture": "image"},
     {"id": "unclean", "argv": ["disk", "1M"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "fixture": "unclean", "tree": ["disk"]},
-    {"id": "no-size", "argv": ["disk", "10x"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "fixture": "image"}
+    {"id": "no-size", "argv": ["disk", "10x"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "source": "gnu", "fixture": "image"},
+    {"id": "grow-clusters", "argv": ["-f", "disk", "1M"], "source": "gnu", "fixture": "clusters", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
+    {"id": "narrow", "argv": ["-s", "disk"], "source": "gnu", "fixture": "plain", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
+    {"id": "wide", "argv": ["-f", "-b", "disk"], "source": "gnu", "fixture": "clusters", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}}
   ]
 }
