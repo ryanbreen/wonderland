@@ -1,0 +1,9 @@
+Filter: 2
+	Rule Type: UDP over IPv4
+	Src IP addr: 10.0.0.1 mask: 0.0.0.0
+	Dest IP addr: 0.0.0.0 mask: 255.255.255.255
+	TOS: 0x0 mask: 0xff
+	Src port: 0 mask: 0xffff
+	Dest port: 53 mask: 0x0
+	Action: Drop
+

@@ -1,0 +1,10 @@
+[ {
+        "ifname": "eth0",
+        "autonegotiate": true,
+        "rx": false,
+        "tx": true,
+        "negotiated": {
+            "rx": true,
+            "tx": true
+        }
+    } ]
