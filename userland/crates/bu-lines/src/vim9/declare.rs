@@ -360,7 +360,7 @@ impl Compiler<'_> {
             }
             self.blanks_around(self.at, "=")?;
             self.go(1);
-            self.operand();
+            self.operand()?;
             first = Some(self.at);
             let skips = std::mem::replace(&mut self.skips, true);
             let read = self.expression();
@@ -682,7 +682,7 @@ impl Compiler<'_> {
             });
             self.makings.push(making);
             let value = self.expression();
-            let value = value.map(|value| (value.kind.clone(), value));
+            let value = value.map(|value| (value.whole(), value));
             let value = match (value, &one.kind) {
                 (Ok((have, value)), Some(kind)) => match kind.takes(&have) {
                     Fit::No => {

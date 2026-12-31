@@ -1813,7 +1813,7 @@ impl Editor {
             b"hlsearch" => self.flag("hlsearch").into(),
             b"vim_did_enter" => (!self.starting && !self.opening).into(),
             b"servername" => Text(Vec::new()),
-            b"lang" | b"ctype" | b"lc_time" => {
+            b"lang" | b"ctype" | b"lc_time" | b"collate" => {
                 let name = ["LC_ALL", "LC_CTYPE", "LANG"]
                     .iter()
                     .find_map(std::env::var_os);
@@ -1844,6 +1844,27 @@ impl Editor {
             b"t_bool" => Number(6),
             b"t_none" => Number(7),
             b"t_blob" => Number(10),
+            b"t_job" => Number(8),
+            b"t_channel" => Number(9),
+            b"t_class" => Number(12),
+            b"t_object" => Number(13),
+            b"t_typealias" => Number(14),
+            b"t_enum" => Number(15),
+            b"t_enumvalue" => Number(16),
+            b"sizeofint" => Number(4),
+            b"sizeoflong" | b"sizeofpointer" => Number(8),
+            b"python3_version" => Number(0),
+            b"echospace" => Number(self.echo_space()),
+            b"fname" | b"fname_in" | b"fname_out" | b"fname_new" | b"fname_diff" => {
+                Text(Vec::new())
+            }
+            b"charconvert_from" | b"charconvert_to" | b"beval_text" => Text(Vec::new()),
+            b"swapname" | b"swapchoice" | b"swapcommand" => Text(Vec::new()),
+            b"termstyleresp" | b"termblinkresp" | b"termrbgresp" => Text(Vec::new()),
+            b"termrfgresp" | b"termu7resp" => Text(Vec::new()),
+            b"mouse_win" | b"mouse_winid" | b"mouse_lnum" | b"mouse_col" => Number(0),
+            b"beval_bufnr" | b"beval_winnr" | b"beval_winid" => Number(0),
+            b"beval_lnum" | b"beval_col" => Number(0),
             _ if Self::no_event(name).is_some() => return Self::no_event(name),
             b"" => {
                 let mut all = self.own_variables.clone();
@@ -1857,6 +1878,18 @@ impl Editor {
             }
             _ => return None,
         })
+    }
+    /// How many columns a message of one line can have. Measured: what 'ruler' and 'showcmd'
+    /// show in that line takes room there.
+    fn echo_space(&self) -> i64 {
+        let shows = self.num("laststatus") < 2;
+        let taken = match (self.flag("showcmd"), shows && self.flag("ruler")) {
+            (true, true) => 29,
+            (true, false) => 12,
+            (false, true) => 19,
+            (false, false) => 1,
+        };
+        self.screen_columns() as i64 - taken
     }
     /// Turn an error of a command into an exception, if commands try something now.
     pub(crate) fn caught_error(&mut self, error: &'static str, command: &[u8]) -> &'static str {
@@ -1978,6 +2011,7 @@ const OWN_NAMES: &[&str] = &[
     "lang",
     "ctype",
     "lc_time",
+    "collate",
     "foldstart",
     "foldend",
     "foldlevel",
@@ -2006,6 +2040,43 @@ const OWN_NAMES: &[&str] = &[
     "t_bool",
     "t_none",
     "t_blob",
+    "t_job",
+    "t_channel",
+    "t_class",
+    "t_object",
+    "t_typealias",
+    "t_enum",
+    "t_enumvalue",
+    "sizeofint",
+    "sizeoflong",
+    "sizeofpointer",
+    "python3_version",
+    "echospace",
+    "fname",
+    "fname_in",
+    "fname_out",
+    "fname_new",
+    "fname_diff",
+    "charconvert_from",
+    "charconvert_to",
+    "swapname",
+    "swapchoice",
+    "swapcommand",
+    "termstyleresp",
+    "termblinkresp",
+    "termrbgresp",
+    "termrfgresp",
+    "termu7resp",
+    "mouse_win",
+    "mouse_winid",
+    "mouse_lnum",
+    "mouse_col",
+    "beval_text",
+    "beval_bufnr",
+    "beval_winnr",
+    "beval_winid",
+    "beval_lnum",
+    "beval_col",
     "searchforward",
     "oldfiles",
     "errors",

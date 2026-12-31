@@ -94,8 +94,9 @@ impl Compiler<'_> {
         self.at = self.after_space(self.at);
     }
     /// Go to the text that an operator is in front of.
-    pub(super) fn operand(&mut self) {
+    pub(super) fn operand(&mut self) -> Result<()> {
         self.space();
+        self.grow()
     }
     /// Where the next operator would be: on this line, or at the start of the next one.
     pub(super) fn ahead(&self) -> Place {

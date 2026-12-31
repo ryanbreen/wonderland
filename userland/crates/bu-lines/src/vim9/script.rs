@@ -643,6 +643,7 @@ impl Compiler<'_> {
             value => self.no_alias(&Type::of(value))?,
         }
         let kind = kind.unwrap_or_else(|| match Type::of(&value) {
+            Type::Number if matches!(value, Value::Number(0 | 1)) => Type::Truth,
             Type::Unknown => Type::Any,
             kind => kind,
         });
@@ -945,10 +946,13 @@ impl Compiler<'_> {
             }
             return self.fail("E1043: Invalid command after :export");
         };
-        if self.scope.around.is_some() {
-            return self.fail("E1042: Export can only be used in vim9script");
+        // Measured: of what a block has, others see only the functions, as the rest of the
+        // script does.
+        let mut whole = self.scope.clone();
+        while let Some(around) = &whole.around {
+            whole = around.clone();
         }
-        let before: Vec<_> = self.scope.names.borrow().keys().cloned().collect();
+        let before: Vec<_> = whole.names.borrow().keys().cloned().collect();
         self.exports = true;
         self.go(word_length(self.rest()));
         let result = match word {
@@ -958,8 +962,8 @@ impl Compiler<'_> {
         };
         self.exports = false;
         result?;
-        let mut names = self.scope.names.borrow_mut();
-        let prefix = self.scope.prefix.borrow().clone();
+        let mut names = whole.names.borrow_mut();
+        let prefix = whole.prefix.borrow().clone();
         for (name, entry) in names.iter_mut().filter(|(name, _)| !before.contains(name)) {
             match entry {
                 Entry::Var(var) => {
@@ -1041,6 +1045,7 @@ impl Compiler<'_> {
             script: Cell::new(0),
             file: path,
             prefix,
+            early: Cell::new(false),
         });
         self.scope.add(&name, Entry::Import(import.clone()));
         if !late {

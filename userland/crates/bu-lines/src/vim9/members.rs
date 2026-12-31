@@ -22,18 +22,17 @@ fn shown(name: &[u8]) -> String {
 impl Compiler<'_> {
     /// The items, the members, and the calls after a value.
     pub(super) fn parts(&mut self, mut value: Typed) -> Result<Typed> {
+        let mut first = true;
         loop {
+            if !std::mem::take(&mut first) {
+                self.grow()?;
+            }
             let ahead = self.ahead();
             let text = self.text_at(ahead);
             if text.starts_with(b"->") {
                 self.at = ahead;
                 self.go(2);
-                if self.rest().first().is_some_and(is_blank) {
-                    let rest = self.shown(self.at);
-                    return self.fail(format!(
-                        "E1202: No white space allowed after '->': ->{rest}"
-                    ));
-                }
+                self.blanks();
                 value = self.method(value)?;
                 continue;
             }
@@ -549,11 +548,40 @@ impl Compiler<'_> {
         name: &[u8],
         _: super::code::Place,
     ) -> Result<Typed> {
-        let value = self.exported(import, name)?;
+        if import.script.get() == 0 || self.loose() {
+            import.early.set(!self.loose());
+        }
+        self.late = import.early.get();
+        let value = self.of_import_here(import, name);
+        let late = std::mem::replace(&mut self.late, false);
+        let mut value = value?;
+        if late && !matches!(value.code, Expr::Shared(_) | Expr::Function(_)) {
+            // What the script says of it is known when it runs.
+            (value.kind, value.truth) = (Type::Any, false);
+        }
+        Ok(value)
+    }
+    fn of_import_here(&mut self, import: &Rc<Import>, name: &[u8]) -> Result<Typed> {
+        let mut value = self.exported(import, name)?;
+        if let (Expr::Function(_), false) = (&value.code, self.loose()) {
+            // Measured: what a function of another script takes and gives is known when it runs.
+            self.late = true;
+            value.kind = Type::function();
+        }
         if self.starts(b"(") {
             let given = self.arguments(name)?;
             return match value.code {
-                Expr::Function(def) => self.call_def(&def, given),
+                Expr::Function(def) => {
+                    let signature = def.signature();
+                    let fits = given.len() >= signature.least
+                        && (signature.rest || given.len() <= signature.params.len());
+                    if self.late && !fits {
+                        let code = Box::new(Expr::Function(def));
+                        let given = given.into_iter().map(|one| one.code).collect();
+                        return Ok(Typed::new(Expr::CallValue(code, given), Type::Any));
+                    }
+                    self.call_def(&def, given)
+                }
                 Expr::Named(name) => {
                     let given = given.into_iter().map(|one| one.code).collect();
                     Ok(Typed::new(Expr::CallNamed(name, given), Type::Any))
@@ -587,7 +615,21 @@ impl Compiler<'_> {
             let whole = [&prefix[..], &member].concat();
             return Ok(Typed::new(Expr::Named(whole), Type::Any));
         }
-        let entry = self.editor.exported_by(import, &member, self.out)?;
+        let late = import.prefix.as_ref().filter(|_| import.early.get());
+        let entry = match (self.editor.exported_by(import, &member, self.out), late) {
+            (Err(_), Some(prefix)) if self.editor.detail.starts_with(b"E1048:") => {
+                // It may be there when this runs.
+                let whole = [&prefix[..], &member].concat();
+                if self.starts(b"(") {
+                    return Ok(Typed::new(Expr::Named(whole), Type::Any));
+                }
+                let error = format!("E1048: Item not found in script: {}", shown(&whole));
+                self.editor.detail.clear();
+                let code = Expr::Fail(crate::functions::WHOLE, error.into_bytes());
+                return Ok(Typed::new(code, Type::Any));
+            }
+            (entry, _) => entry?,
+        };
         Ok(match entry {
             Entry::Var(var) => {
                 let kind = self.seen(var.kind.borrow().clone());
@@ -778,9 +820,7 @@ impl Compiler<'_> {
         self.space();
         while !self.reads(b")") {
             if self.starts(b"...") && self.rest()[3..].starts_with(b")") {
-                self.go(3);
-                signature.known = false;
-                continue;
+                return self.fail("E1010: Type not recognized: ");
             }
             if self.rest().is_empty() || signature.rest {
                 return self.fail_here("E110: Missing ')'");

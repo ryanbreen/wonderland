@@ -88,6 +88,8 @@ pub(crate) struct Compiler<'a> {
     pub boxes: HashSet<Place>,
     pub again: bool,
     pub depth: usize,
+    /// How many steps the code of the expression that was read last has in each other at most.
+    pub tall: usize,
     /// Whether this only reads over the text, in a part that never runs.
     pub skips: bool,
     /// The row of the command that is read now.
@@ -105,6 +107,9 @@ pub(crate) struct Compiler<'a> {
     pub maker: bool,
     /// Whether :export is in front of a command.
     pub exports: bool,
+    /// Whether the call that is read now is one of a script that nothing has run yet, so that
+    /// a wrong argument fails only when it runs.
+    pub late: bool,
     /// How many loops of a script are around the command.
     pub loops: usize,
     /// Whether this reads what :echo shows.
@@ -132,6 +137,7 @@ impl<'a> Compiler<'a> {
             boxes: HashSet::new(),
             again: false,
             depth: 0,
+            tall: 0,
             skips: false,
             now: at.row,
             holder_kind: Type::Any,
@@ -143,6 +149,7 @@ impl<'a> Compiler<'a> {
             loops: 0,
             saying: false,
             exports: false,
+            late: false,
         }
     }
 
@@ -205,6 +212,27 @@ impl<'a> Compiler<'a> {
             _ => locals
                 .and_then(|locals| locals.iter().rfind(|local| is(local)))
                 .is_some_and(|local| matches!(local.hold, Hold::Value)),
+        }
+    }
+    /// Whether a value has a type that a script gave it: that of a variable, an item, or a
+    /// function of the script.
+    pub(super) fn is_declared(&self, code: &Expr) -> bool {
+        match code {
+            Expr::Local(_) | Expr::Cell(_) | Expr::Outer(_) | Expr::Shared(_) => true,
+            Expr::Named(_) | Expr::Member(..) | Expr::Item(_) => true,
+            Expr::Field(..) | Expr::NamedField(..) => true,
+            Expr::Call(..) | Expr::CallNamed(..) | Expr::CallValue(..) => !self.loose(),
+            Expr::Method(..) | Expr::NamedMethod(..) | Expr::Fixed(..) => !self.loose(),
+            Expr::AnyMath(b'+', pair) => self.is_declared(&pair.0),
+            Expr::Check(of, ..) => self.is_declared(of),
+            Expr::Builtin(name, _, given) => {
+                let same = matches!(
+                    *name,
+                    "add" | "extend" | "filter" | "insert" | "reverse" | "sort" | "uniq"
+                );
+                same && given.first().is_some_and(|first| self.is_declared(first))
+            }
+            _ => false,
         }
     }
     /// How the innermost function gets at a variable of one of those that are being made.
@@ -332,14 +360,16 @@ impl<'a> Compiler<'a> {
             }
             if name != b"_" && !name.contains(&b'.') {
                 let used = |making: &Making| making.locals.iter().any(|local| local.name == name);
-                let script = self.scope.find(&name).is_some();
+                let script = self.scope.find(&name);
                 let shown = String::from_utf8_lossy(&name).into_owned();
-                if script {
+                let other = matches!(script, Some(Entry::Function(_) | Entry::Import(_)));
+                if script.is_some() && !other {
+                    let shown = self.shown(self.at);
                     return self.fail(format!(
                         "E1168: Argument already declared in the script: {shown}"
                     ));
                 }
-                if self.makings.iter().any(used) {
+                if other || self.makings.iter().any(used) {
                     return self.fail(format!(
                         "E1167: Argument name shadows existing variable: {shown}"
                     ));
@@ -364,11 +394,18 @@ impl<'a> Compiler<'a> {
                 && self.text_at(ahead).starts_with(b"=")
                 && !self.text_at(ahead).starts_with(b"=>")
             {
-                self.blanks_around(ahead, "=")?;
+
+                // Measured: it needs no blanks around it.
                 self.at = ahead;
                 self.go(1);
                 self.space();
                 usual = Some(self.at);
+                if name.starts_with(b"this.") && !self.starts(b"v:none") {
+                    let shown = self.shown(ahead);
+                    return self.fail(format!(
+                        "E1328: Constructor default value must be v:none: {shown}"
+                    ));
+                }
                 // Its names have to be there only when the function is made.
                 let skips = std::mem::replace(&mut self.skips, true);
                 let read = self.expression();
@@ -583,6 +620,7 @@ impl<'a> Compiler<'a> {
     fn lambda_made(&mut self, name: &[u8], start: Place) -> Result<Typed> {
         self.go(1);
         let (taken, rest) = self.parameters(true)?;
+        let usual = taken.iter().any(|one| one.usual.is_some());
         let returns = self.returned()?;
         let ahead = self.ahead();
         self.blanks_around(ahead, "=>")?;
@@ -595,6 +633,9 @@ impl<'a> Compiler<'a> {
                 .trim_ascii_start()
                 .first()
                 .is_none_or(|b| *b == b'#');
+        if usual && !block {
+            return self.fail("E1172: Cannot use default values in a lambda");
+        }
         let signature = Self::signature_of(&taken, rest, returns.clone().unwrap_or_default());
         self.inner(
             name,
@@ -622,7 +663,7 @@ impl<'a> Compiler<'a> {
                     Some(want) if !matches!(want, Type::Void) => compiler.wanted(value, want, 0)?,
                     _ => {
                         if let Some(making) = compiler.makings.last_mut() {
-                            making.found = making.found.common(&value.kind);
+                            making.found = making.found.common(&value.whole());
                         }
                         value.code
                     }
@@ -818,12 +859,14 @@ impl Compiler<'_> {
         self.maker = def.class.is_some() && !def.fixed && def.short.starts_with(b"new");
         // A variable of the script can be newer than the function.
         for one in &taken {
-            if let Some(Entry::Var(_)) = self.scope.find(&one.name) {
-                let name = String::from_utf8_lossy(&one.name).into_owned();
-                return self.fail(format!(
-                    "E1168: Argument already declared in the script: {name}"
-                ));
-            }
+            let name = || String::from_utf8_lossy(&one.name).into_owned();
+            let error = match self.scope.find(&one.name) {
+                Some(Entry::Var(_)) => "E1168: Argument already declared in the script",
+                Some(Entry::Function(_)) => "E1167: Argument name shadows existing variable",
+                _ => continue,
+            };
+            let name = name();
+            return self.fail(format!("{error}: {name}"));
         }
         self.take(&taken, &mut signature, &mut code)?;
         def.signature.replace(Rc::new(signature));

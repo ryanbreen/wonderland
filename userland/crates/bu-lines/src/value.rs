@@ -292,6 +292,10 @@ impl<T: Default + Items> Shared<T> {
             *own = Some(item.clone());
         }
     }
+    /// The items can be of any type again.
+    pub fn free(&self) {
+        *self.item.borrow_mut() = None;
+    }
     pub fn is_null(&self) -> bool {
         self.null.get()
     }

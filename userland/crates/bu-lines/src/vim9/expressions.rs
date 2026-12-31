@@ -2,7 +2,7 @@
 //! reference manual, vim9.txt, vim9-expressions, and eval.txt.
 use super::{
     builtins,
-    code::{Def, Expr, Order, Place},
+    code::{Def, Expr, Free, Order, Place},
     compile::{Compiler, Found},
     scopes::Entry,
     text::{blanks, is_blank, is_word, starts_word, word_length},
@@ -17,16 +17,33 @@ use std::rc::Rc;
 
 /// How deep an expression goes.
 const DEPTH: usize = 200;
+/// How many operators, items, and calls can follow each other in one.
+const TALL: usize = 1000;
 
 /// An expression, and what is known about its value.
 #[derive(Debug)]
 pub(super) struct Typed {
     pub code: Expr,
+    /// This is never `Type::Truth`. The next one says it.
     pub kind: Type,
+    pub truth: bool,
 }
 impl Typed {
     pub fn new(code: Expr, kind: Type) -> Self {
-        Self { code, kind }
+        let truth = match kind {
+            Type::Truth => true,
+            Type::Number => matches!(code, Expr::Value(Value::Number(0 | 1))),
+            _ => false,
+        };
+        let kind = kind.plain();
+        Self { code, kind, truth }
+    }
+    /// The type for a variable that gets this value.
+    pub fn whole(&self) -> Type {
+        match self.truth {
+            true => Type::Truth,
+            false => self.kind.clone(),
+        }
     }
     fn number(n: i64) -> Self {
         Self::new(Expr::Value(Value::Number(n)), Type::Number)
@@ -88,13 +105,24 @@ impl Compiler<'_> {
 
     pub(super) fn expression(&mut self) -> Result<Typed> {
         self.depth += 1;
+        let before = std::mem::take(&mut self.tall);
         let deep = self.depth > DEPTH;
         let result = match deep {
             true => self.fail("E1169: Expression too recursive: "),
             false => self.either(),
         };
         self.depth -= 1;
+        self.tall = before.max(self.tall + 1);
         result
+    }
+    /// The code of an expression becomes one step taller. What runs it, and what lets it go,
+    /// needs room for each step.
+    pub(super) fn grow(&mut self) -> Result<()> {
+        self.tall += 1;
+        match self.tall > TALL {
+            true => self.fail("E1169: Expression too recursive: "),
+            false => Ok(()),
+        }
     }
     /// The sign that comes next, if it is this one: on this line, or on the next one.
     fn sign(&mut self, sign: &[u8]) -> Option<Place> {
@@ -107,9 +135,9 @@ impl Compiler<'_> {
             self.blanks_around(at, "??")?;
             self.at = at;
             self.go(2);
-            self.operand();
-            let other = self.either()?;
-            let kind = first.kind.common(&other.kind);
+            self.operand()?;
+            let other = self.expression()?;
+            let kind = first.whole().common(&other.whole());
             return Ok(Typed::new(Expr::Falsy(pair(first, other)), kind));
         }
         let Some(at) = self.sign(b"?") else {
@@ -118,7 +146,7 @@ impl Compiler<'_> {
         self.blanks_around(at, "?")?;
         self.at = at;
         self.go(1);
-        self.operand();
+        self.operand()?;
         let skips = self.skips;
         let known = match &first.code {
             Expr::Value(value) if !self.loose() => value.truth().ok(),
@@ -130,7 +158,7 @@ impl Compiler<'_> {
         };
         // What a constant leaves out can have names that are not there.
         self.skips |= known == Some(false);
-        let yes = self.either()?;
+        let yes = self.expression()?;
         let at = self.ahead();
         if !self.text_at(at).starts_with(b":") {
             return self.fail("E109: Missing ':' after '?'");
@@ -138,14 +166,14 @@ impl Compiler<'_> {
         self.blanks_around(at, ":")?;
         self.at = at;
         self.go(1);
-        self.operand();
+        self.operand()?;
         self.skips = skips || known == Some(true);
-        let no = self.either()?;
+        let no = self.expression()?;
         self.skips = skips;
         if let Some(known) = known {
             return Ok(if known { yes } else { no });
         }
-        let kind = yes.kind.common(&no.kind);
+        let kind = yes.whole().common(&no.whole());
         let all = Box::new((condition, yes.code, no.code));
         Ok(Typed::new(Expr::Either(all), kind))
     }
@@ -156,10 +184,13 @@ impl Compiler<'_> {
             self.at = at;
             self.go(2);
             let a = self.truth(first)?;
-            self.operand();
+            self.operand()?;
             let other = self.and()?;
             let b = self.truth(other)?;
-            first = Typed::new(Expr::Or(Box::new((a, b))), Type::Bool);
+            first = match (known(&a), known(&b)) {
+                (Some(a), Some(b)) => Typed::new(Expr::Value(Value::from_truth(a || b)), Type::Bool),
+                _ => Typed::new(Expr::Or(Box::new((a, b))), Type::Bool),
+            };
         }
         Ok(first)
     }
@@ -170,10 +201,13 @@ impl Compiler<'_> {
             self.at = at;
             self.go(2);
             let a = self.truth(first)?;
-            self.operand();
+            self.operand()?;
             let other = self.compared()?;
             let b = self.truth(other)?;
-            first = Typed::new(Expr::And(Box::new((a, b))), Type::Bool);
+            first = match (known(&a), known(&b)) {
+                (Some(a), Some(b)) => Typed::new(Expr::Value(Value::from_truth(a && b)), Type::Bool),
+                _ => Typed::new(Expr::And(Box::new((a, b))), Type::Bool),
+            };
         }
         Ok(first)
     }
@@ -230,7 +264,7 @@ impl Compiler<'_> {
         self.blanks_around(at, &sign)?;
         self.at = at;
         self.go(sign.len());
-        self.operand();
+        self.operand()?;
         let other = self.shifted()?;
         self.comparison(first, order, case == Some(b'?'), other)
     }
@@ -314,7 +348,7 @@ impl Compiler<'_> {
             self.blanks_around(at, sign)?;
             self.at = at;
             self.go(2);
-            self.operand();
+            self.operand()?;
             let other = self.sum()?;
             for one in [&first, &other] {
                 if !self.loose() && !self.skips && !matches!(one.kind, Type::Number | Type::Any) {
@@ -358,7 +392,7 @@ impl Compiler<'_> {
             self.blanks_around(at, sign)?;
             self.at = at;
             self.go(sign.len());
-            self.operand();
+            self.operand()?;
             let other = self.product()?;
             if sign == ".." {
                 for one in [&first, &other] {
@@ -372,6 +406,8 @@ impl Compiler<'_> {
                     code => vec![code, other.code],
                 };
                 first = Typed::new(Expr::Join(parts), Type::Text);
+                // This grew wide, and not tall.
+                self.tall -= 1;
                 continue;
             }
             first = self.worked(first, sign.as_bytes()[0], other)?;
@@ -384,7 +420,7 @@ impl Compiler<'_> {
             return Ok(());
         }
         let name = match &one.kind {
-            Text | Number | Float | Bool | Null | Any | Unknown => return Ok(()),
+            Text | Number | Truth | Float | Bool | Null | Any | Unknown => return Ok(()),
             Void => return self.fail("E1031: Cannot use void value"),
             List(_) => "list",
             Dict(_) => "dict",
@@ -407,6 +443,19 @@ impl Compiler<'_> {
         }
         if self.loose() || self.skips {
             return any(a, b, Any);
+        }
+        if let (Expr::Value(Value::Number(x)), Expr::Value(Value::Number(y))) = (&a.code, &b.code) {
+            let known = match sign {
+                b'+' => Some(x.wrapping_add(*y)),
+                b'-' => Some(x.wrapping_sub(*y)),
+                b'*' => Some(x.wrapping_mul(*y)),
+                b'/' if *y != 0 => Some(x.wrapping_div(*y)),
+                b'%' if *y != 0 => Some(x.wrapping_rem(*y)),
+                _ => None,
+            };
+            if let Some(known) = known {
+                return Ok(Typed::number(known));
+            }
         }
         match (&a.kind, &b.kind) {
             (Number, Number) => Ok(Typed::new(Expr::Math(sign, pair(a, b)), Number)),
@@ -454,7 +503,7 @@ impl Compiler<'_> {
             self.blanks_around(at, sign)?;
             self.at = at;
             self.go(1);
-            self.operand();
+            self.operand()?;
             let other = self.converted()?;
             first = self.worked(first, sign.as_bytes()[0], other)?;
         }
@@ -496,6 +545,9 @@ impl Compiler<'_> {
             }
         };
         self.go(1);
+        if sign == b'!' {
+            self.blanks();
+        }
         if self.rest().first().is_some_and(is_blank) {
             let shown = self.shown(self.at);
             let sign = char::from(sign);
@@ -1001,7 +1053,7 @@ impl Compiler<'_> {
                         let shown = String::from_utf8_lossy(&own).into_owned();
                         return self.fail(match self.loose() {
                             true => format!("E121: Undefined variable: v:{shown}"),
-                            false => format!("E1001: Variable not found: v:{shown}"),
+                            false => format!("E1001: Variable not found: {shown}"),
                         });
                     }
                     builtins::type_of_variable(own)
@@ -1017,8 +1069,8 @@ impl Compiler<'_> {
         if name.contains(&b'#') {
             return Ok(Typed::new(Expr::Named(name), Type::Any));
         }
-        // A function without a call is a value too.
-        if let Some(name) = self.function_there(&name) {
+        // A function without a call is a value too, if it is one of a script.
+        if self.editor.functions.contains_key(&name) {
             let value = self.editor.callee(&[Value::Text(name)], false, self.out)?;
             let kind = self.seen(Type::of(&value));
             return Ok(Typed::new(Expr::Value(value), kind));
@@ -1029,14 +1081,17 @@ impl Compiler<'_> {
             false => format!("E1001: Variable not found: {shown}"),
         })
     }
-    /// The name of a function that is there for all scripts, or one of the editor.
-    fn function_there(&mut self, name: &[u8]) -> Option<Vec<u8>> {
-        let own = name.first().is_some_and(u8::is_ascii_lowercase) && crate::known::is_known(name);
-        (own || self.editor.functions.contains_key(name)).then(|| name.to_vec())
+    /// Whether a name that is called is a function of the editor, whatever variable has it too.
+    fn is_builtin(&self, name: &[u8]) -> bool {
+        name.first().is_some_and(u8::is_ascii_lowercase)
+            && (crate::known::is_known(name) || super::late::has_function(name))
     }
     /// Something that a name stands for.
     fn of_found(&mut self, found: Found, name: &[u8], called: bool, whole: Place) -> Result<Typed> {
         let value = match found {
+            Found::Variable(..) | Found::Entry(Entry::Var(_)) if called && self.is_builtin(name) => {
+                return self.call_plain(name);
+            }
             Found::Variable(code, kind) => {
                 let kind = self.seen(kind);
                 if called {
@@ -1086,6 +1141,12 @@ impl Compiler<'_> {
 
     /// The arguments of a call, from its parenthesis on.
     pub(super) fn arguments(&mut self, name: &[u8]) -> Result<Vec<Typed>> {
+        let late = std::mem::replace(&mut self.late, false);
+        let given = self.arguments_here(name);
+        self.late = late;
+        given
+    }
+    fn arguments_here(&mut self, name: &[u8]) -> Result<Vec<Typed>> {
         self.go(1);
         let mut given = Vec::new();
         self.space();
@@ -1244,9 +1305,32 @@ impl Compiler<'_> {
         self.call_global(name, given)
     }
     fn call_builtin(&mut self, name: &[u8], given: Vec<Typed>) -> Result<Typed> {
+        if let (b"exists_compiled" | b"has", false) = (name, self.loose()) {
+            let text = match &given[..] {
+                [Typed {
+                    code: Expr::Value(Value::Text(text)),
+                    ..
+                }] => Some(text.clone()),
+                _ => None,
+            };
+            match text {
+                Some(text) => return self.known_now(name, text),
+                None if name == b"exists_compiled" => {
+                    return self.fail(
+                        "E1232: Argument of exists_compiled() must be a literal string",
+                    );
+                }
+                None => {}
+            }
+        }
         let Some((known, least, most)) = crate::known::counts(name) else {
             let shown = String::from_utf8_lossy(name).into_owned();
-            return self.fail(format!("E117: Unknown function: {shown}"));
+            let error = format!("E117: Unknown function: {shown}");
+            if super::late::has_function(name) && !self.loose() {
+                let code = Expr::Fail(crate::functions::WHOLE, error.into_bytes());
+                return Ok(Typed::new(code, Type::Any));
+            }
+            return self.fail(error);
         };
         if given.len() < least || given.len() > most {
             let how = if given.len() < least {
@@ -1267,17 +1351,41 @@ impl Compiler<'_> {
         }
         let kinds: Vec<Type> = given.iter().map(|one| one.kind.clone()).collect();
         let kind = match builtins::returns(known, &kinds) {
+            Type::Number if builtins::is_truth(known) => Type::Truth,
             // What it gives to a script that takes it is a number.
             Type::Void if self.loose() && !self.saying => Type::Any,
             kind => kind,
         };
         let mut codes: Vec<Expr> = given.into_iter().map(|one| one.code).collect();
+        let mut found = builtins::found(known);
+        found.free = match (known, codes.first(), kinds.first()) {
+            ("map", Some(_), Some(Type::Any)) if !self.loose() => Free::Always,
+            ("map", Some(first), _) if !self.is_declared(first) => Free::Alone,
+            _ => Free::Never,
+        };
+        let kind = match kind {
+            Type::List(_) if found.free == Free::Alone => Type::list(Type::Any),
+            Type::Dict(_) if found.free == Free::Alone => Type::dict(Type::Any),
+            kind => kind,
+        };
         let kind = self.seen(kind);
         let code = match (known, codes.len()) {
             ("len", 1) => Expr::Length(Box::new(codes.remove(0))),
-            _ => Expr::Builtin(known, builtins::found(known), codes),
+            _ => Expr::Builtin(known, found, codes),
         };
         Ok(Typed::new(code, kind))
+    }
+    /// What has() or exists_compiled() gives, which is known when the function is made.
+    fn known_now(&mut self, name: &[u8], about: Vec<u8>) -> Result<Typed> {
+        let name = match name {
+            b"has" => name,
+            _ => b"exists",
+        };
+        let value = self
+            .editor
+            .builtin(name, vec![Value::Text(about)], self.out)?;
+        let there = value.is_something();
+        Ok(Typed::number(i64::from(there)))
     }
 
     /// Make a value fit where a type is wanted. The number is that of an argument, or 0.
@@ -1295,7 +1403,7 @@ impl Compiler<'_> {
         ))
     }
     pub(super) fn wanted(&mut self, value: Typed, want: &Type, argument: u8) -> Result<Expr> {
-        let Typed { code, kind } = value;
+        let Typed { code, kind, truth } = value;
         if self.skips {
             return Ok(code);
         }
@@ -1303,10 +1411,8 @@ impl Compiler<'_> {
         if let (Expr::Value(Value::Number(n @ (0 | 1))), Type::Bool) = (&code, want) {
             return Ok(Expr::Value(Value::from_truth(*n == 1)));
         }
-        if let (Expr::Builtin(name, ..), Type::Bool) = (&code, want) {
-            if builtins::is_truth(name) {
-                return Ok(Expr::Truth(Box::new(code)));
-            }
+        if let (true, false, Type::Bool) = (truth, self.loose(), want) {
+            return Ok(Expr::Something(Box::new(code)));
         }
         if let Type::Void = kind {
             return self.fail("E1031: Cannot use void value");
@@ -1327,8 +1433,18 @@ impl Compiler<'_> {
                 (code, _) => code,
             }),
             Fit::Later => later(code),
+            Fit::No if self.late => later(code),
             Fit::No => self.fail(mismatch(want, &kind, argument)),
         }
+    }
+}
+
+/// Whether a condition that is known when the function is made holds.
+fn known(code: &Expr) -> Option<bool> {
+    match code {
+        Expr::Value(Value::Special(Special::True)) => Some(true),
+        Expr::Value(Value::Special(Special::False)) => Some(false),
+        _ => None,
     }
 }
 

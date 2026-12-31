@@ -100,6 +100,7 @@ const FUNCTIONS: &[Known] = &{
         ("execute", 1, 2, ".s", Parts),
         ("exepath", 1, 1, "s", Nothing),
         ("exists", 1, 1, "s", Nothing),
+        ("exists_compiled", 1, 1, ".", Nothing),
         ("exp", 1, 1, "f", Nothing),
         ("expand", 1, 3, "s.n", Nothing),
         ("expandcmd", 1, 2, "s", Nothing),
@@ -551,8 +552,8 @@ pub(crate) fn has(feature: &[u8]) -> bool {
         comments digraphs eval ex_extra extra_search file_in_path float folding insert_expand jumplist \
         lambda linebreak listcmds localmap modify_fname multi_byte multi_byte_encoding num64 \
         path_extra persistent_undo reltime smartindent statusline syntax system termguicolors \
-        textobjects title unix user_commands vertsplit virtualedit visual visualextra vreplace \
-        wildignore wildmenu windows writebackup";
+        textobjects timers title unix user_commands vertsplit vim9script virtualedit visual \
+        visualextra vreplace wildignore wildmenu windows writebackup";
     if feature == b"linux" {
         return cfg!(target_os = "linux");
     }

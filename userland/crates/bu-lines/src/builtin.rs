@@ -2146,6 +2146,9 @@ impl Editor {
                 let what = given[0].text()?;
                 number(self.exists(&what, out)?)
             }
+            b"exists_compiled" => {
+                return Err("E1233: exists_compiled() can only be used in a :def function");
+            }
             b"mode" => {
                 let whole = number_at(given, 0, 0)? != 0;
                 let mode = match (self.mode, whole) {

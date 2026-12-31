@@ -52,6 +52,8 @@ pub(crate) struct Import {
     pub file: Vec<u8>,
     /// What stands in front of its names, with a # at the end, if it is one of autoload.
     pub prefix: Option<Vec<u8>>,
+    /// Whether only the making of a function has read it, and nothing that ran.
+    pub early: Cell<bool>,
 }
 
 #[derive(Clone, Debug)]

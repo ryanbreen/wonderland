@@ -154,16 +154,23 @@ impl Compiler<'_> {
                     [_, more @ ..] => 1 + word_length(more),
                     [] => 0,
                 };
+                let dollar = rest[0] == b'$';
                 self.go(name);
                 self.blanks();
                 let assigns = sign_of(self.rest()).is_some();
+                let alone = matches!(self.rest(), [] | [b'#' | b'|', ..]);
                 self.at = at;
-                return Ok(match assigns {
-                    true => Start::Assign,
-                    false if rest_is_call(self.rest(), name) => Start::Expression,
-                    false => Start::Command,
-                });
+                return match assigns {
+                    true => Ok(Start::Assign),
+                    false if alone || rest_is_call(self.rest(), name) => Ok(Start::Expression),
+                    false if dollar && self.loose() => {
+                        self.fail_here("E1050: Colon required before a range: ")
+                    }
+                    false if dollar && !self.skips => self.fail_here("E476: Invalid command: "),
+                    false => Ok(Start::Command),
+                };
             }
+            [b'0', b'z' | b'Z', ..] => return Ok(Start::Expression),
             [b'0'..=b'9', ..] => {
                 let count = rest
                     .iter()
@@ -174,7 +181,7 @@ impl Compiler<'_> {
                     false => self.fail_here("E1050: Colon required before a range: "),
                 };
             }
-            [b'.' | b'%' | b',' | b'\\' | b'/' | b'?', ..] | [b'$', ..] => {
+            [b'.' | b'%' | b',' | b'\\' | b'/' | b'?' | b'-' | b'+', ..] | [b'$', ..] => {
                 return self.fail_here("E1050: Colon required before a range: ");
             }
             _ => {}
@@ -203,6 +210,10 @@ impl Compiler<'_> {
             }
             _ => {}
         }
+        let is_there = self.is_there(&name);
+        if is_there && self.goes_on_with_call(count) {
+            return Ok(Start::Expression);
+        }
         if let Some(word) = known {
             // A variable can have the name of a command.
             if !assigns || !self.is_there(&name) {
@@ -221,6 +232,13 @@ impl Compiler<'_> {
             }
             return Ok(Start::Command);
         }
+        if is_there && !self.skips && next.starts_with(b"=") {
+            // It looks as if the name gets a value.
+            let shown = shown(if self.loose() { &after } else { next });
+            return self.fail(format!(
+                "E1004: White space required before and after '=' at \"{shown}\""
+            ));
+        }
         if matches!(sign_of(&after), Some(sign) if self.is_there(&name) || sign != "=")
             && self.is_there(&name)
         {
@@ -235,6 +253,14 @@ impl Compiler<'_> {
             }
         }
         Ok(Start::Command)
+    }
+    /// Whether -> comes after a name and blanks, or on the next line.
+    fn goes_on_with_call(&mut self, name: usize) -> bool {
+        let at = self.at;
+        self.go(name);
+        let ahead = self.ahead();
+        self.at = at;
+        self.text_at(ahead).starts_with(b"->")
     }
     /// Whether a path of members and items that starts here gets a value, or is another thing.
     fn path_or(&mut self, name: usize, other: Start) -> Result<Start> {
@@ -258,7 +284,14 @@ impl Compiler<'_> {
         let blank = self.blanks() > 0;
         let sign = sign_of(self.rest());
         let here = self.at;
+        let compares = sign.is_none() && self.starts(b"=") && !self.skips;
         self.at = at;
+        if compares {
+            let shown = self.shown(here);
+            return self.fail(format!(
+                "E1004: White space required before and after '=' at \"{shown}\""
+            ));
+        }
         match sign {
             Some(sign) => {
                 if !blank {
@@ -445,30 +478,31 @@ impl Compiler<'_> {
             }
         }
     }
-    /// An expression that does something.
+    /// An expression as a command. Measured: a name alone and a text alone are none.
     fn effect(&mut self, called: bool) -> Result<What> {
         let at = self.at;
         let value = self.expression()?;
-        let does = |code: &Expr| {
-            use Expr::*;
-            matches!(
-                code,
-                Call(..)
-                    | Builtin(..)
-                    | Length(_)
-                    | CallNamed(..)
-                    | CallValue(..)
-                    | Method(..)
-                    | NamedMethod(..)
-                    | Fixed(..)
-                    | New(..)
-            )
+        let text = self.text_at(at);
+        let count = self.at.col.saturating_sub(at.col).min(text.len());
+        let own = text[..count].trim_ascii_end();
+        let alone = match own {
+            [b'\'' | b'"', ..] => matches!(value.code, Expr::Value(Value::Text(_))),
+            own => own.iter().all(|b| is_word(b) || b":#&$@".contains(b)),
         };
-        if !called && !self.skips && !does(&value.code) {
+        if alone && self.at.row == at.row && !called && !self.skips {
             let shown = self.shown(at);
+            if let Expr::Function(_) = value.code {
+                return self.unknown_command(&shown);
+            }
             return self.fail(format!("E1207: Expression without an effect: {shown}"));
         }
         Ok(What::Do(value.code))
+    }
+    fn unknown_command<T>(&mut self, shown: &str) -> Result<T> {
+        match self.loose() {
+            true => self.fail(format!("E492: Not an editor command: {shown}")),
+            false => self.fail(format!("E476: Invalid command: {shown}")),
+        }
     }
 
     /// What gets a value, and the type that it has.
@@ -481,7 +515,7 @@ impl Compiler<'_> {
             return self.named_goal(&name);
         }
         (self.field_class, self.shared_class) = (None, None);
-        let Typed { code, kind } = self.path()?;
+        let Typed { code, kind, .. } = self.path()?;
         if self.skips {
             let goal = Goal {
                 target: Target::Nowhere,
@@ -628,19 +662,19 @@ impl Compiler<'_> {
                 Expr::Local(at) => Target::Local(at),
                 _ => Target::Nowhere,
             };
-            return Ok((goal(target), kind));
+            return Ok((goal(target), kind.plain()));
         }
         match self.found(name)? {
             Some(Found::Entry(Entry::Var(var))) => {
                 if var.hold.get() != Hold::Free {
                     return self.fail(format!("E46: Cannot change read-only variable \"{said}\""));
                 }
-                let kind = var.kind.borrow().clone();
+                let kind = var.kind.borrow().clone().plain();
                 Ok((goal(Target::Shared(var.slot.clone())), kind))
             }
             Some(Found::Variable(Expr::Shared(slot), kind)) => {
                 self.writes_shared(&slot)?;
-                Ok((goal(Target::Shared(slot)), kind))
+                Ok((goal(Target::Shared(slot)), kind.plain()))
             }
             Some(Found::Variable(Expr::Named(whole), _)) => {
                 Ok((goal(Target::Named(whole)), Type::Any))
@@ -673,7 +707,7 @@ impl Compiler<'_> {
                 if name.get(1) != Some(&b':') && !name.contains(&b'#') {
                     return self.fail(format!("E1089: Unknown variable: {said}"));
                 }
-                Ok((goal(Target::Named(name.to_vec())), kind))
+                Ok((goal(Target::Named(name.to_vec())), kind.plain()))
             }
         }
     }
@@ -711,7 +745,7 @@ impl Compiler<'_> {
             let value = self.heredoc()?;
             return self.gives(goal, &kind, value);
         }
-        self.operand();
+        self.operand()?;
         let value = self.expression()?;
         if self.skips {
             return Ok(What::Nothing);
@@ -904,7 +938,7 @@ impl Compiler<'_> {
         }
         self.blanks_around(at, "=")?;
         self.go(1);
-        self.operand();
+        self.operand()?;
         let value = self.expression()?;
         if self.skips {
             return Ok(What::Nothing);
@@ -1181,7 +1215,7 @@ impl Compiler<'_> {
         let value = if self.starts(b"<<") {
             self.heredoc()?
         } else {
-            self.operand();
+            self.operand()?;
             if self.rest().is_empty() {
                 return self.fail("E15: Invalid expression: \"\"");
             }
@@ -1203,7 +1237,7 @@ impl Compiler<'_> {
                 (kind, code)
             }
             None => {
-                let kind = match value.kind {
+                let kind = match value.whole() {
                     Type::Unknown => Type::Any,
                     Type::Class(Some(class)) => {
                         return self.fail(format!(
@@ -1844,7 +1878,7 @@ impl Compiler<'_> {
             }
             None => {
                 if let Some(making) = self.makings.last_mut() {
-                    making.found = making.found.common(&value.kind);
+                    making.found = making.found.common(&value.whole());
                 }
                 Ok(What::Return(Some(value.code)))
             }
@@ -2093,7 +2127,14 @@ impl Compiler<'_> {
         if let Some(rest) = self.modifiers(&line) {
             // A command of the script language comes after some modifiers.
             let count = line.len() - rest;
+            // A colon before a range stays with it.
+            let before = &line[..count];
+            let end = before.iter().rposition(|b| *b != b':' && !is_blank(b));
+            let end = end.map_or(0, |at| at + 1);
+            let colon = before[end..].iter().position(|b| *b == b':');
+            let count = colon.map_or(count, |at| end + at);
             self.go(count);
+            let sign: &[u8] = if colon.is_some() { b":" } else { b"" };
             let mut steps = Vec::new();
             self.command(&mut steps)?;
             if !matches!(
@@ -2112,7 +2153,7 @@ impl Compiler<'_> {
             else {
                 return Ok(What::Nothing);
             };
-            parts.insert(0, Part::Text(line[..count].to_vec()));
+            parts.insert(0, Part::Text([&line[..count], sign].concat()));
             return Ok(What::Command(parts));
         }
         let name: Vec<u8> = line
@@ -2153,20 +2194,25 @@ impl Compiler<'_> {
         if let Some(what) = self.redirection(&line)? {
             return Ok(what);
         }
+        if line.get(name.len()) == Some(&b':')
+            && matches!(
+                crate::script::full_name(&line).as_slice(),
+                b"global" | b"vglobal" | b"substitute"
+            )
+        {
+            let shown = shown(&line[name.len()..]);
+            return self.fail(format!("E1241: Separator not supported: {shown}"));
+        }
         let known = line.first().is_none_or(|b| !b.is_ascii_alphabetic())
             || !crate::script::full_name(&line).is_empty()
             || self.editor.has_command(&name) > 0
-            || name.first().is_some_and(u8::is_ascii_uppercase);
+            || super::late::has_command(&name);
         if !known {
             if self.skips {
                 self.over_command();
                 return Ok(What::Nothing);
             }
-            let shown = shown(&line);
-            return match self.loose() {
-                true => self.fail(format!("E492: Not an editor command: {shown}")),
-                false => self.fail(format!("E476: Invalid command: {shown}")),
-            };
+            return self.unknown_command(&shown(&line));
         }
         // The commands in braces after some go over lines.
         let more = matches!(

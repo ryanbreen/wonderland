@@ -13,6 +13,7 @@ mod commands;
 mod compile;
 mod declare;
 mod expressions;
+mod late;
 mod listing;
 mod members;
 mod older;
@@ -61,6 +62,8 @@ pub(crate) struct Nine {
     spare: Vec<run::Held>,
     /// The room of the names of such functions.
     names: Vec<Vec<u8>>,
+    /// Where the room for calls starts.
+    floor: Floor,
     /// How deep functions call each other, and how deep they did without a look at the option.
     depth: usize,
     deepest: usize,
@@ -74,6 +77,29 @@ pub(crate) struct Nine {
     pub texts: bool,
     /// Where :redir went before a function had it go to a variable of its own.
     pub redirected: Option<crate::redirect::Redirect>,
+}
+
+/// How many bytes the calls of functions can take of the stack. A program has 8 MB, and the
+/// last function needs room for its longest expression and for what the editor does for it.
+const ROOM: usize = 5 << 20;
+/// The place on the stack where the editor starts.
+struct Floor(usize);
+impl Default for Floor {
+    fn default() -> Self {
+        Self(here())
+    }
+}
+impl Floor {
+    /// Whether the calls of functions took all their room.
+    fn is_far(&self) -> bool {
+        // One that another thread made has its own room, and says nothing.
+        (ROOM..ROOM * 4).contains(&self.0.abs_diff(here()))
+    }
+}
+#[inline(never)]
+fn here() -> usize {
+    let one = 0_u8;
+    std::ptr::from_ref(std::hint::black_box(&one)).addr()
 }
 
 thread_local! {

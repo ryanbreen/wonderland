@@ -1128,7 +1128,7 @@ impl<'a> Machine<'a> {
             Some(known) => editor.builtin_known(known, given, out),
             None => editor.builtin(name.as_bytes(), given, out),
         })?;
-        builtins::fits_after(self.editor, name, &value)?;
+        builtins::fits_after(self.editor, name, &value, found.free)?;
         Ok(value)
     }
     /// The error of something that stays as it is.
@@ -1232,6 +1232,9 @@ impl Machine<'_> {
                 return Err(DEEP);
             }
             self.editor.nine.deepest = most;
+        }
+        if self.editor.nine.floor.is_far() {
+            return Err(DEEP);
         }
         let base = self.own.stack.len();
         let pushed = self.push_all(def, this, given);

@@ -1,7 +1,7 @@
 //! What the functions of the editor take and give, as Vim9 script checks it: Vim's reference
 //! manual, vim9.txt, "Type checking", and builtin.txt.
 use super::{
-    code::{Expr, Found},
+    code::{Expr, Found, Free},
     compile::Compiler,
     expressions::{mismatch, Typed},
     table::FUNCTIONS,
@@ -27,6 +27,7 @@ pub(super) fn found(name: &str) -> Found {
     Found {
         kinds: row(name).map(|(kinds, _)| kinds),
         known: crate::known::known(name.as_bytes()),
+        free: Free::Never,
     }
 }
 fn named(back: &str) -> Type {
@@ -206,11 +207,7 @@ pub(super) fn check(own: &mut Compiler, name: &'static str, given: &[Typed]) -> 
             ));
         }
         let takes = |want: &Type| want.takes(&one.kind) != Fit::No;
-        let number = |n: i64| matches!(one.code, Expr::Value(Value::Number(own)) if own == n);
-        let truth = letter == b'B'
-            && (number(0)
-                || number(1)
-                || matches!(one.code, Expr::Builtin(name, ..) if is_truth(name)));
+        let truth = letter == b'B' && one.truth;
         // A null is not one of these, though it fits a variable for them.
         let null = matches!(one.kind, Type::Null);
         if let (Some(first), true) = (wanted.first(), null || !wanted.iter().any(takes) && !truth) {
@@ -282,14 +279,24 @@ pub(super) fn check(own: &mut Compiler, name: &'static str, given: &[Typed]) -> 
             if !have.known {
                 return Ok(());
             }
+            let mut want = want;
+            let over = matches!(name, "map" | "filter" | "foreach" | "indexof");
+            if over && !own.is_declared(&given[0].code) {
+                // Nobody said what the items are, so map() can make them anything.
+                if name == "map" {
+                    want.returns = Type::Any;
+                }
+                if let Some(item) = want.params.get_mut(1) {
+                    *item = Type::Any;
+                }
+            }
             let count = have.params.len();
             if !matches!(name, "sort" | "uniq") && (have.least > 2 || count < 2 && !have.rest) {
                 return Err("E176: Invalid number of arguments");
             }
             // The compiler of a lambda does not know what it gets, only what it gives.
             let two = matches!(second.code, Expr::Closure(..) | Expr::Function(_));
-            let truth = matches!(want.returns, Type::Bool) && matches!(have.returns, Type::Number);
-            let gives = truth || want.returns.takes(&have.returns) != Fit::No;
+            let gives = want.returns.takes(&have.returns) != Fit::No;
             let pairs = want.params.iter().zip(&have.params);
             let takes = pairs.fold(true, |all, (want, have)| {
                 all && (want.is_open() || have.takes(want) != Fit::No)
@@ -375,7 +382,10 @@ const VARIABLES: [(&str, &str); 7] = [
 pub(super) fn type_of_variable(own: &[u8]) -> Type {
     let is = |name: &str| name.as_bytes() == own;
     let kind = VARIABLES.iter().find(|(_, names)| names.split(' ').any(is));
-    kind.map_or(Type::Any, |(kind, _)| named(kind))
+    match kind.map_or(Type::Any, |(kind, _)| named(kind)) {
+        Type::Number => Type::Truth,
+        kind => kind,
+    }
 }
 
 /// Check the arguments of a call that runs.
@@ -453,10 +463,22 @@ pub(super) fn fits(
     }
     Ok(())
 }
-/// Check what map() put into a list or a dictionary that was declared.
-pub(super) fn fits_after(editor: &mut Editor, name: &'static str, value: &Value) -> Result<()> {
+/// Check what map() put into a list or a dictionary that was declared. One that nothing else
+/// holds, and that has no variable, can have other items from now on.
+pub(super) fn fits_after(
+    editor: &mut Editor,
+    name: &'static str,
+    value: &Value,
+    free: Free,
+) -> Result<()> {
     if name != "map" {
         return Ok(());
+    }
+    let can = |holders| free == Free::Always || free == Free::Alone && holders == 1;
+    match value {
+        Value::List(list) if can(Rc::strong_count(list)) => list.free(),
+        Value::Dict(dict) if can(Rc::strong_count(dict)) => dict.free(),
+        _ => {}
     }
     let wrong = |item: &Type, value: &Value| (!item.admits(value)).then(|| Type::of(value));
     let found = match value {

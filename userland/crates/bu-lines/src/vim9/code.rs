@@ -136,11 +136,21 @@ pub(crate) enum Expr {
 }
 
 /// What is known of a function of the editor, so that a call looks for nothing: the letters of
-/// its arguments in this language, and the row that it has in `known`.
+/// its arguments in this language, the row that it has in `known`, and when the items that map()
+/// makes can be of another type.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Free {
+    Never,
+    /// If nothing else holds the list or the dictionary.
+    Alone,
+    Always,
+}
+/// See `Free`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Found {
     pub kinds: Option<&'static str>,
     pub known: Option<&'static crate::known::Known>,
+    pub free: Free,
 }
 
 /// Where a command puts a value.

@@ -30,6 +30,9 @@ pub(crate) enum Type {
     Null,
     Bool,
     Number,
+    /// The type of a variable, or of what a function gives, that began as 0, 1, or an answer
+    /// such as that of exists(). It is a number that can go where a bool is wanted.
+    Truth,
     Float,
     Text,
     Blob,
@@ -144,6 +147,7 @@ impl PartialEq for Type {
                 (Some(a), Some(b)) => Rc::ptr_eq(a, b),
                 (a, b) => a.is_none() && b.is_none(),
             },
+            (Number, Truth) | (Truth, Number) => true,
             _ => std::mem::discriminant(self) == std::mem::discriminant(other),
         }
     }
@@ -165,8 +169,15 @@ impl Type {
         use Type::*;
         !matches!(
             self,
-            Bool | Number | Float | Text | Blob | Job | Channel | Null | Void
+            Bool | Number | Truth | Float | Text | Blob | Job | Channel | Null | Void
         )
+    }
+    /// The same type where nothing asks for a bool.
+    pub fn plain(self) -> Self {
+        match self {
+            Type::Truth => Type::Number,
+            kind => kind,
+        }
     }
     pub fn is_open(&self) -> bool {
         matches!(self, Type::Any | Type::Unknown)
@@ -192,7 +203,7 @@ impl Type {
             Type::Void => out.push_str("void"),
             Type::Null => out.push_str("special"),
             Type::Bool => out.push_str("bool"),
-            Type::Number => out.push_str("number"),
+            Type::Number | Type::Truth => out.push_str("number"),
             Type::Float => out.push_str("float"),
             Type::Text => out.push_str("string"),
             Type::Blob => out.push_str("blob"),
@@ -272,6 +283,7 @@ impl Type {
                 false if want.is_a(have) => Fit::Later,
                 false => Fit::No,
             },
+            (Bool, Truth) => Fit::Yes,
             (a, b) if a == b => Fit::Yes,
             _ => Fit::No,
         }
@@ -309,6 +321,7 @@ impl Type {
                 Some(class) => Object(Some(class)),
                 None => Any,
             },
+            // Measured: the first one says whether a number can be a bool.
             (a, b) if a == b => a.clone(),
             _ => Any,
         }
@@ -373,7 +386,7 @@ impl Type {
         let free = |own: Option<Rc<Type>>| depth < DEPTH && own.is_none_or(|own| own.is_open());
         match (self, value) {
             (Type::Any | Type::Unknown, _)
-            | (Type::Number, Value::Number(_))
+            | (Type::Number | Type::Truth, Value::Number(_))
             | (Type::Text, Value::Text(_))
             | (Type::Float, Value::Float(_))
             | (Type::Bool, Value::Special(Special::True | Special::False)) => true,
