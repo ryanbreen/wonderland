@@ -177,7 +177,8 @@ impl Sources {
                 }
                 "files" if std::path::Path::new("/etc/hosts").exists() => Status::NotFound,
                 "files" => Status::Unavailable,
-                _ if has_getent => return Who::System,
+                // This machine knows all its own names.
+                _ if has_getent && source.name != MACHINE => return Who::System,
                 MACHINE if is_own && source.ends(Status::Success) => {
                     return if who == Who::Servers { Who::ServersFirst } else { Who::Machine };
                 }
@@ -331,16 +332,13 @@ enum Answer {
     Nowhere,
 }
 
-/// Ask for a name, and for what the search list makes of it. The addresses come
-/// in the order of the name server, the ones of IPv4 first.
-pub fn find(name: &[u8], rules: &Resolver, family: Family) -> io::Result<Host> {
+/// What a name can stand for by the rules of resolv.conf(5), in the order to ask for it, each with
+/// whether the search list has a part in it.
+pub fn spellings(name: &[u8], rules: &Resolver) -> Vec<(bool, Vec<u8>)> {
     let (own, whole) = match name.strip_suffix(b".") {
         Some(own) => (own, true),
         None => (name, false),
     };
-    if own.is_empty() || !fits(own) {
-        return Err(unknown());
-    }
     let dots = own.iter().filter(|b| **b == b'.').count();
     let mut names = Vec::new();
     if !whole {
@@ -360,9 +358,18 @@ pub fn find(name: &[u8], rules: &Resolver, family: Family) -> io::Result<Host> {
     // Once is enough for the name as it is.
     let mut tried = false;
     names.retain(|(searched, _)| *searched || !std::mem::replace(&mut tried, true));
+    names
+}
+/// Ask for a name, and for what the search list makes of it. The addresses come
+/// in the order of the name server, the ones of IPv4 first.
+pub fn find(name: &[u8], rules: &Resolver, family: Family) -> io::Result<Host> {
+    let own = name.strip_suffix(b".").unwrap_or(name);
+    if own.is_empty() || !fits(own) {
+        return Err(unknown());
+    }
     let (mut bare, mut failed, mut silent) = (false, false, false);
     let mut own = None;
-    for (at, (searched, name)) in names.into_iter().enumerate() {
+    for (at, (searched, name)) in spellings(name, rules).into_iter().enumerate() {
         // A name too long for DNS is no host's.
         let Ok(wire) = message::name(&name, &[0]) else {
             continue;

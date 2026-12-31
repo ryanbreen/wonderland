@@ -1,0 +1,7 @@
+replay window set, but replay protection not enabled. did you mean 'replay on window 5'?
+Command failed -:6
+replay protection enabled, but no window set. did you mean 'replay on window VALUE'?
+Command failed -:7
+invalid combination of send_sci/end_station/scb
+Command failed -:8
+Error: argument "4" is wrong: expected an { 0..3 }

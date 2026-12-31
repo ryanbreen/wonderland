@@ -182,7 +182,12 @@ impl Printer<'_> {
                     }
                     _ => self.expr(a),
                 };
-                format!("{left} {} {}", op.sign(), self.value(b, Between::Group))
+                let right = self.value(b, Between::Group);
+                match b.node {
+                    // Words that no type was given to yet.
+                    Node::Binary(..) => format!("{left} {} ({right})", op.sign()),
+                    _ => format!("{left} {} {right}", op.sign()),
+                }
             }
             Node::Payload(p) => payload(p),
             Node::Exthdr(x) => exthdr(x),

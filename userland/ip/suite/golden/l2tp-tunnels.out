@@ -1,0 +1,18 @@
+Tunnel 1, encap UDP
+  From 10.1.0.2 to 10.1.0.9
+  Peer tunnel 2
+  UDP source / dest ports: 5000/6000
+  UDP checksum: enabled
+Tunnel 3, encap IP
+  From 2001:db8:1::2 to 2001:db8::9
+  Peer tunnel 4
+Tunnel 5, encap UDP
+  From 2001:db8:1::2 to 2001:db8::9
+  Peer tunnel 6
+  UDP source / dest ports: 5000/6000
+  UDP checksum: disabled
+Tunnel 7, encap UDP
+  From 2001:db8:1::2 to 2001:db8::9
+  Peer tunnel 8
+  UDP source / dest ports: 5000/6000
+  UDP checksum: enabled

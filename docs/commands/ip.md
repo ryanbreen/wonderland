@@ -2,16 +2,16 @@
 
 # ip
 
-Show, watch, and change addresses, links, routes, neighbours, rules, next hops, tunnel devices, and network namespaces.
+Show, watch, and change addresses, links, routes, neighbours, rules, next hops, tunnels, and network namespaces.
 
-Compared with **iproute2 6.15.0**, the version in Debian 13, in all of its [188 test cases](../../userland/ip/suite).
+Compared with **iproute2 6.15.0**, the version in Debian 13, in 188 of its [226 test cases](../../userland/ip/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. [Limits](#limits) and [Differences](#differences) have more.
+> See [Limits](#limits) and [Differences](#differences) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Addresses](#addresses) · [Links](#links) · [Kinds of link](#kinds-of-link) · [Routes](#routes) · [Encapsulation](#encapsulation) · [Next hops](#next-hops) · [Neighbours](#neighbours) · [Rules](#rules) · [Neighbour tables](#neighbour-tables) · [IPv6 tokens](#ipv6-tokens) · [TCP metrics](#tcp-metrics) · [Statistics of links](#statistics-of-links) · [Monitor](#monitor) · [Multicast addresses](#multicast-addresses) · [Multicast routes](#multicast-routes) · [Tunnel devices](#tunnel-devices) · [VRF devices](#vrf-devices) · [IPsec](#ipsec) · [Settings of protocols](#settings-of-protocols) · [Network namespaces](#network-namespaces) · [Exit status](#exit-status) · [Files](#files) · [Limits](#limits) · [Differences](#differences) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Addresses](#addresses) · [Links](#links) · [Kinds of link](#kinds-of-link) · [Routes](#routes) · [Encapsulation](#encapsulation) · [Next hops](#next-hops) · [Neighbours](#neighbours) · [Rules](#rules) · [Neighbour tables](#neighbour-tables) · [IPv6 tokens](#ipv6-tokens) · [TCP metrics](#tcp-metrics) · [Statistics of links](#statistics-of-links) · [Monitor](#monitor) · [Multicast addresses](#multicast-addresses) · [Multicast routes](#multicast-routes) · [Tunnels over ip](#tunnels-over-ip) · [L2tp](#l2tp) · [Macsec](#macsec) · [Multipath TCP](#multipath-tcp) · [Tunnel devices](#tunnel-devices) · [VRF devices](#vrf-devices) · [IPsec](#ipsec) · [Settings of protocols](#settings-of-protocols) · [Network namespaces](#network-namespaces) · [Exit status](#exit-status) · [Files](#files) · [Limits](#limits) · [Differences](#differences) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -50,6 +50,21 @@ ip xfrm policy add src 192.0.2.2 dst 192.0.2.1 dir in \
     tmpl proto esp reqid 1 mode transport
 ```
 
+Give a link of MACsec its keys from a file that only root can read, or from a pipe. Its lines are like "macsec add macsec0 tx sa 0 pn 1 on key 01 KEY".
+
+```sh
+ip -batch /etc/macsec.keys
+gpg --decrypt /etc/macsec.keys.gpg | ip -batch -
+```
+
+Join the networks of two sites with a tunnel, seen from the first one.
+
+```sh
+ip tunnel add site2 mode gre local 192.0.2.1 remote 198.51.100.1 ttl 64
+ip link set site2 up
+ip route add 10.2.0.0/16 dev site2
+```
+
 ## Usage
 
 ```
@@ -57,7 +72,7 @@ ip [OPTION]... OBJECT [COMMAND [ARGUMENT]...]
 ip [-force] -batch FILE
 ```
 
-OBJECT is address, addrlabel, link, maddress, monitor, mroute, mrule, neigh, netconf, netns, nexthop, ntable, route, rule, stats, `tcp_metrics`, token, tuntap, vrf, or xfrm. It and its command may be cut short, as in "ip a" and "ip r s". Without a command, ip shows the object, but xfrm needs state, policy, or monitor, and with the command help, the arguments that the object takes, with exit status 255. The words that choose routes, rules, and neighbors may be cut short too, as in "ip r s t all", and so may many of the ones that describe a new one, and types such as blackhole. A device may be named with a label, as in eth0:1, which stands for eth0. link show alone refuses that.
+OBJECT is address, addrlabel, fou, l2tp, link, macsec, maddress, monitor, mptcp, mroute, mrule, neigh, netconf, netns, nexthop, ntable, route, rule, stats, `tcp_metrics`, token, tunnel, tuntap, vrf, or xfrm. It and its command may be cut short, as in "ip a" and "ip r s". Without a command, ip shows the object, but xfrm needs state, policy, or monitor, and with the command help, the arguments that the object takes, with exit status 255. The words that choose routes, rules, and neighbors may be cut short too, as in "ip r s t all", and so may many of the ones that describe a new one, and types such as blackhole. A device may be named with a label, as in eth0:1, which stands for eth0. link show alone refuses that.
 
 ## Options
 
@@ -172,7 +187,7 @@ Each option may start with one dash or two.
   Change the settings of a kind of link. KIND is the kind that the link has, or, for one that is a port of a bridge or bond, `bridge_slave` or `bond_slave`.
 
 - **`link add [link DEVICE] [name] NAME [SETTING]... [index N] [numtxqueues N] [numrxqueues N] type KIND [ARGUMENT]...`**\
-  Add a virtual link. bond, bridge, dummy, geneve, hsr, ifb, ipvlan, ipvtap, macvlan, macvtap, netkit, nlmon, vcan, veth, vlan, vrf, vxcan, vxlan, and xfrm are kinds of link, and [Kinds of link](#kinds-of-link) has their arguments.
+  Add a virtual link. amt, bareudp, bond, bridge, dummy, erspan, geneve, gre, gretap, gtp, hsr, ifb, ip6erspan, ip6gre, ip6gretap, ip6tnl, ipip, ipvlan, ipvtap, macsec, macvlan, macvtap, netkit, nlmon, sit, vcan, veth, vlan, vrf, vti, vti6, vxcan, vxlan, and xfrm are kinds of link, and [Kinds of link](#kinds-of-link) has their arguments.
 
 - **`link delete {[dev] IFACE | group GROUP} [type KIND [ARGUMENT]...]`**\
   Delete a link, or a group of links. The arguments are read and change nothing.
@@ -193,6 +208,12 @@ Each option may start with one dash or two.
 
 A switch is on or off, or 0 or 1. The kernel checks the numbers, and refuses the ones that it cannot use.
 
+- **`amt`**\
+  Multicast through a network that has none (RFC 7450). mode is gateway or relay, local is an address, and dev the device under the link. discovery is the address that a gateway asks for a relay. `relay_port` and `gateway_port` are ports, and `max_tunnels` is a number.
+
+- **`bareudp`**\
+  Packets in UDP without a header of their own. dstport is the port, and ethertype what the packets are: ipv4, ipv6, `mpls_uc`, `mpls_mc`, or a number. srcportmin is the lowest port that they come from. multiproto takes both versions of IP, or both kinds of MPLS.
+
 - **`bridge`**\
   Times are in hundredths of a second: `forward_delay`, `hello_time`, `max_age`, `ageing_time`, `mcast_last_member_interval`, `mcast_membership_interval`, `mcast_querier_interval`, `mcast_query_interval`, `mcast_query_response_interval`, and `mcast_startup_query_interval`. The other numbers are `stp_state`, priority, `vlan_filtering`, `vlan_default_pvid`, `vlan_stats_enabled`, `vlan_stats_per_port`, `fdb_max_learned`, `mcast_snooping`, `mcast_router`, `mcast_query_use_ifaddr`, `mcast_querier`, `mcast_hash_elasticity`, `mcast_hash_max`, `mcast_last_member_count`, `mcast_startup_query_count`, `mcast_stats_enabled`, `mcast_igmp_version`, `mcast_mld_version`, `nf_call_iptables`, `nf_call_ip6tables`, and `nf_call_arptables`. The switches are `no_linklocal_learn`, `mcast_vlan_snooping`, and `mst_enabled`. `vlan_protocol` is 802.1Q or 802.1ad, `group_fwd_mask` is a mask, `group_address` is a hardware address, and `fdb_flush` forgets the addresses that the bridge learned.
 
@@ -208,11 +229,23 @@ A switch is on or off, or 0 or 1. The kernel checks the numbers, and refuses the
 - **`geneve`**\
   id is the number of the network, or external leaves it to each packet. remote is the address of the other end, and dstport its port. ttl is a number, auto, or inherit. tos is a number, a name, or inherit. df is set, unset, or inherit. flowlabel is a number. innerprotoinherit carries packets without an Ethernet header. udpcsum, udp6zerocsumtx, and udp6zerocsumrx turn a part on, and off with no before the word. link set needs id and remote again, and changes ttl, tos, df, and flowlabel.
 
+- **`gre`**, **`gretap`**, **`erspan`**, **`ip6gre`**, **`ip6gretap`**, **`ip6erspan`**\
+  GRE over IPv4, or over IPv6 for the last three. gre and ip6gre carry packets, and the others Ethernet frames. The settings of [Tunnels over ip](#tunnels-over-ip) hold for them, with these beside: key, for both ways, or ikey and okey, is a number or four of them with dots, and nokey takes it away. seq numbers the packets, and csum adds a checksum, both with i or o before them for one way, and no before that to turn it off. For erspan and ip6erspan, which need seq and a key, `erspan_ver` is 0, 1, or 2, erspan is a number for version 1, and `erspan_dir` ingress or egress and `erspan_hwid` N are for version 2.
+
+- **`gtp`**\
+  The tunnels of mobile networks. role is ggsn or sgsn, hsize is the size of the table, up to 131071, and `restart_count` is a number up to 255.
+
 - **`hsr`**\
   slave1 and slave2 are the two devices of the ring, and interlink the one that leads to hosts without a ring of their own. supervision is the last byte of the address that the ring is watched by. version is 0 or 1, and proto is 0 for HSR or 1 for PRP.
 
+- **`ipip`**, **`sit`**, **`ip6tnl`**\
+  Packets in IPv4, for ipip and sit, or in IPv6. The settings of [Tunnels over ip](#tunnels-over-ip) hold for them. mode says what may be inside: for ipip, it is ipip, mplsip, or any, for sit, ip6ip, ipip, mplsip, or any, and for ip6tnl, ip6ip6, ipip6, or any. For sit, isatap turns ISATAP (RFC 5214) on, and 6rd-prefix PREFIX, 6rd-relay\_prefix PREFIX, and 6rd-reset are for 6rd (RFC 5969).
+
 - **`ipvlan`**, **`ipvtap`**\
   mode is l2, l3, or l3s. bridge, private, and vepa say how the links of one device reach each other.
+
+- **`macsec`**\
+  A link of IEEE 802.1AE over the device that link names. port, with address LLADDR before it if it is not the device's own, or sci, in hexadecimal digits, names its secure channel. cipher is default, gcm-aes-128, gcm-aes-256, gcm-aes-xpn-128, or gcm-aes-xpn-256, and icvlen the length of the check value, from 8 to 16 bytes. The switches are encrypt, `send_sci`, `end_station`, scb, protect, and replay, which needs window N. validate is strict, check, or disabled, encodingsa is the association that is sent with, from 0 to 3, and offload is mac, phy, or off. [Macsec](#macsec) gives such a link its keys.
 
 - **`macvlan`**, **`macvtap`**\
   mode is private, vepa, bridge, passthru, or source. flag is nopromisc, nodst, or null. bcqueuelen and bclim are numbers. For the source mode, macaddr add LLADDR, macaddr del LLADDR, macaddr set \[LLADDR]..., and macaddr flush change the addresses that the link takes.
@@ -228,6 +261,9 @@ A switch is on or off, or 0 or 1. The kernel checks the numbers, and refuses the
 
 - **`vrf`**\
   table is the routing table for the links whose master this one is. [VRF devices](#vrf-devices) has more.
+
+- **`vti`**, **`vti6`**\
+  Tunnels for IPsec. Of the settings of [Tunnels over ip](#tunnels-over-ip), they take local, remote, dev, and fwmark. key, ikey, and okey are the marks that the policies of xfrm look for.
 
 - **`vxlan`**\
   id is the number of the network, or external leaves it to each packet. remote, group, and local are addresses, dev is the device under the link, and dstport N and srcport FIRST LAST are ports. ttl is a number, auto, or inherit. tos is a number, a name, or inherit. df is set, unset, or inherit. flowlabel and `reserved_bits` are numbers. ageing is in seconds, or none, and maxaddress is a number, or unlimited. gbp and gpe name the extensions. learning, proxy, rsc, l2miss, l3miss, udpcsum, udp6zerocsumtx, udp6zerocsumrx, remcsumtx, remcsumrx, localbypass, and vnifilter turn a part on, and off with no before the word.
@@ -414,6 +450,128 @@ What the kernel remembers of the hosts that it had TCP connections to, and uses 
 - **`mroute show [[to] PREFIX] [from PREFIX] [iif IFACE] [table TABLE]`**\
   List the routes that a multicast routing daemon set: source, group, input, and outputs. `-s` adds the packets and bytes. `-6` shows those of IPv6.
 
+## Tunnels over ip
+
+link add and link set take these settings for each kind of tunnel over IPv4 and IPv6. link set keeps those that it doesn't name.
+
+- **`local ADDRESS`**, **`remote ADDRESS`**\
+  The two ends, or any. A group of hosts may be the remote end of gre and gretap.
+
+- **`dev IFACE`**\
+  The device that the packets leave through.
+
+- **`ttl N`**, **`tos N`**\
+  The fields of the outer header, from 1 to 255 for ttl, or inherit, to copy them. Over IPv6 their names are hoplimit and tclass too, flowlabel is a number or inherit, encaplimit a number or none, and dscp inherit copies the class into the inner header on the way in.
+
+- **`pmtudisc`**, **`ignore-df`**\
+  Look for the largest packet that fits, which is the usual setting over IPv4, or ignore the mark that a packet must not be split. no before the word turns each off. ttl needs pmtudisc.
+
+- **`allow-localremote`**\
+  Let the remote end be an address of this host, over IPv6.
+
+- **`fwmark N`**\
+  Mark the outer packets. Over IPv6, inherit copies the mark.
+
+- **`external`**\
+  Leave the ends to each packet.
+
+- **`encap fou|gue|none`**\
+  Carry the tunnel in UDP. encap-sport is a port or auto, encap-dport is a port, and encap-csum, encap-csum6, and encap-remcsum turn a checksum on, and off with no before the word. fou opens the port on the other end.
+
+- **`tunnel show [[name] NAME] [mode MODE] [remote ADDRESS] [local ADDRESS] [dev IFACE]`**\
+  List the tunnels over IPv4, or over IPv6 with `-6`, except those that carry Ethernet frames. `-s` adds what they counted.
+
+- **`tunnel add [name] NAME mode MODE [SETTING]...`**\
+  Make a tunnel. MODE is ipip, gre, sit, isatap, or vti, and over IPv6 ip6ip6, ipip6, any, ip6gre, or vti6. The settings are those above and those of its kind.
+
+- **`tunnel change [name] NAME [SETTING]...`**\
+  Change a tunnel.
+
+- **`tunnel del [name] NAME`**\
+  Delete it.
+
+- **`tunnel 6rd dev NAME [6rd-prefix PREFIX] [6rd-relay_prefix PREFIX] [6rd-reset]`**\
+  Set the networks of 6rd.
+
+- **`fou show`**\
+  List the ports of UDP that take tunnels with encap.
+
+- **`fou add port PORT ipproto PROTOCOL|gue [local ADDRESS] [peer ADDRESS peer_port PORT] [dev IFACE]`**\
+  Open a port. ipproto says which protocol is inside, and gue leaves it to a header. `-6` makes it a port of IPv6.
+
+- **`fou del port PORT [local ADDRESS] [peer ADDRESS peer_port PORT] [dev IFACE]`**\
+  Close it.
+
+## L2tp
+
+These are tunnels of version 3 (RFC 3931) that the kernel carries without a daemon.
+
+- **`l2tp add tunnel tunnel_id ID peer_tunnel_id ID local ADDRESS remote ADDRESS [SETTING]...`**\
+  Make a tunnel. SETTING is encap udp, the usual one, with `udp_sport` PORT and `udp_dport` PORT, or encap ip. `udp_csum`, `udp6_csum_tx`, and `udp6_csum_rx` turn a checksum on or off.
+
+- **`l2tp add session tunnel_id ID session_id ID peer_session_id ID [SETTING]...`**\
+  Make a session in it, which is a link that carries Ethernet frames. SETTING is name NAME, cookie HEX and `peer_cookie` HEX with 8 or 16 digits, `l2spec_type` default or none, and seq none, send, recv, or both.
+
+- **`l2tp show tunnel [tunnel_id ID]`**\
+  List the tunnels.
+
+- **`l2tp show session [tunnel_id ID] [session_id ID]`**\
+  List the sessions.
+
+- **`l2tp del tunnel tunnel_id ID`**\
+  Delete a tunnel with all of its sessions.
+
+- **`l2tp del session tunnel_id ID session_id ID`**\
+  Delete one session.
+
+## Macsec
+
+A key on the command line can be seen by every user of the host. Put the line in a file that only root can read, and give that to `-batch`, which reads a pipe too. No error shows a key, and none shows a word that is long enough to be one.
+
+- **`macsec show [IFACE]`**\
+  Show the links of MACsec with their channels and associations. `-s` adds what they counted. Keys are shown by their names alone.
+
+- **`macsec add|set IFACE tx sa N [SETTING]...`**\
+  Add or change an association to send with. SETTING is pn N, or xpn N for the ciphers with xpn in their name, on or off, and for add, key ID KEY, with ID and KEY in hexadecimal digits. With xpn, add needs salt and ssci too.
+
+- **`macsec add|set IFACE rx CHANNEL [sa N] [SETTING]...`**\
+  Add or change a channel to receive from, or an association in it. CHANNEL is sci HEX, or port N and address LLADDR.
+
+- **`macsec del IFACE tx sa N`**\
+  Delete an association to send with.
+
+- **`macsec del IFACE rx CHANNEL [sa N]`**\
+  Delete a channel to receive from, or an association in it.
+
+- **`macsec offload IFACE mac|phy|off`**\
+  Say where the work is done.
+
+## Multipath TCP
+
+- **`mptcp endpoint show [id ID]`**\
+  List the addresses that connections of multipath TCP (RFC 8684) use.
+
+- **`mptcp endpoint add ADDRESS [dev IFACE] [port PORT] [id ID] [FLAG]...`**\
+  Add an address. FLAG is signal, to tell the other end of it, subflow, to open another flow from it, backup, fullmesh, or nobackup or nofullmesh for the absence of one. port needs signal, which fullmesh excludes.
+
+- **`mptcp endpoint delete id ID [ADDRESS]`**\
+  Delete one. The address goes with ID 0.
+
+- **`mptcp endpoint change {id ID | ADDRESS} FLAG...`**\
+  Set backup or fullmesh of one, or take it away with nobackup or nofullmesh.
+
+- **`mptcp endpoint flush`**\
+  Delete all of them.
+
+- **`mptcp limits [show]`**\
+  Show how many more flows a connection may have, and how many addresses of the other end it takes.
+
+- **`mptcp limits set [subflows N] [add_addr_accepted N]`**\
+  Set these.
+
+- **`mptcp monitor`**\
+  Print what happens to connections, until a signal ends ip.
+
 ## Tunnel devices
 
 - **`tuntap show`**\
@@ -561,51 +719,38 @@ The names of tables, protocols, scopes, groups, and realms come from `/etc/iprou
 
 A batch that runs with `-n` in a namespace that has files in `/etc/netns` cannot add or attach a name, because no other process would see it.
 
-These parts of ip are left out: the other objects, which are fou, ila, ioam, l2tp, macsec, mptcp, sr, and tunnel; a program for xdp, xdpgeneric, xdpdrv, or xdpoffload; and, for a new route or next hop, encap bpf, ioam6, and rpl, and endpoint of encap seg6local, though one that is there is shown. Each is refused with an error.
+These parts of ip are left out: the objects ila, ioam, and sr; prl of tunnel, for the routers of ISATAP; a program for xdp, xdpgeneric, xdpdrv, or xdpoffload; and, for a new route or next hop, encap bpf, ioam6, and rpl, and endpoint of encap seg6local, though one that is there is shown. Each is refused with an error.
 
-Of the tunnels, ip makes geneve and vxlan alone: amt, bareudp, erspan, gre, gretap, gtp, ip6erspan, ip6gre, ip6gretap, ip6tnl, ipip, sit, vti, and vti6 are refused before the kernel is asked. can, dsa, ipoib, macsec, netdevsim, pfcp, rmnet, team, `virt_wifi`, and wwan links take no arguments here, and one is refused by name. `-d` shows the settings of a link of the kinds erspan, gre, gretap, ip6erspan, ip6gre, ip6gretap, ip6tnl, ipip, sit, vti, and vti6 that is there, and only the name of the others.
+can, dsa, ipoib, netdevsim, pfcp, rmnet, team, `virt_wifi`, and wwan links take no arguments here, and one is refused by name. `-d` shows only the name of these kinds.
 
 ## Differences
 
-Where the original program does something else, ip is stricter or says more:
+This is what ip does where a script may expect something else:
 
-- More than 16 addresses for a bond are an error. The original leaves out the rest and says nothing.
-- `-echo` with `-j` prints a list of objects for a route, a rule, and a next hop. The JSON of the original has two braces for one there, and cannot be parsed.
-- A batch with `-echo` prints a link when a line makes it, and again when a later line deletes it. The original leaves out the second.
-- A setting after the name in link delete is an error, and the original ignores it.
-- `protodown_reason` 31 is listed like the others. The original leaves it out.
-- Every vf N of a link set counts. The original sends each in a list of its own, and the kernel heeds only the last. A vf is an error in link add, where the original ignores it, and a mac of the wrong length is refused.
-- route get with connected asks the second time from the address that the first answer prefers, as the original's manual page says. The original asks the same question twice.
-- With `-j`, links that a filter leaves out are not in the list. The original has an empty object, {}, for some of them.
-- address save heeds every word of show. The original heeds only the device, and saves the rest too.
-- A filter after address, route, or rule restore is an error. The original ignores it, and adds all of the file.
-- address, route, and rule restore go on after something that the kernel refuses, and route restore adds a route by several next hops, or by nhid, after the routes that it needs. The original stops at one, and leaves the rest of the routes out.
-- vrf exec in a namespace without a name has a control group of its own. The original uses the group of the first namespace, and so moves the sockets of that namespace's VRF of the same name to another device.
-- nexthop show and nexthop flush heed every word. The original heeds nothing beside id, and takes protocol 0 for any protocol, so its flush deletes more.
-- monitor follows a device's new name. The original goes on with the one that the device had when ip started.
-- route restore reads a pipe. The original needs a file that it can read twice.
-- Each row of monitor and address showdump ends its line with `-br` too. The original prints short rows after one another on one line.
-- The JSON of tuntap show `-d` names each process in an object of its own. That of the original cannot be parsed. route showdump and netconf show for one family print JSON when it is asked for, and the original prints text.
-- A next hop's weight of more than 256 is shown. The original shows such a weight without its high part.
-- maddress add needs an address. The original adds one of zeros without it, and in a batch it repeats its first change in place of the later ones.
-- netconf show, token list, and a second prefix after `tcp_metrics` show refuse a word that they don't know or cannot use, and the original ignores it.
-- ntable change refuses a number that needs more than 32 bits where the kernel keeps no more. The original keeps the low part.
-- `tcp_metrics` takes source beside an address, which the original calls a duplicate. It prints how long ago a Fast Open request was lost in seconds. The original divides the time by a thousand too often.
-- encap seg6 needs mode and segs, and hmac a number. The original sends the kernel an empty segment, or no key, in their place. encap mpls may be the last word of a route.
-- `-M` with an object that has no part in MPLS is an error. The original shows nothing, or passes on an error of the kernel. mrule takes a PREFIX, which the original cannot read.
-- monitor all dev IFACE leaves out the statistics of other devices too, and stats show ends its lines with `-o`. The original does neither.
-- xfrm refuses a device that does not exist in a selector, and a protocol above 255. The original puts every device, or tcp, in their place, so that a policy takes in more or other packets than it says.
-- xfrm policy deleteall deletes policies of ptype sub, and those with a mark or an `if_id`, too. The original does not find them, and stops there with an error. It leaves policies for more packets than the selector says, such as those with a shorter prefix, or for every type where the selector has type 0. The original deletes them.
-- `-6` xfrm policy get and delete, with a selector without addresses, take the policy of IPv6. The original takes the one of IPv4.
-- xfrm monitor nokeys hides the keys. The original shows them. An error about a key of xfrm state, or about a word where a key may stand by mistake, does not show the word, because the errors of a script can end up in a log. The original shows it.
-- A batch goes on after xfrm state or policy, show or deleteall, and with `-force` after an error of the kernel for xfrm. The original ends the batch there, and after show or deleteall its status is 0.
-- `-s` with xfrm state shows seq as one hexadecimal number. The original prints decimal digits after 0x, with the bytes in the other order.
+- A word that a command cannot use is an error everywhere: after the name in link delete, after restore, in netconf show, token list, `tcp_metrics` show, macsec, and l2tp, and vf for a new link. So are more than 16 addresses for a bond, a mac of the wrong length for a vf, maddress add without an address, and a number that is too great for its field.
+- A filter holds for every row that a list has: in address save, nexthop show and flush, monitor, stats show, and l2tp show session. With `-j`, what is left out has no place in the list.
+- `-j` prints JSON that every reader can parse, for `-echo`, tuntap show, showdump, netconf show, and mptcp limits too. `-o` and `-br` end each row with a line break.
+- Every vf N of a link set counts. `protodown_reason` 31 is listed like the others.
+- A batch with `-echo` prints a link when a line makes it, and again when a later line deletes it.
+- route get with connected asks the second time from the address that the first answer prefers.
+- address, route, and rule restore go on after something that the kernel refuses, and route restore adds a route by several next hops, or by nhid, after the routes that it needs. It reads a pipe too.
+- vrf exec in a namespace without a name has a control group of its own.
+- monitor follows a device's new name.
+- `tcp_metrics` takes source beside an address, and prints how long ago a Fast Open request was lost in seconds.
+- encap seg6 needs mode and segs, and hmac a number. encap mpls may be the last word of a route.
+- `-M` with an object that has no part in MPLS is an error. mrule takes a PREFIX.
+- fou, tunnel, and the changes of macsec, l2tp, and mptcp exit with a status other than 0 when they changed nothing. macsec needs a port with an address, a key of 16 or 32 bytes, and a salt of 12, and mptcp endpoint change an ID or an address.
+- tunnel works over rtnetlink(7), as link does. It shows vti and vti6 without the fields that they don't have.
+- xfrm policy deleteall deletes policies of every ptype, and those with a mark or an `if_id`, and only the policies that the selector names exactly. `-6` xfrm policy get and delete, with a selector without addresses, take the policy of IPv6.
+- xfrm monitor nokeys hides the keys. An error about a key of xfrm state or macsec, or about a word where a key may stand by mistake, does not show the word, because the errors of a script can end up in a log.
+- A batch goes on after xfrm state or policy, show or deleteall, and with `-force` after an error of the kernel for xfrm.
+- `-s` with xfrm state shows seq as one hexadecimal number.
 
 ## Where it works
 
-ip uses rtnetlink(7) on Linux and Breenix. Breenix's kernel lists links, and sets one up or down, its MTU, and its name while it is down. For IPv4 and IPv6 it lists, adds, changes, and deletes addresses, routes of the main table, and neighbors, and says which way a packet takes (route get). A route there is unicast or unreachable and has a gateway, onlink too, a device, and a metric. One of IPv6 may have an end, as an IPv6 address may. monitor shows changes of links, addresses, routes, and neighbors, and those of other objects never come.
+ip uses rtnetlink(7) on Linux and Breenix. Breenix's kernel lists links, and sets one up or down, its MTU, and its name while it is down. For IPv4 and IPv6 it lists, adds, changes, and deletes addresses, routes of the main table, and neighbors, and says which way a packet takes (route get). A route there is unicast or unreachable and has a gateway, onlink too, a device, and a metric. One of IPv6 may have an end, as an IPv6 address may. monitor shows changes of links, addresses, routes, and neighbors, and those of other objects never come. It makes and deletes links of the type bond, with the settings that its message names, and TUN and TAP devices of one queue (tuntap).
 
-Breenix's kernel refuses the rest with a message, mostly with status 2: links that are made or deleted and their other settings, routes with src or in another table, a peer address, an IPv4 address with a lifetime, IPv6 addresses on lo, proxies, network namespaces, rule, nexthop, netconf, ntable, mroute, addrlabel, stats, `tcp_metrics`, and xfrm.
+Breenix's kernel refuses the rest with a message, mostly with status 2: links of every other type, tunnels among them, their other settings, macsec, mptcp, l2tp, and fou, routes with src or in another table, a peer address, an IPv4 address with a lifetime, IPv6 addresses on lo, proxies, network namespaces, rule, nexthop, netconf, ntable, mroute, addrlabel, stats, `tcp_metrics`, and xfrm.
 
 An older Breenix refuses monitor too. The kernel of a still older one has no netlink, so there ip reads proc(5) tables and interface requests. It shows addresses, links, routes, and IPv4 neighbors, sets a link up or down or its MTU, adds and deletes IPv4 routes with via, dev, and metric, and deletes IPv4 neighbors. Any other change, route get, and save fail with "RTNETLINK answers: Operation not supported" and status 2. Those tables don't hold IPv6 neighbors, or how long an address lasts, and ip leaves those out.
 

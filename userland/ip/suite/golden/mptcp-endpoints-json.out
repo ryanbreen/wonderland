@@ -1,0 +1,22 @@
+[ {
+        "address": "10.1.0.2",
+        "id": 1,
+        "signal": true,
+        "dev": "tunl0"
+    },{
+        "address": "2001:db8:1::2",
+        "port": 8080,
+        "id": 2,
+        "signal": true,
+        "subflow": true,
+        "backup": true,
+        "fullmesh": true,
+        "implicit": true
+    },{
+        "address": "10.1.0.3",
+        "id": 3
+    },{
+        "address": "10.1.0.4",
+        "id": 4,
+        "rawflags": "40"
+    } ]

@@ -1,0 +1,15 @@
+macsec add d0 tx sa 0 pn 1024 on key 01 81818181818181818181818181818181
+macsec add d0 tx sa 1 pn 1024 off key 0102 8181818181818181818181818181818181818181818181818181818181818181
+macsec add d0 tx sa 0 xpn 1024 on salt 838383838383838383838383 ssci 123 key 01 81818181818181818181818181818181
+macsec set d0 tx sa 0 pn 5
+macsec set d0 tx sa 0 off
+macsec del d0 tx sa 0
+macsec add d0 rx port 1234 address c6:19:52:8f:e6:a0 on
+macsec add d0 rx sci 0xc619528fe6a004d2
+macsec set d0 rx port 1234 address c6:19:52:8f:e6:a0 off
+macsec add d0 rx sci c619528fe6a004d2 sa 0 pn 1 on key 00 82828282828282828282828282828282
+macsec set d0 rx sci c619528fe6a004d2 sa 3 off
+macsec del d0 rx sci c619528fe6a004d2 sa 3
+macsec del d0 rx sci c619528fe6a004d2
+macsec offload d0 phy
+macsec offload d0 off

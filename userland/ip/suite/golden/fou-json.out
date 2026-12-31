@@ -1,0 +1,19 @@
+[ {
+        "port": 7777,
+        "ipproto": 47,
+        "family": "inet"
+    },{
+        "port": 9999,
+        "gue": null,
+        "family": "inet",
+        "local": "10.1.0.2",
+        "peer": "10.1.0.9",
+        "peer_port": 55,
+        "dev": "d0"
+    },{
+        "port": 8888,
+        "ipproto": 4,
+        "family": "inet6",
+        "local": "2001:db8:1::2",
+        "peer": "2001:db8::9"
+    } ]

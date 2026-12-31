@@ -1,3 +1,3 @@
-Error: syntax error, unexpected string, expecting end of file or newline or semicolon
+Error: monitor writes rules as text or as JSON: use `monitor json'
 monitor xml
         ^^^
