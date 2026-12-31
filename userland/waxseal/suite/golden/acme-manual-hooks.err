@@ -1,0 +1,9 @@
+Saving debug log to /work/logs/letsencrypt.log
+Hook '--manual-cleanup-hook' for site.test reported error code 3
+Hook '--manual-cleanup-hook' for site.test ran with error output:
+ wrong
+Hook '--manual-cleanup-hook' for www.site.test reported error code 3
+Hook '--manual-cleanup-hook' for www.site.test ran with error output:
+ wrong
+Some challenges have failed.
+Ask for help or search for solutions at https://community.letsencrypt.org. See the logfile /work/logs/letsencrypt.log or re-run waxseal with -v for more details.

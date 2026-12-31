@@ -1,0 +1,33 @@
+{
+  "entries": [
+    {
+      "path": "web",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path": "web/nginx.conf",
+      "kind": "file",
+      "mode": "0644",
+      "text": "events {}\nhttp {\n    server {\n        listen 80;\n        server_name sure.test;\n        root www;\n    }\n}\n"
+    },
+    {
+      "path": "web/nginx",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\n"
+    },
+    {
+      "path": "web/apache2.conf",
+      "kind": "file",
+      "mode": "0644",
+      "text": "Listen 80\n<VirtualHost *:80>\n    ServerName sure.test\n    DocumentRoot www\n</VirtualHost>\n"
+    },
+    {
+      "path": "web/apachectl",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\ncase \"$*\" in\n*DUMP_RUN_CFG) echo \"ServerRoot: \\\"$PWD/web\\\"\" ;;\n*DUMP_INCLUDES) echo \"  (*) $PWD/web/apache2.conf\" ;;\n*DUMP_MODULES) printf ' %s_module (shared)\\n' rewrite socache_shmcb ssl ;;\nesac\n"
+    }
+  ]
+}

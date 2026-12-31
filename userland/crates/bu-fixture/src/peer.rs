@@ -508,7 +508,8 @@ fn records(name: &str) -> io::Result<Vec<String>> {
     let mut packet = [0; 4096];
     let size = socket.recv(&mut packet)?;
     let reply = bu_dns::wire::Message::read(&packet[..size]);
-    check(reply.broken.is_none() && reply.flags == 0x8400)?;
+    // An answer, from the server of the name, without an error.
+    check(reply.broken.is_none() && reply.flags & 0xfc0f == 0x8400)?;
     let texts = reply.sections[0].iter().filter(|own| own.ty == TXT);
     Ok(texts
         .map(|own| String::from_utf8_lossy(own.data.get(1..).unwrap_or_default()).into_owned())

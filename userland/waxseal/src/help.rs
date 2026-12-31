@@ -27,8 +27,7 @@ const ABOUT: &[(&str, &str, &[&str])] = &[
     ),
     (
         "run",
-        "get a certificate and install it in a web server, which is what happens without a \
-         subcommand",
+        "get a certificate and install it; what waxseal does without a subcommand",
         &[
             "install",
             "certificate",

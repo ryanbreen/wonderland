@@ -233,13 +233,15 @@ fn authorize(
             }
         }
     }
+    refused.sort_by(|(a, _), (b, _)| a.cmp(b));
+    if !refused.is_empty() {
+        run.talk.notice(&report(run, plugin, &refused, &wanted));
+    }
     run.talk.info("Cleaning up challenges");
     drop(answers);
     if refused.is_empty() {
         return Ok(Ok(()));
     }
-    refused.sort_by(|(a, _), (b, _)| a.cmp(b));
-    run.talk.notice(&report(run, plugin, &refused, &wanted));
     Ok(Err(Refused(
         refused.into_iter().map(|(name, _)| name).collect(),
     )))
@@ -251,6 +253,7 @@ fn report(run: &Run, plugin: &str, refused: &[(String, Problem)], wanted: &[Want
          Authority reported these problems:"
     );
     for (name, problem) in refused {
+        let name = name.strip_prefix("*.").unwrap_or(name);
         text += &format!(
             "\n  Domain: {name}\n  Type:   {}\n  Detail: {}\n",
             problem.kind, problem.detail
