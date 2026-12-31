@@ -27,6 +27,6 @@ unit tests of `src` and in `../../gpg/tests/agent.rs`, which has `gpg` and the a
 
 ## The programs of both, side by side
 
-`side_by_side.py` runs `gpg`, `gpg-agent`, and `gpg-connect-agent` together, by hand and in a container that has Debian's as well. It goes through its
-scenes with Debian's programs, then with ours in the place of one after the other, and then with ours alone. What they
+`side_by_side.py` runs `gpg`, `gpg-agent`, `gpg-connect-agent`, and `gpgconf` together, by hand and in a container that has
+Debian's as well. It goes through its scenes with Debian's programs, then with ours in the place of one after the other, and then with ours alone. What they
 say, and what is in the files afterwards, is to be the same.
