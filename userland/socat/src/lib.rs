@@ -7,6 +7,8 @@ mod lex;
 mod log;
 mod options;
 mod program;
+mod queue;
+mod readline;
 mod relay;
 mod secure;
 mod socket;

@@ -6318,6 +6318,8 @@ dependencies = [
  "bu-diag",
  "bu-inet",
  "bu-netcfg",
+ "bu-prompt",
+ "bu-regex",
  "bu-sys",
  "bu-syslog",
  "bu-time",

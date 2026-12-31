@@ -39,6 +39,8 @@ pub(crate) mod number {
     pub const KEYCTL: usize = 250;
     pub const MQ_OPEN: usize = 240;
     pub const MQ_UNLINK: usize = 241;
+    pub const MQ_TIMEDSEND: usize = 242;
+    pub const MQ_TIMEDRECEIVE: usize = 243;
     pub const MQ_GETSETATTR: usize = 245;
     pub const UNSHARE: usize = 272;
     pub const FCHOWNAT: usize = 260;
@@ -101,6 +103,8 @@ pub(crate) mod number {
     pub const PRCTL: usize = 167;
     pub const MQ_OPEN: usize = 180;
     pub const MQ_UNLINK: usize = 181;
+    pub const MQ_TIMEDSEND: usize = 182;
+    pub const MQ_TIMEDRECEIVE: usize = 183;
     pub const MQ_GETSETATTR: usize = 185;
     pub const SOCKET: usize = 198;
     pub const SWAPON: usize = 224;

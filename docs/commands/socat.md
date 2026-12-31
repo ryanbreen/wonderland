@@ -38,6 +38,12 @@ socat OPENSSL-LISTEN:4433,fork,cert=server.pem,verify=0 EXEC:./handler
 socat - OPENSSL:server:4433,cafile=authority.pem
 ```
 
+Type lines for a server, with a history, and keep passwords out of it.
+
+```sh
+socat READLINE,history=.lines,noecho='[Pp]assword:' TCP:server:23
+```
+
 Make a terminal that talks to a Unix socket.
 
 ```sh
@@ -111,6 +117,9 @@ An address is a name, arguments after colons, and options after commas. Names an
 
   With `nofork` a program takes the place of socat, and the program of the other address goes on without it, unless this one cannot start.
 
+- **`READLINE`**\
+  Standard input and output, as lines that someone types at a terminal, with the editing, the history, and the init file of readline(3). The last line of the output, when it has no end yet, is the prompt. What comes while a line is typed shows after it. Options: `history=file` to read the history from a file and add each line there, `prompt=text` for a prompt of its own, `noprompt` for none, and `noecho=pattern` for lines that neither the screen nor the history shall have: those whose prompt matches this extended regular expression (regex(7)).
+
 - **`PTY`**\
   Make a pseudo-terminal. Options: `link=file` for a symbolic link to it, `wait-slave`, `pty-interval`, `mode`, `raw`, `rawer`, and `echo=0`.
 
@@ -146,6 +155,9 @@ An address is a name, arguments after colons, and options after commas. Names an
 
 - **`VSOCK-CONNECT:cid:port`**, **`VSOCK-LISTEN:port`**\
   Connect a virtual machine and its host.
+
+- **`POSIXMQ:/name`**, **`POSIXMQ-READ`**, **`POSIXMQ-RECV`**, **`POSIXMQ-SEND`**\
+  Exchange messages with a queue of mq\_overview(7), which is made when it is not there: both ways, only read, take one message, or only send. A block is a message, and an empty message is the end. A block has to have room for the longest message of the queue (see `-b`). With `fork`, POSIXMQ-RECV starts a process for each message. Options: `mq-prio=n` for the priority of what is sent, `mq-flush` to drop what the queue has, `mq-maxmsg=n` and `mq-msgsize=n` for the limits of a new queue, `creat=0`, `excl`, `nonblock` to end when POSIXMQ-RECV finds no message, `mode`, `user`, `group`, `unlink-early`, and `unlink-close`. Linux and Breenix have such queues.
 
 - **`ACCEPT-FD:number`**\
   Accept a client of a socket that is open already and listens.
@@ -221,7 +233,7 @@ With TLS it also gets `SOCAT_OPENSSL_CIPHER`, `SOCAT_OPENSSL_PROTO_VERSION`, and
 
 ## Notes
 
-POSIXMQ, READLINE, and a SOCKS5 listener are not supported. Neither are `-g`, `-s`, a mask after `-S`, bind with UNIX-CONNECT, and the options for file locks, TCP wrappers, network namespaces, name servers, and other terminal settings. They are refused, never ignored. INTERFACE, TUN, and VSOCK are for Linux.
+A SOCKS5 listener is not supported. Neither are `-g`, `-s`, a mask after `-S`, bind with UNIX-CONNECT, and the options for file locks, TCP wrappers, network namespaces, name servers, and other terminal settings. They are refused, never ignored. INTERFACE, TUN, and VSOCK are for Linux.
 
 TLS and DTLS have no versions before 1.2, and no ciphers without encryption or without a certificate. A certificate that has a list of names is not also known by its common name. When the other side closes the connection before it ends TLS, which someone in between can also do, what came is handed on, and the status is 1 with a message. A peer behind TLS then gets no clean end from socat, and neither does it after any other error of the source.
 
@@ -230,6 +242,10 @@ The value of a socket option that is set by number has at most four bytes, but f
 With `pipes`, a program sees the end of its input at once. The reference leaves the pipe open until `-t` runs out. SIGPIPE keeps its usual action in a program, which the reference leaves ignored.
 
 An address that has to be read fails before it opens if it can only be written, as with CREATE, so the file stays as it is. PIPE does not write to a file that is not a named pipe, and trunc does not empty a file that is only read. When a program that only takes data fails, or the shell of SHELL is missing, so does this socat.
+
+Without a terminal, READLINE passes its lines on as STDIO does, and there is no history. Blank lines are not in it.
+
+mq-prio is only for what is sent: a queue tells the priority of a message once nobody else can get it any more.
 
 IPv6 listeners also take IPv4 clients where the system is set up so. The option ipv6only turns them away.
 

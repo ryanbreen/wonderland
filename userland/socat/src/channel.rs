@@ -1,8 +1,13 @@
 //! The two ends of a transfer: where each reads and writes, what happens to
 //! the data on the way, and how each hears that the other has finished.
-use super::{any::Sieve, log::*, options::Options, secure::Secure, socket::Guard};
+use super::{
+    any::Sieve, log::*, options::Options, readline::Typing, secure::Secure, socket::Guard,
+};
 use bu_inet::Cidr;
-use bu_sys::any_socket::{self, Place};
+use bu_sys::{
+    any_socket::{self, Place},
+    posix_ipc::Queue,
+};
 use std::{
     cell::RefCell,
     fs::File,
@@ -121,6 +126,10 @@ pub(super) enum Way {
     },
     /// TLS, with its socket to wait for.
     Secure(OwnedFd, Rc<RefCell<Secure>>),
+    /// A message queue, and the priority of what goes there.
+    Queue(Rc<Queue>, u32),
+    /// A terminal where someone types lines.
+    Typed(File, Rc<RefCell<Typing>>),
 }
 impl Way {
     pub fn fd(&self) -> BorrowedFd<'_> {
@@ -128,6 +137,8 @@ impl Way {
             Self::Stream(file) => file.as_fd(),
             Self::Packets { socket, .. } => socket.fd(),
             Self::Secure(socket, _) => socket.as_fd(),
+            Self::Queue(queue, _) => queue.as_fd(),
+            Self::Typed(file, _) => file.as_fd(),
         }
     }
     /// End TLS as `Secure::end` does, also on an endpoint that is only read.
@@ -255,6 +266,9 @@ impl Reader {
                 result => result?,
             },
             Way::Secure(_, own) => own.borrow_mut().read(buf)?,
+            // An empty message is the end.
+            Way::Queue(queue, _) => queue.receive(buf)?,
+            Way::Typed(_, own) => own.borrow_mut().read(buf)?,
             Way::Packets { socket, from, .. } => {
                 let (n, peer) = socket.receive(buf)?;
                 match (from, &peer) {
@@ -298,7 +312,11 @@ impl Reader {
     }
     /// Whether the next read needs no input.
     pub fn ready(&self) -> bool {
-        let more = matches!(&self.way, Way::Secure(_, own) if own.borrow().is_ready());
+        let more = match &self.way {
+            Way::Secure(_, own) => own.borrow().is_ready(),
+            Way::Typed(_, own) => own.borrow_mut().is_ready(),
+            _ => false,
+        };
         more || self.first.is_some() || self.once || self.left == Some(0)
     }
 }
@@ -338,7 +356,8 @@ impl Writer {
                     _ => Some(4096),
                 }
             }
-            Way::Packets { .. } | Way::Secure(..) => Some(usize::MAX),
+            Way::Packets { .. } | Way::Secure(..) | Way::Queue(..) => Some(usize::MAX),
+            Way::Typed(..) => Some(512),
         };
         Self {
             way: Some(way),
@@ -373,6 +392,15 @@ impl Writer {
             Some(Way::Packets { socket, to, .. }) => {
                 socket.send(data, to.as_ref())?;
                 Ok(data.len())
+            }
+            Some(Way::Queue(queue, priority)) => {
+                queue.send(data, *priority)?;
+                Ok(data.len())
+            }
+            Some(Way::Typed(file, own)) => {
+                let size = file.write(&data[..data.len().min(512)])?;
+                own.borrow_mut().show(&data[..size]);
+                Ok(size)
             }
             None => Err(io::ErrorKind::BrokenPipe.into()),
         }
@@ -419,6 +447,8 @@ impl Writer {
             Shut::Null => {
                 if let Some(Way::Packets { socket, to, .. }) = &self.way {
                     let _ = socket.send(b"", to.as_ref());
+                } else if let Some(Way::Queue(queue, priority)) = &self.way {
+                    let _ = queue.send(b"", *priority);
                 } else if let Some(copy) = self
                     .way
                     .as_ref()

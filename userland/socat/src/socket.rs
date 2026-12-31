@@ -836,7 +836,7 @@ pub(super) fn listening(
     })
 }
 /// Do this again as often as retry and forever ask.
-fn trying<T>(ctx: &mut Context, o: &Options, act: impl Fn() -> Result<T>) -> Result<T> {
+pub(super) fn trying<T>(ctx: &mut Context, o: &Options, act: impl Fn() -> Result<T>) -> Result<T> {
     let interval = o.time("interval").unwrap_or(Duration::from_secs(1));
     let mut left = o.number("retry").unwrap_or(0);
     loop {

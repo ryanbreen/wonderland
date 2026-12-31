@@ -12,6 +12,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 import unittest
 
@@ -470,6 +471,46 @@ class Relay(unittest.TestCase):
                     for file in (proc.stdin, proc.stdout, proc.stderr):
                         file.close()
 
+    @unittest.skipUnless(sys.platform == "linux", "message queues are Linux's")
+    def test_message_queues(self):
+        name = f"/socat-test-{os.getpid()}"
+        # What is left goes with the last transfer.
+        self.addCleanup(run, "-u", f"POSIXMQ-RECV:{name},o-nonblock,unlink-close", "-")
+
+        def send(text, options=""):
+            self.assertEqual(run("-u", "-", f"POSIXMQ-SEND:{name}{options}", data=text), (0, b"", []))
+
+        def read(kind, options=""):
+            return run("-u", "-T0.3", f"POSIXMQ-{kind}:{name}{options}", "-")
+
+        for text, options in ((b"low ", ""), (b"high ", ",mq-prio=9"), (b"middle ", ",mq-prio=3")):
+            send(text, options)
+        self.assertEqual(read("RECV"), (0, b"high ", []))
+        self.assertEqual(read("READ"), (0, b"middle low ", []))
+        send(b"old")
+        send(b"new", ",mq-flush")
+        self.assertEqual(read("READ"), (0, b"new", []))
+        self.assertEqual(run("-t0.3", "-", f"POSIXMQ:{name}", data=b"echo"), (0, b"echo", []))
+        # A block has to have room for the longest message.
+        send(b"longer than four")
+        code, out, lines = run("-u", "-b4", f"POSIXMQ-READ:{name}", "-")
+        self.assertEqual((code, out), (1, b""))
+        self.assertIn("Message too long", lines[0])
+        self.assertEqual(read("READ")[1], b"longer than four")
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            proc = self.server("-u", f"POSIXMQ-RECV:{name},fork", f"SYSTEM:read a; >{work}/$a")
+            for text in (b"one", b"two"):
+                send(text)
+            limit = time.monotonic() + 5
+            while sorted(os.listdir(work)) != ["one", "two"] and time.monotonic() < limit:
+                time.sleep(0.02)
+            self.assertEqual(sorted(os.listdir(work)), ["one", "two"])
+            self.assertIsNone(proc.poll())
+        self.assertEqual(read("READ", ",unlink-close"), (0, b"", []))
+        code, _, lines = read("READ", ",o-creat=0")
+        self.assertEqual(code, 1)
+        self.assertIn("No such file or directory", lines[0])
+
     def test_dtls_on_a_bad_path(self):
         """Both ends, with one datagram of each way lost, and every other one there twice."""
         port = free_port(socket.SOCK_DGRAM)
@@ -735,6 +776,55 @@ class Relay(unittest.TestCase):
         subprocess.run(link, check=True)
         got = run("-u", "-T.1", "INTERFACE:wltest0,promisc=0,allmulti=0", "-")
         self.assertEqual((got[0], int(flags.read_text(), 16) & both), (0, both))
+
+    def test_lines_with_a_history(self):
+        script = (
+            'printf "name: "; read a; printf "Password: "; read b; echo "$a has $b"; '
+            'while printf "> "; read c; do echo "($c)"; done'
+        )
+        with tempfile.TemporaryDirectory(dir=".") as work:
+            history = Path(work) / "history"
+            history.write_text("before\n")
+            (Path(work) / "program").write_text(script)
+            own, far = os.openpty()
+            self.addCleanup(os.close, own)
+            modes = termios.tcgetattr(far)
+            proc = subprocess.Popen(
+                [SOCAT, "-t2", f"READLINE,history={history},noecho=^Pass", f"EXEC:sh {work}/program"],
+                stdin=far, stdout=far, stderr=far,
+                env={**os.environ, "TERM": "xterm", "INPUTRC": "/dev/null"},
+            )
+            self.addCleanup(proc.wait)
+            self.addCleanup(proc.kill)
+            seen = b""
+
+            def until(wanted):
+                nonlocal seen
+                limit = time.monotonic() + 5
+                while wanted not in seen:
+                    if not select.select([own], [], [], max(0, limit - time.monotonic()))[0]:
+                        self.fail(f"no {wanted} in {seen}")
+                    seen += os.read(own, 999)
+                part, seen = seen.split(wanted, 1)
+                return part + wanted
+
+            until(b"name: ")
+            os.write(own, b"mf\x02\x7fo\r")
+            until(b"Password: ")
+            # Nobody sees it, and a key can still take a letter back.
+            os.write(own, b"secret\x7fT\r")
+            self.assertNotIn(b"secre", until(b"of has "))
+            until(b"secreT")
+            until(b"> ")
+            # The line before the last one, and more at its end.
+            os.write(own, b"\x1b[A\x1b[A and after\r")
+            until(b"(before and after)")
+            until(b"> ")
+            os.write(own, b"\x04")
+            self.assertEqual(proc.wait(timeout=5), 0)
+            self.assertEqual(history.read_text(), "before\nof\nbefore and after\n")
+            self.assertEqual(termios.tcgetattr(far), modes)
+            os.close(far)
 
     def child(self, *args):
         proc = subprocess.Popen([SOCAT, "-T3", *args], stdin=subprocess.DEVNULL)

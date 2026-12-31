@@ -29,6 +29,8 @@ pub(super) const SCTP: u32 = 1 << 21;
 pub(super) const DCCP: u32 = 1 << 22;
 pub(super) const UDPLITE: u32 = 1 << 23;
 pub(super) const INTERFACE: u32 = 1 << 24;
+pub(super) const QUEUE: u32 = 1 << 25;
+pub(super) const READLINE: u32 = 1 << 26;
 /// The protocols that have ports.
 const PORTS: u32 = TCP | UDP | SCTP | DCCP | UDPLITE;
 const ALL: u32 = u32::MAX;
@@ -79,9 +81,9 @@ const TABLE: &[(&str, Kind, u32)] = &[
     (
         "creat create o-creat o-create o_creat o_create",
         Switch,
-        OPEN,
+        OPEN | QUEUE,
     ),
-    ("excl o-excl o_excl", Switch, OPEN),
+    ("excl o-excl o_excl", Switch, OPEN | QUEUE),
     ("trunc o-trunc", Switch, OPEN),
     ("rdonly o-rdonly o_rdonly", Switch, OPEN),
     ("wronly o-wronly o_wronly", Switch, OPEN),
@@ -176,6 +178,15 @@ const TABLE: &[(&str, Kind, u32)] = &[
     ("iff-multicast multicast", Switch, INTERFACE),
     ("iff-portsel portsel", Switch, INTERFACE),
     ("iff-automedia automedia", Switch, INTERFACE),
+    ("nonblock o-nonblock", Switch, QUEUE),
+    ("posixmq-priority mq-prio", Count, QUEUE),
+    ("posixmq-flush mq-flush", Switch, QUEUE),
+    ("posixmq-maxmsg mq-maxmsg", Count, QUEUE),
+    ("posixmq-msgsize mq-msgsize", Count, QUEUE),
+    ("history", Text, READLINE),
+    ("noprompt", Switch, READLINE),
+    ("noecho", Text, READLINE),
+    ("prompt", Text, READLINE),
     ("path", Text, EXEC),
     ("login dash", Switch, EXEC),
     ("shell", Text, SHELL),
