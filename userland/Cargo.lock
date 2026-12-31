@@ -1022,6 +1022,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-ldap"
+version = "0.1.0"
+dependencies = [
+ "bu-damage",
+]
+
+[[package]]
 name = "bu-lines"
 version = "0.1.0"
 dependencies = [
@@ -2203,6 +2210,7 @@ dependencies = [
  "bu-http3",
  "bu-inet",
  "bu-krb5",
+ "bu-ldap",
  "bu-mac",
  "bu-ntlm",
  "bu-quic",
@@ -3208,6 +3216,7 @@ dependencies = [
  "bu-http",
  "bu-idn",
  "bu-inet",
+ "bu-ldap",
  "bu-pgp",
  "bu-secret",
  "bu-ssh",

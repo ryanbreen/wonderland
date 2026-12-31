@@ -10,6 +10,10 @@ use super::{
     transfer::{Counted, Try, TIME},
     Error, Result,
 };
+use bu_ldap::{
+    bind, frame, number, search, start_tls, value, Damaged, End, Values, BOUND, BYTES, DONE, ENTRY,
+    EXTENDED_REPLY, INTERIM, LIST, NUMBER, REFERENCE, SET, UNBIND,
+};
 use bu_http::{
     auth::{base64, unbase64},
     url::{decode, Url},
@@ -17,27 +21,6 @@ use bu_http::{
 };
 use std::{cell::Cell, io, io::Write, time::Instant};
 
-/// Types of values: the universal ones, and those of the messages.
-const FLAG: u8 = 0x01;
-const NUMBER: u8 = 0x02;
-const BYTES: u8 = 0x04;
-const CHOICE: u8 = 0x0a;
-const LIST: u8 = 0x30;
-const BIND: u8 = 0x60;
-const BOUND: u8 = 0x61;
-const SEARCH: u8 = 0x63;
-const ENTRY: u8 = 0x64;
-const DONE: u8 = 0x65;
-const REFERENCE: u8 = 0x73;
-const EXTENDED: u8 = 0x77;
-const EXTENDED_REPLY: u8 = 0x78;
-const INTERIM: u8 = 0x79;
-/// The end of a session: UnbindRequest, which has no value.
-const UNBIND: [u8; 2] = [0x42, 0];
-/// The name of StartTLS (section 4.14.1).
-const START_TLS: &[u8] = b"1.3.6.1.4.1.1466.20037";
-/// The size of the largest message that counts.
-const LARGEST: usize = 256 << 20;
 /// How much of the output waits before it goes out.
 const PIECE: usize = 64 << 10;
 
@@ -56,105 +39,16 @@ const UNREACHED: Error = (
 );
 const FILTER: Error = (39, "LDAP local: ldap_search_ext Bad search filter");
 
-/// A value with its type and its length (section 5.1).
-fn value(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
-    let size: usize = parts.iter().map(|part| part.len()).sum();
-    let mut out = vec![kind];
-    if size < 0x80 {
-        out.push(size as u8);
-    } else {
-        let bytes = (size as u64).to_be_bytes();
-        let zeros = bytes.iter().take_while(|b| **b == 0).count();
-        out.push(0x80 | (bytes.len() - zeros) as u8);
-        out.extend(&bytes[zeros..]);
-    }
-    out.extend(parts.concat());
-    out
-}
-fn number(number: u32) -> Vec<u8> {
-    let bytes = [&[0][..], &number.to_be_bytes()].concat();
-    // The first bit is the sign.
-    let zeros = bytes.windows(2).take_while(|w| w[0] == 0 && w[1] < 0x80);
-    value(NUMBER, &[&bytes[zeros.count()..]])
-}
-/// The type of the first value, where its content starts, and where it ends.
-/// The result is None while the bytes do not tell.
-fn frame(bytes: &[u8]) -> Result<Option<(u8, usize, usize)>> {
-    let [kind, first, rest @ ..] = bytes else {
-        return Ok(None);
-    };
-    let count = usize::from(first & 0x7f);
-    let (start, size) = match first {
-        0..=0x7f => (2, count),
-        // No length can be open here (section 5.1).
-        0x81..=0x88 => {
-            let Some(size) = rest.get(..count) else {
-                return Ok(None);
-            };
-            let size = size.iter().fold(0, |all: u64, b| all << 8 | u64::from(*b));
-            let size = usize::try_from(size).unwrap_or(usize::MAX);
-            (2 + count, size)
-        }
-        _ => return Err(BROKEN),
-    };
-    if size > LARGEST {
-        return Err((56, "An LDAP message has to be smaller than 256 MiB"));
-    }
-    Ok(Some((*kind, start, start + size)))
-}
-/// The values in a value that came as a whole.
-struct Values<'a>(&'a [u8]);
-impl<'a> Values<'a> {
-    fn next(&mut self) -> Result<Option<(u8, &'a [u8])>> {
-        if self.0.is_empty() {
-            return Ok(None);
-        }
-        let (kind, start, end) = frame(self.0)?.ok_or(BROKEN)?;
-        let own = self.0.get(start..end).ok_or(BROKEN)?;
-        self.0 = &self.0[end..];
-        Ok(Some((kind, own)))
-    }
-    fn take(&mut self, kind: u8) -> Result<&'a [u8]> {
-        match self.next()? {
-            Some((own, bytes)) if own == kind => Ok(bytes),
-            _ => Err(BROKEN),
-        }
-    }
-    fn number(&mut self, kind: u8) -> Result<u32> {
-        let bytes = self.take(kind)?;
-        if bytes.is_empty() || bytes.len() > 5 || bytes[0] >= 0x80 {
-            return Err(BROKEN);
-        }
-        let number = bytes.iter().fold(0, |all: u64, b| all << 8 | u64::from(*b));
-        u32::try_from(number).map_err(|_| BROKEN)
+/// What the error for a message is that is not valid.
+fn torn(own: Damaged) -> Error {
+    match own {
+        Damaged::Broken => BROKEN,
+        Damaged::Large => (56, "An LDAP message has to be smaller than 256 MiB"),
     }
 }
-
-/// What the end of an operation says (section 4.1.9).
-struct End {
-    code: u32,
-    text: Vec<u8>,
-    /// What the server says to a step of a login.
-    proof: Option<Vec<u8>>,
-}
-impl End {
-    /// For %{response_code}.
-    fn status(&self) -> u16 {
-        u16::try_from(self.code).unwrap_or(u16::MAX)
-    }
-    fn read(bytes: &[u8]) -> Result<Self> {
-        let mut values = Values(bytes);
-        let code = values.number(CHOICE)?;
-        values.take(BYTES)?;
-        let text = values.take(BYTES)?.to_vec();
-        let mut proof = None;
-        while let Some((kind, bytes)) = values.next()? {
-            if kind == 0x87 {
-                proof = Some(bytes.to_vec());
-            }
-        }
-        Ok(Self { code, text, proof })
-    }
+/// The end of an operation as a status, for %{response_code}.
+fn status(end: &End) -> u16 {
+    u16::try_from(end.code).unwrap_or(u16::MAX)
 }
 
 /// The search that a URL names.
@@ -198,26 +92,13 @@ impl Search {
             filter,
         })
     }
-    /// The request (section 4.5.1). An alias is an entry like any other, and
-    /// there are no limits.
+    /// The request, or None if the filter is none.
     fn request(&self) -> Option<Vec<u8>> {
         let filter = match &self.filter {
             None => value(0x87, &[b"objectclass"]),
             Some(text) => filter(text)?,
         };
-        let names = self.names.iter().map(|name| value(BYTES, &[name]));
-        let names = names.collect::<Vec<_>>().concat();
-        let parts = [
-            value(BYTES, &[&self.base]),
-            value(CHOICE, &[&[self.scope]]),
-            value(CHOICE, &[&[0]]),
-            number(0),
-            number(0),
-            value(FLAG, &[&[0]]),
-            filter,
-            value(LIST, &[&names]),
-        ];
-        Some(value(SEARCH, &[&parts.concat()]))
+        Some(search(&self.base, self.scope, 0, &filter, &self.names))
     }
 }
 /// Text without its escapes, or None if one of them is wrong or means a NUL.
@@ -401,7 +282,7 @@ fn show(entry: &[u8], out: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()> {
         out(piece)
     };
     let mut parts = Values(entry);
-    let name = parts.take(BYTES)?;
+    let name = parts.take(BYTES).map_err(torn)?;
     // Nothing that a server sends can look like another line.
     if name.iter().any(|b| matches!(b, b'\n' | b'\r')) {
         add(b"DN:: ")?;
@@ -411,15 +292,15 @@ fn show(entry: &[u8], out: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()> {
         add(name)?;
     }
     add(b"\n")?;
-    let mut attributes = Values(parts.take(LIST)?);
-    while let Some((kind, attribute)) = attributes.next()? {
+    let mut attributes = Values(parts.take(LIST).map_err(torn)?);
+    while let Some((kind, attribute)) = attributes.next().map_err(torn)? {
         let mut parts = Values(attribute);
-        let name = parts.take(BYTES)?;
+        let name = parts.take(BYTES).map_err(torn)?;
         if kind != LIST || name.iter().any(u8::is_ascii_control) {
             return Err(BROKEN);
         }
-        let mut values = Values(parts.take(0x31)?);
-        let first = values.next()?;
+        let mut values = Values(parts.take(SET).map_err(torn)?);
+        let first = values.next().map_err(torn)?;
         let mut next = first.or(Some((BYTES, b"")));
         while let Some((kind, own)) = next {
             if kind != BYTES {
@@ -436,7 +317,7 @@ fn show(entry: &[u8], out: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()> {
                 add(own)?;
             }
             add(b"\n")?;
-            next = values.next()?;
+            next = values.next().map_err(torn)?;
         }
         if first.is_some() {
             add(b"\n")?;
@@ -550,7 +431,7 @@ impl Session<'_> {
             return Err(talk::told(this, error));
         }
         let end = end?;
-        this.info.status = end.status();
+        this.info.status = status(&end);
         if !matches!(end.code, 0 | SIZE_LIMIT) {
             let (what, text) = (meaning(end.code), String::from_utf8_lossy(&end.text));
             return Err(failed(
@@ -569,9 +450,9 @@ impl Session<'_> {
         if tls == Upgrade::No {
             return Ok(false);
         }
-        let id = self.ask(&value(EXTENDED, &[&value(0x80, &[START_TLS])]))?;
+        let id = self.ask(&start_tls())?;
         let end = self.end(id, EXTENDED_REPLY)?;
-        this.info.status = end.status();
+        this.info.status = status(&end);
         match end.code {
             // The reference has one status for all that goes wrong there.
             0 => self
@@ -603,7 +484,7 @@ impl Session<'_> {
         let (user, password) = login.pair();
         let id = self.ask(&bind(user, 0x80, password))?;
         let end = self.end(id, BOUND)?;
-        this.info.status = end.status();
+        this.info.status = status(&end);
         match end.code {
             0 => Ok(()),
             code => Err(refused(code).unwrap_or((38, "LDAP: cannot bind"))),
@@ -621,13 +502,13 @@ impl Session<'_> {
         let mut offered = Vec::new();
         self.find(&search.request().ok_or(FILTER)?, |entry| {
             let mut parts = Values(entry);
-            parts.take(BYTES)?;
-            let mut attributes = Values(parts.take(LIST)?);
-            while let Some((_, attribute)) = attributes.next()? {
+            parts.take(BYTES).map_err(torn)?;
+            let mut attributes = Values(parts.take(LIST).map_err(torn)?);
+            while let Some((_, attribute)) = attributes.next().map_err(torn)? {
                 let mut parts = Values(attribute);
-                parts.take(BYTES)?;
-                let mut values = Values(parts.take(0x31)?);
-                while let Some((_, name)) = values.next()? {
+                parts.take(BYTES).map_err(torn)?;
+                let mut values = Values(parts.take(SET).map_err(torn)?);
+                while let Some((_, name)) = values.next().map_err(torn)? {
                     let new = sasl::known(name).filter(|name| !offered.contains(name));
                     offered.extend(new);
                 }
@@ -666,7 +547,7 @@ impl Session<'_> {
         loop {
             let (start, end) = loop {
                 let waiting = self.talk.waiting();
-                match frame(waiting)? {
+                match frame(waiting).map_err(torn)? {
                     Some((LIST, start, end)) if end <= waiting.len() => break (start, end),
                     Some((LIST, ..)) | None => {}
                     _ => return Err(BROKEN),
@@ -678,8 +559,8 @@ impl Session<'_> {
                 }
             };
             let mut message = Values(&self.talk.waiting()[start..end]);
-            let number = message.number(NUMBER)?;
-            let (kind, own) = message.next()?.ok_or(BROKEN)?;
+            let number = message.number(NUMBER).map_err(torn)?;
+            let (kind, own) = message.next().map_err(torn)?.ok_or(BROKEN)?;
             let found = (number == id).then(|| (kind, own.to_vec()));
             self.talk.consume(end);
             match found {
@@ -695,7 +576,7 @@ impl Session<'_> {
     /// The answer to a request that has only one.
     fn end(&mut self, id: u32, kind: u8) -> Result<End> {
         match self.answer(id)? {
-            (own, bytes) if own == kind => End::read(&bytes),
+            (own, bytes) if own == kind => End::read(&bytes).map_err(torn),
             _ => Err(BROKEN),
         }
     }
@@ -706,17 +587,12 @@ impl Session<'_> {
         loop {
             match self.answer(id)? {
                 (ENTRY, bytes) => each(&bytes)?,
-                (DONE, bytes) => return End::read(&bytes),
+                (DONE, bytes) => return End::read(&bytes).map_err(torn),
                 (REFERENCE | INTERIM, _) => {}
                 _ => return Err(BROKEN),
             }
         }
     }
-}
-/// The request of a login (section 4.2).
-fn bind(user: &[u8], kind: u8, proof: &[u8]) -> Vec<u8> {
-    let parts = [number(3), value(BYTES, &[user]), value(kind, &[proof])];
-    value(BIND, &[&parts.concat()])
 }
 /// The error for a result that has one of its own.
 fn refused(code: u32) -> Option<Error> {
@@ -758,7 +634,7 @@ impl Exchange<'_, '_, '_, '_> {
         let proof = [&self.mechanism[..], &text].concat();
         let id = self.session.ask(&bind(b"", 0xa3, &proof))?;
         let end = self.session.end(id, BOUND)?;
-        self.this.info.status = end.status();
+        self.this.info.status = status(&end);
         Ok(match end.code {
             0 => Turn::Done,
             MORE_LOGIN => Turn::More(base64(&end.proof.unwrap_or_default())),
@@ -827,35 +703,6 @@ fn meaning(code: u32) -> &'static str {
     }
 }
 
-#[test]
-fn values() {
-    // The lengths around each change of their form (section 5.1).
-    for (size, want) in [
-        (0, &[4, 0][..]),
-        (127, &[4, 127]),
-        (128, &[4, 0x81, 128]),
-        (256, &[4, 0x82, 1, 0]),
-        (65_536, &[4, 0x83, 1, 0, 0]),
-    ] {
-        let out = value(BYTES, &[&vec![0; size]]);
-        assert_eq!(&out[..want.len()], want);
-        assert_eq!(frame(&out), Ok(Some((BYTES, want.len(), out.len()))));
-        assert_eq!(frame(&out[..want.len() - 1]), Ok(None));
-    }
-    for (count, want) in [
-        (0, &[2, 1, 0][..]),
-        (127, &[2, 1, 127]),
-        (128, &[2, 2, 0, 128]),
-        (65_536, &[2, 3, 1, 0, 0]),
-    ] {
-        assert_eq!(number(count), want);
-        assert_eq!(Values(want).number(NUMBER), Ok(count));
-    }
-    // A length that is open, too large, or longer than the value around it.
-    assert_eq!(frame(&[LIST, 0x80, 0, 0]), Err(BROKEN));
-    assert!(frame(&[LIST, 0x88, 255, 255, 255, 255, 255, 255, 255, 255]).is_err());
-    assert_eq!(Values(&[4, 3, 0]).take(BYTES), Err(BROKEN));
-}
 #[test]
 fn filters() {
     // What the reference sends for each.

@@ -444,8 +444,9 @@ pub enum Way {
     /// Those that are asked for all keys, and one for this.
     Servers,
     Server(String),
-    /// What needs LDAP, by its name.
-    Ldap(&'static str),
+    /// The servers of the domain that speak LDAP, and the directory of another system.
+    Ldap,
+    Ntds,
 }
 impl Way {
     fn read(name: &str) -> Option<Self> {
@@ -456,8 +457,8 @@ impl Way {
             "dane" => Self::Dane,
             "wkd" => Self::Directory,
             "keyserver" => Self::Servers,
-            "ldap" => Self::Ldap("LDAP"),
-            "ntds" => Self::Ldap("NTDS"),
+            "ldap" => Self::Ldap,
+            "ntds" => Self::Ntds,
             _ if name.contains("://") => Self::Server(name.to_owned()),
             _ => return None,
         })

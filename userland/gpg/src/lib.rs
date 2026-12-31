@@ -17,6 +17,7 @@ mod filter;
 mod generate;
 mod home;
 mod import;
+mod ldap;
 mod list;
 mod misc;
 mod net;

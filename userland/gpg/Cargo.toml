@@ -14,6 +14,7 @@ bu-dns = { path = "../crates/bu-dns" }
 bu-http = { path = "../crates/bu-http" }
 bu-idn = { path = "../crates/bu-idn" }
 bu-inet = { path = "../crates/bu-inet" }
+bu-ldap = { path = "../crates/bu-ldap" }
 bu-pgp = { path = "../crates/bu-pgp" }
 bu-secret = { path = "../crates/bu-secret" }
 bu-ssh = { path = "../crates/bu-ssh" }
