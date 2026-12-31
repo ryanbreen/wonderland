@@ -5,11 +5,18 @@ use crate::{
     relay::Pulled,
     serve::{Body, Exchange, Outcome, Reply},
 };
+use std::rc::Rc;
 
 /// An answer whose body is still on its way.
 pub struct Whole {
     reply: Reply,
     body: Vec<u8>,
+    most: usize,
+}
+/// What makes another answer.
+enum Work {
+    Pictures(Rc<Pictures>),
+    Styles(Rc<Styles>),
 }
 /// Why there is no other answer.
 pub enum Stop {
@@ -22,9 +29,23 @@ impl Exchange {
     /// Make another answer of one, where the configuration says so.
     pub fn remake(&mut self, reply: Reply) -> Result<Reply, Stop> {
         let settings = self.settings();
+        let kind = self.kind.as_ref().or(reply.kind.as_ref());
         let pictures = settings.image_filter.as_ref();
-        let Some(pictures) = pictures.filter(|own| !matches!(own.does, PictureWork::Off)) else {
-            return Ok(reply);
+        let pictures = pictures.filter(|own| !matches!(own.does, PictureWork::Off));
+        let styles = &settings.xslt_stylesheet;
+        let (work, most, code) = match pictures {
+            _ if !styles.0.is_empty() && kind.is_some_and(|kind| settings.xslt_types.has(kind)) => {
+                let most = match settings.xslt_max_size {
+                    0 => usize::MAX,
+                    most => most,
+                };
+                (Work::Styles(styles.clone()), most, 500)
+            }
+            Some(own) => {
+                let own = Work::Pictures(own.clone());
+                (own, settings.image_filter_buffer, 415)
+            }
+            None => return Ok(reply),
         };
         // Nobody sees the body of such a request, or it is a part of what is made whole later.
         let is_unseen = self.is_inner && !self.is_part || self.slice.is_some();
@@ -32,11 +53,10 @@ impl Exchange {
         if is_unseen || reply.is_silent || matches!(status, 101 | 304) {
             return Ok(reply);
         }
-        let most = settings.image_filter_buffer;
         let too_large = |x: &Self, size: u64| {
-            let text = format!("image filter: too big response: {size}");
-            x.log(Level::Error, &text);
-            Stop::Code(415)
+            let what = if code == 415 { "image filter" } else { "xslt" };
+            x.log(Level::Error, &format!("{what}: too big response: {size}"));
+            Stop::Code(code)
         };
         if let Some(size) = reply.length.filter(|size| *size > most as u64) {
             return Err(too_large(self, size));
@@ -45,7 +65,11 @@ impl Exchange {
         if body.len() > most {
             return Err(too_large(self, body.len() as u64));
         }
-        self.picture(pictures, reply, body).ok_or(Stop::Code(415))
+        let made = match &work {
+            Work::Pictures(own) => self.picture(own, reply, body),
+            Work::Styles(own) => self.restyle(own, reply, body),
+        };
+        made.ok_or(Stop::Code(code))
     }
     /// Take what is here of a body, up to one byte more than MOST.
     fn gather(
@@ -67,7 +91,7 @@ impl Exchange {
             match reply.body.read(self, &mut body, room) {
                 Ok(Pulled::Some) => (),
                 Ok(Pulled::Dry) => {
-                    self.whole = Some(Box::new(Whole { reply, body }));
+                    self.whole = Some(Box::new(Whole { reply, body, most }));
                     return Err(Stop::Wait);
                 }
                 Ok(Pulled::End) => break,
@@ -83,8 +107,7 @@ impl Exchange {
     }
     /// Go on with an answer that waits for its body. Nothing means that it still does.
     pub fn go_on_whole(&mut self, whole: Whole) -> Option<Outcome> {
-        let most = self.settings().image_filter_buffer;
-        match self.gather(whole.reply, whole.body, most) {
+        match self.gather(whole.reply, whole.body, whole.most) {
             Ok((mut reply, body)) => {
                 reply.length = Some(body.len() as u64);
                 reply.body = Body::text(body);

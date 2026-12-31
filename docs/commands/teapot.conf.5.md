@@ -544,7 +544,7 @@ A size is a number of bytes, or one with k or m behind it. Only `client_max_body
 
 A block takes the settings of the block around it, and what it says itself comes in place of them. Directives that can be there several times, such as `add_header`, `error_page`, allow, and `access_log`, come in place of all of those further out.
 
-A directive that is not on this page stops the start, with an error that names the file and the line. So does a value that this page does not name. Only `send_lowat`, `proxy_send_lowat`, and `fastcgi_send_lowat` are passed over, with a warning that they are not supported, and so is a `load_module` for something other than mail, streams, and pictures. Nothing is left out without a word.
+A directive that is not on this page stops the start, with an error that names the file and the line. So does a value that this page does not name. Only `send_lowat`, `proxy_send_lowat`, and `fastcgi_send_lowat` are passed over, with a warning that they are not supported, and so is a `load_module` for something other than mail, streams, pictures, and style sheets. Nothing is left out without a word.
 
 ### Blocks
 
@@ -638,7 +638,7 @@ These stand at the top of the file.
   Threads of each worker that read files, for aio, and how many reads may wait for one of them (default 65536). A worker reads what is beyond that itself, where the original ends the answer. The pool default is there without this line, with 32 threads.
 
 - **`load_module FILE`**\
-  What the modules of nginx do is a part of this program, as far as this page has it. `ngx_stream_module.so`, `ngx_mail_module.so`, and `ngx_http_image_filter_module.so` are here as a whole, so a line for them does nothing. For another FILE, a warning says that it is not loaded, and if it is not there, that is an error. Debian has such lines in `/etc/nginx/modules-enabled`.
+  What the modules of nginx do is a part of this program, as far as this page has it. `ngx_stream_module.so`, `ngx_mail_module.so`, `ngx_http_image_filter_module.so`, and `ngx_http_xslt_filter_module.so` are here as a whole, so a line for them does nothing. For another FILE, a warning says that it is not loaded, and if it is not there, that is an error. Debian has such lines in `/etc/nginx/modules-enabled`.
 
 These stand in events.
 
@@ -800,6 +800,40 @@ These stand in events.
   Keep what one can see through in a GIF, or in a PNG with a palette (default on). off can give better colors. The transparency of other pictures always stays.
 
 A changed picture has no parts to ask for, and its ETag is a weak one. To change each picture once, let another server of the same configuration do it, and keep its answers with `proxy_cache`.
+
+### Style sheets
+
+XSLT 1.0 with XPath 1.0 makes something else of answers in XML, most often HTML. This server follows the recommendations of the W3C of 16 November 1999, and of EXSLT it has exsl:node-set and exsl:object-type.
+
+- **`xslt_stylesheet FILE [PARAMETER...]`**\
+  In a location: take answers in XML, from files or from another server, through the style sheet in FILE, a path below the prefix if it is relative. With more lines of one block, the next one gets what the one before has made. A block with lines of its own does not have those of the block around it. FILE is read at the start and with each reload, with all that it includes and imports, which are files too. An error in it stops the start, and what is wrong only once somebody uses it, such as an unknown variable, is a warning.
+
+  A PARAMETER is `NAME=EXPRESSION`, for an xsl:param at the top of the style sheet. It can have variables, and more than one parameter with a : between them. In an EXPRESSION, a text needs quotes of its own, and %3A stands for a :. A value from a client belongs into `xslt_string_param` instead, since here it could be any expression.
+
+- **`xslt_param NAME EXPRESSION`**\
+  The same for all style sheets, without a meaning of : and %. EXPRESSION can have variables. A block with such lines, or with those of `xslt_string_param`, does not have those of the block around it.
+
+- **`xslt_string_param NAME TEXT`**\
+  A parameter that is TEXT as it is, which can have variables.
+
+- **`xslt_types TYPE...`**\
+  The media types of answers that count as XML beside text/xml. \* stands for all.
+
+- **`xslt_last_modified on|off`**\
+  Keep the time of the document, and its ETag as a weak one (default off).
+
+- **`xml_entities FILE`**\
+  Entities, such as \&nbsp;, for documents whose DOCTYPE names a file with declarations. FILE is read in place of what they name, and what a document declares itself counts more.
+
+- **`xslt_documents FOLDER|off`**\
+  What `document()` in a style sheet may read: plain files below FOLDER, also behind links. An address is beside the style sheet, and one that comes from the answer is beside the files in FOLDER. By default (off) there is nothing to read, and the log says what was asked for. The original has no such directive.
+
+- **`xslt_max_size SIZE`**, **`xslt_max_memory SIZE`**, **`xslt_max_time TIME`**\
+  The largest document to take, answers and those of `document()` (default 10m), the most memory for one answer (default 256m), and the longest time (default 10s). 0 is no limit for the first two. A worker does nothing else while it makes an answer, for some 4 milliseconds with a document of 100 kilobytes. The original has no such directives.
+
+The type of the answer becomes the media-type of xsl:output, or text/html with the method html, and stays what it was otherwise. encoding becomes its charset: UTF-8, UTF-16, ISO-8859-1, and US-ASCII are here, and in place of others it is UTF-8. Without the attribute method, a result whose first element is html is HTML.
+
+A document that is damaged, a style sheet that ends with xsl:message `terminate="yes"`, a parameter that comes twice, a result without anything in it, and all that goes over a limit become an error (500), and the log says why. No more than 3000 templates call each other, and no more than 3000 elements are in each other. An entity whose text is in another file is not read, and becomes such an error where the document uses it.
 
 ## Answers
 
@@ -1845,7 +1879,7 @@ These are missing, and stop the start:
 - of proxying: engine: and store:, except for store:file:, in `proxy_ssl_certificate_key`, and purger= in `proxy_cache_path`
 - of upstream: the words resolve, service, `slow_start`, route, and drain of server, which Debian's nginx 1.26 does not know either
 - of FastCGI, uwsgi, SCGI, gRPC, and memcached: the same words of their directives
-- xslt, and perl
+- perl, `perl_modules`, `perl_require`, and `perl_set`: this server runs no code of a language, by choice, and leaves that to a program behind `fastcgi_pass`, `uwsgi_pass`, or `proxy_pass`
 - `mp4_limit_rate` and `mp4_limit_rate_after`, which Debian's nginx does not know either
 - `ssl_engine`, because there are no engines
 

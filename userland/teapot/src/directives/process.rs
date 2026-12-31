@@ -35,6 +35,7 @@ pub fn load_module(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -
         &b"ngx_stream_module.so"[..],
         b"ngx_mail_module.so",
         b"ngx_http_image_filter_module.so",
+        b"ngx_http_xslt_filter_module.so",
     ];
     if name.is_some_and(|name| ours.contains(&name)) {
         return Ok(());

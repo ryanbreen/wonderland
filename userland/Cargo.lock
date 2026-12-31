@@ -1725,6 +1725,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-xslt"
+version = "0.1.0"
+dependencies = [
+ "bu-damage",
+]
+
+[[package]]
 name = "bu-xz"
 version = "0.1.0"
 dependencies = [
@@ -6842,6 +6849,7 @@ dependencies = [
  "bu-syslog",
  "bu-time",
  "bu-tls",
+ "bu-xslt",
  "libbreenix",
 ]
 

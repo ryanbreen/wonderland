@@ -219,6 +219,25 @@ pub struct Pictures {
     pub angle: Option<Value>,
 }
 
+/// The style sheets that a document goes through, one after the other.
+#[derive(Default)]
+pub struct Styles(pub Vec<Style>);
+#[derive(Clone)]
+pub struct Style {
+    pub sheet: Rc<bu_xslt::Sheet>,
+    /// Its path, for messages.
+    pub shown: String,
+    /// Words with parameters in them.
+    pub params: Vec<Value>,
+}
+/// A parameter for all style sheets: an expression, or a text as it is.
+#[derive(Clone)]
+pub struct StyleParam {
+    pub name: String,
+    pub value: Value,
+    pub is_text: bool,
+}
+
 macro_rules! settings {
     (
         $said:ident, $settings:ident;
@@ -561,6 +580,15 @@ settings! {
     image_filter_sharpen: Value = Value::text(b"0");
     image_filter_transparency: bool = true;
     image_filter_webp_quality: Value = Value::text(b"80");
+    xml_entities: Option<Rc<bu_xslt::Entities>> = None;
+    xslt_documents: Option<Rc<std::path::PathBuf>> = None;
+    xslt_last_modified: bool = false;
+    xslt_max_memory: usize = 1 << 28;
+    xslt_max_size: usize = 10 << 20;
+    xslt_max_time: Duration = Duration::from_secs(10);
+    xslt_params: Rc<Vec<StyleParam>> = Rc::default();
+    xslt_stylesheet: Rc<Styles> = Rc::default();
+    xslt_types: Rc<Kinds> = kinds(&["text/xml"]);
     gzip: bool = false;
     gzip_static: Extent = Extent::Off;
     gzip_buffers: (usize, usize) = (32, 4096);

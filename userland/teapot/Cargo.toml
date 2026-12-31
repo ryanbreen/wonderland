@@ -24,6 +24,7 @@ bu-sys = { path = "../crates/bu-sys" }
 bu-syslog = { path = "../crates/bu-syslog" }
 bu-time = { path = "../crates/bu-time" }
 bu-tls = { path = "../crates/bu-tls" }
+bu-xslt = { path = "../crates/bu-xslt" }
 
 [target.'cfg(target_os = "breenix")'.dependencies]
 libbreenix.workspace = true
