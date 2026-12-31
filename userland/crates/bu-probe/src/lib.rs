@@ -9,6 +9,7 @@ mod lock;
 mod loops;
 mod many;
 mod system;
+mod tables;
 pub mod tags;
 mod target;
 mod window;
@@ -143,7 +144,7 @@ fn signature(kind: &'static str, offset: u64, bytes: &[u8]) -> Signature {
         version: String::new(),
         block: 0,
         blocks: 0,
-        partition: matches!(kind, "dos" | "gpt" | "PMBR" | "mac"),
+        partition: tables::ORDER.contains(&kind),
         damaged: false,
         tags: Vec::new(),
     }
@@ -337,10 +338,10 @@ pub fn identify_as(
     if has(&found, "ntfs") || has(&found, "exfat") {
         found.retain(|s| s.kind != "dos");
     }
-    // The map of an old Mac beside another table is for the few that look for it, as on a disc
-    // that every computer starts from.
-    if found.iter().any(|s| s.partition && s.kind != "mac") {
-        found.retain(|s| s.kind != "mac");
+    // One table counts. The map of an old Mac beside another one is for the few that look for
+    // it, as on a disc that every computer starts from.
+    if let Some(kind) = tables::ORDER.into_iter().find(|kind| has(&found, kind)) {
+        found.retain(|s| !s.partition || s.kind == kind);
     }
     found.retain(|s| s.partition || wanted(s));
     // The data in an encrypted volume, or in a member of an array, starts
@@ -489,6 +490,11 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
     if b.starts_with(b"ER") && matches!(b.get(block..block + 2), Some(b"PM" | b"TS")) && block > 0 {
         out.push(signature("mac", 0, b"ER"));
     }
+    for s in tables::find(&b, size) {
+        let later = |o: &Signature| tables::rank(o.kind) > tables::rank(s.kind);
+        let at = out.iter().position(|o| o.partition && later(o)).unwrap_or(out.len());
+        out.insert(at, s);
+    }
     if out.iter().any(fills_the_start) {
         out.retain(|s| !by_chance(s));
     }
@@ -506,7 +512,7 @@ fn by_chance(s: &Signature) -> bool {
 /// leaves the start to others, as btrfs does, and there both can be real. A type that is damaged
 /// itself speaks against no other.
 fn fills_the_start(s: &Signature) -> bool {
-    let table = matches!(s.kind, "dos" | "PMBR");
+    let table = s.partition && !matches!(s.kind, "gpt" | "mac");
     !s.damaged && !by_chance(s) && !table && (s.offset < 2048 || matches!(s.kind, "swap" | "swsuspend"))
 }
 pub fn erase(f: &mut (impl Read + Write + Seek), s: &Signature) -> io::Result<()> {
