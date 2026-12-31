@@ -1,28 +1,43 @@
 //! Packets as text. Each protocol has a method of [`Show`], which reads a [`Part`] of the packet
 //! and hands what it carries to the next. A read behind the end of what was captured is an error
 //! that ends the line with the name of the protocol, as in `[|tcp]`.
+mod appletalk;
 mod app;
+mod babel;
 mod bgp;
 mod dccp;
+mod decnet;
 mod dhcp;
 mod dns;
+mod dtp;
+mod eigrp;
 mod esp;
 mod icmp;
 mod ip;
 mod isakmp;
+mod ipx;
+mod isis;
 mod l2tp;
 mod lan;
 mod ldp;
 mod link;
+mod lisp;
+mod mobile;
 mod names;
 mod negotiate;
 mod neighbor;
+mod openflow;
 mod ospf;
+mod pgm;
 mod pim;
+mod ptp;
 mod radius;
 mod resp;
 mod route;
+mod rsvp;
+mod rx;
 mod sctp;
+mod sflow;
 mod snmp;
 mod stamp;
 mod telnet;
@@ -138,6 +153,8 @@ pub struct Options {
     pub kind: Option<Kind>,
     /// `-f`: the network and its mask, outside of which IPv4 addresses show as numbers.
     pub near: Option<[u32; 2]>,
+    /// `-M`: what the digests of messages were made with.
+    pub secret: Option<Vec<u8>>,
 }
 
 /// `-T`: what the payload of UDP or TCP is, whatever the ports say.
@@ -185,7 +202,8 @@ pub struct Show {
     talks: HashMap<Talk, (u32, u32)>,
     /// Who began an exchange of keys, by the cookie that it chose.
     begun: HashMap<[u8; 8], ip::Address>,
-    calls: app::Calls,
+    calls: app::Calls<(u32, u16), &'static str>,
+    rx_calls: rx::Known,
     keys: Keys,
     /// Why no other packet can be shown: the status of the program, and what it says.
     pub fatal: Option<(u8, String)>,
@@ -194,6 +212,8 @@ pub struct Show {
     header: Option<usize>,
     /// The packet ended where not even its first fields can be read.
     broken: bool,
+    /// How many bytes of this packet digests were made of.
+    hashed: usize,
     /// How many headers there are around the present one.
     depth: u16,
 }
@@ -212,12 +232,14 @@ impl Show {
             lookup,
             talks: HashMap::new(),
             begun: HashMap::new(),
-            calls: app::Calls::default(),
+            calls: Default::default(),
+            rx_calls: Default::default(),
             keys,
             fatal: None,
             count: 0,
             header: None,
             broken: false,
+            hashed: 0,
             depth: 0,
         }
     }
@@ -260,6 +282,7 @@ impl Show {
             len: p.length,
         };
         (self.proto, self.header, self.broken) = ("", None, false);
+        self.hashed = 0;
         let header = match self.link(link, whole) {
             Ok(header) => header,
             Err(Cut) => {
@@ -330,9 +353,28 @@ impl Show {
         self.o.c(b']');
     }
     /// The protocol cannot be what the packet says.
+    /// Whether the digest of a message is right: HMAC-MD5 (RFC 2104) over its parts, with the
+    /// secret of `-M`. A digest that is not right comes back. There is nothing to say without
+    /// a secret, or after so many of them that a packet cannot be a real one.
+    fn proven(&mut self, given: &[u8], parts: &[&[u8]]) -> Option<Result<(), Vec<u8>>> {
+        let secret = self.opt.secret.as_ref()?;
+        self.hashed += parts.iter().map(|part| part.len()).sum::<usize>();
+        if self.hashed > 1 << 20 {
+            return None;
+        }
+        let right = bu_mac::hmac("md5", secret, parts);
+        Some(if right == given { Ok(()) } else { Err(right) })
+    }
+
     fn invalid(&mut self) -> Done {
         self.o.s(" (invalid)");
         Ok(())
+    }
+
+    /// The same, where the rest of it was not captured.
+    fn invalid_in(&mut self, p: Part<'_>) -> Done {
+        self.invalid()?;
+        p.need(p.len)
     }
 
     /// Lines of 16 bytes, in groups of two.
@@ -463,9 +505,12 @@ mod tests {
     /// The files of the suite's fixture, each a pcap file of this machine's kind of numbers.
     fn files() -> Vec<Vec<u8>> {
         let digit = |b: u8| (b as char).to_digit(16).unwrap() as u8;
-        include_str!("../../suite/fixtures/protocols.json")
-            .split("\"hex\": \"")
-            .skip(1)
+        [
+            include_str!("../../suite/fixtures/protocols.json"),
+            include_str!("../../suite/fixtures/more.json"),
+        ]
+        .iter()
+        .flat_map(|text| text.split("\"hex\": \"").skip(1))
             .map(|rest| rest.split('"').next().unwrap().as_bytes())
             .map(|hex| hex.chunks(2).map(|c| digit(c[0]) << 4 | digit(c[1])).collect())
             .collect()
@@ -584,6 +629,7 @@ mod tests {
                     verbose,
                     ether: verbose == 1,
                     numeric: 1,
+                    secret: Some(b"sekret".to_vec()),
                     ..Options::default()
                 };
                 let (stamp, keys) = (Stamp::new(1, false, None), Keys::new(OsStr::new(keys)));

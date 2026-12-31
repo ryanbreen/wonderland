@@ -5,7 +5,7 @@ use super::{
     lex::word,
     log::*,
     options::*,
-    program, socket, terminal, waited, Context, Family,
+    program, queue, readline, socket, terminal, waited, Context, Family,
 };
 use std::{
     ffi::OsStr,
@@ -27,20 +27,30 @@ pub(super) fn path(bytes: &[u8]) -> &Path {
     Path::new(OsStr::from_bytes(bytes))
 }
 
-/// An entry of the file system that socat made and removes when it ends.
-/// It never removes one that something else has put there.
-pub(super) struct Cleanup(PathBuf, u64, u64);
+/// What socat removes when it ends.
+pub(super) enum Cleanup {
+    /// An entry of the file system that it made. It never removes one that something else has put
+    /// there.
+    Entry(PathBuf, u64, u64),
+    /// A message queue.
+    Queue(Vec<u8>),
+}
 impl Cleanup {
     pub fn new(path: &Path) -> io::Result<Self> {
         let m = path.symlink_metadata()?;
         // The process may change its directory before it removes the entry.
         let path = std::path::absolute(path)?;
-        Ok(Self(path, m.dev(), m.ino()))
+        Ok(Self::Entry(path, m.dev(), m.ino()))
     }
     pub fn remove(&self) {
-        let same = |m: std::fs::Metadata| (m.dev(), m.ino()) == (self.1, self.2);
-        if self.0.symlink_metadata().is_ok_and(same) {
-            let _ = std::fs::remove_file(&self.0);
+        match self {
+            Self::Entry(path, device, inode) => {
+                let same = |m: std::fs::Metadata| (m.dev(), m.ino()) == (*device, *inode);
+                if path.symlink_metadata().is_ok_and(same) {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+            Self::Queue(name) => queue::remove(name),
         }
     }
 }
@@ -48,6 +58,7 @@ impl Cleanup {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Kind {
     Stdio,
+    Readline,
     Stdin,
     Stdout,
     Stderr,
@@ -78,9 +89,14 @@ pub(super) enum Kind {
     Socks4,
     Socks4a,
     Socks5,
+    /// The proxy listens.
+    Socks5Listen,
     Proxy,
     Secure,
     SecureListen,
+    /// The same two over UDP.
+    Datagram,
+    DatagramListen,
     AcceptFd,
     AnyConnect,
     AnyListen,
@@ -92,6 +108,12 @@ pub(super) enum Kind {
     VsockListen,
     Interface,
     Tunnel,
+    /// A message queue, both ways, or one way.
+    Queue,
+    QueueRead,
+    /// One message.
+    QueueReceive,
+    QueueSend,
 }
 /// What socket(2) makes for an address of IP.
 #[derive(Clone, Copy, PartialEq)]
@@ -138,10 +160,14 @@ pub(super) const TYPES: &[&str] = &[
     "IP-SENDTO:<host>:<protocol>",
     "OPEN:<filename>",
     "OPENSSL:<host>:<port>",
+    "OPENSSL-DTLS-CLIENT:<host>:<port>, and DTLS",
+    "OPENSSL-DTLS-SERVER:<port>, and DTLS-LISTEN",
     "OPENSSL-LISTEN:<port>",
     "PIPE[:<filename>]",
+    "POSIXMQ:<mqname>, and -READ, -RECV, and -SEND",
     "PROXY:<proxy-server>:<host>:<port>",
     "PTY",
+    "READLINE",
     "SCTP-CONNECT:<host>:<port> and SCTP-LISTEN:<port>, and SCTP4 and SCTP6",
     "SHELL:<shell-command>",
     "SOCKET-CONNECT:<domain>:<protocol>:<remote-address>",
@@ -151,6 +177,7 @@ pub(super) const TYPES: &[&str] = &[
     "SOCKETPAIR",
     "SOCKS4:<socks-server>:<host>:<port>, and SOCKS4A",
     "SOCKS5-CONNECT:<socks-server>[:<socks-port>]:<target-host>:<target-port>",
+    "SOCKS5-LISTEN:<socks-server>[:<socks-port>]:<listen-host>:<listen-port>",
     "STDIN, STDOUT, STDERR, and STDIO (-)",
     "SYSTEM:<shell-command>",
     "TCP-CONNECT:<host>:<port>, and TCP4 and TCP6",
@@ -214,6 +241,7 @@ fn named(word: &[u8]) -> Option<Type> {
     const LOCAL: &str = "<domain>:<type>:<protocol>:<local-address>";
     Some(match text {
         "-" | "STDIO" => plain("STDIO", Kind::Stdio, "", ANY_FILE),
+        "READLINE" => plain("READLINE", Kind::Readline, "", FD | READLINE),
         "STDIN" => plain("STDIN", Kind::Stdin, "", ANY_FILE),
         "STDOUT" => plain("STDOUT", Kind::Stdout, "", ANY_FILE),
         "STDERR" => plain("STDERR", Kind::Stderr, "", ANY_FILE),
@@ -249,6 +277,24 @@ fn named(word: &[u8]) -> Option<Type> {
             least: 0,
             ..plain("TUN", Kind::Tunnel, "<ip-addr>/<bits>", FD | OPEN | INTERFACE)
         },
+        "POSIXMQ" | "POSIXMQ-BIDIRECTIONAL" => {
+            plain("POSIXMQ", Kind::Queue, "<mqname>", FD | NAMED | RETRY | QUEUE)
+        }
+        "POSIXMQ-READ" => {
+            plain("POSIXMQ-READ", Kind::QueueRead, "<mqname>", FD | NAMED | RETRY | QUEUE)
+        }
+        "POSIXMQ-RECV" | "POSIXMQ-RECEIVE" => plain(
+            "POSIXMQ-RECEIVE",
+            Kind::QueueReceive,
+            "<mqname>",
+            FD | NAMED | CHILD | RETRY | QUEUE,
+        ),
+        "POSIXMQ-SEND" | "POSIXMQ-WRITE" => plain(
+            "POSIXMQ-SEND",
+            Kind::QueueSend,
+            "<mqname>",
+            FD | NAMED | CHILD | RETRY | QUEUE,
+        ),
         "SOCKET-CONNECT" => any(
             "SOCKET-CONNECT",
             Kind::AnyConnect,
@@ -297,6 +343,14 @@ fn named(word: &[u8]) -> Option<Type> {
             3,
             4,
         ),
+        "SOCKS5-LISTEN" | "SOCKS5-BIND" => far(
+            "SOCKS5-LISTEN",
+            Kind::Socks5Listen,
+            "<socks-server>[:<socks-port>]:<listen-host>:<listen-port>",
+            SOCKS,
+            3,
+            4,
+        ),
         "OPENSSL" | "OPENSSL-CONNECT" | "SSL" => {
             far("OPENSSL", Kind::Secure, "<host>:<port>", OPENSSL, 2, 2)
         }
@@ -304,6 +358,31 @@ fn named(word: &[u8]) -> Option<Type> {
             let groups = OPENSSL | LISTEN | RANGE;
             far("OPENSSL-LISTEN", Kind::SecureListen, "<port>", groups, 1, 1)
         }
+        "OPENSSL-DTLS-CLIENT"
+        | "OPENSSL-DTLS-CONNECT"
+        | "DTLS"
+        | "DTLS-C"
+        | "DTLS-CLIENT"
+        | "DTLS-CONNECT" => Type {
+            least: 2,
+            most: 2,
+            ..plain(
+                "OPENSSL-DTLS-CLIENT",
+                Kind::Datagram,
+                "<host>:<port>",
+                NETWORK | UDP | CHILD | RETRY | OPENSSL,
+            )
+        },
+        "OPENSSL-DTLS-SERVER"
+        | "OPENSSL-DTLS-LISTEN"
+        | "DTLS-L"
+        | "DTLS-LISTEN"
+        | "DTLS-SERVER" => plain(
+            "OPENSSL-DTLS-SERVER",
+            Kind::DatagramListen,
+            "<port>",
+            NETWORK | UDP | LISTEN | CHILD | RETRY | RANGE | OPENSSL,
+        ),
         "PROXY" | "PROXY-CONNECT" => far(
             "PROXY",
             Kind::Proxy,
@@ -583,6 +662,7 @@ fn opened(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
     let o = &a.options;
     match a.kind {
         Kind::Stdio | Kind::Stdin | Kind::Stdout | Kind::Stderr | Kind::Fd => standard(ctx, a, way),
+        Kind::Readline => readline::open(ctx, o, way),
         Kind::Open | Kind::Create | Kind::Gopen => named_file(ctx, a, way),
         Kind::Pipe => pipe(ctx, a, way),
         Kind::Pair => {
@@ -598,10 +678,13 @@ fn opened(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
         | Kind::Socks4
         | Kind::Socks4a
         | Kind::Socks5
+        | Kind::Socks5Listen
         | Kind::Proxy
         | Kind::Secure
-        | Kind::SecureListen => socket::stream(ctx, a, way),
-        Kind::UdpConnect
+        | Kind::SecureListen
+        | Kind::Datagram => socket::stream(ctx, a, way),
+        Kind::DatagramListen
+        | Kind::UdpConnect
         | Kind::UdpListen
         | Kind::Send
         | Kind::Exchange
@@ -617,6 +700,9 @@ fn opened(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
         }
         Kind::Interface => any::interface(ctx, a, way),
         Kind::Tunnel => any::tunnel(ctx, a, way),
+        Kind::Queue | Kind::QueueRead | Kind::QueueReceive | Kind::QueueSend => {
+            queue::open(ctx, a, way)
+        }
         Kind::UnixConnect
         | Kind::UnixListen
         | Kind::UnixClient
