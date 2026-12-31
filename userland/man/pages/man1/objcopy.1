@@ -177,10 +177,10 @@ Some cases differ from GNU objcopy 2.44:
 .TP
 A loaded section that is removed from a linked file
 The program headers stay as they were, and the dynamic symbols get the new section numbers. GNU
-objcopy writes the headers anew without the one for RELRO, and leaves the old numbers.
+objcopy writes the headers anew.
 .TP
 A new load address for a section of a linked file
 It moves only with its whole segment, and by a multiple of the alignment of the segment. GNU objcopy
-divides the segment, or writes a file that may not load.
+can divide the segment.
 .SH SEE ALSO
 strip(1), readelf(1), elfedit(1)
