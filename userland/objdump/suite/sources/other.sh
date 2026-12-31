@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build the inputs that the cases of the binutils suites whose names start with other share:
-# files for x86-64, 32-bit x86, big-endian AArch64, and 32-bit Arm. The image of
-# tools/bcapture/binutils.Dockerfile has the compilers.
+# files for x86-64, 32-bit x86, big-endian AArch64, and 32-bit Arm of both byte orders. The
+# image of tools/bcapture/binutils.Dockerfile has the compilers.
 set -e
 map=-ffile-prefix-map=$PWD=.
 so='-shared -fPIC -nostdlib -Wl,--hash-style=both,-z,max-page-size=4096,-z,noseparate-code'
@@ -16,6 +16,8 @@ build x64 x86_64-linux-gnu-gcc
 build i386 i686-linux-gnu-gcc
 build big gcc -mbig-endian
 build arm arm-linux-gnueabihf-gcc
+build bigarm arm-linux-gnueabihf-gcc -mbig-endian
 x86_64-linux-gnu-as isa64.s -o isa64.o
 i686-linux-gnu-as isa32.s -o isa32.o
+arm-linux-gnueabihf-as isaarm.s -o isaarm.o
 ar rcD other.a i386.o big.o

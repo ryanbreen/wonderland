@@ -630,6 +630,7 @@ zstdcat
 zstdgrep
 zstdless
 zstdmt
+crates/bu-a32
 crates/bu-a64
 crates/bu-accounts
 crates/bu-acct

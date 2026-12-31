@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 bu-elf = { path = "../crates/bu-elf" }
+bu-a32 = { path = "../crates/bu-a32" }
 bu-a64 = { path = "../crates/bu-a64" }
 bu-ar = { path = "../crates/bu-ar" }
 bu-dwarf = { path = "../crates/bu-dwarf" }

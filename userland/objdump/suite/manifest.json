@@ -483,6 +483,11 @@
     {"id": "other-dwarf", "source": "gnu", "argv": ["-W", "big.o"], "fixture": "other-big"},
     {"id": "other-archive", "source": "gnu", "argv": ["-a", "-h", "-s", "-j", ".text", "other.a"], "fixture": "other-big"},
     {"id": "vector-instructions", "source": "gnu", "argv": ["-d", "sve.o"], "fixture": "sve"},
-    {"id": "vector-instructions-plain", "source": "gnu", "argv": ["-d", "-M", "no-aliases", "--disassembler-color=extended", "sve.o"], "fixture": "sve"}
+    {"id": "vector-instructions-plain", "source": "gnu", "argv": ["-d", "-M", "no-aliases", "--disassembler-color=extended", "sve.o"], "fixture": "sve"},
+    {"id": "other-arm", "source": "gnu", "argv": ["-d", "-S", "-l", "-r", "arm.o", "arm.so"], "fixture": "other-arm"},
+    {"id": "other-arm-big-endian", "source": "gnu", "argv": ["-d", "-r", "-t", "bigarm.o", "bigarm.so"], "fixture": "other-arm"},
+    {"id": "other-arm-instructions", "source": "gnu", "argv": ["-d", "isaarm.o"], "fixture": "other-arm"},
+    {"id": "other-arm-registers", "source": "gnu", "argv": ["-d", "-M", "reg-names-atpcs", "--no-show-raw-insn", "--no-addresses", "isaarm.o"], "fixture": "other-arm"},
+    {"id": "other-arm-thumb", "source": "gnu", "argv": ["-d", "-M", "force-thumb,reg-names-std", "--visualize-jumps", "arm.so"], "fixture": "other-arm"}
   ]
 }

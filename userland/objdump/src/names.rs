@@ -195,7 +195,7 @@ impl Labels {
         let base = |s: &Section| if v.e.kind == 1 { v.base(s) } else { s.addr };
         let inside = |s: &Section| address.wrapping_sub(base(s)) < whole(v.e, s);
         // The reference passes over the sections for a place that an x86 instruction names.
-        let any = v.e.kind != 1 && v.e.machine != 183 && !heading;
+        let any = v.e.kind != 1 && !matches!(v.e.machine, 40 | 183) && !heading;
         if any && !self.all.is_empty() {
             return self.nearest(&self.every, address);
         }
@@ -225,7 +225,8 @@ impl Labels {
             let s = &v.e.sections[home];
             let place = self.nearest(self.home(home), address);
             // The start of the procedure linkage table has no entry to go by.
-            let entry = |p: &Place| v.e.machine == 183 && p.label.is_some_and(|l| l.synthetic);
+            let arm = matches!(v.e.machine, 40 | 183);
+            let entry = |p: &Place| arm && p.label.is_some_and(|l| l.synthetic);
             if let Some(place) = place.filter(|p| !(p.before && entry(p))) {
                 return Some(place);
             }

@@ -31,6 +31,8 @@ struct Fix {
 #[derive(Clone, Copy, PartialEq)]
 enum Contents {
     Code,
+    /// Code in the T32 instructions of 32-bit Arm.
+    Thumb,
     Data,
 }
 
@@ -46,8 +48,10 @@ pub struct Code<'a, 'v> {
     offsets: bool,
     every: bool,
     wide: bool,
-    /// Whether data is stored high byte first. Instructions never are.
+    /// Whether data is stored high byte first.
     big: bool,
+    /// Whether instructions are, which is only so in files of older Arm processors.
+    big_code: bool,
     /// Whether to write the relocations after each instruction.
     fixes: bool,
     width: usize,
@@ -68,6 +72,11 @@ type Ink = Option<Style>;
 #[derive(Clone, Copy)]
 enum Machine {
     A64(bu_a64::Options),
+    A32 {
+        names: bu_a32::Names,
+        /// Which instructions there are, whatever the mapping symbols say.
+        thumb: Option<bool>,
+    },
     X86(bu_x86::Options),
 }
 
@@ -104,8 +113,10 @@ impl Part<'_> {
             0 => self.map.first().map_or(Contents::Code, |m| m.1),
             n => self.map[n - 1].1,
         };
-        if kind == Contents::Code {
-            return (kind, 4);
+        match kind {
+            Contents::Code => return (kind, 4),
+            Contents::Thumb => return (kind, 2),
+            Contents::Data => {}
         }
         (kind, self.piece(address, next))
     }
@@ -158,6 +169,24 @@ fn machine(v: &View) -> Result<Machine> {
             }
             Ok(Machine::A64(options))
         }
+        40 => {
+            use bu_a32::Names;
+            let (mut names, mut thumb) = (Names::Gcc, None);
+            for word in words {
+                match word {
+                    "reg-names-gcc" => names = Names::Gcc,
+                    "reg-names-raw" => names = Names::Raw,
+                    "reg-names-std" => names = Names::Std,
+                    "reg-names-apcs" => names = Names::Apcs,
+                    "reg-names-atpcs" => names = Names::Atpcs,
+                    "reg-names-special-atpcs" => names = Names::SpecialAtpcs,
+                    "force-thumb" => thumb = Some(true),
+                    "no-force-thumb" => thumb = None,
+                    _ => unknown(word),
+                }
+            }
+            Ok(Machine::A32 { names, thumb })
+        }
         machine @ (3 | 6 | 62) => {
             let mut options = bu_x86::Options {
                 bits: if machine == 62 { 64 } else { 32 },
@@ -202,7 +231,7 @@ fn machine(v: &View) -> Result<Machine> {
             }
             Ok(Machine::X86(options))
         }
-        _ => Err(bad("disassembly is available for AArch64 and x86 only")),
+        _ => Err(bad("disassembly is available for Arm and x86 only")),
     }
 }
 
@@ -264,11 +293,13 @@ impl<'a, 'v> Code<'a, 'v> {
             wide: a.has("wide"),
             big: match a.last(&["endian", "E"]) {
                 Some(option) => a.get(option).is_some_and(|v| v == b"B" || v == b"big"),
-                None => false,
+                None => v.e.machine == 40 && !v.e.layout.little,
             },
+            // EF_ARM_BE8 says that instructions are stored low byte first all the same.
+            big_code: v.e.machine == 40 && !v.e.layout.little && v.e.flags & 0x0080_0000 == 0,
             fixes: a.has("reloc") || a.has("dynamic-reloc"),
             width: width(a)?.unwrap_or(match machine {
-                Machine::A64(_) => 4,
+                Machine::A64(_) | Machine::A32 { .. } => 4,
                 Machine::X86(_) => 7,
             }),
             only: a.get("disassemble").filter(|name| !name.is_empty()),
@@ -374,10 +405,11 @@ impl<'a, 'v> Code<'a, 'v> {
     /// to show a section that holds none, reads it as data.
     fn map(&self, index: usize) -> Result<Vec<(u64, Contents)>> {
         let e = self.v.e;
-        if self.all {
+        let arm = e.machine == 40;
+        if self.all && !arm {
             return Ok(vec![(0, Contents::Code)]);
         }
-        if e.sections[index].flags & 4 == 0 {
+        if !self.all && e.sections[index].flags & 4 == 0 {
             return Ok(vec![(0, Contents::Data)]);
         }
         let mut map = Vec::new();
@@ -385,7 +417,8 @@ impl<'a, 'v> Code<'a, 'v> {
             for s in e.symbols(table).map_err(bad)? {
                 if usize::from(s.shndx) == index && s.mapping() {
                     let kind = match s.name.get(1) {
-                        Some(b'd') => Contents::Data,
+                        Some(b'd') if !self.all => Contents::Data,
+                        Some(b't') if arm => Contents::Thumb,
                         _ => Contents::Code,
                     };
                     map.push((s.value.wrapping_add(self.v.adjust), kind))
@@ -411,7 +444,7 @@ impl<'a, 'v> Code<'a, 'v> {
             }
             for r in e.relocations(table).map_err(bad)? {
                 let undefined = r.symbol.as_ref().is_none_or(|s| s.shndx == 0);
-                let value = r.symbol.as_ref().map_or(0, |s| s.value);
+                let value = r.symbol.as_ref().map_or(0, |s| s.start(e.machine));
                 fixes.push(Fix {
                     address: r.offset.wrapping_add(self.v.adjust),
                     kind: older_name(e.machine, r.code).unwrap_or(r.kind),
@@ -650,7 +683,11 @@ impl<'a, 'v> Code<'a, 'v> {
 
     fn value(&self, bytes: &[u8], kind: Contents) -> u32 {
         let join = |n, b: &u8| n << 8 | u32::from(*b);
-        if self.big && kind == Contents::Data {
+        let big = match kind {
+            Contents::Data => self.big,
+            _ => self.big_code,
+        };
+        if big {
             bytes.iter().fold(0, join)
         } else {
             bytes.iter().rev().fold(0, join)
@@ -702,7 +739,41 @@ impl<'a, 'v> Code<'a, 'v> {
                 jump: None,
             }));
         }
+        let undefined = |digits: usize, value: u32| {
+            let text = format!("@ <UNDEFINED> instruction: 0x{value:0digits$x}");
+            vec![word(Style::Text, "\t\t".into()), word(Style::Comment, text)]
+        };
         let (size, group, tokens, branch) = match self.machine {
+            Machine::A32 { names, thumb } if thumb.unwrap_or(kind == Contents::Thumb) => {
+                let half = |at| {
+                    part.bytes(at, 2)
+                        .map(|b| self.value(b, Contents::Thumb) as u16)
+                };
+                let first = half(at).unwrap_or(0);
+                let long = bu_a32::is_long(first);
+                let second = half(at + 2).filter(|_| long);
+                let size = if long { 4 } else { 2 };
+                // An IT block reaches four instructions.
+                let from = ((at - 16.min(at - part.base)) & !1..at).step_by(2);
+                let before: Vec<u16> = from.filter_map(half).collect();
+                let block = bu_a32::block(&before);
+                match bu_a32::thumb(first, second.unwrap_or(0), at, block, names) {
+                    Some(inst) => (size, 2, inst.tokens, inst.branch),
+                    None => {
+                        let value = second.map_or(u32::from(first), |second| {
+                            u32::from(first) << 16 | u32::from(second)
+                        });
+                        (size, 2, undefined(size * 2, value), None)
+                    }
+                }
+            }
+            Machine::A32 { names, .. } => {
+                let value = part.bytes(at, 4).map_or(0, |b| self.value(b, kind));
+                match bu_a32::arm(value, at, names) {
+                    Some(inst) => (4, 4, inst.tokens, inst.branch),
+                    None => (4, 4, undefined(8, value), None),
+                }
+            }
             Machine::A64(options) => {
                 let value = part.bytes(at, 4).map_or(0, |b| self.value(b, kind));
                 let (tokens, branch) = match bu_a64::decode(value, at, options) {
@@ -829,7 +900,7 @@ impl<'a, 'v> Code<'a, 'v> {
         };
         if self.v.e.kind == 1 {
             // The relocation of an x86 instruction is somewhere within it.
-            match find(at).filter(|_| self.v.e.machine == 183) {
+            match find(at).filter(|_| matches!(self.v.e.machine, 40 | 183)) {
                 Some(f) => match f.value {
                     Some(value) => (value, None),
                     None => (0, Some((&f.name, None))),

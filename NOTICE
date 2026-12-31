@@ -94,9 +94,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 Arm A-profile architecture
 --------------------------
 
-userland/crates/bu-a64/src/sve.txt, the table of the SVE and SME instructions that is compiled
-into objdump, is made from the machine-readable description of the A64 instruction set
-that Arm publishes: Instructions.json of version vFATAp2-A, build 868, in
+userland/crates/bu-a64/src/sve.txt, the table of the SVE and SME instructions, and the tables of
+the A32 and T32 instructions in userland/crates/bu-a32/src are compiled into objdump. They
+are made from the machine-readable description of the instruction sets that Arm publishes: Instructions.json of version vFATAp2-A, build 868, in
 AARCHMRS_OPENSOURCE_A_profile_FAT-2026-09.tar.gz from
 https://developer.arm.com/-/cdn-downloads/permalink/Exploration-Tools-OS-Machine-Readable-Data/AARCHMRS_BSD/.
 The description is licensed under these terms, the BSD 3-clause license:
