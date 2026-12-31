@@ -35,9 +35,17 @@ pub(crate) fn number(dir: &Path, name: &str) -> Option<u64> {
     devices::number(&devices::read(&dir.join(name), 64).ok()?).ok()
 }
 
-/// Whether the device is a partition rather than a whole disk.
+/// Whether the device is a partition rather than a whole disk: one of the kernel's, or one that
+/// device-mapper makes.
 pub fn is_partition(root: &Path, major: u64, minor: u64) -> bool {
-    sysfs(root, major, minor).join("partition").exists()
+    let dir = sysfs(root, major, minor);
+    dir.join("partition").exists() || is_mapped(&dir)
+}
+
+/// Whether the device with this sysfs directory is a partition that device-mapper makes, whose
+/// identifier begins with "part".
+pub fn is_mapped(dir: &Path) -> bool {
+    devices::read(&dir.join("dm/uuid"), 256).is_ok_and(|id| id.get(..4).is_some_and(|word| word.eq_ignore_ascii_case(b"part")))
 }
 
 /// Whether the kernel has partitions or mappings (of RAID or LVM) on this
@@ -169,6 +177,21 @@ fn disks_with_partitions_or_mappings() {
     let found: Vec<_> = (0..4).map(|n| is_divided(&root, 8, n)).collect();
     std::fs::remove_dir_all(&root).unwrap();
     assert_eq!(found, [true, true, false, false]);
+}
+/// A disk, a partition of it, and what device-mapper makes: a partition, a volume, and a device
+/// without an identifier.
+#[test]
+fn partitions_of_the_kernel_and_of_device_mapper() {
+    let root = std::env::temp_dir().join(format!("mapped-{}", std::process::id()));
+    let files = [(0, "size", "8\n"), (1, "partition", "1\n"), (2, "dm/uuid", "part1-LOOP0\n"), (3, "dm/uuid", "LVM-part\n"), (4, "dm/uuid", "\n")];
+    for (n, name, text) in files {
+        let path = sysfs(&root, 253, n).join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let found: Vec<_> = (0..6).map(|n| is_partition(&root, 253, n)).collect();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(found, [false, true, true, false, false, false]);
 }
 #[test]
 fn entries_of_both_tables() {

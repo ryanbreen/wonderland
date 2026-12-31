@@ -113,3 +113,9 @@ sectors-4096-new	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357
 verify-overlap	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sfdisk	fdisk 2.41.5-0+deb13u1
 part-type-no-table	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sfdisk	fdisk 2.41.5-0+deb13u1
 sectors-4096-restore	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sfdisk	fdisk 2.41.5-0+deb13u1
+others-list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sfdisk	fdisk 2.41.5-0+deb13u1
+dump-sun	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sfdisk manual: sfdisk -d sun; ours adds the geometry line that a restore needs, as sfdisk(8) says	fdisk 2.41.5-0+deb13u1
+dump-sgi	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sfdisk	fdisk 2.41.5-0+deb13u1
+delete-sun	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sfdisk	fdisk 2.41.5-0+deb13u1
+script-sgi	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sfdisk manual: sfdisk -q sgi; the reference counts 255 heads and 63 sectors for a new SGI label and wants a disk of a whole cylinder of these, and ours takes the geometry of the label that was there; ours warns of partitions that start where the volume header is, and sets no mark that the script does not name	fdisk 2.41.5-0+deb13u1
+type-sgi	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sfdisk	fdisk 2.41.5-0+deb13u1

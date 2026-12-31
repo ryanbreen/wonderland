@@ -4,10 +4,10 @@ Each command writes its change at once. Type 'help' for a list of commands.
                                                                           (parted) remove 1
   align-check min|opt N             tell whether partition N is aligned
   help [COMMAND]                    list the commands, or explain one
-  mklabel gpt|msdos                 write a new, empty partition table
-  mktable gpt|msdos                 the same as mklabel
-  mkpart NAME|TYPE [FS] START END   make a partition
-  name N NAME                       name partition N of a gpt disk
+  mklabel KIND                      write a new, empty partition table
+  mktable KIND                      the same as mklabel
+  mkpart [NAME|TYPE] [FS] START END make a partition
+  name N NAME                       name partition N
   print [devices|free|list|all|N]   show the partition table
   quit                              leave
   rescue START END                  find a file system that no partition has

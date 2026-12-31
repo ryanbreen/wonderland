@@ -47,11 +47,11 @@ fn edits_need_uppercase_write_and_confirmation() {
     fs::remove_dir(root).unwrap();
 }
 
-/// The disk of an SGI or Sun computer is not one without a table.
+/// The labels of SGI and Sun computers are made and edited, and one that is damaged stays.
 #[test]
-fn another_label_is_named_and_stays() {
+fn sgi_and_sun_labels_are_edited() {
     let image = std::env::temp_dir().join(format!("cfdisk-other-{}", std::process::id()));
-    let run = |args: &[&str]| {
+    let run = |args: &[&str], keys: &[u8]| {
         let mut child = Command::new(env!("CARGO_BIN_EXE_cfdisk"))
             .args(args)
             .arg(&image)
@@ -61,27 +61,28 @@ fn another_label_is_named_and_stays() {
             .spawn()
             .unwrap();
         // The program may have ended before it reads.
-        let _ = child.stdin.take().unwrap().write_all(b"d\nWyes\nq");
+        let _ = child.stdin.take().unwrap().write_all(keys);
         child.wait_with_output().unwrap()
     };
-    let labels: [(usize, &[u8], &str); 2] = [
-        (0, &[0x0b, 0xe5, 0xa9, 0x41], "an SGI"),
-        (508, &[0xda, 0xbe], "a Sun"),
-    ];
-    for (at, number, name) in labels {
-        let mut disk = vec![0; 128 * 512];
-        disk[at..at + number.len()].copy_from_slice(number);
+    let parts = || {
+        let table = bu_part::Table::load(&mut File::open(&image).unwrap()).unwrap().unwrap();
+        let all: Vec<_> = table.parts().map(|(i, p)| (i, p.start, p.size)).collect();
+        (table.label(), all)
+    };
+    for (name, whole) in [("sgi", vec![(9, 0, 4096), (11, 0, 64260)]), ("sun", vec![(3, 0, 64260)])] {
+        fs::write(&image, vec![0; 65536 * 512]).unwrap();
+        // The new partition is in the first free area.
+        let done = run(&["-z"], format!("{name}\nWyes\nq").as_bytes());
+        assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+        assert_eq!(parts(), (name, whole));
+        // One byte of the label changes, and its checksum is wrong then.
+        let mut disk = fs::read(&image).unwrap();
+        disk[300] ^= 1;
         fs::write(&image, &disk).unwrap();
-        let done = run(&[]);
-        let said = String::from_utf8_lossy(&done.stderr).into_owned();
-        assert!(
-            said.contains(&format!("the disk has {name} disk label")),
-            "{said}"
-        );
-        assert!(!done.status.success());
+        run(&[], b"nWyes\nq");
         assert_eq!(fs::read(&image).unwrap(), disk);
-        assert!(run(&["-z"]).status.success());
-        assert_ne!(fs::read(&image).unwrap(), disk);
+        assert!(run(&["-z"], b"d\nWyes\nq").status.success());
+        assert_eq!(parts(), ("dos", Vec::new()));
     }
     fs::remove_file(&image).unwrap();
 }

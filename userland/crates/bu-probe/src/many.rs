@@ -3,7 +3,7 @@
 //! (ReFS) Version 3.4" by Prade, Gross, and Dewald. That of bcachefs was read off disks that its
 //! own program made, with a label, a UUID, and sizes that were known.
 use crate::foreign::crc64_high;
-use crate::formats::{crc32c, read, u64at};
+use crate::formats::{crc32c, read, u64at, wide};
 use crate::{label, signature, u16at, u32at, uuid, Signature};
 use std::io::{self, Read, Seek};
 
@@ -159,6 +159,111 @@ pub(crate) fn ddf(f: &mut (impl Read + Seek), size: u64) -> io::Result<Option<Si
     s.tag("UUID", label(&anchor[8..32]));
     s.tag("VERSION", label(&anchor[32..40]));
     Ok(Some(s))
+}
+
+/// A volume that BitLocker encrypts. Microsoft's "Detecting BitLocker" describes the first
+/// sector of one of Windows Vista. Those of later versions name the place of their metadata at
+/// two other bytes, one for a removable disk. That, and the list with the name of the volume in
+/// it, are the answers of blkid to made up volumes.
+pub(crate) fn bitlocker(f: &mut (impl Read + Seek), b: &[u8], size: u64) -> io::Result<Option<Signature>> {
+    const MARK: &[u8] = b"-FVE-FS-";
+    const HEAD: u64 = 112;
+    let Some(start) = b.first_chunk::<11>() else {
+        return Ok(None);
+    };
+    let place = match start {
+        b"\xeb\x52\x90-FVE-FS-" => return Ok(Some(signature("BitLocker", 0, start))),
+        b"\xeb\x58\x90-FVE-FS-" => u64at(b, 0xb0),
+        b"\xeb\x58\x90MSWIN4.1" => u64at(b, 0x1b8),
+        _ => return Ok(None),
+    };
+    if place % 512 != 0 {
+        return Ok(None);
+    }
+    let Some(head) = read(f, size, place, 512)?.filter(|b| b.starts_with(MARK)) else {
+        return Ok(None);
+    };
+    let mut s = signature("BitLocker", 0, start);
+    s.version(u16at(&head, 10).to_string());
+    // Entries follow, each with its length, its kind, and the kind of its value.
+    let end = place + 64 + u64::from(u32at(&head, 64));
+    let mut at = place + HEAD;
+    while at + 8 < end {
+        let Some(entry) = read(f, size, at, 8)? else {
+            return Ok(None);
+        };
+        let len = u16at(&entry, 0);
+        if len < 8 || at + u64::from(len) > end {
+            return Ok(None);
+        }
+        if (u16at(&entry, 2), u16at(&entry, 4)) == (7, 2) {
+            let text = read(f, size, at + 8, usize::from(len) - 8)?;
+            s.tag("LABEL", label(&wide(&text.unwrap_or_default())));
+            break;
+        }
+        at += u64::from(len);
+    }
+    Ok(Some(s))
+}
+
+/// A disk of an array of Intel's or Promise's controllers. The name of the maker is in a sector
+/// near the end of the disk. The answers of blkid tell which sectors count.
+pub(crate) fn makers(f: &mut (impl Read + Seek), size: u64) -> io::Result<Option<Signature>> {
+    const INTEL: &[u8] = b"Intel Raid ISM Cfg Sig. ";
+    const PROMISE: &[u8] = b"Promise Technology, Inc.";
+    const PLACES: [u64; 13] = [63, 255, 256, 16, 399, 591, 675, 735, 911, 974, 991, 951, 3087];
+    if size <= crate::FLOPPY {
+        return Ok(None);
+    }
+    let sectors = size / 512;
+    let at = |back: u64| sectors.checked_sub(back).map(|at| at * 512);
+    if let Some(at) = at(2) {
+        if let Some(b) = read(f, size, at, 88)?.filter(|b| b.starts_with(INTEL)) {
+            let mut s = signature("isw_raid_member", at, &b[..32]);
+            let version = label(&b[INTEL.len()..]);
+            s.version(format!("{:>6}", String::from_utf8_lossy(&version)));
+            return Ok(Some(s));
+        }
+    }
+    for at in PLACES.into_iter().filter_map(at) {
+        if read(f, size, at, PROMISE.len())?.is_some_and(|b| b == PROMISE) {
+            return Ok(Some(signature("promise_fasttrack_raid_member", at, PROMISE)));
+        }
+    }
+    Ok(None)
+}
+
+/// A disk of Ceph, which starts with a line of text.
+pub(crate) fn bluestore(b: &[u8]) -> Option<Signature> {
+    const MARK: &[u8] = b"bluestore block device";
+    b.starts_with(MARK).then(|| signature("ceph_bluestore", 0, MARK))
+}
+
+/// Where the device mapper keeps what has changed since a snapshot.
+pub(crate) fn snapshot(b: &[u8]) -> Option<Signature> {
+    b.starts_with(b"SnAp").then(|| signature("DM_snapshot_cow", 0, b"SnAp"))
+}
+
+/// A disk that Oracle's databases manage. Its name is behind the mark.
+pub(crate) fn oracle(b: &[u8]) -> Option<Signature> {
+    let mut s = signature("oracleasm", 32, b.get(32..40).filter(|b| b == b"ORCLDISK")?);
+    s.tag("LABEL", label(&b[40..64]));
+    Some(s)
+}
+
+pub(crate) fn reiser4(b: &[u8]) -> Option<Signature> {
+    let sb = b.get(65536..65536 + 52)?;
+    let block = u64::from(u16at(sb, 18));
+    if !sb.starts_with(b"ReIsEr4") || !block.is_power_of_two() || block < 512 {
+        return None;
+    }
+    let mut s = signature("reiser4", 65536, &sb[..7]);
+    s.tag("LABEL", label(&sb[36..52]));
+    s.id(uuid(&sb[20..], false));
+    s.version("4".into());
+    s.number("FSBLOCKSIZE", block);
+    s.number("BLOCK_SIZE", block);
+    Some(s)
 }
 
 pub(crate) fn refs(b: &[u8]) -> Option<Signature> {

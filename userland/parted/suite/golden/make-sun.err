@@ -1,0 +1,1 @@
+Warning: Partition 1 starts at sector 0, where the Sun disk label and the boot block are. Swap space and most file systems overwrite what is there.

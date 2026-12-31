@@ -1,0 +1,10 @@
+Model:  (file)
+Disk /work/disk: 512s
+Sector size (logical/physical): 512B/512B
+Partition Table: sun
+Disk Flags: 
+
+Number  Start  End   Size  File system     Flags
+ 1      0s     255s  256s  ext2            root
+ 2      256s   511s  256s  linux-swap(v1)
+

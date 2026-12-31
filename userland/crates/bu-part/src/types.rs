@@ -3,6 +3,71 @@
 //! GPT's type GUIDs, which their owners publish. The names are those that
 //! the reference prints.
 
+use super::Scheme;
+
+/// The types of a Sun disk label.
+const SUN: [(&str, &str); 16] = [
+    ("0", "Unassigned"),
+    ("1", "Boot"),
+    ("2", "SunOS root"),
+    ("3", "SunOS swap"),
+    ("4", "SunOS usr"),
+    ("5", "Whole disk"),
+    ("6", "SunOS stand"),
+    ("7", "SunOS var"),
+    ("8", "SunOS home"),
+    ("9", "SunOS alt sectors"),
+    ("a", "SunOS cachefs"),
+    ("b", "SunOS reserved"),
+    ("82", "Linux swap"),
+    ("83", "Linux native"),
+    ("8e", "Linux LVM"),
+    ("fd", "Linux raid autodetect"),
+];
+
+/// Those of an SGI volume header.
+const SGI: [(&str, &str); 18] = [
+    ("0", "SGI volhdr"),
+    ("1", "SGI trkrepl"),
+    ("2", "SGI secrepl"),
+    ("3", "SGI raw"),
+    ("4", "SGI bsd"),
+    ("5", "SGI sysv"),
+    ("6", "SGI volume"),
+    ("7", "SGI efs"),
+    ("8", "SGI lvol"),
+    ("9", "SGI rlvol"),
+    ("a", "SGI xfs"),
+    ("b", "SGI xfslog"),
+    ("c", "SGI xlv"),
+    ("d", "SGI xvm"),
+    ("82", "Linux swap"),
+    ("83", "Linux native"),
+    ("8e", "Linux LVM"),
+    ("fd", "Linux RAID"),
+];
+
+/// Those of a BSD disk label.
+const BSD: [(&str, &str); 17] = [
+    ("0", "unused"),
+    ("1", "swap"),
+    ("2", "Version 6"),
+    ("3", "Version 7"),
+    ("4", "System V"),
+    ("5", "4.1BSD"),
+    ("6", "Eighth Edition"),
+    ("7", "4.2BSD"),
+    ("8", "MS-DOS"),
+    ("9", "4.4LFS"),
+    ("a", "unknown"),
+    ("b", "HPFS"),
+    ("c", "ISO-9660"),
+    ("d", "boot"),
+    ("e", "ADOS"),
+    ("f", "HFS"),
+    ("10", "AdvFS"),
+];
+
 /// MBR type bytes.
 #[rustfmt::skip]
 pub const DOS: [(&str, &str); 101] = [
@@ -337,17 +402,19 @@ pub const GPT: [(&str, &str); 222] = [
 ];
 
 /// The table for one kind of label.
-pub fn table(gpt: bool) -> &'static [(&'static str, &'static str)] {
-    if gpt {
-        &GPT
-    } else {
-        &DOS
+pub fn table(scheme: Scheme) -> &'static [(&'static str, &'static str)] {
+    match scheme {
+        Scheme::Gpt => &GPT,
+        Scheme::Sun => &SUN,
+        Scheme::Sgi => &SGI,
+        Scheme::Bsd => &BSD,
+        _ => &DOS,
     }
 }
 
 /// The name of a type, or `None` for one that has none here.
-pub fn name(gpt: bool, code: &str) -> Option<&'static str> {
-    let row = table(gpt)
+pub fn name(scheme: Scheme, code: &str) -> Option<&'static str> {
+    let row = table(scheme)
         .iter()
         .find(|(c, _)| c.eq_ignore_ascii_case(code));
     row.map(|(_, name)| *name)

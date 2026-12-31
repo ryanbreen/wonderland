@@ -1,0 +1,18 @@
+Model:  (file)
+Disk /work/amiga: 1024s
+Sector size (logical/physical): 512B/512B
+Partition Table: pc98
+Disk Flags: 
+
+Number  Start  End   Size  File system  Name  Flags
+ 1      128s   255s  128s  fat16        one
+
+Model:  (file)
+Disk /work/amiga: 1024s
+Sector size (logical/physical): 512B/512B
+Partition Table: amiga
+Disk Flags: 
+
+Number  Start  End   Size  File system  Name  Flags
+ 1      512s   639s  128s  ext2         two
+

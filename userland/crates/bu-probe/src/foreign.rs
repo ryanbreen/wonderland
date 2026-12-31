@@ -26,9 +26,10 @@ pub(crate) fn find(f: &mut (impl Read + Seek), b: &[u8], size: u64) -> io::Resul
     found.extend(drbd(f, size)?);
     found.extend(many::ddf(f, size)?);
     found.extend(many::bcachefs(f, size)?);
+    found.extend(many::bitlocker(f, b, size)?);
     let simple = [
         bcache, vdo, ubi, xfs_log, reiserfs, jfs, romfs, minix, gfs2, ocfs2, squashfs, ubifs, bfs,
-        apfs, many::refs,
+        apfs, many::refs, many::bluestore, many::snapshot, many::oracle, many::reiser4,
     ];
     found.extend(simple.iter().filter_map(|probe| probe(b)));
     Ok(found)

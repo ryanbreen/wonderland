@@ -9,7 +9,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 5 of its [9 te
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** SGI and Sun labels. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 ## Usage
 
@@ -19,7 +19,7 @@ cfdisk [-rz] [-L[WHEN]] [--lock[=MODE]] [-b SIZE] [IMAGE]
 
 Open the selected disk or image and list its partitions and free space in sector order. The default path is `/dev/sda`. Changes can be saved to an image file, and to a block device that is not in use: one that is opens for reading alone.
 
-Choose dos or gpt for a new table. The signature of a file system, swap area, or RAID member that is already on the disk is named there. Saving a new label can destroy what was on the disk. Use [wipefs(8)](wipefs.md) to remove a signature. Changes stay in memory until you request a write with uppercase W and confirm by typing yes and Enter. Quitting discards outstanding edits. Saving can destroy data. Changing a partition boundary does not resize its file system.
+Choose gpt, dos, sgi, or sun for a new table. A new sgi or sun one has the partitions that such a disk has by custom, as the one for all of the disk. The signature of a file system, swap area, or RAID member that is already on the disk is named there. Saving a new label can destroy what was on the disk. Use [wipefs(8)](wipefs.md) to remove a signature. Changes stay in memory until you request a write with uppercase W and confirm by typing yes and Enter. Quitting discards outstanding edits. Saving can destroy data. Changing a partition boundary does not resize its file system.
 
 ## Options
 
@@ -44,17 +44,17 @@ Choose dos or gpt for a new table. The signature of a file system, swap area, or
 - **`-V`**, **`--version`**\
   Print the compatible util-linux release banner and exit.
 
-## Limits
-
-Supported labels are DOS and GPT, of which a new one has 128 entries. A disk with an SGI or Sun label is not opened: a message names the label, and `-z` begins with a new table all the same. Script import is unavailable. A partition on a free row inside an extended one is a logical one, and one on another row is a primary one. The extended partition can't become smaller than its logical ones need. A DOS table whose boot record for a logical partition is damaged is refused by every command that edits. So is a DOS table that hides a GPT, as a damaged protective one does, and the table of a disk that ends before its GPT does. Use `-z` to begin with a new table.
-
 ## Keys
 
 Use the up and down arrows to select a row. The left and right arrows select a menu entry. Enter runs it. Escape cancels a prompt.
 
-Use n on a free row to add a partition, r to resize one, or d to delete one. Enter a size in bytes or append a binary suffix such as K, MiB, or G. Sizes round up to a sector. An empty response accepts the displayed size. Use t to set the partition type, b to toggle the DOS boot flag, and s to number entries in start order.
+Use n on a free row to add a partition, r to resize one, or d to delete one. Enter a size in bytes or append a binary suffix such as K, MiB, or G. Sizes round up to a sector. An empty response accepts the displayed size. Use t to set the partition type, b to toggle the DOS boot flag, or to choose the partition that an SGI computer starts from, and s to number entries in start order.
 
 Use x for details, h for help, u to export the staged layout to a new sfdisk script, W to save, and q to exit.
+
+## Limits
+
+Supported labels are GPT, of which a new one has 128 entries, DOS, SGI, and Sun. A disk with a BSD label can be edited, and [fdisk(1)](fdisk.md) makes one. Script import is unavailable. A new partition starts behind the label and the code to start from that belongs to it. What u writes has the lines that [sfdisk(8)](sfdisk.md) needs to make a Sun, SGI, or BSD label the same again. A partition on a free row inside an extended one is a logical one, and one on another row is a primary one. The extended partition can't become smaller than its logical ones need. A DOS table whose boot record for a logical partition is damaged is refused by every command that edits. So is a DOS table that hides a GPT, as a damaged protective one does, and the table of a disk that ends before its GPT does. Use `-z` to begin with a new table.
 
 ## Where it works
 

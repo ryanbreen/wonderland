@@ -1,5 +1,6 @@
 //! The columns, and what a device shows in each of them.
 use crate::device::{Device, System};
+use bu_part::Scheme;
 use bu_table::{Column, Format, Kind};
 use std::{
     ffi::OsString,
@@ -315,7 +316,8 @@ impl Report<'_> {
                 let kind = String::from_utf8_lossy(&kind);
                 // Only GPT gives its types a UUID.
                 let code = kind.trim_start_matches("0x");
-                cell(bu_part::types::name(code.contains('-'), code).unwrap_or_default())
+                let scheme = if code.contains('-') { Scheme::Gpt } else { Scheme::Dos };
+                cell(bu_part::types::name(scheme, code).unwrap_or_default())
             }
             "PARTN" => amount(d.number("partition")),
             "START" => amount(d.partition.then(|| d.number("start")).flatten()),

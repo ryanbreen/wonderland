@@ -6,6 +6,7 @@ use crate::{
     room::shown,
     unit::{Shape, Unit},
 };
+use bu_part::{Part, Scheme};
 use std::io::{self, Write};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,21 +60,25 @@ fn rows(disk: &Disk, label: &Label, systems: &Systems, free: bool) -> Vec<Row> {
     let row = |(i, p): (usize, &bu_part::Partition)| Row {
         number: Some(i),
         span: [p.start as u64, p.last() as u64],
-        part: match () {
-            () if table.is_logical(i - 1) => "logical",
-            () if !table.gpt && p.extended() => "extended",
-            () => "primary",
+        part: match table.part(i - 1) {
+            Part::Logical => "logical",
+            Part::Extended => "extended",
+            Part::Primary => "primary",
         },
-        system: systems.iter().find(|(at, _)| *at == p.start && (table.gpt || !p.extended())).and_then(|s| s.1),
+        system: systems.iter().find(|(at, _)| *at == p.start && table.part(i - 1) != Part::Extended).and_then(|s| s.1),
         name: p.name.clone(),
-        flags: kind::flags_of(table.gpt, p),
-        kind: match table.gpt {
-            true => p.kind.to_ascii_lowercase(),
-            false => format!("0x{:0>2}", p.kind),
+        flags: kind::flags_of(table, i - 1),
+        kind: match table.scheme {
+            Scheme::Gpt => p.kind.to_ascii_lowercase(),
+            Scheme::Dos => format!("0x{:0>2}", p.kind),
+            _ => String::new(),
         },
         uuid: p.uuid.to_string(),
     };
-    let mut rows: Vec<_> = table.parts().map(row).collect();
+    let mut rows: Vec<_> = table.parts().filter(|(i, _)| !kind::is_whole(table, i - 1)).map(row).collect();
+    // The one that holds the logical partitions of an atari table is not counted.
+    let outer = table.xgm().map(|p| [p.start as u64, p.last() as u64]);
+    rows.extend(outer.map(|span| Row { number: Some(0), part: "extended", ..free_row(span) }));
     if free {
         let all = [false, true].into_iter().flat_map(|logical| shown(&disk.shape, table, logical));
         rows.extend(all.map(free_row));
@@ -92,15 +97,14 @@ fn label_name(label: &Label) -> &'static str {
     match label {
         Label::Unknown => "unknown",
         Label::Loop(_) => "loop",
-        Label::Table(table) if table.gpt => "gpt",
-        Label::Table(_) => "msdos",
+        Label::Table(table) => table.scheme.parted_name(),
     }
 }
 
 fn disk_flags(disk: &Disk, label: &Label) -> &'static str {
     match label {
-        Label::Table(table) if table.gpt && table.pmbr_boot => "pmbr_boot",
-        Label::Table(table) if !table.gpt && disk.cylinders => "cylinder_alignment",
+        Label::Table(table) if table.is_gpt() && table.pmbr_boot => "pmbr_boot",
+        Label::Table(table) if table.is_dos() && disk.cylinders => "cylinder_alignment",
         _ => "",
     }
 }
@@ -148,7 +152,10 @@ fn for_user(
     let (types, names) = match label {
         Label::Unknown => return Ok(()),
         Label::Loop(_) => (false, false),
-        Label::Table(table) => (!table.gpt, table.gpt),
+        Label::Table(table) => {
+            let scheme = table.scheme;
+            (kind::has_parts(scheme), kind::has_names(scheme) || scheme == Scheme::Sgi)
+        }
     };
     let sizes = unit != Unit::Chs;
     let mut lines = vec![vec!["Number".to_owned(), "Start".into(), "End".into()]];
@@ -284,11 +291,16 @@ fn as_json(
     let limit = match label {
         Label::Unknown => None,
         Label::Loop(_) => Some(1),
-        Label::Table(table) if table.gpt => {
+        Label::Table(table) if table.is_gpt() => {
             fields.push(("uuid", quoted(&table.id.to_ascii_lowercase())));
             Some(table.slots.len())
         }
-        Label::Table(_) => Some(4),
+        Label::Table(table) => Some(match table.scheme {
+            Scheme::Dos => 4,
+            Scheme::Sgi => 16,
+            Scheme::Atari if table.xgm().is_none() => 12,
+            _ => table.slots.len(),
+        }),
     };
     fields.extend(limit.map(|limit| ("max-partitions", limit.to_string())));
     if unit.is_old() {
@@ -299,7 +311,7 @@ fn as_json(
         fields.push(("flags", flags(6, &[set])));
     }
     if limit.is_some() {
-        let gpt = matches!(label, Label::Table(table) if table.gpt);
+        let gpt = matches!(label, Label::Table(table) if table.is_gpt());
         let one = |row: &Row| {
             let [start, end] = row.span;
             let mut fields = vec![
