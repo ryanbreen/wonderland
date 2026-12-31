@@ -124,6 +124,21 @@ pub(crate) enum More {
     Sleep,
     Character,
     ForgetJumps,
+    /// List the places of jumps or of changes.
+    Places {
+        changes: bool,
+    },
+    /// Go to a byte of the text.
+    GoTo,
+    /// Make the next change a part of the last one.
+    JoinChanges,
+    /// Read or write what stays from one session to the next.
+    Memory {
+        write: bool,
+    },
+    /// Menus, which no terminal shows here, and a command that needs one of them.
+    Menu,
+    PickMenu,
     OldFiles,
     CopyName,
     /// Run another command in some other way.
@@ -251,8 +266,9 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("confirm", 4, More::Before(Modifier::Confirm)),
     ("browse", 3, More::Before(Modifier::Browse)),
     ("noautocmd", 3, More::Before(Modifier::NoEvents)),
-    ("legacy", 3, More::Before(Modifier::Plain)),
-    ("keepmarks", 3, More::Before(Modifier::Plain)),
+    ("legacy", 3, More::Before(Modifier::Plain("legacy"))),
+    ("keepmarks", 3, More::Before(Modifier::Plain("keepmarks"))),
+    ("horizontal", 3, More::Before(Modifier::Plain("horizontal"))),
     ("keepalt", 5, More::Before(Modifier::KeepAlternate)),
     ("keepjumps", 5, More::Before(Modifier::KeepJumps)),
     ("keeppatterns", 5, More::Before(Modifier::KeepPatterns)),
@@ -341,7 +357,48 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("viusage", 3, More::Refused(HELP)),
     ("helpclose", 5, More::Nothing),
     ("doautocmd", 2, More::Events(Events::Do)),
-    ("doautoall", 7, More::Refused(SCRIPT)),
+    ("doautoall", 7, More::Events(Events::DoAll)),
+    ("goto", 2, More::GoTo),
+    ("jumps", 2, More::Places { changes: false }),
+    ("changes", 7, More::Places { changes: true }),
+    ("undojoin", 5, More::JoinChanges),
+    ("rviminfo", 2, More::Memory { write: false }),
+    ("wviminfo", 2, More::Memory { write: true }),
+    ("emenu", 2, More::PickMenu),
+    ("popup", 4, More::PickMenu),
+    ("menu", 2, More::Menu),
+    ("noremenu", 6, More::Menu),
+    ("nmenu", 3, More::Menu),
+    ("nnoremenu", 7, More::Menu),
+    ("amenu", 2, More::Menu),
+    ("anoremenu", 2, More::Menu),
+    ("aunmenu", 3, More::Menu),
+    ("cmenu", 3, More::Menu),
+    ("cnoremenu", 7, More::Menu),
+    ("cunmenu", 5, More::Menu),
+    ("imenu", 3, More::Menu),
+    ("inoremenu", 7, More::Menu),
+    ("iunmenu", 5, More::Menu),
+    ("nunmenu", 5, More::Menu),
+    ("omenu", 3, More::Menu),
+    ("onoremenu", 7, More::Menu),
+    ("ounmenu", 5, More::Menu),
+    ("smenu", 3, More::Menu),
+    ("snoremenu", 7, More::Menu),
+    ("sunmenu", 5, More::Menu),
+    ("tlmenu", 3, More::Menu),
+    ("tlnoremenu", 3, More::Menu),
+    ("tlunmenu", 3, More::Menu),
+    ("tmenu", 2, More::Menu),
+    ("tunmenu", 2, More::Menu),
+    ("unmenu", 4, More::Menu),
+    ("vmenu", 3, More::Menu),
+    ("vnoremenu", 7, More::Menu),
+    ("vunmenu", 5, More::Menu),
+    ("xmenu", 3, More::Menu),
+    ("xnoremenu", 7, More::Menu),
+    ("xunmenu", 5, More::Menu),
+    ("menutranslate", 5, More::Menu),
     ("delcommand", 4, More::Events(Events::NotOwn)),
     ("sandbox", 3, More::Before(Modifier::Sandbox)),
     ("scriptversion", 7, More::Nothing),
@@ -519,6 +576,10 @@ pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
 pub(crate) enum Unit {
     Count,
     Buffer,
+    /// A file that has its text here.
+    Loaded,
+    /// One of the list of errors.
+    Error,
     Argument,
     Window,
     Page,
@@ -583,6 +644,30 @@ impl Editor {
         }
     }
 
+    /// The first one of what a command counts, this one, and the last one.
+    pub(crate) fn units(&self, unit: Unit) -> (usize, usize, usize) {
+        match unit {
+            Unit::Count => (0, 0, 0),
+            Unit::Buffer => {
+                let others = || self.others.iter().map(|other| other.number);
+                let first = others().fold(self.number, usize::min);
+                (first, self.number, others().fold(self.number, usize::max))
+            }
+            Unit::Loaded => {
+                let numbers = self.loaded();
+                let first = numbers.iter().copied().fold(self.number, usize::min);
+                let last = numbers.iter().copied().fold(self.number, usize::max);
+                (first, self.number, last)
+            }
+            Unit::Argument => {
+                let count = self.arguments.len();
+                (count.min(1), (self.index + 1).min(count), count)
+            }
+            Unit::Window => (1, self.window.max(1), self.windows.max(1)),
+            Unit::Page => (1, self.tab.max(1), self.tabs.max(1)),
+            Unit::Error => (1, 1, 1),
+        }
+    }
     /// Read the numbers in front of a command that counts something else than lines, and leave
     /// the command. Vim's reference manual, :argdo, :bufdo, :windo, and :buffer.
     pub(crate) fn counted(&self, s: &mut &[u8]) -> Result<Option<(usize, usize)>> {
@@ -605,11 +690,17 @@ impl Editor {
             any |= first.base.is_some();
         }
         rest = rest.trim_ascii_start();
-        let unit = command(&mut &rest[..]).and_then(|(what, _)| what.unit());
+        let letters = rest
+            .iter()
+            .take_while(|b| b.is_ascii_alphanumeric())
+            .count();
+        let own = self.own_unit(&rest[..letters]);
+        let is_own = own.is_some();
+        let unit = own.or_else(|| command(&mut &rest[..]).and_then(|(what, _)| what.unit()));
         let Some(unit) = unit.filter(|_| any) else {
             return Ok(None);
         };
-        let (here, last) = match unit {
+        let (first, here, last) = match unit {
             Unit::Count => {
                 let plain = |end: Option<End>| {
                     end.is_some_and(|end| matches!(end.base, Some(Base::Number(_))))
@@ -617,17 +708,12 @@ impl Editor {
                 if !plain(low) || !plain(high) {
                     return Ok(None);
                 }
-                (0, 0)
+                (0, 0, 0)
             }
-            Unit::Buffer => {
-                let others = self.others.iter().map(|other| other.number);
-                (self.number, others.fold(self.number, usize::max))
-            }
-            Unit::Argument => (self.index + 1, self.arguments.len()),
-            Unit::Window => (self.window.max(1), self.windows.max(1)),
-            Unit::Page => (self.tab.max(1), self.tabs.max(1)),
+            _ => self.units(unit),
         };
-        let low = low.map_or(1, |end| end.number(here, last));
+        let first = if is_own { first } else { 1 };
+        let low = low.map_or(first, |end| end.number(here, last));
         let high = high.map_or(last, |end| end.number(here, last));
         if low > high && unit != Unit::Count {
             return Err(ADDRESS);
@@ -731,6 +817,8 @@ impl More {
             | More::Before(Modifier::Verbose)
             | More::Sleep
             | More::Colors(Colors::Match)
+            | More::GoTo
+            | More::Menu
             | More::WindowKey => Some(Unit::Count),
             _ => None,
         }
@@ -776,6 +864,9 @@ impl More {
             | More::Redirect
             | More::Character
             | More::ForgetJumps
+            | More::Places { .. }
+            | More::JoinChanges
+            | More::Memory { .. }
             | More::OldFiles
             | More::CopyName
             | More::Tab(Tabs::First | Tabs::Last | Tabs::List)
@@ -829,6 +920,7 @@ impl More {
                 | More::History
                 | More::Directory
                 | More::Digraphs
+                | More::Places { .. }
                 | More::Changes
                 | More::Tag(Tags::List | Tags::Select | Tags::Jump)
                 | More::SplitTag(Tags::Select | Tags::Jump)
@@ -1325,7 +1417,11 @@ impl Editor {
                 if let Some((_, count)) = range {
                     line.splice(0..0, count.to_string().bytes());
                 }
-                let result = self.execute(&line, input, out);
+                let named = what.modifier(b"").and_then(|how| how.named(false, None));
+                let result = self.with_modifier(named, |editor| {
+                    editor.keeps_mods = true;
+                    editor.execute(&line, input, out)
+                });
                 self.shape = before;
                 return result;
             }
@@ -1442,10 +1538,17 @@ impl Editor {
                 Events::Command => return self.autocmd(args, bang, out),
                 Events::Group => return self.augroup(args, bang, out),
                 Events::Do => return self.do_event(args, out),
+                Events::DoAll => return self.do_event_everywhere(args, out),
                 Events::Types => return self.filetype(args, out),
                 Events::Type => return self.set_new_type(args, out),
                 Events::Own => return self.define(args, bang, out),
+                Events::NotOwn if args.is_empty() => {
+                    return Err(self.blame(b"delcommand", super::functions::ARGUMENT_REQUIRED));
+                }
                 Events::NotOwn => return self.undefine(Some(args)),
+                Events::NoOwn if !args.is_empty() => {
+                    return Err(self.blame(args, "Trailing characters"));
+                }
                 Events::NoOwn => return self.undefine(None),
             },
             More::Messages if args == b"clear" => self.messages.clear(),
@@ -1506,6 +1609,37 @@ impl Editor {
             }
             More::Character => self.note = self.character(here.0, self.cursor),
             More::ForgetJumps => self.jumps.clear(),
+            More::Places { .. } | More::JoinChanges if !args.is_empty() => {
+                return Err(self.blame(args, "Trailing characters"));
+            }
+            More::Places { changes } if self.ask => {
+                self.window_command(WindowCommand::ListPlaces { changes }, out)?;
+            }
+            More::Places { changes } => {
+                let title: &[u8] = match changes {
+                    true => b"change line  col text\n>\n",
+                    false => b" jump line  col file/text\n>\n",
+                };
+                out.write_all(title).map_err(|_| WRITE)?;
+            }
+            More::JoinChanges => {
+                self.modifiable()?;
+                self.buffer.join_changes()?;
+            }
+            More::GoTo => {
+                let mut rest = args;
+                let given = number(&mut rest)?;
+                if !rest.is_empty() {
+                    return Err(self.blame(rest, "Trailing characters"));
+                }
+                match given.or(range.map(|range| range.1)).unwrap_or(1) {
+                    0 => return Err("E939: Positive count required"),
+                    count => self.go_to_byte(count),
+                }
+            }
+            More::Memory { write } => return self.use_session_file(write, bang, args),
+            More::Menu => {}
+            More::PickMenu => return Err(self.blame(args, "E334: Menu not found:")),
             More::OldFiles => {
                 let mut list = Vec::new();
                 for (at, name) in self.old_files().enumerate() {

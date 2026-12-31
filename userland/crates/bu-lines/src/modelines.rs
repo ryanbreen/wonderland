@@ -89,7 +89,7 @@ impl Editor {
                 ..Source::other(b"modelines")
             });
             for part in parts {
-                if window && !settings::is_of_window(&part) {
+                if window && !settings::is_of_window(&part) || settings::passes_by(&part) {
                     continue;
                 }
                 let most = self.num("synmaxcol");

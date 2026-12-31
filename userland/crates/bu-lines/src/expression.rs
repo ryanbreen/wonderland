@@ -464,7 +464,7 @@ impl<'a> Reader<'a, '_> {
                 } else if self.idle {
                     Number(0)
                 } else {
-                    match self.editor.variable(&name) {
+                    match self.editor.variable_or_loaded(&name, self.out)? {
                         Some(value) => value,
                         None => return Err(self.blame(&name, UNDEFINED)),
                     }

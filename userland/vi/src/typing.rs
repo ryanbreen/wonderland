@@ -161,7 +161,7 @@ impl Visual {
             () if self.inserting && self.editor.flag("paste") => return None,
             () if self.inserting => b'i',
             () if self.asking.is_some() => b'c',
-            () if self.anchor.is_some() => b'v',
+            () if self.anchor.is_some() => b'x',
             () if self.is_operating() => b'o',
             () => b'n',
         })
@@ -425,6 +425,8 @@ impl Typist for Visual {
         let typed = std::mem::take(&mut self.keys);
         let waiting = std::mem::take(&mut self.waiting);
         let normal = std::mem::replace(&mut self.normal, true);
+        // What a function types while the dot repeats its call is no part of that.
+        let again = std::mem::take(&mut self.repeating);
         let said = std::mem::take(&mut self.said);
         self.failed = false;
         self.expand(keys, 1, mapped, false, out);
@@ -436,7 +438,7 @@ impl Typist for Visual {
             self.editor.note_keys(note);
         }
         self.said |= said;
-        self.normal = normal;
+        (self.normal, self.repeating) = (normal, again);
         self.keys = typed;
         self.waiting = waiting;
         self.editor.buffer.focus(self.pos.row);
@@ -454,6 +456,13 @@ impl Typist for Visual {
         out: &mut dyn io::Write,
     ) -> Result<bool> {
         self.serve(editor, command, out)
+    }
+
+    fn lend_change(&mut self) -> Box<dyn Any> {
+        self.kept_change()
+    }
+    fn take_change(&mut self, change: Box<dyn Any>) {
+        self.put_change(change);
     }
 
     fn into_any(self: Box<Self>) -> Box<dyn Any> {

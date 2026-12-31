@@ -403,14 +403,19 @@ impl Console {
     }
 
     /// Read a line at the bottom of the screen: Vim's reference manual, input().
-    fn line(&self, question: &[u8], text: &[u8]) -> io::Result<Option<Vec<u8>>> {
+    fn line(&self, question: &[u8], text: &[u8], secret: bool) -> io::Result<Option<Vec<u8>>> {
+        // Of a secret only stars show, one for each character.
+        let seen = |text: &[u8]| match secret {
+            true => vec![b'*'; bu_bytes::ByteSlice::units(text).count()],
+            false => text.to_vec(),
+        };
         let mut prompt = Prompt::default();
         prompt.insert(text);
         loop {
-            let typed = [question, prompt.line()].concat();
+            let typed = [question, &seen(prompt.line())].concat();
             let lines = typed.split(|&b| b == b'\n');
             let lines: Vec<_> = lines.map(typed_text).collect();
-            let before = [question, prompt.before_cursor()].concat();
+            let before = [question, &seen(prompt.before_cursor())].concat();
             let before = before.rsplit(|&b| b == b'\n').next().unwrap_or_default();
             let col = PLAIN.width(&typed_text(before));
             let key = self.next_key(&lines, col)?;
@@ -623,7 +628,10 @@ impl Asks for Console {
         }
     }
     fn read(&self, prompt: &[u8], text: &[u8]) -> Option<Vec<u8>> {
-        bu_lines::rest(|_| self.line(prompt, text)).unwrap_or(None)
+        bu_lines::rest(|_| self.line(prompt, text, false)).unwrap_or(None)
+    }
+    fn read_secret(&self, prompt: &[u8], text: &[u8]) -> Option<Vec<u8>> {
+        bu_lines::rest(|_| self.line(prompt, text, true)).unwrap_or(None)
     }
     fn stopped(&self) -> bool {
         match self.cut.take() {

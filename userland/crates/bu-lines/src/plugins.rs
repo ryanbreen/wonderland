@@ -102,7 +102,7 @@ impl Editor {
     }
     /// The packages in the folders of packpath with a name, or all: each with the folder of
     /// packpath that has it. Those that are only there on demand are in opt/.
-    fn packages(&self, on_demand: bool, name: Option<&[u8]>) -> Vec<(PathBuf, PathBuf)> {
+    pub(crate) fn packages(&self, on_demand: bool, name: Option<&[u8]>) -> Vec<(PathBuf, PathBuf)> {
         let kind = if on_demand { "opt" } else { "start" };
         let inside = |folder: &Path| {
             let entries = fs::read_dir(folder).into_iter().flatten().flatten();
@@ -175,7 +175,11 @@ impl Editor {
         let starting = std::mem::replace(&mut self.starting, when == When::Starting);
         let mut nobody = io::empty();
         let result = self.source_own(bytes(file), &mut Input::typed(&mut nobody), out);
-        let result = result.and(self.say_pending(out));
+        let result = match result.and(self.say_pending(out)) {
+            // An exception that nothing catches ends the one file.
+            Err(super::script::THROWN) if when == When::Starting => self.report_thrown(out),
+            result => result,
+        };
         self.starting = starting;
         result
     }

@@ -29,10 +29,59 @@ const SANDBOXED: &[&str] = &[
 ];
 /// The functions that it does not.
 const UNTRUSTED: &[&str] = &[
+<<<<<<< /var/folders/yv/_v01qqx127j449b8bd85bblm0000gn/T/tmpw8xkypy1/h.rs
     "append", "appendbufline", "bufload", "chdir", "delete", "deletebufline", "feedkeys",
     "filecopy", "histadd", "histdel", "mapset", "mkdir", "readblob", "rename", "setbufline", "setbufvar",
     "setcharpos", "setenv", "setfperm", "setline", "setpos", "settabvar", "settabwinvar", "setwinvar",
     "system", "systemlist", "timer_start", "writefile",
+=======
+    "append",
+    "appendbufline",
+    "autocmd_add",
+    "autocmd_delete",
+    "bufadd",
+    "bufload",
+    "chdir",
+    "complete",
+    "complete_add",
+    "delete",
+    "deletebufline",
+    "feedkeys",
+    "filecopy",
+    "histadd",
+    "histdel",
+    "mapset",
+    "mkdir",
+    "readblob",
+    "rename",
+    "setbufline",
+    "setbufvar",
+    "setcharpos",
+    "setcmdline",
+    "setcursorcharpos",
+    "setenv",
+    "setfperm",
+    "setloclist",
+    "setqflist",
+    "settagstack",
+    "sign_define",
+    "sign_place",
+    "sign_placelist",
+    "sign_undefine",
+    "sign_unplace",
+    "sign_unplacelist",
+    "win_execute",
+    "win_splitmove",
+    "setline",
+    "setpos",
+    "settabvar",
+    "settabwinvar",
+    "setwinvar",
+    "system",
+    "systemlist",
+    "timer_start",
+    "writefile",
+>>>>>>> /var/folders/yv/_v01qqx127j449b8bd85bblm0000gn/T/tmpw8xkypy1/c.rs
 ];
 /// The options that nothing changes there, because a program or a file is behind them.
 const SECURE: &[&str] = &[
@@ -130,7 +179,13 @@ impl Editor {
             return Ok(());
         }
         let name = super::script::full_name(line);
-        match SANDBOXED.iter().any(|known| known.as_bytes() == name) {
+        let letters = line
+            .iter()
+            .take_while(|b| b.is_ascii_alphanumeric())
+            .count();
+        // Measured: none of the user's own runs there.
+        let own = name.is_empty() && self.has_command(&line[..letters]) > 0;
+        match !own && SANDBOXED.iter().any(|known| known.as_bytes() == name) {
             // One that nothing knows has a message of its own.
             true => Ok(()),
             false => Err(self.blame(whole, SANDBOX_NAMED)),
@@ -208,6 +263,9 @@ impl More {
             | More::Character
             | More::OldFiles
             | More::CopyName
+            | More::Places { .. }
+            | More::Menu
+            | More::PickMenu
             | More::Encoding
             | More::Redraw
             | More::History
@@ -244,14 +302,15 @@ impl More {
             | More::Compiler
             | More::Redirect
             | More::Scripted
-            | More::Events(Events::Do) => Parts,
+            | More::Events(Events::Do | Events::DoAll) => Parts,
             More::Fold | More::DoInFolds { .. } => Parts,
-            More::TurnFolds { .. } => Cursor,
+            More::TurnFolds { .. } | More::GoTo => Cursor,
             More::Normal => Keys,
             More::Sort
             | More::Align(_)
             | More::Retab
             | More::Undo
+            | More::JoinChanges
             | More::Earlier
             | More::Later
             | More::Substitute { .. } => Text,
@@ -292,7 +351,7 @@ impl More {
             More::DeleteMarks | More::ForgetJumps => Marks,
             // Measured: :saveas can run where the text is locked, though the text gets another
             // name.
-            More::WriteAll | More::SaveAs => Files,
+            More::WriteAll | More::SaveAs | More::Memory { .. } => Files,
             More::Start(..) => Keyboard,
             More::Resize | More::Folder(_) => Outside,
         }

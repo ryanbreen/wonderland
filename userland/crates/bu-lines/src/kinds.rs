@@ -806,11 +806,6 @@ pub(crate) fn comment(name: &str, settings: &str) -> Vec<u8> {
 pub(crate) fn indents(name: &str) -> &'static str {
     options(name).1
 }
-/// Whether vi has rules for the indents of a type, which the option indentexpr can name.
-pub(crate) fn is_indented(name: &[u8]) -> bool {
-    let named = |name: &str| indents(name).split_once("indentexpr=") == Some(("autoindent ", name));
-    std::str::from_utf8(name).is_ok_and(named)
-}
 /// The types that have a name here, for the command line.
 pub(crate) fn names() -> impl Iterator<Item = &'static str> {
     let more = MORE.iter().flat_map(|(.., list)| listed(list));

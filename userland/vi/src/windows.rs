@@ -554,7 +554,63 @@ impl Visual {
     /// window that it could be done with.
     fn window_command(&mut self, command: WindowCommand, out: &mut dyn io::Write) -> Result<bool> {
         match command {
-            WindowCommand::Describe => {}
+            WindowCommand::Describe | WindowCommand::Nest => {}
+            WindowCommand::Trails | WindowCommand::Indentation(_) => {}
+            WindowCommand::Cells { .. } | WindowCommand::Screen(_) | WindowCommand::Pointer => {}
+            WindowCommand::Histories => self.prompt.lend(&mut self.editor.histories),
+            WindowCommand::Declaration { name, local } => {
+                let start = self.pos;
+                let (found, _) = self.declared(&name, local, false)?;
+                if found == start {
+                    return Ok(false);
+                }
+                self.set_place(found);
+                self.pos = found;
+            }
+            WindowCommand::ListPlaces { changes } => match changes {
+                true => self.list_changes(out)?,
+                false => self.list_jumps(out)?,
+            },
+            WindowCommand::Before(id) => {
+                let id = id.saturating_sub(crate::scripted::FIRST_WINDOW);
+                if id != self.windows.current && self.windows.others.contains_key(&id) {
+                    self.windows.before = id;
+                }
+            }
+            WindowCommand::Pull { window, across, by } => {
+                let id = window.saturating_sub(crate::scripted::FIRST_WINDOW);
+                self.layout().pull(id, across, by);
+                self.fit();
+            }
+            WindowCommand::Join {
+                window,
+                to,
+                across,
+                after,
+                size,
+            } => {
+                let id = |own: usize| own.saturating_sub(crate::scripted::FIRST_WINDOW);
+                let how = Split {
+                    across,
+                    after,
+                    size,
+                    equal: self.editor.flag("equalalways"),
+                    least: self.least(),
+                };
+                let sides = self.after();
+                let (window, to) = (id(window), id(to));
+                let mut layout = self.layout().clone();
+                let ids = layout.ids();
+                if window == to || !ids.contains(&window) || !ids.contains(&to) {
+                    return Ok(false);
+                }
+                layout.close(window, sides, how.equal, how.least);
+                if layout.split(to, window, how).is_none() {
+                    return Err(NO_ROOM);
+                }
+                self.windows.layout = Some(layout);
+                self.fit();
+            }
             WindowCommand::Split { across, side, size } => {
                 self.split_off(across, side, size, out)?;
             }
@@ -901,8 +957,52 @@ impl Visual {
         }
         let row = self.editor.buffer.current().max(1);
         self.pos = self.clamp(Pos::new(row, self.editor.cursor), false);
-        if let WindowCommand::Describe = command {
-            self.editor.shapes = self.describe();
+        let asks = match command {
+            WindowCommand::Describe => {
+                self.editor.shapes = self.describe();
+                true
+            }
+            WindowCommand::Nest => {
+                self.editor.nests = self.nests();
+                true
+            }
+            WindowCommand::Trails => {
+                self.jumped = self.editor.settle_jumps(self.jumped);
+                let changes = self.editor.buffer.changes.len();
+                let back = changes - self.change.unwrap_or(changes).min(changes);
+                self.editor.trail_back = [self.jumped, back];
+                true
+            }
+            WindowCommand::Histories => {
+                self.prompt.lend(&mut self.editor.histories);
+                true
+            }
+            WindowCommand::Cells { window, row, col } => {
+                let id = window.saturating_sub(crate::scripted::FIRST_WINDOW);
+                let place = self.places().into_iter().find(|place| place.id == id);
+                let cells = place.and_then(|place| {
+                    let at = Pos::new(row, col);
+                    self.in_window_of(&place, |vi| vi.cells_of(at, place.height))
+                });
+                self.editor.cells = cells.map_or(Vec::new(), Vec::from);
+                true
+            }
+            WindowCommand::Pointer => {
+                self.editor.cells = self.pointed();
+                true
+            }
+            WindowCommand::Screen(row) => {
+                let line = self.drawn.get(row).map(|line| crate::display::bare(line));
+                self.editor.screen_row = line.unwrap_or_default();
+                true
+            }
+            WindowCommand::Indentation(row) => {
+                self.editor.indentation = self.code_indent(row);
+                true
+            }
+            _ => false,
+        };
+        if asks {
             std::mem::swap(&mut self.editor, editor);
             if !arrives {
                 self.pos = place;
@@ -925,6 +1025,30 @@ impl Visual {
         let (down, col) = self.cell(&self.rows(), self.pos);
         let row = self.editor.fold_start(self.pos.row);
         (self.between(self.top, row) + down, col)
+    }
+
+    /// The row in the window, the first and the last column, and the column of the cursor for a
+    /// character that is on the screen.
+    fn cells_of(&mut self, at: Pos, height: usize) -> Option<[usize; 4]> {
+        let here = (self.pos, self.top, self.skip, self.left, self.aim);
+        let own = std::mem::replace(&mut self.height, height);
+        self.follow(self.pos);
+        let row = self.editor.fold_start(at.row);
+        let shows = (self.top..=self.last_shown()).contains(&row);
+        self.pos = self.clamp(at, true);
+        let cells = shows.then(|| {
+            let (down, cursor) = self.cursor_cell();
+            let line = self.line(self.pos.row);
+            let end = crate::motion::next(line, self.pos.col).min(line.len());
+            let width = self.editor.width_between(line, self.pos.col, end);
+            match line.get(self.pos.col) {
+                Some(b'\t') => [down, cursor + 1 - width.max(1), cursor, cursor],
+                _ => [down, cursor, cursor + width.max(1) - 1, cursor],
+            }
+        });
+        (self.pos, self.top, self.skip, self.left, self.aim) = here;
+        self.height = own;
+        cells
     }
 
     /// Remember how far down its window the cursor is, unless only the window's size changed.

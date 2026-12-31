@@ -52,6 +52,8 @@ pub struct Look {
 }
 const RGB: u32 = 1 << 24;
 
+mod asked;
+
 impl Look {
     pub const NONE: Self = Self {
         on: 0,
@@ -303,7 +305,10 @@ pub struct Match {
     pub group: Vec<u8>,
     pub priority: i64,
     pub pattern: Vec<u8>,
-    pub re: Rc<Pattern>,
+    /// What it marks: what a pattern matches, or places, each a line, or a line with a column
+    /// from 1 and a number of bytes.
+    pub re: Option<Rc<Pattern>>,
+    pub places: Vec<Vec<usize>>,
 }
 
 #[derive(Default)]
@@ -650,7 +655,7 @@ impl Colors {
 
 impl Editor {
     /// Have the groups as they are at first, if nothing asked for them before.
-    fn ensure_colors(&mut self) {
+    pub(crate) fn ensure_colors(&mut self) {
         let (count, all) = (self.colors(), self.flag("termguicolors"));
         if std::mem::replace(&mut self.colors.all, all) != all {
             self.colors.stale = true;
@@ -796,7 +801,8 @@ impl Editor {
         let width = self.cols.unwrap_or(80);
         let whole = args.trim_ascii();
         let (mut first, mut rest) = word(whole);
-        let default = first == b"default";
+        // Vim's reference manual, highlight-default: the rest of the word can be left out.
+        let default = first.len() > 2 && b"default".starts_with(first);
         if default {
             (first, rest) = word(rest);
         }
@@ -815,8 +821,8 @@ impl Editor {
             }
             b"clear" => {
                 for name in rest.split(u8::is_ascii_whitespace) {
-                    let at = self.colors.find(name);
-                    let at = at.ok_or_else(|| self.blame(name, NO_GROUP))?;
+                    // Measured: a name that is not there yet is one after this.
+                    let at = self.colors.group(&String::from_utf8_lossy(name));
                     self.colors.groups[at].clear();
                 }
                 self.colors.stale = true;
@@ -1134,19 +1140,15 @@ impl Editor {
             return Err(self.blame(group, NO_NAME));
         }
         let re = Rc::new(self.compile(pattern, None)?);
-        let id = id.unwrap_or_else(|| {
-            self.colors.last_id = self.colors.last_id.max(999) + 1;
-            self.colors.last_id
-        });
-        let at = self.matches.partition_point(|own| own.priority <= priority);
-        let one = Match {
+        let id = self.fresh_id(id)?;
+        self.insert_match(Match {
             id,
             group: group.to_vec(),
             priority,
             pattern: pattern.to_vec(),
-            re,
-        };
-        self.matches.insert(at, one);
+            re: Some(re),
+            places: Vec::new(),
+        });
         Ok(id)
     }
 }

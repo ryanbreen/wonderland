@@ -205,6 +205,42 @@ impl Visual {
         self.operate(op, from, to, shape == Shape::Lines, numbered)
     }
 
+    /// Let the expression of formatexpr format some lines. Returns whether it leaves that to vi.
+    fn format_asked(&mut self, from: usize, to: usize) -> Result<bool> {
+        self.pos = Pos::new(from, first(self.line(from)));
+        self.editor.buffer.span_lines(from, to);
+        let mut left = false;
+        self.run_unseen(|editor| {
+            left = editor.format_asked(from, to + 1 - from, &mut std::io::sink())?;
+            Ok(())
+        })?;
+        Ok(left)
+    }
+    /// The operator g@: the function of operatorfunc gets the text between the marks [ and ].
+    fn operate_asked(&mut self, from: Pos, to: Pos, kind: &str) -> Result<()> {
+        let last = match kind {
+            // A selection goes up to the first column of the next line where it has the end of one.
+            "char" if to.col == 0 && to.row > from.row => {
+                let line = self.line(to.row - 1);
+                Pos::new(to.row - 1, line.len().saturating_sub(1))
+            }
+            "char" if to.col > 0 => Pos::new(to.row, prev(self.line(to.row), to.col)),
+            // Measured: the end of a line is past what a mark can say.
+            "line" if to.col >= self.line(to.row).len() => Pos::new(to.row, 0),
+            _ => to,
+        };
+        self.pos = from;
+        self.editor.buffer.mark(b'[', from.row, from.col)?;
+        self.editor.buffer.mark(b']', last.row, last.col)?;
+        // The dot repeats this, and not what the function types.
+        let keys = self.keys.clone();
+        let result = self.run_unseen(|editor| editor.operate_asked(kind, &mut std::io::sink()));
+        self.keys.clone_from(&keys);
+        self.keep_keys();
+        self.keys = keys;
+        result
+    }
+
     /// Vim types the command line for the operator !, which can still be changed.
     fn ask_filter(&mut self, range: &str) {
         self.filtering = true;
@@ -256,6 +292,10 @@ impl Visual {
                 self.keys.clear();
                 return self.editor.make_fold((from.row, to.row));
             }
+            b'q' if self.editor.asks("formatexpr") && !self.format_asked(from.row, to.row)? => {
+                return Ok(());
+            }
+            b'@' => return self.operate_asked(from, to, if lines { "line" } else { "char" }),
             b'q' if !self.editor.value("formatprg").is_empty() => {
                 let program = self.editor.value("formatprg").to_vec();
                 let rows = self.end() - to.row;
@@ -1040,6 +1080,11 @@ impl Visual {
         };
         let from = corner(self);
         self.set_place(from);
+        if op == b'@' {
+            let edge = columns.at_column(self.line(block.bottom), block.right);
+            let to = Pos::new(block.bottom, edge);
+            return self.operate_asked(from, to, "block");
+        }
         if matches!(op, b'!' | b'=') {
             return self.operate(op, from, Pos::new(block.bottom, 0), true, false);
         }
@@ -1248,6 +1293,7 @@ impl Visual {
             (0 | b'g', b'u' | b'U' | b'~') | (b'g', b'?') => (k, false),
             (0, b'=') => (k, true),
             (b'g', b'q' | b'w') => (k, true),
+            (b'g', b'@') => (k, false),
             (b'g', b'J') => (b'j', false),
             (b'[' | b']', b'p' | b'P') => {
                 self.aligned = true;

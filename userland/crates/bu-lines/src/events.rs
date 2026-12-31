@@ -33,6 +33,7 @@ pub(crate) enum Events {
     Command,
     Group,
     Do,
+    DoAll,
     Types,
     Type,
     /// Make a command, take one away, or take all away.
@@ -191,8 +192,9 @@ struct Auto {
     file: Option<usize>,
     once: bool,
     nested: bool,
-    /// The file that has it.
+    /// The file that has it, and the number of the script whose own names it knows.
     from: Option<Vec<u8>>,
+    script: usize,
     action: Action,
 }
 
@@ -222,6 +224,13 @@ pub(crate) struct Registry {
     /// :noautocmd is in front of the command that runs. Measured: then the option filetype
     /// leads to no event either.
     pub none: bool,
+}
+
+impl Registry {
+    /// Whether a command of an event runs.
+    pub(crate) fn runs(&self) -> bool {
+        self.depth > 0
+    }
 }
 
 /// The event that a name stands for.
@@ -500,6 +509,7 @@ impl Editor {
                         once,
                         nested,
                         from: from.clone(),
+                        script: self.script,
                         action: Action::Command(s.to_vec()),
                     });
                 }
@@ -678,10 +688,7 @@ impl Editor {
                     let mut nobody = io::empty();
                     let mut typed = Input::typed(&mut nobody);
                     let mut nothing = io::empty();
-                    self.script = match &auto.from {
-                        Some(file) => self.number_of_script(file),
-                        None => 0,
-                    };
+                    self.script = auto.script;
                     let done = self.execute(command, &mut typed.within(&mut nothing), out);
                     let done = done.and(self.say_pending(out));
                     let ended = std::mem::take(&mut self.ended) || self.quit;
@@ -754,6 +761,17 @@ impl Editor {
         Ok(())
     }
 
+    /// :doautoall, which runs them in each file that has its text here.
+    pub(crate) fn do_event_everywhere(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
+        for file in self.loaded() {
+            self.checkpoint()?;
+            let run = |editor: &mut Self| editor.do_event(args, out);
+            self.there_do(file, run).unwrap_or(Ok(()))?;
+            self.note.clear();
+        }
+        Ok(())
+    }
+
     /// :filetype.
     pub(crate) fn filetype(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
         let groups: [(&[u8], &'static str, Action); 4] = [
@@ -814,6 +832,7 @@ impl Editor {
                     once: false,
                     nested: false,
                     from: None,
+                    script: 0,
                     action,
                 });
             }
@@ -983,5 +1002,17 @@ impl Editor {
             self.read_own(self.own_files(&places, Part::After), out)?;
         }
         Ok(())
+    }
+}
+
+/// The names of all events, also of those that never happen here.
+pub(crate) fn names() -> Vec<&'static str> {
+    let own = EVENTS.iter().map(|(name, _)| *name);
+    own.chain(NEVER.iter().copied()).collect()
+}
+impl Editor {
+    /// The names of the groups of :augroup.
+    pub(crate) fn group_names(&self) -> Vec<Vec<u8>> {
+        self.events.groups.clone()
     }
 }

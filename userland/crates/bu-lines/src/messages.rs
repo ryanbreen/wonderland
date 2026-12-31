@@ -53,11 +53,6 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         false,
     ),
     (
-        super::own::KNOWN,
-        "E174: Command already exists: add ! to replace it",
-        true,
-    ),
-    (
         super::own::NO_COMMAND,
         "E184: No such user-defined command",
         true,
@@ -65,10 +60,9 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     (
         super::own::AMBIGUOUS,
         "E464: Ambiguous use of user-defined command",
-        false,
+        true,
     ),
-    (super::own::NO_BANG, "E477: No ! allowed", false),
-    (super::own::BAD_ATTRIBUTE, super::own::BAD_ATTRIBUTE, true),
+    (super::own::NO_BANG, "E477: No ! allowed", true),
     (super::session::NO_NUMBER, "E526: Missing number", true),
     (
         super::session::NO_FILES,

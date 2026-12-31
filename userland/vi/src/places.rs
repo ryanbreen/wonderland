@@ -172,6 +172,9 @@ impl Visual {
             return Err(NO_NAME);
         }
         let mut found = self.editor.found_with_endings(&name)?;
+        if let Some(other) = self.editor.include_asked(&name, found.is_empty())? {
+            found = self.editor.found_with_endings(&other)?;
+        }
         if found.is_empty() {
             // What is said around a name can end with one of these.
             let shorter = name.trim_ascii_end();
@@ -206,6 +209,23 @@ impl Visual {
     /// first place in the file, past comments and strings.
     pub(crate) fn declaration(&mut self, local: bool) -> Result<(Pos, Shape)> {
         let name = self.identifier()?;
+        let found = self.declared(&name, local, true)?;
+        // n goes on to the other places.
+        let pattern = [&br"\V\<"[..], &name, br"\>"].concat();
+        self.editor.pattern(&pattern, None)?;
+        self.backward = false;
+        self.offset = Default::default();
+        self.unlit = false;
+        Ok(found)
+    }
+    /// Where a name is declared, or the place of the cursor. Measured: for searchdecl() the
+    /// very first character of the text does not start one.
+    pub(crate) fn declared(
+        &mut self,
+        name: &[u8],
+        local: bool,
+        whole: bool,
+    ) -> Result<(Pos, Shape)> {
         let (mut first, mut body) = (1, 1);
         if local {
             let starts = |row: &usize| self.line(*row).starts_with(b"{");
@@ -217,8 +237,8 @@ impl Visual {
         // Measured: the case counts as the option ignorecase says, whatever smartcase is.
         let icase = self.editor.flag("ignorecase");
         let same = |text: &[u8]| match icase {
-            true => text.eq_ignore_ascii_case(&name),
-            false => text == &name[..],
+            true => text.eq_ignore_ascii_case(name),
+            false => text == name,
         };
         // Measured: above the body of the function it is the last place, as the types of the
         // arguments can come after their names there, but a string or a comment after code
@@ -233,6 +253,9 @@ impl Visual {
             while let Some(next) = line[at..].windows(name.len()).position(same) {
                 let col = at + next;
                 at = col + name.len();
+                if !whole && (row, col) == (1, 0) {
+                    continue;
+                }
                 let apart = |b: Option<&u8>| !b.is_some_and(part);
                 if !apart(col.checked_sub(1).map(|at| &line[at])) || !apart(line.get(at)) {
                     continue;
@@ -251,14 +274,7 @@ impl Visual {
                 }
             }
         }
-        let found = found.unwrap_or(self.pos);
-        // n goes on to the other places.
-        let pattern = [&br"\V\<"[..], &name, br"\>"].concat();
-        self.editor.pattern(&pattern, None)?;
-        self.backward = false;
-        self.offset = Default::default();
-        self.unlit = false;
-        Ok((found, Shape::Exclusive))
+        Ok((found.unwrap_or(self.pos), Shape::Exclusive))
     }
 
     /// Ctrl-] goes to the tag that the word at the cursor names, and Ctrl-T back.

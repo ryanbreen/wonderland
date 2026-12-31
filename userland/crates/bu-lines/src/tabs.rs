@@ -88,7 +88,13 @@ impl Editor {
                         self.more(new, false, None, args, input, out)
                     }
                     _ if args.is_empty() => Ok(()),
-                    _ => self.execute(args, input, out),
+                    _ => {
+                        let named = super::modifiers::Modifier::Paged.named(false, given);
+                        self.with_modifier(named, |editor| {
+                            editor.keeps_mods = true;
+                            editor.execute(args, input, out)
+                        })
+                    }
                 };
                 self.shape = before;
                 return result;

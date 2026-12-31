@@ -1464,8 +1464,6 @@ fn an_option_that_is_not_here_is_taken_and_a_wrong_one_is_refused() {
             "set background=gray",
             "E474: Invalid argument: background=gray",
         ),
-        ("set makeprg?", "E519: Option not supported: makeprg?"),
-        ("set makeprg", "E519: Option not supported: makeprg"),
         ("set nomakeprg", "E474: Invalid argument: nomakeprg"),
         ("set spell=3", "E474: Invalid argument: spell=3"),
         // It would change what the text of a file means, or who can read it.
@@ -1495,7 +1493,14 @@ fn an_option_that_is_not_here_is_taken_and_a_wrong_one_is_refused() {
     }
     let known = "exists('&spell') exists('+spell') exists('+emoji') &spell &mp &t_xy &sel";
     let known = known.replace(' ', ".' '.");
+<<<<<<< /var/folders/yv/_v01qqx127j449b8bd85bblm0000gn/T/tmpw8xkypy1/h.rs
     assert_eq!(printed(&mut e, &format!("echo {known}")), "0 0 1 0   inclusive\n");
+=======
+    assert_eq!(
+        printed(&mut e, &format!("echo {known}")),
+        "1 1 1 1 ninja -v  inclusive\n"
+    );
+>>>>>>> /var/folders/yv/_v01qqx127j449b8bd85bblm0000gn/T/tmpw8xkypy1/c.rs
     // Of a list what is here stays. One value that is not here leaves the option as it is.
     run(&mut e, "set signcolumn=yes").unwrap();
     for (asked, stays) in [

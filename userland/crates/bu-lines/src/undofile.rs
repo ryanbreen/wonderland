@@ -83,6 +83,13 @@ impl Editor {
         let names = names.collect();
         (path, names)
     }
+    /// The name of the file that keeps the changes of another one: undofile().
+    pub(crate) fn name_of_changes(&self, name: &[u8]) -> Vec<u8> {
+        let (_, names) = self.changes_names(&super::absolute(name));
+        let there = |name: &&PathBuf| name.parent().is_some_and(Path::is_dir);
+        let first = names.iter().find(there).or(names.first());
+        first.map_or(Vec::new(), |name| name.as_os_str().as_bytes().to_vec())
+    }
     /// The file has the text now, so its changes are kept too. Measured: a folder that is not
     /// there is no error.
     pub(crate) fn write_changes(&mut self, name: &[u8]) {

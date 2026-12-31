@@ -77,6 +77,16 @@ impl Visual {
         self.editor.last_tab = last.map_or(0, |at| at + 1);
     }
 
+    /// How the windows share the other pages.
+    pub(crate) fn page_nests(&self) -> Vec<bu_lines::Nest> {
+        let first = crate::scripted::FIRST_WINDOW;
+        let one = |page: &Page| match &page.layout {
+            Some(layout) => layout.nest(first),
+            None => bu_lines::Nest::Window(first + page.current),
+        };
+        self.windows.pages.iter().map(one).collect()
+    }
+
     /// The windows of the other pages, for functions.
     pub(crate) fn page_windows(&self) -> Vec<bu_lines::Shape> {
         let mut all = Vec::new();

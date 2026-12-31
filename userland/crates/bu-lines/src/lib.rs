@@ -9,6 +9,7 @@ mod assertions;
 mod buffer;
 mod buffers;
 mod builtin;
+mod calls;
 pub mod classes;
 pub mod colors;
 mod columns;
@@ -20,6 +21,7 @@ mod cycles;
 mod digraphs;
 mod disk;
 pub mod display;
+mod editing;
 mod encoding;
 mod endings;
 mod ends;
@@ -33,7 +35,9 @@ mod folders;
 mod folds;
 mod format;
 mod functions;
+mod fuzzy;
 mod here;
+mod histories;
 mod interrupt;
 mod journal;
 mod json;
@@ -48,6 +52,7 @@ mod modelines;
 mod modifiers;
 mod more;
 mod names;
+mod offers;
 mod openers;
 mod outside;
 mod own;
@@ -79,6 +84,7 @@ mod texts;
 mod typed;
 mod undofile;
 mod value;
+mod windowing;
 mod windows;
 
 use bu_bytes::{ByteSlice, Charset, Unit};
@@ -86,11 +92,13 @@ use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
 pub use buffer::{Buffer, RegisterShape, Text};
 pub use buffers::{Jump, Trail};
-pub use builtin::Shape;
+pub use builtin::{Nest, Shape};
+pub use calls::{Offer, Start};
 pub use columns::Columns;
 pub use commands::{global_command, is_substitution, takes_text};
 pub use endings::Ending;
 pub use folders::Folder;
+pub use histories::{history_of, History};
 pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};
 pub use locks::Lock;
 pub use maps::{
@@ -349,6 +357,10 @@ pub struct Editor {
     sandboxes: usize,
     /// The code that options got from scripts of the sandbox, each with its option.
     boxed_options: BTreeSet<(&'static str, Vec<u8>)>,
+    /// The functions that options got from scripts, by the text that the option has for each.
+    calls: BTreeMap<(&'static str, Vec<u8>), value::Value>,
+    /// The matches of complete_add(), while a function looks for some.
+    offers: Option<Vec<Offer>>,
     /// Where tempname() has its files.
     scratch: disk::Scratch,
     /// The variables of the functions that run, and the lines that :call runs one for.
@@ -413,6 +425,23 @@ pub struct Editor {
     echoes_on: Option<bool>,
     /// Where the windows are, after WindowCommand::Describe.
     pub shapes: Vec<Shape>,
+    /// How the windows of each page share it, after WindowCommand::Nest.
+    pub nests: Vec<Nest>,
+    /// The lines that were typed after each sign, while a function has them.
+    pub histories: [History; 5],
+    /// The cells that WindowCommand::Cells asks for.
+    pub cells: Vec<usize>,
+    /// The row of the screen that WindowCommand::Screen asks for.
+    pub screen_row: Vec<u8>,
+    /// The start names no file.
+    pub opens_nothing: bool,
+    /// How many places back the user is in the lists of jumps and of changes, after
+    /// WindowCommand::Trails.
+    pub trail_back: [usize; 2],
+    /// The indent of a line, after WindowCommand::Indentation.
+    pub indentation: usize,
+    /// What searchcount() found last.
+    counted: Option<value::Value>,
     /// The first line and the first column that the window is to show.
     pub view: Option<(usize, usize)>,
     /// Keys of feedkeys(), and whether each of them can be mapped.
@@ -450,6 +479,12 @@ pub struct Editor {
     starting: bool,
     /// Whether the packages of every start are loaded.
     packed: bool,
+    /// The modifiers in front of the command that runs, with their places in the order in which
+    /// <mods> names them, and whether the line that runs next is still behind them.
+    mods: Vec<(usize, String)>,
+    keeps_mods: bool,
+    /// How many addresses are in front of the command that runs.
+    addresses: u8,
     /// Whether the files and the commands of the command line are not done yet. Measured:
     /// their names count from the folder where the program started, whatever autochdir says.
     pub opening: bool,

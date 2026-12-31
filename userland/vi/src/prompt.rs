@@ -10,15 +10,15 @@ use crate::{
 };
 use bu_bytes::ByteSlice;
 use bu_lines::colors::Look;
-use bu_lines::{Ending, RegisterShape};
+use bu_lines::{history_of, Ending, History, RegisterShape};
 use bu_screen::Key;
 
 #[derive(Default)]
 pub struct Prompt {
     line: Vec<u8>,
     cursor: usize,
-    /// The lines of colons, and those of searches, the last one at the end.
-    histories: [History; 2],
+    /// The lines of colons, those of searches, and those that only functions have here.
+    histories: [History; 5],
     /// Which line of a history shows, and what was typed.
     recalled: Option<(usize, Vec<u8>)>,
     wait: Option<Wait>,
@@ -27,15 +27,6 @@ pub struct Prompt {
     pub(crate) listing: Option<Vec<Vec<u8>>>,
     /// Whether a row of names was under those.
     pub(crate) raised: bool,
-}
-
-/// The lines that were typed after a sign, the last one at the end.
-#[derive(Default)]
-struct History {
-    lines: Vec<Vec<u8>>,
-    /// The number of each: how many there were ever up to it.
-    numbers: Vec<usize>,
-    made: usize,
 }
 
 /// A line of a list, with dots in its middle where it has no room.
@@ -138,29 +129,32 @@ impl Prompt {
     }
     /// The lines of a kind that were typed, the last one at the end.
     pub(crate) fn history(&self, kind: u8) -> &[Vec<u8>] {
-        &self.histories[usize::from(kind != b':')].lines
+        &self.histories[history_of(kind)].lines
     }
     /// Start with the lines of the last sessions, or give those for the next one. The newest
     /// is the first.
-    pub(crate) fn exchange(&mut self, lines: &mut [Vec<Vec<u8>>; 2]) {
+    pub(crate) fn exchange(&mut self, lines: &mut [Vec<Vec<u8>>; 2], starts: bool) {
         for (history, lines) in self.histories.iter_mut().zip(lines) {
+            // The startup files can have added some, which are newer.
+            lines.reverse();
+            let own = std::mem::take(&mut history.lines);
             history.numbers = (1..=lines.len()).collect();
             history.made = lines.len();
-            std::mem::swap(&mut history.lines, lines);
-            history.lines.reverse();
+            history.lines = std::mem::replace(lines, own.clone());
+            if starts {
+                lines.clear();
+                own.iter().for_each(|line| history.add(line));
+            }
             lines.reverse();
         }
     }
     /// Keep a line in the history of its kind.
     pub(crate) fn remember(&mut self, kind: u8, line: &[u8]) {
-        let history = &mut self.histories[usize::from(kind != b':')];
-        if let Some(at) = history.lines.iter().position(|old| old == line) {
-            history.lines.remove(at);
-            history.numbers.remove(at);
-        }
-        history.made += 1;
-        history.lines.push(line.to_vec());
-        history.numbers.push(history.made);
+        self.histories[history_of(kind)].add(line);
+    }
+    /// Give the histories to a function, or take them back.
+    pub(crate) fn lend(&mut self, to: &mut [History; 5]) {
+        std::mem::swap(&mut self.histories, to);
     }
     /// Print the lines of a history from a number to another. One below 0 counts from the
     /// end. Vim's reference manual, :history.
@@ -239,7 +233,7 @@ impl Prompt {
         if kind == TEXT {
             return;
         }
-        let history = &self.histories[usize::from(kind != b':')].lines;
+        let history = &self.histories[history_of(kind)].lines;
         let count = history.len();
         let (at, typed) = match self.recalled.take() {
             Some((at, typed)) => (at, typed),
@@ -658,7 +652,7 @@ impl Visual {
     /// have no names.
     fn complete_line(&mut self, back: bool) -> bool {
         self.prompt.choice = None;
-        let Some((start, endings)) = self.editor.endings(self.prompt.before_cursor()) else {
+        let Some((start, endings)) = self.found_endings() else {
             return false;
         };
         let count = endings.len();
@@ -687,6 +681,24 @@ impl Visual {
             _ => self.next_part(),
         }
         true
+    }
+
+    /// The names that the last word can have, which a function of a script can say.
+    fn found_endings(&mut self) -> Option<(usize, Vec<Ending>)> {
+        let line = self.prompt.before_cursor().to_vec();
+        if !self.editor.has_own_arguments(&line) {
+            return self.editor.endings(&line);
+        }
+        let whole = self.prompt.line().to_vec();
+        let mut found = None;
+        let ask = |editor: &mut bu_lines::Editor| {
+            found = editor.endings_asked(&line, &whole, &mut std::io::sink())?;
+            Ok(())
+        };
+        if let Err(error) = self.run_unseen(ask) {
+            self.complain(error);
+        }
+        found
     }
 
     /// Whether a key asks for the names that the last word can have.
@@ -787,7 +799,7 @@ impl Visual {
     /// Ctrl-A puts all names on the line, Ctrl-L what they have in common, and Ctrl-D lists
     /// them.
     fn put_endings(&mut self, how: u8) {
-        let Some((start, endings)) = self.editor.endings(self.prompt.before_cursor()) else {
+        let Some((start, endings)) = self.found_endings() else {
             // Measured: where no names go, Ctrl-A and Ctrl-D are text. Names of tags go
             // after :tag, and those of keys after :map, for Ctrl-D alone.
             let line = self.prompt.before_cursor();

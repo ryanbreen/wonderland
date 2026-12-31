@@ -22,6 +22,8 @@ use Value::{Number, Text};
 
 pub(crate) const UNKNOWN: &str = "E117: Unknown function:";
 pub(crate) const MANY: &str = "E118: Too many arguments for function:";
+/// How many arguments a function takes at most: Vim's reference manual, E740.
+const MOST: usize = 20;
 pub(crate) const FEW: &str = "E119: Not enough arguments for function:";
 /// Vim's message has the name of the function in its middle.
 pub(crate) const EXISTS: &str = "E122: Function";
@@ -298,6 +300,26 @@ impl Editor {
         let file = String::from_utf8_lossy(&name[..at]).replace('#', "/");
         self.read_autoload(&format!("autoload/{file}.vim"), out)?;
         Ok(self.functions.get(name).cloned())
+    }
+    /// The value of a variable. One of a file of autoload has that file read first, if it is not
+    /// there yet: Vim's reference manual, autoload.
+    pub(crate) fn variable_or_loaded(
+        &mut self,
+        name: &[u8],
+        out: &mut dyn Write,
+    ) -> Result<Option<Value>> {
+        let value = self.variable(name);
+        let own = name.strip_prefix(b"g:").unwrap_or(name);
+        let Some(at) = own
+            .iter()
+            .rposition(|&b| b == b'#')
+            .filter(|_| value.is_none())
+        else {
+            return Ok(value);
+        };
+        let file = String::from_utf8_lossy(&own[..at]).replace('#', "/");
+        self.read_autoload(&format!("autoload/{file}.vim"), out)?;
+        Ok(self.variable(name))
     }
     pub(crate) fn is_of_dict(&self, callee: &Callee) -> bool {
         let known = callee.function.as_ref();
@@ -653,7 +675,7 @@ impl Editor {
 
     /// What holds the last item of a target, for a command that changes it or takes it away.
     pub(crate) fn holder(&mut self, target: &Target) -> Result<Value> {
-        let whole = self.variable(&target.name);
+        let whole = self.variable_or_loaded(&target.name, &mut io::sink())?;
         let mut value = whole.ok_or_else(|| self.blame(&target.name, UNDEFINED))?;
         for (at, step) in target.steps[..target.steps.len() - 1].iter().enumerate() {
             let Step::Item(key) = step else {
@@ -1062,6 +1084,9 @@ impl Editor {
         lines: (usize, usize),
         out: &mut dyn Write,
     ) -> Result<Value> {
+        if given.len() > MOST {
+            return Err(self.blame(&function.name, "E740: Too many arguments for function"));
+        }
         let least = function.params.iter().filter(|param| param.usual.is_none());
         if given.len() < least.count() {
             return Err(self.blame(&function.name, FEW));
@@ -1279,10 +1304,14 @@ impl Editor {
         let returned = self.returned.take();
         // Vim's reference manual, function-search-undo.
         let (pattern, given) = (self.last_pattern.clone(), self.pattern_given.take());
+        let change = self.typist.as_mut().map(|typist| typist.lend_change());
         let mut nobody = io::empty();
         let input = &mut Input::typed(&mut nobody);
         let result = self.run_all(lines, (0, None), None, function.abort, input, out);
         self.last_pattern = self.pattern_given.clone().unwrap_or(pattern);
+        if let Some((typist, change)) = self.typist.as_mut().zip(change) {
+            typist.take_change(change);
+        }
         self.pattern_given = self.pattern_given.take().or(given);
         let value = std::mem::replace(&mut self.returned, returned);
         let open = !self.ended && self.branches.last().is_some();
@@ -1527,7 +1556,7 @@ impl Editor {
         }
         if let Some(at) = whole.iter().rposition(|&b| b == b'#') {
             let file = String::from_utf8_lossy(&whole[..at]).replace('#', "/");
-            let file = format!("autoload/{file}.vim");
+            let file = format!("/{file}.vim");
             let named = self.sources.iter().rfind(|source| !source.function);
             let named = named.and_then(|source| source.file.as_ref());
             if named.is_some_and(|name| !name.ends_with(file.as_bytes())) {
@@ -1815,6 +1844,9 @@ const SETTABLE: &[&[u8]] = &[
     b"oldfiles",
     b"errors",
 ];
+pub(crate) fn own_names() -> impl Iterator<Item = &'static str> {
+    OWN_NAMES.iter().copied()
+}
 /// The variables with v: that have a value though nothing gave them one.
 const OWN_NAMES: &[&str] = &[
     "version",

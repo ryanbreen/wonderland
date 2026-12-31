@@ -437,6 +437,7 @@ pub fn run_with_args(
     if editor.done() {
         return editor.exit.unwrap_or(0).into();
     }
+    editor.opens_nothing = files.is_empty() && tag.is_none();
     if !silent {
         editor.recall(kept);
     }

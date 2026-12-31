@@ -65,6 +65,10 @@ pub trait Asks {
     fn read(&self, _prompt: &[u8], _text: &[u8]) -> Option<Vec<u8>> {
         None
     }
+    /// The same for what nobody is to see: inputsecret().
+    fn read_secret(&self, _prompt: &[u8], _text: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
     /// The next key, as the terminal sends it: getchar(). Without `wait` it is one that was
     /// typed already, or nothing.
     fn key(&self, _wait: bool) -> Vec<u8> {

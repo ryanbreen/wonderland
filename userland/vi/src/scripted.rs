@@ -252,9 +252,11 @@ impl Visual {
             };
             let shape = if id == self.windows.current {
                 let before = (self.top, self.skip, self.left, self.aim);
+                let height = std::mem::replace(&mut self.height, place.height);
                 self.follow(self.pos);
                 let shape = self.shape(place);
                 (self.top, self.skip, self.left, self.aim) = before;
+                self.height = height;
                 Some(Described {
                     current: true,
                     waits: true,
@@ -285,10 +287,22 @@ impl Visual {
             lines: self.end(),
             place: (self.pos.row, self.pos.col),
             cell: self.cursor_cell(),
+            corner: (place.row + self.tab_rows(), place.col),
+            margin: self.margin(),
             folder: self.editor.folder.clone(),
             page_folder: self.editor.page_folder.clone(),
             ..Default::default()
         }
+    }
+    /// How the windows share each page.
+    pub(crate) fn nests(&mut self) -> Vec<bu_lines::Nest> {
+        let own = self.layout().nest(FIRST_WINDOW);
+        let mut all = self.page_nests();
+        match all.get_mut(self.windows.page) {
+            Some(page) => *page = own,
+            None => all.push(own),
+        }
+        all
     }
     /// A window of another page.
     pub(crate) fn far_shape(id: usize, page: usize, number: usize, window: &Window) -> Described {

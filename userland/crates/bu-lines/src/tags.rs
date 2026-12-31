@@ -5,7 +5,9 @@ use super::{
     buffers::Leaving,
     find,
     recovery::same,
-    seen, Editor, Pattern, Result, ADDRESS, WRITE,
+    seen,
+    value::Value,
+    Editor, Pattern, Result, ADDRESS, WRITE,
 };
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
@@ -87,6 +89,26 @@ impl Definition {
         one
     }
 
+    /// What taglist() says of it.
+    pub(crate) fn described(&self) -> Value {
+        let text = |text: &[u8]| Value::Text(text.to_vec());
+        let mut items = std::collections::BTreeMap::new();
+        for field in &self.fields {
+            let at = field.iter().position(|&b| b == b':').unwrap_or(field.len());
+            let value = field.get(at + 1..).unwrap_or_default();
+            items.insert(field[..at].to_vec(), text(value));
+        }
+        for (name, value) in [
+            ("name", text(&self.name)),
+            ("filename", text(&self.path)),
+            ("cmd", text(&self.address)),
+            ("kind", text(&self.kind)),
+            ("static", Value::Number(self.own.into())),
+        ] {
+            items.insert(name.as_bytes().to_vec(), value);
+        }
+        items.into()
+    }
     /// The text of its line as the pattern has it, or its address.
     pub(crate) fn shown(&self) -> Vec<u8> {
         let mut text = &self.address[..];
@@ -358,6 +380,12 @@ impl Editor {
         Ok(())
     }
 
+    /// The files with tags that are there.
+    pub(crate) fn tag_files_there(&self) -> Vec<Vec<u8>> {
+        let mut files = find::tag_files(self.value("tags"), &self.name);
+        files.retain(|file| Path::new(OsStr::from_bytes(file)).exists());
+        files
+    }
     /// Whether a name is one of the file that is edited, however it is written.
     fn is_here(&self, path: &[u8]) -> bool {
         let about = |name: &[u8]| fs::metadata(OsStr::from_bytes(name));

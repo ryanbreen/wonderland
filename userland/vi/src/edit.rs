@@ -17,7 +17,7 @@ use crate::windows::{Aim, Windows};
 use bu_bytes::ByteSlice;
 use bu_lines::{Editor, Tags, CANNOT_OPEN, UNWRITABLE};
 use bu_screen::Key;
-use std::{cell::RefCell, io, ops::Range};
+use std::{cell::RefCell, io, ops::Range, rc::Rc};
 
 pub type Result<T> = std::result::Result<T, &'static str>;
 pub use bu_lines::Text;
@@ -313,7 +313,7 @@ pub struct Visual {
     pub(crate) trimmed: bool,
     /// Whether the motion ends where it says, also at the start of a line.
     pub(crate) exact: bool,
-    last: Change,
+    last: Rc<Change>,
     pub(crate) repeating: bool,
     find: Option<(u8, Vec<u8>)>,
     /// Where from its match a search goes, for n and N too.
@@ -411,14 +411,15 @@ impl Visual {
             // A command of the startup files, or a mark, says where the first file starts.
             v.pos = v.clamp(Pos::new(row, col), false);
         }
-        v.prompt.exchange(&mut v.editor.session.lines);
+        v.prompt.lend(&mut v.editor.histories);
+        v.prompt.exchange(&mut v.editor.session.lines, true);
         v.offset = v.editor.session.way.into();
         v.unlit = v.editor.session.dark;
         v
     }
     /// Give the next session what this one had.
     pub(crate) fn remember(&mut self) {
-        self.prompt.exchange(&mut self.editor.session.lines);
+        self.prompt.exchange(&mut self.editor.session.lines, false);
         self.editor.session.way = self.offset.into();
         self.editor.session.dark = self.unlit || !self.editor.flag("hlsearch");
         self.editor.remember();
@@ -455,7 +456,7 @@ impl Visual {
         };
         let known: &[u8] = match before {
             Key::Byte(b'z') => b"gGuwW=",
-            Key::Byte(b'g') => b"\x08@hHQRx",
+            Key::Byte(b'g') => b"\x08hHQRx",
             Key::Byte(b'[' | b']') => b"\x04\t\"*#/dDiIrsS",
             Key::Byte(WINDOW) => b"\t\x04\x06\x09\x0c\x1a}dDfFgiIPz",
             Key::Byte(b'q') => b":/?",
@@ -754,10 +755,20 @@ impl Visual {
     /// Keep the keys of an operator for dot, whose change a command line has made and closed.
     pub(crate) fn keep_keys(&mut self) {
         if !self.keys.is_empty() && !self.repeating {
-            self.last = Change {
+            self.last = Rc::new(Change {
                 keys: std::mem::take(&mut self.keys),
                 size: self.size.take(),
-            };
+            });
+        }
+    }
+
+    /// What the dot repeats: Typist::lend_change().
+    pub(crate) fn kept_change(&mut self) -> Box<dyn std::any::Any> {
+        Box::new(self.last.clone())
+    }
+    pub(crate) fn put_change(&mut self, change: Box<dyn std::any::Any>) {
+        if let Ok(change) = change.downcast::<Rc<Change>>() {
+            self.last = *change;
         }
     }
 
@@ -1479,7 +1490,7 @@ impl Visual {
             // Dot does not repeat a command line, but it does the operator !.
             let keys = std::mem::take(&mut self.keys);
             if std::mem::take(&mut self.filtering) && !self.repeating {
-                self.last = Change { keys, size: None };
+                self.last = Rc::new(Change { keys, size: None });
             }
             return self.ex(&line, out);
         }
@@ -1615,7 +1626,7 @@ impl Visual {
         let waits = self.anchor.is_none()
             && match keys.0 {
                 0 => matches!(k, b'd' | b'c' | b'!' | b'<' | b'>' | b'='),
-                key => key == b'g' && matches!(k, b'u' | b'U' | b'~' | b'?' | b'q' | b'w'),
+                key => key == b'g' && matches!(k, b'u' | b'U' | b'~' | b'?' | b'q' | b'w' | b'@'),
             };
         if keys.0 == b'z' && FOLDING.contains(&k) || matches!(keys, (b'[' | b']', b'z')) {
             // Measured: these keep the column that the cursor has on the screen before them.
@@ -1650,7 +1661,7 @@ impl Visual {
                 && (matches!(keys, (0, b'd' | b'y' | b'c' | b'!' | b'<' | b'>' | b'='))
                     || turns
                     || matches!(keys, (0, b'D' | b'Y' | b'C' | b'S'))
-                    || matches!(keys, (b'g', b'u' | b'U' | b'~' | b'?' | b'q' | b'w')));
+                    || matches!(keys, (b'g', b'u' | b'U' | b'~' | b'?' | b'q' | b'w' | b'@')));
         let inserts = matches!(keys, (0, b'i' | b'a' | b'A' | b'I' | b'o' | b'O' | b'R'))
             || matches!(keys, (b'g', b'i' | b'I' | b'R'));
         let most = if one_step { FARTHEST } else { MAX_COUNT };
@@ -1679,7 +1690,7 @@ impl Visual {
             return self.apply(op, p, shape, false);
         }
         // An operator typed twice takes lines: dd, and gUU or gUgU.
-        let cased = matches!(k, b'u' | b'U' | b'~' | b'?' | b'q' | b'w');
+        let cased = matches!(k, b'u' | b'U' | b'~' | b'?' | b'q' | b'w' | b'@');
         if op == Some(k) && (keys.0 == 0 || keys.0 == b'g' && cased) {
             let row = self.rows_down(n)?;
             let col = match k {
@@ -1777,7 +1788,7 @@ impl Visual {
                 self.page_key(k, (count > 0).then_some(count), out)?;
             }
             (0, b'd' | b'y' | b'c' | b'!' | b'<' | b'>' | b'=')
-            | (b'g', b'u' | b'U' | b'~' | b'?' | b'q' | b'w') => {
+            | (b'g', b'u' | b'U' | b'~' | b'?' | b'q' | b'w' | b'@') => {
                 self.op = Some((k, count));
                 self.origin = self.pos;
             }
@@ -1785,10 +1796,10 @@ impl Visual {
                 let op = Some(k.to_ascii_lowercase());
                 if k == b'D' && n == 1 && self.line(self.pos.row).is_empty() {
                     if !self.repeating {
-                        self.last = Change {
+                        self.last = Rc::new(Change {
                             keys: vec![Key::Byte(k)],
                             size: None,
-                        };
+                        });
                     }
                     return Ok(true);
                 }
@@ -2002,7 +2013,7 @@ impl Visual {
     }
 
     fn repeat(&mut self, n: usize, out: &mut dyn io::Write) -> Result<()> {
-        let Change { mut keys, size } = self.last.clone();
+        let Change { mut keys, size } = (*self.last).clone();
         if keys.is_empty() {
             return Err("No previous change");
         }
@@ -2010,7 +2021,7 @@ impl Visual {
         if let [Key::Byte(b'"'), Key::Byte(r @ b'1'..=b'8'), ..] = &mut keys[..] {
             // "1pu.u. puts each older deletion in turn.
             *r += 1;
-            self.last.keys.clone_from(&keys);
+            Rc::make_mut(&mut self.last).keys.clone_from(&keys);
         }
         if n > 0 && size.is_none() {
             let digits = |keys: &[Key]| {
@@ -2030,7 +2041,7 @@ impl Visual {
                 keys.drain(start..start + digits(&keys[start..]));
             }
             keys.splice(at..at, n.to_string().bytes().map(Key::Byte));
-            self.last.keys.clone_from(&keys);
+            Rc::make_mut(&mut self.last).keys.clone_from(&keys);
         }
         if let Some(size) = size {
             self.select_size(size);
@@ -2543,7 +2554,7 @@ impl Visual {
         Ok(())
     }
 
-    fn list_jumps(&mut self, out: &mut dyn io::Write) -> Result<()> {
+    pub(crate) fn list_jumps(&mut self, out: &mut dyn io::Write) -> Result<()> {
         self.jumped = self.editor.settle_jumps(self.jumped);
         let count = self.editor.count_jumps();
         let place = |at| {
@@ -2559,7 +2570,7 @@ impl Visual {
         self.list_places(" jump line  col file/text", 2, &places, at, out)
     }
 
-    fn list_changes(&self, out: &mut dyn io::Write) -> Result<()> {
+    pub(crate) fn list_changes(&self, out: &mut dyn io::Write) -> Result<()> {
         let changes = &self.editor.buffer.changes;
         let at = self.change.unwrap_or(changes.len());
         let place = |&(id, col): &(u64, usize)| {

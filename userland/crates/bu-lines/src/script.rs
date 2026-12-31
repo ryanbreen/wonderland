@@ -1529,6 +1529,10 @@ impl Editor {
             if let Value::Special(_) = new {
                 return Err(TEXT_WANTED);
             }
+            if let (b"=", Value::Function(_)) = (sign, &new) {
+                // What an option calls: Vim's reference manual, option-value-function.
+                return self.set_value(&[scope, name].concat(), &new);
+            }
             let (mut text, new) = (old.text()?, new.text()?);
             if sign == b"=" {
                 text.clear();

@@ -127,6 +127,14 @@ impl Frame {
             _ => self.parts()[0].first(),
         }
     }
+    fn nest(&self, first: usize) -> bu_lines::Nest {
+        let parts = || self.parts().iter().map(|part| part.nest(first)).collect();
+        match &self.kind {
+            Kind::Window(id) => bu_lines::Nest::Window(first + id),
+            Kind::Row(_) => bu_lines::Nest::Row(parts()),
+            Kind::Column(_) => bu_lines::Nest::Column(parts()),
+        }
+    }
     fn ids(&self, all: &mut Vec<usize>) {
         match &self.kind {
             Kind::Window(id) => all.push(*id),
@@ -437,6 +445,11 @@ impl Layout {
         layout
     }
 
+    /// How the windows share the screen, whose identities count from `first`.
+    pub fn nest(&self, first: usize) -> bu_lines::Nest {
+        self.root.nest(first)
+    }
+
     pub fn ids(&self) -> Vec<usize> {
         let mut all = Vec::new();
         self.root.ids(&mut all);
@@ -693,7 +706,13 @@ impl Layout {
     /// Move the line below a window, or the one beside it, by some rows or columns. The windows
     /// on the side to which it goes get smaller, the nearest one first.
     pub fn pull(&mut self, id: usize, across: bool, by: isize) {
-        self.root.pull(id, across, by);
+        if !self.root.pull(id, across, by) && by > 0 {
+            // Measured: the last one has no line there, and grows on its other side.
+            let size = self.size(id, across);
+            if size > 0 {
+                self.resize(id, across, size - 1 + by.unsigned_abs());
+            }
+        }
     }
 
     /// The rows that the windows need.

@@ -1051,7 +1051,13 @@ impl Editor {
             return self.mind(TOO_NESTED, line);
         }
         self.nested += 1;
+        // What is in front of the command that led here is not in front of these.
+        let keeps = std::mem::take(&mut self.keeps_mods);
+        let mods = (!keeps).then(|| std::mem::take(&mut self.mods));
         let result = self.execute_line(line, input, out);
+        if let Some(mods) = mods {
+            self.mods = mods;
+        }
         self.nested -= 1;
         result
     }
@@ -1163,7 +1169,12 @@ impl Editor {
         let rest = rest.trim_ascii_start();
         let sign = rest.first().is_some_and(|b| b"()".contains(b));
         let known = || {
+            let letters = rest
+                .iter()
+                .take_while(|b| b.is_ascii_alphanumeric())
+                .count();
             let own = !rest.first().is_some_and(u8::is_ascii_alphabetic);
+            let own = own || self.has_command(&rest[..letters]) > 0;
             own || more::command(&mut &rest[..]).is_some() || ex_command(&mut &rest[..]).is_ok()
         };
         if error != ADDRESS || !self.options.ex || !sign && known() {
@@ -1350,6 +1361,9 @@ impl Editor {
             }
         }
         if ex && s.first().is_some_and(u8::is_ascii_uppercase) {
+            let typed = &start[..start.len() - s.len()];
+            let both = two || typed.iter().any(|b| b",;%".contains(b));
+            self.addresses = named.map_or(0, |_| 1 + u8::from(both));
             if let Some(result) = self.run_own(s, (range, named), next, input, out) {
                 return result;
             }
@@ -1369,7 +1383,10 @@ impl Editor {
                     matches!(modifier, Placed(_) | Beside | Paged)
                 };
                 if range.is_none() || !split {
-                    return self.modified(modifier, bang, s, next, input, out);
+                    let named = modifier.named(bang, range.map(|range| range.1));
+                    return self.with_modifier(named, |editor| {
+                        editor.modified(modifier, bang, s, next, input, out)
+                    });
                 }
             }
             let range = match folds && what.takes_folds() {

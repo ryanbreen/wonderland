@@ -198,7 +198,7 @@ fn lists_of<'a>(
 
 /// From here on a number is that of a file that has a mark or a jump of another session, and
 /// that nobody has opened in this one.
-const KNOWN: usize = usize::MAX / 2;
+pub(crate) const KNOWN: usize = usize::MAX / 2;
 
 /// The place at the start of a text.
 const TOP: Option<(usize, usize)> = Some((1, 0));
@@ -1900,6 +1900,54 @@ impl Editor {
         }
         (self.other, self.cursor, self.place, self.jumping) = own;
         Some(result)
+    }
+    /// Make a file known that no list shows, and tell its number.
+    pub(crate) fn new_file(&mut self, name: &[u8]) -> usize {
+        let mut other = Other::new(0, name, self.settings.fresh());
+        other.listed = false;
+        self.add(other);
+        self.last_number
+    }
+    /// Read the text of a file that stays where it is: bufload().
+    pub(crate) fn load_apart(&mut self, file: usize, out: &mut dyn Write) -> Result<()> {
+        let Some(name) = self.name_of(file).map(<[u8]>::to_vec) else {
+            return Ok(());
+        };
+        let home = self.number;
+        let own = (self.other, self.cursor, self.place, self.jumping);
+        let state = (self.typed, self.moved, self.jumped, self.loaded);
+        let (went, quiet, unsure) = (self.went.take(), self.quiet, self.unsure);
+        let (note, line) = (self.take_note(), self.left_at.get(&home).copied());
+        self.jumping = true;
+        let mut result = self.take_file(file, &name, true, out);
+        if self.number != home {
+            self.homes.push(home);
+            if result.is_ok() && !name.is_empty() {
+                let new = self.disk == Disk::Missing;
+                let event = if new { "BufNewFile" } else { "BufReadPost" };
+                result = self.fire(event, &name, out);
+                result = result.and_then(|()| self.follow_modelines(false, out));
+            }
+            self.homes.pop();
+            if self.number != home {
+                let done = self.stash(true);
+                self.add(done);
+                let at = self.others.iter().position(|other| other.number == home);
+                if let Some(at) = at {
+                    let back = self.others.remove(at);
+                    self.adopt(back);
+                }
+            }
+        }
+        match line {
+            Some(line) => drop(self.left_at.insert(home, line)),
+            None => drop(self.left_at.remove(&home)),
+        }
+        (self.other, self.cursor, self.place, self.jumping) = own;
+        (self.typed, self.moved, self.jumped, self.loaded) = state;
+        (self.went, self.quiet, self.unsure, self.note) = (went, quiet, unsure, note);
+        self.follow_folder();
+        result
     }
     /// Show the text of another file for a moment, to draw a window that has it. Nothing may
     /// change meanwhile. Called again with the number that it returns, it brings the file
