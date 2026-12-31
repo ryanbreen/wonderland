@@ -1,0 +1,161 @@
+.TH GPGCONF 1 "December 2026" "Wonderland"
+.SH NAME
+gpgconf \- tell where gpg has its files, change its options, and start or end its agent
+.SH SYNOPSIS
+.B gpgconf
+.RI [ option ]...
+.RI [ command ]
+.RI [ argument ]...
+.SH DESCRIPTION
+gpgconf is for scripts and for programs with windows that work with gpg(1). It knows the folders, the sockets, and the option files of gpg, gpg\-agent(1), and pinentry(1),
+and it can change the options without breaking a file. Without a command it lists the programs.
+.PP
+What it prints for programs has one line for each thing, with colons between the fields. A percent sign with two digits stands for a colon, a percent sign, or a comma in a field.
+.PP
+A
+.I program
+is gpg, gpg\-agent, dirmngr, or pinentry. dirmngr is a server of the original that asks key servers. Here gpg asks them itself, and the options of dirmngr are
+those that gpg reads from
+.IR dirmngr.conf .
+gpgsm, keyboxd, scdaemon, and tpm2daemon are listed if the packages of others that have them are here.
+.SH COMMANDS
+.SS "Folders and sockets"
+.TP
+.BR \-L ", " \-\-list\-dirs " [\fIname\fR...]"
+Print all folders and sockets with their names, or for each
+.I name
+the path alone. The names are sysconfdir, bindir, libexecdir, libdir, datadir, localedir, socketdir, dirmngr\-socket, keyboxd\-socket, agent\-ssh\-socket, agent\-extra\-socket,
+agent\-browser\-socket, agent\-socket, and homedir.
+.TP
+.B \-\-create\-socketdir
+Make the folder for the sockets below /run/user, or say why that cannot be. The agent does it by itself for the usual folder of keys.
+.TP
+.B \-\-remove\-socketdir
+Remove it, if it is empty.
+.SS "Programs that run"
+.TP
+.BR \-K ", " \-\-kill " \fIprogram\fR"
+End the agent, or another server. With all, end each one. It is no error if none runs.
+.TP
+.BR \-R ", " \-\-reload " [\fIprogram\fR]"
+Make it read its options again. The agent forgets its passphrases then.
+.TP
+.BI "\-\-launch " program
+Start it, if it does not run.
+.SS Options
+.TP
+.B \-\-list\-components
+List the programs with their names, what they are for, and where they are.
+.TP
+.B \-\-check\-programs
+Try each program: whether it runs, and whether its option file is fine. The fields behind the path are 1 or 0 for these two, then the file, the line, and the reason of a fault.
+.TP
+.BI "\-\-check\-options " program
+The same for one.
+.TP
+.BI "\-\-list\-options " program
+List the options that can be changed here. The fields are the name, flags, the level (0 for everybody, up to 3 for nobody), a description, the type, the type that it is a case of, what
+the value is called, the usual value, the value without one, and the value in the file. A text has a quote in front.
+.TP
+.BI "\-\-change\-options " program
+Change options with lines of standard input. name:0:value sets one, and name:16: takes it away. A value has the form of the last field above. The program tries the
+new file before it takes the place of the old one, and if it refuses it, nothing changes. All lines of the file that are about something else stay as they are.
+.TP
+.BI "\-\-apply\-profile " file
+Do the same with a file that has the name of a program in brackets, and under it lines as in an option file. A name without a dot or a slash is a file with .prf at its end in datadir.
+.SS "Look for a fault"
+.TP
+.BR \-V ", " \-\-show\-versions
+Print the versions of these programs.
+.TP
+.BR \-X ", " \-\-show\-configs
+Print the folders, what is wrong with the one for the sockets, and all option files.
+.TP
+.BI "\-\-unlock " name
+Remove the lock that another gpg left at
+.IR name .
+The locks of this gpg end by themselves.
+.TP
+.BR \-\-help ", " \-\-version
+Show a summary, or the version.
+.SH OPTIONS
+.TP
+.BI "\-\-homedir " folder
+The folder with the keys, in place of
+.IR ~/.gnupg .
+.TP
+.BI "\-\-chuid " user
+Be this user first, which only root can.
+.TP
+.BR \-o ", " \-\-output " \fIfile\fR"
+Write there, and not to standard output.
+.TP
+.BR \-0 ", " \-\-null
+With
+.BR \-\-list\-dirs ,
+end each line with a zero byte.
+.TP
+.BR \-n ", " \-\-dry\-run
+Change no option.
+.TP
+.BR \-r ", " \-\-runtime
+Tell the running agent of a change of its options.
+.TP
+.BI "\-\-status\-fd " n
+Write SUCCESS or FAILURE to this descriptor at the end.
+.TP
+.BR \-v ", " \-\-verbose ", " \-q ", " \-\-quiet
+Tell more, or less.
+.SH ENVIRONMENT
+.TP
+.B GNUPGHOME
+The folder with the keys.
+.SH FILES
+.TP
+.IR ~/.gnupg/gpg.conf ", " ~/.gnupg/gpg\-agent.conf ", " ~/.gnupg/dirmngr.conf
+The options of the programs.
+.SH "EXIT STATUS"
+0 when all went well, 1 after an error, and 2 for a wrong option or a command without its argument.
+.SH EXAMPLES
+Let ssh use the agent.
+.EX
+export SSH_AUTH_SOCK=$(gpgconf \-\-list\-dirs agent\-ssh\-socket)
+gpgconf \-\-launch gpg\-agent
+.EE
+.PP
+Remember passphrases for an hour, from now on.
+.EX
+echo default\-cache\-ttl:0:3600 | gpgconf \-\-runtime \-\-change\-options gpg\-agent
+.EE
+.PP
+See whether the option files are fine.
+.EX
+gpgconf \-\-check\-programs
+.EE
+.PP
+End the agent of a folder that is no longer needed.
+.EX
+gpgconf \-\-homedir "$folder" \-\-kill all
+.EE
+.SH LIMITS
+.IP \(bu 2
+The file
+.I /etc/gnupg/gpgconf.conf
+with options for all users is not read, and
+.BR \-\-list\-config ,
+.BR \-\-check\-config ,
+and
+.B \-\-apply\-defaults
+say so.
+.IP \(bu 2
+.B \-\-lock
+is refused, because gpg holds a lock only while it runs.
+.B \-\-query\-swdb
+knows of no newer version, and asks nobody.
+.IP \(bu 2
+Options that have no effect here are not offered for a change, and the descriptions are our own.
+.IP \(bu 2
+.B \-\-dry\-run
+changes nothing at all, and an option file has no copy of its old content beside it after a change.
+.SH "SEE ALSO"
+gpg(1), gpg\-agent(1), gpg\-connect\-agent(1), pinentry(1)

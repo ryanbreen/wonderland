@@ -18,6 +18,14 @@ bu-secret = { path = "../crates/bu-secret" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-tls = { path = "../crates/bu-tls" }
 
+[dev-dependencies]
+bu-damage = { path = "../crates/bu-damage" }
+gpg-agent = { path = "../gpg-agent" }
+
+[[test]]
+name = "agent"
+harness = false
+
 [target.'cfg(target_os = "breenix")'.dependencies]
 libbreenix.workspace = true
 

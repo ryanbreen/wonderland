@@ -619,7 +619,7 @@ impl Session {
         let grip = self.grip.clone().ok_or(none)?;
         let wrong = || Fault::new(AGENT, fault::INVALID_DATA);
         let list = Item::read(&raw).filter(|own| own.name() == b"enc-val");
-        let list = list.ok_or_else(wrong)?;
+        let list = list.ok_or(Fault::new(1, fault::INVALID_OBJECT))?;
         let mut inner = list.list().unwrap_or_default().iter().skip(1);
         let inner = inner.find(|own| own.name() != b"flags").ok_or_else(wrong)?;
         let own = agent.open(
@@ -769,7 +769,8 @@ impl Session {
                     (true, _) => agent.new_word(client, &question, Use::Other)?,
                     _ => agent.word(client, &question)?,
                 };
-                if id != "X" {
+                // A program that answered itself has it, and needs no other memory.
+                if id != "X" && client.mode != Mode::Loopback {
                     agent.remember(Kind::User, client.far, &id, &own, None);
                 }
                 own
@@ -797,6 +798,9 @@ impl Session {
         let own = match words.next() {
             _ if words.has("inquire") => inquire(client, "PASSPHRASE", 480, true)?,
             Some(own) => {
+                if own.len() % 2 == 1 && own.iter().all(u8::is_ascii_hexdigit) {
+                    return Err(bad("odd number of digits"));
+                }
                 let own = unhex(own).map(Secret);
                 own.ok_or_else(|| bad("invalid hexstring"))?
             }
@@ -1051,8 +1055,9 @@ impl Session {
     /// Read or change a line of a key file that is not the key.
     fn attribute(&self, agent: &Agent, client: &mut Client, rest: &[u8]) -> Result<()> {
         let mut words = Words::new(rest);
-        let grip = grip(words.next().unwrap_or_default())?;
-        let name = words.next().ok_or_else(|| bad("no attribute given"))?;
+        let missing = || Fault::new(AGENT, fault::MISSING_VALUE);
+        let grip = grip(words.next().ok_or_else(missing)?)?;
+        let name = words.next().ok_or_else(missing)?;
         let name = text(name);
         let bare = name.strip_suffix(':').filter(|own| {
             let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'-';
@@ -1149,9 +1154,7 @@ fn values(agent: &Agent, client: &mut Client, puts: bool, rest: &[u8]) -> Result
         // Nobody needs so many.
         _ if all.len() >= 1024 => return Err(Fault::new(AGENT, fault::TOO_LARGE)),
         own => {
-            let mut out = Vec::new();
-            plain(own, &mut out);
-            all.insert(name, out);
+            all.insert(name, word(own));
         }
     }
     Ok(())

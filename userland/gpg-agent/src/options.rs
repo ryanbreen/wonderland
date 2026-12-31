@@ -101,16 +101,20 @@ pub const TABLE: &[Known] = &[
 /// The options that a program for settings changes, with their usual values.
 pub fn listed() -> String {
     let all = [
-        ("default-cache-ttl", "600"),
-        ("default-cache-ttl-ssh", "1800"),
-        ("max-cache-ttl", "7200"),
-        ("max-cache-ttl-ssh", "7200"),
-        ("min-passphrase-len", "8"),
-        ("min-passphrase-nonalpha", "1"),
-        ("pinentry-timeout", "0"),
+        ("debug-level", "\"none:"),
+        ("default-cache-ttl", "600:"),
+        ("default-cache-ttl-ssh", "1800:"),
+        ("max-cache-ttl", "7200:"),
+        ("max-cache-ttl-ssh", "7200:"),
+        ("min-passphrase-len", "8:"),
+        ("min-passphrase-nonalpha", "1:"),
+        ("check-passphrase-pattern", ""),
+        ("check-sym-passphrase-pattern", ""),
+        ("max-passphrase-days", "0:"),
+        ("ssh-fingerprint-digest", "\"sha256:"),
     ];
-    // 16 says that the value stands there.
-    let one = |(name, value): (&str, &str)| format!("{name}:16:{value}:\n");
+    // 16 says that there is a usual value.
+    let one = |(name, value): (&str, &str)| format!("{name}:16:{value}\n");
     all.map(one).concat()
 }
 /// All that was set, of which the last word counts.

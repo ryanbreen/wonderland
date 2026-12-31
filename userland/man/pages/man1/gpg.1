@@ -58,8 +58,17 @@ in angle brackets
 a whole name behind an equals sign, or a part of a name. Only a fingerprint names one key for certain.
 An exclamation mark behind a fingerprint or an ID means this very key or subkey.
 .SS Passphrases
-A passphrase is asked for on the terminal, with nothing shown as you type, and twice where it is a new one. Each
-run of the program asks again, since there is no agent that remembers it. With
+Private keys are in the care of gpg\-agent(1), which
+.B gpg
+starts when it needs it. The agent asks for a passphrase with pinentry(1), on the terminal, and twice where it is a new one. It remembers it for
+10 minutes after its last use, and 2 hours at most, so that the next command does not ask again. For questions on the right terminal, set this in the start file
+of your shell:
+.PP
+.EX
+export GPG_TTY=$(tty)
+.EE
+.PP
+With
 .BR \-\-batch ,
 it comes from
 .B \-\-passphrase\-fd
@@ -68,6 +77,17 @@ or
 together with
 .BR "\-\-pinentry\-mode loopback" .
 An empty one leaves a private key without a lock, so that whoever reads its file has the key.
+.SS "Keys from others"
+.B gpg
+can look for the key of an address itself. If you encrypt to an address that the keyring does not have, it asks the server of its mail domain (a Web Key Directory), over HTTPS.
+That server is told the name in front of the @. A key from there is as good as the word of whoever runs that server.
+.PP
+Key servers hold keys that anybody can send, so what comes from one says nothing about its owner: compare the fingerprint. They are asked only by the commands for them, and by options that say
+so. Without a setting that is
+.BR hkps://keys.openpgp.org .
+Of what a server sends, only the keys that were asked for are taken.
+.B \-\-disable\-dirmngr
+asks nobody at all.
 .SS "Kinds of keys, uses, and ends"
 A kind is
 .B ed25519
@@ -198,6 +218,9 @@ Write keys, or all of them, to standard output or a file.
 Write them with their private parts, or with those of the subkeys alone. They are locked with the
 passphrase that they have, which has to be entered for it.
 .TP
+.BI "\-\-export\-ssh\-key " key
+Write the subkey that is for logins as a line for the file authorized_keys of ssh. With an exclamation mark behind a fingerprint, it is this key.
+.TP
 .BI "\-\-delete\-keys " name\fR...
 Take keys out of the keyring, after a question for each. With
 .BR \-\-batch ,
@@ -268,6 +291,33 @@ The same in one step without a question, for all names or some.
 Take back what
 .I signer
 said of a key.
+.SS "Servers"
+.TP
+.BI "\-\-receive\-keys, \-\-recv\-keys" " " key\fR...
+Get keys from a key server by their fingerprints, or by IDs of 16 or 8 digits, which are less safe.
+.TP
+.BI "\-\-search\-keys " word\fR...
+Search a key server for a name or an address, show what it has, and get those that you choose. With
+.BR \-\-with\-colons ,
+list them for a program.
+.TP
+.BI "\-\-send\-keys " key\fR...
+Give public keys to a key server. Nobody can take a key back from most of them.
+.TP
+.BI \-\-refresh\-keys " " \fR[ key \fR...]
+Get what is new of these keys, or of all: new ends, and revocations. A key that names its own server is asked for there only with
+.BR "\-\-keyserver\-options honor\-keyserver\-url" .
+.TP
+.BI "\-\-fetch\-keys " address\fR...
+Get keys from web pages with http:// or https:// in front.
+.TP
+.BI "\-\-locate\-keys " name\fR...
+Show keys, and get those of mail addresses that are not here in the ways that
+.B \-\-auto\-key\-locate
+names.
+.TP
+.BI "\-\-locate\-external\-keys " name\fR...
+The same, but look for them outside even if they are here.
 .SS "Trust"
 .TP
 .BI "\-\-edit\-key " "name " \fR[ word \fR...]
@@ -621,6 +671,12 @@ Show the key of this one message, which opens it without your private key, or op
 .BI "\-\-list\-only"
 Say whom a message is for, and do not open it.
 .TP
+.BI "\-\-agent\-program " file "\fR, \fP\-\-no\-autostart"
+Start this agent, or none. A command that needs one fails then if none runs.
+.TP
+.B \-\-no\-symkey\-cache
+Do not let the agent remember the passphrase of a message.
+.TP
 .BI "\-\-default\-new\-key\-algo " kinds "\fR, \fP\-\-default\-preference\-list " list "\fR, \fP\-\-default\-keyserver\-url " address "\fR, \fP\-\-cert\-digest\-algo " name
 What a new key is, what is written into it, and the hash of signatures over keys.
 .TP
@@ -692,6 +748,51 @@ still with an exclamation mark at its end.
 .TP
 .B \-\-skip\-verify
 Do not check the signature of a message that is written out.
+.SS "Servers and other places"
+.TP
+.BI "\-\-keyserver " server
+Ask this one, such as hkps://keys.example.org, with a port behind a colon if it is not the usual one. hkps and https are encrypted and hkp and http are not, and all four
+speak the protocol of key servers.
+.TP
+.BI "\-\-keyserver\-options " list
+What is taken from a server and what is given to it, with the words of
+.B \-\-import\-options
+and
+.BR \-\-export\-options ,
+and honor\-keyserver\-url. The word help lists them. Without a setting, signatures by others are left out of what a server sends
+.RB ( self\-sigs\-only ),
+if it is not a key for an address that was looked for.
+.TP
+.BI "\-\-auto\-key\-locate " list "\fR, \fP\-\-no\-auto\-key\-locate"
+The ways to the key of an address, one after the other:
+.B local
+(the keyring),
+.B wkd
+(the directory of the mail domain),
+.B keyserver
+or the address of one,
+.B dane
+and
+.B cert
+(records of the domain),
+.B nodefault
+(not the keyring first), and
+.B clear
+(none of those before it).
+.B local,wkd
+is usual.
+.TP
+.B "\-\-auto\-key\-retrieve, \-\-no\-auto\-key\-retrieve"
+Get the key that a signature needs. The server then learns when you read a message, so this is off.
+.TP
+.B "\-\-include\-key\-block, \-\-no\-include\-key\-block"
+Put the public key into each signature, so that a reader has it.
+.TP
+.B "\-\-auto\-key\-import, \-\-no\-auto\-key\-import"
+Take a missing key out of such a signature. The signature says nothing about whose key it is then.
+.TP
+.B \-\-disable\-dirmngr
+Ask nobody.
 .SS "Scripts and messages"
 .TP
 .B "\-\-batch, \-\-no\-batch"
@@ -741,9 +842,8 @@ Say more, or no longer.
 .B \-\-multifile
 Let a command take several files.
 .PP
-Options that only matter for agents, smartcards, and servers are accepted and do nothing, so an
-existing gpg.conf works. So does
-.BR \-\-include\-key\-block .
+Options that only matter for smartcards and for other programs are accepted and do nothing, so an
+existing gpg.conf works.
 .SH FILTERS
 An expression compares a property with a value, as in
 .BR "uid =~ example.org" .
@@ -788,6 +888,14 @@ as an input that ends too early.
 .B GNUPGHOME
 The folder with the keys, in place of ~/.gnupg.
 .TP
+.BR GPG_TTY ", " TERM ", " DISPLAY
+Where the agent asks questions.
+.TP
+.B http_proxy
+A proxy for web pages and servers, if
+.I dirmngr.conf
+has honor\-http\-proxy.
+.TP
 .B TZ
 The time zone of the times that are shown.
 .SH FILES
@@ -814,18 +922,34 @@ in front of its first hyphens, and import it.
 .TP
 .I ~/.gnupg/gpg.conf
 Options without their two hyphens, one on each line. A number sign begins a comment.
+.TP
+.I ~/.gnupg/dirmngr.conf
+Options for servers in the same form:
+.BI "keyserver " server
+(several are asked one after the other),
+.BI "hkp\-cacert " file
+(the authorities that count for key servers with hkps),
+.BI "http\-proxy " address\fR,
+.BR honor\-http\-proxy ,
+.BR use\-tor ,
+.BR no\-use\-tor ,
+.BR disable\-ipv4 ,
+.BR disable\-ipv6 ,
+and
+.BI "connect\-timeout " seconds\fR.
+If Tor runs on this machine, everything goes through it without a setting.
+.TP
+.I ~/.gnupg/gpg\-agent.conf
+Options for gpg\-agent(1), such as the time for which it remembers a passphrase.
 .PP
 Several programs can change a keyring at the same time. Each waits for the others, and writes a new file that
 takes the place of the old one when it is complete, with the same owner, group, and mode.
 .SH LIMITS
 .IP \(bu 2
-There is no
-.BR gpg\-agent :
-.B gpg
-reads the private keys itself, and remembers no passphrase from one run to the next. An agent of Debian that runs is not
-asked, and no window opens for a passphrase. There are no smartcards and no keys for ssh
-.RB ( \-\-card\-status ,
-.BR \-\-export\-secret\-ssh\-key ),
+There are no smartcards
+.RB ( \-\-card\-status
+and its kind), no private keys in the form of ssh
+.RB ( \-\-export\-secret\-ssh\-key ),
 and no keys that can revoke others
 .RB ( \-\-generate\-designated\-revocation ,
 .BR \-\-quick\-add\-adsk ).
@@ -833,8 +957,14 @@ and no keys that can revoke others
 New keys are RSA, or on the curves ed25519, cv25519, NIST, and brainpool. Keys of DSA, ElGamal, secp256k1, Ed448, and
 X448 are not made. The ciphers Twofish, Blowfish, and IDEA are missing.
 .IP \(bu 2
-A private key that is locked in another way than Debian's agent uses today is refused by name. The rules that this
-agent has for new passphrases, such as a least length, are not applied here.
+With a passphrase from
+.BR \-\-passphrase\-file ,
+.BR \-\-passphrase\-fd ,
+or
+.BR \-\-passphrase ,
+.B gpg
+works on the files of the private keys itself, and the agent is not asked. It does so too where the program gpg\-agent is missing. Then it asks for each passphrase on the
+terminal, and remembers none.
 .IP \(bu 2
 Some calls are refused where the result could mislead: a clear text with a line of more than 19,993 bytes,
 .B \-\-not\-dash\-escaped
@@ -843,17 +973,14 @@ with a line that begins with five hyphens, a signature that would end before it 
 together with
 .BR \-e .
 .IP \(bu 2
-No key is looked up in the web for an address that the keyring does not have.
+.B gpg
+asks servers itself, without a program dirmngr. Those that speak LDAP are not asked.
 .IP \(bu 2
-There are no keyservers:
-.BR \-\-receive\-keys ,
-.BR \-\-search\-keys ,
-.BR \-\-refresh\-keys ,
-.BR \-\-locate\-keys ,
-.BR \-\-fetch\-keys ,
-and
-.B \-\-send\-keys
-are refused. Fetch a key with curl(1).
+Where a key came from is not kept, so
+.B \-\-with\-key\-origin
+and two fields of
+.B \-\-with\-colons
+are empty.
 .IP \(bu 2
 Keys are RSA (1024 to 16384 bits for a check), DSA, ECDSA on the NIST curves, brainpool, and secp256k1, Ed25519, and Ed448.
 Signatures of version 6, and by the algorithms that RFC 9580 has added, are not checked, as in Debian 13.
@@ -863,7 +990,6 @@ The
 models of trust are missing. A trust signature, which lets its owner vouch for others, counts as an
 ordinary one. Also missing are
 .BR \-\-list\-trustdb ,
-.BR \-\-export\-ssh\-key ,
 .BR \-\-server ,
 photo IDs in a viewer, and commands in gpg.conf.
 .IP \(bu 2
@@ -910,6 +1036,24 @@ Turn the key of a software source into the form that apt(8) wants.
 curl \-fsSL https://packages.example.org/key.asc | gpg \-\-dearmor \-o /etc/apt/keyrings/example.gpg
 .EE
 .PP
+Get the key of an address from its mail domain, and look at its fingerprint.
+.EX
+gpg \-\-locate\-keys una@example.org
+gpg \-\-fingerprint una@example.org
+.EE
+.PP
+Get a key by its fingerprint, and what is new of all others.
+.EX
+gpg \-\-receive\-keys 12B8B959A0BF51311A5859978708C95D1069F331
+gpg \-\-refresh\-keys
+.EE
+.PP
+Use a key for logins with ssh.
+.EX
+gpg \-\-quick\-add\-key "$fingerprint" ed25519 auth
+gpg \-\-export\-ssh\-key una@example.org >> authorized_keys
+.EE
+.PP
 See whose key is in a file before you use it.
 .EX
 gpg \-\-show\-keys KEYS
@@ -934,4 +1078,4 @@ Check a list that is signed in place, and use only the text that the signature i
 gpg \-o SHA256SUMS \-d SHA256SUMS.asc && sha256sum \-c SHA256SUMS
 .EE
 .SH SEE ALSO
-gpgv(1), curl(1), sha256sum(1), openssl(1), ssh\-keygen(1)
+gpg\-agent(1), gpgconf(1), pinentry(1), gpgv(1), curl(1), sha256sum(1), openssl(1), ssh\-keygen(1)
