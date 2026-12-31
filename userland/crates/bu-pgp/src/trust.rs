@@ -604,6 +604,55 @@ impl Trust {
         let own = (0..block.users.len()).filter(|at| state.users[*at].revoked.is_none());
         own.map(|at| self.name(block, at)).max().unwrap_or(0)
     }
+    /// A line for each record of the file, for a person who looks for a mistake in it.
+    pub fn records(&self) -> impl Iterator<Item = String> + '_ {
+        let all = self.raw.chunks_exact(SIZE).enumerate();
+        all.map(|(at, own)| {
+            let word = |at: usize| Bytes(&own[at..]).word().unwrap_or(0);
+            let words = |from: usize, count: usize| {
+                let all = (0..count).map(|own| word(from + 4 * own).to_string());
+                all.collect::<Vec<_>>().join(" ")
+            };
+            let front = format!("rec {at:5}, ");
+            front
+                + &match own[0] {
+                    0 => "blank".to_owned(),
+                    1 => format!(
+                        "version, td={}, f={}, m/c/d={}/{}/{} tm={} mcl={} nc={} ({})",
+                        word(36),
+                        word(20),
+                        own[5],
+                        own[6],
+                        own[7],
+                        own[8],
+                        own[9],
+                        word(16),
+                        day(word(16).into())
+                    ),
+                    10 => format!("htbl, {}", words(2, PLACES)),
+                    11 => format!("hlst, next={}, {}", word(2), words(6, LIST)),
+                    12 => format!(
+                        "trust {}, ot={}, d={}, vl={}, mo={}, f={:02x}",
+                        crate::say::hex(&own[2..22]),
+                        own[22],
+                        own[23],
+                        word(26),
+                        own[24],
+                        own[25]
+                    ),
+                    13 => format!(
+                        "valid {}, v={}, next={}, f={}, m={}",
+                        crate::say::hex(&own[2..22]),
+                        own[22],
+                        word(23),
+                        own[27],
+                        own[28]
+                    ),
+                    254 => format!("free, next={}", word(2)),
+                    kind => format!("unknown type {kind}"),
+                }
+        })
+    }
     /// Whether anything here is trusted without a question.
     fn has_ultimate(&self) -> bool {
         let mut rows = self.rows.values();

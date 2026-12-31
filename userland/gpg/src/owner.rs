@@ -1,6 +1,6 @@
 //! How far the owner of the home folder trusts the owners of keys: --import-ownertrust,
 //! --export-ownertrust, --check-trustdb, and --quick-set-ownertrust.
-use crate::Gpg;
+use crate::{stop, Gpg};
 use bu_pgp::{
     files,
     say::{day, now, shown, unhex, Failure, Result},
@@ -146,6 +146,33 @@ impl Gpg {
         drop(trust);
         self.checker().find_out();
         Ok(())
+    }
+    /// All records of the trust database.
+    pub fn list_trust(&self) -> Result<()> {
+        let trust = self.trust.borrow();
+        let path = shown(trust.path.as_os_str().as_encoded_bytes());
+        if !trust.is_there {
+            let text = format!("can't open '{path}': No such file or directory");
+            return Err(stop(&self.con, text));
+        }
+        let first = format!("TrustDB: {path}");
+        self.con.line(first.clone());
+        self.con.line("-".repeat(first.len()));
+        trust.records().for_each(|own| self.con.line(own));
+        Ok(())
+    }
+    /// What helps against a broken trust database. All that is worth a copy is in the ownertrust.
+    pub fn how_to_repair(&self) {
+        let trust = self.trust.borrow();
+        let folder = shown(self.set.home.as_os_str().as_encoded_bytes());
+        let file = trust.path.file_name().unwrap_or_default();
+        let file = shown(file.as_encoded_bytes());
+        let con = &self.con;
+        con.info("These commands make the trust database anew, and keep the ownertrust:");
+        con.info(format_args!("  cd {folder}"));
+        con.info("  gpg --export-ownertrust > ownertrust.txt");
+        con.info(format_args!("  mv {file} {file}.old"));
+        con.info("  gpg --import-ownertrust < ownertrust.txt");
     }
     pub fn quick_owner(&self, operands: &[OsString]) -> Result<()> {
         let [name, value] = operands else {

@@ -237,6 +237,8 @@ pub enum Task<'a> {
     Verify(Out<'a>),
     /// Give its text out, signed or not.
     Read(Out<'a>),
+    /// Give out what is in the encrypted packet as it stands. Without one, the same as above.
+    Unwrap(Out<'a>),
 }
 
 /// What was there so far of a message.
@@ -691,6 +693,10 @@ impl Checker<'_> {
                 }
                 let opening = own.opening.take().unwrap_or_default();
                 own.sealed = self.opens(next.header.tag, packets, opening)?;
+                if let (Some(_), Task::Unwrap(out)) = (&own.sealed, &mut *task) {
+                    own.to = self.unwrapped(packets, out)?;
+                    return Ok(true);
+                }
                 return Ok(own.sealed.is_none());
             }
             tag::PUBLIC_KEY
@@ -727,7 +733,7 @@ impl Checker<'_> {
             self.con
                 .verbose(format_args!("original file name='{name}'"));
         }
-        let (Task::Verify(out) | Task::Read(out)) = task;
+        let (Task::Verify(out) | Task::Read(out) | Task::Unwrap(out)) = task;
         let mut to = verifies.then(|| out(about));
         if let None | Some(Ok(Some(_))) = &to {
             let mut line = format!("PLAINTEXT {:02X} {} ", about.mode, about.time).into_bytes();
@@ -789,7 +795,7 @@ impl Checker<'_> {
             time: 0,
             head: Vec::new(),
         };
-        let (Task::Verify(out) | Task::Read(out)) = task;
+        let (Task::Verify(out) | Task::Read(out) | Task::Unwrap(out)) = task;
         let mut to: Option<Option<Box<dyn Target>>> = None;
         let mut first = true;
         let mut left = self.most.unwrap_or(u64::MAX);
@@ -1069,6 +1075,15 @@ impl Checker<'_> {
             return fails(&e.text);
         }
         Ok(Some(outcome))
+    }
+    /// The packets within an encrypted one.
+    fn unwrapped(&self, packets: &mut Packets, out: Out<'_>) -> Result<Option<Box<dyn Target>>> {
+        let mut to = out(&Literal::default())?;
+        if let Some(to) = &mut to {
+            let left = self.most.unwrap_or(u64::MAX);
+            packets.rest(&mut Limited { to, left })?;
+        }
+        Ok(to)
     }
     /// Tell for whom a message is.
     fn receivers(&self, to: &[Sealed], words: usize) {

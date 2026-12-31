@@ -84,6 +84,10 @@ const OWN: &[Known] = &[
     command("export-ownertrust"),
     command("export-ssh-key"),
     command("check-trustdb"),
+    command("list-trustdb"),
+    command("fix-trustdb"),
+    command("rebuild-keydb-caches"),
+    command("list-gcrypt-config"),
     command("update-trustdb"),
     command("quick-set-ownertrust"),
     command("edit-key"),
@@ -151,6 +155,7 @@ const OWN: &[Known] = &[
     value("status-fd"),
     value("status-file"),
     flag("multifile"),
+    flag("unwrap"),
     flag("no"),
     flag("yes"),
     flag("no-options"),
@@ -314,11 +319,6 @@ const NET: &[Known] = &[
 const REST: &[Known] = &[
     command("server"),
     command("tofu-policy"),
-    command("list-trustdb"),
-    command("fix-trustdb"),
-    command("rebuild-keydb-caches"),
-    command("list-gcrypt-config"),
-    command("unwrap"),
 ];
 /// Options for agents and the like, and old ones without any effect. A gpg.conf that has them is
 /// fine.
@@ -486,6 +486,8 @@ pub struct Lists {
     pub others: bool,
     pub keyserver: bool,
     pub mailboxes: bool,
+    /// The kinds of the subpackets that a program gets to see.
+    pub subs: Vec<u8>,
 }
 impl Default for Lists {
     fn default() -> Self {
@@ -501,6 +503,7 @@ impl Default for Lists {
             others: false,
             keyserver: false,
             mailboxes: false,
+            subs: Vec::new(),
         }
     }
 }
@@ -651,6 +654,8 @@ pub struct Settings {
     pub command: &'static str,
     /// Each operand is a file of its own.
     pub many: bool,
+    /// --decrypt takes the encryption away, and nothing else.
+    pub unwraps: bool,
     pub armor: Option<bool>,
     pub output: Option<OsString>,
     pub yes: bool,
@@ -893,6 +898,48 @@ pub fn packing(own: &str) -> Option<u8> {
 /// A name of an option within a list, what it does, and its switch.
 type Switch<'a> = (&'static str, &'static str, Option<&'a mut bool>);
 /// Set the switches that a list names. True where it asks for help instead.
+/// Take the kinds of subpackets out of the options of a list: `show-sig-subpackets="2,27"`.
+fn subpackets(list: &str) -> Option<(String, Option<Vec<u8>>)> {
+    const NAME: &str = "show-sig-subpackets";
+    let (mut rest, mut own) = (String::new(), None);
+    let mut left = list;
+    while let Some(at) = left.find(NAME) {
+        let (front, behind) = left.split_at(at);
+        let behind = &behind[NAME.len()..];
+        let (front, on) = match front.strip_suffix("no-") {
+            Some(own) => (own, false),
+            None => (front, true),
+        };
+        rest.push_str(front);
+        let (value, behind) = match behind.strip_prefix("=\"") {
+            Some(own) => own.split_once('"').unwrap_or((own, "")),
+            None => match behind.strip_prefix('=') {
+                Some(own) => own.split_at(own.find([',', ' ']).unwrap_or(own.len())),
+                None => {
+                    let end = behind.find([',', ' ']).unwrap_or(behind.len());
+                    if end > 0 {
+                        // Another option, whose name only begins this way.
+                        rest.push_str(NAME);
+                        left = behind;
+                        continue;
+                    }
+                    own = Some(if on { (1..=127).collect() } else { Vec::new() });
+                    left = behind;
+                    continue;
+                }
+            },
+        };
+        let words = value.split([',', ' ']).filter(|own| !own.is_empty());
+        let kinds = words.map(|own| own.parse().ok().filter(|own| (1..=127).contains(own)));
+        own = Some(kinds.collect::<Option<Vec<u8>>>()?);
+        if !on {
+            own = Some(Vec::new());
+        }
+        left = behind;
+    }
+    rest.push_str(left);
+    Some((rest, own))
+}
 fn switches(what: &str, list: &str, mut table: Vec<Switch<'_>>, con: &Console) -> Told<bool> {
     if list == "help" {
         let width = table.iter().map(|own| own.0.len()).max().unwrap_or(0);
@@ -1091,6 +1138,7 @@ impl Settings {
             "no-emit-version" | "no-version" => self.version = 0,
             "enable-special-filenames" => self.special = true,
             "multifile" => self.many = true,
+            "unwrap" => self.unwraps = true,
             "keyring" => self.rings.push(value.clone()),
             "primary-keyring" => {
                 self.rings.push(value.clone());
@@ -1549,6 +1597,11 @@ impl Settings {
     }
     fn list_options(&mut self, list: &str, con: &Console) -> Told<bool> {
         let own = &mut self.lists;
+        let (list, subs) = subpackets(list).ok_or("invalid list options")?;
+        let list = &list[..];
+        if let Some(subs) = subs {
+            own.subs = subs;
+        }
         let mut notes = own.standard && own.others;
         let before = notes;
         let told = switches(
@@ -1611,6 +1664,11 @@ impl Settings {
                     "show-sig-expire",
                     "show when signatures expire",
                     Some(&mut own.ends),
+                ),
+                (
+                    "show-sig-subpackets",
+                    "show the parts of signatures to a program, or those of some kinds",
+                    None,
                 ),
                 (
                     "show-only-fpr-mbox",

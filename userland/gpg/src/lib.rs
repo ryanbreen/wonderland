@@ -277,6 +277,14 @@ impl Gpg {
             "import-ownertrust" => self.import_owners(operands),
             "export-ownertrust" => self.export_owners(),
             "check-trustdb" | "update-trustdb" => self.check_trust(),
+            "list-trustdb" => self.list_trust(),
+            "fix-trustdb" => {
+                self.how_to_repair();
+                Ok(())
+            }
+            // Nothing here keeps such a cache.
+            "rebuild-keydb-caches" => Ok(()),
+            "list-gcrypt-config" => self.algorithms(),
             "quick-set-ownertrust" => self.quick_owner(operands),
             "edit-key" => self.edit(operands),
             "card-status" => self.card_status(),

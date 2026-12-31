@@ -660,6 +660,7 @@ impl Gpg {
             let name = name.map(|own| between(&own)).unwrap_or_default();
             self.con
                 .line(self.sig_words("rvs", &mark.to_string(), sig, &name));
+            self.parts(sig);
             return;
         }
         let name = name.map_or("[User ID not found]".into(), |own| shown(&own));
@@ -837,6 +838,30 @@ impl Gpg {
             None => "[User ID not found]".into(),
         };
         self.con.line(self.sig_words(word, mark, sig, &name));
+        self.parts(sig);
+    }
+    /// The subpackets of a signature that were asked for, the highest kind first.
+    fn parts(&self, sig: &Signature) {
+        let wanted = &self.set.lists.subs;
+        let mut all: Vec<_> = sig
+            .subs()
+            .map(|own| (1, own))
+            .chain(sig.outer_subs().map(|own| (0, own)))
+            .filter(|own| wanted.contains(&own.1.kind))
+            .collect();
+        all.sort_by_key(|own| std::cmp::Reverse(own.1.kind));
+        for (hashed, own) in all {
+            let mut body = String::new();
+            for one in own.body {
+                match one {
+                    b' '..=b'~' if !b"%:".contains(one) => body.push(char::from(*one)),
+                    _ => body.push_str(&format!("%{one:02X}")),
+                }
+            }
+            let flags = hashed | u8::from(own.critical) << 1;
+            let (kind, size) = (own.kind, own.body.len());
+            self.con.line(format!("spk:{kind}:{flags:x}:{size}:{body}"));
+        }
     }
     fn sig_words(&self, word: &str, mark: &str, sig: &Signature, name: &str) -> String {
         let mut trust = match sig.sub(sub::TRUST) {

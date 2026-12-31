@@ -27,7 +27,10 @@ use bu_pgp::{
 };
 use bu_secret::Secret;
 use std::{
-    sync::{atomic::Ordering, Mutex, MutexGuard, PoisonError, TryLockError},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, MutexGuard, PoisonError, TryLockError,
+    },
     time::Duration,
 };
 
@@ -46,8 +49,15 @@ pub struct Held {
     is_plain: bool,
 }
 #[derive(Default)]
-pub struct Cards(Mutex<Held>);
+pub struct Cards(
+    Mutex<Held>,
+    /// Somebody has asked for one since the start.
+    AtomicBool,
+);
 impl Cards {
+    pub fn are_used(&self) -> bool {
+        self.1.load(Ordering::Relaxed)
+    }
     /// Let go of a card that nobody used for long. This is the time until then.
     pub fn expire(&self) -> Option<Duration> {
         let mut held = self.0.try_lock().ok()?;
@@ -458,6 +468,7 @@ impl Agent {
             return Err(Fault::new(AGENT, fault::NO_CARDS));
         }
         held.used = now();
+        self.cards.1.store(true, Ordering::Relaxed);
         let is_there = held.card.as_mut().is_some_and(|own| own.card.holds());
         if is_there && !held.is_odd {
             return Ok(());
@@ -695,6 +706,7 @@ const HELP: &[&str] = &[
     "RESET [--keep-lock]",
     "RESTART",
     "DISCONNECT",
+    "KILLSCD",
     "HELP",
 ];
 /// What a program elsewhere may ask.
@@ -768,6 +780,7 @@ impl Talk {
         if client.far && !FOR_ALL.contains(&&name[..]) {
             return Err(not(fault::FORBIDDEN));
         }
+        agent.cards.1.store(true, Ordering::Relaxed);
         if name == "SETATTR" {
             return self.set(agent, client, rest);
         }
@@ -808,6 +821,11 @@ impl Talk {
             }
             "RESET" | "LOCK" | "UNLOCK" => {
                 self.data.clear();
+                return Ok(());
+            }
+            "KILLSCD" => {
+                agent.drop_card();
+                agent.cards.1.store(false, Ordering::Relaxed);
                 return Ok(());
             }
             "RESTART" | "DISCONNECT" => {

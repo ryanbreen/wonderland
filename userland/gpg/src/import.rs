@@ -17,7 +17,7 @@ use bu_pgp::{
     trust::Model,
 };
 use bu_secret::Secret;
-use std::{ffi::OsString, os::unix::ffi::OsStrExt};
+use std::{ffi::OsString, io::Read, os::unix::ffi::OsStrExt};
 
 /// What became of all the keys.
 #[derive(Clone, Copy, Default)]
@@ -238,11 +238,19 @@ impl Gpg {
     /// All keys of one file. Nothing is said of a change before the keyring has it.
     fn file(
         &mut self,
-        from: Box<dyn std::io::Read + Send>,
+        mut from: Box<dyn std::io::Read + Send>,
         filters: &[Option<Filter>; 2],
         count: &mut Count,
         through: &mut Vec<Keyblock>,
     ) -> Result<()> {
+        let mut first = Vec::new();
+        from.by_ref().take(1).read_to_end(&mut first)?;
+        if first.is_empty() {
+            self.con.error("no valid OpenPGP data found.");
+            self.con.status("NODATA 1");
+            return Ok(());
+        }
+        let from = Box::new(std::io::Cursor::new(first).chain(from));
         let mut blocks = Blocks::new(Packets::new(from, true));
         if self.taking.imports.only_show {
             return self.shown(&mut blocks, count);

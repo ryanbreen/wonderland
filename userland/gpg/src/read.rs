@@ -1,6 +1,7 @@
 //! Messages and signatures: --verify, --decrypt, and a file without any command.
 use crate::{stop, Gpg};
 use bu_pgp::{
+    encrypt::Armored,
     files::{self, Target},
     packet::{tag, Literal, Packets},
     say::{percent, shown, Failure, Result},
@@ -150,10 +151,16 @@ impl Gpg {
                 crate::STOPPED => e,
                 _ => Failure::general(),
             });
-            own.map(Some)
+            let own = own?;
+            let armored = self.set.unwraps && self.set.armor == Some(true);
+            Ok(Some(match armored {
+                true => Box::new(Armored::new("MESSAGE", &self.headers(), own)),
+                false => own,
+            }))
         };
         let task = match verifies {
             true => Task::Verify(&mut out),
+            false if self.set.unwraps => Task::Unwrap(&mut out),
             false => Task::Read(&mut out),
         };
         self.checker().message(packets, task, &mut open)

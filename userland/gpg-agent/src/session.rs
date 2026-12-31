@@ -451,7 +451,7 @@ impl Session {
             "pid" => std::process::id().to_string(),
             "socket_name" => socket(bu_assuan::place::AGENT)?,
             "ssh_socket_name" => socket(bu_assuan::place::SSH)?,
-            "scd_running" => return yes(true),
+            "scd_running" => return yes(agent.cards.are_used()),
             "s2k_count" => store::effort().to_string(),
             "s2k_count_cal" => store::measured().to_string(),
             "s2k_time" => {

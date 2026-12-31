@@ -23,7 +23,7 @@ pub fn no_private() -> Failure {
     Failure::new("No secret key", 17)
 }
 fn in_card() -> Failure {
-    Failure::new("the private key is in a card, and cards are not here", 17)
+    Failure::new("the private key is in a card, which only the agent can use", 17)
 }
 fn cancelled() -> Failure {
     Failure::new("Operation cancelled", (2 << 24) + 99)

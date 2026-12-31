@@ -175,6 +175,8 @@ pub struct Plan {
     server: Option<String>,
     revoker: Option<(u8, Vec<u8>, bool)>,
     handle: String,
+    /// The keygrip of a private key that is there already.
+    grip: Option<String>,
     /// Somebody has read the passphrase already. An empty one is none.
     word: Option<Secret>,
 }
@@ -197,6 +199,7 @@ impl Plan {
             server: None,
             revoker: None,
             handle: String::new(),
+            grip: None,
             word: None,
         }
     }
@@ -304,7 +307,10 @@ impl Gpg {
         done
     }
     /// The same, with a list of the private keys that have a file by now.
-    fn built(&mut self, plan: Plan, keys: &mut Vec<PublicKey>) -> Result<Keyblock> {
+    fn built(&mut self, mut plan: Plan, keys: &mut Vec<PublicKey>) -> Result<Keyblock> {
+        if let Some(grip) = plan.grip.take() {
+            plan.make = self.named_key(&plan, &grip)?;
+        }
         let Some(at) = self.takes else {
             self.con
                 .error("no writable public keyring found: Not found");
@@ -338,6 +344,10 @@ impl Gpg {
                     let key = self.key_of_card(*place, plan.created, encrypts)?;
                     let about = About::new("unlock", &name, &key, main.unwrap_or(&key));
                     return Ok(Rc::new(Held::new(&self.link, &key, about)?) as _);
+                }
+                Source::There(key) if !self.link.is_there(true) => {
+                    let block = Keyblock::new((**key).clone());
+                    return Ok(Rc::from(self.private(&block, key)?));
                 }
                 Source::There(key) => {
                     let about = About::new("unlock", &name, key, main.unwrap_or(key));
@@ -748,6 +758,29 @@ impl Gpg {
             }
         }
     }
+    /// The key that a file names by its keygrip, if it is of the kind that the file wants.
+    fn named_key(&self, plan: &Plan, grip: &str) -> Result<Source> {
+        let grip = unhex(grip.as_bytes()).filter(|own| own.len() == 20);
+        let grip = grip.ok_or_else(|| Failure::new("IPC parameter error", 67_109_144))?;
+        let key = self.by_grip(&grip, plan.created).map_err(|e| match e.code {
+            17 => Failure::new("No such file or directory", 67_141_713),
+            _ => e,
+        })?;
+        let is_rsa = key.algorithm == algorithm::RSA;
+        let fits = match &plan.make {
+            Source::New(Make::Rsa(_)) => is_rsa,
+            _ => !is_rsa,
+        };
+        if !fits {
+            return Err(Failure::new("Missing item in object", 33_554_500));
+        }
+        // It gets a time of its own, and with this another fingerprint.
+        let own = store::public(&key).map(Item::List);
+        let own = own.map(|own| Item::List(vec![atom("public-key"), own]));
+        let encrypts = plan.usage & ENCRYPTS != 0 && !is_rsa;
+        let own = own.and_then(|own| store::dated(&own, plan.created, encrypts));
+        Ok(Source::There(Box::new(own.ok_or_else(wrong_use)?)))
+    }
     /// A key by its keygrip, as if it was made at this time.
     fn by_grip(&self, grip: &[u8], created: u32) -> Result<PublicKey> {
         let found = self.rings.keys().flat_map(Keyblock::keys);
@@ -1022,7 +1055,7 @@ pub fn user_id(name: &str, comment: &str, mail: &str) -> Vec<u8> {
 }
 
 /// The words with a value that a file with keys to make may have.
-const KEYWORDS: [&str; 20] = [
+const KEYWORDS: [&str; 19] = [
     "key-type",
     "key-length",
     "key-curve",
@@ -1042,7 +1075,6 @@ const KEYWORDS: [&str; 20] = [
     "revoker",
     "handle",
     "keyserver",
-    "algo-string",
 ];
 /// One key of such a file.
 #[derive(Default)]
@@ -1094,11 +1126,15 @@ impl Block {
             let own = curve
                 .as_deref()
                 .or(usual)
+                // A key that is there already has its curve.
+                .or(self.row("key-grip").filter(|_| !sub).map(|_| "nistp256"))
                 .ok_or((at, "missing curve".to_owned()))?;
             kind(own, uses).map_err(|e| (at, e.text))
         };
         let refused = |own: &str| Err((at, format!("{own}: {}", not_made().text)));
-        let make = match &kind_word.to_ascii_lowercase()[..] {
+        let kind_word = kind_word.to_ascii_lowercase();
+        let is_usual = kind_word.ends_with("default");
+        let make = match &kind_word[..] {
             "default" | "future-default" => on_curve(Some(usual), uses)?,
             "1" | "rsa" => Make::Rsa(bits),
             "18" | "ecdh" => on_curve(None, Some(ENCRYPTS))?,
@@ -1110,13 +1146,10 @@ impl Block {
         let own = match (wanted, sub) {
             (Some(own), true) => own,
             (Some(own), false) => own | CERTIFIES,
-            // Whoever does not say it gets a key for all that it can do.
-            (None, _) if matches!(make, Make::Curve(..)) && !sub => SIGNS | CERTIFIES,
-            (None, _) => able(make),
-        };
-        let own = match sub && wanted.is_none() {
-            true => own & (SIGNS | ENCRYPTS),
-            false => own,
+            (None, false) if is_usual => SIGNS | CERTIFIES,
+            // Whoever names a kind and no use gets a key for all that it can do.
+            (None, false) => able(make),
+            (None, true) => able(make) & !CERTIFIES,
         };
         match own & !able(make) {
             0 => Ok(Some((make, own))),
@@ -1137,14 +1170,11 @@ impl Block {
             let time = time.and_then(|own| u32::try_from(own).ok());
             plan.created = time.ok_or((at, "invalid creation date".to_owned()))?;
         }
-        for name in ["key-grip", "algo-string"] {
-            if self.row(name).is_some() {
-                return Err((self.line(name), format!("'{name}' is not here")));
-            }
-        }
         let first = self.make(false)?;
         let (make, own) = first.ok_or((0, "no Key-Type".to_owned()))?;
         (plan.make, plan.usage) = (Source::New(make), own);
+        // A private key that is there already.
+        plan.grip = self.text("key-grip");
         let sub = self.make(true)?;
         plan.subs = Vec::from_iter(sub.map(|own| (Source::New(own.0), own.1)));
         if let Some(own) = self.text("expire-date") {
