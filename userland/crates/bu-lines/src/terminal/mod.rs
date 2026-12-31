@@ -31,6 +31,22 @@ pub(crate) const RUNS: &str = "E948: Job still running (add ! to end the job)";
 pub(crate) const NOT_MODIFIABLE: &str =
     "E946: Cannot make a terminal with running job modifiable: modifiable";
 pub(crate) const NO_FILE: &str = "E676: No matching autocommands for buftype=terminal buffer";
+/// What can come after ++ in :terminal.
+pub(crate) const OPTIONS: [&str; 13] = [
+    "close",
+    "noclose",
+    "open",
+    "curwin",
+    "hidden",
+    "norestore",
+    "shell",
+    "kill=",
+    "rows=",
+    "cols=",
+    "eof=",
+    "type=",
+    "api=",
+];
 /// What a program sends to have the editor do something: terminal.txt, terminal-api.
 const MESSAGE: &[u8] = b"\x1b]51;";
 /// Local bound for such a message.
@@ -81,6 +97,8 @@ pub(crate) struct Terminal {
     /// The program, if this is no picture of a screen.
     pub job: Option<Rc<Job>>,
     phase: Phase,
+    /// Whether the keys moved around in the text when the program ended.
+    rested: bool,
     /// The looks of the lines in the buffer.
     looks: VecDeque<Runs>,
     /// So many lines of the buffer have left the screen, and so many after them are those of
@@ -149,6 +167,7 @@ impl Terminal {
             spare: Rows::default(),
             job,
             phase: Phase::Runs,
+            rested: false,
             looks: VecDeque::new(),
             above: 0,
             laid: 0,
@@ -434,7 +453,7 @@ impl Editor {
     pub fn end_program(&mut self) {
         let terminal = self.terminals.get(&self.number);
         if let Some(job) = terminal.and_then(|terminal| terminal.job.as_ref()) {
-            job.signal(bu_sys::signal::SIGTERM);
+            job.signal(bu_sys::signal::SIGKILL);
         }
     }
     /// The line of its text that is the first row of its screen.
@@ -443,28 +462,24 @@ impl Editor {
             .get(&self.number)
             .map_or(1, |terminal| terminal.above + 1)
     }
-    /// Tell that program what the mouse did in a cell: `event` is xterm's number of it. Returns
-    /// whether the program wants to know.
-    pub fn point_in_program(&mut self, event: u8, released: bool, (y, x): (usize, usize)) -> bool {
+    /// Tell that program what the mouse did in a cell, if it wants to know: `event` is xterm's
+    /// number of it.
+    pub fn point_in_program(&mut self, event: u8, released: bool, (y, x): (usize, usize)) {
         let file = self.number;
         let Some(terminal) = self.terminals.get_mut(&file) else {
-            return false;
+            return;
         };
-        let wants = match event & 64 != 0 {
+        match event & 64 != 0 {
             true => {
                 let up = if event & 1 == 0 { 1 } else { -1 };
                 let across = event & 2 != 0;
                 let (up, right) = if across { (0, -up) } else { (up, 0) };
-                terminal.vt.wheel(up, right, event & 28, x, y)
+                terminal.vt.wheel(up, right, event & 28, x, y);
             }
-            false => {
-                terminal.vt.mouse(event, released, x, y);
-                terminal.vt.takes_mouse()
-            }
-        };
+            false => terminal.vt.mouse(event, released, x, y),
+        }
         let told: Vec<u8> = terminal.vt.replies.drain(..).collect();
         self.write_to(file, &told);
-        wants
     }
 
     /// Type keys for the program of a terminal, in the form that registers have.
@@ -519,7 +534,8 @@ impl Editor {
                 if let Some(terminal) = self.terminals.get_mut(&file) {
                     terminal.phase = Phase::Runs;
                 }
-                self.unlay(file);
+                // Measured: the text stays until the program writes more.
+                self.lay_screen(file);
                 self.stand_at(1, 0);
                 true
             }
@@ -556,6 +572,7 @@ impl Editor {
             return;
         };
         terminal.phase = Phase::Over;
+        terminal.rested = rests;
         terminal.title.clear();
         terminal.ticks = ticks;
         let finish = terminal.finish.clone();

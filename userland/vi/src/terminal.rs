@@ -114,19 +114,14 @@ impl Visual {
         }
         self.editor.type_to(self.editor.number(), &bytes);
     }
-    /// The mouse: a program that wants to hear of it does.
+    /// The mouse: a program that wants to hear of it does. False outside of its window.
     fn program_mouse(&mut self, key: &Key) -> bool {
         let Some((event, released, cell)) = self.told_of_mouse(key) else {
             return false;
         };
-        if self.editor.point_in_program(event, released, cell) {
-            return true;
-        }
-        // The wheel is for the text that left the screen.
-        if event & 64 != 0 {
-            self.rest_program();
-        }
-        event & 64 == 0
+        // Measured: nothing else is done with the mouse there.
+        self.editor.point_in_program(event, released, cell);
+        true
     }
     /// The keys go on to move around in what the program wrote.
     pub(crate) fn rest_program(&mut self) {

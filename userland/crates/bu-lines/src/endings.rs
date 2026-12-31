@@ -188,6 +188,22 @@ impl Editor {
             if matches!(name, "read" | "write") && words.starts_with(b"!") {
                 return self.shell_endings(line, line.len() - words.len() + 1);
             }
+            if name == "terminal" {
+                // Options come first, and after them a command of the shell.
+                let mut words = words;
+                while let Some(option) = words.strip_prefix(b"++") {
+                    let Some(end) = option.iter().position(u8::is_ascii_whitespace) else {
+                        let all = super::terminal::OPTIONS.iter();
+                        let found = all.filter(|name| name.as_bytes().starts_with(option));
+                        return Some((
+                            line.len() - option.len(),
+                            found.map(|name| plain(*name)).collect(),
+                        ));
+                    };
+                    words = option[end..].trim_ascii_start();
+                }
+                return self.shell_endings(line, line.len() - words.len());
+            }
             if let Some(Kind::Command) = kind {
                 rest = words;
                 continue;

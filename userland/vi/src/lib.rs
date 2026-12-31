@@ -9,9 +9,13 @@ mod compare;
 mod complete;
 mod console;
 mod count;
+#[cfg(test)]
+mod crash;
 mod digraph;
 mod display;
 mod edit;
+#[cfg(test)]
+mod fold_tests;
 mod format;
 mod insert;
 mod layout;
@@ -38,12 +42,6 @@ mod spelling;
 mod status;
 mod styles;
 mod terminal;
-#[cfg(test)]
-mod crash;
-#[cfg(test)]
-mod fold_tests;
-#[cfg(test)]
-mod random;
 #[cfg(test)]
 mod tests;
 mod typing;
@@ -753,7 +751,7 @@ fn stop(vi: &mut Visual, console: &Console) -> io::Result<()> {
     vi.look_around(&mut said);
     if !said.is_empty() {
         let rows = console.parts()?.tty.size().0;
-        vi.print(&said, rows);
+        vi.print(&since_redraw(said), rows);
     }
     Ok(())
 }
@@ -831,7 +829,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
         // What the commands of the command line said.
         let unseen = std::mem::take(&mut vi.unseen);
         if !unseen.is_empty() {
-            vi.print(&unseen, parts.tty.size().0);
+            vi.print(&since_redraw(unseen), parts.tty.size().0);
         }
         // With more keys to come, a few screens a second are enough.
         let recent = drawn_at.is_some_and(|at: Instant| at.elapsed() < SHOWN_FOR);
@@ -874,7 +872,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             if before != (rows, cols) && before.0 > 0 && vi.editor.awaits("VimResized") {
                 let mut said = Vec::new();
                 vi.fire("VimResized", &mut said);
-                vi.print(&said, rows);
+                vi.print(&since_redraw(said), rows);
                 (lines, row, col) = vi.frame(rows, cols);
             }
             if vi.inserting && vi.editor.flag("slowopen") && previous.len() == lines.len() {

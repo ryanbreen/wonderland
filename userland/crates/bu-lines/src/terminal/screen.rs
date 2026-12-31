@@ -120,11 +120,14 @@ impl Editor {
         }
     }
     /// What stands behind the name of a terminal: whether its program runs. Measured.
-    pub fn terminal_state(&self, file: usize) -> Option<&'static str> {
-        Some(match self.terminals.get(&file)?.phase {
-            Phase::Runs => "running",
-            Phase::Rests => "Terminal",
-            Phase::Over => "finished",
+    pub fn terminal_state(&self, file: usize) -> Option<Vec<u8>> {
+        let terminal = self.terminals.get(&file)?;
+        Some(match terminal.phase {
+            Phase::Runs if !terminal.title.is_empty() => crate::without_controls(&terminal.title),
+            Phase::Runs => b"running".to_vec(),
+            Phase::Rests => b"Terminal".to_vec(),
+            Phase::Over if terminal.rested => b"Terminal-finished".to_vec(),
+            Phase::Over => b"finished".to_vec(),
         })
     }
 
@@ -191,7 +194,10 @@ impl Editor {
         }
         match terminal.phase {
             Phase::Rests => terminal.kept.extend(rows),
-            _ => self.lay_rows(file, 0, rows, false),
+            _ => {
+                self.unlay(file);
+                self.lay_rows(file, 0, rows, false);
+            }
         }
     }
 }

@@ -1490,7 +1490,7 @@ impl Visual {
         let (text, cursor) = match screen {
             Some(shown) => {
                 let (row, col) = shown.cursor;
-                (crate::terminal::painted(shown), (row, col))
+                (crate::terminal::painted(shown), (row + 1, col + 1))
             }
             None => self.text_rows(here, current),
         };
@@ -1698,7 +1698,7 @@ impl Visual {
         let preview = self.editor.flag("previewwindow");
         if let Some(state) = self.editor.terminal_state(self.editor.number()) {
             name.extend(b" [");
-            name.extend(state.bytes());
+            name.extend(state);
             name.push(b']');
             return self.beside_ruler(name, width, ruler);
         }

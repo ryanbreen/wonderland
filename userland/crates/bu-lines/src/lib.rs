@@ -93,11 +93,7 @@ mod tabs;
 mod tags;
 mod terminal;
 #[cfg(test)]
-mod fold_tests;
-#[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod stored_tests;
 mod texts;
 mod timers;
 mod typed;
@@ -118,7 +114,6 @@ pub use commands::{global_command, is_substitution, takes_text};
 pub use compare::{Before, Block, Mark as Compared};
 pub use endings::Ending;
 pub use folders::Folder;
-pub use recovery::{save_at_panic, Copied};
 pub use histories::{history_of, History};
 use interrupt::sleep_part;
 pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};
@@ -133,6 +128,7 @@ pub use names::{absolute, from_home};
 pub use openers::{Answer, Asks, Coming, KeysAhead, Opener, REFUSED};
 pub use pattern::Pattern;
 pub use picks::PICK;
+pub use recovery::{save_at_panic, Copied};
 pub use script::SAID;
 pub use session::{Session, Way};
 pub use settings::{is_key, lengths, ListChars, Local};

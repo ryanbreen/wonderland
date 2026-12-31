@@ -75,6 +75,8 @@ const EVENTS: &[&str] = &[
     "TabEnter",
     "TabLeave",
     "TabNew",
+    "TerminalOpen",
+    "TerminalWinOpen",
     "TextChanged",
     "TextChangedI",
     "TextChangedP",
@@ -92,6 +94,17 @@ const EVENTS: &[&str] = &[
 
 /// What an event, a timer, a mapping, or a function does.
 const COMMANDS: &[&str] = &[
+    "terminal ++rows=3 cat",
+    "terminal ++curwin ++cols=9 cat",
+    "terminal ++close true",
+    "terminal ++hidden ++open true",
+    "call term_start(['seq', '40'], {'term_finish': 'close'})",
+    "call term_start(['sh', '-c', 'seq 9; read a; seq 9'], {'term_rows': 4})",
+    "call term_sendkeys('%', \"x\\r\")",
+    "silent! call term_setsize('%', 2, 5)",
+    "silent! call term_wait('%', 1)",
+    "call feedkeys(\"\\<C-W>N\", 'xt')",
+    "setlocal modifiable | silent! normal! dd",
     "bdelete!",
     "bnext!",
     "bprevious!",
@@ -268,6 +281,14 @@ const COMMANDS: &[&str] = &[
 
 /// What someone types. A letter after < names a special key.
 const KEYS: &[&str] = &[
+    "<wN",
+    "<w.",
+    "<w\"a",
+    "<w\"=1+1<c",
+    "<\\<n",
+    "<w:q!<c",
+    "<w<c",
+    "<w<w",
     "0",
     "$",
     "G",

@@ -1707,10 +1707,13 @@ impl Editor {
                     (_, true) => '-',
                     _ => mark(readonly, '='),
                 },
-                mark(modified, '+'),
+                mark(modified && !runs, '+'),
             )
             .into_bytes();
             text.extend(super::without_controls(self.called(number)));
+            if let Some(state) = self.terminal_state(number) {
+                text.extend([b" [", &state[..], b"]"].concat());
+            }
             text.push(b'"');
             let width = String::from_utf8_lossy(&text).chars().count();
             text.resize(text.len() + 40usize.saturating_sub(width).max(1), b' ');
@@ -1731,7 +1734,9 @@ impl Editor {
             let place = other.place.filter(|_| !apart);
             let row = place.map(|place| place.0);
             let known = self.left_at.get(&other.number).copied();
-            let row = row.or(known).unwrap_or(0);
+            // A window that was never left has its cursor at the start.
+            let first = usize::from(self.elsewhere.contains(&other.number));
+            let row = row.or(known).unwrap_or(0).max(first);
             line(other.number, state, &other.name, row);
         }
         let state = [

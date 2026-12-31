@@ -1800,7 +1800,7 @@ impl Visual {
                 (0, b'i' | b'a' | b'I' | b'A' | b'R') | (b'g', b'i' | b'I')
             );
             let plain = op.is_none() && self.anchor.is_none();
-            if plain && starts && self.resume_program() {
+            if plain && starts && k != b'R' && self.resume_program() {
                 return Ok(());
             }
             if plain && keys == (0, b's') && self.editor.swap_dump() {
@@ -2311,7 +2311,7 @@ impl Visual {
             }
         }
         (self.starting, self.editor.caller) = (false, None);
-        let said = said.join(&b'\n');
+        let said = crate::since_redraw(said.join(&b'\n'));
         if said.contains(&b'\n') {
             self.unseen = said;
         } else {
