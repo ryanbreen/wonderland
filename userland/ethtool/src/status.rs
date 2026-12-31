@@ -411,7 +411,12 @@ const TUNNELS: u32 = 15;
 /// --show-tunnels.
 pub fn tunnels(tool: &mut Tool, words: Words) -> Result<()> {
     nothing_more(tool, words)?;
-    let replies = tool.get(Ask::new(cmd::TUNNELS), 1)?;
+    let replies = match tool.ask(Ask::new(cmd::TUNNELS))? {
+        Ok(list) => list,
+        // No port has any.
+        Err(e) if tool.all && e.0.errno == 95 => return Ok(()),
+        Err(e) => return Err(tool.refusal(cmd::TUNNELS, &e, 1)?),
+    };
     for reply in &replies {
         let dev = String::from_utf8_lossy(&reply.dev);
         let mut text = format!("Tunnel information for {dev}:\n");

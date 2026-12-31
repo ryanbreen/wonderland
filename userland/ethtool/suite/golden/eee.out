@@ -1,0 +1,9 @@
+EEE settings for eth0:
+	EEE status: enabled - active
+	Tx LPI: 17 (us)
+	Supported EEE link modes:  100baseT/Full
+	                           1000baseT/Full
+	                           2500baseT/Full
+	Advertised EEE link modes:  100baseT/Full
+	                            1000baseT/Full
+	Link partner advertised EEE link modes:  100baseT/Full

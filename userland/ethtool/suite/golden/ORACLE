@@ -1,0 +1,150 @@
+link	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+link-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+driver	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+driver-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+features	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+features-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+pause	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+pause-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+pause-counters	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+rings	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+rings-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+coalesce	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+coalesce-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+channels	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+channels-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+eee	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+fec	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+fec-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+fec-counters	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+private-flags	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+private-flags-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+time-stamping	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+time-stamping-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+statistics	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+statistics-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+phy-statistics	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+groups	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+groups-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+some-groups	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+address	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+address-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+link-down	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+link-down-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+phys	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+phys-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+tunnels	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+module-power	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+module-power-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+merge	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+merge-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+plca	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+plca-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+plca-status	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+pse	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+stamping	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+stamping-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+spreading	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+spreading-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+hash-fields	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+dump	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+tunable	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+downshift	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+rules	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+rule	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-speed	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-wake	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-advertise	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-negotiate	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-port	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-features	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-feature-refused	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-pause	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-rings	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-channels	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-coalesce	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-eee	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-fec	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-private-flag	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-merge	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-plca	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-module	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-pse	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+restart	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+blink	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+test	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+reset	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+firmware	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+eeprom	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+eeprom-byte	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+dump-level	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-tunable	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-downshift	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+spread-equal	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+spread-weight	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+spread-context	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+add-rule	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+add-rule6	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+add-ether-rule	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+delete-rule	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-hash-fields	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+queue	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+set-queue	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+cable-test	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+cable-test-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+cable-pulse	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+module-firmware	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+monitor	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+monitor-one	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+sfp	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+sfp-hex	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+qsfp	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+qsfp-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+cmis	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+cmis-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+registers-e1000	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+registers-tg3	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+registers-hex	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+older-features	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+older-flags	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+older-set	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+older-wake	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+older-set-pause	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+older-set-rings	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+older-set-coalesce	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+older-set-channels	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+older-set-flag	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+unknown	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+no-driver	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+no-features	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+no-rings	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+no-pause	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+no-statistics	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+no-module	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+no-registers	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+no-stamping	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+no-rules	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+no-address	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+absent	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+reason	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+no-port	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+bad-option	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+bad-value	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+bad-word	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+no-value	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+many-options	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+long-name	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool	ethtool 1:6.14.2-1
+eee-json	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --json --show-eee eth0	ethtool 1:6.14.2-1; manual: ours starts with the array, and the reference with an empty line
+qsfp-fast	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool -m eth0	ethtool 1:6.14.2-1; manual: ours takes the nominal rate above 25.4 Gbps from byte 222 and the tolerance of the wavelength in units of 0.005 nm, as SFF-8636 says
+cmis-laser	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool -m eth0	ethtool 1:6.14.2-1; manual: ours takes the tolerance of the wavelength in units of 0.005 nm, as CMIS says
+registers-e1000e	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool -d eth0	ethtool 1:6.14.2-1; manual: ours names the bus of every e1000e device, which is PCI Express
+registers-igb	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool -d eth0	ethtool 1:6.14.2-1; manual: ours shows the registers that the dump holds
+older	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
+older-pause	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink -a eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
+older-rings	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink -g eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
+older-coalesce	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink -c eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
+older-channels	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink -l eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
+older-eee	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink --show-eee eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
+older-fec	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink --show-fec eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
+older-stamping	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink -T eth0	ethtool 1:6.14.2-1; manual: ours shows the answers of the older calls as it shows the newer ones
+older-set-features	sha256:681cf3b077082562324bb712eef62ebca0702821e356fd180dd30b5ca88efbd2 ethtool --disable-netlink -K eth0 tx-checksum-ip-generic off	ethtool 1:6.14.2-1; manual: ours tells which features stayed as they were

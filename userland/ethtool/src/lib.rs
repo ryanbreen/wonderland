@@ -103,7 +103,7 @@ const OPTIONS: &[Choice] = &[
     show(&["-k", "--show-features", "--show-offload"], features::show).json(),
     show(&["-K", "--features", "--offload"], features::change).one(),
     show(&["-i", "--driver"], |t, _| device::driver(t)).older(),
-    show(&["-P", "--show-permaddr"], |t, _| device::permanent(t)).one(),
+    show(&["-P", "--show-permaddr"], |t, _| device::permanent(t)),
     show(&["-r", "--negotiate"], device::restart).older(),
     show(&["-p", "--identify"], device::identify).older(),
     show(&["-t", "--test"], device::test).older(),

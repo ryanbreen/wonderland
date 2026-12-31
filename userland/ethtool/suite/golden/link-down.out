@@ -1,0 +1,33 @@
+Settings for eth0:
+	Supported ports: [ FIBRE	 Backplane ]
+	Supported link modes:   10000baseKR/Full
+	                        25000baseCR/Full
+	                        100000baseCR4/Full
+	Supported pause frame use: No
+	Supports auto-negotiation: No
+	Supported FEC modes: RS	 BASER	 LLRS
+	Advertised link modes:  Not reported
+	Advertised pause frame use: No
+	Advertised auto-negotiation: No
+	Advertised FEC modes: Not reported
+	Link partner advertised link modes:  10000baseKR/Full
+	Link partner advertised pause frame use: No
+	Link partner advertised auto-negotiation: No
+	Link partner advertised FEC modes: RS
+	Speed: Unknown!
+	Lanes: 4
+	Duplex: Unknown! (255)
+	Auto-negotiation: off
+	master-slave cfg: preferred master
+	master-slave status: slave
+	Port: FIBRE
+	PHYAD: 5
+	Transceiver: external
+	Supports Wake-on: pumbagsf
+	Wake-on: d
+        SecureOn password: 01:02:ab:cd:ef:10
+        Current message level: 0x00000000 (0)
+                              
+	Link detected: no (Autoneg, Next page exchange failed)
+	SQI: 5/7
+	Link Down Events: 12

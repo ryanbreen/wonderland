@@ -154,12 +154,12 @@ fn cable(tool: &mut Tool, reply: &Reply, pulses: bool) -> Result<bool> {
                 o.put("last", meters(last));
                 o.put("step", meters(step))
             }
-            (true, 2) => {
+            (true, 3) => {
                 let mv = p.u16(1).unwrap_or(0) as i16;
                 text.push_str(&format!("TDR Pulse {mv}mV"));
                 o.put("pulse", i32::from(mv))
             }
-            (true, 3) => {
+            (true, 2) => {
                 let mv = p.u16(2).unwrap_or(0) as i16;
                 let pair = pair(p.u8(1));
                 text.push_str(&format!("{pair} Amplitude {mv:4}"));

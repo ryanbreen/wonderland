@@ -132,6 +132,7 @@ enosys	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	26	https://www.kernel
 env	GNU Coreutils	9.7	coreutils 9.7-3	14	https://ftp.gnu.org/gnu/coreutils/	unknown	0	breenix 1 (Breenix 0.1)	9.7	coreutils 9.7-3	same
 envsubst	GNU gettext	0.23.1	gettext-base 0.23.1-2	14	https://ftp.gnu.org/gnu/gettext/	unknown	0	none	0.23.1	gettext-base 0.23.1-2	same
 eqn	GNU groff	none	none	0	https://ftp.gnu.org/gnu/groff/	unknown	11	none	1.23.0	groff-base 1.23.0-9	not compared
+ethtool	ethtool	6.14.2	ethtool 1:6.14.2-1	136	https://www.kernel.org/pub/software/network/ethtool/	unknown	14	none	6.14.2	ethtool 1:6.14.2-1	same
 ex	Vim	9.1.1230	vim 2:9.1.1230-2+deb13u2	86	https://github.com/vim/vim/tags	unknown	0	none	9.1.1230	vim 2:9.1.1230-2+deb13u2	same
 exch	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	9	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 expand	GNU Coreutils	9.7	coreutils 9.7-3	14	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same

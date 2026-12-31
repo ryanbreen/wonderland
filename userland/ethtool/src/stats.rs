@@ -15,6 +15,9 @@ pub fn counters(tool: &mut Tool, words: Words, phy: bool) -> Result<()> {
     if !phy && !words.is_empty() {
         return standard(tool, words);
     }
+    if tool.all {
+        return Err(refuse("ioctl-only request, wildcard dump not supported\n", 1));
+    }
     if tool.json {
         return Err(refuse(
             "ethtool: parameter '--json' can be used only with netlink\n",
@@ -66,7 +69,9 @@ fn standard(tool: &mut Tool, words: Words) -> Result<()> {
                 }
                 chosen = true;
                 let groups = if name == b"--all-groups" {
-                    Change::Value(vec![0x1f], None)
+                    // The kernel refuses a bit past those that it has.
+                    let known = tool.names(None, GROUPS)?.len().min(32) as u32;
+                    Change::Value(vec![(!0u32).unbounded_shr(32 - known)], None)
                 } else {
                     let mut names = vec![reader.value()?.to_vec()];
                     while let Some(word) = reader.peek().filter(|w| !w.starts_with(b"--")) {
@@ -233,10 +238,11 @@ pub fn stamps(tool: &mut Tool, words: Words) -> Result<()> {
         list(tool, &mut text, "Hardware Receive Filter Modes:", RECEIVED, a.get(4))?;
         if let Some(data) = a.get(6) {
             let counts = Attrs::parse(data)?;
-            text.push_str("Statistics:\n");
+            let mut title = "Statistics:\n";
             for (kind, name) in [(1, "tx_pkts"), (2, "tx_lost"), (3, "tx_err")] {
                 if let Some(n) = number(counts.get(kind)) {
-                    text.push_str(&format!("  {name}: {n}\n"))
+                    text.push_str(&format!("{title}  {name}: {n}\n"));
+                    title = ""
                 }
             }
         }

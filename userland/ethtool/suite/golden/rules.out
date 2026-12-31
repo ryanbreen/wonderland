@@ -1,0 +1,30 @@
+4 RX rings available
+Total 4 rules
+
+Filter: 1
+	Rule Type: TCP over IPv4
+	Src IP addr: 10.0.0.1 mask: 0.0.0.0
+	Dest IP addr: 10.0.0.2 mask: 0.0.0.0
+	TOS: 0x4 mask: 0x0
+	Src port: 80 mask: 0x0
+	Dest port: 443 mask: 0x0
+	Action: Direct to queue 3
+
+Filter: 2
+	Rule Type: UDP over IPv4
+	Src IP addr: 10.0.0.1 mask: 0.0.0.0
+	Dest IP addr: 0.0.0.0 mask: 255.255.255.255
+	TOS: 0x0 mask: 0xff
+	Src port: 0 mask: 0xffff
+	Dest port: 53 mask: 0x0
+	Action: Drop
+
+Filter: 7
+	Rule Type: TCP over IPv6
+	Src IP addr: 1:203:405:607:809:a0b:c0d:e0f mask: ::
+	Dest IP addr: fe80::1 mask: ::
+	Traffic Class: 0x4 mask: 0x0
+	Src port: 80 mask: 0x0
+	Dest port: 443 mask: 0x0
+	Action: Direct to VF 2 queue 5
+

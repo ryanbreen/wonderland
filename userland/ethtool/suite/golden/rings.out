@@ -1,0 +1,18 @@
+Ring parameters for eth0:
+Pre-set maximums:
+RX:			4096
+RX Mini:		0
+RX Jumbo:		0
+TX:			4096
+TX push buff len:	224
+Current hardware settings:
+RX:			256
+RX Mini:		0
+RX Jumbo:		0
+TX:			512
+RX Buf Len:		2048
+CQE Size:		64
+TX Push:		on
+RX Push:		off
+TX push buff len:	96
+TCP data split:		on

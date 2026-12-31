@@ -1,0 +1,7 @@
+Pause parameters for eth0:
+Autonegotiate:	on
+RX:		off
+TX:		on
+RX negotiated: on
+TX negotiated: on
+

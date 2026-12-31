@@ -329,11 +329,9 @@ fn list(tool: &mut Tool) -> Result<()> {
     let (n, _) = count(tool, WHOLE)?;
     writeln!(tool.out, "Total {n} rules")?;
     let (places, _) = places(tool, n, "rxclass", WHOLE)?;
-    for (i, place) in places.iter().enumerate() {
-        let rule = fetch(tool, *place, WHOLE)?;
-        if i == 0 {
-            writeln!(tool.out)?
-        }
+    writeln!(tool.out)?;
+    for place in places {
+        let rule = fetch(tool, place, WHOLE)?;
         match describe(&rule) {
             Ok(text) => writeln!(tool.out, "{text}")?,
             Err(why) => tool.say(format!("{why}\n").as_bytes()),

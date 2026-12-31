@@ -786,7 +786,10 @@ struct Features {
     words: [Vec<u32>; 4],
 }
 fn features(tool: &mut Tool, dev: &[u8]) -> Result<std::result::Result<Features, Fail>> {
-    let size = tool.names(Some(dev), FEATURES)?.len() as u32;
+    let size = match count(tool, dev, FEATURES)? {
+        Ok(n) => n.min(MOST),
+        Err(e) => return Ok(Err(e)),
+    };
     if size == 0 {
         return Ok(Err(Fail::unsupported()));
     }

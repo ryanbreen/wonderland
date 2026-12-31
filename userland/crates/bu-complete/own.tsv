@@ -216,7 +216,7 @@ with	nc	-U	file
 command	curl,wget	-
 command	curl		-b:file --cookie:file
 command	curl		-X:method --request:method -H:-
-command	ifconfig,ifup,ifdown,ifquery	interface
+command	ifconfig,ifup,ifdown,ifquery,ethtool	interface
 command	hostname,domainname,dnsdomainname	-
 command	mount	fstab|device|dir dir	-t:filesystem --types=filesystem
 command	mount		-o:+mountoption

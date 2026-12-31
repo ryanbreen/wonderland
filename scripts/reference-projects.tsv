@@ -94,6 +94,7 @@ project	GnuPG	https://gnupg.org/	gpg gpgv gpg-agent gpgconf
 project	pinentry	https://gnupg.org/software/pinentry/	pinentry-curses
 project	nftables	https://www.netfilter.org/projects/nftables/	nftables
 project	iproute2	https://www.kernel.org/pub/linux/utils/net/iproute2/	iproute2
+project	ethtool	https://www.kernel.org/pub/software/network/ethtool/	ethtool
 project	net-tools	https://sourceforge.net/projects/net-tools/files/	net-tools
 project	iputils	https://github.com/iputils/iputils/releases	iputils-arping iputils-clockdiff iputils-ping iputils-tracepath
 project	GNU Inetutils	https://ftp.gnu.org/gnu/inetutils/	inetutils-ftp inetutils-ftpd inetutils-inetd inetutils-syslogd inetutils-telnet inetutils-telnetd
@@ -185,6 +186,7 @@ own	dialog	help version print-version create-rc says-nothing says-option says-tr
 own	dnsdomainname	refuse
 own	dumpkeys	long compose
 own	eqn	marks delimiters-given over-lines one-line old-names mistake not-ended missing option help version
+own	ethtool	eee-json qsfp-fast cmis-laser registers-e1000e registers-igb older older-pause older-rings older-coalesce older-channels older-eee older-fec older-stamping older-set-features
 own	fbset	info show mode database timing unknown
 own	fd	help version says-option says-pattern says-slash says-size says-folder says-time says-command says-hidden says-hidden-glob says-apart refuses-hyperlink refuses-gen-completions
 own	fgconsole	active next

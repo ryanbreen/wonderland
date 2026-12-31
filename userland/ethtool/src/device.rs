@@ -3,7 +3,7 @@
 use crate::kernel::{refused, Fail, Tool};
 use crate::old::{self, at, call, record};
 use crate::words::{self, number, number_to, usage, Words};
-use bu_netcfg::kernel::{strerror, Attrs, Netlink, Request};
+use bu_netcfg::kernel::{strerror, Attrs, Netlink, Request, DUMP};
 use bu_netcfg::{refuse, Result};
 use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
@@ -94,6 +94,19 @@ pub fn permanent(tool: &mut Tool) -> Result<()> {
     /// Leave out the counters.
     const BRIEF: u32 = 8;
     const PERMANENT: u16 = 54;
+    let hex = |a: &[u8]| a.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(":");
+    if tool.all {
+        let mut r = Request::new(GET_LINK, DUMP, &[0; 16]);
+        r.u32(WANTED, BRIEF);
+        for m in tool.net.ask(Netlink::Route, r)?.check()? {
+            let a = Attrs::parse(m.body.get(16..).unwrap_or_default())?;
+            if let (Some(name), Some(address)) = (a.text(NAME), a.get(PERMANENT)) {
+                let name = String::from_utf8_lossy(name);
+                writeln!(tool.out, "Permanent address of {name}: {}", hex(address))?
+            }
+        }
+        return Ok(());
+    }
     let address = if tool.number()?.is_some() {
         let mut r = Request::new(GET_LINK, 0, &[0; 16]);
         r.name(NAME, &tool.dev);
@@ -115,9 +128,8 @@ pub fn permanent(tool: &mut Tool) -> Result<()> {
     };
     match address {
         Some(a) => {
-            let hex: Vec<_> = a.iter().map(|b| format!("{b:02x}")).collect();
-            let start = if hex.is_empty() { "" } else { " " };
-            writeln!(tool.out, "Permanent address:{start}{}", hex.join(":"))
+            let start = if a.is_empty() { "" } else { " " };
+            writeln!(tool.out, "Permanent address:{start}{}", hex(&a))
         }
         None => writeln!(tool.out, "Permanent address: not set"),
     }

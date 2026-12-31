@@ -1,0 +1,508 @@
+.TH ETHTOOL 8 "December 2026" "Wonderland" "Administration"
+.SH NAME
+ethtool \- show how a network port runs, or set it
+.SH SYNOPSIS
+.B ethtool
+.RI [ FLAG ]...
+.I PORT
+.br
+.B ethtool
+.RI [ FLAG "]... " "OPTION PORT " [ PARAMETER " [" VALUE ]]...
+.br
+.B ethtool
+.RB [ \-\-json ]
+.B \-\-monitor
+.RI [ OPTION "] [" PORT ]
+.SH DESCRIPTION
+Without an option, show the link of a network port: the speeds that it and the
+other end have, the speed and duplex that it runs at, how it wakes the computer,
+and whether the link is up. An option shows or sets something else. What a port
+has depends on its device and on the driver, and the kernel says so when there
+is no such thing.
+.PP
+Setting something takes effect at once, and lasts until the computer restarts.
+A wrong speed can cut the connection that you are working over. Anyone may look
+at most things. Setting them needs the rights of root, or CAP_NET_ADMIN on
+Linux, and so does reading registers and memory.
+.PP
+ethtool asks the kernel through generic netlink, and through the older
+SIOCETHTOOL calls for what is only there, or when the kernel has no such
+netlink family.
+.PP
+For the options that show something through netlink,
+.B *
+stands for every port that has it.
+.SH OPTIONS
+.SS "Flags, before the option"
+.TP
+.BR \-j ", " \-\-json
+Print JSON. An option that has none refuses it.
+.TP
+.BR \-I ", " \-\-include\-statistics
+Add the counters that belong to what is shown, for \-a, \-\-show\-fec,
+\-\-show\-mm, and \-T.
+.TP
+.BI \-\-phy " N"
+Ask the PHY with this number, of those that \-\-show\-phys lists.
+.TP
+.B \-\-disable\-netlink
+Use the older calls alone.
+.TP
+.BI \-\-debug " N"
+Show the messages to and from the kernel, on standard error. N is a sum: 2 for a
+line for each message, 4 for the bytes of what is sent, and 8 for those of what
+is received.
+.SS "The link"
+.TP
+.BR \-s ", " \-\-change " \fIPORT PARAMETER VALUE\fR..."
+Set the link. The parameters are:
+.RS
+.TP
+.BI speed " MBPS" ", duplex half" | full ", lanes " N
+With autonegotiation, the port then offers the modes with this speed, this
+duplex, and this many lanes. Without it, it runs that way.
+.TP
+.BR "autoneg on" | off
+Negotiate with the other end. On alone offers all that the port can do.
+.TP
+.BI advertise " BITS" "\fR[\fP/" MASK "\fR]\fP"
+.TQ
+.BI advertise " MODE" " on" | off "\fR ... [\fP\-\-\fR]\fP"
+Offer these modes, as a number in hexadecimal or by the names that the port
+shows, such as 1000baseT/Full.
+.TP
+.BR "port tp" | aui | bnc | mii | fibre | da ", mdix auto" | on | off
+The connector, and whether the pairs are crossed.
+.TP
+.BR "master\-slave preferred\-master" | preferred\-slave | forced\-master | forced\-slave
+Which end gives the clock.
+.TP
+.BI phyad " N" ", xcvr internal" | external
+The address of the PHY, and which transceiver.
+.TP
+.BI wol " LETTERS" "\fR|\fP" BITS
+What wakes the computer:
+.B p
+for activity of the PHY,
+.BR u ,
+.BR m ,
+and
+.B b
+for unicast, multicast, and broadcast,
+.B a
+for ARP,
+.B g
+for the magic packet,
+.B s
+for a magic packet with the password,
+.B f
+for the filters, and
+.B d
+for nothing.
+.TP
+.BI sopass " XX:XX:XX:XX:XX:XX"
+The password of the magic packet.
+.TP
+.BI msglvl " N" "\fR|\fP" "TYPE" " on" | off "\fR ... [\fP\-\-\fR]\fP"
+What the driver writes into the kernel's log.
+.RE
+.TP
+.BR \-r ", " \-\-negotiate " \fIPORT\fR"
+Negotiate with the other end again.
+.TP
+.BR \-a ", " \-\-show\-pause " \fIPORT\fR [\fB\-\-src aggregate\fR|\fBemac\fR|\fBpmac\fR]"
+Show whether the port sends and heeds pause frames.
+.TP
+.BR \-A ", " \-\-pause " \fIPORT\fR [\fBautoneg\fR|\fBrx\fR|\fBtx on\fR|\fBoff\fR]..."
+Set it.
+.TP
+.BI \-\-show\-eee " PORT"
+.TQ
+.BR \-\-set\-eee " \fIPORT\fR [\fBeee on\fR|\fBoff\fR] [\fBtx\-lpi on\fR|\fBoff\fR] [\fBtx\-timer\fR \fIUSECS\fR] [\fBadvertise\fR \fIMODES\fR]"
+Energy\-Efficient Ethernet, with which an idle link rests.
+.TP
+.BI \-\-show\-fec " PORT"
+.TQ
+.BR \-\-set\-fec " \fIPORT\fR \fBencoding auto\fR|\fBoff\fR|\fBrs\fR|\fBbaser\fR|\fBllrs\fR..."
+Forward error correction.
+.TP
+.BI \-\-show\-phys " PORT"
+List the PHYs of the port.
+.TP
+.BI \-\-cable\-test " PORT"
+Test each pair of the cable, and print what is wrong with it and where. The link
+goes down meanwhile.
+.TP
+.BR \-\-cable\-test\-tdr " \fIPORT\fR [\fBfirst\fR \fIMETERS\fR] [\fBlast\fR \fIMETERS\fR] [\fBstep\fR \fIMETERS\fR] [\fBpair\fR \fIN\fR]"
+Print how much of a pulse comes back from each distance.
+.SS "The driver and its device"
+.TP
+.BR \-i ", " \-\-driver " \fIPORT\fR"
+Show the driver, its version, the firmware, and the place on the bus.
+.TP
+.BR \-P ", " \-\-show\-permaddr " \fIPORT\fR"
+Show the address that the port was made with.
+.TP
+.BR \-d ", " \-\-register\-dump " \fIPORT\fR [\fBraw on\fR|\fBoff\fR] [\fBhex on\fR|\fBoff\fR] [\fBfile\fR \fINAME\fR]"
+Show the device's registers. Those of the drivers e1000, e1000e, igb, and tg3
+have names; \fBhex on\fR leaves them out. \fBraw on\fR writes the bytes, and
+\fBfile\fR shows what such bytes in a file say, with the names of the port's driver.
+.TP
+.BR \-e ", " \-\-eeprom\-dump " \fIPORT\fR [\fBraw on\fR|\fBoff\fR] [\fBoffset\fR \fIN\fR] [\fBlength\fR \fIN\fR]"
+Show the device's memory.
+.TP
+.BR \-E ", " \-\-change\-eeprom " \fIPORT\fR [\fBmagic\fR \fIN\fR] [\fBoffset\fR \fIN\fR] [\fBlength\fR \fIN\fR] [\fBvalue\fR \fIN\fR]"
+Write a byte of it, or without
+.B value
+the bytes of standard input. The driver wants its own magic number, and a wrong
+byte can make the device useless.
+.TP
+.BR \-f ", " \-\-flash " \fIPORT FILE\fR [\fIREGION\fR]"
+Have the driver put firmware on the device, from a file in /lib/firmware.
+.TP
+.BR \-p ", " \-\-identify " \fIPORT\fR [\fISECONDS\fR]"
+Blink a light on the port, so that you find it. Without a number, until it is
+interrupted.
+.TP
+.BR \-t ", " \-\-test " \fIPORT\fR [\fBoffline\fR|\fBonline\fR|\fBexternal_lb\fR]"
+Let the device test itself. An offline test, which is the usual one, stops the
+traffic.
+.TP
+.BR \-w ", " \-\-get\-dump " \fIPORT\fR [\fBdata\fR \fIFILE\fR]"
+.TQ
+.BR \-W ", " \-\-set\-dump " \fIPORT N\fR"
+Show the size of the firmware's dump, or write it into a file, and choose what is
+in it.
+.TP
+.BR \-\-reset " \fIPORT\fR \fBflags\fR \fIN\fR|\fBall\fR|\fIPART\fR..."
+Reset parts of the device:
+.BR mgmt ,
+.BR irq ,
+.BR dma ,
+.BR filter ,
+.BR offload ,
+.BR mac ,
+.BR phy ,
+.BR ram ,
+and
+.BR ap ,
+or
+.B dedicated
+for all of these. With
+.B \-shared
+at its end, the name means what the port shares with others.
+.TP
+.BR \-\-get\-tunable " \fIPORT NAME\fR..., " \-\-set\-tunable " \fIPORT NAME N\fR..."
+Of the driver:
+.BR rx\-copybreak ,
+.BR tx\-copybreak ,
+.BR tx\-buf\-size ,
+and
+.BR pfc\-prevention\-tout .
+.TP
+.BR \-\-get\-phy\-tunable " \fIPORT NAME\fR, " \-\-set\-phy\-tunable " \fIPORT NAME\fR \fBon\fR|\fBoff\fR"
+Of the PHY:
+.B downshift
+(with
+.BI count " N" \fR),
+.B fast\-link\-down
+(with
+.BI msecs " N" \fR),
+and
+.B energy\-detect\-power\-down
+(with
+.BI msecs " N" \fR).
+.TP
+.BR \-\-show\-priv\-flags " \fIPORT\fR, " \-\-set\-priv\-flags " \fIPORT FLAG\fR \fBon\fR|\fBoff\fR..."
+Switches that only this driver has.
+.SS "Packets"
+.TP
+.BR \-S ", " \-\-statistics " \fIPORT\fR [\fB\-\-all\-groups\fR|\fB\-\-groups\fR \fIGROUP\fR...] [\fB\-\-src\fR \fISOURCE\fR]"
+Show the driver's counters, or those that every driver counts in the same way, in
+the groups
+.BR eth\-phy ,
+.BR eth\-mac ,
+.BR eth\-ctrl ,
+.BR rmon ,
+and
+.BR phydev .
+.TP
+.BI \-\-phy\-statistics " PORT"
+Show the counters of the PHY.
+.TP
+.BR \-k ", " \-\-show\-features " \fIPORT\fR"
+.TQ
+.BR \-K ", " \-\-features " \fIPORT FEATURE\fR \fBon\fR|\fBoff\fR..."
+Show or set the work that the device does for the kernel. A feature has the name
+that \-k shows, or a short one:
+.BR rx ,
+.BR tx ,
+.BR sg ,
+.BR tso ,
+.BR gso ,
+.BR gro ,
+.BR lro ,
+.BR rxvlan ,
+.BR txvlan ,
+.BR ntuple ,
+and
+.BR rxhash .
+When something else changed too, or stayed as it was, \-K says so.
+.TP
+.BR \-g ", " \-\-show\-ring " \fIPORT\fR"
+.TQ
+.BR \-G ", " \-\-set\-ring " \fIPORT PARAMETER VALUE\fR..."
+How many packets can wait:
+.BR rx ,
+.BR rx\-mini ,
+.BR rx\-jumbo ,
+.BR tx ,
+.BR rx\-buf\-len ,
+.BR cqe\-size ,
+.BR tx\-push\-buf\-len ,
+.B tcp\-data\-split
+.RB ( auto ,
+.BR on ,
+or
+.BR off ),
+.BR tx\-push ,
+and
+.BR rx\-push .
+.TP
+.BR \-l ", " \-\-show\-channels " \fIPORT\fR"
+.TQ
+.BR \-L ", " \-\-set\-channels " \fIPORT\fR [\fBrx\fR|\fBtx\fR|\fBother\fR|\fBcombined\fR \fIN\fR]..."
+How many queues share the work.
+.TP
+.BR \-c ", " \-\-show\-coalesce " \fIPORT\fR"
+.TQ
+.BR \-C ", " \-\-coalesce " \fIPORT PARAMETER VALUE\fR..."
+How long, or for how many packets, the device waits before it interrupts:
+.BR rx\-usecs ,
+.BR rx\-frames ,
+.BR tx\-usecs ,
+.BR tx\-frames ,
+and each of them with
+.BR \-irq ,
+.BR \-low ,
+or
+.B \-high
+at its end;
+.B adaptive\-rx
+and
+.B adaptive\-tx
+.RB ( on
+or
+.BR off );
+.BR pkt\-rate\-low ,
+.BR pkt\-rate\-high ,
+.BR sample\-interval ,
+.BR stats\-block\-usecs ,
+.BR cqe\-mode\-rx ,
+.BR cqe\-mode\-tx ,
+.BR tx\-aggr\-max\-bytes ,
+.BR tx\-aggr\-max\-frames ,
+and
+.BR tx\-aggr\-time\-usecs .
+.TP
+.BR \-Q ", " \-\-per\-queue " \fIPORT\fR [\fBqueue_mask\fR \fIBITS\fR] \fB\-c\fR|\fB\-C\fR \fIPARAMETER VALUE\fR..."
+The same for some queues alone.
+.TP
+.BR \-x ", " \-\-show\-rxfh " \fIPORT\fR [\fBcontext\fR \fIN\fR]"
+Show how the hash of a received packet chooses its queue.
+.TP
+.BR \-X ", " \-\-rxfh " \fIPORT PARAMETER\fR..."
+Set it:
+.BI hkey " XX:XX:..." \fR,
+.BI hfunc " NAME" \fR,
+.B xfrm symmetric\-xor\fR|\fPnone\fR,
+and one of
+.BI equal " N" ,
+.BI weight " W0 W1 ..." \fR,
+and
+.BR default .
+.BI start " N"
+is the first queue of
+.BR equal " and " weight .
+.B context new
+makes another table, and
+.BI context " N" " delete"
+removes it.
+.TP
+.BR \-n ", " \-\-show\-ntuple " \fIPORT\fR [\fBrule\fR \fIN\fR|\fBrx\-flow\-hash\fR \fITYPE\fR [\fBcontext\fR \fIN\fR]]"
+Show the rules that choose a queue for packets, or the fields of a type of packet
+that are hashed.
+.TP
+.BR \-N ", " \-\-config\-ntuple " \fIPORT\fR \fBrx\-flow\-hash\fR \fITYPE FIELDS\fR [\fBcontext\fR \fIN\fR]"
+Set these fields, by letters:
+.B m
+the link's destination,
+.B v
+the VLAN,
+.B t
+the protocol,
+.BR s " and " d
+the addresses,
+.BR f " and " n
+the first two bytes after the IP header and the next two, which are the ports,
+.B e
+the tunnel's number, and
+.B r
+for dropping the packets.
+.TP
+.BR \-N ", " \-\-config\-ntuple " \fIPORT\fR \fBdelete\fR \fIN\fR"
+Remove a rule.
+.TP
+.BR \-N ", " \-\-config\-ntuple " \fIPORT\fR \fBflow\-type\fR \fITYPE\fR [\fIFIELD VALUE\fR [\fBm\fR \fIMASK\fR]]... [\fBaction\fR \fIN\fR] [\fBloc\fR \fIN\fR]"
+Add a rule. The types are
+.BR ether ,
+.BR ip4 ,
+.BR tcp4 ,
+.BR udp4 ,
+.BR sctp4 ,
+.BR ah4 ,
+.BR esp4 ,
+and the same with a 6. The fields are
+.BR src ,
+.BR dst ,
+and
+.B proto
+for ether;
+.BR src\-ip ,
+.BR dst\-ip ,
+.B tos
+or
+.BR tclass ,
+.BR l4proto ,
+.BR src\-port ,
+.BR dst\-port ,
+.BR spi ,
+and
+.B l4data
+for the others; and
+.BR vlan\-etype ,
+.BR vlan ,
+.BR user\-def ,
+and
+.B dst\-mac
+for all. A bit that is set in the mask is not compared. The action is the
+number of a queue, \-1 to drop the packet, or \-2 to wake the computer.
+.BR vf " and " queue
+name a queue of a virtual function, and
+.B context
+a table of \-X.
+.TP
+.BR \-T ", " \-\-show\-time\-stamping " \fIPORT\fR [\fBindex\fR \fIN\fR \fBqualifier precise\fR|\fBapprox\fR]"
+Show what can note the time of a packet, and which clock it takes.
+.TP
+.BR \-\-get\-hwtimestamp\-cfg " \fIPORT\fR, " \-\-set\-hwtimestamp\-cfg " \fIPORT\fR [\fBindex\fR \fIN\fR \fBqualifier\fR \fIWORD\fR] [\fBtx\fR \fITYPE\fR] [\fBrx\-filter\fR \fINAME\fR]"
+Which packets get a time.
+.TP
+.BI \-\-show\-tunnels " PORT"
+Show the UDP ports of tunnels that the device knows.
+.TP
+.BR \-\-show\-mm " \fIPORT\fR, " \-\-set\-mm " \fIPORT PARAMETER VALUE\fR..."
+Frames that a more urgent one may interrupt:
+.BR pmac\-enabled ,
+.BR tx\-enabled ,
+.BR verify\-enabled ,
+.BR verify\-time ,
+and
+.BR tx\-min\-frag\-size .
+.SS "Modules, power, and shared cables"
+.TP
+.BR \-m ", " \-\-module\-info " \fIPORT\fR [\fBraw on\fR|\fBoff\fR] [\fBhex on\fR|\fBoff\fR] [\fBoffset\fR \fIN\fR] [\fBlength\fR \fIN\fR] [\fBpage\fR \fIN\fR] [\fBbank\fR \fIN\fR] [\fBi2c\fR \fIN\fR]"
+Show what a plugged\-in SFP, QSFP, or CMIS module says of itself: its kind,
+maker, and number, its temperature and voltage, the light and current of each
+lane, their limits, and the alarms.
+.TP
+.BR \-\-show\-module " \fIPORT\fR, " \-\-set\-module " \fIPORT\fR \fBpower\-mode\-policy high\fR|\fBauto\fR"
+Whether the module may use much power.
+.TP
+.BR \-\-flash\-module\-firmware " \fIPORT\fR \fBfile\fR \fINAME\fR [\fBpass\fR \fIN\fR]"
+Put firmware on the module, from a file in /lib/firmware, and show how far it is.
+.TP
+.BI \-\-show\-pse " PORT"
+.TQ
+.BR \-\-set\-pse " \fIPORT\fR [\fBpodl\-pse\-admin\-control\fR|\fBc33\-pse\-admin\-control enable\fR|\fBdisable\fR] [\fBc33\-pse\-avail\-pw\-limit\fR \fIN\fR]"
+The power that the port feeds into the cable.
+.TP
+.BI \-\-get\-plca\-cfg " PORT"
+.TQ
+.BI \-\-get\-plca\-status " PORT"
+.TQ
+.BR \-\-set\-plca\-cfg " \fIPORT PARAMETER VALUE\fR..."
+Taking turns on a cable that several devices share:
+.B enable
+.RB ( on
+or
+.BR off ),
+.BR node\-id ,
+.BR node\-cnt ,
+.BR to\-tmr ,
+.BR burst\-cnt ,
+and
+.BR burst\-tmr .
+.SS "Other"
+.TP
+.BR \-\-monitor " [\fIOPTION\fR|\fB\-\-all\fR] [\fIPORT\fR]"
+Print each change of a port's settings as it happens, of all kinds or of what
+.I OPTION
+shows, such as \-k.
+.TP
+.BR \-h ", " \-\-help
+Show a summary of the options.
+.TP
+.B \-\-version
+Show the version.
+.PP
+An option also has the older names \-\-show\-offload and \-\-offload (\-k and \-K),
+\-\-show\-nfc, \-u, \-\-config\-nfc, and \-U (\-n and \-N), \-\-show\-rxfh\-indir and
+\-\-set\-rxfh\-indir (\-x and \-X), and \-\-dump\-module\-eeprom (\-m).
+.SH EXIT STATUS
+0 when it worked. Otherwise it is another number, which differs by option.
+.SH EXAMPLES
+See whether a port has a link, and how fast it is.
+.EX
+ethtool eth0
+.EE
+.PP
+Let a port offer only 100 Mb/s, and go back to all that it can do.
+.EX
+ethtool \-s eth0 speed 100 duplex full
+ethtool \-s eth0 autoneg on
+.EE
+.PP
+Find the counters of errors that are not 0.
+.EX
+ethtool \-S eth0 | grep \-i err | grep \-v \(aq: 0$\(aq
+.EE
+.PP
+Wake the computer with a magic packet.
+.EX
+ethtool \-s eth0 wol g
+.EE
+.PP
+Give packets for one port of TCP a queue of their own.
+.EX
+ethtool \-N eth0 flow\-type tcp4 dst\-port 443 action 2
+.EE
+.PP
+Take the light that a module receives, for a script.
+.EX
+ethtool \-\-json \-m eth0 | jq \(aq.[0]\(aq
+.EE
+.SH LIMITS
+\-d names the registers of the drivers e1000, e1000e, igb, and tg3, and shows those of
+all others in hexadecimal.
+.SH HOSTS
+ethtool needs the kernel of Linux or Breenix. On macOS and FreeBSD, whose ports
+.BR ifconfig (8)
+sets, it says that it is not supported.
+.PP
+On Breenix, a driver answers for what it knows of its device, which is the link, its
+settings, the driver's name, the features, the lengths of the rings, the standard groups of
+counters, and the permanent address. The kernel refuses the rest. An older Breenix knows
+none of this.
+.SH SEE ALSO
+ip(8), ifconfig(8), lspci(8), ss(8), tcpdump(8)

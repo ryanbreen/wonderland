@@ -390,6 +390,7 @@ pub fn show(tool: &mut Tool) -> Result<()> {
     // one request after another, each about all of them.
     let mut ports: Vec<(Vec<u8>, Object)> = vec![];
     let mut some = false;
+    let mut last = vec![];
     for asked in PARTS {
         let mut ask = Ask::new(asked);
         if tool.stats && asked == cmd::LINKSTATE {
@@ -399,8 +400,12 @@ pub fn show(tool: &mut Tool) -> Result<()> {
             Ok(list) => list,
             Err(e) => {
                 if e.0.errno != 95 {
+                    // One older call has the answers of two requests.
                     let why = tool.reason(asked, &e)?;
-                    tool.say(&why)
+                    if why != last || tool.has(asked)? {
+                        tool.say(&why)
+                    }
+                    last = why
                 }
                 continue;
             }

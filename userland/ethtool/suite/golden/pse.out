@@ -1,0 +1,12 @@
+PSE attributes for eth0:
+Clause 33 PSE Admin State: enabled
+Clause 33 PSE Power Detection Status: delivering power
+Clause 33 PSE Extended State: Group of error_condition states
+Clause 33 PSE Extended Substate: Non-existing port number
+Clause 33 PSE Power Class: 4
+Clause 33 PSE Actual Power: 1500
+Clause 33 PSE Available Power Limit: 30000
+Clause 33 PSE Power Limit Ranges:
+	range:
+		min 0
+		max 30000

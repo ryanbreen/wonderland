@@ -226,11 +226,12 @@ impl<'a> Tool<'a> {
         self.family = Some(family.clone());
         Ok(family)
     }
-    /// The kernel's own number for the family, when it takes this request.
+    /// The kernel's own number for the family, when it takes this request. A kernel
+    /// before the settings of time stamps says itself that it does not have them.
     fn takes(&mut self, cmd: u8) -> Result<Option<u16>> {
         let family = self.family()?;
         Ok(family
-            .filter(|f| f.requests.contains(&cmd))
+            .filter(|f| f.requests.contains(&cmd) || matches!(cmd, cmd::TSCONFIG | cmd::TSCONFIG_SET))
             .map(|f| f.number))
     }
     /// The family's number.
@@ -318,7 +319,8 @@ impl<'a> Tool<'a> {
                 self.trace("received", cmd, &m.body)
             }
         }
-        if let Some(text) = &answer.warning {
+        // What the kernel says about one port of a list does not name it.
+        if let Some(text) = answer.warning.as_ref().filter(|_| !list) {
             self.say(&[b"netlink warning: ", &text[..], b"\n"].concat())
         }
         if let Some(e) = answer.error {

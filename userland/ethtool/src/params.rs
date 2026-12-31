@@ -369,8 +369,12 @@ pub fn show(tool: &mut Tool, words: Words) -> Result<()> {
             r.u32(6, source);
         })
     }
-    let replies = tool.get(ask, 1)?;
-    pages(tool, &replies, |tool, reply| page(tool, asked, reply, true))
+    let replies = tool.get(ask, 1);
+    // Its list has an empty page where no port has the settings.
+    if asked == cmd::EEE && tool.json && replies.as_ref().map_or(true, |r| r.is_empty()) {
+        tool.emit(Object::new())
+    }
+    pages(tool, &replies?, |tool, reply| page(tool, asked, reply, true))
 }
 /// The page of one of these messages. `ask` permits a second question.
 pub fn page(tool: &mut Tool, asked: u8, reply: &Reply, ask: bool) -> Result<Page> {
@@ -488,7 +492,7 @@ pub fn change_efficiency(tool: &mut Tool, words: Words) -> Result<()> {
             _ => return Err(reader.unknown()),
         }
     }
-    tool.get(ask, 1).map(drop)
+    tool.get(ask, 76).map(drop)
 }
 
 /// The encodings, by the names of their link modes, as the page has them.
@@ -582,5 +586,5 @@ pub fn change_correction(tool: &mut Tool, words: Words) -> Result<()> {
         Change::ExactNames(names).put(r, 2);
         put_u8(r, 3, auto.into())
     });
-    tool.get(ask, 1).map(drop)
+    tool.get(ask, 83).map(drop)
 }

@@ -1,0 +1,4 @@
+TCP over IPV4 flows use these fields for computing Hash flow key:
+IP SA
+IP DA
+

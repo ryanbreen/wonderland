@@ -1,0 +1,71 @@
+	Identifier                                : 0x03 (SFP)
+	Extended identifier                       : 0x04 (GBIC/SFP defined by 2-wire interface ID)
+	Connector                                 : 0x07 (LC)
+	Transceiver codes                         : 0x10 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00
+	Transceiver type                          : 10G Ethernet: 10G Base-SR
+	Encoding                                  : 0x06 (64B/66B)
+	BR Nominal                                : 10300MBd
+	Rate identifier                           : 0x00 (unspecified)
+	Length (SMF)                              : 10km
+	Length (OM2)                              : 80m
+	Length (OM1)                              : 30m
+	Length (Copper or Active cable)           : 0m
+	Length (OM3)                              : 300m
+	Laser wavelength                          : 850nm
+	Vendor name                               : ACME
+	Vendor OUI                                : 00:1b:21
+	Vendor PN                                 : SFP-10G-SR
+	Vendor rev                                : A
+	Option values                             : 0x00 0x02
+	Option                                    : RX_LOS implemented
+	BR margin max                             : 0%
+	BR margin min                             : 0%
+	Vendor SN                                 : SN12345
+	Date code                                 : 240131
+	Optical diagnostics support               : Yes
+	Laser bias current                        : 6.000 mA
+	Laser output power                        : 0.5000 mW / -3.01 dBm
+	Receiver signal average optical power     : 0.4660 mW / -3.32 dBm
+	Module temperature                        : 35.50 degrees C / 95.90 degrees F
+	Module voltage                            : 3.3000 V
+	Alarm/warning flags implemented           : Yes
+	Laser bias current high alarm             : Off
+	Laser bias current low alarm              : Off
+	Laser bias current high warning           : Off
+	Laser bias current low warning            : Off
+	Laser output power high alarm             : Off
+	Laser output power low alarm              : Off
+	Laser output power high warning           : Off
+	Laser output power low warning            : Off
+	Module temperature high alarm             : Off
+	Module temperature low alarm              : Off
+	Module temperature high warning           : Off
+	Module temperature low warning            : Off
+	Module voltage high alarm                 : Off
+	Module voltage low alarm                  : Off
+	Module voltage high warning               : Off
+	Module voltage low warning                : Off
+	Laser rx power high alarm                 : Off
+	Laser rx power low alarm                  : Off
+	Laser rx power high warning               : Off
+	Laser rx power low warning                : Off
+	Laser bias current high alarm threshold   : 10.000 mA
+	Laser bias current low alarm threshold    : 1.000 mA
+	Laser bias current high warning threshold : 9.000 mA
+	Laser bias current low warning threshold  : 2.000 mA
+	Laser output power high alarm threshold   : 1.0000 mW / 0.00 dBm
+	Laser output power low alarm threshold    : 0.1000 mW / -10.00 dBm
+	Laser output power high warning threshold : 0.8000 mW / -0.97 dBm
+	Laser output power low warning threshold  : 0.2000 mW / -6.99 dBm
+	Module temperature high alarm threshold   : 90.00 degrees C / 194.00 degrees F
+	Module temperature low alarm threshold    : -10.00 degrees C / 14.00 degrees F
+	Module temperature high warning threshold : 85.00 degrees C / 185.00 degrees F
+	Module temperature low warning threshold  : -5.00 degrees C / 23.00 degrees F
+	Module voltage high alarm threshold       : 3.6000 V
+	Module voltage low alarm threshold        : 3.0000 V
+	Module voltage high warning threshold     : 3.5000 V
+	Module voltage low warning threshold      : 3.1000 V
+	Laser rx power high alarm threshold       : 1.2000 mW / 0.79 dBm
+	Laser rx power low alarm threshold        : 0.0100 mW / -20.00 dBm
+	Laser rx power high warning threshold     : 1.0000 mW / 0.00 dBm
+	Laser rx power low warning threshold      : 0.0200 mW / -16.99 dBm

@@ -35,6 +35,7 @@ package	dosfstools	dosfstools	4.2-1.2	dosfsck dosfslabel fatlabel fsck.fat fsck.
 package	dpkg	dpkg	1.22.22	start-stop-daemon
 package	e2fsprogs	e2fsprogs	1.47.2-3+b12	badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck.ext2 fsck.ext3 fsck.ext4 lsattr mke2fs mkfs.ext2 mkfs.ext3 mkfs.ext4 mklost+found resize2fs tune2fs
 package	GNU ed	ed	1.21.1-1	ed red
+package	ethtool	ethtool	1:6.14.2-1	ethtool
 package	fbset	fbset	2.1-34	fbset
 package	fd	fd-find	10.2.0-1+b5	fd fdfind
 package	util-linux	fdisk	2.41.5-0+deb13u1	cfdisk fdisk sfdisk
