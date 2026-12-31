@@ -402,8 +402,8 @@ fn options(args: &[OsString]) -> Did<Options> {
             }
             "verify-key" => {
                 return fail(format!(
-                    "{NAME}: no --verify-key: how the keys follow from it is in no published \
-                     description, so --verify checks that files are whole, and not their seals"
+                    "{NAME}: no --verify-key: how the keys follow from it is not in the published \
+                     format, so --verify checks that files are whole, and not their seals"
                 ))
             }
             // Only --setup-keys asks for it.
@@ -578,7 +578,7 @@ fn run(o: &Options) -> Result<u8, Error> {
     match o.what {
         Do::Keys => {
             fail::<u8>(format!(
-                "{NAME}: no --setup-keys: how sealing keys are made is in no published description"
+                "{NAME}: no --setup-keys: how sealing keys are made is not in the published format"
             ))?;
         }
         Do::ListCatalog | Do::DumpCatalog => return catalog::list(o),
