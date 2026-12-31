@@ -166,6 +166,10 @@ impl Entry {
     pub fn password_usable(&self) -> bool {
         bu_crypt::can_check(self.hash.as_bytes())
     }
+    /// Whether passwd(1) or usermod(8) has locked the password.
+    pub fn locked(&self) -> bool {
+        self.hash.starts_with('!')
+    }
     /// Whether nobody can check the hash for want of the program that has its method.
     pub fn lacks_program(&self) -> bool {
         self.check(b"").lacks

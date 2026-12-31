@@ -1,5 +1,5 @@
 //! What a change does when the disk has something that the user has not seen.
-use bu_part::{Partition, Table};
+use bu_part::{Partition, Scheme, Table};
 use std::{
     fs::{self, File},
     io::{Read, Write},
@@ -122,7 +122,7 @@ fn a_new_table_leaves_what_the_old_partitions_had() {
 fn a_disk_that_has_grown_keeps_a_table_through_every_write() {
     let dir = Dir::new("grown");
     let disk = dir.image(&[0; 1 << 18]);
-    let mut table = Table::new(512, true, 512).unwrap();
+    let mut table = Table::new(512, Scheme::Gpt, 512).unwrap();
     table.slots[0] = Some(Partition {
         start: 40,
         size: 100,

@@ -1,7 +1,7 @@
 //! TUN and TAP devices, whose packets a program reads and writes in place of
 //! a wire. The requests are those of the kernel's networking/tuntap document
 //! and its uapi header linux/if_tun.h, for a descriptor of /dev/net/tun.
-//! Breenix, macOS, and FreeBSD have no such file, so opening it fails there.
+//! Breenix has the file too. macOS and FreeBSD have not, so opening it fails there.
 use crate::calls::ioctl;
 use std::{
     fs::{File, OpenOptions},

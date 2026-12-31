@@ -7,7 +7,7 @@ use bu_part::Table;
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
-    io::{self, Error, Read, Result, Seek, SeekFrom, Write},
+    io::{self, Error, Result, Write},
     os::unix::ffi::OsStrExt,
     path::Path,
     process::ExitCode,
@@ -24,7 +24,7 @@ const OPTIONS: &[Spec] = &[
 ];
 
 const HELP: &str = "Usage: cfdisk [OPTIONS] [IMAGE]
-Wonderland editor for MBR or GPT. A disk that is in use opens for reading alone.
+Edit gpt, dos, sgi, sun, and bsd tables. A disk in use opens for reading alone.
   -r, --read-only    prohibit saving the table
   -z, --zero         begin with a blank table in memory
   -b, --sector-size SIZE   take sectors of SIZE bytes, whatever the disk says
@@ -140,11 +140,7 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
     } else {
         sfdisk::load_grown(&mut file, sector)?
     };
-    if let (false, None, Some(other)) = (blank, &table, other_label(&mut file)?) {
-        return Err(Error::other(format!(
-            "the disk has {other} disk label, which this editor can neither show nor change; -z begins a new table"
-        )));
-    }
+
     sfdisk::notes(table.as_ref())?;
     let sector = sfdisk::sector(&file, sector)?;
     let sectors = bu_probe::size(&file)? as usize / sector;
@@ -152,31 +148,15 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The label of another kind of computer, from the number that its first sector has: that of
-/// an SGI volume header, or that at the end of a Sun label. Both are big-endian.
-fn other_label(file: &mut File) -> Result<Option<&'static str>> {
-    let mut sector = Vec::new();
-    file.seek(SeekFrom::Start(0))?;
-    file.take(512).read_to_end(&mut sector)?;
-    Ok(if sector.starts_with(&[0x0b, 0xe5, 0xa9, 0x41]) {
-        Some("an SGI")
-    } else if sector.get(508..510) == Some(&[0xda, 0xbe]) {
-        Some("a Sun")
-    } else {
-        None
-    })
-}
 
 fn dump(table: &Table, path: &OsStr) -> Result<()> {
     let mut script = Vec::new();
-    writeln!(
-        script,
-        "label: {}\nlabel-id: {}\nunit: sectors\nsector-size: {}",
-        table.label(),
-        table.id,
-        table.sector
-    )?;
-    if table.gpt {
+    writeln!(script, "label: {}", table.label())?;
+    if !table.id.is_empty() {
+        writeln!(script, "label-id: {}", table.id)?;
+    }
+    writeln!(script, "unit: sectors\nsector-size: {}", table.sector)?;
+    if table.is_gpt() {
         writeln!(
             script,
             "first-lba: {}\nlast-lba: {}",
@@ -185,6 +165,9 @@ fn dump(table: &Table, path: &OsStr) -> Result<()> {
         if table.slots.len() != 128 {
             writeln!(script, "table-length: {}", table.slots.len())?;
         }
+    }
+    for (key, value) in sfdisk::headers(table)? {
+        writeln!(script, "{key}: {value}")?;
     }
     for (index, part) in table.parts() {
         write!(
@@ -195,7 +178,11 @@ fn dump(table: &Table, path: &OsStr) -> Result<()> {
         if part.boot {
             write!(script, ", bootable")?;
         }
-        if table.gpt {
+        let flags = table.flags(index - 1);
+        if !flags.is_empty() {
+            write!(script, ", attrs=\"{flags}\"")?;
+        }
+        if table.is_gpt() {
             write!(script, ", uuid={}", part.uuid)?;
             if !part.name.is_empty() {
                 write!(script, ", name=\"")?;
@@ -209,30 +196,7 @@ fn dump(table: &Table, path: &OsStr) -> Result<()> {
                 script.push(b'"');
             }
             if part.attributes != 0 {
-                if part.attributes & 0x0000_ffff_ffff_fff8 != 0 {
-                    return Err(Error::other("cannot export reserved GPT attributes"));
-                }
-                let mut attrs = Vec::new();
-                for (bit, name) in [
-                    "RequiredPartition",
-                    "NoBlockIOProtocol",
-                    "LegacyBIOSBootable",
-                ]
-                .iter()
-                .enumerate()
-                {
-                    if part.attributes & (1 << bit) != 0 {
-                        attrs.push(name.to_string());
-                    }
-                }
-                let bits = (48..64)
-                    .filter(|i| part.attributes & (1 << i) != 0)
-                    .map(|i| i.to_string())
-                    .collect::<Vec<_>>();
-                if !bits.is_empty() {
-                    attrs.push(format!("GUID:{}", bits.join(",")));
-                }
-                write!(script, ", attrs=\"{}\"", attrs.join(" "))?;
+                write!(script, ", attrs=\"{}\"", sfdisk::attribute_text(part.attributes))?;
             }
         }
         writeln!(script)?;

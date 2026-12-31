@@ -56,7 +56,7 @@ On Linux and Breenix, [su(1)](su.md), [runuser(1)](runuser.md), [login(1)](login
 
 The names of the modules in a rule stand for modules of Wonderland, which are a part of each of these programs. [pam\_modules(8)](pam_modules.md) lists them. That is a choice: these programs have the rights of root, and load no code of others. No file of a module is ever loaded. For something that is not in the list, such as a directory server, `pam_exec` runs a program of your own. A rule with a module that is not in that list is not left out: it answers with the error `module_unknown`, and its control says what comes of that. With required, for example, nobody gets in. The log says which module it was.
 
-A system without the folders `/etc/pam.d` and `/usr/lib/pam.d` and without the file `/etc/pam.conf` has no such rules. One of the three is enough, even an empty folder. There each program checks the password and the account itself, as its page says. That is so on FreeBSD and macOS too, where those files belong to the system's own library.
+A system without the folders `/etc/pam.d` and `/usr/lib/pam.d` and without the file `/etc/pam.conf` has no such rules. One of the three is enough, even an empty folder. There each program checks the password and the account itself, as its page says. That is so on FreeBSD and macOS too, where those files belong to the system's own library. Only sshd reads them on FreeBSD too, in the form that they have there, as [sshd(8)](sshd.md) says under HOSTS.
 
 ## Files of rules
 

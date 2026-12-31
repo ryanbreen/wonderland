@@ -159,7 +159,7 @@ command	ls,dir,vdir		--quoting-style=quoting
 command	ls,dir,vdir,du		--time-style=full-iso,long-iso,iso,locale
 command	ncdu	dir	--exclude=- --graph-style=hash,half-block,eighth-block --color=off,dark,dark-bg --sort=disk-usage,name,apparent-size,itemcount,mtime
 command	nft	add,create,insert,replace,delete,destroy,list,flush,reset,rename,get,describe,monitor table,chain,rule,set,map,element,counter,quota,limit,flowtable,ruleset,tables,chains,sets,maps,counters,quotas,limits,flowtables,hooks,rules,ct ip,ip6,inet,arp,bridge,netdev -	-d:netlink, --debug=netlink,
-command	parted	device|file align-check,help,mklabel,mktable,mkpart,name,print,quit,rescue,resizepart,rm,select,set,toggle,disk_set,disk_toggle,type,unit,version,gpt,msdos,primary,extended,logical,free,devices,list,all,on,off,minimal,optimal	-a:none,cylinder,minimal,optimal --align=none,cylinder,minimal,optimal
+command	parted	device|file align-check,help,mklabel,mktable,mkpart,name,print,quit,rescue,resizepart,rm,select,set,toggle,disk_set,disk_toggle,type,unit,version,gpt,msdos,amiga,atari,bsd,dvh,loop,mac,pc98,sun,primary,extended,logical,free,devices,list,all,on,off,minimal,optimal	-a:none,cylinder,minimal,optimal --align=none,cylinder,minimal,optimal
 with	install	-d,--directory	dir
 command	cp,mv,ln,install		--backup?none,off,numbered,t,existing,nil,simple,never
 command	cp		--preserve?+attribute --no-preserve=+attribute

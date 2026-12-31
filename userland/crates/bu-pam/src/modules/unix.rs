@@ -108,6 +108,10 @@ const REFUSED: &str = "unix refused";
 
 pub fn authenticate(call: &mut Call) -> Code {
     options(call);
+    check(call)
+}
+/// The same, whatever options there are.
+pub(super) fn check(call: &mut Call) -> Code {
     call.pam.drop_kept(PROVEN);
     let name = match call.user() {
         Ok(name) => name,
@@ -267,7 +271,8 @@ fn hashed(call: &Call, password: &[u8]) -> Result<String, &'static str> {
         let rounds = rounds.map_or(bu_crypt::DEFAULT_ROUNDS, |rounds| rounds.clamp(1000, 999_999_999));
         bu_crypt::hash(password, &format!("${id}$rounds={rounds}${}", bu_crypt::salt()?))
     };
-    if call.has("sha512") {
+    // It is what FreeBSD's passwd takes without a setting, and its crypt(3) has no yescrypt.
+    if call.has("sha512") || cfg!(target_os = "freebsd") {
         return sha(6);
     }
     if call.has("sha256") {

@@ -90,7 +90,7 @@ pub fn read(
         // One that is there and cannot be read is not the same as no partitions.
         table.readable()?;
         // The protective entry of a GPT that is gone stands for no partition.
-        if !table.gpt {
+        if !table.is_gpt() {
             return Ok(Some(Listing {
                 scheme: Scheme::Gpt,
                 entries: Vec::new(),

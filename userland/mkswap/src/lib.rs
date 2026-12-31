@@ -610,6 +610,11 @@ impl Read for Readable<'_> {
         }
     }
 }
+impl bu_probe::Source for Readable<'_> {
+    fn is_partition(&self) -> bool {
+        self.0.is_partition()
+    }
+}
 impl Seek for Readable<'_> {
     fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
         self.0.seek(to)

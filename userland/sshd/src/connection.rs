@@ -359,6 +359,9 @@ impl<'a> Connection<'a> {
             self.time(all)?;
             // New keys can bring messages with them, which must not lie there during the wait.
             self.messages()?;
+            if let (Some(guest), Some(cache)) = (self.line.renewed(), &self.visit.cache) {
+                cache.renew(*guest);
+            }
             self.reap();
             self.drain()?;
             self.settle()?;

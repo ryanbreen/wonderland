@@ -264,12 +264,12 @@ Some of these commands are big programs in their own right:
   or only what changed in them since a given version, signs queries with TSIG keys, and can
   show replies as YAML. `host` can list a zone, too, and `nslookup` takes questions at a
   prompt.
-- **`ssh`** logs in with keys, certificates, an agent, or a password, checks the server
-  against your known hosts, and reads OpenSSH's configuration files. It forwards ports, Unix
+- **`ssh`** logs in with keys, certificates, an agent, a password, or a ticket of Kerberos,
+  checks the server against your known hosts, and reads OpenSSH's configuration files. It forwards ports, Unix
   sockets, the agent, and your X11 display, serves as a SOCKS proxy, and goes by way of other
   hosts. Several sessions can share one connection, also with an `ssh` of OpenSSH. It takes keys
-  from a smart card for identities (PIV), and on Linux it logs in with security keys, and joins
-  two networks with a tunnel.
+  from a smart card for identities (PIV), and on Linux and Breenix it logs in with security
+  keys, and joins two networks with a tunnel.
 - **`scp`** and **`sftp`** copy files and folders to and from servers, keep times and rights,
   and hold to a speed limit. `scp` also copies from one server to another, and speaks
   the older protocol to servers without SFTP. `sftp` also runs lists of commands, goes on
@@ -284,8 +284,9 @@ Some of these commands are big programs in their own right:
   time limit, a question before each use, or only for some hosts, and **`ssh-add`** gives them
   to it.
 - **`sshd`** gives OpenSSH's clients shells, commands, and file transfers over SFTP, with many
-  sessions in one connection. Users log in with a password, or with public keys or
-  certificates, which a revocation list can take back, or with several of these in turn. The
+  sessions in one connection. Users log in with a password, with public keys or
+  certificates, which a revocation list can take back, with a ticket of Kerberos, or with several
+  of these in turn. The
   keys can be in security keys. It forwards ports, Unix sockets, and the client's agent and
   X11 display, makes tunnels where you allow them, and refuses an address for a while after
   repeated failed logins.
@@ -348,12 +349,13 @@ Some of these commands are big programs in their own right:
   and network interfaces, and can serve many clients at once.
 - **`nft`** sets the rules of the firewall of Linux and Breenix, a whole file at once or not at all, shows them
   as text or JSON, and follows a packet through them.
-- **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, logical partitions
+- **`fdisk`** and **`sfdisk`** edit DOS, GPT, Sun, SGI, and BSD partition tables, logical partitions
   included, on disks and in image files. While the extended partition has logical ones in it,
   they refuse to move it, to make it an ordinary one, or to cut off a logical one. When one
   copy of a GPT is damaged, they use the other. `sfdisk` can move a partition together with
   its data. **`parted`** makes and changes partitions in the units that you give, aligned to
-  what the disk is fastest with. On Linux, `mount` mounts a disk image through a loop device
+  what the disk is fastest with, also on the disks of an Amiga, an Atari, a Mac, or a PC-98, and it
+  gives a DOS disk the code that a PC starts from. On Linux, `mount` mounts a disk image through a loop device
   that it sets up itself.
 - **`mke2fs`** makes ext2, ext3, and ext4 file systems by `/etc/mke2fs.conf`, and fills them
   from a folder. **`tune2fs`** changes their settings. **`resize2fs`** makes them larger or
@@ -464,19 +466,15 @@ either, it isn't here.
 | **Network** | |
 | [`curl`](docs/commands/curl.md) | A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older, unless you ask for that version by name. |
-| [`ssh`](docs/commands/ssh.md) | Kerberos. Security keys and tunnels work on Linux only, and readers for smart cards not on Breenix. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
-| [`ssh-keygen`](docs/commands/ssh-keygen.md) | New keys in security keys, and signatures with them, work on Linux only, and readers for smart cards not on Breenix. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
-| [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys work on Linux only, and readers for smart cards not on Breenix. |
-| [`sshd`](docs/commands/sshd.md) | Tunnels work on Linux only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
+| [`ssh`](docs/commands/ssh.md) | Security keys and tunnels work on Linux and Breenix only, and readers for smart cards not on Breenix. |
+| [`ssh-keygen`](docs/commands/ssh-keygen.md) | New keys in security keys, and signatures with them, work on Linux and Breenix only, and readers for smart cards not on Breenix. |
+| [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys work on Linux and Breenix only, and readers for smart cards not on Breenix. |
+| [`sshd`](docs/commands/sshd.md) | Tunnels work on Linux and Breenix only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD the rules in `/etc/pam.d/sshd` hold too, but that part has only been built for it and tested elsewhere. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 | [`teapot`](docs/commands/teapot.md), our nginx | Changing pictures (`image_filter`), XSLT, and Perl. TLS 1.1 and older. Going to a server with the client's own address (`transparent` in `proxy_bind`). It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for DNS providers other than Cloudflare, deSEC, Google, Infomaniak, and Route 53. Any server that takes updates (RFC 2136) works, and so does a hook of your own. Raising the time of HSTS in steps (`--auto-hsts`). |
 | [`socat`](docs/commands/socat.md) | DTLS, which is TLS for UDP, POSIX message queues, editing a line as you type it (`READLINE`), and a SOCKS5 listener. |
 | [`nc`](docs/commands/nc.md) | TCP MD5 signatures (`-S`). |
 | [`tcpdump`](docs/commands/tcpdump.md) | The details of AFS, AppleTalk, Babel, DECnet, DTP, EIGRP, IPX, IS-IS, LISP, Mobile IP, OpenFlow, PGM, PTP, RSVP, and sFlow, and the check of TCP's MD5 digests (`-M`). |
-| **Disks and file systems** | |
-| [`blkid`](docs/commands/blkid.md) | Some types, such as BitLocker, VMFS, and the arrays of those RAID controllers that have a format of their own, which it does not recognize. |
-| [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | SGI and Sun labels. |
-| [`parted`](docs/commands/parted.md) | Tables other than GPT and DOS, and the code that a computer starts from in the first sector of a DOS disk. |
 | **Programs and the system** | |
 | [`make`](docs/commands/make.md) | Modules that `load` adds, and Guile. |
 
@@ -492,7 +490,7 @@ either, it isn't here.
 | [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md) | yes | no | yes, without PAM | yes |
 | [`passwd`](docs/commands/passwd.md), [`useradd`](docs/commands/useradd.md) | yes | only other trees (`-R`) | yes | yes |
 | [`logoutd`](docs/commands/logoutd.md) | yes | only other trees (`-R`) | only other trees (`-R`) | yes |
-| [`sshd`](docs/commands/sshd.md) | yes | only checks its settings | yes, without PAM | yes |
+| [`sshd`](docs/commands/sshd.md) | yes | only checks its settings | yes | yes |
 | [`at`](docs/commands/at.md), [`atq`](docs/commands/atq.md), [`atrm`](docs/commands/atrm.md), [`batch`](docs/commands/batch.md), [`atd`](docs/commands/atd.md) | yes | only a folder of your own (`--spool`) | only a folder of your own (`--spool`) | yes |
 | [`shutdown`](docs/commands/shutdown.md), [`reboot`](docs/commands/reboot.md), [`halt`](docs/commands/halt.md), [`poweroff`](docs/commands/poweroff.md), [`telinit`](docs/commands/telinit.md) | yes | no | no | yes |
 | [`systemctl`](docs/commands/systemctl.md) | with systemd, and files with `--root` | only files (`--root`) | only files (`--root`) | yes |
@@ -747,13 +745,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 21,464 cases. bcapture records the 19,298 marked
-`"source":"gnu"`, and the 2,166 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 20,777 rows, for 643 commands: 20,635 name a pinned reference
-program (1,388 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 21,489 cases. bcapture records the 19,318 marked
+`"source":"gnu"`, and the 2,171 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 20,802 rows, for 643 commands: 20,660 name a pinned reference
+program (1,393 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 723 of 21,464
-cases have no ORACLE row (723 of the 2,166 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 723 of 21,489
+cases have no ORACLE row (723 of the 2,171 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

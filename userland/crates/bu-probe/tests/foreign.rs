@@ -526,6 +526,60 @@ fn volumes_on_many_disks_and_refs() {
     check("ReFS", &image(&[(0, b"\0\0\0ReFS\0\0\0")]), &[]);
 }
 
+/// What BitLocker encrypts, and its name, which is in a list of entries.
+#[test]
+fn volumes_of_bitlocker() {
+    const PLACE: usize = 1 << 20;
+    let place = (PLACE as u64).to_le_bytes();
+    let volume = |start: &[u8], at: usize, entries: &[u8]| {
+        let len = (48 + entries.len() as u32).to_le_bytes();
+        let head = b"-FVE-FS-\x3c\0\x02\0";
+        let parts = [(0, start), (at, &place), (PLACE, head), (PLACE + 64, &len), (PLACE + 112, entries)];
+        image(&parts)
+    };
+    let entries = b"\x0a\0\x02\0\x01\0\x01\0xx\x0e\0\x07\0\x02\0\x01\0m\0e\0\0\0";
+    let fixed = volume(b"\xeb\x58\x90-FVE-FS-", 0xb0, entries);
+    check("BitLocker", &fixed, &[("VERSION", "2"), ("LABEL", "me")]);
+    check("BitLocker", &volume(b"\xeb\x58\x90MSWIN4.1", 0x1b8, entries), &[("LABEL", "me")]);
+    // Vista's names no version, and its metadata is elsewhere.
+    assert!(only(&image(&[(0, b"\xeb\x52\x90-FVE-FS-")])).tags.is_empty());
+    // An entry that ends behind the list, one that is too short, and no metadata at all.
+    let kinds = |b: &[u8]| identify(&mut Cursor::new(b)).unwrap().len();
+    for (at, value) in [(112, 0xff), (112, 4), (0, 0)] {
+        let mut bad = fixed.clone();
+        bad[PLACE + at] = value;
+        assert_eq!(kinds(&bad), 0);
+    }
+}
+
+#[test]
+fn arrays_with_the_name_of_their_maker() {
+    let intel = image(&[((2 << 20) - 1024, b"Intel Raid ISM Cfg Sig. 1.3.00")]);
+    check("isw_raid_member", &intel, &[("VERSION", "1.3.00")]);
+    let promise = |back: usize| image(&[((2 << 20) - 512 * back, b"Promise Technology, Inc.")]);
+    check("promise_fasttrack_raid_member", &promise(63), &[]);
+    check("promise_fasttrack_raid_member", &promise(3087), &[]);
+    assert!(probe(&mut Cursor::new(promise(62))).unwrap().is_empty());
+    // At the end of a disk, the mark is also in the last partition, whose file system stays.
+    for mut disk in [intel, promise(63)] {
+        disk[(1 << 20) + 1080..][..2].copy_from_slice(&[0x53, 0xef]);
+        let part = |disk: &[u8]| bu_probe::Window::partition(Cursor::new(disk.to_vec()), 1 << 20, 1 << 20);
+        assert_eq!(identify(&mut part(&disk)).unwrap()[0].kind, "ext2");
+        assert_eq!(identify(&mut Cursor::new(&disk)).unwrap()[0].usage(), "raid");
+    }
+}
+
+#[test]
+fn a_mark_and_a_name() {
+    let hibernated = image(&[(1036, &ID), (1052, b"zzz"), (4086, b"S1SUSPEND\0")]);
+    check("swsuspend", &hibernated, &[("LABEL", "zzz"), ("UUID", UUID), ("VERSION", "s1suspend")]);
+    let reiser4 = image(&[(65536, b"ReIsEr4"), (65536 + 19, b"\x10"), (65536 + 20, &ID), (65536 + 36, b"four")]);
+    check("reiser4", &reiser4, &[("LABEL", "four"), ("UUID", UUID), ("BLOCK_SIZE", "4096")]);
+    check("oracleasm", &image(&[(32, b"ORCLDISKVOL1")]), &[("LABEL", "VOL1")]);
+    check("ceph_bluestore", &image(&[(0, b"bluestore block device\n")]), &[]);
+    check("DM_snapshot_cow", &image(&[(0, b"SnAp\x01")]), &[]);
+}
+
 /// The size of a block says where the map of an old Mac begins.
 #[test]
 fn the_partition_map_of_an_old_mac() {
@@ -566,6 +620,13 @@ fn damaged_headers() {
         image(&[(4104, b"\x08"), (4302, b"\xff\xff")]),
         image(&[(32, b"NXSB\0\x10"), (0, b"UBI#")]),
         owned(&bcachefs(4096, b"\x98\x16\x08\x59")),
+        image(&[
+            (0, b"\xeb\x58\x90-FVE-FS-"),
+            (0xb0, b"\0\x02"),
+            (512, b"-FVE-FS-"),
+            (576, b"\x46"),
+            (624, b"\x08\0\x01\0\x02\0\x01\0\x0e\0\x07\0\x02\0\x01\0m\0e\0"),
+        ]),
         image(&[
             (512, DDF),
             ((2 << 20) - 512, DDF),

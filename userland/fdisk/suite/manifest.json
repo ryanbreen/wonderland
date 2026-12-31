@@ -314,6 +314,11 @@
     {"id":"gpt-short","argv":["-x","disk"],"source":"gnu","fixture":"gpt-short"},
     {"id": "new-label", "argv": ["-L=never", "disk"], "source": "gnu", "fixture": "fat", "env": {"TERM": "linux"}, "tree": ["disk"], "steps": [{"wait": "Command (m for help):", "row": 7, "any_col": true}, {"send": "I\rtable\rp\rw\r"}, {"exit": true, "terminal_only": true}]},
     {"id": "new-label-protected", "argv": ["-B", "-L=never", "disk"], "source": "gnu", "fixture": "fat", "env": {"TERM": "linux"}, "tree": ["disk"], "steps": [{"wait": "Command (m for help):", "row": 7, "any_col": true}, {"send": "I\rtable\rp\rw\r"}, {"exit": true, "terminal_only": true}]},
-    {"id": "sectors-4096", "argv": ["-b", "4096", "-l", "disk"], "source": "gnu", "fixture": "dos"}
+    {"id": "sectors-4096", "argv": ["-b", "4096", "-l", "disk"], "source": "gnu", "fixture": "dos"},
+    {"id": "others-list", "argv": ["-l", "sun", "nested"], "source": "gnu", "fixture": "others"},
+    {"id": "edit-sun", "argv": ["-L=never", "sun"], "source": "gnu", "fixture": "sun", "env": {"TERM": "linux"}, "tree": ["sun"], "steps": [{"wait": "Command (m for help):", "row": 7, "any_col": true}, {"send": "a\r2\rt\r1\r2\rp\rw\r"}, {"exit": true, "terminal_only": true}]},
+    {"id": "edit-sgi", "argv": ["-L=never", "sgi"], "source": "gnu", "fixture": "sgi", "env": {"TERM": "linux"}, "tree": ["sgi"], "steps": [{"wait": "Command (m for help):", "row": 7, "any_col": true}, {"send": "t\r1\r83\rp\rw\r"}, {"exit": true, "terminal_only": true}]},
+    {"id": "edit-nested", "argv": ["-L=never", "nested"], "source": "gnu", "fixture": "nested", "env": {"TERM": "linux"}, "tree": ["nested"], "steps": [{"wait": "Command (m for help):", "row": 7, "any_col": true}, {"send": "b\rp\rt\ra\r8\rp\rw\rq\r"}, {"exit": true, "terminal_only": true}]},
+    {"id": "edit-adrift", "argv": ["-L=never", "nested"], "source": "manual", "fixture": "adrift", "env": {"TERM": "linux"}, "tree": ["nested"], "steps": [{"wait": "Command (m for help):", "row": 7, "any_col": true}, {"send": "b\rn\rd\rt\ra\r8\rp\rw\rq\r"}, {"exit": true, "terminal_only": true}]}
   ]
 }

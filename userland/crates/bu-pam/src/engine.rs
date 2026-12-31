@@ -1,7 +1,8 @@
 //! A transaction of a program with its rules: what pam_start(3) begins and pam_end(3) ends.
 use crate::{
     code::Code,
-    rules::{Action, Find, Kind, Reader, Rule, Stacks, Step, Target},
+    openpam,
+    rules::{Action, Find, Kind, Reader, Refused, Rule, Stacks, Step, Target},
     Secret,
 };
 use bu_accounts::variables::{listed, RISKY};
@@ -158,6 +159,11 @@ impl Handle {
     pub fn start(program: &str, service: &str, user: Option<&[u8]>) -> Result<Self, Code> {
         Self::start_with(Path::new("/"), program, service, user, crate::modules::find)
     }
+    /// The same with the rules and the modules of FreeBSD.
+    pub fn start_on_freebsd(root: &Path, program: &str, service: &str, user: Option<&[u8]>) -> Result<Self, Code> {
+        let read = |service: &str| (openpam::read(root, crate::modules::freebsd::find, service), Vec::new());
+        Self::begin(read, program, service, user)
+    }
     /// The same below another root directory, and with other modules.
     pub fn start_with(
         root: &Path,
@@ -165,6 +171,19 @@ impl Handle {
         service: &str,
         user: Option<&[u8]>,
         find: Find,
+    ) -> Result<Self, Code> {
+        let read = |service: &str| {
+            let mut reader = Reader::new(root, find);
+            (reader.read(service), reader.said)
+        };
+        Self::begin(read, program, service, user)
+    }
+    /// `read` gives the rules of a service, and what the log has to know.
+    fn begin(
+        read: impl FnOnce(&str) -> (Result<[Stacks; 2], Refused>, Vec<String>),
+        program: &str,
+        service: &str,
+        user: Option<&[u8]>,
     ) -> Result<Self, Code> {
         // Only the last part of a path counts, and no letter is a capital, neither in the name of
         // the file nor in what the modules see. So it is with Debian 13's.
@@ -185,9 +204,8 @@ impl Handle {
             caller: None,
         };
         handle.set(Item::User, user);
-        let mut reader = Reader::new(root, find);
-        let read = reader.read(&handle.service);
-        for line in std::mem::take(&mut reader.said) {
+        let (read, said) = read(&handle.service);
+        for line in said {
             handle.log(ERROR, &format!("PAM {line}"));
         }
         handle.stacks = read.map_err(|why| {
