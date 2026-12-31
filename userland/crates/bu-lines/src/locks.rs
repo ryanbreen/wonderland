@@ -4,6 +4,7 @@ use super::{
     compare::Compare,
     errors::Errors,
     events::Events,
+    includes::Matches,
     more::{Colors, More},
     script::Word,
     spell::Spell,
@@ -381,6 +382,8 @@ impl More {
             | More::Refused(_)
             | More::Newer(_)
             | More::Tab(Tabs::List)
+            | More::Included(Matches::Show | Matches::List, _)
+            | More::CheckPath
             | More::Tag(Tags::List) => Nothing,
             More::Map(_)
             | More::Sign
@@ -461,9 +464,12 @@ impl More {
             | More::View
             | More::CheckTime
             | More::Tag(_)
+            | More::Included(Matches::Go, _)
             | More::Find { split: false } => Names,
             More::Opens(_)
             | More::SplitTag(_)
+            | More::Preview(_)
+            | More::Included(..)
             | More::Hide
             | More::Split { .. }
             | More::SplitNew { .. }

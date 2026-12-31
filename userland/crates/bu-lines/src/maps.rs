@@ -42,6 +42,12 @@ pub enum WindowCommand {
         force: bool,
         hide: bool,
     },
+    /// Close another window by its identity, without going there.
+    Shut {
+        id: usize,
+        force: bool,
+        hide: bool,
+    },
     /// Close all other windows.
     Only {
         force: bool,
@@ -249,6 +255,7 @@ impl Editor {
                 WindowCommand::Go(number) if !many => return Ok(number == 1),
                 WindowCommand::Enter(id) if !many => return Ok(id == self.window_id),
                 WindowCommand::Close { .. }
+                | WindowCommand::Shut { .. }
                 | WindowCommand::Forget(_)
                 | WindowCommand::Go(_)
                 | WindowCommand::Enter(_)

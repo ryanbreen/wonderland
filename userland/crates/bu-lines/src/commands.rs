@@ -2087,8 +2087,9 @@ impl Editor {
                 if ex && !s.trim_ascii().is_empty() {
                     return Err("Invalid command suffix");
                 }
-                if ex && !self.elsewhere.is_empty() {
-                    self.own_window(range)?;
+                let other = range.is_some_and(|(_, at)| at.max(1) != self.window.max(1));
+                if ex && other && !self.elsewhere.is_empty() {
+                    return self.close_numbered(range, force || cmd == b'Q', false, out);
                 }
                 if !ex {
                     self.print_suffix(s)?;

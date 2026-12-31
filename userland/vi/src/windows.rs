@@ -106,6 +106,9 @@ pub(crate) struct Aim {
     pub col: usize,
 }
 
+/// The number of a window that is not there.
+pub(crate) const NONE: usize = usize::MAX;
+
 #[derive(Default)]
 pub(crate) struct Windows {
     layout: Option<Layout>,
@@ -609,7 +612,7 @@ impl Visual {
             if let Some(window) = self.windows.others.get(&id) {
                 let file = window.file;
                 self.close_other(id);
-                self.editor.release(file);
+                self.editor.release(file, false);
             }
             return Ok(true);
         }
@@ -689,30 +692,45 @@ impl Visual {
             let Some(window) = self.windows.others.get(&id) else {
                 continue;
             };
-            let file = window.file;
-            if !force && self.would_lose(file) {
-                result = Err(CHANGED);
-                continue;
+            match self.shut(id, window.file, (force, false), out) {
+                Err(error) if error == CHANGED => result = Err(error),
+                other => other?,
             }
-            self.tell_window("WinClosed", id, file, out);
-            if !self.is_shown_twice(file) && self.editor.awaits("BufWinLeave") {
-                let name = self.editor.name_of(file).unwrap_or_default().to_vec();
-                self.run_unseen(|editor| editor.fire_of("BufWinLeave", &name, file, out))?;
-            }
-            // The commands can have closed the window, or gone there, or left text in it that is
-            // not saved.
-            let still = self.windows.others.get(&id);
-            if still.is_none_or(|window| window.file != file) {
-                continue;
-            }
-            if !force && self.would_lose(file) {
-                result = Err(CHANGED);
-                continue;
-            }
-            self.close_other(id);
-            self.editor.release(file);
         }
         result
+    }
+    /// Close another window of this page that shows a file, unless its text would be lost.
+    fn shut(
+        &mut self,
+        id: usize,
+        file: usize,
+        (force, hide): (bool, bool),
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
+        let force = force || hide;
+        if !force && self.would_lose(file) {
+            return Err(CHANGED);
+        }
+        self.tell_window("WinClosed", id, file, out);
+        if !self.is_shown_twice(file) && self.editor.awaits("BufWinLeave") {
+            let name = self.editor.name_of(file).unwrap_or_default().to_vec();
+            self.run_unseen(|editor| editor.fire_of("BufWinLeave", &name, file, out))?;
+        }
+        // The commands can have closed the window, or gone there, or left text in it that is
+        // not saved.
+        let still = self.windows.others.get(&id);
+        if still.is_none_or(|window| window.file != file) {
+            return Ok(());
+        }
+        if !force && self.would_lose(file) {
+            return Err(CHANGED);
+        }
+        self.close_other(id);
+        self.editor.release(file, hide);
+        if !self.windows.others.contains_key(&self.windows.before) {
+            self.windows.before = NONE;
+        }
+        Ok(())
     }
 
     /// What a command of the command line wants of the windows. Returns whether there was a
@@ -720,11 +738,12 @@ impl Visual {
     fn window_command(&mut self, command: WindowCommand, out: &mut dyn io::Write) -> Result<bool> {
         if self.windows.under.is_some() {
             use WindowCommand::{
-                Close, Enter, Find, Forget, Go, Join, Keep, Key, Only, Resize, Split,
+                Close, Enter, Find, Forget, Go, Join, Keep, Key, Only, Resize, Shut, Split,
             };
             match command {
                 Only { .. } | Resize { .. } => return Ok(true),
                 Close { .. }
+                | Shut { .. }
                 | Enter(_)
                 | Find { .. }
                 | Forget(_)
@@ -813,6 +832,19 @@ impl Visual {
             }
             WindowCommand::Close { force, hide } => return self.close(force, hide, out),
             WindowCommand::Only { force } => self.only(force, out)?,
+            WindowCommand::Shut { id, force, hide } => {
+                let id = id.saturating_sub(crate::scripted::FIRST_WINDOW);
+                match self.windows.others.get(&id).map(|window| window.file) {
+                    Some(file) => {
+                        self.shut(id, file, (force, hide), out)
+                            .map_err(|error| match error {
+                                CHANGED => bu_lines::MODIFIED,
+                                error => error,
+                            })?
+                    }
+                    None => return Ok(false),
+                }
+            }
             WindowCommand::Tab(command) => return self.tab_command(command, out),
             WindowCommand::Forget(file) => {
                 self.forget_on_pages(file);
@@ -926,7 +958,7 @@ impl Visual {
             let still = self.windows.others.get(&id);
             if still.is_some_and(|window| window.file == file) && !self.would_lose(file) {
                 self.close_other(id);
-                self.editor.release(file);
+                self.editor.release(file, false);
             }
         }
         Ok(!kept.is_empty())
@@ -1027,7 +1059,12 @@ impl Visual {
         let ids = self.layout().ids();
         let at = ids.iter().position(|&id| id == current).unwrap_or(0);
         match key {
-            b']' | 29 => return self.tag_key(Tags::Go, n, true, out),
+            b']' | 29 => return self.tag_key(Tags::Go, n, bu_lines::Shows::Window, out),
+            b'}' => return self.preview_key(Tags::Go, count.unwrap_or(0), out),
+            b'i' | 9 | b'd' | 4 => {
+                let keys = (crate::edit::WINDOW, key);
+                return self.include_key(keys, count.unwrap_or(0), out).map(drop);
+            }
             b'f' | 6 | b'F' => return self.open_named(Where::Window, key == b'F', n, out),
             _ => {}
         }
@@ -1059,6 +1096,8 @@ impl Visual {
             }
             b'q' => return self.run_quietly(b"quit", out),
             b'c' => return self.run_quietly(b"close", out),
+            b'z' => return self.run_quietly(b"pclose", out),
+            b'P' => return self.run_unseen(|editor| editor.go_to_preview(out)),
             b'o' => self.only(false, out)?,
             b'w' | b'W' => {
                 let to = match (count, key) {

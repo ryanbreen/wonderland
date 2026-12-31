@@ -18,6 +18,7 @@ mod edit;
 #[cfg(test)]
 mod fold_tests;
 mod format;
+mod infos;
 mod insert;
 mod layout;
 mod line_window;

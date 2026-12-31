@@ -43,6 +43,23 @@ pub enum Tags {
     List,
 }
 
+impl Tags {
+    /// Which definition the commands among them go to.
+    pub(crate) fn step(self, which: usize, n: usize, last: usize) -> Result<usize> {
+        let to = match self {
+            Tags::First => n,
+            Tags::Last => last,
+            _ if last < 2 => return Err("Only one matching tag"),
+            Tags::Next => which + n,
+            _ => which.checked_sub(n).filter(|&to| to > 0).ok_or(FIRST)?,
+        };
+        match to > last {
+            true => Err("At the last matching tag"),
+            false => Ok(to),
+        }
+    }
+}
+
 /// A place where a name is defined.
 #[derive(Clone, Default)]
 pub(crate) struct Definition {
@@ -263,16 +280,7 @@ impl Editor {
                 let at = place.saturating_sub(1);
                 let (all, which) = self.visited(at)?;
                 let last = all.len();
-                let to = match what {
-                    Tags::First => n,
-                    Tags::Last => last,
-                    _ if last < 2 => return Err("Only one matching tag"),
-                    Tags::Next => which + n,
-                    _ => which.checked_sub(n).filter(|&to| to > 0).ok_or(FIRST)?,
-                };
-                if to > last {
-                    return Err("At the last matching tag");
-                }
+                let to = what.step(which, n, last)?;
                 self.open_tag(&all[to - 1], force, out)?;
                 self.tag_stack.visits[at].which = to;
                 if self.note.is_empty() {
@@ -398,7 +406,12 @@ impl Editor {
     }
 
     /// Open the file of a definition, and go to its line.
-    fn open_tag(&mut self, to: &Definition, force: bool, out: &mut dyn Write) -> Result<()> {
+    pub(crate) fn open_tag(
+        &mut self,
+        to: &Definition,
+        force: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         if to.help {
             return self.open_help(to, out);
         }
@@ -437,7 +450,7 @@ impl Editor {
         files
     }
     /// Whether a name is one of the file that is edited, however it is written.
-    fn is_here(&self, path: &[u8]) -> bool {
+    pub(crate) fn is_here(&self, path: &[u8]) -> bool {
         let about = |name: &[u8]| fs::metadata(OsStr::from_bytes(name));
         self.number_of(path) == Some(self.number)
             || matches!((about(path), about(&self.name)), (Ok(a), Ok(b)) if same(&a, &b))

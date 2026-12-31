@@ -19,7 +19,7 @@ use crate::terminal::Step;
 use crate::typing::meaning;
 use crate::windows::{Aim, Windows};
 use bu_bytes::ByteSlice;
-use bu_lines::{Editor, Phase, Tags, CANNOT_OPEN, UNWRITABLE};
+use bu_lines::{Editor, Phase, Shows, Tags, CANNOT_OPEN, UNWRITABLE};
 use bu_screen::Key;
 use std::{cell::RefCell, io, ops::Range, rc::Rc};
 
@@ -205,6 +205,8 @@ pub struct Visual {
     pub(crate) ended: bool,
     /// The message is only what was typed, which the screen loses when it scrolls.
     pub(crate) typed: bool,
+    /// Whether the message is a line that a key has found.
+    pub(crate) found: bool,
     /// A command line started where the output of a command was, so that the whole screen
     /// comes back after it, without what was typed.
     pub(crate) returns: bool,
@@ -451,6 +453,7 @@ impl Visual {
             top: 1,
             ..Default::default()
         };
+        v.windows.before = crate::windows::NONE;
         v.editor.ask = true;
         v.shown = Some(v.editor.number());
         v.sync();
@@ -504,8 +507,8 @@ impl Visual {
         let known: &[u8] = match before {
             Key::Byte(b'z') => b"",
             Key::Byte(b'g') => b"QRx",
-            Key::Byte(b'[' | b']') => b"\x04\t\"*#/dDiI",
-            Key::Byte(WINDOW) => b"\t\x04\x06\x09\x0c\x1a}dDfFgiIPz",
+            Key::Byte(b'[' | b']') => b"\"*#/",
+            Key::Byte(WINDOW) => b"\x06\x0c\x1afFg",
             Key::Byte(b'q') => b":/?",
             _ => b"\x1cK",
         };
@@ -589,6 +592,7 @@ impl Visual {
         self.clipped = false;
         self.counted.clear();
         (self.said, self.typed, self.cut) = (true, false, Cut::Usual);
+        self.found = false;
     }
 
     /// Take back what this key has said.
@@ -1437,9 +1441,13 @@ impl Visual {
                 self.take_aim();
                 let (_, count) = self.take_count()?;
                 let what = if k == 29 { Tags::Jump } else { Tags::Select };
-                let result = self.tag_key(what, count, true, out);
+                let result = self.tag_key(what, count, Shows::Window, out);
                 self.fit();
                 result
+            }
+            (WINDOW_G, b'}') => {
+                let (_, count) = self.take_count()?;
+                self.preview_key(Tags::Jump, count, out)
             }
             (WINDOW_G, b't' | b'T' | 9) => self.command((b'g', k), out),
             (WINDOW, _) => {
@@ -1450,6 +1458,10 @@ impl Visual {
             (b'Z', b'Q') => self.ex(b"q!", out),
             // Vim's reference manual, ]f: the same as gf.
             (b'[' | b']', b'f') => self.command((b'g', b'f'), out),
+            (b'[' | b']', b'i' | b'I' | b'd' | b'D') => {
+                let (_, count) = self.take_count()?;
+                self.include_key((prefix, k), count, out).map(drop)
+            }
             (b'g' | b'[' | b']', _) => self.command((prefix, k), out),
             _ => Err(NOT_HERE),
         }
@@ -1856,7 +1868,13 @@ impl Visual {
             }
         }
         let start = self.pos;
-        let (p, shape) = self.motion(keys, count, op)?;
+        let (p, shape) = match keys {
+            (b'[' | b']', 4 | 9) => match self.include_key(keys, count, out)? {
+                Some(place) => (place, Shape::Exclusive),
+                None => return Ok(()),
+            },
+            _ => self.motion(keys, count, op)?,
+        };
         // Vim's help, quote1: these motions always fill the numbered registers.
         let numbered = keys.0 == 0 && b"%(){}nN".contains(&k);
         let jumps = matches!(
@@ -2112,11 +2130,11 @@ impl Visual {
                 self.go_to_buffer(number, None, out)?;
             }
             (0, 29) => {
-                self.tag_key(Tags::Go, count, false, out)?;
+                self.tag_key(Tags::Go, count, Shows::Here, out)?;
             }
-            (b'g', b']') => self.tag_key(Tags::Select, count, false, out)?,
-            (b'g', 29) => self.tag_key(Tags::Jump, count, false, out)?,
-            (0, 20) => self.tag_key(Tags::Back, count, false, out)?,
+            (b'g', b']') => self.tag_key(Tags::Select, count, Shows::Here, out)?,
+            (b'g', 29) => self.tag_key(Tags::Jump, count, Shows::Here, out)?,
+            (0, 20) => self.tag_key(Tags::Back, count, Shows::Here, out)?,
             (b'g', b'f' | b'F') => self.open_named(Where::Here, k == b'F', count, out)?,
             (0, b'K') => self.open_manual(count, out)?,
             _ => return Ok(false),

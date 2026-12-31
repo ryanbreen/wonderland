@@ -495,7 +495,8 @@ impl Typist for Visual {
         let silent = !self.said || self.failed;
         self.end_keys(out);
         self.fire_mode(out);
-        if !silent && !matches!(self.message.first(), None | Some(b'/' | b'?' | b':' | b'"')) {
+        let echoed = matches!(self.message.first(), None | Some(b'/' | b'?' | b':' | b'"'));
+        if !silent && (!echoed || self.found) {
             let note = String::from_utf8_lossy(&self.message).into_owned();
             self.editor.note_keys(note);
         }

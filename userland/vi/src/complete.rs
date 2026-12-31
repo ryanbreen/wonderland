@@ -75,10 +75,10 @@ pub(crate) enum Prefix {
 }
 
 #[derive(Default)]
-struct Match {
+pub(crate) struct Match {
     text: Vec<u8>,
     /// What a function says of it.
-    offer: Option<Offer>,
+    pub(crate) offer: Option<Offer>,
     /// The name of the file it comes from, if it is not the one that is edited.
     file: Option<Vec<u8>>,
     /// It ends with a word from the next line.
@@ -138,20 +138,20 @@ pub(crate) struct Completion {
     /// What it was before any completion, and how many keys had been typed for the change.
     before: Vec<u8>,
     keys: usize,
-    matches: Vec<Match>,
+    pub(crate) matches: Vec<Match>,
     /// The last match came first.
     backward: bool,
-    selected: Option<usize>,
+    pub(crate) selected: Option<usize>,
     /// The match that is in the text, or none for what was typed.
     shown: Option<usize>,
     /// The first match of the list that the screen shows.
-    first: usize,
+    pub(crate) first: usize,
     /// How many rows the list has on the screen.
     height: usize,
     /// Whether matches are listed on the screen.
     list: bool,
     /// The place of that list, as Completing has it.
-    place: Option<([usize; 4], bool)>,
+    pub(crate) place: Option<([usize; 4], bool)>,
     /// The function is asked again when what is typed changes.
     again: bool,
     /// The matches for complete_info(), once something can ask for them.
@@ -645,7 +645,7 @@ impl Visual {
         Ok(true)
     }
 
-    fn has_choice(&self, name: &[u8]) -> bool {
+    pub(crate) fn has_choice(&self, name: &[u8]) -> bool {
         let mut parts = self.editor.value("completeopt").split(|&b| b == b',');
         parts.any(|part| part == name)
     }
@@ -664,7 +664,7 @@ impl Visual {
         }
     }
 
-    fn visible(&self) -> Vec<usize> {
+    pub(crate) fn visible(&self) -> Vec<usize> {
         let Some(c) = &self.insertion.completion else {
             return Vec::new();
         };
@@ -1244,10 +1244,10 @@ impl Visual {
         let room = cols.saturating_sub(col + bar);
         let (col, width) = match room {
             _ if room >= least => (col, room.min(least.max(whole + 1 + bar))),
-            _ if room > whole => (col, room - 1),
-            _ if room == whole => (col, room),
+            // Only the texts have to be there, and what else there is to say is cut.
+            _ if cols > col + widths[0] => (col, cols - col - 1),
             _ => {
-                let width = whole.min(least).min(cols - bar);
+                let width = widths[0].min(least).min(cols - bar);
                 (cols - bar - width, width)
             }
         };

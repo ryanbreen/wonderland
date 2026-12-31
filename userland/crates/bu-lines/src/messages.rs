@@ -28,6 +28,7 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         true,
     ),
     (super::settings::INVALID, "E474: Invalid argument", true),
+    (super::preview::TWICE, super::preview::TWICE, true),
     (super::script::UNDEFINED, "E121: Undefined variable", true),
     (
         super::script::BAD_EXPRESSION,

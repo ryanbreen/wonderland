@@ -45,6 +45,8 @@ mod fuzzy;
 mod help;
 mod here;
 mod histories;
+mod includes;
+mod infos;
 mod interrupt;
 mod jobs;
 mod journal;
@@ -71,6 +73,7 @@ mod picks;
 mod pieces;
 mod plugins;
 mod popups;
+mod preview;
 mod props;
 mod recovery;
 mod redirect;
@@ -124,6 +127,8 @@ pub use endings::Ending;
 pub use folders::Folder;
 pub use further::width_of;
 pub use histories::{history_of, History};
+pub use includes::{Matches, Wanted};
+pub use infos::Aside;
 use interrupt::sleep_part;
 pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};
 pub use locks::Lock;
@@ -136,8 +141,8 @@ pub use modifiers::unmodified;
 pub use names::{absolute, from_home};
 pub use openers::{Answer, Asks, Coming, KeysAhead, Opener, REFUSED};
 pub use pattern::Pattern;
-pub use picks::PICK;
-pub use popups::{Beside, Closes, Corner, Placed, Popup, NOT_HERE as IN_POPUP};
+pub use picks::{Shows, PICK};
+pub use popups::{Beside, Closes, Corner, Placed, Popup, Role, NOT_HERE as IN_POPUP};
 pub use props::{Floating, Marked};
 pub use recovery::{save_at_panic, Copied};
 pub use script::SAID;
@@ -646,6 +651,11 @@ pub struct Editor {
     /// A screen editor's column, and the text that it has selected.
     pub cursor: usize,
     pub tag_stack: TagStack,
+    /// The tag that the preview window shows, and how high it is to be, if a key says that.
+    previewed: Option<preview::Previewed>,
+    pub preview_height: Option<usize>,
+    /// Whether a file is to show in the pop-up window for the preview.
+    previews: bool,
     /// A list that waits for the number of one of its lines.
     picking: Option<commands::Waiting>,
     pub area: Option<pattern::Area>,

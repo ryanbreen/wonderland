@@ -1505,6 +1505,11 @@ impl Editor {
             self.pattern_given = Some(self.last_pattern.clone());
             return Ok(Number(0));
         }
+        if name == b'#' {
+            // Vim's reference manual, quote_#: a number or a name of a file.
+            self.other = self.named_buffer(&lines.concat())?;
+            return Ok(Number(0));
+        }
         let name = match name {
             b'@' => b'"',
             name if more => name.to_ascii_uppercase(),
@@ -1543,7 +1548,7 @@ impl Editor {
             self.pattern_given = Some(self.last_pattern.clone());
             return Ok(());
         }
-        if !name.is_ascii_alphanumeric() && !b"\"@-_".contains(&name) {
+        if !name.is_ascii_alphanumeric() && !b"\"@-_#".contains(&name) {
             return Err(self.blame(&[name], "Invalid register"));
         }
         let (text, shape) = match text.strip_suffix(b"\n") {

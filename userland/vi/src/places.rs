@@ -1,8 +1,8 @@
 //! Going to what the text at the cursor names: a file, a declaration, a tag, or a page of
 //! the manual. Vim's reference manual, editing.txt, pattern.txt, tagsrch.txt, and various.txt.
-use crate::edit::{word, Result, Visual};
+use crate::edit::{word, Result, Visual, WINDOW};
 use crate::motion::{Pos, Shape};
-use bu_lines::{Editor, Tags};
+use bu_lines::{Editor, Matches, Shows, Tags, Wanted};
 use bu_screen::Key;
 use std::io;
 
@@ -295,7 +295,7 @@ impl Visual {
         &mut self,
         what: Tags,
         count: usize,
-        window: bool,
+        shows: Shows,
         out: &mut dyn io::Write,
     ) -> Result<()> {
         let n = count.max(1);
@@ -306,7 +306,65 @@ impl Visual {
             Some(name) => name.trim_ascii().to_vec(),
             None => self.identifier()?,
         };
-        self.go_by(|editor| editor.find_tag(&name, what, n, window, out))
+        self.go_by(|editor| editor.find_tag(&name, what, n, shows, out))
+    }
+    /// Ctrl-W } and Ctrl-W g } show the word at the cursor as a tag in the preview window, which
+    /// the count makes so many rows high.
+    pub(crate) fn preview_key(
+        &mut self,
+        what: Tags,
+        count: usize,
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
+        self.editor.preview_height = (count > 0).then_some(count);
+        let result = self.tag_key(what, 1, Shows::Preview, out);
+        if !self.editor.picks() {
+            self.editor.preview_height = None;
+        }
+        result
+    }
+
+    /// The keys after [ and ] that look for the word at the cursor in the files that this one
+    /// includes, or for its definition. Returns the place in this text that one leads to.
+    pub(crate) fn include_key(
+        &mut self,
+        (prefix, key): (u8, u8),
+        count: usize,
+        out: &mut dyn io::Write,
+    ) -> Result<Option<Pos>> {
+        let word = self.identifier()?;
+        let what = match key {
+            _ if prefix == WINDOW => Matches::Split,
+            b'i' | b'd' => Matches::Show,
+            b'I' | b'D' => Matches::List,
+            _ => Matches::Go,
+        };
+        let last = self.editor.buffer.len();
+        let wanted = Wanted {
+            text: &word,
+            whole: true,
+            pattern: false,
+            defined: matches!(key, b'd' | b'D' | 4),
+            all: count > 0 || what == Matches::List,
+            which: count.max(1),
+            rows: match prefix {
+                b']' => ((self.pos.row + 1).min(last), last),
+                _ => (1, last),
+            },
+        };
+        let mut place = None;
+        let look = |editor: &mut Editor| {
+            place = editor.seek_included(what, &wanted, false, out)?;
+            Ok(())
+        };
+        match what {
+            Matches::Show | Matches::List => {
+                self.run_unseen(look)?;
+                self.found = self.said;
+            }
+            _ => self.go_by(look)?,
+        }
+        Ok(place.map(|(row, col)| Pos::new(row, col)))
     }
 
     /// Run what may lead to another place or to another file.

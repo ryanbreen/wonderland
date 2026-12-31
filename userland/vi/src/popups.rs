@@ -11,7 +11,7 @@ use crate::{
     typing::encode,
     windows::Window,
 };
-use bu_lines::{colors::Look, Beside, Closes, Corner, Local, Placed, Popup};
+use bu_lines::{colors::Look, Beside, Closes, Corner, Local, Placed, Popup, Role};
 use bu_screen::Key;
 use std::{io, ops::Range};
 
@@ -81,13 +81,13 @@ impl Visual {
         };
         let old = std::mem::replace(window, Window::of_popup(file, window.options().clone()));
         self.tell_files();
-        self.editor.release(old.file());
+        self.editor.release(old.file(), false);
     }
     pub(crate) fn drop_popup(&mut self, id: usize) {
         let id = id.saturating_sub(FIRST_WINDOW);
         if let Some(window) = self.windows.popups.remove(&id) {
             self.tell_files();
-            self.editor.release(window.file());
+            self.editor.release(window.file(), false);
         }
     }
     /// Those whose tab page is closed go with it, and those beside the text of a window with that.
@@ -171,6 +171,13 @@ impl Visual {
                     vi.top += 1;
                     laid = vi.lay_text(popup, there, screen);
                 }
+            }
+            let top = vi.top;
+            if popup.first == 0 {
+                vi.follow_preview(popup.role, laid.room.0);
+            }
+            if vi.top != top {
+                laid = vi.lay_text(popup, there, screen);
             }
             (vi.height, vi.cols) = (laid.room.0.max(1), laid.room.1.max(1));
             vi.editor.text_width = Some(vi.rows().width);
@@ -424,7 +431,11 @@ impl Visual {
             false => self.editor.colors.named(name),
         };
         let usual = |name: &str| self.editor.colors.named(name.as_bytes());
-        let base = named(&color, usual("Pmenu"));
+        let plain = match popup.role {
+            Role::Info => "PmenuSel",
+            _ => "Pmenu",
+        };
+        let base = named(&color, usual(plain));
         let looks = [0, 1, 2, 3].map(|side| named(&popup.looks[side], base));
         let bar = named(&popup.bar_look, usual("PmenuSbar"));
         let thumb = named(&popup.thumb_look, usual("PmenuThumb"));

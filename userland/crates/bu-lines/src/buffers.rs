@@ -589,7 +589,9 @@ impl Editor {
 
     /// Fail in a window that keeps its file, as winfixbuf says.
     fn may_switch(&self, how: Leaving) -> Result<()> {
-        self.not_in_popup()?;
+        if !self.previews {
+            self.not_in_popup()?;
+        }
         match self.flag("winfixbuf") && !how.force && !how.anyway {
             true => Err(FIXED),
             false => Ok(()),
@@ -1586,7 +1588,7 @@ impl Editor {
     }
     /// The number of the file that an argument names: a number, # or %, or a name or a part
     /// of one.
-    fn named_buffer(&mut self, arg: &[u8]) -> Result<usize> {
+    pub(crate) fn named_buffer(&mut self, arg: &[u8]) -> Result<usize> {
         match arg {
             b"%" => return Ok(self.number),
             // Without another file this one stays.
@@ -2269,6 +2271,45 @@ impl Editor {
             false => Err("Another window has this text"),
         }
     }
+    /// Close the window with a number, or this one. Measured: the cursor does not go there.
+    pub(crate) fn close_numbered(
+        &mut self,
+        range: Option<(usize, usize)>,
+        force: bool,
+        hide: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let at = range
+            .map(|(_, at)| at.max(1))
+            .filter(|&at| at != self.window.max(1));
+        let Some(at) = at else {
+            return self.close_window(force, hide, out);
+        };
+        let shapes = self.windows_now(out)?;
+        let page = shapes
+            .iter()
+            .find(|shape| shape.current)
+            .map(|shape| shape.page);
+        let mut here = shapes.iter().filter(|shape| Some(shape.page) == page);
+        let found = here.find(|shape| shape.number == at);
+        let id = found.ok_or(super::ADDRESS)?.id;
+        let command = WindowCommand::Shut { id, force, hide };
+        self.window_command(command, out).map(drop)
+    }
+    /// Close another window.
+    pub(crate) fn shut_window(
+        &mut self,
+        id: usize,
+        force: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let command = WindowCommand::Shut {
+            id,
+            force,
+            hide: false,
+        };
+        self.window_command(command, out).map(drop)
+    }
     /// Make a window where the commands before this one say. Returns the command that comes
     /// first in it, and the rest of the arguments.
     pub(crate) fn make_window(
@@ -2351,7 +2392,23 @@ impl Editor {
         if from != self.number {
             self.left_at.remove(&from);
         }
-        self.window_command(WindowCommand::Alternate(self.number), out)?;
+        self.run_first(first, input, out)
+    }
+    /// The same after a command that can name a file. Measured: that is the other file of the
+    /// window that was split.
+    pub(crate) fn settle_named(
+        &mut self,
+        (from, made, named): (usize, usize, bool),
+        result: Result<()>,
+        first: Option<Vec<u8>>,
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let opened = named && result.is_ok() && self.window_id == made;
+        self.settle_window(from, made, result, None, input, out)?;
+        if opened {
+            self.window_command(WindowCommand::Alternate(self.number), out)?;
+        }
         self.run_first(first, input, out)
     }
     /// Make the file of another window the one that is edited. The text that was here goes
@@ -2387,7 +2444,7 @@ impl Editor {
     }
     /// Let the text of a file go that no window shows any more, unless it is to stay.
     /// Returns whether the file has unsaved text, which always stays.
-    pub fn release(&mut self, number: usize) -> bool {
+    pub fn release(&mut self, number: usize, hide: bool) -> bool {
         let Some(at) = self.others.iter().position(|o| o.number == number) else {
             return false;
         };
@@ -2399,7 +2456,7 @@ impl Editor {
             self.empty_other(at, what);
             return false;
         }
-        if !modified && !self.hides(number) {
+        if !modified && !hide && !self.hides(number) {
             self.empty_other(at, Deletion::Unload);
         } else {
             let name = self.others[at].name.clone();

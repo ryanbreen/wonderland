@@ -9,10 +9,12 @@ use super::{
     events::Events,
     folders::Reach,
     help::Help,
+    includes::Matches,
     maps::{self, MapCommand, Side as Place, Size, WindowCommand},
     modifiers::Modifier,
     pattern::Pattern,
-    picks::Picking,
+    picks::{Picking, Shows},
+    preview::Preview,
     seen,
     sessions::Saved,
     settings::Scope,
@@ -72,6 +74,12 @@ pub(crate) enum More {
     /// Open windows for files of the lists.
     Opens(Opens),
     SplitTag(Tags),
+    /// The commands of the preview window, in preview.rs.
+    Preview(Preview),
+    /// Looking for something in the files that this one includes, in includes.rs. With `true` it is
+    /// a definition.
+    Included(Matches, bool),
+    CheckPath,
     /// Go to a buffer by its number or its name, or list them.
     Buffer,
     Step(Step),
@@ -555,6 +563,29 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("tjump", 2, More::Tag(Tags::Jump)),
     ("stselect", 3, More::SplitTag(Tags::Select)),
     ("stjump", 3, More::SplitTag(Tags::Jump)),
+    ("ptag", 2, More::Preview(Preview::Tag(Tags::Go))),
+    ("ppop", 2, More::Preview(Preview::Tag(Tags::Back))),
+    ("ptnext", 3, More::Preview(Preview::Tag(Tags::Next))),
+    ("ptprevious", 3, More::Preview(Preview::Tag(Tags::Previous))),
+    ("ptNext", 3, More::Preview(Preview::Tag(Tags::Previous))),
+    ("ptfirst", 3, More::Preview(Preview::Tag(Tags::First))),
+    ("ptrewind", 3, More::Preview(Preview::Tag(Tags::First))),
+    ("ptlast", 3, More::Preview(Preview::Tag(Tags::Last))),
+    ("ptselect", 3, More::Preview(Preview::Tag(Tags::Select))),
+    ("ptjump", 3, More::Preview(Preview::Tag(Tags::Jump))),
+    ("pedit", 3, More::Preview(Preview::Edit)),
+    ("pbuffer", 2, More::Preview(Preview::Buffer)),
+    ("pclose", 2, More::Preview(Preview::Close)),
+    ("psearch", 2, More::Included(Matches::Preview, false)),
+    ("isearch", 2, More::Included(Matches::Show, false)),
+    ("ilist", 2, More::Included(Matches::List, false)),
+    ("ijump", 2, More::Included(Matches::Go, false)),
+    ("isplit", 3, More::Included(Matches::Split, false)),
+    ("dsearch", 2, More::Included(Matches::Show, true)),
+    ("dlist", 3, More::Included(Matches::List, true)),
+    ("djump", 2, More::Included(Matches::Go, true)),
+    ("dsplit", 3, More::Included(Matches::Split, true)),
+    ("checkpath", 3, More::CheckPath),
     ("fold", 2, More::Fold),
     ("foldclose", 5, More::TurnFolds { open: false }),
     ("folddoopen", 5, More::DoInFolds { closed: false }),
@@ -976,15 +1007,6 @@ impl End {
 }
 
 impl Editor {
-    /// Fail if a number names another window than the current one.
-    pub(crate) fn own_window(&self, range: Option<(usize, usize)>) -> Result<()> {
-        match range {
-            Some((_, at)) if at > self.windows.max(1) => Err(ADDRESS),
-            Some((_, at)) if at.max(1) != self.window.max(1) => Err(ONE_WINDOW),
-            _ => Ok(()),
-        }
-    }
-
     /// The first one of what a command counts, this one, and the last one.
     pub(crate) fn units(&self, unit: Unit) -> (usize, usize, usize) {
         match unit {
@@ -1037,7 +1059,10 @@ impl Editor {
             .count();
         let own = self.own_unit(&rest[..letters]);
         let is_own = own.is_some();
-        let unit = own.or_else(|| command(&mut &rest[..]).and_then(|(what, _)| what.unit()));
+        let unit = own.or_else(|| match &rest[..letters] {
+            b"q" | b"qu" | b"qui" | b"quit" => Some(Unit::Window),
+            _ => command(&mut &rest[..]).and_then(|(what, _)| what.unit()),
+        });
         let Some(unit) = unit.filter(|_| any) else {
             return Ok(None);
         };
@@ -1119,7 +1144,6 @@ fn history_range(args: &[u8]) -> Option<(isize, isize)> {
 const NOT_FOUND: &str = "Cannot find the file in path";
 const NO_MORE: &str = "No more such files in path";
 pub(crate) const NO_RANGE: &str = "No range allowed";
-const ONE_WINDOW: &str = "Only the current window can be closed by its number";
 
 impl More {
     /// What it is if it changes how another command runs, which is what comes after it.
@@ -1143,6 +1167,7 @@ impl More {
             More::Buffer | More::DeleteBuffer(_) | More::SplitBuffer | More::CheckTime => {
                 Some(Unit::Buffer)
             }
+            More::Preview(Preview::Buffer) => Some(Unit::Buffer),
             More::Each(List::Buffers) => Some(Unit::Buffer),
             More::Each(List::Arguments) | More::Arguments(_) => Some(Unit::Argument),
             More::EachWindow | More::Close | More::Hide | More::Only | More::Resize => {
@@ -1158,6 +1183,7 @@ impl More {
             More::Step(_)
             | More::Tag(_)
             | More::SplitTag(_)
+            | More::Preview(Preview::Tag(_))
             | More::Find { .. }
             | More::Split { .. }
             | More::SplitNew { .. }
@@ -1206,6 +1232,9 @@ impl More {
             | More::Opens(Opens::Drop)
             | More::Tag(Tags::Select | Tags::Jump)
             | More::SplitTag(Tags::Select | Tags::Jump)
+            | More::Preview(Preview::Tag(Tags::Select | Tags::Jump))
+            | More::Preview(Preview::Edit | Preview::Close)
+            | More::CheckPath
             | More::Scripted
             | More::Events(_)
             | More::Messages
@@ -1253,6 +1282,7 @@ impl More {
                 | More::View
                 | More::Split { .. }
                 | More::SplitNew { .. }
+                | More::Preview(Preview::Edit)
         )
     }
 
@@ -1285,6 +1315,9 @@ impl More {
                 | More::Spell(Spell::Info)
                 | More::Tag(Tags::List | Tags::Select | Tags::Jump)
                 | More::SplitTag(Tags::Select | Tags::Jump)
+                | More::Preview(Preview::Tag(Tags::Select | Tags::Jump))
+                | More::Included(Matches::List, _)
+                | More::CheckPath
         )
     }
 
@@ -1302,6 +1335,7 @@ impl More {
                 | More::Buffer
                 | More::SplitBuffer
                 | More::Find { .. }
+                | More::Preview(Preview::Edit | Preview::Buffer)
                 | More::Arguments(Arguments::Edit)
                 | More::Tab(Tabs::New | Tabs::Find)
         )
@@ -1455,12 +1489,13 @@ impl Editor {
         name: &[u8],
         what: Tags,
         which: usize,
-        window: bool,
+        shows: Shows,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let what = match window {
-            true => More::SplitTag(what),
-            false => More::Tag(what),
+        let what = match shows {
+            Shows::Window => More::SplitTag(what),
+            Shows::Here => More::Tag(what),
+            Shows::Preview => More::Preview(Preview::Tag(what)),
         };
         let mut nothing = std::io::empty();
         let mut input = Input::typed(&mut nothing);
@@ -1665,15 +1700,18 @@ impl Editor {
             }
             More::Hide => {
                 // Closing the window hides its text.
-                self.own_window(range)?;
-                return self.close_window(false, true, out);
+                return self.close_numbered(range, false, true, out);
             }
             More::Close => {
-                self.own_window(range)?;
-                return self.close_window(bang, false, out);
+                return self.close_numbered(range, bang, false, out);
             }
             More::Only => {
-                self.own_window(range)?;
+                if let Some((_, at)) = range {
+                    let known = at.max(1) == self.window.max(1);
+                    if !known && !self.window_command(WindowCommand::Go(at.max(1)), out)? {
+                        return Err(ADDRESS);
+                    }
+                }
                 self.window_command(WindowCommand::Only { force: bang }, out)?;
             }
             More::Split { across, view } => {
@@ -1698,7 +1736,8 @@ impl Editor {
                 if view && result.is_ok() {
                     self.set_flag("readonly", true);
                 }
-                return self.settle_window(from, made, result, first, input, out);
+                let named = !args.is_empty();
+                return self.settle_named((from, made, named), result, first, input, out);
             }
             More::SplitNew { across } => {
                 let from = self.number;
@@ -1733,14 +1772,23 @@ impl Editor {
                     }
                 });
                 self.by_number = false;
-                return self.settle_window(from, made, result, first, input, out);
+                let named = !args.is_empty();
+                return self.settle_named((from, made, named), result, first, input, out);
             }
             More::Tag(what @ (Tags::Select | Tags::Jump)) => {
-                return self.choose_tag(what, false, args, bang, input, out)
+                return self.choose_tag(what, Shows::Here, args, bang, input, out)
             }
             More::SplitTag(what @ (Tags::Select | Tags::Jump)) => {
-                return self.choose_tag(what, true, args, bang, input, out)
+                return self.choose_tag(what, Shows::Window, args, bang, input, out)
             }
+            More::Preview(what) => return self.preview(what, bang, range, args, input, out),
+            More::Included(what, defined) => {
+                return self.search_included((what, defined), bang, range, args, out)
+            }
+            More::CheckPath if !args.is_empty() => {
+                return Err(self.blame(args, "Trailing characters"));
+            }
+            More::CheckPath => return self.check_path(bang, out),
             More::Tag(what) => return self.tags(what, args, range.map(|r| r.1), bang, out),
             More::SplitTag(_) => {
                 let from = self.number;

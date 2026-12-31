@@ -1497,17 +1497,16 @@ impl Editor {
         }
     }
     fn close_list_window(&mut self, window: usize, out: &mut dyn Write) -> Result<()> {
-        let before = self.window_id;
         let (force, hide) = (false, false);
-        if window == before {
-            self.window_command(WindowCommand::Close { force, hide }, out)?;
-            return Ok(());
-        }
-        if self.window_command(WindowCommand::Enter(window), out)? {
-            self.window_command(WindowCommand::Close { force, hide }, out)?;
-            self.window_command(WindowCommand::Enter(before), out)?;
-        }
-        Ok(())
+        let command = match window == self.window_id {
+            true => WindowCommand::Close { force, hide },
+            false => WindowCommand::Shut {
+                id: window,
+                force,
+                hide,
+            },
+        };
+        self.window_command(command, out).map(drop)
     }
     fn open_list_window(
         &mut self,

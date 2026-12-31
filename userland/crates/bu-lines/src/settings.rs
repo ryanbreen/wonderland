@@ -480,10 +480,8 @@ const KEPT: &[&str] = &[
     "completefunc",
     "completefuzzycollect",
     "completeitemalign",
-    "completepopup",
     "cryptmethod",
     "debug",
-    "define",
     "delcombine",
     "dictionary",
     "eadirection",
@@ -509,8 +507,6 @@ const KEPT: &[&str] = &[
     "imdisable",
     "iminsert",
     "imsearch",
-    "include",
-    "includeexpr",
     "indentkeys",
     "infercase",
     "insertmode",
@@ -539,9 +535,6 @@ const KEPT: &[&str] = &[
     "operatorfunc",
     "patchexpr",
     "patchmode",
-    "previewheight",
-    "previewpopup",
-    "previewwindow",
     "printdevice",
     "printencoding",
     "printfont",
@@ -2065,6 +2058,12 @@ impl Editor {
             if s.first().is_some_and(|b| !blank(b)) {
                 return Err(INVALID);
             }
+            if key == "previewwindow" && on {
+                let window = self.preview_window(&mut std::io::sink())?;
+                if window.is_some_and(|shape| shape.id != self.window_id) {
+                    return Err(super::preview::TWICE);
+                }
+            }
             match key {
                 "binary" => self.set_binary(on),
                 "modifiable" if on && self.runs_in(self.number) => {
@@ -2730,9 +2729,7 @@ fn without_lacking(key: &str, value: &[u8]) -> Option<Vec<u8>> {
         "virtualedit" => among(part, &["block", "insert", "all"]),
         // Tags, spelling, dictionaries, and definitions.
         "complete" => starts(part, &["k", "s"]) || among(part, &["d", "]", "t"]),
-        "completeopt" => {
-            among(part, &["fuzzy", "nosort", "popup", "popuphidden", "preinsert"])
-        }
+        "completeopt" => among(part, &["fuzzy", "nosort", "preinsert"]),
         "display" => part == b"uhex",
         "breakindentopt" => part.starts_with(b"list:"),
         // One row of a line that has many.
@@ -2891,15 +2888,17 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "complete" => value
             .split(|&b| b == b',')
             .all(|part| [&b"."[..], b"w", b"b", b"u", b"U", b"i"].contains(&part)),
-        // No match has more to show than its text, which is what preview is for.
+        "completepopup" | "previewpopup" => super::infos::Frame::parse(value).is_some(),
         "completeopt" => value.split(|&b| b == b',').all(|part| {
-            let known: [&[u8]; 7] = [
+            let known: [&[u8]; 9] = [
                 b"",
                 b"menu",
                 b"menuone",
                 b"longest",
                 b"noinsert",
                 b"noselect",
+                b"popup",
+                b"popuphidden",
                 b"preview",
             ];
             known.contains(&part)

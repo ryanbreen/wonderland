@@ -97,11 +97,11 @@ impl Editor {
             editor.set_window_options(&there);
             editor.option_in(b"", option)
         };
-        if shape.file != self.number {
-            return Ok(self.see_options_of(shape.file, see).flatten());
-        }
         let own = self.window_options();
-        let value = see(self);
+        let value = match shape.file == self.number {
+            true => see(self),
+            false => self.see_options_of(shape.file, see).flatten(),
+        };
         self.set_window_options(&own);
         Ok(value)
     }
@@ -242,8 +242,12 @@ impl Editor {
                 let shape = self.window_named(&one(given, 0), out)?;
                 let kind = match shape {
                     None => "unknown",
+                    Some(shape) if self.popup_for(super::Role::Preview) == Some(shape.id) => {
+                        "preview"
+                    }
                     Some(shape) if self.popup(shape.id).is_some() => "popup",
                     Some(shape) if shape.current && self.aside.is_some() => "command",
+                    Some(shape) if self.is_preview(&shape, out)? => "preview",
                     Some(shape) => match self.shows_list(shape.file) {
                         Some(true) => "loclist",
                         Some(false) => "quickfix",

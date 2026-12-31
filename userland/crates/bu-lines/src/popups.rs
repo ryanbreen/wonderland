@@ -65,6 +65,15 @@ const CLOSES: [(&str, Closes); 3] = [
     ("click", Closes::Click),
 ];
 
+/// What a pop-up window is for, if the editor made it itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Role {
+    #[default]
+    Own,
+    Preview,
+    Info,
+}
+
 /// A property of a text that a pop-up window stands beside.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Beside {
@@ -79,6 +88,7 @@ pub struct Beside {
 pub struct Popup {
     /// The identity of the window.
     pub id: usize,
+    pub role: Role,
     /// The tab page that shows it, or all do.
     pub page: Option<usize>,
     pub hidden: bool,
@@ -191,6 +201,7 @@ impl Popup {
     fn new(id: usize, page: usize) -> Self {
         Self {
             id,
+            role: Role::Own,
             page: Some(page),
             hidden: false,
             corner: Corner::default(),
@@ -315,7 +326,7 @@ impl Editor {
     }
 
     /// The text that a function gives to a pop-up window, with the properties of each line.
-    fn popup_text(&mut self, file: usize, value: &Value) -> Result<()> {
+    pub(crate) fn popup_text(&mut self, file: usize, value: &Value) -> Result<()> {
         let mut props = Vec::new();
         let mut lines = Vec::new();
         match value {
@@ -354,13 +365,12 @@ impl Editor {
         self.there_do(file, fill).unwrap_or(Ok(()))
     }
     /// Make a text for a pop-up window alone.
-    fn new_popup_text(&mut self) -> Result<usize> {
+    pub(crate) fn new_popup_text(&mut self, kind: &[u8]) -> Result<usize> {
         let file = self.new_text(b"");
         self.there_do(file, |editor| -> Result<()> {
-            let text = |text: &str| Text(text.into());
             for (name, value) in [
-                (&b"l:buftype"[..], text("popup")),
-                (b"l:bufhidden", text("wipe")),
+                (&b"l:buftype"[..], Text(kind.to_vec())),
+                (b"l:bufhidden", Text(b"wipe".to_vec())),
                 (b"l:swapfile", Number(0)),
                 (b"l:buflisted", Number(0)),
                 (b"l:undolevels", Number(-1)),
@@ -396,14 +406,12 @@ impl Editor {
         let own = file.is_none();
         let file = match file {
             Some(file) => file,
-            None => self.new_popup_text()?,
+            None => self.new_popup_text(b"popup")?,
         };
         self.popped = 0;
         self.window_command(WindowCommand::Pop(file), out)?;
         let id = self.popped;
-        let mut popup = Popup::new(id, self.page_id);
-        popup.home = self.window_id.max(FIRST_WINDOW);
-        self.popups.push(popup);
+        self.add_popup(id, Role::Own);
         let mut make = || -> Result<()> {
             if own {
                 self.popup_text(file, what)?;
@@ -424,8 +432,18 @@ impl Editor {
         }
         Ok(number(id))
     }
+    pub(crate) fn add_popup(&mut self, id: usize, role: Role) {
+        let mut popup = Popup::new(id, self.page_id);
+        (popup.home, popup.role) = (self.window_id.max(FIRST_WINDOW), role);
+        self.popups.push(popup);
+    }
     /// What the functions with a purpose have as options where nobody says otherwise.
-    fn usual_options(&mut self, name: &[u8], wanted: &Value, out: &mut dyn Write) -> Result<Value> {
+    pub(crate) fn usual_options(
+        &mut self,
+        name: &[u8],
+        wanted: &Value,
+        out: &mut dyn Write,
+    ) -> Result<Value> {
         let text = |text: &str| Text(text.into());
         let list = |all: &[i64]| Value::from(all.iter().map(|n| Number(*n)).collect::<Vec<_>>());
         let around = || ("padding", list(&[0, 1, 0, 1]));
@@ -528,7 +546,7 @@ impl Editor {
         }))
     }
     /// Take what is new of the options. Those for the place alone are for popup_move() too.
-    fn take_popup_options(
+    pub(crate) fn take_popup_options(
         &mut self,
         id: usize,
         wanted: &Value,
@@ -1062,8 +1080,10 @@ impl Editor {
                 Number(0)
             }
             b"popup_filter_menu" | b"popup_filter_yesno" => self.usual_filter(name, given, out)?,
-            // The messages and the menu of a completion have windows of no such kind here.
-            b"popup_findecho" | b"popup_findinfo" | b"popup_findpreview" => Number(0),
+            // The messages have windows of no such kind here.
+            b"popup_findecho" => Number(0),
+            b"popup_findinfo" => number(self.popup_for(Role::Info).unwrap_or(0)),
+            b"popup_findpreview" => number(self.popup_for(Role::Preview).unwrap_or(0)),
             b"popup_getoptions" => match self.popup_named(&given[0], out)? {
                 Some(id) => self.popup_options(id, out)?,
                 None => dictionary([]),

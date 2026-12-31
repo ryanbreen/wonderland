@@ -264,6 +264,22 @@ pub(crate) fn of_more<'a>(editor: &Editor, command: More, args: &'a [u8]) -> End
                 ..end(editor, args, from, Ends::Comment)
             }
         }
+        // A word goes on to the end of the line, and a bar can come after a pattern.
+        More::Included(..) => {
+            let digits = args[start..].iter().take_while(|b| b.is_ascii_digit());
+            let from = start + digits.count();
+            let from = from + blanks(&args[from..]);
+            match args.get(from) {
+                Some(b'/') => {
+                    let from = after_pattern(args, from, editor.flag("magic"));
+                    End {
+                        quotes: false,
+                        ..end(editor, args, from, Ends::Comment)
+                    }
+                }
+                _ => end(editor, args, 0, Ends::Break),
+            }
+        }
         // The key can be a bar.
         More::WindowKey => end(editor, args, start + 1, Ends::Comment),
         // The name of the register can be a quotation mark.
