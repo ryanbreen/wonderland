@@ -258,6 +258,9 @@ or
 .B fc \-s [OLD=NEW] [FIRST]
 Run a command again, with the first OLD in it changed to NEW.
 .SH JOBS AND TRAPS
+A psh whose effective user or group is not the real one goes back to the real ones before
+it reads anything, and ends if it cannot.
+.PP
 .BR bg ", " fg ", " jobs ", " kill ,
 and
 .B wait

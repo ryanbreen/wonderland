@@ -1,0 +1,13 @@
+alias a=b c='d e' "x y"=z; alias c; alias | sort; unalias a; alias a; echo $?; unalias a; echo $?; unalias -a; alias; unalias; echo $?; alias -p; echo $?; unalias -x; echo $?; alias =x; alias a=; alias a; alias 'q'="it's"; alias q
+%%
+alias e='echo hi' f='e there'
+f; e
+alias n='echo ' m=mm; n m; alias if=fi; if true; then echo k; fi
+alias w='while' x='echo a; echo'; w false; do :; done; x b
+alias r='r x'; r; alias e2=e; e2; \e; 'e'; for q in e; do $q; done; a=1 e
+alias l='echo a
+echo b'; 
+l c
+%%
+a="'"; b="''"; c="'a'"; d="a'"; e="a''b'c"; f=; g="
+'"; set | grep -A1 '^[a-g]='; export g; export -p | grep -A1 g=; alias x="'"; alias

@@ -1,0 +1,25 @@
+{
+  "entries": [
+    {
+      "path": ".profile",
+      "kind": "file",
+      "text": "echo \"profile $-\"\nseen=yes\n"
+    },
+    {
+      "path": "env.sh",
+      "kind": "file",
+      "text": "echo \"env $-\"\nPS1='% '\n"
+    },
+    {
+      "path": "script",
+      "kind": "file",
+      "text": "echo \"$0 $# $*\"\nexit 3\n"
+    },
+    {
+      "path": "tool",
+      "kind": "file",
+      "mode": "0755",
+      "text": "echo \"tool $0 $1\"\n"
+    }
+  ]
+}

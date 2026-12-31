@@ -2284,6 +2284,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dash"
+version = "0.1.0"
+dependencies = [
+ "bu-shell",
+ "bu-sys",
+]
+
+[[package]]
 name = "date"
 version = "0.1.5"
 dependencies = [

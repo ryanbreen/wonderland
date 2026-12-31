@@ -88,6 +88,8 @@ pub struct Dialect {
     pub hiding: bool,
     /// The quotes in the text of `"${x/pattern/text}"` stay, as up to 4.2.
     pub kept_quotes: bool,
+    /// Whether dash keeps the texts of commands, for the lines about jobs.
+    pub texts: bool,
     /// That of the locale, which only bash wants to know.
     pub charset: Charset,
 }

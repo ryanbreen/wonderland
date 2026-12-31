@@ -25,7 +25,7 @@ use std::{
     path::Path,
 };
 
-/// A pipe holds this much without a reader.
+/// Most pipes hold this much without a reader.
 const PIPE_ROOM: usize = 4096;
 
 /// Process substitutions use the numbers from this one down. A script with
@@ -39,6 +39,20 @@ impl Shell {
     pub fn redirect(&mut self, redirects: &[Redirect]) -> Flow<bool> {
         for redirect in redirects {
             if !self.redirect_one(redirect)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// The same in a process that is there for this command only, which holds nothing of what it
+    /// had before. The next one could wait for the end of that, or open a copy of it.
+    pub fn redirect_for_good(&mut self, redirects: &[Redirect]) -> Flow<bool> {
+        let scope = self.saved.len();
+        for redirect in redirects {
+            let opened = self.redirect_one(redirect);
+            self.keep(scope);
+            if !opened? {
                 return Ok(false);
             }
         }
@@ -123,16 +137,20 @@ impl Shell {
         let mut source = b"here-document".to_vec();
         let opened = match &redirect.target {
             Target::Here { body, .. } => {
-                let text = match body.get() {
-                    Some(word) => self.expand_document(word)?,
+                let text = match body.get().map(|word| self.expand_document(word)) {
+                    // There an error does not end the shell of itself.
+                    Some(Err(Unwind::Abort)) if self.dash => return Ok(false),
+                    Some(text) => text?,
                     None => Vec::new(),
                 };
-                here_document(&text).map_err(|error| (b"here-document".to_vec(), error))
+                let opened = self.here_document(&text);
+                opened.map_err(|error| (b"here-document".to_vec(), error))
             }
             Target::Text(word) => {
                 let mut text = self.expand_text(word)?;
                 text.push(b'\n');
-                here_document(&text).map_err(|error| (b"here-document".to_vec(), error))
+                let opened = self.here_document(&text);
+                opened.map_err(|error| (b"here-document".to_vec(), error))
             }
             Target::Duplicate { word, output } => {
                 let Some(name) = self.redirect_name(word)? else {
@@ -140,6 +158,11 @@ impl Shell {
                 };
                 if let Some(variable) = &redirect.variable {
                     return self.duplicate_chosen(variable, &name);
+                }
+                if self.dash && !crate::dash::is_descriptor(&name) {
+                    self.line = self.own.read.max(1);
+                    self.error(b"Syntax error: Bad fd number");
+                    return Err(self.abort());
                 }
                 let number = name.strip_suffix(b"-").unwrap_or(&name);
                 let number = number.iter().all(u8::is_ascii_digit);
@@ -185,7 +208,8 @@ impl Shell {
                         // Opening a FIFO can wait for a long time.
                         Err(error) if error.kind() == io::ErrorKind::Interrupted => {
                             let user = self.interactive && self.traps.interrupting().is_some();
-                            if user || self.traps.ending().is_some() {
+                            let key = self.dash && self.traps.ending_work().is_some();
+                            if user || key || self.traps.ending().is_some() {
                                 self.run_traps()?;
                             }
                             if user {
@@ -223,6 +247,11 @@ impl Shell {
                     return both(self, done);
                 }
                 Ok(done)
+            }
+            Err((name, error)) if self.dash => {
+                let text = crate::dash::cannot_open(self, &redirect.target, &name, &error);
+                self.error(&text);
+                Ok(false)
             }
             Err((name, error)) => {
                 let reason = if error.get_ref().is_some() {
@@ -292,7 +321,11 @@ impl Shell {
         let mut job = self.new_job(std::rc::Rc::default());
         // In bash an interrupt reaches these commands with the shell.
         let place = (!self.bash).then_some((&mut job, false));
-        let loops = if self.bash { self.loops } else { 0 };
+        let loops = if self.bash || self.dash {
+            self.loops
+        } else {
+            0
+        };
         match self.spawn(place)? {
             Fork::Child => {
                 self.loops = loops;
@@ -363,7 +396,7 @@ impl Shell {
             // because the process ends here.
             let _ = sys::replace(reader.as_raw_fd(), 0);
             (1..3).for_each(sys::close);
-            let _ = bu_sys::accounts::session::close_from(3);
+            close_rest();
             let answer = loop {
                 match sys::read(0, &mut [0]) {
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
@@ -382,6 +415,51 @@ impl Shell {
         }
         let _ = sys::replace(writer.as_raw_fd(), writer.as_raw_fd());
         Ok(Some(File::from(writer)))
+    }
+
+    /// A descriptor that reads the text. What does not fit in a pipe is in a file in the other
+    /// shells, so that a program can seek in it. In dash, and where no file can be, a process
+    /// writes it to a pipe.
+    fn here_document(&mut self, text: &Bytes) -> io::Result<File> {
+        if text.len() > PIPE_ROOM && !self.dash {
+            if let Ok(file) = nameless_file(text) {
+                return Ok(file);
+            }
+        }
+        let (reader, mut writer) = io::pipe()?;
+        // Nobody reads yet, and a pipe can have less room than most. A process of its own writes
+        // what does not fit. It ends with the last reader, and nobody has to wait for it.
+        bu_sys::nonblocking(writer.as_fd())?;
+        let mut rest = &text[..];
+        while !rest.is_empty() {
+            match writer.write(rest) {
+                Ok(count) => rest = &rest[count..],
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) => return Err(error),
+            }
+        }
+        if rest.is_empty() {
+            return Ok(File::from(OwnedFd::from(reader)));
+        }
+        let started = self.start_apart(false, |_| {
+            // It holds nothing that a reader could wait for, and no reader of its own. No handle
+            // of a number closes it later, because the process ends here.
+            sys::close(reader.as_raw_fd());
+            if sys::replace(writer.as_raw_fd(), 1).is_err() {
+                sys::leave(1);
+            }
+            [0, 2].into_iter().for_each(sys::close);
+            close_rest();
+            sys::wait_again(1);
+            // This fails if the reader ends early.
+            let _ = crate::shell::write_all(1, rest);
+            sys::leave(0)
+        });
+        match started {
+            Some(_) => Ok(File::from(OwnedFd::from(reader))),
+            None => Err(io::ErrorKind::WouldBlock.into()),
+        }
     }
 
     fn report(&self, fd: i32, result: io::Result<()>) -> bool {
@@ -667,13 +745,18 @@ pub fn copy(fd: i32) -> io::Result<i32> {
     sys::duplicate(fd, sys::FIRST_COPY).or_else(|_| sys::duplicate(fd, 3))
 }
 
-/// A descriptor that reads the text.
-fn here_document(text: &Bytes) -> io::Result<File> {
-    if text.len() <= PIPE_ROOM {
-        let (reader, mut writer) = io::pipe()?;
-        writer.write_all(text)?;
-        return Ok(File::from(std::os::fd::OwnedFd::from(reader)));
+/// Close every descriptor from 3 up. Where the system can neither do that nor list them, as
+/// without `/proc`, it is each number that one can have, or the first million of them.
+fn close_rest() {
+    if bu_sys::accounts::session::close_from(3).is_err() {
+        let most = sys::limit(sys::Limit::Files).ok().and_then(|[soft, _]| soft);
+        let most = most.map_or(1 << 20, |most| most.min(1 << 20)) as i32;
+        (3..most).for_each(sys::close);
     }
+}
+
+/// A file that has the text, and no name.
+fn nameless_file(text: &Bytes) -> io::Result<File> {
     let directory = std::env::temp_dir();
     for attempt in 0.. {
         let name = format!("bu-shell-here-{}-{attempt}", std::process::id());

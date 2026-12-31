@@ -1,0 +1,12 @@
+echo x >a; rm -f b; [ a -nt b ]; echo $?; [ b -ot a ]; echo $?; [ b -nt a ]; echo $?; [ a -ot b ]; echo $?; [ b -nt b ]; echo $?; [ a -ef b ]; echo $?; [ b -ef b ]; echo $?
+%%
+for n in '5\r' '5\n' '5 ' '5\t' '5\f' '5\v' '5 \r\n ' '\r5' '5x' '5 x' ''; do x=$(printf "${n}x"); x=${x%x}; [ "$x" -eq 5 ]; echo $?; done
+%%
+[ ! ! -n x ]
+echo "$?"
+[ ! ! x ]; echo $?
+[ ! ! ! x ]; echo $?
+[ ! ! = x ]; echo $?
+[ ! -n x ]; echo $?
+[ ! ! -n '' ]; echo $?
+[ ! ! ! -n x ]; echo $?

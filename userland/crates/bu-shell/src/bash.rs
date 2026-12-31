@@ -836,7 +836,7 @@ pub fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             return Ok(1);
         }
         for name in names {
-            shell.hashed.insert(name.clone(), (path.clone(), 0));
+            shell.hashed.insert(name.clone(), (path.clone(), 0, true));
         }
         return Ok(0);
     }
@@ -859,7 +859,7 @@ pub fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         if !has(b'l') {
             text.extend(b"hits\tcommand\n");
         }
-        for (name, (path, uses)) in &shell.hashed {
+        for (name, (path, uses, _)) in &shell.hashed {
             if has(b'l') {
                 text.extend(reusable(name, path));
             } else {
@@ -881,7 +881,7 @@ pub fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             }
         } else if has(b't') {
             let path = shell.remembered(name);
-            if let Some((_, uses)) = shell.hashed.get_mut(name) {
+            if let Some((_, uses, _)) = shell.hashed.get_mut(name) {
                 *uses += 1;
             }
             match path {
@@ -902,7 +902,8 @@ pub fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             shell.hashed.remove(name);
             if let crate::exec::Found::Path(path) = shell.look_up(name) {
                 // Without a `PATH` only this remembers one.
-                shell.hashed.entry(name.clone()).or_insert((path, 0)).1 = 0;
+                let known = shell.hashed.entry(name.clone());
+                known.or_insert((path, 0, false)).1 = 0;
             } else {
                 status = missing(shell);
             }

@@ -1,0 +1,90 @@
+echo ${abc
+%%
+echo ${x!y}
+%%
+echo ${x:}
+%%
+echo ${}
+%%
+echo ${x/a/b}
+%%
+echo ${x:1:2}
+%%
+echo ${#}
+%%
+echo ${#x}
+%%
+echo ${##} ${#-} ${#?}
+%%
+x=abc; echo ${x#a} ${x%c} ${x##*b} ${x%%b*}
+%%
+echo ${x?}; echo after
+%%
+echo ${x:?bad thing}; echo after
+%%
+echo ${x:-"a  b"} ${x:-a  b} "${x:-a  b}" "${x:-"a  b"}" "${x:-'a'}" ${x:-'a  b'} "${x:-\}}" ${x:-\}} "${x:-\a\$}" ${x:-\a}
+%%
+x=a}b; echo ${x#a\}} "${x#a}}" ${x#'a}'} "${x#'a}'}" "${x#"a}"}"
+%%
+x='*'; echo $x "$x" ${x#\*} ${x#'*'} "${x#\*}." ; y=abcabc; echo ${y##*b} ${y%b*} ${y%%b*} ${y#?} ${y%[bc]} "${y%[!a]}"
+%%
+x='a*b*c'; echo "${x#'a*'}" "${x#"a*"}" "${x#a*}" "${x#a\*}" ${x#'a*'} ${x#"a*"} ${x%\**} "${x%%'*'*}"
+%%
+x=äöü; echo ${#x}; echo "${x#?}"; echo "${x%?}"; case ä in ?) echo one;; ??) echo two;; esac; case ä in [ä]) echo b;; *) echo n;; esac
+%%
+echo "a${x-"b c"}d" "a${x-b"c'd"e}" "${x-'}'}" ${x-'}'} "${x-\}}" ${x-\}} "${x-a\b\"c}" "${x-\$y\`}"
+%%
+echo ${x
+%%
+c() { echo $#; for i; do echo "[$i]"; done; }; x='a  *'; c "${n-"$x"}" "${n-"a"$x"b"}" "${x#"$n"a}" ${n-$x} ${n-'$x'} "${n-'$x'}" "${n-\'}" "${n-\a\\}" "${n-"\a\$"}"
+%%
+echo ${x:=5}${x:=6}; echo ${1:=3}; echo no
+%%
+echo ${@:=3}
+%%
+echo ${x#} ${x##} ${x%} ${x%%} ${x-} ${x:-} ${x+} ${x=}; echo ${#x-3} ; echo no
+%%
+echo ${#-3} ${#:-3} ${##3} ${#%3} ; echo no
+%%
+echo ${x
+}
+%%
+echo ${ x}; echo a
+%%
+echo ${.}; echo a
+%%
+echo ${-} ${?} ${!} ${#} ${0} ${01} ${1}; echo $01 $1a $? $! $# $0
+%%
+echo ${x@Q}; echo a
+%%
+echo ${!x}; echo a
+%%
+echo ${x[1]}; echo a
+%%
+echo ${x^^}; echo a
+%%
+echo ${x/a}; echo "${x/}}"; echo a
+%%
+false || echo ${x/a}; echo a
+%%
+if false; then echo ${x/a}; fi; echo "a ${x/a'}'b}"
+%%
+if false; then echo ${x/a b}; fi; echo a
+%%
+if false; then echo ${x/"}"} ${x!}} ${x:} }; fi; echo a
+%%
+if false; then echo ${x:}; fi; echo a
+%%
+if false; then echo ${:x}; fi; echo a
+%%
+if false; then echo ${%x} ${^} ${/a}; fi; echo a
+%%
+if false; then echo ${} ; fi; echo a
+%%
+x=${y?}; echo no
+%%
+x=${y:?}; echo no
+%%
+y=; x=${y:?}; echo no
+%%
+echo ${y:?a b "c"  'd'}; echo no

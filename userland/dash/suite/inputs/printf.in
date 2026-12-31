@@ -1,0 +1,72 @@
+printf '%d %s %x\n' 12 abc 255 x y; echo $?
+%%
+printf '%d\n' abc; echo $?; printf '%d\n' 1x; echo $?; printf '%d\n' "'a"; printf '%c%c\n' abc ''; printf '%z\n'; echo $?; printf '%'; echo $?
+%%
+printf '%5.2f|%-5s|%05d|%+d|% d|%e|%g\n' 3.14159 ab 42 5 6 1234.5 0.0001
+%%
+printf '%b|%s\n' 'a\tb\0101\c zz' x; echo; printf '\101\x41\e[0m\n' | od -c; printf 'a\cb'; echo
+%%
+printf '%*d|%.*s|\n' 5 3 2 abcdef; printf '%q\n' "a b"; echo $?; printf -v x a; echo $?; printf -- '%s\n' a; printf '%s'; echo $?
+%%
+printf '%u %i %o %X %E %G %a\n' -1 5 8 255 1.5 1e10 1; echo $?
+%%
+printf '%d %d\n' 0x10 010; printf '%d\n' 99999999999999999999; echo $?; printf '%f\n' abc; echo $?
+%%
+echo $(echo a; echo; echo) "$(printf 'a\n\nb\n\n')" `echo \`echo n\`` `echo \$HOME '$x' "\"q\""` "`echo "a b"`" "`echo \"a  b\"`"
+%%
+x=$(echo a; echo; echo); echo "[$x]"; x=$(printf 'a\n\nb\n\n'); echo "[$x]"; echo $(printf 'a\0b') ; echo $(cat </dev/null)
+%%
+printf '%s %d %5.2f|%-5s|%05d|%x %X %o %c %%\n' a 12 3.14159 ab 42 255 255 8 xyz; printf '%s\n' a b c; printf '%s %s\n' a b c; printf '%b\n' 'a\tb\0101\cx' ; printf 'x\n'; printf '%*d|%.*s\n' 5 3 2 abcdef; printf "%d %d %d\n" 0x10 010 "'a"; printf '%i %u\n' -3 -1; printf '\101\n'; printf %s; printf '%q\n' a; echo $?
+%%
+printf '%e %g %G %E %a\n' 1.5 0.0001 1e10 2 1; printf '%s' ; printf 'a%sb\n'; printf '%d\n'; printf '%5%|\n'; printf '%+d % d %#x %#o\n' 1 2 3 4; printf '%d\n' abc 12x ''; echo $?; printf '%ld %hhd\n' 1 2; printf '\q\"\n'; printf -- '-%s\n' a; printf -x
+%%
+show() { for i; do printf '[%s]' "$i"; done; echo; }; for p in "a '' b" "f '' ''" "'' ''" "'' '' ''" "'' f" "a b ''" "a b"; do eval "set -- $p"; show "$p" "${@%%}X"; show ${@%%}X; show "${*%%}X"; show ${*%%}X; show "${@#}X"; show ${*#}X; show "${@%}X"; show ${@%}X; show "${@#q}X"; show ${@%q}X ; show "$@""X"; show $@X; done
+%%
+printf '[%s]' "${u-"a}b"}"; echo
+%%
+printf '[%s]' "${u+"}"; echo r
+%%
+printf '[%s]' "${u-"}"; echo r
+%%
+printf '[%s]' "${u+"\\}"; echo r
+%%
+printf '[%s]' "${u-"\\}"}"; echo r
+%%
+printf '[%s]' "${u-a"}"}"; echo r
+%%
+printf '[%s]' "${u-""}"}"; echo r
+%%
+printf '[%s]' "${u-"a b" "c}"}"; echo r
+%%
+printf '[%s]' "${u-'}'}"; echo r
+%%
+printf '[%s]' "${u-"'}'"}"; echo r
+%%
+printf '[%s]' "${u-"${v-"}"}"}"; echo r
+%%
+printf '[%s]' "${u#"a}"}"; echo r
+%%
+printf '[%s]' a$IFS""; echo;  printf '[%s]' $IFS""; echo; printf '[%s]' ""$IFS; echo; printf '[%s]' a$IFS$u; echo; printf '[%s]' a$IFS"b"; echo;  printf '[%s]' "a"$IFS''; echo
+%%
+printf "%x" "0%" ; printf "%x" ""; echo; printf '%x%%' '' 0; echo;  printf "%x" '' '0%%'; echo; printf '%x%%' a b c; echo
+%%
+show() { for i; do printf '[%s]' "$i"; done; echo; }; for p in "a '' b" "- 2" "ab ab c" "'' '' ''" "'' f" "a b ''" "a b" "ab cd ef" "a"; do eval "set -- $p"; echo "$p"; show "${@#}X"; show ${@#}X;  show "${@#a}X"; show ${*#a}X; show "${@#*}X";  show "${@#a*}X"; show ${@#a*}X; show "${@#ab?}X"; show "${@#*b}X"; done
+%%
+show() { for i; do printf '[%s]' "$i"; done; echo; }; for p in "a '' b" "- 2" "ab ab c" "'' '' ''" "'' f" "a b ''" "a b" "ab cd ef" "a"; do eval "set -- $p"; echo "$p"; show "${@%%}X"; show ${@%%}X;  show "${@%%b}X"; show ${*%%b}X; show "${@%%*}X";  show "${@%%b*}X"; show ${@%%a*}X; show "${@%%?ab}X"; show "${@%%*b}X"; done
+%%
+HOME=/h; printf '[%s]' "${2+~}" "${2-~}" ${2-~} ${2-~/a} "${2-"~"}" ${2-a:~} "${2-~root}" "${HOME#~}" ${HOME#~} "${HOME%~}"; x=${2-a:~}; echo "$x"; x=${2-~:~}; echo $x; x="${2-~}"; echo $x
+%%
+IFS=:; s() { for i; do printf '[%s]' "$i"; done; echo; }; set -- a b; for a in ':' '::' 'x' ':x' 'x:' ':x:y:' ''; do s "$@"$a""; s "$@"$a"b"; s "$@"$a; s "$1"$a""; s "$1"$a"b"; s "$@$a"$a; s "$*"$a""; done
+%%
+show() { for i; do printf '[%s]' "$i"; done; echo; }; set --; show "${@}$u"; show "$u$@"; show "$@$u"; show "$@"; show "$@"''; show "$@""$u"; show "$u"; show "$@$@"; show ${u}"$@"; show "$*$u"; u=; show "$@$u"; show "${@}${u}"; show "$@"$u; show "${u-}$@"
+%%
+show() { for i; do printf '[%s]' "$i"; done; echo; }; IFS=b; set a b; show $@""""; show $@""; show $@; show $*""; show ""$@; show $@"x"; set b b; show $@""; show $@; set b; show $@""; show $@; show $1""; x=b; show $x""; x=ab; show $x""; show $x"y"; show $x''; show $x"$u"; set a b c; show $@""
+%%
+show() { for i; do printf '[%s]' "$i"; done; echo; }; IFS='b '; set a b; show $@""""; show $@""; set a ' '; show $@""; set ' ' a; show ""$@; IFS=' '; set a ' '; show $@""; set a 'c '; show $@""
+%%
+show() { for i; do printf '[%s]' "$i"; done; echo; }; set --; show "$@""$@"; show $u"$@"$u; show "$@"$@; show "$@$(:)"; show "$@${u+x}"; show "$@${u-}"; show "${@-}"; show "${@+x}"; show "$@"\
+; show ""$@; show "$@"$(:); show "${@#a}"; show "${@#a}$u"; show "$@"''"$@"; show "$@${@}"; show ''"$@"; show $@$@; show "$@" "$@$@"; for i in "$@$@"; do echo "<$i>"; done
+%%
+show() { for i; do printf '[%s]' "$i"; done; echo; }; IFS=:; set a : c; show $@; set : :; show $@; set a: b; show $@; set a: :b; show $@; set a: ' b'; show $@; set a '' :b; show $@; set a '' : ''  b; show $@; set '' :; show $@; set :a :b; show $@; show $*; set 'a:' ''; show $@; show $@''; x=:; set a b; show $@$x; show $x$@; show $@$x$@; IFS=; set a '' b; show $@; show $@''
+%%
+show() { for i; do printf '[%s]' "$i"; done; echo; }; IFS=' :'; set a : c; show $@; set 'a ' ' : ' c; show $@; set 'a:' ' b'; show $@; set 'a :' ': b'; show $@; show x$@x; show "x"$@"x"; set : : :; show $@; show x$@x; set 'a' ':b' ; show $*; show $*$*; y=:q; show a $y; show a$y; show $1$y; show $1$2
