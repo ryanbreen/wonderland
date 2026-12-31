@@ -239,6 +239,9 @@ impl More {
             | More::Beside
             | More::Tab(Tabs::Placed)
             | More::Runtime
+            | More::Package
+            | More::Packages
+            | More::Compiler
             | More::Redirect
             | More::Scripted
             | More::Events(Events::Do) => Parts,

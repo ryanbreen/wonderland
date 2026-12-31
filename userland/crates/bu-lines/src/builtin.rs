@@ -2079,7 +2079,7 @@ impl Editor {
                 let line = line.strip_prefix(b":").unwrap_or(line);
                 Text(super::script::full_name(line))
             }
-            b"did_filetype" => (!self.value("filetype").is_empty()).into(),
+            b"did_filetype" => self.has_type().into(),
             b"reg_recording" => Text(self.macros[0].into_iter().collect()),
             b"reg_executing" => Text(self.macros[1].into_iter().collect()),
             b"findfile" | b"finddir" => {

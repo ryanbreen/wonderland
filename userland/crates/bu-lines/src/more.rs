@@ -18,7 +18,7 @@ use super::{
     Editor, Input, RegisterShape, Result, Spot, ADDRESS, WRITE,
 };
 use bu_bytes::ByteSlice;
-use std::{cmp::Ordering, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt, rc::Rc};
+use std::{cmp::Ordering, io::Write, os::unix::ffi::OsStrExt, rc::Rc};
 
 /// Text at a side of a line's width.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -89,6 +89,10 @@ pub(crate) enum More {
     },
     SplitBuffer,
     Runtime,
+    /// :packadd, :packloadall, and :compiler.
+    Package,
+    Packages,
+    Compiler,
     /// A command whose window comes at some place.
     Placed(Place),
     Beside,
@@ -158,7 +162,6 @@ const VIM9_FILE: &str = "Vim9 script is not here: nothing more of this file runs
 /// Measured: what Vim says without the language.
 pub(crate) const LANGUAGE: &str = "E319: Sorry, the command is not available in this version";
 pub(crate) const OWN_SYNTAX: &str = "Rules of your own for the colors are not here";
-pub(crate) const PLUGINS: &str = "Packages and runtime files of Vim are not here";
 const HELP: &str = "The reference manual is not here; see vi(1)";
 
 /// A command's name, how short it can be, and what it is.
@@ -289,8 +292,9 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("NoMatchParen", 12, More::Colors(Colors::Brackets(false))),
     ("filetype", 5, More::Events(Events::Types)),
     ("runtime", 2, More::Runtime),
-    ("packadd", 2, More::Refused(PLUGINS)),
-    ("packloadall", 5, More::Refused(PLUGINS)),
+    ("packadd", 2, More::Package),
+    ("packloadall", 5, More::Packages),
+    ("compiler", 4, More::Compiler),
     ("autocmd", 2, More::Events(Events::Command)),
     ("augroup", 3, More::Events(Events::Group)),
     ("command", 3, More::Events(Events::Own)),
@@ -1541,24 +1545,11 @@ impl Editor {
                 return result;
             }
             More::Runtime => {
-                // Measured: START, OPT, and the like say where to look, not what for.
-                let mut found = false;
-                for name in args
-                    .split(|b| b" \t".contains(b))
-                    .filter(|name| !name.is_empty())
-                {
-                    for folder in self.runtime_folders() {
-                        let path = folder.join(OsStr::from_bytes(name));
-                        if path.is_file() && (bang || !found) {
-                            found = true;
-                            self.source(path.as_os_str().as_bytes(), true, input, out)?;
-                        }
-                    }
-                }
-                if args == b"defaults.vim" && !found {
-                    return self.source(b"$VIMRUNTIME/defaults.vim", true, input, out);
-                }
+                return self.runtime(args, bang, input, out);
             }
+            More::Package => self.add_packages(args, bang, out)?,
+            More::Packages => self.load_all_packages(args, bang, out)?,
+            More::Compiler => self.compiler(args, bang, out)?,
             More::Colors(what) => match what {
                 Colors::Syntax => self.syntax(args, out)?,
                 Colors::Highlight => self.highlight(args, bang, out)?,
@@ -1569,8 +1560,6 @@ impl Editor {
             // These run what comes after them, and never come here.
             More::Before(_) => {}
             More::Nothing => {}
-            // They are off already.
-            More::Refused(PLUGINS) if args.rsplit(|b| *b == b' ').next() == Some(b"off") => {}
             More::Refused(why) => {
                 self.ended |= why == VIM9_FILE && !self.sources.is_empty();
                 return Err(why);

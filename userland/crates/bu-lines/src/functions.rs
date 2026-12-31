@@ -1028,7 +1028,7 @@ impl Editor {
 
     /// Read a file of the user's own that has functions, once.
     fn read_autoload(&mut self, place: &str, out: &mut dyn Write) -> Result<()> {
-        for file in self.own_files(&[place]) {
+        for file in self.files_for(place, false) {
             use std::os::unix::ffi::OsStrExt;
             let name = file.as_os_str().as_bytes();
             if self.scripts.iter().any(|script| script == name) {

@@ -206,6 +206,11 @@ impl Editor {
         }
         let plugins = chosen.is_none_or(|file| file != "NONE") && reads;
         self.starting = true;
+        if self.options.clean {
+            // Nothing of the user's own counts, if it is not named.
+            self.set_text("runtimepath", Vec::new());
+            self.set_text("packpath", Vec::new());
+        }
         let mut result = Ok(());
         for command in &before {
             result = result.and_then(|()| self.run_file(Source::other(BEFORE), command, out));
@@ -213,7 +218,11 @@ impl Editor {
         if reads && !self.done() {
             result = result.and_then(|()| self.startup_files(out));
         }
+        if plugins {
+            result = result.and_then(|()| self.load_plugins(out));
+        }
         self.starting = false;
+        let plugins = plugins && self.flag("loadplugins");
         self.colors.brackets = plugins && self.variable(b"g:loaded_matchparen").is_none();
         self.sources.clear();
         self.buffer.forget_changes();

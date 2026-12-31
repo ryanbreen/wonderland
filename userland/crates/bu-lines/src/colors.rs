@@ -1,6 +1,6 @@
 //! Highlight groups, color schemes, and what `:match` marks. Vim's reference manual, syntax.txt.
 //! The colors in schemes.tsv are those that `:highlight` shows in the reference.
-use super::{more::OWN_SYNTAX, pattern::Pattern, value::Value, Editor, Input, Result, WRITE};
+use super::{more::OWN_SYNTAX, pattern::Pattern, value::Value, Editor, Result, WRITE};
 use std::{collections::BTreeMap, io, io::Write, rc::Rc};
 
 const SCHEMES: &str = include_str!("colors/schemes.tsv");
@@ -764,10 +764,14 @@ impl Editor {
             return Err(self.blame(&[b"'", name, b"'"].concat(), NO_SCHEME));
         }
         let file = String::from_utf8_lossy(name).into_owned();
-        let own = self.own_files(&[&format!("colors/{file}.vim")]);
+        let plain = !name.iter().any(|b| b"*?[".contains(b));
+        let own = match plain {
+            true => self.files_for(&format!("colors/{file}.vim"), true),
+            false => Vec::new(),
+        };
         if !own.is_empty() {
             self.colors.reading = true;
-            let result = self.read_files(own, out);
+            let result = self.read_own(own, out);
             self.colors.reading = false;
             self.colors.stale = true;
             return result;
@@ -1025,7 +1029,7 @@ impl Editor {
                 if part != b"reset" && !self.colors.on {
                     self.colors.on = true;
                     self.filetype(b"on", out)?;
-                    self.filetype(b"detect", out)?;
+                    self.find_type(false, out)?;
                 }
                 self.events.bare.clear();
                 self.recolor();
@@ -1144,19 +1148,6 @@ impl Editor {
         };
         self.matches.insert(at, one);
         Ok(id)
-    }
-
-    /// Read files of the user's own, such as a color scheme.
-    fn read_files(&mut self, files: Vec<std::path::PathBuf>, out: &mut dyn Write) -> Result<()> {
-        for file in files {
-            let mut nobody = io::empty();
-            let name = file.into_os_string().into_encoded_bytes();
-            let starting = std::mem::replace(&mut self.starting, false);
-            let result = self.source_own(&name, &mut Input::typed(&mut nobody), out);
-            self.starting = starting;
-            result?;
-        }
-        Ok(())
     }
 }
 

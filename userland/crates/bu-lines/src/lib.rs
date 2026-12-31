@@ -54,6 +54,7 @@ mod own;
 pub mod pattern;
 mod picks;
 mod pieces;
+mod plugins;
 mod recovery;
 mod redirect;
 mod replace;
@@ -447,6 +448,8 @@ pub struct Editor {
     pub jumped: bool,
     /// Whether the startup files are read now.
     starting: bool,
+    /// Whether the packages of every start are loaded.
+    packed: bool,
     /// Whether the files and the commands of the command line are not done yet. Measured:
     /// their names count from the folder where the program started, whatever autochdir says.
     pub opening: bool,

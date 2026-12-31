@@ -1,23 +1,31 @@
 //! Commands that run by themselves: :autocmd and :augroup, and with them :filetype. Vim's
 //! reference manual, autocmd.txt and filetype.txt.
 use super::{
-    files, kinds,
+    kinds,
     names::in_class,
-    recovery,
+    plugins::Part,
     script::{full_name, THROWN},
     seen,
     settings::Scope,
     startup::Source,
+    value::Value,
     Editor, Input, Result, WRITE,
 };
 use bu_bytes::ByteSlice;
 use std::{
-    ffi::OsString,
-    fs,
     io::{self, Write},
-    os::unix::ffi::{OsStrExt, OsStringExt},
-    path::PathBuf,
+    os::unix::ffi::OsStrExt,
 };
+
+/// How sure it is what type a file has: Vim's reference manual, :setfiletype.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Typed {
+    #[default]
+    No,
+    /// FALLBACK: another rule can say so better.
+    Perhaps,
+    Surely,
+}
 
 /// The commands about events.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -197,6 +205,8 @@ pub(crate) struct Registry {
     /// How many events lead to the command that runs, and whether it is one of a file type.
     depth: usize,
     typing: bool,
+    /// Whether these events have found out the type of the file.
+    typed: Typed,
     /// Whether a type gives no colors now.
     pub(crate) plain: bool,
     /// The files that got a type while that was so.
@@ -345,6 +355,22 @@ fn word<'a>(s: &mut &'a [u8]) -> &'a [u8] {
     let (word, rest) = text.split_at(end.unwrap_or(text.len()));
     *s = rest.trim_ascii_start();
     word
+}
+
+/// The command that gives the options of a type the values again that they had.
+fn undone(settings: &str) -> Vec<u8> {
+    let mut command = b"setlocal".to_vec();
+    // A backslash keeps a blank in a value.
+    let settings = settings.replace("\\ ", "");
+    for word in settings.split_ascii_whitespace() {
+        let name = word.split(|c: char| !c.is_ascii_alphabetic()).next();
+        let name = name.unwrap_or_default();
+        let on = name
+            .strip_prefix("no")
+            .filter(|name| super::settings::is_flag(name));
+        command.extend([b" ", on.unwrap_or(name).as_bytes(), b"<"].concat());
+    }
+    command
 }
 
 impl Editor {
@@ -597,6 +623,9 @@ impl Editor {
         if self.events.depth >= DEPTH {
             return Err("Events lead to each other too deeply");
         }
+        if self.events.depth == 0 && name != "FileType" {
+            self.events.typed = Typed::No;
+        }
         let number = self.number;
         let wanted = |auto: &Auto| {
             auto.event == name
@@ -636,7 +665,7 @@ impl Editor {
             // Commands of an event lead to no other, if they do not say so.
             let off = std::mem::replace(&mut self.events.off, !auto.nested);
             let done = match &auto.action {
-                Action::Detect => self.find_type(out),
+                Action::Detect => self.find_type(true, out),
                 Action::Settings => self.set_type_options(file, true, out),
                 Action::Indent => self.set_type_options(file, false, out),
                 Action::Command(command) => {
@@ -754,7 +783,7 @@ impl Editor {
                 b"off" => turn = Some(false),
                 b"detect" => {
                     turn = Some(true);
-                    self.find_type(out)?;
+                    self.find_type(true, out)?;
                 }
                 _ => return Err("Invalid argument"),
             }
@@ -795,55 +824,6 @@ impl Editor {
         Ok(())
     }
 
-    /// The folders of runtimepath.
-    pub(crate) fn runtime_folders(&self) -> Vec<PathBuf> {
-        if self.options.clean {
-            return Vec::new();
-        }
-        let folders = recovery::folders(self.value("runtimepath")).into_iter();
-        let whole = folders.map(|name| PathBuf::from(OsString::from_vec(files::expanded(&name))));
-        whole.filter(|folder| folder.is_absolute()).collect()
-    }
-    /// The files in the folders of runtimepath that are there for some use. Those of a place
-    /// that starts with after/ are in the folders with that name.
-    pub(crate) fn own_files(&self, places: &[&str]) -> Vec<PathBuf> {
-        let mut found = Vec::new();
-        for (place, folder) in places
-            .iter()
-            .flat_map(|place| self.runtime_folders().into_iter().map(move |f| (place, f)))
-        {
-            let place = match (place.strip_prefix("after/"), folder.ends_with("after")) {
-                (Some(place), true) => place,
-                (None, false) => place,
-                _ => continue,
-            };
-            match place.strip_suffix("/*.vim") {
-                Some(inner) => {
-                    let entries = fs::read_dir(folder.join(inner)).into_iter().flatten();
-                    let names = entries.flatten().map(|entry| entry.path());
-                    let mut names: Vec<_> = names
-                        .filter(|name| name.extension().is_some_and(|end| end == "vim"))
-                        .collect();
-                    names.sort_unstable();
-                    found.extend(names);
-                }
-                None => found.extend(Some(folder.join(place)).filter(|file| file.is_file())),
-            }
-        }
-        found
-    }
-    fn read_own(&mut self, places: &[&str], out: &mut dyn Write) -> Result<()> {
-        for file in self.own_files(places) {
-            let mut nobody = io::empty();
-            let name = file.as_os_str().as_bytes();
-            let starting = std::mem::replace(&mut self.starting, false);
-            let result = self.source_own(name, &mut Input::typed(&mut nobody), out);
-            let result = result.and(self.say_pending(out));
-            self.starting = starting;
-            result?;
-        }
-        Ok(())
-    }
     /// The user's own rules for the types of files. Vim's reference manual, new-filetype.
     fn own_types(&mut self, out: &mut dyn Write) -> Result<()> {
         if self
@@ -855,31 +835,74 @@ impl Editor {
             return Ok(());
         }
         self.events.groups.push(b"filetypedetect".to_vec());
+        self.as_types(|editor| {
+            // The first rules that fit say what the type is, and the last ones what else it is.
+            editor.read_own(editor.own_files(&["filetype.vim"], Part::All), out)?;
+            let events = &mut editor.events.list;
+            let is_own = |auto: &Auto| auto.action == Action::Detect;
+            let (own, others): (Vec<_>, Vec<_>) = events.drain(..).partition(is_own);
+            events.extend(others.into_iter().chain(own));
+            editor.read_own(editor.own_files(&["ftdetect/*.vim"], Part::All), out)
+        })
+    }
+    /// Run something whose events are those that find out types.
+    pub(crate) fn as_types<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
         let before = std::mem::replace(&mut self.events.group, b"filetypedetect".to_vec());
-        let result = self.read_own(&["filetype.vim", "ftdetect/*.vim"], out);
+        let result = run(self);
         self.events.group = before;
         result
     }
+    /// Whether :filetype on is what holds.
+    pub(crate) fn finds_types(&self) -> bool {
+        self.events
+            .list
+            .iter()
+            .any(|auto| auto.action == Action::Detect)
+    }
 
     /// Find out what type the file is, if nothing has said so yet.
-    fn find_type(&mut self, out: &mut dyn Write) -> Result<()> {
-        if !self.value("filetype").is_empty() {
+    /// `own` says whether the user's own files that look at the text have a say.
+    pub(crate) fn find_type(&mut self, own: bool, out: &mut dyn Write) -> Result<()> {
+        if own && self.events.typed != Typed::No || !own && !self.value("filetype").is_empty() {
             return Ok(());
         }
-        let line = |row| self.buffer.line(row).unwrap_or_default();
-        match kinds::type_of(&self.name, line(1), line(2)) {
-            Some(kind) => self.set_type(kind.as_bytes(), out),
-            None if (1..=5).any(|row| line(row).starts_with(b"#")) => self.set_type(b"conf", out),
-            None => Ok(()),
+        let nothing = self.name.is_empty() && self.buffer.is_empty();
+        if own && !nothing && kinds::type_of(&self.name, b"", b"").is_none() {
+            // Those of the user's own that look at the text.
+            self.read_own(self.own_files(&["scripts.vim"], Part::All), out)?;
+            if self.events.typed != Typed::No {
+                return Ok(());
+            }
         }
+        let line = |row| self.buffer.line(row).unwrap_or_default();
+        let kind = kinds::type_of(&self.name, line(1), line(2));
+        let kind = kind.or_else(|| {
+            let comment = (1..=5).any(|row| line(row).starts_with(b"#"));
+            comment.then_some("conf")
+        });
+        let Some(kind) = kind else { return Ok(()) };
+        self.set_type(kind.as_bytes(), out)?;
+        // Another rule can know more than that.
+        if kind == "conf" && kinds::type_of(&self.name, b"", b"").is_none() {
+            self.events.typed = Typed::Perhaps;
+        }
+        Ok(())
+    }
+    /// Whether the events that run now have found out the type for sure.
+    pub(crate) fn has_type(&self) -> bool {
+        self.events.depth > 0 && self.events.typed == Typed::Surely
     }
     /// :setfiletype, which leaves a type that is known.
     pub(crate) fn set_new_type(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
-        let kind = args.strip_prefix(b"FALLBACK ").unwrap_or(args).trim_ascii();
-        match self.value("filetype").is_empty() {
-            true => self.set_type(kind, out),
-            false => Ok(()),
+        let kind = args.strip_prefix(b"FALLBACK ");
+        if self.has_type() {
+            return Ok(());
         }
+        self.set_type(kind.unwrap_or(args).trim_ascii(), out)?;
+        if kind.is_some() {
+            self.events.typed = Typed::Perhaps;
+        }
+        Ok(())
     }
     fn set_type(&mut self, kind: &[u8], out: &mut dyn Write) -> Result<()> {
         self.set_options(Scope::Local, &[b"filetype=", kind].concat(), out)
@@ -889,6 +912,7 @@ impl Editor {
         if std::mem::replace(&mut self.events.typing, true) {
             return Ok(());
         }
+        self.events.typed = Typed::Surely;
         let off = std::mem::replace(&mut self.events.off, false);
         let kind = self.value("filetype").to_vec();
         if self.colors.on && self.events.plain {
@@ -902,37 +926,62 @@ impl Editor {
         self.events.typing = false;
         result
     }
-    /// The options that go with a type here, and after them the user's own files for it.
+    /// The options that go with a type here, and around them the user's own files for it. A type
+    /// with dots is one after the other.
     fn set_type_options(&mut self, kind: &[u8], plugin: bool, out: &mut dyn Write) -> Result<()> {
-        let Ok(name) = std::str::from_utf8(kind) else {
-            return Ok(());
-        };
-        if name.is_empty() || name.contains('/') {
-            return Ok(());
-        }
-        let folder = if plugin { "ftplugin" } else { "indent" };
-        let (first, last) = (
-            format!("{folder}/{name}.vim"),
-            format!("after/{folder}/{name}.vim"),
-        );
-        let settings = match plugin {
-            true => kinds::settings(name),
-            false => kinds::indents(name),
-        };
         // The user's own file can say that it is all there is.
-        let last_word: &[u8] = if plugin {
-            b"b:did_ftplugin"
-        } else {
-            b"b:did_indent"
+        let (last_word, undo): (&[u8], &[u8]) = match plugin {
+            true => (b"b:did_ftplugin", b"b:undo_ftplugin"),
+            false => (b"b:did_indent", b"b:undo_indent"),
         };
+        // What the last type did goes first: Vim's reference manual, undo_ftplugin.
+        if let Some(command) = self.variable(undo).and_then(|value| value.text().ok()) {
+            self.forget_variable(undo);
+            let mut nobody = io::empty();
+            self.execute(&command, &mut Input::typed(&mut nobody), out)?;
+        }
         self.forget_variable(last_word);
         if !plugin && !self.value("indentexpr").is_empty() {
             self.set_options(Scope::Local, b"indentexpr=", out)?;
         }
-        self.read_own(&[&first], out)?;
-        if !settings.is_empty() && !self.has_variable(last_word) {
-            self.set_options(Scope::Local, settings.as_bytes(), out)?;
+        let of_name = |b: &u8| b.is_ascii_alphanumeric() || b"_-".contains(b);
+        for name in kind.split(|&b| b == b'.') {
+            let Some(name) = std::str::from_utf8(name)
+                .ok()
+                .filter(|name| !name.is_empty())
+            else {
+                continue;
+            };
+            if !name.bytes().all(|b| of_name(&b)) {
+                continue;
+            }
+            let (settings, places) = match plugin {
+                true => (
+                    kinds::settings(name),
+                    vec![
+                        format!("ftplugin/{name}.vim"),
+                        format!("ftplugin/{name}_*.vim"),
+                        format!("ftplugin/{name}/*.vim"),
+                    ],
+                ),
+                false => (kinds::indents(name), vec![format!("indent/{name}.vim")]),
+            };
+            let places: Vec<_> = places.iter().map(|place| &place[..]).collect();
+            self.read_own(self.own_files(&places, Part::Before), out)?;
+            if !settings.is_empty() && !self.has_variable(last_word) {
+                self.set_options(Scope::Local, settings.as_bytes(), out)?;
+                if plugin {
+                    self.set_text_here("commentstring", kinds::comment(name, settings));
+                }
+                self.set_variable(last_word, Value::Number(1))?;
+                let mut command = undone(settings);
+                if plugin {
+                    command.extend_from_slice(b" commentstring<");
+                }
+                self.set_variable(undo, Value::Text(command))?;
+            }
+            self.read_own(self.own_files(&places, Part::After), out)?;
         }
-        self.read_own(&[&last], out)
+        Ok(())
     }
 }

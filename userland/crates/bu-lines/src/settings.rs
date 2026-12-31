@@ -123,6 +123,7 @@ const OPTIONS: &[Entry] = &[
     ("linebreak", "lbr", Flag(false)),
     ("list", "", Flag(false)),
     ("listchars", "lcs", Text(b"eol:$")),
+    ("loadplugins", "lpl", Flag(true)),
     ("magic", "", Flag(true)),
     ("matchpairs", "mps", Text(b"(:),{:},[:]")),
     ("matchtime", "mat", Number(5)),
@@ -293,7 +294,7 @@ const HIDDEN: &[(&str, DefaultValue)] = &[
     asd ballooneval beval balloonevalterm bevalterm bioskey biosk cdhome cdh conskey consk \
     cscoperelative csre cscopetag cst cscopeverbose csverb delcombine deco diff endoffile eof \
     fkmap fk fsync fs guipty hkmap hk hkmapp hkp icon imcmdline imc imdisable imd infercase \
-    inf insertmode im langnoremap lnr langremap lrm lisp loadplugins lpl macatsui modelineexpr \
+    inf insertmode im langnoremap lnr langremap lrm lisp macatsui modelineexpr \
     mle mousefocus mousef mousehide mh mousemoveevent mousemev opendevice odev previewwindow \
     pvw restorescreen rs revins ri rightleft rl scrollfocus scf shellslash ssl shelltemp stmp \
     shortname sn showfulltag sft smoothscroll sms spell termbidi tbidi textauto ta textmode tx \
@@ -453,6 +454,10 @@ const CODE: [&str; 7] = [
 /// So many pieces of code the sandbox can give them.
 const MOST_BOXED: usize = 10_000;
 
+/// Whether an option is one that is on or off.
+pub(crate) fn is_flag(name: &str) -> bool {
+    matches!(lookup(name.as_bytes()), Some((_, _, Flag(_))))
+}
 fn lookup(key: &[u8]) -> Option<Entry> {
     let slots = SLOTS[slot(key)..].iter().chain(&SLOTS);
     let mut named = slots.map_while(|&at| OPTIONS.get(usize::from(at)).copied());
@@ -1078,6 +1083,12 @@ impl Editor {
 
     pub(crate) fn set_text(&mut self, key: &'static str, value: Vec<u8>) {
         self.set_held(key, Held { text: value, boxed: false });
+    }
+    /// The same for this file or window only.
+    pub(crate) fn set_text_here(&mut self, key: &'static str, value: Vec<u8>) {
+        let scope = std::mem::replace(&mut self.settings.scope, Scope::Local);
+        self.set_text(key, value);
+        self.settings.scope = scope;
     }
     fn set_held(&mut self, key: &'static str, held: Held) {
         if !self.is_for_all(key) {

@@ -311,7 +311,7 @@ pub fn run_with_args(
             "local" | "literal" | "nofork" | "not-a-term" | "window file" => {}
             "restricted" => opts.restricted = true,
             // The one that there is here marks brackets.
-            "noplugin" => opts.before.push(b"let g:loaded_matchparen = 1".to_vec()),
+            "noplugin" => opts.before.push(b"set noloadplugins".to_vec()),
             "cmd" => opts.before.push(opt.value.unwrap().as_bytes().to_vec()),
             "clean" => {
                 opts.startup = Some("DEFAULTS".into());

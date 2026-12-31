@@ -766,6 +766,42 @@ fn options(name: &str) -> (&'static str, &'static str) {
 pub(crate) fn settings(name: &str) -> &'static str {
     options(name).0
 }
+/// What a comment of a type looks like, for the option commentstring: %s in what is around it.
+pub(crate) fn comment(name: &str, settings: &str) -> Vec<u8> {
+    match name {
+        "clojure" => return b"; %s".to_vec(),
+        "markdown" => return b"<!-- %s -->".to_vec(),
+        _ => {}
+    }
+    let settings = settings.replace("\\ ", "").replace("\\\"", "\"");
+    let list = settings
+        .split(' ')
+        .filter_map(|word| word.split_once("comments="));
+    let Some((_, list)) = list.last() else {
+        return Vec::new();
+    };
+    let parts = || list.split(',').filter_map(|part| part.split_once(':'));
+    let of_line = parts().filter(|(flags, mark)| matches!(*flags, "" | "b") && !mark.is_empty());
+    let of_line = of_line.map(|(_, mark)| mark).min_by_key(|mark| mark.len());
+    let end = |start: char| parts().find(|(flags, _)| flags.starts_with(start));
+    let around = end('s')
+        .zip(end('e'))
+        .map(|((_, start), (_, end))| (start, end));
+    let around = parts()
+        .any(|part| part.1 == "/*")
+        .then_some(("/*", "*/"))
+        .or(around);
+    // These can have the other one, but only since later editions of the language.
+    let old = matches!(name, "c" | "css" | "php");
+    let comment = match (of_line, around) {
+        (_, Some((start, end))) if old => format!("{start} %s {end}"),
+        (Some("\""), _) => "\"%s".to_owned(),
+        (Some(mark), _) => format!("{mark} %s"),
+        (None, Some((start, end))) => format!("{start} %s {end}"),
+        (None, None) => String::new(),
+    };
+    comment.into_bytes()
+}
 /// The options that :filetype indent gives them.
 pub(crate) fn indents(name: &str) -> &'static str {
     options(name).1
