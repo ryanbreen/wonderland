@@ -4811,6 +4811,7 @@ name = "objcopy"
 version = "0.1.1"
 dependencies = [
  "bu-elf",
+ "bu-sys",
 ]
 
 [[package]]
@@ -6239,6 +6240,7 @@ name = "strip"
 version = "0.1.1"
 dependencies = [
  "bu-elf",
+ "bu-sys",
 ]
 
 [[package]]

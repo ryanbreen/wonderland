@@ -80,7 +80,16 @@ strip = "symbols"
 opt-level = 3
 strip = "symbols"
 
+[profile.release.package.bu-a64]
+opt-level = 3
+
 [profile.release.package.bu-demangle]
+opt-level = 3
+
+[profile.release.package.bu-dwarfdump]
+opt-level = 3
+
+[profile.release.package.bu-elf]
 opt-level = 3
 
 [profile.release.package.bu-fmt]

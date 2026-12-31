@@ -147,9 +147,12 @@ impl Labels {
         self.all.is_empty() && !self.mapped
     }
 
-    /// The labels of a section, by address.
-    pub fn of(&self, section: usize) -> impl Iterator<Item = &Label> {
-        self.home(section).iter().map(|i| &self.all[*i as usize])
+    /// The labels of a section from an address on, in order.
+    pub fn from(&self, section: usize, address: u64) -> impl Iterator<Item = &Label> {
+        let label = |i: &u32| &self.all[*i as usize];
+        let list = self.home(section);
+        let first = list.partition_point(|i| label(i).value < address);
+        list[first..].iter().map(label)
     }
     fn home(&self, section: usize) -> &[u32] {
         self.homes.get(&section).map_or(&[], |list| list)

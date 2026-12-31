@@ -1,6 +1,7 @@
 //! DWARF 5 §6.4 and the LSB exception handling ABI.
 use super::*;
 use expr::reg;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 // LSB §10.7. Encoded pointers can be relative to their own field.
@@ -90,7 +91,7 @@ struct State {
     offset: i64,
     /// An expression gives the address of the frame.
     computed: bool,
-    rules: BTreeMap<u64, String>,
+    rules: BTreeMap<u64, Cow<'static, str>>,
 }
 struct Cie {
     code: u64,
@@ -101,6 +102,8 @@ struct Cie {
     initial: State,
     addr: usize,
     m: u16,
+    /// The names of the first registers, which nearly every line has.
+    names: [OnceCell<String>; 32],
 }
 impl Cie {
     fn read(r: &mut Reader, mut addr: usize, m: u16, interp: bool, out: Out) -> Res<Self> {
@@ -165,9 +168,16 @@ impl Cie {
             initial: State::default(),
             addr,
             m,
+            names: Default::default(),
         })
     }
-    fn name(&self, n: u64) -> String {
+    fn name(&self, n: u64) -> Cow<'_, str> {
+        match self.names.get(n as usize) {
+            Some(name) => name.get_or_init(|| self.long(n)).into(),
+            None => self.long(n).into(),
+        }
+    }
+    fn long(&self, n: u64) -> String {
         let short = reg(self.m, n);
         let num = format!("r{n}");
         // The reference repeats the names of r8 to r15 on x86-64.
@@ -195,7 +205,7 @@ impl Cie {
         };
         write!(out, "{pc:0width$x} {cfa:<9}", width = self.addr * 2)?;
         for n in cols {
-            write!(out, "{:<5} ", s.rules.get(n).map_or("u", String::as_str))?
+            write!(out, "{:<5} ", s.rules.get(n).map_or("u", |rule| rule))?
         }
         writeln!(out)?;
         Ok(())
@@ -317,7 +327,7 @@ impl Cie {
                         9 => {
                             let other = r.u()?;
                             write!(raw, "register: {name} in {}", self.name(other))?;
-                            s.rules.insert(n, self.name(other));
+                            s.rules.insert(n, self.name(other).into_owned().into());
                         }
                         _ => {
                             let v = if tag == 17 || tag == 21 {
@@ -341,7 +351,8 @@ impl Cie {
                                 format!(
                                     "{}{offset:+}",
                                     if matches!(tag, 20 | 21) { "v" } else { "c" }
-                                ),
+                                )
+                                .into(),
                             );
                         }
                     }

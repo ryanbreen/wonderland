@@ -167,7 +167,7 @@ pub fn run(
         }
     };
     drop(err);
-    let mut out = io::BufWriter::new(bu_sys::stdout());
+    let mut out = io::BufWriter::with_capacity(1 << 16, bu_sys::stdout());
     let result = if a.has("help") {
         writeln!(out, "{help}")
     } else if a.has("version") {

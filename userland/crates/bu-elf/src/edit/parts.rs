@@ -26,7 +26,7 @@ pub(super) struct Rows {
 /// A section of the output. An input section keeps its input index, and a section
 /// that does not reach the output stays in the list with `gone` set.
 #[derive(Default)]
-pub(super) struct Part {
+pub(super) struct Part<'a> {
     pub name: Vec<u8>,
     pub kind: u32,
     pub flags: u64,
@@ -40,14 +40,15 @@ pub(super) struct Part {
     pub info: u32,
     pub align: u64,
     pub entsize: u64,
-    pub data: Vec<u8>,
+    /// The input's own bytes until something changes them.
+    pub data: Cow<'a, [u8]>,
     pub rows: Option<Rows>,
     pub gone: bool,
     /// The section occupied a fixed place in the input image.
     pub mapped: bool,
 }
 
-impl Part {
+impl Part<'_> {
     pub fn live(&self) -> bool {
         !self.gone
     }
@@ -75,14 +76,14 @@ impl Part {
     /// Change the section into one that takes no space in the file.
     pub fn hollow(&mut self) {
         self.kind = 8;
-        self.data.clear();
+        self.data = Cow::default();
         self.flags &= !0x40;
     }
 }
 
 /// Read the sections. The static symbol table, its strings, the section names, and
 /// the relocations that belong to a section are rebuilt at the end, so they are `gone` here.
-pub(super) fn load(elf: &Elf) -> Result<(Vec<Part>, Option<usize>)> {
+pub(super) fn load<'a>(elf: &Elf<'a>) -> Result<(Vec<Part<'a>>, Option<usize>)> {
     let mut parts = Vec::new();
     for s in &elf.sections {
         let lma = elf
@@ -102,7 +103,7 @@ pub(super) fn load(elf: &Elf) -> Result<(Vec<Part>, Option<usize>)> {
             info: s.info,
             align: s.align,
             entsize: s.entsize,
-            data: s.data.to_vec(),
+            data: s.data.into(),
             rows: None,
             // SHT_LLVM_ADDRSIG names symbols by index. Without this optional hint a
             // linker conservatively treats every address as significant.
@@ -270,15 +271,16 @@ fn wanted(args: &Args, machine: u16, value: &[u8], place: &[u8]) -> Result<Wante
     Ok(f)
 }
 
-impl Part {
+impl Part<'_> {
     fn set_flags(&mut self, new: Wanted) -> Result<()> {
         // The bits that say how the contents are encoded or grouped are not the user's to drop.
         let kept = self.flags & (0x40 | GROUPED | crate::contents::COMPRESSED);
         self.flags = new.flags | kept;
         if self.kind == 8 && (new.contents || new.flags & ALLOC == 0) {
             self.kind = 1;
-            self.data.clear();
-            rewrite::grow(&mut self.data, self.size as usize, 0)?;
+            let mut zeros = Vec::new();
+            rewrite::grow(&mut zeros, self.size as usize, 0)?;
+            self.data = zeros.into();
         } else if self.kind == 7 {
             self.kind = 1;
         }
@@ -379,7 +381,7 @@ fn addresses(parts: &mut [Part], args: &Args, l: Layout) -> Result<()> {
     Ok(())
 }
 
-impl Part {
+impl Part<'_> {
     /// What the name of a new section says about it (the gABI's "Special Sections").
     fn known(&mut self, to: Layout) {
         let word = to.address_size() as u64;
@@ -434,7 +436,7 @@ fn append(parts: &mut Vec<Part>, args: &Args, to: Layout, dest: &[u8]) -> Result
             kind: 1,
             align,
             size: data.len() as u64,
-            data,
+            data: data.into(),
             ..Default::default()
         });
         Ok(())
@@ -475,7 +477,9 @@ fn contents(parts: &mut [Part], args: &Args, from: Layout, to: Layout) -> Result
             .ok_or_else(|| {
                 args.report(&[b"error: ", name, b" not found, can't be updated"].concat())
             })?;
-        part.data = fs::read(path(file)).map_err(|e| args.missing(file, &e))?;
+        part.data = fs::read(path(file))
+            .map_err(|e| args.missing(file, &e))?
+            .into();
         // The old relocations do not describe the new contents.
         if let Some(rows) = &mut part.rows {
             rows.rows.clear()
@@ -492,7 +496,9 @@ fn contents(parts: &mut [Part], args: &Args, from: Layout, to: Layout) -> Result
         } else if from != to && p.flags & crate::contents::COMPRESSED != 0 {
             let (kind, size, align, stream) =
                 crate::contents::compression_header(from, &p.data).map_err(bad)?;
-            p.data = [&compression::gabi(to, kind, size, align), stream].concat();
+            p.data = [&compression::gabi(to, kind, size, align), stream]
+                .concat()
+                .into();
         }
     }
     if let Some(v) = args.get("reverse-bytes") {
@@ -509,7 +515,7 @@ fn contents(parts: &mut [Part], args: &Args, from: Layout, to: Layout) -> Result
                     .concat(),
                 ));
             }
-            for chunk in p.data.chunks_exact_mut(width) {
+            for chunk in p.data.to_mut().chunks_exact_mut(width) {
                 chunk.reverse()
             }
         }
@@ -517,7 +523,7 @@ fn contents(parts: &mut [Part], args: &Args, from: Layout, to: Layout) -> Result
     if let Some((stride, first, width)) = args.interleave()? {
         for p in parts.iter_mut().filter(live()) {
             let mut at = 0;
-            p.data.retain(|_| {
+            p.data.to_mut().retain(|_| {
                 let lane = at % stride;
                 at += 1;
                 (first..first + width).contains(&lane)
@@ -581,7 +587,7 @@ pub(super) fn modify(
             .or_else(|| args.get("prefix-sections"));
         p.name = [prefix.unwrap_or_default(), &name].concat();
         if args.has("extract-symbol") {
-            p.data.clear();
+            p.data = Cow::default();
             p.size = 0;
             if let Some(rows) = &mut p.rows {
                 rows.rows.clear()

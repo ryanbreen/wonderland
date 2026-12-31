@@ -10,7 +10,17 @@ use crate::{
 
 const LOAD: u32 = 1;
 
-/// Copy the image, with zeros where a section was removed. With `hollow`, only the
+/// What follows the program headers in the image, as the input has it.
+pub(super) fn extent(elf: &Elf) -> Range<usize> {
+    let first = elf.phoff as usize + elf.programs.len() * elf.layout.program_header();
+    let ends = elf
+        .programs
+        .iter()
+        .map(|p| p.offset.saturating_add(p.filesz) as usize);
+    first..ends.max().unwrap_or(0).max(first)
+}
+
+/// Copy the image but for `kept`, with zeros where a section was removed. With `hollow`, only the
 /// sections that kept their contents take space. The program headers have the form of
 /// the output, `to`, whose file header the caller writes.
 pub(super) fn image(
@@ -19,6 +29,7 @@ pub(super) fn image(
     gone: &[bool],
     hollow: bool,
     to: Layout,
+    kept: &Range<usize>,
 ) -> Result<Vec<u8>> {
     let from = elf.layout;
     let step = to.program_header();
@@ -26,20 +37,19 @@ pub(super) fn image(
         elf.phoff as usize,
         elf.phoff as usize + elf.programs.len() * from.program_header(),
     );
-    let mut end = first;
+    let mut end = extent(elf).end;
     if hollow {
-        end = end.max(pack(elf, parts, first as u64)? as usize);
-    } else {
-        for p in &elf.programs {
-            end = end.max(p.offset.saturating_add(p.filesz) as usize)
-        }
+        end = first.max(pack(elf, parts, first as u64)? as usize);
     }
     let outside = || bad("a segment extends beyond the file");
-    let mut data = elf.bytes.get(..first).ok_or_else(outside)?.to_vec();
+    let mut data = Vec::new();
+    let head = elf.bytes.get(..first).ok_or_else(outside)?;
     if hollow {
+        data.extend(head);
         rewrite::grow(&mut data, end, 0)?;
     } else {
-        data.extend(elf.bytes.get(first..end).ok_or_else(outside)?);
+        let whole = elf.bytes.get(..end).ok_or_else(outside)?;
+        data.extend(if kept.is_empty() { whole } else { head });
         for (s, _) in elf
             .sections
             .iter()

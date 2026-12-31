@@ -12,8 +12,8 @@ const WEAK: u8 = 2;
 const UNIQUE: u8 = 10;
 
 #[derive(Default)]
-pub(super) struct Entry {
-    pub name: Vec<u8>,
+pub(super) struct Entry<'a> {
+    pub name: Cow<'a, [u8]>,
     pub binding: u8,
     pub kind: u8,
     pub other: u8,
@@ -40,14 +40,14 @@ fn required(args: &Args, dest: &[u8], name: &[u8]) -> Error {
 }
 
 /// Choose the symbols, drop the relocations that lose theirs, and add the new ones.
-pub(super) fn select(
-    elf: &Elf,
+pub(super) fn select<'a>(
+    elf: &Elf<'a>,
     table: Option<usize>,
     parts: &mut [Part],
     args: &Args,
     mode: &Mode,
     dest: &[u8],
-) -> Result<Vec<Entry>> {
+) -> Result<Vec<Entry<'a>>> {
     let input = match table {
         Some(table) => elf.symbols(&elf.sections[table]).map_err(bad)?,
         None => Vec::new(),
@@ -79,12 +79,12 @@ pub(super) fn select(
         // The other options know a symbol by its new name. The symbol of a section
         // has no name of its own.
         let name = if kind == SECTION {
-            sym.name.to_vec()
+            sym.name.into()
         } else {
             rename(sym.name, args)?
         };
         let own = match home {
-            Some(p) if kind == SECTION => &p.name,
+            Some(p) if kind == SECTION => &p.name[..],
             _ => &name,
         };
         let local = !matches!(binding, GLOBAL | WEAK);
@@ -111,7 +111,7 @@ pub(super) fn select(
         if keep && named("strip-symbol") {
             if needed[i] {
                 let end = b"' because it is named in a relocation";
-                return Err(args.report(&[b"not stripping symbol `", &own[..], end].concat()));
+                return Err(args.report(&[b"not stripping symbol `", own, end].concat()));
             }
             keep = false;
         }
@@ -191,16 +191,19 @@ pub(super) fn select(
     Ok(out)
 }
 
-fn rename(name: &[u8], args: &Args) -> Result<Vec<u8>> {
-    let mut new = name;
+fn rename<'a>(name: &'a [u8], args: &Args) -> Result<Cow<'a, [u8]>> {
+    let mut new = Cow::from(name);
     for spec in args.values("redefine-sym") {
         let (from, to) = pair(spec)?;
         if from == name {
-            new = to;
+            new = to.to_vec().into();
             break;
         }
     }
-    Ok([args.get("prefix-symbols").unwrap_or_default(), new].concat())
+    Ok(match args.get("prefix-symbols") {
+        Some(prefix) => [prefix, &new].concat().into(),
+        None => new,
+    })
 }
 
 fn bind(entry: &mut Entry, name: &[u8], args: &Args) {
@@ -243,7 +246,7 @@ fn add(out: &mut Vec<Entry>, parts: &[Part], args: &Args, spec: &[u8], object: b
         None => (None, place),
     };
     let mut entry = Entry {
-        name: name.to_vec(),
+        name: name.to_vec().into(),
         binding: 255,
         section: match section {
             None => Place::Reserved(0xfff1),

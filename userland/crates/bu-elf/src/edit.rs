@@ -1,9 +1,11 @@
 //! The three ELF editors validate the entire new image before publishing.
 use crate::{targets, Elf, Section};
 use std::{
+    borrow::Cow,
     ffi::{OsStr, OsString},
     fs,
     io::{Error, Read, Result, Write},
+    ops::Range,
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
         fs::{fchown, MetadataExt, OpenOptionsExt, PermissionsExt},
@@ -20,7 +22,7 @@ mod rewrite;
 mod segments;
 mod symbols;
 use args::{glob, Args};
-use rewrite::{pair, Mode};
+use rewrite::{pair, Edited, Mode};
 fn bad(s: &str) -> Error {
     Error::new(std::io::ErrorKind::InvalidData, s.to_owned())
 }
@@ -133,7 +135,7 @@ fn dump(target: &Path, data: &[u8]) -> Result<()> {
 }
 
 /// Edit one object. `label` and `dest` are the names for messages.
-fn convert(cmd: &str, args: &Args, data: &[u8], label: &[u8], dest: &[u8]) -> Result<Vec<u8>> {
+fn convert(cmd: &str, args: &Args, data: &[u8], label: &[u8], dest: &[u8]) -> Result<Edited> {
     let unknown = |file: &[u8]| args.report(&[file, b": invalid bfd target"].concat());
     let input = args.get("input-target");
     let output = args.get("output-target");
@@ -162,7 +164,7 @@ fn convert(cmd: &str, args: &Args, data: &[u8], label: &[u8], dest: &[u8]) -> Re
         if args.has("verbose") {
             announce(b"binary")?;
         }
-        return rewrite::from_binary(data, label, args, cmd == "strip", dest);
+        return Ok(rewrite::from_binary(data, label, args, cmd == "strip", dest)?.into());
     }
     let elf = Elf::object(data).map_err(bad)?;
     if elf.sections.is_empty() {
@@ -263,7 +265,7 @@ fn process(cmd: &str, args: &Args, input: &[u8], dest: &[u8]) -> Result<bool> {
                                 args.report(&[&label, &text[..], format].concat());
                                 return Ok(bytes.to_vec());
                             }
-                            convert(cmd, args, bytes, &label, dest)
+                            convert(cmd, args, bytes, &label, dest)?.onto(bytes.to_vec())
                         })
                     },
                     dates,
@@ -280,7 +282,7 @@ fn process(cmd: &str, args: &Args, input: &[u8], dest: &[u8]) -> Result<bool> {
     let result = if cmd == "elfedit" {
         header::update(&data, args, input)?
     } else {
-        convert(cmd, args, &data, input, dest)?
+        convert(cmd, args, &data, input, dest)?.onto(data)?
     };
     publish(
         path(dest),

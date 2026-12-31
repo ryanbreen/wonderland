@@ -407,7 +407,7 @@ impl<'a, 'v> Code<'a, 'v> {
             return l.value.saturating_add(l.size).min(stop);
         }
         self.labels
-            .of(l.section)
+            .from(l.section, l.value)
             .find(|n| n.value > l.value && n.class == Class::Function)
             .map_or(stop, |n| n.value.min(stop))
     }
@@ -562,8 +562,8 @@ impl<'a, 'v> Code<'a, 'v> {
         writeln!(w)?;
         let exact: Vec<_> = self
             .labels
-            .of(part.index)
-            .filter(|l| self.every && l.value == at)
+            .from(part.index, at)
+            .take_while(|l| self.every && l.value == at)
             .collect();
         for i in 0..exact.len().max(1) {
             if self.addresses {
@@ -895,8 +895,8 @@ impl<'a, 'v> Code<'a, 'v> {
             self.name(&p, Some(all), w)?;
             let others = self
                 .labels
-                .of(part.index)
-                .filter(|l| self.every && l.value == target && target != 0);
+                .from(part.index, target)
+                .take_while(|l| self.every && l.value == target && target != 0);
             for l in others.skip(1) {
                 write!(w, ",\n\t<")?;
                 self.ink(Style::Symbol, &self.v.names.show(&l.name), w)?;

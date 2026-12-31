@@ -10,7 +10,6 @@ use crate::{
     targets::{self, Target},
     Layout,
 };
-use std::collections::HashMap;
 
 pub(super) fn pair(spec: &[u8]) -> Result<(&[u8], &[u8])> {
     let i = spec
@@ -59,28 +58,36 @@ impl Mode {
 
 /// A string table that stores a string once, and stores none that ends another.
 #[derive(Default)]
-struct Strings {
-    items: Vec<Vec<u8>>,
-    index: HashMap<Vec<u8>, usize>,
+struct Strings<'a> {
+    items: Vec<Cow<'a, [u8]>>,
 }
-impl Strings {
-    fn add(&mut self, name: &[u8]) -> usize {
-        if let Some(&i) = self.index.get(name) {
-            return i;
-        }
-        self.index.insert(name.to_vec(), self.items.len());
-        self.items.push(name.to_vec());
+impl<'a> Strings<'a> {
+    fn add(&mut self, name: impl Into<Cow<'a, [u8]>>) -> usize {
+        self.items.push(name.into());
         self.items.len() - 1
     }
     /// The table, and the offset of each string.
     fn finish(self) -> Result<(Vec<u8>, Vec<u32>)> {
-        // Reversed, a string that ends another sorts directly before the strings it ends.
-        let mut order: Vec<usize> = (0..self.items.len()).collect();
-        order.sort_by(|&a, &b| self.items[b].iter().rev().cmp(self.items[a].iter().rev()));
+        // Reversed, a string that ends another sorts directly before the strings it ends,
+        // and the first of equal strings before the others. The last eight bytes tell most
+        // of them apart.
+        let end = |s: &[u8]| {
+            let mut last = [0; 8];
+            for (to, from) in last.iter_mut().zip(s.iter().rev()) {
+                *to = *from
+            }
+            u64::from_be_bytes(last)
+        };
+        let mut order: Vec<(u64, usize)> = (self.items.iter().map(|s| end(s)).zip(0..)).collect();
+        order.sort_unstable_by(|&(m, a), &(n, b)| {
+            let text = || (self.items[b].iter().rev()).cmp(self.items[a].iter().rev());
+            n.cmp(&m).then_with(text).then(a.cmp(&b))
+        });
         let mut holder: Vec<usize> = (0..self.items.len()).collect();
         for two in order.windows(2) {
-            if self.items[two[0]].ends_with(&self.items[two[1]]) {
-                holder[two[1]] = holder[two[0]]
+            let [(_, long), (_, short)] = [two[0], two[1]];
+            if self.items[long].ends_with(&self.items[short]) {
+                holder[short] = holder[long]
             }
         }
         let (mut table, mut offsets) = (vec![0], vec![0; self.items.len()]);
@@ -88,7 +95,7 @@ impl Strings {
             if holder[i] == i && !item.is_empty() {
                 offsets[i] =
                     u32::try_from(table.len()).map_err(|_| bad("string table too large"))?;
-                table.extend(item);
+                table.extend_from_slice(item);
                 table.push(0);
             }
         }
@@ -99,6 +106,95 @@ impl Strings {
             }
         }
         Ok((table, offsets))
+    }
+}
+
+/// What an edit makes. Most of a large program stays as it is, so the input's own bytes
+/// become the output instead of a copy of them.
+#[derive(Default)]
+pub(super) struct Edited {
+    /// The output without the bytes that are kept.
+    bytes: Vec<u8>,
+    /// The part of the input that the output has at the same place, or nothing.
+    kept: Range<usize>,
+    /// New contents within that part.
+    changes: Vec<(usize, Vec<u8>)>,
+    /// Whether the output is an ELF file, and not `-O binary`'s.
+    elf: bool,
+}
+impl Edited {
+    /// How far the output goes.
+    fn len(&self) -> usize {
+        self.bytes.len() + self.kept.len()
+    }
+    /// Pad to a section's alignment. Nothing maps these sections from the file, so eight
+    /// bytes are enough for any of them.
+    fn align(&mut self, align: u64) -> Result<u64> {
+        let align = align.max(1);
+        if !align.is_power_of_two() {
+            return Err(bad("invalid section alignment"));
+        }
+        let end = (self.len())
+            .checked_next_multiple_of(align.min(8) as usize)
+            .ok_or_else(|| bad("alignment overflow"))?;
+        grow(&mut self.bytes, end - self.kept.len(), 0)?;
+        Ok(end as u64)
+    }
+    /// Put the contents of a section into its place in the image.
+    fn place(&mut self, at: usize, data: Cow<[u8]>) -> Result<()> {
+        let outside = || bad("invalid mapped section extent");
+        let end = at.checked_add(data.len()).ok_or_else(outside)?;
+        // Program headers at the end of an image follow its sections.
+        let cut = match self.kept.is_empty() {
+            true => end,
+            false => self.kept.start.clamp(at, end),
+        };
+        if at < cut {
+            let place = self.bytes.get_mut(at..cut).ok_or_else(outside)?;
+            place.copy_from_slice(&data[..cut - at]);
+        }
+        if cut < end {
+            if end > self.kept.end {
+                return Err(outside());
+            }
+            if let Cow::Owned(mut data) = data {
+                self.changes.push((cut, data.split_off(cut - at)));
+            }
+        }
+        Ok(())
+    }
+    /// The output, from the input that was edited.
+    pub fn onto(self, mut input: Vec<u8>) -> Result<Vec<u8>> {
+        let mut data = self.bytes;
+        if !self.kept.is_empty() {
+            let (head, tail) = data.split_at(self.kept.start);
+            input[..head.len()].copy_from_slice(head);
+            for (at, new) in &self.changes {
+                input[*at..][..new.len()].copy_from_slice(new);
+            }
+            input.truncate(self.kept.end);
+            input.extend_from_slice(tail);
+            data = input;
+        }
+        if self.elf {
+            let result = Elf::parse(&data).map_err(bad)?;
+            for section in &result.sections {
+                if matches!(section.kind, 2 | 11) {
+                    result.symbols(section).map_err(bad)?;
+                }
+            }
+        }
+        Ok(data)
+    }
+}
+
+impl From<Vec<u8>> for Edited {
+    /// Output that needs no check.
+    fn from(bytes: Vec<u8>) -> Self {
+        Self {
+            bytes,
+            ..Default::default()
+        }
     }
 }
 
@@ -137,22 +233,6 @@ pub(super) fn grow(data: &mut Vec<u8>, n: usize, fill: u8) -> Result<()> {
         data.resize(n, fill)
     }
     Ok(())
-}
-
-/// Pad to a section's alignment. Nothing maps these sections from the file, so eight
-/// bytes are enough for any of them.
-fn align(data: &mut Vec<u8>, align: u64) -> Result<u64> {
-    let align = align.max(1);
-    if !align.is_power_of_two() {
-        return Err(bad("invalid section alignment"));
-    }
-    let a = align.min(8) as usize;
-    let end = data
-        .len()
-        .checked_next_multiple_of(a)
-        .ok_or_else(|| bad("alignment overflow"))?;
-    grow(data, end, 0)?;
-    Ok(end as u64)
 }
 
 /// Describe a flat input as a relocatable data object. It then takes the
@@ -263,7 +343,7 @@ pub(super) fn from_binary(
         programs: Vec::new(),
         bases: Vec::new(),
     };
-    transform(&elf, args, strip, dest)
+    transform(&elf, args, strip, dest)?.onto(Vec::new())
 }
 
 /// One entry of a symbol table.
@@ -285,7 +365,7 @@ fn record(
     row
 }
 
-pub(super) fn transform(elf: &Elf, args: &Args, strip: bool, dest: &[u8]) -> Result<Vec<u8>> {
+pub(super) fn transform(elf: &Elf, args: &Args, strip: bool, dest: &[u8]) -> Result<Edited> {
     let target = args.get("output-target").and_then(targets::named);
     let to = target.map_or(elf.layout, |t| t.layout);
     if elf.shstrndx == 0 || elf.sections.len() >= 0xff00 {
@@ -298,7 +378,7 @@ pub(super) fn transform(elf: &Elf, args: &Args, strip: bool, dest: &[u8]) -> Res
     let gone: Vec<bool> = parts.iter().map(|p| p.mapped && p.gone).collect();
     parts::modify(&mut parts, args, (elf.layout, to), elf.machine, dest)?;
     if args.flat() {
-        return binary(&parts, args);
+        return Ok(binary(&parts, args)?.into());
     }
     let related = |p: &Part| p.live() && p.rows.as_ref().is_some_and(|r| !r.rows.is_empty());
     if args.has("interleave") && parts.iter().any(related) {
@@ -317,10 +397,10 @@ pub(super) fn transform(elf: &Elf, args: &Args, strip: bool, dest: &[u8]) -> Res
     Output::number(elf, parts, entries, to)?.write(elf, args, &gone, machine)
 }
 
-struct Output {
+struct Output<'a> {
     to: Layout,
-    parts: Vec<Part>,
-    entries: Vec<Entry>,
+    parts: Vec<Part<'a>>,
+    entries: Vec<Entry<'a>>,
     /// The output index of each part, and of its relocations.
     index: Vec<u32>,
     relocations: Vec<u32>,
@@ -332,8 +412,13 @@ struct Output {
     symbols: Vec<u32>,
 }
 
-impl Output {
-    fn number(elf: &Elf, parts: Vec<Part>, entries: Vec<Entry>, to: Layout) -> Result<Self> {
+impl<'a> Output<'a> {
+    fn number(
+        elf: &Elf,
+        parts: Vec<Part<'a>>,
+        entries: Vec<Entry<'a>>,
+        to: Layout,
+    ) -> Result<Self> {
         let (mut index, mut relocations) = (vec![0; parts.len()], vec![0; parts.len()]);
         let mut next = 1;
         for (i, p) in parts.iter().enumerate().filter(|(_, p)| p.live()) {
@@ -377,7 +462,11 @@ impl Output {
 
     fn symbol_table(&self) -> Result<(Vec<u8>, Vec<u8>)> {
         let mut strings = Strings::default();
-        let names: Vec<usize> = self.entries.iter().map(|e| strings.add(&e.name)).collect();
+        let names: Vec<usize> = self
+            .entries
+            .iter()
+            .map(|e| strings.add(&e.name[..]))
+            .collect();
         let (strings, offsets) = strings.finish()?;
         let mut records = vec![0; self.to.symbol()];
         for (e, name) in self.entries.iter().zip(names) {
@@ -399,12 +488,13 @@ impl Output {
         Ok((records, strings))
     }
 
-    /// Repair the section and symbol indices that contents hold.
-    fn contents(&self, p: &Part, from: Layout) -> Result<Vec<u8>> {
-        let mut data = p.data.clone();
+    /// Repair the section and symbol indices that contents hold. Others stay as they are.
+    fn contents(&self, p: &Part, from: Layout) -> Result<Option<Vec<u8>>> {
+        let mut data;
         match p.kind {
             // The dynamic symbols name sections too.
             11 => {
+                data = p.data.to_vec();
                 let at = from.at(symbol::SHNDX);
                 for sym in data.chunks_exact_mut(from.symbol()) {
                     let old = from.half(sym, at);
@@ -417,8 +507,8 @@ impl Output {
                     }
                 }
             }
-            17 if !data.is_empty() => {
-                let flags = data.get(..4).ok_or_else(|| bad("invalid group"))?;
+            17 if !p.data.is_empty() => {
+                let flags = p.data.get(..4).ok_or_else(|| bad("invalid group"))?;
                 let flags = from.word(flags, 0);
                 data = vec![0; 4];
                 self.to.put_word(&mut data, 0, flags);
@@ -432,9 +522,9 @@ impl Output {
                     }
                 }
             }
-            _ => {}
+            _ => return Ok(None),
         }
-        Ok(data)
+        Ok(Some(data))
     }
 
     fn rows(&self, p: &Part) -> Vec<u8> {
@@ -460,14 +550,19 @@ impl Output {
         data
     }
 
-    fn write(mut self, elf: &Elf, args: &Args, gone: &[bool], machine: u16) -> Result<Vec<u8>> {
+    fn write(mut self, elf: &Elf, args: &Args, gone: &[bool], machine: u16) -> Result<Edited> {
         let to = self.to;
         let head = to.file_header();
         let empty = args.has("extract-symbol");
+        let mut kept = 0..0;
         let mut data = if elf.programs.is_empty() {
             elf.bytes[..elf.layout.file_header()].to_vec()
         } else {
-            segments::image(elf, &mut self.parts, gone, args.has("only-keep-debug"), to)?
+            let hollow = args.has("only-keep-debug");
+            if to == elf.layout && !hollow && !empty && !gone.contains(&true) {
+                kept = segments::extent(elf);
+            }
+            segments::image(elf, &mut self.parts, gone, hollow, to, &kept)?
         };
         if to != elf.layout {
             if elf.programs.is_empty() {
@@ -507,6 +602,12 @@ impl Output {
         }
 
         let headers = !args.has("strip-section-headers");
+        let mut out = Edited {
+            bytes: data,
+            kept,
+            elf: true,
+            ..Default::default()
+        };
         let mut parts = std::mem::take(&mut self.parts);
         for (i, p) in parts
             .iter_mut()
@@ -515,42 +616,41 @@ impl Output {
             .filter(|(_, p)| p.live() && (headers || p.flags & ALLOC != 0))
         {
             if p.kind != 8 {
-                p.data = self.contents(p, elf.layout)?;
+                if let Some(data) = self.contents(p, elf.layout)? {
+                    p.data = data.into();
+                }
                 p.size = p.data.len() as u64;
             }
             if p.mapped {
                 if p.kind != 8 && !empty {
-                    let at = p.offset as usize;
-                    let place = at
-                        .checked_add(p.data.len())
-                        .and_then(|end| data.get_mut(at..end))
-                        .filter(|_| at >= head)
-                        .ok_or_else(|| bad("invalid mapped section extent"))?;
+                    if p.offset < head as u64 {
+                        return Err(bad("invalid mapped section extent"));
+                    }
                     if elf.sections[i].size != p.size || elf.sections[i].kind == 8 {
                         return Err(bad("cannot resize a mapped section"));
                     }
-                    place.copy_from_slice(&p.data);
+                    out.place(p.offset as usize, std::mem::take(&mut p.data))?;
                 }
                 continue;
             }
-            p.offset = align(&mut data, p.align.min(to.address_size() as u64))?;
+            p.offset = out.align(p.align.min(to.address_size() as u64))?;
             if p.kind != 8 {
-                data.extend(&p.data);
+                out.bytes.extend_from_slice(&p.data);
             }
         }
         self.parts = parts;
         let mut directory = vec![[0u64; 10]; self.names as usize + 1];
         let mut strings = Strings::default();
-        let mut names = vec![strings.add(b""); directory.len()];
+        let mut names = vec![strings.add(&b""[..]); directory.len()];
         if self.table != 0 {
             let (records, text) = self.symbol_table()?;
             let locals = self.entries.iter().filter(|e| e.binding == 0).count() as u64 + 1;
             let t = self.table as usize;
-            names[t] = strings.add(b".symtab");
-            names[t + 1] = strings.add(b".strtab");
+            names[t] = strings.add(&b".symtab"[..]);
+            names[t + 1] = strings.add(&b".strtab"[..]);
             let size = to.address_size() as u64;
-            let at = align(&mut data, size)?;
-            data.extend(&records);
+            let at = out.align(size)?;
+            out.bytes.extend(&records);
             directory[t] = [
                 2,
                 0,
@@ -563,14 +663,14 @@ impl Output {
                 to.symbol() as u64,
                 0,
             ];
-            directory[t + 1] = [3, 0, 0, data.len() as u64, text.len() as u64, 0, 0, 1, 0, 0];
-            data.extend(text);
+            directory[t + 1] = [3, 0, 0, out.len() as u64, text.len() as u64, 0, 0, 1, 0, 0];
+            out.bytes.extend(text);
         }
         let last = self.names as usize;
-        names[last] = strings.add(b".shstrtab");
+        names[last] = strings.add(&b".shstrtab"[..]);
         for (i, p) in self.parts.iter().enumerate().filter(|(_, p)| p.live()) {
             let n = self.index[i] as usize;
-            names[n] = strings.add(&p.name);
+            names[n] = strings.add(&p.name[..]);
             let link = match p.link {
                 0 => 0,
                 _ if p.kind == 17 => self.table,
@@ -598,10 +698,10 @@ impl Output {
             ];
             if let (Some(name), Some(rows)) = (p.relocation_name(), &p.rows) {
                 let (n, bytes) = (self.relocations[i] as usize, self.rows(p));
-                names[n] = strings.add(&name);
+                names[n] = strings.add(name);
                 let size = to.address_size() as u64;
-                let at = align(&mut data, size)?;
-                data.extend(&bytes);
+                let at = out.align(size)?;
+                out.bytes.extend(&bytes);
                 let step = to.relocation(rows.kind == 4) as u64;
                 directory[n] = [
                     rows.kind.into(),
@@ -618,21 +718,23 @@ impl Output {
             }
         }
         if !headers {
-            to.put_address(&mut data, to.at(file::SHOFF), 0);
-            data[to.at(file::SHENTSIZE)..head].fill(0);
-            return Ok(data);
+            to.put_address(&mut out.bytes, to.at(file::SHOFF), 0);
+            out.bytes[to.at(file::SHENTSIZE)..head].fill(0);
+            // Nothing is left to check.
+            out.elf = false;
+            return Ok(out);
         }
         let (text, offsets) = strings.finish()?;
-        directory[last] = [3, 0, 0, data.len() as u64, text.len() as u64, 0, 0, 1, 0, 0];
-        data.extend(text);
-        let start = align(&mut data, to.address_size() as u64)?;
-        to.put_address(&mut data, to.at(file::SHOFF), start);
+        directory[last] = [3, 0, 0, out.len() as u64, text.len() as u64, 0, 0, 1, 0, 0];
+        out.bytes.extend(text);
+        let start = out.align(to.address_size() as u64)?;
+        to.put_address(&mut out.bytes, to.at(file::SHOFF), start);
         for (place, value) in [
             (file::SHENTSIZE, to.section_header()),
             (file::SHNUM, directory.len()),
             (file::SHSTRNDX, last),
         ] {
-            to.put_half(&mut data, to.at(place), value as u16);
+            to.put_half(&mut out.bytes, to.at(place), value as u16);
         }
         for (row, name) in directory.iter().zip(names) {
             let [kind, flags, addr, offset, size, link, info, align, entsize, _] = *row;
@@ -651,21 +753,19 @@ impl Output {
             ] {
                 to.put_address(&mut header, to.at(place), value);
             }
-            data.extend(header);
+            out.bytes.extend(header);
         }
-        let result = Elf::parse(&data).map_err(bad)?;
-        for section in &result.sections {
-            if matches!(section.kind, 2 | 11) {
-                result.symbols(section).map_err(bad)?;
-            }
-        }
-        Ok(data)
+        Ok(out)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn edited(elf: &Elf, args: &Args, strip: bool, dest: &[u8]) -> Result<Vec<u8>> {
+        transform(elf, args, strip, dest)?.onto(elf.bytes.to_vec())
+    }
 
     #[test]
     fn shared_string_table_survives_symbol_edit() {
@@ -688,7 +788,7 @@ mod tests {
                 .map(OsString::from),
         )
         .unwrap();
-        let output = transform(&elf, &rename, false, b"").unwrap();
+        let output = edited(&elf, &rename, false, b"").unwrap();
         let parsed = Elf::parse(&output).unwrap();
         let table = parsed.section(b".symtab").unwrap();
         assert_eq!(parsed.symbols(table).unwrap()[1].name, b"first");
@@ -747,7 +847,7 @@ mod tests {
                 .map(OsString::from),
         )
         .unwrap();
-        let output = transform(&elf, &localize, false, b"").unwrap();
+        let output = edited(&elf, &localize, false, b"").unwrap();
         let image = Elf::parse(&output).unwrap();
         let syms = image.symbols(image.section(b".symtab").unwrap()).unwrap();
         let signature = syms[image.section(b".group").unwrap().info as usize];
@@ -792,7 +892,7 @@ mod tests {
             ("zstd", b".debug_str", Some(2)),
         ] {
             let args = parse(&[&format!("--compress-debug-sections={form}")]);
-            let small = transform(&elf, &args, false, b"").unwrap();
+            let small = edited(&elf, &args, false, b"").unwrap();
             let small = Elf::parse(&small).unwrap();
             let section = small.section(name).unwrap();
             assert!(section.data.len() < text.len() / 2, "{form}");
@@ -801,7 +901,7 @@ mod tests {
                 None => assert_eq!(section.data[..4], *b"ZLIB", "{form}"),
             }
             let args = parse(&["--decompress-debug-sections"]);
-            let whole = transform(&small, &args, false, b"").unwrap();
+            let whole = edited(&small, &args, false, b"").unwrap();
             let whole = Elf::parse(&whole).unwrap();
             assert_eq!(whole.section(b".debug_str").unwrap().data, text, "{form}");
         }
@@ -826,7 +926,7 @@ mod tests {
             ("zlib-gnu", b".zdebug_str"),
         ] {
             let args = parse(&[&format!("--compress-debug-sections={form}")]);
-            let out = transform(&elf, &args, false, b"").unwrap();
+            let out = edited(&elf, &args, false, b"").unwrap();
             let out = Elf::parse(&out).unwrap();
             let data = out.section(name).map(|s| s.data);
             assert_eq!(data, Some(b"ZLIB\0\0\0\0".as_slice()), "{form}");
@@ -873,7 +973,7 @@ mod tests {
         bytes[data + 24] = 120;
         bytes[data + 32] = 6;
         let elf = Elf::parse(&bytes).unwrap();
-        let output = transform(&elf, &Args::default(), true, b"").unwrap();
+        let output = edited(&elf, &Args::default(), true, b"").unwrap();
         let image = Elf::parse(&output).unwrap();
         assert!(image.section(b".symtab").is_none());
         assert_eq!(image.programs[0].data, b"loaded");
