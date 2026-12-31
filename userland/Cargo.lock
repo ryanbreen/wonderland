@@ -1034,6 +1034,7 @@ dependencies = [
  "bu-dns",
  "bu-inet",
  "bu-mac",
+ "bu-regex",
  "bu-sys",
 ]
 

@@ -13,7 +13,7 @@ use crate::{
 pub(crate) const MECHANISM: [u8; 11] = [6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x12, 1, 2, 2];
 const OPEN: [u8; 2] = [1, 0];
 const PROVE: [u8; 2] = [2, 0];
-const FAULT: [u8; 2] = [3, 0];
+pub(crate) const FAULT: [u8; 2] = [3, 0];
 /// The type of the checksum that carries the flags.
 pub(crate) const FLAGS_SUM: u32 = 0x8003;
 /// What the client wants (RFC 4121 section 4.1.1.1).
@@ -141,17 +141,43 @@ impl Context {
     }
     /// The server's first signature (RFC 4121 section 4.2.6.1).
     pub(crate) fn sign(&self, text: &[u8]) -> Vec<u8> {
-        const USAGE: u32 = 23;
         let number = self.proof.as_ref().map_or(0, |proof| proof.number);
+        self.mark(text, true, number.into())
+    }
+    /// A signature of the server or of the client, with its number.
+    fn mark(&self, text: &[u8], server: bool, number: u64) -> Vec<u8> {
+        let (by, usage) = if server { (BY_SERVER, 23) } else { (0, 25) };
         let (key, chosen) = self.key();
         let head = [
             &SIGNED[..],
-            &[BY_SERVER | chosen, 0xff, 0xff, 0xff, 0xff, 0xff],
-            &u64::from(number).to_be_bytes(),
+            &[by | chosen, 0xff, 0xff, 0xff, 0xff, 0xff],
+            &number.to_be_bytes(),
         ]
         .concat();
-        let sum = key.sum(USAGE, &[text, &head]);
+        let sum = key.sum(usage, &[text, &head]);
         [head, sum].concat()
+    }
+    /// This side's next signature of a text that both have.
+    pub fn vouch(&mut self, text: &[u8]) -> Vec<u8> {
+        let number = self.next;
+        self.next = number.wrapping_add(1);
+        self.mark(text, self.serves, number)
+    }
+    /// Whether a token is a signature of a text by the other side, and is none that came before.
+    pub fn vouched(&mut self, text: &[u8], token: &[u8]) -> bool {
+        let Some(number) = token.get(8..HEAD).and_then(|bytes| bytes.try_into().ok()) else {
+            return false;
+        };
+        let number = u64::from_be_bytes(number);
+        // One that was for another text may be missing in between.
+        let new = self
+            .due
+            .is_none_or(|due| number.wrapping_sub(due) <= u32::MAX.into());
+        let good = new && bu_mac::same(token, &self.mark(text, !self.serves, number));
+        if good {
+            self.due = Some(number.wrapping_add(1));
+        }
+        good
     }
     /// The key for the texts, and the flag that names it.
     fn key(&self) -> (&Key, u8) {
@@ -234,7 +260,6 @@ impl Context {
 }
 
 /// The server's side.
-#[cfg(any(test, feature = "fixture"))]
 impl Context {
     /// Without a proof, the numbers of both start where the client says.
     pub(crate) fn serving(session: Key, own: Key, proof: Option<Proof>, number: u32) -> Self {
@@ -255,7 +280,6 @@ impl Context {
     }
 }
 /// The message in the first token of a client.
-#[cfg(any(test, feature = "fixture"))]
 pub(crate) fn opened(token: &[u8]) -> Option<&[u8]> {
     unframe(token, OPEN)
 }

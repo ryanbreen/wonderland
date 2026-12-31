@@ -14,6 +14,7 @@ bu-cipher = { path = "../bu-cipher" }
 bu-dns = { path = "../bu-dns" }
 bu-inet = { path = "../bu-inet" }
 bu-mac = { path = "../bu-mac" }
+bu-regex = { path = "../bu-regex" }
 bu-sys = { path = "../bu-sys" }
 
 [dev-dependencies]

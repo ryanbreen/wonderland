@@ -1,8 +1,10 @@
-//! The client side of Kerberos 5 (RFC 4120) for commands that sign in at a server with
-//! a ticket that the user already has: the credential cache and krb5.conf, the
-//! question for a service ticket, and the messages of GSS-API (RFC 4121) and SPNEGO
-//! (RFC 4178) that carry it. Getting the first ticket is the job of kinit.
+//! Kerberos 5 (RFC 4120) for commands that sign in at a server with a ticket that the user
+//! already has, and for servers that take one: the credential cache, the keytab, and krb5.conf,
+//! the question for a service ticket, and the messages of GSS-API (RFC 4121) and SPNEGO (RFC
+//! 4178) that carry it. Getting the first ticket is the job of kinit, except where a server
+//! checks a password with it.
 #![forbid(unsafe_code)]
+mod allow;
 pub mod cache;
 pub mod conf;
 pub mod crypt;
@@ -11,9 +13,13 @@ mod der;
 pub mod fixture;
 pub mod gss;
 mod kept;
+mod keytab;
 mod message;
+mod password;
 mod realm;
 pub use realm::{Ask, Client, Give};
+mod server;
+pub use server::{Denied, Guest, Host};
 pub mod spnego;
 #[cfg(test)]
 mod tests;
@@ -68,11 +74,26 @@ impl Eq for Principal {}
 impl fmt::Display for Principal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for (at, name) in self.names.iter().enumerate() {
-            let mark = if at > 0 { "/" } else { "" };
-            write!(f, "{mark}{}", String::from_utf8_lossy(name))?;
+            f.write_str(if at > 0 { "/" } else { "" })?;
+            escape(name, f)?;
         }
-        write!(f, "@{}", String::from_utf8_lossy(&self.realm))
+        f.write_str("@")?;
+        escape(&self.realm, f)
     }
+}
+/// Write a name so that no part of it looks like the mark after one.
+fn escape(name: &[u8], f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    for c in String::from_utf8_lossy(name).chars() {
+        match c {
+            '/' | '@' | '\\' => write!(f, "\\{c}")?,
+            '\n' => f.write_str("\\n")?,
+            '\t' => f.write_str("\\t")?,
+            '\u{8}' => f.write_str("\\b")?,
+            '\0' => f.write_str("\\0")?,
+            c => write!(f, "{c}")?,
+        }
+    }
+    Ok(())
 }
 /// The types of RFC 4120 section 6.2.
 pub(crate) const SERVICE: u32 = 2;
@@ -107,6 +128,8 @@ pub struct Ticket {
     pub key: (u32, Vec<u8>),
     pub start: i64,
     pub end: i64,
+    /// Until when the realm renews it.
+    pub renew: Option<i64>,
     pub flags: u32,
     /// The ticket as the server reads it.
     pub bytes: Vec<u8>,
@@ -115,6 +138,9 @@ pub struct Ticket {
 pub(crate) mod bits {
     pub const FORWARDABLE: u32 = 1 << 30;
     pub const FORWARDED: u32 = 1 << 29;
+    pub const RENEWABLE: u32 = 1 << 23;
+    /// A ticket that can be renewed will do if none lasts as long as the one asked for.
+    pub const RENEWABLE_OK: u32 = 1 << 4;
     /// The realm lets the user's ticket go to this server.
     pub const TRUSTED: u32 = 1 << 18;
     /// The realm may answer with a ticket for another realm that knows the server.

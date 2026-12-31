@@ -7,7 +7,7 @@ use crate::{
     crypt::Kind,
     failed,
     gss::Context,
-    message::{fault, Fault, Moment, Question, ANSWER, FAULT},
+    message::{code, Fault, Moment, Question, ANSWER, FAULT},
     Error, Principal, Ticket, HOST,
 };
 use bu_dns::Resolver;
@@ -18,7 +18,7 @@ use std::{
 };
 
 /// The time of this machine.
-fn now() -> Moment {
+pub(crate) fn now() -> Moment {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     let now = now.unwrap_or_default();
     (now.as_secs() as i64, now.subsec_micros())
@@ -50,8 +50,8 @@ pub struct Ask<'a> {
 /// A user with tickets. It keeps the new ones that it gets for as long as it lives.
 #[derive(Clone)]
 pub struct Client {
-    conf: Conf,
-    caches: Vec<Cache>,
+    pub(crate) conf: Conf,
+    pub(crate) caches: Vec<Cache>,
 }
 impl Client {
     /// The tickets and the configuration that the environment names.
@@ -76,8 +76,8 @@ impl Client {
     }
     /// Get a ticket for a server, and make the first token from it.
     pub fn begin(&mut self, ask: &Ask) -> Result<(Context, Vec<u8>), Error> {
-        let until = ask.until.unwrap_or_else(|| Instant::now() + PATIENCE);
-        let names = self.names(ask.host, until);
+        let until = ask.until.unwrap_or_else(later);
+        let names = names(&self.conf, ask.host, until);
         let mut trouble = None;
         for name in names {
             // The cache of the server's own realm comes first.
@@ -101,47 +101,12 @@ impl Client {
         Err(trouble.unwrap_or(Error::Without))
     }
     /// The time of the realm.
-    fn time(&self, at: usize) -> Moment {
+    pub(crate) fn time(&self, at: usize) -> Moment {
         let (seconds, part) = now();
         (seconds + self.caches[at].ahead, part)
     }
-    /// The names under which a realm may know a host, in the order to try them.
-    fn names(&self, host: &str, until: Instant) -> Vec<String> {
-        let plain = |name: &str| name.trim_end_matches('.').to_ascii_lowercase();
-        let own = || {
-            let name = plain(host);
-            let more = match self.conf.text("qualify_shortname") {
-                Some(domain) => domain.to_owned(),
-                None => {
-                    let domain = Resolver::load(53).search.into_iter().next();
-                    domain.map_or(String::new(), |d| String::from_utf8_lossy(&d).into())
-                }
-            };
-            match name.contains(['.', ':']) || more.is_empty() {
-                true => name,
-                false => format!("{name}.{}", plain(&more)),
-            }
-        };
-        let known = || {
-            let Ok((name, addresses)) = resolve(host, &own(), until) else {
-                return own();
-            };
-            let back = addresses.first().filter(|_| self.conf.on("rdns", true));
-            let back = back.and_then(|ip| bu_dns::name_of(*ip, patience(until)));
-            plain(&String::from_utf8_lossy(&back.unwrap_or(name)))
-        };
-        match self.conf.canon() {
-            Canon::Always => vec![known()],
-            Canon::Never => vec![own()],
-            Canon::Fallback => {
-                let mut names = vec![own(), known()];
-                names.dedup();
-                names
-            }
-        }
-    }
     /// A ticket that a cache has, or a new one.
-    fn ticket(
+    pub(crate) fn ticket(
         &mut self,
         at: usize,
         service: &str,
@@ -219,7 +184,8 @@ impl Client {
         let cache = &self.caches[at];
         let ticket = cache.granting(cache.home(), self.time(at).0)?;
         let ticket = Some(ticket).filter(|ticket| ticket.flags & bits::FORWARDABLE != 0)?;
-        let gift = self.ask(at, ticket, &ticket.server, bits::FORWARDED, until);
+        let options = bits::FORWARDED | ticket.flags & bits::RENEWABLE;
+        let gift = self.ask(at, ticket, &ticket.server, options, until);
         gift.ok().filter(|gift| gift.server == ticket.server)
     }
     /// Ask the realm that a ticket is for.
@@ -239,7 +205,12 @@ impl Client {
         question.answer(&reply)
     }
     /// Send a message to a realm, and wait for its reply.
-    fn exchange(&self, realm: &str, message: &[u8], until: Instant) -> Result<Vec<u8>, Error> {
+    pub(crate) fn exchange(
+        &self,
+        realm: &str,
+        message: &[u8],
+        until: Instant,
+    ) -> Result<Vec<u8>, Error> {
         let limit = self.conf.text("udp_preference_limit");
         let limit = limit.and_then(|text| text.parse().ok()).unwrap_or(1465);
         let mut ways = Vec::new();
@@ -262,7 +233,7 @@ impl Client {
                 match once(to, tcp, message, wait) {
                     Ok(reply) => {
                         let fault = Fault::read(&reply).map(|fault| fault.code);
-                        if tcp || fault != Some(fault::TOO_BIG) {
+                        if tcp || fault != Some(code::TOO_BIG) {
                             return Ok(reply);
                         }
                         ways.retain(|way| way.1 && way.0 != to);
@@ -328,8 +299,46 @@ impl Client {
         }
     }
 }
+/// The names under which a realm may know a host, in the order to try them.
+pub(crate) fn names(conf: &Conf, host: &str, until: Instant) -> Vec<String> {
+    let plain = |name: &str| name.trim_end_matches('.').to_ascii_lowercase();
+    let own = || {
+        let name = plain(host);
+        let more = match conf.text("qualify_shortname") {
+            Some(domain) => domain.to_owned(),
+            None => {
+                let domain = Resolver::load(53).search.into_iter().next();
+                domain.map_or(String::new(), |d| String::from_utf8_lossy(&d).into())
+            }
+        };
+        match name.contains(['.', ':']) || more.is_empty() {
+            true => name,
+            false => format!("{name}.{}", plain(&more)),
+        }
+    };
+    let known = || {
+        let Ok((name, addresses)) = resolve(host, &own(), until) else {
+            return own();
+        };
+        let back = addresses.first().filter(|_| conf.on("rdns", true));
+        let back = back.and_then(|ip| bu_dns::name_of(*ip, patience(until)));
+        plain(&String::from_utf8_lossy(&back.unwrap_or(name)))
+    };
+    match conf.canon() {
+        Canon::Always => vec![known()],
+        Canon::Never => vec![own()],
+        Canon::Fallback => {
+            let mut names = vec![own(), known()];
+            names.dedup();
+            names
+        }
+    }
+}
 /// How long the way to a ticket may take if the caller has no limit.
 const PATIENCE: Duration = Duration::from_secs(30);
+pub(crate) fn later() -> Instant {
+    Instant::now() + PATIENCE
+}
 /// How long a name server has for its answer.
 fn patience(until: Instant) -> Duration {
     let left = until.saturating_duration_since(Instant::now());

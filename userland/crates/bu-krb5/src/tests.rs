@@ -3,8 +3,10 @@ use crate::{
     cache,
     conf::Conf,
     crypt::Kind,
-    fixture::{accept, Realm},
-    spnego, Ask, Client, Error, Give,
+    fixture::{accept, host, Realm},
+    message::code,
+    realm::now,
+    spnego, Ask, Client, Error, Give, Principal,
 };
 use std::{
     net::UdpSocket,
@@ -276,4 +278,189 @@ fn caches() {
     ] {
         assert!(matches!(find(name), Err(Error::Without)), "{name}");
     }
+}
+
+#[test]
+fn a_server_with_keys() {
+    realms("", |mut client| {
+        for (name, kind) in HOSTS {
+            let server = host("A.EXAMPLE", &[(name, kind)]);
+            let asked = Ask {
+                give: Give::Always,
+                ..ask(name.strip_prefix("HTTP/").unwrap())
+            };
+            let (mut own, token) = client.begin(&asked).unwrap();
+            let (mut guest, answer) = server.accept(&token, None).ok().unwrap();
+            assert_eq!(guest.client.to_string(), "alice@A.EXAMPLE");
+            let gift = guest.gift.unwrap();
+            assert_eq!(gift.server.to_string(), "krbtgt/A.EXAMPLE@A.EXAMPLE");
+            // What a server keeps of it reads back.
+            let kept = cache::read(&cache::write(&gift.client, &[gift.clone()])).unwrap();
+            assert_eq!(kept.tickets[0].bytes, gift.bytes);
+            own.finish(&answer).unwrap();
+            // Signatures of both sides, each for one time and one text.
+            for text in [&b"one"[..], b"", &[7; 300]] {
+                let (said, heard) = (own.vouch(text), guest.context.vouch(text));
+                assert!(!own.vouched(text, &said) && !guest.context.vouched(text, &heard));
+                for at in 0..said.len() {
+                    let mut changed = said.clone();
+                    changed[at] ^= 1;
+                    assert!(!guest.context.vouched(text, &changed), "{kind:?} {at}");
+                    assert!(!guest.context.vouched(text, &said[..at]));
+                }
+                assert!(!guest.context.vouched(b"another", &said));
+                assert!(guest.context.vouched(text, &said) && own.vouched(text, &heard));
+                assert!(!guest.context.vouched(text, &said) && !own.vouched(text, &heard));
+            }
+            // Its clock, and those of the realm and of the client.
+            let time = now().0;
+            let code = |now: i64| server.check(&token, None, now).err();
+            assert_eq!(code(time + 290), None);
+            assert_eq!(code(time + 310), Some(code::SKEW));
+            assert_eq!(code(time - 310), Some(code::SKEW));
+            assert_eq!(code(4_000_000_301), Some(code::LATE));
+            assert_eq!(code(-301), Some(code::EARLY));
+            // The key of another service, and one that is not the right one.
+            let other = host("A.EXAMPLE", &[("HTTP/five.a.example", kind)]);
+            assert_eq!(other.check(&token, None, time).err(), Some(code::NOT_US));
+            let mut denied = other.accept(&token, None).err().unwrap();
+            assert_eq!(denied.to_string(), "The ticket isn't for us");
+            let error = own.finish(&denied.token).err().unwrap();
+            assert_eq!(error.to_string(), denied.to_string());
+            denied.token.truncate(9);
+            assert!(own.finish(&denied.token).is_err());
+        }
+    });
+}
+#[test]
+fn damaged_tokens() {
+    realms("", |mut client| {
+        let server = host("A.EXAMPLE", &HOSTS);
+        let time = now().0;
+        let mut good = Vec::new();
+        for give in [Give::Never, Give::Always] {
+            let asked = Ask {
+                give,
+                ..ask("one.a.example")
+            };
+            good.push(client.begin(&asked).unwrap().1);
+        }
+        bu_damage::run("tokens", 60_000, 1 << 18, &good, |token| {
+            // The marks around the encrypted parts are not signed, so some changes do nothing.
+            if let Ok((guest, _)) = server.check(token, None, time) {
+                assert_eq!(guest.client.to_string(), "alice@A.EXAMPLE");
+                assert_eq!(guest.server.to_string(), "HTTP/one.a.example@A.EXAMPLE");
+            }
+        });
+        let (mut own, token) = client.begin(&ask("one.a.example")).unwrap();
+        let (_, answer) = server.accept(&token, None).ok().unwrap();
+        let denied = host("A.EXAMPLE", &[]).accept(&token, None).err().unwrap();
+        bu_damage::run(
+            "proofs",
+            20_000,
+            1 << 16,
+            &[answer, denied.token],
+            |bytes| {
+                let _ = own.finish(bytes);
+            },
+        );
+    });
+}
+
+#[test]
+fn users_of_this_machine() {
+    let person = |name: &str| {
+        let (name, realm) = name.split_once('@').unwrap_or((name, "A.EXAMPLE"));
+        let names: Vec<&[u8]> = name.split('/').map(str::as_bytes).collect();
+        Principal::new(1, realm.as_bytes(), &names)
+    };
+    let user = |more: &str, name: &str| {
+        let text = format!(
+            "[libdefaults]\ndefault_realm = A.EXAMPLE\n[realms]\nA.EXAMPLE = {{\n{more}\n}}"
+        );
+        Conf::read(&text).unwrap().user(&person(name))
+    };
+    assert_eq!(user("", "ben").as_deref(), Some("ben"));
+    assert_eq!(user("", "ben/admin"), None);
+    assert_eq!(user("", "ben@B.EXAMPLE"), None);
+    // What Debian's libkrb5 makes of these rules was seen with its sshd.
+    for (rule, name, want) in [
+        ("[2:$1](ben)", "ben/admin", Some("ben")),
+        ("[2:$1](ben)", "ben", None),
+        ("[2:$1;$2](.*;admin$)s/;admin$//", "ben/admin", Some("ben")),
+        (
+            "[1:$1@$0](ben@B.EXAMPLE)s/@.*//",
+            "ben@B.EXAMPLE",
+            Some("ben"),
+        ),
+        ("[1:$1](ben)s/b/u/ s/e/n/s/n$/a/", "ben", Some("una")),
+        ("[1:$1$1](benben)s/ben/una/", "ben", Some("unaben")),
+        ("[1:$1$1](benben)s/ben/una/g", "ben", Some("unauna")),
+        ("[1:$1](b.*)s/en/&\\1/", "ben", Some("b&\\1")),
+        ("[1:$1](b)", "ben", None),
+        ("[1:$1](be|ben)", "ben", Some("ben")),
+        ("(ben)s/ben/una/", "ben", Some("una")),
+        ("[1:$1]", "ben", Some("ben")),
+        ("[1:$1](.*)s/.*/una/g", "ben", Some("una")),
+        ("[1:$1](.*)s/x*/-/g", "ben", Some("-b-e-n-")),
+        ("[1:$2](.*)", "ben", None),
+        ("[1](ben)", "ben", None),
+        ("[1:$1](ben)s/ben/una", "ben", None),
+        ("[1:$1](ben)s/BEN/una/i", "ben", None),
+        ("[1:$1](.*)s/.*//", "ben", None),
+        ("una", "ben", None),
+    ] {
+        let rule = format!("auth_to_local = RULE:{rule}");
+        assert_eq!(user(&rule, name).as_deref(), want, "{rule}");
+    }
+    let both = "auth_to_local = RULE:[2:$1](x)\nauth_to_local = DEFAULT";
+    assert_eq!(user(both, "ben").as_deref(), Some("ben"));
+    let named = "auth_to_local_names = {\nben/admin = root\nben = una\n}";
+    assert_eq!(user(named, "ben/admin").as_deref(), Some("root"));
+    assert_eq!(user(named, "ben").as_deref(), Some("una"));
+    assert_eq!(user(named, "eve").as_deref(), Some("eve"));
+    assert_eq!(user(named, "ben@B.EXAMPLE"), None);
+    // A name with the marks of others in it.
+    let odd = Principal::new(1, b"B.EXAMPLE", &[b"ben@A.EXAMPLE\n"]);
+    assert_eq!(odd.to_string(), "ben\\@A.EXAMPLE\\n@B.EXAMPLE");
+}
+#[test]
+fn the_list_of_a_user() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let home = std::env::temp_dir().join(format!("k5login-{}", std::process::id()));
+    fs::create_dir_all(&home).unwrap();
+    let (uid, _) = bu_sys::user_ids();
+    let list = home.join(".k5login");
+    let ben = Principal::new(1, b"A.EXAMPLE", &[b"ben"]);
+    let eve = Principal::new(1, b"B.EXAMPLE", &[b"eve"]);
+    let lets = |more: &str, who: &Principal| {
+        let text = format!("[libdefaults]\ndefault_realm = A.EXAMPLE\n{more}");
+        let conf = Conf::read(&text).unwrap();
+        conf.lets(who, "ben", uid, &home)
+    };
+    assert!(lets("", &ben) && !lets("", &eve));
+    let put = |text: &str, mode: u32| {
+        fs::write(&list, text).unwrap();
+        fs::set_permissions(&list, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    put("x@Y\neve@B.EXAMPLE", 0o644);
+    assert!(!lets("", &ben) && lets("", &eve));
+    assert!(lets("k5login_authoritative = false", &ben));
+    for (text, mode) in [
+        ("eve@B.EXAMPLE \n", 0o644),
+        ("eve\n", 0o644),
+        ("", 0o644),
+        ("eve@B.EXAMPLE\n", 0o664),
+        ("eve@B.EXAMPLE\n", 0o646),
+    ] {
+        put(text, mode);
+        assert!(!lets("", &ben) && !lets("", &eve), "{text:?} {mode:o}");
+    }
+    fs::rename(&list, home.join("ben")).unwrap();
+    fs::set_permissions(home.join("ben"), fs::Permissions::from_mode(0o600)).unwrap();
+    put("eve@B.EXAMPLE\n", 0o600);
+    fs::write(home.join("ben"), "ben@A.EXAMPLE\n").unwrap();
+    let folder = format!("k5login_directory = {}", home.display());
+    assert!(lets(&folder, &ben) && !lets(&folder, &eve));
+    fs::remove_dir_all(&home).unwrap();
 }
