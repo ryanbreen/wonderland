@@ -29,6 +29,8 @@ fn child() {
         return;
     };
     std::env::set_current_dir(folder).unwrap();
+    // As in the program: where a panic aborts, the hook of the tests ends the process at once.
+    std::panic::set_hook(Box::new(|info| eprintln!("{info}")));
     crate::main(
         ["vi", "-u", "NONE", "-i", "NONE", "one"]
             .into_iter()
