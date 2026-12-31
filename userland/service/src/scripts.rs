@@ -165,10 +165,19 @@ fn systemd() -> bool {
     folder.is_ok_and(|data| data.is_dir())
 }
 
+/// Whether a word is the name of a file in the folder, and no way to one elsewhere.
+fn is_name(word: &str) -> bool {
+    !word.is_empty() && !word.contains('/') && word != "." && word != ".."
+}
+
 pub fn run(name: &str, words: &[&str]) -> ExitCode {
+    if !is_name(name) {
+        bu_sys::eprintln!("{}: unrecognized service", safe(name));
+        return ExitCode::FAILURE;
+    }
     let verb = words.first().copied().unwrap_or_default();
     let restarts = words == ["--full-restart"];
-    if systemd() && !name.is_empty() {
+    if systemd() {
         match verb {
             _ if restarts => return control("restart", name),
             "start" | "stop" | "status" | "restart" | "try-restart" => return control(verb, name),
@@ -185,7 +194,7 @@ pub fn run(name: &str, words: &[&str]) -> ExitCode {
         }
     }
     let script = PathBuf::from(format!("{FOLDER}/{name}"));
-    if name.is_empty() || !runs(&script) {
+    if !runs(&script) {
         bu_sys::eprintln!("{}: unrecognized service", safe(name));
         return ExitCode::FAILURE;
     }
@@ -206,6 +215,22 @@ pub fn run(name: &str, words: &[&str]) -> ExitCode {
         return ExitCode::from(126);
     }
     become_script(&script, &["start"])
+}
+
+#[test]
+fn a_service_is_a_file_in_the_folder() {
+    for (word, good) in [
+        ("web", true),
+        ("..web", true),
+        ("", false),
+        (".", false),
+        ("..", false),
+        ("../../srv/x", false),
+        ("/srv/x", false),
+        ("sub/x", false),
+    ] {
+        assert_eq!(is_name(word), good, "{word}");
+    }
 }
 
 #[test]

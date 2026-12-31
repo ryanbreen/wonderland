@@ -1,11 +1,12 @@
 //! All files of a journal as one: which messages are asked for, and in which order they came.
-use crate::file::{Entry, Field, File, Id, Names};
+use crate::file::{Entry, Field, File, Id, Names, ARCHIVED};
 use std::{
     cmp::Ordering,
-    collections::HashSet,
+    collections::{HashSet, VecDeque},
     fs, io,
     path::{Path, PathBuf},
     rc::Rc,
+    time::{Duration, SystemTime},
 };
 
 /// What a message has to have.
@@ -243,11 +244,24 @@ struct Part {
     head: Option<Entry>,
     /// How many of all messages of the file are known, for those that come later.
     seen: u64,
+    /// It was looked at again after it was first read.
+    done: bool,
 }
+
+/// A folder where new files can come.
+struct Folder {
+    path: PathBuf,
+    which: Which,
+    /// When its names last changed, if they were read long enough after that.
+    seen: Option<SystemTime>,
+}
+
+/// The clock of a file system can stand still for so long while names change.
+const TICK: Duration = Duration::from_secs(2);
 
 pub struct Journal {
     parts: Vec<Part>,
-    folders: Vec<(PathBuf, Which)>,
+    folders: Vec<Folder>,
     nodes: HashSet<(u64, u64)>,
     back: bool,
     /// The part whose message is the next one, and the best of the others.
@@ -321,6 +335,7 @@ impl Journal {
             end: 0,
             head: None,
             seen: 0,
+            done: false,
         });
         // All files together keep up to 32 MiB.
         let room = (2048 / self.parts.len()).clamp(8, 512);
@@ -331,8 +346,24 @@ impl Journal {
     /// Adds the files of a folder, and looks there again for new ones.
     pub fn add_folder(&mut self, folder: &Path, which: &Which) -> io::Result<()> {
         self.look(folder, which)?;
-        self.folders.push((folder.to_owned(), which.clone()));
+        self.folders.push(Folder {
+            path: folder.to_owned(),
+            which: which.clone(),
+            seen: None,
+        });
         Ok(())
+    }
+
+    /// Looks for new files, unless the folder is as it was. Says whether it can have changed.
+    fn look_again(&mut self, folder: &mut Folder) -> bool {
+        let changed = fs::metadata(&folder.path).and_then(|data| data.modified());
+        let changed = changed.ok();
+        if changed.is_some() && folder.seen == changed {
+            return false;
+        }
+        let good = self.look(&folder.path, &folder.which).is_ok();
+        folder.seen = changed.filter(|at| good && at.elapsed().is_ok_and(|ago| ago > TICK));
+        true
     }
 
     fn look(&mut self, folder: &Path, which: &Which) -> io::Result<bool> {
@@ -456,17 +487,35 @@ impl Journal {
 
     /// The messages that came since the last look, in their order, if they match.
     pub fn more(&mut self, ask: &Ask) -> Vec<Found> {
+        // A file that is deleted was read to its end by now, and takes room as long as it is open.
+        let nodes = &mut self.nodes;
+        self.parts.retain(|part| {
+            let gone = part.done && part.file.gone;
+            if let Some(node) = part.file.node().filter(|_| gone) {
+                nodes.remove(&node);
+            }
+            !gone
+        });
+        self.ahead = None;
         let mut folders = std::mem::take(&mut self.folders);
-        for (folder, which) in &mut folders {
-            let _ = self.look(folder, which);
+        let mut moved = false;
+        for folder in &mut folders {
+            moved |= self.look_again(folder);
         }
         self.folders = folders;
-        let mut found = Vec::new();
+        let mut lists = Vec::new();
         let names = Names::all();
         for (index, part) in self.parts.iter_mut().enumerate() {
-            if !matches!(part.file.refresh(), Ok(true)) && part.seen != 0 {
+            // Nobody writes to an archived file, but it can be deleted.
+            if part.done && part.file.header.state == ARCHIVED && !moved {
                 continue;
             }
+            let changed = matches!(part.file.refresh(), Ok(true));
+            part.done = true;
+            if !changed && part.seen != 0 {
+                continue;
+            }
+            let mut found = VecDeque::new();
             let list = part.file.all();
             let known = usize::try_from(part.seen).unwrap_or(usize::MAX);
             for &at in list.get(known..).unwrap_or_default() {
@@ -475,13 +524,14 @@ impl Journal {
                 };
                 let fields = part.file.fields(&entry.items, &names);
                 if ask.wants.takes(&fields) {
-                    found.push(Found { entry, part: index });
+                    found.push_back(Found { entry, part: index });
                 }
             }
             part.seen = part.seen.max(list.len() as u64);
+            lists.push(found);
         }
+        let mut found = merged(lists);
         // A rotated file has the messages of the one before it only if it was renamed.
-        found.sort_by(|a, b| a.entry.order(&b.entry));
         found.dedup_by(|a, b| a.entry.order(&b.entry).is_eq());
         if let Some(last) = &self.last {
             found.retain(|found| !(found.entry.order(last).is_eq()));
@@ -543,8 +593,27 @@ impl Journal {
                 }
             }
         }
-        spans.sort_by(|a, b| a.1.real.cmp(&b.1.real).then(a.1.order(&b.1)));
+        spans.sort_by_key(|(_, first, _)| (first.real, first.mono, first.number, first.boot));
         spans
+    }
+}
+
+/// Lists that are in order each as one. Clocks that were set can put three messages of three files
+/// in a circle, so there is no order of all of them that a sort could rely on.
+fn merged(mut lists: Vec<VecDeque<Found>>) -> Vec<Found> {
+    let mut all = Vec::new();
+    loop {
+        let mut best: Option<(usize, &Entry)> = None;
+        for (index, list) in lists.iter().enumerate() {
+            let Some(head) = list.front() else { continue };
+            if best.is_none_or(|(_, other)| head.entry.order(other).is_lt()) {
+                best = Some((index, &head.entry));
+            }
+        }
+        let Some(index) = best.map(|(index, _)| index) else {
+            return all;
+        };
+        all.extend(lists[index].pop_front());
     }
 }
 

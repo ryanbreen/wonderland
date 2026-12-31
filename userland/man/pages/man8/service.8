@@ -8,7 +8,7 @@ service \- control a service with the older words
 .br
 .B service \-\-status\-all
 .SH DESCRIPTION
-Control a service. NAME is as in systemctl(1), or a script in /etc/init.d on Linux.
+Control a service. NAME is as in systemctl(1), or a script in /etc/init.d on Linux. It is a name, and no path.
 .PP
 Where systemd or the init of Breenix runs, the commands below go to systemctl(1), which says who may do it. With systemd, a script also gets reload if its unit cannot do that, and every other command. Without either, as in a container, a script gets all commands. It starts in the root directory, with nothing of the environment but LANG, LANGUAGE, the LC_ variables, PATH, and TERM.
 .TP

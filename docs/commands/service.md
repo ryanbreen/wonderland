@@ -24,7 +24,7 @@ service NAME --full-restart
 service --status-all
 ```
 
-Control a service. NAME is as in [systemctl(1)](systemctl.md), or a script in `/etc/init.d` on Linux.
+Control a service. NAME is as in [systemctl(1)](systemctl.md), or a script in `/etc/init.d` on Linux. It is a name, and no path.
 
 Where systemd or the init of Breenix runs, the commands below go to [systemctl(1)](systemctl.md), which says who may do it. With systemd, a script also gets reload if its unit cannot do that, and every other command. Without either, as in a container, a script gets all commands. It starts in the root directory, with nothing of the environment but LANG, LANGUAGE, the `LC_` variables, PATH, and TERM.
 

@@ -2,6 +2,7 @@
 //! org.freedesktop.systemd1(5), and with the unit files alone where it does not.
 use crate::{safe, NAME};
 use bu_opt::{Arg, Spec};
+use bu_unit::Scope;
 use std::{
     ffi::OsString,
     io,
@@ -64,8 +65,96 @@ pub const MORE: &[Spec] = &[
     Spec::new("stdin", None, Arg::Flag),
 ];
 
-#[derive(Default)]
+/// The system that a command works on.
+#[derive(Clone, Debug, Default, PartialEq)]
+enum Machine {
+    /// The one that this runs in, or its files if no systemd runs there.
+    #[default]
+    This,
+    /// Another one, over ssh: --host.
+    Far(String),
+    /// The files below another root alone: --root.
+    Root(PathBuf),
+}
+
+/// Where a command acts. It is decided once, before anything is done, and every verb asks this.
+#[derive(Clone, Debug, Default)]
+struct Place {
+    machine: Machine,
+    /// Whose units: those of the system, of this user, or of all users.
+    scope: Scope,
+}
+
+impl Options {
+    /// The machine at the other end of ssh.
+    fn host(&self) -> Option<&str> {
+        match &self.place.machine {
+            Machine::Far(host) => Some(host),
+            _ => None,
+        }
+    }
+    /// The root with the files that are worked on, if it is not the one of this system.
+    fn root(&self) -> Option<&Path> {
+        match &self.place.machine {
+            Machine::Root(root) => Some(root),
+            _ => None,
+        }
+    }
+    /// Whether this is about the system that runs here. Its kernel, its processes, and its
+    /// environment say nothing about another one.
+    fn here(&self) -> bool {
+        self.place.machine == Machine::This
+    }
+    fn user(&self) -> bool {
+        self.place.scope == Scope::User
+    }
+    fn global(&self) -> bool {
+        self.place.scope == Scope::Global
+    }
+    /// Whether the files are worked on by this program, and not by a service manager.
+    fn direct(&self) -> bool {
+        match self.place.machine {
+            Machine::Root(_) => true,
+            Machine::Far(_) => false,
+            Machine::This => {
+                let wanted = std::env::var("SYSTEMCTL_INSTALL_CLIENT_SIDE").is_ok_and(|v| v == "1");
+                self.global() || wanted || offline() || (!self.user() && !booted())
+            }
+        }
+    }
+
+    /// Refuses what a verb cannot do at this place.
+    fn allow(&self, verb: &str, on: On, words: &[&str]) -> Did<()> {
+        let far = self.host().is_some();
+        if far && self.place.scope != Scope::System {
+            return fail("Cannot access user instance remotely.");
+        }
+        if self.root().is_some() && on == Bus {
+            return fail(format!(
+                "Verb '{verb}' cannot be used with --root= or --image=."
+            ));
+        }
+        if self.global() && (on == Bus && verb != "edit" || verb == "is-system-running") {
+            return fail("--global is not supported for this operation.");
+        }
+        match verb {
+            "edit" if far => fail("Cannot edit units remotely."),
+            "cat" if far => fail("Cannot remotely cat units."),
+            "switch-root" if far => fail("Cannot switch root remotely."),
+            "whoami" if far && words.is_empty() => {
+                fail("With --host, whoami needs the PID of a process on that machine.")
+            }
+            _ if far && power::forced(self, verb) => {
+                fail("With --host, --force can be given only once: a kernel is told to stop only by a program on its own machine.")
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+#[derive(Clone, Default)]
 pub struct Options {
+    place: Place,
     types: Vec<String>,
     states: Vec<String>,
     all: bool,
@@ -85,12 +174,8 @@ pub struct Options {
     no_ask: bool,
     no_reload: bool,
     no_warn: bool,
-    root: Option<PathBuf>,
     quiet: bool,
     pager: bool,
-    user: bool,
-    global: bool,
-    host: Option<String>,
     runtime: bool,
     mode: Option<String>,
     fail: bool,
@@ -203,6 +288,7 @@ fn parse(args: &[OsString]) -> Did<(Options, Vec<String>)> {
         pager: true,
         ..Options::default()
     };
+    let (mut host, mut root) = (None, None);
     for option in &parsed.options {
         let value = option.value.unwrap_or_default().to_string_lossy();
         let value = &*value;
@@ -297,15 +383,13 @@ fn parse(args: &[OsString]) -> Did<(Options, Vec<String>)> {
                     }
                 }
             }
-            "root" => {
-                o.root = Some(PathBuf::from(value)).filter(|root| !root.as_os_str().is_empty())
-            }
+            "root" => root = option.value.map(PathBuf::from),
             "quiet" => o.quiet = true,
             "no-pager" => o.pager = false,
-            "user" => o.user = true,
-            "system" => o.user = false,
-            "global" => o.global = true,
-            "host" => o.host = own(),
+            "user" => o.place.scope = Scope::User,
+            "system" => o.place.scope = Scope::System,
+            "global" => o.place.scope = Scope::Global,
+            "host" => host = own(),
             "machine" | "capsule" | "recursive" => {
                 return fail(format!(
                     "{NAME}: no --{}: use --host, or run systemctl in the container",
@@ -389,6 +473,15 @@ fn parse(args: &[OsString]) -> Did<(Options, Vec<String>)> {
             _ => {}
         }
     }
+    let root = root.filter(|root| !root.as_os_str().is_empty());
+    o.place.machine = match (host, root) {
+        (Some(_), Some(_)) => {
+            return fail("--host= and --root= name two systems, and a command works on one.")
+        }
+        (Some(host), None) => Machine::Far(host),
+        (None, Some(root)) => Machine::Root(root),
+        (None, None) => Machine::This,
+    };
     if o.no_block && o.wait {
         return fail("--wait may not be combined with --no-block.");
     }
@@ -575,18 +668,11 @@ fn run(o: &Options, words: &[String]) -> Did<u8> {
     if words.len() > *most {
         return fail("Too many arguments.");
     }
-    if o.root.is_some() && *on == Bus {
-        return fail(format!(
-            "Verb '{verb}' cannot be used with --root= or --image=."
-        ));
-    }
-    if o.global && *on == Bus && verb != "edit" {
-        return fail("--global is not supported for this operation.");
-    }
+    o.allow(verb, *on, words)?;
     if *on == Files {
         return files::run(o, verb, words);
     }
-    if offline() && !power::forced(o, verb) {
+    if o.here() && offline() && !power::forced(o, verb) {
         if !o.quiet {
             bu_sys::eprintln!("Running in chroot, ignoring command '{verb}'");
         }
@@ -719,8 +805,35 @@ fn matches(pattern: &str, name: &str) -> bool {
     bu_glob::Pattern::plain(pattern.as_bytes(), bu_glob::Charset::Utf8).matches(name.as_bytes())
 }
 
+/// Text for a terminal. Its colors stay, and every other control character is written out, for
+/// it can come from a unit, a file, or another machine.
+fn clean(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(|c: char| c.is_control() && c != '\n' && c != '\t') {
+        out += &rest[..at];
+        rest = &rest[at..];
+        let color = rest.strip_prefix("\x1b[").and_then(|after| {
+            let end = after.find(|c: char| !c.is_ascii_digit() && c != ';')?;
+            after[end..].starts_with('m').then_some(end + 3)
+        });
+        let first = rest.chars().next().map_or(0, char::len_utf8);
+        let part = &rest[..color.unwrap_or(first)];
+        match color {
+            Some(_) => out += part,
+            None => out += &safe(part),
+        }
+        rest = &rest[part.len()..];
+    }
+    out + rest
+}
+
 /// Shows text, with the pager on a terminal.
 fn page(o: &Options, text: &str) -> Did<()> {
+    let text = match crate::list::terminal() {
+        true => clean(text),
+        false => text.into(),
+    };
     match bu_page::show(o.pager, |out| io::Write::write_all(out, text.as_bytes())) {
         Err(e) if e.kind() != io::ErrorKind::BrokenPipe => {
             fail(format!("{NAME}: {}", bu_sys::errno::reason(&e)))

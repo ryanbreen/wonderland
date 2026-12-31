@@ -33,8 +33,9 @@ const HOPS: usize = 40;
 const NULL: &str = "/dev/null";
 
 /// Whose units these are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Scope {
+    #[default]
     System,
     /// Of the user that asks.
     User,

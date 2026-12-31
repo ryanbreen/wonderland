@@ -2,7 +2,7 @@
 //! org.freedesktop.timesync1(5) the client of network time, and org.freedesktop.network1(5) the
 //! servers of an interface.
 use crate::{truth, zone, zones, State, ZONES};
-use bu_dbus::{Error, Link, Object, Properties, Value};
+use bu_dbus::{Error, Link, Object, Properties, Value, Watch};
 use bu_opt::{Arg, Spec};
 use bu_service::{length, safe, Program};
 use bu_time::Zone;
@@ -95,9 +95,13 @@ const NETWORK: Object = Object {
     path: "/org/freedesktop/network1",
     interface: "org.freedesktop.network1.Manager",
 };
-const CHANGES: &str = "type='signal',sender='org.freedesktop.timesync1',\
-    path='/org/freedesktop/timesync1',interface='org.freedesktop.DBus.Properties',\
-    member='PropertiesChanged'";
+const CHANGES: Watch = Watch {
+    of: Object {
+        interface: bu_dbus::PROPERTIES,
+        ..CLIENT
+    },
+    below: false,
+};
 
 fn wrong<T>(text: impl AsRef<str>) -> Result<T, ExitCode> {
     bu_sys::eprintln!("{}", text.as_ref());
@@ -523,7 +527,8 @@ fn client(link: &mut Link, on: bool) -> Result<(), ExitCode> {
         }
         loop {
             match link.bus.signal(None) {
-                Ok(Some(change)) if change.path.as_deref() == Some(CLIENT.path) => break,
+                // The service ends when it has nothing to do, and the next question starts it.
+                Ok(Some(change)) if !bu_dbus::lost(&change) => break,
                 Ok(_) => {}
                 Err(e) => return failed("listen to the time client", &e),
             }

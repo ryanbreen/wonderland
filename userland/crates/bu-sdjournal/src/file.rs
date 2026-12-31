@@ -3,7 +3,9 @@
 use crate::hash;
 use std::{
     cmp::Ordering,
+    collections::{HashMap, HashSet},
     fs::File as Disk,
+    hash::{BuildHasherDefault, Hasher},
     io::{self, Read, Write},
     os::unix::fs::{FileExt, MetadataExt},
     path::{Path, PathBuf},
@@ -34,6 +36,9 @@ pub const COMPATIBLE: [(u32, &str); 3] = [
     (1 << 2, "SEALED_CONTINUOUS"),
 ];
 
+/// The state of a file that nobody writes to any more.
+pub const ARCHIVED: u8 = 2;
+
 pub const DATA: u8 = 1;
 pub const FIELD: u8 = 2;
 pub const ENTRY: u8 = 3;
@@ -58,10 +63,16 @@ const ALL: u8 = !0;
 /// So much of the fields that several messages share, and at most so many of them.
 const SHARED: usize = 8 << 20;
 const SLOTS: usize = 1 << 13;
-/// The name of a field has at most 64 bytes.
+/// The name of a field has at most 64 bytes, and `=` comes after it.
 const NAME: u64 = 65;
 /// A longer field is left out. A few packed bytes can stand for any length.
 const LONGEST: usize = 128 << 20;
+/// And so are the fields of a message after so many bytes: each can name the same long one.
+const MESSAGE: usize = 2 * LONGEST;
+/// A part of the file that is longer than this is looked at for holes before there is memory for it.
+const WIDE: usize = 8 * PIECE as usize;
+/// An LZ4 block does not grow more than this: each byte of a length stands for at most 255.
+const GROWTH: usize = 255;
 /// A message has at most so many fields.
 const FIELDS: u64 = 1 << 16;
 
@@ -179,10 +190,19 @@ pub struct Field {
     bytes: Vec<u8>,
     name: usize,
 }
+/// Whether a field can have this name: capital letters, digits, and `_`, and no digit first.
+/// Whatever has another name is no field, so that nobody has to clean a name before it is shown.
+pub fn is_name(name: &[u8]) -> bool {
+    let good = |b: &u8| b.is_ascii_uppercase() || b.is_ascii_digit() || *b == b'_';
+    name.len() < NAME as usize
+        && name.first().is_some_and(|b| !b.is_ascii_digit())
+        && name.iter().all(good)
+}
+
 impl Field {
     pub fn new(bytes: Vec<u8>) -> Option<Self> {
         let name = bytes.iter().position(|&b| b == b'=')?;
-        Some(Self { bytes, name })
+        is_name(&bytes[..name]).then_some(Self { bytes, name })
     }
     pub fn name(&self) -> &[u8] {
         &self.bytes[..self.name]
@@ -274,15 +294,47 @@ struct Piece {
     used: bool,
 }
 
+/// For the numbers of pieces, which need no more than to be spread.
+#[derive(Default)]
+struct Spread(u64);
+impl Hasher for Spread {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|&b| self.write_u64(b.into()));
+    }
+    fn write_u64(&mut self, number: u64) {
+        self.0 = (self.0 ^ number)
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+            .rotate_left(26);
+    }
+    fn write_usize(&mut self, number: usize) {
+        self.write_u64(number as u64);
+    }
+}
+
+/// Where the next data or the next hole of a file begins. None if there is no more, and an error
+/// where the system or the file system does not tell.
+#[cfg(not(target_os = "macos"))]
+use bu_sys::seek_extent as extent;
+#[cfg(target_os = "macos")]
+fn extent(_: &Disk, _: u64, _: bool) -> io::Result<Option<u64>> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 pub struct File {
     pub path: PathBuf,
     disk: Disk,
     pub header: Header,
     /// Bytes of the file that are there.
     length: u64,
+    /// Nobody else can find it any more.
+    pub gone: bool,
     pieces: Vec<Piece>,
-    /// Where each piece of the file is in `pieces`, counted from 1.
-    places: Vec<u32>,
+    /// Where a piece of the file is in `pieces`. A file can say that it is longer than any memory,
+    /// so only those that are there have a place.
+    places: HashMap<usize, usize, BuildHasherDefault<Spread>>,
     hand: usize,
     /// So many pieces stay in memory.
     pub room: usize,
@@ -315,8 +367,9 @@ impl File {
             disk,
             header: Header::default(),
             length: 0,
+            gone: false,
             pieces: Vec::new(),
-            places: Vec::new(),
+            places: HashMap::default(),
             hand: 0,
             room: 256,
             joined: Vec::new(),
@@ -344,7 +397,9 @@ impl File {
         let header = Header::read(&bytes)?;
         let more = header.entries != self.header.entries;
         self.header = header;
-        self.length = self.disk.metadata()?.len();
+        let data = self.disk.metadata()?;
+        self.length = data.len();
+        self.gone = data.nlink() == 0;
         if more {
             self.pieces.clear();
             self.places.clear();
@@ -366,10 +421,9 @@ impl File {
     /// Reads what is asked for of a piece, unless it is there, and says where the piece is.
     fn load(&mut self, index: usize, from: usize, size: usize) -> io::Result<usize> {
         let need = blocks(from, size);
-        let known = self.places.get(index).copied().unwrap_or(0);
-        let place = match known {
-            0 => self.place(index),
-            known => known as usize - 1,
+        let place = match self.places.get(&index) {
+            Some(&place) => place,
+            None => self.place(index),
         };
         let piece = &mut self.pieces[place];
         piece.used = true;
@@ -378,9 +432,9 @@ impl File {
         }
         // Where one thing after the other is read, the rest is needed too.
         let near = [index.wrapping_sub(1), index + 1];
-        let whole = |index: &usize| match self.places.get(*index) {
-            None | Some(0) => false,
-            Some(&place) => self.pieces[place as usize - 1].has == ALL,
+        let whole = |index: &usize| {
+            let place = self.places.get(index);
+            place.is_some_and(|&place| self.pieces[place].has == ALL)
         };
         let all = self.pieces[place].has != 0 || near.iter().any(whole);
         let need = if all { ALL } else { need };
@@ -408,7 +462,7 @@ impl File {
                 self.hand = (self.hand + 1) % self.pieces.len();
                 let piece = &mut self.pieces[self.hand];
                 if !std::mem::take(&mut piece.used) {
-                    self.places[piece.index] = 0;
+                    self.places.remove(&piece.index);
                     break self.hand;
                 }
             }
@@ -416,11 +470,28 @@ impl File {
         let piece = &mut self.pieces[place];
         (piece.index, piece.has) = (index, 0);
         piece.data.resize(size, 0);
-        if self.places.len() <= index {
-            self.places.resize(index + 1, 0);
-        }
-        self.places[index] = place as u32 + 1;
+        self.places.insert(index, place);
         place
+    }
+
+    /// Whether these bytes are on the disk, and not for the most part a hole, which takes nothing
+    /// there and could take all memory here.
+    fn there(&self, at: u64, size: usize) -> bool {
+        let end = at.saturating_add(size as u64);
+        let (mut from, mut found) = (at, 0);
+        while from < end {
+            let data = match extent(&self.disk, from, false) {
+                Ok(Some(data)) if data < end => data,
+                Ok(_) => break,
+                // Nobody knows.
+                Err(_) => return true,
+            };
+            let hole = extent(&self.disk, data, true).ok().flatten();
+            let hole = hole.filter(|&hole| hole > data).unwrap_or(end).min(end);
+            found += hole - data;
+            from = hole;
+        }
+        found >= size as u64 / 2
     }
 
     /// Bytes of the file.
@@ -443,7 +514,11 @@ impl File {
         }
         let mut joined = std::mem::take(&mut self.joined);
         joined.clear();
-        if size > 8 * PIECE as usize {
+        joined.shrink_to(WIDE);
+        if size > WIDE {
+            if !self.there(at, size) {
+                return Err(wrong("a part is not there"));
+            }
             // So much is read once, and does not drive out all others.
             joined.resize(size, 0);
             self.disk.read_exact_at(&mut joined, at)?;
@@ -553,8 +628,13 @@ impl File {
             }
         };
         let mut found = Vec::new();
+        let mut size = 0;
         for &at in places {
             if let Ok(Some(field)) = self.one(at, names, 1 << set) {
+                size += field.bytes.len();
+                if size > MESSAGE {
+                    break;
+                }
                 found.push(field);
             }
         }
@@ -623,6 +703,7 @@ impl File {
         let size = usize::try_from(object.size - head).unwrap_or(usize::MAX);
         match u32::from(object.flags) {
             0 => Ok(self.view(at + head, size.min(most))?.to_vec()),
+            _ if size > LONGEST => Err(wrong("a packed field is too long")),
             flags => expand(self.view(at + head, size)?, flags, most),
         }
     }
@@ -765,22 +846,50 @@ impl File {
         Ok(self.view(at + 40, size)?.to_vec())
     }
 
-    /// The names of the fields there are.
-    pub fn names(&mut self) -> Vec<Vec<u8>> {
-        let (table, cells) = (self.header.field_table, self.header.field_table_size / 16);
-        let mut names = Vec::new();
-        for cell in 0..cells.min(self.length / 16) {
-            let Ok(head) = self.some::<8>(table.saturating_add(cell * 16)) else {
+    /// The heads of the chains in a hash table. A table can say that it has more cells than there
+    /// are, so those in a hole of the file are not looked at one by one.
+    fn heads(&mut self, table: u64, size: u64) -> Vec<u64> {
+        let end = table.saturating_add(size).min(self.length);
+        let mut heads = Vec::new();
+        let (mut at, mut empty) = (table, 0);
+        while at + 16 <= end {
+            let Ok(head) = self.some::<8>(at) else {
                 break;
             };
-            let (mut at, mut before) = (long(&head, 0), 0);
-            while at > before {
+            at += 16;
+            match long(&head, 0) {
+                0 => empty += 16,
+                head => {
+                    heads.push(head);
+                    empty = 0;
+                }
+            }
+            if empty >= PIECE {
+                empty = 0;
+                match extent(&self.disk, at, false) {
+                    Ok(Some(data)) => at += data.saturating_sub(at) / 16 * 16,
+                    Ok(None) => break,
+                    Err(_) => {}
+                }
+            }
+        }
+        heads
+    }
+
+    /// The names of the fields there are.
+    pub fn names(&mut self) -> Vec<Vec<u8>> {
+        let (table, size) = (self.header.field_table, self.header.field_table_size);
+        let mut names = Vec::new();
+        // Chains that join have the rest in common.
+        let mut known = HashSet::new();
+        for mut at in self.heads(table, size) {
+            let mut before = 0;
+            while at > before && known.insert(at) {
                 let Ok(name) = self.name(at) else {
                     break;
                 };
-                names.push(name);
-                if names.len() as u64 > self.length / 40 {
-                    return names;
+                if is_name(&name) {
+                    names.push(name);
                 }
                 let Ok(next) = self.some::<8>(at + 24) else {
                     break;
@@ -843,23 +952,21 @@ impl File {
         self.unpack(at, LONGEST)
     }
 
-    /// The places of all values that the hash table finds, in the order of the file.
+    /// The places of all values that the hash table finds, in the order of the file. Where two
+    /// chains join, that one is there twice.
     pub fn all_data(&mut self) -> Vec<u64> {
-        let (table, cells) = (self.header.data_table, self.header.data_table_size / 16);
+        let (table, size) = (self.header.data_table, self.header.data_table_size);
         let mut found = Vec::new();
-        for cell in 0..cells.min(self.length / 16) {
-            let Ok(head) = self.some::<8>(table.saturating_add(cell * 16)) else {
-                break;
-            };
-            let (mut at, mut before) = (long(&head, 0), 0);
+        let mut known = HashSet::new();
+        for mut at in self.heads(table, size) {
+            let mut before = 0;
             while at > before {
                 if self.known(at, DATA, self.head()).is_err() {
                     break;
                 }
                 found.push(at);
-                // Two chains that join would count some twice.
-                if found.len() as u64 > self.length / DATA_HEAD {
-                    return found;
+                if !known.insert(at) {
+                    break;
                 }
                 let Ok(next) = self.some::<8>(at + 24) else {
                     break;
@@ -917,12 +1024,15 @@ fn expand(packed: &[u8], flags: u32, most: usize) -> io::Result<Vec<u8>> {
         }
         2 => {
             // The size of the contents, and then one block without a frame.
-            let size = long(packed, 0) as usize;
+            let size = usize::try_from(long(packed, 0)).unwrap_or(usize::MAX);
             let block = packed
                 .get(8..)
                 .ok_or_else(|| wrong("a packed field is cut off"))?;
             if size > LONGEST {
                 return Err(wrong("a packed field is too long"));
+            }
+            if size / GROWTH > block.len() {
+                return Err(wrong("a packed field has less than it says"));
             }
             let mut window = bu_lz4::block::Window::new(size, false);
             let found = window

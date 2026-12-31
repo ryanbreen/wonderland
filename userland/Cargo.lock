@@ -1347,6 +1347,7 @@ dependencies = [
  "bu-json",
  "bu-lz4",
  "bu-quote",
+ "bu-sys",
  "bu-table",
  "bu-time",
  "bu-xz",

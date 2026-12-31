@@ -51,9 +51,14 @@ fn is_stop(verb: &str) -> bool {
     ["halt", "poweroff", "reboot", "kexec", "soft-reboot"].contains(&verb)
 }
 
-/// Whether a file with a number has another one than 0.
-fn set(path: &str) -> bool {
-    fs::read_to_string(path).is_ok_and(|text| text.trim() == "1")
+/// Whether a new kernel is in memory here, which a restart can go on with.
+fn kernel(o: &Options) -> bool {
+    let set = fs::read_to_string("/sys/kernel/kexec_loaded");
+    o.here() && set.is_ok_and(|text| text.trim() == "1")
+}
+/// Whether the other end closed the connection because it ends. One that is silent does not.
+fn gone(e: &bu_dbus::Error) -> bool {
+    matches!(e, bu_dbus::Error::Io(e) if e.kind() != std::io::ErrorKind::TimedOut)
 }
 fn off(name: &str) -> bool {
     std::env::var(name).is_ok_and(|value| value == "1")
@@ -61,15 +66,16 @@ fn off(name: &str) -> bool {
 
 pub fn power(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
     let sleeps = verb.contains("sleep") || verb == "suspend" || verb.contains("hibernate");
-    if o.user && (is_stop(verb) || sleeps) {
+    if o.user() && (is_stop(verb) || sleeps) {
         return fail("Bad action for --user mode.");
     }
+    let argument = words.first().copied().or(o.reboot_argument.as_deref());
     if let Some(when) = o.when.as_deref() {
         if is_stop(verb) {
             if verb == "kexec" {
                 loaded(o)?;
             }
-            return schedule(o, verb, when);
+            return schedule(o, verb, when, argument);
         }
     }
     if verb == "exit" {
@@ -82,11 +88,7 @@ pub fn power(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
         return Ok(0);
     }
     if forced(o, verb) {
-        return now(o, verb);
-    }
-    let argument = words.first().copied().or(o.reboot_argument.as_deref());
-    if argument.is_some() && verb != "reboot" {
-        return fail("Too many arguments.");
+        return now(verb, argument);
     }
     let mut manager = Manager::open(o)?;
     manager.ask(o);
@@ -107,6 +109,7 @@ pub fn power(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
     // Without a bus there is no logind, and the manager does it by itself.
     let done = match manager.others() {
         Ok(bus) => ask(o, bus, verb, method),
+        Err(e @ bu_dbus::Error::Stranger(_)) => Err(e),
         Err(_) if bu_sys::user_ids().1 == 0 => Err(bu_dbus::Error::Says(
             "org.freedesktop.DBus.Error.ServiceUnknown".into(),
             String::new(),
@@ -144,7 +147,7 @@ fn ask(o: &Options, bus: &mut Bus, verb: &str, method: &str) -> bu_dbus::Result<
         "kexec" => flags |= KEXEC,
         "soft-reboot" => flags |= SOFT,
         "reboot" => {
-            if set("/sys/kernel/kexec_loaded") && !off("SYSTEMCTL_SKIP_AUTO_KEXEC") {
+            if kernel(o) && !off("SYSTEMCTL_SKIP_AUTO_KEXEC") {
                 flags |= KEXEC;
             }
             if !off("SYSTEMCTL_SKIP_AUTO_SOFT_REBOOT") {
@@ -164,9 +167,10 @@ fn ask(o: &Options, bus: &mut Bus, verb: &str, method: &str) -> bu_dbus::Result<
     }
 }
 
-/// kexec needs a kernel in memory, and the tool of the distribution puts one there.
+/// kexec needs a kernel in memory, and the tool of the distribution puts one there. Another
+/// machine looks for its own.
 fn loaded(o: &Options) -> Did<()> {
-    if set("/sys/kernel/kexec_loaded") {
+    if !o.here() || kernel(o) {
         return Ok(());
     }
     let tool = "/usr/sbin/kexec";
@@ -209,13 +213,16 @@ fn inhibited(o: &Options, manager: &mut Manager, verb: &str) -> Did<()> {
         if text(3) != "block" || !text(0).split(':').any(|what| what == kind) {
             continue;
         }
+        // The names of another machine's users and processes are not to be had here.
         let user = bu_sys::accounts::Table::Users.name_of(number(4) as u32);
-        let user = user.map_or(number(4).to_string(), |name| {
-            String::from_utf8_lossy(&name).into_owned()
-        });
+        let user = user
+            .filter(|_| o.here())
+            .map_or(number(4).to_string(), |name| {
+                String::from_utf8_lossy(&name).into_owned()
+            });
         let pid = number(5);
-        let stat = bu_proc::Proc::new("/").stat(pid as _);
-        let program = stat.map_or("n/a".into(), |stat| {
+        let stat = bu_proc::Proc::new("/").stat(pid as _).ok();
+        let program = stat.filter(|_| o.here()).map_or("n/a".into(), |stat| {
             String::from_utf8_lossy(&stat.comm).into_owned()
         });
         bu_sys::eprintln!(
@@ -237,8 +244,36 @@ fn inhibited(o: &Options, manager: &mut Manager, verb: &str) -> Did<()> {
     Ok(())
 }
 
+/// Keeps what the kernel is told at the next start, where the end of the system reads it. The
+/// service for logins keeps it there too, but not in a container.
+fn keep(argument: &str) -> std::io::Result<()> {
+    use std::{io::ErrorKind, io::Write, os::unix::fs::OpenOptionsExt};
+    let path = "/run/systemd/reboot-param";
+    if argument.is_empty() {
+        return match std::fs::remove_file(path) {
+            Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true).mode(0o644);
+    options
+        .open(path)?
+        .write_all(format!("{argument}\n").as_bytes())
+}
+
 /// What the next start is to do, and what the others at the system are told.
 fn prepare(o: &Options, manager: &mut Manager, argument: Option<&str>) -> Did<()> {
+    let argument = match argument {
+        Some(text) if o.here() && bu_sys::user_ids().1 == 0 => {
+            if let Err(e) = keep(text) {
+                let why = bu_sys::errno::reason(&e);
+                return fail(format!("Failed to write reboot parameter file: {why}"));
+            }
+            None
+        }
+        argument => argument,
+    };
     let special = argument.is_some() || o.firmware || o.menu.is_some() || o.entry.is_some();
     if !special && o.message.is_none() && !o.no_wall {
         return Ok(());
@@ -250,33 +285,33 @@ fn prepare(o: &Options, manager: &mut Manager, argument: Option<&str>) -> Did<()
     };
     bus.interactive = !o.no_ask;
     let text = o.message.as_deref().unwrap_or_default();
-    let mut calls: Vec<(&str, Vec<Value>, &str)> = Vec::new();
+    let mut calls: Vec<(&str, Vec<Value>, String)> = Vec::new();
     if let Some(argument) = argument {
         calls.push((
             "SetRebootParameter",
             vec![argument.into()],
-            "Failed to set reboot parameter",
+            "Failed to set reboot parameter".into(),
         ));
     }
     if o.firmware {
         calls.push((
             "SetRebootToFirmwareSetup",
             vec![true.into()],
-            "Cannot indicate to EFI to boot into setup mode",
+            "Cannot indicate to EFI to boot into setup mode".into(),
         ));
     }
     if let Some(time) = o.menu {
         calls.push((
             "SetRebootToBootLoaderMenu",
             vec![time.into()],
-            "Cannot indicate to boot loader to enter boot loader entry menu",
+            "Cannot indicate to boot loader to enter boot loader entry menu".into(),
         ));
     }
     if let Some(entry) = &o.entry {
         calls.push((
             "SetRebootToBootLoaderEntry",
             vec![(**entry).into()],
-            "Cannot set boot into loader entry",
+            format!("Cannot set boot into loader entry '{}'", safe(entry)),
         ));
     }
     for (method, body, what) in calls {
@@ -312,35 +347,38 @@ fn halfway(manager: &mut Manager, verb: &str) -> Did<u8> {
     match manager.call(method, body) {
         Ok(_) => Ok(0),
         // It is gone before it answers.
-        Err(bu_dbus::Error::Io(_)) => Ok(0),
+        Err(e) if gone(&e) => Ok(0),
         Err(e) => refused("Failed to execute operation", &e),
     }
 }
 
 /// Twice --force: the kernel stops, whatever runs.
 #[cfg(target_os = "linux")]
-fn now(o: &Options, verb: &str) -> Did<u8> {
+fn now(verb: &str, argument: Option<&str>) -> Did<u8> {
     use bu_sys::power::Stop;
     if let Err(e) = bu_sys::power::allowed() {
         return fail(format!("Failed to {verb}: {}", bu_sys::errno::reason(&e)));
     }
+    let argument = argument.map(std::ffi::CString::new).transpose();
+    let Ok(argument) = argument else {
+        return fail(format!("Failed to {verb}: Invalid argument"));
+    };
     bu_sys::eprintln!("{verb}: no unit is stopped first, and what is not written yet is lost.");
-    let argument = o.reboot_argument.as_deref().map(std::ffi::CString::new);
     let e = match (verb, &argument) {
         ("halt", _) => bu_sys::power::stop(Stop::Halt),
         ("poweroff", _) => bu_sys::power::stop(Stop::PowerOff),
-        (_, Some(Ok(text))) => bu_sys::power::stop(Stop::Tell(text)),
+        (_, Some(text)) => bu_sys::power::stop(Stop::Tell(text)),
         _ => bu_sys::power::stop(Stop::Restart),
     };
     fail(format!("Failed to {verb}: {}", bu_sys::errno::reason(&e)))
 }
 
 #[cfg(not(target_os = "linux"))]
-fn now(_: &Options, verb: &str) -> Did<u8> {
+fn now(verb: &str, _: Option<&str>) -> Did<u8> {
     fail(format!("Failed to {verb}: this is no system of systemd's"))
 }
 
-fn schedule(o: &Options, verb: &str, when: &str) -> Did<u8> {
+fn schedule(o: &Options, verb: &str, when: &str, argument: Option<&str>) -> Did<u8> {
     let mut manager = Manager::open(o)?;
     manager.ask(o);
     let bus = match manager.others() {
@@ -350,6 +388,7 @@ fn schedule(o: &Options, verb: &str, when: &str) -> Did<u8> {
     bus.interactive = !o.no_ask;
     match when {
         "show" => return shown(o, bus),
+        "" | "cancel" if o.dry_run => return Ok(0),
         "" | "cancel" => {
             return match bus.call(LOGIN, "CancelScheduledShutdown", vec![]) {
                 Ok(_) => Ok(0),
@@ -376,19 +415,14 @@ fn schedule(o: &Options, verb: &str, when: &str) -> Did<u8> {
     if o.dry_run {
         return Ok(0);
     }
-    let text = o.message.as_deref().unwrap_or_default();
-    if !text.is_empty() || o.no_wall {
-        let body = vec![text.into(), (!o.no_wall).into()];
-        if let Err(e) = bus.call(LOGIN, "SetWallMessage", body) {
-            bu_sys::eprintln!(
-                "Failed to set wall message, ignoring: {}",
-                safe(&e.to_string())
-            );
-        }
-    }
+    prepare(o, &mut manager, argument)?;
     let kind = match verb {
-        "reboot" if set("/sys/kernel/kexec_loaded") && !off("SYSTEMCTL_SKIP_AUTO_KEXEC") => "kexec",
+        "reboot" if kernel(o) && !off("SYSTEMCTL_SKIP_AUTO_KEXEC") => "kexec",
         other => other,
+    };
+    let bus = match manager.others() {
+        Ok(bus) => bus,
+        Err(e) => return refused("Failed to connect to the bus", &e),
     };
     match bus.call(LOGIN, "ScheduleShutdown", vec![kind.into(), time.into()]) {
         Ok(_) => shown(o, bus),
@@ -445,8 +479,8 @@ fn exit(o: &Options, words: &[&str]) -> Did<u8> {
     }
     if o.force > 0 {
         return match manager.call("Exit", vec![]) {
-            Ok(_) | Err(bu_dbus::Error::Io(_)) => Ok(0),
-            Err(e) => refused("Failed to exit", &e),
+            Err(e) if !gone(&e) => refused("Failed to exit", &e),
+            _ => Ok(0),
         };
     }
     act::enter(
@@ -477,7 +511,7 @@ pub fn switch_root(o: &Options, words: &[&str]) -> Did<u8> {
     let mut manager = Manager::open(o)?;
     manager.ask(o);
     match manager.call("SwitchRoot", vec![root.into(), program.into()]) {
-        Ok(_) | Err(bu_dbus::Error::Io(_)) => Ok(0),
-        Err(e) => refused("Failed to switch root", &e),
+        Err(e) if !gone(&e) => refused("Failed to switch root", &e),
+        _ => Ok(0),
     }
 }

@@ -231,7 +231,15 @@ fn describe(link: &mut Link, wide: bool) -> Result<(), ExitCode> {
     };
     let text = found.first().and_then(Value::text).unwrap_or_default();
     match bu_json::Json::parse(text) {
-        Ok(_) => show(&(layout(text, wide) + "\n")),
+        Ok(_) => {
+            let terminal = io::stdout().is_terminal();
+            let odd = |c: char| terminal && c.is_control() && !matches!(c, '\n' | '\t');
+            let clean = |c: char| match odd(c) {
+                true => safe(c.encode_utf8(&mut [0; 4])),
+                false => c.into(),
+            };
+            show(&(layout(text, wide).chars().map(clean).collect::<String>() + "\n"))
+        }
         Err(e) => wrong(format!("Could not parse JSON: {}", safe(&e))),
     }
 }

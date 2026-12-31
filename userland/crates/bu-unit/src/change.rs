@@ -44,6 +44,16 @@ impl Outcome {
         let failed = |change: &Change| matches!(change, Change::Failed(_));
         self.changes.iter().any(failed)
     }
+    /// Whether a link could not be made or removed, whatever units may be wrong.
+    pub fn unwritten(&self) -> bool {
+        let failed = |change: &Change| {
+            matches!(
+                change,
+                Change::Failed(Problem::Io(..) | Problem::Exists(..))
+            )
+        };
+        self.changes.iter().any(failed)
+    }
     pub fn removed(&self) -> bool {
         let removed = |change: &Change| matches!(change, Change::Removed(_));
         self.changes.iter().any(removed)
@@ -307,7 +317,7 @@ impl Units {
         how: How,
     ) {
         let dir = self.at(how).join(format!("{target}.{kind}"));
-        self.link(out, &dir.join(name.as_str()), &unit.path, true);
+        self.link(out, &dir.join(name.as_str()), &unit.path, how.force);
         let stands = |name: &Name| self.entry(name).is_ok_and(|found| found.is_some());
         if !stands(target) && !target.template().is_some_and(|t| stands(&t)) {
             let source = self.shown(&unit.path);

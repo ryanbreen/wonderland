@@ -21,5 +21,6 @@ service sv-stopped reload
 service sv-stopped force-reload
 service sv-stopped status | head -4
 service sv-stopped stop
-service ../init.d/sv-words frob | head -1
+service sub/sv-words frob
+service nosuch/../../x frob
 service --status-all frob

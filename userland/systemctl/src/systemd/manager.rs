@@ -2,7 +2,7 @@
 use super::{fail, Did, Options};
 use crate::safe;
 pub use bu_dbus::Properties;
-use bu_dbus::{Bus, Error, Link, Object, Value};
+use bu_dbus::{told, Bus, Error, Link, Object, Value, Watch};
 use std::path::Path;
 
 pub const SYSTEMD: &str = "org.freedesktop.systemd1";
@@ -53,16 +53,16 @@ fn scope(user: bool) -> &'static str {
 impl Manager {
     /// The manager that the options mean.
     pub fn open(o: &Options) -> Did<Self> {
-        if let Some(host) = &o.host {
-            return Self::far(o, host);
+        if let Some(host) = o.host() {
+            return Self::far(host);
         }
-        if !o.user && !super::booted() {
+        if !o.user() && !super::booted() {
             bu_sys::eprintln!(
                 "System has not been booted with systemd as init system (PID 1). Can't operate."
             );
             return fail("Failed to connect to system scope bus via local transport: Host is down");
         }
-        let (alone, bus) = if o.user {
+        let (alone, bus) = if o.user() {
             Self::own_user()
         } else {
             Self::system()
@@ -70,14 +70,14 @@ impl Manager {
         match bus {
             Ok(bus) => Ok(Self {
                 link: Link::near(bus),
-                user: o.user,
+                user: o.user(),
                 alone,
             }),
             Err(e) => {
-                let nowhere = o.user
+                let nowhere = o.user()
                     && ["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"]
                         .iter()
-                        .all(|name| std::env::var_os(name).is_none_or(|v| v.is_empty()));
+                        .all(|name| told(name).is_none());
                 let why = if nowhere {
                     "$DBUS_SESSION_BUS_ADDRESS and $XDG_RUNTIME_DIR not defined".into()
                 } else {
@@ -85,7 +85,7 @@ impl Manager {
                 };
                 fail(format!(
                     "Failed to connect to {} scope bus via local transport: {why}",
-                    scope(o.user)
+                    scope(o.user())
                 ))
             }
         }
@@ -93,45 +93,61 @@ impl Manager {
 
     /// Root talks to the manager itself, which answers before and after there is a bus.
     fn system() -> (bool, bu_dbus::Result<Bus>) {
-        let forced = std::env::var("SYSTEMCTL_FORCE_BUS").is_ok_and(|v| v == "1");
+        let forced = told("SYSTEMCTL_FORCE_BUS").is_some_and(|v| v == "1");
         if bu_sys::user_ids().1 == 0 && !forced {
-            if let Ok(bus) = Bus::alone("/run/systemd/private") {
-                return (true, Ok(bus));
+            // A socket that somebody else serves says that something is wrong here.
+            let own = Bus::alone("/run/systemd/private");
+            if let Ok(_) | Err(Error::Stranger(_)) = own {
+                return (true, own);
             }
         }
         (false, Bus::system())
     }
 
     fn own_user() -> (bool, bu_dbus::Result<Bus>) {
-        let run = std::env::var("XDG_RUNTIME_DIR").ok();
+        let run = told("XDG_RUNTIME_DIR").and_then(|run| run.into_string().ok());
         let own = run.filter(|run| Path::new(run).is_absolute());
         let own = own.map(|run| Bus::alone(&format!("{run}/systemd/private")));
         match own {
-            Some(Ok(bus)) => (true, Ok(bus)),
+            Some(own @ (Ok(_) | Err(Error::Stranger(_)))) => (true, own),
             _ => (false, Bus::session()),
         }
     }
 
     /// The manager of another machine, over ssh(1).
-    fn far(o: &Options, host: &str) -> Did<Self> {
-        match Link::far(host, o.user) {
+    fn far(host: &str) -> Did<Self> {
+        match Link::far(host) {
             Ok(link) => Ok(Self {
                 link,
-                user: o.user,
+                user: false,
                 alone: false,
             }),
             Err(e) => fail(format!(
-                "Failed to connect to {} scope bus via remote transport: {}",
-                scope(o.user),
+                "Failed to connect to system scope bus via remote transport: {}",
                 safe(&e.to_string())
             )),
         }
     }
 
+    /// Has the signals of the manager sent here, and with `units` those about changed units.
+    pub fn listen(&mut self, units: bool) -> bu_dbus::Result<()> {
+        let of = MANAGER;
+        self.link.bus.listen(Watch { of, below: false })?;
+        if units {
+            let of = Object {
+                path: "/org/freedesktop/systemd1/unit",
+                interface: bu_dbus::PROPERTIES,
+                ..MANAGER
+            };
+            self.link.bus.listen(Watch { of, below: true })?;
+        }
+        Ok(())
+    }
+
     /// Lets the manager ask a person who may do this.
     pub fn ask(&mut self, o: &Options) {
         if !o.no_ask {
-            self.link.ask(!o.user);
+            self.link.ask(!o.user());
         }
     }
 
@@ -312,7 +328,7 @@ impl Manager {
 }
 
 pub fn changed_on_disk(o: &Options, name: &str) {
-    let user = if o.user { " --user" } else { "" };
+    let user = if o.user() { " --user" } else { "" };
     bu_sys::eprintln!(
         "Warning: The unit file, source configuration file or drop-ins of {} changed on disk. Run 'systemctl{user} daemon-reload' to reload units.",
         safe(name)

@@ -18,14 +18,10 @@ pub struct Log<'a> {
 impl<'a> Log<'a> {
     /// None if nobody wants lines, or if they are on another machine.
     pub fn open(o: &'a Options) -> Option<Self> {
-        if o.lines == Some(0) || o.host.is_some() {
+        if o.lines == Some(0) || !o.here() {
             return None;
         }
-        let places = Places {
-            root: o.root.clone().unwrap_or_else(|| "/".into()),
-            ..Places::default()
-        };
-        let journal = places.open().ok()?;
+        let journal = Places::default().open().ok()?;
         let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
         let form = FORMS.iter().find(|(name, _)| *name == o.output);
         Some(Self {
@@ -42,7 +38,7 @@ impl<'a> Log<'a> {
         let since = own.number("InactiveExitTimestampMonotonic").unwrap_or(0);
         let most = self.o.lines.unwrap_or(USUAL);
         let name = own.text("Id");
-        let of = if self.o.user {
+        let of = if self.o.user() {
             user_unit(name, bu_sys::user_ids().0)
         } else {
             unit(name)

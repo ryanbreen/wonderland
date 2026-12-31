@@ -56,7 +56,11 @@ pub fn reread(manager: &mut Manager, method: &str) -> Did<()> {
     match manager.call(method, vec![]) {
         Ok(_) => Ok(()),
         // It closes the connection when it starts anew.
-        Err(bu_dbus::Error::Io(_)) if method == "Reexecute" => Ok(()),
+        Err(bu_dbus::Error::Io(e))
+            if method == "Reexecute" && e.kind() != std::io::ErrorKind::TimedOut =>
+        {
+            Ok(())
+        }
         Err(e) if e.name() == "NoReply" && method == "Reexecute" => Ok(()),
         Err(e) if method == "Reexecute" => refused("Reexecute daemon failed", &e),
         Err(e) => refused("Reload daemon failed", &e),

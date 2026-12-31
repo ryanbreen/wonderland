@@ -1,5 +1,5 @@
 //! Where a system keeps its journal: a folder for each machine, below /run until /var is there.
-use crate::{id, Journal, Which};
+use crate::{id, Id, Journal, Which};
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -34,19 +34,21 @@ pub struct Places {
     pub folder: Option<PathBuf>,
     /// The root of the system, when there is no such folder.
     pub root: PathBuf,
-    /// Also what came from other systems.
+    /// Also what came from other systems. Without it, a system's own journal is that of the machine
+    /// with the name in its `/etc/machine-id`, and all that is below /run: that is gone with each
+    /// start, and a system can have written there before it had its name.
     pub merge: bool,
     pub namespace: Namespace,
     pub which: Which,
 }
 
 /// The machine and the namespace of a folder's name.
-fn machine(name: &str) -> Option<Option<&str>> {
+fn machine(name: &str) -> Option<(Id, Option<&str>)> {
     let (machine, namespace) = match name.split_once('.') {
         Some((machine, namespace)) => (machine, Some(namespace)),
         None => (name, None),
     };
-    id(machine).map(|_| namespace)
+    id(machine).map(|id| (id, namespace))
 }
 
 fn below(folder: &Path) -> io::Result<Vec<String>> {
@@ -62,26 +64,39 @@ fn below(folder: &Path) -> io::Result<Vec<String>> {
 }
 
 impl Places {
+    /// The only machine whose folders count, or None if all do: in a folder that somebody names,
+    /// and where a system does not say who it is.
+    fn own(&self) -> Option<Id> {
+        if self.merge || self.folder.is_some() {
+            return None;
+        }
+        let text = fs::read_to_string(self.root.join("etc/machine-id")).ok()?;
+        id(text.trim_end())
+    }
+
     /// The folders that can have files, whether they are there or not.
     pub fn folders(&self) -> io::Result<Vec<PathBuf>> {
-        let given = |folder: &Path| {
+        let own = self.own();
+        let given = |folder: &Path, own: Option<Id>| {
             let mut found = vec![folder.to_owned()];
             for name in below(folder)? {
-                let namespace = machine(&name);
-                if namespace.map_or(self.merge, |name| self.namespace.takes(name)) {
+                let takes = machine(&name).map_or(self.merge, |(id, namespace)| {
+                    own.is_none_or(|own| own == id) && self.namespace.takes(namespace)
+                });
+                if takes {
                     found.push(folder.join(name));
                 }
             }
             Ok(found)
         };
         if let Some(folder) = &self.folder {
-            return given(folder);
+            return given(folder, None);
         }
         let mut all = Vec::new();
-        for place in PLACES {
+        for (place, own) in PLACES.into_iter().zip([None, own]) {
             let place = self.root.join(place);
             // What may not be read is told of when its files are looked for.
-            all.extend(given(&place).unwrap_or_else(|_: io::Error| vec![place]));
+            all.extend(given(&place, own).unwrap_or_else(|_: io::Error| vec![place]));
         }
         Ok(all)
     }
@@ -103,11 +118,15 @@ impl Places {
 
     /// The namespaces that have a journal.
     pub fn namespaces(&self) -> Vec<String> {
+        let own = self.own();
         let mut found = Vec::new();
         for place in PLACES {
             for name in below(&self.root.join(place)).unwrap_or_default() {
-                if let Some(Some(namespace)) = machine(&name) {
-                    found.push(namespace.to_owned());
+                match machine(&name) {
+                    Some((id, Some(namespace))) if own.is_none_or(|own| own == id) => {
+                        found.push(namespace.to_owned());
+                    }
+                    _ => {}
                 }
             }
         }

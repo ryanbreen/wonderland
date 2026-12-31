@@ -399,6 +399,147 @@ fn a_file_that_grows_is_followed() {
     assert_eq!(more, [3]);
 }
 
+#[test]
+fn a_folder_that_stays_as_it_is_is_not_listed_again() {
+    let folder = Folder::new("calm");
+    let messages = some(40);
+    let path = folder.file("one.journal", &write(&messages[..25], ZSTD));
+    let past = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    let set = || {
+        fs::File::open(&folder.0)
+            .unwrap()
+            .set_modified(past)
+            .unwrap()
+    };
+    set();
+    let mut journal = Journal::new();
+    journal.add_folder(&folder.0, &Which::default()).unwrap();
+    let ask = Ask::default();
+    read(&mut journal, &ask);
+    assert!(journal.more(&ask).is_empty());
+    // A second file is only seen when the folder says that it has changed.
+    folder.file("two.journal", &write(&messages[25..30], 0));
+    set();
+    assert!(journal.more(&ask).is_empty());
+    // A deleted file is closed, and the next one has its messages in order.
+    fs::remove_file(&path).unwrap();
+    assert_eq!(journal.more(&ask).len(), 5);
+    assert_eq!(journal.files().count(), 2);
+    journal.more(&ask);
+    assert_eq!(journal.files().count(), 1);
+}
+
+#[test]
+fn only_what_can_be_a_field_is_one() {
+    for (text, good) in [
+        ("MESSAGE=x", true),
+        ("_PID=1", true),
+        ("A1_=", true),
+        ("=x", false),
+        ("1A=x", false),
+        ("A\x1b[2J=x", false),
+        ("a=x", false),
+        ("\u{dc}=x", false),
+    ] {
+        let field = Field::new(text.as_bytes().to_vec());
+        assert_eq!(field.is_some(), good, "{text:?}");
+    }
+    assert!(Field::new([&[b'A'; 64][..], b"="].concat()).is_some());
+    assert!(Field::new([&[b'A'; 65][..], b"="].concat()).is_none());
+    // Nor is it listed.
+    let folder = Folder::new("names");
+    let mut messages = some(4);
+    messages[1].fields.push(b"BAD\x1b[2J=x".to_vec());
+    let mut journal = Journal::new();
+    journal.add(&folder.file("one.journal", &write(&messages, 0)));
+    assert_eq!(journal.names().len(), 7);
+    let found = read(&mut journal, &Ask::default());
+    assert_eq!(found[1].1.len(), 6);
+}
+
+/// A file that is three gigabytes long, and has almost nothing.
+#[cfg(target_os = "linux")]
+#[test]
+fn holes_take_no_memory() {
+    use std::os::unix::fs::FileExt;
+    let folder = Folder::new("holes");
+    let messages = some(4);
+    let mut bytes = write(&messages, 0);
+    let far = 3u64 << 30;
+    let entry = u64::from_le_bytes(bytes[264..272].try_into().unwrap()) as usize;
+    let first = u64::from_le_bytes(bytes[entry + 64..entry + 72].try_into().unwrap());
+    // The last message has a field near the end, and the table of the names goes on for ever.
+    bytes[entry + 64..entry + 72].copy_from_slice(&far.to_le_bytes());
+    bytes[128..136].copy_from_slice(&(far - 4096).to_le_bytes());
+    let path = folder.file("one.journal", &bytes);
+    let disk = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    let mut object = bytes[first as usize..first as usize + 64].to_vec();
+    object[8..16].copy_from_slice(&(100u64 << 20).to_le_bytes());
+    // Some file systems have no room for such a number.
+    if disk.write_all_at(&object, far).is_err() || disk.set_len(far + (200 << 20)).is_err() {
+        return;
+    }
+    let mut journal = Journal::new();
+    assert!(journal.add(&path));
+    let found = read(&mut journal, &Ask::default());
+    assert_eq!(found.len(), 4);
+    assert_eq!(found[3].1.len(), messages[3].fields.len() - 1);
+    journal.names();
+}
+
+#[test]
+fn a_length_that_nothing_stands_for_is_refused() {
+    let folder = Folder::new("claims");
+    let mut messages = some(2);
+    messages.truncate(1);
+    messages[0].fields = vec![[&b"MESSAGE="[..], &[b'x'; 500]].concat()];
+    let good = write(&messages, LZ4);
+    let size = 508u64.to_le_bytes();
+    let at = good.windows(8).position(|part| part == size).unwrap();
+    let mut bad = good.clone();
+    bad[at..at + 8].copy_from_slice(&(100u64 << 20).to_le_bytes());
+    for (bytes, count) in [(good, 1), (bad, 0)] {
+        let mut journal = Journal::new();
+        journal.add(&folder.file(&format!("{count}.journal"), &bytes));
+        assert_eq!(read(&mut journal, &Ask::default())[0].1.len(), count);
+    }
+}
+
+#[test]
+fn a_system_reads_the_journal_of_its_own_machine() {
+    let folder = Folder::new("machines");
+    let (own, other) = (hex(&[1; 16]), hex(&[2; 16]));
+    let place = folder.0.join("var/log/journal");
+    for name in [&own, &other, &format!("{own}.one"), &format!("{other}.two")] {
+        fs::create_dir_all(place.join(name)).unwrap();
+    }
+    let mut places = Places {
+        root: folder.0.clone(),
+        ..Places::default()
+    };
+    let names = |places: &Places| {
+        let found = places.folders().unwrap().into_iter();
+        let below = found.filter_map(|path| Some(path.strip_prefix(&place).ok()?.to_owned()));
+        let below = below.map(|path| path.display().to_string());
+        below.filter(|name| !name.is_empty()).collect::<Vec<_>>()
+    };
+    // Nobody says which machine it is.
+    assert_eq!(names(&places), [own.clone(), other.clone()]);
+    fs::create_dir_all(folder.0.join("etc")).unwrap();
+    fs::write(folder.0.join("etc/machine-id"), format!("{own}\n")).unwrap();
+    assert_eq!(names(&places), std::slice::from_ref(&own));
+    assert_eq!(places.namespaces(), ["one"]);
+    // Below /run stands only what this machine has written since its start.
+    let early = folder.0.join("run/log/journal").join(&other);
+    fs::create_dir_all(&early).unwrap();
+    assert!(places.folders().unwrap().contains(&early));
+    places.merge = true;
+    assert_eq!(names(&places), [own.clone(), other.clone()]);
+    places.merge = false;
+    places.folder = Some(place.clone());
+    assert_eq!(names(&places), [own, other]);
+}
+
 /// Everything that a command does with a file.
 fn use_all(path: &std::path::Path) {
     let mut journal = Journal::new();

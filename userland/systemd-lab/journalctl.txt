@@ -9,6 +9,9 @@ journalctl -u lab-talks --list-invocations -q
 journalctl -u lab-talks -I -o cat
 journalctl -u 'lab-*' -o cat -n 2
 journalctl -u nosuch
+sh /srv/others; for m in '' -m; do journalctl $m --header | grep '^File path.*0123456789abcdef' | cut -d/ -f1-4 | sort | uniq -c; done; journalctl --list-namespaces
+sh /srv/others; for m in '' -m; do journalctl $m -q --vacuum-files=1; ls /run/log/journal/0*f | wc -l; ls /var/log/journal/0*f | wc -l; done; rm -r /run/log/journal/0*f* /var/log/journal/0*f*
+journalctl --fields | grep -c '[^A-Z0-9_]'
 journalctl -t lab-one -t lab-two
 journalctl -t lab-one -p warning..warning
 journalctl -t lab-one --no-hostname

@@ -86,10 +86,9 @@ pub fn now(o: &Options, manager: &mut Manager, word: &str, names: &[String]) -> 
 pub fn enter(o: &Options, manager: &mut Manager, unit: &str, mode: &str, wait: bool) -> Did<u8> {
     let o = Options {
         no_block: o.no_block || !wait,
-        quiet: o.quiet,
-        no_warn: o.no_warn,
-        user: o.user,
-        ..Options::default()
+        // Until its job is done, and not until the target stops again.
+        wait: false,
+        ..o.clone()
     };
     run(&o, manager, &verb("start"), &[unit.to_owned()], mode)
 }
@@ -107,6 +106,7 @@ fn run(o: &Options, manager: &mut Manager, verb: &Verb, names: &[String], mode: 
     }
     let mut status = 0;
     let mut jobs = Jobs::default();
+    let mut started = Vec::new();
     for name in names {
         if verb.job != "stop" {
             manager.warn_changed(o, name);
@@ -116,8 +116,15 @@ fn run(o: &Options, manager: &mut Manager, verb: &Verb, names: &[String], mode: 
         } else {
             manager.word(verb.method, vec![(**name).into(), mode.into()])
         };
+        let queued = queued.and_then(|job| match job.is_empty() {
+            true => Err(Error::Wrong(bu_dbus::Wrong("a job without a name"))),
+            false => Ok(job),
+        });
         match queued {
-            Ok(job) => jobs.add(job, name.clone()),
+            Ok(job) => {
+                jobs.add(job, name.clone());
+                started.push(name.clone());
+            }
             Err(e) => {
                 let code = refused(o, verb.name, name, &e);
                 status = if status == 0 { code } else { status };
@@ -125,8 +132,8 @@ fn run(o: &Options, manager: &mut Manager, verb: &Verb, names: &[String], mode: 
         }
     }
     if block {
-        let started = if o.wait { names } else { &[] };
-        let code = wait(o, manager, jobs, started)?;
+        started.retain(|_| o.wait);
+        let code = wait(o, manager, jobs, &started)?;
         status = if status == 0 { code } else { status };
     }
     if verb.job == "stop" {
@@ -139,15 +146,7 @@ fn run(o: &Options, manager: &mut Manager, verb: &Verb, names: &[String], mode: 
 
 /// Asks for the signals about jobs, and with `states` for those about units.
 fn subscribe(manager: &mut Manager, states: bool) -> bu_dbus::Result<()> {
-    let from = "type='signal',sender='org.freedesktop.systemd1'";
-    manager.link.bus.listen(&format!(
-        "{from},interface='org.freedesktop.systemd1.Manager',path='/org/freedesktop/systemd1'"
-    ))?;
-    if states {
-        manager.link.bus.listen(&format!(
-            "{from},interface='org.freedesktop.DBus.Properties',path_namespace='/org/freedesktop/systemd1/unit'"
-        ))?;
-    }
+    manager.listen(states)?;
     manager.call("Subscribe", vec![]).map(|_| ())
 }
 
@@ -191,10 +190,10 @@ fn refused(o: &Options, verb: &str, name: &str, e: &Error) -> u8 {
     // What says all by itself needs no hint.
     let plain = ["NoSuchUnit", "UnitMasked", "JobTypeNotApplicable"].contains(&e.name());
     if !plain && !o.quiet {
-        let user = if o.user { " --user" } else { "" };
+        let user = if o.user() { " --user" } else { "" };
         bu_sys::eprintln!(
             "See {} logs and 'systemctl{user} status {name}' for details.",
-            if o.user { "user" } else { "system" }
+            if o.user() { "user" } else { "system" }
         );
     }
     match e.name() {
@@ -228,7 +227,8 @@ fn marked(o: &Options, manager: &mut Manager) -> Did<u8> {
     }
 }
 
-/// Waits until the jobs are done, and until the units in `started` have ended again.
+/// Waits until the jobs are done, and until the units in `started` have ended again. A job can
+/// take as long as it takes.
 pub fn wait(o: &Options, manager: &mut Manager, jobs: Jobs, started: &[String]) -> Did<u8> {
     let mut jobs = jobs.0;
     let mut status = 0;
@@ -261,14 +261,13 @@ pub fn wait(o: &Options, manager: &mut Manager, jobs: Jobs, started: &[String]) 
             break;
         }
         let signal = match manager.link.bus.signal(None) {
+            // The jobs were those of the manager that is gone.
+            Ok(Some(signal)) if bu_dbus::lost(&signal) => {
+                return fail("Failed to wait for response: The service manager has gone")
+            }
             Ok(Some(signal)) => signal,
             Ok(None) => continue,
-            Err(e) => {
-                return fail(format!(
-                    "Failed to wait for response: {}",
-                    safe(&e.to_string())
-                ))
-            }
+            Err(e) => return super::manager::refused("Failed to wait for response", &e),
         };
         let path = signal.path.as_deref().unwrap_or_default();
         if running.contains_key(path) {
@@ -340,7 +339,7 @@ fn failed(o: &Options, manager: &mut Manager, unit: &str) {
     };
     let gap = if reason.is_empty() { "" } else { " because " };
     bu_sys::eprintln!("Job for {name} failed{gap}{reason}.");
-    let (user, log) = if o.user {
+    let (user, log) = if o.user() {
         (" --user", "--user -xeu")
     } else {
         ("", "-xeu")

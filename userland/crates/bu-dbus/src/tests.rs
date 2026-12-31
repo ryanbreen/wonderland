@@ -173,8 +173,21 @@ fn addresses() {
     assert_eq!(paths("unix:abstract=x"), [None]);
 }
 
+/// The next message that a client sent.
+fn read(from: &mut impl Read) -> Message {
+    let mut start = [0; wire::START];
+    from.read_exact(&mut start).unwrap();
+    let mut bytes = start.to_vec();
+    bytes.resize(wire::length(&start).unwrap(), 0);
+    from.read_exact(&mut bytes[wire::START..]).unwrap();
+    Message::read(&bytes).unwrap()
+}
+
+/// The calls that came, and the socket, which is open until somebody asks for this.
+type Served = (Vec<Message>, UnixStream);
+
 /// The other end: it logs a client in, and gives each answer in its turn.
-fn server(answers: Vec<Vec<Message>>) -> (UnixStream, thread::JoinHandle<Vec<Message>>) {
+fn server(answers: Vec<Vec<Message>>) -> (UnixStream, thread::JoinHandle<Served>) {
     let (ours, theirs) = UnixStream::pair().unwrap();
     let work = move || {
         let mut from = BufReader::new(theirs.try_clone().unwrap());
@@ -193,12 +206,7 @@ fn server(answers: Vec<Vec<Message>>) -> (UnixStream, thread::JoinHandle<Vec<Mes
         assert_eq!(line, b"BEGIN\r\n");
         let mut calls = Vec::new();
         for answer in answers {
-            let mut start = [0; wire::START];
-            from.read_exact(&mut start).unwrap();
-            let mut bytes = start.to_vec();
-            bytes.resize(wire::length(&start).unwrap(), 0);
-            from.read_exact(&mut bytes[wire::START..]).unwrap();
-            let call = Message::read(&bytes).unwrap();
+            let call = read(&mut from);
             for mut message in answer {
                 if message.kind != Kind::Signal {
                     message.reply = message.reply.or(Some(call.serial));
@@ -211,7 +219,7 @@ fn server(answers: Vec<Vec<Message>>) -> (UnixStream, thread::JoinHandle<Vec<Mes
             }
             calls.push(call);
         }
-        calls
+        (calls, to)
     };
     (ours, thread::spawn(work))
 }
@@ -254,6 +262,11 @@ fn calls_and_signals_find_their_places() {
         path: "/x",
         interface: "org.example.One",
     };
+    let of = Object {
+        path: "/org",
+        ..object
+    };
+    bus.listen(Watch { of, below: true }).unwrap();
     let all = bus.all(object).unwrap();
     assert_eq!(all, [("A".to_owned(), Value::U32(3))]);
     bus.interactive = true;
@@ -267,7 +280,7 @@ fn calls_and_signals_find_their_places() {
     let found = bus.signal(None).unwrap().unwrap();
     assert_eq!(found.body, ["done".into()]);
     let soon = Instant::now() + Duration::from_millis(20);
-    let calls = thread.join().unwrap();
+    let (calls, _) = thread.join().unwrap();
     // The other end is gone, and that is no answer.
     assert!(bus.signal(Some(soon)).is_err());
     assert_eq!(calls[0].member.as_deref(), Some("GetAll"));
@@ -277,6 +290,86 @@ fn calls_and_signals_find_their_places() {
         calls[1].destination, None,
         "a program without a bus has no name"
     );
+}
+
+/// On a bus everybody can send a signal to everybody, and an answer with a number that is guessed.
+#[test]
+fn only_the_owner_of_a_name_is_heard() {
+    let from = |sender: &str, body: &str| Message {
+        serial: 1,
+        sender: Some(sender.into()),
+        body: vec![body.into()],
+        ..Message::default()
+    };
+    let answer = |sender: &str, body: &str| Message {
+        kind: Kind::Return,
+        ..from(sender, body)
+    };
+    let signal = |sender: &str, path: &str, body: &str| Message {
+        kind: Kind::Signal,
+        path: Some(path.into()),
+        interface: Some("org.example.One".into()),
+        member: Some("Done".into()),
+        ..from(sender, body)
+    };
+    let owner = |old: &str, new: &str| Message {
+        interface: Some(BUS.into()),
+        member: Some(CHANGED.into()),
+        body: vec!["org.example".into(), old.into(), new.into()],
+        ..signal(BUS, BUS_PATH, "")
+    };
+    let (stream, thread) = server(vec![
+        vec![answer(BUS, ":1.9")],
+        // Both questions about the name.
+        vec![answer(BUS, "")],
+        vec![answer(BUS, ":1.1")],
+        vec![answer(BUS, "")],
+        vec![
+            answer(":1.666", "forged"),
+            signal(":1.666", "/x", "forged"),
+            signal(":1.1", "/y", "elsewhere"),
+            signal(":1.1", "/x", "real"),
+            // One of the same name on the bus itself, from somebody else than the bus.
+            Message {
+                sender: Some(":1.666".into()),
+                ..owner(":1.1", ":1.666")
+            },
+            answer(":1.1", "real"),
+            owner(":1.1", ""),
+            owner("", ":1.2"),
+            signal(":1.1", "/x", "late"),
+            signal(":1.2", "/x", "new"),
+        ],
+    ]);
+    let mut bus = Bus::over(stream).unwrap();
+    let of = Object {
+        at: "org.example",
+        path: "/x",
+        interface: "org.example.One",
+    };
+    bus.listen(Watch { of, below: false }).unwrap();
+    assert_eq!(bus.call(of, "Do", vec![]).unwrap(), ["real".into()]);
+    let mut next = || bus.signal(None).unwrap().unwrap();
+    assert_eq!(next().body, ["real".into()]);
+    assert!(lost(&next()));
+    assert_eq!(next().body, ["new".into()]);
+    thread.join().unwrap();
+}
+
+#[test]
+fn a_bus_that_does_not_read_is_given_up() {
+    let (ours, mut theirs) = UnixStream::pair().unwrap();
+    theirs.write_all(b"OK 00\r\n").unwrap();
+    let mut bus = Bus::open(ours).unwrap();
+    bus.timeout = Duration::from_millis(50);
+    let object = Object {
+        at: "org.example",
+        path: "/x",
+        interface: "org.example.One",
+    };
+    let long = "x".repeat(8 << 20);
+    let error = bus.call(object, "Do", vec![(*long).into()]).unwrap_err();
+    assert!(matches!(error, Error::Io(e) if e.kind() == io::ErrorKind::TimedOut));
 }
 
 #[test]

@@ -188,7 +188,7 @@ All of these are for systemd, and for root.
   The logs of the system, the only ones on Breenix, or with systemd your own.
 
 - **`-m`**, **`--merge`**\
-  systemd: also what came from other systems.
+  systemd: also what came from other systems. Without it, only the journal of the machine in `/etc/machine-id` is read, counted, and cleaned up, with all that is below `/run`, which only this machine writes. `-D` takes all that is in its folder.
 
 - **`--namespace=NAME`**\
   systemd: the journal of a namespace, that and the usual one with +NAME, or all of them with '\*'.

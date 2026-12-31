@@ -11,6 +11,7 @@ bu-journal = { path = "../bu-journal" }
 bu-json = { path = "../bu-json" }
 bu-lz4 = { path = "../bu-lz4" }
 bu-quote = { path = "../bu-quote" }
+bu-sys = { path = "../bu-sys" }
 bu-table = { path = "../bu-table" }
 bu-time = { path = "../bu-time" }
 bu-xz = { path = "../bu-xz" }

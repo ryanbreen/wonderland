@@ -244,6 +244,8 @@ impl<'a> Look<'a> {
                     "░░"
                 };
                 for line in text.lines() {
+                    let line = visible(line.as_bytes(), self.terminal);
+                    let line = String::from_utf8_lossy(&line);
                     if self.colors {
                         writeln!(out, "{GRAY}{bars}{OFF} {GREEN}{line}{OFF}")?;
                     } else {

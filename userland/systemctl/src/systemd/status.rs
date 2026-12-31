@@ -404,7 +404,7 @@ impl Shown<'_> {
             let [kind, place] = pair.items() else {
                 return None;
             };
-            Some(format!("{} ({})", safe(place.text()?), kind.text()?))
+            Some(format!("{} ({})", safe(place.text()?), safe(kind.text()?)))
         });
         let listens: Vec<_> = listens.collect();
         self.all("Listen", listens);
@@ -766,7 +766,7 @@ fn summary(o: &Options, manager: &mut Manager) -> Did<String> {
         "degraded" | "maintenance" => "failed",
         _ => "activating",
     };
-    let host = o.host.clone().unwrap_or_else(hostname);
+    let host = o.host().map_or_else(hostname, str::to_owned);
     let mut out = vec![format!(
         "{} {}",
         paint.state(color, super::dot()),

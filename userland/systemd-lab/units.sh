@@ -226,6 +226,11 @@ u w-timer.service "[Service]\nExecStart=/bin/true\n[Install]\nWantedBy=multi-use
 u w-dirs.service "[Service]\nType=oneshot\nExecStart=/bin/true\nStateDirectory=w-dirs\nCacheDirectory=w-dirs\n[Install]\nWantedBy=multi-user.target\n"
 u w-mounts.service "[Service]\nExecStart=/bin/sleep 9999\nPrivateMounts=yes\n"
 u w-bus.service "[Service]\nType=dbus\nBusName=org.freedesktop.locale1\nExecStart=/usr/lib/systemd/systemd-localed\n"
+cat > /srv/editor <<'E'
+#!/bin/sh
+for file; do [ ! -e "$file" ] || sed -i '3i[Service]\nNice=3' "$file"; done
+E
+chmod 755 /srv/editor
 systemctl daemon-reload
 systemctl start lab-simple lab-forking lab-notify lab-timed.timer lab-sock.socket lab-path.path lab-t@1 lab-t@2 lab.target
 systemctl start lab-fail lab-signal lab-oneshot lab-once

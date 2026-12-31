@@ -49,6 +49,12 @@ systemctl --bogus; systemctl start --bogus x; systemctl --lines; systemctl --li=
 systemctl is-active; systemctl is-active nosuch; systemctl is-active lab-fail f-exit; systemctl is-active 'lab-t*'; systemctl is-active 'zz*'; systemctl is-failed 'lab-f*'; systemctl is-active -- -.mount; systemctl is-active a b --quiet
 systemctl reload-or-restart --marked; systemctl start --marked x; systemctl reload-or-restart
 systemctl --wait --no-block start x
+systemctl start --wait nosuch; systemctl start --wait w-manual; systemctl start --wait nosuch w-short; systemctl start --wait nosuch w-manual
+systemctl -H web --global enable lab-simple; systemctl -H web --user is-active lab-simple; echo '[Unit]' | systemctl -H web edit --stdin lab-simple; systemctl -H web switch-root /x; systemctl --global is-system-running; systemctl --global start lab-simple; systemctl is-enabled lab-simple
+systemctl reboot --when=+1h --firmware-setup; systemctl reboot --when=+1h --boot-loader-entry=x; systemctl reboot --when=+1h --boot-loader-menu=5; systemctl reboot --when=show
+systemctl reboot --when=+1h --reboot-argument=recovery; cat /run/systemd/reboot-param; systemctl reboot --when=cancel; rm -f /run/systemd/reboot-param; systemctl reboot --when=show
+printf '[Service]\nNice=5\n' | systemctl edit --stdin lab-t@4; printf '[Service]\nExecStart=/bin/true\n' | systemctl edit --full --stdin lab-t@4; ls -l /etc/systemd/system | grep -o 'lab-t.*'; stat -c '%a %U %n' /etc/systemd/system/lab-t@4.service* /etc/systemd/system/lab-t@4.service.d/*; cat /etc/systemd/system/lab-t@4.service /etc/systemd/system/lab-t@4.service.d/*; rm -r /etc/systemd/system/lab-t@4.service /etc/systemd/system/lab-t@4.service.d; systemctl daemon-reload
+SYSTEMD_EDITOR=/srv/editor script -qec 'systemctl edit w-one' /dev/null < /dev/null | tail -1; cat /etc/systemd/system/w-one.service.d/override.conf; SYSTEMD_EDITOR=false script -qec 'systemctl edit w-one' /dev/null < /dev/null > /dev/null; echo $?; ls -A /etc/systemd/system/w-one.service.d; rm -r /etc/systemd/system/w-one.service.d; systemctl daemon-reload
 systemctl sleep; systemctl hibernate; systemctl hybrid-sleep; systemctl suspend-then-hibernate
 systemctl reboot --when=bogus; systemctl reboot --when=auto; systemctl reboot --when=show; systemctl halt --when=+1min --message=hello; systemctl halt --when=show; systemctl halt --when=cancel; systemctl kexec; systemctl soft-reboot --when=cancel
 systemctl help cron lab-simple nosuch; systemctl help 1

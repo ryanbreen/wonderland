@@ -19,28 +19,11 @@ use std::{
 /// What takes over units that have a script of their own in /etc/init.d.
 const SYSV: &str = "/usr/lib/systemd/systemd-sysv-install";
 
-/// Whether the files are worked on here, and not by the service manager.
-fn direct(o: &Options) -> bool {
-    let wanted = std::env::var("SYSTEMCTL_INSTALL_CLIENT_SIDE").is_ok_and(|v| v == "1");
-    o.root.is_some()
-        || o.global
-        || super::offline()
-        || (o.host.is_none() && (wanted || (!o.user && !super::booted())))
-}
-
-pub fn scope(o: &Options) -> Scope {
-    match (o.global, o.user) {
-        (true, _) => Scope::Global,
-        (_, true) => Scope::User,
-        _ => Scope::System,
-    }
-}
-
 fn units(o: &Options, what: &str) -> Did<Units> {
     // The files of a user are in no other system than this.
-    let units = match (&o.root, scope(o)) {
+    let units = match (o.root(), o.place.scope) {
         (Some(_), Scope::User) => Err(Problem::Argument),
-        (root, scope) => Units::new(root.as_deref(), scope),
+        (root, scope) => Units::new(root, scope),
     };
     units.or_else(|e| {
         let why = shown(&e);
@@ -126,7 +109,7 @@ fn last(word: &str) -> &str {
 fn old_scripts(o: &Options, verb: &str, names: Vec<String>) -> Did<(Vec<String>, Vec<bool>)> {
     let skipped = std::env::var("SYSTEMCTL_SKIP_SYSV").is_ok_and(|v| v == "1");
     let known = ["enable", "disable", "is-enabled"].contains(&verb);
-    if skipped || !known || scope(o) != Scope::System || o.host.is_some() {
+    if skipped || !known || o.place.scope != Scope::System || o.host().is_some() {
         return Ok((names, Vec::new()));
     }
     rooted(o)?;
@@ -143,14 +126,14 @@ fn old_scripts(o: &Options, verb: &str, names: Vec<String>) -> Did<(Vec<String>,
             Ok(native) => native,
             Err(e) => return fail(format!("Failed to look up unit file state: {}", shown(&e))),
         };
-        let root = o.root.as_deref().unwrap_or(Path::new("/"));
+        let root = o.root().unwrap_or(Path::new("/"));
         let script = root.join("etc/init.d").join(name.stem());
         if !script.exists() || (native && verb == "is-enabled") {
             left.push(word);
             continue;
         }
         let mut tool = Command::new(SYSV);
-        if let Some(root) = &o.root {
+        if let Some(root) = o.root() {
             let mut option = std::ffi::OsString::from("--root=");
             option.push(root);
             tool.arg(option);
@@ -331,10 +314,15 @@ fn change(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
     let some = !names.is_empty();
     let (names, _) = old_scripts(o, verb, names)?;
     if some && names.is_empty() {
-        // The tool for the scripts has done it all.
+        // The tool for the scripts has done it all, but the manager has to learn of it.
+        if !o.direct() && !o.no_reload {
+            let mut manager = Manager::open(o)?;
+            manager.ask(o);
+            other::reread(&mut manager, "Reload")?;
+        }
         return Ok(0);
     }
-    if direct(o) {
+    if o.direct() {
         return here(o, verb, &names, &target);
     }
     let what = match verb {
@@ -400,7 +388,7 @@ fn change(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
 
 /// Tells which units a user has disabled that are enabled for every user.
 fn still<S: AsRef<str>>(o: &Options, verb: &str, names: &[S]) {
-    if verb != "disable" || !o.user || o.global || o.quiet || o.no_warn {
+    if verb != "disable" || !o.user() || o.quiet || o.no_warn {
         return;
     }
     let Ok(units) = Units::new(None, Scope::Global) else {
@@ -459,7 +447,8 @@ fn here(o: &Options, verb: &str, names: &[String], target: &str) -> Did<u8> {
     notes(&units);
     tell(o, &what, &outcome.changes);
     let failed = match verb {
-        "preset-all" => false,
+        // A unit that cannot be enabled is told, and is no failure among all of them.
+        "preset-all" => outcome.unwritten(),
         "disable" => outcome.failed(),
         _ => outcome.failed_or_missing(),
     };
@@ -490,7 +479,7 @@ fn here(o: &Options, verb: &str, names: &[String], target: &str) -> Did<u8> {
 
 fn default(o: &Options) -> Did<u8> {
     let what = "Failed to get default target";
-    let name = if direct(o) {
+    let name = if o.direct() {
         let units = units(o, "get default target")?;
         match units.default() {
             Ok(name) => name.to_string(),
@@ -511,7 +500,7 @@ fn default(o: &Options) -> Did<u8> {
 
 /// Tells what is wrong with the folder of --root.
 fn rooted(o: &Options) -> Did<()> {
-    if let Some(root) = o.root.as_deref().filter(|root| !root.is_dir()) {
+    if let Some(root) = o.root().filter(|root| !root.is_dir()) {
         let why = match fs::metadata(root) {
             Ok(_) => "Not a directory".into(),
             Err(e) => bu_sys::errno::reason(&e),
@@ -543,7 +532,7 @@ fn are_enabled(o: &Options, words: &[&str]) -> Did<u8> {
             safe(why.to_string().trim_end_matches('.'))
         ))
     };
-    let files = direct(o);
+    let files = o.direct();
     let units = files.then(|| units(o, "get unit file state")).transpose()?;
     let mut manager = (!files && !names.is_empty())
         .then(|| Manager::open(o))
@@ -584,7 +573,7 @@ fn are_enabled(o: &Options, words: &[&str]) -> Did<u8> {
         if o.quiet {
             continue;
         }
-        bu_sys::println!("{state}");
+        bu_sys::println!("{}", safe(&state));
         if let Some(manager) = manager.as_mut().filter(|_| o.full) {
             let body = vec![(**name).into(), o.runtime.into()];
             if let Ok(links) = manager.call("GetUnitFileLinks", body) {
@@ -602,7 +591,7 @@ fn are_enabled(o: &Options, words: &[&str]) -> Did<u8> {
 }
 
 fn list(o: &Options, words: &[&str]) -> Did<u8> {
-    let patterns: Vec<_> = if o.with_dependencies && !direct(o) {
+    let patterns: Vec<_> = if o.with_dependencies && !o.direct() {
         let mut manager = Manager::open(o)?;
         let names = manager.names(o, words, "service")?;
         manager.with_dependencies(o, names)?
@@ -617,7 +606,7 @@ fn list(o: &Options, words: &[&str]) -> Did<u8> {
     };
     // The name, the state, and what a preset says, if one can say anything.
     let mut found: Vec<(String, String, Option<String>)> = Vec::new();
-    if direct(o) {
+    if o.direct() {
         let units = units(o, "get unit file list")?;
         for (name, state, rule) in units.list(fits) {
             let rule = rule.map(|rule| rule.name().to_owned());
@@ -632,10 +621,8 @@ fn list(o: &Options, words: &[&str]) -> Did<u8> {
             Err(e) => return refused(what, &e),
         };
         // The manager does not tell this with a list. The files of this system do.
-        let units = match o.host {
-            Some(_) => None,
-            None => Units::new(None, scope(o)).ok(),
-        };
+        let units = o.here().then(|| Units::new(None, o.place.scope).ok());
+        let units = units.flatten();
         let presets = units.as_ref().map(Units::presets);
         for row in rows.first().map(Value::items).unwrap_or_default() {
             let text = |n: usize| row.items().get(n).and_then(Value::text).unwrap_or_default();
@@ -722,9 +709,6 @@ fn painted(
 
 pub fn cat(o: &Options, words: &[&str]) -> Did<u8> {
     let mut manager = Manager::open(o)?;
-    if o.host.is_some() {
-        return fail("Option --host cannot be used with 'cat'");
-    }
     let names = manager.names(o, words, "service")?;
     let names = manager.with_dependencies(o, names)?;
     let mut text = String::new();
@@ -749,7 +733,7 @@ pub fn cat(o: &Options, words: &[&str]) -> Did<u8> {
             continue;
         }
         if own.is("NeedDaemonReload") && !o.no_warn {
-            let user = if o.user { " --user" } else { "" };
+            let user = if o.user() { " --user" } else { "" };
             bu_sys::eprintln!(
                 "# Warning: {} changed on disk, the version systemd has loaded is outdated.\n\
                  # This output shows the current version of the unit's original fragment and drop-in files.\n\

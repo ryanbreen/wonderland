@@ -3,7 +3,7 @@
 //! index of them.
 use super::{fail, Error, Options};
 use bu_sdjournal::{hex, id, Id};
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{collections::BTreeMap, fs, io::IsTerminal, path::Path};
 
 /// The explanations in the language that is asked for, or in English.
 pub struct Catalog(BTreeMap<Id, String>);
@@ -131,11 +131,17 @@ pub fn list(o: &Options) -> Result<u8, Error> {
     if wanted.is_empty() {
         wanted.extend(catalog.0.keys().copied());
     }
+    let terminal = std::io::stdout().is_terminal();
     o.page(|out| {
         for id in &wanted {
             let Some(text) = catalog.0.get(id) else {
                 continue;
             };
+            let clean = |line: &str| {
+                let line = bu_journal::visible(line.as_bytes(), terminal);
+                String::from_utf8_lossy(&line).into_owned()
+            };
+            let text = &text.lines().map(clean).collect::<Vec<_>>().join("\n");
             if o.what == super::Do::DumpCatalog {
                 writeln!(out, "-- {}\n{text}\n", hex(id))?;
                 continue;

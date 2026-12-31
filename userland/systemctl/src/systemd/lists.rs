@@ -1,6 +1,6 @@
 //! Lists of units, sockets, timers, paths, mounts on demand, jobs, and machines, and the short
 //! questions about units.
-use super::{fail, manager::refused, manager::Manager, manager::Row, page, times, Did, Options};
+use super::{manager::refused, manager::Manager, manager::Row, page, times, Did, Options};
 use crate::{list::table, safe};
 use bu_dbus::Value;
 use bu_json::Json;
@@ -713,10 +713,7 @@ pub fn machines(o: &Options, words: &[&str]) -> Did<u8> {
         Ok(own) => own,
         Err(e) => return refused("Failed to query machine state", &e),
     };
-    let host = match &o.host {
-        Some(host) => host.clone(),
-        None => super::status::hostname(),
-    };
+    let host = o.host().map_or_else(super::status::hostname, str::to_owned);
     let state = own.text("SystemState").to_owned();
     let count = |name: &str| own.number(name).unwrap_or(0);
     let (failed, jobs) = (count("NFailedUnits"), count("NJobs"));
@@ -788,7 +785,7 @@ pub fn is(o: &Options, words: &[&str], good: &[&str], bad: u8) -> Did<u8> {
         let state = ask("ActiveState").unwrap_or("inactive".into());
         some |= ask("LoadState").is_some_and(|load| load != "not-found");
         if !o.quiet {
-            bu_sys::println!("{state}");
+            bu_sys::println!("{}", safe(&state));
         }
         any |= good.contains(&&*state);
     }
@@ -808,7 +805,7 @@ pub fn any_failed(o: &Options) -> Did<u8> {
         Err(e) => return refused("Failed to query system state", &e),
     };
     if !o.quiet {
-        bu_sys::println!("{state}");
+        bu_sys::println!("{}", safe(&state));
     }
     Ok(u8::from(state != "degraded"))
 }
@@ -817,18 +814,17 @@ pub fn any_failed(o: &Options) -> Did<u8> {
 pub fn running(o: &Options) -> Did<u8> {
     let say = |state: &str| {
         if !o.quiet {
-            bu_sys::println!("{state}");
+            bu_sys::println!("{}", safe(state));
         }
         Ok(u8::from(state != "running"))
     };
-    if o.root.is_some() || !o.user && o.host.is_none() && !super::booted() {
+    if o.root().is_some() || o.here() && !o.user() && !super::booted() {
         return say("offline");
     }
     let mut manager = Manager::open(o)?;
     if o.wait {
         // First the signals, and then the state, so that none is missed.
-        let rule = "type='signal',sender='org.freedesktop.systemd1',interface='org.freedesktop.systemd1.Manager',member='StartupFinished'";
-        let asked = manager.link.bus.listen(rule);
+        let asked = manager.listen(false);
         if let Err(e) = asked.and_then(|()| manager.call("Subscribe", vec![])) {
             return refused("Failed to subscribe to the manager", &e);
         }
@@ -844,11 +840,14 @@ pub fn running(o: &Options) -> Did<u8> {
         if !o.wait || !["initializing", "starting"].contains(&&*state) {
             return say(&state);
         }
-        if let Err(e) = manager.link.bus.signal(None) {
-            return fail(format!(
-                "Failed to wait for the manager: {}",
-                safe(&e.to_string())
-            ));
+        loop {
+            match manager.link.bus.signal(None) {
+                Ok(Some(signal)) if signal.member.as_deref() == Some("StartupFinished") => break,
+                // A manager that begins anew has another state.
+                Ok(Some(signal)) if bu_dbus::lost(&signal) => break,
+                Ok(_) => {}
+                Err(e) => return refused("Failed to wait for the manager", &e),
+            }
         }
     }
 }
