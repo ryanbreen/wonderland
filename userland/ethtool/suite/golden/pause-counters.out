@@ -1,0 +1,10 @@
+Pause parameters for eth0:
+Autonegotiate:	on
+RX:		off
+TX:		on
+RX negotiated: on
+TX negotiated: on
+Statistics:
+  tx_pause_frames: 10
+  rx_pause_frames: 20
+

@@ -1,0 +1,12 @@
+Standard stats for eth0:
+eth-phy-SymbolErrorDuringCarrier: 5
+eth-mac-FramesTransmittedOK: 1
+eth-mac-FramesReceivedOK: 4
+eth-mac-OctetsTransmittedOK: 1099511627776
+eth-ctrl-MACControlFramesTransmitted: 7
+rmon-etherStatsUndersizePkts: 1
+rmon-etherStatsOversizePkts: 2
+rx-rmon-etherStatsPkts64Octets: 3
+rx-rmon-etherStatsPkts65to127Octets: 4
+rx-rmon-etherStatsPkts1024toMaxOctets: 2
+tx-rmon-etherStatsPkts64Octets: 9

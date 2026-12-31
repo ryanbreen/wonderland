@@ -1,0 +1,7 @@
+Cable test TDR started for device eth0.
+Cable test TDR completed for device eth0.
+TDR Pulse 1000mV
+Step configuration: 1.00-3.00 meters in 1.00m steps
+Pair A Amplitude   10
+Pair B Amplitude  -20
+Pair A Amplitude   30
