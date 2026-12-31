@@ -419,7 +419,7 @@ md5sum	file	-b --binary -c --check --help --ignore-missing --quiet --status --st
 mesg		--help --version
 mkdir	dir	--context? --help -m:- --mode=- -p --parents -v --verbose --version -Z
 mkdosfs		-A -a -b: -C -c --codepage= -D: -F: -f: -g: -h: --help -I -i: --invariant -l: -M: -m: --mbr? -n: --offset= -R: -r: -S: -s: -v --variant= --version
-mke2fs		-b:- -C: -c -D -d:dir -E: -e: -F -G:- -g: --help -I:- -i:- -J: -j -L:- -l: -M:dir -m:- -N:- -n -O: -o: -q -R: -r: -S -T: -t: -U:- -V -v --version -z:file
+mke2fs		-b:- -C:- -c -D -d:dir -E: -e: -F -G:- -g: --help -I:- -i:- -J: -j -L:- -l: -M:dir -m:- -N:- -n -O: -o: -q -R: -r: -S -T: -t: -U:- -V -v --version -z:file
 mkfifo		--context? --help -m:- --mode=- --version -Z
 mkfs		-h --help -t: --type: -V --verbose --version
 mkfs.ext2	=mke2fs
@@ -780,7 +780,7 @@ ts	-	--help -i --increment -m --monotonic -r -s --since --version
 tset	=reset
 tsort		--help --version
 tty	-	--help --quiet -s --silent --version
-tune2fs		-C:- -c: -E: -e: -f -g:group --help -I: -i: -J:- -j -L: -l -M:dir -m:- -O: -o: -Q: -r: -T:- -U:- -u:user --version -z:file
+tune2fs		-C:- -c: -E: -e: -f -g:group --help -I:- -i: -J: -j -L: -l -M:dir -m:- -O: -o: -Q: -r: -T:- -U:- -u:user --version -z:file
 type	name	-a -f -P -p -t
 typeset	=declare
 tzselect		-c: --help -n:- --version

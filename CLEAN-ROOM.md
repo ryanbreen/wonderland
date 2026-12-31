@@ -60,8 +60,9 @@ taken out and written again by agents that had seen neither that source nor the 
 [#336](https://github.com/ryanbreen/wonderland/pull/336),
 [#354](https://github.com/ryanbreen/wonderland/pull/354),
 [#419](https://github.com/ryanbreen/wonderland/pull/419),
-[#610](https://github.com/ryanbreen/wonderland/pull/610), and
-[#668](https://github.com/ryanbreen/wonderland/pull/668), and each of those says what was seen.
+[#610](https://github.com/ryanbreen/wonderland/pull/610),
+[#668](https://github.com/ryanbreen/wonderland/pull/668), and
+[#686](https://github.com/ryanbreen/wonderland/pull/686), and each of those says what was seen.
 There may be cases that we have not found.
 
 Debian's `ssh-copy-id` is a shell script. When ours was finished and was compared with it
@@ -120,25 +121,25 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 20,502 cases. bcapture records the 18,491 marked
-`"source":"gnu"`, and the 2,011 marked `"source":"manual"` are written by hand.
+The suites' manifests hold 20,522 cases. bcapture records the 18,515 marked
+`"source":"gnu"`, and the 2,007 marked `"source":"manual"` are written by hand.
 
-The ORACLE files hold 19,812 rows, for 637 commands.
+The ORACLE files hold 19,836 rows, for 637 commands.
 
-- 19,670 rows name a pinned reference program:
-  - 19,669 by a container image's SHA-256 ID (`sha256:...`);
+- 19,694 rows name a pinned reference program:
+  - 19,693 by a container image's SHA-256 ID (`sha256:...`);
   - 1 by a Homebrew package.
 
   1,236 of these rows carry a `manual:` note: bcapture did not record the case, and
-  the note says why. The other 18,434 name the reference without a note.
+  the note says why. The other 18,458 name the reference without a note.
 - 116 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
-- 26 of 19,812 rows, in 10 commands (`bits`, `cal`, `colcrt`, `crond`, `dircolors`,
+- 26 of 19,836 rows, in 10 commands (`bits`, `cal`, `colcrt`, `crond`, `dircolors`,
   `ed`, `funzip`, `unzip`, `vi`, and `zip`), name the reference `none`. They are
   Breenix-only cases with no reference golden, so their goldens are not a reference's
   output. 26 of 26 say why after `manual:`.
 
-726 of 20,502 cases have no ORACLE row (726 of the 2,011 marked `manual`).
+722 of 20,522 cases have no ORACLE row (722 of the 2,007 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code

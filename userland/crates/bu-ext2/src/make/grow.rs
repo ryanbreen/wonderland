@@ -141,8 +141,12 @@ pub(super) struct Grown {
     size: usize,
     /// Where the search for a free block begins.
     goal: usize,
-    /// How many blocks the file has, without those of the map.
+    /// How many blocks the file has, without those of the map, and the last one: where it is
+    /// in the file, and on the disk.
     blocks: usize,
+    last: Option<(usize, usize)>,
+    /// Blocks of a cluster. One of them is for a part of one file alone.
+    ratio: usize,
 }
 impl Grown {
     pub fn new(extents: bool, size: usize, goal: usize) -> Self {
@@ -171,6 +175,8 @@ impl Grown {
             size,
             goal,
             blocks: 0,
+            last: None,
+            ratio: 1,
         }
     }
     /// The blocks that a file can have.
@@ -184,7 +190,7 @@ impl Grown {
     }
     /// List a block that is in use already.
     pub fn list(&mut self, space: &mut Space, logical: usize, at: usize) -> Option<()> {
-        self.blocks += 1;
+        self.note(space, logical, at);
         match &mut self.kind {
             Kind::Extents(extents) => extents.push(space, logical, at),
             Kind::Numbers(numbers) => numbers
@@ -194,21 +200,39 @@ impl Grown {
     }
     /// Take the next free block for one of the file.
     pub fn take(&mut self, space: &mut Space, logical: usize) -> Option<usize> {
-        self.blocks += 1;
-        match &mut self.kind {
+        let known = self.within(space, logical);
+        let at = match &mut self.kind {
             Kind::Extents(extents) => {
-                let at = space.take_run(self.goal, 1)?.start;
+                let at = match known {
+                    Some(at) => at,
+                    None => space.take_run(self.goal, 1)?.start + logical % space.ratio(),
+                };
                 extents.push(space, logical, at)?;
-                Some(at)
+                at
             }
-            Kind::Numbers(numbers) => numbers.list((space, self.goal), self.size, logical, None),
+            Kind::Numbers(numbers) => numbers.list((space, self.goal), self.size, logical, None)?,
+        };
+        self.note(space, logical, at);
+        Some(at)
+    }
+    /// Where a block goes that is in the same cluster as the one before it.
+    fn within(&self, space: &Space, logical: usize) -> Option<usize> {
+        let ratio = space.ratio();
+        let (last, at) = self.last?;
+        (last / ratio == logical / ratio).then_some(at + logical - last)
+    }
+    fn note(&mut self, space: &Space, logical: usize, at: usize) {
+        self.ratio = space.ratio();
+        if self.within(space, logical).is_none() {
+            self.blocks += self.ratio;
         }
+        self.last = Some((logical, at));
     }
     /// The blocks that the file and its map take.
     pub fn count(&self) -> usize {
         self.blocks
             + match &self.kind {
-                Kind::Extents(extents) => extents.nodes.len() - 1,
+                Kind::Extents(extents) => (extents.nodes.len() - 1) * self.ratio,
                 Kind::Numbers(numbers) => numbers.index.len(),
             }
     }

@@ -4,7 +4,7 @@
 
 Read or replace the volume name of ext2, ext3, or ext4.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 11 of its [12 test cases](../../userland/e2label/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [12 test cases](../../userland/e2label/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

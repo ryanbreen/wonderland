@@ -4,11 +4,14 @@
 //! format is from the kernel.org ext4 documentation.
 mod copies;
 #[cfg(test)]
+mod cuts;
+#[cfg(test)]
 mod damage;
 mod edit;
 mod features;
 mod folders;
 mod groups;
+mod inline;
 mod inodes;
 mod journal;
 mod lost;
@@ -19,10 +22,15 @@ mod orphans;
 mod pack;
 mod pages;
 mod quota;
+#[cfg(test)]
+mod refused;
 mod remade;
 mod resize;
+mod sums;
+mod switch;
 mod tree;
 mod types;
+mod values;
 mod volume;
 mod worn;
 
@@ -32,11 +40,13 @@ use super::*;
 use crate::crc::inode_sum;
 pub(super) use copies::{load, Source};
 pub(super) use edit::Editor;
-pub(super) use features::{rework, Work};
+pub(super) use features::{rework, NewJournal, Work};
 pub(super) use inodes::kind as kind_of;
 pub(super) use journal::{high, put_high, Log, COMMIT, DESCRIPTOR, ESCAPED, MAGIC, REVOKE};
 use lost::places;
-pub(super) use resize::{estimate, resize, unmoved, usable, Order, DAMAGED, NO_ROOM, TOO_MANY};
+pub(super) use resize::{
+    resize, smallest, unmoved, usable, Order, Shape, DAMAGED, NO_ROOM, TOO_MANY,
+};
 use std::io::ErrorKind;
 use volume::{End, Volume};
 pub use worn::Damaged;
@@ -314,10 +324,23 @@ const COMPAT: usize = 1 // dir_prealloc
     | INDEXES
     | SPARSE_2
     | FAST_COMMIT
+    | STABLE_INODES
     | ORPHAN_FILE;
-const INCOMPAT: usize =
-    FILETYPE | NEEDS_RECOVERY | EXTENTS | META_BG | WIDE | FLEX | SEED | LARGE_FOLDERS;
+const INCOMPAT: usize = FILETYPE
+    | NEEDS_RECOVERY
+    | EXTENTS
+    | META_BG
+    | WIDE
+    | FLEX
+    | MMP
+    | SEED
+    | LARGE_FOLDERS
+    | EA_INODES
+    | INLINE_DATA
+    | ENCRYPT
+    | CASEFOLD;
 const RESTRICT: usize = SPARSE
+    | BIGALLOC
     | LARGE_FILE
     | HUGE_FILE
     | GROUP_SUMS
@@ -327,11 +350,18 @@ const RESTRICT: usize = SPARSE
     | QUOTA
     | 1 << 12 // read-only
     | PROJECT
+    | VERITY
+    | SHARED_BLOCKS
     | ORPHANS;
 
 /// Refuse a superblock with a feature that this check does not know.
 fn understood(sb: &[u8]) -> Result<()> {
     let unknown = missing([COMPAT, INCOMPAT, RESTRICT], sb).join(", ");
+    // The only one is Unicode 12.1 in UTF-8.
+    let encoding = word(sb, 0x27c);
+    if long(sb, 96) & CASEFOLD != 0 && encoding != 1 {
+        return Err(unsupported(&format!("casefold with encoding {encoding}")));
+    }
     if unknown.is_empty() {
         return Ok(());
     }
@@ -361,8 +391,14 @@ pub struct Request<'a> {
     pub convert: bool,
     /// Tell the device which blocks are free when all is well.
     pub discard: bool,
+    /// Give each file of a volume whose files share blocks its own.
+    pub unshare: bool,
+    /// The device that has the journal to itself.
+    pub journal: Option<PathBuf>,
     /// Gets what blocks hold before they are written.
     pub log: Option<&'a mut Undo>,
+    /// The device, as other hosts see who has it.
+    pub name: OsString,
 }
 impl Request<'_> {
     pub fn new(mode: Mode, time: usize) -> Self {
@@ -377,20 +413,24 @@ impl Request<'_> {
             pack: false,
             convert: false,
             discard: false,
+            unshare: false,
+            journal: None,
             log: None,
+            name: OsString::new(),
         }
     }
 }
 /// Check a volume. `tell` hears what is found and gives the answers.
 pub fn check(
     f: &mut File,
-    mut request: Request,
+    request: Request,
     mut tell: impl FnMut(&[u8], Event) -> Result<bool>,
 ) -> Result<Report> {
     let source = Source {
         asked: request.superblock,
         size: request.size,
         seek: request.mode != Mode::Preen,
+        switched: true,
     };
     let loaded = load(f, source, &mut |event| tell(&[], event)).map_err(|e| {
         match Fault::of(&e) {
@@ -402,9 +442,34 @@ pub fn check(
         }
     })?;
     understood(&loaded.disk.sb)?;
-    let (force, discard) = (request.force, request.discard);
+    let disk = &loaded.disk;
+    let signed = disk.protected().map(|at| disk.protector(f, at));
+    if !signed.is_some_and(|block| block.is_ok()) {
+        return checked(f, loaded, source, request, Box::new(tell));
+    }
+    if request.mode == Mode::Read {
+        sign::look(f, disk)?;
+        return checked(f, loaded, source, request, Box::new(tell));
+    }
+    let name = request.name.clone();
+    sign::take(f, disk, &name)?;
+    // Another host can have changed it until now.
+    let again = load(f, source, &mut |_| Ok(true))
+        .and_then(|loaded| checked(f, loaded, source, request, Box::new(tell)));
+    let released = sign::release(f, &name);
+    again.and_then(|report| released.map(|()| report))
+}
+/// The same for a volume that no other host has.
+fn checked<'a>(
+    f: &'a mut File,
+    loaded: copies::Loaded,
+    source: Source,
+    mut request: Request<'a>,
+    tell: Tell<'a>,
+) -> Result<Report> {
+    let (force, discard) = (request.force || request.unshare, request.discard);
     let mut damaged = request.damaged.take();
-    let mut volume = Volume::new(f, loaded, source, request, Box::new(tell));
+    let mut volume = Volume::new(f, loaded, source, request, tell);
     let mut end = volume.whole(force, damaged.as_mut());
     let mut halted = end.as_ref().err().and_then(Halt::of);
     if halted == Some(Halt::Stopped) {
@@ -454,6 +519,9 @@ impl<'a> Volume<'a> {
     /// asked for more.
     fn whole(&mut self, force: bool, damaged: Option<&mut Damaged>) -> Result<bool> {
         self.device()?;
+        if let Some(moved) = self.switch.take() {
+            self.end_switch(&moved)?;
+        }
         let lent = self.lend()?;
         let mut force = self.journal()? || force;
         self.take_back(lent);
@@ -461,6 +529,7 @@ impl<'a> Volume<'a> {
             return Ok(true);
         }
         self.superblock()?;
+        force |= self.sign()?;
         let settled = self.descriptors()?;
         force |= self.orphans()?;
         // What a group says of itself is not trusted after that.
@@ -501,6 +570,12 @@ impl<'a> Volume<'a> {
         }
         if !self.tally.hidden && !self.looks() {
             self.new_journal()?;
+            self.new_sign()?;
+            if self.unshare && !self.tally.errors {
+                let restrict = self.disk.restrict() & !SHARED_BLOCKS;
+                put32(&mut self.disk.sb, 100, restrict);
+                (self.tally.modified, self.tally.repaired) = (true, true);
+            }
         }
         self.commit(if self.tally.hidden {
             End::Stopped
@@ -564,7 +639,7 @@ impl<'a> Volume<'a> {
         self.unfeatured()?;
         let sb = &self.disk.sb;
         let reserved = self.disk.wide(8, 0x154);
-        let start = usize::from(self.disk.size == 1024);
+        let start = usize::from(self.disk.size == 1024 && self.disk.ratio == 1);
         let room = word(sb, 206);
         let desc = word(sb, 254);
         let text = if self.disk.first != start {
@@ -604,6 +679,58 @@ impl<'a> Volume<'a> {
         self.tally.errors = true;
         Err(Error::other(Halt::Superblock))
     }
+    /// Check the block that keeps two hosts from having the volume at once. The answer says
+    /// whether another one takes its place, for which it must be known what is free.
+    fn sign(&mut self) -> Result<bool> {
+        if self.disk.incompat() & MMP == 0 {
+            return Ok(false);
+        }
+        let at = long(&self.disk.sb, 0x168) | long(&self.disk.sb, 0x16c) << 32;
+        let block = if self.exists(at, 1) {
+            self.block(at).ok()
+        } else {
+            None
+        };
+        let sound = |block: &Vec<u8>| long(block, 0) == 0x4d_4d50;
+        let text = match &block {
+            None => "Superblock has invalid MMP block.",
+            Some(block) if !sound(block) => "Superblock has invalid MMP magic.",
+            Some(_) if self.disk.protector(self.f, at).is_err() => {
+                "Superblock MMP block checksum does not match."
+            }
+            Some(_) => return Ok(false),
+        };
+        if !self.ask(Problem::new(text))? {
+            return Ok(false);
+        }
+        let new = sign::fresh(&self.disk, &self.name)?;
+        if block.is_some_and(|block| sound(&block)) {
+            self.stage(at, new);
+            return Ok(false);
+        }
+        // What lies there can be a file's.
+        put32(&mut self.disk.sb, 0x168, 0);
+        put32(&mut self.disk.sb, 0x16c, 0);
+        self.remake_sign = true;
+        Ok(true)
+    }
+    /// Give the volume another block for that.
+    fn new_sign(&mut self) -> Result<()> {
+        if !std::mem::take(&mut self.remake_sign) {
+            return Ok(());
+        }
+        if self.room() == 0 {
+            let incompat = self.disk.incompat() & !MMP;
+            put32(&mut self.disk.sb, 96, incompat);
+            return self.say("There is no room for the MMP block, and the volume has none.");
+        }
+        let at = self.fresh(1)?.start;
+        put32(&mut self.disk.sb, 0x168, at & 0xffff_ffff);
+        put32(&mut self.disk.sb, 0x16c, at >> 32);
+        let block = sign::fresh(&self.disk, &self.name)?;
+        self.stage(at, block);
+        Ok(())
+    }
     /// Say what the superblock has of features that it does not name.
     fn unfeatured(&mut self) -> Result<()> {
         let compat = self.disk.compat();
@@ -623,6 +750,14 @@ impl<'a> Volume<'a> {
             }
         }
         let device = long(&self.disk.sb, 0xe4);
+        let named = self.disk.sb[0xd0..0xe0] != [0; 16];
+        if named && !self.has_journal_apart() {
+            let text =
+                "Superblock names a journal on another device, which the volume does not use.";
+            if self.ask(Problem::new(text).line().clear())? {
+                self.disk.sb[0xd0..0xe0].fill(0);
+            }
+        }
         if compat & JOURNAL != 0 && device != 0 && long(&self.disk.sb, 224) != 0 {
             // The kernel does not mount a volume with both.
             let text = format!(
@@ -684,12 +819,15 @@ impl<'a> Volume<'a> {
                 }
             }
             let Some(expected) = group.expected else {
-                if group.flags & (INODES_UNUSED | BLOCKS_UNUSED) != 0 {
+                if group.flags & (INODES_UNUSED | BLOCKS_UNUSED) != 0 || group.unused != 0 {
                     let text =
                         format!("Group descriptor {g} marked uninitialized without feature set.");
                     let fixed = self.ask(Problem::new(text).line().quiet())?;
                     if fixed {
-                        self.describe(g, |d| d.clear(INODES_UNUSED | BLOCKS_UNUSED));
+                        self.describe(g, |d| {
+                            d.clear(INODES_UNUSED | BLOCKS_UNUSED);
+                            d.unused(0);
+                        });
                     }
                     settle(fixed);
                 }
@@ -893,7 +1031,10 @@ impl<'a> Volume<'a> {
     fn sums(&self) -> (usize, usize) {
         (0..self.count()).fold((0, 0), |(blocks, inodes), g| {
             let group = self.group(g);
-            (blocks + group.free_blocks, inodes + group.free_inodes)
+            (
+                blocks + group.free_blocks * self.disk.ratio,
+                inodes + group.free_inodes,
+            )
         })
     }
     /// Why a volume needs a check that nobody asked for.
@@ -1122,13 +1263,12 @@ pub(super) mod tests {
     fn what_no_feature_explains_is_refused() {
         let (mut f, node, _) = volume("settled");
         for (at, value) in [
-            // The superblock: reserved blocks, clusters, the first inode, a
-            // journal elsewhere, and the group's size.
+            // The superblock: reserved blocks, clusters, the first inode, and the
+            // group's size.
             (1024 + 8, 2049),
             (1024 + 28, 1),
             (1024 + 36, 100),
             (1024 + 84, 12),
-            (1024 + 208, 1),
             (1024 + 252, 48 << 16),
             (1024 + 372, 32),
         ] {
@@ -1140,8 +1280,14 @@ pub(super) mod tests {
             write(&mut f, at, &was).unwrap();
         }
         // Room for groups without their feature is taken away, and where a journal
-        // is named, there is one in the end. A file of quota is not, without the feature.
-        let wrong = [(1024 + 206, 0x0101u16, 0), (1024 + 224, 12, 8), (1024 + 576, 12, 0)];
+        // is named, there is one in the end. A file of quota is not, without the feature,
+        // and neither is a journal on another device.
+        let wrong = [
+            (1024 + 208, 1, 0),
+            (1024 + 206, 0x0101u16, 0),
+            (1024 + 224, 12, 8),
+            (1024 + 576, 12, 0),
+        ];
         for (at, value, right) in wrong {
             write(&mut f, at, &value.to_le_bytes()).unwrap();
             assert!(repair(&mut f).unwrap().repaired);
@@ -1396,6 +1542,7 @@ pub(super) mod tests {
         put32(&mut block, 4, 1);
         put32(&mut block, 8, 1);
         block[32..34].copy_from_slice(&[1, 1]);
+        put32(&mut block, 44, usize::from(b'a'));
         block[48] = b'a';
         write(&mut f, 3000 * 1024, &block).unwrap();
         let mut pipe = vec![0; 128];
