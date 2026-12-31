@@ -84,6 +84,7 @@ impl Plan {
         let mut plan = Self {
             settings: Settings {
                 device,
+                macros: crate::macros::of(device),
                 ..Settings::default()
             },
             ..Self::default()

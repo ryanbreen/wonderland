@@ -2,7 +2,7 @@
 //! each preprocessor, then the formatter, then the driver of a device.
 use bu_groff::{
     filters::{Context, Document, ORDER},
-    grops, source,
+    gropdf, grops, grotty, source,
 };
 use bu_roff::{nroff, Device, Settings};
 use std::time::{Duration, Instant};
@@ -131,4 +131,93 @@ fn damaged_tables_end() {
 #[test]
 fn damaged_pictures_end() {
     check("p", PICTURES, 0x1234_5678_9abc_def2);
+}
+
+/// Output of the formatter with all that it can say to a driver.
+const OUTPUT: &str = "\
+x T pdf
+x res 72000 1 1
+x init
+p1
+x font 5 TR
+x X ps:exec [/Dest /pdf:bm1 /View [/FitH -31000 u] /DEST pdfmark
+x X ps:exec [/Dest /pdf:bm1 /Title (P\\(1\\) \\[u2264]) /Level 1 /OUT pdfmark
+x X ps:exec [/Title (Below) /Count -2 /Action << /Subtype /URI /URI (x:y) >> /OUT pdfmark
+x X ps:exec [/Rect [252050 u -144000 u 504050 u 0 u] /Subtype /Text /Contents (note) /ANN pdfmark
+x X ps:exec [/Title (A title) /DOCINFO pdfmark
+f5
+s10000
+V48000
+H72500
+x X pdf: markstart 5790 -100 2000 /Subtype /Link /Dest /pdf:bm1 /Border [0 0 0] /Color [.3 0 .6]
+tText
+wh2500
+tmore
+n12000 0
+V60000
+tnext
+x X pdf: markend
+mr 65535 0 19660
+DFk 65535 0 19660 6553
+DP 72000 0 0 72000
+Da 36000 0 0 -36000
+D~ 100 100 200 0 300 300
+Dt 3000 0
+De 3000 5000
+x X pdf: background fillbox 100 50 300 700 2
+x X ps: exec gsave currentpoint 2 copy translate 30 rotate neg exch neg exch translate
+x X ps: exec %%%%BEGINONCE
+C+-
+N65
+x X ps: exec %%%%ENDONCE
+x X ps: exec %%%%PAUSE
+x X pdf: pagename one
+x X pdf: transition SLIDE Fly 2 H I 90 1.5 true
+x X pdf: pdfpic @ -C 100000z 0 300000u
+x H 12000
+x S 20
+tslanted
+p2
+x X pdf: switchtopage before one
+x X tty: link http://example.org/
+tlast
+x trailer
+V792000
+x stop
+";
+
+/// Drivers say what is wrong with their input, or make something of it.
+#[test]
+fn output() {
+    let folder = std::env::temp_dir().join(format!("damaged-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let picture = folder.join("x.pdf");
+    let text = OUTPUT.replace('@', picture.to_str().unwrap());
+    let mut random = Random(4_000_037);
+    let plan = |plain: bool| gropdf::Plan { plain, ..gropdf::Plan::default() };
+    for round in 0..300 {
+        // A picture that is damaged, and one that is whole.
+        let (page, _) = gropdf::convert(plan(true), &[("x".into(), text.clone().into_bytes())]).unwrap();
+        let mut page = page;
+        if round % 2 == 1 {
+            random.damage(&mut page);
+        }
+        std::fs::write(&picture, &page).unwrap();
+        let mut damaged = text.clone().into_bytes();
+        if round > 1 {
+            random.damage(&mut damaged);
+        }
+        let began = Instant::now();
+        let _ = gropdf::convert(plan(false), &[("x".into(), damaged.clone())]);
+        let other = |device: &str| {
+            let text = source::characters(&damaged).replace("x T pdf", &format!("x T {device}"));
+            [("x".to_owned(), source::bytes(&text))]
+        };
+        let _ = grops::convert(grops::plan(&[]).unwrap(), &other("ps"));
+        let _ = grotty::convert(bu_roff::Terminal::default(), &other("utf8"));
+        let took = began.elapsed();
+        let shown = String::from_utf8_lossy(&damaged);
+        assert!(took < Duration::from_secs(20), "{took:?} for {shown}");
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
 }

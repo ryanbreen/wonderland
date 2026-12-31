@@ -7,11 +7,13 @@ publish.workspace = true
 
 [dependencies]
 bu-diag = { path = "../bu-diag" }
+bu-flate = { path = "../bu-flate" }
 bu-fmt = { path = "../bu-fmt" }
 bu-man = { path = "../bu-man" }
 bu-opt = { path = "../bu-opt" }
 bu-roff = { path = "../bu-roff" }
 bu-sys = { path = "../bu-sys" }
+bu-time = { path = "../bu-time" }
 
 [lints]
 workspace = true

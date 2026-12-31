@@ -1391,6 +1391,9 @@ impl Troff<'_> {
                 if !self.dev.tty && !even {
                     self.env.adjust = false;
                 }
+                if self.has_outline() {
+                    self.start_page();
+                }
                 self.paragraph_space();
                 self.lines_needed(3);
                 self.env.indent = if name == "Sh" { 0 } else { indent.1 };
@@ -1399,6 +1402,7 @@ impl Troff<'_> {
                 if !self.dev.tty {
                     self.env.word_space = if name == "Sh" { 20 } else { 15 };
                 }
+                self.bookmark(&words(args), if name == "Sh" { 2 } else { 3 });
                 self.start_heading();
                 let mut line = self.new_line();
                 self.walk(&mut line, None, args);

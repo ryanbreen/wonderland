@@ -29,10 +29,31 @@ struct Title {
     manual: Vec<Node>,
     /// Whether the page uses mdoc's macros.
     mdoc: bool,
+    /// The outline has the page.
+    marked: bool,
+}
+
+/// The words of a title, without anything else of it.
+fn words_of(nodes: &[Node]) -> String {
+    let mut out = String::new();
+    for node in nodes {
+        match node {
+            Node::Glyph(glyph) => match crate::character(&glyph.text) {
+                Some(text) => out += &text,
+                None => out += &glyph.text,
+            },
+            Node::Space { .. } => out.push(' '),
+            Node::Group(nodes) | Node::Over(nodes, _) => out += &words_of(nodes),
+            _ => (),
+        }
+    }
+    out
 }
 
 #[derive(Debug)]
 pub(crate) struct Man {
+    /// How many places the outline has.
+    bookmarks: usize,
     title: Option<Title>,
     /// The title of the page after this one, when pages are divided.
     next_title: Option<Title>,
@@ -119,6 +140,7 @@ impl Troff<'_> {
             footer = -inch / 2;
         }
         let mut man = Man {
+            bookmarks: 0,
             title: None,
             next_title: None,
             continuous: set(self, "cR", i64::from(tty || self.settings.device == Device::Html)) != 0,
@@ -364,6 +386,9 @@ impl Troff<'_> {
                 man.hanging = false;
                 let (margin, sub) = (man.margin, man.heading);
                 self.env.fill = true;
+                if self.has_outline() {
+                    self.start_page();
+                }
                 self.paragraph_space();
                 self.lines_needed(2);
                 self.env.indent = margin;
@@ -384,6 +409,7 @@ impl Troff<'_> {
                     self.after_line(next);
                 } else {
                     let words = args.join(&Item::Char(' '));
+                    self.bookmark(&words, if name == "SH" { 2 } else { 3 });
                     self.insert(&[&text("\\&"), &words], then);
                 }
             }
@@ -867,6 +893,43 @@ impl Troff<'_> {
         ]);
     }
 
+    /// Whether the document is to have an outline.
+    pub(crate) fn has_outline(&self) -> bool {
+        self.settings.device == Device::Pdf && self.settings.intermediate
+    }
+
+    /// Put a heading into the outline.
+    pub(crate) fn bookmark(&mut self, title: &[Item], level: i64) {
+        if self.has_outline() {
+            let read = self.characters_read;
+            let title = words_of(&self.nodes_of(title));
+            self.characters_read = read;
+            self.place_bookmark(&title, level);
+        }
+    }
+
+    /// Mark this place in a PDF, and put it into the outline.
+    fn place_bookmark(&mut self, title: &str, level: i64) {
+        let mut shown = String::new();
+        for c in title.chars() {
+            match c {
+                '(' | ')' | '\\' => shown.extend(['\\', c]),
+                ' '..='~' => shown.push(c),
+                c => shown += &format!("\\[u{:04X}]", c as u32),
+            }
+        }
+        let man = self.man_state();
+        man.bookmarks += 1;
+        let name = format!("/pdf:bm{}", man.bookmarks);
+        let place = 5000 - self.position_now().max(0);
+        self.raw_output(&format!(
+            "x X ps:exec [/Dest {name} /View [/FitH {place} u] /DEST pdfmark"
+        ));
+        self.raw_output(&format!(
+            "x X ps:exec [/Dest {name} /Title ({shown}) /Level {level} /OUT pdfmark"
+        ));
+    }
+
     /// How far text and subheadings stand from the headings.
     pub(crate) fn man_indent(&mut self) -> (i64, i64) {
         let man = self.man_state();
@@ -898,6 +961,7 @@ impl Troff<'_> {
             source,
             manual,
             mdoc: self.mdoc.is_some(),
+            marked: false,
         };
         let man = self.man_state();
         man.margin = man.indent;
@@ -1019,6 +1083,13 @@ impl Troff<'_> {
     }
 
     fn print_header(&mut self) {
+        let outlined = self.has_outline();
+        let title = self.man_state().title.as_mut();
+        if let Some(title) = title.filter(|title| outlined && !title.marked) {
+            title.marked = true;
+            let mark = words_of(&title.name) + &words_of(&title.section);
+            self.place_bookmark(&mark, 1);
+        }
         let label = self.label(true);
         let manual = self.man_state().title.clone().unwrap_or_default().manual;
         self.man_title(label.clone(), manual, label);

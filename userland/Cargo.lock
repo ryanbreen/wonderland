@@ -783,11 +783,13 @@ name = "bu-groff"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-flate",
  "bu-fmt",
  "bu-man",
  "bu-opt",
  "bu-roff",
  "bu-sys",
+ "bu-time",
 ]
 
 [[package]]
@@ -3113,6 +3115,13 @@ dependencies = [
 
 [[package]]
 name = "groff"
+version = "0.1.0"
+dependencies = [
+ "bu-groff",
+]
+
+[[package]]
+name = "gropdf"
 version = "0.1.0"
 dependencies = [
  "bu-groff",

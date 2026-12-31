@@ -190,7 +190,8 @@ impl Driver for Grotty {
         let command = command.trim_start();
         match command.strip_prefix("link") {
             Some(target) if target.is_empty() || target.starts_with(' ') => {
-                let done = self.sheet.link(state.h, state.v, target);
+                let target = String::from_utf8_lossy(&crate::source::bytes(target)).into_owned();
+                let done = self.sheet.link(state.h, state.v, &target);
                 self.note(done);
             }
             _ => {

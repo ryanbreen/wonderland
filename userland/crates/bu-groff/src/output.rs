@@ -82,7 +82,7 @@ pub trait Driver {
     /// Print the glyph at a place in the font.
     fn numbered(&mut self, state: &State, fonts: &Fonts, code: i64) -> i64;
     fn figure(&mut self, state: &State, fonts: &Fonts, figure: &Figure);
-    /// `x X`
+    /// `x X`, with each byte as the character that has its number.
     fn special(&mut self, _state: &State, _fonts: &Fonts, _command: &str) {}
     /// `x u`
     fn underline(&mut self, _on: bool) {}
@@ -340,10 +340,10 @@ fn read(input: &[u8], driver: &mut dyn Driver, ended: &mut EndOfLine<'_>) -> Res
                         }
                         Some(b'X') => {
                             let text = arguments.strip_prefix(b" ").unwrap_or(arguments);
-                            let mut text = String::from_utf8_lossy(text).into_owned();
+                            let mut text = crate::source::characters(text);
                             while let Some((_, more)) = lines.next_if(|(_, l)| l.starts_with(b"+")) {
                                 text.push('\n');
-                                text += &String::from_utf8_lossy(&more[1..]);
+                                text += &crate::source::characters(&more[1..]);
                             }
                             driver.special(&state, &fonts, &text);
                         }

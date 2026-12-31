@@ -90,6 +90,9 @@ impl Palette {
     }
 
     fn define(&mut self, name: &str, paint: Paint) {
+        if self.find(name).is_some_and(|color| self.paint(color) == paint) {
+            return;
+        }
         let Ok(next) = u16::try_from(self.colors.len()) else {
             return;
         };

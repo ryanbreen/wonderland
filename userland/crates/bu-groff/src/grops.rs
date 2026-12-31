@@ -114,7 +114,7 @@ Wroff begin
 /BP{/Page save def 1 setlinecap 1 setlinejoin}bind def
 /Hook{Defs/BPhook known{Defs begin BPhook end}if}bind def
 /EP{Page restore showpage}bind def
-/BI{/Ds countdictstack def/Os count def userdict begin/showpage{}def 0 setgray 0 setlinecap 1 setlinewidth 0 setlinejoin 10 setmiterlimit[]0 setdash newpath}bind def
+/BI{/Ds countdictstack def count/Os exch def userdict begin/showpage{}def 0 setgray 0 setlinecap 1 setlinewidth 0 setlinejoin 10 setmiterlimit[]0 setdash newpath}bind def
 /EI{count Os sub{pop}repeat countdictstack Ds sub{end}repeat}bind def
 end
 ";
@@ -751,9 +751,9 @@ impl Driver for Grops {
             "exec" | "file" => {
                 self.flush();
                 let code = if name == "exec" {
-                    let mut code = body.to_owned();
-                    code.push('\n');
-                    code.into_bytes()
+                    let mut code = source::bytes(body);
+                    code.push(b'\n');
+                    code
                 } else {
                     let Some(data) = self.included(body.trim()) else {
                         return;

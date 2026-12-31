@@ -222,8 +222,18 @@ fn exit_number(status: std::process::ExitStatus) -> i64 {
 }
 
 /// The numbers of `%%BoundingBox`. A comment that says `(atend)` stands for one
-/// further on.
+/// further on. In a PDF, it is the page that has the numbers.
 pub(crate) fn corners_of(data: &[u8]) -> Option<[i64; 4]> {
+    if data.starts_with(b"%PDF-") {
+        let mark = b"/MediaBox";
+        let at = data.windows(mark.len()).position(|w| w == mark)? + mark.len();
+        let rest = data[at..].trim_ascii_start().strip_prefix(b"[")?;
+        let end = rest.iter().position(|b| *b == b']')?;
+        let list = String::from_utf8_lossy(&rest[..end]);
+        let mut numbers = list.split_whitespace().map(|w| w.parse::<f64>().ok());
+        let mut next = || numbers.next()?.map(|n| n as i64);
+        return Some([next()?, next()?, next()?, next()?]);
+    }
     data.split(|b| matches!(b, b'\n' | b'\r'))
         .filter_map(|line| line.strip_prefix(b"%%BoundingBox:"))
         .find_map(|rest| {

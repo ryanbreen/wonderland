@@ -1108,7 +1108,8 @@ impl Troff<'_> {
         let command = self.delimited_text();
         let mut words = command.split_whitespace();
         let shape = words.next()?;
-        if shape == "F" {
+        if let Some(scheme) = shape.strip_prefix('F') {
+            let words = Some(scheme).filter(|s| !s.is_empty()).into_iter().chain(words);
             self.fill_escape(words.collect::<Vec<_>>().join(" ").as_str());
             return None;
         }

@@ -2,7 +2,7 @@
 //! device's driver on documents. All of them run in this one process.
 use crate::{
     filters::{self, Context, Document},
-    grops, grotty,
+    gropdf, grops, grotty,
     output::{self, FATAL},
     source,
     troff::{self, Plan},
@@ -242,6 +242,7 @@ fn drive(
     let name = driver(device);
     let (options, synopsis) = match device {
         Device::Ps => (grops::OPTIONS, grops::SYNOPSIS),
+        Device::Pdf => (gropdf::OPTIONS, gropdf::SYNOPSIS),
         _ => (grotty::OPTIONS, grotty::SYNOPSIS),
     };
     let (parsed, result) = bu_opt::getopt_partial(options, arguments);
@@ -255,6 +256,7 @@ fn drive(
     let input = [("<standard input>".to_owned(), output)];
     let converted = match device {
         Device::Ps => grops::plan(&parsed.options).and_then(|plan| grops::convert(plan, &input)),
+        Device::Pdf => gropdf::plan(&parsed.options).and_then(|plan| gropdf::convert(plan, &input)),
         _ => grotty::convert(grotty::plan(&parsed.options), &input),
     };
     output::finish(name, converted, send)
