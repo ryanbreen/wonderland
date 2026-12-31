@@ -4,10 +4,10 @@
 
 Make, show, and check keys and certificates, and try servers with TLS.
 
-Compared with **OpenSSL 3.5.10**, the version in Debian 13, in 262 of its [719 test cases](../../userland/openssl/suite).
+Compared with **OpenSSL 3.5.10**, the version in Debian 13, in all of its [720 test cases](../../userland/openssl/suite).
 
 > [!NOTE]
-> **What's missing:** `ca`, `cms`, `ocsp`, `pkcs7`, `smime`, `speed`, `ts`, and some others. Keys for DH and DSA, and those against quantum computers. [Limits](#limits) has more.
+> **What's missing:** `cmp`, `engine`, `errstr`, `fipsinstall`, `s_time`, `sess_id`, `skeyutl`, and `srp`. Keys for SM2, keys for RSA-PSS alone, and connections that use ML-DSA. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Commands](#commands) · [Configuration](#configuration) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files-1) · [Limits](#limits) · [Related](#related)
 

@@ -616,7 +616,7 @@ impl Office<'_> {
             _ => "Expired",
         };
         bu_sys::eprintln!("{number}={word} ({kind})");
-        // The original ends like that whatever it finds, and scripts read the line.
+        // Scripts read the line above, and the status is always this one.
         fail("")
     }
 
