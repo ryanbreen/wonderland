@@ -332,8 +332,26 @@ fn cipher_commands() -> Vec<String> {
 }
 
 pub fn help(args: &[OsString]) -> Result<()> {
-    if let Some(name) = args.first() {
-        return super::run(&[name.clone(), "-help".into()]);
+    let bad = |text: String| {
+        let own = "help: Use -help for summary.";
+        fail(format!("help: {text}\n{own}"))
+    };
+    match args {
+        [] => {}
+        [_, extra, ..] => {
+            return bad(format!("Extra option: \"{}\"", extra.to_string_lossy()));
+        }
+        // This command among them, which would ask itself without an end.
+        [name] => {
+            return match &name.to_string_lossy()[..] {
+                "help" | "-help" | "--help" | "-h" => {
+                    let about = "List the commands, or show the options of one.";
+                    super::help("help [COMMAND]", about, &[])
+                }
+                name if name.starts_with('-') => bad(format!("Unknown option: {name}")),
+                _ => super::run(&[name.clone(), "-help".into()]),
+            };
+        }
     }
     let mut out = Out::standard();
     out.line("Usage: openssl COMMAND [OPTION]...\nEach command tells its options with -help.\n");

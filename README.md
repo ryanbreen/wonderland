@@ -304,7 +304,9 @@ Some of these commands are big programs in their own right:
   parts of a file that differ. It has the filters, batches, and deletions of the original, keeps
   hard links, access control lists, and extended attributes, and can be the daemon itself.
 - **`openssl`** makes keys, requests, certificates, and PKCS #12 files, checks chains, computes
-  digests, encrypts files, and tries TLS with a client and a server of its own.
+  digests, encrypts files, and tries TLS with a client and a server of its own. It runs an
+  authority that signs, revokes, and answers for its certificates, signs and encrypts mail, and
+  has the keys against quantum computers: ML-KEM, ML-DSA, and SLH-DSA.
 - **`gpg`** encrypts files to the owners of keys or with a passphrase, signs them, and makes and
   keeps the keys for it, in the same files as Debian's. **`gpgv`** checks signatures alone.
 - **`tcpdump`** shows, filters, and saves the packets of a network, and **`strace`** the system
@@ -450,7 +452,7 @@ either, it isn't here.
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
 | [`sshd`](docs/commands/sshd.md) | Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes need [another program](#passwords-of-debian). `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD it starts only with `UsePAM no`, and then the rules in `/etc/pam.d/sshd` don't hold. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 | [`gpg`](docs/commands/gpg.md) | An agent that remembers passphrases, smartcards, and keyservers. |
-| [`openssl`](docs/commands/openssl.md) | `ca`, `cms`, `ocsp`, `pkcs7`, `smime`, `speed`, `ts`, and some others. Keys for DH and DSA, and those against quantum computers. |
+| [`openssl`](docs/commands/openssl.md) | `cmp`, `engine`, `errstr`, `fipsinstall`, `s_time`, `sess_id`, `skeyutl`, and `srp`. Keys for SM2, keys for RSA-PSS alone, and connections that use ML-DSA. |
 | [`rsync`](docs/commands/rsync.md) | `rsync-ssl`, `--copy-as`, and the flags of `--debug`. |
 | [`teapot`](docs/commands/teapot.md), our nginx | Mail and streams. It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
@@ -755,13 +757,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 19,687 cases. bcapture records the 17,911 marked
-`"source":"gnu"`, and the 1,776 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 18,993 rows, for 624 commands: 18,851 name a pinned reference
-program (997 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 20,145 cases. bcapture records the 18,249 marked
+`"source":"gnu"`, and the 1,896 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 19,451 rows, for 624 commands: 19,309 name a pinned reference
+program (1,117 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 730 of 19,687
-cases have no ORACLE row (730 of the 1,776 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 730 of 20,145
+cases have no ORACLE row (730 of the 1,896 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

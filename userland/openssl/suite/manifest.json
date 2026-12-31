@@ -211,6 +211,7 @@
     {"id": "asn1-cut", "argv": ["asn1parse", "-inform", "DER", "-in", "cut.der"], "source": "manual", "fixture": "data"},
     {"id": "nothing", "argv": [], "source": "manual"},
     {"id": "help", "argv": ["help"], "source": "manual"},
+    {"id": "help-help", "argv": ["help", "help"], "source": "manual"},
     {"id": "unknown-command", "argv": ["nonsense"], "source": "manual"},
     {"id": "speed", "argv": ["speed", "-testmode", "sha256"], "source": "manual"},
     {"id": "unknown-option", "argv": ["x509", "-nonsense"], "source": "manual", "fixture": "pki"},
