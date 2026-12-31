@@ -1,13 +1,13 @@
 //! nroff(1): format documents for a terminal.
 #![forbid(unsafe_code)]
 use bu_diag::{Diagnostics, FAILURE, TROUBLE};
+use bu_groff::{filters, source};
 use bu_opt::{Arg::*, Parsed, Spec};
 use bu_roff::{Device, Settings, Terminal};
 use std::{
     env,
     ffi::{OsStr, OsString},
-    fs::File,
-    io::{self, Read, Write},
+    io::{self, Write},
     os::unix::ffi::OsStrExt,
     process::{Command, ExitCode, Stdio},
     thread,
@@ -34,7 +34,8 @@ Format each FILE, or standard input, for a terminal.
   -n PAGE             number the first page PAGE
   -o PAGES            print only these pages, such as 1,4-6
   -P OPTION           -c, -h, or -i (slanted instead of underlined text)
-  -p, -R              run pic or refer first, where needed
+  -p                  draw pictures, which .PS and .PE enclose
+  -R                  run refer first, where needed
   -r REGISTER=NUMBER  set a register, whose name may have one letter without =
   -t                  lay out tables, which .TS and .TE enclose
   -T DEVICE           print utf8, latin1, or ascii
@@ -79,8 +80,8 @@ const OPTIONS: &[Spec] = &[
     Spec::short_value("M", 'M'),
 ];
 
-/// The preprocessors in groff(1)'s order, with the macros that call for each.
-const FILTERS: &[(&str, &str, &[&str])] = &[("R", "refer", &[".[", ".R1"]), ("p", "pic", &[".PS"])];
+/// The macros that call for refer, which is a program of its own.
+const REFERENCES: [&str; 2] = [".[", ".R1"];
 
 fn usage(reason: &str) -> ExitCode {
     let _ = writeln!(io::stderr(), "{NAME}: usage error: {reason}");
@@ -129,36 +130,6 @@ fn device(parsed: &Parsed<'_>) -> Device {
     } else {
         Device::Ascii
     }
-}
-
-
-/// `NAME=VALUE`, or a one-letter name with its value after it.
-fn assignment(text: &str) -> (String, String) {
-    match text.split_once('=') {
-        Some((name, value)) if !name.is_empty() => (name.into(), value.into()),
-        _ => {
-            let mut chars = text.chars();
-            let name = chars.next().map(String::from).unwrap_or_default();
-            (name, chars.as_str().into())
-        }
-    }
-}
-
-/// A page list such as `1,4-6,9-`.
-fn pages(list: &str) -> Option<Vec<(i64, i64)>> {
-    list.split(',')
-        .map(|part| {
-            let (from, to) = part.split_once('-').unwrap_or((part, part));
-            let number = |text: &str, default| {
-                if text.is_empty() {
-                    Some(default)
-                } else {
-                    text.parse().ok()
-                }
-            };
-            Some((number(from, 1)?, number(to, i64::MAX)?))
-        })
-        .collect()
 }
 
 /// The groff command that does the same.
@@ -210,23 +181,9 @@ fn filter(program: &str, text: Vec<u8>) -> io::Result<Vec<u8>> {
 /// those that Latin-1 has no character for are left out, as the reference does.
 fn decode(text: &[u8], detect: bool, fallback: Option<&str>) -> String {
     if !detect {
-        return text
-            .iter()
-            .filter(|b| !matches!(b, 0x80..=0x9f))
-            .map(|&b| char::from(b))
-            .collect();
+        return source::latin1(text);
     }
     bu_man::encoding::detect(text, fallback.unwrap_or("ISO-8859-1"))
-}
-
-fn read(file: &OsStr) -> io::Result<Vec<u8>> {
-    let mut text = Vec::new();
-    if file == "-" {
-        io::stdin().lock().read_to_end(&mut text)?;
-    } else {
-        File::open(file)?.read_to_end(&mut text)?;
-    }
-    Ok(text)
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
@@ -276,7 +233,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                     settings.locales.push(value.into_owned())
                 }
                 package => {
-                    return fatal(&format!(
+                    return source::fatal(&format!(
                         "unable to open macro file for -m argument '{package}'"
                     ))
                 }
@@ -285,7 +242,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 Ok(page) => settings.first_page = Some(page),
                 Err(_) => return usage(&format!("invalid page number '{value}'")),
             },
-            "o" => match pages(&value) {
+            "o" => match source::pages(&value) {
                 Some(list) => settings.pages.extend(list),
                 None => return usage(&format!("invalid page list '{value}'")),
             },
@@ -298,8 +255,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                     bu_sys::eprintln!("troff: error: unrecognized warning category '{value}'");
                 }
             }
-            "d" => settings.strings.push(assignment(&value)),
-            "r" => settings.registers.push(assignment(&value)),
+            "d" => settings.strings.push(source::assignment(&value)),
+            "r" => settings.registers.push(source::assignment(&value)),
             _ => (),
         }
     }
@@ -312,7 +269,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     // A file that cannot be read stops the formatter when it gets there.
     let mut missing = None;
     for file in files {
-        let mut text = match read(file) {
+        let mut text = match source::read(file, &[]) {
             Ok(text) => text,
             Err(e) => {
                 missing = Some(format!(
@@ -323,26 +280,24 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 break;
             }
         };
-        for (option, program, macros) in FILTERS {
-            let needed = text
-                .split(|&b| b == b'\n')
-                .any(|line| macros.iter().any(|m| line.starts_with(m.as_bytes())));
-            if has(option) && needed {
-                text = match filter(program, text) {
-                    Ok(text) => text,
-                    Err(e) => {
-                        let reason = bu_diag::file_error(&e);
-                        return diag.error(format!("cannot run {program}: {reason}"), FAILURE);
-                    }
-                };
-            }
+        let needed = text
+            .split(|&b| b == b'\n')
+            .any(|line| REFERENCES.iter().any(|m| line.starts_with(m.as_bytes())));
+        if has("R") && needed {
+            text = match filter("refer", text) {
+                Ok(text) => text,
+                Err(e) => {
+                    let reason = bu_diag::file_error(&e);
+                    return diag.error(format!("cannot run refer: {reason}"), FAILURE);
+                }
+            };
         }
-        let name = if file == "-" {
-            "<standard input>".into()
-        } else {
-            file.to_string_lossy().into_owned()
-        };
-        documents.push((name, decode(&text, detect, fallback.as_deref())));
+        let name = source::name_of(file);
+        let mut text = decode(&text, detect, fallback.as_deref());
+        if has("p") {
+            text = filters::apply("p", device, &name, &text, &mut io::stderr());
+        }
+        documents.push((name, text));
     }
     settings.truncated = missing.is_some();
     let (output, complete) = if missing.is_some() && documents.is_empty() {
@@ -358,17 +313,11 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         }
     }
     if let Some(reason) = missing {
-        return fatal(&reason);
+        return source::fatal(&reason);
     }
     if complete {
         ExitCode::SUCCESS
     } else {
         FAILURE.into()
     }
-}
-
-/// An error that stops the formatter, in the formatter's own name.
-fn fatal(reason: &str) -> ExitCode {
-    let _ = writeln!(io::stderr(), "troff: fatal error: {reason}");
-    FAILURE.into()
 }

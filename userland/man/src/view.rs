@@ -1,5 +1,6 @@
 //! Turning a page's source into text for a terminal, a file, or a pager.
 use crate::find::Page;
+use bu_groff::{filters, groff, macros};
 use bu_man::{encoding, soelim::Expander};
 use bu_roff::{Device, Settings, Terminal, Warnings};
 use std::{
@@ -77,6 +78,12 @@ pub struct Format {
     pub plain: bool,
     /// Which problems that the formatter finds with a page to report, if any.
     pub warnings: Option<Warnings>,
+    /// The preprocessors to run whatever the page asks for, as letters.
+    pub filters: Option<String>,
+    /// What -T calls the device, if that is no terminal.
+    pub device: Option<String>,
+    /// Stop before the device's driver.
+    pub intermediate: bool,
 }
 
 /// Why a page cannot be shown.
@@ -135,22 +142,24 @@ pub fn source(
     include(found, text.map_err(Trouble::Read)?, roots)
 }
 
-/// The program that a page asks for with a first line such as `'\" te`, if
-/// it is not one that the formatter does the work of. The page then has text
-/// that is only its source.
-pub fn preprocessor(source: &[u8]) -> Option<&'static str> {
-    let line = source.split(|&b| b == b'\n').next()?;
-    let line = line.strip_prefix(b"'\\\" ")?;
+/// The preprocessors that a page asks for with a first line such as `'\" te`.
+pub fn requested(source: &[u8]) -> String {
+    let line = source.split(|&b| b == b'\n').next().unwrap_or_default();
+    let line = line.strip_prefix(b"'\\\" ").unwrap_or_default();
     // An editor's settings, such as `-*- coding: UTF-8 -*-`, are no request.
     let settings = line.windows(3).position(|mark| mark == b"-*-");
     let mut words = line[..settings.unwrap_or(line.len())].split(u8::is_ascii_whitespace);
-    let letters = words.find(|word| !word.is_empty())?;
-    letters.iter().find_map(|letter| match letter {
-        b'e' => Some("eqn"),
-        b'g' => Some("grap"),
-        b'p' => Some("pic"),
-        b'r' => Some("refer"),
-        b'v' => Some("vgrind"),
+    let letters = words.find(|word| !word.is_empty()).unwrap_or_default();
+    String::from_utf8_lossy(letters).into_owned()
+}
+
+/// The first of the preprocessors that is not here. Without it, some of a page is shown as
+/// its source.
+pub fn missing(letters: &str) -> Option<&'static str> {
+    letters.chars().find_map(|letter| match letter {
+        'g' => Some("grap"),
+        'r' => Some("refer"),
+        'v' => Some("vgrind"),
         _ => None,
     })
 }
@@ -163,8 +172,11 @@ pub fn format(
     language: Option<(String, String)>,
     how: &Format,
 ) -> Result<Vec<u8>, Trouble> {
+    let device = how.encoding.device;
     let mut settings = Settings {
-        device: how.encoding.device,
+        device,
+        macros: macros::of(device),
+        intermediate: how.intermediate || how.device.is_some(),
         plain: how.plain,
         // As nroff(1) has it, for pagers that color overstruck text.
         terminal: Terminal {
@@ -173,7 +185,8 @@ pub fn format(
         },
         man: true,
         mandoc: true,
-        tables: true,
+        // The rest have them from tbl.
+        tables: device.is_terminal(),
         warnings: how.warnings.clone().unwrap_or_default(),
         ..Settings::default()
     };
@@ -193,19 +206,32 @@ pub fn format(
     if !how.justify {
         settings.strings.push(("AD".into(), "l".into()));
     }
-    // The formatter has the page from man, and its messages say so.
-    let document = ("<standard input>".into(), encoding::detect(source, assumed));
     let mut problems: Box<dyn Write> = if how.warnings.is_some() {
         Box::new(bu_sys::messages().lock())
     } else {
         Box::new(io::sink())
     };
-    let (text, complete) = bu_roff::nroff(&settings, &[document], &mut problems);
+    // The formatter has the page from man, and its messages say so.
+    let name = "<standard input>";
+    let mut text = encoding::detect(source, assumed);
+    let asked = how.filters.clone().unwrap_or_else(|| requested(source));
+    let mut letters: String = asked.chars().filter(|c| matches!(c, 'e' | 'p')).collect();
+    if !device.is_terminal() {
+        letters.push('t');
+    }
+    if !letters.is_empty() {
+        text = filters::apply(&letters, device, name, &text, &mut problems);
+    }
+    let (text, complete) = bu_roff::nroff(&settings, &[(name.into(), text)], &mut problems);
     if !complete {
         return Err(Trouble::Page("the formatter stopped before its end"));
     }
     if text.trim_ascii().is_empty() {
         return Err(Trouble::Page("this page has no text to show"));
+    }
+    if let Some(name) = how.device.as_deref().filter(|_| !how.intermediate) {
+        return groff::document(name, text, &mut problems)
+            .ok_or(Trouble::Page("it cannot be turned into a document"));
     }
     match &how.encoding.convert {
         None => Ok(text),

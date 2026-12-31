@@ -285,10 +285,18 @@ impl Eqn<'_> {
         let mut lines = text.split('\n').enumerate().peekable();
         let ended = text.ends_with('\n') || text.is_empty();
         let mut set = false;
+        let mut name = name.to_owned();
+        // What there is to add to an index for the number of its line.
+        let mut shift = 1;
         while let Some((at, line)) = lines.next() {
             if lines.peek().is_none() && ended && line.is_empty() {
                 break;
             }
+            if let Some((number, file)) = request(line, "lf", false).and_then(crate::source::place) {
+                shift = number.wrapping_sub(at + 1);
+                name = file.map_or(name, str::to_owned);
+            }
+            let here = at.wrapping_add(shift);
             if let Some(arguments) = request(line, "EQ", self.state.old) {
                 out += line;
                 out.push('\n');
@@ -300,16 +308,16 @@ impl Eqn<'_> {
                         break;
                     }
                     if request(line, "EQ", self.state.old).is_some() {
-                        self.complain(name, at + 2, "'.EQ' stands before the end of an equation");
+                        self.complain(&name, here + 1, "'.EQ' stands before the end of an equation");
                         continue;
                     }
                     body += line;
                     body.push('\n');
                 }
                 if end.is_none() {
-                    self.complain(name, at + 1, "the equation has no '.EN'");
+                    self.complain(&name, here, "the equation has no '.EN'");
                 }
-                if let Some(equation) = self.equation(&body, name, at + 2, 0) {
+                if let Some(equation) = self.equation(&body, &name, here + 1, 0) {
                     set = true;
                     out += &equation.before;
                     if self.state.web {
@@ -321,7 +329,7 @@ impl Eqn<'_> {
                 }
                 let count = body.matches('\n').count();
                 if !self.state.markup {
-                    out += &format!(".lf {} {name}\n", at + count + 2);
+                    out += &format!(".lf {}\n", here + count + 1);
                 }
                 out += end.unwrap_or(".EN");
                 out.push('\n');
@@ -356,12 +364,12 @@ impl Eqn<'_> {
                     close = whole[start..].find(right);
                 }
                 let Some(close) = close.map(|i| i + start) else {
-                    self.complain(name, at + 1, &format!("'{left}' has no '{right}' after it"));
+                    self.complain(&name, here, &format!("'{left}' has no '{right}' after it"));
                     rest = open;
                     break;
                 };
                 let text = whole[start..close].to_owned();
-                if let Some(equation) = self.equation(&text, name, at + 1, used) {
+                if let Some(equation) = self.equation(&text, &name, here, used) {
                     used = equation.next;
                     before += &equation.before;
                     if self.state.web {
@@ -377,19 +385,19 @@ impl Eqn<'_> {
             done += &whole[rest..];
             out += &before;
             if !self.state.markup {
-                out += &format!(".lf {} {name}\n", at + 1);
+                out += &format!(".lf {here}\n");
             }
             out += &done;
             out.push('\n');
             if end > at && !self.state.markup {
-                out += &format!(".lf {} {name}\n", end + 2);
+                out += &format!(".lf {}\n", here + (end - at) + 1);
             }
         }
         if !ended {
             out.pop();
         }
         if set && !self.state.markup {
-            let start = format!("{}.lf 1 {name}\n", typeset::MACROS);
+            let start = format!("{}.lf 1\n", typeset::MACROS);
             out.insert_str(0, &start);
         }
         out

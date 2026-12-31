@@ -3,12 +3,12 @@
 use crate::{
     filters::{self, Context, Document},
     grohtml, gropdf, grops, grotty,
-    output::{self, FATAL},
+    output::{self, Converted, FATAL},
     source,
     troff::{self, Plan},
 };
 use bu_diag::{Diagnostics, FAILURE};
-use bu_opt::{Arg::*, Parsed, Spec};
+use bu_opt::{Arg::*, OptionValue, Parsed, Spec};
 use bu_roff::Device;
 use std::{
     ffi::{OsStr, OsString},
@@ -254,28 +254,53 @@ fn drive(
     if output.is_empty() {
         return send(&output);
     }
-    let input = [("<standard input>".to_owned(), output)];
-    let converted = match device {
-        Device::Ps => grops::plan(&parsed.options).and_then(|plan| grops::convert(plan, &input)),
-        Device::Pdf => gropdf::plan(&parsed.options).and_then(|plan| gropdf::convert(plan, &input)),
-        Device::Html => {
-            grohtml::plan(&parsed.options).and_then(|plan| grohtml::convert(plan, &input))
-        }
-        _ => grotty::convert(grotty::plan(&parsed.options), &input),
-    };
-    output::finish(name, converted, send)
+    output::finish(name, convert(device, &parsed.options, output), send)
 }
 
-/// Send a document to the printer.
-fn print(document: &[u8], arguments: &[&OsStr]) -> io::Result<()> {
-    let mut child = Command::new("lpr").args(arguments).stdin(Stdio::piped()).spawn()?;
+/// What the device's driver makes of the output of the formatter.
+fn convert(
+    device: Device,
+    options: &[OptionValue<'_>],
+    output: Vec<u8>,
+) -> Result<Converted, String> {
+    let input = [("<standard input>".to_owned(), output)];
+    match device {
+        Device::Ps => grops::plan(options).and_then(|plan| grops::convert(plan, &input)),
+        Device::Pdf => gropdf::plan(options).and_then(|plan| gropdf::convert(plan, &input)),
+        Device::Html => grohtml::plan(options).and_then(|plan| grohtml::convert(plan, &input)),
+        _ => grotty::convert(grotty::plan(options), &input),
+    }
+}
+
+/// The same for man(1): a document for the device that -T calls `name`, or nothing after
+/// an error, which `err` gets.
+pub fn document(name: &str, output: Vec<u8>, err: &mut dyn Write) -> Option<Vec<u8>> {
+    let device = Device::named(name)?;
+    let strict = || OptionValue {
+        name: "x",
+        value: None,
+    };
+    let options = if name == "xhtml" { vec![strict(), strict()] } else { Vec::new() };
+    let (document, errors) = match convert(device, &options, output) {
+        Ok((document, errors)) => (Some(document), errors),
+        Err(reason) => (None, vec![reason]),
+    };
+    for error in errors {
+        let _ = writeln!(err, "{}:{error}", driver(device));
+    }
+    document
+}
+
+/// Give a document to a program, such as lpr for the printer.
+fn give(program: &str, document: &[u8], arguments: &[&OsStr]) -> io::Result<()> {
+    let mut child = Command::new(program).args(arguments).stdin(Stdio::piped()).spawn()?;
     if let Some(mut input) = child.stdin.take() {
         input.write_all(document)?;
     }
     if child.wait()?.success() {
         Ok(())
     } else {
-        Err(io::Error::other("lpr failed"))
+        Err(io::Error::other(format!("{program} failed")))
     }
 }
 
@@ -319,7 +344,7 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
         let line = pipeline(&options, device) + "\n";
         return diag.finish(bu_sys::stdout().write_all(line.as_bytes()), 0);
     }
-    for (option, program) in [("X", "gxditview"), ("G", "grap"), ("g", "grn"), ("j", "chem")] {
+    for (option, program) in [("G", "grap"), ("g", "grn"), ("j", "chem")] {
         if options.has(option) {
             return fatal(&format!("couldn't exec {program}: No such file or directory"));
         }
@@ -328,7 +353,8 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
         Ok(plan) => plan,
         Err(status) => return status,
     };
-    let driven = !options.has("aZ");
+    let shown = options.has("X");
+    let driven = !options.has("aZX");
     plan.settings.intermediate = !plan.settings.approximate;
     let mut files = parsed.operands.clone();
     if files.is_empty() || plan.stdin_last {
@@ -378,6 +404,11 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
     let status = if complete { 0 } else { FAILURE };
     let status = if plan.silent {
         status.into()
+    } else if shown {
+        match give("gxditview", &output, &[OsStr::new("-")]) {
+            Ok(()) => status.into(),
+            Err(e) => fatal(&format!("couldn't exec gxditview: {}", bu_diag::file_error(&e))),
+        }
     } else if !driven {
         diag.finish(output::send(&output), status)
     } else {
@@ -390,7 +421,7 @@ pub fn main(argv: impl Iterator<Item = OsString>, version: &str) -> ExitCode {
             .collect();
         drive(device, output, &arguments, |document| {
             let sent = if options.has("l") {
-                print(document, &options.values("L").collect::<Vec<_>>())
+                give("lpr", document, &options.values("L").collect::<Vec<_>>())
             } else {
                 output::send(document)
             };

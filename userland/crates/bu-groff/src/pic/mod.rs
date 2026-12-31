@@ -131,20 +131,16 @@ impl Pic {
             for name in ["PS", "PE", "PF", "PY"] {
                 out.extend_from_slice(format!(".if !d {name} \\{{\\\n.de {name}\n..\n.\\}}\n").as_bytes());
             }
-            out.extend_from_slice(format!(".lf 1 {name}\n").as_bytes());
+            out.extend_from_slice(b".lf 1\n");
         }
         while let Some(&(from, to)) = lines.get(at) {
             let line = trimmed(&whole[from..to]);
             (at, number) = (at + 1, number + 1);
             let Some(rest) = request(line, "PS", self.old) else {
                 if let Some(rest) = request(line, "lf", false) {
-                    let rest = String::from_utf8_lossy(rest);
-                    let mut words = rest.split_whitespace();
-                    if let Some(Ok(n)) = words.next().map(str::parse) {
-                        number = usize::saturating_sub(n, 1);
-                    }
-                    if let Some(name) = words.next() {
-                        self.shown = name.into();
+                    if let Some((n, name)) = crate::source::place(&String::from_utf8_lossy(rest)) {
+                        number = n.saturating_sub(1);
+                        self.shown = name.map_or(std::mem::take(&mut self.shown), Into::into);
                     }
                 }
                 out.extend_from_slice(&whole[from..to]);
@@ -166,7 +162,7 @@ impl Pic {
                         out.extend_from_slice(&self.document(&inner, &text, err));
                         self.files -= 1;
                         self.shown = here;
-                        out.extend_from_slice(format!(".lf {} {name}\n", number + 1).as_bytes());
+                        out.extend_from_slice(format!(".lf {} {}\n", number + 1, self.name()).as_bytes());
                     }
                     Err(failure) => self.complain(err, number, &failure),
                 }
@@ -195,11 +191,18 @@ impl Pic {
             }
             (at, number) = (at + length + 1, number + length + 1);
             if self.tex.is_none() {
-                let file = if self.shown == "<standard input>" { "-" } else { &self.shown };
-                out.extend_from_slice(format!(".lf {} {file}\n", number + 1).as_bytes());
+                out.extend_from_slice(format!(".lf {}\n", number + 1).as_bytes());
             }
         }
         out
+    }
+
+    /// The name of the document for `.lf`.
+    fn name(&self) -> &str {
+        match &*self.shown {
+            "<standard input>" => "-",
+            name => name,
+        }
     }
 
     fn complain(&mut self, err: &mut dyn Write, line: usize, failure: &Failure) {
@@ -226,7 +229,6 @@ impl Pic {
         let input = lex::Input::new(body, line, !commands);
         let run::Done { items, bounds, name: figure } = Picture::new(self, input).run();
         let known = |name: &str| self.variables.get(name).copied().unwrap_or_default();
-        let file = if self.shown == "<standard input>" { "-" } else { &self.shown };
         let Some((low, high)) = bounds else { return Ok(Vec::new()) };
         let mut factor = 1.0 / known("scale");
         let (width, height) = ((high.0 - low.0).abs(), (high.1 - low.1).abs());
@@ -255,7 +257,7 @@ impl Pic {
             paper.end(height);
             return Ok(paper.out);
         }
-        let mut paper = roff::Roff::new(file, plain);
+        let mut paper = roff::Roff::new(plain);
         let mut out = format!(".PS {height:.3}i {width:.3}i").into_bytes();
         if !arguments.is_empty() {
             out.push(b' ');
@@ -263,7 +265,7 @@ impl Pic {
         }
         out.push(b'\n');
         if self.web {
-            let mut paper = svg::Svg::new(file);
+            let mut paper = svg::Svg::new();
             paper.begin(width, height);
             draw::items(&mut paper, &items, view);
             paper.end();

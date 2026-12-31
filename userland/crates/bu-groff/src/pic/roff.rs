@@ -4,9 +4,8 @@ use super::draw::{Drawn, Paper, Pen, Shape};
 use super::run::{Point, sub};
 use std::fmt::Write as _;
 
-pub struct Roff<'a> {
+pub struct Roff {
     pub out: Vec<u8>,
-    pub file: &'a str,
     /// Use only what every postprocessor of troff knows.
     pub plain: bool,
     thick: Option<f64>,
@@ -41,9 +40,9 @@ fn rounded(p: Point) -> Point {
 /// Characters that can stand around an argument, and mean nothing in it.
 const AROUND: &[u8] = b"'\"@~^`!|;_\x02\x03\x05\x06";
 
-impl<'a> Roff<'a> {
-    pub fn new(file: &'a str, plain: bool) -> Self {
-        Roff { out: Vec::new(), file, plain, thick: None, colors: Default::default() }
+impl Roff {
+    pub fn new(plain: bool) -> Self {
+        Roff { out: Vec::new(), plain, thick: None, colors: Default::default() }
     }
 
     /// Begin a picture of this size.
@@ -161,7 +160,7 @@ impl<'a> Roff<'a> {
     }
 }
 
-impl Paper for Roff<'_> {
+impl Paper for Roff {
     fn draw(&mut self, drawn: Drawn<'_>, pen: Pen<'_>) {
         let outline = pen.color.filter(|_| !self.plain);
         match drawn {
@@ -215,7 +214,7 @@ impl Paper for Roff<'_> {
     }
 
     fn line(&mut self, line: &[u8], number: usize) {
-        self.request(&format!(".lf {number} {}", self.file));
+        self.request(&format!(".lf {number}"));
         self.out.extend_from_slice(line);
         self.out.push(b'\n');
     }

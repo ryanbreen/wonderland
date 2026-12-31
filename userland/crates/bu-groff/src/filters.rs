@@ -49,6 +49,31 @@ pub const ORDER: &[(&str, Filter)] = &[
     ("e", crate::eqn::filter),
 ];
 
+/// Run the preprocessors that `letters` names, each with a letter of groff(1), on text for
+/// the formatter.
+pub fn apply(letters: &str, device: Device, name: &str, text: &str, err: &mut dyn Write) -> String {
+    let mut ascii = Vec::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii() {
+            ascii.push(c as u8);
+        } else {
+            let _ = write!(ascii, "\\[u{:04X}]", u32::from(c));
+        }
+    }
+    let mut documents = vec![Document {
+        name: name.to_owned(),
+        text: ascii,
+    }];
+    let context = Context {
+        device,
+        ..Context::default()
+    };
+    for (_, filter) in ORDER.iter().filter(|(own, _)| own.contains(|c| letters.contains(c))) {
+        filter(&context, &mut documents, err);
+    }
+    documents.iter().map(|d| source::latin1(&d.text)).collect()
+}
+
 /// Run a preprocessor as a command. `change` gets the options and the documents, and
 /// says whether they were free of errors, or why nothing can be done.
 pub fn command(

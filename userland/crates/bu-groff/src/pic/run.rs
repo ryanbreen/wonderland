@@ -635,12 +635,11 @@ impl<'a> Picture<'a> {
                 let number = self.input.line;
                 if let Some(rest) = line.strip_prefix(b".lf ") {
                     let rest = String::from_utf8_lossy(rest);
-                    let mut words = rest.split_whitespace();
-                    if let Some(n) = words.next().and_then(|n| n.parse().ok()) {
+                    if let Some((n, name)) = crate::source::place(&rest) {
                         self.input.line = n;
-                    }
-                    if let Some(name) = words.next() {
-                        self.pic.shown = name.into();
+                        if let Some(name) = name {
+                            self.pic.shown = name.into();
+                        }
                     }
                 }
                 self.scope().inner.items.push(Item::Line(line, number.saturating_sub(1)));

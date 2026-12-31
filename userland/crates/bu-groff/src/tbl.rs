@@ -323,10 +323,10 @@ impl Tables {
         }
         let expands: Vec<bool> = (0..count).map(|c| self.keys(c).any(|k| k.expand)).collect();
         let grows = |column: usize, entry: &Entry| expands[column..column + entry.span].contains(&true);
-        self.blocks(&pieces, name, |column, entry| !grows(column, entry));
+        self.blocks(&pieces, |column, entry| !grows(column, entry));
         self.equalize();
         self.expand(&expands, line, name);
-        self.blocks(&pieces, name, grows);
+        self.blocks(&pieces, grows);
         self.places();
         self.draw(&pieces);
         self.line(".ev\n.nr TW \\n[tbl*z]-\\n[tbl*L]");
@@ -396,7 +396,7 @@ impl Tables {
     }
 
     /// Fill text blocks into diversions.
-    fn blocks(&mut self, pieces: &[Piece], name: &str, which: impl Fn(usize, &Entry) -> bool) {
+    fn blocks(&mut self, pieces: &[Piece], which: impl Fn(usize, &Entry) -> bool) {
         let mut spread = Vec::new();
         for (row, piece) in pieces.iter().enumerate() {
             let Piece::Row(cells) = piece else { continue };
@@ -421,7 +421,7 @@ impl Tables {
                 if let Some(before) = &entry.key.before {
                     self.line(&format!(".{before}"));
                 }
-                self.line(&format!(".lf {line} {name}"));
+                self.line(&format!(".lf {line}"));
                 self.out.push_str(source);
                 self.line(".br\n.ev\n.di");
                 self.line(&format!(".nr tbl*h{place} \\n[dn]\n.nr tbl*x{place} \\n[dl]"));
@@ -471,11 +471,11 @@ impl Tables {
         let edges = i64::from(self.edge(false)) + i64::from(self.edge(true));
         let all = gaps + edges;
         self.line(&format!(".nr tbl*t (\\n[.l]-\\n[.i])-({})", own.join("+")));
-        let (file, warn) = (if name == "-" { "<standard input>" } else { name }, !self.options.no_warnings);
+        let warn = !self.options.no_warnings;
         if warn {
             let what = "warning: table wider than line length minus indentation";
             self.line(&format!(
-                ".if (\\n[tbl*t]-({all}*\\n[tbl*n])<0) .tm tbl:{file}:{line}: {what}"
+                ".if (\\n[tbl*t]-({all}*\\n[tbl*n])<0) .tm tbl:{name}:{line}: {what}"
             ));
         }
         self.line(".nr tbl*g \\n[tbl*n]");
@@ -944,7 +944,7 @@ impl Tables {
 
 /// Tables for a web page, which the browser lays out. The formatter only sets the text.
 impl Tables {
-    fn page(&mut self, parts: Vec<Part>, name: &str, problems: &mut Vec<(usize, String)>) {
+    fn page(&mut self, parts: Vec<Part>, problems: &mut Vec<(usize, String)>) {
         let pieces = self.pieces(parts, problems);
         let frame = |double: bool| if double { "3px double" } else { "1px solid" };
         // Each row with the line above it, and the line below the last one.
@@ -1016,13 +1016,13 @@ impl Tables {
                 }
                 let style = style.trim_end_matches(';');
                 self.line(&format!(".output x X devtag:.td <td{tag} style=\"{style}\">"));
-                self.cell(entry, name);
+                self.cell(entry);
             }
         }
         self.line(".output x X devtag:./table");
     }
 
-    fn cell(&mut self, entry: &Entry, name: &str) {
+    fn cell(&mut self, entry: &Entry) {
         let (mut before, mut after) = (String::new(), String::new());
         if let Some(font) = &entry.key.font {
             let _ = write!(before, "\\f[{font}]");
@@ -1040,7 +1040,7 @@ impl Tables {
                 if !before.is_empty() {
                     self.line(&format!("\\&{before}\\c"));
                 }
-                self.line(&format!(".lf {line} {name}\n{}", text.trim_end_matches('\n')));
+                self.line(&format!(".lf {line}\n{}", text.trim_end_matches('\n')));
                 if !after.is_empty() {
                     self.line(&format!("\\&{after}"));
                 }
@@ -1066,10 +1066,8 @@ fn entries(pieces: &[Piece]) -> impl Iterator<Item = (usize, &Entry)> {
 /// Set the tables of one document.
 fn document(name: &str, text: &str, old: bool, web: bool, err: &mut dyn Write) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut lines = text.split('\n');
-    let shown = if name == "-" { "<standard input>" } else { name };
-    // The part after the last newline is no line when it is empty.
-    let total = text.matches('\n').count() + usize::from(!text.ends_with('\n') && !text.is_empty());
+    let mut lines = text.split_terminator('\n');
+    let mut shown = if name == "-" { "<standard input>" } else { name };
     let mut number = 0;
     let mut defined = false;
     let begins = |line: &str, name: &str| {
@@ -1080,8 +1078,12 @@ fn document(name: &str, text: &str, old: bool, web: bool, err: &mut dyn Write) -
         Some(c) if *c != b' ' => format!("{} {}\n", &line[..3], &line[3..]),
         _ => format!("{line}\n"),
     };
-    while let Some(line) = lines.next().filter(|_| number < total) {
+    while let Some(line) = lines.next() {
         number += 1;
+        if let Some((next, name)) = line.strip_prefix(".lf ").and_then(source::place) {
+            number = next.wrapping_sub(1);
+            shown = name.unwrap_or(shown);
+        }
         if !begins(line, ".TS") {
             out.push_str(line);
             out.push('\n');
@@ -1099,9 +1101,6 @@ fn document(name: &str, text: &str, old: bool, web: bool, err: &mut dyn Write) -
         let mut joined = false;
         let mut ended = None;
         for line in lines.by_ref() {
-            if number == total {
-                break;
-            }
             number += 1;
             if begins(line, ".TE") {
                 ended = Some(line);
@@ -1131,9 +1130,9 @@ fn document(name: &str, text: &str, old: bool, web: bool, err: &mut dyn Write) -
             let mut tables = Tables { out: String::new(), count, options, formats };
             let mut problems = vec![];
             if web {
-                tables.page(parts, name, &mut problems);
+                tables.page(parts, &mut problems);
             } else {
-                tables.table(parts, line, name, &mut problems);
+                tables.table(parts, line, shown, &mut problems);
             }
             Ok((tables.out, problems))
         });
@@ -1147,22 +1146,21 @@ fn document(name: &str, text: &str, old: bool, web: bool, err: &mut dyn Write) -
                     if let Some(line) = ended {
                         out.push_str(&spaced(line));
                     }
-                    let _ = writeln!(out, ".lf {} {name}", number + 1);
+                    let _ = writeln!(out, ".lf {}", number + 1);
                     continue;
                 }
                 // The formatter of this project sets the tables of terminals itself.
                 let _ = write!(
                     out,
-                    ".if !\\n[tbl*set] .ig tbl*1\n.lf {begun} {name}\n.tbl*set\n{raw}.tbl*1\n\
+                    ".if !\\n[tbl*set] .ig tbl*1\n.lf {begun}\n.tbl*set\n{raw}.tbl*1\n\
                      .if \\n[tbl*set] .ig tbl*2\n{roff}.tbl*2\n"
                 );
             }
             Err(why) => say(number, &format!("{why}; giving up on this table")),
         }
         if let Some(line) = ended {
-            out.push_str(&spaced(line));
+            let _ = write!(out, ".lf {number}\n{}", spaced(line));
         }
-        let _ = writeln!(out, ".lf {} {name}", number + 1);
     }
     out
 }

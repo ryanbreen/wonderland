@@ -1,5 +1,6 @@
 //! man(1): find manual pages, format them, and give them to a pager.
 #![forbid(unsafe_code)]
+mod browser;
 mod find;
 mod pager;
 mod view;
@@ -59,11 +60,17 @@ Showing pages:
   -E, --encoding=ENCODING  use this character set
       --nh, --no-hyphenation     do not divide words
       --nj, --no-justification   leave the right margin ragged
-  -p, --preprocessor=LIST  tables (t) are always set; no other is available
+  -p, --preprocessor=LIST  set equations (e) or pictures (p), whatever the page
+                           asks for; tables (t) are always set
   -P, --pager=PAGER        use this program and its options to show the text
   -r, --prompt=STRING      the prompt for less
-  -T, --troff-device=NAME  write what nroff -T NAME does, without a pager; NAME
-                           is ascii, latin1, or utf8
+  -t, --troff              write the page for a printer, in PostScript
+  -T, --troff-device[=NAME]
+                           write the page for NAME, without a pager: ps, pdf,
+                           html, xhtml, utf8, latin1, or ascii
+  -H, --html[=BROWSER]     show the page in a web browser
+  -X, --gxditview          show the page in a window, with gxditview
+  -Z, --ditroff            write what groff -Z does, for -T or for a printer
       --warnings[=KINDS]   report problems in the page, of the kinds that nroff -w
                            knows (default: mac)
 
@@ -111,16 +118,16 @@ Other options:
         Spec::short_only("help", 'h'),
         Spec::new("usage", None, Flag),
         Spec::new("version", Some('V'), Flag),
-        // These are refused by name.
-        Spec::new("catman", Some('c'), Flag),
-        Spec::new("debug", Some('d'), Flag),
         Spec::new("ditroff", Some('Z'), Flag),
         Spec::new("gxditview", Some('X'), Optional),
         Spec::new("html", Some('H'), Optional),
         Spec::new("troff", Some('t'), Flag),
         Spec::new("troff-device", Some('T'), Optional),
-        Spec::new("update", Some('u'), Flag),
         Spec::new("warnings", None, Optional),
+        // These are refused by name.
+        Spec::new("catman", Some('c'), Flag),
+        Spec::new("debug", Some('d'), Flag),
+        Spec::new("update", Some('u'), Flag),
         Spec::new("where-cat", Some('W'), Flag),
         Spec::new("location-cat", None, Flag),
     ],
@@ -131,24 +138,9 @@ const NO_MATCH: u8 = 16;
 /// The formatter or the pager failed.
 const CHILD: u8 = 3;
 
-/// A terminal that the formatter knows (-T).
-fn device(name: &str) -> Option<Device> {
-    Some(match name {
-        "ascii" => Device::Ascii,
-        "latin1" => Device::Latin1,
-        "utf8" => Device::Utf8,
-        _ => return None,
-    })
-}
-
 /// Why an option that is known is not available.
 fn unavailable(option: &str) -> Option<&'static str> {
     Some(match option {
-        "troff" => "-t: unsupported output device (terminal output only)",
-        "html" => "-H: unsupported output device (terminal output only)",
-        "gxditview" => "-X: unsupported output device (terminal output only)",
-        "ditroff" => "-Z: unsupported output device (terminal output only)",
-        "troff-device" => "-T: unsupported output device (terminal output only)",
         "catman" => "-c: not supported; catman(8) formats pages ahead of time",
         "debug" => "-d: not supported; manpath -d shows the configuration",
         "update" => "-u: not supported; mandb(8) updates the index",
@@ -177,10 +169,18 @@ fn words(text: &OsStr) -> Vec<OsString> {
     out
 }
 
+/// Where a page goes that is no text for a terminal or a file.
+enum Place {
+    Output,
+    Browser(Option<OsString>),
+    Window,
+}
+
 /// What the display of pages needs from one to the next.
 struct Session {
     format: Format,
     terminal: bool,
+    place: Place,
     /// Ask before each page after the first.
     ask: bool,
     pager: Option<OsString>,
@@ -292,7 +292,9 @@ impl Session {
             },
             None => match view::format(source, assumed, encoding::language(&file), &self.format) {
                 Ok(text) => {
-                    if let Some(program) = view::preprocessor(source) {
+                    let asked = view::requested(source);
+                    let asked = self.format.filters.as_ref().unwrap_or(&asked);
+                    if let Some(program) = view::missing(asked) {
                         complain(
                             name,
                             &format!("needs {program}, which is not available: some of it is shown as its source"),
@@ -310,8 +312,18 @@ impl Session {
             Some(_) => view::squeeze(&text),
             None => text,
         };
-        if !self.terminal {
-            return bu_sys::stdout().write_all(&text);
+        let shown = match &self.place {
+            Place::Browser(own) => browser::display(&text, own.as_deref(), page.base()),
+            Place::Window => pager::window(&text, title),
+            Place::Output if self.terminal => Ok(()),
+            Place::Output => return bu_sys::stdout().write_all(&text),
+        };
+        if !matches!(self.place, Place::Output) {
+            if let Err(e) = shown {
+                complain(name, &e.to_string());
+                self.fail(CHILD);
+            }
+            return Ok(());
         }
         if self.ask && std::mem::replace(&mut self.shown, true) {
             if let Answer::Skip = ask(title)? {
@@ -679,15 +691,44 @@ fn warnings(parsed: &Parsed<'_>) -> Warnings {
 }
 
 fn session(parsed: &Parsed<'_>, path_only: bool, roots: &[PathBuf]) -> Result<Session, ExitCode> {
+    let diag = Diagnostics(NAME);
     // man(1): eqn, grap, pic, refer, tbl, and vgrind.
     let filters = text(parsed, "preprocessor")
         .or_else(|| env::var("MANROFFSEQ").ok())
-        .unwrap_or_default();
-    if let Some(other) = filters.chars().find(|c| *c != 't') {
-        return Err(COMMAND.usage(format!("-p: preprocessor '{other}' is not available")));
+        .filter(|list| !list.is_empty());
+    if let Some(list) = &filters {
+        if let Some(program) = view::missing(list) {
+            return Err(diag.error(format!("can't execute {program}: No such file or directory"), CHILD));
+        }
+        if let Some(other) = list.chars().find(|c| !"ept".contains(*c)) {
+            bu_sys::eprintln!("{NAME}: ignoring unknown preprocessor '{other}'");
+        }
     }
-    // -T asks for what the formatter writes, as it is.
-    let raw = text(parsed, "troff-device").and_then(|name| device(&name));
+    // Of the options that name a device, the last one does. Its output is as it is.
+    let last = parsed.options.iter().rfind(|o| matches!(o.name, "troff-device" | "html" | "gxditview"));
+    let device = match last {
+        Some(option) if option.name == "html" => Some("html".into()),
+        Some(option) if option.name == "troff-device" => {
+            Some(option.value.map_or("ps".into(), OsStr::to_string_lossy))
+        }
+        Some(_) => Some("ps".into()),
+        None => (parsed.has("troff") || parsed.has("ditroff")).then(|| "ps".into()),
+    };
+    let place = match last {
+        Some(option) if option.name == "html" => Place::Browser(option.value.map(OsStr::to_owned)),
+        Some(option) if option.name == "gxditview" => Place::Window,
+        _ => Place::Output,
+    };
+    let raw = match &device {
+        Some(name) => match Device::named(name) {
+            // A character set is one of a terminal.
+            Some(device) if !device.is_terminal() && parsed.has("encoding") && matches!(place, Place::Output) => None,
+            Some(device) => Some(device),
+            None => return Err(diag.error(format!("-T: device '{name}' is not available"), CHILD)),
+        },
+        None => None,
+    };
+    let device = device.filter(|_| raw.is_some_and(|raw| !raw.is_terminal()));
     let terminal = raw.is_none() && io::stdout().is_terminal();
     let encoding = if let Some(device) = raw {
         Some(Encoding {
@@ -718,8 +759,12 @@ fn session(parsed: &Parsed<'_>, path_only: bool, roots: &[PathBuf]) -> Result<Se
             justify: !(parsed.has("no-justification") || parsed.has("nj")),
             plain: raw.is_none() && !terminal && !kept("MAN_KEEP_FORMATTING"),
             warnings: (!terminal || kept("MAN_KEEP_STDERR")).then(|| warnings(parsed)),
+            filters,
+            device: device.map(Into::into),
+            intermediate: matches!(place, Place::Window) || raw.is_some() && parsed.has("ditroff"),
         },
         terminal,
+        place,
         ask: terminal && io::stdin().is_terminal(),
         pager: parsed.last("pager").map(OsStr::to_owned),
         prompt: parsed.last("prompt").map(OsStr::to_owned),
@@ -745,12 +790,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if let Some(last) = parsed.options.iter().rposition(|o| o.name == "default") {
         parsed.options.drain(..=last);
     }
-    let named = text(&parsed, "troff-device").and_then(|name| device(&name));
-    let refused = |name| match name {
-        "troff-device" if named.is_some() => None,
-        _ => unavailable(name),
-    };
-    if let Some(reason) = parsed.options.iter().find_map(|o| refused(o.name)) {
+    if let Some(reason) = parsed.options.iter().find_map(|o| unavailable(o.name)) {
         return Diagnostics(NAME).error(reason, FAILURE);
     }
     if let Err(e) = bu_sys::outlive_reader() {

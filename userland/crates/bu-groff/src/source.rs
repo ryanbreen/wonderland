@@ -74,6 +74,12 @@ pub fn read(file: &OsStr, folders: &[PathBuf]) -> io::Result<Vec<u8>> {
     Ok(text)
 }
 
+/// What a `.lf` request says of the next line: its number, and the name of its file.
+pub fn place(arguments: &str) -> Option<(usize, Option<&str>)> {
+    let mut words = arguments.split_whitespace();
+    Some((words.next()?.parse().ok()?, words.next()))
+}
+
 /// What a file is called in messages.
 pub fn name_of(file: &OsStr) -> String {
     if file == "-" {

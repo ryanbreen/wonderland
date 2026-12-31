@@ -4282,6 +4282,7 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-flate",
+ "bu-groff",
  "bu-locale",
  "bu-man",
  "bu-opt",
@@ -4774,6 +4775,7 @@ name = "nroff"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-groff",
  "bu-man",
  "bu-opt",
  "bu-roff",

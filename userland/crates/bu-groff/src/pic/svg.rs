@@ -5,9 +5,8 @@ use super::run::{length, sub, Point};
 use crate::output::decimal;
 use std::fmt::Write as _;
 
-pub struct Svg<'a> {
+pub struct Svg {
     pub out: Vec<u8>,
-    file: &'a str,
     /// How the labels are turned.
     turn: Option<(Point, f64)>,
 }
@@ -67,9 +66,9 @@ fn element(shape: &Shape) -> String {
     }
 }
 
-impl<'a> Svg<'a> {
-    pub fn new(file: &'a str) -> Self {
-        Svg { out: Vec::new(), file, turn: None }
+impl Svg {
+    pub fn new() -> Self {
+        Svg { out: Vec::new(), turn: None }
     }
 
     fn request(&mut self, line: &str) {
@@ -108,7 +107,7 @@ impl<'a> Svg<'a> {
     }
 }
 
-impl Paper for Svg<'_> {
+impl Paper for Svg {
     fn draw(&mut self, drawn: Drawn<'_>, pen: Pen<'_>) {
         // The usual thickness is a 25th of the size of the text.
         let thick = decimal(if pen.thick < 0.0 { 0.4 } else { pen.thick.max(0.1) });
@@ -151,7 +150,7 @@ impl Paper for Svg<'_> {
     }
 
     fn line(&mut self, line: &[u8], number: usize) {
-        self.request(&format!(".lf {number} {}", self.file));
+        self.request(&format!(".lf {number}"));
         self.out.extend_from_slice(line);
         self.out.push(b'\n');
     }

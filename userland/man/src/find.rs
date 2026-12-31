@@ -51,6 +51,14 @@ impl Page {
         OsString::from_vec(parts.concat())
     }
 
+    /// Its name without the section, which the name of a file can end in.
+    pub fn base(&self) -> &OsStr {
+        match self.extension.is_empty() {
+            true => Path::new(&self.name).file_stem().unwrap_or(&self.name),
+            false => &self.name,
+        }
+    }
+
     fn at(root: &Path, file: PathBuf) -> Option<Self> {
         let base = file.file_name()?.as_bytes();
         let (name, extension) = page::split_name(page::uncompressed(base).0)?;
