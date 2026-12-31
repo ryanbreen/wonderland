@@ -198,6 +198,9 @@ impl Show {
         if has(179) {
             return self.bgp(p);
         }
+        if has(646) {
+            return self.ldp(p);
+        }
         if has(6379) {
             return self.resp(p);
         }
@@ -658,6 +661,10 @@ impl Show {
             self.vxlan(p, "VXLAN")?;
         } else if to == 6081 {
             self.geneve(p)?;
+        } else if has(1701) {
+            self.l2tp(p)?;
+        } else if has(646) {
+            self.ldp(p)?;
         } else if has(8472) {
             self.vxlan(p, "OTV")?;
         } else if has(500) {

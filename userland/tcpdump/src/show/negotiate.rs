@@ -125,7 +125,7 @@ impl Show {
         say!(self, " (=Option(s) length {})", data.len);
         // The protocol's own number stands with the head.
         let head = [&protocol.to_be_bytes()[..], p.get(0, 4)?].concat();
-        if self.opt.verbose > 1 {
+        if self.opt.verbose > 1 && data.len > 0 {
             self.hex_lines("\n\t", &head, 0);
         }
         let magic = |show: &mut Self| {
