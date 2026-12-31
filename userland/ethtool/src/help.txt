@@ -1,0 +1,79 @@
+Usage: ethtool [FLAG]... PORT
+       ethtool [FLAG]... OPTION PORT [PARAMETER [VALUE]]...
+Show how a network port runs, or set it. Without an option, show the port's
+link: its speed, its duplex, what it advertises, and whether it is up. For
+most options that show something, * stands for every port.
+
+Flags:
+  -j, --json                 print JSON, for the options that have it
+  -I, --include-statistics   add the counters of what is shown
+      --phy N                ask the PHY with this number
+      --disable-netlink      use the older calls of the kernel alone
+      --debug N              show the messages to and from the kernel
+
+The link:
+  -s, --change          set speed, duplex, lanes, autoneg, advertise, port,
+                        mdix, master-slave, phyad, xcvr, wol, sopass, and
+                        msglvl
+  -r, --negotiate       negotiate with the other end again
+  -a, --show-pause      pause frames        -A, --pause      autoneg, rx, tx
+      --show-eee        Energy-Efficient Ethernet
+      --set-eee         eee, tx-lpi, tx-timer, advertise
+      --show-fec        error correction    --set-fec        encoding NAME...
+      --show-phys       the PHYs of the port
+      --cable-test      test the cable's pairs
+      --cable-test-tdr  measure what pulses the pairs send back: first, last,
+                        step, and pair
+
+The driver:
+  -i, --driver          its name, version, and firmware
+  -P, --show-permaddr   the address that the port was made with
+  -d, --register-dump   its registers: raw, hex, file
+  -e, --eeprom-dump     its memory: raw, offset, length
+  -E, --change-eeprom   write it: magic, offset, length, value
+  -f, --flash           FILE [REGION]: put firmware on the device
+  -p, --identify        [SECONDS]: blink a light on the port
+  -t, --test            [offline|online|external_lb]: let it test itself
+  -w, --get-dump        [data FILE]         -W, --set-dump   N
+      --reset           flags N, all, or parts by name
+      --get-tunable, --set-tunable          rx-copybreak, tx-copybreak,
+                        tx-buf-size, pfc-prevention-tout
+      --get-phy-tunable, --set-phy-tunable  downshift, fast-link-down,
+                        energy-detect-power-down
+      --show-priv-flags                     --set-priv-flags FLAG on|off...
+
+Packets:
+  -S, --statistics      counters: --groups NAME..., --all-groups
+      --phy-statistics  counters of the PHY
+  -k, --show-features   what the device does for the kernel
+  -K, --features        FEATURE on|off...
+  -g, --show-ring       lengths of the rings
+  -G, --set-ring        rx, rx-mini, rx-jumbo, tx, rx-buf-len, cqe-size,
+                        tcp-data-split, tx-push, rx-push, tx-push-buf-len
+  -l, --show-channels   queues              -L, --set-channels
+                                            rx, tx, other, combined
+  -c, --show-coalesce   how long interrupts wait
+  -C, --coalesce        set it; ethtool(8) lists the parameters
+  -Q, --per-queue       [queue_mask MASK] -c or -C: the same for some queues
+  -x, --show-rxfh       how received packets are spread over queues
+  -X, --rxfh            hkey, hfunc, xfrm, context, delete, start, and one of
+                        equal, weight, and default
+  -n, --show-ntuple     rules for received packets: rx-flow-hash TYPE, rule N
+  -N, --config-ntuple   rx-flow-hash TYPE FIELDS, delete N, or
+                        flow-type TYPE FIELD VALUE...
+  -T, --show-time-stamping
+      --get-hwtimestamp-cfg, --set-hwtimestamp-cfg
+      --show-tunnels    ports of tunnels that the device knows
+      --show-mm, --set-mm                   frames that others may interrupt
+
+Modules, power, and shared cables:
+  -m, --module-info     what a plugged-in module says: raw, hex, offset,
+                        length, page, bank, i2c
+      --show-module     --set-module power-mode-policy high|auto
+      --flash-module-firmware               file NAME [pass PASSWORD]
+      --show-pse, --set-pse                 power that the port feeds
+      --get-plca-cfg, --set-plca-cfg, --get-plca-status
+
+      --monitor         [OPTION] [PORT]: show changes as they happen
+  -h, --help            show this text
+      --version         show the version

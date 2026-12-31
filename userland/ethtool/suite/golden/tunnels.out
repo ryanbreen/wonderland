@@ -1,0 +1,15 @@
+Tunnel information for eth0:
+  UDP port table 0: 
+    Size: 4
+    Types: vxlan
+    Entries (1):
+        port 4789, vxlan
+  UDP port table 1: 
+    Size: 4
+    Types: geneve, vxlan-gpe
+    No entries
+  UDP port table 2: 
+    Size: 2
+    Types: none (static entries)
+    Entries (1):
+        port 6081, geneve

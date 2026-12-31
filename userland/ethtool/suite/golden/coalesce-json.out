@@ -1,0 +1,11 @@
+[ {
+        "ifname": "eth0",
+        "adaptive-rx": true,
+        "adaptive-tx": false,
+        "rx-usecs": 3,
+        "rx-frames-irq": 8,
+        "tx-usecs": 4,
+        "tx-frames-irq": 20,
+        "cqe-mode-rx": false,
+        "cqe-mode-tx": true
+    } ]

@@ -134,6 +134,7 @@ enosys	link
 env	link
 envsubst	link
 eqn	link
+ethtool	link
 ex	name	ex: another status
 exch	link
 expand	link

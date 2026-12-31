@@ -4,7 +4,7 @@
 
 Show, watch, and change addresses, links, routes, neighbours, rules, next hops, tunnels, and network namespaces.
 
-Compared with **iproute2 6.15.0**, the version in Debian 13, in 188 of its [226 test cases](../../userland/ip/suite).
+Compared with **iproute2 6.15.0**, the version in Debian 13, in all of its [226 test cases](../../userland/ip/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 

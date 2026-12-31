@@ -1,0 +1,108 @@
+[ {
+        "identifier": 24,
+        "identifier_description": "QSFP-DD Double Density 8X Pluggable Transceiver (INF-8628)",
+        "power_class": 4,
+        "max_power": 12,
+        "connector": 12,
+        "connector_description": "MPO Parallel Optic",
+        "cable_assembly_length": 3,
+        "tx_cdr_bypass_control": false,
+        "rx_cdr_bypass_control": false,
+        "tx_cdr": false,
+        "rx_cdr": false,
+        "transmitter_technology": 10,
+        "transmitter_technology_description": "Copper cable, unequalized",
+        "attenuation_at_5ghz": 0,
+        "attenuation_at_7ghz": 0,
+        "attenuation_at_12.9ghz": 0,
+        "attenuation_at_25.8ghz": 0,
+        "length_(smf)": 0.5,
+        "length_(om5)": 8,
+        "length_(om4)": 6,
+        "length_(om3)": 4,
+        "length_(om2)": 0,
+        "vendor_name": "ACME",
+        "vendor_oui": [ 0,27,33 ],
+        "vendor_pn": "QDD-400G-DR4",
+        "vendor_rev": "B1",
+        "vendor_sn": "SN77",
+        "date_code": "240131",
+        "clei_code": "CLEI",
+        "revision_compliance": {
+            "major": 5,
+            "minor": 2
+        },
+        "rx_loss_of_signal": [ false,false,false,false,false,false,false,false ],
+        "tx_loss_of_signal": [ false,false,false,false,false,false,false,false ],
+        "tx_loss_of_lock": [ false,false,false,false,false,false,false,false ],
+        "module_state": 3,
+        "module_state_description": "ModuleReady",
+        "low_pwr_allow_request_hw": false,
+        "low_pwr_request_sw": false,
+        "module_temperature": 40.5,
+        "module_voltage": 3.31,
+        "laser_tx_bias_current": [ 8,8.2,8.4,8.6,8.8,9,9.2,9.4 ],
+        "transmit_avg_optical_power": [ 1,1.01,1.02,1.03,1.04,1.05,1.06,1.07 ],
+        "rx_power": {
+            "values": [ 0.9,0.91,0.92,0.93,0.94,0.95,0.96,0.97 ],
+            "type": "Receiver signal OMA"
+        },
+        "module_temperature_high_alarm": false,
+        "module_temperature_low_alarm": false,
+        "module_temperature_high_warning": false,
+        "module_temperature_low_warning": false,
+        "module_voltage_high_alarm": false,
+        "module_voltage_low_alarm": false,
+        "module_voltage_high_warning": false,
+        "module_voltage_low_warning": false,
+        "laser_bias_current_high_alarm": [ false,false,false,false,false,false,false,false ],
+        "laser_bias_current_low_alarm": [ false,false,false,false,false,false,false,false ],
+        "laser_bias_current_high_warning": [ false,false,false,false,false,false,false,false ],
+        "laser_bias_current_low_warning": [ false,false,false,false,false,false,false,false ],
+        "laser_tx_power_high_alarm": [ false,false,false,false,false,false,false,false ],
+        "laser_tx_power_low_alarm": [ false,false,false,false,false,false,false,false ],
+        "laser_tx_power_high_warning": [ false,false,false,false,false,false,false,false ],
+        "laser_tx_power_low_warning": [ false,false,false,false,false,false,false,false ],
+        "laser_rx_power_high_alarm": [ false,false,false,false,false,false,false,false ],
+        "laser_rx_power_low_alarm": [ false,false,false,false,false,false,false,false ],
+        "laser_rx_power_high_warning": [ false,false,false,false,false,false,false,false ],
+        "laser_rx_power_low_warning": [ false,false,false,false,false,false,false,false ],
+        "laser_bias_current": {
+            "high_alarm_threshold": 10,
+            "low_alarm_threshold": 1,
+            "high_warning_threshold": 9,
+            "low_warning_threshold": 2
+        },
+        "laser_output_power": {
+            "high_alarm_threshold": 3,
+            "low_alarm_threshold": 0.01,
+            "high_warning_threshold": 2,
+            "low_warning_threshold": 0.05
+        },
+        "module_temperature": {
+            "high_alarm_threshold": 75,
+            "low_alarm_threshold": -5,
+            "high_warning_threshold": 70,
+            "low_warning_threshold": 0
+        },
+        "module_voltage": {
+            "high_alarm_threshold": 3.63,
+            "low_alarm_threshold": 2.97,
+            "high_warning_threshold": 3.465,
+            "low_warning_threshold": 3.135
+        },
+        "laser_rx_power": {
+            "high_alarm_threshold": 2,
+            "low_alarm_threshold": 0.02,
+            "high_warning_threshold": 1.7,
+            "low_warning_threshold": 0.05
+        },
+        "active_firmware_version": {
+            "major": 2,
+            "minor": 6
+        },
+        "inactive_firmware_version": {
+            "major": 2,
+            "minor": 6
+        }
+    } ]

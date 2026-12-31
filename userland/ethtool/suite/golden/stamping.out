@@ -1,0 +1,9 @@
+Time stamping configuration for eth0:
+Hardware timestamp provider index: 0
+Hardware timestamp provider qualifier: Precise (IEEE 1588 quality)
+Hardware Transmit Timestamp Mode:
+	on
+Hardware Receive Filter Mode:
+	all
+Hardware Flags:
+	bonded-phc-index

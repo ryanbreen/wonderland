@@ -1,0 +1,27 @@
+Queue: 1
+Adaptive RX: on  TX: on
+stats-block-usecs: 109
+sample-interval: 122
+pkt-rate-low: 112
+pkt-rate-high: 117
+
+rx-usecs: 101
+rx-frames: 102
+rx-usecs-irq: 103
+rx-frames-irq: 104
+
+tx-usecs: 105
+tx-frames: 106
+tx-usecs-irq: 107
+tx-frames-irq: 108
+
+rx-usecs-low: 113
+rx-frames-low: 114
+tx-usecs-low: 115
+tx-frames-low: 116
+
+rx-usecs-high: 118
+rx-frames-high: 119
+tx-usecs-high: 120
+tx-frames-high: 121
+

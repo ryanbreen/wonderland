@@ -1,0 +1,19 @@
+[ {
+        "pair": "Pair A",
+        "code": "OK"
+    },{
+        "pair": "Pair B",
+        "code": "Open Circuit"
+    },{
+        "pair": "Pair C",
+        "code": "Short within Pair"
+    },{
+        "pair": "Pair D",
+        "code": "Short to another pair"
+    },{
+        "pair": "Pair B",
+        "length": 23
+    },{
+        "pair": "Pair C",
+        "length": 1.5
+    } ]

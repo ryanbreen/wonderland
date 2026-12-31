@@ -1,0 +1,20 @@
+[ {
+        "ifname": "eth0",
+        "pmac-enabled": true,
+        "tx-enabled": true,
+        "tx-active": true,
+        "tx-min-frag-size": 60,
+        "rx-min-frag-size": 60,
+        "verify-enabled": true,
+        "verify-time": 10,
+        "max-verify-time": 128,
+        "verify-status": "SUCCEEDED",
+        "statistics": {
+            "MACMergeFrameAssErrorCount": 2,
+            "MACMergeFrameSmdErrorCount": 3,
+            "MACMergeFrameAssOkCount": 4,
+            "MACMergeFragCountRx": 5,
+            "MACMergeFragCountTx": 6,
+            "MACMergeHoldCount": 7
+        }
+    } ]
