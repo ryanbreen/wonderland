@@ -6,9 +6,6 @@ Relay bytes between two addresses.
 
 Compared with **socat 1.8.0.3**, the version in Debian 13, in all of its [36 test cases](../../userland/socat/suite).
 
-> [!NOTE]
-> **What's missing:** DTLS, which is TLS for UDP, POSIX message queues, editing a line as you type it (`READLINE`), and a SOCKS5 listener.
-
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Addresses](#addresses) · [Address options](#address-options) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
 
 ## Examples
@@ -36,6 +33,12 @@ Serve a program with TLS, and talk to it.
 ```sh
 socat OPENSSL-LISTEN:4433,fork,cert=server.pem,verify=0 EXEC:./handler
 socat - OPENSSL:server:4433,cafile=authority.pem
+```
+
+Type lines for a server, with a history, and keep passwords out of it.
+
+```sh
+socat READLINE,history=.lines,noecho='[Pp]assword:' TCP:server:23
 ```
 
 Make a terminal that talks to a Unix socket.
@@ -111,6 +114,9 @@ An address is a name, arguments after colons, and options after commas. Names an
 
   With `nofork` a program takes the place of socat, and the program of the other address goes on without it, unless this one cannot start.
 
+- **`READLINE`**\
+  Standard input and output, as lines that someone types at a terminal, with the editing, the history, and the init file of readline(3). The last line of the output, when it has no end yet, is the prompt. What comes while a line is typed shows after it. Options: `history=file` to read the history from a file, which only its owner can read when it is new, and add each line there, `prompt=text` for a prompt of its own, `noprompt` for none, and `noecho=pattern` for lines that neither the screen nor the history shall have: those whose prompt matches this extended regular expression (regex(7)). With it, what comes while a line is typed shows at once, above the line, and four rules hold. After a prompt that matches, the line is not shown, and is not in the history. If such a prompt comes while a line is typed, that line is taken as the secret, and leaves the screen, unless the terminal has no way to erase. After any other prompt, the line is shown, and is in the history. Without a prompt, the line is shown, but is not in the history. A line that was typed or pasted ahead is sent as it is, but is not shown, and is not in the history, as nobody knows what it answers. That is a line whose first key came before the other side had said anything, or no later than a twentieth of a second after the line before it. If the other side echoes what it gets, its echo still shows.
+
 - **`PTY`**\
   Make a pseudo-terminal. Options: `link=file` for a symbolic link to it, `wait-slave`, `pty-interval`, `mode`, `raw`, `rawer`, and `echo=0`.
 
@@ -125,6 +131,9 @@ An address is a name, arguments after colons, and options after commas. Names an
 
 - **`OPENSSL:host:port`**, **`OPENSSL-LISTEN:port`**\
   Connect or accept with TLS, version 1.2 or 1.3. A client checks the certificate of the server and its name, and a server the certificate of the client, against `cafile` or `capath`. `verify=0` takes any, or none. A listener needs a `cert`.
+
+- **`OPENSSL-DTLS-CLIENT:host:port`**, **`OPENSSL-DTLS-SERVER:port`**\
+  The same over UDP, with DTLS 1.2, and with the same options. Packets that get lost while the two sides greet each other are sent again; what gets lost later is gone, as with UDP. A listener first asks a client to prove its address, and keeps nothing for one that does not. The greeting may take 60 seconds, or the time of `rcvtimeo`, where 0 is no limit. The end of the data is said three times, unless the other side answers. A listener whose client has said nothing after the greeting stays until two minutes after the greeting, since the client may still ask for its last packet. Nothing that the client sends makes that longer.
 
 - **`IP-SENDTO:host:protocol`**, **`IP-DATAGRAM`**, **`IP-RECVFROM:protocol`**, **`IP-RECV`**\
   Exchange raw IP packets of the protocol with this number, as with UDP. IP4 and IP6 choose the version. A packet arrives without its header, and is sent without one unless the number is 255. This needs the rights of root.
@@ -144,6 +153,9 @@ An address is a name, arguments after colons, and options after commas. Names an
 - **`VSOCK-CONNECT:cid:port`**, **`VSOCK-LISTEN:port`**\
   Connect a virtual machine and its host.
 
+- **`POSIXMQ:/name`**, **`POSIXMQ-READ`**, **`POSIXMQ-RECV`**, **`POSIXMQ-SEND`**\
+  Exchange messages with a queue of mq\_overview(7), which is made when it is not there: both ways, only read, take one message, or only send. A block is a message, and an empty message is the end. A block has to have room for the longest message of the queue (see `-b`); with a smaller one, socat fails, and the message stays in the queue. When `readbytes` ends inside of a message, the rest of that message is lost, and a warning says so. What goes into a full queue waits for room, and so does the empty message that `shut-null` sends at the end. When the reader of the queue is gone, socat therefore waits without an end, unless `-T` says for how long. With `fork`, POSIXMQ-RECV starts a process for each message. Options: `mq-prio=n` for the priority of what is sent, `mq-flush` to drop what the queue has, `mq-maxmsg=n` and `mq-msgsize=n` for the limits of a new queue, `creat=0`, `excl`, `nonblock` to end when POSIXMQ-RECV finds no message, `mode`, `user`, `group`, `unlink-early`, and `unlink-close`. Linux and Breenix have such queues.
+
 - **`ACCEPT-FD:number`**\
   Accept a client of a socket that is open already and listens.
 
@@ -152,6 +164,9 @@ An address is a name, arguments after colons, and options after commas. Names an
 
 - **`SOCKS4:server:host:port`**, **`SOCKS4A`**, **`SOCKS5-CONNECT`**, **`PROXY`**\
   Connect through a SOCKS server or an HTTP proxy. Options: `socksport`, `socksuser`, `proxyport`, `proxy-auth`, and `resolve`.
+
+- **`SOCKS5-LISTEN:server:host:port`**\
+  Have a SOCKS server listen at this address, and take the first connection that comes there, from whomever the server lets in. The port of the server is `socksport`, or a word of its own after the server, as with SOCKS5-CONNECT. With `fork`, socat asks the server again after each connection.
 
 ## Address options
 
@@ -218,15 +233,19 @@ With TLS it also gets `SOCAT_OPENSSL_CIPHER`, `SOCAT_OPENSSL_PROTO_VERSION`, and
 
 ## Notes
 
-DTLS (OPENSSL-DTLS-CLIENT and OPENSSL-DTLS-SERVER), POSIXMQ, READLINE, and a SOCKS5 listener are not supported. Neither are `-g`, `-s`, a mask after `-S`, bind with UNIX-CONNECT, and the options for file locks, TCP wrappers, network namespaces, name servers, and other terminal settings. They are refused, never ignored. INTERFACE, TUN, and VSOCK are for Linux.
+`-g`, `-s`, a mask after `-S`, bind with UNIX-CONNECT, and the options for file locks, TCP wrappers, network namespaces, name servers, and other terminal settings are not supported. They are refused, never ignored. INTERFACE, TUN, and VSOCK are for Linux.
 
-TLS has no versions before 1.2, and no ciphers without encryption or without a certificate. A certificate that has a list of names is not also known by its common name. When the other side closes the connection before it ends TLS, which someone in between can also do, what came is handed on, and the status is 1 with a message. A peer behind TLS then gets no clean end from socat, and neither does it after any other error of the source.
+TLS and DTLS have no versions before 1.2, and no ciphers without encryption or without a certificate. A certificate that has a list of names is not also known by its common name. When the other side closes the connection before it ends TLS, which someone in between can also do, what came is handed on, and the status is 1 with a message. A peer behind TLS then gets no clean end from socat, and neither does it after any other error of the source.
 
 The value of a socket option that is set by number has at most four bytes, but for the few whose longer value is known to be plain data. A number in data has to fit into its type, the number of an option into 32 bits, unless it counts bytes, and a tun-name into 15 characters.
 
 With `pipes`, a program sees the end of its input at once. The reference leaves the pipe open until `-t` runs out. SIGPIPE keeps its usual action in a program, which the reference leaves ignored.
 
 An address that has to be read fails before it opens if it can only be written, as with CREATE, so the file stays as it is. PIPE does not write to a file that is not a named pipe, and trunc does not empty a file that is only read. When a program that only takes data fails, or the shell of SHELL is missing, so does this socat.
+
+Without a terminal, READLINE passes its lines on as STDIO does, and there is no history. Blank lines are not in it.
+
+mq-prio is only for what is sent: a queue tells the priority of a message once nobody else can get it any more.
 
 IPv6 listeners also take IPv4 clients where the system is set up so. The option ipv6only turns them away.
 

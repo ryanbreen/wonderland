@@ -393,7 +393,10 @@ fn become_program(
 
 /// Let the program take the place of socat, with the descriptors of END.
 pub(super) fn replace_socat(ctx: &mut Context, a: &Address, end: End) -> Failure {
-    let copy = |way: &Way| way.fd().try_clone_to_owned();
+    let copy = |way: &Way| match way {
+        Way::Typed(..) => Err(std::io::Error::other("READLINE cannot be used with option nofork")),
+        way => way.fd().try_clone_to_owned(),
+    };
     let input = end.reader.as_ref().map(|r| copy(&r.way)).transpose();
     let output = end
         .writer

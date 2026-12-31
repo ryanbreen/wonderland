@@ -46,6 +46,9 @@ pub struct Options {
     /// Hand the socket on to the reader of standard output.
     pub hand_on: bool,
     pub dccp: bool,
+    /// Sign what goes over TCP, with the key below, which the terminal gives.
+    pub signed: bool,
+    pub key: Option<bu_sys::accounts::session::Secret>,
     pub protocol: Proxy,
     pub operands: Vec<Vec<u8>>,
 }
@@ -188,9 +191,7 @@ pub fn parse(argv: impl Iterator<Item = OsString>) -> Result<Request, Failure> {
                 b'V' => return Err(complain("no alternate routing table support available")),
                 b'F' => o.hand_on = true,
                 b'Z' => o.dccp = true,
-                b'S' => {
-                    return Err(usage(&format!("option -{} is not supported", c as char)))
-                }
+                b'S' => o.signed = true,
                 b'I' | b'i' | b'M' | b'm' | b'O' | b'P' | b'p' | b'q' | b's' | b'T' | b'W' | b'w'
                 | b'X' | b'x' => {
                     let tail = &flags[i + 1..];

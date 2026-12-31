@@ -48,6 +48,11 @@ pub trait Signals {
     fn answer(&self) -> Option<&[u8]> {
         None
     }
+    /// Wait for the next key. False is that something else comes first, and then `Reader::read`
+    /// takes the line off the screen and ends with `WouldBlock`. The next call goes on with it.
+    fn waits(&self) -> bool {
+        true
+    }
 }
 
 /// How a line ended.
@@ -66,6 +71,8 @@ pub struct Reader {
     ahead: VecDeque<u8>,
     /// Whether the modes of the terminal are those of readline(3).
     as_readline: bool,
+    /// Whether a line has begun that `Signals::waits` took off the screen.
+    is_paused: bool,
 }
 /// Give the editor a byte that came. A paste goes there once all of it is here, and each of its
 /// lines is a command of its own, as if it was typed. No other newline ends a line: in a name, it
@@ -109,6 +116,7 @@ impl Default for Reader {
             history,
             ahead: VecDeque::new(),
             as_readline: false,
+            is_paused: false,
         }
     }
 }
@@ -145,6 +153,11 @@ impl Reader {
         };
         init::read(&mut self.editor, &mut self.history, &name, &text, &around)
     }
+    /// Give up a line that `Signals::waits` took off the screen, and tell what it has so far.
+    pub fn give_up(&mut self) -> Vec<u8> {
+        self.is_paused = false;
+        std::mem::take(&mut self.editor.line)
+    }
     /// Read a line. One that is not blank goes into the history.
     pub fn read(
         &mut self,
@@ -172,13 +185,15 @@ impl Reader {
         self.editor.bind_specials(specials);
         self.editor.size = window();
         self.editor.prompt = prompt.to_vec();
-        self.history.forget();
-        if signals.interrupted() {
-            // The key that ended a command ends those that were pasted with it.
-            self.editor.take_queue();
-            self.ahead.clear();
+        if !std::mem::take(&mut self.is_paused) {
+            self.history.forget();
+            if signals.interrupted() {
+                // The key that ended a command ends those that were pasted with it.
+                self.editor.take_queue();
+                self.ahead.clear();
+            }
+            self.editor.start(b"", &mut self.history);
         }
-        self.editor.start(b"", &mut self.history);
         let plain = matches!(Screenful.terminal().as_deref(), None | Some(b"" | b"dumb"));
         let raw = Raw::new(normal, false, self.as_readline)?;
         let mut drawing = Drawing {
@@ -282,6 +297,13 @@ impl Reader {
             if let Some(byte) = self.ahead.pop_front() {
                 take(drawing.editor, &mut paste, byte, marks);
                 continue;
+            }
+            if drawing.editor.is_at_rest() && !signals.waits() {
+                drawing.erase();
+                drawing.mark_pastes(false);
+                drawing.write(&Screenful);
+                self.is_paused = true;
+                return Err(io::ErrorKind::WouldBlock.into());
             }
             let mut byte = [0];
             match bu_sys::shell::read(0, &mut byte) {

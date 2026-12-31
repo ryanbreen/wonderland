@@ -62,3 +62,7 @@ write-text	run	unprivileged
 protocols	run	unprivileged
 protocols-verbose	run	unprivileged
 decrypt	run	unprivileged
+more	run	unprivileged
+more-verbose	run	unprivileged
+localtalk	run	unprivileged
+digest-other	run	unprivileged

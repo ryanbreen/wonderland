@@ -1,0 +1,1009 @@
+22:13:20.000000 DTPv1, length 29
+	Domain (0x0001) TLV, length 8, lab
+	Status (0x0002) TLV, length 5, 0x3
+	DTP type (0x0003) TLV, length 5, 0xa5
+	Neighbor (0x0004) TLV, length 10, 02:00:00:00:00:01
+22:13:21.000000 [zero packet length] (invalid)
+22:13:22.000000 DTPv1, length 8
+	Status (0x0002) TLV, length 5, 0x1[2 bytes remaining] (invalid)
+22:13:23.000000 DTPv1, length 41
+	Domain (0x0001) TLV, length 11, d^AM-^Pm
+	Status (0x0002) TLV, length 6 (invalid)
+22:13:24.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 92)
+    192.0.2.1.320 > 198.51.100.2.320: [no cksum] PTPv2, majorSdoId : 0x0, msg type : announce msg, length : 64, domain : 0, reserved1 : 0, Flags [l1 59], NS correction : 0, sub NS correction : 0, reserved2 : 0, clock identity : 0x1b19fffe000001, port id : 1, seq id : 77, control : 5 (Other), log message interval : 1, originTimeStamp : 1700000000 seconds 123456789 nanoseconds, origin cur utc :37, rsvd : 0, gm priority_1 : 128, gm clock class : 248, gm clock accuracy : 254, gm clock variance : 65535, gm priority_2 : 128, gm clock id : 0x1b19fffe000002, steps removed : 3, time source : 0xa0
+22:13:25.000000 IP6 (hlim 64, next-header UDP (17) payload length: 52) 2001:db8::1.319 > 2001:db8::2.319: [bad udp cksum 0x0000 -> 0x5e35!] PTPv2, majorSdoId : 0x0, msg type : sync msg, length : 44, domain : 0, reserved1 : 0, Flags [none], NS correction : 0, sub NS correction : 0, reserved2 : 0, clock identity : 0x1b19fffe000001, port id : 1, seq id : 77, control : 0 (Sync), log message interval : 1, originTimeStamp : 1700000000 seconds, 123456789 nanoseconds
+22:13:26.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 82)
+    192.0.2.1.319 > 198.51.100.2.319: [no cksum] PTPv2, majorSdoId : 0x0, msg type : peer delay req msg, length : 54, domain : 0, reserved1 : 0, Flags [none], NS correction : 0, sub NS correction : 0, reserved2 : 0, clock identity : 0x1b19fffe000001, port id : 1, seq id : 77, control : 0 (Sync), log message interval : 1, preciseOriginTimeStamp : 1700000000 seconds, 123456789 nanoseconds, port identity : 0x1020304050607, port id : 5
+22:13:27.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 82)
+    192.0.2.1.319 > 198.51.100.2.319: [no cksum] PTPv2, majorSdoId : 0x0, msg type : pdelay resp fup msg, length : 54, domain : 0, reserved1 : 0, Flags [none], NS correction : 0, sub NS correction : 0, reserved2 : 0, clock identity : 0x1b19fffe000001, port id : 1, seq id : 77, control : 0 (Sync), log message interval : 1, preciseOriginTimeStamp : 1700000000 seconds, 123456789 nanoseconds, port identity : 0x1020304050607, port id : 5
+22:13:28.000000 PTPv2, majorSdoId : 0x0, msg type : announce msg, length : 64, domain : 0, reserved1 : 0, Flags [none], NS correction : 0, sub NS correction : 0, reserved2 : 0, clock identity : 0x1b19fffe000001, port id : 1, seq id : 77, control : 0 (Sync), log message interval : 1, originTimeStamp : 1700000000 seconds 123456789 nanoseconds, origin cur utc :37, rsvd : 0, gm priority_1 : 128, gm clock class : 248, gm clock accuracy : 254, gm clock variance : 65535, gm priority_2 : 128, gm clock id : 0x1b19fffe000002, steps removed : 3, time source : 0xa0
+22:13:29.000000 PTPv2, majorSdoId : 0x0, msg type : peer delay req msg, length : 54, domain : 0, reserved1 : 0, Flags [none], NS correction : 0, sub NS correction : 0, reserved2 : 0, clock identity : 0x1b19fffe000001, port id : 1, seq id : 77, control : 0 (Sync), log message interval : 1, preciseOriginTimeStamp : 1700000000 seconds, 123456789 nanoseconds, port identity : 0x1020304050607, port id : 5
+22:13:30.000000 PTPv2, majorSdoId : 0x0, msg type : pdelay resp fup msg, length : 54, domain : 0, reserved1 : 0, Flags [none], NS correction : 0, sub NS correction : 0, reserved2 : 0, clock identity : 0x1b19fffe000001, port id : 1, seq id : 77, control : 0 (Sync), log message interval : 1, preciseOriginTimeStamp : 1700000000 seconds, 123456789 nanoseconds, port identity : 0x1020304050607, port id : 5
+22:13:31.000000 PTPv2, majorSdoId : 0x0, msg type : sync msg, length : 54, domain : 0, reserved1 : 0, Flags [none], NS correction : 0, sub NS correction : 0, reserved2 : 0, clock identity : 0x1b19fffe000001, port id : 1, seq id : 77, control : 1 (Delay_Req), log message interval : 1, originTimeStamp : 0 seconds, 0 nanoseconds
+22:13:32.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 28)
+    192.0.2.1.40000 > 198.51.100.2.434: [no cksum] UDP, length 0
+22:13:33.000000 IP6 (hlim 64, next-header UDP (17) payload length: 32) 2001:db8::1.434 > 2001:db8::2.434: [bad udp cksum 0x0000 -> 0x9060!] UDP, length 24
+22:13:34.000000 IP6 (hlim 64, next-header Mobility (135) payload length: 72) 2001:db8::1 > 2001:db8::2: mobility: HoT nonce id=0x1 Home Init Cookie=ffff0003:00040102 Home Keygen Token=00000202:00050310(type-0x20: len=1)(type-0xb8: len=0)(pad1)(pad1)(pad1)(pad1)(pad1)(pad1)(pad1)(pad1)(pad1)(pad1)(refresh: 4096)(refresh: 12676) [|mobility]
+22:13:35.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto Mobile IP (55), length 45)
+    192.0.2.1 > 198.51.100.2: mobile: [S] 10.0.0.1 > 10.0.0.2 (oproto=17) (bad checksum 257)
+22:13:36.000000 IP6 (hlim 64, next-header Mobility (135) payload length: 3) 2001:db8::1 > 2001:db8::2: (header length 8 is too small for type 1) [|mobility]
+22:13:37.000000 IP6 (hlim 64, next-header Mobility (135) payload length: 32) 2001:db8::1 > 2001:db8::2: mobility: HoTI Home Init Cookie=01010101:01010101(pad1)(type-0x0c: len=0)(padn)(auth: trunc) [|mobility]
+22:13:38.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 116)
+    192.0.2.1.40000 > 198.51.100.2.4342: [no cksum] LISP-Map-Register, flags [P-Proxy-Map-Reply, M-Want-Map-Notify],
+    1 record(s), Authentication SHA1,
+    Authentication-Data: 0x0000:  6b6b 6b6b 6b6b 6b6b 6b6b 6b6b 6b6b 6b6b
+    Authentication-Data: 0x0010:  6b6b 6b6b
+      Record TTL 1440, Non-Authoritative, No-Action, Map Version: 0, EID 10.1.0.0/24, 1 locator(s)
+        LOC 192.0.2.5
+          Priority/Weight 1/100, Multicast Priority/Weight 255/0, flags [Local-Locator],
+    Data: 0x0000:  7878 7878 7878 7878 7878 7878 7878 7878
+    Data: 0x0010:  7373 7373 7373 7373
+22:13:39.000000 IP6 (hlim 64, next-header UDP (17) payload length: 72) 2001:db8::1.4342 > 2001:db8::2.40000: [bad udp cksum 0x0000 -> 0xb12c!] LISP-Map-Register, flags [none],
+    1 record(s), Authentication SHA1,
+    Authentication-Data: 0x0000:  6b6b 6b6b 6b6b 6b6b 6b6b 6b6b 6b6b 6b6b
+    Authentication-Data: 0x0010:  6b6b 6b6b
+      Record TTL 1440, Non-Authoritative, No-Action, Map Version: 0, EID 10.1.0.0/24, 1 locator(s)
+        LOC 192.0.2.5
+          Priority/Weight 1/100, Multicast Priority/Weight 255/0, flags [Local-Locator],
+22:13:40.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 128)
+    192.0.2.1.40000 > 198.51.100.2.4342: [no cksum] LISP-Map-Notify, flags [none],
+    1 record(s), Authentication SHA256,
+    Authentication-Data: 0x0000:  6b6b 6b6b 6b6b 6b6b 6b6b 6b6b 6b6b 6b6b
+    Authentication-Data: 0x0010:  6b6b 6b6b 6b6b 6b6b 6b6b 6b6b 6b6b 6b6b
+      Record TTL 9, Authoritative, No-Action, Map Version: 0, EID 2001:db8::5/128, 1 locator(s)
+        LOC 2001:db8::6
+          Priority/Weight 1/2, Multicast Priority/Weight 3/4, flags [Reachable],
+22:13:41.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 92)
+    192.0.2.1.40000 > 198.51.100.2.4342: [no cksum] LISP-Map-Register, flags [none],
+    1 record(s), Authentication SHA1,
+    Authentication-Data: 0x0000:  6b6b 6b6b 6b6b 6b6b 6b6b 6b6b 6b6b 6b6b
+    Authentication-Data: 0x0010:  6b6b 6b6b 0000 05a0 0118 0000 0000 0001
+    Authentication-Data: 0x0020:  0a01 0000 0164 ff00 0004 0001 c000 0205 [|lisp]
+22:13:42.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 144)
+    192.0.2.1.40000 > 198.51.100.2.4342: [no cksum] LISP-Map-Register, flags [P-Proxy-Map-Reply, S-LISP-SEC-Capable, I-xTR-ID-Present, R-Build-For-RTR, M-Want-Map-Notify],
+    2 record(s), Authentication SHA1,
+    Authentication-Data: 0x0000:  6b6b 6b6b 6b6b 6b6b 6b6b 6b6b 6b6b 6b6b
+    Authentication-Data: 0x0010:  6b6b 6b6b
+      Record TTL 1440, Non-Authoritative, No-Action, Map Version: 0, EID 10.1.0.0/24, 1 locator(s)
+        LOC 192.0.2.5
+          Priority/Weight 1/100, Multicast Priority/Weight 255/0, flags [Local-Locator],
+      Record TTL 1440, Non-Authoritative, No-Action, Map Version: 0, EID 10.1.0.0/24, 1 locator(s)
+        LOC 192.0.2.5
+          Priority/Weight 1/100, Multicast Priority/Weight 255/0, flags [Local-Locator],
+    xTR-ID: 0x0000:  7878 7878 7878 7878 7878 7878 7878 7878
+    SITE-ID: 8319119876378817395
+22:13:43.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 44)
+    192.0.2.1.40000 > 198.51.100.2.4342: [no cksum] LISP-Map-Notify, flags [none],
+    1 record(s), Authentication None,
+22:13:44.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto PGM (113), length 50)
+    192.0.2.1 > 198.51.100.2: 192.0.2.1.1000 > 198.51.100.2.2000: PGM, length 0 0x010203040506 ODATA trail 2 seq 5 OPTS LEN 6[Total option length leaves no room for final option]
+22:13:45.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto PGM (113), length 52)
+    192.0.2.1 > 198.51.100.2: 192.0.2.1.1000 > 198.51.100.2.2000: PGM, length 0 0x010203040506 ODATA trail 2 seq 5[First option bad, should be PGM_OPT_LENGTH, is 1]
+22:13:46.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto PGM (113), length 64)
+    192.0.2.1 > 198.51.100.2: 192.0.2.1.1000 > 198.51.100.2.2000: PGM, length 0 0x010203040506 POLL seq 1 round 2 nla 192.0.2.1 ivl 100 rnd 0x00001234 mask 0x000000ff [44]
+22:13:47.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto PGM (113), length 54)
+    192.0.2.1 > 198.51.100.2: 192.0.2.1.1000 > 198.51.100.2.2000: PGM, length 0 0x010203040506 ODATA trail 2 seq 5 OPTS LEN 10 NAK LIST[Option length not a multiple of 4]
+22:13:48.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 172)
+    192.0.2.1.40000 > 198.51.100.2.6343: [no cksum] sFlowv5, IPv4 agent 192.0.2.1, agent-id 0, seqnum 9, uptime 60000, samples 1, length 144
+	counter sample (2), length 108, seqnum 1, type 2, idx 3, records 5
+	    enterprise 0, Generic counter (1) length 88
+	      ifindex 1, iftype 2, ifspeed 12884901892, ifdirection 5 (Unknown)
+	      ifstatus 6, adminstatus: down, operstatus: up
+	      In octets 30064771080, unicast pkts 9, multicast pkts 10, broadcast pkts 11, discards 12
+	      In errors 13, unknown protos 14
+	      Out octets 64424509456, unicast pkts 17, multicast pkts 18, broadcast pkts 19, discards 20
+	      Out errors 21, promisc mode 22 (invalid)
+22:13:49.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 140)
+    192.0.2.1.40000 > 198.51.100.2.6343: [no cksum] sFlowv5, IPv4 agent 192.0.2.1, agent-id 0, seqnum 9, uptime 60000, samples 1, length 112
+	expanded counter sample (4), length 76, seqnum 1, type 2, idx 3, records 1
+	    enterprise 0, Ethernet counter (2) length 52
+	      align errors 1, fcs errors 2, single collision 3, multiple collision 4, test error 5
+	      deferred 6, late collision 7, excessive collision 8, mac trans error 9
+	      carrier error 10, frames too long 11, mac receive errors 12, symbol errors 13
+22:13:50.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 120)
+    192.0.2.1.40000 > 198.51.100.2.6343: [no cksum] sFlowv5, IPv4 agent 192.0.2.1, agent-id 0, seqnum 9, uptime 60000, samples 1, length 92
+	flow sample (1), length 56, seqnum 1, type 2, idx 3, rate 512, pool 1024, drops 0, input 3 output 1073741823 records 1
+	    enterprise 0 Extended Switch data (1001) length 16
+	      src vlan 10, src pri 1, dst vlan 20, dst pri 2
+22:13:51.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 164)
+    192.0.2.1.40000 > 198.51.100.2.6343: [no cksum] sFlowv5, IPv4 agent 192.0.2.1, agent-id 0, seqnum 9, uptime 60000, samples 1, length 136
+	counter sample (2), length 100, seqnum 1, type 2, idx 3, records 1
+	    enterprise 0, 100 BaseVG counter (4) length 80
+	      in high prio frames 1, in high prio octets 8589934595
+	      in norm prio frames 4, in norm prio octets 21474836486
+	      in ipm errors 7, oversized 8, in data errors 9, null addressed frames 10
+	      out high prio frames 11, out high prio octets 51539607565, trans into frames 14
+	      in hc high prio octets 64424509456, in hc norm prio octets 73014444050, out hc high prio octets 81604378644
+22:13:52.000000 IP6 (hlim 64, next-header UDP (17) payload length: 47) 2001:db8::1.6696 > 2001:db8::2.6696: [bad udp cksum 0x0000 -> 0x00ae!] babel 2 (35)
+	Next Hop 192.0.2.1
+	Update/id 10.1.2.0/24 metric 65535 seqno 5 interval 4.00s
+	Route Request for fe80::/64
+22:13:53.000000 IP6 (hlim 64, next-header UDP (17) payload length: 49) 2001:db8::1.6696 > 2001:db8::2.6696: [bad udp cksum 0x0000 -> 0x1160!] babel 2 (8)
+	Acknowledgment Request 0007 1.00s
+	----
+	MAC len 16
+	Pad 3
+	Pad 1
+	Pad 1
+	Route Request  (invalid)
+22:13:54.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 28)
+    192.0.2.1.6696 > 198.51.100.2.6696: [no cksum] babel [|babel]
+22:13:55.000000 IP6 (hlim 64, next-header UDP (17) payload length: 22) 2001:db8::1.6696 > 2001:db8::2.6696: [bad udp cksum 0x0000 -> 0x3cf9!] babel 2 (10)
+	IHU any rxcost 96 interval 4.00s sub-diversity empty
+22:13:56.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto EIGRP (88), length 752)
+    192.0.2.1 > 198.51.100.2: 
+	EIGRP v2, opcode: Update (1), chksum: 0xa20a, Flags: [none]
+	seq: 0x00000001, ack: 0x00000000, VRID: 0, AS: 100, length: 712
+	  General Parameters TLV (0x0001), length: 12
+	    holdtime: 15s, k1 1, k2 0, k3 1, k4 0, k5 0
+	    0x0000:  0100 0100 0000 000f
+	  Software Version TLV (0x0004), length: 8
+	    IOS version: 12.4, EIGRP version 1.2
+	    0x0000:  0c04 0102
+	  Authentication TLV (0x0002), length: 36
+	    0x0000:  0210 0002 0000 0001 0000 0000 0000 0000
+	    0x0010:  6464 6464 6464 6464 6464 6464 6464 6464
+	  Sequence TLV (0x0003), length: 9
+	    0x0000:  04c0 0002 01
+	  Next Multicast Sequence TLV (0x0005), length: 8
+	    0x0000:  0000 0009
+	  Unknown TLV (0x0006), length: 5
+	    0x0000:  02
+	  Unknown TLV (0x0007), length: 8
+	    0x0000:  6162 6364
+	  IP Internal routes TLV (0x0102), length: 28
+	    IPv4 prefix:        10.1.2.0/24, nexthop: self
+	      delay 2 ms, bandwidth 2560 Kbps, mtu 1500, hop 1, reliability 255, load 1
+	    0x0000:  0000 0000 0000 0100 0000 0a00 0005 dc01
+	    0x0010:  ff01 0000 180a 0102
+	  IP Internal routes TLV (0x0102), length: 25 (too short, < 26)
+	    0x0000:  c000 0201 0000 0100 0000 0a00 0005 dc01
+	    0x0010:  ff01 0000 00
+	  IP Internal routes TLV (0x0102), length: 29
+	    IPv4 prefix:        10.1.2.3/32, nexthop: self
+	      delay 2 ms, bandwidth 2560 Kbps, mtu 1500, hop 1, reliability 255, load 1
+	    0x0000:  0000 0000 0000 0100 0000 0a00 0005 dc01
+	    0x0010:  ff01 0000 200a 0102 03
+	  IP Internal routes TLV (0x0102), length: 30
+	    illegal prefix length 33
+	    0x0000:  0000 0000 0000 0100 0000 0a00 0005 dc01
+	    0x0010:  ff01 0000 210a 0102 0304
+	  IP External routes TLV (0x0103), length: 48
+	    IPv4 prefix:        10.1.2.0/24, nexthop: 192.0.2.1
+	      origin-router 198.51.100.2, origin-as 65001, origin-proto Static, flags [0x00], tag 0x0000004d, metric 20
+	      delay 2 ms, bandwidth 2560 Kbps, mtu 1500, hop 1, reliability 255, load 1
+	    0x0000:  c000 0201 c633 6402 0000 fde9 0000 004d
+	    0x0010:  0000 0014 0000 0300 0000 0100 0000 0a00
+	    0x0020:  0005 dc01 ff01 0000 180a 0102
+	  IP External routes TLV (0x0103), length: 46
+	    IPv4 prefix:        10.0.0.0/8, nexthop: 192.0.2.1
+	      origin-router 198.51.100.2, origin-as 65001, origin-proto Connected, flags [0x01], tag 0x0000004d, metric 20
+	      delay 2 ms, bandwidth 2560 Kbps, mtu 1500, hop 1, reliability 255, load 1
+	    0x0000:  c000 0201 c633 6402 0000 fde9 0000 004d
+	    0x0010:  0000 0014 0000 0b01 0000 0100 0000 0a00
+	    0x0020:  0005 dc01 ff01 0000 080a
+	  Unknown TLV (0x0402), length: 45
+	    0x0000:  0000 0000 0000 0000 0000 0000 0000 0000
+	    0x0010:  0000 0100 0000 0a00 0005 dc01 ff01 0000
+	    0x0020:  4020 010d b800 0000 00
+	  Unknown TLV (0x0403), length: 65
+	    0x0000:  0000 0000 0000 0000 0000 0000 0000 0000
+	    0x0010:  c633 6402 0000 fde9 0000 004d 0000 0014
+	    0x0020:  0000 0300 0000 0100 0000 0a00 0005 dc01
+	    0x0030:  ff01 0000 4020 010d b800 0000 00
+	  AppleTalk Internal routes TLV (0x0202), length: 30
+	     Cable-Range: 0-10, nexthop: 0.24930
+	      delay 16674979 ms, bandwidth 16777216 Kbps, mtu 655360, hop 5, reliability 220, load 1
+	    0x0000:  0000 6162 6364 0000 0100 0000 0a00 0005
+	    0x0010:  dc01 ff01 0000 000a 0014
+	  AppleTalk External routes TLV (0x0203), length: 40 (too short, < 44)
+	    0x0000:  0000 0000 0000 0001 0001 0002 0003 0004
+	    0x0010:  0000 0100 0000 0a00 0005 dc01 ff01 0000
+	    0x0020:  000a 0014
+	  AppleTalk Cable setup TLV (0x0204), length: 8 (too short, < 12)
+	    0x0000:  000a 0001
+	  IPX Internal routes TLV (0x0302), length: 34
+	    0x0000:  0000 0001 6162 6364 6566 0000 0100 0000
+	    0x0010:  0a00 0005 dc01 ff01 0000 0000 0002
+	  IPX External routes TLV (0x0303), length: 54
+	    0x0000:  0000 0001 6162 6364 6566 6161 6161 6161
+	    0x0010:  6161 6161 6161 6161 6161 6161 6161 0000
+	    0x0020:  0100 0000 0a00 0005 dc01 ff01 0000 0000
+	    0x0030:  0002
+	  IP External routes TLV (0x0103), length: 6 (too short, < 46)
+	    0x0000:  6162
+	  IP Internal routes TLV (0x0102), length: 6 (too short, < 26)
+	    0x0000:  6162
+	  Unknown TLV (0x0601), length: 24
+	    0x0000:  7878 7878 7878 7878 7878 7878 7878 7878
+	    0x0010:  7878 7878
+	  Unknown TLV (0x0602), length: 44
+	    0x0000:  7878 7878 7878 7878 7878 7878 7878 7878
+	    0x0010:  7878 7878 7878 7878 7878 7878 7878 7878
+	    0x0020:  7878 7878 7878 7878
+	  Unknown TLV (0x0603), length: 64
+	    0x0000:  7878 7878 7878 7878 7878 7878 7878 7878
+	    0x0010:  7878 7878 7878 7878 7878 7878 7878 7878
+	    0x0020:  7878 7878 7878 7878 7878 7878 7878 7878
+	    0x0030:  7878 7878 7878 7878 7878 7878
+22:13:57.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto EIGRP (88), length 52)
+    192.0.2.1 > 198.51.100.2: 
+	EIGRP v2, opcode: Hello (5), chksum: 0xfb77, Flags: [Conditionally Received]
+	seq: 0x00000001, ack: 0x00000000, VRID: 0, AS: 100, length: 12
+	  General Parameters TLV (0x0001), length: 12
+	    holdtime: 15s, k1 1, k2 0, k3 1, k4 0, k5 0
+	    0x0000:  0100 0100 0000 000f
+22:13:58.000000 IP6 (hlim 64, next-header EIGRP (88) payload length: 130) 2001:db8::1 > 2001:db8::2: 
+	EIGRP v2, opcode: Update (1), chksum: 0x1e25, Flags: [none]
+	seq: 0x00000001, ack: 0x00000000, VRID: 0, AS: 100, length: 110
+	  Unknown TLV (0x0402), length: 45
+	    0x0000:  0000 0000 0000 0000 0000 0000 0000 0000
+	    0x0010:  0000 0100 0000 0a00 0005 dc01 ff01 0000
+	    0x0020:  4020 010d b800 0000 00
+	  Unknown TLV (0x0403), length: 65
+	    0x0000:  0000 0000 0000 0000 0000 0000 0000 0000
+	    0x0010:  c633 6402 0000 fde9 0000 004d 0000 0014
+	    0x0020:  0000 0300 0000 0100 0000 0a00 0005 dc01
+	    0x0030:  ff01 0000 4020 010d b800 0000 00
+22:13:59.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto EIGRP (88), length 52)
+    192.0.2.1 > 198.51.100.2: EIGRP version 1 packet not supported
+22:14:00.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto PGM (113), length 200)
+    192.0.2.1 > 198.51.100.2: 192.0.2.1.1000 > 198.51.100.2.2000: PGM, length 0 0x010203040506 NAK (0.1.0.1 -> 0.1.0.1), seq 7 [180]
+22:14:01.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 90)
+    192.0.2.1.319 > 198.51.100.2.319: [no cksum] PTPv2, majorSdoId : 0x0, msg type : management msg, length : 54, domain : 0, reserved1 : 0, Flags [none], NS correction : 0, sub NS correction : 0, reserved2 : 0, clock identity : 0x1b19fffe000001, port id : 1, seq id : 77, control : 0 (Sync), log message interval : 1, port identity : 0xff000000000000, port id : 0, , start boundary hops  0, , boundary hops  0, , flags  0x0, , reserved  0x0
+22:14:02.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 82)
+    192.0.2.1.319 > 198.51.100.2.319: [no cksum] PTPv2, majorSdoId : 0x0, msg type : sync msg, length : 54, domain : 0, reserved1 : 0, Flags [l1 61, l1 59, utc reasonable, timescale, time tracable, frequency tracable, alternate master, two step, unicast, profile specific 1, profile specific 2, security mask], NS correction : 0, sub NS correction : 0, reserved2 : 0, clock identity : 0x1b19fffe000001, port id : 1, seq id : 77, control : 0 (Sync), log message interval : 1, originTimeStamp : 1700000000 seconds, 123456789 nanoseconds
+22:14:03.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto RSVP (46), length 64)
+    192.0.2.1 > 198.51.100.2: 
+	RSVPv1 Path Message (1), Flags: [none], length: 44, ttl: 64, checksum: 0xe195
+	  Fast Re-Route Object (205) Flags: [ignore and forward if unknown], Class-Type: Tunnel IPv4 (7), length: 36
+	    Setup Priority: 1, Holding Priority: 2, Hop-limit: 3, Bandwidth: 5.041591615e-41 Mbps
+	    Include Colors: 0x090a0b0c, Exclude Colors: 0x0d0e0f10
+	    0x0000:  0102 0304 0506 0708 090a 0b0c 0d0e 0f10
+	    0x0010:  1112 1314 1516 1718 191a 1b1c 1d1e 1f20
+22:14:04.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto RSVP (46), length 64)
+    192.0.2.1 > 198.51.100.2: 
+	RSVPv1 Path Message (1), Flags: [none], length: 44, ttl: 64, checksum: 0x9b9a
+	  Label Request Object (19) Flags: [reject if unknown], Class-Type: with FR label range (3), length: 36
+	    L3 Protocol ID: Unknown Protocol (0x0304)
+	    Minimum/Maximum DLCI: 395016/658188, 23 bit DLCI
+	    0x0000:  0102 0304 0506 0708 090a 0b0c 0d0e 0f10
+	    0x0010:  1112 1314 1516 1718 191a 1b1c 1d1e 1f20
+22:14:05.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto RSVP (46), length 36)
+    192.0.2.1 > 198.51.100.2: 
+	RSVPv1 Path Message (1), Flags: [none], length: 16, ttl: 64, checksum: 0x25df
+	  Capability Object (134) Flags: [ignore silently if unknown], Class-Type: 1 (1), length: 8
+	    [reserved=0x01020300 must be zero]
+	    Flags: [RecoveryPath Transmit Enabled]
+	    0x0000:  0102 0304
+22:14:06.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto RSVP (46), length 36)
+    192.0.2.1 > 198.51.100.2: 
+	RSVPv1 Path Message (1), Flags: [none], length: 16, ttl: 64, checksum: 0xc6de
+	  Generalized UNI Object (229) Flags: [ignore and forward if unknown], Class-Type: 1 (1), length: 8
+	    Subobject Type: Diversity (3), AF: HDLC (4), length: 258 (invalid)
+22:14:07.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto RSVP (46), length 40)
+    192.0.2.1 > 198.51.100.2: 
+	RSVPv1 Path Message (1), Flags: [none], length: 20, ttl: 64, checksum: 0xe4b9
+	  Error Spec Object (6) Flags: [reject if unknown], Class-Type: IPv4 (1), length: 12
+	    Error Node Address: 192.0.2.1, Flags: [0x03]
+	    Error Code: Diffserv TE Error (28), Error Value: CT/setup priority and CT/holding priority do not form a configured TE-Class (6)
+	    0x0000:  c000 0201 031c 0006
+22:14:08.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto RSVP (46), length 48)
+    192.0.2.1 > 198.51.100.2: 
+	RSVPv1 Path Message (1), Flags: [none], length: 28, ttl: 64, checksum: 0xa27e
+	  Fast Re-Route Object (205) Flags: [ignore and forward if unknown], Class-Type: Tunnel IPv4 (7), length: 20
+	    Setup Priority: 1, Holding Priority: 2, Hop-limit: 3, Bandwidth: 5.041591615e-41 Mbps
+	    Include Colors: 0x090a0b0c, Exclude Colors: 0x0d0e0f10
+	    0x0000:  0102 0304 0506 0708 090a 0b0c 0d0e 0f10
+22:14:09.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto RSVP (46), length 60)
+    192.0.2.1 > 198.51.100.2: 
+	RSVPv1 Path Message (1), Flags: [none], length: 40, ttl: 64, checksum: 0xd7df
+	  Label Request Object (19) Flags: [reject if unknown], Class-Type: Generalized Label (4), length: 32
+	    LSP Encoding Type: Packet (1)
+	    Switching Type: Packet-Switch Capable-2 (2), Payload ID: Unknown (0x0304)
+	    0x0000:  0102 0304 0506 0708 090a 0b0c 0d0e 0f10
+	    0x0010:  1112 1314 1516 1718 191a 1b1c
+22:14:10.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto RSVP (46), length 68)
+    192.0.2.1 > 198.51.100.2: 
+	RSVPv1 Path Message (1), Flags: [none], length: 48, ttl: 64, checksum: 0x36a8
+	  Integrity Object (4) Flags: [reject if unknown], Class-Type: Unknown (1), length: 40
+	    Key-ID 0x010203040506, Sequence 0x0000000000000005, Flags [Handshake]
+	    MD5-sum 0x64646464646464646464646464646464 dd96ffc02de1c3d25dce2f680b2c9649 (invalid)
+	    0x0000:  8000 0102 0304 0506 0000 0000 0000 0005
+	    0x0010:  6464 6464 6464 6464 6464 6464 6464 6464
+	    0x0020:  6464 6464
+22:14:11.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto RSVP (46), length 204)
+    192.0.2.1 > 198.51.100.2: 
+	RSVPv1 Path Message (1), Flags: [none], length: 184, ttl: 64, checksum: 0x049d
+	  Session Object (1) Flags: [reject if unknown], Class-Type: Tunnel IPv4 (7), length: 16
+	    IPv4 Tunnel EndPoint: 198.51.100.2, Tunnel ID: 0x004d, Extended Tunnel ID: 192.0.2.1
+	    0x0000:  c633 6402 0000 004d c000 0201
+	  RSVP Hop Object (3) Flags: [reject if unknown], Class-Type: IPv4 (1), length: 12
+	    Previous/Next Interface: 192.0.2.1, Logical Interface Handle: 0x00000009
+	    0x0000:  c000 0201 0000 0009
+	  Time Values Object (5) Flags: [reject if unknown], Class-Type: 1 (1), length: 8
+	    Refresh Period: 30000ms
+	    0x0000:  0000 7530
+	  ERO Object (20) Flags: [reject if unknown], Class-Type: IPv4 (1), length: 20
+	    Subobject Type: IPv4 prefix, length 8, Strict, 192.0.2.1/32, Flags: [none]
+	    Subobject Type: IPv4 prefix, length 8, Loose, 192.0.2.1/32, Flags: [Local protection available]
+	    0x0000:  0108 c000 0201 2000 8108 c000 0201 2001
+	  Label Request Object (19) Flags: [reject if unknown], Class-Type: without label range (1), length: 8
+	    L3 Protocol ID: IPv4
+	    0x0000:  0000 0800
+	  Session Attribute Object (207) Flags: [ignore and forward if unknown], Class-Type: Tunnel IPv4 (7), length: 12
+	    Session Name: lsp1
+	    Setup Priority: 7, Holding Priority: 7, Flags: [SE Style] (0x4)
+	    0x0000:  0707 0404 6c73 7031
+	  Sender Template Object (11) Flags: [reject if unknown], Class-Type: Tunnel IPv4 (7), length: 12
+	    IPv4 Tunnel Sender Address: 192.0.2.1, LSP-ID: 0x0005
+	    0x0000:  c000 0201 0000 0005
+	  Sender TSpec Object (12) Flags: [reject if unknown], Class-Type: IntServ (2), length: 36
+	    Msg-Version: 0, length: 28
+	    Service Type: Default/Global Information (1), break bit not set, Service length: 24
+	      Parameter ID: Token Bucket TSpec (127), length: 20, Flags: [0x00]
+		Token Bucket Rate: 0.00800000038 Mbps
+		Token Bucket Size: 2000 bytes
+		Peak Data Rate: 0.02400000021 Mbps
+		Minimum Policed Unit: 64 bytes
+		Maximum Packet Size: 1500 bytes
+	    0x0000:  0000 0007 0100 0006 7f00 0005 447a 0000
+	    0x0010:  44fa 0000 453b 8000 0000 0040 0000 05dc
+	  Adspec Object (13) Flags: [reject if unknown], Class-Type: IntServ (2), length: 48
+	    Msg-Version: 0, length: 40
+	    Service Type: Default/Global Information (1), break bit not set, Service length: 32
+	      Parameter ID: IS hop cnt (4), length: 4, Flags: [0x00]
+		IS hop count: 3
+	      Parameter ID: Path b/w estimate (6), length: 4, Flags: [0x00]
+		Path b/w estimate: 8 Mbps
+	      Parameter ID: Minimum path latency (8), length: 4, Flags: [0x00]
+		Minimum path latency: 10
+	      Parameter ID: Composed MTU (10), length: 4, Flags: [0x00]
+		Composed MTU: 1500 bytes
+	    Service Type: Controlled Load (5), break bit not set, Service length: 0
+	    0x0000:  0000 000a 0100 0008 0400 0001 0000 0003
+	    0x0010:  0600 0001 4974 2400 0800 0001 0000 000a
+	    0x0020:  0a00 0001 0000 05dc 0500 0000
+	  ERROR: object header too short 0 < 4
+22:14:12.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto RSVP (46), length 36)
+    192.0.2.1 > 198.51.100.2: 
+	RSVPv1 Path Message (1), Flags: [none], length: 16, ttl: 64, checksum: 0x8fe1
+	  Label Request Object (19) Flags: [reject if unknown], Class-Type: Generalized Label (4), length: 8
+	    LSP Encoding Type: SDH ITU-T G.707/SONET ANSI T1.105 (5)
+	    Switching Type: Packet-Switch Capable-1 (1), Payload ID: Unknown (0x0800)
+	    0x0000:  0501 0800
+22:14:13.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto RSVP (46), length 112)
+    192.0.2.1 > 198.51.100.2: 
+	RSVPv1 Path Message (1), Flags: [none], length: 92, ttl: 64, checksum: 0xf437
+	  Flowspec Object (9) Flags: [reject if unknown], Class-Type: IntServ (2), length: 84
+	    Msg-Version: 0, length: 76
+	    Service Type: Default/Global Information (1), break bit not set, Service length: 32
+	      Parameter ID: IS hop cnt (4), length: 4, Flags: [0x00]
+		IS hop count: 3
+	      Parameter ID: Path b/w estimate (6), length: 4, Flags: [0x00]
+		Path b/w estimate: 8 Mbps
+	      Parameter ID: Minimum path latency (8), length: 4, Flags: [0x00]
+		Minimum path latency: 10
+	      Parameter ID: Composed MTU (10), length: 4, Flags: [0x00]
+		Composed MTU: 1500 bytes
+	    Service Type: Guaranteed Service (2), break bit not set, Service length: 32
+	      Parameter ID: End-to-end composed value for C (133), length: 4, Flags: [0x00]
+		Value: 1
+	      Parameter ID: End-to-end composed value for D (134), length: 4, Flags: [0x00]
+		Value: 2
+	      Parameter ID: Since-last-reshaping point composed C (135), length: 4, Flags: [0x00]
+		Value: 3
+	      Parameter ID: Since-last-reshaping point composed D (136), length: 4, Flags: [0x00]
+		Value: 4
+	    Service Type: Controlled Load (5), break bit set, Service length: 0
+	    0x0000:  0000 0013 0100 0008 0400 0001 0000 0003
+	    0x0010:  0600 0001 4974 2400 0800 0001 0000 000a
+	    0x0020:  0a00 0001 0000 05dc 0200 0008 8500 0001
+	    0x0030:  0000 0001 8600 0001 0000 0002 8700 0001
+	    0x0040:  0000 0003 8800 0001 0000 0004 0580 0000
+22:14:14.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto RSVP (46), length 56)
+    192.0.2.1 > 198.51.100.2: 
+	RSVPv1 Path Message (1), Flags: [none], length: 36, ttl: 64, checksum: 0x98df
+	  Generalized UNI Object (229) Flags: [ignore and forward if unknown], Class-Type: 1 (1), length: 28
+	    Subobject Type: Egress label (4), AF: HDLC (4), length: 24
+	      U-bit: 0, Label type: 184, Logical port id: 0, Label: 0
+	    0x0000:  0018 0404 2001 0db8 0000 0000 0000 0000
+	    0x0010:  0000 0001 0000 0007
+22:14:15.000000 IS-IS, length 46
+	L2 LSP, hlen: 27, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  831b 0100 1401 0000
+	  lsp-id: 1921.6800.1001.00-00, seq: 0x00000005, lifetime:  1200s
+	  chksum: 0xebbf (correct), PDU length: 46, Flags: [ L2 IS ]
+	  0x0000:  002e 04b0 1921 6800 1001 0000 0000 0005
+	  0x0010:  ebbf 03
+	    Multi-Topology IP6 Reachability TLV #237, length: 17
+	      Reserved for IETF Consensus Topology (0x102), Flags: [none]
+	      IPv6 prefix: 900::/8, Distribution: up, Metric: 50595078, Internal
+	      IPv6 prefix: 1011::/15, Distribution: up, Metric: 168496141, Internal
+	      0x0000:  0102 0304 0506 0708 090a 0b0c 0d0e 0f10
+	      0x0010:  11
+22:14:16.000000 IS-IS, length 35
+	L1 Lan IIH, hlen: 27, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  831b 0100 0f01 0000
+	  source-id: 1921.6800.1001,  holding time: 30s, Flags: [Level 1, Level 2]
+	  lan-id:    1921.6800.1001.01, Priority: 64, PDU length: 35
+	  0x0000:  0319 2168 0010 0100 1e00 2340 1921 6800
+	  0x0010:  1001 01
+	    Point-to-point Adjacency State TLV #240, length: 6
+	      Adjacency State: Initializing (1)
+	      Extended Local circuit-ID: 0x02030405
+	      0x0000:  0102 0304 0506
+22:14:17.000000 IS-IS, length 51
+	L1 CSNP, hlen: 33, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  8321 0100 1801 0000
+	  source-id:    1921.6800.1001.00, PDU length: 51
+	  start lsp-id: 0000.0000.0000.00-00
+	  end lsp-id:   ffff.ffff.ffff.ff-ff
+	  0x0000:  0033 1921 6800 1001 0000 0000 0000 0000
+	  0x0010:  00ff ffff ffff ffff ff
+	    Shared Risk Link Group TLV #138, length: 16
+	      IS Neighbor: 0102.0304.0506.07, Flags: [unnumbered]
+	      IPv4 interface address: 9.10.11.12
+	      IPv4 neighbor address: 13.14.15.16
+	      0x0000:  0102 0304 0506 0708 090a 0b0c 0d0e 0f10
+22:14:18.000000 IS-IS, length 27
+	L1 LSP, hlen: 27, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  831b 0100 1201 0000
+	  lsp-id: 1921.6800.1001.00-00, seq: 0x00000005, lifetime:  1200s
+	  chksum: 0xcbbc (correct), PDU length: 27, Flags: [ Overload bit set, default delay expense ATT bit set, P bit set, Unused 0x2 (invalid) ]
+	  0x0000:  001b 04b0 1921 6800 1001 0000 0000 0005
+	  0x0010:  cbbc be
+22:14:19.000000 IS-IS, length 86
+	L2 LSP, hlen: 27, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  831b 0100 1401 0000
+	  lsp-id: 1921.6800.1001.00-00, seq: 0x00000005, lifetime:  1200s
+	  chksum: 0xd69d (correct), PDU length: 86, Flags: [ L2 IS ]
+	  0x0000:  0056 04b0 1921 6800 1001 0000 0000 0005
+	  0x0010:  d69d 03
+	    Extended IS Reachability TLV #22, length: 57
+	      IS Neighbor: 1921.6800.1001.01, Metric: 10, sub-TLVs present (46)
+	        Interface Switching Capability subTLV #21, length: 44
+	          Interface Switching Capability:Packet-Switch Capable-1, LSP Encoding: SDH ITU-T G.707/SONET ANSI T1.105
+	          Max LSP Bandwidth:
+	            priority level 0: 8.000 Mbps
+	            priority level 1: 8.000 Mbps
+	            priority level 2: 8.000 Mbps
+	            priority level 3: 8.000 Mbps
+	            priority level 4: 8.000 Mbps
+	            priority level 5: 8.000 Mbps
+	            priority level 6: 8.000 Mbps
+	            priority level 7: 8.000 Mbps
+	          Min LSP Bandwidth: 0.800 Mbps
+	          Interface MTU: 1500
+	      0x0000:  1921 6800 1001 0100 000a 2e15 2c01 0500
+	      0x0010:  0049 7424 0049 7424 0049 7424 0049 7424
+	      0x0020:  0049 7424 0049 7424 0049 7424 0049 7424
+	      0x0030:  0047 c350 0005 dc00 00
+22:14:20.000000 IS-IS, length 31
+	L1 Lan IIH, hlen: 27, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  831b 0100 0f01 0000
+	  source-id: 1921.6800.1001,  holding time: 30s, Flags: [Level 1, Level 2]
+	  lan-id:    1921.6800.1001.01, Priority: 64, PDU length: 31
+	  0x0000:  0319 2168 0010 0100 1e00 1f40 1921 6800
+	  0x0010:  1001 01
+	    Checksum TLV #12, length: 2
+	      checksum: 0x0102  (incorrect should be 0x2732)
+	      0x0000:  0102
+22:14:21.000000 IS-IS, length 38
+	L2 LSP, hlen: 27, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  831b 0100 1401 0000
+	  lsp-id: 1921.6800.1001.00-00, seq: 0x00000005, lifetime:  1200s
+	  chksum: 0xac73 (correct), PDU length: 38, Flags: [ L2 IS ]
+	  0x0000:  0026 04b0 1921 6800 1001 0000 0000 0005
+	  0x0010:  ac73 03
+	    Multi-Topology IP6 Reachability TLV #237, length: 9
+	      Reserved for IETF Consensus Topology (0x102), Flags: [none]
+	      IPv6 prefix: 900::/8, Distribution: up, Metric: 50595078, Internal
+	      0x0000:  0102 0304 0506 0708 09
+22:14:22.000000 IS-IS, length 44
+	L2 LSP, hlen: 27, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  831b 0100 1401 0000
+	  lsp-id: 1921.6800.1001.00-00, seq: 0x00000005, lifetime:  1200s
+	  chksum: 0xbda9 (correct), PDU length: 44, Flags: [ L2 IS ]
+	  0x0000:  002c 04b0 1921 6800 1001 0000 0000 0005
+	  0x0010:  bda9 03
+	    Extended IS Reachability TLV #22, length: 15
+	      IS Neighbor: 1921.6800.1001.01, Metric: 10, sub-TLVs present (4)
+	        Link Protection Type subTLV #20, length: 2, Extra Traffic, Unprotected, Shared, Dedicated 1:1, Enhanced, Reserved, Priority 111
+	      0x0000:  1921 6800 1001 0100 000a 0414 026f 6f
+22:14:23.000000 IS-IS, length 117
+	L2 LSP, hlen: 27, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  831b 0100 1401 0000
+	  lsp-id: 1921.6800.1001.00-00, seq: 0x00000005, lifetime:  1200s
+	  chksum: 0x9d6e (correct), PDU length: 117, Flags: [ L2 IS ]
+	  0x0000:  0075 04b0 1921 6800 1001 0000 0000 0005
+	  0x0010:  9d6e 03
+	    Area address(es) TLV #1, length: 4
+	      Area address (length: 3): 49.0001
+	      0x0000:  0349 0001
+	    Protocols supported TLV #129, length: 2
+	      NLPID(s): IPv4 (0xcc), IPv6 (0x8e)
+	      0x0000:  cc8e
+	    Hostname TLV #137, length: 2
+	      Hostname: r1
+	      0x0000:  7231
+	    Traffic Engineering Router ID TLV #134, length: 4
+	      Traffic Engineering Router ID: 10.0.0.1
+	      0x0000:  0a00 0001
+	    IPv4 Interface address(es) TLV #132, length: 4
+	      IPv4 interface address: 10.0.0.1
+	      0x0000:  0a00 0001
+	    IPv6 Interface address(es) TLV #232, length: 16
+	      IPv6 interface address: 2001:db8::1
+	      0x0000:  2001 0db8 0000 0000 0000 0000 0000 0001
+	    Extended IS Reachability TLV #22, length: 11
+	      IS Neighbor: 1921.6800.1001.01, Metric: 10, no sub-TLVs present
+	      0x0000:  1921 6800 1001 0100 000a 00
+	    Extended IPv4 Reachability TLV #135, length: 8
+	      IPv4 prefix:        10.1.2.0/24, Distribution: up, Metric: 10
+	      0x0000:  0000 000a 180a 0102
+	    IPv6 reachability TLV #236, length: 14
+	      IPv6 prefix: 2001:db8::/64, Distribution: up, Metric: 10, Internal
+	      0x0000:  0000 000a 0040 2001 0db8 0000 0000
+	    IS-IS Router Capability TLV #242, length: 5
+	      Router-ID 10.0.0.1, Flags [none]
+	      0x0000:  0a00 0001 00
+22:14:24.000000 IS-IS, length 135
+	L1 Lan IIH, hlen: 27, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  831b 0100 0f01 0000
+	  source-id: 1921.6800.1001,  holding time: 30s, Flags: [Level 1, Level 2]
+	  lan-id:    1921.6800.1001.01, Priority: 64, PDU length: 135
+	  0x0000:  0319 2168 0010 0100 1e00 8740 1921 6800
+	  0x0010:  1001 01
+	    Multi-Topology-Aware Port Capability TLV #143, length: 106
+	       RES: 0, MTID(s): 2
+	       SPB MCID subTLV #4, length: 102
+	         MCID: ID: 0, Name: region
+	              Lvl: 3, Digest: 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 
+	         AUX-MCID: ID: 0, Name: region
+	              Lvl: 3, Digest: 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 
+	      0x0000:  0002 0466 0072 6567 696f 6e00 0000 0000
+	      0x0010:  0000 0000 0000 0000 0000 0000 0000 0000
+	      0x0020:  0000 0000 0000 0301 0203 0405 0607 0809
+	      0x0030:  0a0b 0c0d 0e0f 1000 7265 6769 6f6e 0000
+	      0x0040:  0000 0000 0000 0000 0000 0000 0000 0000
+	      0x0050:  0000 0000 0000 0000 0003 0102 0304 0506
+	      0x0060:  0708 090a 0b0c 0d0e 0f10
+22:14:25.000000 IS-IS, length 31
+	L2 LSP, hlen: 27, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  831b 0100 1401 0000
+	  lsp-id: 1921.6800.1001.00-00, seq: 0x00000005, lifetime:  1200s
+	  chksum: 0xfd98 (correct), PDU length: 31, Flags: [ L2 IS ]
+	  0x0000:  001f 04b0 1921 6800 1001 0000 0000 0005
+	  0x0010:  fd98 03
+	    Multi Topology TLV #229, length: 2
+	      Reserved for IETF Consensus Topology (0x005), Flags: [ATT bit set, Overload bit set]
+	      0x0000:  c005
+22:14:26.000000 IS-IS, length 49
+	L2 LSP, hlen: 27, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  831b 0100 1401 0000
+	  lsp-id: 1921.6800.1001.00-00, seq: 0x00000005, lifetime:  1200s
+	  chksum: 0xbae9 (correct), PDU length: 49, Flags: [ L2 IS ]
+	  0x0000:  0031 04b0 1921 6800 1001 0000 0000 0005
+	  0x0010:  bae9 03
+	    Multi-Topology Capability TLV #144, length: 20
+	      O: 0, RES: 0, MTID(s): 2
+	      SPBM Service Identifier and Unicast Address subTLV #3, length: 16
+	        BMAC: 192168001001, RES: 15, VID: 100
+	        T: 1, R: 0, RES: 0, ISID: 77
+	        T: 1, R: 1, RES: 0, ISID: 78
+	      0x0000:  0002 0310 1921 6800 1001 f064 8000 004d
+	      0x0010:  c000 004e
+22:14:27.000000 IS-IS, length 53
+	L2 LSP, hlen: 27, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  831b 0100 1401 0000
+	  lsp-id: 1921.6800.1001.00-00, seq: 0x00000005, lifetime:  1200s
+	  chksum: 0xe679 (correct), PDU length: 53, Flags: [ L2 IS ]
+	  0x0000:  0035 04b0 1921 6800 1001 0000 0000 0005
+	  0x0010:  e679 03
+	    Extended IS Reachability TLV #22, length: 24
+	      IS Neighbor: 1921.6800.1001.01, Metric: 10, sub-TLVs present (13)
+	        LAN Adjacency Segment Identifier subTLV #32, length: 11
+	          Flags: [Address family IPv6, Backup, Value, Local significance, Set of adjacencies, Persistent]
+	          Weight: 5
+	          Neighbor System-ID: 1921.6800.1001
+	          Label: 66051
+	      0x0000:  1921 6800 1001 0100 000a 0d20 0bff 0519
+	      0x0010:  2168 0010 0101 0203
+22:14:28.000000 IS-IS, length 52
+	L2 LSP, hlen: 27, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  831b 0100 1401 0000
+	  lsp-id: 1921.6800.1001.00-00, seq: 0x00000005, lifetime:  1200s
+	  chksum: 0xbdb1 (correct), PDU length: 52, Flags: [ L2 IS ]
+	  0x0000:  0034 04b0 1921 6800 1001 0000 0000 0005
+	  0x0010:  bdb1 03
+	    IPv6 reachability TLV #236, length: 23
+	      IPv6 prefix: 2001:db8::/64, Distribution: up, Metric: 20, Internal, sub-TLVs present (8)
+	        Prefix SID subTLV #3, length: 6, Flags [Readvertisement, Node, No-PHP, Explicit NULL, Value, Local], Algo SPF (0), label 0
+	      0x0000:  0000 0014 2040 2001 0db8 0000 0000 0803
+	      0x0010:  06ff 0000 0000 64
+22:14:29.000000 IS-IS, length 60
+	L2 LSP, hlen: 27, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  831b 0100 1401 0000
+	  lsp-id: 1921.6800.1001.00-00, seq: 0x00000005, lifetime:  1200s
+	  chksum: 0xa208 (correct), PDU length: 60, Flags: [ L2 IS ]
+	  0x0000:  003c 04b0 1921 6800 1001 0000 0000 0005
+	  0x0010:  a208 03
+	    Multi-Topology Capability TLV #144, length: 31
+	      O: 0, RES: 0, MTID(s): 2
+	      SPB Instance subTLV #1, length: 27
+	        CIST Root-ID: 80011921 68001001, Path Cost: 00000007, Prio: 32768
+	        RES: 0, V: 1, SPSource-ID: 77, No of Trees: 1
+	         U:1, M:1, A:0, RES:0, ECT: 0080c201, BVID: 100, SPVID: 101
+	      0x0000:  0002 011b 8001 1921 6800 1001 0000 0007
+	      0x0010:  8000 0010 004d 01c0 0080 c201 0640 65
+22:14:30.000000 IS-IS, length 94
+	L2 LSP, hlen: 27, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  831b 0100 1401 0000
+	  lsp-id: 1921.6800.1001.00-00, seq: 0x00000005, lifetime:  1200s
+	  chksum: 0x97f1 (correct), PDU length: 94, Flags: [ L2 IS ]
+	  0x0000:  005e 04b0 1921 6800 1001 0000 0000 0005
+	  0x0010:  97f1 03
+	    Extended IS Reachability TLV #22, length: 65
+	      IS Neighbor: 1921.6800.1001.01, Metric: 10, sub-TLVs present (54)
+	        IPv4 interface address subTLV #6, length: 4, 192.0.2.1
+	        IPv4 neighbor address subTLV #8, length: 4, 198.51.100.2
+	        unknown subTLV #33, length: 4
+		    0x0000:  0000 0005
+	        Bandwidth Constraints (old) subTLV #12, length: 16
+	        Bandwidth Constraints Model ID: unknown (32)
+	          Bandwidth constraint CT0: 0.000 Mbps
+	          Bandwidth constraint CT1: 0.000 Mbps
+	          Bandwidth constraint CT2: 0.000 Mbps
+	        unknown subTLV #13, length: 16
+		    0x0000:  2001 0db8 0000 0000 0000 0000 0000 0002
+	      0x0000:  1921 6800 1001 0100 000a 3606 04c0 0002
+	      0x0010:  0108 04c6 3364 0221 0400 0000 050c 1020
+	      0x0020:  010d b800 0000 0000 0000 0000 0000 010d
+	      0x0030:  1020 010d b800 0000 0000 0000 0000 0000
+	      0x0040:  02
+22:14:31.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 127)
+    192.0.2.1.40000 > 198.51.100.2.6653: Flags [P.], cksum 0x0000 (incorrect -> 0xad6c), seq 1000:1087, ack 1, win 500, length 87: OpenFlow
+	version 1.0, type FLOW_MOD, length 87, xid 0x00001234
+	 wildcards 0x01020304 (bogus)
+	 match in_port 1286
+	 match dl_dst 0d:0e:0f:10:11:12
+	 match dl_vlan 4884 (bogus)
+	 match dl_vlan_pcp 21 (bogus)
+	 match dl_type 0x1718
+	 match nw_tos 0x19
+	 match nw_proto 26
+	 match nw_src 29.30.31.32/29
+	 match nw_dst 33.34.35.36/24
+	 match tp_src 9510
+	 match tp_dst 10024
+	 cookie 0x292a2b2c2d2e2f30, command invalid (0x3132), idle_timeout 13108, hard_timeout 13622, priority 14136, flags 0x3f40 (bogus)
+	 action type invalid (0x4142), len 17220 [alen 17220 > 15] (invalid)
+22:14:32.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 72)
+    192.0.2.1.40000 > 198.51.100.2.6653: Flags [P.], cksum 0x0000 (incorrect -> 0x6364), seq 0:32, ack 1, win 500, length 32: OpenFlow
+	version 1.0, type FEATURES_REPLY, length 32, xid 0x00001234
+	 dpid 0x0102030405060708, n_buffers 151653132, n_tables 13
+	 capabilities 0x11121314 (PORT_STATS, RESERVED) (bogus)
+	 actions 0x15161718 (STRIP_VLAN, SET_DL_SRC, SET_NW_TOS, SET_TP_SRC, SET_TP_DST) (bogus)
+22:14:33.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 72)
+    192.0.2.1.40000 > 198.51.100.2.6653: Flags [P.], cksum 0x0000 (incorrect -> 0x635b), seq 0:32, ack 1, win 500, length 32: OpenFlow
+	version 1.0, type PORT_MOD, length 32, xid 0x00001234
+	 port_no 258, hw_addr 03:04:05:06:07:08
+	  config 0x090a0b0c (NO_RECV, NO_RECV_STP) (bogus)
+	  mask 0x0d0e0f10 (NO_FLOOD) (bogus)
+	  advertise 0x11121314 (100MB_HD, 1GB_HD, FIBER, AUTONEG) (bogus)
+22:14:34.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 79)
+    192.0.2.1.40000 > 198.51.100.2.6653: Flags [P.], cksum 0x0000 (incorrect -> 0xf2fd), seq 0:39, ack 1, win 500, length 39: OpenFlow
+	version 1.0, type PACKET_IN, length 39, xid 0x00001234
+	 buffer_id 0x01020304, total_len 1286, in_port 1800, reason invalid (0x09)
+	 data (21 octets), frame decoding below
+11:12:13:14:15:16 > 0b:0c:0d:0e:0f:10, ethertype Unknown (0x1718), length 21: 
+	0x0000:  191a 1b1c 1d1e 1f                        .......
+22:14:35.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 168)
+    192.0.2.1.40000 > 198.51.100.2.6653: Flags [P.], cksum 0x0000 (incorrect -> 0x50ec), seq 0:128, ack 1, win 500, length 128: OpenFlow
+	version 1.0, type FEATURES_REPLY, length 128, xid 0x00001234
+	 dpid 0x0000000000000001, n_buffers 256, n_tables 2
+	 capabilities 0x00000001 (FLOW_STATS)
+	 actions 0x00000001 (OUTPUT)
+	  port_no 1, hw_addr 02:00:00:00:00:01, name 'eth1'
+	   config 0xffffffff (PORT_DOWN, NO_STP, NO_RECV, NO_RECV_STP, NO_FLOOD, NO_FWD, NO_PACKET_IN) (bogus)
+	   state 0x00000000 (STP_LISTEN)
+	   curr 0x00000000
+	   advertised 0x00000000
+	   supported 0x00000000
+	   peer 0x00000000
+	  port_no 2, hw_addr 02:00:00:00:00:01, name 'eth2'
+	   config 0x00000000
+	   state 0xffffffff (STP_BLOCK, LINK_DOWN) (bogus)
+	   curr 0xffffffff (10MB_HD, 10MB_FD, 100MB_HD, 100MB_FD, 1GB_HD, 1GB_FD, 10GB_FD, COPPER, FIBER, AUTONEG, PAUSE, PAUSE_ASYM) (bogus)
+	   advertised 0xffffffff (10MB_HD, 10MB_FD, 100MB_HD, 100MB_FD, 1GB_HD, 1GB_FD, 10GB_FD, COPPER, FIBER, AUTONEG, PAUSE, PAUSE_ASYM) (bogus)
+	   supported 0xffffffff (10MB_HD, 10MB_FD, 100MB_HD, 100MB_FD, 1GB_HD, 1GB_FD, 10GB_FD, COPPER, FIBER, AUTONEG, PAUSE, PAUSE_ASYM) (bogus)
+	   peer 0xffffffff (10MB_HD, 10MB_FD, 100MB_HD, 100MB_FD, 1GB_HD, 1GB_FD, 10GB_FD, COPPER, FIBER, AUTONEG, PAUSE, PAUSE_ASYM) (bogus)
+22:14:36.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 248)
+    192.0.2.1.40000 > 198.51.100.2.6653: Flags [P.], cksum 0x0000 (incorrect -> 0xbac3), seq 0:208, ack 1, win 500, length 208: OpenFlow
+	version 1.0, type FLOW_MOD, length 208, xid 0x00001234
+	 match in_port 1
+	 match dl_src 02:00:00:00:00:01
+	 match dl_dst 02:00:00:00:00:02
+	 match dl_vlan 100
+	 match dl_vlan_pcp 3
+	 match dl_type 0x0800
+	 match nw_tos 0x10
+	 match nw_proto 6
+	 match nw_src 192.0.2.1/32
+	 match nw_dst 198.51.100.2/32
+	 match tp_src 80
+	 match tp_dst 443
+	 cookie 0x0000000000000001, command ADD, buffer_id 0x00000008, flags 0x0000
+	 action type OUTPUT, len 8, port 1
+	 action type OUTPUT, len 8, port CONTROLLER, max_len 65535
+	 action type SET_VLAN_VID, len 8, vlan_vid 100
+	 action type SET_VLAN_PCP, len 8, vlan_pcp 3
+	 action type STRIP_VLAN, len 8
+	 action type SET_DL_SRC, len 16, dl_addr 02:00:00:00:00:01
+	 action type SET_DL_DST, len 16, dl_addr 02:00:00:00:00:02
+	 action type SET_NW_SRC, len 8, nw_addr 192.0.2.1
+	 action type SET_NW_DST, len 8, nw_addr 198.51.100.2
+	 action type SET_NW_TOS, len 8, nw_tos 0x10
+	 action type SET_TP_SRC, len 8, tp_port 80
+	 action type SET_TP_DST, len 8, tp_port 443
+	 action type ENQUEUE, len 16, port 1, queue_id 7
+	 action type VENDOR, len 8, vendor 0x00002320 (Nicira Networks)
+22:14:37.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 128)
+    192.0.2.1.40000 > 198.51.100.2.6653: Flags [P.], cksum 0x0000 (incorrect -> 0xdb34), seq 0:88, ack 1, win 500, length 88: OpenFlow
+	version 1.0, type FLOW_REMOVED, length 88, xid 0x00001234
+	 match in_port 1
+	 match dl_src 02:00:00:00:00:01
+	 match dl_dst 02:00:00:00:00:02
+	 match dl_vlan 100
+	 match dl_vlan_pcp 3
+	 match dl_type 0x0800
+	 match nw_tos 0x10
+	 match nw_proto 6
+	 match nw_src 192.0.2.1/32
+	 match nw_dst 198.51.100.2/32
+	 match tp_src 80
+	 match tp_dst 443
+	 cookie 0x000000000000004d, priority 9, reason IDLE_TIMEOUT, duration_sec 10, duration_nsec 500, idle_timeout 30, packet_count 100, byte_count 2000
+22:14:38.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 156)
+    192.0.2.1.40000 > 198.51.100.2.6653: Flags [P.], cksum 0x0000 (incorrect -> 0xf2fa), seq 0:116, ack 1, win 500, length 116: OpenFlow
+	version 1.0, type STATS_REPLY, length 116, xid 0x00001234
+	 type PORT, flags 0x0000
+	  port_no 1, rx_packets 1, tx_packets 2, rx_bytes 3, tx_bytes 4, rx_dropped 5, tx_dropped 6, rx_errors 7, tx_errors 8, rx_frame_err 9, rx_over_err 10, rx_crc_err 11, collisions 12
+22:14:39.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 120)
+    192.0.2.1.40000 > 198.51.100.2.6653: Flags [P.], cksum 0x0000 (incorrect -> 0x478a), seq 0:80, ack 1, win 500, length 80: OpenFlow
+	version 1.3, type PORT_STATUS, length 80, xid 0x00001234
+	 reason ADD
+	  port_no 2, hw_addr 02:00:00:00:00:01, name 'eth1'
+	   config 0x00000000
+	   state 0xffffffff (LINK_DOWN, BLOCKED, LIVE) (bogus)
+	   curr 0xffffffff (10MB_HD, 10MB_FD, 100MB_HD, 100MB_FD, 1GB_HD, 1GB_FD, 10GB_FD, 40GB_FD, 100GB_FD, 1TB_FD, OTHER, COPPER, FIBER, AUTONEG, PAUSE, PAUSE_ASYM) (bogus)
+	   advertised 0xffffffff (10MB_HD, 10MB_FD, 100MB_HD, 100MB_FD, 1GB_HD, 1GB_FD, 10GB_FD, 40GB_FD, 100GB_FD, 1TB_FD, OTHER, COPPER, FIBER, AUTONEG, PAUSE, PAUSE_ASYM) (bogus)
+	   supported 0xffffffff (10MB_HD, 10MB_FD, 100MB_HD, 100MB_FD, 1GB_HD, 1GB_FD, 10GB_FD, 40GB_FD, 100GB_FD, 1TB_FD, OTHER, COPPER, FIBER, AUTONEG, PAUSE, PAUSE_ASYM) (bogus)
+	   peer 0xffffffff (10MB_HD, 10MB_FD, 100MB_HD, 100MB_FD, 1GB_HD, 1GB_FD, 10GB_FD, 40GB_FD, 100GB_FD, 1TB_FD, OTHER, COPPER, FIBER, AUTONEG, PAUSE, PAUSE_ASYM) (bogus)
+	   curr_speed 1000000kbps
+	   max_speed 10000000kbps
+22:14:40.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 72)
+    192.0.2.1.40000 > 198.51.100.2.6653: Flags [P.], cksum 0x0000 (incorrect -> 0xebff), seq 0:32, ack 1, win 500, length 32: OpenFlow
+	version 1.3, type FEATURES_REPLY, length 32, xid 0x00001234
+	 dpid 0x0000020000000001, n_buffers 256, n_tables 2, auxiliary_id 0
+	 capabilities 0xffffffff (FLOW_STATS, TABLE_STATS, PORT_STATS, GROUP_STATS, IP_REASM, QUEUE_STATS, PORT_BLOCKED) (bogus)
+22:14:41.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 60)
+    192.0.2.1.40000 > 198.51.100.2.6653: Flags [P.], cksum 0x0000 (incorrect -> 0xe0fb), seq 0:20, ack 1, win 500, length 20: OpenFlow
+	version 1.3, type ERROR, length 20, xid 0x00001234
+	 type BAD_REQUEST, code MULTIPART_BUFFER_OVERFLOW
+	 data (8 octets)
+	  0x0000:  0102 0304 0506 0708                      ........
+22:14:42.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 72)
+    192.0.2.1.40000 > 198.51.100.2.6653: Flags [P.], cksum 0x0000 (incorrect -> 0xf0ea), seq 0:32, ack 1, win 500, length 32: OpenFlow
+	version 1.3, type SET_ASYNC, length 32, xid 0x00001234
+	 packet_in_mask[EM] 0x00000000
+	 packet_in_mask[S] 0x00000000
+	 port_status_mask[EM] 0x00000000
+	 port_status_mask[S] 0x00000000
+	 flow_removed_mask[EM] 0x00000000
+	 flow_removed_mask[S] 0x00000000
+22:14:43.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 180)
+    192.0.2.1.40000 > 198.51.100.2.7002: [no cksum]  rx data cid 01230004 call# 7 seq 1 ser 9 secindex 0 serviceid 1 <client-init> pt ubik call vote-beacon syncsite yes votestart 1979-02-09 05:59:29 dbversion 304230978.321073987 tid 337916996.354760005 (152)
+22:14:44.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 180)
+    192.0.2.1.40000 > 198.51.100.2.7000: [no cksum]  rx data cid 01230004 call# 7 seq 1 ser 9 secindex 0 serviceid 1 <client-init> fs call store-data fid 270544960/287387969/304230978 StoreStatus date 1980-09-16 01:49:56 owner 354760005 offset 422132041 length 438975050 flen 455818059 (152)
+22:14:45.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 180)
+    192.0.2.1.40000 > 198.51.100.2.7005: [no cksum]  rx data cid 01230004 call# 7 seq 1 ser 9 secindex 0 serviceid 1 <client-init> vol call forward fromtrans 270544960 fromdate 1979-02-09 05:59:29 server 304230978:321073987:337916996 desttrans 354760005 (152)
+22:14:46.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 180)
+    192.0.2.1.40000 > 198.51.100.2.7005: [no cksum]  rx data cid 01230004 call# 7 seq 1 ser 9 secindex 0 serviceid 1 <client-init> vol call clone trans 270544960 purgevol 287387969 newtype 304230978 newname [|vol] (152)
+22:14:47.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 140)
+    192.0.2.1.40000 > 198.51.100.2.7005: [no cksum]  rx data cid 01230004 call# 7 seq 1 ser 9 secindex 0 serviceid 1 <client-init> vol call set-id-types tid 270544960 name "alpha" type 4 pid 1650816097 clone 5 backup 1734438253 (112)
+22:14:48.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 124)
+    192.0.2.1.40000 > 198.51.100.2.7000: [no cksum]  rx data cid 01230004 call# 7 seq 1 ser 9 secindex 0 serviceid 1 <client-init> fs call store-data fid 1/2/3 StoreStatus date 2029-03-28 06:41:04 owner 4 offset 1852143360 length 270544960 flen 287387969 (96)
+22:14:49.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 140)
+    192.0.2.1.40000 > 198.51.100.2.7004: [no cksum]  rx data cid 01230004 call# 7 seq 1 ser 9 secindex 0 serviceid 1 <client-init> kauth call get-ticket-old kvno 270544960 domain "alpha" principal "gamma" "delta" (112)
+22:14:50.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 124)
+    192.0.2.1.40000 > 198.51.100.2.7005: [no cksum]  rx data cid 01230004 call# 7 seq 1 ser 9 secindex 0 serviceid 1 <client-init> vol call forward fromtrans 1 fromdate 1970-01-01 00:00:02 server 3:3:1869374464 desttrans 4 (96)
+22:14:51.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 108)
+    192.0.2.1.40000 > 198.51.100.2.7000: [no cksum]  rx data cid 01230004 call# 7 seq 1 ser 9 secindex 0 serviceid 1 <client-init> fs call store-data fid 1/2/3 StoreStatus date 2001-09-09 01:46:40 owner 501 group 20 mode 755 segsize 4096 fsync offset 1 length 2 flen 3 (80)
+22:14:52.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 84)
+    192.0.2.1.40000 > 198.51.100.2.7002: [no cksum]  rx data cid 01230004 call# 7 seq 1 ser 9 secindex 0 serviceid 1 <client-init> pt ubik call vote-beacon syncsite yes votestart 2001-09-09 01:46:40 dbversion 5.6 tid 7.8 (56)
+22:14:53.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 96)
+    192.0.2.1.40000 > 198.51.100.2.7005: [no cksum]  rx data cid 01230004 call# 7 seq 1 ser 9 secindex 0 serviceid 1 <client-init> vol call set-id-types tid 4294967294 name "^@" type 3 pid 2 clone 0 backup 0 (68)
+22:14:54.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 124)
+    192.0.2.1.40000 > 198.51.100.2.7000: [no cksum]  rx data cid 01230004 call# 7 seq 1 ser 9 secindex 0 serviceid 1 <client-init> fs call store-acl fid 1/2/3 +{system:administrators rlidwka} +{system:anyuser rl} (96)
+22:14:55.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 96)
+    192.0.2.1.7000 > 198.51.100.2.40000: [no cksum]  rx ack cid 01230004 call# 7 seq 1 ser 9 secindex 0 serviceid 1 bufspace 5 maxskew 6 first 2 serial 9 reason out of sequence acked 2,4 nacked 3 ifmtu 1444 maxmtu 1412 rwind 32 maxpackets 4 (68)
+22:14:56.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 80)
+    192.0.2.1.40000 > 198.51.100.2.7000: [no cksum]  rx data cid 01230004 call# 7 seq 1 ser 9 secindex 2 serviceid 52 <client-init>,<req-ack>,<last-pckt>,<more-pckts>,<free-pckt>,<jumbogram> fs call fetch-data fid 1/2/3 offset 4 length 5 (52)
+22:14:57.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 68)
+    192.0.2.1.7000 > 198.51.100.2.7003: [no cksum]  rx data cid 01230004 call# 7 seq 1 ser 9 secindex 0 serviceid 1 <client-init> vldb call get-entry-by-id volid 1 type backup (40)
+22:14:58.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 80)
+    192.0.2.1.7000 > 198.51.100.2.7001: [no cksum]  rx data cid 01230004 call# 7 seq 1 ser 9 secindex 0 serviceid 1 <client-init> cb call callback fid 1/2/3 (52)
+22:14:59.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 1116)
+    198.51.100.2.7002 > 192.0.2.1.40000: [no cksum]  rx data cid 01230004 call# 585 seq 1 ser 9 secindex 0 serviceid 1 <last-pckt> (1088)
+22:15:00.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 124)
+    198.51.100.2.7005 > 192.0.2.1.40000: [no cksum]  rx data cid 01230004 call# 1380 seq 1 ser 9 secindex 0 serviceid 1 <last-pckt> (96)
+22:15:01.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 572)
+    198.51.100.2.7003 > 192.0.2.1.40000: [no cksum]  rx data cid 01230004 call# 833 seq 1 ser 9 secindex 0 serviceid 1 <last-pckt> (544)
+22:15:02.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 76)
+    192.0.2.1.40000 > 198.51.100.2.7002: [no cksum]  rx data cid 01230004 call# 1981 seq 1 ser 9 secindex 0 serviceid 1 <client-init> pt ubik call disk-write tid 1.2 file 3 pos 4 (48)
+22:15:03.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 436)
+    198.51.100.2.7005 > 192.0.2.1.40000: [no cksum]  rx data cid 01230004 call# 1488 seq 1 ser 9 secindex 0 serviceid 1 <last-pckt> (408)
+22:15:04.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 1164)
+    198.51.100.2.7003 > 192.0.2.1.40000: [no cksum]  rx data cid 01230004 call# 1536 seq 1 ser 9 secindex 0 serviceid 1 <last-pckt> (1136)
+22:15:05.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 60)
+    198.51.100.2.7002 > 192.0.2.1.40000: [no cksum]  rx abort cid 01230004 call# 1009 seq 1 ser 9 secindex 0 serviceid 1 <last-pckt> (32)
+22:15:06.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 108)
+    198.51.100.2.7000 > 192.0.2.1.40000: [no cksum]  rx data cid 01230004 call# 1545 seq 1 ser 9 secindex 0 serviceid 1 <last-pckt> (80)
+22:15:07.000000 et1 AT 1.5.8 > 2.7.6:  nbp-reply 9: "Fred:AFPServer@*"(0) "Wilma's:LaserWriter@Bed rock"(3) 250 [addr=1.6]
+22:15:08.000000 et1 AT 1.5.8 > 2.7.6:  atp-rel  4660<0,2> [len=4][XO,EOM,STS] 0x1020304
+22:15:09.000000 et1 AT 1.5.8 > 2.7.6:  nbp-lkup 9: "aM-^@"^J:b^@@c:@" [enum=5] [addr=2.3.4]
+22:15:10.000000 et1 AT 1.5.8 > 2.7.6:  atp-req* 7<0> 0xffffffff
+22:15:11.000000 et1 AT  [|ddp 0]
+22:15:12.000000 02:00:00:00:00:01 > 09:00:07:ff:ff:ff SNAP, oui Appletalk (0x080007), pid Appletalk ARP (0x80f3), length 28: 
+	0x0000:  aaaa 0308 0007 80f3 0001 809b 0604 0001  ................
+	0x0010:  0200 0000 0001 0000 0105 0000 0000 0000  ................
+	0x0020:  0000 0207                                ....
+22:15:13.000000 aarp len 28 op 0 htype 1 ptype 0x809b halen 6 palen 4
+22:15:14.000000 et1 AT  [|ddp 3]
+22:15:15.000000 aarp who-has 2.7 tell 1.5
+22:15:16.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 102)
+    192.0.2.1.201 > 198.51.100.2.201: [no cksum] kip 1.5.8 > 2.7.6: nbp-reply 9: "Fred:AFPServer@*"(0) "Wilma's:LaserWriter@Bed rock"(3) 250 [addr=1.6]
+22:15:17.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 63)
+    192.0.2.1.201 > 198.51.100.2.201: [no cksum] kip 1.5.8 > 2.7.6: nbp-lkup 9: "aM-^@"^J:b^@@c:@" [enum=5] [addr=2.3.4]
+22:15:18.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 65)
+    192.0.2.1.201 > 198.51.100.2.201: [no cksum] kip 1.5.8 > 2.7.6: nbp-0xa1  9 (19)
+22:15:19.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto UDP (17), length 49)
+    192.0.2.1.200 > 198.51.100.2.4000: [no cksum] kip 1.5.8 > 2.7.6: at-echo 5
+22:15:20.000000 et1 AT 1.5.8 > 2.7.6:  atp-rel  7<0>[XO,EOM,STS] 0x2
+22:15:21.000000 aarp who-has 1.254 tell 1.254
+22:15:22.000000 et1 AT 1.5.8 > 2.7.6:  nbp-lkup 9: "=:A@*" [addr=1.254.8]
+22:15:23.000000 aarp reply 1.254 is-at 02:00:00:00:00:01
+22:15:24.000000 et1 AT 1.5.8 > 2.7.6:  nbp-lkup 9: "=:A@*" [addr=510.110.8]
+22:15:25.000000 aarp who-has 510.110 tell 510.110
+22:15:26.000000 1.5 > 2.1023 34 IE 0 hops link-service 2055>8196 ack 5 ackdat 6 seg 9 dat seg count 3 donotsend-data 
+22:15:27.000000 1.5 > 2.1023 28 IE 0 hops disconn-confirm 2055>8196 bad image data in connect 
+22:15:28.000000 1.5 > 2.1023 29 IE 0 hops disconn-initiate 2055>8196 node is shutting down 
+22:15:29.000000 1.5 > 2.1023 28 IE 0 hops disconn-confirm 2055>8196 invalid object name format 
+22:15:30.000000 [pad:8] router-hello reserved-ntype? vers 0 eco 0 ueco 170 src 0.4 blksize 0 pri 4 hello 512
+22:15:31.000000 unknown control message
+	0x0000:  0f00 00aa 0004 00ff 0b00 00aa 0004 0005  ................
+	0x0010:  0400 0000 0004 0100 0200 0380            ............
+22:15:32.000000 verification src 2.1023 fcnval 5
+22:15:33.000000 test src 2.1023 data 5
+22:15:34.000000 endnode-hello endnode verif vers 2 eco 0 ueco 0 src 1.5 blksize 1498 rtr 2.1023 hello 15 data 2
+22:15:35.000000 router-hello l2rout nomcast vers 2 eco 0 ueco 0 src 1.5 blksize 1498 pri 64 hello 15
+22:15:36.000000 unknown control message
+	0x0000:  0f05 0400 0000 0000 0000 0000 0000 0000  ................
+	0x0010:  0000 0000 0000 0000 0000 0000 0000 0000  ................
+	0x0020:  0000 0000 0000 0000 0000 00              ...........
+22:15:37.000000 lev-1-routing src 1.5 
+22:15:38.000000 02:00:00:00:00:01 > 01:80:c2:00:00:02, ethertype MOP RC (0x6002), length 17: 
+	0x0000:  0001 02                                  ...
+22:15:39.000000 (NOV-ETHII) IPX 00000002.02:00:00:00:00:01.4003 > 00000001.ff:ff:ff:ff:ff:ff.0452: ipx-sap-resp 0004 'SERVER1' addr 00000007.00:00:00:00:00:01 0007 'PRINT_Q' addr 00000007.00:00:00:00:00:01
+22:15:40.000000 (NOV-ETHII) IPX 00000002.02:00:00:00:00:01.4003 > 00000001.ff:ff:ff:ff:ff:ff.0452: ipx-sap-req [|ipx]
+22:15:41.000000 (NOV-ETHII) IPX 00000002.02:00:00:00:00:01.4003 > 00000001.ff:ff:ff:ff:ff:ff.0452: ipx-sap-nearest-req ffff
+22:15:42.000000 (NOV-ETHII) IPX 00000002.02:00:00:00:00:01.4003 > 00000001.ff:ff:ff:ff:ff:ff.0453: ipx-rip-resp 00000001/1.2 ffffffff/65535.65535 0000000a/16.3
+22:15:43.000000 (NOV-ETHII) IPX 00000002.02:00:00:00:00:01.0452 > 00000001.ff:ff:ff:ff:ff:ff.4003: ipx-#4003 0
+22:15:44.000000 02:00:00:00:00:01 > 01:80:c2:00:00:02, ethertype Unknown (0x8138), length 52: 
+	0x0000:  ffff 0026 0000 0000 0001 ffff ffff ffff  ...&............
+	0x0010:  9999 0000 0002 0200 0000 0001 4003 6162  ............@.ab
+	0x0020:  6364 6566 6768                           cdefgh
+22:15:45.000000 (NOV-ETHII) IPX 00000002.02:00:00:00:00:01.0452 > 00000001.ff:ff:ff:ff:ff:ff.0452: ipx-sap-resp 0004 'S1' addr 00000007.00:00:00:00:00:01
+22:15:46.000000 (NOV-ETHII) IPX 00000002.02:00:00:00:00:01.4003 > abcdef01.00:a0:b1:c2:d3:e4.9999: ipx-#9999 8
+22:15:47.000000 (NOV-ETHII) IPX 00000002.02:00:00:00:00:01.4003 > 00000001.ff:ff:ff:ff:ff:ff.04aa: ipx-#4aa 8
+22:15:48.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 60)
+    192.0.2.1.1000 > 198.51.100.2.179: Flags [P.], cksum 0xccce (correct), seq 1000, ack 2000, win 500, options [md5 valid,eol], length 0
+22:15:49.000000 IP6 (hlim 64, next-header TCP (6) payload length: 47) 2001:db8::1.1000 > 2001:db8::2.179: Flags [P.], cksum 0xeeca (correct), seq 1000:1011, ack 2000, win 500, options [md5[bad opt]
+22:15:50.000000 IP6 (hlim 64, next-header TCP (6) payload length: 51) 2001:db8::1.1000 > 2001:db8::2.179: Flags [P.], cksum 0x69ec (correct), seq 0:11, ack 1, win 500, options [md5  (invalid),eol], length 11: BGP
+22:15:51.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto TCP (6), length 60)
+    192.0.2.1.1000 > 198.51.100.2.179: Flags [P.], cksum 0xcbcd (correct), seq 0, ack 1, win 500, options [nop,nop,md5 valid], length 0
+22:15:52.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto RSVP (46), length 84)
+    192.0.2.1 > 198.51.100.2: 
+	RSVPv1 Resv Message (2), Flags: [none], length: 64, ttl: 64, checksum: 0xe958
+	  Integrity Object (4) Flags: [reject if unknown], Class-Type: Unknown (1), length: 36
+	    Key-ID 0x010203040506, Sequence 0x000000000000004d, Flags [none]
+	    MD5-sum 0xf22b8ce059c6a4bd661c61dd0b8fbc00  (valid)
+	    0x0000:  0000 0102 0304 0506 0000 0000 0000 004d
+	    0x0010:  f22b 8ce0 59c6 a4bd 661c 61dd 0b8f bc00
+	  Session Object (1) Flags: [reject if unknown], Class-Type: IPv4 (1), length: 12
+	    IPv4 DestAddress: 198.51.100.2, Protocol ID: 0x06
+	    Flags: [0x00], DestPort 80
+	    0x0000:  c633 6402 0600 0050
+	  Time Values Object (5) Flags: [reject if unknown], Class-Type: 1 (1), length: 8
+	    Refresh Period: 30000ms
+	    0x0000:  0000 7530
+22:15:53.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto RSVP (46), length 84)
+    192.0.2.1 > 198.51.100.2: 
+	RSVPv1 Path Message (1), Flags: [none], length: 64, ttl: 64, checksum: 0xba6e
+	  Integrity Object (4) Flags: [reject if unknown], Class-Type: Unknown (1), length: 36
+	    Key-ID 0x010203040506, Sequence 0x000000000000004d, Flags [none]
+	    MD5-sum 0x26615c8ee45025537be3914ac58adcb8 f56ecdab900747802d18e13f52d90683 (invalid)
+	    0x0000:  0000 0102 0304 0506 0000 0000 0000 004d
+	    0x0010:  2661 5c8e e450 2553 7be3 914a c58a dcb8
+	  Session Object (1) Flags: [reject if unknown], Class-Type: IPv4 (1), length: 12
+	    IPv4 DestAddress: 198.51.100.2, Protocol ID: 0x06
+	    Flags: [0x00], DestPort 80
+	    0x0000:  c633 6402 0600 0050
+	  Time Values Object (5) Flags: [reject if unknown], Class-Type: 1 (1), length: 8
+	    Refresh Period: 30000ms
+	    0x0000:  0000 7530
+22:15:54.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto RSVP (46), length 76)
+    192.0.2.1 > 198.51.100.2: 
+	RSVPv1 Path Message (1), Flags: [none], length: 56, ttl: 64, checksum: 0x3fa9
+	  Integrity Object (4) Flags: [reject if unknown], Class-Type: Unknown (1), length: 36
+	    Key-ID 0x010203040506, Sequence 0x000000000000004d, Flags [Handshake]
+	    MD5-sum 0xa457fe8fb5543f2f0c1cad9542541d9a  (valid)
+	    0x0000:  8000 0102 0304 0506 0000 0000 0000 004d
+	    0x0010:  a457 fe8f b554 3f2f 0c1c ad95 4254 1d9a
+	  Session Object (1) Flags: [reject if unknown], Class-Type: IPv4 (1), length: 12
+	    IPv4 DestAddress: 198.51.100.2, Protocol ID: 0x06
+	    Flags: [0x00], DestPort 80
+	    0x0000:  c633 6402 0600 0050
+22:15:55.000000 IP (tos 0x0, ttl 64, id 7, offset 0, flags [none], proto RSVP (46), length 84)
+    192.0.2.1 > 198.51.100.2: 
+	RSVPv1 Bundle Message (12), Flags: [none], length: 64, ttl: 64, checksum: 0x7aa2ERROR: RSVP version 0 packet not supported
+22:15:56.000000 IS-IS, length 58
+	L1 LSP, hlen: 27, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  831b 0100 1201 0000
+	  lsp-id: 1921.6800.1001.00-00, seq: 0x00000005, lifetime:  1200s
+	  chksum: 0x084e (correct), PDU length: 58, Flags: [ L2 IS ]
+	  0x0000:  003a 04b0 1921 6800 1001 0000 0000 0005
+	  0x0010:  084e 03
+	    Area address(es) TLV #1, length: 4
+	      Area address (length: 3): 49.0001
+	      0x0000:  0349 0001
+	    Authentication TLV #10, length: 17
+	      HMAC-MD5 password: 7db335f4823da197be13f761377110bf (valid)
+	      0x0000:  367d b335 f482 3da1 97be 13f7 6137 7110
+	      0x0010:  bf
+	    Area address(es) TLV #1, length: 4
+	      Area address (length: 3): 49.0001
+	      0x0000:  0349 0001
+22:15:57.000000 IS-IS, length 52
+	L1 LSP, hlen: 27, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  831b 0100 1201 0000
+	  lsp-id: 1921.6800.1001.00-00, seq: 0x00000005, lifetime:  1200s
+	  chksum: 0x4d9f (correct), PDU length: 52, Flags: [ L2 IS ]
+	  0x0000:  0034 04b0 1921 6800 1001 0000 0000 0005
+	  0x0010:  4d9f 03
+	    Authentication TLV #10, length: 17
+	      HMAC-MD5 password: 33f4097c7484763c9fcdc3c3a4fbb50f (valid)
+	      0x0000:  3633 f409 7c74 8476 3c9f cdc3 c3a4 fbb5
+	      0x0010:  0f
+	    Area address(es) TLV #1, length: 4
+	      Area address (length: 3): 49.0001
+	      0x0000:  0349 0001
+22:15:58.000000 IS-IS, length 58
+	L2 LSP, hlen: 27, v: 1, pdu-v: 1, sys-id-len: 6 (0), max-area: 3 (0)
+	0x0000:  831b 0100 1401 0000
+	  lsp-id: 1921.6800.1001.00-00, seq: 0x00000005, lifetime:  1200s
+	  chksum: 0xa53d (correct), PDU length: 58, Flags: [ L2 IS ]
+	  0x0000:  003a 04b0 1921 6800 1001 0000 0000 0005
+	  0x0010:  a53d 03
+	    Area address(es) TLV #1, length: 4
+	      Area address (length: 3): 49.0001
+	      0x0000:  0349 0001
+	    Authentication TLV #10, length: 17
+	      HMAC-MD5 password: 62945252bef1b6a5b5fa434e91509e00 (valid)
+	      0x0000:  3662 9452 52be f1b6 a5b5 fa43 4e91 509e
+	      0x0010:  00
+	    Area address(es) TLV #1, length: 4
+	      Area address (length: 3): 49.0001
+	      0x0000:  0349 0001
