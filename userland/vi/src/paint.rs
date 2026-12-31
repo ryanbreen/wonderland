@@ -27,6 +27,8 @@ pub(crate) struct Layers {
     pub over: Look,
     /// That it is selected, which the cell of the cursor does not show.
     pub selected: Look,
+    /// How the line looks there, where that is not as the rest of it.
+    pub line: Option<Look>,
 }
 
 /// The looks of the cells of a line that do not come from its text.
@@ -47,7 +49,8 @@ pub(crate) struct Behind {
 
 impl Behind {
     pub fn at(&self, column: usize, own: Layers) -> Look {
-        let line = self.line.map_or(own.text, |line| own.text.under(line));
+        let line = own.line.or(self.line);
+        let line = line.map_or(own.text, |line| own.text.under(line));
         let over = match self.cursor == Some(column) {
             true => own.over,
             false => own.over.under(own.selected),

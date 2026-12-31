@@ -52,7 +52,9 @@ impl Editor {
             return run(self, out);
         }
         let silent = std::mem::replace(&mut self.events.none, true);
+        let within = std::mem::replace(&mut self.visiting, true);
         let went = self.window_command(WindowCommand::Visit(shape.id), out);
+        self.visiting = within;
         self.events.none = silent;
         if !went? {
             return Err(NO_WINDOW);
@@ -62,7 +64,9 @@ impl Editor {
         let detail = std::mem::take(&mut self.detail);
         let thrown = self.thrown.take();
         self.events.none = true;
+        self.visiting = true;
         let back = self.window_command(WindowCommand::Return, out);
+        self.visiting = within;
         self.events.none = silent;
         (self.detail, self.thrown) = (detail, thrown);
         let value = result?;

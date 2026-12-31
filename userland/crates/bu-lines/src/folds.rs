@@ -54,6 +54,12 @@ enum How {
         end: Vec<u8>,
     },
     Value(Vec<u8>),
+    /// The lines that are the same in all of the texts that are compared: the number of the
+    /// comparison, and how many lines around a change stay out.
+    Common {
+        version: usize,
+        context: usize,
+    },
     Syntax {
         name: String,
         /// Which rules of the user's own there are.
@@ -299,6 +305,10 @@ impl Editor {
                     end: end.to_vec(),
                 }
             }
+            b"diff" => How::Common {
+                version: self.compared_version(),
+                context: self.comparing().context,
+            },
             b"expr" => How::Value(self.value("foldexpr").to_vec()),
             b"syntax" => How::Syntax {
                 name: self.language().unwrap_or_default().to_owned(),
@@ -453,6 +463,15 @@ impl Editor {
             self.own_variables.remove(&b"lnum"[..]);
             self.folding = None;
             return changed | self.folds_here().settle(&rows, false, &|_, _| Level::default());
+        }
+        if let How::Common { context, .. } = how {
+            for row in rows.clone() {
+                let level = u8::from(self.is_common(row + 1, *context));
+                self.folds_here().levels[row].said = Said::Level(level);
+            }
+            return self
+                .folds_here()
+                .settle(&rows, false, &|_, _| Level::default());
         }
         let window = self.window_id;
         let mut folds = std::mem::replace(

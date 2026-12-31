@@ -148,6 +148,7 @@ impl Editor {
             Self::on_windowing,
             Self::on_lists,
             Self::on_signs,
+            Self::on_comparing,
             Self::on_editing,
             Self::on_text,
             Self::on_files,
@@ -1040,7 +1041,7 @@ impl Editor {
         self.went = None;
     }
     /// Change the text, and leave the cursor in its line.
-    fn change(&mut self, at: usize, remove: usize, lines: Vec<Line>) -> Result<()> {
+    pub(crate) fn change(&mut self, at: usize, remove: usize, lines: Vec<Line>) -> Result<()> {
         self.modifiable()?;
         let (dot, col) = (self.buffer.dot.max(1), self.cursor);
         let id = self.buffer.line_id(dot);
@@ -2399,7 +2400,7 @@ impl Editor {
             put("changed", self.is_unsaved(file).into());
             put("changedtick", Number(self.change_tick_of(file).unwrap_or(0)));
             put("hidden", (loads && windows.is_empty()).into());
-            put("linecount", number(count));
+            put("linecount", number(count.max(1)));
             put("lnum", number(row));
             put(
                 "windows",

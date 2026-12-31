@@ -1,6 +1,7 @@
 //! What scripts cannot do while something waits for the value of an expression: Vim's
 //! reference manual, textlock. The commands and the functions that change something ask here.
 use super::{
+    compare::Compare,
     errors::Errors,
     events::Events,
     more::{Colors, More},
@@ -361,6 +362,11 @@ impl More {
             More::Fold | More::DoInFolds { .. } => Parts,
             More::TurnFolds { .. } | More::GoTo => Cursor,
             More::Normal => Keys,
+            More::Compare(what) => match what {
+                Compare::Get | Compare::Put => Text,
+                Compare::Split | Compare::Patch => Windows,
+                _ => Options,
+            },
             More::Sort
             | More::Align(_)
             | More::Retab

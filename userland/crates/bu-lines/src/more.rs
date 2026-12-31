@@ -4,6 +4,7 @@ use super::{
     arguments::Arguments,
     buffer::{folds::Turn, Text},
     buffers::{Deletion, Each, Leaving, List, Step},
+    compare::Compare,
     errors::{Errors, Origin, To},
     events::Events,
     folders::Reach,
@@ -164,6 +165,8 @@ pub(crate) enum More {
     Errors(Errors, bool),
     /// Signs beside the lines, in signs.rs.
     Sign,
+    /// Texts that are compared, in compare.rs.
+    Compare(Compare),
     /// Sessions and views, in sessions.rs.
     Saved(Saved),
     /// Refused, with the reason.
@@ -416,6 +419,13 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("scriptversion", 7, More::Nothing),
     ("scriptnames", 3, More::Scripted),
     ("sign", 3, More::Sign),
+    ("diffthis", 5, More::Compare(Compare::This)),
+    ("diffoff", 5, More::Compare(Compare::Off)),
+    ("diffsplit", 5, More::Compare(Compare::Split)),
+    ("diffpatch", 5, More::Compare(Compare::Patch)),
+    ("diffupdate", 3, More::Compare(Compare::Update)),
+    ("diffget", 5, More::Compare(Compare::Get)),
+    ("diffput", 6, More::Compare(Compare::Put)),
     ("mksession", 3, More::Saved(Saved::Session)),
     ("mkview", 5, More::Saved(Saved::View)),
     ("mkexrc", 2, More::Saved(Saved::Settings { vimrc: false })),
@@ -808,6 +818,12 @@ pub(crate) fn goes_by_line(mut s: &[u8]) -> bool {
     s = s.trim_ascii_start();
     s.starts_with(b"fold") && matches!(command(&mut s), Some((More::DoInFolds { .. }, _)))
 }
+/// Whether its range can end one line after the last one.
+pub(crate) fn passes_end(mut s: &[u8]) -> bool {
+    s = s.trim_ascii_start();
+    let found = s.starts_with(b"diff").then(|| command(&mut s)).flatten();
+    matches!(found, Some((More::Compare(Compare::Get), _)))
+}
 pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
     let n = s.iter().take_while(|b| b.is_ascii_alphabetic()).count();
     // python3 has a digit, and k takes the name of a mark without a blank.
@@ -1162,6 +1178,7 @@ impl More {
             | More::Arguments(Arguments::Unique | Arguments::Own | Arguments::Shared)
             | More::Help(_)
             | More::Nothing => Err(NO_RANGE),
+            More::Compare(what) if !matches!(what, Compare::Get | Compare::Put) => Err(NO_RANGE),
             // A mark or a pattern names a line.
             _ if !counted && !matches!(self.unit(), None | Some(Unit::Count)) => Err(ADDRESS),
             _ => Ok(()),
@@ -1995,6 +2012,9 @@ impl Editor {
             },
             More::Help(what) => self.help(what, args, bang, out)?,
             More::Sign => self.sign(args, out)?,
+            More::Compare(what) => {
+                return self.compare_command(what, bang, range, args, input, out)
+            }
             More::Errors(what, location) => {
                 return self.errors((what, location), bang, range, args, input, out)
             }

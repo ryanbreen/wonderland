@@ -819,8 +819,14 @@ impl Visual {
         let mut cursor = (1, 1);
         let folds = self.fold_width();
         let mut nth = 0;
+        let mut below = self.missing_above(self.end() + 1);
         while out.len() < height {
             let Some(&row) = shown.get(nth) else {
+                if below > 0 {
+                    out.extend(self.missing_rows(below.min(height - out.len())));
+                    below = 0;
+                    continue;
+                }
                 let look = self.look_of(Part::EndOfBuffer);
                 let sign = fill.eob.encode_utf8(&mut end);
                 // What is behind it goes on to the edge.
@@ -831,11 +837,20 @@ impl Visual {
                 out.push(Painted { text, cells });
                 continue;
             };
+            let missing = self.missing_above(row).min(height - out.len());
+            if missing > 0 {
+                out.extend(self.missing_rows(missing));
+                if out.len() == height {
+                    break;
+                }
+            }
             let hidden = self.editor.closed_fold(row);
             let text = self.line(row);
             let skip = if row == self.top { self.skip } else { 0 };
             let mut room = height - out.len();
-            let tall = self.tall(row).saturating_sub(skip);
+            let tall = self
+                .tall(row)
+                .saturating_sub(skip + self.missing_above(row));
             let cut = tall > room && row > self.top && here.row != row;
             if cut && !(truncated || last_line) {
                 let last = fill.lastline.encode_utf8(&mut end);
@@ -877,6 +892,8 @@ impl Visual {
                 _ => 0,
             };
             let kinds = RefCell::new(self.kinds(row));
+            let differs = self.marked_line(row).filter(|_| hidden.is_none());
+            let part = differs.and_then(|own| own.part);
             let marks: Vec<_> = marked
                 .iter()
                 .filter_map(|(look, rows)| Some((*look, rows.get(nth)?)))
@@ -917,6 +934,9 @@ impl Visual {
                     text,
                     over,
                     selected,
+                    line: part
+                        .filter(|(from, to, _)| (*from..*to).contains(&i))
+                        .map(|own| own.2),
                 }
             };
             // Measured: a closed fold does not show cursorline.
@@ -942,6 +962,7 @@ impl Visual {
                             (Some(line), Some(own)) => Some(line.under(own)),
                             (line, own) => line.or(own),
                         }
+                        .or(differs.map(|own| own.line))
                     }
                 },
                 columns: match current {
@@ -1165,6 +1186,7 @@ impl Visual {
         let looks = |_, col, _| Layers {
             text: folded,
             over: Look::NONE,
+            line: None,
             selected: selected(col),
         };
         let plain = Rows::plain(rows.width);

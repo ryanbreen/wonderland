@@ -1658,7 +1658,7 @@ fn an_option_that_is_not_here_is_taken_and_a_wrong_one_is_refused() {
         ("wildmode=longest:lastused,lastused:full", "longest,full"),
         ("formatoptions=croqwan", "roqcn"),
         ("belloff=esc,error", ""),
-        ("foldmethod=diff", "manual"),
+        ("foldmethod=diff", "diff"),
         ("fillchars=stl:-,vert:x", "vert:x"),
     ] {
         run(&mut e, &format!("set {asked}")).unwrap();

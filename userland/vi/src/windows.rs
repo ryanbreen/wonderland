@@ -35,7 +35,8 @@ pub(crate) struct Window {
     skip: usize,
     left: usize,
     scrolled: Option<(usize, usize)>,
-    settled: Option<[usize; 8]>,
+    settled: Option<[usize; 9]>,
+    filled: Option<(usize, usize)>,
     goal: Option<usize>,
     height: usize,
     cols: usize,
@@ -50,11 +51,16 @@ pub(crate) struct Window {
     matches: Vec<Match>,
     /// The number of its argument list, and which file of it this is.
     argument: (usize, usize),
+    /// What its options were before its text was compared.
+    before_comparing: Option<bu_lines::Before>,
 }
 
 impl Window {
     pub(crate) fn file(&self) -> usize {
         self.file
+    }
+    pub(crate) fn compares(&self) -> bool {
+        self.options.flag("diff").unwrap_or(false)
     }
     /// Its first line, and the cursor's line and column, as they were when it was left.
     pub(crate) fn place(&self) -> (usize, usize, usize) {
@@ -133,6 +139,7 @@ impl Visual {
             left: self.left,
             scrolled: self.scrolled,
             settled: self.settled,
+            filled: self.filled,
             goal: self.goal,
             height: self.height,
             cols: self.cols,
@@ -146,6 +153,7 @@ impl Visual {
             folder: self.editor.folder.clone(),
             matches: self.editor.matches.clone(),
             argument: self.editor.argument_at(),
+            before_comparing: self.editor.before_comparing.clone(),
         }
     }
 
@@ -158,6 +166,9 @@ impl Visual {
         self.editor.set_alternate(window.alternate);
         self.editor.left_at = window.left_at.clone();
         self.editor.enter_arguments(window.argument);
+        self.editor
+            .before_comparing
+            .clone_from(&window.before_comparing);
         self.top = self.find_line(window.top);
         self.pos = Pos::new(self.find_line(window.line), window.col);
         // Measured: a window that a selection was left in keeps the end of its line.
@@ -166,6 +177,7 @@ impl Visual {
         self.left = window.left;
         self.scrolled = window.scrolled;
         self.settled = window.settled;
+        self.filled = window.filled;
         self.goal = window.goal;
         self.height = window.height;
         self.cols = window.cols;
@@ -204,6 +216,8 @@ impl Visual {
         let others = self.windows.others.values().map(|window| window.file);
         let pages = self.windows.pages.iter().flat_map(tabs::Page::files);
         self.editor.elsewhere = others.chain(pages).collect();
+        let here = self.windows.others.keys().chain([&self.windows.current]);
+        self.editor.windows_here = here.map(|id| id + crate::scripted::FIRST_WINDOW).collect();
         let windows = &self.windows;
         let there = |id: usize| {
             let id = id.saturating_sub(crate::scripted::FIRST_WINDOW);
@@ -320,6 +334,7 @@ impl Visual {
         self.windows.before = old;
         self.windows.current = new;
         self.editor.loosen_window();
+        self.editor.before_comparing = None;
         self.editor.window_id = self.window_id();
         self.lowered = None;
         self.windows.entered = self.top;
@@ -532,6 +547,7 @@ impl Visual {
             return Ok(many);
         }
         let id = self.windows.current;
+        let compares = self.editor.flag("diff");
         let other = |vi: &Self, next| {
             let next = vi.windows.others.get(&next);
             next.is_some_and(|window| window.file != vi.editor.number())
@@ -560,6 +576,9 @@ impl Visual {
             self.switch(next, Leave::Closed { force, hide }, out)?;
             // The window before this one is gone.
             self.windows.before = self.windows.current;
+            if compares {
+                self.end_comparison();
+            }
             self.enter_window(other, false, out);
         }
         Ok(true)
@@ -581,10 +600,20 @@ impl Visual {
         self.editor.trails.remove(&id);
         self.tell_files();
         let shown = |window: &Window| self.editor.elsewhere.contains(&window.file);
+        let compares = closed.as_ref().is_some_and(Window::compares);
+        let gone = closed.as_ref().filter(|window| !shown(window));
+        let gone = gone.map(|window| (window.file, window.options.clone()));
         if let Some(window) = closed.filter(shown) {
             // Measured: :ls knows the line of a file that another window still shows.
             let row = window.line.row;
             self.editor.left_at.entry(window.file).or_insert(row);
+        }
+        if let Some((file, options)) = gone {
+            let id = id + crate::scripted::FIRST_WINDOW;
+            self.editor.leave_options(file, id, &options);
+        }
+        if compares {
+            self.end_comparison();
         }
     }
 
@@ -647,7 +676,7 @@ impl Visual {
                 return self.visit(id.saturating_sub(crate::scripted::FIRST_WINDOW), out);
             }
             WindowCommand::Return => return self.end_visit(out),
-            WindowCommand::Trails | WindowCommand::Indentation(_) => {}
+            WindowCommand::Trails | WindowCommand::Indentation(_) | WindowCommand::Compare => {}
             WindowCommand::Cells { .. } | WindowCommand::Screen(_) | WindowCommand::Pointer => {}
             WindowCommand::Redraw => {}
             WindowCommand::Histories => self.prompt.lend(&mut self.editor.histories),
@@ -1043,6 +1072,17 @@ impl Visual {
         self.number_page();
     }
 
+    /// Bring the comparison of the texts of this page up to date.
+    pub(crate) fn compare_windows(&mut self) -> bool {
+        self.editor.page_id = self.windows.page_id();
+        let others = self.windows.others.values();
+        let mut all: Vec<_> = others
+            .map(|window| (window.file, window.compares()))
+            .collect();
+        all.insert(0, (self.editor.number(), self.editor.flag("diff")));
+        self.editor.compare_texts(&all)
+    }
+
     /// Do what a command wants while the editor runs it.
     pub(crate) fn serve(
         &mut self,
@@ -1062,6 +1102,10 @@ impl Visual {
         let asks = match command {
             WindowCommand::Describe => {
                 self.editor.shapes = self.describe();
+                true
+            }
+            WindowCommand::Compare => {
+                self.compare_windows();
                 true
             }
             WindowCommand::Nest => {
@@ -1156,7 +1200,10 @@ impl Visual {
     pub(crate) fn cursor_cell(&self) -> (usize, usize) {
         let (down, col) = self.cell(&self.rows(), self.pos);
         let row = self.editor.fold_start(self.pos.row);
-        (self.between(self.top, row) + down, col)
+        (
+            self.between(self.top, row) + self.missing_above(row) + down,
+            col,
+        )
     }
 
     /// The row in the window, the first and the last column, and the column of the cursor for a
@@ -1182,7 +1229,13 @@ impl Visual {
             let col = self.margin() + col;
             let cursor = self.cursor_column(&rows, self.pos).saturating_sub(start);
             // Measured: a tab that goes on in the next row has its last columns past the screen.
-            Some([self.between(self.top, row) + down, col, col + width - 1, col + cursor])
+            let down = down + self.missing_above(row);
+            Some([
+                self.between(self.top, row) + down,
+                col,
+                col + width - 1,
+                col + cursor,
+            ])
         });
         (self.pos, self.top, self.skip, self.left, self.aim) = here;
         self.height = own;
@@ -1301,6 +1354,7 @@ impl Visual {
             lines: vec![Vec::new(); rows],
             ..Default::default()
         };
+        self.compare_windows();
         self.bind_windows(here, &places);
         for place in &places {
             // Beside a window is a line, up to its last status line.
@@ -1358,8 +1412,15 @@ impl Visual {
         let by = top - kept.unwrap_or(top);
         self.bound = (scrolls && down).then_some(top);
         let left = self.left;
+        let compares = self.editor.compared_version();
+        let (common, own) = (self.common_top(), self.editor.number());
         for place in places {
             self.in_window(place, |vi| {
+                let compares = compares > 0 && vi.editor.compared_version() == compares;
+                if compares && scrolls && down && vi.editor.flag("scrollbind") {
+                    vi.scroll_beside(common);
+                }
+                let by = if compares { 0 } else { by };
                 let at = vi.top as isize;
                 vi.bound = (vi.editor.flag("scrollbind") && down).then(|| vi.bound.unwrap_or(at) + by);
                 if let Some(bound) = vi.bound.filter(|_| scrolls && by != 0) {
@@ -1380,7 +1441,9 @@ impl Visual {
                     }
                 }
                 if moves && vi.editor.flag("cursorbind") {
-                    vi.pos = vi.clamp(Pos::new(here.row.min(vi.end()), here.col), false);
+                    let there = vi.editor.matching_line(own, here.row).filter(|_| compares);
+                    let row = there.unwrap_or(here.row).min(vi.end());
+                    vi.pos = vi.clamp(Pos::new(row, here.col), false);
                     vi.follow(vi.pos);
                 }
             });

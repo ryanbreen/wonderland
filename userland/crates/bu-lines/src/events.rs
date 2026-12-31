@@ -79,6 +79,7 @@ const EVENTS: &[(&str, &str)] = &[
     ("CursorMoved", ""),
     ("CursorMovedC", ""),
     ("CursorMovedI", ""),
+    ("DiffUpdated", ""),
     ("DirChanged", ""),
     ("DirChangedPre", ""),
     ("ExitPre", ""),
@@ -140,7 +141,6 @@ const EVENTS: &[(&str, &str)] = &[
 
 /// The other events of Vim. Their commands are kept, for :doautocmd, but nothing leads to them.
 const NEVER: &[&str] = &[
-    "DiffUpdated",
     "EncodingChanged",
     "FileChangedShell",
     "FileChangedShellPost",

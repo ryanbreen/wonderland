@@ -156,7 +156,10 @@ pub struct Visual {
     /// The top line and the cursor's after a command that scrolled, which scrolloff leaves.
     pub(crate) scrolled: Option<(usize, usize)>,
     /// What the top line was settled for, which a second look does not settle again.
-    pub(crate) settled: Option<[usize; 8]>,
+    pub(crate) settled: Option<[usize; 9]>,
+    /// A top line above which not all of the rows show that stand for the lines of other texts,
+    /// and how many do.
+    pub(crate) filled: Option<(usize, usize)>,
     /// The command that was typed last, if no operator waited for it.
     pub(crate) ran: Option<&'static [u8]>,
     /// The line that it has to leave to open folds.
@@ -1756,6 +1759,9 @@ impl Visual {
         }
         let (op, count) = self.take_count_to(most)?;
         self.note_command(op, keys);
+        if op == Some(b'd') && matches!(keys, (0, b'o' | b'p')) {
+            return self.copy_change(k, count, out);
+        }
         let changes = match op {
             Some(op) => op != b'y',
             None => changes(keys, self.anchor.is_some()),

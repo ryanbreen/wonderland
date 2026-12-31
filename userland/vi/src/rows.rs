@@ -462,7 +462,11 @@ impl Visual {
     pub(crate) fn tall(&self, row: usize) -> usize {
         self.tall_in(row, &self.laid_out())
     }
-    fn tall_in(&self, row: usize, (rows, ends): &(Rc<Rows>, bool)) -> usize {
+    fn tall_in(&self, row: usize, laid: &(Rc<Rows>, bool)) -> usize {
+        self.text_tall(row, laid) + self.missing_above(row)
+    }
+    /// The same without the rows for lines that only another text has.
+    fn text_tall(&self, row: usize, (rows, ends): &(Rc<Rows>, bool)) -> usize {
         let ends = *ends;
         let line = self.editor.buffer.shared_line(row);
         let Some(line) = line.filter(|line| rows.wrap && !rows.is_short(line)) else {
@@ -867,7 +871,7 @@ impl Visual {
         self.top = self.editor.fold_start(self.top.max(1));
         let here = Pos::new(self.editor.fold_start(here.row), here.col);
         let around = self.around();
-        let tall = self.tall(here.row);
+        let tall = self.text_tall(here.row, &self.laid_out());
         if tall > height {
             // The line has the screen for itself, and scrolls in it.
             let row = self.row_in_line(here);
@@ -935,7 +939,7 @@ impl Visual {
     }
 
     /// What decides which line is at the top of the screen.
-    fn view(&self, row: usize) -> [usize; 8] {
+    fn view(&self, row: usize) -> [usize; 9] {
         let rows = self.rows();
         let revision = self.editor.buffer.revision() as usize;
         let wrap = usize::from(rows.wrap);
@@ -949,6 +953,7 @@ impl Visual {
             wrap,
             around,
             self.editor.folds_version(),
+            self.editor.compared_version(),
         ]
     }
 

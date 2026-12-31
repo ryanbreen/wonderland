@@ -1016,6 +1016,7 @@ dependencies = [
  "bu-bytes",
  "bu-crc",
  "bu-diag",
+ "bu-diff",
  "bu-hash",
  "bu-locale",
  "bu-nls",

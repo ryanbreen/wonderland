@@ -17,6 +17,7 @@ mod coming;
 pub mod command_line;
 mod commands;
 pub mod comments;
+mod compare;
 mod confirm;
 mod cycles;
 mod digraphs;
@@ -104,6 +105,7 @@ pub use builtin::{Nest, Shape};
 pub use calls::{Completing, Offer, Start};
 pub use columns::Columns;
 pub use commands::{global_command, is_substitution, takes_text};
+pub use compare::{Before, Block, Mark as Compared};
 pub use endings::Ending;
 pub use folders::Folder;
 pub use recovery::{save_at_panic, Copied};
@@ -257,9 +259,23 @@ pub struct Editor {
     pub explains: bool,
     /// Those that other windows show, on all tab pages.
     pub elsewhere: Vec<usize>,
+    /// The windows of this tab page.
+    pub windows_here: Vec<usize>,
     /// The quickfix list and the location lists.
     pub(crate) lists: lists::Lists,
     pub(crate) signs: signs::Signs,
+    /// The texts that are compared on each tab page, how often that was worked out, and what the
+    /// options of this window were before.
+    /// Set while an expression finds the changes, and what went wrong then.
+    asks_changes: bool,
+    comparison_error: Option<(&'static str, Vec<u8>)>,
+    comparisons: BTreeMap<usize, compare::Comparison>,
+    compared: usize,
+    pub before_comparing: Option<compare::Before>,
+    /// Another window is looked into for a moment.
+    pub(crate) visiting: bool,
+    /// A number of the tab page that stays its own.
+    pub page_id: usize,
     /// The number of the window that has the cursor, how many there are on its tab page, the
     /// number of that, how many of these there are, and the one before it, or 0.
     pub window: usize,

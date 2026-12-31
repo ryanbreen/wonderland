@@ -820,6 +820,17 @@ impl Visual {
                 let back = keys.1 == b';';
                 p = self.go_to_change(if back { n as isize } else { -(n as isize) })?;
             }
+            (b'[' | b']', b'c') => {
+                for _ in 0..n {
+                    let next = self.editor.next_change(p.row, keys.0 == b']');
+                    // As many as there are, if the count is too large.
+                    p.row = next
+                        .or((p.row != self.pos.row).then_some(p.row))
+                        .ok_or("No more lines")?;
+                }
+                p.col = 0;
+                shape = Shape::Lines;
+            }
             (b'z', b'j' | b'k') | (b'[' | b']', b'z') => {
                 // As many as there are, if the count is too large.
                 let next = |row| match keys.1 {

@@ -112,6 +112,8 @@ pub enum WindowCommand {
     /// window, the row and the column there, and the line and the column of the text with how
     /// far that is behind the start of its character. All are from 1, and 0 where there is none.
     Pointer,
+    /// Bring the comparison of the texts of this page up to date.
+    Compare,
     /// Give the options that another window has to Editor::options_there.
     Options(usize),
     /// Give a row of the screen to Editor::screen_row.
@@ -203,7 +205,7 @@ impl Editor {
             ListPlaces, Nest, Pointer, Screen, Shows, Trails,
         };
         match command {
-            Alternate(_) | Describe | History { .. } | Shows(_) => {}
+            Alternate(_) | WindowCommand::Compare | Describe | History { .. } | Shows(_) => {}
             Cells { .. } | Declaration { .. } | Histories | Pointer | Screen(_) => {}
             Indentation(_) | ListPlaces { .. } | Nest | Trails => {}
             WindowCommand::Tab(TabCommand::List) | WindowCommand::Options(_) => {}
@@ -213,7 +215,10 @@ impl Editor {
             _ => self.may(Changes::Windows)?,
         }
         let returns = matches!(command, WindowCommand::Return);
-        if self.aside.is_some() && !returns && !matches!(command, Histories | Screen(_)) {
+        if self.aside.is_some()
+            && !returns
+            && !matches!(command, Histories | Screen(_) | WindowCommand::Compare)
+        {
             return match command {
                 WindowCommand::Close { .. } => {
                     self.aside_closes = true;

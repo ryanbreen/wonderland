@@ -378,6 +378,7 @@ impl Visual {
             rest -= self.tall(row);
             row = self.line_below(row);
         }
+        rest = rest.saturating_sub(self.missing_above(row));
         if rest >= self.tall(row) {
             // Measured: below the text it is the first row of that line.
             rest = 0;

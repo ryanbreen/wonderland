@@ -4,6 +4,7 @@
 mod again;
 mod ahead;
 mod cindent;
+mod compare;
 mod complete;
 mod console;
 mod count;

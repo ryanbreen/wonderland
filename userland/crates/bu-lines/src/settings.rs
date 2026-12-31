@@ -486,9 +486,6 @@ const KEPT: &[&str] = &[
     "define",
     "delcombine",
     "dictionary",
-    "diff",
-    "diffexpr",
-    "diffopt",
     "eadirection",
     "endoffile",
     "errorfile",
@@ -1135,6 +1132,17 @@ pub struct Local {
 }
 
 impl Local {
+    /// Take the values that another one has too.
+    pub(crate) fn take(&mut self, from: &Self) {
+        self.own = from.own.clone();
+        self.flags.extend(&from.flags);
+        self.numbers.extend(&from.numbers);
+        self.strings.extend(
+            from.strings
+                .iter()
+                .map(|(name, text)| (*name, text.clone())),
+        );
+    }
     pub(crate) fn drop_text(&mut self, name: &str) {
         self.strings.remove(name);
     }
@@ -1291,6 +1299,32 @@ impl Editor {
             }
         }
     }
+    /// The options that a file had in a window. Measured: when that compared texts, and is not in
+    /// this tab page any more, the file has those of a new window instead.
+    pub(crate) fn without_comparison(&self, mut local: Local, window: usize) -> Local {
+        let compared = local.flag("diff") == Some(true) && self.ask && !self.visiting;
+        if compared && !self.windows_here.contains(&window) {
+            let fresh = &self.settings.fresh;
+            for name in OF_WINDOW {
+                local.flags.remove(name);
+                local.numbers.remove(name);
+                local.strings.remove(name);
+                local
+                    .flags
+                    .extend(fresh.flags.get_key_value(name).map(|(k, v)| (*k, *v)));
+                local
+                    .numbers
+                    .extend(fresh.numbers.get_key_value(name).map(|(k, v)| (*k, *v)));
+                local.strings.extend(
+                    fresh
+                        .strings
+                        .get_key_value(name)
+                        .map(|(k, v)| (*k, v.clone())),
+                );
+            }
+        }
+        local
+    }
     /// Use the options of another file, but keep those that belong to the window alone.
     pub(crate) fn set_local_of_file(&mut self, mut local: Local) {
         for name in OF_WINDOW_ALONE {
@@ -1347,7 +1381,7 @@ impl Editor {
                 }
                 Some((_, _, Number(default))) => {
                     let value = local.numbers.get(name).copied().unwrap_or(default);
-                    self.store_number(name, value);
+                    self.put_number(name, value);
                 }
                 Some((_, _, Text(default))) => {
                     let held = local.strings.get(name).cloned();
@@ -1534,6 +1568,9 @@ impl Editor {
             // Vim's reference manual, undo-close-block: also with the value that it has.
             self.buffer.settle();
         }
+        self.put_number(key, n);
+    }
+    fn put_number(&mut self, key: &'static str, n: usize) {
         let all = self.is_for_all(key);
         let own = &mut self.settings.own.numbers;
         match own.get_mut(key) {
@@ -1932,6 +1969,9 @@ impl Editor {
         if key == "syntax" {
             self.syntax_set = true;
             self.tell_syntax();
+        }
+        if key == "diffopt" {
+            self.tell_comparison();
         }
         if let Some(before) = before {
             self.tell_option(key, self.settings.scope, before);
@@ -2627,9 +2667,7 @@ fn without_lacking(key: &str, value: &[u8]) -> Option<Vec<u8>> {
         "breakindentopt" => part.starts_with(b"list:"),
         // One row of a line that has many.
         "cursorlineopt" => part == b"screenline",
-        // Differences between two texts.
-        "foldmethod" => part == b"diff",
-        "fillchars" => starts(part, &["stl:", "stlnc:", "diff:"]),
+        "fillchars" => starts(part, &["stl:", "stlnc:"]),
         // Folders above one, as in tags.
         "path" => part.contains(&b';'),
         // Either every bell is off, or none is.
@@ -2695,8 +2733,16 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "matchpairs" => pairs(value).is_some(),
         "iskeyword" => super::classes::words(value).is_some(),
         "fillchars" => FillChars::parse(value).is_some(),
-        // Differences between two texts are not here.
-        "foldmethod" => [&b"manual"[..], b"indent", b"expr", b"marker", b"syntax"].contains(&value),
+        "foldmethod" => [
+            &b"manual"[..],
+            b"indent",
+            b"expr",
+            b"marker",
+            b"syntax",
+            b"diff",
+        ]
+        .contains(&value),
+        "diffopt" => super::compare::How::parse(value).is_some(),
         "foldmarker" => super::folds::markers(value).is_some(),
         "foldclose" => value.is_empty() || value == b"all",
         "foldopen" => value.split(|&b| b == b',').all(|part| {
@@ -2912,6 +2958,8 @@ pub struct FillChars {
     pub foldopen: char,
     pub foldclose: char,
     pub foldsep: char,
+    /// The rows for lines that only another text has.
+    pub diff: char,
 }
 
 impl Default for FillChars {
@@ -2924,6 +2972,7 @@ impl Default for FillChars {
             foldopen: '-',
             foldclose: '+',
             foldsep: '|',
+            diff: '-',
         }
     }
 }
@@ -2944,6 +2993,7 @@ impl FillChars {
                 "foldopen" => all.foldopen = c,
                 "foldclose" => all.foldclose = c,
                 "foldsep" => all.foldsep = c,
+                "diff" => all.diff = c,
                 _ => return None,
             }
             rest = after_comma(chars.as_str())?;

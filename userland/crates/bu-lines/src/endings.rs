@@ -66,10 +66,12 @@ impl Kind {
             | "xit" | "exit" | "saveas" | "split" | "vsplit" | "sview" | "new" | "vnew"
             | "tabnew" | "tabedit" | "source" | "recover" | "args" | "argadd" | "argedit"
             | "badd" | "balt" | "arglocal" | "argglobal" | "mksession" | "mkview" | "mkexrc"
-            | "mkvimrc" | "file" | "wnext" => Self::Files,
+            | "mkvimrc" | "file" | "wnext" | "diffsplit" | "diffpatch" => Self::Files,
             "argdelete" => Self::Arguments,
             "cd" | "chdir" => Self::Folders,
-            "buffer" | "sbuffer" | "bdelete" | "bwipeout" | "bunload" => Self::Buffers,
+            "buffer" | "sbuffer" | "bdelete" | "bwipeout" | "bunload" | "diffget" | "diffput" => {
+                Self::Buffers
+            }
             "set" | "setlocal" | "setglobal" => Self::Options,
             "setfiletype" => Self::Types,
             "colorscheme" => Self::Schemes,

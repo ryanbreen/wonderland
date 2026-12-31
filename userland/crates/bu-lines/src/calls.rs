@@ -95,7 +95,7 @@ impl Editor {
         self.calls.insert((option, text.to_vec()), callee);
     }
     /// The value of an expression that an option has, with variables of v: for it.
-    fn ask_option(
+    pub(crate) fn ask_option(
         &mut self,
         option: &'static str,
         own: &[(&str, Value)],

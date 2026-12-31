@@ -85,11 +85,16 @@ impl Buffer {
     }
 
     /// Take the place of another text: its registers are for all files, and so is the clock
-    /// that names lines, so that a name is never used twice.
-    fn succeed(&mut self, old: &mut Buffer) {
-        old.finish();
+    /// that names lines, so that a name is never used twice. The change that has started in
+    /// the old one is finished, unless this is a short visit.
+    fn succeed(&mut self, old: &mut Buffer, visit: bool) {
+        if !visit {
+            old.finish();
+        }
         let held = old.hold(false);
-        old.finish();
+        if !visit {
+            old.finish();
+        }
         std::mem::swap(&mut self.registers, &mut old.registers);
         self.clock = self.clock.max(old.clock);
         self.hold(held);
@@ -115,6 +120,8 @@ pub(crate) struct Other {
     local: Local,
     /// It was never edited since it is known. It takes the options of a new file once it is.
     unused: bool,
+    /// The window that it was in last.
+    window: usize,
 }
 
 impl Other {
@@ -132,6 +139,7 @@ impl Other {
             recovery: Default::default(),
             local,
             unused: true,
+            window: 0,
         }
     }
     pub fn is_modified(&self) -> bool {
@@ -948,7 +956,9 @@ impl Editor {
             result?;
         }
         let mut options = match self.other_file(number) {
-            Some(other) if !other.unused => other.local.clone(),
+            Some(other) if !other.unused => {
+                self.without_comparison(other.local.clone(), other.window)
+            }
             None if number == self.number => self.local(),
             _ => self.settings.fresh(),
         };
@@ -1168,6 +1178,13 @@ impl Editor {
         let known = self.name.is_empty() || self.disk != Disk::Unread || !self.buffer.is_empty();
         known.then_some((self.buffer.dot.max(1), self.cursor))
     }
+    /// A window closed without the cursor: its options are those of the file from now on.
+    pub fn leave_options(&mut self, file: usize, window: usize, options: &Local) {
+        if let Some(other) = self.others.iter_mut().find(|other| other.number == file) {
+            other.local.take(options);
+            other.window = window;
+        }
+    }
     /// Take the file that is edited out of the editor.
     fn stash(&mut self, keep: bool) -> Other {
         let left = match keep {
@@ -1179,7 +1196,7 @@ impl Editor {
         // Nothing is left of a text without a name.
         let vacant = !keep && self.name.is_empty();
         let mut next = Buffer::default();
-        next.succeed(&mut self.buffer);
+        next.succeed(&mut self.buffer, self.visiting);
         let old = std::mem::replace(&mut self.buffer, next);
         Other {
             number: self.number,
@@ -1200,6 +1217,7 @@ impl Editor {
             },
             local: self.local(),
             unused: false,
+            window: self.window_id,
         }
     }
     /// Make another file the one that is edited.
@@ -1217,12 +1235,12 @@ impl Editor {
         // Vim asks about the files that are left until the last one was open.
         self.all_seen |= self.arguments.len() > 1 && self.arguments.last() == Some(&self.name);
         if let Some(mut text) = next.text {
-            text.succeed(&mut self.buffer);
+            text.succeed(&mut self.buffer, self.visiting);
             self.buffer = text;
         }
         let local = match next.unused {
             true => self.settings.fresh(),
-            false => next.local,
+            false => self.without_comparison(next.local, next.window),
         };
         self.set_local_of_file(local);
     }
@@ -2374,15 +2392,18 @@ impl Editor {
         let next = self.others.remove(at);
         let own = (self.other, self.cursor, self.place, self.jumping);
         self.jumping = true;
+        let within = std::mem::replace(&mut self.visiting, true);
         let current = self.stash(true);
         let home = current.number;
         self.add(current);
         self.adopt(next);
+        self.visiting = within;
         self.homes.push(home);
         let before = (self.number, self.buffer.revision());
         let result = run(self);
         self.recovery.aside |= before != (self.number, self.buffer.revision());
         self.homes.pop();
+        self.visiting = true;
         let done = self.stash(true);
         self.add(done);
         let at = self.others.iter().position(|o| o.number == home);
@@ -2390,6 +2411,7 @@ impl Editor {
             let back = self.others.remove(at);
             self.adopt(back);
         }
+        self.visiting = within;
         (self.other, self.cursor, self.place, self.jumping) = own;
         Some(result)
     }

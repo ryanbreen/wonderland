@@ -133,6 +133,7 @@ impl Visual {
         let last = self.windows.pages.iter().position(|page| page.id == last);
         self.editor.windows = self.windows.count();
         self.editor.tab = self.windows.page + 1;
+        self.editor.page_id = self.windows.page_id();
         self.editor.tabs = self.page_count();
         self.editor.last_tab = last.map_or(0, |at| at + 1);
     }

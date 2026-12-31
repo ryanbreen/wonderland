@@ -1719,6 +1719,25 @@ impl Editor {
         }
         Ok(Value::Function(Rc::new(callee)))
     }
+    /// How many cells of the last row a message can take before the editor asks for a key. Measured:
+    /// showcmd and a ruler that has no status line to be in need some.
+    fn echo_space(&self) -> i64 {
+        let below = match self.num("laststatus") {
+            0 => true,
+            1 => self.windows_here.len() < 2,
+            _ => false,
+        };
+        let ruler = below && self.flag("ruler");
+        let width = asked_width(self.value("rulerformat")).unwrap_or(17);
+        let keys = self.flag("showcmd") && matches!(self.value("showcmdloc"), b"" | b"last");
+        let used = match (ruler, keys) {
+            (true, true) => width + 11,
+            (true, false) => width + 1,
+            (false, true) => 11,
+            (false, false) => 0,
+        };
+        self.screen_columns() as i64 - 1 - used as i64
+    }
     /// The value of v: with a name, if there is one.
     fn own_variable(&self, name: &[u8]) -> Option<Value> {
         use super::script;
@@ -1749,7 +1768,17 @@ impl Editor {
             b"operator" => Text(self.given.2.clone()),
             // No session is ever loaded.
             b"errmsg" | b"this_session" => Text(Vec::new()),
-            b"warningmsg" | b"statusmsg" => Text(Vec::new()),
+            b"beval_text" | b"charconvert_from" | b"charconvert_to" | b"fname" | b"swapchoice"
+            | b"swapcommand" | b"swapname" | b"termblinkresp" | b"termrbgresp" | b"termrfgresp"
+            | b"termstyleresp" | b"warningmsg" | b"statusmsg" => Text(Vec::new()),
+            b"beval_bufnr" | b"beval_col" | b"beval_lnum" | b"beval_winid" | b"beval_winnr"
+            | b"mouse_col" | b"mouse_lnum" | b"mouse_win" | b"mouse_winid" => Number(0),
+            b"sizeofint" => Number(4),
+            b"sizeoflong" | b"sizeofpointer" => Number(8),
+            b"stacktrace" => Vec::new().into(),
+            b"echospace" => Number(self.echo_space()),
+            b"t_job" => Number(8),
+            b"t_channel" => Number(9),
             b"shell_error" => Number(0),
             b"searchforward" => Number(1),
             b"oldfiles" => Vec::new().into(),
@@ -1759,7 +1788,7 @@ impl Editor {
             b"hlsearch" => self.flag("hlsearch").into(),
             b"vim_did_enter" => (!self.starting && !self.opening).into(),
             b"servername" => Text(Vec::new()),
-            b"lang" | b"ctype" | b"lc_time" => {
+            b"lang" | b"ctype" | b"lc_time" | b"collate" => {
                 let name = ["LC_ALL", "LC_CTYPE", "LANG"]
                     .iter()
                     .find_map(std::env::var_os);
@@ -1767,6 +1796,7 @@ impl Editor {
             }
             b"foldstart" | b"foldend" | b"foldlevel" | b"lnum" => Number(0),
             b"folddashes" => Text(Vec::new()),
+            b"fname_in" | b"fname_new" | b"fname_diff" | b"fname_out" => Text(Vec::new()),
             b"scrollstart" | b"termresponse" => Text(Vec::new()),
             b"prevcount" => Number(self.count_before as i64),
             b"profiling" | b"windowid" | b"dying" | b"testing" => Number(0),
@@ -1858,6 +1888,15 @@ impl Editor {
     }
 }
 
+/// How wide rulerformat makes the ruler: the number of %10( at its start.
+fn asked_width(format: &[u8]) -> Option<usize> {
+    let rest = format.strip_prefix(b"%")?;
+    let rest = rest.strip_prefix(b"-").unwrap_or(rest);
+    let end = rest.iter().position(|b| !b.is_ascii_digit())?;
+    let width = std::str::from_utf8(&rest[..end]).ok()?.parse().ok()?;
+    Some(width).filter(|_| rest[end] == b'(')
+}
+
 /// The variables with v: that a script can change.
 const SETTABLE: &[&[u8]] = &[
     b"errmsg",
@@ -1920,6 +1959,40 @@ const OWN_NAMES: &[&str] = &[
     "foldlevel",
     "lnum",
     "folddashes",
+    "fname_in",
+    "beval_text",
+    "charconvert_from",
+    "charconvert_to",
+    "fname",
+    "swapchoice",
+    "swapcommand",
+    "swapname",
+    "termblinkresp",
+    "termrbgresp",
+    "termrfgresp",
+    "termstyleresp",
+    "warningmsg",
+    "statusmsg",
+    "beval_bufnr",
+    "beval_col",
+    "beval_lnum",
+    "beval_winid",
+    "beval_winnr",
+    "mouse_col",
+    "mouse_lnum",
+    "mouse_win",
+    "mouse_winid",
+    "collate",
+    "echospace",
+    "sizeofint",
+    "sizeoflong",
+    "sizeofpointer",
+    "stacktrace",
+    "t_channel",
+    "t_job",
+    "fname_new",
+    "fname_diff",
+    "fname_out",
     "scrollstart",
     "termresponse",
     "prevcount",

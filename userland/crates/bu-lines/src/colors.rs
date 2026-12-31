@@ -158,8 +158,12 @@ pub enum Part {
     CursorLineSign,
     QuickFixLine,
     Conceal,
+    DiffAdd,
+    DiffChange,
+    DiffDelete,
+    DiffText,
 }
-const PARTS: [&str; 41] = [
+const PARTS: [&str; 45] = [
     "Normal",
     "NonText",
     "EndOfBuffer",
@@ -201,6 +205,10 @@ const PARTS: [&str; 41] = [
     "CursorLineSign",
     "QuickFixLine",
     "Conceal",
+    "DiffAdd",
+    "DiffChange",
+    "DiffDelete",
+    "DiffText",
 ];
 
 /// The kinds of words in code, each with the letter that stands for it in the tables of
