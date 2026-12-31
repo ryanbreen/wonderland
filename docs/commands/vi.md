@@ -4,7 +4,7 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 218 of its [319 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 314 of its [319 test cases](../../userland/vi/suite).
 
 > [!NOTE]
 > **What's missing:** Vim9 script, the lists of errors of `:make` and `:grep`, `:syntax` rules of your own, signs, sessions, spelling, comparing texts, terminals, jobs, and pop-up windows, and the parts of plug-ins that need them. [Limits](#limits) has more.

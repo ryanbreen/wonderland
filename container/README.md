@@ -83,7 +83,6 @@ that made them.
   work, but another user cannot become root with them. That user cannot use `crontab`, `at`, or `batch` either.
 - `killall /usr/bin/sleep` and `start-stop-daemon --stop --exec /usr/bin/sleep` go by the file that
   a process runs, so ours and Debian's find each `sleep` of ours, and no `debian-sleep`.
-- Our `atd` runs the jobs of our `at`, and not those of `debian-at`. For these, start `debian-atd`.
 - `service NAME stop` can leave a server running that has another user than root, such as lighttpd, and does
   not say so. A plain container does not let root see which file such a process runs, so neither our
   `start-stop-daemon` nor Debian's finds it. With `docker run --cap-add SYS_PTRACE` both do.

@@ -29,7 +29,7 @@ see the [status](../README.md#status).
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 386 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 392 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -71,7 +71,7 @@ the one that these cases were run from.
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 99 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
 | [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 325 | `bash rbash` |
-| [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 348 | `ex vi view xxd` |
+| [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 444 | `ex vi view xxd` |
 | [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 130 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 82 | `ed red` |
 | [hexedit](https://github.com/pixel/hexedit/tags) | 1.6 | same | hexedit 1.6-2 | 15 | `hexedit` |
@@ -138,7 +138,7 @@ the one that these cases were run from.
 | [ipcalc-ng](https://gitlab.com/ipcalc/ipcalc/-/tags) | 1.0.3 | same | ipcalc-ng 1.0.3-2+b1 | 56 | `ipcalc` |
 | [NTPsec](https://ftp.ntpsec.org/pub/releases/) | 1.2.3 | same | ntpsec 1.2.3+dfsg1-8 | 3 | `ntpd` |
 | [rdate](https://github.com/resurrecting-open-source-projects/openrdate/tags) | 1.11 | same | rdate 1:1.11-3+b1 | 17 | `rdate` |
-| [Sendmail](https://ftp.sendmail.org/) | 8.18.1 | same | sendmail-bin 8.18.1-6+b1 | 17 | `mailq newaliases sendmail` |
+| [Sendmail](https://ftp.sendmail.org/) | 8.18.1 | same | sendmail-bin 8.18.1-6+b1 | 19 | `mailq newaliases sendmail` |
 | [GNU Binutils](https://ftp.gnu.org/gnu/binutils/) | 2.44 | same | binutils 2.44-3 | 301 | `addr2line ar c++filt cxxfilt elfedit nm objcopy objdump ranlib readelf size strings strip` |
 | [e2fsprogs](https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/) | 1.47.2 | same | e2fsprogs 1.47.2-3+b12, logsave 1.47.2-3+b12 | 304 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck-ext2 fsck-ext3 fsck-ext4 fsck.ext2 fsck.ext3 fsck.ext4 logsave lsattr mke2fs mkfs-ext2 mkfs-ext3 mkfs-ext4 mkfs.ext2 mkfs.ext3 mkfs.ext4 mklost+found mklost-found resize2fs tune2fs` |
 | [dosfstools](https://github.com/dosfstools/dosfstools/releases) | 4.2 | same | dosfstools 4.2-1.2 | 121 | `dosfsck dosfslabel fatlabel fsck-fat fsck-msdos fsck-vfat fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs-fat mkfs-msdos mkfs-vfat mkfs.fat mkfs.msdos mkfs.vfat` |
@@ -285,7 +285,7 @@ runs.
 | `skill` | macOS | 2 | unknown | No record says. |
 | `snice` | FreeBSD | 2 | unknown | No record says. |
 | `snice` | macOS | 2 | unknown | No record says. |
-| `sshd` | FreeBSD | 6 | unknown | No record says. |
+| `sshd` | FreeBSD | 5 | unknown | No record says. |
 | `strace` | Breenix | 2 | Breenix 0.1 | The original's output, with the calls that a program makes as it starts there, which the case traces. |
 | `stty` | FreeBSD | 30 | FreeBSD 15.2 | Terminal settings measured with the system's own `stty`: see the [observations](portable/freebsd-vm.md#core-replay). |
 | `stty` | macOS | 25 | macOS 27.0.1 | Terminal settings measured with the system's own `stty`: see the [observations](../userland/stty/suite/hosts/macos/README.md). |
@@ -351,7 +351,7 @@ written by hand.
 | `loadkeys` | kbd 2.7.1 | 2 | `us uk de fr dvorak default overlay bad-map` |
 | `lscpu` | util-linux 2.41.5 | 38 | `extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches` |
 | `lsipc` | util-linux 2.41.5 | 10 | `segment queue semaphore-set` |
-| `mail` | bsd-mailx 8.1.2-0.20220412cvs | 39 | `control ranges exists exists-not only-headers greeting unknown-option help version` |
+| `mail` | bsd-mailx 8.1.2-0.20220412cvs | 39 | `control ranges exists exists-not only-headers greeting read-mime shell-files reply-mime send-files send-typed-files send-no-file unknown-option help version` |
 | `mpstat` | sysstat 12.7.5 | 4 | `usage` |
 | `ncdu` | ncdu 1.22 | 51 | `help version says-folder says-import help-window says-bad-export says-dumb` |
 | `nft` | nftables 1.1.3 | 486 | `change-reset-after-list change-reset-beside change-reset-counters change-reset-monitor change-reset-range change-reset-rules help monitor-xml optimize option-wrong own-bits own-dscp own-families own-get-absent own-get-mistake own-interface own-kept own-knows own-listed-json own-listed-numbers own-listed-text own-longer own-lost own-messages own-name own-names own-narrow own-protocols own-reset-counters own-reset-rules own-times version version-build` |
@@ -379,7 +379,7 @@ written by hand.
 | `top` | procps 4.0.4 | 49 | `help geometry once keys` |
 | `unzip` | none | 125 | `password-ask password-ask-none password-ask-empty` |
 | `uptime` | procps 4.0.4 | 2 | `operand` |
-| `vi` | none | 218 | `recover-edit term hangup window-long scriptout-joined` |
+| `vi` | none | 314 | `recover-edit term hangup window-long scriptout-joined` |
 | `watchdog` | watchdog 5.16 | 13 | `stop` |
 | `whiptail` | newt 0.52.25 | 51 | `help version says-nothing says-missing says-number says-huge says-two says-file says-no-terminal` |
 | `zip` | none | 102 | `sealed-ask sealed-differ` |

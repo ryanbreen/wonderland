@@ -32,7 +32,9 @@ sendmail took it.
 A job goes on when atd ends or another atd takes its place. The new one waits for its end, and sends the output.
 .PP
 A job belongs to an account by name and number. When the account is gone, or its number has another name now, the job
-does not run and stays, and the log names it. root can remove it with atrm(1).
+does not run and stays, and the log names it. root can remove it with atrm(1). A job that the at of Debian made has only the
+number, and runs for the account that has it now, as with the original. When a user other than root makes one, that
+at cannot wake this atd, which finds the job within a minute.
 .PP
 A full disk does not end atd, and jobs still start. The output of a job for which there is no room is lost: the
 log says so when its file cannot be made, and a job that writes more than fits sees the error itself, as with the original. What

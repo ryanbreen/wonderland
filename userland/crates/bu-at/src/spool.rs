@@ -371,6 +371,11 @@ impl Spool {
         };
         file.write_all(format!("{number:05x}\n").as_bytes())
     }
+    /// Whether the at of Debian uses the folder too, whose file of the last number is not root's. When
+    /// a user calls it, it may not send root's atd a signal, and it knows nothing of the pipe.
+    pub fn has_another(&self) -> bool {
+        !self.is_private && fs::symlink_metadata(self.dir.join(LAST)).is_ok_and(|status| status.uid() != 0)
+    }
     /// Tell atd that there is something new. The answer is whether an atd listens.
     pub fn wake(&self) -> bool {
         let pipe = OpenOptions::new()

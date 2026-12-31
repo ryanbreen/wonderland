@@ -533,7 +533,7 @@ atq	-q	-q: -o: --spool: -h,--help -V,--version
 atrm	--spool	--spool: -h,--help -V,--version
 batch	-f -q -m	-q: -f: -u: -m -M -v --spool: -h,--help -V,--version
 atd	-l -b -f	-l: -b: -d -f -s --spool: -h,--help -V,--version
-mail	-s -c -b -a -f -u -e -H -N	-s: -c: -b: -a: -r: -E -v -f -u: -e -H -N -I -i -n -d --help --version
+mail	-s -c -b -a -A -f -u -e -H -N	-s: -A: -c: -b: -a: -r: -E -v -f -u: -e -H -N -I -i -n -d --help --version
 telinit	@level	@level -t: -e:
 tracepath	-4 -n -b -l -m -p	-4 -6 -n -b -l: -m: -p: -V
 clockdiff	-I -T	-o -o1 -T:,--time-format: -I -h,--help -V,--version
