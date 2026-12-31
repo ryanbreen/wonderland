@@ -241,7 +241,7 @@ impl<'a> Editor<'a> {
                         Some(before) => put(&mut b, before + 4, i + length - before & 0xffff),
                         None => put32(&mut b, i, 0),
                     }
-                    self.v.stage_page(at, b, seed);
+                    self.v.stage_page(at, b, seed)?;
                     return Ok(());
                 }
                 before = Some(i);
@@ -274,7 +274,7 @@ impl<'a> Editor<'a> {
         self.near(n);
         let at = self.v.fresh(1)?.start;
         let inode = self.v.new_folder(at, 0o755);
-        self.v.empty_folder(n, at, dir, &inode);
+        self.v.empty_folder(n, at, dir, &inode)?;
         self.v.stage_inode(n, inode)?;
         self.name(dir, name, n)?;
         self.count_folder(dir, true)?;
@@ -530,7 +530,7 @@ impl<'a> Editor<'a> {
         }
         put32(&mut b, 12, above);
         let seed = self.v.seed(n, &inode);
-        self.v.stage_page(at, b, seed);
+        self.v.stage_page(at, b, seed)?;
         Ok(())
     }
     /// Write all changes.

@@ -1,5 +1,6 @@
 //! Blocks of entries that are damaged. One is written again from the entries that
 //! can still be read in it. From the kernel.org ext4 documentation.
+use super::super::files::is_inline;
 use super::super::layout::*;
 use super::super::*;
 use super::folders::{entry, SEALED, TAIL, TAIL_KIND};
@@ -210,8 +211,11 @@ impl Volume<'_> {
                 );
             }
         }
-        let mut new = vec![0; self.disk.size];
-        let tail = if self.disk.has_sums() { TAIL } else { 0 };
+        // The entries of a directory can lie in its inode.
+        let inline = is_inline(&self.inode(n)?);
+        let sums = self.disk.has_sums() && !inline;
+        let mut new = vec![0; if inline { b.len() } else { self.disk.size }];
+        let tail = if sums { TAIL } else { 0 };
         let end = new.len() - tail;
         if tail > 0 {
             put32(&mut new, end + 4, TAIL_KIND);

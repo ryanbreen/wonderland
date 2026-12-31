@@ -655,7 +655,7 @@ pub(super) struct Attribute {
 }
 /// Read the entries that begin at `at`, with values that are counted from
 /// `base`, and refuse those that do not fit.
-fn attributes(
+pub(super) fn attributes(
     data: &[u8],
     mut at: usize,
     base: usize,

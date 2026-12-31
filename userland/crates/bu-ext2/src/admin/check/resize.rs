@@ -706,10 +706,18 @@ impl Volume<'_> {
         }
         for i in 0..self.folders.len() {
             let n = self.folders[i].node;
+            let inode = self.inode(n)?;
+            if files::is_inline(&inode) {
+                let now = moved.get(&n).copied().unwrap_or(n);
+                let mut b = self.inline_page(now)?;
+                if lead_to(&mut b, &moved) {
+                    self.stage_inline(now, b)?;
+                }
+                continue;
+            }
             if moved.contains_key(&n) && self.disk.has_sums() {
                 continue;
             }
-            let inode = self.inode(n)?;
             let seed = self.seed(n, &inode);
             for run in self.disk.map(self.f, n, &inode)? {
                 let files::Use::Data(_) = run.place else {
@@ -719,7 +727,7 @@ impl Volume<'_> {
                 for (i, b) in data.chunks_exact(self.disk.size).enumerate() {
                     let mut b = b.to_vec();
                     if lead_to(&mut b, &moved) {
-                        self.stage_page(run.block + i, b, seed);
+                        self.stage_page(run.block + i, b, seed)?;
                         pages.extend(self.disk.staged.remove_entry(&(run.block + i)));
                     }
                 }
@@ -749,7 +757,7 @@ impl Volume<'_> {
         self.take_inode(to, folder)?;
         self.stage_inode(to, inode.clone())?;
         let nodes = files::has_extents(&inode) && parts.iter().any(|part| part.first.is_none());
-        if !self.disk.has_sums() || !folder && !list && !nodes {
+        if !self.disk.has_sums() || files::is_inline(&inode) || !folder && !list && !nodes {
             return Ok(());
         }
         let seed = self.seed(to, &inode);
@@ -766,7 +774,7 @@ impl Volume<'_> {
                     if folder {
                         let mut b = self.block(part.block + done + i)?;
                         lead_to(&mut b, moved);
-                        self.stage_page(at, b, seed);
+                        self.stage_page(at, b, seed)?;
                     } else {
                         self.empty_list(to, &inode, at);
                     }

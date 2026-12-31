@@ -3,7 +3,7 @@
 //! goes on in their time of deletion, and ext4 can list them in a file: see
 //! "Orphan file" in the kernel.org ext4 documentation.
 use super::super::files::{
-    attribute_block, has_extents, is_directory, length, mode, Use, ATTRIBUTES,
+    attribute_block, has_extents, is_directory, is_inline, length, mode, Use, ATTRIBUTES,
 };
 use super::super::layout::*;
 use super::super::*;
@@ -205,7 +205,7 @@ impl Volume<'_> {
         // A directory and a symbolic link are never cut short.
         let keep = match named {
             false => 0,
-            true if kind != 8 => return Ok(self.unchain(n, inode).is_ok()),
+            true if kind != 8 || is_inline(&inode) => return Ok(self.unchain(n, inode).is_ok()),
             true => length(&inode).div_ceil(size),
         };
         let runs = self.disk.map(self.f, n, &inode)?;

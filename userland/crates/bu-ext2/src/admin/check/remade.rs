@@ -1,7 +1,7 @@
 //! What the volume keeps for itself in inodes, and what is made again when it is
 //! damaged: the journal, and the room for the table of the groups to grow. From
 //! the kernel.org ext4 documentation.
-use super::super::files::{attribute_block, mode, Use};
+use super::super::files::{attribute_block, length, mode, Use};
 use super::super::layout::*;
 use super::super::*;
 use super::maps::seek;
@@ -354,7 +354,30 @@ impl Volume<'_> {
             return Ok(());
         }
         let mut inode = self.inode(n)?;
-        if word(&inode, 26) == 0 || self.orphan_file_fits()? {
+        if word(&inode, 26) == 0 {
+            return Ok(());
+        }
+        if self.orphan_file_fits()? {
+            // It has no holes, and is as long as its blocks.
+            let runs = self.disk.map(self.f, n, &inode)?;
+            let count: usize = runs
+                .iter()
+                .filter(|run| matches!(run.place, Use::Data(_)))
+                .map(|run| run.count)
+                .sum();
+            let (said, right) = (length(&inode), count * self.disk.size);
+            let whole = runs.iter().all(|run| match run.place {
+                Use::Data(first) => first + run.count <= count,
+                _ => true,
+            });
+            if said != right && whole {
+                let text = format!("Inode {n}, i_size is {said}, should be {right}.");
+                if self.ask(Problem::new(text))? {
+                    put32(&mut inode, 4, right & 0xffff_ffff);
+                    put32(&mut inode, 108, right >> 32);
+                    self.stage_inode(n, inode)?;
+                }
+            }
             return Ok(());
         }
         if self.names()?[n] != 0 {

@@ -1,7 +1,7 @@
 //! Directories without the room that deleted names left, and files with trees of
 //! extents in the place of blocks of pointers. Both are written to free blocks,
 //! so that the old ones are whole until the inode leads to the new ones.
-use super::super::files::has_extents;
+use super::super::files::{has_extents, is_inline};
 use super::super::layout::*;
 use super::super::*;
 use super::folders::{entry, TAIL, TAIL_KIND};
@@ -161,6 +161,9 @@ impl Volume<'_> {
             // Each entry has a hash behind its name.
             return Ok(());
         }
+        if is_inline(&inode) {
+            return Ok(());
+        }
         let Some(blocks) = self.blocks_of(n, &inode).filter(|b| !b.is_empty()) else {
             return Ok(());
         };
@@ -183,7 +186,7 @@ impl Volume<'_> {
         };
         let seed = self.seed(n, &inode);
         if pages.len() == 1 && blocks.len() == 1 && !self.is_indexed(&inode) {
-            self.stage_page(blocks[0], pages.concat(), seed);
+            self.stage_page(blocks[0], pages.concat(), seed)?;
             self.tally.modified = true;
             return Ok(());
         }
@@ -217,7 +220,7 @@ impl Volume<'_> {
             });
             first += found.len();
             for (at, page) in found.zip(&mut pages) {
-                self.stage_page(at, page, seed);
+                self.stage_page(at, page, seed)?;
             }
         }
         for left in self.remake(n, &new, pool, true)? {
@@ -468,7 +471,7 @@ impl Volume<'_> {
     }
     fn convert_file(&mut self, n: usize) -> Result<()> {
         let mut inode = self.inode(n)?;
-        if has_extents(&inode) || self.disk.fast_link(&inode).is_some() {
+        if has_extents(&inode) || is_inline(&inode) || self.disk.fast_link(&inode).is_some() {
             return Ok(());
         }
         let (data, mut pool): (Vec<_>, Vec<_>) = self

@@ -2,7 +2,7 @@
 //! the names: see "Extended Attribute Inodes" and "Extended Attributes" in the kernel.org ext4
 //! documentation. No directory names such an inode. It counts the attributes that lead to it in
 //! place of a time, and has the checksum of the value in place of another one.
-use super::super::files::{attribute_block, extra, mode, ATTRIBUTES};
+use super::super::files::{attribute_block, extra, has_extents, mode, ATTRIBUTES};
 use super::super::layout::*;
 use super::super::*;
 use super::inodes::kind;
@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const LONGEST: usize = 1 << 24;
 
 /// Where the entries of a list of attributes begin, up to the first that is cut off.
-fn entries(data: &[u8], mut at: usize) -> Vec<usize> {
+pub(super) fn entries(data: &[u8], mut at: usize) -> Vec<usize> {
     let mut found = Vec::new();
     while let Some(entry) = data.get(at..at + 16).filter(|e| long(e, 0) != 0) {
         found.push(at);
@@ -43,7 +43,7 @@ fn fits(entry: &[u8], words: &[u8], hash: usize) -> bool {
     attribute(name, words) as usize == hash || attribute_signed(name, words) as usize == hash
 }
 /// The hash that the entry at `at` should have, if it has another one. Its value lies beside it.
-fn wrong(data: &[u8], at: usize, base: usize) -> Option<usize> {
+pub(super) fn wrong(data: &[u8], at: usize, base: usize) -> Option<usize> {
     let entry = &data[at..at + 16 + usize::from(data[at])];
     let (start, size, hash) = (base + word(entry, 2), long(entry, 8), long(entry, 12));
     let value = if size == 0 {
@@ -192,6 +192,36 @@ impl Volume<'_> {
             }
         }
         Ok((found, blocks, changed))
+    }
+    /// How many blocks the value in an inode takes, if its checksum shows that its size is
+    /// right, and extents lead to more. Then those are what is wrong.
+    pub fn length_of_value(&mut self, v: usize, inode: &[u8]) -> Option<usize> {
+        let size = self.disk.size;
+        let len = long(inode, 4);
+        let count = len.div_ceil(size);
+        let more = has_extents(inode)
+            && word(inode, 46) == 0
+            && inode[52..100]
+                .chunks_exact(12)
+                .take(word(inode, 42))
+                .any(|e| long(e, 0) + word(e, 4) > count);
+        if !more || len == 0 || len > LONGEST || long(inode, 108) != 0 {
+            return None;
+        }
+        let mut data = Vec::new();
+        let mut sink = |part: Option<&[u8]>, count: usize| {
+            match part {
+                Some(part) => data.extend_from_slice(part),
+                None => data.resize(data.len() + count.min(len), 0),
+            }
+            if data.len() >= len {
+                return Err(bad());
+            }
+            Ok(())
+        };
+        let _ = self.disk.contents(self.f, v, inode, &mut sink);
+        let value = data.get(..len)?;
+        (crc32c(self.disk.seed, value) as usize == long(inode, 8)).then_some(count)
     }
     /// Check the inode with the value of an entry. The answer is the size and the hash that the
     /// entry should have, or nothing if there is no such value.

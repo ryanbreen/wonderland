@@ -115,7 +115,7 @@ impl Volume<'_> {
                 if self.ask(Problem::new(text).clear().stop())? {
                     let mut b = self.block(blocks[*page])?;
                     put32(&mut b, *at, 0);
-                    self.stage_page(blocks[*page], b, seed);
+                    self.stage_page(blocks[*page], b, seed)?;
                     self.redo = true;
                 }
                 continue;
@@ -145,7 +145,7 @@ impl Volume<'_> {
             let mut b = self.block(blocks[*page])?;
             b[at + 6] = new.len() as u8;
             b[at + 8..at + 8 + new.len()].copy_from_slice(&new);
-            self.stage_page(blocks[*page], b, seed);
+            self.stage_page(blocks[*page], b, seed)?;
             taken.insert(new);
         }
         Ok(())

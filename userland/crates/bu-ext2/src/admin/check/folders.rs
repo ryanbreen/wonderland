@@ -1,8 +1,9 @@
 //! The second pass: the entries of directories, and the index of a large one.
-use super::super::files::{attribute_block, has_extents, mode};
+use super::super::files::{attribute_block, has_extents, is_inline, mode};
 use super::super::layout::*;
 use super::super::*;
 use super::copies::copied_seed;
+use super::inline::{APART, REST};
 use super::inodes::kind;
 use super::maps::{KIND, ODD, USED};
 use super::pages::name_by_room;
@@ -303,6 +304,9 @@ impl Volume<'_> {
         Some(runs.into_iter().flatten().collect())
     }
     fn runs_of(&mut self, n: usize, inode: &[u8]) -> Option<Vec<Range<usize>>> {
+        if is_inline(inode) {
+            return Some(vec![APART + n..APART + n + 1]);
+        }
         let (mut runs, mut next) = (Vec::new(), 0);
         for run in self.disk.map(self.f, n, inode).ok()? {
             if let super::super::files::Use::Data(first) = run.place {
@@ -391,7 +395,7 @@ impl Volume<'_> {
     /// Turn the blocks of an index into blocks of entries. The entries are found
     /// without it, only more slowly.
     pub fn flatten(&mut self, n: usize) -> Result<()> {
-        if !self.disk.has_sums() {
+        if !self.disk.has_sums() || is_inline(&self.inode(n)?) {
             // An index looks like entries that hold nothing.
             return Ok(());
         }
@@ -410,7 +414,7 @@ impl Volume<'_> {
             }
             b[size - TAIL..].fill(0);
             put32(&mut b, size - 8, TAIL_KIND);
-            self.stage_page(at, b, seed);
+            self.stage_page(at, b, seed)?;
         }
         Ok(())
     }
@@ -421,7 +425,10 @@ impl Volume<'_> {
         long(b, at) == 0 && long(b, at + 4) == TAIL_KIND && !root && !is_node(b)
     }
     /// Give a block of entries its checksum, and stage it.
-    pub fn stage_page(&mut self, at: usize, mut b: Vec<u8>, seed: u32) {
+    pub fn stage_page(&mut self, at: usize, mut b: Vec<u8>, seed: u32) -> Result<()> {
+        if at >= APART {
+            return self.stage_inline(at - APART, b);
+        }
         if self.disk.has_sums() {
             let end = b.len() - TAIL;
             if self.has_tail(&b) {
@@ -435,6 +442,7 @@ impl Volume<'_> {
             }
         }
         self.stage(at, b);
+        Ok(())
     }
 
     pub fn is_indexed(&self, inode: &[u8]) -> bool {
@@ -447,7 +455,9 @@ impl Volume<'_> {
         let mut sound = true;
         let mut end = b.len();
         let mut again = false;
-        if self.disk.has_sums() {
+        // The inode has the checksum of what lies in it.
+        let sums = self.disk.has_sums() && block < APART;
+        if sums {
             if self.has_tail(&b) {
                 end -= TAIL;
                 sound = crc32c(seed, &b[..end]) as usize == long(&b, end + 8);
@@ -494,6 +504,13 @@ impl Volume<'_> {
             at = next;
         }
         if !whole && !(wide && !self.looks()) {
+            // In an inode the first entry follows the number of the directory above, and the
+            // attribute stands for the next block.
+            let (index, at) = match at {
+                _ if block < APART => (index, at),
+                REST.. => (1, at - REST),
+                _ => (0, at.saturating_sub(20)),
+            };
             let text =
                 format!("Directory inode {n}, block #{index}, offset {at}: directory corrupted");
             if !self.must(Problem::new(text).line().salvage().stop())? {
@@ -521,8 +538,8 @@ impl Volume<'_> {
                 self.flatten(n)?;
             }
             b = self.rewrite(n, index == 0, &b[..end])?;
-            end = b.len() - if self.disk.has_sums() { TAIL } else { 0 };
-            self.stage_page(block, b.clone(), seed);
+            end = b.len() - if sums { TAIL } else { 0 };
+            self.stage_page(block, b.clone(), seed)?;
             sound = true;
         }
         let mut changed = false;
@@ -553,7 +570,7 @@ impl Volume<'_> {
             self.unsure.insert(n);
         }
         if changed {
-            self.stage_page(block, b, seed);
+            self.stage_page(block, b, seed)?;
         }
         Ok(())
     }
@@ -955,7 +972,9 @@ impl Volume<'_> {
     fn settle_link(&mut self, n: usize, inode: Vec<u8>, text: String) -> Result<(bool, bool)> {
         let runs = self.lead(n, &inode)?;
         let first = runs.iter().find(|run| run.first == Some(0));
+        let inline = is_inline(&inode);
         let target = match first {
+            _ if inline => self.disk.inline(&inode)?,
             Some(run) => self.block(run.block)?,
             None if has_extents(&inode) => Vec::new(),
             None => inode[40..100].to_vec(),
@@ -966,7 +985,9 @@ impl Volume<'_> {
             end => end.unwrap_or(target.len()),
         };
         // A short one belongs into the inode.
-        let good = if first.is_some() {
+        let good = if inline {
+            (1..=target.len()).contains(&size)
+        } else if first.is_some() {
             (60..self.disk.size).contains(&size)
         } else {
             (1..60).contains(&size)

@@ -1,10 +1,14 @@
 //! The first pass: each inode by itself, the blocks that it uses, and its
 //! attributes. From the kernel.org ext4 documentation.
-use super::super::files::{attribute_block, has_extents, length, mode, ATTRIBUTES};
+use super::super::files::{
+    attribute_block, attributes, has_extents, is_inline, length, mode, ATTRIBUTES,
+};
 use super::super::layout::*;
 use super::super::*;
+use super::inline::{add_rest, has_rest, APART, SMALL};
 use super::maps::{HOLLOW, KIND, ODD, USED};
 use super::mend::Part;
+use super::values::{entries, wrong};
 use super::volume::{Folder, Page, Shared, Volume};
 use super::{Halt, Problem};
 use crate::crc::{crc32c, inode_sum};
@@ -54,9 +58,10 @@ struct Walk {
     gone: bool,
     /// Whether all blocks that there are none of are left out, once that is asked.
     answer: Option<bool>,
-    /// This is the target of a symbolic link, which is one block, and whether what
+    /// How many blocks hold all of it, where that is known: the target of a symbolic
+    /// link is one, and the value of an attribute has a checksum. And whether what
     /// follows it is left out.
-    target: bool,
+    limit: Option<usize>,
     excess: Option<bool>,
     /// Leave out what is damaged without a word, and note what is there instead.
     quiet: bool,
@@ -183,6 +188,40 @@ fn sift(data: &mut [u8], at: usize, base: usize, values: bool) -> bool {
     ended && !kept.is_empty()
 }
 
+/// Whether this can be how a file is encrypted: the version, which gives the length, and how
+/// the data and the names are encrypted. See "fscrypt_context" in the kernel.org documentation.
+fn is_policy(policy: &[u8]) -> bool {
+    matches!(
+        (policy.first(), policy.len()),
+        (Some(1), 28) | (Some(2), 40)
+    ) && policy[1] != 0
+        && policy[2] != 0
+}
+/// Set right the entries whose values lie where they should, but which name another place:
+/// an inode on a volume that has no such inodes, or one behind the end without a value.
+fn replace(data: &mut [u8], at: usize, base: usize, values: bool) -> bool {
+    let mut some = false;
+    for at in entries(data, at) {
+        let entry = &data[at..at + 16];
+        let (start, inode, size) = (word(entry, 2), long(entry, 4), long(entry, 8));
+        if inode == 0 && size == 0 && start > data.len() - base {
+            put(data, at + 2, 0);
+        } else if inode != 0
+            && !values
+            && size > 0
+            && size <= data.len()
+            && base + start + size.next_multiple_of(4) <= data.len()
+            && at + 16 + usize::from(data[at]) <= data.len()
+            && wrong(data, at, base).is_none()
+        {
+            put32(data, at + 4, 0);
+        } else {
+            continue;
+        }
+        some = true;
+    }
+    some
+}
 /// Whether a block of entries begins with those that only the root has.
 fn is_root(b: &[u8]) -> bool {
     let first = |at: usize, name: &[u8]| {
@@ -636,7 +675,7 @@ impl Volume<'_> {
         };
         let inode = self.new_folder(at, 0o755);
         if found.is_none() {
-            self.empty_folder(2, at, 2, &inode);
+            self.empty_folder(2, at, 2, &inode)?;
         }
         self.redo = true;
         self.stage_inode(2, inode)
@@ -676,15 +715,49 @@ impl Volume<'_> {
             // Another list takes its place.
             return Ok(false);
         }
-        if mode(inode) != 0 || word(inode, 26) != 0 || has_extents(inode) {
-            self.hide(
-                Problem::new("The bad block inode looks invalid.")
-                    .clear()
-                    .stop(),
-            )?;
+        let sum = self.disk.has_sums() && inode_sum(self.disk.seed, 1, inode) != stored_sum(inode);
+        let sum = sum
+            && (0..12).all(|i| {
+                let b = long(inode, 40 + i * 4);
+                b == 0 || self.exists(b, 1)
+            });
+        if sum
+            || mode(inode) != 0
+            || long(inode, 32) != 0
+            || word(inode, 26) != 0
+            || has_extents(inode)
+        {
+            let problem = Problem::new("The bad block inode looks invalid.");
+            if self.must(problem.clear().stop())? {
+                self.edit_inode(1, |inode| inode.fill(0))?;
+            }
             return Ok(false);
         }
-        for run in self.disk.map(self.f, 1, inode)? {
+        let mut inode = inode.to_vec();
+        let wrong: Vec<_> = (0..12)
+            .map(|i| (i, long(&inode, 40 + i * 4)))
+            .filter(|&(_, b)| b != 0 && !self.exists(b, 1))
+            .collect();
+        if !wrong.is_empty() {
+            let text = "Bad block inode has illegal block(s).";
+            let clear = self.must(Problem::new(text).clear().stop())?;
+            for (i, b) in wrong {
+                let text = format!("Illegal block #{i} ({b}) in bad block inode.");
+                self.cleared(&text, clear)?;
+                put32(&mut inode, 40 + i * 4, 0);
+            }
+            if clear {
+                self.stage_inode(1, inode.clone())?;
+            }
+        }
+        let Ok(runs) = self.disk.map(self.f, 1, &inode) else {
+            let text = "Bad block inode has illegal block(s).";
+            if self.must(Problem::new(text).clear().stop())? {
+                self.edit_inode(1, |inode| inode.fill(0))?;
+            }
+            return Ok(false);
+        };
+        for run in runs {
             let twice = self.blocks.within(run.block..run.block + run.count);
             self.blocks.claim(run.block, run.count, |_| {});
             if matches!(run.place, super::super::files::Use::Data(_)) {
@@ -758,14 +831,31 @@ impl Volume<'_> {
         if self.is_kept(n) {
             self.nodes.link(n);
         }
+        self.check_inline(n, &mut inode)?;
         flags = self.stray_flags(n, &mut inode)?;
+        if flags & ENCRYPTED != 0 && self.policy_of(&inode)?.is_some_and(|p| !is_policy(&p)) {
+            // Not even with its key can it be read.
+            let text = format!("Encrypted inode {n} has corrupt encryption extended attribute.");
+            if self.must(Problem::new(text).line().clear_inode().stop())? {
+                self.nodes.set(n, 0);
+                self.redo = true;
+                inode.fill(0);
+                return self.stage_inode(n, inode);
+            }
+        }
         // Data in the inode has no blocks, and would be lost with the flag.
         let inline = flags & INLINE != 0
             && !has_extents(&inode)
             && word(&inode, 40) != 0xf30a
             && self.is_bare(&inode)
             && long(&inode, 4) <= inode.len();
-        let foreign = flags & self.foreign() & !if inline { INLINE } else { 0 };
+        let foreign = flags
+            & self.foreign()
+            & !if inline || has_rest(&inode) {
+                INLINE
+            } else {
+                0
+            };
         if foreign != 0 {
             let text = format!(
                 "Inode {n} has flags (0x{foreign:x}) of features that this filesystem does not have."
@@ -808,13 +898,29 @@ impl Volume<'_> {
         }
         let inner = self.inner_attributes(n, &mut inode)?;
         let own = inner + self.attribute_block(n, &mut inode, &mut state)?;
+        let inline = is_inline(&inode);
+        if inline {
+            self.inline_size(n, &mut inode)?;
+        }
         let link = kind == 7 && self.disk.fast_link(&inode).is_some();
         let short = kind == 7 && !has_extents(&inode) && self.held(&inode) == own;
         let mut walk = Walk {
-            target: kind == 7 && !link && !short && self.is_link(&inode, false)?,
+            limit: if link || short || inline {
+                None
+            } else {
+                self.limit(n, &inode)?
+            },
             ..Walk::default()
         };
-        if matches!(kind, 1 | 2 | 7) && !link && !short {
+        if inline && kind == 2 {
+            self.pages.push(Page {
+                node: n,
+                index: 0,
+                block: APART + n,
+                count: 1,
+            });
+        }
+        if matches!(kind, 1 | 2 | 7) && !link && !short && !inline {
             if has_extents(&inode) {
                 if self.disk.incompat() & EXTENTS == 0 {
                     let text = format!(
@@ -838,7 +944,7 @@ impl Volume<'_> {
                 return Ok(());
             }
         }
-        if kind == 2 && walk.held == 0 && !walk.gone && !walk.broken {
+        if kind == 2 && walk.held == 0 && !walk.gone && !walk.broken && !inline {
             let text = format!("Inode {n} is a zero-length directory.");
             walk.gone = self.must(Problem::new(text).clear().stop())?;
             walk.broken = !walk.gone;
@@ -931,7 +1037,7 @@ impl Volume<'_> {
         census.kinds[kind] += 1;
         census.fast += usize::from(kind == 7 && fast);
         census.scattered += usize::from(kind == 2 && scattered);
-        if matches!(kind, 1 | 2 | 7) && !fast && !has_extents(inode) {
+        if matches!(kind, 1 | 2 | 7) && !fast && !has_extents(inode) && !is_inline(inode) {
             for (i, count) in census.pointers.iter_mut().enumerate() {
                 *count += usize::from(long(inode, 88 + i * 4) != 0);
             }
@@ -1013,10 +1119,40 @@ impl Volume<'_> {
             .filter(|&(feature, _)| incompat & feature == 0)
             .fold(0, |flags, (_, flag)| flags | flag)
     }
-    /// How a file is encrypted, by its attribute for that. Nothing of it is a secret.
+    /// How a file is encrypted, by its attribute for that, even if others beside it are
+    /// damaged. Nothing of it is a secret.
     fn policy_of(&mut self, inode: &[u8]) -> Result<Option<Vec<u8>>> {
-        let all = self.disk.attributes(self.f, inode)?;
-        Ok(all.into_iter().find(|a| a.name == b"c").map(|a| a.value))
+        let mut lists = Vec::new();
+        let at = 128
+            + if inode.len() > 128 {
+                word(inode, 128)
+            } else {
+                0
+            };
+        if at % 4 == 0
+            && inode
+                .get(at..at + 8)
+                .is_some_and(|m| long(m, 0) == ATTRIBUTES)
+        {
+            lists.push((inode.to_vec(), at + 4));
+        }
+        if let Some(at) = self.attributes_at(inode) {
+            let block = self.block(at)?;
+            if long(&block, 0) == ATTRIBUTES {
+                lists.push((block, 32));
+            }
+        }
+        let values = self.has_values();
+        for (mut data, at) in lists {
+            let base = if at == 32 { 0 } else { at };
+            replace(&mut data, at, base, values);
+            sift(&mut data, at, base, values);
+            let mut found = attributes(&data, at, base).unwrap_or_default().into_iter();
+            if let Some(policy) = found.find(|a| a.name == b"c") {
+                return Ok(Some(policy.value));
+            }
+        }
+        Ok(None)
     }
     /// Whether an inode holds the root of a tree of extents, and does not say so.
     fn unmarked(&self, inode: &[u8]) -> bool {
@@ -1048,6 +1184,8 @@ impl Volume<'_> {
         let special = matches!(kind, 3..=6);
         let whole = walk.end * size;
         let wrong = match kind {
+            // This was asked about already.
+            _ if is_inline(inode) => false,
             2 => said != whole,
             // Its checksums follow it.
             1 if long(inode, 32) & VERIFIED != 0 => said > self.longest(has_extents(inode)),
@@ -1174,6 +1312,12 @@ impl Volume<'_> {
                     continue;
                 }
                 let mut entries = Vec::new();
+                if is_inline(inode) {
+                    let b = self.inline_page(n)?;
+                    if self.disk.listed(&b, false, &mut entries).is_err() {
+                        named[0] = 1;
+                    }
+                }
                 // What cannot be read names nothing.
                 let Ok(runs) = self.disk.map(self.f, n, inode) else {
                     named[0] = 1;
@@ -1229,6 +1373,10 @@ impl Volume<'_> {
             }
             target.iter().position(|&b| b == 0).unwrap_or(target.len())
         };
+        if is_inline(inode) {
+            let target = self.disk.inline(inode).unwrap_or_default();
+            return Ok(ends(&target) == size && !sealed);
+        }
         if short {
             return Ok(size < 60 && ends(&inode[40..100]) == size);
         }
@@ -1285,14 +1433,14 @@ impl Volume<'_> {
     pub fn lead(&mut self, n: usize, inode: &[u8]) -> Result<Vec<Part>> {
         let mut walk = Walk {
             quiet: true,
-            target: kind(inode) == 7 && self.is_link(inode, false)?,
+            limit: self.limit(n, inode)?,
             ..Walk::default()
         };
         let link = kind(inode) == 7 && {
             let own = usize::from(attribute_block(inode) != 0);
             self.disk.fast_link(inode).is_some() || !has_extents(inode) && self.held(inode) == own
         };
-        if n != 1 && (link || !matches!(kind(inode), 1 | 2 | 7)) {
+        if n != 1 && (link || is_inline(inode) || !matches!(kind(inode), 1 | 2 | 7)) {
             return Ok(Vec::new());
         }
         if has_extents(inode) {
@@ -1312,11 +1460,20 @@ impl Volume<'_> {
         walk.broken |= !yes;
         Ok(yes)
     }
-    /// Whether a block of a symbolic link is left out, because the target is whole
+    /// How many blocks hold all of a symbolic link or of the value of an attribute, if
+    /// what they hold proves it.
+    fn limit(&mut self, n: usize, inode: &[u8]) -> Result<Option<usize>> {
+        Ok(match kind(inode) {
+            7 if self.is_link(inode, false)? => Some(1),
+            1 if long(inode, 32) & HOLDS_VALUE != 0 => self.length_of_value(n, inode),
+            _ => None,
+        })
+    }
+    /// Whether a block of such a file is left out, because the file is whole
     /// without it.
     fn exceeds(&mut self, n: usize, at: usize, block: usize, walk: &mut Walk) -> Result<bool> {
-        if !walk.target || walk.quiet {
-            return Ok(walk.target);
+        if walk.quiet {
+            return Ok(true);
         }
         let yes = match walk.excess {
             Some(yes) => yes,
@@ -1327,7 +1484,12 @@ impl Volume<'_> {
                 *walk.excess.insert(yes)
             }
         };
-        let text = format!("Block #{at} ({block}) causes symlink to be too big.");
+        let what = if walk.limit == Some(1) {
+            "symlink"
+        } else {
+            "file"
+        };
+        let text = format!("Block #{at} ({block}) causes {what} to be too big.");
         self.cleared(&text, yes)?;
         Ok(yes)
     }
@@ -1471,7 +1633,8 @@ impl Volume<'_> {
             };
             return self.cleared(&format!("{what} in inode {n}."), yes);
         }
-        if first > 0 && self.exceeds(n, first, block, walk)? {
+        let limit = walk.limit.unwrap_or(usize::MAX);
+        if first >= limit && self.exceeds(n, first, block, walk)? {
             return Ok(());
         }
         if depth == 0 {
@@ -1758,6 +1921,15 @@ impl Volume<'_> {
         // One that reaches past the end of the disk, or over more than one other, is
         // longer than it was.
         let mut most = count.min(self.disk.blocks.saturating_sub(block));
+        if most < count && first == 0 && later.is_empty() {
+            // The count of blocks can still say how long the only one was.
+            let inode = self.inode(n)?;
+            let own = usize::from(attribute_block(&inode) != 0) + self.values_of(&inode).1;
+            let held = self.held(&inode).saturating_sub(own);
+            if word(&inode, 46) == 0 && (1..most).contains(&held) {
+                most = held;
+            }
+        }
         if let Some(&next) = later.first().filter(|&&next| next < first + count) {
             let size = length(&self.inode(n)?).div_ceil(self.disk.size);
             if later.get(1).is_some_and(|&b| b > next && b < first + count)
@@ -1816,11 +1988,15 @@ impl Volume<'_> {
             }
             count = most;
         }
-        if first > 0 && self.exceeds(n, first, block, walk)? {
+        let limit = walk.limit.unwrap_or(usize::MAX);
+        if first >= limit && self.exceeds(n, first, block, walk)? {
             return Ok(());
         }
-        if first == 0 && count > 1 && self.exceeds(n, 1, block + 1, walk)? {
-            count = 1;
+        if first < limit
+            && count > limit - first
+            && self.exceeds(n, limit, block + limit - first, walk)?
+        {
+            count = limit - first;
         }
         let part = Part {
             first: Some(first),
@@ -1844,6 +2020,14 @@ impl Volume<'_> {
             return Ok(0);
         }
         let values = self.leads_to_values(n, inode, at + 4)?;
+        let mut new = inode.to_vec();
+        if replace(&mut new, at + 4, at + 4, values) {
+            let text =
+                format!("Inode {n} has an extended attribute whose value is said to be elsewhere.");
+            if self.ask(Problem::new(text).line().stop())? {
+                inode.copy_from_slice(&new);
+            }
+        }
         let text = match flaw(inode, at + 4, at + 4, values) {
             None => return self.inner_values(n, inode, at),
             Some(Flaw::Size(size)) => format!(
@@ -1860,7 +2044,15 @@ impl Volume<'_> {
             if !left {
                 new[at..].fill(0);
             }
+            if is_inline(&new) && !has_rest(&new) {
+                // There is always one for the rest of the data.
+                add_rest(&mut new);
+                let size = long(&new, 4).min(SMALL);
+                put32(&mut new, 4, size);
+            }
             inode.copy_from_slice(&new);
+            // What its flags need may be gone.
+            self.redo |= long(inode, 32) & ENCRYPTED != 0;
             return self.inner_values(n, inode, at);
         }
         Ok(0)
@@ -1912,6 +2104,7 @@ impl Volume<'_> {
         } else {
             // The rest of the block says whether there is more than one of them.
             put32(&mut new, 8, 1);
+            replace(&mut new, 32, 0, values);
             let damaged = flaw(&block, 32, 0, values);
             let left = damaged.is_none() || sift(&mut new, 32, 0, values);
             let text = if long(&block, 8) != 1 {
@@ -1935,6 +2128,7 @@ impl Volume<'_> {
                 self.claim(at, 1);
                 return Ok(1);
             }
+            self.redo |= long(inode, 32) & ENCRYPTED != 0;
             if !left {
                 put32(inode, 104, 0);
                 put(inode, 118, 0);

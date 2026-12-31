@@ -9,6 +9,7 @@ mod edit;
 mod features;
 mod folders;
 mod groups;
+mod inline;
 mod inodes;
 mod journal;
 mod lost;
@@ -326,6 +327,7 @@ const INCOMPAT: usize = FILETYPE
     | SEED
     | LARGE_FOLDERS
     | EA_INODES
+    | INLINE_DATA
     | ENCRYPT
     | CASEFOLD;
 const RESTRICT: usize = SPARSE

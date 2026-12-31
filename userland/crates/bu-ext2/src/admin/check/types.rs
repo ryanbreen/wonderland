@@ -1,7 +1,7 @@
 //! Inodes whose type cannot be right. What the names say, and what the blocks
 //! hold, shows which one it was, so that no file is read as a directory and none
 //! is thrown away because a few bits are wrong.
-use super::super::files::{has_extents, length, mode};
+use super::super::files::{has_extents, is_inline, length, mode};
 use super::super::layout::*;
 use super::super::*;
 use super::folders::entry;
@@ -67,6 +67,7 @@ impl Volume<'_> {
             size > self.disk.size << 32,
             long(inode, 112) != 0,
             match kind(inode) {
+                _ if is_inline(inode) => false,
                 0..=2 if has_extents(inode) => !tree,
                 0..=2 => astray > 2,
                 _ => has_extents(inode) && !tree,
@@ -85,6 +86,8 @@ impl Volume<'_> {
         let fast = self.disk.fast_link(inode).is_some();
         Ok(match kind {
             0 => true,
+            // The size of these is asked about later.
+            1 | 2 if is_inline(inode) => false,
             1 => bare && size < 60 && !has_extents(inode) && inode[40..100].iter().any(|&b| b != 0),
             2 => size == 0 || !size.is_multiple_of(self.disk.size),
             7 => !self.is_link(inode, fast)?,
@@ -173,6 +176,18 @@ impl Volume<'_> {
     }
     /// Whether the first block of an inode is that of a directory of this number.
     pub fn holds_folder(&mut self, n: usize, inode: &[u8]) -> Result<bool> {
+        if is_inline(inode) {
+            // The entries end where their room does, and the first number is a directory.
+            let above = long(inode, 40);
+            let b = self.inline_page(n)?;
+            let mut at = 24;
+            while let Some((_, length, _)) = entry(&b, at) {
+                at += length;
+            }
+            return Ok(at == b.len()
+                && (1..=self.inodes()).contains(&above)
+                && kind(&self.inode(above)?) == 2);
+        }
         let mut folder = inode.to_vec();
         put(&mut folder, 0, 0o40000);
         let parts = self.lead(n, &folder)?;

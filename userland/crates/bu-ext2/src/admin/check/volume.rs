@@ -4,6 +4,7 @@ use super::super::files::is_directory;
 use super::super::layout::*;
 use super::super::*;
 use super::copies::{load, Loaded, Source};
+use super::inline::APART;
 use super::maps::{Blocks, Inodes, USED};
 use super::pages::Kept;
 use super::resize::Room;
@@ -506,6 +507,9 @@ impl<'a> Volume<'a> {
         self.changed.insert(g);
     }
     pub fn block(&mut self, n: usize) -> Result<Vec<u8>> {
+        if n >= APART {
+            return self.inline_page(n - APART);
+        }
         self.disk.block(self.f, n)
     }
     /// Blocks that follow each other, with the repairs that they will get.
@@ -971,24 +975,18 @@ impl<'a> Volume<'a> {
         if !is_directory(&inode) || !used {
             return None;
         }
-        let runs = self.disk.map(self.f, n, &inode).ok()?;
-        for run in runs {
-            let super::super::files::Use::Data(_) = run.place else {
-                continue;
-            };
-            for i in 0..run.count {
-                let mut entries = Vec::new();
-                let block = self.block(run.block + i).ok()?;
-                let whole = self.disk.listed(&block, false, &mut entries);
-                let found = entries
-                    .iter()
-                    .filter(|e| e.inode != 0)
-                    .find_map(&mut sought);
-                if found.is_some() {
-                    return Some(found);
-                }
-                whole.ok()?;
+        for at in self.data_blocks(&inode, n).ok()? {
+            let mut entries = Vec::new();
+            let block = self.block(at).ok()?;
+            let whole = self.disk.listed(&block, false, &mut entries);
+            let found = entries
+                .iter()
+                .filter(|e| e.inode != 0)
+                .find_map(&mut sought);
+            if found.is_some() {
+                return Some(found);
             }
+            whole.ok()?;
         }
         Some(None)
     }
