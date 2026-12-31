@@ -87,6 +87,7 @@ mod timers;
 mod typed;
 mod undofile;
 mod value;
+mod vim9;
 mod windowing;
 mod windows;
 
@@ -130,6 +131,7 @@ use std::{
 };
 pub use tags::{TagStack, Tags};
 pub use texts::name_escaped;
+pub use vim9::ALREADY;
 
 type Result<T> = std::result::Result<T, &'static str>;
 /// A line, and a column if one is known.
@@ -361,6 +363,8 @@ pub struct Editor {
     functions: BTreeMap<Vec<u8>, Rc<functions::Function>>,
     numbered_functions: usize,
     lambdas: usize,
+    /// What Vim9 script has.
+    nine: vim9::Nine,
     /// How many times :sandbox is around the command that runs.
     sandboxes: usize,
     /// The code that options got from scripts of the sandbox, each with its option.
@@ -881,7 +885,11 @@ impl Editor {
         }
         self.grouped(|editor| {
             let before = std::mem::take(&mut editor.executes);
-            let result = editor.execute(line, input, out);
+            let result = match editor.execute(line, input, out) {
+                // The screen has the message already.
+                Err(vim9::ALREADY) => Ok(()),
+                result => result,
+            };
             editor.executes = before;
             if !first {
                 return result;

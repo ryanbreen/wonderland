@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "vimrc",
+      "text": "set nocompatible noswapfile hidden shiftwidth=4 noexpandtab\nautocmd BufNewFile done setlocal indentexpr=v:lnum indentkeys=0=done\nautocmd BufNewFile any setlocal indentexpr=v:lnum indentkeys==done\nautocmd BufNewFile case setlocal indentexpr=v:lnum indentkeys=0=~done\nautocmd BufNewFile enter setlocal indentexpr=v:lnum indentkeys=<CR>,0=done\nautocmd BufNewFile early setlocal indentexpr=v:lnum indentkeys=*<Return>\nautocmd BufNewFile open setlocal indentexpr=v:lnum indentkeys=o,O,e\nautocmd BufNewFile first setlocal indentexpr=v:lnum indentkeys=0),0},0=\nautocmd BufNewFile only setlocal indentexpr=v:lnum indentkeys=!=done,!^F\nautocmd BufNewFile plain setlocal indentexpr=v:lnum indentkeys=)\nautocmd BufNewFile c1 setlocal cindent cinkeys=0{,0},0),:,0#,!^F,o,O,e\nautocmd BufNewFile c2 setlocal cindent cinkeys=<CR>\nautocmd BufNewFile c3 setlocal cindent cinkeys=*<Return>,0}\nautocmd BufNewFile c4 setlocal cindent cinkeys=0=break,0=case,o\n"
+    }
+  ]
+}

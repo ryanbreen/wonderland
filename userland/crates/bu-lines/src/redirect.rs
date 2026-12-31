@@ -74,6 +74,8 @@ impl Editor {
                 if name.is_empty() || !name.iter().all(is_part) {
                     return Err(self.blame(name, "E121: Undefined variable:"));
                 }
+                let own = [b"s:", name].concat();
+                let name = if self.is_own_name(name) { &own } else { name };
                 let known = self.variable(name).filter(|_| more);
                 let text = known.map_or(Ok(Vec::new()), |value| value.text())?;
                 self.set_variable(name, Value::Text(text.clone()))?;
@@ -109,6 +111,22 @@ impl Editor {
         self.redirected(b"")
     }
 
+    /// Keep what commands say for a variable of a function of Vim9 script, or end that. Returns
+    /// what there was.
+    pub(crate) fn redirect_apart(&mut self, on: bool) -> Vec<u8> {
+        self.keep_written(false);
+        self.below = false;
+        if on {
+            let own = Redirect::Variable(Vec::new(), Vec::new());
+            self.nine.redirected = self.redirect.replace(own);
+            return Vec::new();
+        }
+        let before = self.nine.redirected.take();
+        match std::mem::replace(&mut self.redirect, before) {
+            Some(Redirect::Variable(_, text)) => text,
+            _ => Vec::new(),
+        }
+    }
     fn redirect_file(&mut self, name: &[u8], more: bool, force: bool) -> Result<Redirect> {
         self.may(Changes::Files)?;
         let name = self.filename(super::commands::trimmed(name))?;

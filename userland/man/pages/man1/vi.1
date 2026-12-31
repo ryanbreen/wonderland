@@ -700,7 +700,7 @@ refuses one that is there already, \fB<nowait>\fR with \fB<buffer>\fR waits for 
 which \fB:let mapleader\fR sets.
 .TP
 .B :set OPTION, :set noOPTION, :set OPTION=VALUE, :set OPTION?
-Change or show an option. :set shows the ones that were changed, and \fB:set all\fR shows all. :setl and :setg set
+Change or show an option. :set shows the ones that were changed, \fB:set all\fR shows all, and \fB:set all&\fR gives them their usual values. :setl and :setg set
 the values that WINDOWS AND BUFFERS explains.
 .TP
 .B :find NAME, :sf NAME, :tabf NAME
@@ -1324,9 +1324,9 @@ endif
 .EE
 .SH LIMITS
 .IP \(bu 2
-What is missing of the script language is in the LIMITS of vimscript(5), among it Vim9 script, jobs, pop-up windows, properties of text, and other languages.
+What is missing of the script language is in the LIMITS of vimscript(5), among it jobs, pop-up windows, properties of text, and other languages.
 .IP \(bu 2
-A plug-in that needs one of these does not work, or not all of it: Vim9 script, rules of its own for the colors, signs, lists of errors, sessions, text that is hidden with conceal, jobs, terminals, and pop-up windows. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
+A plug-in that needs one of these does not work, or not all of it: rules of its own for the colors, signs, lists of errors, sessions, text that is hidden with conceal, jobs, terminals, and pop-up windows. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
 .IP \(bu 2
 The help is that of vi, and has no names of Vim's chapters beyond the common ones. :helpgrep, :helpfind, and help in other languages are missing. \fB:packadd\fR, :packloadall, and :runtime are refused where :sandbox and modelines have their rules.
 .IP \(bu 2
@@ -1449,7 +1449,7 @@ for %, however many lines it has.
 .IP \(bu 2
 A mapping that maps to itself stops after 32 steps.
 .IP \(bu 2
-The options of Vim that are not here are in the lists of Settings that change nothing. The backup of a file is always a copy of it, and in Vim it can be the old file itself or the link to it. On FreeBSD vi does not see access control lists, and a copy or a new file has none. \fB:set all&\fR is refused, and \fB:setl ul?\fR shows the value for all while the file has none of its own, where Vim shows -123456.
+The options of Vim that are not here are in the lists of Settings that change nothing. The backup of a file is always a copy of it, and in Vim it can be the old file itself or the link to it. On FreeBSD vi does not see access control lists, and a copy or a new file has none. \fB:setl ul?\fR shows the value for all while the file has none of its own, where Vim shows -123456.
 .IP \(bu 2
 t_vb can only be empty or what it is.
 signcolumn takes auto, no, and yes, and there are no signs. With ttimeoutlen below 0, Escape waits a tenth of a second, and not as long as timeoutlen.
