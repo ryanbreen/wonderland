@@ -141,9 +141,9 @@ impl Compiler<'_> {
             (Some(Entry::Import(import)), Some(member)) => {
                 Some(self.editor.exported_by(&import, member, self.out)?)
             }
-            (Some(Entry::Alias(kind, _)), None) => match &*kind {
+            (Some(Entry::Alias(alias, _)), None) => match &alias.kind {
                 Type::Object(Some(class)) => Some(Entry::Class(class.clone(), false)),
-                _ => Some(Entry::Alias(kind, false)),
+                _ => Some(Entry::Alias(alias, false)),
             },
             (entry, None) => entry,
             _ => None,
@@ -202,7 +202,6 @@ impl Compiler<'_> {
                     kind,
                     access: Access::Read,
                     fixed: false,
-                    constant: false,
                     first: None,
                 });
             }
@@ -278,7 +277,6 @@ impl Compiler<'_> {
                             kind: one.kind.clone().unwrap_or(Type::Any),
                             access: one.access,
                             fixed: word != "var",
-                            constant: word == "const",
                             first: None,
                         });
                     }
@@ -743,7 +741,6 @@ impl Compiler<'_> {
             let def = Def {
                 name,
                 short: b"new".to_vec(),
-                params: Vec::new(),
                 signature: RefCell::new(Rc::new(Signature {
                     params: Vec::new(),
                     least: 0,
@@ -883,7 +880,11 @@ impl Compiler<'_> {
             }
             None => {}
         }
-        self.scope.add(&name, Entry::Alias(Rc::new(kind), false));
+        let alias = super::types::Alias {
+            name: name.clone(),
+            kind,
+        };
+        self.scope.add(&name, Entry::Alias(Rc::new(alias), false));
         Ok(())
     }
 }

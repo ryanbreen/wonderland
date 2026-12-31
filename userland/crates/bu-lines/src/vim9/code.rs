@@ -212,6 +212,9 @@ pub(crate) enum What {
     /// A function that all scripts see gets its name.
     Global(Vec<u8>, Expr),
     Defer(Expr, Vec<Expr>),
+    /// :redir with a variable: the start, and the end with where the text goes, which can be
+    /// behind what is there.
+    Redirect(Option<(Goal, bool)>),
     Unlet(Vec<(Target, bool)>),
     Lock(Goal, bool, usize),
     Nothing,
@@ -248,12 +251,6 @@ pub(crate) enum State {
     Wrong,
 }
 
-#[derive(Clone, Debug)]
-pub(crate) struct Param {
-    pub name: Vec<u8>,
-    /// Where the expression is that it has where a call gives nothing.
-    pub usual: Option<Place>,
-}
 
 /// A function of Vim9 script.
 #[derive(Debug)]
@@ -261,7 +258,7 @@ pub(crate) struct Def {
     /// The name that messages have, and the one that a script gave it.
     pub name: Vec<u8>,
     pub short: Vec<u8>,
-    pub params: Vec<Param>,
+
     pub signature: RefCell<Rc<Signature>>,
     /// The text of the script, and where in it the commands start.
     pub lines: Rc<Lines>,

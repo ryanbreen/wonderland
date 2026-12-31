@@ -127,7 +127,11 @@ impl Compiler<'_> {
                 let callee = Typed::new(code, self.seen(kind));
                 self.call_value(callee, given, &name)
             }
-            _ => self.call_with(&name, given),
+            _ => {
+                let place = crate::known::place_of_base(&name).min(given.len() - 1);
+                given[..=place].rotate_left(1);
+                self.call_with(&name, given)
+            }
         }
     }
     fn call_arguments(&mut self, name: &[u8]) -> Result<Vec<Typed>> {
@@ -514,10 +518,9 @@ impl Compiler<'_> {
                 "E1386: Object method \"{member}\" accessible only using class \"{whose}\" object"
             ));
         }
-        let what = if class.is_enum() { "enum" } else { "class" };
         match (called, class.is_enum()) {
             (true, _) => self.fail(format!(
-                "E1325: Method \"{member}\" not found in {what} \"{whose}\""
+                "E1325: Method \"{member}\" not found in class \"{whose}\""
             )),
             (_, true) => self.fail(format!(
                 "E1422: Enum value \"{member}\" not found in enum \"{whose}\""
@@ -598,9 +601,9 @@ impl Compiler<'_> {
                 Typed::new(Expr::Function(def), kind)
             }
             Entry::Class(class, _) => return self.of_class(&class, &member),
-            Entry::Alias(kind, _) => match &*kind {
+            Entry::Alias(alias, _) => match &alias.kind {
                 Type::Object(Some(class)) => return self.of_class(&class.clone(), &member),
-                _ => Typed::new(Expr::Value(Value::Alias(kind.clone())), Type::Alias(kind)),
+                _ => Typed::new(Expr::Value(Value::Alias(alias.clone())), Type::Alias(alias)),
             },
             Entry::Import(_) => return self.no_expression(),
         })
@@ -738,7 +741,7 @@ impl Compiler<'_> {
                 }
                 match entry {
                     Some(Entry::Class(class, _)) => Type::Object(Some(class)),
-                    Some(Entry::Alias(kind, _)) => (*kind).clone(),
+                    Some(Entry::Alias(alias, _)) => alias.kind.clone(),
                     _ => {
                         self.at = start;
                         return self.fail_here("E1010: Type not recognized: ");

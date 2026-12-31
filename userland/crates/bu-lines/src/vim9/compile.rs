@@ -2,7 +2,7 @@
 //! and what these use of the ones around them.
 use super::{
     classes::Class,
-    code::{Code, Def, Expr, Param, Place, State, Step, What},
+    code::{Code, Def, Expr, Place, State, Step, What},
     expressions::Typed,
     scopes::{Entry, Hold, Scope},
     text::{is_blank, is_word, word_length},
@@ -48,7 +48,6 @@ pub(super) struct Making {
     pub returns: Option<Type>,
     pub found: Type,
     pub loops: usize,
-    pub trying: usize,
 }
 impl Making {
     pub fn slot(&mut self) -> usize {
@@ -97,6 +96,8 @@ pub(crate) struct Compiler<'a> {
     /// object or a class: who writes to it asks.
     pub holder_kind: Type,
     pub field_class: Option<Rc<Class>>,
+    /// Where :redir keeps what is said, until its end, and whether what is there stays.
+    pub redirects: Option<(super::code::Goal, bool)>,
     pub shared_class: Option<(Rc<Class>, Vec<u8>)>,
     /// A variable of another script that stays as it is, and its name.
     pub kept_there: Option<(super::code::Slot, Vec<u8>)>,
@@ -135,6 +136,7 @@ impl<'a> Compiler<'a> {
             now: at.row,
             holder_kind: Type::Any,
             field_class: None,
+            redirects: None,
             shared_class: None,
             kept_there: None,
             maker: false,
@@ -685,7 +687,7 @@ impl<'a> Compiler<'a> {
         let def = Rc::new(Def {
             name: name.to_vec(),
             short: name.to_vec(),
-            params: Self::params_named(&taken),
+
             signature: RefCell::new(signature.clone()),
             lines: self.lines.clone(),
             head: start,
@@ -700,13 +702,7 @@ impl<'a> Compiler<'a> {
         let kind = Type::Function(signature);
         Ok(Typed::new(Expr::Closure(def, outer), kind))
     }
-    pub(super) fn params_named(taken: &[Taken]) -> Vec<Param> {
-        let one = |one: &Taken| Param {
-            name: one.name.clone(),
-            usual: one.usual,
-        };
-        taken.iter().map(one).collect()
-    }
+
     /// Say what is wrong with a function while it is made, unless commands try something. Who
     /// asked for it hears only that it failed.
     pub(super) fn failed(&mut self, error: &'static str) -> &'static str {

@@ -2,7 +2,7 @@
 use super::{
     classes::Class,
     code::{Def, Slot},
-    types::Type,
+    types::{Alias, Type},
 };
 use crate::value::Value;
 use std::{
@@ -61,7 +61,7 @@ pub(crate) enum Entry {
     Import(Rc<Import>),
     Class(Rc<Class>, bool),
     /// A type alias, and whether other scripts see it.
-    Alias(Rc<Type>, bool),
+    Alias(Rc<Alias>, bool),
 }
 
 /// The names of a script or of a block in it, and the block around that.

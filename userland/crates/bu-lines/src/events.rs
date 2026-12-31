@@ -785,7 +785,9 @@ impl Editor {
                     let mut typed = Input::typed(&mut nobody);
                     let mut nothing = io::empty();
                     self.script = auto.script;
+                    let new = self.speak_as(auto.script);
                     let done = self.execute(command, &mut typed.within(&mut nothing), out);
+                    self.speak(new);
                     let done = done.and(self.say_pending(out));
                     let ended = std::mem::take(&mut self.ended) || self.quit;
                     let open = self.branches.last().map(super::script::Branch::missing);

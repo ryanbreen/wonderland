@@ -2040,9 +2040,12 @@ impl Editor {
                 !all[at..].contains(b)
             });
         }
-        if CODE.contains(&key) && (value.starts_with(b"s:") || value.starts_with(b"<SID>")) {
+        let end = value.iter().position(|b| *b == b'(').unwrap_or(value.len());
+        let of_script = value.starts_with(b"s:")
+            || value.starts_with(b"<SID>")
+            || self.own_function(&value[..end]).is_some();
+        if CODE.contains(&key) && of_script {
             // Vim's reference manual, formatexpr: that is the script that sets it.
-            let end = value.iter().position(|b| *b == b'(').unwrap_or(value.len());
             let whole = [&self.function_name(&value[..end])[..], &value[end..]].concat();
             match CALLS.contains(&key) {
                 // Measured: the name of a function stays as it was typed.

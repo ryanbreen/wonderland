@@ -33,7 +33,6 @@ pub(crate) struct Field {
     pub access: Access,
     /// Whether only the method that makes an object gives it a value.
     pub fixed: bool,
-    pub constant: bool,
     pub first: Option<First>,
 }
 /// What a variable of an object has at the start.

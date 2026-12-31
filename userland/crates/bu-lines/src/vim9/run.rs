@@ -10,9 +10,9 @@ use super::{
 };
 use crate::{
     functions::{Frame, Function, WHOLE},
-    script::{full_name, SAID, THROWN},
+    script::{SAID, THROWN},
     startup::Source,
-    value::{between, blob, counted, still_wanted, Callee, Change, Dict, List, Special, Value},
+    value::{between, blob, counted, still_wanted, Change, Dict, List, Special, Value},
     Editor, Input, Result,
 };
 use std::{cell::RefCell, io, io::Write, rc::Rc};
@@ -721,7 +721,7 @@ impl<'a> Machine<'a> {
             return Ok(Value::from_truth(*n == 1));
         }
         if !kind.admits(&value) {
-            let have = Type::of(&value);
+            let have = Type::exactly(&value);
             return self.fail(super::expressions::mismatch(kind, &have, argument));
         }
         kind.mark(&value);
@@ -743,6 +743,9 @@ impl<'a> Machine<'a> {
     }
     fn called(&mut self, name: &[u8], given: Vec<Value>) -> Result<Value> {
         let plain = name.strip_prefix(b"g:").unwrap_or(name);
+        if self.editor.hides_function(name) {
+            return self.blame(name, "E117: Unknown function:");
+        }
         if let Some(function) = self.editor.functions.get(plain) {
             if let Some(closure) = super::closure_of(function).cloned() {
                 let given = Given::Values(given);
@@ -1055,8 +1058,8 @@ impl<'a> Machine<'a> {
                 let none = matches!(value, Value::Object(_)) || !value.is_something();
                 return Ok(Number(none.into()));
             }
-            ("add", [of, item]) => {
-                let (of, item) = (self.value(of)?, self.value(item)?);
+            ("add", [holder, item]) => {
+                let (of, item) = (self.value(holder)?, self.value(item)?);
                 if let Value::List(list) = &of {
                     if list.is_null() {
                         return Err("E1130: Cannot add to null list");
@@ -1066,6 +1069,9 @@ impl<'a> Machine<'a> {
                         return self.fail(super::expressions::mismatch(&kind, &have, 0));
                     }
                     list.allows(Change::Items).or_else(|error| {
+                        if let Expr::Field(..) | Expr::NamedField(..) = holder {
+                            return self.blame(b"add() argument", error);
+                        }
                         self.locked(error, "E1118: Cannot change locked list", b"add() argument")
                     })?;
                     crate::value::fits_items(1)?;
@@ -1494,6 +1500,16 @@ impl Machine<'_> {
                 result?;
                 return Ok(flow.unwrap_or(Flow::Next));
             }
+            What::Redirect(end) => {
+                let mut text = self.editor.redirect_apart(end.is_none());
+                if let Some((goal, more)) = end {
+                    if *more {
+                        let place = self.place(&goal.target)?;
+                        text.splice(0..0, self.get(&place)?.text()?);
+                    }
+                    self.set(goal, Text(text))?;
+                }
+            }
             What::Defer(callee, given) => {
                 let callee = self.value(callee)?;
                 let given = self.all(given)?;
@@ -1701,19 +1717,18 @@ impl Machine<'_> {
     }
     pub fn say(&mut self, says: Says, codes: &[Expr]) -> Result<()> {
         let mut text = Vec::new();
+        // At the level of a script, each value is there before the next one.
+        let (mut shows, mut shown) = (0, 0);
         for (i, code) in codes.iter().enumerate() {
-            let value = match self.value(code) {
-                Ok(value) => value,
-                Err(error) => {
-                    if self.own.loose && i > 0 && matches!(says, Says::Echo) {
-                        // At the level of a script, each value is there before the next one.
-                        let detail = std::mem::take(&mut self.editor.detail);
-                        self.editor.echo(&text, false, self.out)?;
-                        self.editor.detail = detail;
-                    }
-                    return Err(error);
-                }
-            };
+            let plain = matches!(code, Expr::Value(_) | Expr::Local(_));
+            if self.own.loose && i > shows && !plain && matches!(says, Says::Echo | Says::On) {
+                let detail = std::mem::take(&mut self.editor.detail);
+                let goes_on = shows > 0 || says == Says::On;
+                self.editor.echo(&text[shown..], goes_on, self.out)?;
+                self.editor.detail = detail;
+                (shows, shown) = (i, text.len());
+            }
+            let value = self.value(code)?;
             text.extend(if i > 0 && says != Says::On {
                 &b" "[..]
             } else {
@@ -1726,8 +1741,10 @@ impl Machine<'_> {
         }
         match says {
             _ if codes.is_empty() && !matches!(says, Says::Echo | Says::On) => Ok(()),
-            Says::Echo | Says::Console | Says::Window => self.editor.echo(&text, false, self.out),
-            Says::On => self.editor.echo(&text, true, self.out),
+            Says::Echo | Says::Console | Says::Window => {
+                self.editor.echo(&text[shown..], shows > 0, self.out)
+            }
+            Says::On => self.editor.echo(&text[shown..], true, self.out),
             Says::Message => {
                 self.editor.messages.push(text.clone());
                 self.editor.echo(&text, false, self.out)
@@ -2069,6 +2086,13 @@ impl Machine<'_> {
                 }
                 false => items.next().unwrap_or(Number(0)),
             };
+            if let Some(kind) = goal.check.as_ref().filter(|kind| !kind.admits(&value)) {
+                let (want, have) = (kind.name(), Type::exactly(&value).name());
+                let place = at + 1;
+                return self.fail(format!(
+                    "E1163: Variable {place}: type mismatch, expected {want} but got {have}"
+                ));
+            }
             if !matches!(goal.target, Target::Nowhere) {
                 self.set(goal, value)?;
             }
@@ -2217,19 +2241,5 @@ impl Editor {
         });
         result.map(drop)
     }
-    /// The name of the command that a text has, for an exception.
-    pub(super) fn command_of(text: &[u8]) -> Vec<u8> {
-        full_name(text)
-    }
-    /// Call what a script of this language has as a value, with the arguments checked.
-    pub(super) fn plain_callee(name: &[u8]) -> Value {
-        Value::Function(Rc::new(Callee {
-            boxed: false,
-            name: name.to_vec(),
-            function: None,
-            given: Vec::new(),
-            own: None,
-            loose: false,
-        }))
-    }
+
 }

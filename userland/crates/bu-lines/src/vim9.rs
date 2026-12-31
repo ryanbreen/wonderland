@@ -37,7 +37,7 @@ pub(crate) use code::{Closure, Slot};
 use scopes::{Entry, Scope};
 use std::{cell::RefCell, collections::HashMap, io::Write, rc::Rc};
 use types::Signature;
-pub(crate) use types::Type;
+pub(crate) use types::{Alias, Type};
 
 /// The error was said where it happened, and what led there only ends.
 pub(crate) const ALREADY: &str = "The error was said";
@@ -68,6 +68,8 @@ pub(crate) struct Nine {
     pub compiling: bool,
     /// Whether a class says what the text of its objects is.
     pub texts: bool,
+    /// Where :redir went before a function had it go to a variable of its own.
+    pub redirected: Option<crate::redirect::Redirect>,
 }
 
 thread_local! {
@@ -165,6 +167,24 @@ impl Editor {
             .cloned();
         self.speak(scope)
     }
+    /// Run the command of a mapping. One with <ScriptCmd> has the number of the script that made
+    /// it in front, and sees the names of that.
+    pub fn mapped_command(
+        &mut self,
+        line: &[u8],
+        input: &mut dyn std::io::BufRead,
+        out: &mut dyn Write,
+    ) -> crate::Result<()> {
+        let Some((script, line)) = script_of(line) else {
+            return self.whole_command(line, input, out);
+        };
+        let own = std::mem::replace(&mut self.script, script);
+        let before = self.speak_as(script);
+        let result = self.whole_command(line, input, out);
+        self.speak(before);
+        self.script = own;
+        result
+    }
     /// Whether the commands that run now see a variable of their script by a name.
     pub(crate) fn is_own_name(&self, name: &[u8]) -> bool {
         let found = self.nine.active.as_ref().and_then(|scope| scope.find(name));
@@ -215,6 +235,14 @@ impl Editor {
         let name = name.strip_prefix(b"g:").unwrap_or(name);
         self.nine.exports.get(name).cloned()
     }
+    /// Whether a name is that of a function that a Vim9 script only sees with g: in front.
+    pub(crate) fn hides_function(&self, name: &[u8]) -> bool {
+        let new = self.nine.active.as_ref().is_some_and(|scope| scope.new);
+        new && name.first().is_some_and(u8::is_ascii_uppercase)
+            && !name.contains(&b'#')
+            && self.functions.contains_key(name)
+            && self.own_function(name).is_none()
+    }
     /// The whole name of a function that the commands that run now call by a short one.
     pub(crate) fn own_function(&self, name: &[u8]) -> Option<Vec<u8>> {
         let scope = self.nine.active.as_ref()?;
@@ -229,6 +257,13 @@ impl Editor {
     }
 }
 
+/// The script of a command of a mapping with <ScriptCmd>, and the command.
+fn script_of(line: &[u8]) -> Option<(usize, &[u8])> {
+    let rest = line.strip_prefix(b"<SNR>")?;
+    let end = rest.iter().position(|b| *b == b'_')?;
+    let script = std::str::from_utf8(&rest[..end]).ok()?.parse().ok()?;
+    Some((script, &rest[end + 1..]))
+}
 /// Give away what only a function that nobody has any more holds.
 pub(crate) fn end_closure(closure: Rc<Closure>, to: &mut Vec<Value>) {
     if let Some(mut closure) = Rc::into_inner(closure) {
@@ -296,10 +331,7 @@ pub(crate) fn is_instance(given: &[Value]) -> crate::Result<Value> {
     for class in &given[1..] {
         let class = match class {
             Value::Class(Some(class)) => class.clone(),
-            Value::Alias(kind) => match &**kind {
-                Type::Object(Some(class)) => class.clone(),
-                _ => return Err("E693: Class or class typealias required for argument 2"),
-            },
+
             _ => return Err("E693: Class or class typealias required for argument 2"),
         };
         found |= object

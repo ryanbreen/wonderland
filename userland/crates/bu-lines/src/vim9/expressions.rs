@@ -5,7 +5,7 @@ use super::{
     code::{Def, Expr, Order, Place},
     compile::{Compiler, Found},
     scopes::Entry,
-    text::{blanks, is_blank, is_word, starts_word, text_length, word_length},
+    text::{blanks, is_blank, is_word, starts_word, word_length},
     types::{Fit, Signature, Type},
 };
 use crate::{
@@ -808,6 +808,7 @@ impl Compiler<'_> {
                 return self.fail("E697: Missing end of List ']': ");
             }
             let value = self.expression()?;
+            self.no_alias(&value.kind)?;
             item = item.common(&value.kind);
             items.push(value.code);
             if !self.comma()? {
@@ -1063,13 +1064,13 @@ impl Compiler<'_> {
             }
             Entry::Import(import) => self.of_import(&import, name, whole),
             Entry::Class(class, _) => self.of_class(&class, name),
-            Entry::Alias(kind, _) => {
-                if let Type::Object(Some(class)) = &*kind {
+            Entry::Alias(alias, _) => {
+                if let Type::Object(Some(class)) = &alias.kind {
                     let class = class.clone();
                     return self.of_class(&class, name);
                 }
-                let value = Value::Alias(kind.clone());
-                Ok(Typed::new(Expr::Value(value), Type::Alias(kind)))
+                let value = Value::Alias(alias.clone());
+                Ok(Typed::new(Expr::Value(value), Type::Alias(alias)))
             }
             Entry::Var(var) => {
                 let kind = self.seen(var.kind.borrow().clone());
@@ -1230,6 +1231,10 @@ impl Compiler<'_> {
         if name.first().is_some_and(u8::is_ascii_lowercase) && !name.contains(&b'#') {
             return self.call_builtin(name, given);
         }
+        if self.editor.hides_function(name) {
+            let shown = String::from_utf8_lossy(name).into_owned();
+            return self.fail(format!("E117: Unknown function: {shown}"));
+        }
         let own = self.editor.functions.contains_key(name);
         if !own && !name.contains(&b'#') && !crate::expression::own_script(name) && !self.loose() {
             // It may be there when this runs.
@@ -1276,11 +1281,25 @@ impl Compiler<'_> {
     }
 
     /// Make a value fit where a type is wanted. The number is that of an argument, or 0.
+    /// Fail for the name of a type where a value stays.
+    pub(super) fn no_alias(&mut self, kind: &Type) -> Result<()> {
+        let Type::Alias(alias) = kind else {
+            return Ok(());
+        };
+        if !self.loose() {
+            return self.fail("E1407: Cannot use a Typealias as a variable or value");
+        }
+        let name = String::from_utf8_lossy(&alias.name).into_owned();
+        self.fail(format!(
+            "E1403: Type alias \"{name}\" cannot be used as a value"
+        ))
+    }
     pub(super) fn wanted(&mut self, value: Typed, want: &Type, argument: u8) -> Result<Expr> {
         let Typed { code, kind } = value;
         if self.skips {
             return Ok(code);
         }
+        self.no_alias(&kind)?;
         if let (Expr::Value(Value::Number(n @ (0 | 1))), Type::Bool) = (&code, want) {
             return Ok(Expr::Value(Value::from_truth(*n == 1)));
         }
@@ -1342,8 +1361,8 @@ pub(super) fn cannot_compare(a: &Type, order: Order, b: &Type) -> Option<String>
     let both = match (a, b) {
         (Number | Float, Number | Float) | (Text, Text) => return None,
         (Dict(_), Dict(_)) | (Function(_), Function(_)) => return None,
-        (Bool, Bool) | (Null, Null) | (List(_), List(_)) | (Dict(_), Dict(_)) => true,
-        (Blob, Blob) | (Function(_), Function(_)) | (Job, Job) | (Channel, Channel) => true,
+        (Bool, Bool) | (Null, Null) | (List(_), List(_)) => true,
+        (Blob, Blob) | (Job, Job) | (Channel, Channel) => true,
         (Object(_), Object(_)) | (Class(_), Class(_)) => true,
         _ => false,
     };
@@ -1367,7 +1386,4 @@ pub(super) fn short(kind: &Type) -> String {
         kind => kind.name(),
     }
 }
-/// Whether a text ends right after a word that is a text in quotation marks.
-pub(super) fn ends_text(s: &[u8]) -> bool {
-    matches!(s.first(), Some(b'"' | b'\'')) && text_length(s) > 0
-}
+

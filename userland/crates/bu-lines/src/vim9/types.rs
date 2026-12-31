@@ -1,10 +1,23 @@
 //! The types of Vim9 script: Vim's reference manual, vim9.txt, vim9-types.
 use super::classes::Class;
 use crate::value::{Special, Value};
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 /// How deep a type goes at most.
 const DEPTH: usize = 50;
+/// How many lists a look at one value goes through. One list can be in another many times, and
+/// that in the next.
+const LISTS: usize = 1 << 22;
+thread_local! {
+    static LOOKED: Cell<usize> = const { Cell::new(0) };
+}
+/// Whether a look at the items of a value can go into one more list.
+fn may_look(depth: usize) -> bool {
+    LOOKED.with(|looked| {
+        looked.set(if depth == 0 { 1 } else { looked.get() + 1 });
+        looked.get() < LISTS
+    })
+}
 
 #[derive(Clone, Debug, Default)]
 pub(crate) enum Type {
@@ -28,7 +41,13 @@ pub(crate) enum Type {
     Object(Option<Rc<Class>>),
     Class(Option<Rc<Class>>),
     /// A name that stands for another type, where a value is wanted.
-    Alias(Rc<Type>),
+    Alias(Rc<Alias>),
+}
+/// The name of a type that :type made.
+#[derive(Clone, Debug)]
+pub(crate) struct Alias {
+    pub name: Vec<u8>,
+    pub kind: Type,
 }
 
 /// What a function takes and gives back.
@@ -197,7 +216,11 @@ impl Type {
             }
             Type::Object(class) => of("object", class.as_ref()),
             Type::Class(class) => of("class", class.as_ref()),
-            Type::Alias(_) => out.push_str("typealias"),
+            Type::Alias(alias) => {
+                out.push_str("typealias<");
+                alias.kind.write(out, depth + 1);
+                out.push('>');
+            }
         }
     }
 
@@ -218,7 +241,7 @@ impl Type {
             (List(want), List(have)) | (Dict(want), Dict(have)) => want.takes_at(have, depth + 1),
             (Function(want), Function(have)) => {
                 let mut fit = match (&want.returns, &have.returns) {
-                    (Void | Unknown | Any, _) | (_, Unknown | Any) => Fit::Yes,
+                    (Unknown | Any, _) | (_, Unknown | Any) => Fit::Yes,
                     (want, have) => want.takes_at(have, depth + 1),
                 };
                 if want.known && have.known {
@@ -294,13 +317,20 @@ impl Type {
     /// The type of a value: that which a list or a dictionary was declared with, or else that
     /// of its items.
     pub fn of(value: &Value) -> Type {
-        Self::of_at(value, 0)
+        Self::of_at(value, 0, false)
     }
-    fn of_at(value: &Value, depth: usize) -> Type {
+    /// The same by the items where a list or a dictionary can have any.
+    pub fn exactly(value: &Value) -> Type {
+        Self::of_at(value, 0, true)
+    }
+    fn of_at(value: &Value, depth: usize, exact: bool) -> Type {
+        if matches!(value, Value::List(_) | Value::Dict(_)) && !may_look(depth) {
+            return Type::Any;
+        }
         let all = |items: &mut dyn Iterator<Item = &Value>| {
             let mut kind = Type::Unknown;
             for item in items {
-                kind = kind.common(&Self::of_at(item, depth + 1));
+                kind = kind.common(&Self::of_at(item, depth + 1, exact));
                 if let Type::Any = kind {
                     break;
                 }
@@ -315,11 +345,11 @@ impl Type {
             Value::Special(Special::True | Special::False) => Type::Bool,
             Value::Special(_) => Type::Null,
             Value::List(_) | Value::Dict(_) if depth > DEPTH => Type::Any,
-            Value::List(list) => match list.item() {
+            Value::List(list) => match list.item().filter(|item| !exact || !item.is_open()) {
                 Some(item) => Type::List(item),
                 None => Type::list(all(&mut list.items.borrow().iter())),
             },
-            Value::Dict(dict) => match dict.item() {
+            Value::Dict(dict) => match dict.item().filter(|item| !exact || !item.is_open()) {
                 Some(item) => Type::Dict(item),
                 None => Type::dict(all(&mut dict.items.borrow().values())),
             },
@@ -328,11 +358,19 @@ impl Type {
                 Type::Object(object.as_ref().map(|object| object.class.clone()))
             }
             Value::Class(class) => Type::Class(class.clone()),
-            Value::Alias(kind) => Type::Alias(kind.clone()),
+            Value::Alias(alias) => Type::Alias(alias.clone()),
         }
     }
     /// Whether a value can go where this type is wanted.
     pub fn admits(&self, value: &Value) -> bool {
+        self.admits_at(value, 0)
+    }
+    fn admits_at(&self, value: &Value, depth: usize) -> bool {
+        if matches!(value, Value::List(_) | Value::Dict(_)) && !may_look(depth) {
+            return true;
+        }
+        let one = |item: &Type, value: &Value| item.admits_at(value, depth + 1);
+        let free = |own: Option<Rc<Type>>| depth < DEPTH && own.is_none_or(|own| own.is_open());
         match (self, value) {
             (Type::Any | Type::Unknown, _)
             | (Type::Number, Value::Number(_))
@@ -342,7 +380,14 @@ impl Type {
             (Type::Number | Type::Text | Type::Float | Type::Bool, Value::List(_)) => false,
             (Type::List(item), Value::List(_)) if item.is_open() => true,
             (Type::Dict(item), Value::Dict(_)) if item.is_open() => true,
-            _ => self.takes(&Type::of(value)) != Fit::No,
+            (Type::List(item), Value::List(list)) if free(list.item()) => {
+                list.items.borrow().iter().all(|value| one(item, value))
+            }
+            (Type::Dict(item), Value::Dict(dict)) if free(dict.item()) => {
+                dict.items.borrow().values().all(|value| one(item, value))
+            }
+            (Type::Function(_), _) => self.takes(&Type::of(value)) != Fit::No,
+            _ => self.takes(&Type::exactly(value)) == Fit::Yes,
         }
     }
     /// What a value of this type is when nothing gave it another one.

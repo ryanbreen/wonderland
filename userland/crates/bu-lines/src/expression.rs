@@ -753,7 +753,9 @@ impl<'a> Reader<'a, '_> {
                             return Err(BAD_EXPRESSION);
                         }
                         self.bracket(rest)?;
-                        let given = self.arguments(rest, vec![value])?;
+                        let mut given = self.arguments(rest, vec![value])?;
+                        let place = super::known::place_of_base(&name).min(given.len() - 1);
+                        given[..=place].rotate_left(1);
                         match self.idle {
                             true => Number(0),
                             false => self.editor.call_named(&name, given, self.out)?,

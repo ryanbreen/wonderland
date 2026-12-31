@@ -411,6 +411,19 @@ pub(crate) fn known(name: &[u8]) -> Option<&'static Known> {
 pub(crate) fn counts(name: &[u8]) -> Option<(&'static str, usize, usize)> {
     known(name).map(|&(name, least, most, ..)| (name, least, most))
 }
+/// Which argument of a function the value before -> is, counted from 0: Vim's reference manual,
+/// builtin.txt, where it is not the first.
+pub(crate) fn place_of_base(name: &[u8]) -> usize {
+    match name {
+        b"append" | b"complete" | b"digraph_set" | b"globpath" | b"histadd" | b"listener_add"
+        | b"printf" | b"setcharpos" | b"setenv" | b"setline" | b"setloclist" | b"setpos"
+        | b"setqflist" | b"setreg" | b"settagstack" | b"win_execute" => 1,
+        b"appendbufline" | b"libcall" | b"libcallnr" | b"setbufline" | b"setbufvar"
+        | b"settabvar" | b"setwinvar" => 2,
+        b"settabwinvar" => 3,
+        _ => 0,
+    }
+}
 /// Whether the editor has a function of its own with a name.
 pub(crate) fn is_known(name: &[u8]) -> bool {
     known(name).is_some()

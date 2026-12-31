@@ -113,6 +113,7 @@ impl Compiler<'_> {
             self.space();
             match self.rest() {
                 [] => return false,
+                [b'#', ..] if self.is_over() => return false,
                 [b'|', ..] => self.go(1),
                 _ => return true,
             }
@@ -173,7 +174,7 @@ impl Compiler<'_> {
                     false => self.fail_here("E1050: Colon required before a range: "),
                 };
             }
-            [b'.' | b'%' | b',' | b'\\' | b'/' | b'?' | b'\'', ..] | [b'$', ..] => {
+            [b'.' | b'%' | b',' | b'\\' | b'/' | b'?', ..] | [b'$', ..] => {
                 return self.fail_here("E1050: Colon required before a range: ");
             }
             _ => {}
@@ -954,6 +955,16 @@ impl Compiler<'_> {
             );
         }
         let count = goals.len();
+        for (at, (_, kind)) in goals.iter().enumerate() {
+            let last = rest && at + 1 == count;
+            if !last && !item.is_open() && kind.takes(&item) == Fit::No {
+                let (want, have) = (kind.name(), item.name());
+                let place = at + 1;
+                return self.fail(format!(
+                    "E1163: Variable {place}: type mismatch, expected {want} but got {have}"
+                ));
+            }
+        }
         let goals = goals.into_iter().map(|(mut goal, kind)| {
             if kind.takes(&item) != Fit::Yes || item.is_open() && !kind.is_open() {
                 goal.check = Some(Rc::new(kind));
@@ -1205,6 +1216,7 @@ impl Compiler<'_> {
                 (kind, value.code)
             }
         };
+        self.no_alias(&kind)?;
         let is_function = is_function || matches!(kind, Type::Function(_));
         if is_function && !name[0].is_ascii_uppercase() && name[0] != b'_' {
             return self.fail(format!(
@@ -2138,6 +2150,9 @@ impl Compiler<'_> {
                 "E1100: Command not supported in Vim9 script (missing :var?): {shown}"
             ));
         }
+        if let Some(what) = self.redirection(&line)? {
+            return Ok(what);
+        }
         let known = line.first().is_none_or(|b| !b.is_ascii_alphabetic())
             || !crate::script::full_name(&line).is_empty()
             || self.editor.has_command(&name) > 0
@@ -2184,6 +2199,31 @@ impl Compiler<'_> {
             return Ok(What::Nothing);
         }
         Ok(What::Command(self.filled_command(&line[..count])?))
+    }
+    /// :redir with a variable of this function, and the end of that.
+    fn redirection(&mut self, line: &[u8]) -> Result<Option<What>> {
+        if self.loose() || !starts_word(line, b"redir") {
+            return Ok(None);
+        }
+        let rest = line[5..].trim_ascii_start();
+        let Some(name) = rest.strip_prefix(b"=>") else {
+            let ends = rest.get(..3).is_some_and(|end| end.eq_ignore_ascii_case(b"end"));
+            return Ok(match self.redirects.take().filter(|_| ends) {
+                Some((goal, more)) => {
+                    self.go(line.len() - rest.len() + 3);
+                    self.ends()?;
+                    Some(What::Redirect(Some((goal, more))))
+                }
+                None => None,
+            });
+        };
+        let more = name.starts_with(b">");
+        let name = name.strip_prefix(b">").unwrap_or(name).trim_ascii_start();
+        self.go(line.len() - name.len());
+        let (goal, _) = self.goal()?;
+        self.ends()?;
+        self.redirects = Some((goal, more));
+        Ok(Some(What::Redirect(None)))
     }
     /// The text of a command, with the expressions in `=...` apart, which see the variables of
     /// this function.

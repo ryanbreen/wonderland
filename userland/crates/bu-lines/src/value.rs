@@ -5,7 +5,7 @@ use super::{
     vim9, Result,
 };
 use std::{
-    cell::{Cell, OnceCell, RefCell},
+    cell::{Cell, RefCell},
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     ops::Range,
@@ -97,7 +97,7 @@ pub(crate) enum Value {
     /// What Vim9 script has besides: an object, a class, and a name for a type.
     Object(Option<Rc<vim9::Object>>),
     Class(Option<Rc<vim9::Class>>),
-    Alias(Rc<vim9::Type>),
+    Alias(Rc<vim9::Alias>),
 }
 use Value::{Float, Number, Text};
 
@@ -130,7 +130,7 @@ pub(crate) struct Shared<T: Default + Items> {
     /// Which item each :for that goes through a list has next, if there is one.
     nexts: RefCell<Vec<Weak<Cell<Option<usize>>>>>,
     /// The type that Vim9 script declared the items with, and whether it is a null there.
-    item: OnceCell<Rc<vim9::Type>>,
+    item: RefCell<Option<Rc<vim9::Type>>>,
     null: Cell<bool>,
 }
 /// What a command or a function is about to do to a list, a dictionary, or a blob.
@@ -282,11 +282,14 @@ impl<T: Default + Items> Drop for Shared<T> {
 impl<T: Default + Items> Shared<T> {
     /// The type of the items, if a script declared it.
     pub fn item(&self) -> Option<Rc<vim9::Type>> {
-        self.item.get().cloned()
+        self.item.borrow().clone()
     }
+    /// Say what the items are. That they can be anything says nothing.
     pub fn declare(&self, item: &Rc<vim9::Type>) {
-        if !matches!(**item, vim9::Type::Unknown) {
-            let _ = self.item.set(item.clone());
+        let mut own = self.item.borrow_mut();
+        let free = own.as_ref().is_none_or(|own| own.is_open());
+        if free && !(own.is_some() && item.is_open()) && !matches!(**item, vim9::Type::Unknown) {
+            *own = Some(item.clone());
         }
     }
     pub fn is_null(&self) -> bool {
@@ -308,7 +311,7 @@ impl<T: Default + Items> Shared<T> {
             still: Cell::new(false),
             known: Cell::new(false),
             nexts: RefCell::default(),
-            item: OnceCell::new(),
+            item: RefCell::default(),
             null: Cell::new(false),
         })
     }
@@ -1160,6 +1163,7 @@ impl Value {
                 above.truncate(above.len() - usize::from(here.is_some()));
             }
             Value::Class(class) => vim9::write_class(class.as_deref(), out),
+            Value::Alias(alias) => out.extend(&alias.name),
             other => out.extend(other.text()?),
         }
         Ok(())

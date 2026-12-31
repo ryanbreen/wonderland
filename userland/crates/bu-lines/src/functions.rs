@@ -267,7 +267,10 @@ impl Editor {
     /// in the sandbox, whoever asks for it.
     pub fn run_stored<T>(&mut self, boxed: bool, run: impl FnOnce(&mut Self) -> T) -> T {
         self.sandboxes += usize::from(boxed);
+        // Vim9 script reads the names of its own functions where it stores them.
+        let new = self.speak(None);
         let result = run(self);
+        self.speak(new);
         self.sandboxes -= usize::from(boxed);
         result
     }
@@ -1734,6 +1737,7 @@ impl Editor {
                 let lower = whole.first().is_some_and(u8::is_ascii_lowercase);
                 let plain = lower && !whole.contains(&b'#');
                 let known = self.known_function(&whole, out)?;
+                let known = known.filter(|_| !self.hides_function(&text));
                 let there = match plain && !bound {
                     true => super::known::is_known(&whole),
                     // Vim's reference manual, function(): one of autoload need not be there.

@@ -2455,6 +2455,7 @@ impl Editor {
                     || name.contains(&b':')
                     || own_script(name);
                 let whole = self.function_name(name);
+                let own = own && !self.hides_function(name);
                 own && (self.functions.contains_key(&whole)
                     || name.contains(&b'#') && self.known_function(&whole, out)?.is_some())
             }

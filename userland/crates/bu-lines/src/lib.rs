@@ -884,7 +884,11 @@ impl Editor {
         }
         self.grouped(|editor| {
             let before = std::mem::take(&mut editor.executes);
-            let result = editor.execute(line, input, out);
+            let result = match editor.execute(line, input, out) {
+                // The screen has the message already.
+                Err(vim9::ALREADY) => Ok(()),
+                result => result,
+            };
             editor.executes = before;
             if !first {
                 return result;

@@ -456,9 +456,11 @@ impl Editor {
         let mods = std::mem::take(&mut self.mods);
         let result = result.and_then(|line| {
             let script = own.script.unwrap_or(self.script);
+            let new = self.speak_as(script);
             let script = std::mem::replace(&mut self.script, script);
             let result = self.apart(|editor| editor.execute(&line, input, out));
             self.script = script;
+            self.speak(new);
             result
         });
         self.mods = mods;

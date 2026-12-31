@@ -10,10 +10,10 @@ use super::{
     scopes::{Entry, Hold, Import, Scope, Var},
     text::{is_blank, is_word, starts_word, word_length},
     types::Type,
-    Closure, ALREADY,
+    ALREADY,
 };
 use crate::{
-    functions::{Body, Lines},
+    functions::{Body, Function, Lines},
     script::{ends_there, full_name, marker_of, THROWN},
     value::Value,
     Editor, Input, Result,
@@ -89,13 +89,14 @@ impl Compiler<'_> {
             if self.starts(b"}") && ends.contains(&"}") {
                 return Ok(Flow::Next);
             }
+            let colon = self.at;
             while self.reads(b":") {
                 self.blanks();
             }
             let flow = match self.word_that_opens() {
                 Some(word) if ends.contains(&word) => return Ok(Flow::Next),
                 Some(word) => self.word_now(word, ends)?,
-                None => self.command_now()?,
+                None => self.command_now(colon)?,
             };
             if flow != Flow::Next {
                 return Ok(flow);
@@ -213,9 +214,12 @@ impl Compiler<'_> {
     /// Run commands with names of their own.
     fn block_now(&mut self, ends: &[&str]) -> Result<Flow> {
         let inner = Scope::within(&self.scope);
+        // What :execute declares is gone at the end of the block too.
+        let active = self.editor.speak(Some(inner.clone()));
         let scope = std::mem::replace(&mut self.scope, inner);
         let result = self.script(ends);
         self.scope = scope;
+        self.editor.speak(active);
         result
     }
     fn machine(&mut self) -> Machine<'_> {
@@ -237,9 +241,9 @@ impl Compiler<'_> {
         self.editor.detail = detail;
         result
     }
-    /// Run one command that is no part of a block.
-    fn command_now(&mut self) -> Result<Flow> {
-        let start = self.at;
+    /// Run one command that is no part of a block, and that can have a colon in front.
+    fn command_now(&mut self, colon: Place) -> Result<Flow> {
+        let start = std::mem::replace(&mut self.at, colon);
         let mut steps: Vec<Step> = Vec::new();
         let made = self.command(&mut steps);
         // Messages name the last line of a command.
@@ -251,6 +255,7 @@ impl Compiler<'_> {
         let name = match steps.first().map(|step| &step.what) {
             Some(What::Do(_)) if starts_word(self.text_at(start), b"call") => b"call".to_vec(),
             Some(What::Do(_) | What::Change(..)) if !self.assigns(start) => b"eval".to_vec(),
+            _ if self.text_at(start).starts_with(b"[") => b"var".to_vec(),
             Some(What::Command(_) | What::Under(..) | What::Older(_)) => Vec::new(),
             _ => {
                 let text = self.text_at(start);
@@ -584,7 +589,8 @@ impl Compiler<'_> {
                 if thrown.is_none() {
                     result = Ok(Flow::Next);
                 } else {
-                    continue_at(&mut result);
+                    // What was thrown stays thrown while this part goes by.
+                    result = Ok(Flow::Next);
                 }
             }
         }
@@ -634,16 +640,10 @@ impl Compiler<'_> {
                     "{error}: {what} \"{name}\" cannot be used as a value"
                 ));
             }
-            Value::Alias(_) => {
-                let said = String::from_utf8_lossy(name).into_owned();
-                return self.fail(format!(
-                    "E1403: Type alias \"{said}\" cannot be used as a value"
-                ));
-            }
-            _ => {}
+            value => self.no_alias(&Type::of(value))?,
         }
         let kind = kind.unwrap_or_else(|| match Type::of(&value) {
-            Type::Null | Type::Unknown => Type::Any,
+            Type::Unknown => Type::Any,
             kind => kind,
         });
         if let (Type::Function(_), false) = (&kind, name[0].is_ascii_uppercase() || name[0] == b'_')
@@ -679,7 +679,7 @@ impl Compiler<'_> {
             let slot = Rc::new(RefCell::new(Value::Number(0)));
             goals[at].0 = Goal {
                 target: Target::Shared(slot.clone()),
-                check: kind.clone().map(Rc::new),
+                check: None,
             };
             slots.push((name, kind, slot));
         }
@@ -697,7 +697,11 @@ impl Compiler<'_> {
         machine.end();
         result?;
         for (name, kind, slot) in slots {
-            let value = slot.borrow().clone();
+            let mut value = slot.borrow().clone();
+            if let Some(kind) = &kind {
+                value = self.machine().checked(value, kind, 0)?;
+                slot.replace(value.clone());
+            }
             self.add_now(&name, kind, hold, value, Some(slot))?;
         }
         Ok(What::Nothing)
@@ -781,7 +785,7 @@ impl Compiler<'_> {
         Ok(Rc::new(Def {
             name: name.to_vec(),
             short: short.to_vec(),
-            params: Self::params_named(&taken),
+
             signature: RefCell::new(Rc::new(signature)),
             lines: self.lines.clone(),
             head,
@@ -1050,10 +1054,7 @@ impl Compiler<'_> {
         Ok(())
     }
 }
-/// What was thrown stays thrown while the parts of a :try that do not want it go by.
-fn continue_at(result: &mut Result<Flow>) {
-    *result = Ok(Flow::Next);
-}
+
 /// Where a line has its first command.
 fn line_start(line: &[u8]) -> usize {
     line.iter()
@@ -1189,11 +1190,23 @@ impl Editor {
         let text = &line[blanks..];
         if let Some(scope) = self.nine.active.clone().filter(|_| !pass) {
             *next = None;
-            return Some(self.run_text(text, &scope, out));
+            // A range has a colon in front.
+            let from = line[..blanks].iter().position(|b| *b == b':');
+            return Some(self.run_text(&line[from.unwrap_or(blanks)..], &scope, out));
         }
         let (word, args) = text.split_at(word_length(text));
-        if !matches!(word.first(), Some(b'd' | b'v' | b'i' | b'e')) || self.skips() {
+        if !matches!(word.first(), Some(b'd' | b'v' | b'i' | b'e' | b'p' | b's' | b't'))
+            || self.skips()
+        {
             return None;
+        }
+        if matches!(
+            word,
+            b"public" | b"static" | b"this" | b"endclass" | b"endenum" | b"endinterface"
+        ) {
+            *next = None;
+            self.detail = text.to_vec();
+            return Some(Err("E476: Invalid command:"));
         }
         let bar = |args: &'a [u8], next: &mut Option<&'a [u8]>| {
             let end = args.iter().position(|b| matches!(b, b'|' | b'\n'));
@@ -1421,21 +1434,7 @@ impl Editor {
         for entry in scope.names.borrow().values() {
             match entry {
                 Entry::Function(def) => all.push(def.clone()),
-                Entry::Class(class, _) => {
-                    let parts = [&class.methods, &class.functions, &class.makers];
-                    for part in parts {
-                        let own = part.borrow();
-                        let own = own.iter().filter(|method| {
-                            !method.open
-                                && method
-                                    .def
-                                    .class
-                                    .as_ref()
-                                    .is_some_and(|own| Rc::ptr_eq(own, class))
-                        });
-                        all.extend(own.map(|method| method.def.clone()));
-                    }
-                }
+                Entry::Class(class, _) => all.extend(defs_of_class(class)),
                 _ => {}
             }
         }
@@ -1455,16 +1454,42 @@ impl Editor {
     }
     /// :defcompile: make functions ready to run.
     fn compile_all(&mut self, name: &[u8], out: &mut dyn Write) -> Result<()> {
-        let all = match name {
-            b"" => {
-                let scope = self.names_of(self.script);
-                self.defs_of(&scope)
+        let scope = self.names_of(self.script);
+        let first = &name[..word_length(name)];
+        let member = name[first.len()..].strip_prefix(b".");
+        let all = match (name, scope.find(first)) {
+            (b"", _) => self.defs_of(&scope),
+            (_, Some(Entry::Class(class, _))) => {
+                let all = defs_of_class(&class);
+                match member {
+                    Some(member) => match all.iter().find(|def| def.short == member) {
+                        Some(def) => vec![def.clone()],
+                        None => {
+                            let (member, class) = (shown(member), shown(&class.name));
+                            self.detail = format!(
+                                "E1337: Class variable \"{member}\" not found in class \"{class}\""
+                            )
+                            .into_bytes();
+                            return Err(crate::functions::WHOLE);
+                        }
+                    },
+                    None => all,
+                }
             }
-            name => vec![self.def_named(name, out)?],
+            _ => match self.function_named(name, out)? {
+                Some(function) => match super::def_of(&function).cloned() {
+                    Some(def) => vec![def],
+                    None => return self.needs_no_compiling(name, out),
+                },
+                None => vec![self.def_named(name, out)?],
+            },
         };
         let mut result = Ok(());
         for def in all {
             if let State::Made(_) | State::Wrong = &*def.state.borrow() {
+                if !name.is_empty() {
+                    self.needs_no_compiling(&def.short, out)?;
+                }
                 continue;
             }
             if let Err(error) = self.make_def(&def, out) {
@@ -1476,14 +1501,26 @@ impl Editor {
         }
         result
     }
-    /// A function of this language by the name that a command has for it.
-    pub(super) fn def_named(&mut self, name: &[u8], out: &mut dyn Write) -> Result<Rc<Def>> {
+    fn needs_no_compiling(&mut self, name: &[u8], out: &mut dyn Write) -> Result<()> {
+        let text = [b"Function ", name, b" does not need compiling"].concat();
+        self.messages.push(text.clone());
+        self.echo(&text, false, out)
+    }
+    fn function_named(
+        &mut self,
+        name: &[u8],
+        out: &mut dyn Write,
+    ) -> Result<Option<Rc<Function>>> {
         let whole = self.function_name(name);
         let own = [format!("<SNR>{}_", self.script).as_bytes(), name].concat();
-        let function = match self.functions.get(&own).cloned() {
-            Some(function) => Some(function),
-            None => self.find_function(&whole, out)?,
-        };
+        match self.functions.get(&own).cloned() {
+            Some(function) => Ok(Some(function)),
+            None => self.find_function(&whole, out),
+        }
+    }
+    /// A function of this language by the name that a command has for it.
+    pub(super) fn def_named(&mut self, name: &[u8], out: &mut dyn Write) -> Result<Rc<Def>> {
+        let function = self.function_named(name, out)?;
         let def = function
             .as_ref()
             .and_then(|function| super::def_of(function).cloned());
@@ -1496,6 +1533,17 @@ impl Editor {
             crate::functions::WHOLE
         })
     }
+}
+/// The functions that a class has itself, and not from the one that it extends.
+fn defs_of_class(class: &Rc<super::Class>) -> Vec<Rc<Def>> {
+    let mut all = Vec::new();
+    for part in [&class.methods, &class.functions, &class.makers] {
+        let own = part.borrow();
+        let of = |def: &Rc<Def>| def.class.as_ref().is_some_and(|own| Rc::ptr_eq(own, class));
+        let own = own.iter().filter(|method| !method.open && of(&method.def));
+        all.extend(own.map(|method| method.def.clone()));
+    }
+    all
 }
 /// The names of functions of a file of autoload start with this.
 fn prefix_of(file: &[u8]) -> Option<Vec<u8>> {
