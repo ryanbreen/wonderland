@@ -604,8 +604,8 @@ fn sources_of_hosts() {
         ("files dns", Servers, Servers),
         ("files", Nobody, Nobody),
         ("files mdns4_minimal [NOTFOUND=return] dns", System, Servers),
-        ("files dns myhostname", System, Servers),
-        ("files myhostname", System, Nobody),
+        ("files dns myhostname", Servers, Servers),
+        ("files myhostname", Nobody, Nobody),
         ("resolve [!UNAVAIL=return] files dns", System, Servers),
         ("resolve [UNAVAIL=return] dns", System, Nobody),
         // The search ends before another source has its turn.
@@ -613,11 +613,11 @@ fn sources_of_hosts() {
         ("files [NOTFOUND=return] resolve", Nobody, Nobody),
         ("files [!UNAVAIL=return] dns", Nobody, Nobody),
         ("files [UNAVAIL=return] dns [NOTFOUND=return]", Servers, Servers),
-        ("files myhostname dns", System, Servers),
+        ("files myhostname dns", Servers, Servers),
     ] {
         assert_eq!((sources(line).who(true, false), sources(line).who(false, false)), (with, without), "{line}");
     }
-    // The machine's own name, without a getent of the system.
+    // The machine's own name.
     for (line, own) in [
         ("files myhostname dns", Who::Machine),
         ("files dns myhostname", Who::ServersFirst),
@@ -657,7 +657,7 @@ fn the_system_has_the_last_word() {
         (STOPS, "here.local", "192.0.2.7"),
         // This name server would have an address for it.
         (STOPS, "four.local", NONE),
-        ("files dns myhostname", "four.test", NONE),
+        ("files dns mymachines", "four.test", NONE),
         // It fails, which says nothing about the name.
         (STOPS, "odd.local", AGAIN),
     ] {

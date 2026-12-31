@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 pub mod echo;
 mod endpoint;
+mod gateway;
 mod machine;
 pub mod message;
 mod race;

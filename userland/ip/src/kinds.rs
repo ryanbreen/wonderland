@@ -5,7 +5,7 @@ use crate::args::*;
 use crate::link::{hexadecimal, Link};
 use crate::names::Set;
 use crate::out::{Fields, Json, Row};
-use crate::{extra, Ip};
+use crate::{extra, macsec, wrap, Ip};
 use bu_netcfg::kernel::{word, Attrs, Request};
 use bu_netcfg::{invalid, refuse, Result};
 use std::net::IpAddr;
@@ -372,31 +372,12 @@ const GENEVE: [Ability; 5] = [
 ];
 const DF: [&str; 3] = ["unset", "set", "inherit"];
 
-/// Links that carry packets inside other packets. This ip knows none of
-/// their settings, so it makes none of them.
-const TUNNELS: [&str; 14] = [
-    "ipip",
-    "sit",
-    "vti",
-    "vti6",
-    "ip6tnl",
-    "gre",
-    "gretap",
-    "erspan",
-    "ip6gre",
-    "ip6gretap",
-    "ip6erspan",
-    "gtp",
-    "bareudp",
-    "amt",
-];
 /// Kinds with arguments that this ip does not know. The kernel can make most
 /// of them without any.
-const OTHERS: [&str; 10] = [
+const OTHERS: [&str; 9] = [
     "can",
     "dsa",
     "ipoib",
-    "macsec",
     "netdevsim",
     "pfcp",
     "rmnet",
@@ -404,15 +385,6 @@ const OTHERS: [&str; 10] = [
     "virt_wifi",
     "wwan",
 ];
-
-/// Refuse a kind of link that this ip cannot make.
-pub fn makeable(kind: &[u8]) -> Result<()> {
-    if TUNNELS.iter().any(|t| t.as_bytes() == kind) {
-        let text = b"ip: links of type \"";
-        return Err(say(&[text, kind, b"\" are not supported"], 1));
-    }
-    Ok(())
-}
 
 /// The table of a kind whose settings all take one of the forms above.
 fn table(kind: &[u8]) -> Option<&'static [Setting]> {
@@ -457,6 +429,32 @@ pub fn help(kind: &[u8]) -> Option<String> {
         return Some(text);
     }
     text.push_str(match kind {
+        b"amt" => {
+            "
+  mode {gateway | relay}
+  local ADDRESS
+  dev IFACE
+  discovery ADDRESS
+  relay_port PORT
+  gateway_port PORT
+  max_tunnels NUMBER
+"
+        }
+        b"bareudp" => {
+            "
+  dstport PORT
+  ethertype {ipv4 | ipv6 | mpls_uc | mpls_mc | NUMBER}
+  srcportmin PORT
+  [no]multiproto
+"
+        }
+        b"gtp" => {
+            "
+  role {ggsn | sgsn}
+  hsize NUMBER
+  restart_count NUMBER
+"
+        }
         b"vlan" => {
             "
   id NUMBER
@@ -524,7 +522,14 @@ pub fn help(kind: &[u8]) -> Option<String> {
 "
         }
         b"veth" => "\n  peer [[name] NAME] [SETTING]...\n",
-        _ => extra::help(kind)?,
+        b"macsec" => macsec::ARGUMENTS,
+        _ => match wrap::help(kind) {
+            Some(more) => {
+                text.push_str(&more);
+                return Some(text);
+            }
+            None => extra::help(kind)?,
+        },
     });
     Some(text)
 }
@@ -581,7 +586,7 @@ pub fn tag_name(n: u16, numeric: bool) -> String {
 /// Marks an attribute that holds others.
 const NESTED: u16 = 0x8000;
 /// Attributes in a row, for one that holds them.
-fn pack(list: Data) -> Vec<u8> {
+pub fn pack(list: Data) -> Vec<u8> {
     let mut r = Request::new(0, 0, &[]);
     for (kind, value) in list {
         r.attr(kind, &value);
@@ -766,12 +771,17 @@ pub fn read(ip: &mut Ip, kind: &[u8], words: &mut Words, new: bool) -> Result<Da
         b"macvlan" | b"macvtap" => macvlan(kind, words),
         b"ipvlan" | b"ipvtap" => ipvlan(kind, words),
         b"xfrm" | b"hsr" => extra::read(ip, kind, words),
+        b"gtp" => wrap::gtp(words),
+        b"bareudp" => wrap::bareudp(words),
+        b"amt" => wrap::amt(ip, words),
+        b"macsec" => macsec::read(words),
+        _ if wrap::known(kind) => wrap::read(ip, kind, words, None),
         _ => match table(kind) {
             Some(table) => settings(ip, kind, table, words),
             None => match words.next() {
                 None => Ok(vec![]),
                 Some(b"help") => Err(crate::help::of(crate::help::Object::Link)),
-                Some(word) if OTHERS.iter().chain(&TUNNELS).any(|k| k.as_bytes() == kind) => {
+                Some(word) if OTHERS.iter().any(|k| k.as_bytes() == kind) => {
                     let text = b"ip: the arguments of a link of type \"";
                     let rest = b"\" are not supported: \"";
                     Err(say(&[text, kind, rest, word, b"\""], 1))
@@ -979,18 +989,18 @@ fn ipvlan(kind: &[u8], words: &mut Words) -> Result<Data> {
 
 /// The settings of a tunnel that are given, each at most once.
 #[derive(Default)]
-struct Once(Vec<&'static str>);
+pub struct Once(Vec<&'static str>);
 impl Once {
-    fn has(&self, name: &str) -> bool {
+    pub fn has(&self, name: &str) -> bool {
         self.0.contains(&name)
     }
     /// The value after an option.
-    fn value<'a>(&mut self, words: &mut Words<'a>, name: &'static str) -> Result<&'a [u8]> {
+    pub fn value<'a>(&mut self, words: &mut Words<'a>, name: &'static str) -> Result<&'a [u8]> {
         let word = words.value()?;
         self.add(name, name, word)?;
         Ok(word)
     }
-    fn add(&mut self, name: &'static str, option: &str, word: &[u8]) -> Result<()> {
+    pub fn add(&mut self, name: &'static str, option: &str, word: &[u8]) -> Result<()> {
         if self.has(name) {
             return Err(garbage(option, word));
         }
@@ -1272,10 +1282,14 @@ pub fn details(
         (b"vrf", _) => shown(ip, row, VRF, &a)?,
         (b"macvlan" | b"macvtap", false) => macvlan_shown(row, &a)?,
         (b"ipvlan" | b"ipvtap", false) => ipvlan_shown(row, &a),
+        (b"macsec", false) => macsec::shown(row, &a),
         (b"tun", false) => crate::tuntap::shown(row, &a),
         (_, false) => match crate::tunnel::shown(ip, row, kind, &a)? {
             Some(json) => json,
-            None => return extra::details(ip, row, kind, &a),
+            None => match wrap::shown(ip, row, kind, &a)? {
+                Some(json) => json,
+                None => return extra::details(ip, row, kind, &a),
+            },
         },
         _ => return Ok(None),
     };

@@ -1,0 +1,25 @@
+Merging:
+join-nat.nft:5:3-36: 		tcp dport 80 dnat to 10.0.0.1:8080
+join-nat.nft:6:3-37: 		tcp dport 443 dnat to 10.0.0.2:8443
+into:
+	
+Merging:
+join-nat.nft:7:3-37: 		ip daddr 192.0.2.3 dnat to 10.0.0.3
+join-nat.nft:8:3-37: 		ip daddr 192.0.2.4 dnat to 10.0.0.4
+into:
+	
+Merging:
+join-nat.nft:9:3-32: 		udp dport 53 redirect to :5353
+join-nat.nft:10:3-32: 		udp dport 69 redirect to :6969
+into:
+	
+Merging:
+join-nat.nft:14:3-44: 		ip saddr 10.0.0.1 snat to 192.0.2.1 random
+join-nat.nft:15:3-44: 		ip saddr 10.0.0.2 snat to 192.0.2.2 random
+into:
+	
+Merging:
+join-nat.nft:16:3-33: 		ip saddr 10.0.1.0/24 masquerade
+join-nat.nft:17:3-33: 		ip saddr 10.0.2.0/24 masquerade
+into:
+	

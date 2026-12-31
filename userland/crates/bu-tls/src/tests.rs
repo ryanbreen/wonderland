@@ -232,6 +232,7 @@ fn a_header_alone_refuses_a_record() {
             asked: None,
             field: 0,
             short: false,
+            exporter: None,
         };
         let mut client = Client::new(stream, keys(), keys(), met);
         let error = client.read(&mut [0]).unwrap_err();
