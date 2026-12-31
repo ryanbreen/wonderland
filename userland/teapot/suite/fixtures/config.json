@@ -610,6 +610,102 @@
       "kind": "file",
       "mode": "0644",
       "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { userid_flags samesite; }\n    }\n}\n"
+    },
+    {
+      "path": "streams",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_stream_module.so;\npid n.pid;\nevents {}\nstream {\n    log_format own '$remote_addr [$time_local] $protocol $status $bytes_sent $session_time';\n    access_log off;\n    map $ssl_preread_server_name $to { a.test one; default two; }\n    upstream one { hash $remote_addr consistent; server 127.0.0.1:1 weight=2; server 127.0.0.1:2 backup; }\n    upstream two { least_conn; server 127.0.0.1:3 max_fails=0; }\n    limit_conn_zone $binary_remote_addr zone=c:1m;\n    server {\n        listen 127.0.0.1:18099;\n        ssl_preread on;\n        limit_conn c 3;\n        allow 127.0.0.0/8;\n        deny all;\n        proxy_connect_timeout 3s;\n        proxy_timeout 1h;\n        proxy_download_rate 1m;\n        proxy_pass $to;\n    }\n    server {\n        listen 127.0.0.1:18099 udp;\n        proxy_responses 1;\n        proxy_pass 127.0.0.1:4;\n    }\n}\n"
+    },
+    {
+      "path": "stream-without-a-port",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_stream_module.so;\npid n.pid;\nevents {}\nstream {\n    server {\n        return a;\n    }\n}\n"
+    },
+    {
+      "path": "stream-without-a-handler",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_stream_module.so;\npid n.pid;\nevents {}\nstream {\n    server {\n        listen 127.0.0.1:18099;\n    }\n}\n"
+    },
+    {
+      "path": "stream-listens-twice",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_stream_module.so;\npid n.pid;\nevents {}\nstream {\n    server {\n        listen 127.0.0.1:18099;\n        listen 127.0.0.1:18099;\n        return a;\n    }\n}\n"
+    },
+    {
+      "path": "stream-udp-with-tls",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_stream_module.so;\npid n.pid;\nevents {}\nstream {\n    server {\n        listen 127.0.0.1:18099 udp ssl;\n        return a;\n    }\n}\n"
+    },
+    {
+      "path": "stream-listens-for-http2",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_stream_module.so;\npid n.pid;\nevents {}\nstream {\n    server {\n        listen 127.0.0.1:18099 http2;\n        return a;\n    }\n}\n"
+    },
+    {
+      "path": "stream-to-no-port",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_stream_module.so;\npid n.pid;\nevents {}\nstream {\n    server {\n        listen 127.0.0.1:18099;\n        proxy_pass 127.0.0.1;\n    }\n}\n"
+    },
+    {
+      "path": "stream-has-no-location",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_stream_module.so;\npid n.pid;\nevents {}\nstream {\n    server {\n        listen 127.0.0.1:18099;\n        location / { return a; }\n    }\n}\n"
+    },
+    {
+      "path": "stream-tls-without-a-certificate",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_stream_module.so;\npid n.pid;\nevents {}\nstream {\n    server {\n        listen 127.0.0.1:18099 ssl;\n        return a;\n    }\n}\n"
+    },
+    {
+      "path": "stream-unknown-variable",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_stream_module.so;\npid n.pid;\nevents {}\nstream {\n    server {\n        listen 127.0.0.1:18099;\n        return $http_host;\n    }\n}\n"
+    },
+    {
+      "path": "mail",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_mail_module.so;\npid n.pid;\nevents {}\nmail {\n    server_name mail.test;\n    auth_http 127.0.0.1:1/auth;\n    auth_http_header X-Key abc;\n    proxy_pass_error_message on;\n    server {\n        listen 127.0.0.1:18099;\n        protocol imap;\n        imap_capabilities IMAP4rev1 UIDPLUS;\n        imap_auth plain login cram-md5;\n        starttls off;\n    }\n}\n"
+    },
+    {
+      "path": "mail-without-a-protocol",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_mail_module.so;\npid n.pid;\nevents {}\nmail {\n    auth_http 127.0.0.1:1/auth;\n    server {\n        listen 127.0.0.1:18099;\n    }\n}\n"
+    },
+    {
+      "path": "mail-without-auth-http",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_mail_module.so;\npid n.pid;\nevents {}\nmail {\n    server {\n        listen 127.0.0.1:18099;\n        protocol pop3;\n    }\n}\n"
+    },
+    {
+      "path": "mail-unknown-protocol",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_mail_module.so;\npid n.pid;\nevents {}\nmail {\n    auth_http 127.0.0.1:1/auth;\n    server {\n        listen 127.0.0.1:18099;\n        protocol nntp;\n    }\n}\n"
+    },
+    {
+      "path": "mail-tls-without-a-certificate",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_mail_module.so;\npid n.pid;\nevents {}\nmail {\n    auth_http 127.0.0.1:1/auth;\n    server {\n        listen 127.0.0.1:18099;\n        protocol smtp;\n        starttls on;\n    }\n}\n"
+    },
+    {
+      "path": "mail-unknown-way-to-sign-in",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_mail_module.so;\npid n.pid;\nevents {}\nmail {\n    auth_http 127.0.0.1:1/auth;\n    server {\n        listen 127.0.0.1:18099;\n        protocol smtp;\n        smtp_auth digest-md5;\n    }\n}\n"
     }
   ]
 }

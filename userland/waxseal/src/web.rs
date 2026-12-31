@@ -1,4 +1,5 @@
-//! One connection to an ACME server, kept open from request to request.
+//! One connection to an ACME server, or to the interface of a provider, kept open from request
+//! to request.
 use crate::{stop, talk::Talk, Failure};
 use bu_http::url::{Scheme, Url};
 use bu_http::{Request, Response};
@@ -134,6 +135,21 @@ impl Answer {
     }
 }
 
+/// A request to the interface of a provider. It can have keys in it, and the answer too, so
+/// the log gets neither.
+#[derive(Clone, Copy, Default)]
+pub struct Call<'c> {
+    pub method: &'c str,
+    /// The type of its body.
+    pub kind: &'c str,
+    pub fields: &'c [(&'static str, String)],
+    pub body: Option<&'c str>,
+    /// Whether the address is one that only the host of this machine answers, over plain HTTP.
+    pub near: bool,
+    /// Whether the log can have all of it.
+    pub open: bool,
+}
+
 pub struct Web<'a> {
     talk: &'a Talk,
     agent: String,
@@ -246,8 +262,9 @@ impl<'a> Web<'a> {
         let client = Client::connect(line, host, &settings)?;
         Ok(Line::Secure(Box::new(client)))
     }
-    fn open(&self, url: &Url) -> io::Result<BufReader<Line>> {
-        let line = match Self::proxy(url)? {
+    fn open(&self, url: &Url, near: bool) -> io::Result<BufReader<Line>> {
+        let proxy = if near { None } else { Self::proxy(url)? };
+        let line = match proxy {
             None => Line::Plain(self.reach(&url.host, url.port)?),
             Some(proxy) => {
                 let mut line = Line::Plain(self.reach(&proxy.host, proxy.port)?);
@@ -285,22 +302,24 @@ impl<'a> Web<'a> {
 
     fn once(
         &mut self,
-        method: &str,
         url: &Url,
-        body: Option<&str>,
+        call: &Call,
         input: &mut BufReader<Line>,
     ) -> io::Result<Answer> {
-        let mut request = Request::new(method.as_bytes(), &url.authority, &url.target)?;
+        let mut request = Request::new(call.method.as_bytes(), &url.authority, &url.target)?;
         if self.agent.is_empty() {
             request.remove(b"User-Agent");
         } else {
             request.set(b"User-Agent", self.agent.as_bytes())?;
         }
-        if body.is_some() {
-            request.set(b"Content-Type", b"application/jose+json")?;
+        if call.body.is_some() {
+            request.set(b"Content-Type", call.kind.as_bytes())?;
         }
-        request.send(input.get_mut(), body.map(str::as_bytes))?;
-        let head = method == "HEAD";
+        for (name, value) in call.fields {
+            request.set(name.as_bytes(), value.as_bytes())?;
+        }
+        request.send(input.get_mut(), call.body.map(str::as_bytes))?;
+        let head = call.method == "HEAD";
         let mut raw = Vec::new();
         let answer = loop {
             raw.clear();
@@ -313,11 +332,16 @@ impl<'a> Web<'a> {
         let mut whole = Whole(Vec::new());
         answer.copy_body(input, &mut whole)?;
         let fields = String::from_utf8_lossy(&raw).into_owned();
-        self.talk.debug(&format!(
-            "Received response:\n{}\n{}",
-            fields.replace('\r', "").trim_end(),
-            String::from_utf8_lossy(&whole.0)
-        ));
+        if call.open {
+            self.talk.debug(&format!(
+                "Received response:\n{}\n{}",
+                fields.replace('\r', "").trim_end(),
+                String::from_utf8_lossy(&whole.0)
+            ));
+        } else {
+            self.talk
+                .debug(&format!("Received a response with status {status}"));
+        }
         let fields = fields.lines().filter_map(|line| {
             let (key, value) = line.split_once(':')?;
             Some((key.to_string(), value.trim().to_string()))
@@ -333,8 +357,15 @@ impl<'a> Web<'a> {
     pub fn ask(&mut self, method: &str, url: &str, body: Option<&str>) -> Result<Answer, Failure> {
         let mut place = Url::parse(url.as_bytes())
             .map_err(|_| Failure::Unexpected(format!("The server's address {url} is no URL")))?;
+        let call = Call {
+            method,
+            kind: "application/jose+json",
+            body,
+            open: true,
+            ..Call::default()
+        };
         for _ in 0..6 {
-            let answer = self.fetch(method, &place, body)?;
+            let answer = self.fetch(&place, &call)?;
             let moved = matches!(answer.status, 301 | 302 | 303 | 307 | 308);
             let next = answer
                 .header("Location")
@@ -350,12 +381,24 @@ impl<'a> Web<'a> {
             "{url} leads on without an end"
         )))
     }
-    fn fetch(&mut self, method: &str, url: &Url, body: Option<&str>) -> Result<Answer, Failure> {
+    /// Ask a provider. What it answers is not followed to another place, which would get the
+    /// keys.
+    pub fn call(&mut self, url: &str, call: &Call) -> Result<Answer, Failure> {
+        let place = Url::parse(url.as_bytes())
+            .map_err(|_| Failure::Plain("the address of the provider is no URL".into()))?;
+        if call.method != "GET" {
+            // One that was sent on a connection that ends then could count twice.
+            self.kept = None;
+        }
+        self.fetch(&place, call)
+    }
+    fn fetch(&mut self, url: &Url, call: &Call) -> Result<Answer, Failure> {
         stop::check()?;
+        let method = call.method;
         let path = String::from_utf8_lossy(&url.target).into_owned();
         let host = String::from_utf8_lossy(&url.host).into_owned();
         let local = bu_tls::address(&url.host).map_or(host == "localhost", |ip| ip.is_loopback());
-        if url.scheme != Scheme::Https && !(url.scheme == Scheme::Http && local) {
+        if url.scheme != Scheme::Https && !(url.scheme == Scheme::Http && (local || call.near)) {
             return Err(Failure::Unexpected(format!(
                 "waxseal talks to a server on another machine only over https, and not to {}",
                 String::from_utf8_lossy(&url.authority)
@@ -365,7 +408,10 @@ impl<'a> Web<'a> {
         self.talk.debug(&format!(
             "Sending {method} request to {}{path}{}",
             String::from_utf8_lossy(&url.authority),
-            body.map(|body| format!(":\n{body}")).unwrap_or_default()
+            call.body
+                .filter(|_| call.open)
+                .map(|body| format!(":\n{body}"))
+                .unwrap_or_default()
         ));
         let failed = |error: io::Error| {
             if stop::asked() {
@@ -376,7 +422,7 @@ impl<'a> Web<'a> {
         self.end.set(Instant::now() + self.patience * WHOLE);
         let kept = self.kept.take().filter(|(own, _)| *own == place);
         if let Some((_, mut input)) = kept {
-            match self.once(method, url, body, &mut input) {
+            match self.once(url, call, &mut input) {
                 Ok(answer) => {
                     self.keep(place, input);
                     return Ok(answer);
@@ -390,8 +436,8 @@ impl<'a> Web<'a> {
                 Err(error) => return Err(failed(error)),
             }
         }
-        let mut input = self.open(url).map_err(failed)?;
-        let answer = self.once(method, url, body, &mut input).map_err(failed)?;
+        let mut input = self.open(url, call.near).map_err(failed)?;
+        let answer = self.once(url, call, &mut input).map_err(failed)?;
         self.keep(place, input);
         Ok(answer)
     }

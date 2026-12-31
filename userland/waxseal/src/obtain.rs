@@ -1,6 +1,6 @@
 //! Get a certificate: which one it is, the challenges, and what is kept of it.
 use crate::acme::{self, Acme, Order, Pace, Problem};
-use crate::answer::{self, Wanted};
+use crate::answer::{self, Kind as How, Wanted};
 use crate::cert::{self, Certificate};
 use crate::conf::{Conf, Item, FOLDERS, OPTIONS};
 use crate::keys::{self, Kind};
@@ -12,8 +12,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// What answers the challenges, in the words of its help.
-pub const PLUGINS: [(&str, &str); 2] = [
+/// What answers the challenges, in the words of its help. The plug-ins for the DNS follow.
+const PLUGINS: [(&str, &str); 3] = [
     (
         "standalone",
         "Answers the challenges with a small web server of its own, which listens on port 80 until \
@@ -26,11 +26,21 @@ pub const PLUGINS: [(&str, &str); 2] = [
          server that runs, which has to serve files from there. It has only HTTP challenges, and \
          so no wildcards.",
     ),
+    (
+        "manual",
+        "Shows you the answers to the challenges, or gives them to a command of yours \
+         (--manual-auth-hook), to put them where the authority looks.",
+    ),
 ];
+/// All of them with their descriptions.
+pub fn plugins() -> impl Iterator<Item = (&'static str, &'static str)> {
+    let dns = crate::dns::PLUGINS.iter().map(|own| (own.name, own.about));
+    PLUGINS.into_iter().chain(dns)
+}
 
 /// Which plug-in answers. The user is asked if no option says it.
 pub fn plugin(run: &Run) -> Result<&'static str, Failure> {
-    let known = |name: &str| PLUGINS.iter().map(|(own, _)| *own).find(|own| *own == name);
+    let known = |name: &str| plugins().map(|(own, _)| own).find(|own| *own == name);
     if let Some(name) = run.options.text("authenticator") {
         let name = known(name).ok_or_else(|| {
             Failure::Plain(format!(
@@ -46,6 +56,9 @@ pub fn plugin(run: &Run) -> Result<&'static str, Failure> {
                 "{folder} does not exist or is not a directory"
             )));
         }
+        if name == "manual" {
+            crate::manual::check(run)?;
+        }
         return Ok(name);
     }
     if run.talk.alone() {
@@ -57,12 +70,15 @@ pub fn plugin(run: &Run) -> Result<&'static str, Failure> {
                 .into(),
         ));
     }
-    let choices = PLUGINS.map(|(name, about)| format!("{about} ({name})"));
+    let choices: Vec<_> = plugins()
+        .map(|(name, about)| format!("{about} ({name})"))
+        .collect();
     let chosen = run.talk.menu(
         "How would you like to authenticate with the ACME CA?",
         &choices,
     )?;
-    chosen.map(|index| PLUGINS[index].0).ok_or_else(|| {
+    let chosen = chosen.and_then(|index| plugins().nth(index));
+    chosen.map(|(name, _)| name).ok_or_else(|| {
         Failure::Plain("authenticator could not be determined or is not installed".into())
     })
 }
@@ -112,13 +128,8 @@ fn authorize(
         .as_ref()
         .map(|signer| signer.thumbprint())
         .unwrap_or_default();
-    let kinds = run.options.text("pref_challs");
-    let http = kinds.is_none_or(|kinds| {
-        kinds
-            .split(',')
-            .any(|kind| matches!(kind.trim(), "http" | "http-01"))
-    });
-    if !http {
+    let kinds = answer::kinds(plugin, run.options.text("pref_challs"));
+    if kinds.is_empty() {
         return Err(Failure::Plain(
             "None of the preferred challenges are supported by the selected plugin".into(),
         ));
@@ -126,8 +137,12 @@ fn authorize(
     let mut wanted = Vec::new();
     let mut challenges = Vec::new();
     for own in &open {
-        let found = own.challenges.iter().find(|one| one.kind == "http-01");
-        let Some(found) = found else {
+        let found = kinds.iter().find_map(|kind| {
+            let mut all = own.challenges.iter();
+            all.find(|one| one.kind == kind.name())
+                .map(|one| (*kind, one))
+        });
+        let Some((kind, found)) = found else {
             return Err(Failure::Plain(
                 "Client with the currently selected authenticator does not support any combination \
                  of challenges that will satisfy the CA."
@@ -140,11 +155,7 @@ fn authorize(
                 own.name
             )));
         }
-        wanted.push(Wanted {
-            name: own.name.clone(),
-            token: found.token.clone(),
-            text: format!("{}.{print}", found.token),
-        });
+        wanted.push(Wanted::new(kind, &own.name, &found.token, &print));
         challenges.push(found);
     }
     let answers = answer::put(run, plugin, &wanted)?;
@@ -152,10 +163,14 @@ fn authorize(
         let mut text = "Challenges loaded. Press continue to submit to CA.".to_string();
         if run.talk.verbose() {
             for one in &wanted {
+                let what = match one.kind {
+                    How::Http => "",
+                    How::Dns => "the TXT record of ",
+                };
                 text += &format!(
-                    "\n\nThe authority will ask for\nhttp://{}/.well-known/acme-challenge/{}\nand \
-                     expects\n{}",
-                    one.name, one.token, one.text
+                    "\n\nThe authority will ask for\n{what}{}\nand expects\n{}",
+                    one.place(),
+                    one.text
                 );
             }
         } else {
@@ -201,12 +216,17 @@ fn authorize(
         return Ok(Ok(()));
     }
     refused.sort_by(|(a, _), (b, _)| a.cmp(b));
-    run.talk.notice(&report(run, plugin, &refused));
+    run.talk.notice(&report(run, plugin, &refused, &wanted));
     Ok(Err(Refused(
         refused.into_iter().map(|(name, _)| name).collect(),
     )))
 }
-fn report(run: &Run, plugin: &str, refused: &[(String, Problem)]) -> String {
+fn report(
+    run: &Run,
+    plugin: &str,
+    refused: &[(String, Problem)],
+    wanted: &[Wanted],
+) -> String {
     let own = crate::title();
     let mut text = format!(
         "\n{own} failed to authenticate some domains (authenticator: {plugin}). The Certificate \
@@ -218,9 +238,13 @@ fn report(run: &Run, plugin: &str, refused: &[(String, Problem)]) -> String {
             problem.kind, problem.detail
         );
     }
-    let hint = if plugin == "standalone" {
+    let hint = if plugin == "manual" {
+        crate::manual::hint(run, wanted)
+    } else if let Some(plugin) = crate::dns::plugin(plugin) {
+        plugin.hint(run)
+    } else if plugin == "standalone" {
         format!(
-            "the challenge files from the temporary standalone webserver started by {own} on \
+            "download the challenge files from the temporary standalone webserver started by {own} on \
              {}:{}. Ensure that the listed domains point to this machine and that it can accept \
              inbound connections from the internet.",
             run.options.text("http01_address").unwrap_or_default(),
@@ -228,12 +252,12 @@ fn report(run: &Run, plugin: &str, refused: &[(String, Problem)]) -> String {
         )
     } else {
         format!(
-            "the temporary challenge files created by {own}. Ensure that the listed domains serve \
+            "download the temporary challenge files created by {own}. Ensure that the listed domains serve \
              their content from the provided --webroot-path/-w and that files created there can be \
              downloaded from the internet."
         )
     };
-    text + "\nHint: The Certificate Authority failed to download " + &hint + "\n"
+    text + "\nHint: The Certificate Authority failed to " + &hint + "\n"
 }
 
 /// The key for a certificate.
@@ -565,6 +589,11 @@ pub fn remember(conf: &mut Conf, run: &Run, account: &str, answers: Option<(&str
     if let Some((plugin, names)) = answers {
         remember_plugin(conf, run, plugin, names);
     }
+    for key in ["manual_auth_hook", "manual_cleanup_hook"] {
+        if let Some(hook) = typed.text(key) {
+            conf.set(OPTIONS, key, hook.into());
+        }
+    }
     if conf.get(OPTIONS, "key_type").is_none() {
         conf.set(OPTIONS, "key_type", "ecdsa".into());
     }
@@ -577,6 +606,9 @@ pub fn remember(conf: &mut Conf, run: &Run, account: &str, answers: Option<(&str
 }
 fn remember_plugin(conf: &mut Conf, run: &Run, plugin: &str, names: &[String]) {
     conf.set(OPTIONS, "authenticator", plugin.into());
+    if let Some(plugin) = crate::dns::plugin(plugin) {
+        plugin.remember(conf, run);
+    }
     if plugin != "webroot" {
         conf.remove(OPTIONS, "webroot_path");
         conf.remove_section(FOLDERS);
@@ -692,7 +724,14 @@ pub fn certonly(run: &Run) -> Result<(), Failure> {
         .deploy(run.talk, run.options, folder, (&lineage.live, names, new));
     saved.map_err(|error| Failure::io(&shown(&lineage.conf_path), &error))?;
     run.hooks.after(run.talk);
-    let next = if run.options.on("preconfigured_renewal") {
+    let next = if plugin == "manual" && !run.options.given("manual_auth_hook") {
+        format!(
+            "NEXT STEPS:\n- This certificate will not be renewed automatically, as only you can \
+             answer its challenges. Give {0} a command that does it (--manual-auth-hook), or run \
+             this {0} command again before the certificate expires.",
+            crate::title()
+        )
+    } else if run.options.on("preconfigured_renewal") {
         format!(
             "{} has set up a scheduled task to automatically renew this certificate in the \
              background.",

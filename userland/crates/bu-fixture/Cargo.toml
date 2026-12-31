@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 bu-cipher = { path = "../bu-cipher" }
+bu-dns = { path = "../bu-dns" }
 bu-hash = { path = "../bu-hash" }
 bu-http = { path = "../bu-http" }
 bu-http3 = { path = "../bu-http3", features = ["fixture"] }

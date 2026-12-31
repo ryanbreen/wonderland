@@ -57,7 +57,6 @@ const fn spec(
 
 const NO_WEB_SERVER: &str =
     "waxseal has no plug-in for a web server whose settings it could change";
-const NO_SCRIPTS: &str = "the manual plugin is not installed";
 pub const CURVES: &[&str] = &["secp256r1", "secp384r1", "secp521r1"];
 pub const REASONS: &[&str] = &[
     "unspecified",
@@ -129,14 +128,14 @@ pub const SPECS: &[Spec] = &[
     spec("server", &["--user-agent"], "user_agent", Text, "TEXT", "call waxseal this in its requests"),
     spec("server", &["--user-agent-comment"], "user_agent_comment", Text, "TEXT", "add this to the usual name in the requests"),
 
-    spec("plugins", &["-a", "--authenticator"], "authenticator", Plugin(""), "NAME", "webroot or standalone"),
+    spec("plugins", &["-a", "--authenticator"], "authenticator", Plugin(""), "NAME", "the plug-in that answers the challenges; waxseal plugins lists them"),
     spec("plugins", &["--webroot"], "authenticator", Plugin("webroot"), "", "put the files of the challenges in a folder of the running web server"),
     spec("plugins", &["--standalone"], "authenticator", Plugin("standalone"), "", "answer the challenges with a small web server of waxseal's own"),
     spec("plugins", &["-w", "--webroot-path"], "webroot_path", Webroot, "FOLDER", "the folder of the web server for the names in the -d options after it"),
     spec("plugins", &["--webroot-map"], "webroot_map", Map, "JSON", "names and their folders, as in {\"a.example,b.example\": \"/srv/www\"}"),
     spec("plugins", &["--http-01-port"], "http01_port", Number, "PORT", "the port that --standalone listens on (80); the authority always asks at port 80"),
     spec("plugins", &["--http-01-address"], "http01_address", Text, "ADDRESS", "the address that --standalone listens on (all of them)"),
-    spec("plugins", &["--preferred-challenges"], "pref_challs", Text, "KINDS", "the kinds of challenge to take, the best first; http is the only one here"),
+    spec("plugins", &["--preferred-challenges"], "pref_challs", Text, "KINDS", "the kinds of challenge to take, the best first: http or dns"),
     spec("plugins", &["--debug-challenges"], "debug_challenges", On, "", "wait for Enter once the answers are in place; -v shows them"),
     spec("plugins", &["--authenticators"], "authenticators", On, "", "plugins lists what answers challenges"),
     spec("plugins", &["--installers"], "installers", On, "", "plugins lists what installs certificates"),
@@ -146,21 +145,39 @@ pub const SPECS: &[Spec] = &[
     spec("plugins", &["--configurator"], "configurator", Plugin("?"), "", ""),
     spec("plugins", &["--apache"], "authenticator", Plugin("apache"), "", ""),
     spec("plugins", &["--nginx"], "authenticator", Plugin("nginx"), "", ""),
-    spec("plugins", &["--manual"], "authenticator", Plugin("manual"), "", ""),
-    spec("plugins", &["--manual-auth-hook"], "manual_auth_hook", Refused(NO_SCRIPTS), "", ""),
-    spec("plugins", &["--manual-cleanup-hook"], "manual_cleanup_hook", Refused(NO_SCRIPTS), "", ""),
-    spec("plugins", &["--dns-cloudflare"], "authenticator", Plugin("dns-cloudflare"), "", ""),
+    spec("plugins", &["--manual"], "authenticator", Plugin("manual"), "", "show the answers to the challenges, for you or a command of yours to put in place"),
+    spec("plugins", &["--manual-auth-hook"], "manual_auth_hook", Text, "COMMAND", "run this in a shell for each challenge, with the name in CERTBOT_DOMAIN and the answer in CERTBOT_VALIDATION"),
+    spec("plugins", &["--manual-cleanup-hook"], "manual_cleanup_hook", Text, "COMMAND", "run this for each challenge once the authority has looked, also with what the first hook said in CERTBOT_AUTH_OUTPUT"),
+    spec("dns", &["--dns-cloudflare"], "authenticator", Plugin("dns-cloudflare"), "", "answer DNS challenges with records at Cloudflare"),
+    spec("dns", &["--dns-cloudflare-credentials"], "dns_cloudflare_credentials", Text, "FILE", "a file with dns_cloudflare_api_token, or with dns_cloudflare_email and dns_cloudflare_api_key"),
+    spec("dns", &["--dns-cloudflare-propagation-seconds"], "dns_cloudflare_propagation_seconds", Number, "SECONDS", "give the name servers this long to pass the records on (10)"),
+    spec("dns", &["--dns-desec"], "authenticator", Plugin("dns-desec"), "", "answer DNS challenges with records at deSEC"),
+    spec("dns", &["--dns-desec-credentials"], "dns_desec_credentials", Text, "FILE", "a file with dns_desec_token"),
+    spec("dns", &["--dns-desec-propagation-seconds"], "dns_desec_propagation_seconds", Number, "SECONDS", "give the name servers this long to pass the records on (80)"),
+    spec("dns", &["--dns-google"], "authenticator", Plugin("dns-google"), "", "answer DNS challenges with records in Google Cloud DNS"),
+    spec("dns", &["--dns-google-credentials"], "dns_google_credentials", Text, "FILE", "the JSON file of a service account, in place of the credentials of this user or this machine"),
+    spec("dns", &["--dns-google-project"], "dns_google_project", Text, "ID", "the project that has the zones, if it is not the one of the credentials"),
+    spec("dns", &["--dns-google-propagation-seconds"], "dns_google_propagation_seconds", Number, "SECONDS", "give the name servers this long to pass the records on (60)"),
+    spec("dns", &["--dns-infomaniak"], "authenticator", Plugin("dns-infomaniak"), "", "answer DNS challenges with records at Infomaniak"),
+    spec("dns", &["--dns-infomaniak-credentials"], "dns_infomaniak_credentials", Text, "FILE", "a file with dns_infomaniak_token"),
+    spec("dns", &["--dns-infomaniak-propagation-seconds"], "dns_infomaniak_propagation_seconds", Number, "SECONDS", "give the name servers this long to pass the records on (120)"),
+    spec("dns", &["--dns-rfc2136"], "authenticator", Plugin("dns-rfc2136"), "", "answer DNS challenges with signed updates of a name server (RFC 2136)"),
+    spec("dns", &["--dns-rfc2136-credentials"], "dns_rfc2136_credentials", Text, "FILE", "a file with dns_rfc2136_server, dns_rfc2136_name, and dns_rfc2136_secret; dns_rfc2136_port, dns_rfc2136_algorithm, and dns_rfc2136_sign_query can be in it"),
+    spec("dns", &["--dns-rfc2136-propagation-seconds"], "dns_rfc2136_propagation_seconds", Number, "SECONDS", "give the name servers this long to pass the records on (60)"),
+    spec("dns", &["--dns-route53"], "authenticator", Plugin("dns-route53"), "", "answer DNS challenges with records in Amazon Route 53, with the credentials that AWS tools find"),
+    spec("dns", &["--dns-standalone"], "authenticator", Plugin("dns-standalone"), "", "answer DNS challenges with a small name server of waxseal's own"),
+    spec("dns", &["--dns-standalone-address"], "dns_standalone_address", Text, "ADDRESS", "the IPv4 address that --dns-standalone listens on (0.0.0.0)"),
+    spec("dns", &["--dns-standalone-ipv6-address"], "dns_standalone_ipv6_address", Text, "ADDRESS", "the IPv6 address that --dns-standalone listens on (::)"),
+    spec("dns", &["--dns-standalone-port"], "dns_standalone_port", Number, "PORT", "the port that --dns-standalone listens on (53); the authority always asks at port 53"),
+    spec("dns", &["--dns-standalone-propagation-seconds"], "dns_standalone_propagation_seconds", Number, "SECONDS", "give the name servers this long to pass the records on (0)"),
     spec("plugins", &["--dns-digitalocean"], "authenticator", Plugin("dns-digitalocean"), "", ""),
     spec("plugins", &["--dns-dnsimple"], "authenticator", Plugin("dns-dnsimple"), "", ""),
     spec("plugins", &["--dns-dnsmadeeasy"], "authenticator", Plugin("dns-dnsmadeeasy"), "", ""),
     spec("plugins", &["--dns-gehirn"], "authenticator", Plugin("dns-gehirn"), "", ""),
-    spec("plugins", &["--dns-google"], "authenticator", Plugin("dns-google"), "", ""),
     spec("plugins", &["--dns-linode"], "authenticator", Plugin("dns-linode"), "", ""),
     spec("plugins", &["--dns-luadns"], "authenticator", Plugin("dns-luadns"), "", ""),
     spec("plugins", &["--dns-nsone"], "authenticator", Plugin("dns-nsone"), "", ""),
     spec("plugins", &["--dns-ovh"], "authenticator", Plugin("dns-ovh"), "", ""),
-    spec("plugins", &["--dns-rfc2136"], "authenticator", Plugin("dns-rfc2136"), "", ""),
-    spec("plugins", &["--dns-route53"], "authenticator", Plugin("dns-route53"), "", ""),
     spec("plugins", &["--dns-sakuracloud"], "authenticator", Plugin("dns-sakuracloud"), "", ""),
 
     spec("revoke", &["--reason"], "reason", Choice(REASONS), "REASON", "unspecified, keycompromise, affiliationchanged, superseded, or cessationofoperation"),
@@ -472,7 +489,9 @@ fn settings(
                     &name[2..]
                 ));
             }
-            On | Off | Plugin("webroot" | "standalone") => match &*value.to_ascii_lowercase() {
+            On | Off | Plugin(_) if !matches!(spec.take, Plugin("" | "?")) => match &*value
+                .to_ascii_lowercase()
+            {
                 "true" | "yes" | "on" | "1" | "" => None,
                 // It takes nothing back that another file turns on.
                 "false" | "no" | "off" | "0" => continue,
@@ -495,7 +514,6 @@ fn settings(
                 }
                 None
             }
-            Plugin(own) if !matches!(own, "" | "?") => None,
             _ => {
                 let list = value.strip_prefix('[').and_then(|v| v.strip_suffix(']'));
                 if list.is_some() && !matches!(spec.take, Domains) {
@@ -577,6 +595,10 @@ pub fn read(args: impl Iterator<Item = OsString>) -> Result<Options, Wrong> {
     Ok(options)
 }
 
+/// Whether a plug-in is there that answers challenges.
+fn known_plugin(name: &str) -> bool {
+    crate::obtain::plugins().any(|(own, _)| own == name)
+}
 /// Give each key its value.
 fn gather(all: Vec<Found>, options: &mut Options) -> Result<(), Wrong> {
     let mut maps = Vec::new();
@@ -618,7 +640,7 @@ fn gather(all: Vec<Found>, options: &mut Options) -> Result<(), Wrong> {
                          '{earlier}' -> '{plugin}'"
                     ));
                 }
-                if own == "?" || !matches!(plugin, "webroot" | "standalone") {
+                if own == "?" || !known_plugin(plugin) {
                     return plain(format!(
                         "The requested {plugin} plugin does not appear to be installed"
                     ));
@@ -826,6 +848,10 @@ fn check(options: &Options) -> Result<(), Wrong> {
         .is_some_and(|port| !(1..=65535).contains(&port))
     {
         return plain("--http-01-port takes a number from 1 to 65535".into());
+    }
+    let port = options.number("dns_standalone_port");
+    if port.is_some_and(|port| !(1..=65535).contains(&port)) {
+        return plain("--dns-standalone-port takes a number from 1 to 65535".into());
     }
     if options
         .number("issuance_timeout")

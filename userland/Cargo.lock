@@ -640,6 +640,7 @@ dependencies = [
  "bu-diag",
  "bu-idn",
  "bu-inet",
+ "bu-mac",
  "bu-sys",
  "bu-time",
 ]
@@ -733,6 +734,7 @@ name = "bu-fixture"
 version = "0.1.0"
 dependencies = [
  "bu-cipher",
+ "bu-dns",
  "bu-hash",
  "bu-http",
  "bu-http3",
@@ -2261,7 +2263,6 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-dns",
- "bu-hash",
  "bu-http",
  "bu-inet",
  "bu-sys",
@@ -7217,6 +7218,7 @@ version = "0.1.1"
 dependencies = [
  "bu-cipher",
  "bu-diag",
+ "bu-dns",
  "bu-fixture",
  "bu-hash",
  "bu-http",

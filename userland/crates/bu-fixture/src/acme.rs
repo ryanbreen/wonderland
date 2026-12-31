@@ -5,7 +5,8 @@
 //! The first word of a name says what happens to it: `sure` needs no challenge, `old`
 //! gives a certificate that ended long ago, `stale` refuses the first nonce, `limit` has
 //! had too many certificates, `never` is not served here, `slow` takes a while, and `brief`
-//! gives an answer that ends too early. The client has to prove any other with http-01.
+//! gives an answer that ends too early. The client has to prove any other with http-01 or with
+//! dns-01, and a wildcard with dns-01.
 use bu_cipher::{
     der::{sequence, value, Der},
     hash, pem,
@@ -34,10 +35,14 @@ const KNOWN: &str = concat!(
 /// Gives what a host has at a path, for a check of http-01.
 pub type Fetch = dyn Fn(&str, &str) -> io::Result<Vec<u8>> + Send + Sync;
 
+/// Gives the texts of a name of the DNS, for a check of dns-01.
+pub type Lookup = dyn Fn(&str) -> io::Result<Vec<String>> + Send + Sync;
+
 pub struct Authority {
     /// The address of the server, such as http://127.0.0.1:1234.
     base: String,
     fetch: Box<Fetch>,
+    lookup: Box<Lookup>,
     state: Mutex<State>,
 }
 
@@ -71,6 +76,8 @@ struct Proof {
     name: String,
     token: String,
     status: &'static str,
+    /// The challenge that the client answered.
+    kind: Option<&'static str>,
     error: Option<Json>,
 }
 
@@ -136,11 +143,12 @@ fn says(json: &Json, key: &str) -> bool {
 }
 
 impl Authority {
-    pub fn new(port: u16, fetch: Box<Fetch>) -> Self {
+    pub fn new(port: u16, fetch: Box<Fetch>, lookup: Box<Lookup>) -> Self {
         let known = Account { n: KNOWN.into(), contact: Json::Array(Vec::new()), valid: true };
         Self {
             base: format!("http://{}:{port}", Ipv4Addr::LOCALHOST),
             fetch,
+            lookup,
             state: Mutex::new(State { accounts: vec![known], ..State::default() }),
         }
     }
@@ -316,12 +324,13 @@ impl Authority {
                 }
                 Answer::json(200, self.proof(&state.proofs[at], at))
             }
-            ("challenge", Some(at)) if at < state.proofs.len() => {
+            ("challenge" | "record", Some(at)) if at < state.proofs.len() => {
+                let kind = if kind == "record" { "dns-01" } else { "http-01" };
                 if state.proofs[at].status == "pending" {
-                    self.check(&mut state.proofs[at], n);
+                    self.check(&mut state.proofs[at], n, kind);
                 }
                 let up = format!("<{}>;rel=\"up\"", self.at(&format!("/authz/{}", at + 1)));
-                Answer::json(200, self.challenge(&state.proofs[at], at)).with("Link", up)
+                Answer::json(200, self.challenge(&state.proofs[at], at, kind)).with("Link", up)
             }
             ("finalize", Some(at)) if at < state.orders.len() => {
                 if state.orders[at].proofs.iter().any(|&p| state.proofs[p].status != "valid") {
@@ -412,6 +421,7 @@ impl Authority {
                 name: name.clone(),
                 token,
                 status: if sure { "valid" } else { "pending" },
+                kind: None,
                 error: None,
             });
         }
@@ -460,20 +470,32 @@ impl Authority {
     }
 
     fn proof(&self, proof: &Proof, at: usize) -> Json {
-        let name = Json::object([("type", "dns".into()), ("value", proof.name.as_str().into())]);
-        Json::object([
-            ("identifier", name),
-            ("status", proof.status.into()),
-            ("expires", "2049-12-31T00:00:00Z".into()),
-            ("challenges", Json::Array(vec![self.challenge(proof, at)])),
-        ])
+        let bare = proof.name.strip_prefix("*.");
+        let name = bare.unwrap_or(&proof.name);
+        let name = Json::object([("type", "dns".into()), ("value", name.into())]);
+        // What was not tried is no part of a proof that has ended.
+        let mut kinds = vec!["dns-01", "http-01"];
+        kinds.retain(|kind| proof.kind.is_none_or(|own| own == *kind));
+        kinds.retain(|kind| bare.is_none() || *kind == "dns-01");
+        let challenges = kinds.iter().map(|kind| self.challenge(proof, at, kind));
+        let mut fields = BTreeMap::from([
+            ("identifier".to_owned(), name),
+            ("status".into(), proof.status.into()),
+            ("expires".into(), "2049-12-31T00:00:00Z".into()),
+            ("challenges".into(), Json::Array(challenges.collect())),
+        ]);
+        if bare.is_some() {
+            fields.insert("wildcard".into(), Json::Bool(true));
+        }
+        Json::Object(fields)
     }
 
-    fn challenge(&self, proof: &Proof, at: usize) -> Json {
+    fn challenge(&self, proof: &Proof, at: usize, kind: &str) -> Json {
         let status = if proof.status == "deactivated" { "valid" } else { proof.status };
+        let place = if kind == "dns-01" { "record" } else { "challenge" };
         let mut fields = BTreeMap::from([
-            ("type".to_owned(), "http-01".into()),
-            ("url".into(), self.at(&format!("/challenge/{}", at + 1)).into()),
+            ("type".to_owned(), kind.into()),
+            ("url".into(), self.at(&format!("/{place}/{}", at + 1)).into()),
             ("status".into(), status.into()),
             ("token".into(), proof.token.as_str().into()),
         ]);
@@ -484,16 +506,26 @@ impl Authority {
     }
 
     /// RFC 8555 section 8.3: the key authorization stands at an address that the token names.
-    fn check(&self, proof: &mut Proof, n: &str) {
+    /// Section 8.4: its hash is one of the texts below the name.
+    fn check(&self, proof: &mut Proof, n: &str, how: &'static str) {
+        proof.kind = Some(how);
         let key = format!(r#"{{"e":"AQAB","kty":"RSA","n":"{n}"}}"#);
         let expected = format!("{}.{}", proof.token, pem::encode_url(&hash(256, key.as_bytes())));
-        let path = format!("/.well-known/acme-challenge/{}", proof.token);
-        let (kind, detail) = match (self.fetch)(&proof.name, &path) {
-            Ok(found) if found.trim_ascii_end() == expected.as_bytes() => {
+        let found = if how == "dns-01" {
+            let name = proof.name.strip_prefix("*.").unwrap_or(&proof.name);
+            let expected = pem::encode_url(&hash(256, expected.as_bytes()));
+            (self.lookup)(&format!("_acme-challenge.{name}")).map(|all| all.contains(&expected))
+        } else {
+            let path = format!("/.well-known/acme-challenge/{}", proof.token);
+            let found = (self.fetch)(&proof.name, &path);
+            found.map(|found| found.trim_ascii_end() == expected.as_bytes())
+        };
+        let (kind, detail) = match found {
+            Ok(true) => {
                 proof.status = "valid";
                 return;
             }
-            Ok(_) => ("unauthorized", "The answer to the challenge was a different one"),
+            Ok(false) => ("unauthorized", "The answer to the challenge was a different one"),
             Err(_) => ("connection", "Nobody answered the challenge"),
         };
         proof.status = "invalid";

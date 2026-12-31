@@ -39,7 +39,12 @@ impl Place {
             seen.lock().unwrap().push(mode & 0o777);
             fs::read(file)
         };
-        let authority = Arc::new(Authority::new(port, Box::new(fetch)));
+        let records = root.join("records");
+        let lookup = move |name: &str| {
+            let text = fs::read_to_string(records.join(name))?;
+            Ok(text.lines().map(String::from).collect())
+        };
+        let authority = Arc::new(Authority::new(port, Box::new(fetch), Box::new(lookup)));
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let authority = authority.clone();
@@ -145,6 +150,43 @@ fn a_certificate_comes_through_a_web_server_and_renews() {
     // A container that has the folder mounted sees the new links in it.
     assert_eq!(fs::metadata(&live).unwrap().ino(), folder);
     assert_eq!(names(&place.root.join("config/live")), 2);
+}
+
+#[test]
+fn hooks_answer_the_challenges() {
+    let place = Place::new("hooks");
+    let records = place.root.join("records");
+    fs::create_dir(&records).unwrap();
+    let shown = records.display();
+    let first = format!(
+        "echo \"$CERTBOT_VALIDATION\" >> '{shown}'/_acme-challenge.$CERTBOT_DOMAIN; echo \
+         $CERTBOT_REMAINING_CHALLENGES of $CERTBOT_ALL_DOMAINS"
+    );
+    let last = format!(
+        "rm -f '{shown}'/_acme-challenge.$CERTBOT_DOMAIN; echo \"$CERTBOT_AUTH_OUTPUT\" >> \
+         '{shown}'/said"
+    );
+    let get = |more: &[&str]| {
+        let first = ["certonly", "--agree-tos", "--manual", "-d", "a.test,*.a.test"];
+        place.run(&[&first[..], more].concat())
+    };
+    bad(get(&[]), "--manual-auth-hook");
+    let hooks = ["--manual-auth-hook", &first, "--manual-cleanup-hook", &last];
+    good(get(&[&hooks[..], &["--preferred-challenges", "dns"]].concat()));
+    let said = || fs::read_to_string(records.join("said")).unwrap();
+    assert_eq!(said(), "1 of a.test,a.test\n0 of a.test,a.test\n");
+    assert_eq!(names(&records), 1);
+    // The settings remember the hooks and the kind of challenge.
+    good(place.renew(&["--force-renewal"]));
+    assert_eq!(said().lines().count(), 4);
+    assert_eq!(place.link("a.test/cert.pem"), "cert2.pem");
+    // Nothing answers where a web server would be, and what was made goes all the same.
+    let star = ["certonly", "--manual", "--preferred-challenges", "http", "-d", "*.b.test"];
+    let output = place.run(&[&star[..], &hooks[..]].concat());
+    bad(output, "does not support any combination");
+    let output = place.run(&[&["certonly", "--manual", "-d", "b.test"], &hooks[..]].concat());
+    bad(output, "Some challenges have failed.");
+    assert_eq!(said().lines().last(), Some("0 of b.test"));
 }
 
 #[test]

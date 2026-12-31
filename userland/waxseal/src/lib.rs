@@ -8,6 +8,7 @@ mod answer;
 mod cert;
 mod clock;
 mod conf;
+mod dns;
 mod files;
 mod help;
 mod hooks;
@@ -15,6 +16,7 @@ mod keys;
 mod lineage;
 mod log;
 mod manage;
+mod manual;
 mod obtain;
 mod options;
 mod renew;
@@ -96,6 +98,8 @@ struct Run<'a> {
     server: String,
     /// The names with the folders that they got, once there were challenges.
     asked: RefCell<Vec<(String, String)>>,
+    /// The file with credentials that the user named when asked.
+    credentials: RefCell<Option<String>>,
 }
 impl<'a> Run<'a> {
     /// Which server to go to. A test does not go to the server of the certificate.
@@ -289,6 +293,7 @@ fn start(options: &Options, talk: &Talk) -> Result<(), Failure> {
         hooks: &hooks,
         server: Run::server(options, options),
         asked: RefCell::default(),
+        credentials: RefCell::default(),
     };
     let done = match verb {
         "certonly" => obtain::certonly(&run),

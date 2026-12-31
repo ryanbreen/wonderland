@@ -21,7 +21,8 @@ Wonderland is not affiliated with the foundation or endorsed by it.
 waxseal gets certificates from an authority that speaks ACME (RFC 8555), such as Let's Encrypt, and renews them before
 they end. The authority gives one to whoever controls the names in it. To see that, it asks each name for a file at port
 80, at http://NAME/.well\-known/acme\-challenge/TOKEN, and waxseal sees to it that the right answer is there. So every name has
-to lead to this machine from the internet.
+to lead to this machine from the internet. The other way is a TXT record at _acme\-challenge.NAME in the DNS. For that, the
+machine need not be reachable, and it is the only way to a certificate for all names below one, as *.example.com.
 .PP
 A web server that already runs can give the answer with \-\-webroot, and where none runs, \-\-standalone starts a small one that
 ends with the command. The certificate is then in /etc/letsencrypt/live/NAME/fullchain.pem and its key in
@@ -171,16 +172,71 @@ Answer with a web server of its own, on port 80, which must be free and which on
 Where that server listens. The authority always asks at port 80, so another port is for what hands requests on.
 .TP
 .BR \-a ", " "\-\-authenticator NAME"
-webroot or standalone.
+What answers, by its name: webroot, standalone, manual, or one of those whose names begin with dns, below.
 .TP
 .B \-\-preferred\-challenges KINDS
-The kinds of challenge to take. http is the only one here.
+The kinds of challenge to take, the best first, with commas between them: http, dns, or both. manual can do both, and takes http if nothing is said.
 .TP
 .B \-\-debug\-challenges
 Wait for Enter once the answers are in place. With \-v, show them.
 .TP
 .BR \-\-authenticators ", " \-\-installers
 What plugins lists.
+.SS Challenges by hand
+.TP
+.B \-\-manual
+Show each file or record that has to be there, and wait for Enter until you have put it there. A certificate that was made so is not
+renewed by itself, as nobody is there to do it.
+.TP
+.B \-\-manual\-auth\-hook COMMAND
+Run COMMAND in a shell for each challenge in place of the question, so that renew can do it alone. It finds the name in CERTBOT_DOMAIN and the text in
+CERTBOT_VALIDATION. For a file, CERTBOT_TOKEN has its name. CERTBOT_REMAINING_CHALLENGES says how many more come, and
+CERTBOT_ALL_DOMAINS has all names, with commas between them. The authority looks once the last COMMAND has ended, so that one has to wait until
+the servers of the DNS have the record.
+.TP
+.B \-\-manual\-cleanup\-hook COMMAND
+Run COMMAND for each challenge afterwards. It has the same variables, and in CERTBOT_AUTH_OUTPUT what the other one printed.
+.SS Challenges in the DNS
+Each of these puts the TXT records there, waits, and takes them away again. It takes away what it has added, and no other record.
+.TP
+.BR \-\-dns\-rfc2136 ", " "\-\-dns\-rfc2136\-credentials FILE"
+Updates of a name server such as BIND, Knot, or PowerDNS (RFC 2136), signed with a key that it knows (RFC 8945). FILE has the
+address of the server in dns_rfc2136_server, the name of the key in dns_rfc2136_name, and the key itself in dns_rfc2136_secret.
+dns_rfc2136_algorithm says the kind of the key (default HMAC\-MD5; use HMAC\-SHA256 or HMAC\-SHA512), dns_rfc2136_port the port (default 53), and
+"dns_rfc2136_sign_query = true" signs also the questions for the zone.
+.TP
+.BR \-\-dns\-cloudflare ", " "\-\-dns\-cloudflare\-credentials FILE"
+Cloudflare. FILE has dns_cloudflare_api_token, a token with the permission Zone:DNS:Edit for the zones, or dns_cloudflare_email and
+dns_cloudflare_api_key, which can do everything in the account.
+.TP
+.B \-\-dns\-route53
+Amazon Route 53. The credentials come from AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, and AWS_SESSION_TOKEN, then from the profile of
+AWS_PROFILE in ~/.aws/credentials and ~/.aws/config, and then from the role of the container or the machine. They need the permissions
+route53:ListHostedZones, route53:GetChange, and route53:ChangeResourceRecordSets.
+.TP
+.BR \-\-dns\-google ", " "\-\-dns\-google\-credentials FILE" ", " "\-\-dns\-google\-project ID"
+Google Cloud DNS. FILE is the JSON file of a service account. Without it, GOOGLE_APPLICATION_CREDENTIALS names one, then comes that of gcloud in
+~/.config/gcloud, and then the service account of the machine. ID is the project with the zones, if it is another one.
+.TP
+.BR \-\-dns\-desec ", " "\-\-dns\-desec\-credentials FILE"
+deSEC. FILE has dns_desec_token.
+.TP
+.BR \-\-dns\-infomaniak ", " "\-\-dns\-infomaniak\-credentials FILE"
+Infomaniak. FILE has dns_infomaniak_token.
+.TP
+.B \-\-dns\-standalone
+A small name server of waxseal's own, on port 53, that runs until the authority has asked. An NS record has to lead there: with
+"_acme\-challenge.example.com. NS this\-machine.example.com." the rest of the zone can stay where it is.
+.TP
+.BR "\-\-dns\-standalone\-address ADDRESS" ", " "\-\-dns\-standalone\-ipv6\-address ADDRESS" ", " "\-\-dns\-standalone\-port PORT"
+Where that server listens (default 0.0.0.0, ::, and 53).
+.TP
+.B \-\-dns\-PROVIDER\-propagation\-seconds SECONDS
+Wait this long before the authority looks, so that all name servers of the provider have the record. The default is 10 for cloudflare, 60 for google and rfc2136, 80 for desec,
+120 for infomaniak, and 0 for standalone. Route 53 says when it is done, and then waxseal goes on.
+.PP
+FILE has lines such as "dns_cloudflare_api_token = TEXT". Whoever reads it can change your zones, so give it mode 600. waxseal warns if others can read
+it, and never shows what is in it. Its path goes into the settings of the certificate, and what is in it does not.
 .SS Hooks
 .TP
 .B \-\-pre\-hook COMMAND
@@ -343,8 +399,9 @@ waxseal certonly \-n \-\-standalone \-\-agree\-tos \-m webmaster@example.com \-d
 .fi
 .RE
 .SH LIMITS
-There are no plug\-ins but webroot and standalone. \-\-nginx, \-\-apache, \-\-manual, \-\-manual\-auth\-hook, \-\-manual\-cleanup\-hook, \-\-configurator, \-\-installer, and the options that begin
-with \-\-dns are refused. So there are no certificates for names with *, which need a DNS challenge.
+Of the plug\-ins for the DNS, those of Debian are here, and those for DigitalOcean, DNSimple, DNS Made Easy, Gehirn, Linode, LuaDNS, NS1, OVH, and Sakura Cloud are not. For
+these, \-\-manual\-auth\-hook can run a command of yours. \-\-dns\-route53 cannot take on a role, sign in with SSO, or run a credential_process by itself: put
+the credentials into the environment with "aws configure export\-credentials". \-\-dns\-google takes those of a service account, of a user, and of a machine of Google's, and none of another cloud.
 .PP
 With no plug\-in for a web server, run, install, enhance, and rollback only say so, and \-\-redirect, \-\-no\-redirect, \-\-hsts, \-\-auto\-hsts, \-\-uir, \-\-staple\-ocsp, \-\-https\-port,
 and \-\-checkpoints are refused. So are \-\-debug, \-\-init, \-\-prepare, and \-\-eff\-email.

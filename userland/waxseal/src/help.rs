@@ -18,6 +18,7 @@ const ABOUT: &[(&str, &str, &[&str])] = &[
             "certificate",
             "renewal",
             "plugins",
+            "dns",
             "hooks",
             "account",
             "server",
@@ -27,7 +28,7 @@ const ABOUT: &[(&str, &str, &[&str])] = &[
     (
         "renew",
         "renew every certificate that is due",
-        &["renewal", "hooks", "plugins", "server"],
+        &["renewal", "hooks", "plugins", "dns", "server"],
     ),
     ("certificates", "list the certificates", &["paths"]),
     ("delete", "delete a certificate (--cert-name)", &["paths"]),
@@ -39,7 +40,7 @@ const ABOUT: &[(&str, &str, &[&str])] = &[
     (
         "reconfigure",
         "change the settings that a certificate is renewed with (--cert-name)",
-        &["plugins", "hooks", "renewal"],
+        &["plugins", "dns", "hooks", "renewal"],
     ),
     (
         "register",
@@ -60,7 +61,7 @@ const ABOUT: &[(&str, &str, &[&str])] = &[
     (
         "plugins",
         "list what can answer the challenges",
-        &["plugins"],
+        &["plugins", "dns"],
     ),
     (
         "run",
@@ -88,6 +89,7 @@ const GROUPS: &[(&str, &str)] = &[
     ("certificate", "What to ask for"),
     ("renewal", "When to renew"),
     ("plugins", "How to answer the challenges"),
+    ("dns", "How to answer them in the DNS"),
     ("hooks", "Commands to run"),
     ("account", "The account with the authority"),
     ("server", "The server"),
@@ -196,8 +198,9 @@ pub fn text(topic: Option<&str>) -> Option<String> {
         group(&mut out, topic);
         return Some(out);
     }
-    if matches!(topic, "webroot" | "standalone") {
-        group(&mut out, "plugins");
+    if crate::obtain::plugins().any(|(name, _)| name == topic) {
+        let dns = topic.starts_with("dns-");
+        group(&mut out, if dns { "dns" } else { "plugins" });
         return Some(out);
     }
     None

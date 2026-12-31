@@ -3,7 +3,7 @@ use crate::acme::Acme;
 use crate::cert::Certificate;
 use crate::conf::OPTIONS;
 use crate::lineage::{self, Lineage};
-use crate::options::{Options, Value};
+use crate::options::{Options, Take, Value};
 use crate::{clock, obtain, stop, talk::shown, Failure, Run};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -32,13 +32,21 @@ fn merge(typed: &Options, lineage: &Lineage) -> Options {
             "reuse_key" | "must_staple" | "allow_subset_of_names" | "autorenew" => {
                 Value::On(text.eq_ignore_ascii_case("true"))
             }
-            "http01_port" | "rsa_key_size" => match text.parse() {
-                Ok(number) => Value::Number(number),
-                Err(_) => continue,
-            },
+            _ if matches!(spec.take, Take::Number) && crate::dns::owns(key)
+                || matches!(key, "http01_port" | "rsa_key_size") =>
+            {
+                match text.parse() {
+                    Ok(number) => Value::Number(number),
+                    Err(_) => continue,
+                }
+            }
+            _ if crate::dns::owns(key) && text != "None" => {
+                Value::Text(item.text().map_or(text, String::from))
+            }
             "account" | "pre_hook" | "post_hook" | "renew_hook" | "http01_address" | "server"
             | "authenticator" | "user_agent" | "preferred_chain" | "preferred_profile"
             | "required_profile" | "pref_challs" | "key_type" | "elliptic_curve"
+            | "manual_auth_hook" | "manual_cleanup_hook"
                 if text != "None" =>
             {
                 // A text with commas has them whether it is in quotes or not.
@@ -85,6 +93,7 @@ fn turn<'a>(run: &Run<'a>, options: &'a mut Options, lineage: Lineage, server: S
             hooks: run.hooks,
             server,
             asked: RefCell::default(),
+            credentials: RefCell::default(),
         },
         lineage,
     }

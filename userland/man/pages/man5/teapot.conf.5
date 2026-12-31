@@ -25,7 +25,7 @@ them. Directives that can be there several times, such as add_header, error_page
 access_log, come in place of all of those further out.
 .PP
 A directive that is not on this page stops the start, with an error that names the file and the
-line. So does a value that this page does not name. Only send_lowat, proxy_send_lowat, and fastcgi_send_lowat are passed over, with a warning that they are not supported, and so is a load_module whose file is there. Nothing is left out without a word.
+line. So does a value that this page does not name. Only send_lowat, proxy_send_lowat, and fastcgi_send_lowat are passed over, with a warning that they are not supported, and so is a load_module for something other than mail and streams. Nothing is left out without a word.
 .SS Blocks
 .TP
 .B events { }
@@ -142,7 +142,7 @@ Threads of each worker that read files, for aio, and how many reads may wait for
 answer. The pool default is there without this line, with 32 threads.
 .TP
 .BR load_module " FILE"
-What the modules of nginx do is a part of this program, as far as this page has it. So if FILE is there, a warning says that it is not loaded, and if not, that is an error, as with nginx. Debian has such
+What the modules of nginx do is a part of this program, as far as this page has it. ngx_stream_module.so and ngx_mail_module.so are here as a whole, so a line for them does nothing. For another FILE, a warning says that it is not loaded, and if it is not there, that is an error. Debian has such
 lines in /etc/nginx/modules\-enabled.
 .PP
 These stand in events.

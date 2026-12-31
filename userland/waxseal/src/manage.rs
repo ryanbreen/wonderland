@@ -4,7 +4,7 @@ use crate::keys::Signer;
 use crate::lineage::{self, Lineage};
 use crate::options::REASONS;
 use crate::talk::{shown, wrap};
-use crate::{accounts, clock, files, obtain::PLUGINS, Failure, Run};
+use crate::{accounts, clock, files, Failure, Run};
 use bu_cipher::private::Private;
 use std::path::Path;
 
@@ -195,6 +195,7 @@ pub fn revoke(run: &Run) -> Result<(), Failure> {
     let run = &Run {
         server,
         asked: Default::default(),
+        credentials: Default::default(),
         ..*run
     };
     let signer = match options.text("key_path") {
@@ -255,8 +256,7 @@ pub fn plugins(run: &Run) -> Result<(), Failure> {
             .notice("There is no plug-in that installs certificates.");
         return Ok(());
     }
-    let all: Vec<_> = PLUGINS
-        .iter()
+    let all: Vec<_> = crate::obtain::plugins()
         .map(|(name, about)| {
             format!(
                 "* {name}\n{}\nInterfaces: Authenticator",

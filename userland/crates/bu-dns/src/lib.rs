@@ -8,6 +8,7 @@ pub mod names;
 pub mod nslookup;
 pub mod talk;
 pub mod text;
+pub mod tsig;
 pub mod wire;
 
 pub use bu_inet::Resolver;
