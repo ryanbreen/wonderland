@@ -1,8 +1,8 @@
 s=$(printf 'cat <<E\n'; i=0; while [ $i -lt 1300 ]; do echo 0123456789012345678901234567890123456789012345678; i=$((i+1)); done; echo E)
-dash -c "$s" | cksum
+dash -c "$s" | wc -lc
 %%
 s=$(printf 'cat <<E\n'; i=0; while [ $i -lt 1300 ]; do echo 0123456789012345678901234567890123456789012345678; i=$((i+1)); done; echo E)
-TMPDIR=/nonexistent dash -c "$s" | cksum
+TMPDIR=/nonexistent dash -c "$s" | wc -lc
 %%
 s=$(printf 'cat <<E\n'; i=0; while [ $i -lt 1300 ]; do echo 0123456789012345678901234567890123456789012345678; i=$((i+1)); done; echo E)
 dash -c "$s

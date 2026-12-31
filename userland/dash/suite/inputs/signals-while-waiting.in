@@ -7,7 +7,7 @@ trap '' WINCH; ( sleep .2; kill -WINCH $$; exit 7 ) & wait $!; echo $?
 %%
 for s in USR1 CHLD; do trap "echo got $s" $s
 ( sleep .2; kill -$s "$$"; sleep .2; exit 7 ) &
-wait "$!"; echo "$?"; trap - $s; wait; done
+wait "$!"; kill -l "$?"; trap - $s; wait; done
 %%
 trap 'echo ch' CHLD; ( sleep .1; exit 3 ) & wait $!; echo $?
 %%

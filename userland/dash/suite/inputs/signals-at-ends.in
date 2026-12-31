@@ -57,7 +57,7 @@ set -e; trap 'echo caught $?' USR1
 #@ c
 trap 'echo caught' USR1; ( kill -USR1 "$$" )
 %%
-( trap 'echo caught' USR1; ( kill -USR1 "$(sh -c 'echo $PPID')" ) ); echo x
+( trap 'echo caught' USR1; ( kill -USR1 "$(dash -c 'echo $PPID')" ) ); echo x
 %%
 trap 'echo caught; false' USR1
 ( kill -USR1 "$$" )
@@ -83,9 +83,9 @@ trap 'echo caught $?; exit' TERM; (kill -TERM $$; exit 5)
 trap 'echo caught $?' TERM; (kill -TERM $$; exit 5)
 %%
 #@ c
-( trap 'echo caught $?' TERM; sh -c 'kill -TERM $PPID'; ) ; echo $?
+( trap 'echo caught $?' TERM; dash -c 'kill -TERM $PPID'; ) ; echo $?
 %%
-( trap 'echo caught $?' TERM; ( sh -c 'kill -TERM $PPID'; exit 3 ) ) ; echo $?
+( trap 'echo caught $?' TERM; ( dash -c 'kill -TERM $PPID'; exit 3 ) ) ; echo $?
 %%
 f() { trap 'echo caught $?' TERM; (kill -TERM $$; exit 3); return 4; }; f; echo $?
 %%
@@ -109,7 +109,7 @@ trap 'echo caught' TERM; (kill -TERM $$) && echo a; (kill -TERM $$) || echo b; {
 %%
 trap 'echo caught' TERM; f() { (kill -TERM $$); echo in; }; f; x=$( (kill -TERM $$); echo v ); echo $x; echo "$(kill -TERM $$)"; echo end
 %%
-trap 'echo caught' TERM; trap 'echo hup' HUP; trap 'echo usr' USR1; (kill -TERM $$; kill -HUP $$; kill -USR1 $$; sleep .1); echo a
+trap 'echo caught' TERM; trap 'echo hup' HUP; trap 'echo usr' INT; (kill -TERM $$; kill -HUP $$; kill -INT $$; sleep .1); echo a
 %%
 while :; do trap 'echo b; break' TERM; (kill -TERM $$); echo no; done; echo c
 %%
@@ -129,7 +129,7 @@ trap 'echo caught $?; [ "$n" ] || { n=1; (kill -TERM $$; exit 7); }' TERM; kill 
 %%
 trap 'echo caught $?; [ "$n" ] || { n=1; kill -TERM $$; }' TERM; kill -TERM $$; echo $?
 %%
-trap 'echo caught $?; [ "$n" ] || { n=1; sh -c "kill -TERM $$; exit 7"; }' TERM; kill -TERM $$; echo $?
+trap 'echo caught $?; [ "$n" ] || { n=1; dash -c "kill -TERM $$; exit 7"; }' TERM; kill -TERM $$; echo $?
 %%
 trap 'echo caught $?; if [ "$n" ]; then exit; else n=1; (kill -TERM $$; exit 7); fi' TERM; (kill -TERM $$; exit 5); echo $?
 %%

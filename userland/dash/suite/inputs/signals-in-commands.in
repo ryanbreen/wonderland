@@ -1,8 +1,8 @@
-trap 'echo t' CHLD; sh -c :
+trap 'echo t' CHLD; dash -c :
 %%
 trap 'echo t' CHLD; nosuch
 %%
-trap 'echo t' CHLD; eval 'sh -c :'
+trap 'echo t' CHLD; eval 'dash -c :'
 %%
 trap 'echo t' CHLD; eval 'nosuch'
 %%
@@ -12,15 +12,15 @@ trap 'echo t' CHLD; if :; then nosuch; fi
 %%
 if :; then trap 'echo t' CHLD; nosuch; fi
 %%
-if :; then trap 'echo t' CHLD; sh -c :; fi
+if :; then trap 'echo t' CHLD; dash -c :; fi
 %%
-{ trap 'echo t' CHLD; sh -c :; }
+{ trap 'echo t' CHLD; dash -c :; }
 %%
-{ trap 'echo t' TERM; sh -c 'kill -TERM $PPID'; }
+{ trap 'echo t' TERM; dash -c 'kill -TERM $PPID'; }
 %%
-f() { trap 'echo t' CHLD; sh -c :; }; f
+f() { trap 'echo t' CHLD; dash -c :; }; f
 %%
-trap 'echo t' CHLD; x=$(sh -c :)
+trap 'echo t' CHLD; x=$(dash -c :)
 %%
 trap 'echo t' CHLD; (:)
 %%
@@ -30,7 +30,7 @@ trap 'echo t' CHLD; (:)
 %%
 trap 'echo t' CHLD; : | :
 %%
-trap 'echo t' CHLD; sh -c : && :
+trap 'echo t' CHLD; dash -c : && :
 %%
 trap 'echo t' CHLD; (:) || :
 %%
@@ -38,7 +38,7 @@ trap 'echo t' TERM; { (kill -TERM $$); } >f; echo a; cat f
 %%
 trap 'echo t' TERM; { (kill -TERM $$) || :; } >f; echo a; cat f
 %%
-trap 'echo t' TERM; { sh -c 'kill -TERM $PPID'; } >f; echo a; cat f
+trap 'echo t' TERM; { dash -c 'kill -TERM $PPID'; } >f; echo a; cat f
 %%
 trap 'echo t' TERM; if (kill -TERM $$); then :; fi >f; echo a; cat f
 %%
@@ -48,9 +48,9 @@ trap 'echo t' TERM; f() { (kill -TERM $$); }; f >f; echo a; cat f
 %%
 trap 'echo t' TERM; eval '(kill -TERM $$)' >f; echo a; cat f
 %%
-trap 'echo t' TERM; command eval 'sh -c "kill -TERM $$"' >f; echo a; cat f
+trap 'echo t' TERM; command eval 'dash -c "kill -TERM $$"' >f; echo a; cat f
 %%
-trap 'echo t' TERM; sh -c "kill -TERM $$" >f; echo a; cat f
+trap 'echo t' TERM; dash -c "kill -TERM $$" >f; echo a; cat f
 %%
 trap 'echo t' TERM; kill -TERM $$ >f; echo a; cat f
 %%
@@ -86,7 +86,7 @@ trap 'echo t' TERM
 }
 %%
 trap 'echo t' TERM
-sh -c 'kill -TERM '$$
+dash -c 'kill -TERM '$$
 }
 %%
 trap 'echo t; exit 3' TERM

@@ -16,4 +16,4 @@ n=9223372036854775808; echo $((n))
 %%
 n=00009223372036854775807; echo $((n))
 %%
-for w in 'exit' 'return' 'shift' 'break' 'wait' 'kill -0' 'ulimit -n' 'umask'; do printf '%s: ' "$w"; ( x=$(printf '0\rx'); x=${x%x}; f() { eval "$w \"\$x\""; echo $?; }; f ) 2>&1 | tr '\r' R; done
+for w in 'exit' 'return' 'shift' 'break' 'wait' 'kill -0' 'ulimit -n' 'umask'; do printf '%s: ' "$w"; ( x=$(printf '0\rx'); x=${x%x}; f() { eval "$w \"\$x\""; echo $?; }; f ) 2>&1; done

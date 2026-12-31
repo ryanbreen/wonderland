@@ -225,6 +225,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("bsh", "fifo-order" | "history-pipe" | "lines-jobs") => names.push("mkfifo"),
         ("bsh", "history-pipe-later") => names.extend(["mkfifo", "rm"]),
         ("bash", "directory-gone") => names.extend(["mkdir", "rmdir"]),
+        ("bash", "hash-current-folder") => names.extend(["chmod", "mkdir"]),
         ("bash", "editor-specials" | "prompt-reads" | "search-turns" | "terminal-without-size") => {
             names.push("stty");
         }

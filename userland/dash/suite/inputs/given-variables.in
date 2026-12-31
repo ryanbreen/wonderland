@@ -113,7 +113,7 @@ f() { x=in; }; x=o; x=a x=b f; echo $x; f() { echo $x; unset x; echo ${x-un}; };
 %%
 f() { while [ "${x-}" ]; do unset x; done; echo ${x-un}; for x in 1 2; do :; done; echo $x; : ${x:=q}; : $((x+=3)); echo $x; }; x=o; x=i f; echo $x; f; echo ${x-un}
 %%
-f() { echo ${y-un}; y=2; unset y; }; x=1 y=$x f; echo ${x-un} ${y-un}; x=1 y=$x sh -c 'echo $x $y'
+f() { echo ${y-un}; y=2; unset y; }; x=1 y=$x f; echo ${x-un} ${y-un}; x=1 y=$x dash -c 'echo $x $y'
 %%
 a=1; f() { eval 'unset a; a=5'; . ./g; }; echo 'echo $a; unset a; echo ${a-un}' >g; a=2 f; echo $a
 %%
@@ -127,4 +127,4 @@ readonly x=1; f() { echo $x; }; x=2 f; echo $?
 %%
 readonly x=1; f() { local x=2; echo $x; }; f; echo $?
 %%
-readonly x=1; x=2 command :; echo a; x=2 sh -c 'echo $x'; echo b
+readonly x=1; x=2 command :; echo a; x=2 dash -c 'echo $x'; echo b
