@@ -1,5 +1,5 @@
 //! Questions, which a person answers on the terminal, and a script through a descriptor.
-use crate::{stop, Gpg};
+use crate::{stop, Desk, Gpg};
 use bu_pgp::{
     files::{self, Target},
     say::{shown, Failure, Result},
@@ -42,16 +42,6 @@ impl Gpg {
         })?;
         terminal.write_all(text.as_bytes())?;
         Ok(line(&mut terminal)?.map(trimmed))
-    }
-    /// The next line of the script that answers. The one after that is for the next question.
-    pub fn answer(&self) -> Result<Option<Secret>> {
-        let mut answers = self.answers.borrow_mut();
-        let from = match (&mut *answers, &self.set.commands) {
-            (Some(own), _) => own,
-            (None, Some(name)) => answers.insert(files::input(name, true)?),
-            _ => return Ok(None),
-        };
-        line(&mut **from)
     }
     /// A question that yes or no answers. No answer is no. Where --yes may answer it, whoever asks
     /// looks for that.
@@ -109,6 +99,18 @@ impl Gpg {
             self.con.verbose("writing to stdout");
         }
         self.target(&own)
+    }
+}
+impl Desk {
+    /// The next line of the script that answers. The one after that is for the next question.
+    pub fn answer(&self) -> Result<Option<Secret>> {
+        let mut answers = self.answers.borrow_mut();
+        let from = match (&mut *answers, &self.set.commands) {
+            (Some(own), _) => own,
+            (None, Some(name)) => answers.insert(files::input(name, true)?),
+            _ => return Ok(None),
+        };
+        line(&mut **from)
     }
 }
 /// A line, byte by byte, so that whoever reads next finds the rest.

@@ -136,7 +136,7 @@ impl Desk {
 #[derive(Default)]
 struct Word(Cell<bool>, Vec<Private>);
 impl Secrets for Word {
-    fn passphrase(&self) -> Result<Option<Secret>> {
+    fn passphrase(&self, _: [u8; 8]) -> Result<Option<Secret>> {
         self.0.set(true);
         Ok(Some(Secret(b"abc".to_vec())))
     }

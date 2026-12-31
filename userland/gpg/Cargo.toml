@@ -6,6 +6,7 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [dependencies]
+bu-assuan = { path = "../crates/bu-assuan" }
 bu-cipher = { path = "../crates/bu-cipher" }
 bu-diag = { path = "../crates/bu-diag" }
 bu-pgp = { path = "../crates/bu-pgp" }

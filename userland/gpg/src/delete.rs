@@ -86,7 +86,9 @@ impl Gpg {
             return Ok(!both);
         }
         for (_, key) in block.keys().enumerate().filter(|own| !exactly || own.0 == at) {
-            self.store.remove(key)?;
+            if !self.store.remove(key)? && self.link.has(key) {
+                self.link.delete(key)?;
+            }
         }
         Ok(true)
     }

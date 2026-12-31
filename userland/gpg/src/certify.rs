@@ -5,7 +5,7 @@ use bu_pgp::{
     cipher::Cipher,
     key::PublicKey,
     keyblock::{Keyblock, Subkey, User, AUTHENTICATES, CERTIFIES, ENCRYPTS, SIGNS},
-    private::Private,
+    private::Holder,
     say::{now, Result},
     sign::{fits, Draft, Subs},
     signature::{sub, Signature},
@@ -90,13 +90,13 @@ impl Likes {
 }
 /// The private part that signs for a key, and the hash that somebody asked for.
 pub struct Owner<'a> {
-    pub own: &'a Private,
+    pub own: &'a dyn Holder,
     pub hash: Option<Hash>,
 }
 impl Owner<'_> {
     fn draft(&self, class: u8, created: u32) -> Draft<'_> {
         let mut draft = Draft::new(self.own, class, created);
-        if let Some(own) = self.hash.filter(|own| fits(&self.own.key, *own)) {
+        if let Some(own) = self.hash.filter(|own| fits(&self.own.key(), *own)) {
             draft.hash = own;
         }
         draft
@@ -223,13 +223,13 @@ pub fn subkey_again(
 pub fn subkey(
     block: &Keyblock,
     by: &Owner<'_>,
-    own: &Private,
+    own: &dyn Holder,
     created: u32,
     usage: u8,
     expires: Option<u32>,
 ) -> Result<Signature> {
     let mut draft = by.draft(0x18, created);
-    let parts = [block.primary.hashed(), own.key.hashed()];
+    let parts = [block.primary.hashed(), own.key().hashed()];
     let parts = [&parts[0][..], &parts[1]];
     draft.subs.add(sub::FLAGS, &[flags(usage)]);
     if let Some(own) = expires {
@@ -305,5 +305,5 @@ pub fn revoker(
     let body = [&[class, algorithm][..], own].concat();
     draft.subs.add(sub::REVOKER, &body);
     draft.subs.add(sub::REVOCABLE, &[0]);
-    draft.over(&[&by.own.key.hashed()])
+    draft.over(&[&by.own.key().hashed()])
 }

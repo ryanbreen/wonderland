@@ -87,7 +87,11 @@ impl Cache {
         // As many are taken as there are entries, so one of the first is free.
         let is_free = |own: &usize| self.entries.iter().all(|one| one.slot != *own);
         let slot = (0..MOST).find(is_free).unwrap_or(0);
-        while self.vaults.first().is_none_or(|own| slot >= self.vaults.len() * (own.len() / SLOT)) {
+        while self
+            .vaults
+            .first()
+            .is_none_or(|own| slot >= self.vaults.len() * (own.len() / SLOT))
+        {
             self.vaults.push(Vault::new(1));
         }
         self.room(slot)[..secret.len()].copy_from_slice(secret);
@@ -106,8 +110,20 @@ impl Cache {
     /// A secret, whose time begins again with this.
     pub fn get(&mut self, kind: Kind, far: Far, name: &str, now: Duration) -> Option<Secret> {
         self.expire(now);
-        let own = self.entries.iter_mut().find(|own| own.is(kind, far, name))?;
+        let own = self
+            .entries
+            .iter_mut()
+            .find(|own| own.is(kind, far, name))?;
         own.used = now;
+        let (slot, size) = (own.slot, own.size);
+        Some(Secret(self.room(slot)[..size].to_vec()))
+    }
+    /// The secret of this kind that was used last. This is no use of it.
+    pub fn latest(&mut self, kind: Kind, far: Far, now: Duration) -> Option<Secret> {
+        self.expire(now);
+        let all = self.entries.iter();
+        let all = all.filter(|own| own.kind == kind && own.far == far);
+        let own = all.max_by_key(|own| own.used)?;
         let (slot, size) = (own.slot, own.size);
         Some(Secret(self.room(slot)[..size].to_vec()))
     }
@@ -160,6 +176,10 @@ mod tests {
             assert_eq!(&is[..], b"one");
         }
         assert_eq!(own.expire(at(24)), Some(at(1)));
+        own.put((Kind::Key, false, "b"), b"two", [Some(9), None], at(20));
+        let is = own.latest(Kind::Key, false, at(24)).unwrap();
+        assert_eq!(&is[..], b"one");
+        own.forget(Kind::Key, false, "b");
         assert!(own.get(Kind::Key, false, "a", at(25)).is_none());
         own.put((Kind::Key, false, "a"), b"one", [Some(0), None], at(0));
         assert_eq!(own.state().0, 0);
@@ -173,7 +193,12 @@ mod tests {
         for at_ in 0..MOST + 9 {
             let text = format!("secret {at_}");
             let life = [Some(9), None];
-            own.put((Kind::User, false, &at_.to_string()), text.as_bytes(), life, at(at_ as u64 / 99));
+            own.put(
+                (Kind::User, false, &at_.to_string()),
+                text.as_bytes(),
+                life,
+                at(at_ as u64 / 99),
+            );
         }
         assert_eq!(own.state().0, MOST);
         let now = at(6);

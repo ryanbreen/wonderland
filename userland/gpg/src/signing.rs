@@ -166,7 +166,7 @@ impl Gpg {
     /// The key of a name that can sign, with a private part that is here.
     pub fn signer(&self, name: &OsStr, only: Option<&Keyblock>, usage: u8) -> Result<Signer> {
         let who = Who::read(name.as_encoded_bytes()).map_err(|_| no_private())?;
-        let has = |key: &PublicKey| self.store.has(key);
+        let has = |key: &PublicKey| self.has(key);
         let checker = self.checker();
         let mut why = no_private();
         let all = only.into_iter().chain(match only {
@@ -363,7 +363,7 @@ impl Gpg {
             return Err(Failure::new("Invalid length", (4 << 24) + 139));
         }
         let private = self.private(&by.block, key)?;
-        let mut draft = Draft::new(&private, class, created);
+        let mut draft = Draft::new(&*private, class, created);
         draft.hash = by.hash;
         draft.subs = self.says(by, None, end, (&self.set.sig_notes, &self.set.sig_pages));
         for own in self.set.sig_servers.iter().rev() {

@@ -7,6 +7,7 @@ use crate::{
 };
 use bu_pgp::{
     keyblock::{Keyblock, State, Subkey, User},
+    private::Holder,
     ring::{Entry, Who},
     say::{day, shown, unhex, Failure, Result},
     store,
@@ -22,7 +23,7 @@ impl Gpg {
         let told = shown(name.as_encoded_bytes());
         let why = match self.rings.find(&self.who(name)?) {
             None => Failure::no_key(),
-            Some((block, _)) if !self.store.has(&block.primary) => crate::unlock::no_private(),
+            Some((block, _)) if !self.has(&block.primary) => crate::unlock::no_private(),
             Some((block, _)) => return Ok(block.clone()),
         };
         self.con
@@ -134,10 +135,20 @@ impl Gpg {
             &word(1).to_ascii_lowercase(),
         )?;
         let expires = generate::end(&word(2), created)?;
-        if !self.store.has(&block.primary) {
+        if !self.has(&block.primary) {
             self.con
                 .log("The private part of the primary key is not here.");
             return Err(crate::unlock::no_private());
+        }
+        let kept = self.store.read(&block.primary)?;
+        let guarded = kept.is_none_or(|own| own.form.is_guarded());
+        if guarded && !self.set.dry_run && !self.is_given() && self.agent_opens(&block.primary) {
+            let mut primary = self.held(block, &block.primary)?;
+            let mut maker = self.maker_like(&primary)?;
+            let name = shown(&block.name(&self.state(block)));
+            let own = maker.make(make, created, &name, Some(&block.primary))?;
+            maker.with(&mut primary);
+            return self.with_subkey(block, &primary, &own, (created, usage, expires));
         }
         let (primary, old) = self.unlocked(block, &block.primary)?;
         let given = self.set.passphrase.is_some();
@@ -151,23 +162,33 @@ impl Gpg {
             return Ok(own.key.hex());
         }
         self.keep(&own, &word)?;
+        self.with_subkey(block, &primary, &own, (created, usage, expires))
+    }
+    /// Bind a new private key to the primary one.
+    fn with_subkey(
+        &mut self,
+        block: &Keyblock,
+        primary: &dyn Holder,
+        own: &dyn Holder,
+        (created, usage, expires): (u32, u8, Option<u32>),
+    ) -> Result<String> {
         let hash = self.set.cert_hash;
         let done = self.altered(&block.primary.fingerprint, |_, block| {
             let by = Owner {
-                own: &primary,
+                own: primary,
                 hash,
             };
-            let sig = certify::subkey(block, &by, &own, created, usage, expires)?;
+            let sig = certify::subkey(block, &by, own, created, usage, expires)?;
             block.subkeys.push(Subkey {
-                key: own.key.clone(),
+                key: own.key().clone(),
                 sigs: vec![sig],
             });
             Ok(())
         });
         if done.is_err() {
-            let _ = self.store.remove(&own.key);
+            let _ = self.store.remove(own.key());
         }
-        done.map(|()| own.key.hex())
+        done.map(|()| own.key().hex())
     }
 
     pub fn quick_expire(&mut self, operands: &[OsString]) -> Result<()> {
@@ -221,7 +242,7 @@ impl Gpg {
         let primary = self.private(&block, &block.primary);
         let done = primary.and_then(|own| {
             self.altered(&block.primary.fingerprint, |gpg, block| {
-                let by = Owner { own: &own, hash };
+                let by = Owner { own: &*own, hash };
                 let state = gpg.state(block);
                 match whole {
                     true => ends(block, &by, &state, end),
@@ -315,13 +336,13 @@ impl Gpg {
         block: &Keyblock,
         word: &str,
         what: &str,
-        how: impl FnOnce(&Self, &bu_pgp::private::Private, &mut Keyblock) -> Result<()>,
+        how: impl FnOnce(&Self, &dyn Holder, &mut Keyblock) -> Result<()>,
     ) -> Result<()> {
         self.checker().look(block, 0);
         let own = self.private(block, &block.primary);
         let done = own.and_then(|own| {
             self.altered(&block.primary.fingerprint, |gpg, block| {
-                how(gpg, &own, block)
+                how(gpg, &*own, block)
             })
         });
         match done {
@@ -468,12 +489,16 @@ impl Gpg {
         Ok(())
     }
     fn with_new_passphrase(&self, block: &Keyblock) -> Result<()> {
+        if !self.set.dry_run && self.asks_agent() {
+            let keys: Vec<_> = block.keys().filter(|own| self.has(own)).collect();
+            return self.new_passphrases(block, &keys);
+        }
         // All of them are open before anything is written, so that no two passphrases are left
         // where one was asked for.
         let mut all = Vec::new();
         for key in block.keys() {
             if let Some(kept) = self.store.read(key)? {
-                all.push((kept, self.private(block, key)?));
+                all.push((kept, self.unlocked(block, key)?.0));
             }
         }
         let name = shown(&block.name(&self.state(block)));
@@ -514,7 +539,7 @@ impl Gpg {
                 .error(format_args!("secret key \"{told}\" not found"));
             return Ok(());
         };
-        if !self.store.has(&block.primary) {
+        if !self.has(&block.primary) {
             let text = format!("secret key \"{told}\" not found: No secret key");
             self.con.error(text);
             return Ok(());
@@ -541,7 +566,7 @@ impl Gpg {
         }
         let done = self.private(&block, &block.primary).and_then(|own| {
             let by = Owner {
-                own: &own,
+                own: &*own,
                 hash: self.set.cert_hash,
             };
             let sig = certify::end(&block.primary, &by, reason, text.as_bytes())?;

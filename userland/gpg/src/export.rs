@@ -118,15 +118,14 @@ impl Gpg {
     fn packets_of(&self, block: &Keyblock) -> Result<Option<Privates>> {
         let only_subkeys = self.set.command == "export-secret-subkeys";
         let mut all = Privates::new();
+        let mut nonce = String::new();
         let mut any_fault = false;
         for key in block.keys() {
             let is_primary = key.fingerprint == block.primary.fingerprint;
-            let left_out = is_primary && only_subkeys || !self.store.has(key);
+            let left_out = is_primary && only_subkeys || !self.has(key);
             let own = match left_out {
                 true => Ok(private::empty(key)),
-                false => self.unlocked(block, key).and_then(|(own, word)| {
-                    own.packet(Some(&word), bu_pgp::store::COUNT)
-                }),
+                false => self.packet_of(block, key, &mut nonce),
             };
             match own {
                 Ok(own) => {
@@ -150,6 +149,18 @@ impl Gpg {
             }
         }
         Ok((!any_fault).then_some(all))
+    }
+    /// The packet of one private part, with the passphrase that its file has.
+    fn packet_of(&self, block: &Keyblock, key: &PublicKey, nonce: &mut String) -> Result<Vec<u8>> {
+        let is_guarded = match self.store.read(key) {
+            Ok(own) => own.is_none_or(|own| own.form.is_guarded()),
+            Err(_) => true,
+        };
+        if is_guarded && self.agent_opens(key) {
+            return self.exported(block, key, nonce);
+        }
+        let (own, word) = self.unlocked(block, key)?;
+        own.packet(Some(&word), bu_pgp::store::COUNT)
     }
     /// Give keys away, as the options say.
     pub fn write_out(&self, blocks: Vec<Keyblock>) -> Result<()> {

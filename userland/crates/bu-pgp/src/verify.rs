@@ -1121,7 +1121,7 @@ impl Checker<'_> {
         }
         if opening.word.is_none() {
             opening.word = Some(match self.secrets {
-                Some(own) => own.passphrase()?,
+                Some(secrets) => secrets.passphrase(how.salt)?,
                 None => None,
             });
         }
@@ -1133,6 +1133,9 @@ impl Checker<'_> {
             Err(e) => {
                 let text = "decryption of the symmetrically encrypted session key failed";
                 con.log(format_args!("{text}: {}", e.text));
+                if let Some(own) = self.secrets {
+                    own.was_wrong(how.salt);
+                }
                 if e.code == 10 {
                     con.status("ERROR symkey_decrypt.maybe_error 11_BAD_PASSPHRASE");
                 }

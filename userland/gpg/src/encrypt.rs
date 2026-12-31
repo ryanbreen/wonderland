@@ -223,7 +223,7 @@ impl Gpg {
             "NEED_PASSPHRASE_SYM {} {} {}",
             cipher.0, stretch.mode, stretch.hash.0
         ));
-        let word = self.new_word()?;
+        let word = self.new_word(stretch.salt)?;
         let form = self.form(cipher);
         let mut head = Vec::new();
         let parts = matches!(form, Form::Parts(_));
@@ -289,7 +289,8 @@ impl Gpg {
                     "NEED_PASSPHRASE_SYM {} {} {}",
                     cipher.0, stretch.mode, stretch.hash.0
                 ));
-                Some((cipher, stretch, self.new_word()?))
+                let word = self.new_word(stretch.salt)?;
+                Some((cipher, stretch, word))
             }
             false => None,
         };

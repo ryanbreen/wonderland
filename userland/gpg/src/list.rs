@@ -330,7 +330,7 @@ impl Gpg {
         let con = &self.con;
         let words = |key: &PublicKey| match from {
             From::File(true) | From::Bare(true) => ["sec#", "ssb#"],
-            From::Own if self.store.has(key) => ["sec", "ssb"],
+            From::Own if self.has(key) => ["sec", "ssb"],
             From::Own => ["sec#", "ssb#"],
             _ => ["pub", "sub"],
         };
@@ -650,7 +650,7 @@ impl Gpg {
             _ => ["pub", "sub"],
         };
         // Whether the private part is there.
-        let token = |key: &PublicKey| match (from, self.store.has(key)) {
+        let token = |key: &PublicKey| match (from, self.has(key)) {
             (From::Own, false) => "#",
             (From::Own, true) => "+",
             (From::Ring, true) if self.set.with_secret => "+",
@@ -675,7 +675,7 @@ impl Gpg {
         };
         let more = |key: &PublicKey| {
             con.line(format!("fpr:::::::::{}:", key.hex()));
-            let secret = from == From::Own || self.set.with_secret && self.store.has(key);
+            let secret = from == From::Own || self.set.with_secret && self.has(key);
             let grips = self.set.grips || secret;
             if let (true, Some(own)) = (grips, key.keygrip()) {
                 con.line(format!("grp:::::::::{}:", hex(&own)));

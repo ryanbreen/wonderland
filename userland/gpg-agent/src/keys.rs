@@ -148,6 +148,19 @@ impl Agent {
             }
             self.forget(kind, far, name);
         }
+        // The parts of a key have one passphrase as a rule, and so have the keys of a user. Nothing
+        // is signed that way without a question.
+        if !fresh && !wish.signs && kind == Kind::Key {
+            let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+            let last = cache.latest(kind, client.far, now());
+            drop(cache);
+            if let Some(word) = last {
+                if let Some(key) = try_(&word)? {
+                    self.remember(kind, client.far, &name, &word, None);
+                    return Ok(Opened { key, kept, word });
+                }
+            }
+        }
         let mut about = if wish.about.is_empty() {
             ABOUT.into()
         } else {

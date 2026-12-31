@@ -8,7 +8,7 @@ use crate::{
     algorithm::{self, plain, Curve, Doing, Hash},
     cipher::{bytes, Cipher, Stretch},
     key::PublicKey,
-    private::{Locked, Private},
+    private::{Locked, Make, Private},
     ring::beside,
     say::{hex, now, Failure, Result},
     sexp::{atom, pair, Item},
@@ -121,6 +121,24 @@ pub fn public(key: &PublicKey) -> Option<Vec<Item>> {
     all.extend(letters.map(|(name, own)| number(&name.to_string(), own)));
     Some(all)
 }
+/// What a program asks for that makes a key.
+pub fn request(make: Make) -> Item {
+    let list = |own: Vec<Item>| Item::List(own);
+    let own = match make {
+        Make::Rsa(size) => list(vec![atom("rsa"), pair("nbits", size.to_string())]),
+        Make::Curve(own, _) => {
+            let mut flags = vec![atom("flags")];
+            flags.extend(match own.does() {
+                Doing::Edwards(_) => vec![atom("eddsa"), atom("comp")],
+                Doing::X25519 | Doing::X448 => vec![atom("djb-tweak"), atom("comp")],
+                _ => vec![atom("nocomp")],
+            });
+            let name = pair("curve", list_name(own));
+            list(vec![atom("ecc"), name, list(flags)])
+        }
+    };
+    list(vec![atom("genkey"), own])
+}
 /// The private numbers with their names.
 fn secrets(own: &Private) -> Vec<Item> {
     let (_, _, letters) = names(own.key.algorithm);
@@ -141,8 +159,13 @@ fn secrets(own: &Private) -> Vec<Item> {
 }
 /// The public key of a list that has one, private or not. It is one of no known time.
 pub fn known(own: &Item) -> Option<PublicKey> {
+    dated(own, 0, false)
+}
+/// The same for a key that was made at a time, and that encrypts or not where a curve does both.
+pub fn dated(own: &Item, created: u32, encrypts: bool) -> Option<PublicKey> {
     let inner = own.list()?.get(1)?;
-    let mut body = vec![4, 0, 0, 0, 0];
+    let mut body = vec![4];
+    body.extend(created.to_be_bytes());
     let mut add = |own: &[u8]| {
         body.extend((algorithm::bits(own) as u16).to_be_bytes());
         body.extend(plain(own));
@@ -158,9 +181,14 @@ pub fn known(own: &Item) -> Option<PublicKey> {
             let algorithm = match own.does() {
                 Doing::Edwards(_) => algorithm::EDDSA,
                 Doing::X25519 | Doing::X448 => algorithm::ECDH,
+                _ if encrypts => algorithm::ECDH,
                 _ => algorithm::ECDSA,
             };
-            let is_plain = algorithm != algorithm::ECDSA && point.len() % 2 == 0;
+            let own_form = matches!(
+                own.does(),
+                Doing::Edwards(_) | Doing::X25519 | Doing::X448
+            );
+            let is_plain = own_form && point.len() % 2 == 0;
             // A number of its own form keeps its zeros behind a sign for that.
             let front = if is_plain { &b"\x40"[..] } else { b"" };
             add(&[front, point].concat());
@@ -370,6 +398,13 @@ pub enum Loose {
 /// What a program sends that read a packet: the key and its private part.
 pub fn unpacked(own: &Item) -> Result<(PublicKey, Loose)> {
     let broken = || Failure::new("Invalid S-expression", 83);
+    if own.name() == b"private-key" {
+        let key = known(own).ok_or_else(broken)?;
+        return match Form::read(&key, own)? {
+            Form::Open(own) => Ok((key, Loose::Open(own))),
+            _ => Err(broken()),
+        };
+    }
     if own.name() != b"openpgp-private-key" {
         return Err(Failure::new("Unknown S-expression", 104));
     }

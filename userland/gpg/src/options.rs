@@ -206,6 +206,15 @@ const OWN: &[Known] = &[
     value("personal-cipher-preferences"),
     value("personal-compress-preferences"),
     value("pinentry-mode"),
+    value("agent-program"),
+    flag("no-autostart"),
+    flag("no-symkey-cache"),
+    value("display"),
+    value("lc-ctype"),
+    value("lc-messages"),
+    value("ttyname"),
+    value("ttytype"),
+    value("xauthority"),
     value("s2k-cipher-algo"),
     value("s2k-count"),
     value("s2k-digest-algo"),
@@ -311,7 +320,6 @@ const IDLE: &[&str] = &[
     "auto-key-retrieve",
     "no-auto-key-retrieve",
     "no-auto-key-locate",
-    "no-autostart",
     "bzip2-decompress-lowmem",
     "compress-keys",
     "compress-sigs",
@@ -347,7 +355,6 @@ const IDLE: &[&str] = &[
     "no-secmem-warning",
     "no-show-photos",
     "no-sig-cache",
-    "no-symkey-cache",
     "use-agent",
     "no-use-agent",
     "no-use-embedded-filename",
@@ -357,29 +364,22 @@ const IDLE: &[&str] = &[
 ];
 const IDLE_WITH: &[&str] = &[
     "aead-algo",
-    "agent-program",
     "auto-key-locate",
     "charset",
     "compatibility-flags",
     "debug",
     "debug-level",
     "dirmngr-program",
-    "display",
     "display-charset",
     "input-size-hint",
     "key-origin",
     "keyserver",
     "keyserver-options",
-    "lc-ctype",
-    "lc-messages",
     "personal-aead-preferences",
     "photo-viewer",
     "request-origin",
     "secret-keyring",
     "temp-directory",
-    "ttyname",
-    "ttytype",
-    "xauthority",
 ];
 /// All that the program knows.
 fn table() -> Vec<Known> {
@@ -580,6 +580,7 @@ pub struct Settings {
     pub passphrase: Option<Secret>,
     pub pinentry: Mode,
     pub repeat: u8,
+    pub agent: crate::agent::Options,
     pub standard: For,
     pub cipher: Option<Cipher>,
     pub ciphers: Vec<Cipher>,
@@ -1054,6 +1055,12 @@ impl Settings {
                 })?);
             }
             "passphrase-repeat" => self.repeat = small(),
+            "agent-program" => self.agent.program = Some(files::expanded(value)),
+            "no-autostart" => self.agent.no_start = true,
+            "no-symkey-cache" => self.agent.no_memory = true,
+            "display" | "lc-ctype" | "lc-messages" | "ttyname" | "ttytype" | "xauthority" => {
+                self.agent.around.push((own.name, text()));
+            }
             "pinentry-mode" => {
                 self.pinentry = match &text()[..] {
                     "ask" | "default" => Mode::Ask,

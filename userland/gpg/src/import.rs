@@ -83,7 +83,6 @@ struct Change {
 
 impl Gpg {
     pub fn import(&mut self, operands: &[OsString]) -> Result<()> {
-        self.set.imports.only_show |= self.set.command == "show-keys";
         let filters = Filter::read(&self.set.import_filters, ["keep-uid", "drop-sig"]);
         let filters = filters.map_err(|e| self.dies(e.text))?;
         let hyphen = [OsString::from("-")];

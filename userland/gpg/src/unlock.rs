@@ -1,10 +1,11 @@
-//! The private part of a key, from its file, with a passphrase where the file wants one.
+//! The private part of a key, from its file, or in the hands of the agent where the file wants a
+//! passphrase.
 use crate::{pass::Mode, Gpg};
 use bu_pgp::{
     decrypt::Search,
     key::PublicKey,
     keyblock::Keyblock,
-    private::Private,
+    private::{Holder, Private},
     ring::Who,
     say::{day, hex, shown, Failure, Result},
     sealed::Sealed,
@@ -19,6 +20,9 @@ const AGENT: u32 = 4 << 24;
 pub fn no_private() -> Failure {
     Failure::new("No secret key", 17)
 }
+fn in_card() -> Failure {
+    Failure::new("the private key is in a card, and cards are not here", 17)
+}
 fn cancelled() -> Failure {
     Failure::new("Operation cancelled", (2 << 24) + 99)
 }
@@ -30,21 +34,34 @@ fn numbered(own: Failure) -> Failure {
 }
 
 impl Gpg {
-    /// The private part of `key`, which belongs to `block`.
-    pub fn private(&self, block: &Keyblock, key: &PublicKey) -> Result<Private> {
-        self.unlocked(block, key).map(|own| own.0)
+    /// The private part of `key`, which belongs to `block`, or the agent that uses it.
+    pub fn private(&self, block: &Keyblock, key: &PublicKey) -> Result<Box<dyn Holder>> {
+        let there = match self.store.read(key) {
+            Ok(Some(own)) => match own.form {
+                Form::Open(own) => return Ok(Box::new(own)),
+                Form::Card => return Err(in_card()),
+                _ => self.agent_opens(key),
+            },
+            Ok(None) if self.link.has(key) => true,
+            Ok(None) => return Err(no_private()),
+            // The agent may know what this program does not.
+            Err(e) => match self.agent_opens(key) {
+                true => true,
+                false => return Err(e),
+            },
+        };
+        if there {
+            return Ok(Box::new(self.held(block, key)?));
+        }
+        let own = self.unlocked(block, key)?;
+        Ok(Box::new(own.0))
     }
-    /// The same with the passphrase of its file, which is empty where it has none.
+    /// The private part itself with the passphrase of its file, which is empty where it has none.
     pub fn unlocked(&self, block: &Keyblock, key: &PublicKey) -> Result<(Private, Secret)> {
         let kept = self.store.read(key)?.ok_or_else(no_private)?;
         let form = match kept.form {
             Form::Open(own) => return Ok((own, Secret(Vec::new()))),
-            Form::Card => {
-                return Err(Failure::new(
-                    "the private key is in a card, and cards are not here",
-                    17,
-                ))
-            }
+            Form::Card => return Err(in_card()),
             own => own,
         };
         for word in self.words.borrow().iter() {
@@ -55,7 +72,7 @@ impl Gpg {
         let name = shown(&block.name(&self.state(block)));
         let (id, main) = (key.long_id(), block.primary.long_id());
         let loopback = self.set.pinentry == Mode::Loopback;
-        let given = self.set.passphrase.is_some() && (loopback || self.con.batch.get());
+        let given = self.is_given();
         if loopback && !given {
             self.con.status(format!("USERID_HINT {id} {name}"));
             let algorithm = key.algorithm;
@@ -99,7 +116,7 @@ impl Gpg {
                 continue;
             }
             checker.look(block, 0);
-            for key in block.keys().filter(|own| self.store.has(own)) {
+            for key in block.keys().filter(|own| self.has(own)) {
                 if tried.contains(&&key.fingerprint) {
                     continue;
                 }
@@ -125,11 +142,17 @@ impl Gpg {
                             break;
                         }
                     };
-                    let session = match own.open(&private) {
+                    let session = match own.open(&*private) {
                         Ok(own) => own,
+                        Err(e) if e.code == crate::STOPPED => return Err(e),
+                        // An agent whose user does not answer is not asked again.
                         Err(e) => {
+                            let ends = e.code >= AGENT && e.code & 0xffff != 7;
                             why = e;
-                            continue;
+                            match ends {
+                                true => break,
+                                false => continue,
+                            }
                         }
                     };
                     let state = checker.look(block, 0);
@@ -158,7 +181,12 @@ impl Gpg {
     }
     /// The passphrase for a new file, which may be empty.
     pub fn word_for(&self, what: &str) -> Result<Secret> {
-        let own = self.secret(&format!("New passphrase for {what}"), true, 1)?;
+        let prompt = format!("New passphrase for {what}");
+        if self.asks_agent() {
+            let about = format!("Please enter the new passphrase for\n{what}");
+            return self.from_agent("X", &about, &prompt, true);
+        }
+        let own = self.secret(&prompt, true, 1)?;
         let own = own.ok_or_else(cancelled)?;
         if own.is_empty() && self.set.passphrase.is_none() {
             self.con

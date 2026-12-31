@@ -1,9 +1,10 @@
 //! gpg(1): encrypt, sign, and check, keep public and private keys, and turn armor into bytes and
-//! back. Written from the manual page, the RFCs, and what the program of Debian prints. It reads the
-//! private keys itself, without an agent. What needs an agent, a card, or a server is refused by
+//! back. Written from the manual page, the RFCs, and what the program of Debian prints. It uses a
+//! private key without a passphrase itself, and asks the agent for the others. What needs an agent, a card, or a server is refused by
 //! name.
 #![forbid(unsafe_code)]
 
+mod agent;
 mod ask;
 mod certify;
 mod change;
@@ -27,6 +28,7 @@ mod signing;
 mod unlock;
 mod vouch;
 
+use agent::Link;
 use bu_pgp::{
     keyblock::Rules,
     ring::Rings,
@@ -38,12 +40,19 @@ use bu_pgp::{
 use bu_secret::Secret;
 use bu_sys::shell::{set_limit, Limit};
 use options::Settings;
-use std::{cell::RefCell, ffi::OsString, process::ExitCode};
+use std::{cell::RefCell, ffi::OsString, process::ExitCode, rc::Rc};
 
-/// What the program has at hand while it runs.
-struct Gpg {
+/// Where the program speaks with its user.
+struct Desk {
     con: Console,
     set: Settings,
+    /// Where the answers to questions come from, once there was one.
+    answers: RefCell<Option<Box<dyn std::io::Read + Send>>>,
+}
+/// What the program has at hand while it runs.
+struct Gpg {
+    desk: Rc<Desk>,
+    link: Rc<Link>,
     rules: Rules,
     rings: Rings,
     /// The keyring that takes new keys, by its place.
@@ -52,8 +61,12 @@ struct Gpg {
     /// The private keys, and the passphrases that opened some of them in this run.
     store: Store,
     words: RefCell<Vec<Secret>>,
-    /// Where the answers to questions come from, once there was one.
-    answers: RefCell<Option<Box<dyn std::io::Read + Send>>>,
+}
+impl std::ops::Deref for Gpg {
+    type Target = Desk;
+    fn deref(&self) -> &Desk {
+        &self.desk
+    }
 }
 /// The code of a failure that was told already, and that ends the program at once.
 const STOPPED: u32 = u32::MAX - 1;
@@ -93,7 +106,7 @@ pub fn main(args: std::env::ArgsOs) -> ExitCode {
     }
     ExitCode::from(run(con, set, &operands))
 }
-fn run(con: Console, set: Settings, operands: &[OsString]) -> u8 {
+fn run(con: Console, mut set: Settings, operands: &[OsString]) -> u8 {
     for own in operands
         .iter()
         .filter(|own| own.as_encoded_bytes().starts_with(b"--"))
@@ -116,16 +129,21 @@ fn run(con: Console, set: Settings, operands: &[OsString]) -> u8 {
     };
     trust.look_for_foreign(&rings, &rules);
     let store = Store::new(&set.home);
-    let mut gpg = Gpg {
+    set.imports.only_show |= set.command == "show-keys";
+    let desk = Rc::new(Desk {
         con,
         set,
+        answers: RefCell::new(None),
+    });
+    let mut gpg = Gpg {
+        link: Rc::new(Link::new(desk.clone())),
+        desk,
         rules,
         rings,
         takes,
         trust: RefCell::new(trust),
         store,
         words: RefCell::new(Vec::new()),
-        answers: RefCell::new(None),
     };
     let done = gpg.command(operands);
     gpg.con.flush();

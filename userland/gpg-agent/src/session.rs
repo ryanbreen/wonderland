@@ -907,16 +907,7 @@ impl Session {
         let raw = Secret(wrap::unwrap(&with, &raw).ok_or(wrong)?);
         let list = Item::read(&raw).ok_or(Fault::new(1, fault::NOT_CANONICAL))?;
         let force = words.has("force");
-        let (mut key, part) = match list.name() {
-            b"private-key" => {
-                let (key, kept) = Kept::alone(&store::form(&list)).map_err(failed)?;
-                let Form::Open(own) = kept.form else {
-                    return Err(Fault::new(AGENT, fault::BAD_KEY));
-                };
-                (key, Loose::Open(own))
-            }
-            _ => store::unpacked(&list).map_err(failed)?,
-        };
+        let (mut key, part) = store::unpacked(&list).map_err(failed)?;
         key.created = created;
         let grip = key
             .keygrip()
