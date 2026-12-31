@@ -406,7 +406,10 @@ fn a_failed_rollback_is_left_to_the_next_writer() {
                     assert_eq!(saved, data, "step {stop}, {name}");
                 }
                 fs::remove_dir(&blocked).unwrap();
-                if stop % 2 == 0 {
+                if mixed == 1 {
+                    // A look without the lock never shows such a mixture.
+                    assert!(peek(&root).unwrap() == snapshot(&root).unwrap());
+                } else if stop % 2 == 0 {
                     snapshot(&root).unwrap();
                 } else {
                     let a = Args(bu_opt::Parsed {

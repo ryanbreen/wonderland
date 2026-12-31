@@ -10,6 +10,8 @@ Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [
 
 > [!NOTE]
 > **Limits:** The options `-l`, `-u`, and `-d` of one run exclude each other here.
+>
+> While one program writes a change of the accounts, the others that change them wait.
 
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.

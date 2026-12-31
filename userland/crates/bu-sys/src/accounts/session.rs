@@ -53,6 +53,20 @@ pub fn real_uid() -> u32 {
     imp::real_uid()
 }
 
+static CALLER: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+/// Take root's real user ID, for a set-user-ID program that is about to do something that its
+/// caller must not stop in the middle: a process gets signals from whoever has its real ID, and
+/// SIGSTOP and SIGKILL cannot be blocked. `caller_uid` still tells whose the call is. The terminal
+/// can still stop the program, and SIGCONT comes through from the same session.
+pub fn become_root() -> io::Result<()> {
+    CALLER.get_or_init(real_uid);
+    Ok(crate::process::setuid(0)?)
+}
+/// The real user ID, or the one that there was before `become_root`.
+pub fn caller_uid() -> u32 {
+    CALLER.get().copied().unwrap_or_else(real_uid)
+}
+
 /// The caller's supplementary groups in the kernel's order. On macOS the
 /// first is the effective group.
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]

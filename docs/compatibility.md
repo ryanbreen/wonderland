@@ -9,11 +9,11 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-29. The original's own version decides, so the revision of
-Debian's package can differ. The 665 installed names stand like this:
+Debian's package can differ. The 666 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 636 | Debian stable's version, in every recorded case |
+| 637 | Debian stable's version, in every recorded case |
 | 5 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 14 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 7 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,9 +21,9 @@ Debian's package can differ. The 665 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 665 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 655 of them have such records,
-from 115 projects, and 7 have none. Being listed does not mean that every option works:
+expected output, or that read ours back, and its version. 666 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 656 of them have such records,
+from 116 projects, and 7 have none. Being listed does not mean that every option works:
 see the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
@@ -100,6 +100,7 @@ the one that these cases were run from.
 | [adduser](https://tracker.debian.org/pkg/adduser) | 3.152 | same | adduser 3.152 | 22 | `addgroup adduser delgroup deluser` |
 | [sudo](https://www.sudo.ws/releases/stable/) | 1.9.16p2 | same | sudo 1.9.16p2-3+deb13u9 | 98 | `sudo sudoedit sudoreplay visudo` |
 | [Linux-PAM](https://github.com/linux-pam/linux-pam/releases) | 1.7.0 | same | libpam-modules-bin 1.7.0-5 | 11 | `faillock` |
+| [Google Authenticator](https://tracker.debian.org/pkg/google-authenticator) | 20191231 | same | libpam-google-authenticator 20191231-2.1+b1 | 30 | `google-authenticator` |
 | [cron](https://tracker.debian.org/pkg/cron) | 3.0pl1 | same | cron 3.0pl1-197 | 18 | `cron crontab` |
 | [cron](https://tracker.debian.org/pkg/cron) | 3.0pl1 | cronie 1.7.2 | cron 3.0pl1-197 | 1 | `crond` |
 | [cronie](https://github.com/cronie-crond/cronie/releases) | 1.7.2 | same | cronie 1.7.2-4 | 20 | `cronnext` |
@@ -416,7 +417,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 56 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
-own manuals' options, and `psh` has no original manual. For the other 604 names the
+own manuals' options, and `psh` has no original manual. For the other 605 names the
 version is unknown.
 
 | Project | Manual | Commands |
