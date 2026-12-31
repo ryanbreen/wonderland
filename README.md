@@ -587,8 +587,8 @@ export MANPATH="$PWD/userland/man/pages:"
 ```
 
 On Linux they're static, and need the target that `rustup` added above. Most are smaller than
-1 MB, and `curl`, the largest, is 5 MB. At last count, 598 of them were
-272 MB together on ARM64. Building them all took 19 minutes on a busy laptop.
+1 MB, and `curl`, the largest, is 6 MB. At last count, 649 of them were
+405 MB together on ARM64. Building them all took 20 minutes on a busy laptop.
 
 Put DIR on your PATH to use the commands by name. With MANPATH set as above, `man ls`
 shows Wonderland's page. `mandb "$PWD/userland/man/pages"` makes the index that `man -k`
@@ -761,4 +761,6 @@ cases have no ORACLE row (725 of the 2,173 marked `manual`).
 
 Licensed under either of the MIT License ([LICENSE-MIT](LICENSE-MIT)) or the Apache
 License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), at your option.
-[NOTICE](NOTICE) lists the third-party data in the repository and its terms.
+[NOTICE](NOTICE) lists the third-party data in the repository and its terms. A program has parts of
+Rust's standard library inside too, and one for Linux parts of musl:
+[NOTICE-LIBRARIES](NOTICE-LIBRARIES) has their notices, and goes with every program that you pass on.
