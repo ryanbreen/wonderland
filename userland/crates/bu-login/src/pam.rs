@@ -277,6 +277,8 @@ pub enum Refused {
 pub struct Opened<'a> {
     parts: RefCell<(Handle, Speaker<'a>)>,
     way: Way,
+    /// Whether there are credentials to take away, and a session to close.
+    has: (bool, bool),
     /// The signals that wait, for the program in the session.
     mask: SignalSet,
     /// The process that opened it, and nothing in a child, closes it.
@@ -305,29 +307,47 @@ impl<'a> Opened<'a> {
         };
         let (credentials, session, silent) = way.wants();
         let flags = Flags { silent, ..Flags::default() };
+        let mut has = (false, false);
         let mut open = || {
             for &(limit, values) in limits.iter() {
                 shell::set_limit(limit, values).map_err(broken)?;
             }
             bu_sys::process::setgroups(&account.groups).map_err(broken)?;
             bu_sys::replace_umask(*umask);
-            let give = |pam: &mut Handle, talk: &mut Speaker<'a>| match pam.credentials(talk, true, flags) {
-                Code::Success => Ok(()),
-                code => Err(Refused::Credentials(code)),
-            };
+            let is_sudo = matches!(way, Way::Sudo { .. });
             if credentials {
-                give(&mut pam, &mut talk)?;
+                match pam.credentials(&mut talk, true, flags) {
+                    Code::Success => has.0 = true,
+                    // The rules let the user in already, and sudo goes on without credentials.
+                    code if is_sudo && code != Code::Incomplete => {}
+                    code => return Err(Refused::Credentials(code)),
+                }
             }
             if !session {
                 return Ok(());
             }
             // Only login shows what the modules tell of a session.
             talk.quiet = way == Way::Su;
-            let code = pam.open(&mut talk, flags);
-            if !code.is_success() {
-                pam.credentials(&mut talk, false, Flags { silent: true, ..flags });
-                return Err(Refused::Session(code));
+            let silent = Flags { silent: true, ..flags };
+            let refused = match pam.open(&mut talk, flags) {
+                // A module can have them only once there is a session.
+                code if code.is_success() && way == Way::Login => match pam.credentials(&mut talk, true, flags) {
+                    Code::Success => None,
+                    code => {
+                        pam.close(&mut talk, silent);
+                        Some(Refused::Credentials(code))
+                    }
+                },
+                code if code.is_success() => None,
+                code => Some(Refused::Session(code)),
+            };
+            if let Some(refused) = refused {
+                if has.0 {
+                    pam.credentials(&mut talk, false, silent);
+                }
+                return Err(refused);
             }
+            has.1 = true;
             Ok(())
         };
         let done = open();
@@ -338,7 +358,7 @@ impl<'a> Opened<'a> {
             return Err(refused);
         }
         let owner = Cell::new(Some(std::process::id()));
-        let opened = Self { parts: RefCell::new((pam, talk)), way, mask, owner };
+        let opened = Self { parts: RefCell::new((pam, talk)), way, has, mask, owner };
         // Without them the session is closed again.
         account.groups = bu_sys::privilege::groups().map_err(broken)?;
         Ok(opened)
@@ -381,7 +401,8 @@ impl Behind for Opened<'_> {
         // The next user of the terminal has nothing to do with this one.
         talk.mute = self.way == Way::Login;
         let silent = Flags { silent: true, ..Flags::default() };
-        let (credentials, session, is_silent) = self.way.wants();
+        let (credentials, session) = self.has;
+        let (_, _, is_silent) = self.way.wants();
         if session {
             pam.close(talk, Flags { silent: is_silent, ..silent });
         }
@@ -398,12 +419,13 @@ pub struct Kept<'a> {
     mask: SignalSet,
 }
 impl<'a> Kept<'a> {
-    /// Without modules the signals wait from here on.
-    pub fn new(opened: Option<&'a dyn Behind>, folder: Option<Runtime>) -> io::Result<Option<Self>> {
+    /// Without modules the signals wait from here on. `stays` is whether login has something else to
+    /// do after the session.
+    pub fn new(opened: Option<&'a dyn Behind>, folder: Option<Runtime>, stays: bool) -> io::Result<Option<Self>> {
         let mask = match (opened, &folder) {
             (Some(opened), _) => opened.mask(),
-            (None, Some(_)) => input::all_signals().block()?,
-            (None, None) => return Ok(None),
+            (None, None) if !stays => return Ok(None),
+            (None, _) => input::all_signals().block()?,
         };
         Ok(Some(Self { opened, folder, mask }))
     }

@@ -432,6 +432,17 @@ fn set_terminal(fd: BorrowedFd<'_>, uid: u32, group: u32, mode: u32) -> Result<(
         .map_err(|e| format!("fchmod terminal: {}", bu_diag::file_error(&e)))
 }
 
+/// The owner, the group, and the mode of a terminal.
+pub struct Rights(u32, u32, u32);
+/// Those of the terminal on `fd`, for `put_back`.
+pub fn terminal_rights(fd: BorrowedFd<'_>) -> Option<Rights> {
+    let about = fs::File::from(fd.try_clone_to_owned().ok()?).metadata().ok()?;
+    Some(Rights(about.uid(), about.gid(), about.mode() & 0o7777))
+}
+pub fn put_back(fd: BorrowedFd<'_>, rights: &Rights) -> Result<()> {
+    set_terminal(fd, rights.0, rights.1, rights.2)
+}
+
 /// The owner of the terminal on `fd`.
 pub fn terminal_owner(fd: BorrowedFd<'_>) -> Option<u32> {
     let file = fs::File::from(fd.try_clone_to_owned().ok()?);
