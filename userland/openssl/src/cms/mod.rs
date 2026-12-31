@@ -746,8 +746,18 @@ impl<'a> Task<'a> {
             }
             let options: Vec<_> = own.options.iter().map(|own| own.into()).collect();
             let how = with(3, make::How::read(digest, &options))?;
+            let whole = matches!(key, Private::Edwards(..) | Private::Quantum(_));
+            if whole && self.is_older() {
+                return end(3, "signing not supported for this key type");
+            }
             let digest = match (digest, &key) {
                 (Some(own), _) => own,
+                (None, _) if whole => {
+                    return end(
+                        3,
+                        "A key of this kind has no usual digest: name one with -md",
+                    );
+                }
                 (None, Private::Pss(_, only)) => with(3, pss::digest(*only))?,
                 (None, _) => digests::SHA256,
             };
@@ -869,7 +879,7 @@ impl<'a> Task<'a> {
                 .iter()
                 .filter_map(|raw| signed::digest(Der::sequence(raw)?));
             if !names.any(|had| had.name == own.digest.name) {
-                digests.push(signed::identifier(own.digest, manner.older)?);
+                digests.push(signed::told_digest(own.digest, manner.older)?);
             }
             signers.push(with(3, own.sign(kind, hashed, manner))?);
             if !self.own.has("nocerts") {
@@ -954,7 +964,7 @@ impl<'a> Task<'a> {
         if !self.own.has("nocerts") {
             certificates.push(hand.certificate.clone());
         }
-        let digest = signed::identifier(hand.digest, false)?;
+        let digest = signed::told_digest(hand.digest, false)?;
         let (before, behind) = signed::around(
             signed::RECEIPT,
             &[digest],

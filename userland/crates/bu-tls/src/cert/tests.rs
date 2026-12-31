@@ -553,6 +553,7 @@ fn one_name_for_two() {
             lists: super::examine::Lists::None,
             now: Some(now),
             partial: false,
+            whole: true,
             depth: None,
             level: 0,
             purpose: None,

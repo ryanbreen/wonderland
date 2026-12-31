@@ -257,6 +257,8 @@ pub struct Question<'a> {
     pub now: Option<i64>,
     /// Any certificate that is trusted ends the way, and not only one that vouches for itself.
     pub partial: bool,
+    /// Look at the signature of a certificate that vouches for itself too, which proves nothing.
+    pub whole: bool,
     /// How many may stand between the first one and the last one.
     pub depth: Option<usize>,
     /// The strength of keys and signatures: 0 takes each, and 2 needs 112 bits.
@@ -572,7 +574,8 @@ fn signatures(chain: &Chain, open: bool, question: &Question, events: &mut Vec<(
     let skipped = unsigned && last > 0 && open;
     for at in (0..chain.len() - usize::from(skipped)).rev() {
         let own = chain[at].0;
-        if let Some((issuer, _)) = chain.get(at + 1) {
+        let itself = (question.whole && own.own_issuer()).then_some(&chain[at]);
+        if let Some((issuer, _)) = chain.get(at + 1).or(itself) {
             match own.signed.made_by(issuer.info) {
                 Some(true) if own.algorithm.0 == own.signed.algorithm.0 => {}
                 None if key(issuer.info).is_none() => events.push((6, at)),

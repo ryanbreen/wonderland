@@ -4,7 +4,7 @@
 
 Make, show, and check keys and certificates, and try servers with TLS.
 
-Compared with **OpenSSL 3.5.10**, the version in Debian 13, in 731 of its [753 test cases](../../userland/openssl/suite).
+Compared with **OpenSSL 3.5.10**, the version in Debian 13, in 731 of its [773 test cases](../../userland/openssl/suite).
 
 > [!NOTE]
 > **What's missing:** `cmp`, `engine`, `errstr`, `fipsinstall`, `s_time`, `sess_id`, `skeyutl`, and `srp`. Keys for SM2, keys for RSA-PSS alone, and connections that use ML-DSA. [Limits](#limits) has more.
@@ -2983,10 +2983,18 @@ List the cipher suites of TLS that a list such as HIGH:!SHA1 names, in their ord
 
 List what there is.
 
+The lists of algorithms have those that are here, in the layout and under the names of the original. In braces stand all the names of one, with its number first. Several lists come in an order of their own, with an empty line between them.
+
 - **`-1`**\
   One name on each line.
 
+- **`-select NAME`**\
+  Only the algorithms of this name.
+
 - **`-commands`**\
+  The commands.
+
+- **`-standard-commands`**\
   The commands.
 
 - **`-digest-commands`**\
@@ -2998,8 +3006,77 @@ List what there is.
 - **`-objects`**\
   The object identifiers that have a name.
 
-- **`-standard-commands`**\
-  The commands.
+- **`-all-algorithms`**\
+  Each list of algorithms.
+
+- **`-digest-algorithms`**\
+  The digests.
+
+- **`-cipher-algorithms`**\
+  The ciphers.
+
+- **`-kdf-algorithms`**\
+  What makes keys of a secret or a password.
+
+- **`-mac-algorithms`**\
+  The codes with a key.
+
+- **`-signature-algorithms`**\
+  The signatures.
+
+- **`-key-exchange-algorithms`**\
+  How two keys agree on a secret.
+
+- **`-kem-algorithms`**\
+  How a key takes a secret in.
+
+- **`-asymcipher-algorithms`**\
+  What encrypts for a key.
+
+- **`-public-key-algorithms`**\
+  The kinds of keys.
+
+- **`-public-key-methods`**\
+  What they are for.
+
+- **`-key-managers`**\
+  The kinds of keys, and those for TLS alone.
+
+- **`-skey-managers`**\
+  The kinds of secret keys.
+
+- **`-random-generators`**\
+  Where random numbers come from.
+
+- **`-random-instances`**\
+  The same for each use.
+
+- **`-tls-groups`**\
+  The groups that TLS has.
+
+- **`-all-tls-groups`**\
+  The same, with each name.
+
+- **`-tls1_2`**\
+  Those of TLS 1.2.
+
+- **`-tls1_3`**\
+  Those of TLS 1.3, as without this.
+
+- **`-tls-signature-algorithms`**\
+  The signatures that TLS has.
+
+- **`-store-loaders`**\
+  From where keys are read.
+
+- **`-providers`**\
+  Who made these algorithms: one alone.
+
+- **`-engines`**\
+  The same for the older kind of modules.
+
+- **`-disabled`**\
+  What is not here.
 
 ### version
 
@@ -3173,6 +3250,9 @@ For cms, ocsp, `s_client`, smime, ts, and verify.
 - **`-issuer_checks`**\
   Nothing, since issuers are always checked.
 
+- **`-check_ss_sig`**\
+  Look at the signature of a certificate that vouches for itself too. It proves nothing about who made it.
+
 ### TLS
 
 For `s_client` and `s_server`.
@@ -3273,10 +3353,11 @@ subjectAltName = DNS:www.example.com, IP:192.0.2.7
 
 What is not here is refused with a line that says so, and never passed over.
 
+- `list` has no `-encoders`, `-decoders`, `-options`, and `-verbose`.
 - These commands are missing: cmp, engine, errstr, fipsinstall, skeyutl, and srp.
 - There are no SM2 keys, and no other curves, such as secp256k1.
 - Of the digests, MD4, MDC2, and Whirlpool are missing, and of the ciphers single DES, RC2, RC4, Blowfish, CAST5, SEED, ARIA, and SM4. RSA, DSA, and EC keys sign with none of SHA-3, SM3, BLAKE2, and the short forms of SHA-512.
-- `cms` and `smime` take RSA, DSA, and EC certificates, and no others. They hold a message in memory, which can have 2 GiB.
+- `cms` and `smime` encrypt for RSA and EC certificates, and no others. A key for Ed25519, Ed448, or ML-DSA signs with `cms` alone, and only with `-md` and with attributes. They hold a message in memory, which can have 2 GiB.
 - `ocsp` does not judge the certificate of a server that it asks over TLS. The signature of the answer counts.
 - `kdf` has no HMAC-DRBG-KDF, PVKKDF, and PBKDF1, and `mac` none of the codes of BLAKE2.
 - `speed` has no `-primes`, `-mb`, and `-config`, and times nothing that is missing here.

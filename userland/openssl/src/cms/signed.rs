@@ -302,6 +302,12 @@ pub struct Manner {
     pub cades: bool,
     pub request: Option<Vec<u8>>,
 }
+/// The same for a list of digests or a signer: with an empty parameter where the digest is one of
+/// those that always had it.
+pub fn told_digest(own: Kind, older: bool) -> Result<Vec<u8>> {
+    let first = ["md5", "ripemd160", "sm3", "blake2b512", "blake2s256"];
+    identifier(own, older || first.contains(&own.name))
+}
 /// The AlgorithmIdentifier of a digest.
 pub fn identifier(own: Kind, older: bool) -> Result<Vec<u8>> {
     let oid = x509::named(own.name).ok_or_else(|| fault("This digest has no identifier"))?;
@@ -374,8 +380,9 @@ impl Hand {
         let algorithm = keys::algorithm(&self.key, &how)?;
         let scheme = match algorithm {
             Algorithm::Pkcs1(_) => Some(sequence(&[&value(6, RSA), &[5, 0]])),
-            Algorithm::Edwards(_) | Algorithm::Quantum(_) => {
-                return fail("A key of this kind signs no message here")
+            // It signs a text as a whole (RFC 8419 section 2.3), which the set of attributes is.
+            Algorithm::Edwards(_) | Algorithm::Quantum(_) if own.bare => {
+                return fail("A key of this kind signs no message without attributes")
             }
             own => digests::scheme(own),
         };
@@ -400,11 +407,14 @@ impl Hand {
         }
         set.sort();
         let set = set.concat();
-        let hashed = match own.bare {
-            true => content.to_vec(),
-            false => self.digest.of(&[&value(49, &set)]),
+        let signature = match (algorithm.bits(), own.bare) {
+            (None, _) => self.key.sign(algorithm, &value(49, &set)),
+            (_, true) => self.key.sign_digest(algorithm, content),
+            (_, false) => {
+                let hashed = self.digest.of(&[&value(49, &set)]);
+                self.key.sign_digest(algorithm, &hashed)
+            }
         };
-        let signature = self.key.sign_digest(algorithm, &hashed);
         let signature = signature
             .map_err(|_| make::no_random())?
             .ok_or_else(|| fault("This key is too small for such a signature"))?;
@@ -418,7 +428,7 @@ impl Hand {
         Ok(sequence(&[
             &der::integer(&[version]),
             &who,
-            &identifier(self.digest, own.older)?,
+            &told_digest(self.digest, own.older)?,
             &set,
             &scheme,
             &value(4, &signature),

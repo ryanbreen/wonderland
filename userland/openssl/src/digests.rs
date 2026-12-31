@@ -90,7 +90,9 @@ impl Kind {
         bu_hash::new(self.engine, self.engine_bits).expect("each row names one")
     }
     pub fn of(self, parts: &[&[u8]]) -> Vec<u8> {
-        let mut own = self.start(0);
+        // An extensible function gives twice the bits of its strength (RFC 8702 section 3.1).
+        let size = if self.name == "shake128" { 32 } else { 64 };
+        let mut own = self.start(size);
         parts.iter().for_each(|part| own.update(part));
         own.finish()
     }
@@ -127,6 +129,9 @@ pub fn named(name: &str) -> Option<Kind> {
         "shake-128" => "shake128",
         "shake-256" => "shake256",
         "sha2-512/224" | "sha-512/224" => "sha512-224",
+        // Only the names for a signature have the slash alone.
+        "sha512/224" if own != name => "sha512-224",
+        "sha512/256" if own != name => "sha512-256",
         "sha2-512/256" | "sha512-256" | "sha-512/256" => "sha512-256",
         own => own
             .strip_prefix("sha2-")

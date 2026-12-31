@@ -24,6 +24,7 @@ mod kdf;
 mod keygen;
 mod keys;
 mod keytool;
+mod lists;
 mod mac;
 mod make;
 mod names;
@@ -96,7 +97,7 @@ const COMMANDS: [(&str, Run); 48] = [
     ("help", info::help),
     ("info", info::info),
     ("kdf", kdf::main),
-    ("list", info::list),
+    ("list", lists::list),
     ("mac", mac::main),
     ("nseq", cms::nseq),
     ("ocsp", ocsp::main),

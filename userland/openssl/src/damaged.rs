@@ -51,6 +51,7 @@ fn examine(raw: &[u8], trusted: &[Vec<u8>], others: &[Vec<u8>]) {
         lists: Lists::None,
         now: Some(1_700_000_000),
         partial: false,
+        whole: true,
         depth: None,
         level: 0,
         purpose: None,

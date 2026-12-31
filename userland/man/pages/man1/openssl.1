@@ -2946,11 +2946,21 @@ Show the short name of the one with this name.
 .B "openssl list [OPTION]..."
 .PP
 List what there is.
+.PP
+The lists of algorithms have those that are here, in the layout and under the names of the original. In
+braces stand all the names of one, with its number first. Several lists come in an order of their own,
+with an empty line between them.
 .TP
 .B \-1
 One name on each line.
 .TP
+.B "\-select NAME"
+Only the algorithms of this name.
+.TP
 .B \-commands
+The commands.
+.TP
+.B \-standard\-commands
 The commands.
 .TP
 .B \-digest\-commands
@@ -2962,8 +2972,77 @@ The ciphers that are commands.
 .B \-objects
 The object identifiers that have a name.
 .TP
-.B \-standard\-commands
-The commands.
+.B \-all\-algorithms
+Each list of algorithms.
+.TP
+.B \-digest\-algorithms
+The digests.
+.TP
+.B \-cipher\-algorithms
+The ciphers.
+.TP
+.B \-kdf\-algorithms
+What makes keys of a secret or a password.
+.TP
+.B \-mac\-algorithms
+The codes with a key.
+.TP
+.B \-signature\-algorithms
+The signatures.
+.TP
+.B \-key\-exchange\-algorithms
+How two keys agree on a secret.
+.TP
+.B \-kem\-algorithms
+How a key takes a secret in.
+.TP
+.B \-asymcipher\-algorithms
+What encrypts for a key.
+.TP
+.B \-public\-key\-algorithms
+The kinds of keys.
+.TP
+.B \-public\-key\-methods
+What they are for.
+.TP
+.B \-key\-managers
+The kinds of keys, and those for TLS alone.
+.TP
+.B \-skey\-managers
+The kinds of secret keys.
+.TP
+.B \-random\-generators
+Where random numbers come from.
+.TP
+.B \-random\-instances
+The same for each use.
+.TP
+.B \-tls\-groups
+The groups that TLS has.
+.TP
+.B \-all\-tls\-groups
+The same, with each name.
+.TP
+.B \-tls1_2
+Those of TLS 1.2.
+.TP
+.B \-tls1_3
+Those of TLS 1.3, as without this.
+.TP
+.B \-tls\-signature\-algorithms
+The signatures that TLS has.
+.TP
+.B \-store\-loaders
+From where keys are read.
+.TP
+.B \-providers
+Who made these algorithms: one alone.
+.TP
+.B \-engines
+The same for the older kind of modules.
+.TP
+.B \-disabled
+What is not here.
 .SS "version"
 .B "openssl version [OPTION]..."
 .PP
@@ -3130,6 +3209,9 @@ Do so for each certificate of the chain.
 .TP
 .B \-issuer_checks
 Nothing, since issuers are always checked.
+.TP
+.B \-check_ss_sig
+Look at the signature of a certificate that vouches for itself too. It proves nothing about who made it.
 .SS "TLS"
 For s_client and s_server.
 .TP
@@ -3262,6 +3344,14 @@ The authorities that the system trusts.
 .SH LIMITS
 What is not here is refused with a line that says so, and never passed over.
 .IP \(bu 2
+.B list
+has no
+.BR \-encoders ,
+.BR \-decoders ,
+.BR \-options ,
+and
+.BR \-verbose .
+.IP \(bu 2
 These commands are missing: cmp, engine, errstr, fipsinstall, skeyutl, and srp.
 .IP \(bu 2
 There are no SM2 keys, and no other curves, such as secp256k1.
@@ -3273,7 +3363,11 @@ EC keys sign with none of SHA\-3, SM3, BLAKE2, and the short forms of SHA\-512.
 .B cms
 and
 .B smime
-take RSA, DSA, and EC certificates, and no others. They hold a message in memory, which can have 2 GiB.
+encrypt for RSA and EC certificates, and no others. A key for Ed25519, Ed448, or ML\-DSA signs with
+.B cms
+alone, and only with
+.B \-md
+and with attributes. They hold a message in memory, which can have 2 GiB.
 .IP \(bu 2
 .B ocsp
 does not judge the certificate of a server that it asks over TLS. The signature of the answer counts.
