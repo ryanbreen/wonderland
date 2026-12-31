@@ -814,7 +814,7 @@ fn copies_past_group_65535_are_written() {
         copied: BTreeMap::new(),
         given: None,
         saved: None,
-        kept: Kept::default(),
+        kept: layout::Kept::default(),
     };
     // By mke2fs, by the lower half, and by nothing. A wrong one stops it.
     for (named, good) in [(65535, true), (last & 65535, true), (0, true), (7, false)] {
