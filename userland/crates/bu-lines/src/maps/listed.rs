@@ -89,7 +89,7 @@ impl Editor {
             ("mode", Text(signs(modes).into())),
             ("mode_bits", Number(bits.map(|at| BITS[at]).sum())),
             ("sid", Number(to.script as i64)),
-            ("scriptversion", Number(1)),
+            ("scriptversion", Number(self.language_of(to.script))),
             ("lnum", Number(to.row as i64)),
         ])
     }

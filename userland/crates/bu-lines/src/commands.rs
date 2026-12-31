@@ -862,10 +862,16 @@ impl Editor {
         }
         if ids.is_empty() && self.options.ex {
             let pattern = String::from_utf8_lossy(&self.last_pattern);
-            self.note = match positive {
-                true => format!("Pattern not found: {pattern}"),
-                false => format!("Pattern found in every line: {pattern}"),
+            let (number, text) = match positive {
+                true => ("E486", format!("Pattern not found: {pattern}")),
+                false => ("E538", format!("Pattern found in every line: {pattern}")),
             };
+            if self.speaks_new() {
+                // Vim9 script makes an error of it.
+                self.detail = format!("{number}: {text}").into_bytes();
+                return Err(super::functions::WHOLE);
+            }
+            self.note = text;
         }
         self.jumped |= !ids.is_empty();
         self.table = true;
@@ -1062,7 +1068,8 @@ impl Editor {
         self.buffer.hold(held);
         // Each command has said what it did.
         self.quiet = true;
-        result
+        result?;
+        self.went_well(path)
     }
     pub(crate) fn execute(
         &mut self,
@@ -1365,6 +1372,10 @@ impl Editor {
         if s.is_empty() || ex && matches!(s[0], b'|' | b'"' | b'\n') {
             if let [b'|' | b'\n', rest @ ..] = s {
                 *next = Some(rest);
+            }
+            if self.buffer.is_empty() && self.speaks_new() {
+                // Measured: in Vim9 script that is no error.
+                return Ok(());
             }
             if self.ask && range.is_some() {
                 // On the screen the cursor goes there, and the line is there to see.

@@ -460,7 +460,7 @@ either, it isn't here.
 | Command | What it does not have |
 |---|---|
 | **Shells, editors, and documents** | |
-| [`vi`](docs/commands/vi.md) | Vim9 script, the lists of errors of `:make` and `:grep`, `:syntax` rules of your own, signs, sessions, spelling, comparing texts, terminals, jobs, pop-up windows, and some functions about events, tags, and swap files, and the parts of plug-ins that need them. |
+| [`vi`](docs/commands/vi.md) | The lists of errors of `:make` and `:grep`, `:syntax` rules of your own, signs, sessions, spelling, comparing texts, terminals, jobs, pop-up windows, and some functions about events, tags, and swap files, and the parts of plug-ins that need them. |
 | **Network** | |
 | [`curl`](docs/commands/curl.md) | A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older, unless you ask for that version by name. |
@@ -744,12 +744,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 21,479 cases. bcapture records the 19,308 marked
+The suites' manifests hold 21,489 cases. bcapture records the 19,318 marked
 `"source":"gnu"`, and the 2,171 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 20,792 rows, for 643 commands: 20,650 name a pinned reference
+ORACLE files hold 20,802 rows, for 643 commands: 20,660 name a pinned reference
 program (1,393 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 723 of 21,479
+no reference (`none`): Breenix-only cases with no reference golden. 723 of 21,489
 cases have no ORACLE row (723 of the 2,171 marked `manual`).
 <!-- goldens: end -->
 

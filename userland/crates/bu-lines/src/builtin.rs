@@ -16,6 +16,7 @@ use super::{
     script::THROWN,
     texts::{self, cells_alone, number_at, text_at, Order},
     value::{counted, fits, Change, Held, List, Still, Value},
+    vim9::is_alone,
     Coming, Editor, Input, Result,
 };
 use bu_bytes::ByteSlice;
@@ -52,6 +53,12 @@ pub(crate) fn texts_of(items: impl IntoIterator<Item = Vec<u8>>) -> Value {
     let texts: Vec<_> = texts.collect();
     crate::memory::takes(size);
     texts.into()
+}
+/// Whether a text is no name of a line, where Vim9 script minds.
+fn is_no_line(text: &[u8]) -> bool {
+    super::value::is_plain()
+        && !matches!(text, b"." | b"$" | b"v" | b"w0" | b"w$" | [b'\'', _])
+        && !text.first().is_some_and(u8::is_ascii_digit)
 }
 pub(crate) fn number(n: usize) -> Value {
     n.into()
@@ -114,6 +121,25 @@ pub(crate) fn one_line(text: Vec<u8>) -> Line {
     Line::from(text)
 }
 
+/// Items of a list that filter() takes out all at once, also where it ends with an error.
+struct Gap<'a> {
+    list: &'a super::value::List,
+    /// How many items in front of `at` stay, if some do not.
+    kept: Option<usize>,
+    at: usize,
+}
+impl Drop for Gap<'_> {
+    fn drop(&mut self) {
+        if let Some(kept) = self.kept {
+            let mut items = self.list.items.borrow_mut();
+            let end = self.at.min(items.len());
+            let gone: Vec<Value> = items.drain(kept.min(end)..end).collect();
+            drop(items);
+            drop(gone);
+        }
+    }
+}
+
 impl Editor {
     /// Call a function that Vim has. What it prints goes to `out`.
     pub(crate) fn builtin(
@@ -122,9 +148,19 @@ impl Editor {
         given: Vec<Value>,
         out: &mut dyn Write,
     ) -> Result<Value> {
-        let Some(&(_, least, most, kinds, changes)) = known(name) else {
-            return Err(self.blame(name, UNKNOWN));
-        };
+        match known(name) {
+            Some(known) => self.builtin_known(known, given, out),
+            None => Err(self.blame(name, UNKNOWN)),
+        }
+    }
+    /// The same for one that was found before.
+    pub(crate) fn builtin_known(
+        &mut self,
+        &(name, least, most, kinds, changes): &'static super::known::Known,
+        given: Vec<Value>,
+        out: &mut dyn Write,
+    ) -> Result<Value> {
+        let name = name.as_bytes();
         if given.len() < least {
             return Err(self.blame(name, FEW));
         }
@@ -422,6 +458,7 @@ impl Editor {
             _ => given[0].clone(),
         };
         let keeps = name == b"filter";
+        let item = self.nine.maps.take();
         // Measured: also what mapnew() makes a copy of has to stay.
         let _held = match &given[0] {
             Value::List(list) if name == b"mapnew" => Some(Held::new(&**list, false)),
@@ -451,19 +488,25 @@ impl Editor {
                 let _held = Held::new(&**list, false);
                 let mut at = 0;
                 let mut key = 0;
+                // Where nobody can look at the list meanwhile, the items that stay move once:
+                // up to here are those, and then comes what goes at the end.
+                let mut gap = Gap { list, kept: None, at };
+                let mut alone = None;
                 loop {
-                    let item = list.items.borrow().get(at).cloned();
-                    let Some(item) = item else { break };
+                    gap.at = at;
+                    let old = list.items.borrow().get(at).cloned();
+                    let Some(old) = old else { break };
                     self.checkpoint()?;
                     if name == b"map" {
                         let may = list.allows(Change::At(at));
                         may.map_err(|error| self.blame(b"map() argument", error))?;
                     }
-                    let made = run(self, number(key), item)?;
+                    let made = run(self, number(key), old)?;
                     key += 1;
                     match name {
                         b"foreach" => at += 1,
                         _ if !keeps => {
+                            self.may_map(item.as_ref(), &made)?;
                             list.takes([&made]);
                             let old = list
                                 .items
@@ -473,7 +516,18 @@ impl Editor {
                             drop(old);
                             at += 1;
                         }
-                        _ if made.is_true()? => at += 1,
+                        _ if made.is_true()? => {
+                            if let Some(kept) = &mut gap.kept {
+                                list.items.borrow_mut().swap(*kept, at);
+                                *kept += 1;
+                            }
+                            at += 1;
+                        }
+                        // The list is that of `given` and of `whole`.
+                        _ if *alone.get_or_insert_with(|| is_alone(list, 2, &how)) => {
+                            list.moved(*gap.kept.get_or_insert(at), 1, 0);
+                            at += 1;
+                        }
                         _ if at < list.items.borrow().len() => {
                             list.moved(at, 1, 0);
                             let gone = list.items.borrow_mut().remove(at);
@@ -496,16 +550,17 @@ impl Editor {
                 for key in keys {
                     self.checkpoint()?;
                     // Measured: a value that the function changed counts as it is now.
-                    let item = dict.items.borrow().get(&key).cloned();
-                    let Some(item) = item else { continue };
+                    let old = dict.items.borrow().get(&key).cloned();
+                    let Some(old) = old else { continue };
                     if name == b"map" {
                         let may = dict.allows(Change::Key(&key));
                         may.map_err(|error| self.blame(b"map() argument", error))?;
                     }
-                    let made = run(self, Text(key.clone()), item)?;
+                    let made = run(self, Text(key.clone()), old)?;
                     let old = match name {
                         b"foreach" => None,
                         _ if !keeps => {
+                            self.may_map(item.as_ref(), &made)?;
                             dict.takes([&made]);
                             dict.items.borrow_mut().insert(key, made)
                         }
@@ -1010,7 +1065,11 @@ impl Editor {
     /// The number of a line that an argument names, or 0.
     pub(crate) fn row_named(&self, value: &Value) -> Result<usize> {
         match value {
-            Text(_) => Ok(self.place_named(value)?.map_or(0, |(row, _)| row)),
+            Text(text) => match self.place_named(value)? {
+                Some((row, _)) => Ok(row),
+                None if is_no_line(text) => super::value::wrong(super::value::NO_LINE, text),
+                None => Ok(0),
+            },
             value => Ok(usize::try_from(value.number()?).unwrap_or(0)),
         }
     }
@@ -1224,6 +1283,9 @@ impl Editor {
                     // Only where it is an argument of its own.
                     Some(Text(text)) if text == b"$" && given.len() > 1 && at == 0 => {
                         self.buffer.rows() as i64
+                    }
+                    Some(Text(text)) if is_no_line(text) => {
+                        return super::value::wrong(super::value::NO_LINE, text);
                     }
                     row => row.map_or(Ok(0), Value::number)?,
                 };
@@ -2083,9 +2145,13 @@ impl Editor {
                     feature => has(feature).into(),
                 }
             }
+            b"typename" => Text(super::vim9::type_name(self, &given[0]).into_bytes()),
             b"exists" => {
                 let what = given[0].text()?;
                 number(self.exists(&what, out)?)
+            }
+            b"exists_compiled" => {
+                return Err("E1233: exists_compiled() can only be used in a :def function");
             }
             b"mode" => {
                 let whole = number_at(given, 0, 0)? != 0;
@@ -2428,6 +2494,7 @@ impl Editor {
         Ok(usize::from(match what {
             [] | b"##" => false,
             b"*" => return Err("E129: Function name required"),
+            name if self.speaks_new() && super::vim9::is_global(self, name) => true,
             [b'&' | b'+', name @ ..] => {
                 let scope = usize::from(matches!(name, [b'g' | b'l', b':', ..])) * 2;
                 self.option_in(&name[..scope], &name[scope..]).is_some()
@@ -2442,6 +2509,7 @@ impl Editor {
                     || name.contains(&b':')
                     || own_script(name);
                 let whole = self.function_name(name);
+                let own = own && !self.hides_function(name);
                 own && (self.functions.contains_key(&whole)
                     || name.contains(&b'#') && self.known_function(&whole, out)?.is_some())
             }
@@ -2467,7 +2535,7 @@ impl Editor {
             }
             [b'#', event @ ..] => self.has_event(event),
             name if name.iter().all(|b| is_name(b) || matches!(b, b':' | b'#')) => {
-                self.has_variable(name)
+                self.has_variable(name) || self.is_own_name(name)
             }
             [b'0'..=b'9' | b'[', ..] => false,
             expression => {
