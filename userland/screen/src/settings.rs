@@ -1,7 +1,6 @@
 //! How a session is before a configuration changes it.
 use crate::{
     draw::CAPTION,
-    encoding::Encoding,
     model::{Defaults, Flow, Hard, Lock, Settings},
     server::Start,
 };
@@ -11,11 +10,11 @@ impl Settings {
     pub fn new(start: &Start, shell: Option<String>) -> Self {
         let new = Defaults {
             flow: Flow::Auto, wrap: true, monitor: false, silence: false, lines: 100, log: false, slowpaste: 0, writelock: Lock::Off, bce: false,
-            encoding: if start.utf8 { Encoding::Utf8 } else { Encoding::Latin1 }, hstatus: String::new(), dynamic_title: true,
+            encoding: start.encoding, hstatus: String::new(), dynamic_title: true,
         };
         let shell = start.shell.clone().or(shell).filter(|shell| !shell.is_empty()).unwrap_or_else(|| "/bin/sh".to_owned());
         let mut own = Self {
-            new, msgwait: Duration::from_secs(5), msgminwait: Duration::from_secs(1), vbell: false, vbellwait: Duration::from_secs(1), bell_msg: "Bell in window %n".to_owned(),
+            new, break_type: crate::line::USUAL, msgwait: Duration::from_secs(5), msgminwait: Duration::from_secs(1), vbell: false, vbellwait: Duration::from_secs(1), bell_msg: "Bell in window %n".to_owned(),
             activity: "Activity in window %n".to_owned(), vbell_msg: "   Wuff,  Wuff!!  ".to_owned(), silencewait: 30, caption: CAPTION.to_owned(), caption_always: false, caption_top: false,
             hard: Hard::Message, hard_always: false, hard_on: true, hard_string: "%h".to_owned(), buffer_file: "/tmp/screen-exchange".to_owned(), log_file: start.log_file.clone().unwrap_or_else(|| "screenlog.%n".to_owned()), log_flush: 10,
             stamp: false, stamp_after: 120, stamp_string: "-- %n:%t -- time-stamp -- %M/%d/%y %c:%s --\n".to_owned(), shell, shell_title: start.title.clone(), term: start.term.clone(), maptimeout: 300, startup_message: true,

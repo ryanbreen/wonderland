@@ -1,6 +1,6 @@
 //! The paste buffer of each user, the registers, and the files that they and pictures of windows go to.
 use crate::{
-    encoding::{self, Encoding},
+    encoding::Encoding,
     model::{Action, Context, Id, Session},
     prompt::Ask,
 };
@@ -121,7 +121,7 @@ impl Session {
         let [key, value] = words else { return self.complain(context, "register: two or four arguments required") };
         let Some(key) = self.register_named(context, "register", key) else { return };
         let bytes = text::to_bytes(value);
-        let bytes = if encoding == Some(Encoding::Latin1) { encoding::widened(&bytes).into_owned() } else { bytes };
+        let bytes = encoding.map_or_else(|| bytes.clone(), |encoding| encoding.read(&bytes));
         self.fill_register(context.user, key, bytes);
     }
 
@@ -129,7 +129,7 @@ impl Session {
         let path = self.file_at(context, name);
         match read_file(&path, shared) {
             Ok(bytes) => {
-                let bytes = if encoding == Some(Encoding::Latin1) { encoding::widened(&bytes).into_owned() } else { bytes };
+                let bytes = encoding.map_or_else(|| bytes.clone(), |encoding| encoding.read(&bytes));
                 self.say(context, &format!("Slurped {} characters into buffer", bytes.len()));
                 Some(bytes)
             }
@@ -149,7 +149,7 @@ impl Session {
         let name = words.first().cloned().unwrap_or_else(|| self.settings.buffer_file.clone());
         let bytes = &self.users[context.user].buffer;
         if bytes.is_empty() { return self.say(context, "empty buffer"); }
-        let bytes = encoding.map_or_else(|| bytes.clone(), |encoding| encoding.to_program(bytes).into_owned());
+        let bytes = encoding.map_or_else(|| bytes.clone(), |encoding| encoding.write(bytes).into_owned());
         let path = self.file_at(context, &name);
         let message = match write_file(&path, false, shared, &bytes) { Ok(()) => format!("Copybuffer written to \"{name}\"."), Err(error) => format!("Cannot open \"{name}\": {}", bu_diag::file_error(&error)) };
         self.note(context, &message);
@@ -233,8 +233,8 @@ mod tests {
     #[test]
     fn an_encoding_comes_first() {
         let words: Vec<String> = ["-e", "latin1", "file"].map(str::to_owned).to_vec();
-        assert_eq!(encoded(&words).unwrap(), (Some(Encoding::Latin1), &words[2..]));
+        assert_eq!(encoded(&words).unwrap(), (Some(Encoding::LATIN1), &words[2..]));
         assert_eq!(encoded(&words[2..]).unwrap(), (None, &words[2..]));
-        assert!(encoded(&["-ekoi8-r".to_owned()]).is_err());
+        assert!(encoded(&["-enothing".to_owned()]).is_err());
     }
 }

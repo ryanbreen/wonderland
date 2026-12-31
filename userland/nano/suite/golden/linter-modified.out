@@ -1,0 +1,34 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:0:bf:a30:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:0:bf:a30:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:0:bf:a30:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:0:bf:a30:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 4 9 visible true
+1|                                 Linting -- doc
+2|Xline 1 has teh word
+3|line 2 has teh word
+4|line 3 has teh word
+5|line 4 has teh word
+6|line 5 has teh word
+7|line 6 has teh word
+8|line 7 has teh word
+9|line 8 has teh word
+10|line 9 has teh word
+11|line 10 has teh word
+12|line 11 has teh word
+13|line 12 has teh word
+14|line 13 has teh word
+15|line 14 has teh word
+16|line 15 has teh word
+17|line 16 has teh word
+18|line 17 has teh word
+19|line 18 has teh word
+20|line 19 has teh word
+21|line 20 has teh word
+22|                             [ the first, from -q ]
+23|^G Help                                 ^Y Previous Linter message
+24|^C Cancel                               ^V Next Linter message
+during 24x80 0:0:bf:a30:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:0:bf:a30:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:0:bf:a30:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

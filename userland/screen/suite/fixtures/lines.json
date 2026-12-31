@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgwait 0\ndefencoding UTF-8\nencoding UTF-8 ISO8859-2\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "printf '\\342\\224\\214\\342\\224\\200\\342\\224\\254\\342\\224\\220 \\303\\241\\n\\033(0tqnu\\033(B \\346\\227\\245|\\n\\342\\224\\224\\342\\224\\200\\342\\224\\264\\342\\224\\230 done\\n'\nexec sleep 1000\n"
+    }
+  ]
+}

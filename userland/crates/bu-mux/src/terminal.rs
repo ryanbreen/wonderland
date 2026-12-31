@@ -61,6 +61,8 @@ pub struct Terminal {
     pub utf8: bool,
     /// One without UTF-8 shows the characters of ISO 8859-1, a byte for each.
     pub raw_bytes: bool,
+    /// The graphics of lines that one with UTF-8 has as letters nevertheless.
+    pub letters: Vec<char>,
     /// Programs in panes hear of the focus.
     pub wants_focus: bool,
     /// Its colors of text and background, once it has told them.
@@ -297,12 +299,13 @@ impl Writer<'_> {
 
     fn glyph(&mut self, glyph: &Glyph) {
         self.wear(&glyph.look);
-        let line = if glyph.ch.is_ascii() || self.terminal.utf8 { None } else { graphic(glyph.ch) };
+        let has_letter = !glyph.ch.is_ascii() && (!self.terminal.utf8 || self.terminal.letters.contains(&glyph.ch));
+        let line = if has_letter { graphic(glyph.ch) } else { None };
         if line.is_some() != self.graphics {
             self.graphics = line.is_some();
             self.text(if self.graphics { "\x1b(0" } else { "\x1b(B" });
         }
-        if glyph.ch.is_ascii() || self.terminal.utf8 {
+        if glyph.ch.is_ascii() || self.terminal.utf8 && line.is_none() {
             for c in std::iter::once(glyph.ch).chain(glyph.marks.into_iter().filter(|&mark| mark != '\0')) {
                 // Neither a byte that is no UTF-8 nor a control goes out: together they could be a command.
                 let c = if c.is_control() { char::REPLACEMENT_CHARACTER } else { crate::text::seen(c) };
@@ -338,6 +341,11 @@ fn graphic(ch: char) -> Option<u8> {
         '█' => b'0',
         _ => return None,
     })
+}
+
+/// The graphics that every terminal with that set has: its letters from 0x60 on are of the VT100.
+pub fn graphics() -> impl Iterator<Item = char> {
+    ('\u{b7}'..='\u{259f}').filter(|&c| graphic(c).is_some_and(|letter| letter >= 0x60))
 }
 
 /// How far rows moved up (or down, if less than 0) between two screens, and from which row to which.

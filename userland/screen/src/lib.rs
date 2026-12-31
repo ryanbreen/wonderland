@@ -11,6 +11,7 @@ mod format;
 mod front;
 mod keys;
 mod layouts;
+mod line;
 mod lists;
 mod lock;
 mod log;

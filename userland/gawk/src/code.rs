@@ -630,7 +630,10 @@ impl<'a> Compiler<'a> {
         self.code.records = self.rules(program, &[], |p| {
             matches!(p, Pattern::Always | Pattern::Test(_) | Pattern::Range(..))
         })?;
-        self.code.find_sieve();
+        // A trace has the instructions for each record.
+        if !self.cfg.trace {
+            self.code.find_sieve();
+        }
         self.code.reads =
             self.cfg.inplace.is_some() || program.rules.iter().any(|(p, _)| *p != Pattern::Begin);
         Ok(())

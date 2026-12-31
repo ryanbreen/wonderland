@@ -221,16 +221,33 @@ impl<'a> Worker<'a> {
                 }
             }
         }
+        if self.shared.multiline {
+            if let Some(start) = self.is_large(&file) {
+                let head = ahead::fill(&file, start, self.shared.helpers, &mut self.buffer);
+                // What has come to the file since then is read after it.
+                file.seek(SeekFrom::Start(start + head as u64)).map_err(wrong)?;
+                return self.text(&mut file, (head, head), path, nul);
+            }
+        }
         self.coded(&mut file, path, nul)
     }
 
-    /// Where in FILE its text starts, if many threads search parts of it: it is large and the
-    /// only one.
-    fn divides(&self, mut file: &File) -> Option<u64> {
+    /// Where in FILE its text starts, if many threads search parts of it.
+    fn divides(&self, file: &File) -> Option<u64> {
         let o = self.o();
         let shared = self.shared;
         let lines = o.invert || o.passthru || o.stop || o.before > 0 || o.after > 0;
-        if !shared.lone || shared.counts || shared.multiline || lines || shared.helpers < 2 {
+        if shared.counts || shared.multiline || lines {
+            return None;
+        }
+        self.is_large(file)
+    }
+
+    /// Where in FILE its text starts, if it is worth many threads: it is large, the only one, and
+    /// has no mark of an encoding.
+    fn is_large(&self, mut file: &File) -> Option<u64> {
+        let o = self.o();
+        if !self.shared.lone || self.shared.helpers < 2 {
             return None;
         }
         // Some of it may have been read by others before.
