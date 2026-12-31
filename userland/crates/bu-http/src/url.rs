@@ -36,7 +36,8 @@ pub fn split(input: &[u8], sep: u8) -> (&[u8], &[u8]) {
         .map_or((input, &[]), |n| (&input[..n], &input[n + 1..]))
 }
 pub fn decode(mut b: &[u8]) -> Vec<u8> {
-    let mut v = Vec::new();
+    // It can be a password, so nothing of it stays in a buffer that was too small.
+    let mut v = Vec::with_capacity(b.len());
     while let Some((&ch, tail)) = b.split_first() {
         if ch == b'%' && tail.len() >= 2 && tail[..2].iter().all(u8::is_ascii_hexdigit) {
             let n = u8::from_str_radix(std::str::from_utf8(&tail[..2]).unwrap(), 16).unwrap();

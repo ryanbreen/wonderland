@@ -13,6 +13,8 @@ pub const SIGNS: u8 = 2;
 pub const ENCRYPTS: u8 = 4;
 pub const AUTHENTICATES: u8 = 8;
 pub const ALL: u8 = 15;
+/// A key of somebody else that opens what is encrypted to this key as well.
+pub const SHARES: u8 = 16;
 
 #[derive(Clone, Debug)]
 pub struct User {
@@ -304,7 +306,17 @@ fn flags(sig: &Signature) -> Option<u8> {
     let own = sig.sub(sub::FLAGS)?;
     let first = own.first().copied().unwrap_or(0);
     let bit = |mask, own| if first & mask != 0 { own } else { 0 };
-    Some(bit(1, CERTIFIES) | bit(2, SIGNS) | bit(12, ENCRYPTS) | bit(32, AUTHENTICATES))
+    let second = own.get(1).copied().unwrap_or(0);
+    let shares = if second & 4 != 0 { SHARES } else { 0 };
+    let all = bit(1, CERTIFIES) | bit(2, SIGNS) | bit(12, ENCRYPTS) | bit(32, AUTHENTICATES);
+    Some(all | shares)
+}
+/// What a key of this algorithm can be for.
+fn able(algorithm: u8) -> u8 {
+    match algorithm::usage(algorithm) {
+        own if own & ENCRYPTS != 0 => own | SHARES,
+        own => own,
+    }
 }
 
 /// Something that finds the key of a fingerprint.
@@ -533,7 +545,7 @@ impl Keyblock {
         let usage = told(|own| flags(own).map(u32::from)).map(|own| own as u8 | CERTIFIES);
         let state = KeyState {
             valid: main_sig.is_some() || signed,
-            usage: usage.unwrap_or(ALL) & algorithm::usage(primary.algorithm),
+            usage: usage.unwrap_or(ALL) & able(primary.algorithm) & !SHARES,
             revoked,
             expires,
             cross: Cross::Good,
@@ -581,7 +593,7 @@ impl Keyblock {
         let made = u64::from(subkey.key.created);
         let usage = match ended {
             true => 0,
-            false => sig.and_then(flags).unwrap_or(ALL) & algorithm::usage(subkey.key.algorithm),
+            false => sig.and_then(flags).unwrap_or(ALL) & able(subkey.key.algorithm),
         };
         KeyState {
             valid: sig.is_some(),

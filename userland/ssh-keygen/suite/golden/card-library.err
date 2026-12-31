@@ -1,0 +1,1 @@
+cannot read public key from ./ed.pub: ./ed.pub is no reader of smart cards: libraries are not loaded here, and "internal" is the card in the reader

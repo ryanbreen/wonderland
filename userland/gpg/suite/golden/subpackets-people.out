@@ -1,0 +1,9 @@
+pub   ed25519 2026-01-05 [SC]
+      3DD60FFD23349335D7402CCA85BD0C15C13BDE59
+uid           [  full  ] Ada <ada@mail.other.net>
+sig 3        85BD0C15C13BDE59 2026-01-05  [self-signature]
+sig        2 BCDA325737CC3215 2026-01-06  Mia <mia@example.org>
+uid           [  full  ] Ada <ada@example.org>
+sig 3        85BD0C15C13BDE59 2026-01-05  [self-signature]
+sig        2 BCDA325737CC3215 2026-01-06  Mia <mia@example.org>
+

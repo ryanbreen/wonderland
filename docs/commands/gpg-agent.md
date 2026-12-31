@@ -7,7 +7,7 @@ Keep private keys for gpg and ssh, and remember their passphrases for a while.
 Compared with **GnuPG 2.4.7**, the version in Debian 13, in 25 of its [33 test cases](../../userland/gpg-agent/suite).
 
 > [!NOTE]
-> **What's missing:** Smartcards. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
@@ -97,6 +97,22 @@ ssh does not tell the agent which terminal it runs on. This says that it is the 
 ```sh
 gpg-connect-agent updatestartuptty /bye
 ```
+
+### Smart cards
+
+The agent also speaks with cards for OpenPGP, which keep private keys and never give them away. `gpg --card-status` shows the card and takes notice of its keys, and `gpg --edit-card` makes keys in it. A key in a card works for gpg and for ssh as one in a file does, and the question names the card if another one is in the reader.
+
+On Linux, the agent finds a reader on USB by itself, if it speaks the protocol of the standard for them (CCID) and your user may write to its device file, or it asks pcscd where that has the reader. On macOS it asks the service of the system, and other programs can use the card at the same time in both of these. The first reader with a card in it counts.
+
+The agent asks for the PIN when the card wants it, and says how many tries are left. A wrong PIN goes to the card once, and ends the command, because a card locks after a few of them. What you type for pinentry always goes to the card, and counts. With `--pinentry-mode loopback`, where gpg gives the PIN, the agent does not send the card one that it refused before, also if you typed it at the prompt of gpg. It does so again once the card has more tries left than after that, which means that somebody gave the right PIN, changed it, unblocked it, or reset the card, and it does so after `gpgconf --reload gpg-agent`.
+
+A PIN is for one card: if another one is in the reader by the time you have typed it, that one does not get it. The agent keeps no PIN: the card remembers that it was right until it is taken out or `card-timeout` is over.
+
+The login key of a card is for ssh without a line in *sshcontrol*. If it has one, that counts for it as for any other key.
+
+While you think about a PIN, a second ssh still gets the list of your keys, with those of the card. Those of a card that was taken out by then are not in it. If it wants the card itself, it waits up to two minutes. A card that another program uses is waited for as well, for up to 20 seconds. The agent cannot ask then whether the card is still there, and lists the keys that it had last. SIGHUP does not wait: the card is let go of after the command that has it.
+
+A new key replaces one in a card only if the command names the old one, by its fingerprint, or by its keygrip where the card has no fingerprint. gpg does so with the one that it showed you in its question. In a command for the agent, such as SCD GENKEY, it is `--replaces=FINGERPRINT`. If the card has another key there by then, nothing changes. `--force` alone replaces no key.
 
 ## Options
 
@@ -197,6 +213,9 @@ All but the commands can stand in `gpg-agent.conf`, without their hyphens, one o
 - **`--batch`**\
   Ask nothing.
 
+- **`--disable-scdaemon`**\
+  Use no smart cards.
+
 ### Sockets
 
 - **`--enable-ssh-support`**\
@@ -214,11 +233,11 @@ All but the commands can stand in `gpg-agent.conf`, without their hyphens, one o
 - **`--help`**, **`--version`**, **`--dump-options`**\
   Show a summary, the version, or the names of all options.
 
-These are accepted and have no effect here: the options for smartcards (`--scdaemon-program`, `--disable-scdaemon`) and for keys in a chip of the computer (`--tpm2daemon-program`), `--max-passphrase-days`, `--enable-passphrase-history`, `--grab`, `--debug` and its kind, and those for Emacs, PuTTY, and Windows.
+These are accepted and have no effect here: `--scdaemon-program`, since the agent speaks with cards itself, `--tpm2daemon-program`, for keys in a chip of the computer, `--max-passphrase-days`, `--enable-passphrase-history`, `--grab`, `--debug` and its kind, and those for Emacs, PuTTY, and Windows.
 
 ## Signals
 
-SIGHUP reads the options again and forgets all passphrases. SIGTERM ends the agent once the commands in progress are done, and at once the third time. SIGINT ends it at once.
+SIGHUP reads the options again, and forgets all passphrases and which PINs a card refused. SIGTERM ends the agent once the commands in progress are done, and at once the third time. SIGINT ends it at once.
 
 ## Environment
 
@@ -235,6 +254,9 @@ SIGHUP reads the options again and forgets all passphrases. SIGTERM ends the age
 
 - **`~/.gnupg/gpg-agent.conf`**\
   The options. A number sign begins a comment.
+
+- **`~/.gnupg/scdaemon.conf`**\
+  The options for smart cards, in the same form: `reader-port` *name* takes the reader whose name begins so, or the program at this socket that acts as a reader, `card-timeout` *seconds* gives the card free after this time without use, and `deny-admin` refuses all commands that need the Admin PIN. The others are read and change nothing.
 
 - **`~/.gnupg/private-keys-v1.d`**\
   A file for each private key, named by its keygrip. The original reads and writes the same files.
@@ -256,7 +278,10 @@ SIGHUP reads the options again and forgets all passphrases. SIGTERM ends the age
 
 This is missing:
 
-- Smartcards, and keys in a chip of the computer.
+- Keys in a chip of the computer.
+- Smart cards for other things than OpenPGP. Those for identities (PIV) are for [ssh(1)](ssh.md) and its programs, which read them themselves.
+- The keys of a reader with a display and a keypad. The PIN is typed on the computer.
+- Readers on Breenix, which gives a program no USB device, and those on FreeBSD that no pcscd has. A socket works on each system.
 - New keys of DSA, ElGamal, secp256k1, Ed448, and X448. Such a key that is there is refused by name.
 - A button that suggests a passphrase, an age after which one has to be changed, and a list of old ones that may not be used again.
 
@@ -267,6 +292,7 @@ These differ from the original:
 - `ssh-add -d` and `ssh-add -D` make the agent forget the passphrases of these keys as well.
 - Whoever comes by the socket for other computers gets no list of the keys, and no passphrase of a message with `GET_PASSPHRASE`. gpg on that computer asks for one itself.
 - The word confirm in *sshcontrol* counts for gpg as well, and a use for which both this and the file of the key want a question has one.
+- A key in a card goes only for a new one if the command names it, as described above. The original takes `--force` for that.
 - The words of the questions are our own.
 - A new passphrase is refused if somebody else changed the key while you typed it.
 - If pinentry is killed on a terminal that the agent cannot open, that stays without echo. The command `stty sane` helps there.

@@ -7,12 +7,12 @@ Give private keys to the agent, and list or remove those that it has.
 Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [2 test cases](../../userland/ssh-add/suite).
 
 > [!NOTE]
-> **What's missing:** Keys on smart cards. Security keys work on Linux only. [Limits](#limits) has more.
+> **What's missing:** Security keys work on Linux only, and readers for smart cards not on Breenix. [Limits](#limits) has more.
 
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Keys with a passphrase](#keys-with-a-passphrase) · [Exit status](#exit-status) · [Environment](#environment) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys with a passphrase](#keys-with-a-passphrase) · [Exit status](#exit-status) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -46,6 +46,8 @@ ssh-add -x
 ```
 ssh-add [-cCkqv] [-t LIFE] [-h HOST] [-H KNOWN] [-S PATH] [FILE...]
 ssh-add -K [-cqv] [-t LIFE] [-h HOST] [-H KNOWN] [-S PATH]
+ssh-add -s READER [-cqv] [-t LIFE] [-h HOST] [-H KNOWN] [CERTIFICATE...]
+ssh-add -e READER
 ssh-add -d [-Ckqv] [FILE...]
 ssh-add -D | -x | -X | -L | -l [-E HASH]
 ssh-add -T PUBLIC-KEY...
@@ -78,6 +80,12 @@ Without a FILE, it takes `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, `~/.ssh/id_ecdsa_sk
 
 - **`-S PATH`**\
   The security key for the keys: the path of a device, or the socket of a program that acts as one. Without it, `SSH_SK_PROVIDER` names one, or else it is the one that is plugged in. The agent takes only a path that its option `-P` allows.
+
+- **`-s READER`**\
+  Give the agent the keys of a smart card for identities (PIV), and the CERTIFICATEs in the files for them. READER is internal for the card that is in a reader, the beginning of the name of a reader, or the socket of a program that acts as one, which the option `-P` of the agent has to allow. ssh-add asks for the PIN, and the agent keeps that as long as the keys. With an empty answer, the agent asks each time. Do that for a card that has no number: nobody can tell it from another one, so the agent does not send it a PIN that it keeps. With `-C`, it takes the CERTIFICATEs alone.
+
+- **`-e READER`**\
+  Remove the keys of that card.
 
 - **`-C`**\
   Only the certificates of the FILEs, for adding and for removing.
@@ -121,23 +129,6 @@ Without a FILE, it takes `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, `~/.ssh/id_ecdsa_sk
 - **`--version`**\
   Show the version.
 
-## Limits
-
-This is missing. Each of these options ends ssh-add with an error that says so.
-
-- Keys of tokens and smart cards (`-s` and `-e`).
-
-A security key works on Linux only.
-
-It differs from the original here:
-
-- `-C` with a key adds its certificate alone and ends with 0. The original adds it, says that it failed, and ends with 1.
-- An agent of another user gets no key and no password, also from root. The original gives it both.
-- A key of a host that a line with `@revoked` takes back does not count for `-h`.
-- `-K` ends with 0 when the security key keeps no key for SSH, and says so.
-- `-x` and `-X` do nothing when the question for the password gets no answer. The original sends an empty password.
-- When a FILE is not a key, ssh-add says what is wrong with it.
-
 ## Keys with a passphrase
 
 A locked key in OpenSSH's own form needs one more program, bcrypt-pbkdf, from `https://github.com/ryanbreen/bcrypt-pbkdf`. ssh-add looks for it in the folders of PATH, as [ssh(1)](ssh.md) does. When there is none, it says so and goes on with the next FILE.
@@ -156,6 +147,20 @@ A locked key in OpenSSH's own form needs one more program, bcrypt-pbkdf, from `h
 
 - **`PATH`**\
   The folders where ssh-add looks for bcrypt-pbkdf.
+
+## Limits
+
+A security key works on Linux only, and a reader for smart cards not on Breenix.
+
+It differs from the original here:
+
+- `-s` and `-e` take a reader, and no library, which would run in the agent and see its keys.
+- `-C` with a key adds its certificate alone and ends with 0. The original adds it, says that it failed, and ends with 1.
+- An agent of another user gets no key and no password, also from root. The original gives it both.
+- A key of a host that a line with `@revoked` takes back does not count for `-h`.
+- `-K` ends with 0 when the security key keeps no key for SSH, and says so.
+- `-x` and `-X` do nothing when the question for the password gets no answer. The original sends an empty password.
+- When a FILE is not a key, ssh-add says what is wrong with it.
 
 ## Related
 

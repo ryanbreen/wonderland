@@ -659,6 +659,15 @@
       ],
       "source": "gnu",
       "fixture": "security-keys"
+    },
+    {
+      "id": "card-library",
+      "argv": [
+        "-D",
+        "./ed.pub"
+      ],
+      "source": "manual",
+      "fixture": "keys"
     }
   ]
 }

@@ -1,7 +1,10 @@
 //! What gpg gets from others: from key servers (draft-gallagher-openpgp-hkp), from the Web Key
 //! Directory of a domain (draft-koch-openpgp-webkey-service), from records of the domain name system
 //! (RFC 7929 and RFC 4398), and from a plain address. The settings are those of dirmngr.conf.
-use crate::options::Settings;
+use crate::{
+    ldap::{self, Place, Session, Tls as When},
+    options::Settings,
+};
 use bu_assuan::place::spelled;
 use bu_dns::Client as Names;
 use bu_http::{
@@ -13,8 +16,10 @@ use bu_inet::{socks, Family, Resolver};
 use bu_pgp::{
     algorithm::Hash,
     files,
+    keyblock::{Keyblock, State},
     options::{file, flag, number, value, Given, Known},
-    say::{shown, Console, Failure, Result},
+    ring::Who,
+    say::{hex, shown, Console, Failure, Result},
 };
 use bu_tls::{Authorities, Client as Tls, Fault, Settings as TlsSettings, Trust};
 use std::{
@@ -56,7 +61,7 @@ pub fn is_nothing(e: &Failure) -> bool {
 }
 
 /// The options of dirmngr.conf that change something here, and those for what gpg never asks: the
-/// certificates of others, LDAP, and the log and the memory of a program that is not here.
+/// certificates of others, and the log and the memory of a program that is not here.
 const TABLE: &[Known] = &[
     value("keyserver"),
     value("hkp-cacert"),
@@ -108,19 +113,82 @@ const TABLE: &[Known] = &[
     value("ignore-cert"),
 ];
 
+/// What a key server is asked.
+#[derive(Clone, Copy)]
+pub enum Question<'a> {
+    /// A key, by its number, or by the address in one of its names.
+    Key(&'a [u8]),
+    Mail(&'a [u8]),
+    /// Which keys there are for these words, and how a person wrote these.
+    Index(&'a [u8], &'a [u8]),
+    /// To take a key, whose armored form is this.
+    Take(&'a Keyblock, &'a State, &'a [u8]),
+}
+impl Question<'_> {
+    /// What stands behind the name of a server, and what is sent with that.
+    fn target(self) -> (String, Option<Vec<u8>>) {
+        let get = |own: &str| format!("/pks/lookup?op=get&options=mr&search={own}");
+        let own = match self {
+            Self::Key(own) => get(&format!("0x{}", hex(own))),
+            Self::Mail(own) => get(&escaped(own)) + "&exact=on",
+            Self::Index(own, _) => format!(
+                "/pks/lookup?op=index&options=mr&fingerprint=on&search={}",
+                escaped(own)
+            ),
+            Self::Take(_, _, raw) => {
+                let body = [b"keytext=", bu_http::url::encode(raw).as_slice()].concat();
+                return ("/pks/add".to_owned(), Some(body));
+            }
+        };
+        (own, None)
+    }
+}
+
 /// A key server, as its name says.
-#[derive(Clone, Debug, PartialEq)]
 pub struct Server {
-    /// How a person wrote it.
-    pub name: String,
+    /// The server itself, for a person.
+    pub page: String,
+    asked: Asked,
+}
+enum Asked {
+    Web(Web),
+    Ldap(Place),
+}
+impl Server {
+    pub fn read(name: &str) -> Result<Self> {
+        let asked = match Place::is_named(name) {
+            true => Asked::Ldap(Place::read(name)?),
+            false => Asked::Web(Web::read(name)?),
+        };
+        let page = match &asked {
+            Asked::Web(own) => own.page(),
+            Asked::Ldap(own) => own.told(),
+        };
+        Ok(Self { page, asked })
+    }
+    pub fn is_ldap(&self) -> bool {
+        matches!(self.asked, Asked::Ldap(_))
+    }
+}
+/// The name of a server as a person wrote it, without what nobody else should see.
+pub fn told(name: &str) -> String {
+    let hides = Place::is_named(name) && (name.contains('?') || !name.contains("://"));
+    match hides {
+        true => Place::read(name).map_or("ldap:".to_owned(), |own| own.told()),
+        false => name.to_owned(),
+    }
+}
+/// One that speaks HTTP.
+#[derive(Clone, Debug, PartialEq)]
+struct Web {
     secure: bool,
     host: Vec<u8>,
     /// None for the usual one, for which the domain name system may name another place.
     port: Option<u16>,
 }
-impl Server {
+impl Web {
     /// `scheme:[//]name[:port]`, where HKP is the usual scheme.
-    pub fn read(name: &str) -> Result<Self> {
+    fn read(name: &str) -> Result<Self> {
         let (scheme, rest) = match name.split_once("://") {
             Some((scheme, rest)) => (scheme.to_ascii_lowercase(), rest),
             None => match name.split_once(':') {
@@ -131,10 +199,6 @@ impl Server {
         let secure = match &scheme[..] {
             "hkp" | "http" => false,
             "hkps" | "https" => true,
-            "ldap" | "ldaps" | "ldapi" => {
-                let text = "key servers that speak LDAP are not here";
-                return Err(Failure::new(text, NET + 1));
-            }
             _ => return Err(no_server()),
         };
         let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
@@ -153,10 +217,6 @@ impl Server {
             _ => None,
         };
         Ok(Self {
-            name: match name.contains(':') {
-                true => name.to_owned(),
-                false => format!("hkp://{name}"),
-            },
             secure,
             host: url.host,
             port,
@@ -167,8 +227,7 @@ impl Server {
         let port = self.port.unwrap_or(usual);
         address(self.secure, &self.host, port, target)
     }
-    /// The server itself, as a page.
-    pub fn page(&self) -> String {
+    fn page(&self) -> String {
         let own = self.url(b"/");
         let scheme = if self.secure { "https" } else { "http" };
         format!("{scheme}://{}", shown(&own.authority))
@@ -209,13 +268,15 @@ pub fn escaped(raw: &[u8]) -> String {
 struct Until {
     stream: TcpStream,
     end: Instant,
+    /// The longest time without a word.
+    pause: Duration,
 }
 impl Until {
     fn left(&self) -> io::Result<Duration> {
         let left = self.end.saturating_duration_since(Instant::now());
         match left.is_zero() {
             true => Err(io::ErrorKind::TimedOut.into()),
-            false => Ok(left.min(Duration::from_secs(60))),
+            false => Ok(left.min(self.pause)),
         }
     }
 }
@@ -300,6 +361,9 @@ pub struct Net {
     patience: Duration,
     /// Nobody is asked without TLS.
     only_tls: bool,
+    /// How many seconds a server that speaks LDAP may take for a search, or none, and None if no
+    /// such server may be asked.
+    ldap: Option<u32>,
     family: Family,
     /// The places of the services that were looked for already, by their names.
     known: RefCell<HashMap<String, Vec<(Vec<u8>, u16)>>>,
@@ -321,9 +385,13 @@ impl Net {
         let mut servers: Vec<String> = match &set.keyserver {
             Some(own) => vec![own.clone()],
             None => {
-                // Behind a name there may be options, none of which means anything any more.
                 let name = |own: &Given| {
                     let own = own.value.to_string_lossy();
+                    // The words of a directory can have blanks in them.
+                    if Place::is_named(&own) && !own.contains("://") {
+                        return own.into_owned();
+                    }
+                    // Behind a name there may be options, none of which means anything any more.
                     own.split_whitespace().next().unwrap_or_default().to_owned()
                 };
                 of("keyserver").map(name).collect()
@@ -389,6 +457,10 @@ impl Net {
             limit: seconds("connect-timeout", 15),
             patience: seconds("resolver-timeout", 5),
             only_tls: has("disable-http"),
+            ldap: (!has("disable-ldap")).then(|| {
+                let own = last("ldaptimeout").map(|own| number(own.as_ref().as_ref()));
+                own.map_or(15, |own| u32::try_from(own).unwrap_or(0))
+            }),
             family: match (has("disable-ipv4"), has("disable-ipv6")) {
                 (true, false) => Family::V6,
                 (false, true) => Family::V4,
@@ -516,10 +588,10 @@ impl Net {
         &self,
         con: &Console,
         servers: &[String],
-        target: &str,
-        body: Option<&[u8]>,
+        question: Question<'_>,
     ) -> Result<(Vec<u8>, Server)> {
         let mut worst = no_server();
+        let (target, body) = question.target();
         for name in servers {
             let server = match Server::read(name) {
                 Ok(own) => own,
@@ -528,15 +600,21 @@ impl Net {
                     continue;
                 }
             };
-            let service = match server.secure {
-                true => "_pgpkey-https._tcp",
-                false => "_pgpkey-http._tcp",
+            let got = match &server.asked {
+                Asked::Web(web) => {
+                    let service = match web.secure {
+                        true => "_pgpkey-https._tcp",
+                        false => "_pgpkey-http._tcp",
+                    };
+                    let places = match web.port {
+                        Some(_) => Vec::new(),
+                        None => self.places(service, &web.host),
+                    };
+                    self.get(con, &web.url(target.as_bytes()), body.as_deref(), &places)
+                }
+                Asked::Ldap(place) => self.directory_server(con, place, question),
             };
-            let places = match server.port {
-                Some(_) => Vec::new(),
-                None => self.places(service, &server.host),
-            };
-            match self.get(con, &server.url(target.as_bytes()), body, &places) {
+            match got {
                 Ok(own) => return Ok((own, server)),
                 Err(e) if is_nothing(&e) => worst = e,
                 // One that is away is as good as none.
@@ -546,6 +624,96 @@ impl Net {
             }
         }
         Err(worst)
+    }
+
+    /// The key servers of a domain that speak LDAP, or the one that it has by custom.
+    pub fn directory_servers(&self, domain: &[u8]) -> Vec<String> {
+        let own = self.places("_pgpkey-ldap._tcp", domain).into_iter();
+        let own = own.map(|(host, port)| format!("ldap://{}:{port}", shown(&host)));
+        let mut all: Vec<String> = own.collect();
+        if all.is_empty() {
+            all.push(format!("ldap://keys.{}", shown(domain)));
+        }
+        all
+    }
+    /// The answer of a server that speaks LDAP, in the form of the other ones.
+    fn directory_server(
+        &self,
+        con: &Console,
+        place: &Place,
+        question: Question<'_>,
+    ) -> Result<Vec<u8>> {
+        let Some(seconds) = self.ldap else {
+            con.log("no server is asked by LDAP, as dirmngr.conf says disable-ldap");
+            return Err(Failure::new("Not supported", NET + 60));
+        };
+        let own = self.asked_ldap(place, seconds, question);
+        own.map_err(|e| match Fault::of(&e) {
+            Some(own) => {
+                con.log(format_args!("{}: {own}", place.told()));
+                Failure::general()
+            }
+            None => failure(e),
+        })
+    }
+    fn asked_ldap(
+        &self,
+        place: &Place,
+        seconds: u32,
+        question: Question<'_>,
+    ) -> io::Result<Vec<u8>> {
+        let url = address(true, &place.host, place.port, b"");
+        let stream = match &self.through {
+            // Such a proxy is for pages.
+            Through::Proxy(_) => self.to(&place.host, place.port)?,
+            _ => self.connect(&url, &place.host, place.port)?,
+        };
+        let pause = match seconds {
+            0 => LONGEST,
+            own => Duration::from_secs(u64::from(own)),
+        };
+        let mut stream = Until {
+            stream,
+            end: Instant::now() + LONGEST,
+            pause,
+        };
+        if place.tls == When::Asked {
+            stream = ldap::upgraded(stream)?;
+        }
+        let stream: Box<dyn Talk> = match place.tls {
+            When::Never => Box::new(stream),
+            _ => self.secured(stream, &place.host, &[])?,
+        };
+        let mut session = Session::new(stream, place, seconds, MOST as usize)?;
+        let own = match question {
+            Question::Key(own) => session.keys(&Who::Id(own.to_vec())),
+            Question::Mail(own) => session.keys(&Who::Mail(own.to_ascii_lowercase())),
+            Question::Index(_, words) => session.index(&Who::read(words)?),
+            Question::Take(block, state, raw) => {
+                session.put(block, state, raw).map(|()| Vec::new())
+            }
+        };
+        session.leave();
+        let own = own?;
+        match question {
+            Question::Key(_) | Question::Mail(_) if own.is_empty() => Err(no_data().into()),
+            _ => Ok(own),
+        }
+    }
+    /// A connection within TLS.
+    fn secured(
+        &self,
+        stream: Until,
+        host: &[u8],
+        protocols: &[&[u8]],
+    ) -> io::Result<Box<dyn Talk>> {
+        let trust = self.authorities.as_ref();
+        let settings = TlsSettings {
+            trust: trust.map_or(Trust::System, Trust::Only),
+            protocols,
+            ..TlsSettings::default()
+        };
+        Ok(Box::new(Tls::connect(stream, host, &settings)?))
     }
 
     /// The answer of a server. `places` are where it can be instead of where its address says.
@@ -606,18 +774,11 @@ impl Net {
         let stream = Until {
             stream: self.connected(url, places)?,
             end,
+            pause: Duration::from_secs(60),
         };
         let mut stream: Box<dyn Talk> = match secure {
             false => Box::new(stream),
-            true => {
-                let trust = self.authorities.as_ref();
-                let settings = TlsSettings {
-                    trust: trust.map_or(Trust::System, Trust::Only),
-                    protocols: &[b"http/1.1"],
-                    ..TlsSettings::default()
-                };
-                Box::new(Tls::connect(stream, &url.host, &settings)?)
-            }
+            true => self.secured(stream, &url.host, &[b"http/1.1"])?,
         };
         let (target, login) = match &self.through {
             Through::Proxy(proxy) if !secure => {
@@ -674,16 +835,17 @@ impl Net {
         }
         Err(last)
     }
+    /// A connection with nobody between.
+    fn to(&self, host: &[u8], port: u16) -> io::Result<TcpStream> {
+        let places = bu_inet::endpoints_of(host, port, self.family);
+        let places = places.map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))?;
+        bu_inet::race(&places, bu_inet::HEAD_START, Some(self.limit))
+    }
     fn connect(&self, url: &Url, host: &[u8], port: u16) -> io::Result<TcpStream> {
-        let to = |host: &[u8], port: u16| {
-            let places = bu_inet::endpoints_of(host, port, self.family);
-            let places = places.map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))?;
-            bu_inet::race(&places, bu_inet::HEAD_START, Some(self.limit))
-        };
         match &self.through {
-            Through::Nobody => to(host, port),
+            Through::Nobody => self.to(host, port),
             Through::Tor(own) => {
-                let mut stream = to(b"127.0.0.1", *own)?;
+                let mut stream = self.to(b"127.0.0.1", *own)?;
                 let place = match bu_inet::parse_ip(host) {
                     Some(own) => socks::Place::Address(SocketAddr::new(own, port)),
                     None => socks::Place::Name(host, port),
@@ -697,7 +859,7 @@ impl Net {
                 Ok(stream)
             }
             Through::Proxy(proxy) => {
-                let mut stream = to(&proxy.host, proxy.port)?;
+                let mut stream = self.to(&proxy.host, proxy.port)?;
                 if url.scheme != Scheme::Https {
                     return Ok(stream);
                 }
@@ -765,33 +927,33 @@ fn failure(e: io::Error) -> Failure {
 
 #[test]
 fn the_name_of_a_server_says_how_it_is_asked() {
-    let of = |name: &str| match Server::read(name) {
-        Ok(own) => format!("{} {}", own.name, shown(&own.url(b"").authority)),
+    let of = |name: &str| match Web::read(name) {
+        Ok(own) => shown(&own.url(b"").authority),
         Err(e) => e.text,
     };
     for (name, want) in [
         (
             "keys.example.org",
-            "hkp://keys.example.org keys.example.org:11371",
+            "keys.example.org:11371",
         ),
         (
             "hkps:keys.example.org",
-            "hkps:keys.example.org keys.example.org",
+            "keys.example.org",
         ),
         (
             "HKPS://Keys.Example.org/a?b",
-            "HKPS://Keys.Example.org/a?b keys.example.org",
+            "keys.example.org",
         ),
         (
             "hkp://keys.example.org:80",
-            "hkp://keys.example.org:80 keys.example.org",
+            "keys.example.org",
         ),
         (
             "https://keys.example.org",
-            "https://keys.example.org keys.example.org",
+            "keys.example.org",
         ),
-        ("hkp://[::1]", "hkp://[::1] [::1]:11371"),
-        ("hkp://[::1]:8000", "hkp://[::1]:8000 [::1]:8000"),
+        ("hkp://[::1]", "[::1]:11371"),
+        ("hkp://[::1]:8000", "[::1]:8000"),
         ("hkp://a b", "Syntax error in URI"),
         ("hkp://", "Unknown host"),
         ("ftp://keys.example.org", "No keyserver available"),

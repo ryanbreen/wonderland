@@ -1,26 +1,35 @@
 //! gpg and gpg-agent together: who is asked for a passphrase and how often, and where it never is.
 //! This program is the agent and pinentry as well, when it is started by one of these names.
 mod home;
+use bu_testcard::{Card, Level, Reader};
 use home::Home;
 use std::{
     ffi::OsStr,
     fs,
     io::{BufRead, BufReader, Read, Write},
-    os::unix::{fs::symlink, net::UnixStream},
+    os::unix::{
+        fs::symlink,
+        net::{UnixListener, UnixStream},
+    },
     path::Path,
     process::ExitCode,
+    sync::{Arc, Mutex},
+    thread,
     time::{Duration, Instant},
 };
 
 const TEXT: &[u8] = b"The cat sat on the mat.\n";
 /// Asks nobody, says what is in a file beside it, and counts how often. Without the file, it waits
-/// for an answer that never comes, and has something to do when its input ends.
+/// for an answer that never comes, and has something to do when its input ends. With a file that
+/// holds it, the answer comes when that is gone. The Admin PIN of a card has a file of its own.
 const PINENTRY: &str = r#"#!/bin/sh
-echo OK
+echo OK; who=word
 while read -r word rest; do case $word in
+    SETDESC) case $rest in *Admin*) who=admin;; *) who=word;; esac; echo OK;;
     GETPIN) echo x >> "$0.count"
+        while [ -e "$0.hold" ]; do sleep 0.1; done
         [ -e "$0.word" ] || { read -r rest; echo x > "$0.end"; exit; }
-        printf 'S PIN_REPEATED\nD %s\nOK\n' "$(cat "$0.word")";;
+        printf 'S PIN_REPEATED\nD %s\nOK\n' "$(cat "$0.$who")";;
     CONFIRM) echo x >> "$0.count"; cat "$0.yes" || echo 'ERR 83886194 Not confirmed';;
     GETINFO) printf 'D 1\nOK\n';;
     *) echo OK;;
@@ -124,7 +133,7 @@ fn has(folder: &Path, word: &[u8]) -> bool {
     fs::read_dir(folder).unwrap().any(|own| {
         let own = own.unwrap();
         let kind = own.file_type().unwrap();
-        let is_ours = own.file_name() == "ask.word";
+        let is_ours = own.file_name() == "ask.word" || own.file_name() == "ask.admin";
         if kind.is_dir() {
             return has(&own.path(), word);
         }
@@ -334,6 +343,202 @@ fn it_ends_with_its_home() {
     }
 }
 
+/// An agent with a new card.
+fn with_card(name: &str) -> (Lab, Arc<Mutex<Card>>) {
+    let lab = Lab::new(name);
+    // A socket has a short name.
+    let place = lab.0 .0.join("card");
+    let door = UnixListener::bind(&place).unwrap();
+    let card = Arc::new(Mutex::new(Card::new()));
+    let own = card.clone();
+    thread::spawn(move || loop {
+        let host = door.accept().unwrap().0;
+        let _ = Reader::new(Level::Long, 3072).serve(host, &own);
+    });
+    let set = format!("reader-port {}\n", place.display());
+    fs::write(lab.0.path("scdaemon.conf"), set).unwrap();
+    lab.answers("123456");
+    fs::write(lab.0 .0.join("ask.admin"), "12345678").unwrap();
+    (lab, card)
+}
+/// A key for logins in the card. The first command starts the agent.
+fn makes_login(lab: &Lab) {
+    lab.good("--card-status", b"");
+    for line in [
+        "SCD SETATTR KEY-ATTR 3 22 ed25519",
+        "SCD GENKEY --timestamp=20260105T000000 OPENPGP.3",
+    ] {
+        let own = lab.ask(line);
+        assert!(own.iter().any(|own| own == "OK"), "{own:?}");
+    }
+}
+/// What ssh asks the agent, and what that answers.
+fn ssh(lab: &Lab) -> UnixStream {
+    let socket = UnixStream::connect(lab.0.path("S.gpg-agent.ssh")).unwrap();
+    let time = Some(Duration::from_secs(60));
+    socket.set_read_timeout(time).unwrap();
+    socket
+}
+fn long(own: &[u8]) -> Vec<u8> {
+    [&(own.len() as u32).to_be_bytes()[..], own].concat()
+}
+fn ssh_says(mut socket: &UnixStream, raw: &[u8]) {
+    socket.write_all(&long(raw)).unwrap();
+}
+fn ssh_hears(mut socket: &UnixStream) -> Vec<u8> {
+    let mut size = [0; 4];
+    socket.read_exact(&mut size).unwrap();
+    let mut own = vec![0; u32::from_be_bytes(size) as usize];
+    socket.read_exact(&mut own).unwrap();
+    own
+}
+/// The keys for ssh, of which there is one or none.
+fn ssh_key(socket: &UnixStream) -> Option<Vec<u8>> {
+    ssh_says(socket, &[11]);
+    let own = ssh_hears(socket);
+    if own == [12, 0, 0, 0, 0] {
+        return None;
+    }
+    assert_eq!(own[..5], [12, 0, 0, 0, 1]);
+    let size = u32::from_be_bytes(own[5..9].try_into().unwrap()) as usize;
+    Some(own[9..9 + size].to_vec())
+}
+/// Somebody takes the card out while a question about it is open.
+fn a_card_that_is_gone_has_no_keys() {
+    let (lab, card) = with_card("gone");
+    makes_login(&lab);
+    let hold = lab.0 .0.join("ask.hold");
+    fs::write(&hold, "").unwrap();
+    lab.count();
+    let first = ssh(&lab);
+    let blob = ssh_key(&first).unwrap();
+    let sign = [&[13][..], &long(&blob), &long(b"a message"), &[0; 4]].concat();
+    ssh_says(&first, &sign);
+    let start = Instant::now();
+    while !lab.0 .0.join("ask.count").exists() {
+        assert!(start.elapsed() < Duration::from_secs(60), "no question");
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(ssh_key(&ssh(&lab)), Some(blob.clone()));
+    card.lock().unwrap().out = true;
+    let start = Instant::now();
+    for _ in 0..2 {
+        assert_eq!(ssh_key(&ssh(&lab)), None);
+    }
+    assert!(start.elapsed() < Duration::from_secs(8), "nobody waits");
+    fs::remove_file(&hold).unwrap();
+    assert_eq!(ssh_hears(&first), [5]);
+    card.lock().unwrap().out = false;
+    assert_eq!(ssh_key(&first), Some(blob));
+}
+/// While the user thinks about a PIN, everyone else gets an answer, and so do signals.
+fn a_card_holds_nobody_up() {
+    let (lab, _) = with_card("busy");
+    let start = Instant::now();
+    let waits = |what: &str| {
+        assert!(start.elapsed() < Duration::from_secs(60), "{what}");
+        thread::sleep(Duration::from_millis(20));
+    };
+    makes_login(&lab);
+    let number: i32 = lab.ask("GETINFO pid")[0][2..].parse().unwrap();
+    let hold = lab.0 .0.join("ask.hold");
+    fs::write(&hold, "").unwrap();
+    lab.count();
+
+    let (first, second) = (ssh(&lab), ssh(&lab));
+    let list = |socket: &UnixStream| ssh_key(socket).unwrap();
+    let blob = list(&first);
+    let sign = [&[13][..], &long(&blob), &long(b"a message"), &[0; 4]].concat();
+    ssh_says(&first, &sign);
+    while !lab.0 .0.join("ask.count").exists() {
+        waits("no question");
+    }
+    // The question is open now. Another ssh finds the key, and its request waits.
+    assert_eq!(list(&second), blob);
+    ssh_says(&second, &sign);
+    bu_sys::signal::kill(number, bu_sys::signal::SIGHUP).unwrap();
+    let is_there = || lab.ask("GETINFO pid")[0] == format!("D {number}");
+    assert!(is_there());
+    assert_eq!(list(&ssh(&lab)), blob);
+    assert_eq!(lab.count(), 1);
+    bu_sys::signal::kill(number, bu_sys::signal::SIGTERM).unwrap();
+    // It takes nobody else in, and is done when these two are.
+    while UnixStream::connect(lab.0.path("S.gpg-agent")).is_ok() {
+        waits("the signal waits for the card");
+    }
+    fs::remove_file(&hold).unwrap();
+    for socket in [&first, &second] {
+        assert_eq!(ssh_hears(socket)[0], 14);
+    }
+    // The card was let go of in between, so that it had to hear the PIN again.
+    assert_eq!(lab.count(), 1);
+    drop((first, second));
+    while bu_sys::signal::kill(number, 0).is_ok() {
+        waits("it is still there");
+    }
+}
+fn a_card_has_the_keys() {
+    let (lab, _) = with_card("card");
+    let loose = "--batch --pinentry-mode loopback --passphrase= --quick-generate-key";
+    lab.good(&format!("{loose} soft@example.org ed25519 sign"), b"");
+    let seen = lab.good("--card-status --with-colons", b"");
+    assert!(seen.windows(8).any(|own| own == b"\nserial:"));
+    for (at, kind) in ["22 ed25519", "18 cv25519", "22 ed25519"].iter().enumerate() {
+        let line = format!("SCD SETATTR KEY-ATTR --force {} {kind}", at + 1);
+        assert_eq!(lab.ask(&line)[0], "OK", "{line}");
+    }
+
+    // A new key in it, which signs and opens a message.
+    let menu = b"admin\ngenerate\nn\n0\nCard Test\ncard@example.org\n\nquit\n";
+    let front = "--no-tty --command-fd 0";
+    lab.good(&format!("{front} --card-edit"), menu);
+    let seen = lab.good("--with-colons -K card@example.org", b"");
+    let seen = String::from_utf8(seen).unwrap();
+    assert!(seen.contains(":D276000124010304FFFE000004710000:"), "{seen}");
+    let user = "--batch --trust-model always -u card@example.org -r card@example.org";
+    let sealed = lab.good(&format!("{user} -s -e"), TEXT);
+    assert_eq!(lab.good("--batch -d", &sealed), TEXT);
+
+    // A wrong PIN goes to the card once.
+    let tries = |lab: &Lab| {
+        let own = lab.ask("SCD GETATTR CHV-STATUS");
+        let own = own[0].rsplit('+').nth(2).unwrap().to_owned();
+        own.parse::<u8>().unwrap()
+    };
+    assert_eq!(tries(&lab), 3);
+    lab.ask("SCD RESET");
+    lab.answers("654321");
+    lab.count();
+    assert_ne!(lab.run(&format!("{user} -s"), TEXT).0, 0);
+    assert_eq!((tries(&lab), lab.count()), (2, 1));
+    lab.answers("123456");
+    lab.good(&format!("{user} -s"), TEXT);
+    assert_eq!(tries(&lab), 3);
+
+    // Neither a passphrase for files nor one for a key locks a card, however often it is given.
+    lab.ask("SCD DISCONNECT");
+    let given = "--batch --pinentry-mode loopback --passphrase wrong-one";
+    let file = lab.0 .0.join("sealed.gpg");
+    fs::write(&file, &sealed).unwrap();
+    let files = format!("{0} {0} {0} {0}", file.display());
+    let (code, _, err) = lab.run(&format!("{given} --decrypt-files {files}"), b"");
+    assert_ne!(code, 0);
+    assert_eq!(tries(&lab), 2, "{err}");
+    lab.good("--batch -d", &sealed);
+
+    // A key of this computer goes there, and is not here any more.
+    let seen = lab.good("--with-colons --with-keygrip -K soft@example.org", b"");
+    let seen = String::from_utf8(seen).unwrap();
+    let grip = seen.lines().find_map(|own| own.strip_prefix("grp:::::::::"));
+    let grip = grip.unwrap().trim_end_matches(':');
+    let file = format!("private-keys-v1.d/{grip}.key");
+    assert!(!lab.0.read(&file).windows(8).any(|own| own == b"shadowed"));
+    let menu = b"keytocard\ny\n3\ny\nsave\n";
+    lab.good(&format!("{front} --edit-key soft@example.org"), menu);
+    assert!(lab.0.read(&file).windows(8).any(|own| own == b"shadowed"));
+    assert!(!has(&lab.0 .0, b"123456"));
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args_os();
     let name = args.next().unwrap_or_default();
@@ -344,7 +549,13 @@ fn main() -> ExitCode {
         _ => {}
     }
     let only = args.find(|own| !own.as_encoded_bytes().starts_with(b"-"));
-    let all: [(&str, fn()); 7] = [
+    let all: [(&str, fn()); 10] = [
+        ("a_card_holds_nobody_up", a_card_holds_nobody_up),
+        (
+            "a_card_that_is_gone_has_no_keys",
+            a_card_that_is_gone_has_no_keys,
+        ),
+        ("a_card_has_the_keys", a_card_has_the_keys),
         ("a_key_asks_at_each_use", a_key_asks_at_each_use),
         ("a_question_ends_by_itself", a_question_ends_by_itself),
         ("a_question_waits_for_another", a_question_waits_for_another),

@@ -61,6 +61,10 @@ const OWN: &[Known] = &[
     command("quick-generate-key"),
     command("quick-gen-key"),
     command("quick-add-key"),
+    command("quick-add-adsk"),
+    command("generate-designated-revocation"),
+    command("desig-revoke"),
+    command("export-secret-ssh-key"),
     command("quick-addkey"),
     command("quick-add-uid"),
     command("quick-adduid"),
@@ -80,10 +84,18 @@ const OWN: &[Known] = &[
     command("export-ownertrust"),
     command("export-ssh-key"),
     command("check-trustdb"),
+    command("list-trustdb"),
+    command("fix-trustdb"),
+    command("rebuild-keydb-caches"),
+    command("list-gcrypt-config"),
     command("update-trustdb"),
     command("quick-set-ownertrust"),
     command("edit-key"),
     command("key-edit"),
+    command("card-status"),
+    command("card-edit"),
+    command("edit-card"),
+    command("change-pin"),
     command("print-md"),
     command("print-mds"),
     command("gen-random"),
@@ -143,6 +155,7 @@ const OWN: &[Known] = &[
     value("status-fd"),
     value("status-file"),
     flag("multifile"),
+    flag("unwrap"),
     flag("no"),
     flag("yes"),
     flag("no-options"),
@@ -302,26 +315,10 @@ const NET: &[Known] = &[
     value("keyserver-options"),
     flag("with-wkd-hash"),
 ];
-/// What is about private keys in cards, for ssh, and for others.
-const SECRET: &[Known] = &[
-    command("quick-add-adsk"),
-    command("generate-designated-revocation"),
-    command("desig-revoke"),
-    command("export-secret-ssh-key"),
-    command("card-status"),
-    command("card-edit"),
-    command("edit-card"),
-    command("change-pin"),
-];
 /// The rest that others have.
 const REST: &[Known] = &[
     command("server"),
     command("tofu-policy"),
-    command("list-trustdb"),
-    command("fix-trustdb"),
-    command("rebuild-keydb-caches"),
-    command("list-gcrypt-config"),
-    command("unwrap"),
 ];
 /// Options for agents and the like, and old ones without any effect. A gpg.conf that has them is
 /// fine.
@@ -386,7 +383,7 @@ const IDLE_WITH: &[&str] = &[
 ];
 /// All that the program knows.
 fn table() -> Vec<Known> {
-    let mut all = [OWN, NET, SECRET, REST].concat();
+    let mut all = [OWN, NET, REST].concat();
     all.extend(IDLE.iter().map(|own| {
         let own = flag(own);
         match own.name {
@@ -401,9 +398,6 @@ fn table() -> Vec<Known> {
 pub fn why(name: &str) -> &'static str {
     let has = |all: &[Known]| all.iter().any(|own| own.name == name);
     match () {
-        () if has(SECRET) => {
-            "but it knows no smartcards, no keys for ssh, and no keys that revoke others"
-        }
         () if has(REST) => "but it has no more than that yet",
         () => "",
     }
@@ -418,6 +412,7 @@ fn plain(name: &'static str) -> &'static str {
         "dearmour" => "dearmor",
         "enarmour" => "enarmor",
         "key-edit" => "edit-key",
+        "card-edit" => "edit-card",
         "fast-import" => "import",
         "verify-files" => "verify",
         "decrypt-files" => "decrypt",
@@ -429,6 +424,7 @@ fn plain(name: &'static str) -> &'static str {
         "quick-addkey" => "quick-add-key",
         "quick-adduid" => "quick-add-uid",
         "quick-revuid" => "quick-revoke-uid",
+        "desig-revoke" => "generate-designated-revocation",
         "gen-revoke" => "generate-revocation",
         "passwd" => "change-passphrase",
         "receive-keys" => "recv-keys",
@@ -448,8 +444,9 @@ pub enum Way {
     /// Those that are asked for all keys, and one for this.
     Servers,
     Server(String),
-    /// What needs LDAP, by its name.
-    Ldap(&'static str),
+    /// The servers of the domain that speak LDAP, and the directory of another system.
+    Ldap,
+    Ntds,
 }
 impl Way {
     fn read(name: &str) -> Option<Self> {
@@ -460,8 +457,8 @@ impl Way {
             "dane" => Self::Dane,
             "wkd" => Self::Directory,
             "keyserver" => Self::Servers,
-            "ldap" => Self::Ldap("LDAP"),
-            "ntds" => Self::Ldap("NTDS"),
+            "ldap" => Self::Ldap,
+            "ntds" => Self::Ntds,
             _ if name.contains("://") => Self::Server(name.to_owned()),
             _ => return None,
         })
@@ -489,6 +486,8 @@ pub struct Lists {
     pub others: bool,
     pub keyserver: bool,
     pub mailboxes: bool,
+    /// The kinds of the subpackets that a program gets to see.
+    pub subs: Vec<u8>,
 }
 impl Default for Lists {
     fn default() -> Self {
@@ -504,6 +503,7 @@ impl Default for Lists {
             others: false,
             keyserver: false,
             mailboxes: false,
+            subs: Vec::new(),
         }
     }
 }
@@ -654,6 +654,8 @@ pub struct Settings {
     pub command: &'static str,
     /// Each operand is a file of its own.
     pub many: bool,
+    /// --decrypt takes the encryption away, and nothing else.
+    pub unwraps: bool,
     pub armor: Option<bool>,
     pub output: Option<OsString>,
     pub yes: bool,
@@ -676,9 +678,8 @@ pub struct Settings {
     pub model: Option<Model>,
     pub trust_file: Option<OsString>,
     pub trusted: Vec<OsString>,
-    /// How many of these stand in the file with options, and the next three as they are there.
+    /// How many of these stand in the file with options.
     pub always_trusted: usize,
-    pub usual: [Option<u8>; 3],
     pub marginals: Option<u8>,
     pub completes: Option<u8>,
     pub depth: Option<u8>,
@@ -823,7 +824,7 @@ fn message(own: &str) -> Option<usize> {
     at.filter(|at| *at > 0)
 }
 /// Something like `!name@example.org=text`, where `!` asks for a reader who knows what it means.
-fn notation(raw: &[u8]) -> Result<Note, &'static str> {
+pub fn notation(raw: &[u8]) -> Result<Note, &'static str> {
     let (critical, raw) = match raw.strip_prefix(b"!") {
         Some(own) => (true, own),
         None => (false, raw),
@@ -896,6 +897,48 @@ pub fn packing(own: &str) -> Option<u8> {
 /// A name of an option within a list, what it does, and its switch.
 type Switch<'a> = (&'static str, &'static str, Option<&'a mut bool>);
 /// Set the switches that a list names. True where it asks for help instead.
+/// Take the kinds of subpackets out of the options of a list: `show-sig-subpackets="2,27"`.
+fn subpackets(list: &str) -> Option<(String, Option<Vec<u8>>)> {
+    const NAME: &str = "show-sig-subpackets";
+    let (mut rest, mut own) = (String::new(), None);
+    let mut left = list;
+    while let Some(at) = left.find(NAME) {
+        let (front, behind) = left.split_at(at);
+        let behind = &behind[NAME.len()..];
+        let (front, on) = match front.strip_suffix("no-") {
+            Some(own) => (own, false),
+            None => (front, true),
+        };
+        rest.push_str(front);
+        let (value, behind) = match behind.strip_prefix("=\"") {
+            Some(own) => own.split_once('"').unwrap_or((own, "")),
+            None => match behind.strip_prefix('=') {
+                Some(own) => own.split_at(own.find([',', ' ']).unwrap_or(own.len())),
+                None => {
+                    let end = behind.find([',', ' ']).unwrap_or(behind.len());
+                    if end > 0 {
+                        // Another option, whose name only begins this way.
+                        rest.push_str(NAME);
+                        left = behind;
+                        continue;
+                    }
+                    own = Some(if on { (1..=127).collect() } else { Vec::new() });
+                    left = behind;
+                    continue;
+                }
+            },
+        };
+        let words = value.split([',', ' ']).filter(|own| !own.is_empty());
+        let kinds = words.map(|own| own.parse().ok().filter(|own| (1..=127).contains(own)));
+        own = Some(kinds.collect::<Option<Vec<u8>>>()?);
+        if !on {
+            own = Some(Vec::new());
+        }
+        left = behind;
+    }
+    rest.push_str(left);
+    Some((rest, own))
+}
 fn switches(what: &str, list: &str, mut table: Vec<Switch<'_>>, con: &Console) -> Told<bool> {
     if list == "help" {
         let width = table.iter().map(|own| own.0.len()).max().unwrap_or(0);
@@ -998,7 +1041,6 @@ pub fn read(
         set.take(own, con)?;
     }
     set.always_trusted = set.trusted.len();
-    set.usual = [set.marginals, set.completes, set.depth];
     for own in &given {
         if table
             .iter()
@@ -1094,6 +1136,7 @@ impl Settings {
             "no-emit-version" | "no-version" => self.version = 0,
             "enable-special-filenames" => self.special = true,
             "multifile" => self.many = true,
+            "unwrap" => self.unwraps = true,
             "keyring" => self.rings.push(value.clone()),
             "primary-keyring" => {
                 self.rings.push(value.clone());
@@ -1552,6 +1595,11 @@ impl Settings {
     }
     fn list_options(&mut self, list: &str, con: &Console) -> Told<bool> {
         let own = &mut self.lists;
+        let (list, subs) = subpackets(list).ok_or("invalid list options")?;
+        let list = &list[..];
+        if let Some(subs) = subs {
+            own.subs = subs;
+        }
         let mut notes = own.standard && own.others;
         let before = notes;
         let told = switches(
@@ -1614,6 +1662,11 @@ impl Settings {
                     "show-sig-expire",
                     "show when signatures expire",
                     Some(&mut own.ends),
+                ),
+                (
+                    "show-sig-subpackets",
+                    "show the parts of signatures to a program, or those of some kinds",
+                    None,
                 ),
                 (
                     "show-only-fpr-mbox",
@@ -1766,6 +1819,7 @@ Commands that write a message:
 
 Commands that check and read:
   -d, --decrypt [FILE]          open and check a message and write its text
+      --unwrap [FILE]           take only the encryption away
       --verify [FILE [DATA...]]
                                 check a signed message, or a signature of DATA
       --list-packets [FILE]     show the packets that a file is made of
@@ -1797,14 +1851,18 @@ Commands for keys:
                                 the same in one step; also --quick-lsign-key
       --quick-revoke-sig KEY SIGNER [NAME...]
                                 take such a signature back
-      --edit-key KEY [WORD...]  say how far the owner of a key is trusted
+      --edit-key KEY [WORD...]  change a key, sign it, or say how far its owner is
+                                trusted
       --quick-set-ownertrust KEY LEVEL
-                                the same in one step
+                                say so in one step
       --import-ownertrust [FILE]
                                 read how far owners are trusted
       --export-ownertrust       write it
       --check-trustdb           find out which keys can be believed
+      --list-trustdb            show the records about that
       --export-ssh-key KEY      write a public key as a line for ssh
+      --export-secret-ssh-key KEY
+                                write its private key for ssh
 
 Commands that ask others:
       --receive-keys KEY...     get keys from a keyserver by their fingerprints
@@ -1832,6 +1890,15 @@ Commands for keys of your own:
       --quick-update-pref KEY   write what it can read into it again
       --change-passphrase KEY   lock it with another passphrase
       --generate-revocation KEY make a certificate that takes it back
+      --generate-designated-revocation KEY
+                                the same for one who named you for that
+      --quick-add-adsk FINGERPRINT SUBKEY
+                                let a subkey of somebody else decrypt as well
+
+Commands for smart cards:
+      --card-status             show the card, and take notice of its keys
+      --edit-card [WORD...]     change the card, or make keys in it
+      --change-pin              change a PIN
 
 Options for a message:
   -r, --recipient KEY           encrypt to KEY; -R does so without its name
@@ -1878,7 +1945,8 @@ Options for keys:
       --trusted-key KEY         trust KEY as one's own
 
 Options for asking others:
-      --keyserver SERVER        ask SERVER, such as hkps://keys.example.org
+      --keyserver SERVER        ask SERVER, such as hkps://keys.example.org or
+                                ldap://ldap.example.org
       --keyserver-options LIST  what is taken and given; help shows the names
       --auto-key-locate LIST    ways to a missing key: local, wkd, keyserver, dane,
                                 cert, or a server (default: local,wkd)
@@ -1902,8 +1970,8 @@ Other options:
       --help                    show this help and exit
       --version                 show the version and exit
 
-Keyservers and proxies are set in dirmngr.conf. There are no smartcards: a command
-that needs one says so and ends with 2.
+Keyservers and proxies are set in dirmngr.conf, and readers of cards in
+scdaemon.conf.
 ";
 
 #[test]

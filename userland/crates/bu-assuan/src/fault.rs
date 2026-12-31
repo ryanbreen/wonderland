@@ -46,6 +46,7 @@ faults! {
     INTERNAL = 63, "Internal error";
     INVALID_OBJECT = 65, "Invalid object";
     TOO_LARGE = 67, "Provided object is too large";
+    MISSING_ITEM = 68, "Missing item in object";
     NOT_IMPLEMENTED = 69, "Not implemented";
     CONFLICT = 70, "Conflicting use";
     TRUNCATED = 74, "Result truncated";
@@ -55,14 +56,23 @@ faults! {
     INVALID_LIST = 83, "Invalid S-expression";
     NO_ALGORITHM = 84, "Unsupported algorithm";
     NO_PINENTRY = 85, "No pinentry";
+    BAD_PIN = 87, "Bad PIN";
+    INVALID_NAME = 88, "Invalid name";
     BAD_DATA = 89, "Bad data";
     PARAMETER = 90, "Invalid parameter";
     NOT_TRUSTED = 98, "Not trusted";
     CANCELLED = 99, "Operation cancelled";
     UNKNOWN_LIST = 104, "Unknown S-expression";
+    CARD_ERROR = 108, "Card error";
+    CARD_REMOVED = 110, "Card removed";
+    INVALID_CARD = 111, "Invalid card";
+    NO_CARD = 112, "Card not present";
     NOT_CONFIRMED = 114, "Not confirmed";
+    INVALID_ID = 118, "Invalid ID";
     NO_CARDS = 119, "No SmartCard daemon";
     MISSING_VALUE = 128, "Missing value";
+    PIN_BLOCKED = 130, "PIN blocked";
+    CONDITIONS = 131, "Conditions of use not satisfied";
     INVALID_LENGTH = 139, "Invalid length";
     UNKNOWN_OPTION = 174, "Unknown option";
     UNKNOWN_COMMAND = 175, "Unknown command";
@@ -84,8 +94,11 @@ faults! {
     CALL_CANCELLED = 277, "IPC call has been cancelled";
     ARGUMENT = 280, "IPC parameter error";
     NO_INQUIRY = 281, "Unknown IPC inquire";
+    BAD_RESET_CODE = 322, "Bad reset code";
     NO_PERMISSION = 32769, "Permission denied";
-    BUSY = 32780, "Address already in use";
+    IN_USE = 32770, "Address already in use";
+    BUSY = 32787, "Device or resource busy";
+    NO_DEVICE = 32848, "No such device";
     NO_FILE = 32849, "No such file or directory";
     NO_TERMINAL = 32870, "Inappropriate ioctl for device";
 }
@@ -147,7 +160,7 @@ impl Fault {
             io::ErrorKind::NotFound => NO_FILE,
             io::ErrorKind::PermissionDenied => NO_PERMISSION,
             io::ErrorKind::AlreadyExists => EXISTS,
-            io::ErrorKind::AddrInUse => BUSY,
+            io::ErrorKind::AddrInUse => IN_USE,
             _ => return Self::new(source, GENERAL).with(e.to_string()),
         };
         Self::new(source, own)

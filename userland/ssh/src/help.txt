@@ -16,6 +16,8 @@ Log in on another computer, or run a command there.
   -f                  go to the background once you are logged in
   -G                  show the settings, and do not connect
   -g                  let other computers use the ports of -L and -D
+  -I READER           log in with a key of the smart card in this reader, or internal
+                      for the one that is there
   -i FILE             log in with the key in FILE
   -J HOST[,HOST...]   go by way of these hosts
   -L [ADDRESS:]PORT:HOST:HOSTPORT

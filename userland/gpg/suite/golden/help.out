@@ -11,6 +11,7 @@ Commands that write a message:
 
 Commands that check and read:
   -d, --decrypt [FILE]          open and check a message and write its text
+      --unwrap [FILE]           take only the encryption away
       --verify [FILE [DATA...]]
                                 check a signed message, or a signature of DATA
       --list-packets [FILE]     show the packets that a file is made of
@@ -42,14 +43,18 @@ Commands for keys:
                                 the same in one step; also --quick-lsign-key
       --quick-revoke-sig KEY SIGNER [NAME...]
                                 take such a signature back
-      --edit-key KEY [WORD...]  say how far the owner of a key is trusted
+      --edit-key KEY [WORD...]  change a key, sign it, or say how far its owner is
+                                trusted
       --quick-set-ownertrust KEY LEVEL
-                                the same in one step
+                                say so in one step
       --import-ownertrust [FILE]
                                 read how far owners are trusted
       --export-ownertrust       write it
       --check-trustdb           find out which keys can be believed
+      --list-trustdb            show the records about that
       --export-ssh-key KEY      write a public key as a line for ssh
+      --export-secret-ssh-key KEY
+                                write its private key for ssh
 
 Commands that ask others:
       --receive-keys KEY...     get keys from a keyserver by their fingerprints
@@ -77,6 +82,15 @@ Commands for keys of your own:
       --quick-update-pref KEY   write what it can read into it again
       --change-passphrase KEY   lock it with another passphrase
       --generate-revocation KEY make a certificate that takes it back
+      --generate-designated-revocation KEY
+                                the same for one who named you for that
+      --quick-add-adsk FINGERPRINT SUBKEY
+                                let a subkey of somebody else decrypt as well
+
+Commands for smart cards:
+      --card-status             show the card, and take notice of its keys
+      --edit-card [WORD...]     change the card, or make keys in it
+      --change-pin              change a PIN
 
 Options for a message:
   -r, --recipient KEY           encrypt to KEY; -R does so without its name
@@ -123,7 +137,8 @@ Options for keys:
       --trusted-key KEY         trust KEY as one's own
 
 Options for asking others:
-      --keyserver SERVER        ask SERVER, such as hkps://keys.example.org
+      --keyserver SERVER        ask SERVER, such as hkps://keys.example.org or
+                                ldap://ldap.example.org
       --keyserver-options LIST  what is taken and given; help shows the names
       --auto-key-locate LIST    ways to a missing key: local, wkd, keyserver, dane,
                                 cert, or a server (default: local,wkd)
@@ -147,5 +162,5 @@ Other options:
       --help                    show this help and exit
       --version                 show the version and exit
 
-Keyservers and proxies are set in dirmngr.conf. There are no smartcards: a command
-that needs one says so and ends with 2.
+Keyservers and proxies are set in dirmngr.conf, and readers of cards in
+scdaemon.conf.
