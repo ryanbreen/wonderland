@@ -677,6 +677,8 @@ impl Show {
             self.ldp(p)?;
         } else if has(6696) || has(6697) {
             self.babel(p)?;
+        } else if (7000..7010).contains(&to) || (7000..7010).contains(&from) {
+            self.rx(p, h, from, to)?;
         } else if has(6343) {
             self.sflow(p)?;
         } else if has(4342) {
