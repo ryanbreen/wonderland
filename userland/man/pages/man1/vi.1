@@ -3,7 +3,7 @@
 vi \- edit text on a terminal screen
 .SH SYNOPSIS
 .B vi
-[\-RZ] [\-\-clean | \-u VIMRC] [\-i VIMINFO] [\-\-cmd COMMAND] [\-c COMMAND | +COMMAND] [\-S FILE] [\-t TAG] [\-o[N] | \-O[N] | \-p[N]] [\-w ROWS] [\-s SCRIPT]
+[\-RZ] [\-\-clean | \-u VIMRC] [\-i VIMINFO] [\-\-cmd COMMAND] [\-c COMMAND | +COMMAND] [\-S FILE] [\-t TAG | \-q [FILE]] [\-o[N] | \-O[N] | \-p[N]] [\-w ROWS] [\-s SCRIPT]
 [\-w FILE | \-W FILE] [FILE ... | \-]
 .br
 .B vi \-r
@@ -72,6 +72,9 @@ Run the commands in FILE once the first file is open, in the order in which it a
 .BI \-t " TAG"
 Open the file that defines TAG, and go to the definition. The option \fBtags\fR names the files
 that list them.
+.TP
+.BI \-q " [FILE]"
+Read a list of errors from FILE, or from the file of the option \fBerrorfile\fR if \-q is the last word, and go to the first one: see LISTS OF ERRORS. No other file can be named. If the list cannot be read, the exit status is 3.
 .TP
 .BI \-u " VIMRC"
 Read the settings in the file VIMRC, and none of the files that FILES lists. NONE and NORC read none, and with NONE no plug-ins are read either.
@@ -496,6 +499,44 @@ Start a command line, as \fB:\fR does.
 .TP
 .B Ctrl-W T
 Move the window to a page of its own.
+.SH LISTS OF ERRORS
+A list has places in files, each with a line, a column, and a text, which come from the output of a compiler, from a search, or from a script.
+vi keeps the last ten lists for all windows, the quickfix lists, and ten more for each window, its location lists. The commands for these start with
+\fBl\fR where the others start with \fBc\fR: :lnext for :cnext, :lopen for :copen, and :lmake, :lgrep, and :lvimgrep.
+.TP
+.B :make [ARGS], :grep [ARGS]
+Run the program of the option \fBmakeprg\fR or \fBgrepprg\fR, read what it prints into a new list, and go to the first error. With \fB!\fR the cursor stays. :grepadd adds to the list.
+.TP
+.B :vimgrep /PATTERN/[g][j][f] FILE...
+Search files for a pattern of vi, without a program. With \fBg\fR all matches of a line count, with \fBj\fR the cursor stays, and with \fBf\fR the letters of the pattern only have to come
+in that order. A number in front is how many matches are enough. :vimgrepadd adds to the list. \fB**\fR in a name is for all folders below. :helpgrep PATTERN searches the help.
+.TP
+.B :cfile [FILE], :cbuffer [N], :cexpr EXPRESSION
+Read a list from a file, which is that of the option \fBerrorfile\fR without a name, from a buffer or some of its lines, or from a text or a list of lines. :cgetfile, :cgetbuffer, and :cgetexpr leave the cursor where it
+is, and :caddfile, :caddbuffer, and :caddexpr add to the list.
+.TP
+.B :cc [N], :cn, :cp, :cfir, :cla, :cnf, :cpf
+Go to an error by its number, to the next one, the one before, the first, or the last one, and to the first one of the next file or the last one of the file before. A number in front or behind says how many to pass.
+:cbelow, :cabove, :cafter, and :cbefore go to those that are next to the cursor.
+.TP
+.B :cope [HEIGHT], :ccl, :cw, :cbo
+Open the window with the list, close it, open it only if there are errors, and go to its last line. In the window, Enter goes to the error in the line of the cursor, as a double click does,
+and \fBCtrl-W Enter\fR shows it in a new window.
+.TP
+.B :cl [FROM][, TO]
+List the errors. With \fB!\fR the lines without a place show too. +N and \-N count from the current one.
+.TP
+.B :col [N], :cnew [N], :chi
+Go back to an older list or on to a newer one, and show all of them.
+.TP
+.B :cdo COMMAND, :cfdo COMMAND
+Run a command at each error, or once in each file that has one: \fB:cdo s/old/new/ | update\fR.
+.PP
+The option \fBerrorformat\fR says how a line of output looks, in patterns with a comma between them, where \fB%f\fR is the name of the file, \fB%l\fR the line, \fB%c\fR the column, and \fB%m\fR the text. The value from the start knows gcc, make, and
+others that write FILE:LINE:COLUMN: TEXT. All items of Vim are known: %b, %o, %e, %k, %n, %t, %r, %p, %v, %s, %#, and %*, with the prefixes for messages of several lines, for names of files that hold for later lines, and for folders, %D and %X.
+\fBgrepformat\fR is the same for :grep. \fBswitchbuf\fR says which window shows the error.
+.PP
+The entries of a file that is open move with its lines while you edit it. A list that vi reads from a program or a file stays a text: nothing in it is run, whatever it says.
 .SH THE MOUSE
 The terminal tells vi of the mouse where \fBmouse\fR has the letter for what vi does: \fBn\fR for commands, \fBv\fR for a
 selection, \fBi\fR for inserting, \fBc\fR for the command line, \fBr\fR for messages that wait for a key, and \fBa\fR for all
@@ -1135,6 +1176,9 @@ becomes of a text that no window shows any more: \fBhide\fR, \fBunload\fR, \fBde
 Neither of them drops your edits: a text that came from a file, or was saved to one, is asked about whatever \fBbuftype\fR says, and an edited text stays
 hidden after :hide whatever \fBbufhidden\fR says, until you save it or give it up with \fB!\fR. Only a text in no file goes at once, where \fBbuftype\fR says that nobody saves it.
 .IP \(bu 2
+\fBerrorfile\fR (ef), \fBerrorformat\fR (efm), \fBgrepformat\fR (gfm), \fBgrepprg\fR (gp), \fBmakeef\fR (mef), \fBmakeencoding\fR (menc), \fBmakeprg\fR (mp), \fBquickfixtextfunc\fR (qftf), \fBshellpipe\fR (sp), and \fBswitchbuf\fR (swb)
+are for the commands under LISTS OF ERRORS. In makeprg and grepprg, \fB$*\fR stands for what is typed after the command, and \fB##\fR in makeef for a number.
+.IP \(bu 2
 \fBtags\fR has names of files with commas between them. One that starts with \fB./\fR is in the folder of the text, and a \fB;\fR at the end, as in \fB./tags;\fR,
 looks in the folders above too.
 .SS Settings that change nothing
@@ -1146,11 +1190,8 @@ These keep the value that they are given, so that a script finds it again, and e
 Tags and files that are included
 define, include, showfulltag, tagfunc.
 .TP
-Programs that list errors
-errorfile, errorformat, grepformat, grepprg, makeef, makeencoding, makeprg, quickfixtextfunc.
-.TP
 Running the shell
-shellcmdflag, shellpipe, shellquote, shellredir, shelltemp, shellxescape, shellxquote.
+shellcmdflag, shellquote, shellredir, shelltemp, shellxescape, shellxquote.
 .TP
 Completing words
 completefuzzycollect, completeitemalign, completepopup, dictionary, infercase, thesaurus, thesaurusfunc.
@@ -1326,11 +1367,11 @@ endif
 .IP \(bu 2
 What is missing of the script language is in the LIMITS of vimscript(5), among it Vim9 script, jobs, pop-up windows, properties of text, and other languages.
 .IP \(bu 2
-A plug-in that needs one of these does not work, or not all of it: Vim9 script, rules of its own for the colors, signs, lists of errors, sessions, text that is hidden with conceal, jobs, terminals, and pop-up windows. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
+A plug-in that needs one of these does not work, or not all of it: Vim9 script, rules of its own for the colors, signs, sessions, text that is hidden with conceal, jobs, terminals, and pop-up windows. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
 .IP \(bu 2
-The help is that of vi, and has no names of Vim's chapters beyond the common ones. :helpgrep, :helpfind, and help in other languages are missing. \fB:packadd\fR, :packloadall, and :runtime are refused where :sandbox and modelines have their rules.
+The help is that of vi, and has no names of Vim's chapters beyond the common ones. :helpfind and help in other languages are missing. \fB:packadd\fR, :packloadall, and :runtime are refused where :sandbox and modelines have their rules.
 .IP \(bu 2
-The events of Vim that never come here are taken too: their commands wait, \fB:do\fR runs them, and exists("##EVENT") is 0. They are DiffUpdated, EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, MenuPopup, QuickFixCmdPre, QuickFixCmdPost, RemoteReply, SafeStateAgain, SessionLoadPost, SessionWritePost, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TerminalOpen, TerminalWinOpen, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
+The events of Vim that never come here are taken too: their commands wait, \fB:do\fR runs them, and exists("##EVENT") is 0. They are DiffUpdated, EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain, SessionLoadPost, SessionWritePost, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TerminalOpen, TerminalWinOpen, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
 .IP \(bu 2
 Some events come at other times than in Vim, or once more or less often: ModeChanged for keys such as \fBx\fR, those of the command line for input() and around q:, and FileType when a file is read again.
 .IP \(bu 2
@@ -1375,10 +1416,9 @@ These commands of Vim are missing too, and a line fails at one: :arglocal and :a
 :menu and its relatives are taken and keep nothing, because vi shows no menu, and :emenu finds none.
 Maps for a terminal and for the letters of other languages, :tmap and :lmap, are kept and do nothing.
 .IP \(bu 2
-Of the options of Vim, \-C, \-d, \-g, \-l, \-q, \-T, \-V, \-x, \-y, \-\-log, \-\-remote, and \-\-startuptime are refused.
+Of the options of Vim, \-C, \-d, \-g, \-l, \-T, \-V, \-x, \-y, \-\-log, \-\-remote, and \-\-startuptime are refused.
 .IP \(bu 2
-These parts of Vim are not here: the lists of errors of :make, :grep, and
-:vimgrep, which :cdo, :ldo, and :ltag use, the preview window of :ptag and :pedit, :diffthis and all others that compare texts, :mksession and :mkview, :terminal, encryption,
+These parts of Vim are not here: the preview window of :ptag and :pedit, :diffthis and all others that compare texts, :mksession and :mkview, :terminal, encryption,
 spelling, and signs.
 .IP \(bu 2
 A file that you may not read ends vi at the start with a message, and :e and :n then keep the text that is shown. Vim opens
@@ -1405,8 +1445,8 @@ With a closed fold, \fBdb\fR, \fBdh\fR, \fBX\fR, \fBd0\fR, and \fBd$\fR at the e
 .IP \(bu 2
 The keys after Ctrl-W that are not named above are refused. Ctrl-Page Up and Ctrl-Page Down do nothing while text is inserted.
 .IP \(bu 2
-winminheight and winminwidth are 1. In statusline, %q and %k show nothing, because there are no
-lists of errors or keymaps. Where windows that keep their size leave too little room for all, another one of them can give way than in Vim. The line of the pages follows the cursor, where Vim draws it again only now and then.
+winminheight and winminwidth are 1. In statusline, %k shows nothing, because there are no
+keymaps. Where windows that keep their size leave too little room for all, another one of them can give way than in Vim. The line of the pages follows the cursor, where Vim draws it again only now and then.
 .IP \(bu 2
 A selection always has the character at its end, as with the usual value of the option selection in Vim.
 .IP \(bu 2

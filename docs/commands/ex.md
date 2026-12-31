@@ -23,7 +23,7 @@ printf '%s\n' '%s/one/ONE/g' 'g/two/d' wq | ex notes
 
 ```
 ex [-nNRZ] [-s | - | -v] [--clean | -u VIMRC] [--cmd COMMAND] [-c COMMAND | +COMMAND]
-   [-S FILE] [-t TAG] [-w ROWS] [-w FILE | -W FILE] [FILE ...]
+   [-S FILE] [-t TAG | -q [FILE]] [-w ROWS] [-w FILE | -W FILE] [FILE ...]
 ex -r [FILE]
 ```
 
@@ -51,7 +51,7 @@ A file starts at its last line. A range without a command prints its lines, and 
 - **`-s`**, **`-`**\
   Leave out prompts and notices, for a script. A lone `-` does so too. Input that is not a terminal does the same. Then only p, l, #, nu, z, set, and !COMMAND write something. What =, args, ls, reg, marks, f, messages, pwd, map, ver, and w !COMMAND would show is left out.
 
-- **`-n`**, **`-N`**, **`-e`**, **`-E`**, **`-f`**, **`-h`**, **`-U`**, **`-X`**, **`-Z`**, **`-i`**, **`--clean`**, **`--literal`**, **`--nofork`**, **`--noplugin`**, **`--not-a-term`**, **`--ttyfail`**\
+- **`-n`**, **`-N`**, **`-e`**, **`-E`**, **`-f`**, **`-h`**, **`-q`**, **`-U`**, **`-X`**, **`-Z`**, **`-i`**, **`--clean`**, **`--literal`**, **`--nofork`**, **`--noplugin`**, **`--not-a-term`**, **`--ttyfail`**\
   What they do in [vi(1)](vi.md).
 
 - **`-S FILE`**\
@@ -172,6 +172,9 @@ Names can be shortened to the letters before the brackets.
 
 - **`se[t]`**, **`map`**, **`unm[ap]`**, **`ab[breviate]`**, **`una[bbreviate]`**\
   Show and change options, and define keys and abbreviations for vi, which describes them.
+
+- **`mak[e]`**, **`gr[ep]`**, **`vim[grep]`**, **`cf[ile]`**, **`cex[pr]`**, **`cb[uffer]`**, **`cc`**, **`cn[ext]`**, **`cp[revious]`**, **`cl[ist]`**, **`cdo`**, **`cfdo`**\
+  Collect errors from the output of a program or places from a search, go to them, list them, and run a command at each. [vi(1)](vi.md) describes them under LISTS OF ERRORS, with their relatives.
 
 - **`so[urce]`**, **`@`**, **`cd`**, **`pre[serve]`**, **`rec[over]`**, **`ve[rsion]`**, **`vi[sual]`**, **`o[pen]`**\
   Run the commands in a file or in a register, change the directory, or with cd `-` go back to the one before, save the edits for `-r`, recover them, show the version, and start vi, with one line for open. A line of a file that starts with \\ continues the one before, but not with `-s` or `-u` until set nocompatible.

@@ -418,6 +418,10 @@ win_id2tabwin, win_id2win, win_move_separator, win_move_statusline,
 win_screenpos, win_splitmove, winbufnr, wincol, winheight, winlayout, winline,
 winnr, winrestcmd, winrestview, winsaveview, and winwidth.
 
+                                                   *vimscript-lists-of-errors*
+Lists of errors ~
+getloclist, getqflist, setloclist, and setqflist.
+
                                                  *vimscript-keys-and-mappings*
 Keys and mappings ~
 
@@ -474,19 +478,18 @@ LIMITS                                                      *vimscript-limits*
   too. They are those for jobs, channels, terminals, and servers, whose names
   start with job_, ch_, term_, and remote_; pop-up windows, properties of
   text, signs, prompts, and balloons: popup_, prop_, sign_, prompt_, and
-  balloon_; lists of errors, spelling, comparing texts, and sounds: getqflist,
-  setqflist, getloclist, setloclist, spellbadword, spellsuggest, soundfold,
-  diff, diff_filler, diff_hlID, and sound_; other languages, libraries, and
-  tests of Vim itself: py3eval, luaeval, perleval, rubyeval, mzeval, libcall,
-  libcallnr, cscope_connection, and test_; and arglistid, assert_beeps,
-  assert_nobeep, autocmd_add, autocmd_delete, autocmd_get, bindtextdomain,
-  browse, browsedir, debugbreak, echoraw, exists_compiled, foreground,
-  getcellpixels, getcellwidths, getcharmod, getcharsearch, getcmdcomplpat,
-  getcmdcompltype, getcmdprompt, getfontname, getimstatus, getmouseshape,
-  getstacktrace, gettagstack, instanceof, interrupt, lispindent, listener_add,
-  listener_flush, listener_remove, menu_info, screenattr, setcellwidths,
-  setcharsearch, settagstack, swapfilelist, swapinfo, terminalprops, and
-  windowsversion.
+  balloon_; spelling, comparing texts, and sounds: spellbadword, spellsuggest,
+  soundfold, diff, diff_filler, diff_hlID, and sound_; other languages,
+  libraries, and tests of Vim itself: py3eval, luaeval, perleval, rubyeval,
+  mzeval, libcall, libcallnr, cscope_connection, and test_; and arglistid,
+  assert_beeps, assert_nobeep, autocmd_add, autocmd_delete, autocmd_get,
+  bindtextdomain, browse, browsedir, debugbreak, echoraw, exists_compiled,
+  foreground, getcellpixels, getcellwidths, getcharmod, getcharsearch,
+  getcmdcomplpat, getcmdcompltype, getcmdprompt, getfontname, getimstatus,
+  getmouseshape, getstacktrace, gettagstack, instanceof, interrupt,
+  lispindent, listener_add, listener_flush, listener_remove, menu_info,
+  screenattr, setcellwidths, setcharsearch, settagstack, swapfilelist,
+  swapinfo, terminalprops, and windowsversion.
 
 - :profile, :debug, :breakadd, and the languages behind :python3, :lua, :perl,
   :ruby, and :tcl are missing.
@@ -502,8 +505,7 @@ LIMITS                                                      *vimscript-limits*
 
 - getcompletion() offers what vi has, which is less than Vim has among types
   of files, color schemes, and commands. getwininfo() always has 0 for
-  quickfix, loclist, and terminal, and getmousepos() knows of no pop-up
-  windows.
+  terminal, and getmousepos() knows of no pop-up windows.
 
 - The marks `[ and `] can be elsewhere than in Vim after append() and after
   lines were copied. The functions about the screen say what was drawn last,

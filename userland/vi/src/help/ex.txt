@@ -18,7 +18,8 @@ The parts of this page:
 SYNOPSIS                                                         *ex-synopsis*
 
 ex [-nNRZ] [-s | - | -v] [--clean | -u VIMRC] [--cmd COMMAND] [-c COMMAND |
-+COMMAND] [-S FILE] [-t TAG] [-w ROWS] [-w FILE | -W FILE] [FILE ...]
++COMMAND] [-S FILE] [-t TAG | -q [FILE]] [-w ROWS] [-w FILE | -W FILE] [FILE
+...]
 ex -r [FILE]
 
 ==============================================================================
@@ -71,7 +72,7 @@ OPTIONS                                                           *ex-options*
     !COMMAND write something. What =, args, ls, reg, marks, f, messages, pwd,
     map, ver, and w !COMMAND would show is left out.
 
--n, -N, -e, -E, -f, -h, -U, -X, -Z, -i, --clean, --literal, --nofork, --noplugin, --not-a-term, --ttyfail
+-n, -N, -e, -E, -f, -h, -q, -U, -X, -Z, -i, --clean, --literal, --nofork, --noplugin, --not-a-term, --ttyfail
     What they do in |vi|.
 
 -S FILE
@@ -304,6 +305,11 @@ as[cii], sw[apname], cle[arjumps], mod[e]
 se[t], map, unm[ap], ab[breviate], una[bbreviate]
     Show and change options, and define keys and abbreviations for vi, which
     describes them.
+
+mak[e], gr[ep], vim[grep], cf[ile], cex[pr], cb[uffer], cc, cn[ext], cp[revious], cl[ist], cdo, cfdo
+    Collect errors from the output of a program or places from a search, go to
+    them, list them, and run a command at each. |vi| describes them under
+    LISTS OF ERRORS, with their relatives.
 
                               *:@* *:cd* *:ve* *:version* *:vi* *:visual* *:o*
                                                                        *:open*

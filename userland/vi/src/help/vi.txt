@@ -10,6 +10,7 @@ The parts of this page:
     |vi-changing-text|
     |vi-folds|
     |vi-windows-and-buffers|
+    |vi-lists-of-errors|
     |vi-the-mouse|
     |vi-command-line|
     |vi-commands-of-startup-files|
@@ -27,8 +28,8 @@ The parts of this page:
 SYNOPSIS                                                         *vi-synopsis*
 
 vi [-RZ] [--clean | -u VIMRC] [-i VIMINFO] [--cmd COMMAND] [-c COMMAND |
-+COMMAND] [-S FILE] [-t TAG] [-o[N] | -O[N] | -p[N]] [-w ROWS] [-s SCRIPT] [-w
-FILE | -W FILE] [FILE ... | -]
++COMMAND] [-S FILE] [-t TAG | -q [FILE]] [-o[N] | -O[N] | -p[N]] [-w ROWS] [-s
+SCRIPT] [-w FILE | -W FILE] [FILE ... | -]
 vi -r [FILE]
 
 ==============================================================================
@@ -122,6 +123,13 @@ OPTIONS                                                           *vi-options*
 -t TAG
     Open the file that defines TAG, and go to the definition. The option tags
     names the files that list them.
+
+                                                                          *-q*
+-q [FILE]
+    Read a list of errors from FILE, or from the file of the option errorfile
+    if -q is the last word, and go to the first one: see |vi-lists-of-errors|.
+    No other file can be named. If the list cannot be read, the exit status is
+    3.
 
                                                                           *-u*
 -u VIMRC
@@ -343,7 +351,7 @@ x, X, s, S, r, gr, J, gJ
     replace a character, or with gr a column of the screen, and join lines,
     with gJ without a space.
 
-                                *p* *P* *gp* *gP* *]p* *[p* *'grepprg'* *'gp'*
+                                                   *p* *P* *gp* *gP* *]p* *[p*
 p, P, gp, gP, ]p, [p
     Put the last text deleted or copied after or before the cursor. gp and gP
     leave the cursor after it. ]p and [p put lines below or above with the
@@ -797,6 +805,82 @@ Ctrl-W T
     Move the window to a page of its own.
 
 ==============================================================================
+LISTS OF ERRORS                                           *vi-lists-of-errors*
+
+A list has places in files, each with a line, a column, and a text, which come
+from the output of a compiler, from a search, or from a script. vi keeps the
+last ten lists for all windows, the quickfix lists, and ten more for each
+window, its location lists. The commands for these start with l where the
+others start with c: :lnext for :cnext, :lopen for :copen, and :lmake, :lgrep,
+and :lvimgrep.
+
+                                                  *:make* *:mak* *:grep* *:gr*
+:make [ARGS], :grep [ARGS]
+    Run the program of the option makeprg or grepprg, read what it prints into
+    a new list, and go to the first error. With ! the cursor stays. :grepadd
+    adds to the list.
+
+                                                             *:vimgrep* *:vim*
+:vimgrep /PATTERN/[g][j][f] FILE...
+    Search files for a pattern of vi, without a program. With g all matches of
+    a line count, with j the cursor stays, and with f the letters of the
+    pattern only have to come in that order. A number in front is how many
+    matches are enough. :vimgrepadd adds to the list. ** in a name is for all
+    folders below. :helpgrep PATTERN searches the help.
+
+                               *:cfile* *:cf* *:cbuffer* *:cb* *:cexpr* *:cex*
+:cfile [FILE], :cbuffer [N], :cexpr EXPRESSION
+    Read a list from a file, which is that of the option errorfile without a
+    name, from a buffer or some of its lines, or from a text or a list of
+    lines. :cgetfile, :cgetbuffer, and :cgetexpr leave the cursor where it is,
+    and :caddfile, :caddbuffer, and :caddexpr add to the list.
+
+                               *:cc* *:cn* *:cnext* *:cp* *:cprevious* *:cfir*
+                             *:cfirst* *:cla* *:clast* *:cnf* *:cnfile* *:cpf*
+                                                                     *:cpfile*
+:cc [N], :cn, :cp, :cfir, :cla, :cnf, :cpf
+    Go to an error by its number, to the next one, the one before, the first,
+    or the last one, and to the first one of the next file or the last one of
+    the file before. A number in front or behind says how many to pass.
+    :cbelow, :cabove, :cafter, and :cbefore go to those that are next to the
+    cursor.
+
+                            *:cope* *:copen* *:ccl* *:cclose* *:cw* *:cwindow*
+                                                             *:cbo* *:cbottom*
+:cope [HEIGHT], :ccl, :cw, :cbo
+    Open the window with the list, close it, open it only if there are errors,
+    and go to its last line. In the window, Enter goes to the error in the
+    line of the cursor, as a double click does, and Ctrl-W Enter shows it in a
+    new window.
+
+                                                          *:cl* *:clist* *TO]*
+:cl [FROM][, TO]
+    List the errors. With ! the lines without a place show too. +N and -N
+    count from the current one.
+
+                         *:col* *:colder* *:cnew* *:cnewer* *:chi* *:chistory*
+:col [N], :cnew [N], :chi
+    Go back to an older list or on to a newer one, and show all of them.
+
+                                                         *:cdo* *:cfdo* *:cfd*
+:cdo COMMAND, :cfdo COMMAND
+    Run a command at each error, or once in each file that has one: :cdo
+    s/old/new/ | update.
+
+The option errorformat says how a line of output looks, in patterns with a
+comma between them, where %f is the name of the file, %l the line, %c the
+column, and %m the text. The value from the start knows gcc, make, and others
+that write FILE:LINE:COLUMN: TEXT. All items of Vim are known: %b, %o, %e, %k,
+%n, %t, %r, %p, %v, %s, %#, and %*, with the prefixes for messages of several
+lines, for names of files that hold for later lines, and for folders, %D and
+%X. grepformat is the same for :grep. switchbuf says which window shows the
+error.
+
+The entries of a file that is open move with its lines while you edit it. A
+list that vi reads from a program or a file stays a text: nothing in it is
+run, whatever it says.
+
+==============================================================================
 THE MOUSE                                                       *vi-the-mouse*
 
 The terminal tells vi of the mouse where mouse has the letter for what vi
@@ -989,8 +1073,7 @@ File names
     height or with :vert its width, and do what Ctrl-W KEY does. :clo! and
     :on! drop nothing: a text with changes stays as a hidden buffer.
 
-                             *:tabe* *:tabedit* *:tabnew* *:tab* *'shellpipe'*
-                                                                        *'sp'*
+                                           *:tabe* *:tabedit* *:tabnew* *:tab*
 :tabe FILE, :tabnew, :tab COMMAND
     Open a file, or an empty text, on a new page after this one, and put the
     window that COMMAND opens on one, as in :tab sp and :tab sb 2. A number in
@@ -1962,6 +2045,16 @@ counts, taglength (tl), tags (tag), term, terse, updatecount (uc), updatetime
   bufhidden says, until you save it or give it up with !. Only a text in no
   file goes at once, where buftype says that nobody saves it.
 
+                           *'errorfile'* *'ef'* *'grepprg'* *'gp'* *'makeprg'*
+                            *'mp'* *'grepformat'* *'gfm'* *'shellpipe'* *'sp'*
+                                  *'makeef'* *'mef'* *'makeencoding'* *'menc'*
+                                                 *'quickfixtextfunc'* *'qftf'*
+- errorfile (ef), errorformat (efm), grepformat (gfm), grepprg (gp), makeef
+  (mef), makeencoding (menc), makeprg (mp), quickfixtextfunc (qftf), shellpipe
+  (sp), and switchbuf (swb) are for the commands under |vi-lists-of-errors|.
+  In makeprg and grepprg, $* stands for what is typed after the command, and
+  ## in makeef for a number.
+
                                                               *'tags'* *'tag'*
 - tags has names of files with commas between them. One that starts with ./ is
   in the folder of the text, and a ; at the end, as in ./tags;, looks in the
@@ -1984,19 +2077,11 @@ exists("&OPTION") is 1 for them:
 Tags and files that are included
     define, include, showfulltag, tagfunc.
 
-                                  *'errorfile'* *'ef'* *'errorformat'* *'efm'*
-                                     *'grepformat'* *'gfm'* *'makeef'* *'mef'*
-                                  *'makeencoding'* *'menc'* *'makeprg'* *'mp'*
-                                                 *'quickfixtextfunc'* *'qftf'*
-Programs that list errors
-    errorfile, errorformat, grepformat, grepprg, makeef, makeencoding,
-    makeprg, quickfixtextfunc.
-
                               *'shellcmdflag'* *'shcf'* *'shellquote'* *'shq'*
                                  *'shellredir'* *'srr'* *'shelltemp'* *'stmp'*
                               *'shellxescape'* *'sxe'* *'shellxquote'* *'sxq'*
 Running the shell
-    shellcmdflag, shellpipe, shellquote, shellredir, shelltemp, shellxescape,
+    shellcmdflag, shellquote, shellredir, shelltemp, shellxescape,
     shellxquote.
 
                         *'completefuzzycollect'* *'cfc'* *'completeitemalign'*
@@ -2345,25 +2430,25 @@ LIMITS                                                             *vi-limits*
   languages.
 
 - A plug-in that needs one of these does not work, or not all of it: Vim9
-  script, rules of its own for the colors, signs, lists of errors, sessions,
-  text that is hidden with conceal, jobs, terminals, and pop-up windows. The
-  plug-ins that come with Vim are not here, among them netrw, which shows
-  folders, matchit, and vimball.
+  script, rules of its own for the colors, signs, sessions, text that is
+  hidden with conceal, jobs, terminals, and pop-up windows. The plug-ins that
+  come with Vim are not here, among them netrw, which shows folders, matchit,
+  and vimball.
 
 - The help is that of vi, and has no names of Vim's chapters beyond the common
-  ones. :helpgrep, :helpfind, and help in other languages are missing.
-  :packadd, :packloadall, and :runtime are refused where :sandbox and
-  modelines have their rules.
+  ones. :helpfind and help in other languages are missing. :packadd,
+  :packloadall, and :runtime are refused where :sandbox and modelines have
+  their rules.
 
 - The events of Vim that never come here are taken too: their commands wait,
   :do runs them, and exists("##EVENT") is 0. They are DiffUpdated,
   EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre,
   FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost,
-  GUIEnter, GUIFailed, KeyInputPre, MenuPopup, QuickFixCmdPre,
-  QuickFixCmdPost, RemoteReply, SafeStateAgain, SessionLoadPost,
-  SessionWritePost, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists,
-  TermChanged, TerminalOpen, TerminalWinOpen, TermResponse, TermResponseAll,
-  and TextChangedT. An event that no Vim knows is the error E216.
+  GUIEnter, GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain,
+  SessionLoadPost, SessionWritePost, SpellFileMissing, StdinReadPre,
+  StdinReadPost, SwapExists, TermChanged, TerminalOpen, TerminalWinOpen,
+  TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows
+  is the error E216.
 
 - Some events come at other times than in Vim, or once more or less often:
   ModeChanged for keys such as x, those of the command line for input() and
@@ -2453,12 +2538,11 @@ LIMITS                                                             *vi-limits*
   a terminal and for the letters of other languages, :tmap and :lmap, are kept
   and do nothing.
 
-- Of the options of Vim, -C, -d, -g, -l, -q, -T, -V, -x, -y, --log, --remote,
-  and --startuptime are refused.
+- Of the options of Vim, -C, -d, -g, -l, -T, -V, -x, -y, --log, --remote, and
+  --startuptime are refused.
 
-- These parts of Vim are not here: the lists of errors of :make, :grep, and
-  :vimgrep, which :cdo, :ldo, and :ltag use, the preview window of :ptag and
-  :pedit, :diffthis and all others that compare texts, :mksession and :mkview,
+- These parts of Vim are not here: the preview window of :ptag and :pedit,
+  :diffthis and all others that compare texts, :mksession and :mkview,
   :terminal, encryption, spelling, and signs.
 
 - A file that you may not read ends vi at the start with a message, and :e and
@@ -2507,11 +2591,10 @@ LIMITS                                                             *vi-limits*
 - The keys after Ctrl-W that are not named above are refused. Ctrl-Page Up and
   Ctrl-Page Down do nothing while text is inserted.
 
-- winminheight and winminwidth are 1. In statusline, %q and %k show nothing,
-  because there are no lists of errors or keymaps. Where windows that keep
-  their size leave too little room for all, another one of them can give way
-  than in Vim. The line of the pages follows the cursor, where Vim draws it
-  again only now and then.
+- winminheight and winminwidth are 1. In statusline, %k shows nothing, because
+  there are no keymaps. Where windows that keep their size leave too little
+  room for all, another one of them can give way than in Vim. The line of the
+  pages follows the cursor, where Vim draws it again only now and then.
 
 - A selection always has the character at its end, as with the usual value of
   the option selection in Vim.
