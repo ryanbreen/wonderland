@@ -135,8 +135,8 @@ The ORACLE files hold 20,419 rows, for 642 commands.
   - 20,276 by a container image's SHA-256 ID (`sha256:...`);
   - 1 by a Homebrew package.
 
-  1,306 of these rows carry a `manual:` note: bcapture did not record the case, and
-  the note says why. The other 18,971 name the reference without a note.
+  1,305 of these rows carry a `manual:` note: bcapture did not record the case, and
+  the note says why. The other 18,972 name the reference without a note.
 - 116 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
 - 26 of 20,419 rows, in 10 commands (`bits`, `cal`, `colcrt`, `crond`, `dircolors`,
