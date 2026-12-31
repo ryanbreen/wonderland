@@ -5,6 +5,7 @@ use super::header::date;
 use super::layout::*;
 use super::tune::integer;
 use super::*;
+use std::rc::Rc;
 
 pub(super) const USAGE: &str =
     "Usage: dumpe2fs [-bfghimxV] [-o superblock=<num>] [-o blocksize=<num>] device\n";
@@ -94,6 +95,8 @@ impl Choice {
 pub(super) struct Saved {
     pub block_maps: usize,
     pub inode_maps: usize,
+    /// The device that the image is of, which has all other blocks.
+    pub data: Option<Rc<File>>,
 }
 impl Disk {
     /// Read what e2image wrote without -r. The header is as in the images that
@@ -130,6 +133,7 @@ impl Disk {
         disk.saved = Some(Saved {
             inode_maps: place(2),
             block_maps: place(3),
+            data: None,
         });
         Ok(disk)
     }

@@ -27,11 +27,19 @@ pub(in crate::admin) struct Editor<'a> {
     pub(super) v: Volume<'a>,
     /// Why the volume cannot be changed.
     refused: Option<String>,
+    /// That is only because the journal was not replayed.
+    waits: bool,
     /// The blocks in use were read from the bitmaps.
     loaded: bool,
     /// Nothing else used the image when this change began, so that the contents of
     /// files can be written.
     ours: bool,
+    /// Bytes that are written after all others, by where they are.
+    pub(super) late: Vec<(usize, Vec<u8>)>,
+    /// The bytes of the superblock and of the descriptors that were asked for and are not in
+    /// use before the end.
+    pub(super) asked: BTreeMap<usize, u8>,
+    pub(super) asked_groups: BTreeMap<usize, u8>,
 }
 impl<'a> Editor<'a> {
     /// Take a volume that was opened. Without `write`, it can only be looked at.
@@ -41,13 +49,24 @@ impl<'a> Editor<'a> {
         write: bool,
         log: Option<&'a mut Undo>,
     ) -> Result<Self> {
-        let mut refused = None;
+        let (mut refused, mut waits) = (None, false);
         let mut table = Vec::new();
         if write {
             match changeable(f, &disk) {
                 Ok(found) => table = found,
-                Err(e) => refused = Some(reason(&e)),
+                Err(e) => {
+                    refused = Some(reason(&e));
+                    if disk.saved.is_none() && disk.incompat() & NEEDS_RECOVERY != 0 {
+                        if let Ok(found) = sound_table(f, &disk) {
+                            (table, waits) = (found, true);
+                        }
+                    }
+                }
             }
+        }
+        if table.is_empty() {
+            // It is only looked at.
+            table = descriptors(f, &disk, None).unwrap_or_else(|_| vec![0; disk.count * disk.desc]);
         }
         let loaded = Loaded {
             disk,
@@ -75,8 +94,12 @@ impl<'a> Editor<'a> {
         Ok(Self {
             v,
             refused,
+            waits,
             loaded: false,
             ours: false,
+            late: Vec::new(),
+            asked: BTreeMap::new(),
+            asked_groups: BTreeMap::new(),
         })
     }
     /// What a request that only looks needs.
@@ -97,15 +120,32 @@ impl<'a> Editor<'a> {
     pub fn stage_inode(&mut self, n: usize, inode: Vec<u8>) -> Result<()> {
         self.v.stage_inode(n, inode)
     }
+    /// What is known of the blocks in use counts no more.
+    pub(super) fn forget_blocks(&mut self) {
+        self.loaded = false;
+    }
+    pub(super) fn may_change(&self) -> Result<()> {
+        match &self.refused {
+            Some(why) => refuse(why.clone()),
+            None => Ok(()),
+        }
+    }
+    /// Whether something can be written to the journal, which holds something already where
+    /// nothing else can be changed.
+    pub(super) fn may_write_log(&self) -> Result<()> {
+        if self.waits {
+            return Ok(());
+        }
+        self.may_change()
+    }
     /// Make a change as a whole, or not at all.
     pub fn change<T>(&mut self, act: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        if let Some(why) = &self.refused {
-            return refuse(why.clone());
-        }
+        self.may_change()?;
         self.v.time = now()?;
         self.ours = false;
         let sb = self.v.disk.sb.clone();
         let (table, changed) = (self.v.table.clone(), self.v.changed.clone());
+        let odd = self.v.disk.odd.clone();
         self.v.replaced = Some(BTreeMap::new());
         let done = act(self);
         let replaced = self.v.replaced.take().unwrap_or_default();
@@ -117,6 +157,7 @@ impl<'a> Editor<'a> {
                 };
             }
             (self.v.table, self.v.changed, self.v.disk.sb) = (table, changed, sb);
+            self.v.disk.odd = odd;
             self.loaded = false;
         }
         self.v.disk.given = Some(self.v.table.clone());
@@ -143,7 +184,7 @@ impl<'a> Editor<'a> {
         self.v.is_in_use(n)
     }
     /// An inode that the volume keeps for a purpose of its own is no file.
-    fn ordinary(&mut self, n: usize) -> Result<()> {
+    pub(super) fn ordinary(&mut self, n: usize) -> Result<()> {
         if n < self.v.first_inode() || self.v.is_kept(n) {
             return refuse(format!("inode {n} belongs to the file system itself"));
         }
@@ -170,7 +211,7 @@ impl<'a> Editor<'a> {
         refuse("Could not allocate inode in ext2 filesystem ")
     }
     /// The inode of a directory that can get a name.
-    fn directory(&mut self, n: usize) -> Result<Vec<u8>> {
+    pub(super) fn directory(&mut self, n: usize) -> Result<Vec<u8>> {
         let inode = self.v.inode(n)?;
         if !is_directory(&inode) {
             return refuse("Ext2 inode is not a directory ");
@@ -231,7 +272,7 @@ impl<'a> Editor<'a> {
         self.v.edit_inode(n, |inode| put(inode, 26, links))
     }
     /// Look for free blocks from the group of an inode on.
-    fn near(&mut self, n: usize) {
+    pub(super) fn near(&mut self, n: usize) {
         self.v.near = self.v.disk.span((n - 1) / self.v.disk.ipg).start;
     }
     pub fn make_directory(&mut self, dir: usize, name: &[u8]) -> Result<usize> {
@@ -347,7 +388,7 @@ impl<'a> Editor<'a> {
     }
     /// Blocks for what follows the last blocks of a file, or a part of it. In a cluster they
     /// have the same place as in the file.
-    fn place(
+    pub(super) fn place(
         &mut self,
         last: Option<&Part>,
         first: usize,
@@ -377,7 +418,7 @@ impl<'a> Editor<'a> {
     }
     /// Write the contents of a file to blocks that were free, unless a file that is
     /// still on the disk had one of them.
-    fn put(&mut self, at: usize, data: &[u8]) -> Result<()> {
+    pub(super) fn put(&mut self, at: usize, data: &[u8]) -> Result<()> {
         let size = self.v.disk.size;
         let count = data.len() / size;
         if (at..at + count).any(|n| self.v.spared.has(n)) {
@@ -504,13 +545,16 @@ impl<'a> Editor<'a> {
             let state = word(&v.disk.sb, 58) & !1;
             put(&mut v.disk.sb, 58, state);
         }
-        self.v.commit(End::Skipped)
+        self.v.commit(End::Skipped)?;
+        self.write_asked()
     }
 }
 
 /// The descriptors of a volume that can be changed as it is.
 fn changeable(f: &mut File, disk: &Disk) -> Result<Vec<u8>> {
-    understood(&disk.sb)?;
+    if disk.saved.is_some() {
+        return refuse("this is an image of the metadata alone");
+    }
     if disk.restrict() & SHARED_BLOCKS != 0 {
         return refuse("files share blocks: run e2fsck -E unshare_blocks first");
     }
@@ -519,6 +563,11 @@ fn changeable(f: &mut File, disk: &Disk) -> Result<Vec<u8>> {
             "the journal holds changes that are not in their places yet: run e2fsck first",
         );
     }
+    sound_table(f, disk)
+}
+/// The descriptors, if all of them can be right.
+fn sound_table(f: &mut File, disk: &Disk) -> Result<Vec<u8>> {
+    understood(&disk.sb)?;
     let table = descriptors(f, disk, None)?;
     if let Some(what) = flaw(disk, &table) {
         return refuse(format!("Corrupt group descriptor: bad block for {what}"));

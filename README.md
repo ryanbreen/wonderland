@@ -352,8 +352,9 @@ Some of these commands are big programs in their own right:
 - **`mke2fs`** makes ext2, ext3, and ext4 file systems by `/etc/mke2fs.conf`, and fills them
   from a folder. **`tune2fs`** changes their settings. **`resize2fs`** makes them larger or
   smaller. **`dumpe2fs`** and **`debugfs`** read them, checksums and extents included.
-  `debugfs` also copies whole directories out of them, writes and removes files in them, and
-  can bring back a file deleted from ext2 while nothing else has taken its blocks.
+  `debugfs` also copies whole directories out of them, writes and removes files in them, sets
+  extended attributes and any field, and can bring back a file deleted from ext2 while nothing
+  else has taken its blocks.
   **`e2image`** saves their metadata, or clones all that is in use, as a raw or QCOW2 image.
   After a crash, **`e2fsck`** replays the journal and repairs what is left. It finds a copy
   of a lost superblock by itself, and gives files that claim the same block a copy each.
@@ -481,7 +482,6 @@ either, it isn't here.
 | **Accounts** | |
 | [`getent`](docs/commands/getent.md) | The networks that name servers have, and the names `_gateway` and `_outbound`. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, `myhostname`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`. |
 | **Disks and file systems** | |
-| [`debugfs`](docs/commands/debugfs.md) | Some requests, such as `ea_set`, `punch`, and `freeb`. |
 | [`blkid`](docs/commands/blkid.md) | Some types, such as BitLocker, ReFS, bcachefs, VMFS, and the arrays of RAID controllers in firmware, which it does not recognize. |
 | [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | SGI and Sun labels. |
 | [`parted`](docs/commands/parted.md) | Tables other than GPT and DOS, and the code that a computer starts from in the first sector of a DOS disk. |

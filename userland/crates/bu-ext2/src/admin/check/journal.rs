@@ -13,6 +13,8 @@ use super::volume::Volume;
 use super::{understood, Event, Halt, Problem};
 use crate::crc::{crc32_be, crc32c};
 use std::collections::{BTreeMap, BTreeSet};
+mod pen;
+pub(in crate::admin) use pen::Pen;
 
 /// mke2fs(8): a journal has no more blocks than this.
 const MOST: usize = 10_240_000;
@@ -113,6 +115,30 @@ impl Log {
             high(&self.head, 0x28)
         }
     }
+    /// The kind of features that the journal has and that are not known.
+    fn unknown(&self) -> Option<&'static str> {
+        const KNOWN: usize = REVOKES | WIDE_NUMBERS | LATE_COMMITS | SUMS_2 | SUMS_3 | FAST_COMMITS;
+        let kinds = [(0x28, KNOWN, "incompatible"), (0x2c, 0, "read-only")];
+        let has = |&(at, known, _): &(usize, usize, _)| high(&self.head, at) & !known != 0;
+        let found = kinds.into_iter().find(has)?;
+        (high(&self.head, 4) == 4).then_some(found.2)
+    }
+    /// Whether the superblock can be that of a journal with blocks of this size.
+    fn is_sound(&self, size: usize) -> bool {
+        let (start, sums) = (high(&self.head, 28), self.incompat() & (SUMS_2 | SUMS_3));
+        let mut whole = self.head[..1024].to_vec();
+        whole[0xfc..0x100].fill(0);
+        matches!(high(&self.head, 4), 3 | 4)
+            && high(&self.head, 12) == size
+            && self.first + 2 <= self.end
+            && self.end + self.fast <= self.places.len()
+            && self.first > 0
+            && (start == 0 || (self.first..self.end).contains(&start))
+            && sums != SUMS_2 | SUMS_3
+            && (sums == 0
+                || self.head[0x50] == 4
+                    && crc32c(u32::MAX, &whole) as usize == high(&self.head, 0xfc))
+    }
     /// Give the superblock of the journal its checksum.
     pub fn sign(&mut self) {
         if self.sums != 0 {
@@ -127,6 +153,17 @@ impl Log {
         &self,
         number: usize,
         blocks: &[(usize, Vec<u8>)],
+        time: usize,
+    ) -> Result<Vec<Vec<u8>>> {
+        self.pages(number, blocks, &[], time)
+    }
+    /// The same, for one that says also of which blocks older copies count no more. The last
+    /// block is the end of the transaction.
+    fn pages(
+        &self,
+        number: usize,
+        blocks: &[(usize, Vec<u8>)],
+        revoked: &[usize],
         time: usize,
     ) -> Result<Vec<Vec<u8>>> {
         let size = self.head.len();
@@ -185,6 +222,9 @@ impl Log {
             pages.push(list);
             pages.extend(data);
         }
+        // A checksum over all counts the lists of blocks with their data, and nothing else.
+        let whole = pages.iter().fold(u32::MAX, |sum, page| crc32_be(sum, page));
+        pages.extend(self.revoking(number, revoked));
         let mut end = header(COMMIT);
         put_high(&mut end, 0x30, time >> 32);
         put_high(&mut end, 0x34, time & 0xffff_ffff);
@@ -194,8 +234,7 @@ impl Log {
         } else if self.sums_whole() {
             // CRC32, of 4 bytes.
             (end[12], end[13]) = (1, 4);
-            let sum = pages.iter().fold(u32::MAX, |sum, page| crc32_be(sum, page));
-            put_high(&mut end, 16, sum as usize);
+            put_high(&mut end, 16, whole as usize);
         }
         pages.push(end);
         Ok(pages)
@@ -525,35 +564,13 @@ impl Volume<'_> {
         let version = high(&head, 4);
         let start = high(&head, 28);
         let mut log = Log::new(head, places);
-        let (first, end) = (log.first, log.end);
-        let sums = log.incompat() & (SUMS_2 | SUMS_3);
-        for (at, known, what) in [
-            (
-                0x28,
-                REVOKES | WIDE_NUMBERS | LATE_COMMITS | SUMS_2 | SUMS_3 | FAST_COMMITS,
-                "incompatible",
-            ),
-            (0x2c, 0, "read-only"),
-        ] {
-            if version == 4 && high(&log.head, at) & !known != 0 {
-                let text = format!("Journal superblock has an unknown {what} feature flag set.");
-                self.hide(Problem::new(text).line().abort())?;
-                return Err(self.no_journal());
-            }
+        let end = log.end;
+        if let Some(what) = log.unknown() {
+            let text = format!("Journal superblock has an unknown {what} feature flag set.");
+            self.hide(Problem::new(text).line().abort())?;
+            return Err(self.no_journal());
         }
-        let mut whole = log.head[..1024].to_vec();
-        whole[0xfc..0x100].fill(0);
-        let sound = matches!(version, 3 | 4)
-            && high(&log.head, 12) == self.disk.size
-            && first + 2 <= end
-            && end + log.fast <= log.places.len()
-            && first > 0
-            && (start == 0 || (first..end).contains(&start))
-            && sums != SUMS_2 | SUMS_3
-            && (sums == 0
-                || log.head[0x50] == 4
-                    && crc32c(u32::MAX, &whole) as usize == high(&log.head, 0xfc));
-        if !sound {
+        if !log.is_sound(self.disk.size) {
             // The original empties such a journal, and with it what was not yet
             // written to its place. That goes only with an answer.
             let problem = Problem::new("Journal superblock is corrupt.").line().stop();

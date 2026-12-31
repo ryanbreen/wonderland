@@ -203,11 +203,11 @@ impl Volume<'_> {
                 stored.map[i / 8] &= !(1 << (i % 8));
             }
             all += clusters.len() * ratio;
-            let free = self.group(g).free_blocks + clusters.len();
+            let free = self.group(g).free_blocks.saturating_add(clusters.len());
             self.store(g, Of::Blocks, stored.map);
             self.describe(g, |d| d.free_blocks(free));
         }
-        let free = self.disk.wide(12, 0x158) + all;
+        let free = self.disk.wide(12, 0x158).saturating_add(all);
         self.free_in_all(free);
         Ok(true)
     }
@@ -262,7 +262,7 @@ impl Volume<'_> {
                 if used {
                     free.saturating_sub(count)
                 } else {
-                    free + count
+                    free.saturating_add(count)
                 }
             };
             let free = after(self.group(g).free_blocks, clusters.len());
@@ -335,7 +335,7 @@ impl Volume<'_> {
         self.store(g, Of::Inodes, stored.map);
         let group = self.group(g);
         self.describe(g, |d| {
-            d.free_inodes(group.free_inodes + 1);
+            d.free_inodes(group.free_inodes.saturating_add(1));
             if directory {
                 d.directories(group.directories.saturating_sub(1));
             }
@@ -345,6 +345,18 @@ impl Volume<'_> {
         Ok(true)
     }
 
+    /// Have the bitmap alone say that an inode is in use, or free.
+    pub fn flip_inode(&mut self, n: usize, used: bool) -> Result<()> {
+        let (g, i) = ((n - 1) / self.disk.ipg, (n - 1) % self.disk.ipg);
+        let mut stored = self.stored(g, Of::Inodes)?;
+        if used {
+            mark(&mut stored.map, i);
+        } else {
+            stored.map[i / 8] &= !(1 << (i % 8));
+        }
+        self.store(g, Of::Inodes, stored.map);
+        Ok(())
+    }
     /// Learn from the bitmaps which blocks are in use.
     pub fn learn_blocks(&mut self) -> Result<()> {
         self.blocks = Blocks::none(&self.disk);

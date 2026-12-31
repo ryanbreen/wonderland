@@ -1,0 +1,41 @@
+debugfs: ls
+debugfs: params
+Filesystem in use: --none--
+debugfs: open nofile
+debugfs: open -w disk
+debugfs: params
+Open mode: read-write
+Filesystem in use: disk
+debugfs: mkdir x
+debugfs: open disk
+debugfs: close
+debugfs: close
+debugfs: ls
+debugfs: open disk
+debugfs: params
+Open mode: read-only
+Filesystem in use: disk
+debugfs: ls
+ 2  (12) .    2  (12) ..    11  (20) lost+found    12  (12) big   
+ 13  (12) disk    14  (12) docs    20  (16) holes    21  (12) link   
+ 22  (12) long    17  (12) note    23  (12) pipe    15  (880) x   
+debugfs: chroot x
+debugfs: ls /
+ 15  (12) .    2  (1012) ..   
+debugfs: pwd
+[pwd]   INODE:      2  PATH: /
+[root]  INODE:     15  PATH: /x
+debugfs: cd ..
+debugfs: pwd
+[pwd]   INODE:      2  PATH: /
+[root]  INODE:     15  PATH: /x
+debugfs: chroot none
+debugfs: lcd none
+debugfs: close -a
+debugfs: open -b 3000 disk
+debugfs: open -b 2048 disk
+debugfs: open -s 1 disk
+debugfs: mkdir y
+debugfs: quit
+debugfs: params
+Filesystem in use: --none--

@@ -1,6 +1,6 @@
 //! The requests of debugfs. Edits are staged in memory, where every later
 //! request of the session sees them, and are written when the session ends.
-use super::super::check::{kind_of, Editor};
+use super::super::check::{kind_of, Editor, Pen};
 use super::super::files::*;
 use super::super::layout::*;
 use super::*;
@@ -9,11 +9,38 @@ use std::io::BufRead;
 use std::os::unix::fs::{fchown, lchown, symlink, PermissionsExt};
 use std::time::Duration;
 mod change;
+mod fields;
+mod hand;
 mod index;
 mod log;
+mod look;
+mod open;
+mod pen;
+pub(super) use open::run;
+use open::{Lines, Step};
 
 /// Requests by name, with the operands each one takes and what it does.
 const REQUESTS: &[(&str, &str, &str)] = &[
+    (
+        "show_debugfs_params, params",
+        "params",
+        "Show the open volume, and whether it can be changed",
+    ),
+    (
+        "open_filesys, open",
+        "open [-ciefDw] [-s SUPERBLOCK] [-b BYTES] [-d DEVICE] [-z LOG] IMAGE",
+        "Open a volume, which -w allows to change",
+    ),
+    (
+        "close_filesys, close",
+        "close [-a]",
+        "Write what was changed, and close the volume",
+    ),
+    (
+        "init_filesys",
+        "init_filesys IMAGE BLOCKS",
+        "Write a superblock and descriptors for nothing, and lose what IMAGE has",
+    ),
     (
         "show_super_stats, stats",
         "stats [-h]",
@@ -129,32 +156,201 @@ const REQUESTS: &[(&str, &str, &str)] = &[
     ),
     (
         "dx_hash, hash",
-        "dx_hash [-v] [-h half_md4|tea] [-s SEED] NAME",
+        "dx_hash [-cv] [-h half_md4|tea] [-s SEED] [-e ENCODING] NAME",
         "Show the hash of a name, by which an index is in order",
     ),
     (
         "bmap",
-        "bmap FILE NUMBER",
-        "Find where a block of a file is stored",
+        "bmap [-a] FILE NUMBER [BLOCK]",
+        "Find where a block of a file is stored; -a gives it one, and BLOCK sets it",
     ),
     ("imap", "imap FILE", "Find where an inode is stored"),
+    (
+        "ea_list",
+        "ea_list FILE",
+        "List the extended attributes of a file",
+    ),
+    (
+        "ea_get",
+        "ea_get [-rxCV] FILE NAME, or ea_get -f DEST [-r] FILE NAME",
+        "Show an attribute, or write its value to a file",
+    ),
+    (
+        "ea_set",
+        "ea_set [-r] FILE NAME VALUE, or ea_set -f SOURCE [-r] FILE NAME",
+        "Give a file an attribute",
+    ),
+    ("ea_rm", "ea_rm FILE NAME...", "Take attributes from a file"),
+    (
+        "dump_extents, extents, ex",
+        "extents [-ln] FILE",
+        "Show the tree of extents of a file; -l only the leaves, and -n only the nodes",
+    ),
+    (
+        "filefrag",
+        "filefrag [-dvr] [FILE]",
+        "Tell in how many pieces files are stored",
+    ),
+    (
+        "freefrag, e2freefrag",
+        "freefrag [-c KIB]",
+        "Show in what pieces the free space is",
+    ),
+    (
+        "punch, truncate",
+        "punch FILE START [END]",
+        "Free the blocks of a file from START to END, or all from START on",
+    ),
+    (
+        "fallocate",
+        "fallocate FILE START [END]",
+        "Give a file blocks where it has none",
+    ),
+    (
+        "expand_dir, expand",
+        "expand DIRECTORY",
+        "Give a directory one more block",
+    ),
+    (
+        "dirsearch",
+        "dirsearch DIRECTORY NAME",
+        "Find where an entry of a directory is stored",
+    ),
+    (
+        "find_free_block, ffb",
+        "ffb [COUNT [GOAL]]",
+        "Find blocks that nothing uses, from GOAL on",
+    ),
+    (
+        "find_free_inode, ffi",
+        "ffi [DIRECTORY [MODE]]",
+        "Find an inode that nothing uses",
+    ),
+    (
+        "freeb",
+        "freeb BLOCK [COUNT]",
+        "Have the bitmap say that blocks are free",
+    ),
+    (
+        "setb",
+        "setb BLOCK [COUNT]",
+        "Have the bitmap say that blocks are in use",
+    ),
+    (
+        "freei",
+        "freei FILE [COUNT]",
+        "Have the bitmap say that inodes are free",
+    ),
+    (
+        "seti",
+        "seti FILE [COUNT]",
+        "Have the bitmap say that inodes are in use",
+    ),
+    (
+        "copy_inode",
+        "copy_inode FROM TO",
+        "Copy one inode over another one",
+    ),
+    (
+        "modify_inode, mi",
+        "mi FILE",
+        "Ask for new values of the fields of an inode",
+    ),
+    (
+        "inode_dump, idump, id",
+        "id [-b | -e | -x] FILE",
+        "Show the bytes of an inode, or its blocks, its end, or its attributes",
+    ),
+    (
+        "block_dump, bdump, bd",
+        "bd [-x] [-f FILE] BLOCK",
+        "Show the bytes of a block, or its attributes",
+    ),
+    (
+        "zap_block, zap",
+        "zap [-f FILE] [-o OFFSET] [-l LENGTH] [-p PATTERN] [-b BIT] BLOCK",
+        "Fill a block or a part of it, or flip one bit",
+    ),
+    (
+        "set_block_group, set_bg",
+        "set_bg GROUP FIELD VALUE, or set_bg -l to list the fields",
+        "Change the descriptor of a group",
+    ),
+    (
+        "feature, features",
+        "feature [[-]NAME...]",
+        "Show the features, or turn them on and off",
+    ),
+    (
+        "supported_features",
+        "supported_features [NAME]",
+        "List the features that are known",
+    ),
+    (
+        "dirty_filesys, dirty",
+        "dirty [-clean]",
+        "Have the superblock say that the volume is to be checked, or that it is not",
+    ),
+    (
+        "orphan_inodes, orphan",
+        "orphan",
+        "List the files that were deleted while they were open",
+    ),
+    (
+        "dump_unused",
+        "dump_unused",
+        "Show the free blocks that hold something",
+    ),
+    (
+        "list_quota, lq",
+        "lq user|group|project",
+        "List what each user, group, or project has, and may have",
+    ),
+    (
+        "get_quota, gq",
+        "gq user|group|project ID",
+        "Show the same for one of them",
+    ),
+    (
+        "dump_mmp",
+        "dump_mmp [BLOCK]",
+        "Show the block that says which host uses the volume",
+    ),
+    (
+        "set_mmp_value, smmp",
+        "smmp FIELD VALUE, smmp clear, or smmp -l to list the fields",
+        "Change that block",
+    ),
+    (
+        "journal_open, jo",
+        "jo [-c] [-v VERSION] [-f JOURNAL]",
+        "Open the journal to write to it; -c gives it checksums",
+    ),
+    (
+        "journal_write, jw",
+        "jw [-b BLOCKS] [-r BLOCKS] [-c] [SOURCE]",
+        "Write a transaction with new contents for blocks (-b), or without older ones (-r)",
+    ),
+    ("journal_close, jc", "jc", "Close the journal"),
+    (
+        "journal_run, jr",
+        "jr",
+        "Write what the journal holds to its place",
+    ),
+    (
+        "change_root_directory, chroot",
+        "chroot DIRECTORY",
+        "Have paths begin at another directory",
+    ),
+    ("lcd", "lcd DIRECTORY", "Enter a directory of the system"),
+    (
+        "set_current_time",
+        "set_current_time TIME",
+        "Set what goes for the time",
+    ),
     ("list_requests, lr, help, ?", "help", "List the requests"),
     ("quit, q, exit", "quit", "End the session"),
 ];
-/// Requests of the original that are not here, so that each can be refused as
-/// missing and not as misspelled.
-const MISSING: &str = "show_debugfs_params params open_filesys open close_filesys close \
-     freefrag e2freefrag feature features dirty_filesys dirty init_filesys \
-     change_root_directory chroot dump_extents extents ex filefrag \
-     copy_inode freei seti freeb setb modify_inode mi \
-     find_free_block ffb find_free_inode ffi expand_dir expand \
-     lcd set_block_group set_bg \
-     dirsearch fallocate punch truncate dump_unused set_current_time \
-     supported_features dump_mmp set_mmp_value smmp extent_open eo zap_block zap \
-     block_dump bdump bd ea_list ea_get ea_set ea_rm list_quota lq get_quota gq \
-     inode_dump idump id journal_open jo journal_close jc journal_write jw journal_run jr \
-     orphan_inodes orphan";
-
 /// Split a request into words. Double quotes group, and two of them inside a
 /// group stand for one.
 fn words(line: &[u8]) -> Option<Vec<Vec<u8>>> {
@@ -310,7 +506,7 @@ fn scanning(e: Error, what: &str) -> Error {
 
 impl Disk {
     /// The inode a word names, by its path or by its number in angle brackets.
-    fn resolve(&self, f: &mut File, cwd: usize, s: &[u8]) -> Result<usize> {
+    fn resolve(&self, f: &mut File, here: Here, s: &[u8]) -> Result<usize> {
         let missing = || refuse(format!("{}: File not found by ext2_lookup ", show(s)));
         if let Some(ino) = s.strip_prefix(b"<").and_then(|s| s.strip_suffix(b">")) {
             return match natural(ino) {
@@ -318,7 +514,11 @@ impl Disk {
                 _ => missing(),
             };
         }
-        let mut n = if s.starts_with(b"/") { 2 } else { cwd };
+        let mut n = if s.starts_with(b"/") {
+            here.root
+        } else {
+            here.dir
+        };
         for name in s.split(|&v| v == b'/').filter(|v| !v.is_empty()) {
             if !is_directory(&self.inode(f, n).map_err(|e| named(s, &e))?) {
                 return refuse(format!("{}: Ext2 inode is not a directory ", show(s)));
@@ -467,27 +667,7 @@ impl Disk {
         let b = self.load_inode(f, n)?;
         let mode = mode(&b);
         self.fields(n, &b, ("", format!("{}    ", type_name(mode))), out)?;
-        let attributes = self.attributes(f, &b)?;
-        if !attributes.is_empty() {
-            writeln!(out, "Extended attributes:")?;
-        }
-        for a in &attributes {
-            out.write_all(b"  ")?;
-            out.write_all(&displayed(&a.name))?;
-            write!(out, " ({})", a.size)?;
-            // The rest of an inline file is not a value to show.
-            if !a.value.is_empty() && a.size < 40 && a.name != b"system.data" {
-                if a.value.iter().all(|c| matches!(c, b' '..=b'~')) {
-                    write!(out, " = \"{}\"", show(&a.value))?;
-                } else {
-                    write!(out, " = ")?;
-                    for byte in &a.value {
-                        write!(out, "{byte:02x} ")?;
-                    }
-                }
-            }
-            writeln!(out)?;
-        }
+        look::show_list(&self.attributes(f, &b)?, out)?;
         if self.has_sums() {
             writeln!(out, "Inode checksum: 0x{:08x}", stored_sum(&b))?;
         }
@@ -594,6 +774,55 @@ fn options<'a>(name: &str, known: &str, rest: &[&'a [u8]]) -> Result<(String, Ve
         }
     }
     Ok((set, operands))
+}
+/// An option with a value, by its letter.
+type Given<'a> = (char, &'a [u8]);
+/// Split the options off a request, where those of `valued` have a value. A word that is not an
+/// option may come first. With `lax`, a wrong letter is told, and the request goes on.
+fn letters<'a>(
+    name: &str,
+    flags: &str,
+    valued: &str,
+    rest: &[&'a [u8]],
+    lax: bool,
+) -> Result<(String, Vec<Given<'a>>, Vec<&'a [u8]>)> {
+    let (mut set, mut values, mut operands) = (String::new(), Vec::new(), Vec::new());
+    let mut words = rest.iter().copied();
+    while let Some(word) = words.next() {
+        if word == b"--" {
+            operands.extend(words);
+            break;
+        }
+        let Some(mut left) = word.strip_prefix(b"-").filter(|l| !l.is_empty()) else {
+            operands.push(word);
+            continue;
+        };
+        while let Some((&c, more)) = left.split_first() {
+            left = more;
+            let known = |list: &str| list.as_bytes().contains(&c);
+            let shown = show(&[c]);
+            if known(flags) {
+                set.push(c as char);
+            } else if known(valued) {
+                let value = match std::mem::take(&mut left) {
+                    b"" => words.next(),
+                    value => Some(value),
+                };
+                let Some(value) = value else {
+                    let mut err = bu_sys::messages();
+                    writeln!(err, "{name}: option requires an argument -- '{shown}'")?;
+                    return Err(usage());
+                };
+                values.push((c as char, value));
+            } else {
+                writeln!(bu_sys::messages(), "{name}: invalid option -- '{shown}'")?;
+                if !lax {
+                    return Err(usage());
+                }
+            }
+        }
+    }
+    Ok((set, values, operands))
 }
 
 /// The number for a field no larger than `limit`.
@@ -725,48 +954,6 @@ fn keep(file: &File, b: &[u8], mask: u32, dest: &[u8]) -> Result<()> {
     }
     Ok(())
 }
-/// Open an image for a session. One whose superblock has a wrong checksum is
-/// read without checksums, and otherwise every bitmap has to be sound unless
-/// -c leaves them out.
-pub(super) fn open(
-    f: &mut File,
-    p: &Parsed<'_>,
-    path: &OsStr,
-    out: &mut impl Write,
-) -> Result<Disk> {
-    let mut how = How {
-        unchecked: flag(p, "n"),
-        ..How::default()
-    };
-    let mut opened = Disk::open(f, how);
-    if let Err(e) = &opened {
-        if Fault::of(e) == Some(SUM) {
-            writeln!(out, "Checksum errors in superblock!  Retrying...")?;
-            how.unchecked = true;
-            opened = Disk::open(f, how);
-        }
-    }
-    let disk = opened
-        .and_then(|disk| disk.complete(f).map(|_| disk))
-        .map_err(|e| open_failure("debugfs", (path, Some(f)), e, out))?;
-    if flag(p, "c") {
-        return Ok(disk);
-    }
-    for g in 0..disk.count {
-        let group = disk.group(f, g)?;
-        if let Err(e) = disk
-            .block_map(f, g, &group)
-            .and_then(|_| disk.inode_map(f, g, &group))
-        {
-            let mut line = path.as_bytes().to_vec();
-            let text = format!(": {} while reading allocation bitmaps\n", reason(&e));
-            line.extend_from_slice(text.as_bytes());
-            return Err(reported(line, 1));
-        }
-    }
-    Ok(disk)
-}
-
 /// How many blocks of a range a bitmap has as free, where a bit stands for `ratio`
 /// of them.
 fn clear(map: &[u8], blocks: std::ops::Range<usize>, ratio: usize) -> usize {
@@ -797,19 +984,42 @@ struct Copied {
     /// The files that hold a copy, by device and inode.
     files: BTreeSet<(u64, u64)>,
 }
+/// Where a session is: the directory that paths begin at, and the one that others go from.
+#[derive(Clone, Copy)]
+struct Here {
+    root: usize,
+    dir: usize,
+}
 struct Session {
-    cwd: usize,
+    here: Here,
+    /// The volume that is open, by its name.
+    path: OsString,
+    open: bool,
     writable: bool,
+    /// The volume was to be changed, whether that can be done or not.
+    asked_write: bool,
     /// Whether the bitmaps were read.
     bitmaps: bool,
     /// Requests that do not exist here, which set the exit status.
     unknown: usize,
+    lines: Lines,
+    /// Standard input, for a request that asks.
+    answers: Box<dyn BufRead>,
+    /// What the last request leaves to do.
+    step: Step,
+    journal: Option<Pen>,
+    /// The file with the journal that was named when it was opened.
+    journal_at: Option<PathBuf>,
 }
 impl Session {
-    fn writable(&self, ed: &Editor) -> Result<()> {
+    fn may_write(&self) -> Result<()> {
         if !self.writable {
             return refuse("Filesystem opened read/only");
         }
+        Ok(())
+    }
+    fn writable(&self, ed: &Editor) -> Result<()> {
+        self.may_write()?;
         match ed.refused() {
             Some(why) => refuse(format!("cannot change this file system: {why}")),
             None => Ok(()),
@@ -836,7 +1046,7 @@ impl Session {
             [path] => path,
             _ => return Err(usage()),
         };
-        let n = d.resolve(f, self.cwd, path)?;
+        let n = d.resolve(f, self.here, path)?;
         let zone = zone();
         let mut column = 0;
         let encrypted = is_encrypted(&d.load_inode(f, n)?) && !set.contains('r');
@@ -924,7 +1134,7 @@ impl Session {
         let [path, dest] = operands.as_slice() else {
             return Err(usage());
         };
-        let n = d.resolve(f, self.cwd, path)?;
+        let n = d.resolve(f, self.here, path)?;
         let b = d.load_inode(f, n)?;
         let file = copy_out(d, f, (n, &b), dest, |f| {
             destination(&[f], OsStr::from_bytes(dest), 0o666)
@@ -951,7 +1161,7 @@ impl Session {
         for source in sources {
             copied.directories.clear();
             let name = source.rsplit(|&c| c == b'/').next().unwrap_or_default();
-            let done = d.resolve(f, self.cwd, source).and_then(|n| {
+            let done = d.resolve(f, self.here, source).and_then(|n| {
                 if name.is_empty() || matches!(name, b"." | b"..") {
                     self.tree(d, f, n, dest, &mut copied)
                 } else {
@@ -1299,64 +1509,70 @@ impl Session {
         writeln!(out, "{} deleted inodes found.", found.len())
     }
     /// Carry out the request `name`, one of the first names in `REQUESTS`.
-    /// `cmd` is what was typed. The answer is false when the session is over.
+    /// `cmd` is what was typed.
     fn request(
         &mut self,
         ed: &mut Editor,
         (name, cmd): (&str, &str),
         rest: &[&[u8]],
         out: &mut impl Write,
-    ) -> Result<bool> {
+    ) -> Result<()> {
         let one = || match rest {
             [path] => Ok(*path),
             _ => Err(usage()),
         };
-        if self.change(ed, name, rest, out)? {
-            return Ok(true);
+        if self.change(ed, name, rest, out)?
+            || self.look(ed, (name, cmd), rest, out)?
+            || self.edit(ed, (name, cmd), rest, out)?
+            || self.log(ed, (name, cmd), rest, out)?
+        {
+            return Ok(());
         }
-        let (d, f) = ed.view();
-        match name {
-            "quit" => return Ok(false),
-            "list_requests" => {
-                for (names, form, text) in REQUESTS {
-                    writeln!(out, "{form}\n    {text} ({names}).")?;
-                }
+        if name == "show_super_stats" {
+            let (set, operands) = options(cmd, "h", rest)?;
+            if !operands.is_empty() {
+                return Err(usage());
             }
-            "print_working_directory" => {
-                if !rest.is_empty() {
-                    return Err(usage());
-                }
-                write!(out, "[pwd]   INODE: {:6}  PATH: ", self.cwd)?;
-                out.write_all(&displayed(&d.path(f, self.cwd)?))?;
-                writeln!(out, "\n[root]  INODE:      2  PATH: /")?;
-            }
-            "change_working_directory" => {
-                let path = one()?;
-                let n = d.resolve(f, self.cwd, path)?;
-                if !is_directory(&d.inode(f, n).map_err(|e| named(path, &e))?) {
-                    return refuse(format!("{}: Ext2 inode is not a directory ", show(path)));
-                }
-                self.cwd = n;
-            }
-            "list_directory" => self.list(d, f, cmd, rest, out)?,
-            "show_super_stats" => {
-                let (set, operands) = options(cmd, "h", rest)?;
-                if !operands.is_empty() {
-                    return Err(usage());
-                }
+            return ed.shown(|d, f| {
                 d.header(out)?;
                 let expected = superblock_sum(&d.sb);
                 if d.has_sums() && expected != long(&d.sb, 1020) {
                     writeln!(out, "Expected Checksum:        0x{expected:08x}")?;
                 }
-                d.totals(f, set.is_empty(), out)?;
+                d.totals(f, set.is_empty(), out)
+            });
+        }
+        let (d, f) = ed.view();
+        match name {
+            "print_working_directory" => {
+                if !rest.is_empty() {
+                    return Err(usage());
+                }
+                for (title, n) in [("[pwd] ", self.here.dir), ("[root]", self.here.root)] {
+                    write!(out, "{title}  INODE: {n:6}  PATH: ")?;
+                    out.write_all(&displayed(&d.path(f, n)?))?;
+                    writeln!(out)?;
+                }
             }
+            "change_working_directory" | "change_root_directory" => {
+                let path = one()?;
+                let n = d.resolve(f, self.here, path)?;
+                if !is_directory(&d.inode(f, n).map_err(|e| named(path, &e))?) {
+                    return refuse(format!("{}: Ext2 inode is not a directory ", show(path)));
+                }
+                if name == "change_root_directory" {
+                    self.here.root = n;
+                } else {
+                    self.here.dir = n;
+                }
+            }
+            "list_directory" => self.list(d, f, cmd, rest, out)?,
             "show_inode_info" => {
-                let n = d.resolve(f, self.cwd, one()?)?;
+                let n = d.resolve(f, self.here, one()?)?;
                 d.stat(f, n, out)?;
             }
             "testi" => {
-                let n = d.resolve(f, self.cwd, one()?)?;
+                let n = d.resolve(f, self.here, one()?)?;
                 self.mapped()?;
                 d.inode_offset(f, n)?;
                 let g = (n - 1) / d.ipg;
@@ -1366,7 +1582,7 @@ impl Session {
                 writeln!(out, "Inode {n} is {state} in use")?;
             }
             "imap" => {
-                let n = d.resolve(f, self.cwd, one()?)?;
+                let n = d.resolve(f, self.here, one()?)?;
                 let offset = d.inode_offset(f, n)?;
                 writeln!(
                     out,
@@ -1376,37 +1592,8 @@ impl Session {
                     offset % d.size
                 )?;
             }
-            "bmap" => {
-                let &[path, index] = rest else {
-                    return Err(usage());
-                };
-                let n = d.resolve(f, self.cwd, path)?;
-                let Some(index) = natural(index) else {
-                    return refuse(format!("Bad logical block - {}", show(index)));
-                };
-                let failed = |e| during(&e, &format!("mapping logical block {index}\n"));
-                let inode = d.inode(f, n).map_err(failed)?;
-                if is_inline(&inode) {
-                    let e = Error::other("No block for an inode with inline data");
-                    return Err(failed(e));
-                }
-                let block = d
-                    .map(f, n, &inode)
-                    .map_err(failed)?
-                    .into_iter()
-                    .find_map(|run| match run.place {
-                        Use::Data(first) => (index as usize)
-                            .checked_sub(first)
-                            .filter(|&i| i < run.count)
-                            .map(|i| (run.block + i, run.unwritten)),
-                        _ => None,
-                    });
-                let (block, unwritten) = block.unwrap_or_default();
-                let mark = if unwritten { " (uninit)" } else { "" };
-                writeln!(out, "{block}{mark}")?;
-            }
             "blocks" => {
-                let n = d.resolve(f, self.cwd, one()?)?;
+                let n = d.resolve(f, self.here, one()?)?;
                 let inode = d.load_inode(f, n)?;
                 let mut runs = Vec::new();
                 let walked = d.walk(f, n, &inode, &mut runs);
@@ -1417,7 +1604,7 @@ impl Session {
                 walked.map_err(|e| during(&e, &format!("reading the blocks of inode {n}")))?;
             }
             "cat" => {
-                let n = d.resolve(f, self.cwd, one()?)?;
+                let n = d.resolve(f, self.here, one()?)?;
                 let inode = d.load_inode(f, n)?;
                 d.contents(f, n, &inode, |data, mut n| {
                     if let Some(data) = data {
@@ -1440,22 +1627,22 @@ impl Session {
             "testb" => self.blocks_in_use(d, f, rest, out)?,
             "list_deleted_inodes" => self.deleted(d, f, rest, out)?,
             "logdump" => self.dump_log(d, f, rest, out)?,
-            "dx_hash" => self.hash(d, cmd, rest, out)?,
+            "dx_hash" => self.hash(Some(d), cmd, rest, out)?,
             "htree_dump" => self.dump_index(d, f, one()?, out)?,
             _ => return refuse("not a request"),
         }
-        Ok(true)
+        Ok(())
     }
     /// Carry out one line, and report on standard error what went wrong.
-    fn line(&mut self, ed: &mut Editor, line: &[u8], out: &mut impl Write) -> Result<bool> {
+    fn line(&mut self, ed: Option<&mut Editor>, line: &[u8], out: &mut impl Write) -> Result<()> {
         let mut err = bu_sys::messages();
         let Some(parts) = words(line) else {
             writeln!(err, "debugfs: Unbalanced quotes in command line")?;
-            return Ok(true);
+            return Ok(());
         };
         let args: Vec<_> = parts.iter().map(Vec::as_slice).collect();
         let Some((&typed, rest)) = args.split_first() else {
-            return Ok(true);
+            return Ok(());
         };
         let cmd = show(typed);
         let Some((names, form, _)) = REQUESTS
@@ -1463,18 +1650,19 @@ impl Session {
             .find(|(names, _, _)| names.split(", ").any(|n| n == cmd))
         else {
             self.unknown += 1;
-            if MISSING.split_whitespace().any(|n| n == cmd) {
-                writeln!(err, "debugfs: the request {cmd} is not supported")?;
-            } else {
-                writeln!(err, "debugfs: Command not found {cmd}")?;
-            }
-            return Ok(true);
+            writeln!(err, "debugfs: Command not found {cmd}")?;
+            return Ok(());
         };
         let name = names.split(", ").next().unwrap_or(names);
         let mut screen = Screen(out);
-        let e = match self.request(ed, (name, &cmd), rest, &mut screen) {
-            Ok(more) => return Ok(more),
-            Err(e) => e,
+        let done = match (self.alone((name, &cmd), rest, &mut screen), ed) {
+            (Ok(false), Some(ed)) => self.request(ed, (name, &cmd), rest, &mut screen),
+            (Ok(false), None) if name == "dx_hash" => self.hash(None, &cmd, rest, &mut screen),
+            (Ok(false), None) => refuse("Filesystem not open"),
+            (done, _) => done.map(|_| ()),
+        };
+        let Err(e) = done else {
+            return Ok(());
         };
         // What went wrong comes after what was already shown.
         screen.flush()?;
@@ -1482,6 +1670,8 @@ impl Session {
         let inner = e.get_ref();
         if inner.is_some_and(|e| e.is::<Closed>()) {
             return Err(e);
+        } else if let Some(known) = inner.and_then(|e| e.downcast_ref::<Reported>()) {
+            err.write_all(&known.text)?;
         } else if inner.is_some_and(|e| e.is::<Usage>()) {
             writeln!(err, "Usage: {form}")?;
         } else if inner.is_some_and(|e| e.is::<Plain>()) || text.ends_with(' ') {
@@ -1489,90 +1679,15 @@ impl Session {
         } else {
             writeln!(err, "{cmd}: {text}")?;
         }
-        Ok(true)
+        Ok(())
     }
-}
-
-/// Run the session, and return the exit status: the number of requests in a
-/// script or an argument that do not exist here.
-pub(super) fn run(d: Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Write) -> Result<u8> {
-    let writable = flag(p, "w") && !flag(p, "c");
-    let mut log = None;
-    if let Some(path) = value(p, "z").filter(|_| writable) {
-        log = Some(Undo::begin("debugfs", path, p.operands[0], out)?);
-    }
-    let ed = Editor::new(f, d, writable, log.as_mut())?;
-    let done = session(ed, writable, p, out);
-    let kept = log.map_or(Ok(()), |log| log.finish(f));
-    done.and_then(|status| kept.map(|()| status))
-}
-fn session(mut ed: Editor, writable: bool, p: &Parsed<'_>, out: &mut impl Write) -> Result<u8> {
-    let mut session = Session {
-        cwd: 2,
-        writable,
-        bitmaps: !flag(p, "c"),
-        unknown: 0,
-    };
-    let script = value(p, "f");
-    if let Some(request) = value(p, "R") {
-        session.line(&mut ed, request.as_bytes(), out)?;
-    } else {
-        let input: Box<dyn Read> = match script {
-            Some(s) if s != "-" => Box::new(File::open(s).map_err(|e| {
-                let mut text = s.as_bytes().to_vec();
-                text.extend_from_slice(format!(": {}\n", bu_diag::file_error(&e)).as_bytes());
-                reported(text, 1)
-            })?),
-            _ => Box::new(io::stdin()),
-        };
-        let mut input = io::BufReader::new(input);
-        loop {
-            if script.is_none() {
-                write!(out, "debugfs:  ")?;
-                out.flush()?
-            }
-            let mut line = Vec::new();
-            if input.read_until(b'\n', &mut line)? == 0 {
-                break;
-            }
-            if script.is_some() {
-                let comment = line.starts_with(b"#");
-                if !comment {
-                    write!(out, "debugfs: ")?;
-                }
-                out.write_all(&line)?;
-                if !line.ends_with(b"\n") {
-                    writeln!(out)?;
-                }
-                if comment {
-                    continue;
-                }
-            }
-            // A script goes on to its end, as the original's does.
-            if !session.line(&mut ed, &line, out)? && script.is_none() {
-                break;
-            }
-        }
-    }
-    if writable {
-        ed.finish()?;
-    }
-    let scripted = script.is_some() || value(p, "R").is_some();
-    Ok(if scripted {
-        u8::try_from(session.unknown).unwrap_or(u8::MAX)
-    } else {
-        0
-    })
 }
 
 #[cfg(test)]
 fn reader() -> Session {
-    Session {
-        cwd: 2,
-        writable: false,
-        bitmaps: true,
-        unknown: 0,
-    }
+    let mut session = Session::new(Box::new(io::empty()));
+    session.bitmaps = true;
+    session
 }
 #[test]
 fn a_dump_of_a_damaged_file_leaves_the_destination() {

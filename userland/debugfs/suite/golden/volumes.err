@@ -1,0 +1,13 @@
+debugfs 1.47.2 (1-Jan-2025)
+ls: Filesystem not open
+{prog}: No such file or directory while trying to open nofile
+open: Filesystem disk is still open.  Close it first.
+
+close: Filesystem not open
+ls: Filesystem not open
+none: File not found by ext2_lookup 
+lcd: No such file or directory while trying to change native directory to none
+{prog}: Filesystem has unexpected block size while trying to open disk
+{prog}: Filesystem has unexpected block size while trying to open disk
+disk: if you specify the superblock, you must also specify the block size
+mkdir: Filesystem not open

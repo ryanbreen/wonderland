@@ -1,0 +1,10 @@
+debugfs 1.47.2 (1-Jan-2025)
+punch: Invalid argument while truncating inode 12 from 5 to 2
+
+none: File not found by ext2_lookup 
+fallocate: Bad logical block - x
+ext2fs_expand_dir: Ext2 inode is not a directory 
+freeb: Warning: block 90 already clear
+freeb: Warning: block 91 already clear
+freeb: Warning: block 92 already clear
+setb: Warning: block 91 already set

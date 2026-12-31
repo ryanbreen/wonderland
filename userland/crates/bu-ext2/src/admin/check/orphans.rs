@@ -53,6 +53,23 @@ impl Volume<'_> {
         let list = block[..end].chunks_exact(4).map(|e| long(e, 0));
         Ok(List::Sound(list.filter(|&n| n != 0).collect()))
     }
+    /// All that the file lists.
+    pub fn all_orphans(&mut self, n: usize) -> Result<Vec<usize>> {
+        let inode = self.inode(n)?;
+        let mut all = Vec::new();
+        for run in self.disk.map(self.f, n, &inode)? {
+            if !matches!(run.place, Use::Data(_)) {
+                continue;
+            }
+            for at in run.block..run.block + run.count {
+                match self.orphan_list(n, &inode, at)? {
+                    List::Sound(list) => all.extend(list),
+                    List::Damaged => return Err(bad()),
+                }
+            }
+        }
+        Ok(all)
+    }
     /// Empty a block of that file.
     pub fn empty_list(&mut self, n: usize, inode: &[u8], at: usize) {
         let mut block = vec![0; self.disk.size];
@@ -271,7 +288,7 @@ impl Volume<'_> {
         }
         if named {
             free.dedup_by_key(|at| *at / ratio);
-            let blocks = self.held(&inode).saturating_sub(free.len() * ratio);
+            let blocks = self.disk.held(&inode).saturating_sub(free.len() * ratio);
             self.hold(&mut inode, blocks);
             return self.unchain(n, inode).map(|_| true);
         }
@@ -284,26 +301,8 @@ impl Volume<'_> {
         put32(&mut inode, 20, 0);
         self.stage_inode(n, inode)
     }
-    /// How many blocks an inode says it has, whatever unit it counts in.
-    pub fn held(&self, inode: &[u8]) -> usize {
-        let high = if self.disk.restrict() & HUGE_FILE != 0 {
-            word(inode, 0x74)
-        } else {
-            0
-        };
-        let count = long(inode, 28) | high << 32;
-        if self.whole_blocks(inode) {
-            count
-        } else {
-            count / (self.disk.size / 512)
-        }
-    }
-    /// Whether an inode counts blocks, and not sectors of 512 bytes.
-    pub fn whole_blocks(&self, inode: &[u8]) -> bool {
-        self.disk.restrict() & HUGE_FILE != 0 && long(inode, 32) & 0x4_0000 != 0
-    }
     pub fn hold(&self, inode: &mut [u8], blocks: usize) {
-        let unit = if self.whole_blocks(inode) {
+        let unit = if self.disk.whole_blocks(inode) {
             1
         } else {
             self.disk.size / 512

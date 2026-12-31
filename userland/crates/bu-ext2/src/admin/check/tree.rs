@@ -301,6 +301,29 @@ impl Volume<'_> {
         }
         Ok(true)
     }
+    /// Give a directory one more block, which has no entries.
+    pub fn add_page(&mut self, dir: usize) -> Result<()> {
+        let mut inode = self.inode(dir)?;
+        let flags = long(&inode, 32);
+        if flags & 0x1000 != 0 {
+            // An index would not lead to the new block.
+            put32(&mut inode, 32, flags & !0x1000);
+            self.stage_inode(dir, inode.clone())?;
+            self.flatten(dir)?;
+        }
+        let seed = self.seed(dir, &inode);
+        let mut b = vec![0; self.disk.size];
+        let end = b.len() - if self.disk.has_sums() { 12 } else { 0 };
+        put(&mut b, 4, end & 0xffff);
+        if end < b.len() {
+            put32(&mut b, end + 4, 0xde00_000c);
+        }
+        let Some(at) = self.grow(dir)? else {
+            return Err(Error::other("No free space in the directory "));
+        };
+        self.stage_page(at, b, seed)?;
+        Ok(())
+    }
     /// Put as many of these entries into a block of a directory as it has room for behind each
     /// other. The answer is how many.
     pub fn fill_page(&self, b: &mut [u8], names: &[(&[u8], usize, u8)]) -> usize {

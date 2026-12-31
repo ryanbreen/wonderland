@@ -402,6 +402,18 @@
     {"id": "index", "argv": ["-f", "-", "disk"], "source": "gnu", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
     {"id": "failed-edits", "argv": ["-w", "-f", "-", "disk"], "source": "manual", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "tree": ["disk"]},
     {"id": "clusters", "argv": ["-w", "-f", "-", "disk"], "source": "gnu", "fixture": "clusters", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
-    {"id": "fast-commits", "argv": ["-f", "-", "disk"], "source": "manual", "fixture": "fast", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC"}}
+    {"id": "fast-commits", "argv": ["-f", "-", "disk"], "source": "manual", "fixture": "fast", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC"}},
+    {"id": "ext4-look", "argv": ["-f", "-", "disk"], "source": "gnu", "fixture": "ext4", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC"}},
+    {"id": "ext4-attributes", "argv": ["-w", "-f", "-", "disk"], "source": "gnu", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC"}},
+    {"id": "ext4-blocks", "argv": ["-w", "-f", "-", "disk"], "source": "gnu", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC"}},
+    {"id": "metadata-edits", "argv": ["-w", "-f", "-", "disk"], "source": "gnu", "fixture": "files", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC"}},
+    {"id": "modify", "argv": ["-w", "-f", "-", "disk"], "source": "gnu", "fixture": "files", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC"}},
+    {"id": "volumes", "argv": ["-f", "-"], "source": "gnu", "fixture": "files", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC"}},
+    {"id": "no-volume", "argv": ["-R", "stats", "nofile"], "source": "gnu", "fixture": "files", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC"}},
+    {"id": "no-volume-goes-on", "argv": ["-f", "-", "nofile"], "source": "gnu", "fixture": "files", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC"}},
+    {"id": "superblock", "argv": ["-s", "8193", "-b", "1024", "-R", "stats -h", "disk"], "source": "gnu", "fixture": "ext4", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC"}},
+    {"id": "superblock-alone", "argv": ["-s", "8193", "-R", "stats -h", "disk"], "source": "gnu", "fixture": "ext4", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC"}},
+    {"id": "journal-write", "argv": ["-w", "-f", "-", "disk"], "source": "gnu", "fixture": "journal", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC"}},
+    {"id": "hash-folds", "argv": ["-f", "-"], "source": "gnu", "fixture": "files", "env": {"E2FSPROGS_FAKE_TIME": "1800000000", "TZ": "UTC"}}
   ]
 }

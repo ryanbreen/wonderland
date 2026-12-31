@@ -21,5 +21,4 @@ rmdir: file is not a directory
 kill_file: inode 2 belongs to the file system itself
 none: File not found by ext2_lookup 
 Couldn't parse '20231345' for field mtime.
-sif: invalid field specifier: checksum
 none: File not found by ext2_lookup 

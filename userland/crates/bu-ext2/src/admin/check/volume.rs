@@ -609,6 +609,7 @@ impl<'a> Volume<'a> {
     }
     /// Give an inode its checksum, and stage it.
     pub fn stage_inode(&mut self, n: usize, mut inode: Vec<u8>) -> Result<()> {
+        self.disk.odd.remove(&n);
         if self.disk.has_sums() {
             let sum = inode_sum(self.disk.seed, n, &inode);
             put(&mut inode, 0x7c, sum & 0xffff);
@@ -821,8 +822,10 @@ impl<'a> Volume<'a> {
                 self.written += bytes / 1024;
             }
         }
-        let (new, edits): (Vec<_>, Vec<_>) =
-            edits.into_iter().partition(|&(n, _)| self.taken.has(n));
+        // The first block can lie before all groups.
+        let (new, edits): (Vec<_>, Vec<_>) = edits
+            .into_iter()
+            .partition(|&(n, _)| n >= self.disk.first && self.taken.has(n));
         self.write_blocks(new)?;
         if copied {
             settle(self.f)?;
@@ -955,7 +958,7 @@ impl<'a> Volume<'a> {
         let total = long(sb, 0x178) | long(sb, 0x17c) << 32;
         // Older volumes do not count.
         if total != 0 {
-            let total = total + self.written + 1;
+            let total = total.saturating_add(self.written + 1);
             put32(sb, 0x178, total);
             put32(sb, 0x17c, total >> 32);
         }

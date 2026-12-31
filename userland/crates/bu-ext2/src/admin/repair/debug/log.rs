@@ -346,7 +346,7 @@ impl Session {
                             b'n' => wanted.count = Some(number("log counts")?),
                             b'f' => from = Some(value),
                             _ => {
-                                let n = d.resolve(f, self.cwd, value)?;
+                                let n = d.resolve(f, self.here, value)?;
                                 let place = d.inode_offset(f, n)?;
                                 let (block, offset) = (place / d.size, place % d.size);
                                 writeln!(
@@ -394,7 +394,16 @@ impl Session {
         };
         let journal = match &mut own {
             Some(own) => {
-                let start = read(own, 0, 1024)?;
+                let mut start = read(own, 0, 1024)?;
+                if held(own, 1024, 1024)? > 1 {
+                    // A device for a journal has a superblock of ext4 before that of the journal.
+                    let sb = read(own, 1024, 1024)?;
+                    let size = 1024usize.checked_shl(long(&sb, 24) as u32).unwrap_or(0);
+                    if word(&sb, 56) == 0xef53 && (1024..=1 << 16).contains(&size) {
+                        writeln!(out, "Ext2 superblock header found.")?;
+                        start = read(own, (1024 / size + 1) * size, 1024)?;
+                    }
+                }
                 let size = high(&start, 12);
                 let places = 0..held(own, 1024.max(size), 0)?.min(high(&start, 16));
                 if size.is_power_of_two() && (1024..=1 << 16).contains(&size) {

@@ -14,6 +14,7 @@ pub(super) mod fast;
 mod features;
 mod folders;
 mod groups;
+mod hand;
 mod inline;
 mod inodes;
 mod journal;
@@ -28,6 +29,8 @@ mod quota;
 #[cfg(test)]
 mod refused;
 mod remade;
+#[cfg(test)]
+mod requests;
 mod resize;
 mod sums;
 mod switch;
@@ -44,8 +47,9 @@ use crate::crc::inode_sum;
 pub(super) use copies::{load, Source};
 pub(super) use edit::Editor;
 pub(super) use features::{rework, NewJournal, Work};
+pub(super) use hand::Zap;
 pub(super) use inodes::kind as kind_of;
-pub(super) use journal::{high, put_high, Log, COMMIT, DESCRIPTOR, ESCAPED, MAGIC, REVOKE};
+pub(super) use journal::{high, put_high, Log, Pen, COMMIT, DESCRIPTOR, ESCAPED, MAGIC, REVOKE};
 use lost::places;
 pub(super) use resize::{
     resize, smallest, unmoved, usable, Order, Shape, DAMAGED, NO_ROOM, TOO_MANY,
