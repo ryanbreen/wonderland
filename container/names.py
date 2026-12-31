@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Find out which of Debian's programs need a starter, by running them: names.py > starters.tsv
+"""Find out which of Debian's programs need a starter, by running them: names.py [NAME...] >> starters.tsv
+
+scripts/container.py starts it, and puts the rows in their places: python3 scripts/container.py names NAME...
 
 An original has its own name in /usr/lib/debian/bin, and debian-NAME in /usr/local/bin. That is a
 link where nothing speaks against it. Two things do, and this program tests each original for both:
@@ -12,7 +14,8 @@ link where nothing speaks against it. Two things do, and this program tests each
           Then the program does a task in which it could start others.
 
 Some look for the others in a place of their own, and no PATH changes that. These rows say "fixed":
-debian-NAME then runs with Wonderland's commands behind it.
+debian-NAME then runs with Wonderland's commands behind it. The rows of the others say "link", and
+those of commands that Debian does not have say "none", with the reason in NO_ORIGINAL.
 
 It runs in a container made from the stage "originals" of the Dockerfile, as root, with nothing in it
 that matters: some of these programs change the system. Programs are only run, never read.
@@ -40,7 +43,17 @@ OPTIONS_ONLY = ("halt poweroff reboot shutdown telinit "
                 "agetty atd cron crond ftpd getty inetd nginx ntpd sendmail sshd syslogd telnetd tftpd watchdog").split()
 # This one was found the hard way: pidof is killall5 by another name, and as debian-pidof it did what
 # killall5 does, which ended the test and all else in the container.
-UNSAFE = {"pidof": "pidof: as debian-pidof it is killall5, which ends every process", "killall5": "killall5: pidof is the same program"}
+UNSAFE = {"pidof": "pidof: as debian-pidof it is killall5, which ends every process", "killall5": "killall5: pidof is the same program",
+          # These two can take longer than a probe may, by either name.
+          "mailq": "mailq: as debian-mailq it is sendmail", "newaliases": "newaliases: as debian-newaliases it is sendmail"}
+
+# Commands of ours without a program of Debian's beside them, and why.
+NO_ORIGINAL = {
+    "bsh psh": "a shell of Wonderland's own",
+    "i386 resizecons x86_64": "Debian has it on x86-64 alone",
+    "addpart delpart faillog getino groupmems hugetop irqtop klogd lastb lastlog logoutd lsclocks mesg setpgid"
+    " uname26 utmpdump write": "no package of Debian 13 has it",
+}
 
 # More to try than the probes for everyone: arguments, and what comes on standard input.
 MORE = {
@@ -77,6 +90,17 @@ MORE = {
     "bash": [["-c", "echo $-; shopt; echo $POSIXLY_CORRECT"]],
     "uuencode uudecode": [["text"]],
     "sha1sum sha256sum md5sum": [["-c", "text"]],
+    "rg": [["o+", "text"]],
+    "fd fdfind": [["text"], ["-e", "gz"]],
+    "jq": [[".", "text"]],
+    "make gmake": [["-f", "/dev/null"], ["-v"]],
+    "openssl": [["version"], ["sha256", "text"]],
+    "gpg gpgv": [["--list-keys"], ["--verify", "text"]],
+    "mail mailx bsd-mailx": [["-H"], ["-e"]],
+    "mailq newaliases": [["-v"], ["-bp"]],
+    "rbash": [["-c", "cd /; echo $-"]],
+    "at atq batch": [["-l"], ["now"]],
+    "parted partprobe": [["-s", "empty.img", "print"]],
 }
 
 # A task in which a program could start another one. {} is the program, run by sh in a folder with
@@ -127,14 +151,23 @@ TASKS = {
     "diff": "{0} text other; {0} -l text other", "script": "{0} -c ./given log; {0} -q log2 < /dev/null", "scriptlive": "script -c ./given --log-timing t1 --log-in i1 log1; {0} -T t1 -I i1",
     "su": "{0} -c ./given root", "sudo": "{0} -n ./given", "runuser": "{0} -u root ./given", "login": "{0} -f root < /dev/null", "newgrp": "echo exit | {0} root", "sg": "{0} root ./given",
     "watch": "TERM=xterm timeout 2 {0} -g ./given", "wall": "echo x | {0}", "strip": "cp /usr/lib/debian/bin/true t; {0} t", "ranlib": "ar rc l.a text; {0} l.a", "ar": "{0} rc l.a text",
-    "certbot": "{0} plugins", "nginx": "{0} -t", "sendmail": "{0} -bv root", "syslogd": "{0} --help", "cron": "{0} -L 0", "crond": "{0} -V",
+    "certbot": "{0} plugins", "nginx": "{0} -t", "sendmail": "{0} -bv root", "syslogd": "{0} --help", "cron": "{0} -L 0; kill $(cat /run/crond.pid)", "crond": "{0} -V",
     "anacron": "{0} -T", "awk": "{0} 'BEGIN {{ system(\"./given\") }}'", "gawk": "{0} 'BEGIN {{ system(\"./given\") }}'", "sed": "{0} -n 1p text", "m4": "echo 'syscmd(./given)' | {0}",
     "find": "{0} . -name text -ls", "xargs": "echo x | {0} ./given", "ts": "echo x | {0}", "gettext": "{0} x", "envsubst": "echo x | {0}",
-    "socat": "{0} -V", "nc": "{0} -h", "ftp": "{0} --help", "telnet": "echo quit | {0}", "wget": "{0} -O- file:x", "curl": "{0} -s file://$PWD/text",
+    "socat": "{0} -V; {0} -u SYSTEM:./given STDOUT", "nc": "{0} -h", "ftp": "{0} --help", "telnet": "echo quit | {0}", "wget": "{0} -O- file:x", "curl": "{0} -s file://$PWD/text",
     "lsof": "{0} -p 1", "lspci": "{0}", "lsusb": "{0}", "logger": "{0} -s x", "lslogins": "{0}", "last": "{0}", "hwclock": "{0} --show", "ntpd": "{0} --version",
     "dmesg": "{0}; {0} -H", "journalctl": "{0}", "pstree": "{0}", "top": "TERM=xterm {0} -b -n 1", "resize": "{0}", "tset": "TERM=xterm {0}", "reset": "TERM=xterm {0}",
     "elfedit": "cp /usr/lib/debian/bin/true t; {0} --output-osabi=none t", "objdump": "{0} -h /usr/lib/debian/bin/true", "gzip": "{0} -c text", "bzip2": "{0} -c text", "xz": "{0} -c text", "zstd": "{0} -c text",
     "passwd": "{0} -S root", "chfn": "{0} -f x root", "gpasswd": "{0} -a root root", "newusers": "echo 'seven:x:3000:3000::/tmp/seven:/bin/sh' | {0}", "groupadd": "{0} eight", "shutdown": "{0} -c",
+    "rg": "{0} o text; {0} -z o text.gz", "fd": "{0} text -x ./given; {0} -l text", "fdfind": "{0} text -x ./given; {0} -l text",
+    "rsync": "{0} text localhost:x; {0} text copy", "make": "printf 'x:\\n\\t./given\\n' | {0} -f -", "gmake": "printf 'x:\\n\\t./given\\n' | {0} -f -",
+    "tmux": "TERM=xterm {0} -L x new-session -d ./given; {0} -L x kill-server", "screen": "TERM=xterm {0} -d -m ./given",
+    "mail": "echo x | {0} -s x root; {0} -H", "mailx": "echo x | {0} -s x root", "bsd-mailx": "echo x | {0} -s x root",
+    "mailq": "{0}", "newaliases": "{0}", "at": "echo true | {0} now", "batch": "echo true | {0}", "atq": "{0}", "atrm": "{0} 1",
+    "strace": "{0} ./given", "jq": "echo 1 | {0} .", "ncdu": "{0} -o- .", "openssl": "{0} sha256 text", "gpg": "{0} --list-keys",
+    "htop": "(sleep 1; printf l; sleep 1; printf q; printf q) | TERM=xterm script -qc '{0}' /dev/null",
+    "parted": "{0} -s empty.img mklabel gpt print", "nft": "{0} list ruleset", "tcpdump": "{0} -D", "faillock": "{0}",
+    "lsb_release": "{0} -a", "rbash": "{0} -c ./given",
     "vlock": "{0} --help", "agetty": "{0} --help", "sulogin": "{0} --help", "tftpd": "{0} -V", "ftpd": "{0} --version", "telnetd": "{0} --version", "inetd": "{0} --version",
 }
 
@@ -259,7 +292,7 @@ def by_name(name):
 
 
 def program(name):
-    return install.UNPACKED.get(name) or f"{install.ORIGINALS}/{name}"
+    return install.ELSEWHERE.get(name) or f"{install.ORIGINALS}/{name}"
 
 
 def children(name, start, path):
@@ -290,9 +323,16 @@ def main():
         os.symlink(original, f"{PLAIN}/{name}")
         os.symlink(original, f"{OTHER}/debian-{name}")
     room(ROOM + "/files")
-    chosen = sys.argv[1:] or sorted(originals)
-    print("# Which of Debian's programs debian-NAME starts by a starter, and why. Written by names.py.")
-    print("# NAME, what it needs (name, path, which is both, or fixed, which no starter helps), and what showed it")
+    reasons = {name: reason for names, reason in NO_ORIGINAL.items() for name in names.split()}
+    asked = sys.argv[1:] or [one.name for one in found]
+    for name in asked:
+        if name in originals:
+            continue
+        if name not in reasons:
+            sys.exit(f"names.py: Debian does not have {name}. If its package is missing in scripts/debian-stable.tsv, put it "
+                     "there, and if no package has it, say why in NO_ORIGINAL here")
+        print(name, "none", reasons[name], sep="\t", flush=True)
+    chosen = [name for name in asked if name in originals]
     with ThreadPoolExecutor(8) as pool:
         named = dict(zip(chosen, pool.map(lambda name: UNSAFE.get(name) or by_name(name), chosen)))
 
@@ -307,14 +347,13 @@ def main():
     for name in chosen:
         started = children(name, program(name), "")
         left = children(name, program(name), f"{install.ORIGINALS}:{PATH}") if started else []
-        kind = "path" if started != left else "name" if named[name] else "fixed" if left else ""
+        kind = "path" if started != left else "name" if named[name] else "fixed" if left else "link"
         why = [named[name]] if named[name] else []
         if started != left:
             why.append("starts " + " ".join(started))
         if left:
             why.append("starts from a place of its own: " + " ".join(left))
-        if kind:
-            print(name, kind, "; ".join(why), sep="\t", flush=True)
+        print(name, kind, "; ".join(why), sep="\t", flush=True)
 
 
 if __name__ == "__main__":
