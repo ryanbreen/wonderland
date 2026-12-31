@@ -295,14 +295,16 @@ Some of these commands are big programs in their own right:
   clients over WebDAV. It stands in front of other
   servers, plain or with TLS, with groups that share the load, buffers, WebSocket, and a cache,
   looks their names up while it runs, can ask one of them whether a request may in, and knows the
-  client behind a load balancer, by a field or by the PROXY protocol. No connection is refused
-  while a new configuration or certificate takes over, and a wrong one changes nothing.
+  client behind a load balancer, by a field or by the PROXY protocol. Streams of any kind pass
+  through it over TCP, UDP, and TLS, and so does mail over IMAP, POP3, and SMTP. No connection
+  is refused while a new configuration or certificate takes over, and a wrong one changes nothing.
 - **`waxseal`** is a drop-in clean-room reimplementation, compatible with the configuration and
   commands of Certbot: the Wonderland equivalent of Certbot. It gets free certificates
   for the names of a web site from Let's Encrypt, or from
   another authority that speaks ACME, and renews them before they end. It answers through a
-  running web server or with a small one of its own. It and the original can each renew what the
-  other made. It puts a new certificate in place in one step where the system can, so that a
+  running web server, with a small one of its own, through the zone of a domain, or by your hand or
+  your hooks, and sets a certificate up in nginx and Apache. It and the original can each renew
+  what the other made. It puts a new certificate in place in one step where the system can, so that a
   run that is cut off leaves the old one in use, or the new one.
 - **`rsync`** copies on one computer, over `ssh`, and to and from daemons, and sends only the
   parts of a file that differ. It has the filters, batches, and deletions of the original, keeps
@@ -760,13 +762,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 20,193 cases. bcapture records the 18,277 marked
-`"source":"gnu"`, and the 1,916 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 19,496 rows, for 625 commands: 19,354 name a pinned reference
-program (1,134 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 20,214 cases. bcapture records the 18,294 marked
+`"source":"gnu"`, and the 1,920 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 19,517 rows, for 625 commands: 19,375 name a pinned reference
+program (1,138 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 733 of 20,193
-cases have no ORACLE row (733 of the 1,916 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 733 of 20,214
+cases have no ORACLE row (733 of the 1,920 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

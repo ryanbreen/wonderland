@@ -542,7 +542,7 @@ A size is a number of bytes, or one with k or m behind it. Only `client_max_body
 
 A block takes the settings of the block around it, and what it says itself comes in place of them. Directives that can be there several times, such as `add_header`, `error_page`, allow, and `access_log`, come in place of all of those further out.
 
-A directive that is not on this page stops the start, with an error that names the file and the line. So does a value that this page does not name. Only `send_lowat`, `proxy_send_lowat`, and `fastcgi_send_lowat` are passed over, with a warning that they are not supported, and so is a `load_module` whose file is there. Nothing is left out without a word.
+A directive that is not on this page stops the start, with an error that names the file and the line. So does a value that this page does not name. Only `send_lowat`, `proxy_send_lowat`, and `fastcgi_send_lowat` are passed over, with a warning that they are not supported, and so is a `load_module` for something other than mail and streams. Nothing is left out without a word.
 
 ### Blocks
 
@@ -636,7 +636,7 @@ These stand at the top of the file.
   Threads of each worker that read files, for aio, and how many reads may wait for one of them (default 65536). A worker reads what is beyond that itself, where the original ends the answer. The pool default is there without this line, with 32 threads.
 
 - **`load_module FILE`**\
-  What the modules of nginx do is a part of this program, as far as this page has it. So if FILE is there, a warning says that it is not loaded, and if not, that is an error, as with nginx. Debian has such lines in `/etc/nginx/modules-enabled`.
+  What the modules of nginx do is a part of this program, as far as this page has it. `ngx_stream_module.so` and `ngx_mail_module.so` are here as a whole, so a line for them does nothing. For another FILE, a warning says that it is not loaded, and if it is not there, that is an error. Debian has such lines in `/etc/nginx/modules-enabled`.
 
 These stand in events.
 

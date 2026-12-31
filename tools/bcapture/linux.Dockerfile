@@ -135,9 +135,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends nginx libnginx-
     && dpkg-query -W -f='${Package}\t${Version}\n' nginx >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
 
-# certbot, without plug-ins for the servers of other packages. No container has the service that
-# starts its renewals.
-RUN apt-get update && apt-get install -y --no-install-recommends certbot=4.0.0-2+deb13u1 \
+# certbot, with the plug-in that answers for a zone by itself, and without those for the servers of
+# other packages. No container has the service that starts its renewals.
+RUN apt-get update && apt-get install -y --no-install-recommends certbot=4.0.0-2+deb13u1 python3-certbot-dns-standalone \
     && dpkg-query -W -f='${Package}\t${Version}\n' certbot >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
 

@@ -4,7 +4,7 @@
 
 Get, renew, and revoke certificates for web sites, compatible with Certbot.
 
-Compared with **Certbot 4.0.0**, the version in Debian 13, in 87 of its [92 test cases](../../userland/waxseal/suite).
+Compared with **Certbot 4.0.0**, the version in Debian 13, in all of its [92 test cases](../../userland/waxseal/suite).
 
 > [!NOTE]
 > **What's missing:** Plug-ins for DNS providers other than Cloudflare, deSEC, Google, Infomaniak, and Route 53. Any server that takes updates (RFC 2136) works, and so does a hook of your own. Raising the time of HSTS in steps (`--auto-hsts`). [Limits](#limits) and [Differences](#differences) have more.
