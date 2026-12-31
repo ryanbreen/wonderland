@@ -15,6 +15,8 @@ use std::{
 pub const PART: usize = 1 << 19;
 /// No smaller file is worth the threads.
 pub const LEAST: u64 = 1 << 23;
+/// More threads do not read faster.
+const FILLERS: usize = 8;
 
 /// What is to be known of the lines.
 #[derive(Debug, Clone, Copy)]
@@ -54,15 +56,7 @@ pub struct Part {
 impl Part {
     fn read(&mut self, file: &File, size: usize, at: u64) -> io::Result<()> {
         self.data.resize(size, 0);
-        self.len = 0;
-        while self.len < size {
-            match file.read_at(&mut self.data[self.len..], at + self.len as u64) {
-                Ok(0) => break,
-                Ok(n) => self.len += n,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(error),
-            }
-        }
+        self.len = read_at(file, &mut self.data, at)?;
         Ok(())
     }
 
@@ -112,6 +106,50 @@ impl Part {
         rows(block.len());
         Ok(())
     }
+}
+
+/// Read FILE from START on into BUFFER by many threads. How many bytes there are is told: fewer than
+/// the file has where something went wrong, which reading on from there will find again.
+pub fn fill(file: &File, start: u64, threads: usize, buffer: &mut Vec<u8>) -> usize {
+    let length = file.metadata().map_or(0, |data| data.len().saturating_sub(start));
+    let length = usize::try_from(length).unwrap_or(usize::MAX);
+    // New memory is zero without a write to it, and one that is not to be had is no reason to end.
+    if Vec::<u8>::new().try_reserve_exact(length).is_err() {
+        return 0;
+    }
+    *buffer = vec![0; length];
+    let size = length.div_ceil(threads.min(FILLERS)).max(PART);
+    std::thread::scope(|scope| {
+        let parts = buffer.chunks_mut(size).enumerate().map(|(i, part)| {
+            let full = part.len();
+            let at = start + (i * size) as u64;
+            let read = move || read_at(file, part, at).unwrap_or(0);
+            (full, std::thread::Builder::new().spawn_scoped(scope, read))
+        });
+        // Only what is there without a gap counts.
+        let mut filled = 0;
+        let mut gap = false;
+        for (full, thread) in parts.collect::<Vec<_>>() {
+            let read = thread.map_or(0, |thread| thread.join().unwrap_or(0));
+            filled += if gap { 0 } else { read };
+            gap |= read < full;
+        }
+        filled
+    })
+}
+
+/// Fill PART with what is in FILE from AT on, if that is enough.
+fn read_at(file: &File, part: &mut [u8], at: u64) -> io::Result<usize> {
+    let mut len = 0;
+    while len < part.len() {
+        match file.read_at(&mut part[len..], at + len as u64) {
+            Ok(0) => break,
+            Ok(n) => len += n,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(len)
 }
 
 #[derive(Default)]

@@ -721,6 +721,28 @@ impl Scanner {
         Some((end.is_some(), reached - at))
     }
 
+    /// The end of the longest match that starts at HIT, where a prefix is that may be BARE, and how
+    /// many bytes were read to tell.
+    pub(super) fn match_at(
+        &mut self,
+        p: &Prog,
+        text: &[u8],
+        hit: &Range<usize>,
+        bare: bool,
+    ) -> Option<(Option<usize>, usize)> {
+        if bare && self.behind.is_none() {
+            self.begins(p, text, hit, bare)?;
+        }
+        let a = ready(&mut self.longest, p, &self.kinds, Starts::One)?;
+        let (at, entry) = match (self.behind, hit.start) {
+            (Some(entry), _) => (hit.end, entry),
+            (None, 0) => (0, a.first),
+            (None, at) => (at, a.later[a.class_before(p, text, at)]),
+        };
+        let (end, reached) = Self::longest(a, p, text, at, entry)?;
+        Some((end, reached - at))
+    }
+
     /// Whether a match starts at HIT, where a prefix is, and how far a search went to rule it out.
     /// A BARE prefix leads to the same state everywhere.
     pub(super) fn begins(
