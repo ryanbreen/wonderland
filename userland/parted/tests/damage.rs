@@ -1,6 +1,6 @@
 //! Damaged tables by the thousand. The program must live through each, and write nothing but
 //! tables.
-use bu_part::{Partition, Table};
+use bu_part::{Partition, Scheme, Table};
 use std::{
     fs::{self, File},
     io::Write,
@@ -26,7 +26,7 @@ fn image(path: &Path, gpt: bool) -> Vec<u8> {
     let mut file = File::options().read(true).write(true).create(true).truncate(true).open(path).unwrap();
     // Nothing on the disk but the tables is zero, so that a write elsewhere shows.
     file.write_all(&vec![0xa5; SECTORS * 512]).unwrap();
-    let mut table = Table::new(SECTORS, gpt, 512).unwrap();
+    let mut table = Table::new(SECTORS, if gpt { Scheme::Gpt } else { Scheme::Dos }, 512).unwrap();
     let part = |start, size, kind: &str| Partition {
         start,
         size,

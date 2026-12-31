@@ -1034,7 +1034,11 @@ impl Shell {
         run: impl FnOnce(&mut Self) -> Flow,
     ) -> Flow<i32> {
         // Except in psh, `break` ends a substitution that is inside a loop.
-        let loops = if self.bash || self.dash { self.loops } else { 0 };
+        let loops = if self.bash || self.dash {
+            self.loops
+        } else {
+            0
+        };
         match self.spawn(None)? {
             Fork::Child => {
                 self.loops = loops;
@@ -1447,7 +1451,11 @@ impl Shell {
         };
         let job = self.launch(1, text, true, &|shell, _| {
             if !later.is_empty() {
-                shell.line = shell.line_of(if shell.dash { command.line } else { command.end });
+                shell.line = shell.line_of(if shell.dash {
+                    command.line
+                } else {
+                    command.end
+                });
                 if !shell.redirect(later)? {
                     shell.status = shell.failure();
                     return Ok(());
@@ -2964,7 +2972,10 @@ impl Shell {
         }
         if !self.dash {
             let folders = self.value(b"PATH").unwrap_or_default();
-            if folders.split(|&b| b == b':').any(|part| matches!(part, b"" | b".")) {
+            if folders
+                .split(|&b| b == b':')
+                .any(|part| matches!(part, b"" | b"."))
+            {
                 let before = candidates(name, &folders).take_while(|own| own != path);
                 let here = [b"./", name].concat();
                 if before.into_iter().any(|own| own == here) && is_executable(&here) {

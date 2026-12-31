@@ -161,7 +161,7 @@ impl Device {
         self.major == 7 && !self.partition && self.bytes() == 0
     }
     pub fn kind(&self) -> String {
-        if self.partition {
+        if self.partition || entry::is_mapped(&self.dir) {
             return "part".into();
         }
         let lower = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).to_lowercase();
@@ -174,7 +174,6 @@ impl Device {
             let word = uuid.split('-').next().unwrap_or_default();
             return match word {
                 "" => "dm".into(),
-                word if word.starts_with("part") => "part".into(),
                 word => word.into(),
             };
         }

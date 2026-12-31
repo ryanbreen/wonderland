@@ -71,12 +71,7 @@ pub struct Chosen {
     lists: Option<bool>,
 }
 
-fn set_one(
-    shell: &mut Shell,
-    kept: Kept,
-    on: bool,
-    chosen: &mut Chosen,
-) -> Result<(), Bytes> {
+fn set_one(shell: &mut Shell, kept: Kept, on: bool, chosen: &mut Chosen) -> Result<(), Bytes> {
     match kept {
         Kept::Option(Opt::Privileged) if !on => {
             // A privilege that `-p` kept ends with it.

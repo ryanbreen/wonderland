@@ -9,11 +9,11 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-29. The original's own version decides, so the revision of
-Debian's package can differ. The 679 installed names stand like this:
+Debian's package can differ. The 680 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 645 | Debian stable's version, in every recorded case |
+| 646 | Debian stable's version, in every recorded case |
 | 5 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 14 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 12 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,9 +21,9 @@ Debian's package can differ. The 679 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 679 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 664 of them have such records,
-from 117 projects, and 12 have none. Being listed does not mean that every option works:
+expected output, or that read ours back, and its version. 680 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 665 of them have such records,
+from 118 projects, and 12 have none. Being listed does not mean that every option works:
 see the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
@@ -70,9 +70,9 @@ the one that these cases were run from.
 | [GNU cpio](https://ftp.gnu.org/gnu/cpio/) | 2.15 | same | cpio 2.15+dfsg-2 | 140 | `cpio` |
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 99 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
-| [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 325 | `bash rbash` |
-| [dash](https://tracker.debian.org/pkg/dash) | 0.5.12 | same | dash 0.5.12-12 | 72 | `dash` |
-| [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 449 | `ex vi view xxd` |
+| [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 327 | `bash rbash` |
+| [dash](https://tracker.debian.org/pkg/dash) | 0.5.12 | same | dash 0.5.12-12 | 89 | `dash` |
+| [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 459 | `ex vi view xxd` |
 | [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 138 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 82 | `ed red` |
 | [hexedit](https://github.com/pixel/hexedit/tags) | 1.6 | same | hexedit 1.6-2 | 15 | `hexedit` |
@@ -80,7 +80,7 @@ the one that these cases were run from.
 | [man-db](https://download.savannah.nongnu.org/releases/man-db/) | 2.13.1 | same | man-db 2.13.1-1 | 334 | `accessdb apropos catman lexgrog man man-recode manconv mandb manpath whatis zsoelim` |
 | [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | same | groff-base 1.23.0-9 | 305 | `groff grops grotty nroff pic preconv soelim troff` |
 | [GNU Texinfo](https://ftp.gnu.org/gnu/texinfo/) | 7.1.1 | same | info 7.1.1-1+b1 | 97 | `info` |
-| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,951 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
+| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,964 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.38.1 | no package | bsdextrautils 2.38.1-5+deb12u4, util-linux 2.38.1-5+deb12u3, util-linux 2.38.1-5+deb12u4 | 28 | `lastb mesg utmpdump write` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | no package | util-linux 2.42.4-2.fc46, util-linux-extra 2.42.4-1 | 35 | `getino irqtop lsclocks` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | no package | util-linux 2.41.6-1.fc43 | 14 | `addpart delpart` |
@@ -145,7 +145,7 @@ the one that these cases were run from.
 | [GNU Binutils](https://ftp.gnu.org/gnu/binutils/) | 2.44 | same | binutils 2.44-3 | 387 | `addr2line ar c++filt cxxfilt elfedit nm objcopy objdump ranlib readelf size strings strip` |
 | [e2fsprogs](https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/) | 1.47.2 | same | e2fsprogs 1.47.2-3+b12, logsave 1.47.2-3+b12 | 340 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck-ext2 fsck-ext3 fsck-ext4 fsck.ext2 fsck.ext3 fsck.ext4 logsave lsattr mke2fs mkfs-ext2 mkfs-ext3 mkfs-ext4 mkfs.ext2 mkfs.ext3 mkfs.ext4 mklost+found mklost-found resize2fs tune2fs` |
 | [dosfstools](https://github.com/dosfstools/dosfstools/releases) | 4.2 | same | dosfstools 4.2-1.2 | 121 | `dosfsck dosfslabel fatlabel fsck-fat fsck-msdos fsck-vfat fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs-fat mkfs-msdos mkfs-vfat mkfs.fat mkfs.msdos mkfs.vfat` |
-| [GNU Parted](https://ftp.gnu.org/gnu/parted/) | 3.6 | same | parted 3.6-5+deb13u1 | 125 | `parted partprobe` |
+| [GNU Parted](https://ftp.gnu.org/gnu/parted/) | 3.6 | same | parted 3.6-5+deb13u1 | 137 | `parted partprobe` |
 | [acl](https://download.savannah.nongnu.org/releases/acl/) | 2.3.2 | same | acl 2.3.2-2+b1 | 129 | `chacl getfacl setfacl` |
 | [attr](https://download.savannah.nongnu.org/releases/attr/) | 2.5.2 | same | attr 1:2.5.2-3 | 13 | `attr getfattr setfattr` |
 | [pciutils](https://www.kernel.org/pub/software/utils/pciutils/) | 3.13.0 | same | pciutils 1:3.13.0-2 | 84 | `lspci` |
@@ -373,8 +373,8 @@ written by hand.
 | `nft` | nftables 1.1.3 | 490 | `change-reset-after-list change-reset-beside change-reset-counters change-reset-monitor change-reset-range change-reset-rules help monitor-xml option-wrong own-bits own-dscp own-families own-get-absent own-get-mistake own-interface own-kept own-knows own-listed-json own-listed-numbers own-listed-text own-longer own-lost own-messages own-name own-names own-narrow own-protocols own-reset-counters own-reset-rules own-times version version-build` |
 | `ntpd` | NTPsec 1.2.3 | 3 | `clock ignored options` |
 | `openvt` | kbd 2.7.1 | 0 | `switch-wait first occupied force-exec user-root bad-byte` |
-| `parted` | GNU Parted 3.6 | 119 | `bad-command fat-mkpart rescue rescue-nothing rescue-logical help version help-command other-table option-wrong rescue-no-answer rescue-script rescue-start input-ends input-select input-unknown grown-torn differs hidden circle name-escaped name-escaped-machine name-escaped-json machine-input free-early` |
-| `partprobe` | GNU Parted 3.6 | 6 | `whole-disk` |
+| `parted` | GNU Parted 3.6 | 129 | `bad-command fat-mkpart rescue rescue-nothing rescue-logical help version help-command other-table option-wrong rescue-no-answer rescue-script rescue-start input-ends input-select input-unknown grown-torn differs hidden circle name-escaped name-escaped-machine name-escaped-json machine-input free-early` |
+| `partprobe` | GNU Parted 3.6 | 8 | `whole-disk` |
 | `patch` | GNU patch 2.8 | 179 | `ed` |
 | `pgrep` | procps 4.0.4 | 26 | `environment` |
 | `pic` | GNU groff 1.23.0 | 1 | `tex tex-tpic tex-dots prints macros copies mistake refuses endless not-ended missing option help version` |
@@ -405,7 +405,7 @@ written by hand.
 | `troff` | GNU groff 1.23.0 | 29 | `device-missing option help version` |
 | `unzip` | none | 125 | `password-ask password-ask-none password-ask-empty` |
 | `uptime` | procps 4.0.4 | 2 | `operand` |
-| `vi` | none | 319 | `recover-edit term hangup window-long scriptout-joined` |
+| `vi` | none | 329 | `recover-edit term hangup window-long scriptout-joined` |
 | `watchdog` | watchdog 5.16 | 13 | `stop` |
 | `whiptail` | newt 0.52.25 | 51 | `help version says-nothing says-missing says-number says-huge says-two says-file says-no-terminal` |
 | `zip` | none | 102 | `sealed-ask sealed-differ` |
@@ -414,7 +414,7 @@ written by hand.
 
 `bsh` is Wonderland's own and stands in for no program.
 
-`psh` is Wonderland's own and stands in for no program. 173 of its cases are compared with
+`psh` is Wonderland's own and stands in for no program. 174 of its cases are compared with
 GNU Bash 5.2.37 (bash 5.2.37-2+b10), 1 of its cases are compared with util-linux 2.41.5
 (util-linux 2.41.5-0+deb13u1).
 
@@ -443,7 +443,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 63 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
-own manuals' options, and `psh` has no original manual. For the other 611 names the
+own manuals' options, and `psh` has no original manual. For the other 612 names the
 version is unknown.
 
 | Project | Manual | Commands |

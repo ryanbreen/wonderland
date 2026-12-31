@@ -4,12 +4,12 @@
 
 Partition a disk or an image file.
 
-Compared with **GNU Parted 3.6**, the version in Debian 13, in 119 of its [144 test cases](../../userland/parted/suite).
+Compared with **GNU Parted 3.6**, the version in Debian 13, in 129 of its [154 test cases](../../userland/parted/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** Tables other than GPT and DOS, and the code that a computer starts from in the first sector of a DOS disk. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Commands](#commands) · [Numbers](#numbers) · [Flags](#flags) · [Safety](#safety) · [Exit status](#exit-status) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 
@@ -48,7 +48,7 @@ parted [-fjms] [-a KIND] [DISK [COMMAND [WORDS]]...]
 parted -l
 ```
 
-Show the GPT or msdos (DOS) partition table of DISK, a block device or an image file, and change it. Several commands can follow each other on one command line. Without a command, parted asks for them, and a terminal has a history and completes names with Tab. Without DISK, it takes the first disk that it finds.
+Show the partition table of DISK, a block device or an image file, and change it. The table is a GPT, an msdos (DOS) one, or that of a computer that is no PC: an Amiga, an Atari, a BSD system, a Mac, a PC-98, an SGI (dvh), or a Sun. Several commands can follow each other on one command line. Without a command, parted asks for them, and a terminal has a history and completes names with Tab. Without DISK, it takes the first disk that it finds.
 
 Each command writes its change at once. There is no undo, and quit saves nothing. A command that ends with an error, or is answered with No or Cancel, has written nothing. parted asks before it does something that loses data, and with `-s` that is an error.
 
@@ -92,17 +92,20 @@ Commands, units, flags, and other names can be cut short, as long as they fit on
 - **`help [COMMAND]`**\
   List the commands, or explain one
 
-- **`mklabel gpt|msdos`**, **`mktable gpt|msdos`**\
-  Write a new, empty table. All partitions of the old one are gone then
+- **`mklabel KIND`**, **`mktable KIND`**\
+  Write a new, empty table of the kind gpt, msdos, amiga, atari, bsd, dvh, mac, pc98, or sun. All partitions of the old one are gone then. The kind loop is a disk without a table, all of which is one partition
 
 - **`mkpart NAME [FS] START END`**\
-  On a gpt disk, make a partition with this name. '""' is an empty one
+  On a gpt, amiga, mac, or pc98 disk, make a partition with this name. '""' is an empty one
 
 - **`mkpart primary|extended|logical [FS] START END`**\
-  On an msdos disk, make a partition of this kind. FS, such as ext4, fat32, ntfs, or linux-swap, only chooses the type of the partition. "help mkpart" lists them all
+  On an msdos, atari, or dvh disk, make a partition of this kind. FS, such as ext4, fat32, ntfs, or linux-swap, only chooses the type of the partition. "help mkpart" lists them all. The extended partition of a dvh disk is its volume header, and the logical ones are the files in it
+
+- **`mkpart [FS] START END`**\
+  On a bsd or sun disk, make a partition
 
 - **`name N NAME`**\
-  Name partition N of a gpt disk
+  Name partition N of a gpt, amiga, mac, or pc98 disk, or a file in the volume header of a dvh disk
 
 - **`print [devices|free|list|all|N]`**\
   Show the table. free also shows the free areas, devices lists the disks, list and all show the tables of all disks, and a number asks whether there is such a partition
@@ -155,17 +158,37 @@ A flag stands for the type of a partition or for a bit in its entry. "help set" 
 - **`msdos`**\
   boot, swap, hidden, raid, lvm, lba, palo, prep, msftres, diag, irst, esp, and `bls_boot`
 
+- **`amiga`**\
+  boot, hidden, raid, and lvm
+
+- **`atari`**\
+  boot
+
+- **`dvh`**\
+  boot, for a file in the volume header, and root and swap, for a partition
+
+- **`mac`**\
+  boot, root, swap, raid, and lvm. root and swap give the partition its type and this name
+
+- **`pc98`**\
+  boot and hidden
+
+- **`sun`**\
+  boot, root, raid, and lvm
+
+A bsd label has no place for flags, so setting one changes nothing, and parted says so.
+
 ## Safety
 
-The second copy of a GPT is written first, and the first one once the disk has it, so that a disk always has a whole table, the old or the new one, also when the power fails. The kernel gets the new partitions afterward. If it can't take one because it is in use, parted says so.
+The second copy of a GPT is written first, and the first one once the disk has it, so that a disk always has a whole table, the old or the new one, also when the power fails. The other kinds have an order for that too. When both tables have to be read from the same sectors, as with a new mac table on a disk with a pc98 one, mklabel takes the old one away first. When the disk refuses a write, parted puts back what was there, but for a sector that another program has written since. The kernel gets the new partitions afterward. If it can't take one because it is in use, parted says so.
 
 Before it writes, parted reads the table again. When another program has changed it since you saw it, nothing is written, parted shows the new table, and the command is an error. For the time of the write, parted claims a disk and locks an image file, and waits up to 5 seconds for another program that has it. An image file that stays locked is an error.
 
 A partition that is in use is not deleted, moved, or made shorter without a question, and with `-s` not at all. The same holds for one that would get another number, as the logical partitions after a deleted one do. While a partition of the disk is in use, mklabel is refused in the same way.
 
-When one copy of a GPT is damaged, parted says so and uses the other, and the next change writes both. When both are, or a boot record of a logical partition is, nothing but mklabel changes the disk. When the disk has grown, or its table ends early, parted offers to use all of the disk (Fix) or to go on with the table as it is (Ignore). `-s` goes on, and `-s` `-f` repairs it. Then resizepart can use the new space. parted warns when the copies of a GPT differ, and when the boot records of logical partitions lead in a circle.
+When one copy of a GPT is damaged, parted says so and uses the other, and the next change writes both. When both are, or a boot record of a logical partition is, or a table of another kind does not hold together, nothing but mklabel changes the disk. Each entry of a mac table has the number of all entries, and that of the first one counts. When another entry has a different one, as after a power failure, the next change puts it right. When the disk has grown, or its table ends early, parted offers to use all of the disk (Fix) or to go on with the table as it is (Ignore). `-s` goes on, and `-s` `-f` repairs it. Then resizepart can use the new space. parted warns when the copies of a GPT differ, and when the boot records of logical partitions lead in a circle.
 
-A disk with another kind of table is shown as unknown, and so is one with a GPT that its MBR does not show. mklabel asks before it replaces a table of any kind, a file system, or anything else at the places where tables are, but not with `-s`. It clears only what the old table had for itself, and nothing in its partitions. For a table inside of a partition it always asks, and with `-s` that is an error.
+A disk with a table of the kind aix is shown as unknown, and so is one with a GPT that its MBR does not show. mklabel asks before it replaces a table of any kind, a file system, or anything else at the places where tables are, but not with `-s`. It clears only what the old table had for itself, and nothing in its partitions. For a table inside of a partition it always asks, and with `-s` that is an error.
 
 ## Exit status
 
@@ -173,9 +196,11 @@ A disk with another kind of table is shown as unknown, and so is one with a GPT 
 
 ## Limits
 
-Only gpt and msdos tables are supported. Those of the kinds aix, amiga, atari, bsd, dvh, mac, pc98, and sun are not shown, made, or changed. A disk that is one file system has the kind loop, with one partition, which is shown and can't be made or changed. A FAT volume whose first sector also holds a DOS table is shown as that table.
+A table of the kind aix is named, and not shown, made, or changed. A disk that is one file system has the kind loop, with one partition, which is shown and can't be made or changed. A FAT volume whose first sector also holds a DOS table is shown as that table.
 
-A new msdos table has no boot code. The old code is cleared, so install a boot loader afterward. A disk has 255 heads and 63 sectors here, a loop device 255 and 2, or more for larger sectors, and an image file 4 and 32, unless the msdos table says otherwise. With `-a` cylinder, rough numbers can put a partition up to a cylinder beside where other programs have it. The flag `cylinder_alignment` is shown then and can't be changed.
+A new msdos table gets code that a PC with a BIOS starts from, as does one that has none when it changes. The code is Wonderland's own. It loads the first sector of the partition with the flag boot and starts it, or says why it can't. Other code stays, and that of an old table is replaced by mklabel. A new gpt has none.
+
+Partitions of sun, amiga, and pc98 disks are whole cylinders. One of a bsd disk starts behind the first 8 KiB, which are for the label and the code to start from. One of a sun disk can start with the disk, as its file systems spare the label, and parted warns of it. The number of an amiga partition is its place in the list, so those behind a deleted one move up. The extended partition of an atari disk has the number 0, and can be deleted and made again, but not changed. The map partition of a mac disk stays. On a dvh disk, rm of the volume header deletes the files in it. Where a pc98 partition is depends on the heads and sectors of the drive, so an image file has to have the ones that it was made with. A disk has 255 heads and 63 sectors here, a loop device 255 and 2, or more for larger sectors, and an image file 4 and 32, unless the msdos table says otherwise. With `-a` cylinder, rough numbers can put a partition up to a cylinder beside where other programs have it. The flag `cylinder_alignment` is shown then and can't be changed.
 
 When a neighbor goes, the boot record of a logical partition stays where it is. The type of an extended partition with logical ones can't be changed. An entry of type 0 is shown as a partition, and the first sector of an msdos disk is not shown as free.
 
@@ -187,7 +212,7 @@ The name of a gpt partition has at most 36 units of UTF-16. A longer one is cut,
 
 ## Where it works
 
-On Breenix a disk opens only for reading while one of its partitions is mounted, so unmount them before a change. On FreeBSD and macOS parted works on image files, and on no devices.
+On Breenix a disk opens only for reading while one of its partitions is mounted, so unmount them before a change. Its kernel reads only msdos and gpt tables, so the partitions of the others are no devices there. On FreeBSD and macOS parted works on image files, and on no devices.
 
 ## Related
 

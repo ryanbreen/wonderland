@@ -307,7 +307,11 @@ impl Shell {
         let mut job = self.new_job(std::rc::Rc::default());
         // In bash an interrupt reaches these commands with the shell.
         let place = (!self.bash).then_some((&mut job, false));
-        let loops = if self.bash || self.dash { self.loops } else { 0 };
+        let loops = if self.bash || self.dash {
+            self.loops
+        } else {
+            0
+        };
         match self.spawn(place)? {
             Fork::Child => {
                 self.loops = loops;

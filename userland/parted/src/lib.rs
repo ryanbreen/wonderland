@@ -8,6 +8,7 @@ mod rescue;
 mod room;
 mod session;
 mod show;
+mod start;
 mod talk;
 mod typing;
 mod unit;

@@ -9,7 +9,6 @@ use super::{
         defines, word_of, Lines, Made, Turn, ARGUMENT_REQUIRED, WHOLE, WRONG_ARGUMENT,
     },
     more, read_line, seen,
-    startup::Source,
     value::{fits, List, Special, Value},
     Editor, Input, Result, WRITE,
 };
@@ -101,6 +100,8 @@ pub(crate) struct Thrown {
     pub chain: Vec<u8>,
     /// The error of a command that it was made from.
     pub error: Option<&'static str>,
+    /// Whether the command that led to it is not known yet.
+    pub open: bool,
 }
 
 /// What a step of v:throwpoint is.
@@ -407,6 +408,9 @@ impl Editor {
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Option<Result<()>> {
+        if let Some(result) = self.scripted_new(line, next, input, out) {
+            return Some(result);
+        }
         let is_blank = |b: &&u8| matches!(b, b':' | b' ' | b'\t');
         let whole = line;
         let line = &line[line.iter().take_while(is_blank).count()..];
@@ -616,7 +620,7 @@ impl Editor {
         end.map(|at| &line[at + 1..])
     }
     /// The lines after the one that runs, each with its number from there.
-    fn following<'x, 'i>(
+    pub(crate) fn following<'x, 'i>(
         &self,
         input: &'x mut Input<'i>,
     ) -> impl FnMut() -> Option<(usize, Vec<u8>)> + use<'x, 'i> {
@@ -721,7 +725,7 @@ impl Editor {
                     return Err(NO_TRY_FINALLY);
                 };
                 let live = branch.live;
-                let Kind::Try { stage, .. } = &mut branch.kind else {
+                let Kind::Try { stage, before, .. } = &mut branch.kind else {
                     return Err(branch.missing());
                 };
                 if *stage == Stage::Finally {
@@ -729,6 +733,10 @@ impl Editor {
                 }
                 *stage = Stage::Finally;
                 branch.runs = live;
+                if live {
+                    // Measured: what was caught is over when :finally comes.
+                    self.caught.clone_from(before);
+                }
             }
             Word::EndTry => {
                 *next = self.alone(args)?;
@@ -768,16 +776,7 @@ impl Editor {
             }
             Word::Throw => {
                 let text = self.last_value(args, next, out)?.text()?;
-                if matches!(text.strip_prefix(b"Vim"), Some([] | [b'(' | b':', ..])) {
-                    return Err("E608: Cannot :throw exceptions with 'Vim' prefix");
-                }
-                self.thrown = Some(Thrown {
-                    text,
-                    place: self.throw_place(),
-                    chain: self.chain(),
-                    error: None,
-                });
-                return Err(THROWN);
+                return Err(self.throw_text(text));
             }
             Word::Finish => {
                 if self.sources.last().is_none_or(|source| source.function) {
@@ -885,7 +884,14 @@ impl Editor {
             }
             Word::Evaluate => return self.last_value(args, next, out).map(drop),
             Word::Call => {
-                let rest = self.call_over(None, args, out)?;
+                let rest = match self.of_import(args) {
+                    // Only here an import needs no s: in front of it.
+                    Some(whole) => {
+                        let left = self.call_over(None, &whole, out)?.len();
+                        &args[args.len() - left..]
+                    }
+                    None => self.call_over(None, args, out)?,
+                };
                 *next = self.after(rest)?;
             }
         }
@@ -971,8 +977,7 @@ impl Editor {
     /// them minds.
     pub(crate) fn mind(&mut self, error: &'static str, part: &[u8]) -> Result<()> {
         let error = match error {
-            THROWN => THROWN,
-            error if self.trying == 0 => return Err(error),
+            error if self.trying == 0 && error != THROWN => return Err(error),
             error => self.caught_error(error, &full_name(part)),
         };
         if error != THROWN {
@@ -1029,7 +1034,17 @@ impl Editor {
             Some(thrown) if pattern.is_empty() => Some(thrown),
             Some(thrown) => match self.matches(&thrown.text, pattern, false) {
                 Ok(found) => found.then_some(thrown),
-                Err(_) => return Err(self.blame(&args[1..], WRONG_ARGUMENT)),
+                Err(_) => {
+                    // Measured: this is thrown then, and no other :catch here takes it.
+                    if let Some(Branch {
+                        kind: Kind::Try { stage, .. },
+                        ..
+                    }) = self.branches.last_mut()
+                    {
+                        *stage = Stage::Catch;
+                    }
+                    return Err(self.blame(&args[1..], WRONG_ARGUMENT));
+                }
             },
             _ => None,
         };
@@ -1272,6 +1287,9 @@ impl Editor {
             return out.write_all(&seen(&text)).map_err(|_| WRITE);
         }
         self.keep_message(&text[..text.len() - 1]);
+        if self.options.script && !self.capturing {
+            return Ok(());
+        }
         written
             .again(|| out.write_all(&seen(&text)))
             .map_err(|_| WRITE)
@@ -1665,6 +1683,10 @@ impl Editor {
                     (Place::Variable(target), super::value::FIXED | super::value::CONSTANT) => {
                         self.blame(&target.name, error)
                     }
+                    (_, super::texts::MISTYPED) => {
+                        self.detail = super::texts::what_about().unwrap_or_default();
+                        error
+                    }
                     _ => error,
                 })?;
                 return match turn {
@@ -1687,7 +1709,7 @@ impl Editor {
                 use std::os::unix::ffi::OsStrExt;
                 self.trusted()?;
                 let text = value.text()?;
-                if name.is_empty() || text.contains(&0) {
+                if !is_environment_name(name) || text.contains(&0) {
                     return Err(self.blame(name, super::settings::INVALID));
                 }
                 if turn == Turn::Checks {
@@ -1701,6 +1723,52 @@ impl Editor {
                 Ok(())
             }
         }
+    }
+    /// Take a variable of the environment away. What can't be the name of one is no name.
+    pub(crate) fn unset(&mut self, name: &[u8]) -> Result<()> {
+        use std::os::unix::ffi::OsStrExt;
+        if !is_environment_name(name) {
+            return Err(self.blame(&[b"$", name].concat(), WRONG_ARGUMENT));
+        }
+        std::env::remove_var(std::ffi::OsStr::from_bytes(name));
+        Ok(())
+    }
+    /// What :throw does with a text.
+    pub(crate) fn throw_text(&mut self, text: Vec<u8>) -> &'static str {
+        if matches!(text.strip_prefix(b"Vim"), Some([] | [b'(' | b':', ..])) {
+            return "E608: Cannot :throw exceptions with 'Vim' prefix";
+        }
+        self.thrown = Some(Thrown {
+            text,
+            place: self.throw_place(),
+            chain: self.chain(),
+            error: None,
+            open: false,
+        });
+        THROWN
+    }
+    /// Give a value to what a script of Vim9 names as the older language does: an option, a
+    /// register, or a variable of the environment.
+    pub(crate) fn give_new(&mut self, name: &[u8], sign: &[u8], value: Value) -> Result<()> {
+        let place = self.name_at(&mut &name[..], &mut std::io::sink())?;
+        self.give_one(&place, sign, value, false, Turn::Writes)
+    }
+    /// Give the items of a list to places of another one.
+    pub(crate) fn put_items(
+        &mut self,
+        holder: Value,
+        from: i64,
+        to: Option<i64>,
+        value: Value,
+    ) -> Result<()> {
+        let Value::List(list) = &holder else {
+            return Err(match holder {
+                Value::Dict(_) => super::functions::NO_SLICE,
+                _ => super::functions::NOT_A_LIST,
+            });
+        };
+        let new = |_: &mut Self, _, new: &Value| Ok(Made::New(new.clone()));
+        self.change_places(list, (from, to), &value, Turn::Writes, b"", new)
     }
     /// :let and :const: Vim's reference manual, :let-=.
     fn assign<'a>(
@@ -1866,11 +1934,11 @@ impl Editor {
                 }
                 [b'0'..=b'9' | b'&' | b'@', ..] => return Err(self.blame(s, TRAILING)),
                 [b'$', rest @ ..] => {
-                    use std::os::unix::ffi::OsStrExt;
                     let count = rest.iter().take_while(|b| is_name(b)).count();
-                    if count > 0 {
-                        std::env::remove_var(std::ffi::OsStr::from_bytes(&rest[..count]));
+                    if count == 0 {
+                        return Err(self.blame(s, WRONG_ARGUMENT));
                     }
+                    self.unset(&rest[..count])?;
                     s = &rest[count..];
                 }
                 _ => {
@@ -1929,26 +1997,36 @@ impl Editor {
     /// What led to the command that runs, as v:throwpoint and <stack> say it: the command line,
     /// events, files, and functions. Measured.
     pub(crate) fn trace(&self) -> Vec<u8> {
+        self.steps(true)
+    }
+    /// The same without the command line, and with the line of each step, for an error's place.
+    pub(crate) fn chain(&self) -> Vec<u8> {
+        self.steps(false)
+    }
+    fn steps(&self, whole: bool) -> Vec<u8> {
         let early = self
             .sources
             .first()
-            .is_some_and(|source| source.name == super::startup::BEFORE);
+            .is_some_and(|source| *source.name == *super::startup::BEFORE);
         let line = |name: &[u8]| (Link::Line, name.to_vec(), 0);
         let mut steps = Vec::new();
-        if early {
+        // The errors of the start have the short name of the user's file.
+        let short = self.starting && !whole;
+        if early && whole {
             steps.push(line(b"pre-vimrc command line"));
-        } else if self.caller.is_some() {
+        } else if self.caller.is_some() && whole {
             steps.push(line(b"command line"));
         }
-        for source in &self.sources[usize::from(early)..] {
+        for source in &self.sources[usize::from(early && whole)..] {
             let event = source
                 .name
                 .windows(14)
                 .any(|part| part == b" Autocommands ");
             steps.push(match &source.file {
-                _ if source.function => (Link::Function, source.name.clone(), source.row),
+                _ if source.function => (Link::Function, source.name.to_vec(), source.row),
+                Some(_) if short && !event => (Link::File, source.name.to_vec(), source.row),
                 Some(file) if !event => (Link::File, file.clone(), source.row),
-                _ => (Link::Line, source.name.clone(), source.row),
+                _ => (Link::Line, source.name.to_vec(), source.row),
             });
         }
         let mut place = Vec::new();
@@ -1970,31 +2048,7 @@ impl Editor {
         }
         place
     }
-    /// The files and the functions whose commands run.
-    pub(crate) fn chain(&self) -> Vec<u8> {
-        let mut place = Vec::new();
-        let mut before = None;
-        for (
-            i,
-            Source {
-                name,
-                row,
-                function,
-                ..
-            },
-        ) in self.sources.iter().enumerate()
-        {
-            if *function && before != Some(true) {
-                place.extend(b"function ");
-            }
-            before = Some(*function);
-            place.extend_from_slice(name);
-            if i + 1 < self.sources.len() {
-                place.extend(format!("[{row}]..").bytes());
-            }
-        }
-        place
-    }
+
     /// The commands of a loop or a function that a person types, or a script of ex -s has, up to
     /// its end: all its lines, or None if the line has all of it.
     /// If the input ends before the block does, that is all of it, and what is missing is said.
@@ -2051,6 +2105,11 @@ impl Editor {
     }
 }
 
+/// Whether a variable of the environment can have a name. The standard library ends the program
+/// for one that can't, and so all that sets one or takes it away asks this first.
+pub(crate) fn is_environment_name(name: &[u8]) -> bool {
+    !name.is_empty() && !name.contains(&b'=') && !name.contains(&0)
+}
 pub(crate) fn environment(name: &[u8]) -> Vec<u8> {
     use std::os::unix::ffi::OsStrExt;
     let value = std::env::var_os(std::ffi::OsStr::from_bytes(name));

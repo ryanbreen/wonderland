@@ -4,10 +4,10 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 319 of its [324 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 329 of its [334 test cases](../../userland/vi/suite).
 
 > [!NOTE]
-> **What's missing:** Vim9 script, the lists of errors of `:make` and `:grep`, `:syntax` rules of your own, signs, sessions, spelling, comparing texts, terminals, jobs, pop-up windows, and some functions about events, tags, and swap files, and the parts of plug-ins that need them. [Limits](#limits) has more.
+> **What's missing:** The lists of errors of `:make` and `:grep`, `:syntax` rules of your own, signs, sessions, spelling, comparing texts, terminals, jobs, pop-up windows, and some functions about events, tags, and swap files, and the parts of plug-ins that need them. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Moving](#moving) · [Changing text](#changing-text) · [Folds](#folds) · [Windows and buffers](#windows-and-buffers) · [The mouse](#the-mouse) · [Command line](#command-line) · [Commands of startup files](#commands-of-startup-files) · [Line ends](#line-ends) · [Encodings](#encodings) · [Settings](#settings) · [Status line](#status-line) · [Files](#files) · [Files that are open elsewhere](#files-that-are-open-elsewhere) · [Between sessions](#between-sessions) · [Limits](#limits) · [Related](#related)
 
@@ -612,7 +612,7 @@ The up and down arrows go to earlier and later lines that start with what was ty
   Map keys in command mode or insert mode, and define abbreviations. `:nmap`, `:vmap`, `:omap`, `:imap`, and `:cmap` do so for one mode, as do `:xmap` and `:smap` for the two kinds of selections, `:noremap` and its relatives map to keys as they are without mappings, and `:mapc` forgets all. `<buffer>` in front of the keys makes a mapping for this file only, which goes before one for all files, `<unique>` refuses one that is there already, `<nowait>` with `<buffer>` waits for no longer one, and `<silent>` shows nothing of its command line. Special keys have names such as `<CR>`, `<Esc>`, `<Space>`, `<C-W>`, `<C-Left>`, `<F2>`, and `<Leader>`, which `:let mapleader` sets.
 
 - **`:set OPTION`**, **`:set noOPTION`**, **`:set OPTION=VALUE`**, **`:set OPTION?`**\
-  Change or show an option. `:set` shows the ones that were changed, and `:set all` shows all. `:setl` and `:setg` set the values that [Windows and buffers](#windows-and-buffers) explains.
+  Change or show an option. `:set` shows the ones that were changed, `:set all` shows all, and `:set all&` gives them their usual values. `:setl` and `:setg` set the values that [Windows and buffers](#windows-and-buffers) explains.
 
 - **`:find NAME`**, **`:sf NAME`**, **`:tabf NAME`**\
   Open a file from the folders of the option path here, in a new window, or on a new page.
@@ -1052,8 +1052,8 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 
 ## Limits
 
-- What is missing of the script language is in the [Limits](#limits) of [vimscript(5)](vimscript.5.md), among it Vim9 script, jobs, pop-up windows, properties of text, and other languages.
-- A plug-in that needs one of these does not work, or not all of it: Vim9 script, rules of its own for the colors, signs, lists of errors, sessions, text that is hidden with conceal, jobs, terminals, and pop-up windows. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
+- What is missing of the script language is in the [Limits](#limits) of [vimscript(5)](vimscript.5.md), among it jobs, pop-up windows, properties of text, and other languages.
+- A plug-in that needs one of these does not work, or not all of it: rules of its own for the colors, signs, lists of errors, sessions, text that is hidden with conceal, jobs, terminals, and pop-up windows. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
 - The help is that of vi, and has no names of Vim's chapters beyond the common ones. `:helpgrep`, `:helpfind`, and help in other languages are missing. `:packadd`, `:packloadall`, and `:runtime` are refused where `:sandbox` and modelines have their rules.
 - The events of Vim that never come here are taken too: their commands wait, `:do` runs them, and exists("##EVENT") is 0. They are DiffUpdated, EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, MenuPopup, QuickFixCmdPre, QuickFixCmdPost, RemoteReply, SafeStateAgain, SessionLoadPost, SessionWritePost, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TerminalOpen, TerminalWinOpen, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
 - Some events come at other times than in Vim, or once more or less often: ModeChanged for keys such as `x`, those of the command line for `input()` and around q:, and FileType when a file is read again.
@@ -1095,7 +1095,7 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 - A number in front of `:clo`, `:hid`, `:on`, and `:q` can only be the one of the window with the cursor. After Q, `:sp` and the other commands that open a window are refused, and the lines that it writes stay on the terminal and not on the screen of vi.
 - A string that goes on after a \\ at the end of a line is one string for %, however many lines it has.
 - A mapping that maps to itself stops after 32 steps.
-- The options of Vim that are not here are in the lists of Settings that change nothing. The backup of a file is always a copy of it, and in Vim it can be the old file itself or the link to it. On FreeBSD vi does not see access control lists, and a copy or a new file has none. `:set all&` is refused, and `:setl ul?` shows the value for all while the file has none of its own, where Vim shows `-123456`.
+- The options of Vim that are not here are in the lists of Settings that change nothing. The backup of a file is always a copy of it, and in Vim it can be the old file itself or the link to it. On FreeBSD vi does not see access control lists, and a copy or a new file has none. `:setl ul?` shows the value for all while the file has none of its own, where Vim shows `-123456`.
 - `t_vb` can only be empty or what it is. signcolumn takes auto, no, and yes, and there are no signs. With ttimeoutlen below 0, Escape waits a tenth of a second, and not as long as timeoutlen.
 - After the answer to a question of confirm, no key has to be pressed to go on. `:only` does not ask, and `:confirm` for a text without a name says that it has none, where Vim saves it in a file called Untitled. A message that is longer than the screen is cut in the middle, also without the letter T in shortmess.
 - Encodings other than those that [Encodings](#encodings) names are refused, and so is ++edit for `:r`. Where bytes are no characters, Vim shows ? and makes the file read-only, and where a character does not fit the encoding, it writes another one and says so. vi keeps the bytes, and it does not save such a character. A character that takes the place of a line's end in the format mac shows as `^M`.

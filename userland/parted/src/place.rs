@@ -6,6 +6,9 @@ use crate::unit::Place;
 pub struct Grain {
     pub offset: u64,
     pub size: u64,
+    /// The sectors of a cylinder, where partitions have to be whole ones, or 1. It matters more
+    /// than the others.
+    pub whole: u64,
     /// How starts are aligned in a DOS table whose partitions end with cylinders.
     pub old: Option<Old>,
 }
@@ -33,7 +36,7 @@ impl Grain {
         let own = self.closest_start(first, [from[0], from[1].min(behind - 1)])?;
         Some([own, behind - 1])
     }
-    pub const NONE: Self = Self { offset: 0, size: 1, old: None };
+    pub const NONE: Self = Self { offset: 0, size: 1, whole: 1, old: None };
     pub fn fits(self, at: u64) -> bool {
         at % self.size == self.offset % self.size
     }
@@ -158,12 +161,22 @@ pub fn place(room: &Room, start: &Place, end: &Place, grain: Grain) -> Result<Sp
     let last = last.clamp(first, high);
     let from = [start.range[0].max(low), start.range[1].min(high)];
     let to = [end.range[0].max(low), end.range[1].min(high)];
-    if !has(from, first) || !has(to, last) {
+    let rule = Grain { size: grain.whole, ..Grain::NONE };
+    let closest = || {
         // Cylinders are the rule there, and not only better.
-        let whole = grain.old.and_then(|_| grain.both([first, last], [low, high], [low, high]));
-        return Err(Refused::Closest(whole.unwrap_or([first, last])));
+        let rule = if grain.whole > 1 { Some(rule) } else { grain.old.map(|_| grain) };
+        let whole = rule.and_then(|rule| rule.both([first, last], [low, high], [low, high]));
+        Err(Refused::Closest(whole.unwrap_or([first, last])))
+    };
+    if !has(from, first) || !has(to, last) {
+        return closest();
     }
-    Ok(grain.both([first, last], from, to).unwrap_or([first, last]))
+    let best = grain.both([first, last], from, to);
+    match best.filter(|[from, to]| rule.fits(*from) && rule.fits(*to + 1)) {
+        Some(best) => Ok(best),
+        None if grain.whole == 1 => Ok([first, last]),
+        None => rule.both([first, last], from, to).map_or_else(closest, Ok),
+    }
 }
 
 #[cfg(test)]
@@ -180,6 +193,21 @@ mod tests {
         let room = Room { shown: free.clone(), free, used, sectors: 409600, outer: 0 };
         let start = read(start);
         place(&room, &start, &read(end).end_of(start.at), Grain { size, ..Grain::NONE })
+    }
+
+    /// What parted 3.6 did on a Sun label with cylinders of 128 sectors.
+    #[test]
+    fn whole_cylinders_go_before_what_is_fast() {
+        let shape = Shape { sector: 512, sectors: 409600, heads: 4, track: 32 };
+        let room = Room { shown: vec![[0, 409599]], free: vec![[0, 409599]], used: Vec::new(), sectors: 409600, outer: 0 };
+        let placed = |start: &str, end: &str| {
+            let read = |text| unit::read(text, Unit::Compact, &shape).unwrap();
+            let start = read(start);
+            place(&room, &start, &read(end).end_of(start.at), Grain { size: 2048, whole: 128, ..Grain::NONE })
+        };
+        assert_eq!(placed("10M", "50M"), Ok([20480, 98303]));
+        assert_eq!(placed("70M", "70.4M"), Ok([136704, 137471]));
+        assert_eq!(placed("204801s", "300001s"), Err(Refused::Closest([204800, 300031])));
     }
 
     #[test]

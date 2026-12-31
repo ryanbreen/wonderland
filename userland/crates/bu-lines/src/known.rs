@@ -17,7 +17,7 @@ use Value::{Float, Number, Text};
 ///   a blob, M a floating-point number or a number, and I a text, a list, or a dictionary
 /// - y is an n that is 0 or 1, and l and d are L and D with messages of their own
 /// - . is anything, as are those without a letter: the function looks at them itself
-type Known = (&'static str, usize, usize, &'static str, Changes);
+pub(crate) type Known = (&'static str, usize, usize, &'static str, Changes);
 #[rustfmt::skip]
 const FUNCTIONS: &[Known] = &{
     use Changes::*;
@@ -100,6 +100,7 @@ const FUNCTIONS: &[Known] = &{
         ("execute", 1, 2, ".s", Parts),
         ("exepath", 1, 1, "s", Nothing),
         ("exists", 1, 1, "s", Nothing),
+        ("exists_compiled", 1, 1, ".", Nothing),
         ("exp", 1, 1, "f", Nothing),
         ("expand", 1, 3, "s.n", Nothing),
         ("expandcmd", 1, 2, "s", Nothing),
@@ -204,6 +205,7 @@ const FUNCTIONS: &[Known] = &{
         ("inputsave", 0, 0, "", Nothing),
         ("inputsecret", 1, 2, "ss", Keyboard),
         ("insert", 2, 3, "..n", Script),
+        ("instanceof", 2, 20, "", Nothing),
         ("invert", 1, 1, "n", Nothing),
         ("isabsolutepath", 1, 1, "s", Nothing),
         ("isdirectory", 1, 1, "s", Nothing),
@@ -406,6 +408,23 @@ pub(crate) fn known(name: &[u8]) -> Option<&'static Known> {
     let at = FUNCTIONS.binary_search_by(|(known, ..)| known.as_bytes().cmp(name));
     at.ok().map(|at| &FUNCTIONS[at])
 }
+/// The name of a function, and how many arguments it takes at least and at most.
+pub(crate) fn counts(name: &[u8]) -> Option<(&'static str, usize, usize)> {
+    known(name).map(|&(name, least, most, ..)| (name, least, most))
+}
+/// Which argument of a function the value before -> is, counted from 0: Vim's reference manual,
+/// builtin.txt, where it is not the first.
+pub(crate) fn place_of_base(name: &[u8]) -> usize {
+    match name {
+        b"append" | b"complete" | b"digraph_set" | b"globpath" | b"histadd" | b"listener_add"
+        | b"printf" | b"setcharpos" | b"setenv" | b"setline" | b"setloclist" | b"setpos"
+        | b"setqflist" | b"setreg" | b"settagstack" | b"win_execute" => 1,
+        b"appendbufline" | b"libcall" | b"libcallnr" | b"setbufline" | b"setbufvar"
+        | b"settabvar" | b"setwinvar" => 2,
+        b"settabwinvar" => 3,
+        _ => 0,
+    }
+}
 /// Whether the editor has a function of its own with a name.
 pub(crate) fn is_known(name: &[u8]) -> bool {
     known(name).is_some()
@@ -446,7 +465,8 @@ fn refused(letter: u8, value: &Value) -> Result<Option<&'static str>> {
                 value => value.number()?,
             };
             if letter == b'y' && !(0..=1).contains(&n) {
-                return Err(about(n.to_string(), "E1023: Using a Number as a Bool:"));
+                let error = "E1023: Using a Number as a Bool:";
+                return super::value::wrong(error, n.to_string().as_bytes());
             }
             return Ok(None);
         }
@@ -533,8 +553,8 @@ pub(crate) fn has(feature: &[u8]) -> bool {
         comments digraphs eval ex_extra extra_search file_in_path float folding insert_expand jumplist \
         lambda linebreak listcmds localmap modify_fname multi_byte multi_byte_encoding num64 \
         path_extra persistent_undo reltime smartindent statusline syntax system termguicolors \
-        textobjects title unix user_commands vertsplit virtualedit visual visualextra vreplace \
-        wildignore wildmenu windows writebackup";
+        textobjects timers title unix user_commands vertsplit vim9script virtualedit visual \
+        visualextra vreplace wildignore wildmenu windows writebackup";
     if feature == b"linux" {
         return cfg!(target_os = "linux");
     }

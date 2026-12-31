@@ -4,7 +4,7 @@
 
 Run the shell scripts of a system.
 
-Compared with **dash 0.5.12**, the version in Debian 13, in 72 of its [74 test cases](../../userland/dash/suite).
+Compared with **dash 0.5.12**, the version in Debian 13, in 89 of its [91 test cases](../../userland/dash/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -98,7 +98,10 @@ Give these when dash starts, or later with `set`. A plus sign in place of the hy
 - **`-o pipefail`**\
   Give a pipeline the status of its last command that failed.
 
-- **`-b`**, **`-o notify`**, **`-E`**, **`-o emacs`**, **`-V`**, **`-o vi`**, **`-p`**, **`-o privileged`**, **`-o nolog`**, **`-o debug`**\
+- **`-p`**, **`-o privileged`**\
+  Keep an effective user or group that is not the real one. Without it, dash goes back to the real ones before it reads anything, and ends if it cannot. `+p` does so later. With it, dash runs neither `~/.profile` nor the file of `ENV`, which belong to the caller.
+
+- **`-b`**, **`-o notify`**, **`-E`**, **`-o emacs`**, **`-V`**, **`-o vi`**, **`-o nolog`**, **`-o debug`**\
   Accepted, and shown by `set -o`, but they change nothing. [Limits](#limits) has more.
 
 - **`-o`**\

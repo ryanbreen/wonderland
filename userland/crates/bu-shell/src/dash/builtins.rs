@@ -697,7 +697,13 @@ fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let more = shell.value(b"PS2").filter(|_| asks).unwrap_or_default();
     let end = {
         let shell = &*shell;
-        let stops = || shell.traps.interrupting().or(shell.traps.waiting().next()).is_some();
+        let stops = || {
+            shell
+                .traps
+                .interrupting()
+                .or(shell.traps.waiting().next())
+                .is_some()
+        };
         reading.line(&mut got, charset, stops, || shell.error_text(&more))
     };
     let end = match end {
