@@ -1,0 +1,615 @@
+//! Random keys, timers, and events in several windows and tab pages, whose commands close those,
+//! take buffers away, and change the text. Nothing of that may end the editor. A window, a line,
+//! or a choice that was looked up before a command ran is another one after it, or none.
+//!
+//! RANDOM_SECONDS=60 runs it for so long, and RANDOM_SEED starts it with one of its rounds.
+//! RANDOM_TRACE says each step before it is done, for an end that no hook sees.
+use super::{tests::edit, *};
+use bu_screen::Key;
+use std::{
+    sync::{Mutex, Once},
+    time::Instant,
+};
+
+/// What the short form does, in rounds.
+const ROUNDS: u64 = 60;
+const STEPS: usize = 60;
+
+/// What a round did up to now, to say it if the round ends in a panic or does not end.
+static STORY: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The numbers of Knuth's generator, whose upper bits are the better ones.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, end: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) as usize % end
+    }
+    fn one<T: Copy>(&mut self, of: &[T]) -> T {
+        of[self.below(of.len())]
+    }
+}
+
+/// The events of what the keys below do.
+const EVENTS: &[&str] = &[
+    "BufAdd",
+    "BufDelete",
+    "BufEnter",
+    "BufHidden",
+    "BufLeave",
+    "BufNew",
+    "BufNewFile",
+    "BufUnload",
+    "BufWinEnter",
+    "BufWinLeave",
+    "BufWipeout",
+    "CmdlineChanged",
+    "CmdlineEnter",
+    "CmdlineLeave",
+    "CmdwinEnter",
+    "CmdwinLeave",
+    "CompleteChanged",
+    "CompleteDone",
+    "CompleteDonePre",
+    "CursorHold",
+    "CursorHoldI",
+    "CursorMoved",
+    "CursorMovedC",
+    "CursorMovedI",
+    "FileType",
+    "InsertChange",
+    "InsertCharPre",
+    "InsertEnter",
+    "InsertLeave",
+    "InsertLeavePre",
+    "ModeChanged",
+    "OptionSet",
+    "QuitPre",
+    "SafeState",
+    "TabClosed",
+    "TabClosedPre",
+    "TabEnter",
+    "TabLeave",
+    "TabNew",
+    "TextChanged",
+    "TextChangedI",
+    "TextChangedP",
+    "TextYankPost",
+    "User",
+    "VimResized",
+    "WinClosed",
+    "WinEnter",
+    "WinLeave",
+    "WinNew",
+    "WinNewPre",
+    "WinResized",
+    "WinScrolled",
+];
+
+/// What an event, a timer, a mapping, or a function does.
+const COMMANDS: &[&str] = &[
+    "bdelete!",
+    "bnext!",
+    "bprevious!",
+    "buffer! 1",
+    "bunload!",
+    "bwipeout!",
+    "bwipeout! 1",
+    "bwipeout! 2",
+    "call append(0, ['new', 'lines'])",
+    "call complete(1, ['one', 'two'])",
+    "call cursor(1, 1)",
+    "call cursor(99, 99)",
+    "call deletebufline(1, 1, '$')",
+    "call deletebufline('%', 1, '$')",
+    "call feedkeys('ab')",
+    "call feedkeys(\"\\<Esc>\")",
+    "call feedkeys(\":\\<Up>\\<Tab>\")",
+    "call histdel(':')",
+    "call screenpos(0, line('.'), col('.'))",
+    "call screenpos(win_getid(1), 1, 1)",
+    "call setbufline('%', 1, '')",
+    "call setcmdline('')",
+    "call setcmdline('se')",
+    "call setcmdpos(1)",
+    "call setline(1, '')",
+    "call setline('.', '')",
+    "call setwinvar(1, '&list', 1)",
+    "call win_execute(win_getid(1), 'close!')",
+    "call win_execute(win_getid(1), 'normal! Gx')",
+    "call win_execute(win_getid(2), 'normal! ggdd')",
+    "call win_execute(win_getid(1, 1), 'tabclose!')",
+    "call win_execute(win_getid(2), 'startinsert')",
+    "call win_gotoid(win_getid(2))",
+    "call win_gotoid(win_getid(1, 1))",
+    "call winrestview({'lnum': 9, 'col': 9, 'topline': 9})",
+    "close!",
+    "copy 0",
+    "delete",
+    "ene!",
+    "exe 'normal! gvd'",
+    "exe \"normal! \\<C-V>jd\"",
+    "exe \"normal! i\\<Tab>x\"",
+    "call histdel(':')",
+    "call histadd(':', 'b two')",
+    "call setcmdline('b ')",
+    "call setcmdline('e o', 1)",
+    "call cursor(1, 9)",
+    "call win_gotoid(win_getid(1))",
+    "set foldmethod=expr",
+    "set foldmethod=manual",
+    "let g:a = screenstring(1, 1) . string(screenpos(0, 2, 1))",
+    "let g:a = getwinvar(1, '&statusline') . bufname(2)",
+    "fold",
+    "hide",
+    "let g:a = col('.', win_getid(1)) + getwinvar(2, '&tabstop')",
+    "new",
+    "normal! dG",
+    "normal! gg",
+    "normal! Gx",
+    "normal! i",
+    "normal! ggVG",
+    "normal! u",
+    "normal! v",
+    "only!",
+    "%delete",
+    "quit!",
+    "redraw",
+    "set bufhidden=wipe",
+    "set buftype=nofile",
+    "set hidden",
+    "set history=1",
+    "set list!",
+    "set wrap!",
+    "split",
+    "split two",
+    "startinsert",
+    "stopinsert",
+    "tabclose!",
+    "tabfirst",
+    "tabmove 0",
+    "tabmove",
+    "tabnew",
+    "tabnew three",
+    "tabnext",
+    "tabonly!",
+    "undo",
+    "vnew",
+    "wincmd c",
+    "wincmd J",
+    "wincmd o",
+    "wincmd p",
+    "wincmd r",
+    "wincmd T",
+    "wincmd w",
+    "wincmd x",
+    "windo normal! x",
+    "tabdo close!",
+];
+
+/// What someone types. A letter after < names a special key.
+const KEYS: &[&str] = &[
+    "0",
+    "$",
+    "G",
+    "gg",
+    "j",
+    "k",
+    "w",
+    "b",
+    "x",
+    "dd",
+    "p",
+    "P",
+    "u",
+    "<r",
+    ".",
+    "J",
+    "~",
+    "3j",
+    "2dd",
+    "yy",
+    "ma",
+    "'a",
+    "`a",
+    "D",
+    "cwab<e",
+    "ia b<e",
+    "A<ta<e",
+    "ofoo<e",
+    "Obar<e",
+    "Rxy<b<b<e",
+    "iab",
+    "A(",
+    "o",
+    "R",
+    "i<n",
+    "i<n<n<y",
+    "i<x<l",
+    "i<x<n<p",
+    "i<x<u<n<e",
+    "i<o<e",
+    "i<ox",
+    "i<oj",
+    "i<r=",
+    "i<r=1<c",
+    "i<w<u<e",
+    "<e",
+    "<e",
+    "<c",
+    "v",
+    "V",
+    "<v",
+    "vj",
+    "Vjd",
+    "<vjlA-<e",
+    "vG$",
+    "gv",
+    "vy",
+    "vu",
+    "v:",
+    "o",
+    "gh",
+    "gHx",
+    "<g",
+    "<f",
+    "<b",
+    "<d",
+    "z<c",
+    "zz",
+    "zt",
+    "zfj",
+    "zo",
+    "zE",
+    "zR",
+    "zM",
+    "n",
+    "*",
+    "/a<c",
+    "?b<c",
+    "/o<c",
+    "d/o<c",
+    "qaxq",
+    "@a",
+    "@@",
+    "<ws",
+    "<wv",
+    "<ww",
+    "<wW",
+    "<wc",
+    "<wo",
+    "<wT",
+    "<wj",
+    "<wk",
+    "<w=",
+    "<w_",
+    "<wx",
+    "<wr",
+    "<wH",
+    "<wn",
+    "<wp",
+    "<w|",
+    "2<w+",
+    "gt",
+    "gT",
+    "g<t",
+    "2gt",
+    "<o",
+    "<i",
+    "g;",
+    "g,",
+    ":",
+    ":<c",
+    ":<k",
+    ":<k<k<c",
+    ":<k<j",
+    ":s<t",
+    ":se<t<t",
+    ":e t<t<n<p",
+    ":<t<t<b<c",
+    ":b <t<t<c",
+    ":<r=1<c",
+    ":<f",
+    "q:",
+    "q:k<c",
+    "q:dd<c",
+    "q:<wc",
+    "q/",
+    "/<k<c",
+    "/<k<k<k",
+    ":new<c",
+    ":tabnew<c",
+    ":sp two<c",
+    ":vs<c",
+    ":e! one<c",
+    ":bn!<c",
+    ":bp!<c",
+    ":bd!<c",
+    ":close!<c",
+    ":tabc!<c",
+    ":tabo!<c",
+    ":on!<c",
+    ":q!<c",
+    ":undo<c",
+    ":%d<c",
+    ":s/a/b/gc<c",
+    "y",
+    "n",
+    "a",
+    "q",
+    ":%s/o/&&/gc<c",
+    ":startinsert<c",
+    ":set nowrap list<c",
+    ":set wrap nolist<c",
+    ":norm Qx<c",
+    ":windo norm! x<c",
+    ":tabdo norm! x<c",
+    ":bufdo norm! x<c",
+    ":g/o/d<c",
+    "Q",
+    "iQQ",
+    ":Q",
+    "Z",
+    "iZ",
+    "gQ",
+    "&",
+    "g&",
+    "<a",
+    "!",
+    "=",
+    "=j",
+    "gqj",
+    "gUU",
+    "g??",
+    ">>",
+    "3>j",
+    "=G",
+    "gqG",
+    ":Q <t<t<c",
+    "cc",
+    "S",
+    "C",
+    "ci(",
+    "daw",
+    "vip",
+    "viw",
+    "%",
+    "f(",
+    ";",
+    ",",
+    "tao",
+    "H",
+    "M",
+    "L",
+    "<y",
+    "<x",
+    "<e<e",
+];
+
+/// The keys of such a text.
+fn typed(text: &str) -> Vec<Key> {
+    let mut keys = Vec::new();
+    let mut bytes = text.bytes();
+    while let Some(b) = bytes.next() {
+        let special = if b == b'<' { bytes.next() } else { None };
+        keys.push(match special {
+            None => Key::Byte(b),
+            Some(b'e') => Key::Escape,
+            Some(b'c') => Key::Enter,
+            Some(b't') => Key::Byte(b'\t'),
+            Some(b'k') => Key::Up,
+            Some(b'j') => Key::Down,
+            Some(b'b') => Key::Backspace,
+            Some(letter) => Key::Byte(letter & 0x1f),
+        });
+    }
+    keys
+}
+
+struct Round {
+    vi: Visual,
+    random: Random,
+    /// The keys that are still to come.
+    keys: std::collections::VecDeque<Key>,
+}
+
+impl Round {
+    fn say(text: String) {
+        if std::env::var_os("RANDOM_TRACE").is_some() {
+            bu_sys::eprintln!("{text}");
+        }
+        if let Ok(mut story) = STORY.lock() {
+            story.push(text);
+        }
+    }
+    /// A command line from the outside, as a startup file has it.
+    fn run(&mut self, line: &str) {
+        Self::say(format!(":{line}"));
+        let _ = self.vi.run_quietly(line.as_bytes(), &mut Vec::new());
+    }
+    fn start(seed: u64) -> Self {
+        let mut round = Self {
+            vi: edit(
+                b"one two (three)\n\tfour\nfive\n\n  six\nseven o\nlast",
+                b"",
+            ),
+            random: Random(seed),
+            keys: Default::default(),
+        };
+        // Nothing of this may reach a file of the user who runs it.
+        round.run("set noswapfile directory= viminfo= undodir= updatetime=0 shell=false");
+        round.run("set laststatus=2 title ruler");
+        for line in ["split two", "vsplit", "tabnew three", "split", "tabfirst"] {
+            if round.random.below(3) > 0 {
+                round.run(line);
+            }
+        }
+        for _ in 0..1 + round.random.below(8) {
+            round.set_trap();
+        }
+        round
+    }
+    /// Let an event, a timer, a mapping, or an option run one of the commands.
+    fn set_trap(&mut self) {
+        let command = self.random.one(COMMANDS);
+        let quoted = command.replace('\'', "''");
+        let nested = self.random.one(&["", "++nested ", "++once "]);
+        let line = match self.random.below(16) {
+            12 => {
+                let option =
+                    self.random
+                        .one(&["statusline", "tabline", "rulerformat", "titlestring"]);
+                format!(
+                    "let &{option} = '%{{execute(''{}'')}}%l'",
+                    quoted.replace('\'', "''")
+                )
+            }
+            13 => {
+                let option = self.random.one(&["foldexpr", "indentexpr", "formatexpr"]);
+                format!(
+                    "let &{option} = 'execute(''{}'')'",
+                    quoted.replace('\'', "''")
+                )
+            }
+            14 => format!("let &completefunc = {{-> [execute('{quoted}'), 'one']}}"),
+            15 => format!("command! -nargs=* -complete=custom,Give Q {command}"),
+            0 => format!("call timer_start(0, {{-> execute('{quoted}')}})"),
+            1 => format!("nnoremap <expr> Q execute('{quoted}')[9:]"),
+            2 => format!("inoremap <expr> Q execute('{quoted}')[9:]"),
+            3 => format!("cnoremap <expr> Q execute('{quoted}')[9:]"),
+            4 => format!("noremap Z <Cmd>{command}<CR>"),
+            5 => format!("inoremap Z <Cmd>{command}<CR>"),
+            6 => format!("noremap! Q <Cmd>{command}<CR>"),
+            7 => format!(
+                "set operatorfunc={{->execute('{}')}}",
+                quoted.replace(' ', "\\ ")
+            ),
+            _ => {
+                let event = self.random.one(EVENTS);
+                format!("autocmd {event} * {nested}{command}")
+            }
+        };
+        self.run(&line);
+    }
+    fn draw(&mut self) {
+        let rows = self.random.one(&[24, 24, 24, 10, 5, 3, 2, 1]);
+        let cols = self.random.one(&[80, 80, 80, 30, 12, 5, 1]);
+        Self::say(format!("frame {rows} {cols}"));
+        self.vi.frame(rows, cols);
+        if self.random.below(4) == 0 {
+            self.vi.fire("VimResized", &mut Vec::new());
+            self.vi.frame(rows, cols);
+        }
+    }
+    /// One turn of the loop that the screen has.
+    fn step(&mut self) {
+        let out = &mut Vec::new();
+        match self.random.below(24) {
+            0 => self.set_trap(),
+            1 => {
+                let command = self.random.one(COMMANDS);
+                self.run(command);
+            }
+            2 if self.random.below(4) == 0 => self.run("autocmd!"),
+            3 | 4 => self.draw(),
+            5 => {
+                Self::say("rest".into());
+                self.vi.watch_rest(out);
+            }
+            6..=8 => {
+                Self::say("time".into());
+                self.vi.pass_time(out);
+            }
+            _ => {
+                if self.keys.is_empty() {
+                    let keys = self.random.one(KEYS);
+                    self.keys.extend(typed(keys));
+                }
+                let Some(key) = self.keys.pop_front() else {
+                    return;
+                };
+                Self::say(format!("key {key:?}"));
+                self.vi.touched();
+                self.vi.key(key, out);
+                self.vi.look_around(out);
+                self.vi.editor.keep_copy(1);
+            }
+        }
+        if let Some(pager) = &self.vi.pager {
+            let _ = self.vi.paged(pager, 24, 80);
+            self.vi.pager = None;
+        }
+    }
+}
+
+fn tell_story() {
+    if let Ok(story) = STORY.try_lock() {
+        bu_sys::eprintln!("{}", story.join("\n"));
+    }
+}
+/// Say the seed and the steps of a round that ends in a panic, or whose last step takes long.
+fn watch(long: bool) {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let usual = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            usual(info);
+            tell_story();
+        }));
+    });
+    let steps = || STORY.lock().map(|story| story.clone()).unwrap_or_default();
+    if long {
+        std::thread::spawn(move || loop {
+            let before = steps();
+            std::thread::sleep(std::time::Duration::from_secs(20));
+            if !before.is_empty() && steps() == before {
+                bu_sys::eprintln!("This step does not end:");
+                tell_story();
+                std::process::exit(3);
+            }
+        });
+    }
+}
+
+#[test]
+fn nothing_that_a_command_takes_away_ends_the_editor() {
+    // Events in events go ten deep, for which the stack of a test's thread is too small. This
+    // much the first thread of a program has.
+    let rounds = std::thread::Builder::new()
+        .stack_size(8 << 20)
+        .spawn(rounds);
+    assert!(rounds.is_ok_and(|rounds| rounds.join().is_ok()));
+}
+
+fn rounds() {
+    let given = |name| std::env::var(name).ok()?.parse::<u64>().ok();
+    let (seconds, first) = (given("RANDOM_SECONDS"), given("RANDOM_SEED"));
+    watch(seconds.is_some());
+    let start = Instant::now();
+    for round in 0.. {
+        match seconds {
+            Some(seconds) if start.elapsed().as_secs() >= seconds => break,
+            None if round >= ROUNDS => break,
+            _ => {}
+        }
+        let seed = first.unwrap_or(1) + round;
+        if let Ok(mut story) = STORY.lock() {
+            story.clear();
+        }
+        Round::say(format!("RANDOM_SEED={seed}"));
+        let mut round = Round::start(seed);
+        for _ in 0..STEPS {
+            if round.vi.editor.done() {
+                break;
+            }
+            round.step();
+        }
+    }
+    if let Ok(mut story) = STORY.lock() {
+        story.clear();
+    }
+}

@@ -1,7 +1,17 @@
 //! The folder that names start from, which a window or a tab page can have for itself: Vim's
 //! reference manual, :cd, :lcd, and :tcd.
-use super::{commands::trimmed, Editor, Result, MODIFIED};
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::PathBuf};
+use super::{
+    coming::{facts, Coming},
+    commands::trimmed,
+    value::Value,
+    Editor, Result, MODIFIED,
+};
+use std::{
+    ffi::OsStr,
+    io::Write,
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+};
 
 /// A folder of a window's own, or of a page's, and the one before it, for the argument -.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -18,6 +28,17 @@ pub(crate) enum Reach {
     Window,
 }
 
+impl Reach {
+    /// What events call it.
+    fn name(self) -> &'static str {
+        match self {
+            Self::All => "global",
+            Self::Page => "tabpage",
+            Self::Window => "window",
+        }
+    }
+}
+
 impl Folder {
     pub(crate) fn own(&self) -> Option<&PathBuf> {
         self.own.as_ref()
@@ -25,7 +46,13 @@ impl Folder {
 }
 
 impl Editor {
-    pub(crate) fn go_to_folder(&mut self, reach: Reach, args: &[u8], force: bool) -> Result<()> {
+    pub(crate) fn go_to_folder(
+        &mut self,
+        reach: Reach,
+        args: &[u8],
+        force: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         if !force && self.buffer.modified() && !self.name.starts_with(b"/") {
             return Err(MODIFIED);
         }
@@ -42,10 +69,37 @@ impl Editor {
             }
             path => OsStr::from_bytes(&self.filename(path)?).to_owned(),
         };
+        let before = std::env::current_dir().ok();
+        let whole = std::path::absolute(&path).ok();
+        let changes = whole.is_some() && whole != before && Path::new(&path).is_dir();
+        let tells = changes && (self.awaits("DirChangedPre") || self.awaits("DirChanged"));
+        if let Some(whole) = whole.filter(|_| tells) {
+            let folder = Value::Text(whole.as_os_str().as_bytes().to_vec());
+            let coming = Coming {
+                event: "DirChangedPre",
+                file: whole.as_os_str().as_bytes().to_vec(),
+                about: Some(reach.name().into()),
+                number: self.number,
+                values: vec![facts([("directory", folder)])],
+            };
+            self.run_coming(out)?;
+            self.run_with(&coming, out)?;
+        }
         self.enter_folder(reach, &path, force)?;
         let here = std::env::current_dir().ok();
-        if let Some(here) = here.filter(|_| self.ask) {
-            self.note = here.display().to_string();
+        if let Some(here) = here {
+            if tells {
+                self.tell_of(Coming {
+                    event: "DirChanged",
+                    file: here.as_os_str().as_bytes().to_vec(),
+                    about: Some(reach.name().into()),
+                    number: self.number,
+                    values: Vec::new(),
+                });
+            }
+            if self.ask {
+                self.note = here.display().to_string();
+            }
         }
         Ok(())
     }

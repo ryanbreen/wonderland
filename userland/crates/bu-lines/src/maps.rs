@@ -21,6 +21,9 @@ pub trait Typist {
         command: WindowCommand,
         out: &mut dyn Write,
     ) -> Result<bool>;
+    /// Give away the change that the dot repeats, and take one back: those of functions are none.
+    fn lend_change(&mut self) -> Box<dyn Any>;
+    fn take_change(&mut self, change: Box<dyn Any>);
     fn into_any(self: Box<Self>) -> Box<dyn Any>;
 }
 
@@ -60,6 +63,12 @@ pub enum WindowCommand {
     },
     /// Go to a window by its number, from 1. Fails if there is none.
     Go(usize),
+    /// Go to a window by its identity, on whichever tab page it is. Fails if there is none.
+    Enter(usize),
+    /// The same for a while: no event comes, and with Return cursor, mode, and selection of the
+    /// window where the user types are as they were.
+    Visit(usize),
+    Return,
     /// Go to the first window that shows a file. Fails if there is none.
     Find {
         file: usize,
@@ -81,6 +90,52 @@ pub enum WindowCommand {
     Tab(TabCommand),
     /// Say where the windows are, in Editor::shapes.
     Describe,
+    /// Say how the windows share their pages, in Editor::nests.
+    Nest,
+    /// Say how far back the user is in the lists of jumps and changes, in Editor::trail_back.
+    Trails,
+    /// Go to where a name is declared, in this function or in the file. Fails if it is not.
+    Declaration {
+        name: Vec<u8>,
+        local: bool,
+    },
+    /// Say where a character is in a window, in Editor::cells: its row, its first and its last
+    /// column, and the one of the cursor there. They stay empty if it is not on the screen.
+    Cells {
+        window: usize,
+        row: usize,
+        col: usize,
+    },
+    /// Say where the mouse was last, in Editor::cells: the row and the column of the screen, the
+    /// window, the row and the column there, and the line and the column of the text with how
+    /// far that is behind the start of its character. All are from 1, and 0 where there is none.
+    Pointer,
+    /// Give the options that another window has to Editor::options_there.
+    Options(usize),
+    /// Give a row of the screen to Editor::screen_row.
+    Screen(usize),
+    /// Give the histories to Editor::histories, or take them back from there.
+    Histories,
+    /// Print the list of jumps, or that of changes.
+    ListPlaces {
+        changes: bool,
+    },
+    /// Work out the indent of a line as C has it, in Editor::indentation.
+    Indentation(usize),
+    /// Move the line below a window, or the one to its right.
+    Pull {
+        window: usize,
+        across: bool,
+        by: isize,
+    },
+    /// Put a window beside another one, both by their identities.
+    Join {
+        window: usize,
+        to: usize,
+        across: bool,
+        after: bool,
+        size: Option<usize>,
+    },
     /// Print the lines that were typed, from one number to another.
     History {
         searches: bool,
@@ -139,14 +194,22 @@ impl Editor {
         command: WindowCommand,
         out: &mut dyn Write,
     ) -> Result<bool> {
-        use WindowCommand::{Alternate, Describe, History, Shows};
+        use WindowCommand::{
+            Alternate, Cells, Declaration, Describe, Histories, History, Indentation,
+            ListPlaces, Nest, Pointer, Screen, Shows, Trails,
+        };
         match command {
             Alternate(_) | Describe | History { .. } | Shows(_) => {}
-            WindowCommand::Tab(TabCommand::List) => {}
+            Cells { .. } | Declaration { .. } | Histories | Pointer | Screen(_) => {}
+            Indentation(_) | ListPlaces { .. } | Nest | Trails => {}
+            WindowCommand::Tab(TabCommand::List) | WindowCommand::Options(_) => {}
+            // What is done there says itself what it changes.
+            WindowCommand::Visit(_) | WindowCommand::Return => {}
             WindowCommand::Resize { .. } => self.may(Changes::Outside)?,
             _ => self.may(Changes::Windows)?,
         }
-        if self.aside.is_some() {
+        let returns = matches!(command, WindowCommand::Return);
+        if self.aside.is_some() && !returns && !matches!(command, Histories | Screen(_)) {
             return match command {
                 WindowCommand::Close { .. } => {
                     self.aside_closes = true;
@@ -155,14 +218,17 @@ impl Editor {
                 _ => self.not_aside().map(|()| false),
             };
         }
-        if !self.ask {
+        if !self.ask && !returns {
             // Q leaves the windows of the screen there, and they can go away without it.
             let many = !self.elsewhere.is_empty();
             match command {
                 WindowCommand::Go(number) if !many => return Ok(number == 1),
+                WindowCommand::Enter(id) if !many => return Ok(id == self.window_id),
                 WindowCommand::Close { .. }
                 | WindowCommand::Forget(_)
                 | WindowCommand::Go(_)
+                | WindowCommand::Enter(_)
+                | WindowCommand::Visit(_)
                 | WindowCommand::Find { .. }
                 | WindowCommand::Only { .. } => {
                     if !many {
@@ -184,6 +250,8 @@ impl Editor {
     }
 }
 
+mod listed;
+
 /// The keys that take the place of others.
 #[derive(Clone, Debug)]
 pub struct Mapping {
@@ -200,6 +268,8 @@ pub struct Mapping {
     pub now: bool,
     /// The number of the script that made it.
     pub script: usize,
+    /// The line of the script that made it.
+    pub row: usize,
     /// When this was made: the higher the later.
     made: usize,
 }
@@ -224,9 +294,9 @@ impl Mapping {
 
 type Table = BTreeMap<Vec<u8>, Mapping>;
 
-/// The modes that have mappings: normal, visual, after an operator, insert, and the command
-/// line.
-const MODES: &[u8] = b"nvoic";
+/// The modes that have mappings: normal, visual, select, after an operator, insert, the command
+/// line, and two whose mappings nothing here uses: those of a language and of a terminal.
+const MODES: &[u8] = b"nxsoiclt";
 
 pub(crate) const KNOWN_KEYS: &str = "Mapping already exists for";
 pub(crate) const KNOWN_SHORT: &str = "Abbreviation already exists for";
@@ -267,6 +337,22 @@ pub(crate) struct Maps {
     made: usize,
 }
 
+impl Editor {
+    /// The keys of all mappings, for Tab.
+    pub(crate) fn map_names(&self) -> Vec<Vec<u8>> {
+        let own = self.maps.own.get(&self.number);
+        let tables = own.into_iter().chain([&self.maps.all]);
+        let mut all: Vec<_> = tables
+            // Those that :map has.
+            .flat_map(|tables| tables.maps[..4].iter().flat_map(BTreeMap::keys))
+            .map(|keys| shown(keys))
+            .collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+}
+
 impl Maps {
     /// What <Leader> or <LocalLeader> stands for.
     pub(crate) fn set_leader(&mut self, which: usize, keys: Option<Vec<u8>>) {
@@ -295,6 +381,7 @@ pub const SPECIAL: &[(&str, &[u8; 2])] = &[
     ("bs", b"kb"),
     ("backspace", b"kb"),
     ("s-tab", b"kB"),
+    ("help", b"%1"),
     ("f1", b"k1"),
     ("f2", b"k2"),
     ("f3", b"k3"),
@@ -527,7 +614,7 @@ pub fn shown(keys: &[u8]) -> Vec<u8> {
 }
 
 /// The names that `command` reads.
-pub(crate) const NAMES: [&str; 40] = [
+pub(crate) const NAMES: [&str; 52] = [
     "map",
     "noremap",
     "unmap",
@@ -544,6 +631,10 @@ pub(crate) const NAMES: [&str; 40] = [
     "xnoremap",
     "xunmap",
     "xmapclear",
+    "smap",
+    "snoremap",
+    "sunmap",
+    "smapclear",
     "omap",
     "onoremap",
     "ounmap",
@@ -556,6 +647,14 @@ pub(crate) const NAMES: [&str; 40] = [
     "cnoremap",
     "cunmap",
     "cmapclear",
+    "lmap",
+    "lnoremap",
+    "lunmap",
+    "lmapclear",
+    "tmap",
+    "tnoremap",
+    "tunmap",
+    "tmapclear",
     "abbreviate",
     "noreabbrev",
     "unabbreviate",
@@ -593,11 +692,14 @@ pub(crate) fn name_of(word: &[u8]) -> Option<&'static str> {
 pub(crate) fn command(name: &[u8], bang: bool) -> Option<MapCommand> {
     // A name, and how short it can be.
     let is = |name: &[u8], full: &[u8], least: usize| name.len() >= least && full.starts_with(name);
-    let kinds: [(&[u8], &'static [u8], [usize; 3]); 7] = [
-        (b"", b"nvo", [3, 2, 3]),
+    let kinds: [(&[u8], &'static [u8], [usize; 3]); 10] = [
+        (b"", b"nxso", [3, 2, 3]),
         (b"n", b"n", [1, 1, 2]),
-        (b"v", b"v", [1, 1, 1]),
-        (b"x", b"v", [1, 1, 1]),
+        (b"v", b"xs", [1, 1, 1]),
+        (b"x", b"x", [1, 1, 1]),
+        (b"s", b"s", [3, 3, 3]),
+        (b"l", b"l", [1, 1, 1]),
+        (b"t", b"t", [2, 2, 4]),
         (b"o", b"o", [1, 2, 1]),
         (b"i", b"i", [1, 2, 1]),
         (b"c", b"c", [1, 2, 1]),
@@ -694,6 +796,12 @@ impl Editor {
         (longer, found)
     }
 
+    /// Whether the command that made a mapping made it for another mode too.
+    pub fn maps_together(&self, mode: u8, keys: &[u8], mapping: &Mapping) -> bool {
+        let other = self.map_of(mode, keys, true);
+        other.is_some_and(|(_, other)| other.made == mapping.made)
+    }
+
     /// Whether a key is the one of pastetoggle.
     pub fn is_paste_key(&self, key: &[u8]) -> bool {
         let value = self.value("pastetoggle");
@@ -718,12 +826,6 @@ impl Editor {
                 |(from, _): &(&Vec<u8>, &Mapping)| from.starts_with(keys) || keys.starts_with(from);
             table.iter().find(fits).map(|(from, to)| (from.clone(), to))
         })
-    }
-    /// Whether some keys have a mapping of the current file's own.
-    pub(crate) fn is_own_map(&self, mode: u8, keys: &[u8]) -> bool {
-        let table = MODES.iter().position(|&m| m == mode);
-        let own = self.maps.own.get(&self.number);
-        matches!((table, own), (Some(table), Some(own)) if own.maps[table].contains_key(keys))
     }
     /// Whether a mapping of a mode types some keys.
     pub(crate) fn maps_to(&self, mode: u8, text: &[u8]) -> bool {
@@ -828,6 +930,7 @@ impl Editor {
             expression,
             now,
             script,
+            row: self.sources.last().map_or(0, |source| source.row),
             made: self.maps.made,
         };
         self.maps.made += 1;
@@ -976,13 +1079,7 @@ fn show_tables(
     }
     let any = !lines.is_empty();
     for ((_, _, from, to, again), modes) in lines {
-        let modes = match &modes[..] {
-            b"nvo" => &b""[..],
-            b"vo" => &b"ov"[..],
-            b"ic" => &b"!"[..],
-            modes => modes,
-        };
-        let mut line = modes.to_vec();
+        let mut line = listed::signs(&modes).into_bytes();
         line.resize(3, b' ');
         line.extend(shown(from));
         line.resize(line.len().max(15), b' ');

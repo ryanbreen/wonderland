@@ -327,6 +327,8 @@ pub(super) struct Asking {
     /// Whether this line has changed.
     pub(crate) counted: bool,
     found: Option<Found>,
+    /// The file and the state of its text when it asked.
+    asked: (usize, u64),
 }
 
 /// The text with the line of the search as it was, because what a change puts in is not
@@ -366,6 +368,7 @@ impl Asking {
             moved: 0,
             counted: false,
             found: None,
+            asked: (0, 0),
         }
     }
 
@@ -528,8 +531,23 @@ impl Editor {
         } else {
             asking.now(to)
         };
-        let from = (from.row, asking.now(from));
-        Some((from, (from.0, end), &asking.replacement))
+        // A timer or an event can have left less text while nobody answered.
+        let row = from.row.clamp(1, self.buffer.len().max(1));
+        let line = self.buffer.line(row).unwrap_or_default();
+        let place = |mut col: usize| {
+            col = col.min(line.len());
+            while !line.is_boundary(col) {
+                col -= 1;
+            }
+            col
+        };
+        let (from, end) = (place(asking.now(from)), place(end));
+        Some(((row, from), (row, end.max(from)), &asking.replacement))
+    }
+    /// Whether the text is another one than when it was asked about.
+    fn is_past_asking(&self) -> bool {
+        let now = (self.number, self.buffer.revision());
+        self.asking.as_ref().is_some_and(|asking| asking.asked != now)
     }
 
     /// Go to the next match to ask about, or end. Returns whether there is one.
@@ -539,7 +557,7 @@ impl Editor {
         };
         let found = asking.seek(&self.buffer);
         match found {
-            Ok(true) => {}
+            Ok(true) => asking.asked = (self.number, self.buffer.revision()),
             Ok(false) => self.end_asking(),
             Err(_) => self.abandon(),
         }
@@ -581,6 +599,12 @@ impl Editor {
             self.abandon();
             return Err("Interrupted");
         }
+        if self.is_past_asking() {
+            // What it asked about can be gone, or be other text.
+            self.end_asking();
+            self.note = "The text changed before the answer".into();
+            return Ok(Some(place));
+        }
         if !yes && key != b'n' {
             self.end_asking();
             return Ok(Some(place));
@@ -612,6 +636,10 @@ impl Editor {
             }
             if key != b'a' {
                 self.finish_line();
+                let now = (self.number, self.buffer.revision());
+                if let Some(asking) = &mut self.asking {
+                    asking.asked = now;
+                }
                 return Ok(None);
             }
         }

@@ -26,6 +26,10 @@ type Entry = (&'static str, &'static str, DefaultValue);
 // Names, abbreviations, and defaults from Edit Options and from Vim. The unspecified
 // tags path is the local tags file. Use 0 for automatic sizing.
 const OPTIONS: &[Entry] = &[
+    ("aleph", "al", Number(224)),
+    ("allowrevins", "ari", Flag(false)),
+    ("arabic", "arab", Flag(false)),
+    ("arabicshape", "arshape", Flag(true)),
     ("autochdir", "acd", Flag(false)),
     ("autoindent", "ai", Flag(false)),
     ("autoprint", "ap", Flag(true)),
@@ -38,6 +42,9 @@ const OPTIONS: &[Entry] = &[
     ("backupdir", "bdir", Text(b".,~/tmp,~/")),
     ("backupext", "bex", Text(b"~")),
     ("backupskip", "bsk", Text(b"/tmp/*")),
+    ("balloondelay", "bdlay", Number(600)),
+    ("balloonevalterm", "bevalterm", Flag(false)),
+    ("balloonexpr", "bexpr", Text(b"")),
     ("beautify", "bf", Flag(false)),
     ("belloff", "bo", Text(b"")),
     ("binary", "bin", Flag(false)),
@@ -45,7 +52,14 @@ const OPTIONS: &[Entry] = &[
     ("breakat", "brk", Text(b" \t!@*-+;:,./?")),
     ("breakindent", "bri", Flag(false)),
     ("breakindentopt", "briopt", Text(b"")),
+    ("bufhidden", "bh", Text(b"")),
     ("buflisted", "bl", Flag(true)),
+    ("buftype", "bt", Text(b"")),
+    ("casemap", "cmp", Text(b"internal,keepascii")),
+    ("cdhome", "cdh", Flag(false)),
+    ("cdpath", "cd", Text(b",,")),
+    ("cedit", "", Text(b"\x06")),
+    ("charconvert", "ccv", Text(b"")),
     ("cindent", "cin", Flag(false)),
     ("cinkeys", "cink", Text(b"0{,0},0),0],:,0#,!^F,o,O,e")),
     ("cinoptions", "cino", Text(b"")),
@@ -61,21 +75,41 @@ const OPTIONS: &[Entry] = &[
     ),
     ("commentstring", "cms", Text(b"/* %s */")),
     ("complete", "cpt", Text(b".,w,b,u,i")),
+    ("completefunc", "cfu", Text(b"")),
+    ("completefuzzycollect", "cfc", Text(b"")),
+    ("completeitemalign", "cia", Text(b"abbr,kind,menu")),
     ("completeopt", "cot", Text(b"menu,preview")),
+    ("completepopup", "cpp", Text(b"")),
+    ("concealcursor", "cocu", Text(b"")),
+    ("conceallevel", "cole", Number(0)),
     ("confirm", "cf", Flag(false)),
     ("copyindent", "ci", Flag(false)),
+    ("cryptmethod", "cm", Text(b"blowfish2")),
     ("cursorbind", "crb", Flag(false)),
     ("cursorcolumn", "cuc", Flag(false)),
     ("cursorline", "cul", Flag(false)),
     ("cursorlineopt", "culopt", Text(b"number,line")),
+    ("debug", "", Text(b"")),
+    ("define", "def", Text(b"^\\s*#\\s*define")),
+    ("delcombine", "deco", Flag(false)),
+    ("dictionary", "dict", Text(b"")),
+    ("diff", "", Flag(false)),
+    ("diffexpr", "dex", Text(b"")),
+    ("diffopt", "dip", Text(b"internal,filler,closeoff")),
     ("digraph", "dg", Flag(false)),
     ("directory", "dir", Text(b"")),
     ("display", "dy", Text(b"")),
+    ("eadirection", "ead", Text(b"both")),
     ("edcompatible", "ed", Flag(false)),
+    ("endoffile", "eof", Flag(false)),
     ("endofline", "eol", Flag(true)),
     ("equalalways", "ea", Flag(true)),
     ("equalprg", "ep", Text(b"")),
     ("errorbells", "eb", Flag(false)),
+    ("errorfile", "ef", Text(b"errors.err")),
+    ("errorformat", "efm", Text(b"")),
+    ("eventignore", "ei", Text(b"")),
+    ("eventignorewin", "eiw", Text(b"")),
     ("expandtab", "et", Flag(false)),
     ("exrc", "", Flag(false)),
     ("fileencoding", "fenc", Text(b"")),
@@ -88,6 +122,7 @@ const OPTIONS: &[Entry] = &[
     ("fileformats", "ffs", Text(b"unix,dos")),
     ("filetype", "ft", Text(b"")),
     ("fillchars", "fcs", Text(b"vert:|,fold:-,eob:~,lastline:@")),
+    ("findfunc", "ffu", Text(b"")),
     ("fixendofline", "fixeol", Flag(true)),
     ("foldclose", "fcl", Text(b"")),
     ("foldcolumn", "fdc", Number(0)),
@@ -106,30 +141,77 @@ const OPTIONS: &[Entry] = &[
         Text(b"block,hor,mark,percent,quickfix,search,tag,undo"),
     ),
     ("foldtext", "fdt", Text(b"foldtext()")),
+    ("formatexpr", "fex", Text(b"")),
+    (
+        "formatlistpat",
+        "flp",
+        Text(b"^\\s*\\d\\+[\\]:.)}\\t ]\\s*"),
+    ),
     ("formatoptions", "fo", Text(b"tcq")),
     ("formatprg", "fp", Text(b"")),
+    ("fsync", "fs", Flag(true)),
     ("gdefault", "gd", Flag(false)),
+    ("grepformat", "gfm", Text(b"%f:%l:%m,%f:%l%m,%f  %l%m")),
+    ("grepprg", "gp", Text(b"grep -n $* /dev/null")),
+    ("guicursor", "gcr", Text(b"")),
+    ("helpfile", "hf", Text(b"")),
+    ("helpheight", "hh", Number(20)),
+    ("helplang", "hlg", Text(b"")),
     ("hidden", "hid", Flag(false)),
+    ("highlight", "hl", Text(b"")),
     ("history", "hi", Number(50)),
     ("hlsearch", "hls", Flag(false)),
+    ("icon", "", Flag(false)),
+    ("iconstring", "", Text(b"")),
     ("ignorecase", "ic", Flag(false)),
+    ("imcmdline", "imc", Flag(false)),
+    ("imdisable", "imd", Flag(false)),
+    ("iminsert", "imi", Number(0)),
+    ("imsearch", "ims", Number(usize::MAX)),
+    ("include", "inc", Text(b"^\\s*#\\s*include")),
+    ("includeexpr", "inex", Text(b"")),
     ("incsearch", "is", Flag(false)),
     ("indentexpr", "inde", Text(b"")),
+    ("indentkeys", "indk", Text(b"0{,0},0),0],:,0#,!^F,o,O,e")),
+    ("infercase", "inf", Flag(false)),
+    ("insertmode", "im", Flag(false)),
+    ("isfname", "isf", Text(b"@,48-57,/,.,-,_,+,,,#,$,%,~,=")),
+    ("isident", "isi", Text(b"@,48-57,_,192-255")),
     ("iskeyword", "isk", Text(b"@,48-57,_,192-255")),
+    ("isprint", "isp", Text(b"@,161-255")),
     ("joinspaces", "js", Flag(true)),
+    ("jumpoptions", "jop", Text(b"")),
+    ("keymap", "kmp", Text(b"")),
+    ("keymodel", "km", Text(b"")),
     ("keywordprg", "kp", Text(b"man")),
+    ("langmap", "lmap", Text(b"")),
+    ("langmenu", "lm", Text(b"")),
+    ("langnoremap", "lnr", Flag(true)),
+    ("langremap", "lrm", Flag(false)),
     ("laststatus", "ls", Number(1)),
     ("lazyredraw", "lz", Flag(false)),
     ("linebreak", "lbr", Flag(false)),
+    ("lisp", "", Flag(false)),
+    ("lispoptions", "lop", Text(b"")),
+    ("lispwords", "lw", Text(b"")),
     ("list", "", Flag(false)),
     ("listchars", "lcs", Text(b"eol:$")),
+    ("loadplugins", "lpl", Flag(true)),
     ("magic", "", Flag(true)),
+    ("makeef", "mef", Text(b"")),
+    ("makeencoding", "menc", Text(b"")),
+    ("makeprg", "mp", Text(b"make")),
     ("matchpairs", "mps", Text(b"(:),{:},[:]")),
     ("matchtime", "mat", Number(5)),
     ("maxfuncdepth", "mfd", Number(100)),
+    ("maxmapdepth", "mmd", Number(1000)),
     ("maxmempattern", "mmp", Number(1000)),
+    ("menuitems", "mis", Number(25)),
     ("mesg", "", Flag(true)),
+    ("messagesopt", "mopt", Text(b"hit-enter,history:500")),
+    ("mkspellmem", "msm", Text(b"460000,2000,500")),
     ("modeline", "ml", Flag(false)),
+    ("modelineexpr", "mle", Flag(false)),
     ("modelines", "mls", Number(5)),
     ("modifiable", "ma", Flag(true)),
     ("modified", "mod", Flag(false)),
@@ -140,6 +222,8 @@ const OPTIONS: &[Entry] = &[
     ("nrformats", "nf", Text(b"bin,octal,hex")),
     ("number", "nu", Flag(false)),
     ("numberwidth", "nuw", Number(4)),
+    ("omnifunc", "ofu", Text(b"")),
+    ("operatorfunc", "opfunc", Text(b"")),
     ("packpath", "pp", Text(b"~/.vim,~/.vim/after")),
     (
         "paragraphs",
@@ -148,16 +232,32 @@ const OPTIONS: &[Entry] = &[
     ),
     ("paste", "", Flag(false)),
     ("pastetoggle", "pt", Text(b"")),
+    ("patchexpr", "pex", Text(b"")),
+    ("patchmode", "pm", Text(b"")),
     ("path", "pa", Text(b".,/usr/include,,")),
     ("preserveindent", "pi", Flag(false)),
+    ("previewheight", "pvh", Number(12)),
+    ("previewpopup", "pvp", Text(b"")),
+    ("previewwindow", "pvw", Flag(false)),
+    ("printdevice", "pdev", Text(b"")),
+    ("printencoding", "penc", Text(b"")),
+    ("printfont", "pfn", Text(b"courier")),
+    ("printheader", "pheader", Text(b"%<%f%h%m%=Page %N")),
+    ("printoptions", "popt", Text(b"")),
     ("prompt", "", Flag(true)),
     ("pumheight", "ph", Number(0)),
     ("pumwidth", "pw", Number(15)),
+    ("quickfixtextfunc", "qftf", Text(b"")),
+    ("quoteescape", "qe", Text(b"\\")),
     ("readonly", "ro", Flag(false)),
     ("redraw", "", Flag(false)),
+    ("redrawtime", "rdt", Number(2000)),
     ("relativenumber", "rnu", Flag(false)),
     ("remap", "", Flag(true)),
     ("report", "", Number(2)),
+    ("revins", "ri", Flag(false)),
+    ("rightleft", "rl", Flag(false)),
+    ("rightleftcmd", "rlc", Text(b"search")),
     ("ruler", "ru", Flag(true)),
     ("rulerformat", "ruf", Text(b"")),
     ("runtimepath", "rtp", Text(b"~/.vim,~/.vim/after")),
@@ -168,12 +268,28 @@ const OPTIONS: &[Entry] = &[
     ("scrollopt", "sbo", Text(b"ver,jump")),
     ("sections", "sect", Text(b"SHNHH HUnhsh")),
     ("secure", "", Flag(false)),
+    ("selectmode", "slm", Text(b"")),
+    (
+        "sessionoptions",
+        "ssop",
+        Text(b"blank,buffers,curdir,folds,help,options,tabpages,winsize,terminal"),
+    ),
     ("shell", "sh", Text(b"sh")),
+    ("shellcmdflag", "shcf", Text(b"-c")),
+    ("shellpipe", "sp", Text(b"2>&1| tee")),
+    ("shellquote", "shq", Text(b"")),
+    ("shellredir", "srr", Text(b">%s 2>&1")),
+    ("shelltemp", "stmp", Flag(true)),
+    ("shellxescape", "sxe", Text(b"")),
+    ("shellxquote", "sxq", Text(b"")),
     ("shiftround", "sr", Flag(false)),
     ("shiftwidth", "sw", Number(8)),
     ("shortmess", "shm", Text(b"filnxtToOS")),
+    ("shortname", "sn", Flag(false)),
     ("showbreak", "sbr", Text(b"")),
     ("showcmd", "sc", Flag(false)),
+    ("showcmdloc", "sloc", Text(b"last")),
+    ("showfulltag", "sft", Flag(false)),
     ("showmatch", "sm", Flag(false)),
     ("showmode", "smd", Flag(true)),
     ("showtabline", "stal", Number(1)),
@@ -184,7 +300,14 @@ const OPTIONS: &[Entry] = &[
     ("smartcase", "scs", Flag(false)),
     ("smartindent", "si", Flag(false)),
     ("smarttab", "sta", Flag(false)),
+    ("smoothscroll", "sms", Flag(false)),
     ("softtabstop", "sts", Number(0)),
+    ("spell", "", Flag(false)),
+    ("spellcapcheck", "spc", Text(b"[.?!]\\_[\\])'\"\t ]\\+")),
+    ("spellfile", "spf", Text(b"")),
+    ("spelllang", "spl", Text(b"en")),
+    ("spelloptions", "spo", Text(b"")),
+    ("spellsuggest", "sps", Text(b"best")),
     ("splitbelow", "sb", Flag(false)),
     ("splitright", "spr", Flag(false)),
     ("startofline", "sol", Flag(true)),
@@ -210,20 +333,30 @@ const OPTIONS: &[Entry] = &[
     ("t_SR", "", Text(b"")),
     ("t_ut", "", Text(b"y")),
     ("t_vb", "", Text(b"\x1b[?5h\x1b[?5l")),
+    ("tabclose", "tcl", Text(b"")),
     ("tabline", "tal", Text(b"")),
     ("tabpagemax", "tpm", Number(10)),
     ("tabstop", "ts", Number(8)),
     ("tagcase", "tc", Text(b"followic")),
+    ("tagfunc", "tfu", Text(b"")),
     ("taglength", "tl", Number(0)),
     ("tags", "tag", Text(b"./tags,./TAGS,tags,TAGS")),
     ("term", "", Text(b"")),
+    ("termbidi", "tbidi", Flag(false)),
     ("termguicolors", "tgc", Flag(false)),
+    ("termwinkey", "twk", Text(b"")),
+    ("termwinscroll", "twsl", Number(10000)),
+    ("termwinsize", "tws", Text(b"")),
     ("terse", "", Flag(false)),
     ("textwidth", "tw", Number(0)),
+    ("thesaurus", "tsr", Text(b"")),
+    ("thesaurusfunc", "tsrfu", Text(b"")),
     ("tildeop", "top", Flag(false)),
     ("timeout", "to", Flag(true)),
     ("timeoutlen", "tm", Number(1000)),
     ("title", "", Flag(false)),
+    ("titlelen", "", Number(85)),
+    ("titleold", "", Text(b"")),
     ("titlestring", "", Text(b"")),
     ("ttimeout", "", Flag(true)),
     ("ttimeoutlen", "ttm", Number(100)),
@@ -235,6 +368,11 @@ const OPTIONS: &[Entry] = &[
     ("undoreload", "ur", Number(10_000)),
     ("updatecount", "uc", Number(200)),
     ("updatetime", "ut", Number(4000)),
+    ("varsofttabstop", "vsts", Text(b"")),
+    ("vartabstop", "vts", Text(b"")),
+    ("verbosefile", "vfile", Text(b"")),
+    ("viewdir", "vdir", Text(b"~/.vim/view")),
+    ("viewoptions", "vop", Text(b"folds,options,cursor,curdir")),
     ("viminfo", "vi", Text(b"'100,<50,s10,h")),
     ("viminfofile", "vif", Text(b"")),
     ("virtualedit", "ve", Text(b"")),
@@ -247,7 +385,11 @@ const OPTIONS: &[Entry] = &[
     ("wildignorecase", "wic", Flag(false)),
     ("wildmenu", "wmnu", Flag(false)),
     ("wildmode", "wim", Text(b"full")),
+    ("wincolor", "wcr", Text(b"")),
     ("window", "", Number(0)),
+    ("winfixbuf", "wfb", Flag(false)),
+    ("winfixheight", "wfh", Flag(false)),
+    ("winfixwidth", "wfw", Flag(false)),
     ("winheight", "wh", Number(1)),
     ("winwidth", "wiw", Number(20)),
     ("wrap", "", Flag(true)),
@@ -256,6 +398,7 @@ const OPTIONS: &[Entry] = &[
     ("write", "", Flag(true)),
     ("writeany", "wa", Flag(false)),
     ("writebackup", "wb", Flag(true)),
+    ("writedelay", "wd", Number(0)),
 ];
 
 /// Options of Vim that have one value here. Another one is taken without an error, and changes
@@ -264,8 +407,6 @@ const OPTIONS: &[Entry] = &[
 const FIXED: &[(&str, &str, &[&str])] = &[
     ("ambiwidth", "ambw", &["=single"]),
     ("backspace", "bs", &["=indent,eol,start", "=2", "=3"]),
-    ("bufhidden", "bh", &["="]),
-    ("buftype", "bt", &["="]),
     ("compatible", "cp", &["no"]),
     ("cpoptions", "cpo", &["=aABceFs"]),
     ("emoji", "emo", &[""]),
@@ -285,56 +426,173 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("winminwidth", "wmw", &["=1"]),
 ];
 
-/// The other options of Vim. They are taken without an error and are not here.
+/// The other options of Vim, most of them for windows of its own, other systems, or other
+/// languages of scripts. They are taken without an error and are not here.
 const HIDDEN: &[(&str, DefaultValue)] = &[
     (
         "\
-    allowrevins ari altkeymap akm antialias anti arabic arab arabicshape arshape autoshelldir \
-    asd ballooneval beval balloonevalterm bevalterm bioskey biosk cdhome cdh conskey consk \
-    cscoperelative csre cscopetag cst cscopeverbose csverb delcombine deco diff endoffile eof \
-    fkmap fk fsync fs guipty hkmap hk hkmapp hkp icon imcmdline imc imdisable imd infercase \
-    inf insertmode im langnoremap lnr langremap lrm lisp loadplugins lpl macatsui modelineexpr \
-    mle mousefocus mousef mousehide mh mousemoveevent mousemev opendevice odev previewwindow \
-    pvw restorescreen rs revins ri rightleft rl scrollfocus scf shellslash ssl shelltemp stmp \
-    shortname sn showfulltag sft smoothscroll sms spell termbidi tbidi textauto ta textmode tx \
-    ttybuiltin tbi weirdinvert wiv winfixbuf wfb winfixheight wfh winfixwidth wfw xtermcodes",
+    ballooneval beval mousefocus mousef mousehide mh mousemoveevent mousemev scrollfocus scf \
+    altkeymap akm antialias anti autoshelldir asd bioskey biosk conskey consk cscoperelative \
+    csre cscopetag cst cscopeverbose csverb fkmap fk guipty hkmap hk hkmapp hkp macatsui \
+    opendevice odev restorescreen rs shellslash ssl textauto ta textmode tx ttybuiltin tbi \
+    weirdinvert wiv xtermcodes",
         Flag(false),
     ),
     (
         "\
-    aleph al balloondelay bdlay columns co conceallevel cole cscopepathcomp cspc \
-    cscopetagorder csto guiheadroom ghr helpheight hh iminsert imi imsearch ims imstyle imst \
-    lines linespace lsp maxcombine mco maxmapdepth mmd maxmem mm \
-    maxmemtot mmt menuitems mis mzquantum mzq previewheight pvh pyxversion \
-    pyx redrawtime rdt shelltype st termwinscroll twsl titlelen ttyscroll tsl writedelay wd",
+    linespace lsp \
+    columns co cscopepathcomp cspc cscopetagorder csto guiheadroom ghr imstyle imst lines \
+    maxcombine mco maxmem mm maxmemtot mmt mzquantum mzq pyxversion pyx shelltype st ttyscroll \
+    tsl",
         Number(0),
     ),
     (
         "\
-    balloonexpr bexpr browsedir bsdir casemap cmp cdpath cd cedit charconvert ccv clipboard cb \
-    completefunc cfu completefuzzycollect cfc completeitemalign cia completepopup cpp \
-    completeslash csl concealcursor cocu cryptmethod cm cscopeprg csprg cscopequickfix csqf \
-    debug define def dictionary dict diffexpr dex diffopt dip eadirection ead errorfile ef \
-    errorformat efm eventignore ei eventignorewin eiw findfunc ffu formatexpr fex \
-    formatlistpat flp grepformat gfm grepprg gp guicursor gcr guifont gfn guifontset gfs \
-    guifontwide gfw guiligatures gli guioptions go guitablabel gtl guitabtooltip gtt helpfile \
-    hf helplang hlg highlight hl iconstring imactivatefunc imaf imactivatekey imak \
-    imstatusfunc imsf include inc includeexpr inex indentkeys indk isfname isf isident isi \
-    isprint isp jumpoptions jop keymap kmp keymodel km keyprotocol kpc langmap lmap langmenu \
-    lm lispoptions lop lispwords lw luadll makeef mef makeencoding menc makeprg mp messagesopt \
-    mopt mkspellmem msm mouseshape mouses mzschemedll mzschemegcdll omnifunc ofu operatorfunc \
-    opfunc osfiletype oft patchexpr pex patchmode pm perldll previewpopup pvp printdevice pdev \
-    printencoding penc printexpr pexpr printfont pfn printheader pheader printmbcharset pmbcs \
-    printmbfont pmbfn printoptions popt pythondll pythonhome pythonthreedll pythonthreehome \
-    quickfixtextfunc qftf quoteescape qe renderoptions rop rightleftcmd rlc rubydll selectmode \
-    slm sessionoptions ssop shellcmdflag shcf shellpipe sp shellquote shq shellredir srr \
-    shellxescape sxe shellxquote sxq showcmdloc sloc spellcapcheck spc spellfile spf spelllang \
-    spl spelloptions spo spellsuggest sps tabclose tcl tagfunc tfu tcldll termwinkey twk \
-    termwinsize tws termwintype twt thesaurus tsr thesaurusfunc tsrfu titleold toolbar tb \
-    toolbariconsize tbis ttytype tty varsofttabstop vsts vartabstop vts verbosefile vfile \
-    viewdir vdir viewoptions vop winaltkeys wak wincolor wcr winptydll",
+    browsedir bsdir clipboard cb guifont gfn guifontwide gfw guioptions go toolbar tb toolbariconsize tbis winaltkeys wak \
+    completeslash csl cscopeprg csprg cscopequickfix csqf guifontset gfs guiligatures gli \
+    guitablabel gtl guitabtooltip gtt imactivatefunc imaf imactivatekey imak imstatusfunc imsf \
+    keyprotocol kpc luadll mouseshape mouses mzschemedll mzschemegcdll osfiletype oft perldll \
+    printexpr pexpr printmbcharset pmbcs printmbfont pmbfn pythondll pythonhome pythonthreedll \
+    pythonthreehome renderoptions rop rubydll tcldll termwintype twt ttytype tty winptydll",
         Text(b""),
     ),
+];
+
+/// Options that a script can set and read, and that change nothing else here. A modeline does not
+/// reach those that all files share.
+const KEPT: &[&str] = &[
+    "aleph",
+    "allowrevins",
+    "arabic",
+    "arabicshape",
+    "balloondelay",
+    "balloonevalterm",
+    "balloonexpr",
+    "casemap",
+    "cdhome",
+    "cdpath",
+    "cedit",
+    "charconvert",
+    "completefunc",
+    "completefuzzycollect",
+    "completeitemalign",
+    "completepopup",
+    "concealcursor",
+    "conceallevel",
+    "cryptmethod",
+    "debug",
+    "define",
+    "delcombine",
+    "dictionary",
+    "diff",
+    "diffexpr",
+    "diffopt",
+    "eadirection",
+    "endoffile",
+    "errorfile",
+    "errorformat",
+    "eventignore",
+    "eventignorewin",
+    "findfunc",
+    "formatexpr",
+    "formatlistpat",
+    "fsync",
+    "grepformat",
+    "grepprg",
+    "guicursor",
+    "helpfile",
+    "helpheight",
+    "helplang",
+    "highlight",
+    "icon",
+    "iconstring",
+    "imcmdline",
+    "imdisable",
+    "iminsert",
+    "imsearch",
+    "include",
+    "includeexpr",
+    "indentkeys",
+    "infercase",
+    "insertmode",
+    "isfname",
+    "isident",
+    "isprint",
+    "jumpoptions",
+    "keymap",
+    "keymodel",
+    "langmap",
+    "langmenu",
+    "langnoremap",
+    "langremap",
+    "lisp",
+    "lispoptions",
+    "lispwords",
+    "makeef",
+    "makeencoding",
+    "makeprg",
+    "maxmapdepth",
+    "menuitems",
+    "messagesopt",
+    "mkspellmem",
+    "modelineexpr",
+    "omnifunc",
+    "operatorfunc",
+    "patchexpr",
+    "patchmode",
+    "previewheight",
+    "previewpopup",
+    "previewwindow",
+    "printdevice",
+    "printencoding",
+    "printfont",
+    "printheader",
+    "printoptions",
+    "quickfixtextfunc",
+    "quoteescape",
+    "redrawtime",
+    "revins",
+    "rightleft",
+    "rightleftcmd",
+    "selectmode",
+    "sessionoptions",
+    "shellcmdflag",
+    "shellpipe",
+    "shellquote",
+    "shellredir",
+    "shelltemp",
+    "shellxescape",
+    "shellxquote",
+    "shortname",
+    "showcmdloc",
+    "showfulltag",
+    "smoothscroll",
+    "spell",
+    "spellcapcheck",
+    "spellfile",
+    "spelllang",
+    "spelloptions",
+    "spellsuggest",
+    "tabclose",
+    "tagfunc",
+    "termbidi",
+    "termwinkey",
+    "termwinscroll",
+    "termwinsize",
+    "thesaurus",
+    "thesaurusfunc",
+    "titlelen",
+    "titleold",
+    "varsofttabstop",
+    "vartabstop",
+    "verbosefile",
+    "viewdir",
+    "viewoptions",
+    "wincolor",
+    "winfixbuf",
+    "winfixheight",
+    "winfixwidth",
+    "writedelay",
 ];
 
 /// The options whose names start with a word, or whose short names do if there are none of
@@ -362,8 +620,16 @@ pub(crate) fn names(start: &[u8], flags: bool) -> Vec<&'static str> {
 /// Numbers that can be below 0. The others are never read as such, so these are kept as they
 /// are in two's complement.
 const SIGNED: &[&str] = &[
-    "foldlevelstart", "mousetime", "scrolljump", "scrolloff", "sidescrolloff", "ttimeoutlen",
-    "undolevels", "undoreload",
+    "imsearch",
+    "softtabstop",
+    "foldlevelstart",
+    "mousetime",
+    "scrolljump",
+    "scrolloff",
+    "sidescrolloff",
+    "ttimeoutlen",
+    "undolevels",
+    "undoreload",
 ];
 
 /// Options whose value is a key.
@@ -441,18 +707,45 @@ static SLOTS: [u16; 1024] = {
 };
 
 /// Those whose value is code, or has some in it.
-const CODE: [&str; 7] = [
+const CODE: &[&str] = &[
+    "balloonexpr",
+    "charconvert",
+    "completefunc",
+    "diffexpr",
+    "findfunc",
     "foldexpr",
     "foldtext",
+    "formatexpr",
+    "includeexpr",
     "indentexpr",
+    "omnifunc",
+    "operatorfunc",
+    "patchexpr",
+    "quickfixtextfunc",
     "rulerformat",
     "statusline",
     "tabline",
+    "tagfunc",
+    "thesaurusfunc",
     "titlestring",
+];
+/// Those whose value is the name of a function, or a Funcref.
+const CALLS: &[&str] = &[
+    "completefunc",
+    "findfunc",
+    "omnifunc",
+    "operatorfunc",
+    "quickfixtextfunc",
+    "tagfunc",
+    "thesaurusfunc",
 ];
 /// So many pieces of code the sandbox can give them.
 const MOST_BOXED: usize = 10_000;
 
+/// Whether an option is one that is on or off.
+pub(crate) fn is_flag(name: &str) -> bool {
+    matches!(lookup(name.as_bytes()), Some((_, _, Flag(_))))
+}
 fn lookup(key: &[u8]) -> Option<Entry> {
     let slots = SLOTS[slot(key)..].iter().chain(&SLOTS);
     let mut named = slots.map_while(|&at| OPTIONS.get(usize::from(at)).copied());
@@ -465,6 +758,47 @@ fn lookup(key: &[u8]) -> Option<Entry> {
 /// Options that each file has values of its own for, or each window that shows one. The
 /// form is not here, because a text has its own wherever it is.
 const LOCAL: &[&str] = &[
+    "arabic",
+    "bufhidden",
+    "buftype",
+    "completefunc",
+    "concealcursor",
+    "conceallevel",
+    "diff",
+    "endoffile",
+    "eventignorewin",
+    "formatexpr",
+    "formatlistpat",
+    "iminsert",
+    "imsearch",
+    "includeexpr",
+    "indentkeys",
+    "infercase",
+    "keymap",
+    "lisp",
+    "lispoptions",
+    "omnifunc",
+    "previewwindow",
+    "quoteescape",
+    "rightleft",
+    "rightleftcmd",
+    "shortname",
+    "smoothscroll",
+    "spell",
+    "spellcapcheck",
+    "spellfile",
+    "spelllang",
+    "spelloptions",
+    "tagfunc",
+    "termwinkey",
+    "termwinscroll",
+    "termwinsize",
+    "varsofttabstop",
+    "vartabstop",
+    "wincolor",
+    "winfixbuf",
+    "winfixheight",
+    "winfixwidth",
     "autoindent",
     "colorcolumn",
     "cursorcolumn",
@@ -532,19 +866,112 @@ fn option_of(setting: &[u8]) -> Option<Entry> {
         bare.or_else(|| name.strip_prefix(b"inv")).and_then(lookup)
     })
 }
+/// Whether a setting is of the option with this name.
+pub(crate) fn is_option(setting: &[u8], name: &str) -> bool {
+    option_of(setting).is_some_and(|entry| entry.0 == name)
+}
 /// Whether that is one that each window has a value of its own for.
 pub(crate) fn is_of_window(setting: &[u8]) -> bool {
     option_of(setting).is_some_and(|(name, ..)| OF_WINDOW.contains(&name))
 }
-/// Why a file cannot set an option in a modeline. It can set one that each file has of its own,
-/// but no expression, which would run what the file says. One that is not here says so itself.
+/// All that a file can set in a modeline: how its own text is shown and typed. A file can come
+/// from anywhere, so nothing is here that runs something, names another file, keeps events from
+/// their commands, or lets text or its copy go. An option that is new is refused until somebody
+/// adds it. Vim's reference manual allows each of these in a modeline, and some more.
+const HARMLESS: &[&str] = &[
+    "arabic",
+    "autoindent",
+    "binary",
+    "bomb",
+    "breakindent",
+    "cindent",
+    "cinkeys",
+    "cinoptions",
+    "cinscopedecls",
+    "cinwords",
+    "colorcolumn",
+    "comments",
+    "commentstring",
+    "concealcursor",
+    "conceallevel",
+    "copyindent",
+    "cursorcolumn",
+    "cursorline",
+    "cursorlineopt",
+    "endoffile",
+    "expandtab",
+    "fileformat",
+    "filetype",
+    "fixendofline",
+    "foldcolumn",
+    "foldenable",
+    "foldignore",
+    "foldlevel",
+    "foldmarker",
+    "foldmethod",
+    "foldminlines",
+    "foldnestmax",
+    "formatlistpat",
+    "formatoptions",
+    "iminsert",
+    "imsearch",
+    "indentkeys",
+    "infercase",
+    "iskeyword",
+    "linebreak",
+    "lisp",
+    "lispoptions",
+    "list",
+    "matchpairs",
+    "modifiable",
+    "nrformats",
+    "number",
+    "numberwidth",
+    "preserveindent",
+    "quoteescape",
+    "readonly",
+    "relativenumber",
+    "rightleft",
+    "rightleftcmd",
+    "shiftwidth",
+    "shortname",
+    "signcolumn",
+    "smartindent",
+    "smoothscroll",
+    "softtabstop",
+    "spell",
+    "spellcapcheck",
+    "spelllang",
+    "spelloptions",
+    "suffixesadd",
+    "synmaxcol",
+    "syntax",
+    "tabstop",
+    "textwidth",
+    "varsofttabstop",
+    "vartabstop",
+    "wincolor",
+    "wrap",
+    "wrapmargin",
+];
+/// Why a file cannot set an option in a modeline.
 pub(crate) fn refused_here(setting: &[u8]) -> Option<&'static str> {
     match option_of(setting) {
+        Some((name, ..)) if HARMLESS.contains(&name) => None,
         Some((name, ..)) if CODE.contains(&name) => Some(super::modelines::NOT_RUN),
-        Some((name, ..)) if LOCAL.contains(&name) => None,
-        Some(("fileformat" | "bomb", ..)) | None => None,
-        _ => Some(super::modelines::NOT_HERE),
+        Some(_) => Some(super::modelines::NOT_HERE),
+        // The name of no option, or of one that has a single value here.
+        None => {
+            let word = |b: &&u8| b.is_ascii_alphanumeric() || **b == b'_';
+            let (name, rest) = setting.split_at(setting.iter().take_while(word).count());
+            Some(fixed(name, rest).err().unwrap_or(super::modelines::NOT_HERE))
+        }
     }
+}
+/// Whether a modeline names an option that changes nothing, and that all files share.
+pub(crate) fn passes_by(setting: &[u8]) -> bool {
+    let is_kept = |name| KEPT.contains(&name) && !LOCAL.contains(&name) && !CODE.contains(&name);
+    option_of(setting).is_some_and(|(name, ..)| is_kept(name))
 }
 /// Options that have names of files. Here ~ stays in them until they are used, where Vim takes
 /// it for the home folder when they are set, so that a script gets the whole names of both.
@@ -564,6 +991,22 @@ const OF_FILES: &[&str] = &[
 ];
 /// Options that each window has values of its own for.
 const OF_WINDOW: &[&str] = &[
+    "arabic",
+    "concealcursor",
+    "conceallevel",
+    "diff",
+    "eventignorewin",
+    "previewwindow",
+    "rightleft",
+    "rightleftcmd",
+    "smoothscroll",
+    "spell",
+    "termwinkey",
+    "termwinsize",
+    "wincolor",
+    "winfixbuf",
+    "winfixheight",
+    "winfixwidth",
     "colorcolumn",
     "cursorcolumn",
     "cursorline",
@@ -594,6 +1037,18 @@ const OF_WINDOW: &[&str] = &[
 /// Options with one value for all, in the place of which a file can have its own: Vim's
 /// reference manual, global-local.
 const OF_FILE_TOO: &[&str] = &[
+    "balloonexpr",
+    "define",
+    "dictionary",
+    "errorformat",
+    "findfunc",
+    "grepprg",
+    "include",
+    "lispwords",
+    "makeencoding",
+    "makeprg",
+    "thesaurus",
+    "thesaurusfunc",
     "autoread",
     "backupcopy",
     "completeopt",
@@ -605,6 +1060,7 @@ const OF_FILE_TOO: &[&str] = &[
     "tags",
 ];
 /// The same for a window.
+const OF_WINDOW_ALONE: [&str; 4] = ["previewwindow", "winfixbuf", "winfixheight", "winfixwidth"];
 const OF_WINDOW_TOO: &[&str] = &[
     "fillchars",
     "listchars",
@@ -664,10 +1120,16 @@ pub struct Local {
 }
 
 impl Local {
+    pub(crate) fn drop_text(&mut self, name: &str) {
+        self.strings.remove(name);
+    }
+    pub(crate) fn text(&self, name: &str) -> &[u8] {
+        self.strings.get(name).map_or(b"", |held| &held.text)
+    }
     pub(crate) fn is_readonly(&self) -> bool {
         self.flag("readonly").unwrap_or(false)
     }
-    pub(crate) fn flag(&self, name: &str) -> Option<bool> {
+    pub fn flag(&self, name: &str) -> Option<bool> {
         self.flags.get(name).copied()
     }
 }
@@ -757,7 +1219,7 @@ impl Settings {
         let mut fresh = self.fresh.clone();
         fresh.flags.insert("readonly", self.only_read);
         // The kind of a text is found out for each one.
-        for name in ["filetype", "syntax"] {
+        for name in ["bufhidden", "buftype", "filetype", "syntax"] {
             fresh.strings.remove(name);
         }
         fresh
@@ -802,6 +1264,24 @@ impl Editor {
         let mut local = self.some_of(LOCAL);
         local.own = self.settings.own.clone();
         local
+    }
+    /// A new window does not have the options that are for the one it comes from: Vim's
+    /// reference manual, local-noglobal.
+    pub fn loosen_window(&mut self) {
+        for name in OF_WINDOW_ALONE {
+            self.settings.fresh.flags.remove(name);
+            if self.flag(name) {
+                self.settings.flags.insert(name, false);
+                self.settings.version += 1;
+            }
+        }
+    }
+    /// Use the options of another file, but keep those that belong to the window alone.
+    pub(crate) fn set_local_of_file(&mut self, mut local: Local) {
+        for name in OF_WINDOW_ALONE {
+            local.flags.insert(name, self.stored_flag(name));
+        }
+        self.set_local(local);
     }
     /// The values of the options that belong to the window.
     pub fn window_options(&self) -> Local {
@@ -989,6 +1469,8 @@ impl Editor {
         }
         match name {
             "scrolloff" | "sidescrolloff" => self.signed(name).max(0) as usize,
+            // Vim's reference manual: below 0 it is what shiftwidth is.
+            "softtabstop" if self.signed(name) < 0 => self.shift_width(),
             _ => self.stored_number(name),
         }
     }
@@ -1079,6 +1561,12 @@ impl Editor {
     pub(crate) fn set_text(&mut self, key: &'static str, value: Vec<u8>) {
         self.set_held(key, Held { text: value, boxed: false });
     }
+    /// The same for this file or window only.
+    pub(crate) fn set_text_here(&mut self, key: &'static str, value: Vec<u8>) {
+        let scope = std::mem::replace(&mut self.settings.scope, Scope::Local);
+        self.set_text(key, value);
+        self.settings.scope = scope;
+    }
     fn set_held(&mut self, key: &'static str, held: Held) {
         if !self.is_for_all(key) {
             // An empty one stands for the one for all.
@@ -1094,6 +1582,10 @@ impl Editor {
         match key {
             "fileformat" => form.ends = Format::from_name(&held.text).unwrap_or_default(),
             "fileencoding" => form.encoding = Encoding::from_name(&held.text).unwrap_or_default(),
+            "buftype" => {
+                self.buffer.passing = super::buffers::is_passing(&held.text);
+                self.settings.strings_mut().insert(key, held);
+            }
             "background" => {
                 self.settings.strings_mut().insert(key, held);
                 self.background_changed();
@@ -1398,7 +1890,14 @@ impl Editor {
         {
             return self.show_option(entry, false, out);
         }
+        let before = self.before_option(key);
         self.change_one(entry, turn, rest, s)?;
+        if key == "syntax" {
+            self.tell_syntax();
+        }
+        if let Some(before) = before {
+            self.tell_option(key, self.settings.scope, before);
+        }
         self.kind_set |= key == "filetype";
         self.settings.touched.push(key);
         let origin = match self.sources.last() {
@@ -1499,6 +1998,9 @@ impl Editor {
                 if matches!(key, "scrolloff" | "sidescrolloff") && n < least {
                     return Err("Expected positive number");
                 }
+                if key == "softtabstop" && n > u16::MAX as isize {
+                    return Err("Column size too large");
+                }
                 if key == "scrolljump" && n < -100 {
                     return Err("E49: Invalid scroll size");
                 }
@@ -1537,6 +2039,16 @@ impl Editor {
                 at += 1;
                 !all[at..].contains(b)
             });
+        }
+        if CODE.contains(&key) && (value.starts_with(b"s:") || value.starts_with(b"<SID>")) {
+            // Vim's reference manual, formatexpr: that is the script that sets it.
+            let end = value.iter().position(|b| *b == b'(').unwrap_or(value.len());
+            let whole = [&self.function_name(&value[..end])[..], &value[end..]].concat();
+            match CALLS.contains(&key) {
+                // Measured: the name of a function stays as it was typed.
+                true => self.hold_as(key, &value, Value::Text(whole)),
+                false => value = whole,
+            }
         }
         let missing = match key {
             "fileencodings" => encodings(&value).err(),
@@ -1756,7 +2268,12 @@ impl Editor {
             (_, Some((_, _, values))) => matches!(values[0], "" | "no"),
             _ => matches!(hidden(name), Some(Flag(_))),
         };
-        let line = match value {
+        let call = lookup(name).filter(|(name, ..)| CALLS.contains(name));
+        let kept = match (call, value) {
+            (Some((key, ..)), Value::Function(_)) => Some(Value::Text(self.hold_call(key, value)?)),
+            _ => None,
+        };
+        let line = match kept.as_ref().unwrap_or(value) {
             value if flag => {
                 let on = value.number()? != 0;
                 [if on { &b""[..] } else { b"no" }, name].concat()
@@ -1877,7 +2394,7 @@ impl Editor {
 /// The largest number of an option, so that two of them can be added wherever they are used.
 const MOST: usize = 1 << 40;
 /// Options whose value is letters, each of them for something.
-const LETTERS: &[&str] = &["formatoptions", "mouse", "shortmess"];
+const LETTERS: &[&str] = &["concealcursor", "formatoptions", "mouse", "shortmess"];
 /// The letters of formatoptions that do something here.
 const FORMATS: &[u8] = b"tcro/q2l1nj,";
 
@@ -1902,6 +2419,39 @@ pub(crate) fn items(value: &[u8]) -> Vec<Vec<u8>> {
 
 /// Options whose value has parts between commas.
 const LISTS: &[&str] = &[
+    "casemap",
+    "cdpath",
+    "completeitemalign",
+    "completepopup",
+    "dictionary",
+    "diffopt",
+    "errorformat",
+    "eventignore",
+    "eventignorewin",
+    "grepformat",
+    "guicursor",
+    "indentkeys",
+    "isfname",
+    "isident",
+    "isprint",
+    "jumpoptions",
+    "keymodel",
+    "langmap",
+    "lispoptions",
+    "lispwords",
+    "messagesopt",
+    "previewpopup",
+    "printoptions",
+    "selectmode",
+    "sessionoptions",
+    "spellfile",
+    "spelllang",
+    "spelloptions",
+    "spellsuggest",
+    "thesaurus",
+    "varsofttabstop",
+    "vartabstop",
+    "viewoptions",
     "backupcopy",
     "backupdir",
     "backupskip",
@@ -2019,12 +2569,21 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
     match key {
         "fileformat" => Format::from_name(value).is_some(),
         "fileformats" => formats(value).is_some(),
-
-        "filetype" => value
+        "bufhidden" => [&b""[..], b"hide", b"unload", b"delete", b"wipe"].contains(&value),
+        "buftype" => {
+            let own: [&[u8]; 4] = [b"", b"acwrite", b"help", b"quickfix"];
+            super::buffers::is_passing(value) || value == b"prompt" || own.contains(&value)
+        }
+        // A name, which commands of events and other scripts put into a command.
+        "filetype" | "syntax" => value
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(b)),
-        // Vim has an expression here, and this one the name of a type.
-        "indentexpr" => value.is_empty() || super::kinds::is_indented(value),
+        "wincolor" => value
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.@".contains(b)),
+        "spelllang" => value
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.,@".contains(b)),
         "mousemodel" => [&b"extend"[..], b"popup", b"popup_setpos"].contains(&value),
         // The others are of terminals that are long gone.
         "ttymouse" => [&b""[..], b"xterm", b"xterm2", b"sgr", b"urxvt"].contains(&value),
@@ -2128,6 +2687,9 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
             known.contains(&part)
         }),
         "background" => [&b"dark"[..], b"light"].contains(&value),
+        "eventignore" | "eventignorewin" => {
+            super::events::can_ignore(value, key == "eventignorewin")
+        }
         "colorcolumn" => value.is_empty() || super::colors::columns(value, 0).is_some(),
         "listchars" => ListChars::parse(value).is_some(),
         "display" => value

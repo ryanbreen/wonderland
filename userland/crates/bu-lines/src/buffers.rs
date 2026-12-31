@@ -113,6 +113,8 @@ pub(crate) struct Other {
     pub known: Known,
     pub(crate) recovery: recovery::Recovery,
     local: Local,
+    /// It was never edited since it is known. It takes the options of a new file once it is.
+    unused: bool,
 }
 
 impl Other {
@@ -129,6 +131,7 @@ impl Other {
             known: Known::default(),
             recovery: Default::default(),
             local,
+            unused: true,
         }
     }
     pub fn is_modified(&self) -> bool {
@@ -145,6 +148,23 @@ pub(crate) struct Leaving {
     pub hide: bool,
     /// The option autowrite counts.
     pub write: bool,
+    /// The option winfixbuf does not count.
+    pub anyway: bool,
+}
+
+/// Whether the option buftype says that nobody saves a text. Measured.
+pub(crate) fn is_passing(kind: &[u8]) -> bool {
+    [&b"nofile"[..], b"nowrite", b"popup", b"terminal"].contains(&kind)
+}
+/// What stands for the name of a text that has none. Measured.
+fn unnamed(kind: &[u8]) -> &'static [u8] {
+    match kind {
+        b"acwrite" | b"nofile" | b"terminal" => b"[Scratch]",
+        b"popup" => b"[Popup]",
+        b"prompt" => b"[Prompt]",
+        b"quickfix" => b"[Location List]",
+        _ => b"[No Name]",
+    }
 }
 
 /// What a command that deletes buffers leaves of them.
@@ -198,9 +218,10 @@ fn lists_of<'a>(
 
 /// From here on a number is that of a file that has a mark or a jump of another session, and
 /// that nobody has opened in this one.
-const KNOWN: usize = usize::MAX / 2;
+pub(crate) const KNOWN: usize = usize::MAX / 2;
 
 /// The place at the start of a text.
+pub(crate) const FIXED: &str = "The window keeps its file, as winfixbuf says";
 const TOP: Option<(usize, usize)> = Some((1, 0));
 
 /// Where a command that goes back to a file puts the cursor there. Measured: a user without
@@ -239,6 +260,53 @@ impl Editor {
         self.name_of(self.other).unwrap_or_default()
     }
     /// A file's name, if there is a file with this number.
+    /// The value of bufhidden or of buftype that a file has.
+    pub(crate) fn kind_of(&self, number: usize, option: &str) -> &[u8] {
+        match self.other_file(number) {
+            Some(other) => other.local.text(option),
+            None if number == self.number => self.value(option),
+            None => b"",
+        }
+    }
+    /// A name for people, also for a text that has none.
+    pub fn called(&self, number: usize) -> &[u8] {
+        let name = self.name_of(number).filter(|name| !name.is_empty());
+        if let Some(name) = name.filter(|_| self.is_help(number)) {
+            // Measured: the folder of the help says nothing.
+            return name.rsplit(|b| *b == b'/').next().unwrap_or(name);
+        }
+        name.unwrap_or_else(|| unnamed(self.kind_of(number, "buftype")))
+    }
+    pub fn is_help(&self, number: usize) -> bool {
+        self.kind_of(number, "buftype") == b"help"
+    }
+    /// Whether the text is one that :write writes nowhere by itself.
+    pub(crate) fn is_apart(&self) -> bool {
+        let kind = self.value("buftype");
+        is_passing(kind) || kind == b"prompt"
+    }
+    /// Whether the text of a file stays, also one that is not saved, when no window shows it any
+    /// more: Vim's reference manual, bufhidden and hidden.
+    pub fn hides(&self, number: usize) -> bool {
+        match self.kind_of(number, "bufhidden") {
+            b"" => self.flag("hidden"),
+            kind => kind == b"hide",
+        }
+    }
+    /// What bufhidden wants of a text that no window shows any more, also after :hide. Text that
+    /// is not saved stays, unless ! said that it can go. One without a file whose buftype says
+    /// that nobody saves it never counts as that.
+    fn farewell(&self, number: usize) -> Option<Deletion> {
+        if self.is_unsaved(number) && self.given_up != Some(number) {
+            return None;
+        }
+        match self.kind_of(number, "bufhidden") {
+            b"unload" => Some(Deletion::Unload),
+            b"delete" => Some(Deletion::Delete),
+            b"wipe" => Some(Deletion::Wipe),
+            _ => None,
+        }
+    }
     pub fn name_of(&self, number: usize) -> Option<&[u8]> {
         if let Some(at) = number.checked_sub(KNOWN) {
             return self.session.files.get(at).map(Vec::as_slice);
@@ -278,6 +346,32 @@ impl Editor {
         let at = self.others.partition_point(|o| o.number < other.number);
         self.others.insert(at, other);
     }
+    /// The same for a file that nobody has named before.
+    fn add_new(&mut self, other: Other) {
+        let (name, listed) = (other.name.clone(), other.listed);
+        self.add(other);
+        self.tell_new_file(&name, self.last_number, listed);
+    }
+    fn tell_new_file(&mut self, name: &[u8], number: usize, listed: bool) {
+        if std::mem::take(&mut self.events.known) {
+            return;
+        }
+        self.tell("BufNew", name, number);
+        if listed {
+            self.tell("BufAdd", name, number);
+        }
+    }
+    /// Measured: a file that is new is known before :new leaves the other one.
+    pub(crate) fn foretell(&mut self, args: &[u8]) -> Result<()> {
+        if args.is_empty() || args.starts_with(b"++") {
+            return Ok(());
+        }
+        let name = self.filename(args)?;
+        if self.awaits("BufNew") | self.awaits("BufAdd") && self.number_of(&name).is_none() {
+            self.expect(&name, None);
+        }
+        Ok(())
+    }
     /// Make a name the one that # stands for, as writing to it or reading from it does.
     pub(crate) fn mention(&mut self, name: &[u8]) {
         if !self.options.ex || name.starts_with(b"!") {
@@ -292,7 +386,7 @@ impl Editor {
         let mut other = Other::new(0, name, self.settings.fresh());
         other.listed = false;
         other.place = Some((1, 0));
-        self.add(other);
+        self.add_new(other);
         self.other = self.last_number;
     }
     /// Give the text another name. The old one stays as the name of a file.
@@ -316,10 +410,14 @@ impl Editor {
             let mut other = Other::new(0, &self.name, self.settings.fresh());
             other.listed = listed;
             other.place = Some((self.buffer.dot, self.cursor));
-            self.add(other);
+            self.tell_here("BufFilePre");
+            self.add_new(other);
             self.other = self.last_number;
+        } else {
+            self.tell_here("BufFilePre");
         }
         self.name = name;
+        self.tell_here("BufFilePost");
         Ok(())
     }
     /// Fail if the text of a file that a command writes is here too.
@@ -338,9 +436,20 @@ impl Editor {
             Err(_) if unsaved && !force && !name.is_empty() => Err(MODIFIED),
             whole => Ok(whole.ok().filter(|_| !name.is_empty())),
         };
-        let own = whole(&self.name, self.buffer.modified())?;
+        // Measured: a text that is no file keeps its name.
+        let own_help = |name: &[u8]| name.starts_with(super::help::OWN);
+        let fixed = |name: &[u8], kind: &[u8]| kind == b"nofile" || own_help(name);
+        let own = match fixed(&self.name, self.value("buftype")) {
+            true => None,
+            false => whole(&self.name, self.buffer.modified())?,
+        };
         let others = self.others.iter();
-        let others = others.map(|other| whole(&other.name, other.is_modified()));
+        let others = others.map(
+            |other| match fixed(&other.name, other.local.text("buftype")) {
+                true => Ok(None),
+                false => whole(&other.name, other.is_modified()),
+            },
+        );
         let others = others.collect::<Result<Vec<_>>>()?;
         let arguments = self.arguments.iter().map(|name| whole(name, false));
         let arguments = arguments.collect::<Result<Vec<_>>>()?;
@@ -388,28 +497,49 @@ impl Editor {
             self.expect(&name, None);
         }
     }
+    /// A file that was in no list is in it again.
+    fn list_again(&mut self, number: usize) {
+        let other = self.others.iter_mut().find(|other| other.number == number);
+        if let Some(other) = other.filter(|other| !other.listed) {
+            other.listed = true;
+            let name = other.name.clone();
+            self.tell("BufAdd", &name, number);
+        }
+    }
     /// Put a name in the list.
     pub(crate) fn expect(&mut self, name: &[u8], place: Option<(usize, usize)>) {
         match self.number_of(name) {
             None => {
                 let mut other = Other::new(0, name, self.settings.fresh());
                 other.place = place;
-                self.add(other);
+                self.add_new(other);
             }
             Some(number) => {
+                self.list_again(number);
                 if let Some(other) = self.others.iter_mut().find(|o| o.number == number) {
-                    other.listed = true;
                     other.place = place.or(other.place);
                 }
             }
         }
     }
 
+    /// Fail in a window that keeps its file, as winfixbuf says.
+    fn may_switch(&self, how: Leaving) -> Result<()> {
+        match self.flag("winfixbuf") && !how.force && !how.anyway {
+            true => Err(FIXED),
+            false => Ok(()),
+        }
+    }
     /// Decide whether the text stays when another file takes its place, or fail.
     fn parting(&mut self, how: Leaving) -> Result<bool> {
         self.can_leave()?;
-        if how.hide || self.flag("hidden") || self.elsewhere.contains(&self.number) {
+        let goes = self.farewell(self.number).is_some();
+        let shown = self.elsewhere.contains(&self.number);
+        if shown || !goes && (how.hide || self.hides(self.number)) {
             return Ok(true);
+        }
+        if how.hide {
+            return Ok(false);
         }
         self.save_or_fail(how)?;
         Ok(false)
@@ -421,11 +551,71 @@ impl Editor {
         }
         let writes = how.write && self.flag("autowrite") || self.flag("autowriteall");
         if writes && !self.name.is_empty() {
-            return self.save(&mut std::io::sink());
+            return self.save_and_part(&mut std::io::sink());
         }
         match self.asks_to_save(&mut std::io::sink())? {
             true => Ok(()),
             false => Err(MODIFIED),
+        }
+    }
+    /// Save before a command leaves, closes, or replaces the text that is edited, or `all` of them
+    /// because the editor ends. Every command that does both comes here, because a command of an
+    /// event can change a text again, close the window, or go to another one. Nobody was asked
+    /// about that, and a ! was not for it. So all is looked at again: with one text the command
+    /// stops, and with all it goes on as :qall does. What `write` did not save, as :wq! with
+    /// another name, is for the caller to judge.
+    pub(crate) fn save_to_leave(
+        &mut self,
+        all: bool,
+        out: &mut dyn Write,
+        write: impl FnOnce(&mut Self, &mut dyn Write) -> Result<()>,
+    ) -> Result<()> {
+        let place = |editor: &Self| (editor.number, editor.window_id);
+        let text = |editor: &Self| (editor.buffer.revision(), editor.buffer.what_is_saved());
+        let before = (place(self), text(self));
+        write(self, out)?;
+        if all {
+            return self.settle_all(Vec::new(), out);
+        }
+        if place(self) != before.0 {
+            return Err("A command of an event went to another file or window");
+        }
+        match self.buffer.modified() && text(self) != before.1 {
+            true => Err(MODIFIED),
+            false => Ok(()),
+        }
+    }
+    /// Save the text that is edited to its file, and leave it only if that has all of it.
+    pub(crate) fn save_and_part(&mut self, out: &mut dyn Write) -> Result<()> {
+        self.save_to_leave(false, out, |editor, out| editor.save(out))?;
+        match self.buffer.modified() {
+            true => Err(MODIFIED),
+            false => Ok(()),
+        }
+    }
+    /// See to it that no text is lost when the editor ends, or fail. The texts in `given`, each in
+    /// the version that it had then, can go.
+    pub(crate) fn settle_all(
+        &mut self,
+        given: Vec<(usize, u64)>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let here = given.contains(&(self.number, self.buffer.revision()));
+        if self.asks_to_save_all(given, out)? {
+            return Ok(());
+        }
+        if self.buffer.modified() && !here {
+            let name = self.name.clone();
+            return Err(self.blame_file(&name));
+        }
+        self.check_others(out)
+    }
+    /// The version of a text that is here.
+    pub(crate) fn version_of(&self, number: usize) -> u64 {
+        let other = || self.other_file(number)?.text.as_ref();
+        match number == self.number {
+            true => self.buffer.revision(),
+            false => other().map_or(0, Buffer::revision),
         }
     }
     /// Whether there is nothing here yet, so that the next file takes this one's number.
@@ -446,15 +636,22 @@ impl Editor {
             // Neither hidden nor another window saves its text from being read again.
             self.save_or_fail(how)?;
             self.back = Back::Text;
+            if std::mem::take(&mut self.unlisted) {
+                self.tell("BufAdd", &name, self.number);
+            }
             return self.enter(self.number, &name, false, out);
         }
         // The file is known from now on, also when this one cannot be left.
-        let keep = self.parting(how).inspect_err(|_| self.mention(&name))?;
+        let keep = self.may_switch(how).and_then(|()| self.parting(how));
+        let keep = keep.inspect_err(|_| self.mention(&name))?;
         self.back = if self.by_number {
             Back::Text
         } else {
             Back::Name
         };
+        if let Some(number) = known {
+            self.list_again(number);
+        }
         self.enter(known.unwrap_or(0), &name, keep, out)?;
         self.unlisted = false;
         Ok(())
@@ -485,6 +682,7 @@ impl Editor {
         }
         let known = self.other_file(number).map(|other| other.name.clone());
         let name = known.ok_or_else(|| self.blame(number.to_string().as_bytes(), UNKNOWN))?;
+        self.may_switch(how)?;
         let keep = self.parting(how)?;
         self.back = back;
         self.enter(number, &name, keep, out)
@@ -512,6 +710,15 @@ impl Editor {
         // Measured: a new text that the file takes the place of is not left.
         let vacant = number == 0 && self.is_vacant();
         let (mut number, mut keep) = (number, keep);
+        if number == 0
+            && !vacant
+            && !name.is_empty()
+            && self.awaits("BufNew") | self.awaits("BufAdd")
+        {
+            // Measured: a new file is known before the other one is left.
+            self.add_new(Other::new(0, &name, self.settings.fresh()));
+            number = self.last_number;
+        }
         let last = !self.elsewhere.contains(&before) && self.awaits("BufWinLeave");
         if before != number && !passed && !vacant && (last || self.awaits("BufLeave")) {
             let saved = !self.buffer.modified();
@@ -522,8 +729,8 @@ impl Editor {
             keep |= self.is_new_loss(before, saved);
             if number == 0 {
                 number = self.number_of(&name).unwrap_or(0);
-                here = self.other_file(number).is_some_and(there);
             }
+            here = self.other_file(number).is_some_and(there);
         }
         let gone = number != 0 && number != self.number && self.other_file(number).is_none();
         match number == self.number && before != number || gone {
@@ -548,7 +755,14 @@ impl Editor {
             // Measured: the options of the window are set again.
             self.follow_modelines(true, out)?;
         }
-        if !here && !name.is_empty() {
+        let read = std::mem::take(&mut self.events.read);
+        // Measured: a text that is no file is not read again.
+        let stays = !here && !name.is_empty() && self.value("buftype") == b"nofile";
+        if stays && !self.showing {
+            let result = self.with_place(|editor| editor.fire("BufEnter", &name, out));
+            return self.go_on_after(result, out);
+        }
+        if !here && !name.is_empty() && !read {
             let new = self.disk == Disk::Missing;
             let event = if new { "BufNewFile" } else { "BufReadPost" };
             let result = self.with_place(|editor| editor.fire(event, &name, out));
@@ -595,7 +809,7 @@ impl Editor {
         }
     }
     /// Run commands with the cursor where it goes, and keep the place that they leave it at.
-    fn with_place(&mut self, run: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
+    pub(crate) fn with_place(&mut self, run: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
         let before = (self.buffer.dot, self.cursor);
         let state = (self.typed, self.moved, self.jumped, self.loaded);
         let went = self.went.take();
@@ -639,25 +853,79 @@ impl Editor {
             self.note = self.describe();
             return Ok(());
         }
+        // Vim's reference manual, BufReadPre and BufReadCmd: the file is the one that is edited
+        // then, and its text is not here yet.
+        let command = !name.is_empty() && self.awaits_for("BufReadCmd", name);
+        let kind = match self.other_file(number) {
+            Some(other) => other.local.text("buftype"),
+            None if number == self.number => self.value("buftype"),
+            None => b"",
+        };
+        let first = !name.is_empty() && kind != b"nofile" && self.awaits("BufReadPre");
+        let first = command || first && Disk::now(name) != Disk::Missing;
+        let fresh = first && number != self.number;
+        if fresh {
+            self.make_room(number, name, keep);
+            if self.uncopied {
+                self.set_flag("swapfile", false);
+            }
+        }
+        if fresh || command {
+            self.load(name, Vec::new(), self.fresh_form());
+            self.disk = Disk::Refused;
+        }
+        let number = if fresh { self.number } else { number };
+        let told = first && !fresh && self.here().is_some();
+        if told {
+            self.tell("BufUnload", name, number);
+        }
+        if first {
+            let event = if command { "BufReadCmd" } else { "BufReadPre" };
+            let arguments = super::value::Value::Text(self.forced_text());
+            let coming = super::coming::Coming {
+                event,
+                file: name.to_vec(),
+                number,
+                values: vec![("cmdarg", arguments)],
+                about: None,
+            };
+            self.run_coming(out)?;
+            let result = self.with_place(|editor| editor.run_with(&coming, out));
+            if self.number != number || command {
+                self.events.read = true;
+                if self.number == number {
+                    self.disk = Disk::Unread;
+                    self.buffer.saved();
+                }
+                return result;
+            }
+            result?;
+        }
         let mut options = match self.other_file(number) {
-            Some(other) => other.local.clone(),
+            Some(other) if !other.unused => other.local.clone(),
             None if number == self.number => self.local(),
-            None => self.settings.fresh(),
+            _ => self.settings.fresh(),
         };
         let asked = self.forced.binary;
         // The option of the file that is left says nothing about this one.
         self.forced.binary = asked.or(Some(options.flag("binary").unwrap_or(false)));
+        let own_help = self.own_help(name);
         // Read it first: a file that cannot be read leaves the text as it is.
         let disk = Disk::now(name);
         let readonly = std::mem::replace(&mut self.options.readonly, self.settings.only_read);
         let read = match name {
+            _ if options.text("buftype") == b"nofile" || own_help.is_some() => Ok(None),
             b"" => Ok(None),
             _ => self.read(name, true, false, out).map(Some),
         };
         // What reading it found: whether the file can be written.
         let only_read = std::mem::replace(&mut self.options.readonly, readonly);
         self.forced.binary = asked;
-        let mut reading = read?;
+        let mut reading = read.inspect_err(|_| {
+            if fresh {
+                self.disk = Disk::Refused;
+            }
+        })?;
         if self.uncopied {
             options.flags.insert("swapfile", false);
         }
@@ -673,10 +941,15 @@ impl Editor {
                 flags.insert_str(0, " [RO]");
             }
         }
-        let again = number == self.number && self.here().is_some();
+        let again = !fresh && number == self.number && self.here().is_some();
         let most = self.signed("undoreload");
         let before = again.then(|| self.buffer.past(most));
-        self.make_room(number, name, keep);
+        if again && !told {
+            self.tell("BufUnload", name, number);
+        }
+        if !fresh {
+            self.make_room(number, name, keep);
+        }
         if self.uncopied {
             // Measured: also for one that was known before, but not for a text that is here.
             self.set_flag("swapfile", false);
@@ -685,7 +958,10 @@ impl Editor {
         self.open_known(name);
         let (data, form) = match &mut reading {
             Some(reading) => (std::mem::take(&mut reading.data), reading.form),
-            None => (Vec::new(), self.fresh_form()),
+            None => {
+                let text = own_help.unwrap_or_default();
+                (text.as_bytes().to_vec(), self.fresh_form())
+            }
         };
         self.load(name, data, form);
         if let Some(on) = asked {
@@ -709,7 +985,11 @@ impl Editor {
         if !again {
             self.take_known_marks(name);
         }
-        self.disk = disk;
+        self.disk = match own_help {
+            Some(_) => Disk::Unread,
+            None => disk,
+        };
+        self.buffer.filed = reading.is_some() && matches!(disk, Disk::File(..));
         if let Some(reading) = reading.as_ref().filter(|reading| !reading.lossy) {
             self.is_in_file(name, reading.form);
         }
@@ -787,14 +1067,26 @@ impl Editor {
             Some(at) => self.others.remove(at),
             None if self.is_vacant() => {
                 self.place = None;
+                if !name.is_empty() {
+                    if !self.first && self.events.passing != Some(self.number) {
+                        // Measured: the text without a name is told to go away.
+                        let events = ["BufUnload", "BufDelete", "BufWipeout"];
+                        (events.iter()).for_each(|event| self.tell(event, b"", self.number));
+                    }
+                    // It is a file of its own from now on.
+                    if self.events.passing.take().is_none() && !self.first {
+                        self.tell_new_file(name, self.number, true);
+                    }
+                }
                 self.name = name.to_vec();
                 // Measured: what :setlocal gave the text without a name goes with it.
-                self.set_local(self.settings.fresh());
+                self.set_local_of_file(self.settings.fresh());
                 self.buffer.before_binary = None;
                 return;
             }
             None => {
                 self.last_number += 1;
+                self.tell_new_file(name, self.last_number, true);
                 Other::new(self.last_number, name, self.settings.fresh())
             }
         };
@@ -802,9 +1094,24 @@ impl Editor {
             self.left_at.insert(self.number, row);
         }
         let left = self.stash(keep);
+        let goes = match left.local.text("bufhidden") {
+            _ if keep => None,
+            b"delete" => Some(Deletion::Delete),
+            b"wipe" => Some(Deletion::Wipe),
+            _ => None,
+        };
+        let number = left.number;
         self.other = left.number;
+        if !self.elsewhere.contains(&left.number) && self.homes.is_empty() {
+            let event = if keep { "BufHidden" } else { "BufUnload" };
+            self.tell(event, &left.name, left.number);
+        }
         self.add(left);
         self.adopt(next);
+        let at = self.others.iter().position(|other| other.number == number);
+        if let (Some(at), Some(what)) = (at, goes) {
+            self.empty_other(at, what);
+        }
     }
     /// Where the cursor is, if there is a text.
     fn here(&self) -> Option<(usize, usize)> {
@@ -843,6 +1150,7 @@ impl Editor {
                 }
             },
             local: self.local(),
+            unused: false,
         }
     }
     /// Make another file the one that is edited.
@@ -863,7 +1171,11 @@ impl Editor {
             text.succeed(&mut self.buffer);
             self.buffer = text;
         }
-        self.set_local(next.local);
+        let local = match next.unused {
+            true => self.settings.fresh(),
+            false => next.local,
+        };
+        self.set_local_of_file(local);
     }
     /// Name the places in the text by their rows, because the text goes away.
     fn loosen(&mut self) -> Left {
@@ -1200,29 +1512,47 @@ impl Editor {
         if let Some(number) = self.number_of(&name) {
             return Ok(number);
         }
+        match self.named_like(&name, &self.listed()) {
+            Ok(Some(number)) => Ok(number),
+            Ok(None) => Err(self.blame(arg, "No matching buffer")),
+            Err(error) => Err(self.blame(arg, error)),
+        }
+    }
+    /// The only one of some files whose name fits a pattern: Vim's reference manual, bufname().
+    /// Fails if there are several.
+    pub(crate) fn named_like(&self, pattern: &[u8], numbers: &[usize]) -> Result<Option<usize>> {
         // A match at the end of a name counts more than one at its start, and that more than
         // one in its middle. The folders before a name count too.
         let mut all: Vec<(&[u8], Vec<u8>, usize)> = Vec::new();
-        for number in self.listed() {
+        for &number in numbers {
             let known = self.name_of(number).unwrap_or_default();
             if !known.is_empty() {
-                all.push((known, recovery::key(known)?, number));
+                all.push((known, recovery::key(known).unwrap_or_default(), number));
             }
         }
-        let within = |known: &[u8]| known.windows(name.len()).any(|w| w == name);
-        let ends = |known: &[u8]| known.ends_with(&name);
-        let starts = |known: &[u8]| known.starts_with(&name);
-        let whole = |known: &[u8]| known == name;
-        let tests: [&dyn Fn(&[u8]) -> bool; 4] = [&whole, &ends, &starts, &within];
-        for test in tests {
-            let mut found = all.iter().filter(|(own, full, _)| test(own) || test(full));
+        let body = pattern.strip_prefix(b"^").unwrap_or(pattern);
+        let tied = body.len() < pattern.len();
+        let start = body.len();
+        let body = match body {
+            [.., b'\\', b'$'] => body,
+            _ => body.strip_suffix(b"$").unwrap_or(body),
+        };
+        let ended = body.len() < start;
+        for (before, after) in [(false, false), (true, false), (false, true), (true, true)] {
+            if before && tied || after && ended {
+                continue;
+            }
+            let star = |on: bool| if on { &b"*"[..] } else { b"" };
+            let whole = [star(before), body, star(after)].concat();
+            let fits = |name: &[u8]| super::events::fits_all(&whole, name);
+            let mut found = all.iter().filter(|(own, full, _)| fits(own) || fits(full));
             match (found.next(), found.next()) {
-                (Some(&(.., number)), None) => return Ok(number),
-                (Some(_), Some(_)) => return Err(self.blame(arg, "More than one match")),
+                (Some(&(.., number)), None) => return Ok(Some(number)),
+                (Some(_), Some(_)) => return Err("More than one match"),
                 _ => {}
             }
         }
-        Err(self.blame(arg, "No matching buffer"))
+        Ok(None)
     }
     /// The buffer that a command goes to, from its argument or the number before it.
     pub(crate) fn wanted_buffer(&mut self, count: Option<usize>, arg: &[u8]) -> Result<usize> {
@@ -1277,8 +1607,7 @@ impl Editor {
                 mark(modified, '+'),
             )
             .into_bytes();
-            let name = if name.is_empty() { b"[No Name]" } else { name };
-            text.extend(super::without_controls(name));
+            text.extend(super::without_controls(self.called(number)));
             text.push(b'"');
             let width = String::from_utf8_lossy(&text).chars().count();
             text.resize(text.len() + 40usize.saturating_sub(width).max(1), b' ');
@@ -1377,7 +1706,9 @@ impl Editor {
                 let text = number.to_string();
                 return Err(self.blame(text.as_bytes(), "Buffer not saved"));
             }
-            // The windows that show it go away too, as long as another one stays.
+            // The windows that show it go away too, as long as another one stays. An empty file
+            // without a name can be gone with its window.
+            let was = number == self.number;
             if !self.elsewhere.is_empty() {
                 self.window_command(WindowCommand::Forget(number), out)?;
             }
@@ -1385,11 +1716,13 @@ impl Editor {
                 self.leave_buffer(what, out)?;
             } else {
                 let Some(at) = self.others.iter().position(|o| o.number == number) else {
+                    done += usize::from(was);
                     continue;
                 };
                 let other = &mut self.others[at];
                 let there = other.text.is_some() || what != Deletion::Unload && other.listed;
                 if !there && what != Deletion::Wipe {
+                    done += usize::from(was);
                     continue;
                 }
                 self.empty_other(at, what);
@@ -1434,14 +1767,43 @@ impl Editor {
             self.buffer = current;
             self.others[at].left = left;
             self.others[at].recovery = Default::default();
+            let name = self.others[at].name.clone();
+            self.tell("BufUnload", &name, number);
         }
+        self.tell_deletion(at, what);
         match what {
             Deletion::Unload => {}
             Deletion::Delete => {
-                self.others[at].listed = false;
                 self.others[at].place.get_or_insert((1, 0));
+                self.clear(at);
             }
             Deletion::Wipe => self.forget(at),
+        }
+    }
+    fn tell_deletion(&mut self, at: usize, what: Deletion) {
+        let (name, number) = (self.others[at].name.clone(), self.others[at].number);
+        if what != Deletion::Unload && self.others[at].listed {
+            self.tell("BufDelete", &name, number);
+        }
+        if what == Deletion::Wipe {
+            self.tell("BufWipeout", &name, number);
+        }
+    }
+    /// Measured: a file that is deleted has nothing of its own any more.
+    fn clear(&mut self, at: usize) {
+        let number = self.others[at].number;
+        self.others[at].listed = false;
+        self.others[at].local.drop_text("buftype");
+        self.others[at].unused = true;
+        self.maps.forget(number);
+        // The commands for the events that came meanwhile can still look at them.
+        if !self
+            .events
+            .coming
+            .iter()
+            .any(|(_, coming)| coming.number == number)
+        {
+            self.scopes.borrow_mut().remove(&(b'b', number));
         }
     }
     fn forget(&mut self, at: usize) {
@@ -1464,6 +1826,7 @@ impl Editor {
         let place = self.others.iter().position(|other| other.number == new);
         if let Some(at) = place {
             self.empty_other(at, Deletion::Wipe);
+            self.events.passing = None;
             self.last_number -= 1;
             self.other = from;
         }
@@ -1501,9 +1864,10 @@ impl Editor {
             }
         }
         if let Some(at) = self.others.iter().position(|other| other.number == old) {
+            self.tell_deletion(at, what);
             match what {
                 Deletion::Unload => {}
-                Deletion::Delete => self.others[at].listed = false,
+                Deletion::Delete => self.clear(at),
                 Deletion::Wipe => self.forget(at),
             }
         }
@@ -1517,7 +1881,17 @@ impl Editor {
         stays: bool,
         out: &mut dyn Write,
     ) -> Result<()> {
+        self.may_switch(how)?;
         let mut keep = self.parting(how)?;
+        match stays {
+            // Measured: a new text is known before the other one is left.
+            true if !self.is_vacant() => {
+                self.tell_new_file(b"", self.last_number + 1, true);
+                self.events.known = true;
+            }
+            true => (),
+            false => self.events.passing = Some(self.last_number + 1),
+        }
         if !self.first && !self.is_vacant() {
             let (number, saved) = (self.number, !self.buffer.modified());
             let name = self.name.clone();
@@ -1528,6 +1902,7 @@ impl Editor {
             keep |= self.is_new_loss(number, saved);
         }
         self.make_new(keep);
+        self.events.known = false;
         self.parted = !stays;
         match stays {
             true => self.entered(out),
@@ -1703,7 +2078,7 @@ impl Editor {
     pub fn open_aside(&mut self, name: &[u8], text: &[u8]) {
         self.make_room(0, name, true);
         self.load(b"", text, Default::default());
-        self.buffer.passing = true;
+        self.set_text_here("buftype", b"nofile".to_vec());
         (self.loaded, self.went) = (false, None);
         self.unlisted = false;
         (self.aside, self.aside_closes) = (Some(self.number), false);
@@ -1731,14 +2106,17 @@ impl Editor {
         let shown = self.elsewhere.contains(&self.number);
         // Measured: with ! the text that is not saved stays, and nothing is lost.
         let hide = hide || force && self.buffer.modified();
-        if !(force || hide || self.flag("hidden") || shown) {
+        if !(force || hide || self.hides(self.number) || shown) {
             let how = Leaving {
                 write: true,
                 ..Default::default()
             };
             self.save_or_fail(how)?;
         }
-        match self.window_command(WindowCommand::Close { force, hide }, out)? {
+        self.given_up = force.then_some(self.number);
+        let done = self.window_command(WindowCommand::Close { force, hide }, out);
+        self.given_up = None;
+        match done? {
             true => Ok(()),
             false => Err("Another window has this text"),
         }
@@ -1778,6 +2156,7 @@ impl Editor {
             let from = editor.number;
             let size = None;
             editor.window_command(WindowCommand::Split { across, side, size }, out)?;
+            let made = editor.window_id;
             let how = Leaving {
                 hide: true,
                 ..Default::default()
@@ -1788,14 +2167,15 @@ impl Editor {
                 None => Ok(()),
             });
             let mut nothing = std::io::empty();
-            editor.settle_window(from, result, None, &mut Input::typed(&mut nothing), out)
+            editor.settle_window(from, made, result, None, &mut Input::typed(&mut nothing), out)
         })
     }
     /// Run the first command in a new window, which goes away again if its file could not
-    /// be read. `from` is the file of the window that was split.
+    /// be read. `from` is the file of the window that was split, and `made` is the new window.
     pub(crate) fn settle_window(
         &mut self,
         from: usize,
+        made: usize,
         result: Result<()>,
         first: Option<Vec<u8>>,
         input: &mut Input<'_>,
@@ -1806,10 +2186,16 @@ impl Editor {
             // The file was there when a command for its event threw that.
             return result;
         }
+        if self.window_id != made {
+            // A command of an event went to another window. That one stays as it is.
+            result?;
+            return self.run_first(first, input, out);
+        }
         if let Err(error) = result {
+            // What such a command changed is kept.
             let close = WindowCommand::Close {
                 force: true,
-                hide: false,
+                hide: self.buffer.modified(),
             };
             self.window_command(close, out)?;
             return Err(error);
@@ -1833,7 +2219,9 @@ impl Editor {
         if number == self.number {
             return Ok(());
         }
-        let kept = hide || !force && (self.flag("hidden") || self.buffer.modified());
+        let goes = self.farewell(self.number).is_some();
+        let stays = self.hides(self.number) || self.buffer.modified();
+        let kept = !goes && (hide || !force && stays);
         let keep = kept || self.elsewhere.contains(&self.number);
         let name = self.name_of(number).ok_or(UNKNOWN)?.to_vec();
         let jumping = std::mem::replace(&mut self.jumping, true);
@@ -1856,8 +2244,18 @@ impl Editor {
             return false;
         };
         let modified = self.others[at].is_modified();
-        if !modified && !self.elsewhere.contains(&number) && !self.flag("hidden") {
+        if self.elsewhere.contains(&number) {
+            return modified;
+        }
+        if let Some(what) = self.farewell(number) {
+            self.empty_other(at, what);
+            return false;
+        }
+        if !modified && !self.hides(number) {
             self.empty_other(at, Deletion::Unload);
+        } else {
+            let name = self.others[at].name.clone();
+            self.tell("BufHidden", &name, number);
         }
         modified
     }
@@ -1889,7 +2287,9 @@ impl Editor {
         self.add(current);
         self.adopt(next);
         self.homes.push(home);
+        let before = (self.number, self.buffer.revision());
         let result = run(self);
+        self.recovery.aside |= before != (self.number, self.buffer.revision());
         self.homes.pop();
         let done = self.stash(true);
         self.add(done);
@@ -1900,6 +2300,100 @@ impl Editor {
         }
         (self.other, self.cursor, self.place, self.jumping) = own;
         Some(result)
+    }
+    /// The files whose text changed there since this was last asked.
+    pub(crate) fn changed_aside(&mut self) -> Vec<usize> {
+        let changed = self.others.iter_mut().filter_map(|other| {
+            let changed = std::mem::take(&mut other.recovery.aside);
+            (changed && other.text.is_some()).then_some(other.number)
+        });
+        changed.collect()
+    }
+    /// Read the options of another file. Measured: that is no use of it.
+    pub(crate) fn see_options_of<T>(
+        &mut self,
+        number: usize,
+        run: impl FnOnce(&mut Self) -> T,
+    ) -> Option<T> {
+        let other = |editor: &Self| editor.others.iter().position(|o| o.number == number);
+        let at = other(self)?;
+        let unused = std::mem::take(&mut self.others[at].unused);
+        let result = self.with_options_of(number, run);
+        if let Some(at) = other(self) {
+            self.others[at].unused = unused;
+        }
+        result
+    }
+    /// Set the options of another file, whose text does not have to be here.
+    pub(crate) fn with_options_of<T>(
+        &mut self,
+        number: usize,
+        run: impl FnOnce(&mut Self) -> T,
+    ) -> Option<T> {
+        let at = self.others.iter().position(|o| o.number == number)?;
+        let other = &mut self.others[at];
+        if other.text.is_some() {
+            return self.within(number, run);
+        }
+        other.text = Some(Buffer::default());
+        let kept = (std::mem::take(&mut other.left), other.place, other.disk);
+        let result = self.within(number, run);
+        if let Some(other) = self.others.iter_mut().find(|other| other.number == number) {
+            other.text = None;
+            (other.left, other.place, other.disk) = kept;
+        }
+        result
+    }
+    /// Make a file known that no list shows, and tell its number.
+    pub(crate) fn new_file(&mut self, name: &[u8]) -> usize {
+        let mut other = Other::new(0, name, self.settings.fresh());
+        other.listed = false;
+        self.add_new(other);
+        self.last_number
+    }
+    /// Read the text of a file that stays where it is: bufload().
+    pub(crate) fn load_apart(&mut self, file: usize, out: &mut dyn Write) -> Result<()> {
+        let Some(name) = self.name_of(file).map(<[u8]>::to_vec) else {
+            return Ok(());
+        };
+        let home = self.number;
+        let own = (self.other, self.cursor, self.place, self.jumping);
+        let state = (self.typed, self.moved, self.jumped, self.loaded);
+        let (went, quiet, unsure) = (self.went.take(), self.quiet, self.unsure);
+        let (note, line) = (self.take_note(), self.left_at.get(&home).copied());
+        self.jumping = true;
+        self.homes.push(home);
+        let mut result = self.take_file(file, &name, true, out);
+        self.homes.pop();
+        let read = std::mem::take(&mut self.events.read);
+        if self.number != home {
+            self.homes.push(home);
+            if result.is_ok() && !name.is_empty() && !read {
+                let new = self.disk == Disk::Missing;
+                let event = if new { "BufNewFile" } else { "BufReadPost" };
+                result = self.fire(event, &name, out);
+                result = result.and_then(|()| self.follow_modelines(false, out));
+            }
+            self.homes.pop();
+            if self.number != home {
+                let done = self.stash(true);
+                self.add(done);
+                let at = self.others.iter().position(|other| other.number == home);
+                if let Some(at) = at {
+                    let back = self.others.remove(at);
+                    self.adopt(back);
+                }
+            }
+        }
+        match line {
+            Some(line) => drop(self.left_at.insert(home, line)),
+            None => drop(self.left_at.remove(&home)),
+        }
+        (self.other, self.cursor, self.place, self.jumping) = own;
+        (self.typed, self.moved, self.jumped, self.loaded) = state;
+        (self.went, self.quiet, self.unsure, self.note) = (went, quiet, unsure, note);
+        self.follow_folder();
+        result
     }
     /// Show the text of another file for a moment, to draw a window that has it. Nothing may
     /// change meanwhile. Called again with the number that it returns, it brings the file
@@ -1924,6 +2418,14 @@ impl Editor {
     pub(crate) fn unsaved(&self) -> Vec<usize> {
         let others = self.others.iter().filter(|other| other.is_modified());
         others.map(|other| other.number).collect()
+    }
+    /// The files with unsaved text whose copy is as `like` says.
+    pub(crate) fn unsaved_without(&self, like: impl Fn(&recovery::Recovery) -> bool) -> Vec<usize> {
+        let others = self.others.iter();
+        let others = others.filter(|other| other.is_modified() && like(&other.recovery));
+        let own = self.buffer.modified() && like(&self.recovery);
+        let own = own.then_some(self.number);
+        own.into_iter().chain(others.map(|other| other.number)).collect()
     }
     /// Whether any file has unsaved text.
     pub fn any_modified(&self) -> bool {
@@ -1991,7 +2493,10 @@ impl Editor {
     }
 
     pub(crate) fn blame_file(&mut self, name: &[u8]) -> &'static str {
-        let name = if name.is_empty() { b"[No Name]" } else { name };
+        let name = match name.is_empty() {
+            true => unnamed(self.value("buftype")),
+            false => name,
+        };
         self.blame(name, UNSAVED)
     }
     /// Write every file that has unsaved text. Fails if one could not be written.

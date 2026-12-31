@@ -60,16 +60,20 @@ pub(crate) fn is_long() -> bool {
     matches!(WORK.get(), Work::Long)
 }
 
+const STEP: Duration = Duration::from_millis(20);
+/// Wait for a time, but not so long that a Ctrl-C has to wait.
+pub(crate) fn sleep_part(time: Duration) {
+    std::thread::sleep(time.min(STEP));
+}
 /// Wait some milliseconds, or until Ctrl-C.
 pub fn sleep(time: u64) {
-    const STEP: Duration = Duration::from_millis(20);
     let (start, time) = (Instant::now(), Duration::from_millis(time));
     while !interrupted() {
         let left = time.saturating_sub(start.elapsed());
         if left.is_zero() {
             break;
         }
-        std::thread::sleep(left.min(STEP));
+        sleep_part(left);
     }
 }
 

@@ -72,6 +72,22 @@ fn list_of(value: &Value) -> Result<Vec<Value>> {
 }
 
 /// What such a function makes of its arguments, whose count was right, or None for another one.
+/// The name of a file as a command takes it, with a backslash in front of what would mean
+/// something there: Vim's reference manual, fnameescape().
+pub fn name_escaped(name: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    if matches!(name[..], [b'>' | b'+', ..] | [b'-']) {
+        out.push(b'\\');
+    }
+    for &b in name {
+        if b" \t\n*?[{`$\\%#'\"|!<".contains(&b) {
+            out.push(b'\\');
+        }
+        out.push(b);
+    }
+    out
+}
+
 pub(crate) fn call(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
     in_text(name, given)
         .or_else(|| of_numbers(name, given))
@@ -361,22 +377,7 @@ fn in_text(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                 };
                 Text(text.iter().flat_map(special).collect())
             }
-            b"fnameescape" => {
-                let name = text(0)?;
-                let mut out = Vec::new();
-                if matches!(name[..], [b'>' | b'+', ..] | [b'-']) {
-                    out.push(b'\\');
-                }
-                for b in name {
-                    out.extend(if b" \t\n*?[{`$\\%#'\"|!<".contains(&b) {
-                        &b"\\"[..]
-                    } else {
-                        b""
-                    });
-                    out.push(b);
-                }
-                Text(out)
-            }
+            b"fnameescape" => Text(name_escaped(&text(0)?)),
             b"char2nr" => {
                 let text = text(0)?;
                 Number(match far_code(&text) {

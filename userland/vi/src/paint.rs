@@ -139,7 +139,11 @@ impl Visual {
         let mut found: Vec<_> = marks
             .map(|mark| {
                 let look = self.editor.colors.named(&mark.group);
-                (look, self.places_of(&mark.re, shown, |_| true))
+                let places = match &mark.re {
+                    Some(re) => self.places_of(re, shown, |_| true),
+                    None => self.places_given(&mark.places, shown),
+                };
+                (look, places)
             })
             .collect();
         // Measured: only in the window with the cursor.
@@ -153,6 +157,26 @@ impl Visual {
             }
             found.push((self.look_of(Part::MatchParen), places));
         }
+        found
+    }
+
+    /// The places of matchaddpos(), as far as they are on the screen.
+    fn places_given(&self, given: &[Vec<usize>], shown: &[usize]) -> Vec<Places> {
+        let mut found = vec![Places::new(); shown.len()];
+        for place in given {
+            let Some(at) = place.first().and_then(|row| shown.binary_search(row).ok()) else {
+                continue;
+            };
+            let length = self.line(place[0]).len();
+            let (from, to) = match place[1..] {
+                [col, count] => (col - 1, col.saturating_add(count) - 1),
+                _ => (0, length),
+            };
+            if from < length {
+                found[at].push((from, to.min(length)));
+            }
+        }
+        found.iter_mut().for_each(|places| places.sort_unstable());
         found
     }
 

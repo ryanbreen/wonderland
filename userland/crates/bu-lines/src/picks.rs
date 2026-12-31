@@ -106,8 +106,9 @@ impl Editor {
         }
         let from = self.number;
         self.make_window(false, None, b"", out)?;
+        let made = self.window_id;
         let result = self.go_to_definition(&name, all, visit, number, force, out);
-        self.settle_window(from, result, None, input, out)
+        self.settle_window(from, made, result, None, input, out)
     }
 
     /// :tselect, and :tjump, which goes to the only definition without a question.

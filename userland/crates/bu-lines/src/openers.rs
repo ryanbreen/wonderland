@@ -65,6 +65,10 @@ pub trait Asks {
     fn read(&self, _prompt: &[u8], _text: &[u8]) -> Option<Vec<u8>> {
         None
     }
+    /// The same for what nobody is to see: inputsecret().
+    fn read_secret(&self, _prompt: &[u8], _text: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
     /// The next key, as the terminal sends it: getchar(). Without `wait` it is one that was
     /// typed already, or nothing.
     fn key(&self, _wait: bool) -> Vec<u8> {
@@ -75,6 +79,25 @@ pub trait Asks {
     fn stopped(&self) -> bool {
         false
     }
+}
+
+/// What comes next of the keys that were typed by something else than the user.
+pub enum Coming {
+    /// A key, as the terminal sends it.
+    Key(Vec<u8>),
+    /// :normal has no more keys, and others do not count.
+    End,
+    /// Only the user is to type: inputsave().
+    User,
+    Nothing,
+}
+/// The keys of mappings, registers, and :normal that are still to be used.
+pub trait KeysAhead {
+    fn take(&self) -> Coming;
+    /// Keys, as their first one and the others.
+    fn split(&self, keys: &[u8]) -> (Vec<u8>, Vec<u8>);
+    /// Leave those that are there for later, or end that.
+    fn hold(&self, on: bool);
 }
 
 /// A file was not opened because the user said so. Nothing has to be said about it.

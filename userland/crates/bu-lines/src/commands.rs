@@ -119,6 +119,8 @@ pub(crate) fn ed_suffix(first: Option<u8>, s: &[u8]) -> Result<Option<u8>> {
 }
 /// The commands of POSIX ex: the name, how short it can be, and its letter in `single`.
 /// How many lines of commands run for each other, as measured.
+/// What :mark says of a name that no mark has.
+const NOT_A_MARK: &str = "E191: Argument must be a letter or forward/backward quote";
 const NESTED: usize = 200;
 pub(crate) const TOO_NESTED: &str = "E169: Command too recursive";
 const COMMANDS: &[(&str, usize, u8)] = &[
@@ -582,15 +584,38 @@ impl Editor {
         }
         Ok(())
     }
-    /// End the editor, unless there is text to save. ed says so once.
-    fn leave_text(&mut self, force: bool, out: &mut dyn Write) -> Result<()> {
+    /// Run what is to be done before a window closes that a command wants to leave, or the whole
+    /// editor, and tell whether the commands went to another one.
+    pub(crate) fn before_leaving(&mut self, all: bool, out: &mut dyn Write) -> Result<bool> {
+        if !self.awaits("QuitPre") && !self.awaits("ExitPre") {
+            return Ok(false);
+        }
+        let here = |editor: &mut Self, out: &mut dyn Write| {
+            let all = editor.windows_now(out).map_or(1, |all| all.len());
+            (editor.number, all)
+        };
+        let before = here(self, out);
+        let name = self.name.clone();
+        self.fire("QuitPre", &name, out)?;
+        if all || before.1 <= 1 {
+            self.fire("ExitPre", &name, out)?;
+        }
+        Ok(here(self, out) != before && !all)
+    }
+    /// End the editor, unless there is text to save. ed says so once. What changes a text that is
+    /// `saved` came after the !, which is not for that.
+    fn leave_text(&mut self, force: bool, saved: bool, out: &mut dyn Write) -> Result<()> {
+        if self.before_leaving(false, out)? {
+            return Ok(());
+        }
+        let force = force && !(saved && self.buffer.modified());
         let shown = self.elsewhere.contains(&self.number);
         let modified = !force && self.buffer.modified() && !shown;
         let mut settled = false;
         if modified && self.flag("autowriteall") && !self.name.is_empty() {
-            self.save(out)?;
+            self.save_and_part(out)?;
             settled = true;
-        } else if modified && !self.flag("hidden") && (!self.warned || self.options.ex) {
+        } else if modified && !self.hides(self.number) && (!self.warned || self.options.ex) {
             settled = self.asks_to_save(out)?;
             if !settled {
                 return Err(MODIFIED);
@@ -611,9 +636,7 @@ impl Editor {
             return Err(self.blame_file(&name));
         }
         // Text that is not to be saved does not go with the text of other files.
-        if self.unsaved().is_empty() || !self.asks_to_save_all(false, out)? {
-            self.check_others(out)?;
-        }
+        self.settle_all(vec![(self.number, self.buffer.revision())], out)?;
         self.quit = true;
         Ok(())
     }
@@ -1051,7 +1074,13 @@ impl Editor {
             return self.mind(TOO_NESTED, line);
         }
         self.nested += 1;
+        // What is in front of the command that led here is not in front of these.
+        let keeps = std::mem::take(&mut self.keeps_mods);
+        let mods = (!keeps).then(|| std::mem::take(&mut self.mods));
         let result = self.execute_line(line, input, out);
+        if let Some(mods) = mods {
+            self.mods = mods;
+        }
         self.nested -= 1;
         result
     }
@@ -1088,6 +1117,7 @@ impl Editor {
             let echoes = bare(part.trim_ascii_start()).starts_with(b"ec");
             let chain = chain && !echoes;
             let (lines, earlier) = (self.buffer.len(), chain.then(|| self.take_note()));
+            let skipped = self.skips();
             let mut result = self.single(part, &mut next, input, out);
             if let Err(error) = result {
                 result = self.mind(error, part);
@@ -1098,6 +1128,9 @@ impl Editor {
             }
             if self.waits() && self.cannot_wait() {
                 result = Err(Self::NO_ANSWERS);
+            }
+            if self.ask && !self.waits() {
+                self.buffer.mark_ends();
             }
             if self.ask && self.buffer.revision() == before.1 {
                 // The whole line is one change there, and this one has no part in it.
@@ -1122,7 +1155,9 @@ impl Editor {
                     self.buffer.focus(row);
                 }
             }
-            if self.options.ex {
+            if skipped {
+                self.typed |= typed;
+            } else if self.options.ex {
                 let own = part.len() - next.map_or(0, |rest| rest.len() + 1);
                 self.land(&part[..own], before, typed, result.is_ok());
             }
@@ -1163,7 +1198,12 @@ impl Editor {
         let rest = rest.trim_ascii_start();
         let sign = rest.first().is_some_and(|b| b"()".contains(b));
         let known = || {
+            let letters = rest
+                .iter()
+                .take_while(|b| b.is_ascii_alphanumeric())
+                .count();
             let own = !rest.first().is_some_and(u8::is_ascii_alphabetic);
+            let own = own || self.has_command(&rest[..letters]) > 0;
             own || more::command(&mut &rest[..]).is_some() || ex_command(&mut &rest[..]).is_ok()
         };
         if error != ADDRESS || !self.options.ex || !sign && known() {
@@ -1350,6 +1390,9 @@ impl Editor {
             }
         }
         if ex && s.first().is_some_and(u8::is_ascii_uppercase) {
+            let typed = &start[..start.len() - s.len()];
+            let both = two || typed.iter().any(|b| b",;%".contains(b));
+            self.addresses = named.map_or(0, |_| 1 + u8::from(both));
             if let Some(result) = self.run_own(s, (range, named), next, input, out) {
                 return result;
             }
@@ -1369,7 +1412,10 @@ impl Editor {
                     matches!(modifier, Placed(_) | Beside | Paged)
                 };
                 if range.is_none() || !split {
-                    return self.modified(modifier, bang, s, next, input, out);
+                    let named = modifier.named(bang, range.map(|range| range.1));
+                    return self.with_modifier(named, |editor| {
+                        editor.modified(modifier, bang, s, next, input, out)
+                    });
                 }
             }
             let range = match folds && what.takes_folds() {
@@ -1642,7 +1688,19 @@ impl Editor {
                     return Ok(());
                 }
                 if cmd == b'y' || self.options.ed_compat || ex {
-                    self.buffer.yank(lo, hi, reg, ex && cmd == b'd')
+                    self.buffer.yank(lo, hi, reg, ex && cmd == b'd');
+                    if self.awaits("TextYankPost") {
+                        let rows = lo..=hi;
+                        let text: Vec<Text> = rows
+                            .map(|row| Text::from(self.buffer.line(row).unwrap_or_default()))
+                            .collect();
+                        self.tell_yank(
+                            cmd,
+                            reg,
+                            (&text, super::RegisterShape::Lines),
+                            (false, false),
+                        );
+                    }
                 }
                 if cmd == b'd' {
                     self.jumped = true;
@@ -1695,7 +1753,10 @@ impl Editor {
                     self.buffer.place(named, self.cursor);
                 }
                 self.buffer.replace(hi, 0, data);
-                self.buffer.span_lines(hi + 1, last);
+                // Its last character is the end.
+                let end = self.buffer.line(last).unwrap_or_default();
+                let wide = end.units().next_back().map_or(0, |unit| unit.width());
+                self.buffer.span((hi + 1, 0), (last, end.len() - wide));
             }
             b'j' => {
                 print = self.print_suffix(s)?;
@@ -1734,9 +1795,15 @@ impl Editor {
                     return Err("Invalid command suffix");
                 }
                 let key = take(&mut s)?;
-                if !key.is_ascii_lowercase() && !(ex && key.is_ascii_alphabetic()) {
-                    return Err("Invalid mark character");
+                let more = |key: u8| key.is_ascii_alphabetic() || b"'`[]<>\"".contains(&key);
+                if !key.is_ascii_lowercase() && !(ex && more(key)) {
+                    return Err(if ex {
+                        NOT_A_MARK
+                    } else {
+                        "Invalid mark character"
+                    });
                 }
+                let key = if key == b'`' { b'\'' } else { key };
                 print = self.print_suffix(s)?;
                 self.forget_far_marks(|other| other == key);
                 self.buffer.mark(key, hi, 0)?;
@@ -1854,7 +1921,13 @@ impl Editor {
                     true => first_command(&mut s)?,
                     false => None,
                 };
-                let written = self.file_command(cmd, range, s, force, out);
+                let write = |editor: &mut Self, out: &mut dyn Write| {
+                    editor.file_command(cmd, range, s, force, out)
+                };
+                let written = match cmd {
+                    b'X' => self.save_to_leave(false, out, write),
+                    _ => write(self, out),
+                };
                 if std::mem::take(&mut self.declined) && (cmd != b'X' || !self.ask) {
                     // Measured: the commands after it on the line run all the same.
                     return Ok(());
@@ -1864,7 +1937,7 @@ impl Editor {
                 if cmd == b'X' {
                     // Measured: wq does not leave text that its file does not have, in ed
                     // and in ex.
-                    self.leave_text(force, out)?;
+                    self.leave_text(force, !self.buffer.modified(), out)?;
                 }
             }
             b'!' => self.escape(range, s, out)?,
@@ -1880,7 +1953,7 @@ impl Editor {
                 self.run_first(first, input, out)?;
             }
             b'I' if ex => {
-                self.go_to_folder(Reach::All, s, force)?;
+                self.go_to_folder(Reach::All, s, force, out)?;
             }
             b'P' if ex => {
                 self.preserve()?;
@@ -1990,7 +2063,7 @@ impl Editor {
                 if !ex {
                     self.print_suffix(s)?;
                 }
-                self.leave_text(force || cmd == b'Q', out)?;
+                self.leave_text(force || cmd == b'Q', false, out)?;
             }
             b'S' if ex => self.set_options(Scope::Both, s, out)?,
             b'@' if ex => self.source(&self.filename(trimmed(s))?, false, input, out)?,
